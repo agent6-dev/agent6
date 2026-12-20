@@ -13,13 +13,13 @@ import contextlib
 import dataclasses
 import json
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from typing import Any
 
 import httpx2
 
 from agent6 import budget as agent6_budget
-from agent6 import json_input, kinds
+from agent6 import json_input, json_shape, kinds
 from agent6.providers import (
     anthropic_parse,
     provider_types,
@@ -157,14 +157,16 @@ def _history_options(
         betas.append("context-management-2025-06-27")
     first = body["messages"][0].get("content")
     if isinstance(operation, provider_types.Summarize) or (
-        isinstance(first, list) and first and first[0].get("type") == "compaction"
+        json_shape.is_array(first)
+        and first
+        and provider_types.required_mapping(first[0]).get("type") == "compaction"
     ):
         betas.append("compact-2026-09-04")
     thinking = body.get("thinking")
     if (
         deployment in ("direct", "vertex")
         and _model_id(model) in _PREFIX_CHECK_MODELS
-        and isinstance(thinking, dict)
+        and json_shape.is_object(thinking)
         and thinking.get("type") in ("enabled", "adaptive")
     ):
         # The operator's own choice in extra_body stands.
@@ -195,7 +197,7 @@ def _thinking_reserve(thinking: object) -> int | None:
     Returns:
         The budget to leave room for; None when the block leaves thinking off.
     """
-    if not isinstance(thinking, dict) or thinking.get("type") not in ("enabled", "adaptive"):
+    if not json_shape.is_object(thinking) or thinking.get("type") not in ("enabled", "adaptive"):
         return None
     budget = thinking.get("budget_tokens")
     if isinstance(budget, int) and not isinstance(budget, bool):
@@ -220,14 +222,14 @@ def strip_cache_control_messages(messages: list[dict[str, Any]]) -> list[dict[st
     changed = False
     for msg in messages:
         content = msg.get("content")
-        if not isinstance(content, list) or not any(
-            isinstance(b, dict) and "cache_control" in b for b in content
+        if not json_shape.is_array(content) or not any(
+            json_shape.is_object(b) and "cache_control" in b for b in content
         ):
             out.append(msg)
             continue
         new_content = [
             {k: v for k, v in b.items() if k != "cache_control"}
-            if isinstance(b, dict) and "cache_control" in b
+            if json_shape.is_object(b) and "cache_control" in b
             else b
             for b in content
         ]
@@ -253,9 +255,9 @@ def shape_anthropic_messages(messages: list[dict[str, Any]]) -> list[dict[str, A
         ProviderError: No message is left (fatal).
     """
 
-    def foreign(block: Any) -> bool:
+    def foreign(block: object) -> bool:
         """Return whether a block is another wire's reasoning or search call."""
-        if not isinstance(block, dict):
+        if not json_shape.is_object(block):
             return False
         if "chatgpt_reasoning" in block or "reasoning_replay" in block:
             return True
@@ -269,7 +271,7 @@ def shape_anthropic_messages(messages: list[dict[str, Any]]) -> list[dict[str, A
     changed = False
     for msg in messages:
         content = msg.get("content")
-        if not isinstance(content, list):
+        if not json_shape.is_array(content):
             out.append(msg)
             continue
         kept = [block for block in content if not foreign(block)]
@@ -621,7 +623,7 @@ class AnthropicProvider:
         thinking_acc: dict[int, list[str]] = {}
         signature_acc: dict[int, list[str]] = {}
         # A cited text block replays with its citations, which a hosted search's results need.
-        citations_acc: dict[int, list[Any]] = {}
+        citations_acc: dict[int, list[object]] = {}
         stop_reason: str = ""
         # A clean EOF before `message_stop` is a cut mid-message, not a completion.
         saw_message_stop = False
@@ -666,20 +668,21 @@ class AnthropicProvider:
                 if not data_str:
                     continue
                 try:
-                    evt: dict[str, Any] = json_input.loads(data_str)
+                    frame: object = json_input.loads(data_str)
                 except json.JSONDecodeError as exc:
                     raise provider_types.ProviderError(
                         "Anthropic stream event was not JSON"
                     ) from exc
-                et = event_type or str(evt.get("type", ""))
+                # Named pings, message stops and unknown events do not read the frame's fields.
+                et = event_type or str(provider_types.required_mapping(frame).get("type", ""))
                 # `message_start` is metadata, so output is marked only once a content block starts.
                 if et != "ping":
                     clock.mark_data()
                 if et in ("content_block_start", "content_block_delta"):
                     clock.mark_output()
                 if et == "message_start":
-                    msg = evt.get("message")
-                    if not isinstance(msg, Mapping):
+                    msg = provider_types.required_mapping(frame).get("message")
+                    if not json_shape.is_mapping(msg):
                         raise provider_types.ProviderError(
                             "Anthropic response message_start.message was not an object"
                         )
@@ -701,6 +704,7 @@ class AnthropicProvider:
                         if u.get(key) is not None:
                             reported_cache[key] = anthropic_parse.usage_count(u, key)
                 elif et == "content_block_start":
+                    evt = provider_types.required_mapping(frame)
                     idx = anthropic_parse.non_negative_integer(
                         evt.get("index", 0), "content block index"
                     )
@@ -710,7 +714,7 @@ class AnthropicProvider:
                         )
                     open_blocks.add(idx)
                     cb = evt.get("content_block")
-                    if not isinstance(cb, Mapping):
+                    if not json_shape.is_mapping(cb):
                         raise provider_types.ProviderError(
                             "Anthropic response content block was not an object"
                         )
@@ -721,7 +725,7 @@ class AnthropicProvider:
                         text_acc[idx] = [
                             anthropic_parse.response_string(cb.get("text", ""), "content text")
                         ]
-                        if isinstance(cited := cb.get("citations"), list):
+                        if json_shape.is_array(cited := cb.get("citations")):
                             citations_acc[idx] = list(cited)
                     elif btype == "thinking":
                         clock.enter_thinking()
@@ -749,7 +753,7 @@ class AnthropicProvider:
                     elif btype in ("tool_use", "server_tool_use"):
                         # A hosted tool's call streams its input as agent6's own tools do.
                         tool_input = cb.get("input", {})
-                        if not isinstance(tool_input, dict):
+                        if not json_shape.is_object(tool_input):
                             raise provider_types.ProviderError(
                                 f"Anthropic response content {btype}.input was not an object"
                             )
@@ -769,11 +773,12 @@ class AnthropicProvider:
                         # A block type this client does not know is kept as it arrived.
                         unknown_acc[idx] = dict(cb)
                 elif et == "content_block_delta":
+                    evt = provider_types.required_mapping(frame)
                     idx = anthropic_parse.non_negative_integer(
                         evt.get("index", 0), "content block index"
                     )
                     d = evt.get("delta")
-                    if not isinstance(d, Mapping):
+                    if not json_shape.is_mapping(d):
                         raise provider_types.ProviderError(
                             "Anthropic response content delta was not an object"
                         )
@@ -817,6 +822,7 @@ class AnthropicProvider:
                     elif dt == "citations_delta":
                         citations_acc.setdefault(idx, []).append(d.get("citation"))
                 elif et == "content_block_stop":
+                    evt = provider_types.required_mapping(frame)
                     idx = anthropic_parse.non_negative_integer(
                         evt.get("index", 0), "content block index"
                     )
@@ -860,8 +866,9 @@ class AnthropicProvider:
                     elif idx in unknown_acc:
                         content_blocks.append(unknown_acc.pop(idx))
                 elif et == "message_delta":
+                    evt = provider_types.required_mapping(frame)
                     d = evt.get("delta")
-                    if not isinstance(d, Mapping):
+                    if not json_shape.is_mapping(d):
                         raise provider_types.ProviderError(
                             "Anthropic response message_delta.delta was not an object"
                         )
@@ -890,8 +897,9 @@ class AnthropicProvider:
                     saw_message_stop = True
                     return
                 elif et == "error":
+                    evt = provider_types.required_mapping(frame)
                     err = evt.get("error")
-                    if isinstance(err, Mapping):
+                    if json_shape.is_mapping(err):
                         label = err.get("type") or err.get("code") or "error"
                         detail = err.get("message") or err
                         status = transport.envelope_status(err)

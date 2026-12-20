@@ -16,7 +16,7 @@ from typing import Any
 import httpx2
 
 from agent6 import budget as agent6_budget
-from agent6 import kinds
+from agent6 import json_shape, kinds
 from agent6.providers import (
     provider_types,
     request_headers,
@@ -42,19 +42,14 @@ def _require_usage(usage: object) -> None:
         UnreportedUsageError: No positive `input_tokens` (retryable: a usage-less reply is a
             gateway integrity failure, and a permanent class would end a budgeted run).
     """
-    total = usage.get("input_tokens") if isinstance(usage, Mapping) else None
-    try:
-        metered = int(total or 0) > 0
-    except (TypeError, ValueError, OverflowError):
-        metered = False
-    if not metered:
+    if not provider_types.has_input_tokens(usage, "input_tokens"):
         raise provider_types.UnreportedUsageError(
             f"{_LABEL} response carried no usage.input_tokens; budgeted runs require provider"
             " usage accounting"
         )
 
 
-def _stream_error(evt: dict[str, Any]) -> provider_types.ProviderError:
+def _stream_error(evt: Mapping[str, object]) -> provider_types.ProviderError:
     """Return the error a failure frame carries, classified."""
     return responses_codec.stream_error(evt, label=_LABEL)
 
@@ -116,7 +111,7 @@ class ResponsesProvider:
         headers.update(self.extra_headers.render(facts))
         return headers
 
-    def _parse_response(self, data: dict[str, Any]) -> provider_types.ProviderResponse:
+    def _parse_response(self, data: dict[str, object]) -> provider_types.ProviderResponse:
         """Parse a non-streaming response object.
 
         Args:
@@ -134,10 +129,10 @@ class ResponsesProvider:
         if status not in ("completed", "incomplete", "done"):
             raise provider_types.ProviderError(f"{_LABEL} response ended with status {status}")
         usage = data.get("usage")
-        usage = usage if isinstance(usage, dict) else {}
+        usage = usage if json_shape.is_object(usage) else {}
         output = data.get("output")
         parsed = responses_codec.parse_output_items(
-            output if isinstance(output, list) else [],
+            output if json_shape.is_array(output) else [],
             usage=usage,
             stop_reason=responses_codec.stop_reason_of(data, status),
             label=_LABEL,

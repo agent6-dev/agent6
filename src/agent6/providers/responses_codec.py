@@ -15,12 +15,12 @@ import contextlib
 import dataclasses
 import hashlib
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 import httpx2
 
-from agent6 import json_input
+from agent6 import json_input, json_shape
 from agent6.providers import (
     openai_messages,
     openai_recovery,
@@ -105,7 +105,7 @@ def responses_input(messages: list[dict[str, Any]], *, route: str) -> list[dict[
         if role not in ("user", "assistant"):
             role = "user"
         content = msg.get("content", "")
-        if isinstance(content, list):
+        if json_shape.is_array(content):
             items.extend(_content_items(role, content, dropped_ids, route, paths))
             if role == "user":
                 items.extend(openai_messages.user_images(content, responses=True))
@@ -114,7 +114,7 @@ def responses_input(messages: list[dict[str, Any]], *, route: str) -> list[dict[
     return items
 
 
-def reasoning_input(item: dict[str, Any]) -> dict[str, Any]:
+def reasoning_input(item: dict[str, object]) -> dict[str, object]:
     """Return a reasoning output item in the form a later request sends it back.
 
     The raw `content` goes: Open Responses takes a reasoning input item's `content` only
@@ -128,30 +128,29 @@ def reasoning_input(item: dict[str, Any]) -> dict[str, Any]:
         The item without `content`, its `summary` a list.
     """
     sent = {key: value for key, value in item.items() if key != "content"}
-    if not isinstance(sent.get("summary"), list):
-        empty: list[Any] = []
-        sent["summary"] = empty
+    if not json_shape.is_array(sent.get("summary")):
+        sent["summary"] = list[object]()
     return sent
 
 
-def replay_item(block: dict[str, Any], route: str) -> dict[str, Any] | None:
+def replay_item(block: dict[str, object], route: str) -> dict[str, object] | None:
     """Return the reasoning item a thinking block replays on this route, else None."""
     replay = block.get(REPLAY_KEY)
-    if not isinstance(replay, dict) or replay.get("route") != route:
+    if not json_shape.is_object(replay) or replay.get("route") != route:
         return None
     item = replay.get("item")
-    return item if isinstance(item, dict) and item.get("type") == "reasoning" else None
+    return item if json_shape.is_object(item) and item.get("type") == "reasoning" else None
 
 
 def _content_items(
-    role: str, blocks: list[Any], dropped_ids: set[str], route: str, paths: dict[str, str]
+    role: str, blocks: list[object], dropped_ids: set[str], route: str, paths: dict[str, str]
 ) -> list[dict[str, Any]]:
     """Return one message's content blocks as input items, text runs batched."""
     items: list[dict[str, Any]] = []
     text_run: list[str] = []
     attachments: list[dict[str, Any]] = []
     # An orphaned reasoning item violates the wire's pairing rules and 400s the request.
-    pending_reasoning: list[dict[str, Any]] = []
+    pending_reasoning: list[dict[str, object]] = []
 
     def flush() -> None:
         """Emit the pending text run as one message item."""
@@ -159,14 +158,14 @@ def _content_items(
             items.append(_message_item(role, "\n\n".join(text_run)))
             text_run.clear()
 
-    def emit(item: dict[str, Any]) -> None:
+    def emit(item: dict[str, object]) -> None:
         """Emit an item after the pending text run and the reasoning that led to it."""
         flush()
         items.extend((*pending_reasoning, item))
         pending_reasoning.clear()
 
     for block in blocks:
-        if not isinstance(block, dict):
+        if not json_shape.is_object(block):
             continue
         btype = block.get("type")
         if btype == "text":
@@ -188,7 +187,7 @@ def _content_items(
                 pending_reasoning.clear()
                 continue
             args = block.get("input")
-            paths[call_id] = str(args.get("path", "")) if isinstance(args, dict) else ""
+            paths[call_id] = str(args.get("path", "")) if json_shape.is_object(args) else ""
             emit(
                 {
                     "type": "function_call",
@@ -197,8 +196,13 @@ def _content_items(
                     "arguments": json.dumps(args or {}),
                 }
             )
-        elif btype == SEARCH_CALL and role == "assistant" and block.get("route") == route:
-            emit(block["item"])
+        elif (
+            btype == SEARCH_CALL
+            and role == "assistant"
+            and block.get("route") == route
+            and json_shape.is_object(search := block["item"])
+        ):
+            emit(search)
         elif btype == "tool_result":
             if str(block.get("tool_use_id", "")) in dropped_ids:
                 continue
@@ -254,7 +258,7 @@ def tools_to_responses(
     return entries
 
 
-def web_searches(items: list[Any]) -> tuple[provider_types.WebSearch, ...]:
+def web_searches(items: Sequence[object]) -> tuple[provider_types.WebSearch, ...]:
     """Return the hosted searches among the output items, one per distinct id.
 
     Args:
@@ -266,12 +270,12 @@ def web_searches(items: list[Any]) -> tuple[provider_types.WebSearch, ...]:
     found: dict[str, provider_types.WebSearch] = {}
     last = ""
     for n, item in enumerate(items):
-        if not isinstance(item, dict):
+        if not json_shape.is_object(item):
             continue
         if item.get("type") == SEARCH_CALL:
             last = str(item.get("id") or f"search_{n}")
             action = item.get("action")
-            query = action.get("query") if isinstance(action, dict) else None
+            query = action.get("query") if json_shape.is_object(action) else None
             found.setdefault(
                 last,
                 provider_types.WebSearch(
@@ -283,20 +287,21 @@ def web_searches(items: list[Any]) -> tuple[provider_types.WebSearch, ...]:
         elif item.get("type") == "message" and last:
             content = item.get("content")
             cited = [
-                note["url"]
-                for part in (content if isinstance(content, list) else [])
-                if isinstance(part, dict) and isinstance(part.get("annotations"), list)
-                for note in part["annotations"]
-                if isinstance(note, dict)
+                url
+                for part in (content if json_shape.is_array(content) else [])
+                if json_shape.is_object(part)
+                and json_shape.is_array(notes := part.get("annotations"))
+                for note in notes
+                if json_shape.is_object(note)
                 and note.get("type") == "url_citation"
-                and isinstance(note.get("url"), str)
+                and isinstance(url := note.get("url"), str)
             ]
             urls = tuple(dict.fromkeys((*found[last].urls, *cited)))
             found[last] = dataclasses.replace(found[last], urls=urls)
     return tuple(found.values())
 
 
-def _tool_use_of(item: dict[str, Any], *, n: int) -> dict[str, Any] | None:
+def _tool_use_of(item: dict[str, object], *, n: int) -> dict[str, object] | None:
     """Translate a `function_call` item into a tool_use.
 
     Args:
@@ -305,18 +310,26 @@ def _tool_use_of(item: dict[str, Any], *, n: int) -> dict[str, Any] | None:
 
     Returns:
         The tool_use, or None for a blank name, which never enters history.
-        Unparseable arguments keep the lenient repair or the `_raw_arguments`
+        Unparseable text keeps the lenient repair or the `_raw_arguments`
         sentinel so dispatch can ask for a resend.
+
+    Raises:
+        AttributeError: Nonempty arguments are neither text nor bytes.
     """
     name = str(item.get("name", "")).strip()
     if not name:
         return None
-    args_raw = item.get("arguments", "")
+    args_raw = item.get("arguments")
+    if not args_raw:
+        args_raw = ""
+    elif not isinstance(args_raw, (str, bytes)):
+        # The transport reports the exception from the decoder's byte order mark check verbatim.
+        raise AttributeError(f"'{type(args_raw).__name__}' object has no attribute 'startswith'")
     try:
-        parsed = json_input.loads(args_raw) if args_raw else {}
-        if not isinstance(parsed, dict):
+        parsed: object = json_input.loads(args_raw) if args_raw else {}
+        if not json_shape.is_object(parsed):
             parsed = {"_value": parsed}
-    except (json.JSONDecodeError, TypeError):
+    except json.JSONDecodeError:
         repaired = openai_recovery.lenient_json_object(str(args_raw))
         parsed = repaired if repaired is not None else {"_raw_arguments": str(args_raw)[:500]}
     return {
@@ -326,7 +339,7 @@ def _tool_use_of(item: dict[str, Any], *, n: int) -> dict[str, Any] | None:
     }
 
 
-def usage_count(value: Any, field_name: str, *, label: str) -> int:
+def usage_count(value: object, field_name: str, *, label: str) -> int:
     """Return one usage count; 0 when absent.
 
     Args:
@@ -343,7 +356,7 @@ def usage_count(value: Any, field_name: str, *, label: str) -> int:
     if value is None:
         return 0
     try:
-        if isinstance(value, bool):
+        if isinstance(value, bool) or not isinstance(value, (int, float, str)):
             raise TypeError
         count = int(value)
     except (TypeError, ValueError, OverflowError) as exc:
@@ -357,22 +370,20 @@ def usage_count(value: Any, field_name: str, *, label: str) -> int:
     return count
 
 
-def _parts_text(parts: Any) -> str:
+def _parts_text(parts: object) -> str:
     """Return the text of a reasoning item's summary or content parts, a paragraph each."""
     return "\n\n".join(
-        str(part["text"])
-        for part in parts or []
-        if isinstance(part, dict) and str(part.get("text", ""))
+        text for part in provider_types.content_parts(parts) if (text := str(part.get("text", "")))
     )
 
 
-def reasoning_text(item: Mapping[str, Any]) -> str:
+def reasoning_text(item: Mapping[str, object]) -> str:
     """Return the reasoning an item shows: its summary, else its raw content."""
     return _parts_text(item.get("summary")) or _parts_text(item.get("content"))
 
 
 def parse_output_items(
-    items: list[Any], *, usage: Mapping[str, Any], stop_reason: str, label: str, route: str
+    items: list[object], *, usage: Mapping[str, object], stop_reason: str, label: str, route: str
 ) -> provider_types.ProviderResponse:
     """Parse the final output items into a response.
 
@@ -397,19 +408,16 @@ def parse_output_items(
     tool_uses: list[dict[str, Any]] = []
     blocks: list[dict[str, Any]] = []
     for item in items:
-        if not isinstance(item, dict):
+        if not json_shape.is_object(item):
             continue
         itype = item.get("type")
         if itype == "message":
-            blocks.extend(
-                part
-                for part in item.get("content") or []
-                if isinstance(part, dict) and part.get("type") == "refusal"
-            )
+            parts = provider_types.content_parts(item.get("content"))
+            blocks.extend(part for part in parts if part.get("type") == "refusal")
             text = "".join(
                 str(part.get("text", ""))
-                for part in item.get("content") or []
-                if isinstance(part, dict) and part.get("type") in ("output_text", "text")
+                for part in parts
+                if part.get("type") in ("output_text", "text")
             )
             if text:
                 text_parts.append(text)
@@ -441,7 +449,7 @@ def parse_output_items(
     details = usage.get("input_tokens_details")
     cached = (
         usage_count(details.get("cached_tokens"), "input_tokens_details.cached_tokens", label=label)
-        if isinstance(details, Mapping)
+        if json_shape.is_mapping(details)
         else 0
     )
     prompt_total = usage_count(usage.get("input_tokens"), "input_tokens", label=label)
@@ -460,7 +468,7 @@ def parse_output_items(
     )
 
 
-def stop_reason_of(response: Mapping[str, Any], status: str) -> str:
+def stop_reason_of(response: Mapping[str, object], status: str) -> str:
     """Return the canonical stop reason of a terminal response object.
 
     Args:
@@ -473,12 +481,13 @@ def stop_reason_of(response: Mapping[str, Any], status: str) -> str:
     """
     if status != "incomplete":
         return "end_turn"
-    reason = str((response.get("incomplete_details") or {}).get("reason") or "")
+    details = provider_types.required_mapping(response.get("incomplete_details") or {})
+    reason = str(details.get("reason") or "")
     return "max_tokens" if reason == "max_output_tokens" else (reason or "incomplete")
 
 
 def stream_error(
-    evt: dict[str, Any], *, label: str, usage_limit_codes: frozenset[str] = frozenset()
+    evt: Mapping[str, object], *, label: str, usage_limit_codes: frozenset[str] = frozenset()
 ) -> provider_types.ProviderError:
     """Return the error a `response.failed` or `error` frame carries, classified.
 
@@ -492,8 +501,8 @@ def stream_error(
         The error, with the status the retry policy reads.
     """
     response = evt.get("response")
-    err = response.get("error") if isinstance(response, dict) else evt.get("error", evt)
-    if not isinstance(err, dict):
+    err = response.get("error") if json_shape.is_object(response) else evt.get("error", evt)
+    if not json_shape.is_object(err):
         err = {"message": str(err or evt.get("message") or "unknown stream error")}
     code = str(err.get("code") or "")
     # The frame's own class, as for every provider's stream: a refused request is permanent.
@@ -530,9 +539,9 @@ class ResponsesStreamState:
         done: Whether the terminal event arrived.
     """
 
-    items: list[Any] = dataclasses.field(default_factory=list)
+    items: list[object] = dataclasses.field(default_factory=list)
     delta_text: list[str] = dataclasses.field(default_factory=list)
-    usage: dict[str, Any] = dataclasses.field(default_factory=dict)
+    usage: dict[str, object] = dataclasses.field(default_factory=dict)
     stop_reason: str = ""
     done: bool = False
 
@@ -544,7 +553,7 @@ def consume_stream(  # noqa: PLR0912
     state: ResponsesStreamState,
     *,
     label: str,
-    error_of: Callable[[dict[str, Any]], provider_types.ProviderError],
+    error_of: Callable[[Mapping[str, object]], provider_types.ProviderError],
     text_delta_callback: Callable[[str], None] | None,
     thinking_delta_callback: Callable[[str], None] | None,
 ) -> None:
@@ -574,7 +583,7 @@ def consume_stream(  # noqa: PLR0912
         if not data_str or data_str == "[DONE]":
             continue
         try:
-            evt: dict[str, Any] = json_input.loads(data_str)
+            evt = provider_types.required_mapping(json_input.loads(data_str))
         except json.JSONDecodeError:
             continue
         call.transcript.observe_serving(evt.get("response"))
@@ -605,8 +614,8 @@ def consume_stream(  # noqa: PLR0912
             state.items.append(evt.get("item"))
         elif kind in ("response.failed", "error"):
             failed = evt.get("response")
-            failed_usage = failed.get("usage") if isinstance(failed, dict) else None
-            if isinstance(failed_usage, dict):
+            failed_usage = failed.get("usage") if json_shape.is_object(failed) else None
+            if json_shape.is_object(failed_usage):
                 state.usage = failed_usage
             call.record(status=0, response=data_str[:8192])
             raise error_of(evt)
@@ -617,13 +626,13 @@ def consume_stream(  # noqa: PLR0912
 
 def _terminal(
     state: ResponsesStreamState,
-    evt: dict[str, Any],
+    evt: Mapping[str, object],
     kind: str,
     data_str: str,
     *,
     call: stream_lifecycle.SseCall,
     label: str,
-    error_of: Callable[[dict[str, Any]], provider_types.ProviderError],
+    error_of: Callable[[Mapping[str, object]], provider_types.ProviderError],
 ) -> None:
     """Fold the terminal event into the state.
 
@@ -639,9 +648,9 @@ def _terminal(
     Raises:
         ProviderError: The response failed or ended with an unknown status.
     """  # `error_of` builds the ProviderError named above
-    response = evt.get("response") or {}
+    response = provider_types.required_mapping(evt.get("response") or {})
     evt_usage = response.get("usage")
-    if isinstance(evt_usage, dict):
+    if json_shape.is_object(evt_usage):
         state.usage = evt_usage
     status = str(response.get("status") or kind.removeprefix("response."))
     if status == "failed":
@@ -651,7 +660,7 @@ def _terminal(
         call.record(status=0, response=data_str[:8192])
         raise provider_types.ProviderError(f"{label} response ended with status {status}")
     final_items = response.get("output")
-    if isinstance(final_items, list) and final_items:
+    if json_shape.is_array(final_items) and final_items:
         # The terminal response is the whole output; item.done events may be absent.
         state.items[:] = final_items
     state.stop_reason = stop_reason_of(response, status)

@@ -15,13 +15,13 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from typing import Any
 
 import httpx2
 
 from agent6 import budget as agent6_budget
-from agent6 import json_input, kinds
+from agent6 import json_input, json_shape, kinds
 from agent6.config import provider_config
 from agent6.providers import (
     openai_messages,
@@ -71,18 +71,11 @@ def _require_metered_usage(usage: object, *, source: str) -> None:
             gateway integrity failure, and a permanent class would let one mangled
             stream end a budgeted run).
     """
-    if isinstance(usage, Mapping):
-        # A count serialised as a float or a string is meterable, as `usage_count` reads it.
-        try:
-            prompt = int(usage.get("prompt_tokens") or 0)
-        except (TypeError, ValueError, OverflowError):
-            prompt = 0
-        if prompt > 0:
-            return
-    raise provider_types.UnreportedUsageError(
-        f"{source} reported no usage input tokens (usage.prompt_tokens missing or 0); "
-        "budgeted runs require provider usage accounting"
-    )
+    if not provider_types.has_input_tokens(usage, "prompt_tokens"):
+        raise provider_types.UnreportedUsageError(
+            f"{source} reported no usage input tokens (usage.prompt_tokens missing or 0); "
+            "budgeted runs require provider usage accounting"
+        )
 
 
 def _is_reasoning_model(model: str) -> bool:
@@ -433,7 +426,7 @@ class OpenAIProvider:
         tool_calls: dict[int, dict[str, Any]] = {}
         tool_arg_buf: dict[int, list[str]] = {}
         finish_reason = ""
-        usage: dict[str, Any] = {}
+        usage: dict[str, object] = {}
         # A stream ending with neither `[DONE]` nor a finish_reason was cut, not completed.
         done_seen = False
 
@@ -460,6 +453,8 @@ class OpenAIProvider:
 
             Raises:
                 ProviderError: A malformed delta or a stream error frame.
+                KeyError: The stream sent an object instead of a choices array.
+                TypeError: A numeric choices field or a tool call index that is a container.
             """
             nonlocal finish_reason, usage, done_seen
             # An empty role delta arrives at once, so output is marked on the first content token.
@@ -472,13 +467,13 @@ class OpenAIProvider:
                 if not data_str:
                     continue
                 try:
-                    evt: dict[str, Any] = json_input.loads(data_str)
+                    evt = provider_types.required_mapping(json_input.loads(data_str))
                 except json.JSONDecodeError:
                     continue
                 call.transcript.observe_serving(evt)
                 # A gateway delivers an upstream error as a frame; its status keeps the retry class.
                 err = evt.get("error")
-                if isinstance(err, dict):
+                if json_shape.is_object(err):
                     call.record(status=0, response=data_str[:8192])
                     raise provider_types.ProviderError(
                         f"OpenAI stream error: {transport.envelope_detail(err)}",
@@ -488,19 +483,24 @@ class OpenAIProvider:
                         ),
                     )
                 evt_usage = evt.get("usage")
-                if isinstance(evt_usage, dict):
+                if json_shape.is_object(evt_usage):
                     usage = evt_usage
-                choices = evt.get("choices") or []
-                if not choices:
+                choices = evt.get("choices")
+                if not choices or isinstance(choices, str):
                     continue
+                # The stream quotes the failure to index a malformed choices field at zero.
+                if json_shape.is_object(choices):
+                    raise KeyError(0)
+                if not json_shape.is_array(choices):
+                    raise TypeError(f"'{type(choices).__name__}' object is not subscriptable")
                 choice = choices[0]
-                if not isinstance(choice, dict):
+                if not json_shape.is_object(choice):
                     continue
                 fr = choice.get("finish_reason")
                 if fr is not None:
                     finish_reason = openai_parse.response_string(fr, "finish_reason")
-                delta = choice.get("delta") or {}
-                if not isinstance(delta, dict):
+                delta = choice.get("delta")
+                if not json_shape.is_object(delta):
                     continue
                 content = delta.get("content")
                 if content is not None and not isinstance(content, str):
@@ -526,13 +526,13 @@ class OpenAIProvider:
                     if thinking_delta_callback is not None:
                         with contextlib.suppress(Exception):
                             thinking_delta_callback(reasoning)
-                raw_tc = delta.get("tool_calls") or []
-                if not isinstance(raw_tc, list):
+                raw_tc = delta.get("tool_calls")
+                if not json_shape.is_array(raw_tc):
                     continue
                 if raw_tc:
                     clock.mark_output()
                 for tc in raw_tc:
-                    if not isinstance(tc, dict):
+                    if not json_shape.is_object(tc):
                         continue
                     raw_idx = tc.get("index")
                     raw_id = tc.get("id")
@@ -542,6 +542,11 @@ class OpenAIProvider:
                         )
                     tc_id = raw_id or ""
                     if raw_idx is not None:
+                        if not isinstance(raw_idx, (int, float, str)):
+                            raise TypeError(
+                                "int() argument must be a string, a bytes-like object or a real"
+                                f" number, not '{type(raw_idx).__name__}'"
+                            )
                         idx = int(raw_idx)
                     elif tc_id and any(s["id"] == tc_id for s in tool_calls.values()):
                         idx = next(i for i, s in tool_calls.items() if s["id"] == tc_id)
@@ -558,12 +563,12 @@ class OpenAIProvider:
                             "function": {"name": "", "arguments": ""},
                         },
                     )
-                    if tc.get("id"):
-                        slot["id"] = str(tc["id"])
+                    if tc_id:
+                        slot["id"] = tc_id
                     func = tc.get("function")
                     if func is None:
                         continue
-                    if not isinstance(func, dict):
+                    if not json_shape.is_object(func):
                         raise provider_types.ProviderError(
                             "OpenAI response tool_call.function delta was not an object"
                         )

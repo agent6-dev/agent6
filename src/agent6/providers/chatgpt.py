@@ -22,7 +22,7 @@ from typing import Any
 import httpx2
 
 from agent6 import budget as agent6_budget
-from agent6 import json_input, kinds
+from agent6 import json_input, json_shape, kinds
 from agent6.providers import (
     provider_types,
     request_headers,
@@ -55,13 +55,15 @@ def _unreachable_hook(data: dict[str, Any]) -> Any:
 _WINDOW_HEADER = re.compile(r"^x-codex-(?P<name>.+)-used-percent$")
 
 
-def _num(value: Any) -> float:
-    """Return a header or body value as a finite float; 0.0 when it is not one."""
+def _num(value: object, *, default: float = 0.0) -> float:
+    """Return a header or body value as a finite float, or the default when malformed."""
+    if not isinstance(value, (int, float, str)):
+        return default
     try:
-        number = float(value or 0)
-    except (TypeError, ValueError, OverflowError):
-        return 0.0
-    return number if math.isfinite(number) else 0.0
+        number = float(value)
+    except (ValueError, OverflowError):
+        return default
+    return number if math.isfinite(number) else default
 
 
 def _window_order(name: str) -> tuple[int, str]:
@@ -88,11 +90,8 @@ def _plan_usage_of(headers: Mapping[str, str]) -> agent6_budget.PlanUsage | None
         if m is None:
             continue
         name = m.group("name")
-        try:
-            used = float(lowered[key])
-        except (TypeError, ValueError):
-            continue
-        if not math.isfinite(used) or used < 0:
+        used = _num(lowered[key], default=-1)
+        if used < 0:
             continue
         resets_at = _num(lowered.get(f"x-codex-{name}-reset-at"))
         if not resets_at:
@@ -120,7 +119,7 @@ def _plan_usage_of(headers: Mapping[str, str]) -> agent6_budget.PlanUsage | None
     )
 
 
-def plan_usage_from_usage_body(body: Mapping[str, Any]) -> agent6_budget.PlanUsage | None:
+def plan_usage_from_usage_body(body: Mapping[str, object]) -> agent6_budget.PlanUsage | None:
     """Read the account's plan state off the backend's `/usage` body.
 
     Args:
@@ -130,19 +129,14 @@ def plan_usage_from_usage_body(body: Mapping[str, Any]) -> agent6_budget.PlanUsa
         Every `<name>_window` under `rate_limit` as a window, the backend's
         limit-reached verdict and the credit family; None without a primary window.
     """
-    limits = body.get("rate_limit")
-    if not isinstance(limits, Mapping):
-        return None
+    limits = provider_types.rate_windows(body.get("rate_limit"))
     windows: list[agent6_budget.PlanWindow] = []
     for key, raw in limits.items():
-        if not (isinstance(key, str) and key.endswith("_window") and isinstance(raw, Mapping)):
+        if not (isinstance(key, str) and key.endswith("_window") and json_shape.is_mapping(raw)):
             continue
         name = key.removesuffix("_window")
-        try:
-            used = float(raw.get("used_percent", ""))
-        except (TypeError, ValueError, OverflowError):
-            continue
-        if not math.isfinite(used) or used < 0:
+        used = _num(raw.get("used_percent"), default=-1)
+        if used < 0:
             continue
         resets_at = _num(raw.get("reset_at"))
         if not resets_at:
@@ -158,7 +152,7 @@ def plan_usage_from_usage_body(body: Mapping[str, Any]) -> agent6_budget.PlanUsa
     if not any(w.name == "primary" for w in windows):
         return None
     credits = body.get("credits")
-    credits = credits if isinstance(credits, Mapping) else {}
+    credits = credits if json_shape.is_mapping(credits) else {}
     balance = credits.get("balance")
     return agent6_budget.PlanUsage(
         windows=tuple(sorted(windows, key=lambda w: _window_order(w.name))),
@@ -169,7 +163,7 @@ def plan_usage_from_usage_body(body: Mapping[str, Any]) -> agent6_budget.PlanUsa
     )
 
 
-def _stream_error(evt: dict[str, Any]) -> provider_types.ProviderError:
+def _stream_error(evt: Mapping[str, object]) -> provider_types.ProviderError:
     """Return the error a `response.failed` or `error` frame carries, classified."""
     return responses_codec.stream_error(evt, label="ChatGPT", usage_limit_codes=_USAGE_LIMIT_CODES)
 
@@ -237,10 +231,10 @@ class ChatGPTProvider:
             )
             if resp.status_code != 200:
                 return None
-            body = json_input.loads(resp.content)
+            body: object = json_input.loads(resp.content)
         except (provider_types.ProviderError, httpx2.HTTPError, ValueError, OSError):
             return None
-        plan = plan_usage_from_usage_body(body) if isinstance(body, dict) else None
+        plan = plan_usage_from_usage_body(body) if json_shape.is_object(body) else None
         return dataclasses.replace(plan, account_id=self.account_id) if plan is not None else None
 
     def _build_headers(self, token: str, facts: request_headers.RequestFacts) -> dict[str, str]:
@@ -498,7 +492,7 @@ class ChatGPTProvider:
                 exc.usage = _record_billed()
                 raise
             if self.budget is not None:
-                if int(state.usage.get("input_tokens") or 0) <= 0:
+                if parsed.input_tokens + parsed.cache_read_tokens <= 0:
                     raise provider_types.UnreportedUsageError(
                         "ChatGPT stream reported no usage input tokens;"
                         " budgeted runs require provider usage accounting",

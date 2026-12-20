@@ -14,11 +14,11 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
-from agent6 import json_input
+from agent6 import json_input, json_shape
 from agent6.providers import openai_recovery, provider_types
 
 
-def response_string(value: Any, field: str, *, empty: bool = True) -> str:
+def response_string(value: object, field: str, *, empty: bool = True) -> str:
     """Return a response field as a string.
 
     Args:
@@ -38,7 +38,7 @@ def response_string(value: Any, field: str, *, empty: bool = True) -> str:
     return value
 
 
-def usage_mapping(value: Any) -> Mapping[str, Any]:
+def usage_mapping(value: object) -> Mapping[str, object]:
     """Return the response's `usage` object, empty when absent.
 
     Args:
@@ -52,12 +52,12 @@ def usage_mapping(value: Any) -> Mapping[str, Any]:
     """
     if value is None:
         return {}
-    if not isinstance(value, Mapping):
+    if not json_shape.is_mapping(value):
         raise provider_types.ProviderError("OpenAI response usage was not an object")
     return value
 
 
-def usage_count(usage: Mapping[str, Any], field: str, *, path: str = "") -> int:
+def usage_count(usage: Mapping[str, object], field: str, *, path: str = "") -> int:
     """Read one non-negative integer count out of a usage object.
 
     Args:
@@ -76,7 +76,7 @@ def usage_count(usage: Mapping[str, Any], field: str, *, path: str = "") -> int:
     if value is None:
         return 0
     try:
-        if isinstance(value, bool):
+        if isinstance(value, bool) or not isinstance(value, (int, float, str)):
             raise TypeError
         count = int(value)
     except (TypeError, ValueError, OverflowError) as exc:
@@ -91,7 +91,7 @@ def usage_count(usage: Mapping[str, Any], field: str, *, path: str = "") -> int:
 
 
 def parse_response(  # noqa: C901, PLR0912, PLR0915  # one branch per provider dialect
-    data: dict[str, Any],
+    data: Mapping[str, object],
     *,
     tool_names: frozenset[str] = frozenset(),
     tool_schemas: dict[str, dict[str, Any]] | None = None,
@@ -114,8 +114,8 @@ def parse_response(  # noqa: C901, PLR0912, PLR0915  # one branch per provider d
     """
     choices = data.get("choices")
     if choices is None:
-        choices = list[Any]()
-    if not isinstance(choices, list):
+        choices = list[object]()
+    if not json_shape.is_array(choices):
         raise provider_types.ProviderError("OpenAI response choices was not an array")
     text = ""
     reasoning_text = ""
@@ -123,12 +123,12 @@ def parse_response(  # noqa: C901, PLR0912, PLR0915  # one branch per provider d
     tool_uses: tuple[dict[str, Any], ...] = ()
     if choices:
         first = choices[0]
-        if not isinstance(first, dict):
+        if not json_shape.is_object(first):
             raise provider_types.ProviderError(
                 f"OpenAI choices[0] is {type(first).__name__}, not an object (malformed 2xx body)"
             )
         message = first.get("message")
-        if not isinstance(message, Mapping):
+        if not json_shape.is_mapping(message):
             raise provider_types.ProviderError(
                 "OpenAI response choices[0].message was not an object"
             )
@@ -145,16 +145,16 @@ def parse_response(  # noqa: C901, PLR0912, PLR0915  # one branch per provider d
         stop_reason = "" if raw_stop is None else response_string(raw_stop, "finish_reason")
         raw_calls = message.get("tool_calls")
         if raw_calls is None:
-            raw_calls = list[Any]()
-        if not isinstance(raw_calls, list):
+            raw_calls = list[object]()
+        if not json_shape.is_array(raw_calls):
             raise provider_types.ProviderError("OpenAI response tool_calls was not an array")
         parsed_calls: list[dict[str, Any]] = []
         tool_call_ids: set[str] = set()
         for i, call in enumerate(raw_calls):
-            if not isinstance(call, Mapping):
+            if not json_shape.is_mapping(call):
                 raise provider_types.ProviderError("OpenAI response tool_call was not an object")
             func = call.get("function")
-            if not isinstance(func, Mapping):
+            if not json_shape.is_mapping(func):
                 raise provider_types.ProviderError(
                     "OpenAI response tool_call.function was not an object"
                 )
@@ -170,8 +170,8 @@ def parse_response(  # noqa: C901, PLR0912, PLR0915  # one branch per provider d
             # The `_raw_arguments` diagnostic is capped so a degenerate payload cannot re-enter.
             raw_args_cap = 500
             try:
-                parsed_input = json_input.loads(args_raw) if args_raw else {}
-                if not isinstance(parsed_input, dict):
+                parsed_input: object = json_input.loads(args_raw) if args_raw else {}
+                if not json_shape.is_object(parsed_input):
                     parsed_input = {"_value": parsed_input}
             except (json.JSONDecodeError, TypeError):
                 # A lenient re-parse saves a round-trip; dispatch turns the sentinel into an error.
@@ -220,11 +220,11 @@ def parse_response(  # noqa: C901, PLR0912, PLR0915  # one branch per provider d
     # `prompt_tokens` is the whole prompt; `input_tokens` means fresh input, as Anthropic counts it.
     cached = 0
     details = usage.get("prompt_tokens_details")
-    if details is not None and not isinstance(details, Mapping):
-        raise provider_types.ProviderError(
-            "OpenAI response usage.prompt_tokens_details was not an object"
-        )
-    if isinstance(details, Mapping):
+    if details is not None:
+        if not json_shape.is_mapping(details):
+            raise provider_types.ProviderError(
+                "OpenAI response usage.prompt_tokens_details was not an object"
+            )
         cached = usage_count(details, "cached_tokens", path="prompt_tokens_details.cached_tokens")
     prompt_total = usage_count(usage, "prompt_tokens")
     # The clamp keeps input_tokens non-negative when an upstream reports cached > prompt.

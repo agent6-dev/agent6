@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from agent6 import json_input, media
+from agent6 import json_input, json_shape, media
 from agent6.providers import provider_types
 
 _CODES: dict[
@@ -38,16 +38,19 @@ def raise_rejection(status: int | None, text: str, body: dict[str, Any]) -> None
     if not modalities:
         return
     try:
-        obj = json_input.loads(text[text.index("{") :])
+        obj: object = json_input.loads(text[text.index("{") :])
     except (ValueError, TypeError):
-        obj = dict[str, Any]()
-    error = obj.get("error", obj) if isinstance(obj, dict) else {}
-    code = error.get("code", "") if isinstance(error, dict) else ""
+        return
+    if not json_shape.is_object(obj):
+        return
+    error = obj.get("error", obj)
+    if not json_shape.is_object(error):
+        return
+    code = error.get("code")
     match = _CODES.get(code) if isinstance(code, str) else None
     if match is not None and match[0] in modalities:
         raise provider_types.MediaInputError(modality=match[0], reason=match[1], status_code=status)
-    message = str(error.get("message", "")) if isinstance(error, dict) else ""
-    message = message.lower()
+    message = str(error.get("message", "")).lower()
     for modality in sorted(modalities):
         if any(
             phrase in message

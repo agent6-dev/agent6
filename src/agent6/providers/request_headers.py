@@ -15,7 +15,7 @@ import uuid
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from agent6 import __version__, kinds
+from agent6 import __version__, json_shape, kinds
 from agent6.config import header_config
 from agent6.providers import provider_types
 
@@ -269,12 +269,14 @@ class HeaderSet:
         return lambda: self.render(plain_facts(target))
 
 
-def _parts(content: Any) -> list[dict[str, Any]]:
+def _parts(content: object) -> list[dict[str, object]]:
     """Return a message's content as its list of typed parts; a string has none."""
-    return [part for part in content if isinstance(part, dict)] if isinstance(content, list) else []
+    if not json_shape.is_array(content):
+        return []
+    return [part for part in content if json_shape.is_object(part)]
 
 
-def _has_type(parts: list[dict[str, Any]], names: frozenset[str]) -> bool:
+def _has_type(parts: list[dict[str, object]], names: frozenset[str]) -> bool:
     """Return whether any part, or a part nested in a tool result, has one of the provider_types."""
     for part in parts:
         if part.get("type") in names:
@@ -286,14 +288,14 @@ def _has_type(parts: list[dict[str, Any]], names: frozenset[str]) -> bool:
 
 def anthropic_body_facts(body: Mapping[str, Any]) -> tuple[bool, bool]:
     """Return (has_tool_results, has_images) for a Messages API body."""
-    messages = [m for m in body.get("messages", ()) if isinstance(m, dict)]
+    messages = [m for m in body.get("messages", ()) if json_shape.is_object(m)]
     parts = [part for m in messages for part in _parts(m.get("content"))]
     return _has_type(parts, frozenset({"tool_result"})), _has_type(parts, frozenset({"image"}))
 
 
 def openai_body_facts(body: Mapping[str, Any]) -> tuple[bool, bool]:
     """Return (has_tool_results, has_images) for a Chat Completions body."""
-    messages = [m for m in body.get("messages", ()) if isinstance(m, dict)]
+    messages = [m for m in body.get("messages", ()) if json_shape.is_object(m)]
     parts = [part for m in messages for part in _parts(m.get("content"))]
     tool = any(m.get("role") == "tool" for m in messages)
     return tool, _has_type(parts, frozenset({"image_url", "input_image"}))
@@ -301,7 +303,7 @@ def openai_body_facts(body: Mapping[str, Any]) -> tuple[bool, bool]:
 
 def responses_body_facts(body: Mapping[str, Any]) -> tuple[bool, bool]:
     """Return (has_tool_results, has_images) for a Responses API body."""
-    items = [item for item in body.get("input", ()) if isinstance(item, dict)]
+    items = [item for item in body.get("input", ()) if json_shape.is_object(item)]
     parts = [part for item in items for part in _parts(item.get("content"))]
     tool = any(item.get("type") == "function_call_output" for item in items)
     return tool, _has_type(parts, frozenset({"input_image"}))

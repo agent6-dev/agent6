@@ -19,7 +19,7 @@ from typing import Any
 
 import httpx2
 
-from agent6 import json_input
+from agent6 import json_input, json_shape
 from agent6.providers import oauth_profile, oauth_protocol, provider_types, transport
 
 CHATGPT_ISSUER = "https://auth.openai.com"
@@ -212,7 +212,7 @@ def account_id_of(grant: oauth_protocol.TokenGrant) -> str:
     """
     for token in (grant.access_token, grant.id_token):
         auth = oauth_protocol.jwt_claims(token).get(_CLAIMS_KEY)
-        if isinstance(auth, dict):
+        if json_shape.is_object(auth):
             # `user_id` is a user id, not an account id; a guessed header is worse than none.
             account = auth.get("chatgpt_account_id")
             if isinstance(account, str) and account:
@@ -253,7 +253,7 @@ def plan_type_of(grant: oauth_protocol.TokenGrant) -> str:
     """Return the plan the grant reports ("plus", "pro"); "" when absent."""
     for token in (grant.id_token, grant.access_token):
         auth = oauth_protocol.jwt_claims(token).get(_CLAIMS_KEY)
-        if isinstance(auth, dict):
+        if json_shape.is_object(auth):
             plan = auth.get("chatgpt_plan_type")
             if isinstance(plan, str) and plan:
                 return plan

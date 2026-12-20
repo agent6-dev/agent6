@@ -21,7 +21,7 @@ from collections.abc import Callable, Generator, Mapping
 from email import utils
 from typing import Any, Literal, Protocol
 
-from agent6 import json_input, kinds, media, paths, portable, unicode_text
+from agent6 import json_input, json_shape, kinds, media, paths, portable, unicode_text
 from agent6.sessions import objects, retention
 
 
@@ -76,7 +76,23 @@ class ProviderUsage:
     cost_usd: float | None = None
 
 
-def reported_cost(usage: Mapping[str, Any]) -> float | None:
+def rate_windows(value: object) -> Mapping[object, object]:
+    """Return rate windows with names unchecked so one bad key cannot hide the rest."""
+    return value if isinstance(value, Mapping) else {}
+
+
+def has_input_tokens(usage: object, field: str) -> bool:
+    """Return whether the prompt total is positive before the parser validates each count."""
+    value = usage.get(field) if json_shape.is_mapping(usage) else None
+    if not isinstance(value, (int, float, str)):
+        return False
+    try:
+        return int(value) > 0
+    except (ValueError, OverflowError):
+        return False
+
+
+def reported_cost(usage: Mapping[str, object]) -> float | None:
     """Return gateway-reported dollars, including a measured zero."""
     cost = usage.get("cost")
     # The bound compares exactly; `float` and `math.isfinite` raise on an int past the range.
@@ -120,9 +136,9 @@ def refuses_service_tier(error: object, status: int | None) -> bool:
     if isinstance(error, str):
         with contextlib.suppress(ValueError):
             error = json_input.loads(error)
-    if isinstance(error, dict):
+    if json_shape.is_object(error):
         error = error.get("error", error)
-    if isinstance(error, dict):
+    if json_shape.is_object(error):
         if error.get("param") is not None:
             return error["param"] == "service_tier"
         error = error.get("message")
@@ -183,6 +199,42 @@ class UnreportedUsageError(ProviderError):
 
 # What reading a reply of the wrong shape raises; `int(inf)` is the OverflowError.
 WIRE_SHAPE_ERRORS = (AttributeError, KeyError, TypeError, ValueError, IndexError, OverflowError)
+
+
+def required_mapping(value: object) -> Mapping[str, object]:
+    """Read a required wire object, preserving the diagnostic the transport quotes.
+
+    Args:
+        value: A decoded value whose fields the adapter reads.
+
+    Returns:
+        The object's fields.
+
+    Raises:
+        AttributeError: The value cannot supply fields.
+    """
+    if not json_shape.is_mapping(value):
+        raise AttributeError(f"'{type(value).__name__}' object has no attribute 'get'")
+    return value
+
+
+def content_parts(value: object) -> list[dict[str, object]]:
+    """Keep object parts in wire order, treating empty content as absent.
+
+    Args:
+        value: A message's content or a reasoning item's summary or content.
+
+    Returns:
+        The object parts.
+
+    Raises:
+        TypeError: A nonzero number or true cannot be iterated.
+    """
+    if json_shape.is_sequence(value):
+        return [part for part in value if json_shape.is_object(part)]
+    if value and isinstance(value, (int, float)):
+        raise TypeError(f"'{type(value).__name__}' object is not iterable")
+    return []
 
 
 class MediaInputError(ProviderError):
@@ -331,7 +383,7 @@ class TranscriptAttempt:
 
     def observe_serving(self, response: object) -> None:
         """Keep only serving facts safe to publish in the journal and token summary."""
-        if not isinstance(response, dict):
+        if not json_shape.is_object(response):
             return
         fields = {
             key: scrub_secret_values(value, self.request_headers)
@@ -759,7 +811,7 @@ class ProviderResponse:
         raw_usage = self.raw.get("usage") or {}
         details = raw_usage.get("input_tokens_details") or raw_usage.get("prompt_tokens_details")
         read_reported = raw_usage.get("cache_read_input_tokens") is not None or (
-            isinstance(details, dict) and details.get("cached_tokens") is not None
+            json_shape.is_object(details) and details.get("cached_tokens") is not None
         )
         write_reported = raw_usage.get("cache_creation_input_tokens") is not None
         return ProviderUsage(

@@ -13,12 +13,12 @@ from __future__ import annotations
 
 import dataclasses
 import json
-from typing import Any, Literal
+from typing import Literal
 from urllib import parse
 
 import httpx2
 
-from agent6 import json_input
+from agent6 import json_input, json_shape
 from agent6.mcp import challenge as challenge_header
 from agent6.providers import oauth_guard, oauth_protocol, provider_types, transport
 
@@ -82,12 +82,14 @@ def _strings(value: object, field: str, where: str) -> tuple[str, ...] | None:
     """
     if value is None:
         return None
-    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
-        raise provider_types.ProviderError(f"{where} carries an unusable {field}")
-    return tuple(value)
+    if json_shape.is_array(value):
+        strings = tuple(v for v in value if isinstance(v, str))
+        if len(strings) == len(value):
+            return strings
+    raise provider_types.ProviderError(f"{where} carries an unusable {field}")
 
 
-def _get_json(url: str, guard: oauth_guard.Guard, *, remote: bool) -> dict[str, Any] | None:
+def _get_json(url: str, guard: oauth_guard.Guard, *, remote: bool) -> dict[str, object] | None:
     """Return the JSON object a metadata address answers; None when it answers 4xx.
 
     Args:
@@ -124,12 +126,12 @@ def _get_json(url: str, guard: oauth_guard.Guard, *, remote: bool) -> dict[str, 
     if status >= 500:
         raise provider_types.ProviderError(f"{url} answered HTTP {status}")
     try:
-        data: Any = json_input.loads(resp.content)
+        data: object = json_input.loads(resp.content)
     except json_input.JSONLimitError as exc:
         raise provider_types.ProviderError(transport.json_failure(url, status, exc)) from exc
     except ValueError as exc:
         raise provider_types.ProviderError(f"{url} did not answer JSON") from exc
-    if not isinstance(data, dict):
+    if not json_shape.is_object(data):
         raise provider_types.ProviderError(f"{url} did not answer a JSON object")
     return data
 
@@ -185,7 +187,7 @@ def find_resource(
     )
 
 
-def _checked_resource(data: dict[str, Any], url: str, where: str) -> ProtectedResource:
+def _checked_resource(data: dict[str, object], url: str, where: str) -> ProtectedResource:
     """Return the server's metadata once its fields and its `resource` check out.
 
     Args:
@@ -203,7 +205,7 @@ def _checked_resource(data: dict[str, Any], url: str, where: str) -> ProtectedRe
     servers = data.get("authorization_servers")
     if not isinstance(resource, str) or not resource:
         raise provider_types.ProviderError(f"{where} names no resource")
-    if not isinstance(servers, list) or not servers or not isinstance(servers[0], str):
+    if not json_shape.is_array(servers) or not servers or not isinstance(servers[0], str):
         raise provider_types.ProviderError(f"{where} names no authorization_servers")
     same_origin = _origin(resource, "resource") == _origin(url, "url")
     parts = parse.urlsplit(resource)
@@ -289,7 +291,7 @@ def find_auth_server(issuer: str, guard: oauth_guard.Guard) -> AuthServer:
 
 
 def _checked_auth_server(
-    data: dict[str, Any], issuer: str, where: str, guard: oauth_guard.Guard
+    data: dict[str, object], issuer: str, where: str, guard: oauth_guard.Guard
 ) -> AuthServer:
     """Return a sign-in service's metadata once its issuer, PKCE and endpoints check out.
 
@@ -464,7 +466,7 @@ def _register_dynamically(server: AuthServer, guard: oauth_guard.Guard) -> Regis
             f" {oauth_protocol.printable(excerpt)}"
         )
     try:
-        data: Any = json_input.loads(resp.content)
+        data: object = json_input.loads(resp.content)
     except json_input.JSONLimitError as exc:
         raise provider_types.ProviderError(
             transport.json_failure(f"registration at {where}", resp.status_code, exc)
@@ -473,13 +475,13 @@ def _register_dynamically(server: AuthServer, guard: oauth_guard.Guard) -> Regis
         raise provider_types.ProviderError(
             f"{where} answered the registration with no JSON"
         ) from exc
-    if not isinstance(data, dict):
-        data = dict[str, Any]()
-    client_id, secret, named = (
-        data.get("client_id"),
-        data.get("client_secret") or "",
-        data.get("token_endpoint_auth_method"),
-    )
+    if not json_shape.is_object(data):
+        data = dict[str, object]()
+    client_id = data.get("client_id")
+    secret = data.get("client_secret")
+    if not secret:
+        secret = ""
+    named = data.get("token_endpoint_auth_method")
     if not isinstance(client_id, str) or not client_id or not isinstance(secret, str):
         raise provider_types.ProviderError(
             f"{where} answered the registration with no usable client"

@@ -23,7 +23,7 @@ from urllib import parse
 
 import httpx2
 
-from agent6 import json_input
+from agent6 import json_input, json_shape
 from agent6.providers import provider_types, transport
 
 TOKEN_TIMEOUT_S = 30.0
@@ -358,13 +358,16 @@ def grant_from_response(resp: httpx2.Response, *, operation: str, label: str) ->
         ProviderError: The body is not JSON or a field is unusable.
     """  # noqa: DOC501  # the ValueError is raised and caught in the same try
     try:
-        data: Any = json_input.loads(resp.content)
+        data: object = json_input.loads(resp.content)
     except ValueError as exc:
         raise provider_types.ProviderError(
             transport.json_failure(f"{label} token {operation}", resp.status_code, exc)
         ) from exc
-    access = data.get("access_token") if isinstance(data, dict) else None
-    if not isinstance(access, str) or not access:
+    if (
+        not json_shape.is_object(data)
+        or not isinstance(access := data.get("access_token"), str)
+        or not access
+    ):
         raise provider_types.ProviderError(
             f"{label} token {operation} response carried no access_token"
         )
@@ -398,7 +401,7 @@ def grant_from_response(resp: httpx2.Response, *, operation: str, label: str) ->
     expires_in: float | None = None
     if expires is not None:
         try:
-            expires_in = float(expires)
+            expires_in = float(expires) if isinstance(expires, (int, float, str)) else 0.0
             if isinstance(expires, bool) or not math.isfinite(expires_in) or expires_in <= 0:
                 raise ValueError
         except (TypeError, ValueError, OverflowError) as exc:
@@ -876,13 +879,14 @@ def poll_device_grant(
 def error_code_of(resp: httpx2.Response) -> str:
     """Return the error code a response body carries; "" when it has none."""
     try:
-        err = json_input.loads(resp.content).get("error")
-    except (ValueError, AttributeError):
+        data: object = json_input.loads(resp.content)
+    except ValueError:
         return ""
-    return str(err.get("code") if isinstance(err, dict) else err or "")
+    err = data.get("error") if json_shape.is_object(data) else None
+    return str(err.get("code") if json_shape.is_object(err) else err or "")
 
 
-def jwt_claims(token: str) -> dict[str, Any]:
+def jwt_claims(token: str) -> dict[str, object]:
     """Return a JWT's payload claims; `{}` on any malformation.
 
     No signature check: agent6 is the OAuth client, not a verifier, and the
@@ -899,9 +903,9 @@ def jwt_claims(token: str) -> dict[str, Any]:
         return {}
     payload = parts[1] + "=" * (-len(parts[1]) % 4)
     try:
-        decoded: Any = json_input.loads(
+        decoded: object = json_input.loads(
             base64.b64decode(payload.encode("ascii"), altchars=b"-_", validate=True)
         )
     except ValueError:
         return {}
-    return decoded if isinstance(decoded, dict) else {}
+    return decoded if json_shape.is_object(decoded) else {}

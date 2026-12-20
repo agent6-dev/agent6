@@ -16,9 +16,10 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 from urllib import parse
 
-from agent6 import budget
+from agent6 import budget, json_shape
 from agent6 import child_env as agent6_child_env
 from agent6.prompts import compaction, notices
+from agent6.providers import provider_types
 
 # Above this size Claude Code persists a tool result to disk and hands the model a 2 KB preview.
 CLAUDE_CODE_PERSIST_BYTES = 50_000
@@ -124,7 +125,7 @@ def _window_minutes(name: str) -> int:
     return 10_080 if name.startswith("seven_day") else 0
 
 
-def plan_usage_from_rate_limit(info: Mapping[str, Any]) -> budget.PlanUsage | None:
+def plan_usage_from_rate_limit(info: Mapping[str, object]) -> budget.PlanUsage | None:
     """Read the plan usage off one `rate_limit_event.rate_limit_info`.
 
     Args:
@@ -135,12 +136,10 @@ def plan_usage_from_rate_limit(info: Mapping[str, Any]) -> budget.PlanUsage | No
         wire), the backend's exhausted verdict and whether extra usage is enabled;
         None when the event names no window.
     """
-    raw = info.get("unifiedWindows")
-    if not isinstance(raw, Mapping):
-        return None
+    raw = provider_types.rate_windows(info.get("unifiedWindows"))
     windows: list[budget.PlanWindow] = []
     for name, window in raw.items():
-        if not isinstance(window, Mapping):
+        if not json_shape.is_mapping(window):
             continue
         used, resets_at = window.get("utilization"), window.get("resetsAt")
         if not isinstance(used, (int, float)) or not isinstance(resets_at, (int, float)):
@@ -159,12 +158,12 @@ def plan_usage_from_rate_limit(info: Mapping[str, Any]) -> budget.PlanUsage | No
     )
 
 
-def message_blocks(message: Mapping[str, Any]) -> list[dict[str, Any]]:
+def message_blocks(message: Mapping[str, object]) -> list[dict[str, Any]]:
     """Return a message's content as blocks, wrapping a string as one text block."""
     content = message.get("content")
     if isinstance(content, str):
         return [{"type": "text", "text": content}]
-    return [b for b in (content or ()) if isinstance(b, dict)]
+    return provider_types.content_parts(content)
 
 
 def message_texts(message: Mapping[str, Any]) -> list[str]:
@@ -188,7 +187,7 @@ def tool_use_ids(message: Mapping[str, Any]) -> tuple[str, ...]:
     )
 
 
-def result_text(content: Any) -> str:
+def result_text(content: object) -> str:
     """Return a tool result's content as text.
 
     Args:
@@ -202,9 +201,9 @@ def result_text(content: Any) -> str:
         return ""
     if isinstance(content, str):
         return content
-    if isinstance(content, list):
+    if json_shape.is_array(content):
         return "\n".join(
-            str(b.get("text", "")) for b in content if isinstance(b, dict) and "text" in b
+            str(b.get("text", "")) for b in content if json_shape.is_object(b) and "text" in b
         )
     return json.dumps(content, ensure_ascii=False)
 
@@ -333,11 +332,12 @@ def user_line(content: str | list[dict[str, Any]]) -> dict[str, Any]:
 
 def mcp_answer(request_id: str, rpc_id: Any, result: dict[str, Any]) -> dict[str, Any]:
     """Return an MCP answer with canonical attachments encoded as image or resource items."""
-    if isinstance(result.get("content"), list):
-        content: list[dict[str, Any]] = []
-        for block in result["content"]:
+    if json_shape.is_array(blocks := result.get("content")):
+        content: list[object] = []
+        for item in blocks:
+            block = provider_types.required_mapping(item)
             source = block.get("source")
-            if block.get("type") in ("image", "document") and isinstance(source, dict):
+            if block.get("type") in ("image", "document") and json_shape.is_object(source):
                 if block["type"] == "image":
                     content.append(
                         {"type": "image", "data": source["data"], "mimeType": source["media_type"]}

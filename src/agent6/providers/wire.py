@@ -14,10 +14,10 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator, Mapping
-from typing import Any, Literal, cast
+from typing import Literal
 from urllib import parse
 
-from agent6 import kinds
+from agent6 import json_shape, kinds
 from agent6.providers import provider_types
 
 Backend = Literal["anthropic", "openai", "chatgpt", "responses"]
@@ -68,7 +68,7 @@ def taking_leaf(
     return None
 
 
-def merge_extra_body(body: dict[str, Any], extra_body: Mapping[str, object]) -> None:
+def merge_extra_body(body: dict[str, object], extra_body: Mapping[str, object]) -> None:
     """Merge a provider's `extra_body` into a request key by key at every depth.
 
     A table merges into agent6's table, so an empty one changes nothing; any other value
@@ -79,13 +79,14 @@ def merge_extra_body(body: dict[str, Any], extra_body: Mapping[str, object]) -> 
         extra_body: The provider's extra request fields.
     """
     for key, value in extra_body.items():
-        if not isinstance(value, Mapping):
+        if not json_shape.is_mapping(value):
             body[key] = value
             continue
         current = body.get(key)
-        merged = dict(cast("dict[str, Any]", current)) if isinstance(current, dict) else {}
-        merge_extra_body(merged, cast("Mapping[str, object]", value))
-        if merged or isinstance(current, dict):
+        existing = current if json_shape.is_object(current) else None
+        merged = dict(existing) if existing is not None else {}
+        merge_extra_body(merged, value)
+        if merged or existing is not None:
             body[key] = merged
 
 
@@ -95,8 +96,8 @@ def _leaves(
     """Yield every leaf of a nested table with its path; an empty table holds none."""
     for key, value in table.items():
         path = (*prefix, key)
-        if isinstance(value, Mapping):
-            yield from _leaves(cast("Mapping[str, object]", value), path)
+        if json_shape.is_mapping(value):
+            yield from _leaves(value, path)
         else:
             yield path, value
 

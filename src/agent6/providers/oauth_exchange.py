@@ -7,18 +7,17 @@ from __future__ import annotations
 import math
 import time
 from collections.abc import Callable
-from typing import Any
 from urllib import parse
 
 import httpx2
 
-from agent6 import json_input
+from agent6 import json_input, json_shape
 from agent6.config import oauth_config
 from agent6.providers import oauth_protocol, provider_types, transport
 
 
 def _expiry_of(
-    data: dict[str, Any], exchange: oauth_config.OAuthExchangeConfig, *, now: float
+    data: dict[str, object], exchange: oauth_config.OAuthExchangeConfig, *, now: float
 ) -> float:
     """Return the exchanged token's expiry as Unix time.
 
@@ -118,13 +117,16 @@ def run_exchange(
             status_code=resp.status_code,
         )
     try:
-        data: Any = json_input.loads(resp.content)
+        data: object = json_input.loads(resp.content)
     except ValueError as exc:
         raise provider_types.ProviderError(
             transport.json_failure("credential exchange", resp.status_code, exc)
         ) from exc
-    token = data.get(exchange.access_token_field) if isinstance(data, dict) else None
-    if not isinstance(token, str) or not oauth_protocol.header_safe(token):
+    if (
+        not json_shape.is_object(data)
+        or not isinstance(token := data.get(exchange.access_token_field), str)
+        or not oauth_protocol.header_safe(token)
+    ):
         raise provider_types.ProviderError(
             f"credential exchange answered without a usable `{exchange.access_token_field}`"
         )

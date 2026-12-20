@@ -20,7 +20,7 @@ import json
 import re
 from typing import Any
 
-from agent6 import json_input
+from agent6 import json_input, json_shape
 
 _OPENER_RE = re.compile(r"(?m)^ {0,3}(?:`{3,}|~{3,})|<tool_call>|<function\s*=")
 _FENCE_OPEN_RE = re.compile(
@@ -43,7 +43,7 @@ _TRAILING_SCAFFOLD_RE = re.compile(r"(?:\s*(?:</tool_call>|</function>|</paramet
 type _Call = dict[str, Any]
 
 
-def lenient_json_object(raw: object) -> dict[str, Any] | None:
+def lenient_json_object(raw: object) -> dict[str, object] | None:
     """Re-parse a tool-call `arguments` string that strict JSON rejected.
 
     Accepts a raw control character inside a string value and trailing junk after
@@ -62,7 +62,7 @@ def lenient_json_object(raw: object) -> dict[str, Any] | None:
         parsed, _ = json_input.raw_decode(raw.strip(), strict=False)
     except json.JSONDecodeError:
         return None
-    return parsed if isinstance(parsed, dict) else None
+    return parsed if json_shape.is_object(parsed) else None
 
 
 def _tool_code_call_to_dict(
@@ -229,9 +229,11 @@ def _xml(
     args: dict[str, Any] = {}
     for pmatch in _PARAMETER_RE.finditer(body):
         key = pmatch.group(1).strip()
-        decl = props.get(key) or {}
-        decl_type = decl.get("type") if isinstance(decl, dict) else None
-        args[key] = _coerce_param_value(pmatch.group(2), decl_type)
+        decl = props.get(key)
+        decl_type = decl.get("type") if json_shape.is_object(decl) else None
+        args[key] = _coerce_param_value(
+            pmatch.group(2), decl_type if isinstance(decl_type, str) else None
+        )
     # The template's stray closers right after the block go with the call.
     trail = _TRAILING_SCAFFOLD_RE.match(text, end)
     if trail is not None:
@@ -256,10 +258,10 @@ def _extract_tool_call_obj(
     if not candidate:
         return None
     try:
-        obj = json_input.loads(candidate)
+        obj: object = json_input.loads(candidate)
     except (json.JSONDecodeError, TypeError):
         return None
-    if not isinstance(obj, dict):
+    if not json_shape.is_object(obj):
         return None
     name = obj.get("name")
     if not isinstance(name, str) or not name or (not allow_unknown and name not in tool_names):
@@ -270,7 +272,7 @@ def _extract_tool_call_obj(
             raw_args = obj[key]
             break
     else:
-        raw_args = dict[str, Any]()
+        raw_args = dict[str, object]()
     # A few templates double-encode the args as a JSON string.
     if isinstance(raw_args, str):
         try:
@@ -278,7 +280,7 @@ def _extract_tool_call_obj(
         except (json.JSONDecodeError, TypeError):
             repaired = lenient_json_object(raw_args)
             raw_args = repaired if repaired is not None else {"_raw_arguments": raw_args}
-    if not isinstance(raw_args, dict):
+    if not json_shape.is_object(raw_args):
         raw_args = {"_raw_arguments": json.dumps(raw_args)}
     return {"name": name, "input": raw_args}
 

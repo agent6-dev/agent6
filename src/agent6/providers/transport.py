@@ -23,7 +23,7 @@ from urllib import parse
 import httpx2
 
 from agent6 import budget as agent6_budget
-from agent6 import json_input, kinds, media
+from agent6 import json_input, json_shape, kinds, media
 from agent6.config import surface_config
 from agent6.providers import media_errors, provider_types, request_headers
 
@@ -142,7 +142,7 @@ def http_request(
         )
 
 
-def _has_assistant_output(data: dict[str, Any]) -> bool:
+def _has_assistant_output(data: dict[str, object]) -> bool:
     """Return whether a 2xx body carries a real assistant response, in either wire shape.
 
     A top-level `error` beside real output is incidental, not an envelope; a
@@ -156,12 +156,13 @@ def _has_assistant_output(data: dict[str, Any]) -> bool:
         list is non-empty.
     """
     choices = data.get("choices")
-    if isinstance(choices, list):
+    if json_shape.is_array(choices):
         for ch in choices:
-            msg = ch.get("message") if isinstance(ch, dict) else None
-            if isinstance(msg, dict) and (msg.get("content") or msg.get("tool_calls")):
+            msg = ch.get("message") if json_shape.is_object(ch) else None
+            if json_shape.is_object(msg) and (msg.get("content") or msg.get("tool_calls")):
                 return True
-    return isinstance(data.get("content"), list) and bool(data.get("content"))
+    content = data.get("content")
+    return json_shape.is_array(content) and bool(content)
 
 
 # The documented statuses behind string error codes, so an in-band error keeps its retry class.
@@ -206,7 +207,7 @@ def envelope_status(err: object) -> int | None:
     Returns:
         The status when it is a real 4xx or 5xx, else None (retryable).
     """
-    if not isinstance(err, dict):
+    if not json_shape.is_object(err):
         return None
     code = err.get("code")
     if isinstance(code, bool):
@@ -223,7 +224,7 @@ def envelope_status(err: object) -> int | None:
 
 def envelope_detail(err: object) -> str:
     """Return an error envelope as `code: message`, tolerating a bare string or an empty object."""
-    if isinstance(err, dict):
+    if json_shape.is_object(err):
         label = err.get("code") or err.get("type") or "error"
         param = f" (param: {err['param']})" if err.get("param") else ""
         return f"{label}: {err.get('message') or err}{param}"
@@ -246,10 +247,10 @@ def error_status(status: int, body: str) -> int:
     if status != 429:
         return status
     try:
-        data = json_input.loads(body)
+        data: object = json_input.loads(body)
     except ValueError:
         return status
-    named = envelope_status(data.get("error")) if isinstance(data, dict) else None
+    named = envelope_status(data.get("error")) if json_shape.is_object(data) else None
     return named if named is not None and 400 <= named < 500 else status
 
 
@@ -722,13 +723,13 @@ class ProviderCall:
             ProviderError: A non-JSON or malformed body, an error envelope or a tier mismatch.
         """
         try:
-            data: Any = json_input.loads(resp.content)
+            data: object = json_input.loads(resp.content)
         except (json.JSONDecodeError, ValueError) as exc:
             # A gateway glitch; without a status the error is retryable.
             what = json_failure(self.api_label, resp.status_code, exc)
             excerpt = error_excerpt(resp, resp.text, lambda text: self._safe_text(text, headers))
             raise provider_types.ProviderError(f"{what}: {excerpt}") from exc
-        if not isinstance(data, dict):
+        if not json_shape.is_object(data):
             raise provider_types.ProviderError(
                 f"{self.api_label} returned a non-object JSON body "
                 ""
@@ -760,7 +761,7 @@ class ProviderCall:
         except provider_types.ProviderError as exc:
             # A failed generation can carry a bill. Its output need not be parseable.
             usage = data.get("usage")
-            if isinstance(usage, dict) and usage:
+            if json_shape.is_object(usage) and usage:
                 try:
                     # The Messages parser requires a stop reason; the others ignore the key.
                     billed = self.parse({"usage": usage, "stop_reason": "error"})

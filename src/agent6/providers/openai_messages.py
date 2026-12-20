@@ -12,11 +12,12 @@ import json
 import pathlib
 from typing import Any
 
+from agent6 import json_shape
 from agent6.prompts import notices
 from agent6.providers import provider_types
 
 
-def tool_result_text(tr_content: Any) -> str:
+def tool_result_text(tr_content: object) -> str:
     """Return a tool_result's content as the one string the OpenAI wires carry.
 
     Args:
@@ -25,18 +26,18 @@ def tool_result_text(tr_content: Any) -> str:
     Returns:
         A block list's text blocks joined, else the list as JSON; anything else as text.
     """
-    if isinstance(tr_content, list):
+    if json_shape.is_array(tr_content):
         parts = [
             str(b.get("text", ""))
             for b in tr_content
-            if isinstance(b, dict) and b.get("type") == "text"
+            if json_shape.is_object(b) and b.get("type") == "text"
         ]
         return "".join(parts) if parts else json.dumps(tr_content)
     return str(tr_content)
 
 
 def tool_result_media(
-    block: dict[str, Any], path: str, *, responses: bool = False
+    block: dict[str, object], path: str, *, responses: bool = False
 ) -> list[dict[str, Any]]:
     """Encode a canonical tool attachment as labelled user-message parts.
 
@@ -49,14 +50,14 @@ def tool_result_media(
         Text labels and inline image or file parts, empty for a text-only result.
     """
     content = block.get("content")
-    if not isinstance(content, list):
+    if not json_shape.is_array(content):
         return []
     parts: list[dict[str, Any]] = []
     for item in content:
-        if not isinstance(item, dict) or item.get("type") not in ("image", "document"):
+        if not json_shape.is_object(item) or item.get("type") not in ("image", "document"):
             continue
         source = item.get("source")
-        if not isinstance(source, dict) or source.get("type") != "base64":
+        if not json_shape.is_object(source) or source.get("type") != "base64":
             continue
         label = f"{item['type']} from tool call {block.get('tool_use_id', '')}: {path}"
         parts.append(
@@ -80,7 +81,7 @@ def tool_result_media(
     return parts
 
 
-def user_images(content: list[Any], *, responses: bool = False) -> list[dict[str, Any]]:
+def user_images(content: list[object], *, responses: bool = False) -> list[dict[str, Any]]:
     """Encode a user message's own image blocks, which an operator sent with its text.
 
     Args:
@@ -93,8 +94,10 @@ def user_images(content: list[Any], *, responses: bool = False) -> list[dict[str
     """
     parts: list[dict[str, Any]] = []
     for block in content:
-        source = block.get("source") if isinstance(block, dict) else None
-        if not isinstance(source, dict) or block.get("type") != "image":
+        if not json_shape.is_object(block) or block.get("type") != "image":
+            continue
+        source = block.get("source")
+        if not json_shape.is_object(source):
             continue
         url = f"data:{source.get('media_type')};base64,{source.get('data')}"
         parts.append(
@@ -135,7 +138,7 @@ def anthropic_to_openai_messages(  # noqa: PLR0912
     for msg in anthropic_msgs:
         role = str(msg.get("role", "user"))
         content = msg.get("content", "")
-        if not isinstance(content, list):
+        if not json_shape.is_array(content):
             out.append({"role": role, "content": str(content)})
             continue
         text_chunks: list[str] = []
@@ -143,7 +146,7 @@ def anthropic_to_openai_messages(  # noqa: PLR0912
         tool_results: list[dict[str, Any]] = []
         attachments: list[dict[str, Any]] = []
         for block in content:
-            if not isinstance(block, dict):
+            if not json_shape.is_object(block):
                 continue
             btype = block.get("type")
             if btype == "text":
@@ -152,7 +155,7 @@ def anthropic_to_openai_messages(  # noqa: PLR0912
                 if not str(block.get("name") or "").strip():
                     dropped_tool_use_ids.add(str(block.get("id", "")))
                     continue
-                if isinstance(call_input := block.get("input"), dict):
+                if json_shape.is_object(call_input := block.get("input")):
                     paths[str(block.get("id", ""))] = str(call_input.get("path", ""))
                 tool_calls.append(
                     {

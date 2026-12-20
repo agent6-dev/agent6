@@ -21,7 +21,7 @@ from typing import Any
 
 import agent6
 from agent6 import budget as agent6_budget
-from agent6 import json_input
+from agent6 import json_input, json_shape
 from agent6.providers import claude_code_wire, provider_types, stream_lifecycle
 
 _MAX_LINE_BYTES = 8 * 1024 * 1024
@@ -274,7 +274,7 @@ def read_stdout(s: Session) -> None:
             s.lines.put({"type": "_agent6_error", "text": "claude wrote a line over 8 MiB"})
             continue
         try:
-            msg = json_input.loads(raw.decode("utf-8", errors="replace"))
+            msg: object = json_input.loads(raw.decode("utf-8", errors="replace"))
         except ValueError as exc:
             what = (
                 f"an unreadable JSON line: {exc}"
@@ -283,7 +283,7 @@ def read_stdout(s: Session) -> None:
             )
             s.lines.put({"type": "_agent6_error", "text": f"claude wrote {what}: {raw[:200]!r}"})
             continue
-        if not isinstance(msg, dict):
+        if not json_shape.is_object(msg):
             continue
         try:
             consumed = serve_inline(s, msg)
@@ -377,7 +377,7 @@ class Watch:
             raise provider_types.ProviderError(f"claude produced no output for {self.limit:.0f}s")
 
 
-def note_refusals(s: Session, line: Mapping[str, Any]) -> None:
+def note_refusals(s: Session, line: Mapping[str, object]) -> None:
     """Note the tool calls the CLI refused itself.
 
     A `user` echo carrying an `is_error` tool_result the CLI wrote means it refused
@@ -387,11 +387,12 @@ def note_refusals(s: Session, line: Mapping[str, Any]) -> None:
         s: The session; each refusal's reason lands in its `refused` map.
         line: A `user` line the CLI echoed.
     """
-    content = (line.get("message") or {}).get("content")
-    if not isinstance(content, list):
+    message = provider_types.required_mapping(line.get("message") or {})
+    content = message.get("content")
+    if not json_shape.is_array(content):
         return
     for block in content:
-        if not isinstance(block, Mapping) or block.get("type") != "tool_result":
+        if not json_shape.is_mapping(block) or block.get("type") != "tool_result":
             continue
         if block.get("is_error"):
             s.refused[str(block.get("tool_use_id", ""))] = echo_reason(block.get("content"))
@@ -399,8 +400,8 @@ def note_refusals(s: Session, line: Mapping[str, Any]) -> None:
 
 def echo_reason(content: object) -> str:
     """Return the first line of an echoed tool_result, its `<tool_use_error>` tag off."""
-    if isinstance(content, list):
-        text = "\n".join(str(b.get("text", "")) for b in content if isinstance(b, Mapping))
+    if json_shape.is_array(content):
+        text = "\n".join(str(b.get("text", "")) for b in content if json_shape.is_mapping(b))
     else:
         text = str(content or "")
     text = text.strip().removeprefix("<tool_use_error>").removesuffix("</tool_use_error>").strip()

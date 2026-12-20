@@ -40,7 +40,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from agent6 import budget as agent6_budget
-from agent6 import json_input, kinds, portable
+from agent6 import json_input, json_shape, kinds, portable
 from agent6.providers import (
     claude_code_protocol,
     claude_code_session,
@@ -118,7 +118,7 @@ def login_status(binary: str, *, timeout_s: float = 20.0) -> str | None:
     except OSError as exc:
         return f"`{binary} auth status --json` failed: {exc}"
     try:
-        data = json_input.loads(proc.stdout.decode(errors="replace"))
+        data: object = json_input.loads(proc.stdout.decode(errors="replace"))
     except ValueError as exc:
         tail = proc.stderr.decode(errors="replace").strip()[-400:]
         what, why = (
@@ -127,7 +127,7 @@ def login_status(binary: str, *, timeout_s: float = 20.0) -> str | None:
             else ("no JSON", tail or "no output")
         )
         return f"`{binary} auth status --json` returned {what} (exit {proc.returncode}): {why}"
-    if isinstance(data, dict) and data.get("loggedIn") is True:
+    if json_shape.is_object(data) and data.get("loggedIn") is True:
         return None
     return (
         f"Claude Code is not signed in for uid {os.getuid()} (HOME={os.environ.get('HOME', '')}):"
@@ -136,11 +136,13 @@ def login_status(binary: str, *, timeout_s: float = 20.0) -> str | None:
     )
 
 
-def _int(value: Any) -> int:
+def _int(value: object) -> int:
     """Return a usage value as an int; 0 when absent or not one."""
+    if not isinstance(value, (int, float, str)):
+        return 0
     try:
-        return int(value or 0)
-    except (TypeError, ValueError):
+        return int(value)
+    except ValueError:
         return 0
 
 

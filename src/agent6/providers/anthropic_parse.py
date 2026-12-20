@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
+from agent6 import json_shape
 from agent6.providers import provider_types
 
 
-def non_negative_integer(value: Any, field_name: str) -> int:
+def non_negative_integer(value: object, field_name: str) -> int:
     """Return a response value as a non-negative integer.
 
     Args:
@@ -22,7 +23,7 @@ def non_negative_integer(value: Any, field_name: str) -> int:
         ProviderError: The value is not one.
     """  # noqa: DOC501  # the TypeError is raised and caught in the same try
     try:
-        if isinstance(value, bool):
+        if isinstance(value, bool) or not isinstance(value, (int, float, str)):
             raise TypeError
         count = int(value)
     except (TypeError, ValueError, OverflowError) as exc:
@@ -36,7 +37,7 @@ def non_negative_integer(value: Any, field_name: str) -> int:
     return count
 
 
-def usage_count(usage: Mapping[str, Any], key: str) -> int:
+def usage_count(usage: Mapping[str, object], key: str) -> int:
     """Return one usage count; 0 when absent."""
     value = usage.get(key)
     if value is None:
@@ -44,7 +45,7 @@ def usage_count(usage: Mapping[str, Any], key: str) -> int:
     return non_negative_integer(value, f"usage.{key}")
 
 
-def usage_mapping(value: Any) -> Mapping[str, Any]:
+def usage_mapping(value: object) -> Mapping[str, object]:
     """Return a `usage` object, empty when absent.
 
     Args:
@@ -58,12 +59,12 @@ def usage_mapping(value: Any) -> Mapping[str, Any]:
     """
     if value is None:
         return {}
-    if not isinstance(value, Mapping):
+    if not json_shape.is_mapping(value):
         raise provider_types.ProviderError("Anthropic response usage was not an object")
     return value
 
 
-def response_string(value: Any, field_name: str, *, empty: bool = True) -> str:
+def response_string(value: object, field_name: str, *, empty: bool = True) -> str:
     """Return a response field as a string.
 
     Args:
@@ -83,7 +84,7 @@ def response_string(value: Any, field_name: str, *, empty: bool = True) -> str:
     return value
 
 
-def _objects(value: Any, field: str) -> list[dict[str, Any]]:
+def _objects(value: object, field: str) -> list[dict[str, object]]:
     """Read an optional list of objects from a reply.
 
     Args:
@@ -98,12 +99,14 @@ def _objects(value: Any, field: str) -> list[dict[str, Any]]:
     """
     if value is None:
         return []
-    if not isinstance(value, list) or not all(isinstance(item, dict) for item in value):
-        raise provider_types.ProviderError(f"Anthropic response {field} was not a list of objects")
-    return value
+    if json_shape.is_array(value):
+        objects = [item for item in value if json_shape.is_object(item)]
+        if len(objects) == len(value):
+            return objects
+    raise provider_types.ProviderError(f"Anthropic response {field} was not a list of objects")
 
 
-def billed_usage(value: Any) -> Mapping[str, Any]:
+def billed_usage(value: object) -> Mapping[str, object]:
     """Read the billed input and output counts.
 
     Args:
@@ -129,7 +132,7 @@ def billed_usage(value: Any) -> Mapping[str, Any]:
     }
 
 
-def web_searches(content: list[Any]) -> tuple[provider_types.WebSearch, ...]:
+def web_searches(content: Sequence[object]) -> tuple[provider_types.WebSearch, ...]:
     """Pair each hosted search call in a reply with its result block.
 
     Args:
@@ -139,34 +142,35 @@ def web_searches(content: list[Any]) -> tuple[provider_types.WebSearch, ...]:
         One record per `server_tool_use` block named `web_search`, in order; a result list
         reads `completed`, an error object reads as its `error_code`.
     """
-    blocks = [block for block in content if isinstance(block, dict)]
+    blocks = [block for block in content if json_shape.is_object(block)]
     results = {
-        block["tool_use_id"]: block.get("content")
+        tool_id: block.get("content")
         for block in blocks
         if block.get("type") == "web_search_tool_result"
-        and isinstance(block.get("tool_use_id"), str)
+        and isinstance(tool_id := block.get("tool_use_id"), str)
     }
     found: list[provider_types.WebSearch] = []
     for block in blocks:
         if block.get("type") != "server_tool_use" or block.get("name") != "web_search":
             continue
         call_input = block.get("input")
-        query = call_input.get("query") if isinstance(call_input, dict) else None
-        result = results.get(block["id"]) if isinstance(block.get("id"), str) else None
+        query = call_input.get("query") if json_shape.is_object(call_input) else None
+        call_id = block.get("id")
+        result = results.get(call_id) if isinstance(call_id, str) else None
         status = ""
         urls: tuple[str, ...] = ()
-        if isinstance(result, list):
+        if json_shape.is_array(result):
             status = "completed"
             urls = tuple(
-                item["url"]
+                url
                 for item in result
-                if isinstance(item, dict) and isinstance(item.get("url"), str)
+                if json_shape.is_object(item) and isinstance(url := item.get("url"), str)
             )
-        elif isinstance(result, dict):
+        elif json_shape.is_object(result):
             status = str(result.get("error_code") or "error")
         found.append(
             provider_types.WebSearch(
-                id=str(block.get("id") or ""),
+                id=str(call_id or ""),
                 query=query if isinstance(query, str) else "",
                 status=status,
                 urls=urls,
@@ -175,7 +179,7 @@ def web_searches(content: list[Any]) -> tuple[provider_types.WebSearch, ...]:
     return tuple(found)
 
 
-def billed_searches(usage: Any, content: list[Any]) -> int:
+def billed_searches(usage: object, content: Sequence[object]) -> int:
     """Return the hosted searches the provider bills for a reply.
 
     Args:
@@ -210,7 +214,7 @@ def require_metered_usage(usage: object, *, source: str) -> None:
         UnreportedUsageError: No positive input usage (retryable: a usage-less reply is a
             gateway integrity failure, not a request defect).
     """
-    if isinstance(usage, Mapping):
+    if json_shape.is_mapping(usage):
         usage = billed_usage(usage)
         total_input = (
             usage_count(usage, "input_tokens")
@@ -225,7 +229,7 @@ def require_metered_usage(usage: object, *, source: str) -> None:
     )
 
 
-def parse_response(data: dict[str, Any]) -> provider_types.ProviderResponse:
+def parse_response(data: dict[str, object]) -> provider_types.ProviderResponse:
     """Parse one Messages body.
 
     Args:
@@ -237,8 +241,8 @@ def parse_response(data: dict[str, Any]) -> provider_types.ProviderResponse:
     Raises:
         ProviderError: The body is malformed (retryable).
     """
-    content = data.get("content") or []
-    if not isinstance(content, list):
+    content = data.get("content") or list[object]()
+    if not json_shape.is_array(content):
         raise provider_types.ProviderError(
             f"Anthropic response `content` was {type(content).__name__}, not a"
             " list (malformed 2xx from upstream gateway)"
@@ -248,7 +252,7 @@ def parse_response(data: dict[str, Any]) -> provider_types.ProviderResponse:
     tool_use_ids: set[str] = set()
     summary_block: dict[str, Any] | None = None
     for block in content:
-        if not isinstance(block, dict):
+        if not json_shape.is_object(block):
             raise provider_types.ProviderError(
                 "Anthropic response content block was not an object"
                 " (malformed 2xx from upstream gateway)"
@@ -258,7 +262,7 @@ def parse_response(data: dict[str, Any]) -> provider_types.ProviderResponse:
             text_parts.append(response_string(block.get("text", ""), "content text"))
         elif block_type == "tool_use":
             tool_input = block.get("input", {})
-            if not isinstance(tool_input, dict):
+            if not json_shape.is_object(tool_input):
                 raise provider_types.ProviderError(
                     "Anthropic response content tool_use.input was not an object"
                 )
@@ -291,7 +295,7 @@ def parse_response(data: dict[str, Any]) -> provider_types.ProviderResponse:
     usage = billed_usage(data.get("usage"))
     transformations = _objects(data.get("input_transformations"), "input_transformations")
     management = data.get("context_management")
-    if management is not None and not isinstance(management, dict):
+    if management is not None and not json_shape.is_object(management):
         raise provider_types.ProviderError(
             "Anthropic response context_management was not an object"
         )
