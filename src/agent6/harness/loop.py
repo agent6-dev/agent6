@@ -745,7 +745,15 @@ class Harness:
                     strict = True
                 case _:
                     pass
-        if not self.compactor.clear_context(context, strict=strict, starting_task=starting_task):
+        current = state.focus.surfaced_task_id
+        request = (
+            dag_focus.clear_request(self.curator.nodes(), current)
+            if self.curator and current
+            else None
+        )
+        if not self.compactor.clear_context(
+            context, strict=strict, starting_task=starting_task, request=request
+        ):
             return False
         state.cold_start = None
         loop_steer.after_clear(self, context.conversation, state)

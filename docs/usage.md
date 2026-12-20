@@ -785,7 +785,9 @@ The pending label clears when the worker consumes the last steer.
 `/clear` takes no argument and applies before the next worker call, after the current turn's tools finish.
 It takes precedence over a pending `/compact`.
 
-- The system prompt, tools and original task stay.
+- The system prompt, tools and current request stay.
+  A queued task or standing goal keeps your full request, even while the model works on a step under it.
+  Otherwise the request is the run's first message.
 - The restart repeats pins, rulings, verification and the metric, with operator messages under `compaction.keep_operator_messages` and `compaction.keep_recent_chars`.
 - The worker keeps its unread tool exchange, steers, answers and pending questions.
 - `/clear` leaves the task graph, files, children, memory and journal in place.

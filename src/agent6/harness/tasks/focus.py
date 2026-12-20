@@ -134,6 +134,30 @@ def clear_at_start(
     )
 
 
+def _operator_request(node: models.TaskNode) -> str:
+    """Return the full wording, stored separately only if the title differs."""
+    return node.rationale.strip() or node.title.strip()
+
+
+def clear_request(nodes: dict[str, models.TaskNode], current_id: str) -> str | None:
+    """Return the request to repeat outside the focus banner.
+
+    Args:
+        nodes: The task graph at the clear.
+        current_id: The worker's focus.
+
+    Returns:
+        None for the opening job, empty when the banner itself states the request,
+        otherwise the nearest operator ancestor's wording.
+    """
+    node = nodes.get(current_id)
+    while node and node.parent_id:
+        if node.standing or models.queued_by_operator(node):
+            return "" if node.id == current_id else _operator_request(node)
+        node = nodes.get(node.parent_id)
+    return None
+
+
 def current_task_banner(task_id: str, node: models.TaskNode, *, decompose: bool = False) -> str:
     """Return the focus directive naming the current task and its acceptance.
 
@@ -148,8 +172,7 @@ def current_task_banner(task_id: str, node: models.TaskNode, *, decompose: bool 
     title = node.title.strip() or "(untitled)"
     lines = [f"[harness focus] Current task ({task_id}): {title}"]
     if models.queued_by_operator(node):
-        # The operator's whole text is the spec; the title is only its first line.
-        if (queued := node.rationale.strip()) and queued != title:
+        if (queued := _operator_request(node)) != title:
             lines.append(queued)
         lines.append(
             "The operator queued this task while the run was going. Their wording is the"

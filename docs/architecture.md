@@ -363,10 +363,11 @@ The graph is a side store: it never picks the next tool.
 - On a resume, `harness/compaction/cold_start.py` compares the last worker request's route and time with the current route and its idle limit.
 - `retention.select` applies the operator, turn and character caps to local restarts.
 - Both strategies handle `/clear` locally before the next worker call, ahead of cold-start and summary checks.
+  The clear keeps the [current request](usage.md#compaction) outside the quote caps and no optional turns.
+  With nothing to drop, a manual clear records `compact.refused`.
 - For [task-start clears](usage.md#compaction), `harness/tasks/focus.py` counts the first call on a task and its ancestors once per execution.
   The first call seeds the set of started tasks from task statuses without saving it in the checkpoint.
-  The clear keeps the task outside the quote caps and no optional turns.
-  It records `compact.cleared` or, with nothing to drop, `compact.refused`.
+- A successful clear records `compact.cleared`.
 - The task graph survives a restart: the current task re-surfaces.
 - `/pin <text>` survives every restart word for word, under a 4000-character total cap.
 - A custom strategy is an object with `compact(self, context: strategy.Context) -> bool`, passed as `Harness(compactor=...)`.

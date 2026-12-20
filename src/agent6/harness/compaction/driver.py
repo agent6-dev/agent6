@@ -91,13 +91,15 @@ class _Scheduled:
             ),
         )
 
-    def clear_context(self, context: strategy.Context, *, strict: bool, starting_task: str) -> bool:
+    def clear_context(
+        self, context: strategy.Context, *, strict: bool, starting_task: str, request: str | None
+    ) -> bool:
         """Return whether a no-summary restart replaced any history."""
         if not starting_task and _take_focus(context) is not None:
             context.emit(journal.CompactRefused(reason="/clear superseded /compact"))
         messages = context.conversation.messages
         opening = None
-        if self.endpoint:
+        if self.endpoint and request is None:
             # A route change can leave a local summary where the opening task normally sits.
             if (
                 messages
@@ -108,6 +110,7 @@ class _Scheduled:
                 messages = messages[1:]
             else:
                 opening = history.UserMessage((context.task,))
+        # Reserve the opening as a task, never as a quote of a finished job.
         replay = retention.select(
             messages,
             dataclasses.replace(context.settings, keep_recent_turns=0),
@@ -147,7 +150,7 @@ class _Scheduled:
             context.log("WARNING: /clear dropped thinking signed for the earlier history")
             context.emit(journal.CompactThinkingDropped(messages=1, chars=removed))
         # The task survives even when the operator quote allowance is zero.
-        task = "" if self.endpoint else context.task.text
+        task = request if request is not None else "" if opening else context.task.text
         self._truncate(context, replay, task, opening)
         context.emit(
             journal.CompactCleared(
