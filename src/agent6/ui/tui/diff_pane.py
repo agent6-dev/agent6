@@ -261,7 +261,13 @@ class DiffPane(forms.ScrollPane):
                 dt.append(self._commit_patch(commit.sha))
                 return dt
         if sel is not None:
-            return _task_diff([d for d in s.recent_diffs if d.task_id == sel])
+            diffs = [d for d in s.recent_diffs if d.task_id == sel]
+            if not diffs:
+                return text.Text("(no commits during the selected task yet)", style="dim")
+            n = len(diffs)
+            dt.append(f"selected task · {n} commit{'s' if n != 1 else ''}\n", style="bold")
+            _append_preview(dt, diffs[-1], empty="")
+            return dt
         # A running or failed verify outranks the diff, so a failure never hides behind a stale one.
         if verify is not None and verify.outcome is None and verify.exit_code is None:
             dt.append("verify running: ", style="bold")
@@ -281,10 +287,8 @@ class DiffPane(forms.ScrollPane):
             dt.append(out[:2000] or "(no output)")
             if len(out) > 2000:
                 dt.append("\n… (truncated)", style="dim")
-        elif s.recent_diffs and s.recent_diffs[-1].error:
-            dt.append(terminal.scrub_terminal_controls(s.recent_diffs[-1].error))
         elif s.recent_diffs:
-            append_colored_diff(dt, s.recent_diffs[-1].patch or "(no diff)", cap=2000)
+            _append_preview(dt, s.recent_diffs[-1], empty="(no diff)")
         elif verify is not None:
             dt.append(f"verify passed ({verify.duration_s:.1f}s)", style="bold green")
         else:
@@ -292,18 +296,11 @@ class DiffPane(forms.ScrollPane):
         return dt
 
 
-def _task_diff(diffs: list[state_types.DiffView]) -> text.Text:
-    if not diffs:
-        return text.Text("(no commits during the selected task yet)", style="dim")
-    n = len(diffs)
-    dt = text.Text()
-    dt.append(f"selected task · {n} commit{'s' if n != 1 else ''}\n", style="bold")
-    latest = diffs[-1]
+def _append_preview(dt: text.Text, latest: state_types.DiffView, *, empty: str) -> None:
     if latest.error:
         dt.append(terminal.scrub_terminal_controls(latest.error))
     else:
-        append_colored_diff(dt, latest.patch, cap=2000)
-    return dt
+        append_colored_diff(dt, latest.patch or empty, cap=2000)
 
 
 def append_colored_diff(dt: text.Text, patch: str, *, cap: int = 0) -> None:
