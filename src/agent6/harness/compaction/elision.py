@@ -21,8 +21,7 @@ ELISION_PREFIX = "<elided by context compaction"
 ELISION_PLACEHOLDER = (
     "<elided by context compaction: this tool_result has been replaced "
     "with this short marker to keep the loop's cumulative input bounded. "
-    "If you still need it, re-read only the part you need with a targeted "
-    "read_file start_line/limit; do not re-issue the identical call.>"
+    "Do not re-issue the identical call.>"
 )
 
 

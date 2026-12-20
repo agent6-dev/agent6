@@ -132,7 +132,7 @@ class VerifyVerdict:
         """Return the one sentence the worker reads at a resume or a context restart.
 
         Returns:
-            The last full verification's command, verdict and tree, and whether the tree
+            The last verification's command, verdict and tree, and whether the tree
             changed since; or that no verdict covers the tree as it stands.
         """
         command = f"`{' '.join(self.command)}`" if self.command else "the verify command"
@@ -141,12 +141,12 @@ class VerifyVerdict:
             if not self.verify_tree:
                 return "No verification verdict covers the tree as it stands."
             return (
-                f"The last full verification ran {command} on {tree}; the tree as it stands"
-                " is not that tree, so no verdict covers it."
+                f"The last verification ran {command} on {tree}; no verdict covers the tree"
+                " as it stands."
             )
         verdict = "passed" if self.last_ok else "failed"
         since = "has changed since" if self.edited_since else "is unchanged since"
-        return f"Last full verification: {command} {verdict} on {tree}; the tree {since}."
+        return f"Last verification: {command} {verdict} on {tree}; the tree {since}."
 
     @property
     def green_and_untouched(self) -> bool:

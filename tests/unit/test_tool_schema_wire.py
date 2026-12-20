@@ -19,6 +19,8 @@ import pathlib
 from typing import Any
 
 from agent6.config import model as config_model
+from agent6.graph import order
+from agent6.tools import fs_tools
 from agent6.tools import schema as tools_schema
 
 _GOLDEN = pathlib.Path(__file__).parent / "data" / "golden_tool_schemas.json"
@@ -119,9 +121,22 @@ def test_run_command_does_not_claim_full_isolation_gives_the_run_its_own_network
     assert "run's own" not in tools_schema.RunCommandInput.TOOL_DESCRIPTION
 
 
+def test_read_file_names_the_text_cutoff_before_line_selection() -> None:
+    assert (
+        f"first {fs_tools.MAX_READ_CHARS:,} characters are read, and `truncated: true`"
+        in tools_schema.ReadFileInput.TOOL_DESCRIPTION
+    )
+
+
+def test_add_task_names_every_status_that_settles_a_dependency() -> None:
+    description = tools_schema.DagAddTaskInput.TOOL_DESCRIPTION
+    statuses = description.split("settled first (")[-1].split(")")[0]
+    assert set(statuses.replace(" or ", ", ").split(", ")) == order.DONE_STATUSES
+
+
 def test_metric_description_includes_checkpoint_edits() -> None:
     assert tools_schema.RunMetricInput.TOOL_DESCRIPTION.endswith(
-        "The harness also runs it after each committed edit."
+        "The harness also runs it after an editing turn that did not call it."
     )
 
 

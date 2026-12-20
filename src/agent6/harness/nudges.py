@@ -28,8 +28,8 @@ TOOL_ERROR_ESCALATE_AFTER = 5
 TOOL_ERROR_STOP_AFTER = 8
 
 TOOL_ERROR_NUDGE = (
-    "[harness tool-error] The same call has failed three times with the same"
-    " error; the error comes from the call's shape, not from the code."
+    "[harness tool-error] The last three tool calls failed with the same error;"
+    " the run ends at the eighth in a row."
 )
 TOOL_ERROR_ESCALATION = (
     "[harness tool-error] The identical error persists; the run ends at the eighth."
@@ -287,8 +287,9 @@ PLAN_ON_DISK_HEADER = (
 # A later prose finish stays honored as the implicit-finish path.
 SILENT_NO_WORK_PATIENCE = 2
 SILENT_NO_WORK_NUDGE = (
-    "[harness] Prose with no tool call on an untouched tree is not a finish"
-    " here; the tools do the work, and finish_session ends the run (its"
+    "[harness] The last turn had no tool call. In the first three turns of a run"
+    " with no edit and no passing verify, such a turn is returned, twice at most;"
+    " the tools do the work, and finish_session ends the run (its"
     " summary carries a blocker)."
 )
 

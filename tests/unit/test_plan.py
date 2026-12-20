@@ -21,6 +21,7 @@ from agent6.harness.prompt import blocks as prompt_blocks
 from agent6.harness.tasks import focus as dag_focus
 from agent6.providers import provider_types
 from agent6.tools import dispatch, mcp_client, results, schema, tool_errors
+from agent6.ui.cli import parser
 
 _VALID_TOML = """
 [agent6]
@@ -142,6 +143,20 @@ def test_build_system_prompt_plan_mode_mentions_plan(tmp_path: pathlib.Path) -> 
     )
     text = prompt_blocks.build_system_prompt(config=cfg, repo=repo, mode="plan", skills=None)
     assert "PLAN mode" in text or "plan mode" in text.lower()
+    command = "run --from"
+    assert parser.build_parser().parse_args([*command.split(), "plan-id"]).seed_from == "plan-id"
+    assert f"`agent6 {command} <run-id>` gives that file to the new run as its task" in " ".join(
+        text.split()
+    )
+
+
+def test_plan_field_names_the_section_filled_before_execution() -> None:
+    field = schema.FinishPlanningInput.model_fields["plan_markdown"]
+    description = field.description or ""
+    assert "fills `## Original task` with the operator's words" in description
+    command = "run --from"
+    assert f"`agent6 {command}` as its task" in description
+    assert parser.build_parser().parse_args([*command.split(), "plan-id"]).seed_from == "plan-id"
 
 
 def test_system_prompt_file_override_replaces_run_base_keeps_blocks(tmp_path: pathlib.Path) -> None:
@@ -298,10 +313,16 @@ def _run_prompt(
 def test_the_run_prompt_states_no_route_off_the_box_under_the_session_network(
     tmp_path: pathlib.Path,
 ) -> None:
-    """A run whose commands join the session network is told a download or an install fails."""
+    """A run on the session network can still install a local package."""
     text = _run_prompt(tmp_path, config_model.Config(), "full")
-    assert "- Commands run with no route off this machine" in text
+    assert "- Commands run with no route off this machine." in text
     assert "__NETWORK_RULE__" not in text
+
+
+def test_the_repository_and_recent_commits_are_a_snapshot(tmp_path: pathlib.Path) -> None:
+    text = _run_prompt(tmp_path, config_model.Config(), "full")
+    assert "Repository at run start: branch=" in text
+    assert "Recent commits at run start:" in text
 
 
 def test_the_run_prompt_has_no_network_rule_when_the_run_has_no_commands(
@@ -338,6 +359,15 @@ def test_the_run_prompt_has_no_network_rule_under_the_host_network(
     assert "__NETWORK_RULE__" not in text
 
 
+def test_metric_help_does_not_make_sampling_depend_on_commits(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit):
+        parser.build_parser().parse_args(["run", "--help"])
+    help_text = " ".join(capsys.readouterr().out.split())
+    assert "--metric SPEC Score this run after an editing turn that did not call it:" in help_text
+
+
 def test_build_system_prompt_describes_auto_metric_feedback(tmp_path: pathlib.Path) -> None:
     p = tmp_path / "agent6.toml"
     # `run_commands = "deny"` withholds every command tool, the metric included,
@@ -368,6 +398,7 @@ def test_build_system_prompt_describes_auto_metric_feedback(tmp_path: pathlib.Pa
     assert "three times" in text and "quarter" in text and "plateau" in text
     assert "target: 8" in text
     assert "[harness metric]" in text
+    assert "After an editing turn that did not call it, the harness runs it and reports" in text
     # Run-mode only: plan/ask do not expose `run_metric_command`, and the
     # auto-metric-after-verify behaviour the block describes is the run loop's.
     for mode in ("plan", "ask"):

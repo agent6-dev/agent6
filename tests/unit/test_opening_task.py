@@ -122,7 +122,7 @@ def test_queued_work_waits_even_without_model_subtasks(
     assert run.play(*(_read(i) for i in range(4)), queue_at=queue_at) == "max_turns"
     assert not run.events("task.surfaced")
     assert all(_QUEUED not in call for call in run.calls)
-    assert "queued tasks=1" in run.calls[queue_at]
+    assert "operator-queued tasks=1" in run.calls[queue_at]
     assert run.graph.cursor() == "0001"
     assert run.graph.get("0001").status == "in_progress"
     assert run.graph.get("0002").status == "pending"
@@ -138,7 +138,7 @@ def test_passing_the_last_model_subtask_does_not_release_the_queue(tmp_path: pat
     )
     run.play(add, _read(2), _read(3), _read(4), _pass("0002"), _finish(6), _read(7), queue_at=2)
     assert "Current task (0002)" in run.calls[1]
-    assert "queued tasks=1" in run.calls[2]
+    assert "operator-queued tasks=1" in run.calls[2]
     assert run.graph.get("0002").status == "passed"
     assert _QUEUED not in run.calls[5]
     assert "Current task (0003)" in run.calls[6]

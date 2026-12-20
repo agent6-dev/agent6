@@ -54,7 +54,7 @@ def _build(mode: kinds.LoopMode, index: str, tmp_path: pathlib.Path) -> str:
 def test_run_mode_always_carries_the_memory_header(tmp_path: pathlib.Path) -> None:
     out = _build("run", "", tmp_path)
     assert "<memory>" in out
-    assert "(none recorded yet)" in out
+    assert "(empty index)" in out
     memory = out.split("<memory>")[1].split("</memory>")[0]
     assert "edit tools" in memory
     assert "deleted" in memory

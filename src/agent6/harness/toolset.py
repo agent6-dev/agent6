@@ -149,7 +149,8 @@ def parallel_description(cfg: config_model.Config) -> str:
         + " Roles: "
         + "; ".join(roles)
         + f". Configured providers: {providers}. Each child is an ordinary run, a worker with"
-        " this run's tools, guards and limits, that may edit its clone; the children share this"
+        " this run's guards and limits, and its tools except those that start, steer and merge"
+        " children, that may edit its clone; the children share this"
         f" run's remaining budget, at most {cfg.harness.parallel.max_children} run at once"
         " (`harness.parallel.max_children`), and `read_session` reads a child's journal entries."
     )

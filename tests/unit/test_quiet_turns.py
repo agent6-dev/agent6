@@ -41,6 +41,8 @@ def test_an_early_prose_stall_is_steered_back_a_bounded_number_of_times() -> Non
     assert [a is not None for a in answers] == [True, True, False]
     first = answers[0]
     assert first is not None and first.text == nudges.SILENT_NO_WORK_NUDGE
+    assert quiet_turns.SILENT_NO_WORK_UNTIL == 3 and "first three turns" in first.text
+    assert nudges.SILENT_NO_WORK_PATIENCE == 2 and "twice at most" in first.text
     assert first.event == journal.NudgeSilentNoWork(turn=2, nudges_used=1)
     assert first.log == "  silent finish rejected: no work yet (nudge #1) at turn 2"
     late = turn_context(turn=quiet_turns.SILENT_NO_WORK_UNTIL + 1)
@@ -68,9 +70,7 @@ def test_prose_question_notice_and_tool_describe_what_waits() -> None:
         "[harness] The run does not stop for a question in prose; ask_user asks the operator, "
         "and finish_session ends the run."
     )
-    assert schema.AskUserInput.TOOL_DESCRIPTION.startswith(
-        "Ask the operator; the run does not stop for a question written as plain text. "
-    )
+    assert schema.AskUserInput.TOOL_DESCRIPTION.startswith("Ask the operator. `questions`")
 
 
 def test_an_empty_turn_is_nudged_up_to_the_cap_with_the_starved_wording() -> None:

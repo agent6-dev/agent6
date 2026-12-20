@@ -55,9 +55,9 @@ READONLY_COMMAND_RULE = (
 )
 
 # Fills __AUTO_COMMIT_RULE__ by `[git].control` and gate presence; a wrong rule misdirects.
-AUTO_COMMIT_RULE = """- The harness commits each editing turn automatically: a verified step
-  when a verify passed with no edit after it, a checkpoint otherwise.
-  Manual git commit is optional.
+AUTO_COMMIT_RULE = """- The harness commits each editing turn to the run's own ref; HEAD and
+  the index do not move. The commit is a verified step when a verify
+  passed with no edit after it, a checkpoint otherwise.
 """
 
 NO_AUTO_COMMIT_RULE = """- Nothing commits automatically in this run (`[git].commit_per_turn` is
@@ -88,8 +88,7 @@ CONTAINER_RULE = """- run_command runs inside a container, where the workspace i
 """
 
 # Fills __NETWORK_RULE__ only where jailed commands join a network with no route out.
-NETWORK_RULE = """- Commands run with no route off this machine: a download or a package
-  install fails.
+NETWORK_RULE = """- Commands run with no route off this machine.
 """
 
 # Fills __NETWORK_RULE__ under `sandbox.network = "listed"`.
@@ -169,8 +168,8 @@ __PLAN_VERIFY_RULE____READONLY_COMMAND_RULE__- The task DAG is a scratchpad here
 
 <plan-output>
 The markdown passed to `finish_planning(plan_markdown=...)` is written to
-`<session-dir>/plan.md` and fed verbatim to `agent6 run --from <run-id>`
-as the new run's task description. The skeleton that pass reads:
+`<session-dir>/plan.md`, and `agent6 run --from <run-id>` gives that
+file to the new run as its task. The skeleton that pass reads:
 
 ```
 # Plan: <one-line title>
@@ -261,16 +260,17 @@ V2_VERIFY_WHEN = {
         "The harness runs it when finish_session is called over a tree no"
         " verify verdict covers. A red result attributable to this run returns"
         " to you {retries} time(s) with its output, then the run ends red; a"
-        " gate already red on the untouched base is not returned."
+        " gate the harness saw red on the untouched base is not returned until"
+        " it has passed once."
     ),
     "turn": (
         "The harness runs it after every turn that edits the tree, and when"
         " finish_session is called over a tree no verdict covers. A red finish"
         " attributable to this run returns to you {retries} time(s) with its"
-        " output, then the run ends red; a gate already red on the untouched"
-        " base is not returned."
+        " output, then the run ends red; a gate the harness saw red on the"
+        " untouched base is not returned until it has passed once."
     ),
-    "never": "The harness never runs it; only your run_verify_command calls do.",
+    "never": "The harness does not run it after a turn or at finish_session.",
 }
 
 V2_NO_VERIFY_BLOCK = """<no-verify-command>
@@ -288,7 +288,8 @@ This run has a continuous-score metric (call via `run_metric_command`):
   goal: {goal}
   target: {target}
 
-After a committed edit the harness reports the latest and best scores in a `[harness metric]` block.
+After an editing turn that did not call it, the harness runs it and reports
+the latest and best scores in a `[harness metric]` block.
 Manual calls are allowed.
 {policy}
 </metric-command>

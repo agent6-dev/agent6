@@ -132,7 +132,7 @@ def test_steer_child_is_offered_where_parallel_is_and_refused_everywhere_else(
         "`steer_child` sends an instruction to a running child or continues an unmerged child;"
         in parallel.description
     )
-    assert "a worker with this run's tools, guards and limits" in parallel.description
+    assert "its tools except those that start, steer and merge children" in parallel.description
 
 
 def test_steer_child_answers_at_once_and_refuses_a_blank_instruction(

@@ -294,7 +294,7 @@ def append(
     for load in loads:
         size = load.size_bytes
         prefix = f"\n\n{load.heading}\n\n"
-        notice = f"Its text ({size:,} bytes) exceeds this result's limit."
+        notice = f"This result has no room left for its text ({size:,} bytes)."
         least = len(notice.encode()) if load.unread_bytes else min(size, len(notice.encode()))
         cost = len(prefix.encode()) + least
         if cost <= room:

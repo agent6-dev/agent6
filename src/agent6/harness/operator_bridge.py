@@ -472,8 +472,8 @@ class Steering:
             self.log(f"  /pin over cap (> {PINS_MAX_CHARS}); delivered as an ordinary steer")
             self.emit(journal.PinRefused(chars=len(instruction), limit=PINS_MAX_CHARS))
             conversation.notice(
-                f"OPERATOR STEERING (not pinned: the {PINS_MAX_CHARS}-char pin cap is"
-                " full, so this instruction is an ordinary steer):\n"
+                f"OPERATOR STEERING (not pinned: it would pass the {PINS_MAX_CHARS}-char pin cap,"
+                " so this instruction is an ordinary steer):\n"
                 f"{instruction}",
                 origin="operator",
                 operator_words=(steer_text,),

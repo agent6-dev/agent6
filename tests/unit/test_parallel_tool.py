@@ -403,8 +403,8 @@ def test_the_description_names_every_role_the_providers_and_the_limits(
     assert "Configured providers: p, q" in text
     assert "turns" not in text.split("Configured providers")[1] and "minutes" not in text
     assert (
-        "an ordinary run, a worker with this run's tools, guards and limits, that may edit its"
-        " clone" in text
+        "an ordinary run, a worker with this run's guards and limits, and its tools except"
+        " those that start, steer and merge children, that may edit its clone" in text
     )
     assert "the children share this run's remaining budget" in text
     assert "at most 4 run at once (`harness.parallel.max_children`)" in text

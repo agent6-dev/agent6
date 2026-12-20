@@ -65,8 +65,7 @@ def test_the_fact_names_the_command_the_verdict_and_whether_the_tree_moved() -> 
     v.command, v.verify_tree = ("make", "check"), "a" * 40
     v.note_pass()
     assert v.fact() == (
-        f"Last full verification: `make check` passed on tree {'a' * 12}; the tree is"
-        " unchanged since."
+        f"Last verification: `make check` passed on tree {'a' * 12}; the tree is unchanged since."
     )
     v.note_edit()
     assert v.fact().endswith("passed on tree aaaaaaaaaaaa; the tree has changed since.")
@@ -77,8 +76,8 @@ def test_the_fact_names_the_command_the_verdict_and_whether_the_tree_moved() -> 
         command=("make", "check"), verify_tree="b" * 40, edited_since=True
     )
     assert moved.fact() == (
-        f"The last full verification ran `make check` on tree {'b' * 12}; the tree as it"
-        " stands is not that tree, so no verdict covers it."
+        f"The last verification ran `make check` on tree {'b' * 12}; no verdict"
+        " covers the tree as it stands."
     )
 
 

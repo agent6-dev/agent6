@@ -439,7 +439,7 @@ def test_clear_restates_focus_and_queue(tmp_path: pathlib.Path, advance: bool) -
         assert text.count("[harness focus]") == 1
         assert ("Queued task" if changed else "First task") in text
         if not changed:
-            assert "queued tasks=1" in text
+            assert "operator-queued tasks=1" in text
     assert len(graph.nodes()) == 3
 
 

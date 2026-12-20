@@ -107,9 +107,8 @@ def current_task_banner(task_id: str, node: models.TaskNode, *, decompose: bool 
         lines.append(
             "This is a standing task: it never passes, so do not mark it passed;"
             " only the operator retires it. Work a round on it now, add_task each"
-            " follow-up you find so"
-            " it is worked in turn, and call finish_session when a round finds"
-            " nothing left to do."
+            " follow-up you find so it is worked in turn. A finish_session while"
+            " it is ready can return the run to it."
         )
     else:
         lines.append(

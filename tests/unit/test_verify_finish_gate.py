@@ -27,7 +27,7 @@ from agent6.harness import (
 from agent6.harness.verify import verdict as verify_verdict
 from agent6.prompts import loop as prompts_loop
 from agent6.sessions import journal
-from agent6.tools import command_tools, dispatch
+from agent6.tools import command_tools, dispatch, schema
 from agent6.viewmodel.session import status as session_status
 
 
@@ -659,12 +659,18 @@ def test_the_prompt_states_when_the_harness_runs_the_gate() -> None:
     assert "The harness runs it when finish_session is called" in block("finish")
     assert "returns to you 1 time(s)" in block("finish")
     assert "after every turn that edits the tree" in block("turn")
-    assert "The harness never runs it; only your run_verify_command calls do." in block("never")
+    finish = schema.FinishSessionInput.TOOL_NAME
+    assert f"The harness does not run it after a turn or at {finish}." in block("never")
+    for when in ("finish", "turn"):
+        assert (
+            "a gate the harness saw red on the untouched base is not returned until it has"
+            " passed once." in block(when)
+        )
     # plan and ask never run the gate, whatever the knob says
-    assert "The harness never runs it" in block("finish", mode="plan")
+    assert f"does not run it after a turn or at {finish}." in block("finish", mode="plan")
     # the commit fact is the same whatever the policy: every editing turn is checkpointed
-    assert "commits each editing turn automatically" in block("finish")
-    assert "commits each editing turn automatically" in block("never")
+    for when in ("finish", "never"):
+        assert "commits each editing turn to the run's own ref" in block(when)
     assert "after each passing" not in block("never")
 
 

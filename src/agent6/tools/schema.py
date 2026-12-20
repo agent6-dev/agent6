@@ -40,8 +40,9 @@ class ReadFileInput(_ToolInput):
 
     TOOL_NAME: ClassVar[str] = "read_file"
     TOOL_DESCRIPTION: ClassVar[str] = (
-        "Read UTF-8 text (`start_line` is 1-based, `limit` selects lines, large files"
-        " return `truncated: true`) or a static PNG/JPEG/GIF/WebP image or PDF attachment"
+        "Read UTF-8 text (`start_line` is 1-based, `limit` selects lines, only a file's first"
+        " 5,000,000 characters are read, and `truncated: true` marks a longer file) or a static"
+        " PNG/JPEG/GIF/WebP image or PDF attachment"
         " from a repo-relative path (absolute only inside granted directories)."
         " Media ignores `limit`, refuses a `start_line` other than 1, and is limited to 2 MiB"
         " per image, four and 4 MiB total per turn/request, and PDFs to 10 MiB each and one per"
@@ -402,8 +403,8 @@ class ListFindingsInput(_ToolInput):
         " location, title, detail, optional suggestion, and a pre-existing tag when the cited lines"
         " exist at the reviewed base; `all` adds resolved findings with their"
         " disposition, and `session_id` names this session. Read-only: the operator"
-        " resolves, reopens or fixes a finding with `agent6 sessions resolve <session_id>"
-        " <id>`, `agent6 sessions reopen <session_id> <id>` and `agent6 steer"
+        " resolves or reopens a finding with `agent6 sessions resolve` or"
+        " `agent6 sessions reopen`, and asks for a fix with `agent6 steer"
         " <session_id> --finding <id>`; propose what to do and name the command."
     )
 
@@ -459,7 +460,7 @@ class RunMetricInput(_ToolInput):
     TOOL_NAME: ClassVar[str] = "run_metric_command"
     TOOL_DESCRIPTION: ClassVar[str] = (
         "Run the configured metric command. Returns the parsed score."
-        " The harness also runs it after each committed edit."
+        " The harness also runs it after an editing turn that did not call it."
     )
 
 
@@ -516,8 +517,9 @@ class FinishPlanningInput(_ToolInput):
     plan_markdown: str = pydantic.Field(
         min_length=1,
         description=(
-            "The FULL plan document in markdown, saved verbatim to plan.md and fed "
-            "to `agent6 run --from`. This is the deliverable: put the entire "
+            "The FULL plan document in markdown, written to plan.md, where agent6 fills "
+            "`## Original task` with the operator's words, and given to `agent6 run --from` "
+            "as its task. This is the deliverable: put the entire "
             "plan here (title, task, context, ordered task list with acceptance "
             "criteria, open questions, verification) -- not a short blurb, and not "
             "in summary."
@@ -535,7 +537,7 @@ class DagAddTaskInput(_ToolInput):
         " is a short imperative; acceptance the verifiable condition. after"
         " inserts directly after that sibling. relevant_paths is an array of the"
         " repo paths the task touches; depends_on an array of task ids"
-        " that must pass first. Returns the new task's id."
+        " that must be settled first (passed, skipped or obsolete). Returns the new task's id."
     )
 
     title: str = pydantic.Field(min_length=1)
@@ -661,7 +663,7 @@ class AskUserInput(_ToolInput):
 
     TOOL_NAME: ClassVar[str] = "ask_user"
     TOOL_DESCRIPTION: ClassVar[str] = (
-        "Ask the operator; the run does not stop for a question written as plain text."
+        "Ask the operator."
         " `questions` is an array of {question, options?}; options are the"
         " labels of a choice (the CLI, TUI and web also take typed text; an"
         " editor over ACP answers only with an option). `wait` true: the call"

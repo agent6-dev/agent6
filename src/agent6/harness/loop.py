@@ -921,8 +921,8 @@ class Harness:
             )
             previous = conversation.latest_notice(nudges.QUEUE_LINE_PREFIX)
             queue = (
-                f"{nudges.QUEUE_LINE_PREFIX}running children={running}; queued tasks={queued}"
-                f"; awaiting mark={awaiting}"
+                f"{nudges.QUEUE_LINE_PREFIX}running children={running};"
+                f" operator-queued tasks={queued}; awaiting mark={awaiting}"
             )
             if (running or queued or awaiting or previous) and queue != previous:
                 conversation.notice(queue)

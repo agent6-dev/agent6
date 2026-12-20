@@ -342,7 +342,10 @@ def test_a_file_over_the_cap_is_named_with_its_size_and_the_answer_stays() -> No
 
     assert whole == ((loads[0], False), (loads[1], True))
     assert item.content.startswith(small) and len(item.content.encode()) <= 600
-    assert f"{_HEADING}\n\nIts text (1,000 bytes) exceeds this result's limit." in item.content
+    assert (
+        f"{_HEADING}\n\nThis result has no room left for its text ({loads[0].size_bytes:,} bytes)."
+        in item.content
+    )
     assert item.content.endswith(
         "# AGENTS.md in packages/b/ (applies to packages/b/ and below)\n\nB\n"
     )
@@ -411,7 +414,7 @@ def test_a_file_past_the_limit_is_read_with_a_bound_and_not_reopened(
             turn.tool_results.append(agents_md.give(wf, state, turn, item, edit))
 
     first, second = (item.content for item in turn.tool_results)
-    assert f"Its text ({size:,} bytes) exceeds this result's limit." in first
+    assert f"This result has no room left for its text ({size:,} bytes)." in first
     assert len(opened) == 1 and second == "{}"
     assert [(e.path, e.size_bytes, e.whole) for e in loaded] == [
         ("packages/AGENTS.md", len(b"PACKAGES RULES\n"), True),

@@ -18,6 +18,7 @@ from agent6.harness import toolset
 from agent6.sessions import event_log, journal
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import dispatch, operator_prompts, results, schema, tool_errors
+from agent6.ui.cli import parser
 from tests import review_helpers
 
 
@@ -135,9 +136,15 @@ def test_the_run_lifecycle_wires_the_session_journal_to_the_tool(tmp_path: pathl
     assert listed.to_wire()["session_id"] == saved.session_id
     definitions = {tool.name: tool for tool in toolset.tool_definitions(tools.dispatcher)}
     description = definitions["list_findings"].description
-    assert "`agent6 steer review-run --finding <id>`" in description
-    assert "`agent6 sessions resolve review-run <id>`" in description
-    assert "`agent6 sessions reopen review-run <id>`" in description
+    cli = parser.build_parser()
+    steer = f"steer {listed.session_id} --finding <id>"
+    assert f"`agent6 {steer}`" in description
+    assert cli.parse_args(steer.replace("<id>", "f1").split()).finding == ["f1"]
+    for verb, extra in (("resolve", ("--as", "fixed")), ("reopen", ())):
+        command = f"sessions {verb}"
+        assert f"`agent6 {command}`" in description
+        args = cli.parse_args([*command.split(), listed.session_id, "f1", "--reason", "ok", *extra])
+        assert args.sessions_command == verb and args.finding_id == "f1"
     assert "<session_id>" not in description
 
     bare = dispatch.ToolDispatcher(root=tmp_path, config=config_model.Config())

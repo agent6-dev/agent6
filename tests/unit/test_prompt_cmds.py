@@ -125,7 +125,7 @@ def test_prompt_show_includes_recorded_memories(
 
     It claims to print what the worker receives, so it passes the memories (and skills) the run loop
     injects; an operator checking whether a recorded memory would reach future runs must not see
-    '(none recorded yet)' while the real prompt carries it.
+    '(empty index)' while the real prompt carries it.
     """
     from agent6.context import memory
 

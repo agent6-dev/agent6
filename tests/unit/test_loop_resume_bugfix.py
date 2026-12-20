@@ -1417,8 +1417,8 @@ def test_a_resume_onto_another_tree_keeps_the_verified_tree_as_a_fact(
     notice = last.items[-1]
     assert isinstance(notice, loop_conversation.Notice)
     assert notice.text == (
-        f"[harness verify] The last full verification ran `true` on tree {'c' * 12}; the tree"
-        " as it stands is not that tree, so no verdict covers it."
+        f"[harness verify] The last verification ran `true` on tree {'c' * 12}; no verdict"
+        " covers the tree as it stands."
     )
     # A gateless run with no verification recorded hears nothing.
     bare = _wf(root=repo, events=ev)

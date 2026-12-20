@@ -458,7 +458,7 @@ def test_restart_notice_carries_the_verify_fact_before_the_summary() -> None:
     """The harness's verification record heads the restart, apart from the model's summary."""
     from agent6.prompts import compaction
 
-    fact = "Last full verification: `make check` passed on tree abc; the tree has changed since."
+    fact = "Last verification: `make check` passed on tree abc; the tree has changed since."
     notice = compaction.context_restart_notice("run", verification=fact)
     assert f"VERIFICATION (the harness's record, not the summary's):\n{fact}\n" in notice
     assert notice.index("VERIFICATION") < notice.index("PROGRESS SUMMARY:")
@@ -490,6 +490,7 @@ def test_elision_placeholder_names_the_call() -> None:
     assert (
         compaction_elision.elision_placeholder("", None) == compaction_elision.ELISION_PLACEHOLDER
     )
+    assert "read_file" not in compaction_elision.ELISION_PLACEHOLDER
     assert (
         compaction_elision.elision_placeholder("read_file", "not-a-dict")
         == compaction_elision.ELISION_PLACEHOLDER

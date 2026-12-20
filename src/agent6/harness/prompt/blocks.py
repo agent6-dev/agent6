@@ -46,7 +46,7 @@ def memory_block(index: str, memory_dir_path: str, *, writes: bool) -> str:
             " keep that first line concise and put details below it."
             " A wrong fact is updated or deleted with the edit tools."
         )
-    tail = index if index else "(none recorded yet)"
+    tail = index if index else "(empty index)"
     return f"{header}\n\n{tail}\n</memory>"
 
 
@@ -171,7 +171,7 @@ def repo_priors_block(repo: kinds.RepoSummary) -> str:
 
     if repo.is_git:
         repo_line = (
-            f"Repository: branch={repo.branch or '(detached HEAD)'},"
+            f"Repository at run start: branch={repo.branch or '(detached HEAD)'},"
             f" head={repo.head_sha[:12] or '(no commits yet)'}, files={repo.file_count}"
         )
     else:
@@ -187,7 +187,7 @@ def repo_priors_block(repo: kinds.RepoSummary) -> str:
         top_level=", ".join(repo.top_level),
         agents_block=agents_block,
         repo_map_block=repo_map_block,
-        recent=f"Recent commits:\n{repo.recent_log or '(none)'}",
+        recent=f"Recent commits at run start:\n{repo.recent_log or '(none)'}",
     )
 
 

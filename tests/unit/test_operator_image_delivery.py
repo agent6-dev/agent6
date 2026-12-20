@@ -91,7 +91,12 @@ def test_a_request_keeps_the_newest_four_images_and_labels_the_older_ones() -> N
     refused = conversation.limit_attachments()
 
     old = loop_conversation.image_ref(images[0])
-    why = "newer images took the request's limit of four images and 4 MiB"
+    mib = 1024 * 1024
+    assert media.IMAGE_MAX_COUNT == 4
+    why = (
+        f"a request holds at most four images and {media.IMAGE_TOTAL_BYTES // mib} MiB of images,"
+        f" {media.IMAGE_MAX_BYTES // mib} MiB each"
+    )
     line = f"[{old.label()} is not shown: {why}]"
     assert refused == (("", line),)
     assert conversation.to_wire()[0]["content"] == [{"type": "text", "text": f"first\n{line}"}]

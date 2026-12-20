@@ -4797,7 +4797,7 @@ def test_steer_pin_over_cap_delivers_as_ordinary_steer() -> None:
     assert len(st.pins) == 1  # the oversized pin was NOT recorded
     text = messages[0]["content"][0]["text"]
     assert "OPERATOR STEERING" in text and "y" * 100 in text
-    assert "not pinned" in text  # the refusal is visible on every surface
+    assert f"not pinned: it would pass the {operator_bridge.PINS_MAX_CHARS}-char pin cap" in text
     assert "PINNED" not in text
     refused = [e for e in ev.events if e["type"] == "pin.refused"]
     assert refused and refused[-1]["limit"] == operator_bridge.PINS_MAX_CHARS
@@ -6282,6 +6282,9 @@ def test_drive_loop_tool_error_ladder_nudges_then_stops(tmp_path: pathlib.Path) 
             self.calls += 1
             last = _turn_input(kwargs["messages"])
             if nudges.TOOL_ERROR_NUDGE[:26] in last:
+                assert self.calls - 1 == nudges.TOOL_ERROR_NUDGE_AFTER == 3
+                assert "The last three tool calls failed with the same error" in last
+                assert nudges.TOOL_ERROR_STOP_AFTER == 8 and "ends at the eighth in a row" in last
                 self.nudges += 1
             if nudges.TOOL_ERROR_ESCALATION[:26] in last:
                 self.escs += 1
@@ -9061,6 +9064,7 @@ def test_the_focus_surface_fits_a_standing_task(tmp_path: pathlib.Path) -> None:
     assert standing.id in banner and "standing task" in banner
     assert "mark it passed with update_task" not in banner
     assert "only the operator retires it" in banner
+    assert f"A {tools_schema.FinishSessionInput.TOOL_NAME} while it is ready can return" in banner
     assert not any(t.startswith("[harness] You have spent") for t in texts)
 
 

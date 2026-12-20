@@ -45,8 +45,8 @@ CLAUDE_CODE_ENV: dict[str, str] = {
 _PASSTHROUGH = ("CLAUDE_CONFIG_DIR",)
 _HARNESS_REPLAY = (
     "[harness] This session continues an earlier one on the same repository. The"
-    " transcript so far follows, oldest first; every tool call in it was executed, and"
-    " its result follows as this session holds it (older ones elided to a placeholder"
+    " transcript so far follows, oldest first: each tool call with the result this"
+    " session recorded for it (older ones elided to a placeholder"
     " or a gist). Continue from the end of it; do not redo finished steps."
 )
 

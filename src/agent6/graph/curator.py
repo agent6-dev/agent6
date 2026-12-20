@@ -411,10 +411,7 @@ class GraphCurator:
                     " add_task if the work is needed after all"
                 )
             if node.standing and intent.new_status == "passed":
-                raise CuratorError(
-                    f"a standing task never passes ({intent.id}); mark it skipped or"
-                    " obsolete to retire it"
-                )
+                raise CuratorError(f"a standing task never passes ({intent.id})")
             if (
                 intent.new_status == "passed"
                 and node.parent_id is not None

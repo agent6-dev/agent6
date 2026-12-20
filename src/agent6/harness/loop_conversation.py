@@ -43,7 +43,7 @@ ImageLoader = Callable[[operator_input.ImageRef], "kinds.MediaAttachment | str"]
 
 _EPHEMERAL = {"type": "ephemeral"}
 # Why an older image leaves a request: `media.AttachmentBudget` counts the newest first.
-_OVER_BUDGET = "newer images took the request's limit of four images and 4 MiB"
+_OVER_BUDGET = "a request holds at most four images and 4 MiB of images, 2 MiB each"
 
 
 def image_block(image: kinds.MediaAttachment) -> dict[str, Any]:
