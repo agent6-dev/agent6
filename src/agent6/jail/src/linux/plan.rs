@@ -1,5 +1,51 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Both confined levels use these syscall denials and argument checks.
+//! Linux namespace choices, identity maps and seccomp rules, without kernel calls.
+
+use std::os::fd::RawFd;
+
+use nix::sched::CloneFlags;
+
+pub const HOLDER_FLAGS: CloneFlags = CloneFlags::CLONE_NEWUSER.union(CloneFlags::CLONE_NEWNET);
+
+pub enum Network {
+    Host,
+    Private,
+    /// Only `full` takes ownership of these descriptors, one per `setns` call.
+    Session([(RawFd, CloneFlags); 2]),
+}
+
+pub fn network(name: &str, user: Option<RawFd>, net: Option<RawFd>) -> Result<Network, String> {
+    match (name, user, net) {
+        ("host", _, _) => Ok(Network::Host),
+        ("none", _, _) => Ok(Network::Private),
+        // Joining the network needs CAP_SYS_ADMIN in the user namespace that owns it.
+        ("session", Some(user), Some(net)) => Ok(Network::Session([
+            (user, CloneFlags::CLONE_NEWUSER),
+            (net, CloneFlags::CLONE_NEWNET),
+        ])),
+        ("session", _, _) => Err("network = session needs --userns-fd and --netns-fd".into()),
+        _ => Err(format!("unknown network: {name}")),
+    }
+}
+
+impl Network {
+    pub fn unshare_flags(&self) -> CloneFlags {
+        let private = CloneFlags::CLONE_NEWNS
+            | CloneFlags::CLONE_NEWPID
+            | CloneFlags::CLONE_NEWIPC
+            | CloneFlags::CLONE_NEWUTS;
+        match self {
+            Self::Host => private | CloneFlags::CLONE_NEWUSER,
+            Self::Private => private | HOLDER_FLAGS,
+            Self::Session(_) => private,
+        }
+    }
+}
+
+// Mapping the caller to root would change how tools such as tar restore ownership.
+pub fn id_map(id: u32) -> String {
+    format!("{id} {id} 1\n")
+}
 
 // libc (0.2.x) doesn't define SYS_kexec_file_load for the musl aarch64 target
 // even though the syscall exists there (arm64 #294). Use the number to
@@ -167,3 +213,51 @@ pub const DEVICE_TYPES: [u64; 2] = [libc::S_IFBLK as u64, libc::S_IFCHR as u64];
 pub const MKNOD_SYSCALLS: [(i64, u8); 1] = [(libc::SYS_mknodat, 2)];
 #[cfg(not(target_arch = "aarch64"))]
 pub const MKNOD_SYSCALLS: [(i64, u8); 2] = [(libc::SYS_mknod, 1), (libc::SYS_mknodat, 2)];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_session_needs_both_namespace_descriptors() {
+        for (user, net) in [(None, None), (Some(7), None), (None, Some(5))] {
+            assert!(network("session", user, net).is_err());
+            assert!(matches!(network("host", user, net), Ok(Network::Host)));
+            assert!(matches!(network("none", user, net), Ok(Network::Private)));
+        }
+        assert!(network("unknown", Some(7), Some(5)).is_err());
+    }
+
+    #[test]
+    fn joining_replaces_only_user_and_network_creation() {
+        let private = CloneFlags::CLONE_NEWNS
+            | CloneFlags::CLONE_NEWPID
+            | CloneFlags::CLONE_NEWIPC
+            | CloneFlags::CLONE_NEWUTS;
+        let session = network("session", Some(7), Some(5)).unwrap();
+        let Network::Session(join) = session else {
+            panic!("session must join the holder");
+        };
+        assert_eq!(
+            join,
+            [
+                (7, CloneFlags::CLONE_NEWUSER),
+                (5, CloneFlags::CLONE_NEWNET)
+            ]
+        );
+        assert_eq!(session.unshare_flags(), private);
+        assert_eq!(
+            HOLDER_FLAGS,
+            CloneFlags::CLONE_NEWUSER | CloneFlags::CLONE_NEWNET
+        );
+        let host = network("host", Some(7), Some(5)).unwrap();
+        assert_eq!(host.unshare_flags(), private | CloneFlags::CLONE_NEWUSER);
+        let isolated = network("none", Some(7), Some(5)).unwrap();
+        assert_eq!(isolated.unshare_flags(), private | HOLDER_FLAGS);
+    }
+
+    #[test]
+    fn identity_map_is_one_complete_line() {
+        assert_eq!(id_map(1001), "1001 1001 1\n");
+    }
+}

@@ -54,8 +54,7 @@ struct Policy {
     env: Vec<(String, String)>,
     /// Under `full`, which network this child joins: "host" (the machine's), "session" (the
     /// run's own, shared with its siblings, no route off the box) or "none" (its
-    /// own, alone). "session" needs --userns-fd/--netns-fd naming the run's
-    /// holder; joining needs both (see `join_network` in `linux/namespaces.rs`).
+    /// own, alone). "session" needs both --userns-fd and --netns-fd for the run's holder.
     #[serde(default = "default_network")]
     network: String,
     /// The operator's extra_ro_paths grant read+execute and extra_rw_paths
@@ -269,19 +268,10 @@ fn main() {
         .collect();
     policy.hide_paths.extend(aliased);
 
-    if !matches!(policy.network.as_str(), "host" | "session" | "none") {
-        die(format!("unknown network: {}", policy.network));
-    }
-    // "session" is the run's shared network, and the only way in is the pair of
-    // descriptors naming its holder. Refuse rather than silently running in a
-    // namespace of our own, which would look identical and be isolated.
-    let join = match (policy.network.as_str(), userns_fd, netns_fd) {
-        ("session", Some(u), Some(n)) => Some((u, n)),
-        ("session", _, _) => die("network = session needs --userns-fd and --netns-fd"),
-        _ => None,
-    };
+    let network =
+        system::plan::network(&policy.network, userns_fd, netns_fd).unwrap_or_else(|e| die(e));
     let session = match policy.isolation.as_str() {
-        "full" => system::full(&policy, join),
+        "full" => system::full(&policy, network),
         "partial" => system::partial(&policy),
         "none" => system::unconfined(),
         other => die(format!("unknown sandbox isolation: {other}")),

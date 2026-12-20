@@ -3,7 +3,6 @@
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
-use std::os::fd::RawFd;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -19,7 +18,7 @@ pub mod fdpass;
 mod filesystem;
 mod landlock;
 pub mod namespaces;
-mod plan;
+pub mod plan;
 pub mod probe;
 mod process;
 mod seccomp;
@@ -113,8 +112,8 @@ impl Session {
 /// A job borrows its worker's subreaper. A one-shot launcher owns a process group.
 pub struct Owner<'a>(Option<&'a mut Children>);
 
-pub fn full(policy: &Policy, join: Option<(RawFd, RawFd)>) -> Session {
-    if let Err(e) = namespaces::setup_namespaces(&policy.network, join) {
+pub fn full(policy: &Policy, network: plan::Network) -> Session {
+    if let Err(e) = namespaces::setup_namespaces(network) {
         die(format!("namespace setup failed: {e}"));
     }
     // Only children forked after unshare(CLONE_NEWPID) enter the new PID namespace.
