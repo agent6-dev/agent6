@@ -28,6 +28,7 @@ _REFERENCE = re.compile(
 )
 # Exact non-config literals: events, checks, filenames, modules, telemetry, an id namespace, a URL.
 _NON_CONFIG = {
+    ("acp/child_stream.py", "budget.update"),
     ("acp/prompt.py", "agent6.acp.prompt\n"),
     ("acp/updates.py", "budget.update"),
     ("cli/check_sandbox.py", "container.discovery"),
