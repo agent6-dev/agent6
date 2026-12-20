@@ -22,9 +22,12 @@ import pytest
 
 from agent6 import kinds, paths
 from agent6.app import stop
+from agent6.app.session import mcp_roster
+from agent6.app.session import setup as session_setup
+from agent6.config import model as config_model
 from agent6.sandbox import jail
-from agent6.sessions import ipc, process
-from agent6.ui.acp import prompt, rpc
+from agent6.sessions import event_log, ipc, process
+from agent6.ui.acp import prompt, rpc, runner
 from agent6.ui.acp import server as acp_server
 from agent6.ui.acp import session as acp_session
 from tests.acp import test_runner
@@ -85,6 +88,69 @@ def test_editor_mcp_credentials_stay_out_of_repr() -> None:
     assert "private-" not in repr((local, remote, session))
 
 
+def test_v2_negotiates_stdio_with_the_launch_layers(tmp_path: pathlib.Path) -> None:
+    """A session cannot gain a transport that initialize never offered."""
+    launch = test_runner._repo(tmp_path / "launch")
+    cwd = test_runner._repo(tmp_path / "repo")
+    with paths.repo_config_path(cwd).open("a") as config:
+        config.write("[mcp]\nenabled = true\nacp_stdio_servers = true\n")
+    overlay = tmp_path / "layer.toml"
+    overlay.write_text("[mcp]\nacp_stdio_servers = true\nacp_http_servers = true\n")
+    sessions = _sessions(_ends)
+    sessions.config_paths = (overlay,)
+    request = _msg(
+        2,
+        "session/new",
+        cwd=str(cwd),
+        mcpServers=[{"name": "local", "type": "stdio", "command": "/bin/true"}],
+    )
+
+    def connect() -> acp_server.ACPServer:
+        return acp_server.ACPServer(
+            stdin=io.BytesIO(), stdout=io.BytesIO(), sessions=sessions, _launch_dir=launch
+        )
+
+    def send(server: acp_server.ACPServer, msg: bytes) -> dict[str, Any]:
+        server._handle(msg)
+        assert isinstance(server.stdout, io.BytesIO)
+        return json.loads(server.stdout.getvalue().splitlines()[-1])
+
+    hello = _msg(1, "initialize", protocolVersion=2)
+    off = connect()
+    assert "mcp" not in send(off, hello)["result"]["capabilities"]["session"]
+    with paths.repo_config_path(launch).open("a") as config:
+        config.write("[mcp]\nenabled = true\n")
+    assert send(off, request)["error"]["code"] == -32602
+    silent = connect()
+    notification = json.loads(hello)
+    del notification["id"]
+    silent._handle(json.dumps(notification).encode())
+    assert send(silent, request)["error"]["code"] == -32602
+    on = connect()
+    assert send(on, hello)["result"]["capabilities"]["session"]["mcp"] == {"stdio": {}}
+    overlay.write_text("[mcp]\nacp_stdio_servers = false\n")
+    assert send(on, request)["error"]["code"] == -32602
+    overlay.write_text("[mcp]\nacp_stdio_servers = true\n")
+    paths.repo_config_path(launch).write_text(test_runner._KEYLESS)
+    assert "result" in send(on, request)
+
+
+def test_v2_local_name_refusals_do_not_block_a_valid_server(tmp_path: pathlib.Path) -> None:
+    cwd = test_runner._repo(tmp_path / "repo")
+    with paths.repo_config_path(cwd).open("a") as config:
+        config.write(
+            "[mcp]\nenabled = true\nacp_stdio_servers = true\n"
+            '[mcp.servers.reserved]\ncommand = ["other"]\nenabled = false\n'
+        )
+    sessions = _sessions(_ends)
+    local = {"type": "stdio", "command": "/bin/true"}
+    servers = [local | {"name": name} for name in ("bad__name", "reserved", "ok")]
+    result = sessions.new({"cwd": str(cwd), "mcpServers": servers}, version=2, stdio_declared=True)
+    first, second, third = sessions.get(result).mcp_servers
+    assert isinstance(first, mcp_roster.Skipped) and isinstance(second, mcp_roster.Skipped)
+    assert third == kinds.AcpMcpServer(name="ok", transport="stdio", command="/bin/true")
+
+
 def test_v1_warns_only_when_opening_with_editor_mcp_servers(tmp_path: pathlib.Path) -> None:
     """Ignoring the editor's servers must not skip sign-in or warn on a refused start."""
     cwd = test_runner._repo(tmp_path / "repo", configured=False)
@@ -99,10 +165,47 @@ def test_v1_warns_only_when_opening_with_editor_mcp_servers(tmp_path: pathlib.Pa
     reply, notice = _drive(start, sessions)
     assert notice["params"]["sessionId"] == reply["result"]["sessionId"]
     assert "MCP servers" in notice["params"]["update"]["content"]["text"]
+    assert "mcpServers[0]" in notice["params"]["update"]["content"]["text"]
+    assert isinstance(sessions.get(reply["result"]).mcp_servers[0], mcp_roster.Skipped)
     without_servers: tuple[dict[str, Any], ...] = ({}, {"mcpServers": []})
     for params in without_servers:
         (reply,) = _drive(_msg(2, "session/new", cwd=str(cwd), **params), sessions)
         assert "sessionId" in reply["result"]
+
+
+def test_v1_keeps_only_usable_editor_commands(tmp_path: pathlib.Path) -> None:
+    """A later duplicate, even on another transport, cannot leave its first entry live."""
+    cwd = test_runner._repo(tmp_path / "repo")
+    with paths.repo_config_path(cwd).open("a") as config:
+        config.write(
+            "[mcp]\nenabled = true\nacp_stdio_servers = true\nacp_http_servers = true\n"
+            '[mcp.servers.reserved]\ncommand = ["other"]\nenabled = false\n'
+        )
+    sessions = _sessions(_ends)
+    local: dict[str, Any] = {"name": "ok", "command": "/bin/true", "args": [], "env": []}
+    servers: list[dict[str, Any]] = [
+        local | {"name": "twice"},
+        local | {"name": "relative", "command": "srv"},
+        local | {"name": "twice"},
+        local | {"name": "reserved"},
+        local | {"name": "bad__name"},
+        local | {"name": "remote"},
+        {"type": "http", "name": "remote", "url": "https://private.invalid", "headers": []},
+        {"type": "sse", "name": "events", "url": "https://private.invalid", "headers": []},
+        {"name": "short", "command": "relative"},
+        {"type": "http", "name": "unused", "url": "https://private.invalid"},
+        local,
+    ]
+    reply, notice = _drive(_msg(1, "session/new", cwd=str(cwd), mcpServers=servers), sessions)
+    entries = sessions.get(reply["result"]).mcp_servers
+    assert len(entries) == len(servers)
+    assert all(isinstance(entry, mcp_roster.Skipped) for entry in entries[:-1])
+    assert entries[-1] == kinds.AcpMcpServer(name="ok", transport="stdio", command="/bin/true")
+    assert "private" not in str(notice)
+    text = notice["params"]["update"]["content"]["text"]
+    for index in range(len(entries) - 1):
+        assert f"mcpServers[{index}]" in text
+    assert f"mcpServers[{len(entries) - 1}]" not in text
 
 
 @pytest.mark.parametrize("servers", [[], [{"name": "x", "command": "srv"}]])
@@ -142,6 +245,59 @@ def test_a_new_session_names_non_list_optional_fields(tmp_path: pathlib.Path) ->
         )
         assert field in reply["error"]["message"]
         assert "list" in reply["error"]["message"]
+
+
+def test_editor_servers_use_the_run_policy_and_skip_containers(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Editor fields cannot opt out of the jail or run on the host for a container run."""
+    cwd = test_runner._repo(tmp_path / "repo")
+    with paths.repo_config_path(cwd).open("a") as config:
+        config.write("[mcp]\nenabled = true\nacp_stdio_servers = true\n")
+    server = acp_server.ACPServer(stdin=io.BytesIO(), stdout=io.BytesIO())
+    bridge = runner.RunBridge(server)
+    sessions = bridge.sessions()
+    entry: dict[str, Any] = {
+        "name": "local",
+        "command": "/bin/true",
+        "args": [],
+        "env": [],
+        "sandbox": {"unconfined": True},
+        "approve": "allow",
+    }
+    opened = sessions.new({"cwd": str(cwd), "mcpServers": [entry]})
+    surface = bridge._frontend(sessions.get(opened), runner.Announced())
+    attempts: list[kinds.JailPolicy] = []
+
+    def refuse(policy: kinds.JailPolicy, **_kwargs: object) -> None:
+        attempts.append(policy)
+        raise jail.JailUnavailableError("test refusal")
+
+    monkeypatch.setattr(jail, "spawn_in_jail", refuse)
+    for isolation in ("full", "container"):
+        cfg = config_model.Config.model_validate(
+            {
+                "mcp": {"enabled": True, "acp_stdio_servers": True},
+                "sandbox": {"isolation": isolation},
+            }
+        )
+        logs = tmp_path / isolation
+        manager = session_setup.start_mcp_manager_if_enabled(
+            cfg,
+            cwd,
+            "full" if isolation == "full" else "none",
+            editor_servers=surface.mcp_servers,
+            events=event_log.EventSink(logs),
+        )
+        if manager is not None:
+            manager.close()
+        assert len(attempts) == 1
+        assert attempts[0].argv == ("/bin/true",) and attempts[0].cwd == cwd
+        assert attempts[0].isolation == "full" and attempts[0].network == "none"
+        event = json.loads(logs.read_text())
+        assert event["type"] == "mcp.server_unavailable"
+        if isolation == "container":
+            assert "container" in event["error"] and event["server"] == "mcpServers[0]"
 
 
 def test_a_resource_link_rides_as_its_uri() -> None:

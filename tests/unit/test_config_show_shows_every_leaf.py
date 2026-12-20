@@ -112,6 +112,8 @@ def test_config_show_distinguishes_the_two_acp_mcp_permissions(tmp_path: pathlib
     view = json.loads(config_view.render_show(eff, as_json=True))
     assert view["mcp.acp_stdio_servers"]["value"] is False
     assert view["mcp.acp_http_servers"]["value"] is True
+    assert "before tool approval" in view["mcp.acp_stdio_servers"]["description"]
+    assert "does not connect" in view["mcp.acp_http_servers"]["description"]
     for key in ("mcp.acp_stdio_servers", "mcp.acp_http_servers"):
         assert view[key]["default"] is False
         assert "mcp.enabled" in view[key]["description"]

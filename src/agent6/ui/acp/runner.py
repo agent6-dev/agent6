@@ -318,7 +318,9 @@ class RunBridge:
             if session.cancelled:
                 self.sessions().cancel(session)
 
-        return dataclasses.replace(surface, worker_registered=registered)
+        return dataclasses.replace(
+            surface, worker_registered=registered, mcp_servers=session.mcp_servers
+        )
 
     def _resumable(self, session: acp_session.Session) -> bool:
         """Follow undo continuations and return whether the run has a resume snapshot.

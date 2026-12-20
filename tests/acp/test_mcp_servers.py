@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from agent6 import kinds
+from agent6.app.session import mcp_roster
 from agent6.ui.acp import mcp_servers, rpc
 
 
@@ -151,25 +152,24 @@ def test_servers_must_be_an_array_of_objects(raw: object, field: str) -> None:
     assert field in exc.value.message and "private" not in exc.value.message
 
 
-@pytest.mark.parametrize("version", [1, 2])
-def test_unsupported_transport_never_falls_back_to_stdio(version: int) -> None:
+def test_unsupported_transport_never_falls_back_to_stdio() -> None:
     for transport in ("sse", "_private", "future-private"):
-        with pytest.raises(mcp_servers.UnsupportedTransportError) as exc:
-            mcp_servers.read([{**_LOCAL, "type": transport}], version)
+        raw = [{**_LOCAL, "type": transport}]
+        (skip,) = mcp_servers.read(raw, 1)
+        assert isinstance(skip, mcp_roster.Skipped) and "private" not in repr(skip)
+        with pytest.raises(rpc.RpcError) as exc:
+            mcp_servers.read(raw, 2)
         assert exc.value.code == rpc.INVALID_PARAMS
         assert "mcpServers[0].type" in exc.value.message
-        assert "stdio" in exc.value.message and "http" in exc.value.message
         assert transport not in exc.value.message
 
 
-@pytest.mark.parametrize("version", [1, 2])
-def test_wire_errors_take_priority_over_local_name_rules(version: int) -> None:
-    tag = {"type": "stdio"} if version == 2 else {}
-    local = {**_LOCAL, **tag, "name": "private__name"}
+def test_wire_errors_take_priority_over_local_name_rules() -> None:
+    local = {**_LOCAL, "type": "stdio", "name": "private__name"}
     with pytest.raises(rpc.RpcError, match=r"mcpServers\[1\]\.name.*duplicate") as duplicate:
-        mcp_servers.read([local, {**_REMOTE, "name": "private__name"}], version)
+        mcp_servers.read([local, {**_REMOTE, "name": "private__name"}], 2)
     with pytest.raises(rpc.RpcError, match=r"mcpServers\[0\]\.command.*absolute") as relative:
-        mcp_servers.read([{**local, "command": "private-executable"}], version)
+        mcp_servers.read([{**local, "command": "private-executable"}], 2)
     for error in (duplicate.value, relative.value):
         assert error.code == rpc.INVALID_PARAMS
         assert "private" not in error.message
@@ -177,7 +177,5 @@ def test_wire_errors_take_priority_over_local_name_rules(version: int) -> None:
 
 @pytest.mark.parametrize("name", ["private name", "private__name", "private_"])
 def test_local_name_refusal_is_not_a_wire_error(name: str) -> None:
-    with pytest.raises(mcp_servers.LocalNameError) as exc:
-        mcp_servers.read([_REMOTE, {**_LOCAL, "name": name}], 1)
-    assert "mcpServers[1].name" in str(exc.value)
-    assert "private" not in str(exc.value)
+    entries = mcp_servers.read([_REMOTE, {**_LOCAL, "name": name}], 1)
+    assert len(entries) == 2

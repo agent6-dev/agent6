@@ -765,13 +765,15 @@ class MCPConfig(pydantic.BaseModel):
     acp_stdio_servers: bool = pydantic.Field(
         default=False,
         description=(
-            "Allow stdio MCP servers from the ACP client only while `mcp.enabled` is `true`."
+            "Allow the ACP client's stdio programs to start before tool approval. "
+            "Requires `mcp.enabled = true`."
         ),
     )
     acp_http_servers: bool = pydantic.Field(
         default=False,
         description=(
-            "Allow HTTP MCP servers from the ACP client only while `mcp.enabled` is `true`."
+            "Reserved for HTTP MCP servers from the ACP client. "
+            "agent6 does not connect to them, even with `mcp.enabled = true`."
         ),
     )
     servers: dict[str, MCPServerEntry] = pydantic.Field(

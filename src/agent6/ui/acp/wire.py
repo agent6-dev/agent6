@@ -367,18 +367,20 @@ def terminal_auth(version: int, client: dict[str, Any]) -> bool:
     return json_shape.is_object(terminal)
 
 
-def initialize_result(version: int, agent_version: str, *, terminal: bool) -> dict[str, Any]:
+def initialize_result(
+    version: int, agent_version: str, *, terminal: bool, stdio: bool
+) -> dict[str, Any]:
     """Return the `initialize` result in the selected version's shape.
 
     Args:
         version: The protocol version selected for the connection.
         agent_version: agent6's version.
         terminal: The editor opted into terminal authentication.
+        stdio: The launch config allows v2 to offer stdio MCP servers.
 
     Returns:
         The version, agent6's name and what it serves: image blocks in a prompt, and
-        under v1 the three session methods v2 makes the baseline. No MCP transport is
-        advertised, so an editor sends no server of its own.
+        under v1 the three session methods v2 makes the baseline.
     """
     info = {"name": "agent6", "version": agent_version}
     methods = []
@@ -412,12 +414,15 @@ def initialize_result(version: int, agent_version: str, *, terminal: bool) -> di
             "agentInfo": info,
             "authMethods": methods,
         }
+    session: dict[str, dict[str, Any]] = {"prompt": {"image": {}}, "options": {}, "title": {}}
+    if stdio:
+        session["mcp"] = {"stdio": dict[str, Any]()}
     return {
         "protocolVersion": version,
         "info": info,
         "capabilities": {
             "auth": {"status": {}},
-            "session": {"prompt": {"image": {}}, "options": {}, "title": {}},
+            "session": session,
         },
         "authMethods": methods,
     }

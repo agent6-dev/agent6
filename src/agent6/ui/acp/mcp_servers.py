@@ -2,23 +2,27 @@
 
 from __future__ import annotations
 
+import collections
 import pathlib
 
 import pydantic
 
 from agent6 import json_shape, kinds
-from agent6.mcp import names
+from agent6.app.session import mcp_roster
+from agent6.config import layer, validation
+from agent6.config import model as config_model
 from agent6.ui.acp import rpc
 
 _HTTP_URL = pydantic.TypeAdapter(pydantic.AnyHttpUrl)
 
 
-class UnsupportedTransportError(rpc.RpcError):
-    """The request names a transport the reader does not support."""
-
-
-class LocalNameError(Exception):
-    """A wire-valid server name cannot form an agent6 tool prefix."""
+def offer_stdio(cwd: pathlib.Path, config_paths: tuple[pathlib.Path, ...]) -> bool:
+    """Return whether the launch directory's effective config permits stdio."""
+    try:
+        mcp = layer.load_effective(cwd, config_paths).config.mcp
+    except validation.ConfigError:
+        return False
+    return mcp.enabled and mcp.acp_stdio_servers
 
 
 class _Pair(pydantic.BaseModel):
@@ -84,26 +88,29 @@ def _validate[T: pydantic.BaseModel](
     raise rpc.RpcError(rpc.INVALID_PARAMS, f"{path} {reason}")
 
 
-def read(raw: object, version: int) -> tuple[kinds.AcpMcpServer, ...]:
+def read(
+    raw: object, version: int, *, unavailable: dict[str, str] | None = None
+) -> tuple[mcp_roster.EditorEntry, ...]:
     """Read one request's `mcpServers` in order, without retaining the request.
 
     Args:
         raw: The array, or None when absent or null.
         version: Only v1 permits untagged stdio and requires the arrays.
+        unavailable: Transports to refuse without decoding their credentials, and why.
 
     Returns:
         The servers for this conversation only.
 
     Raises:
-        UnsupportedTransportError: A transport other than stdio or HTTP.
-        RpcError: A malformed field, relative command or duplicate name.
-        LocalNameError: The list is valid but a name breaks a local routing rule.
+        RpcError: A malformed field, or a v2 transport, command or name violation.
     """
     if raw is None:
         return ()
     if not json_shape.is_array(raw):
         raise rpc.RpcError(rpc.INVALID_PARAMS, "mcpServers must be an array")
-    servers: dict[str, kinds.AcpMcpServer] = {}
+    unavailable = unavailable or {}
+    servers: list[mcp_roster.EditorEntry] = []
+    names: set[str] = set()
     for index, item in enumerate(raw):
         path = f"mcpServers[{index}]"
         if not json_shape.is_object(item):
@@ -111,10 +118,14 @@ def read(raw: object, version: int) -> tuple[kinds.AcpMcpServer, ...]:
         transport = item.get("type", "stdio" if version == 1 else None)
         if not isinstance(transport, str) or not transport:
             raise rpc.RpcError(rpc.INVALID_PARAMS, f"{path}.type must be a nonempty string")
-        if transport not in ("stdio", "http"):
-            raise UnsupportedTransportError(
-                rpc.INVALID_PARAMS, f"{path}.type names an unsupported transport; use stdio or http"
-            )
+        if transport not in ("stdio", "http") or transport in unavailable:
+            if version == 2:
+                reason = unavailable.get(transport, "was not advertised by initialize")
+                raise rpc.RpcError(rpc.INVALID_PARAMS, f"{path}.type {reason}")
+            label = transport if transport in ("stdio", "http", "sse") else "unknown"
+            reason = unavailable.get(transport, "unsupported MCP transport")
+            servers.append(mcp_roster.Skipped(label, reason))
+            continue
         if transport == "http":
             http = _validate(_Http, item, path, version)
             server = kinds.AcpMcpServer(
@@ -124,9 +135,15 @@ def read(raw: object, version: int) -> tuple[kinds.AcpMcpServer, ...]:
                 headers=tuple((pair.name, pair.value) for pair in http.headers or ()),
             )
         else:
+            command = item.get("command")
+            if isinstance(command, str) and not pathlib.PurePath(command).is_absolute():
+                if version == 2:
+                    raise rpc.RpcError(
+                        rpc.INVALID_PARAMS, f"{path}.command must be an absolute path"
+                    )
+                servers.append(mcp_roster.Skipped("stdio", "the command must be an absolute path"))
+                continue
             stdio = _validate(_Stdio, item, path, version)
-            if not pathlib.PurePath(stdio.command).is_absolute():
-                raise rpc.RpcError(rpc.INVALID_PARAMS, f"{path}.command must be an absolute path")
             env = {pair.name: pair.value for pair in stdio.env or ()}
             server = kinds.AcpMcpServer(
                 name=stdio.name,
@@ -135,11 +152,56 @@ def read(raw: object, version: int) -> tuple[kinds.AcpMcpServer, ...]:
                 args=tuple(stdio.args or ()),
                 env=tuple(env.items()),
             )
-        if server.name in servers:
+        if version == 2 and server.name in names:
             raise rpc.RpcError(rpc.INVALID_PARAMS, f"{path}.name is a duplicate server name")
-        servers[server.name] = server
-    # A local routing refusal must not hide an invalid request.
-    for index, name in enumerate(servers):
-        if problem := names.server_name_problem(name):
-            raise LocalNameError(f"mcpServers[{index}].name: {problem}")
-    return tuple(servers.values())
+        names.add(server.name)
+        servers.append(server)
+    return tuple(servers)
+
+
+def for_session(
+    raw: object, version: int, cfg: config_model.Config, *, stdio_declared: bool
+) -> tuple[mcp_roster.EditorEntry, ...]:
+    """Check the complete request before retaining any programs.
+
+    Args:
+        raw: The request's mcpServers.
+        version: The protocol version.
+        cfg: The session directory's effective config.
+        stdio_declared: The connection advertised stdio in its v2 reply.
+
+    Returns:
+        One server or refusal per input, in order.
+
+    Raises:
+        RpcError: A wire error or a transport not offered to a v2 client.
+    """
+    unsupported = (
+        "was not advertised by initialize" if version == 2 else "unsupported MCP transport"
+    )
+    unavailable = {"http": unsupported}
+    if version == 2 and not stdio_declared:
+        unavailable["stdio"] = unsupported
+    elif not cfg.mcp.enabled or not cfg.mcp.acp_stdio_servers:
+        key = "mcp.enabled" if not cfg.mcp.enabled else "mcp.acp_stdio_servers"
+        reason = f"{key} was false at session setup"
+        unavailable["stdio"] = f"is disabled: {reason}" if version == 2 else reason
+    entries = read(raw, version, unavailable=unavailable)
+    # A v1 duplicate on an unsupported transport still disqualifies the stdio entry.
+    counts = (
+        collections.Counter(
+            name
+            for item in raw
+            if json_shape.is_object(item) and isinstance(name := item.get("name"), str)
+        )
+        if json_shape.is_array(raw)
+        else {}
+    )
+    result: list[mcp_roster.EditorEntry] = []
+    for entry in entries:
+        if isinstance(entry, mcp_roster.Skipped):
+            result.append(entry)
+            continue
+        reason = mcp_roster.editor_refusal(cfg, entry, duplicate=counts[entry.name] > 1)
+        result.append(mcp_roster.Skipped(entry.transport, reason) if reason else entry)
+    return tuple(result)

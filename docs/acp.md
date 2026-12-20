@@ -238,14 +238,29 @@ A session is one conversation in one directory.
 
 ### MCP servers from the editor
 
-agent6 uses only the MCP servers you configure in [agent6's config](config.md#mcp-and-mcpserversname-optional).
-Set `enabled = true` under `[mcp]` and add a `[mcp.servers.<name>]` entry for each server.
+**Only enable this for a trusted editor.**
+Set `enabled = true` and `acp_stdio_servers = true` under [`[mcp]`](config.md#mcp-and-mcpserversname-optional) to let the editor supply programs in `mcpServers`.
+Each execution, including a follow-up, starts the programs to discover tools **before** any tool call asks for approval.
+The [run's isolation](security.md#2-sandbox) applies: `none` leaves the programs unconfined and `container` skips them.
 
-- **v1:** If `session/new`, `session/load` or `session/resume` includes a nonempty `mcpServers` list, agent6 ignores the list and sends one `[agent6]` notice after a successful reply.
+- **v1:** There is no stdio capability flag.
+  Send `name`, an absolute `command`, `args` and `env` (arrays, empty when unused).
+  agent6 skips switched-off or unsupported transports, relative commands and every occurrence of a duplicate name.
+  One `[agent6]` notice after the successful reply lists the skipped entries by position and reason.
   The notice is not part of the replay.
-  agent6 falls short of v1's requirement that every agent support stdio MCP servers from the editor.
-- **v2:** agent6 advertises no MCP transport.
-  v2 requires agents to reject unsupported transports with `-32602`, so `session/new` and `session/resume` reject a nonempty list and name the first transport.
+- **v2:** `initialize` advertises `capabilities.session.mcp.stdio: {}` only when both switches are on in the launch directory, including the `--config` layers.
+  Send `type: "stdio"`, `name` and an absolute `command`; `args` and `env` are optional.
+  An unadvertised or switched-off transport, a relative command or a duplicate name rejects the request with `-32602` before registration or replay.
+- **Both:** The session directory's config must permit stdio at setup and at execution.
+  The editor cannot supply HTTP or SSE servers.
+  An invalid server name or one reserved by config, even for a disabled server, skips that entry alone.
+  Each execution reports skips through `mcp.server_unavailable`.
+
+`session/new`, `session/resume` and v1's `session/load` take the complete list.
+Omitting `mcpServers` or sending `[]` means none.
+Each successful open clears standing answers for editor servers, even for an identical list.
+A refused request or `session/options` preview changes neither the list nor the answers.
+The list stays in the ACP conversation: child runs, CLI resumes and detached resumes get none of it.
 
 ## Model and effort
 

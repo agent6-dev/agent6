@@ -21,8 +21,9 @@ from typing import Any, BinaryIO
 
 from agent6 import __version__, json_input, json_shape
 from agent6.app import frontend
+from agent6.app.session import mcp_roster
 from agent6.ui import operator_images
-from agent6.ui.acp import auth, model, prompt, review, rpc, updates, wire
+from agent6.ui.acp import auth, mcp_servers, model, prompt, review, rpc, updates, wire
 from agent6.ui.acp import session as acp_session
 
 # The protocol versions served, lowest first; `initialize` selects one for the connection.
@@ -94,6 +95,7 @@ class ACPServer:
     _used: bool = False  # a request other than `initialize` arrived
     _plan_updates: bool = False
     _terminal_auth: bool = False
+    _stdio_declared: bool = False
     _launch_dir: pathlib.Path = dataclasses.field(default_factory=pathlib.Path.cwd)
     _gone: bool = False  # the client's end of the pipe is closed
 
@@ -177,21 +179,25 @@ class ACPServer:
         if result is DEFERRED or req_id is None:
             return
         self.reply(req_id, result=result)
-        if (
-            self.protocol_version == 1
-            and method in ("session/new", "session/load", "session/resume")
-            and params.get("mcpServers")
+        if self.protocol_version == 1 and method in (
+            "session/new",
+            "session/load",
+            "session/resume",
         ):
             # The editor learns a new session's id from the reply.
-            session_id = result["sessionId"] if method == "session/new" else params["sessionId"]
-            self.update(
-                session_id,
-                updates.notice(
-                    "agent6 does not use MCP servers sent by the editor. In agent6's config, "
-                    "set `enabled = true` under `[mcp]` and add a `[mcp.servers.<name>]` "
-                    "entry for each server."
-                ),
-            )
+            self._report_skips(result if method == "session/new" else params)
+
+    def _report_skips(self, opened: dict[str, Any]) -> None:
+        """Tell a v1 editor about all setup refusals in one live notice."""
+        session = self._sessions().get(opened)
+        skips = [
+            f"mcpServers[{index}]: {entry.reason}"
+            for index, entry in enumerate(session.mcp_servers)
+            if isinstance(entry, mcp_roster.Skipped)
+        ]
+        if skips:
+            text = "Skipped editor MCP servers: " + "; ".join(skips) + "."
+            self.update(session.acp_id, updates.notice(text))
 
     def _envelope(  # noqa: PLR0911
         self, line: bytes
@@ -426,9 +432,10 @@ class ACPServer:
 
     def _session_new(self, params: dict[str, Any], _req_id: object) -> dict[str, Any]:
         """Return the reply to `session/new`: the new session's id, options and commands."""
-        return wire.result(
-            self.protocol_version, self._sessions().new(params, version=self.protocol_version)
+        opened = self._sessions().new(
+            params, version=self.protocol_version, stdio_declared=self._stdio_declared
         )
+        return wire.result(self.protocol_version, opened)
 
     def _session_options(self, params: dict[str, Any], _req_id: object) -> dict[str, Any]:
         """Return the setup snapshot without opening a session."""
@@ -452,7 +459,12 @@ class ACPServer:
         if self.protocol_version == 1:
             # v1's resume has no replay cursor: `session/load` is its replay.
             params = {key: value for key, value in params.items() if key != "replayFrom"}
-        opened = self._sessions().resume(params, notify=self.update, version=self.protocol_version)
+        opened = self._sessions().resume(
+            params,
+            notify=self.update,
+            version=self.protocol_version,
+            stdio_declared=self._stdio_declared,
+        )
         return wire.result(self.protocol_version, opened)
 
     def _session_set_config_option(self, params: dict[str, Any], _req_id: object) -> dict[str, Any]:
@@ -673,8 +685,16 @@ class ACPServer:
                 self._handlers["logout"] = self._logout
             elif self._terminal_auth:
                 self._handlers["auth/logout"] = self._logout
+        self._stdio_declared = (
+            req_id is not None
+            and self.protocol_version == 2
+            and mcp_servers.offer_stdio(self._launch_dir, self._launch_paths())
+        )
         return wire.initialize_result(
-            self.protocol_version, __version__, terminal=self._terminal_auth
+            self.protocol_version,
+            __version__,
+            terminal=self._terminal_auth,
+            stdio=self._stdio_declared,
         )
 
     def reply(

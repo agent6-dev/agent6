@@ -264,6 +264,11 @@ A server name is ASCII letters, digits, `-` and `_`, without `__` and not ending
 A spawned server runs as a jailed child by default (its own `[mcp.servers.<name>.sandbox]` policy; `unconfined = true` opts out) with a curated env (never your provider keys; `pass_env` adds named vars); a `url` server is a process you run and confine yourself.
 The model chooses the arguments, so each call is approved like a command (`approve`); audit each server like a `run_command` allow-list.
 
+**ACP:** Set both `enabled = true` and `acp_stdio_servers = true` under `[mcp]` only if you trust the [editor's programs](acp.md#mcp-servers-from-the-editor).
+Each ACP execution starts them before any tool call asks for approval.
+They run under the [run's isolation](security.md#2-sandbox), unconfined at `none` and skipped at `container`.
+`acp_http_servers` does not enable HTTP or SSE in ACP.
+
 `agent6 mcp add` saves a spawned server unprobed with a warning when `sandbox.isolation` resolves to `none` or a run would refuse the config; otherwise it requires a successful probe before writing the entry.
 agent6 first sends `server/discover` at revision 2026-07-28.
 At that revision each request carries the client's revision and capabilities instead of a session id.

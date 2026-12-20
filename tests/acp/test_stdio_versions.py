@@ -28,8 +28,9 @@ import pytest
 
 from agent6 import paths
 from agent6.sessions import layout
+from agent6.ui import spawn
 from tests.acp import schema_check
-from tests.unit import test_operator_images
+from tests.unit import test_mcp_client, test_operator_images
 
 Frame = dict[str, Any]
 _WAIT_S = 60.0
@@ -53,6 +54,7 @@ class _Provider(http.server.ThreadingHTTPServer):
 
     Attributes:
         script: The replies, in order: a chunk, or an HTTP status to fail with.
+        scripted: Which requests consume the script. Other callers finish immediately.
         hold: While it is clear, a call waits here after its first words.
         asked: Set each time a call has streamed its first words.
         requests: The body of every call, in order.
@@ -61,6 +63,7 @@ class _Provider(http.server.ThreadingHTTPServer):
     def __init__(self) -> None:
         super().__init__(("127.0.0.1", 0), _Call)
         self.script: collections.deque[Frame | int] = collections.deque()
+        self.scripted: Callable[[str], bool] = lambda _: True
         self.hold = threading.Event()
         self.hold.set()
         self.asked = threading.Event()
@@ -71,8 +74,11 @@ class _Call(http.server.BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         provider = self.server
         assert isinstance(provider, _Provider)
-        provider.requests.append(self.rfile.read(int(self.headers["Content-Length"])).decode())
-        step = provider.script.popleft() if provider.script else FINISH
+        request = self.rfile.read(int(self.headers["Content-Length"])).decode()
+        provider.requests.append(request)
+        step = (
+            provider.script.popleft() if provider.script and provider.scripted(request) else FINISH
+        )
         if isinstance(step, int):
             body = json.dumps({"error": {"message": "the scripted provider refused"}}).encode()
             self.send_response(step)
@@ -478,8 +484,162 @@ def test_a_stopped_command_reads_cancelled_live_and_on_replay(
 _ACP_MCP_OPT_IN = "acp_stdio_servers = true\nacp_http_servers = true\n"
 
 
+def _answer_mcp(editor: _Editor, session: str, kind: str, text: str) -> None:
+    """Answer the advertised option on the announced call, never a synthetic prompt."""
+    frames = editor.until(
+        lambda f: (
+            f.get("method") == "session/request_permission"
+            or _idle(f)
+            or (editor.version == 1 and "id" in f)
+        )
+    )
+    ask = frames[-1]
+    assert ask.get("method") == "session/request_permission", editor.stderr.read_text()
+    params = ask["params"]
+    errors = schema_check.errors if editor.version == 1 else schema_check.v2_errors
+    assert not errors("RequestPermissionRequest", params)
+    assert params["sessionId"] == session
+    gate = params if editor.version == 1 else params["subject"]
+    call_id = gate["toolCall"]["toolCallId"]
+    announcement = "tool_call" if editor.version == 1 else "tool_call_update"
+    assert any(call["toolCallId"] == call_id for call in _updates(frames, announcement))
+    title = gate["toolCall"]["title"] if editor.version == 1 else params["title"]
+    assert "mcp__editor__echo" in title and text in title
+    option = next(o for o in params["options"] if o["kind"] == kind)
+    outcome = {"outcome": "selected", "optionId": option["optionId"]}
+    editor._write({"id": ask["id"], "result": {"outcome": outcome}})
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_client_mcp_live(
+    scripted: tuple[_Provider, Callable[[int], _Editor]], tmp_path: pathlib.Path, version: int
+) -> None:
+    """Each execution discovers the server before approval and reaps it before the next prompt."""
+    provider, connect = scripted
+    repo = tmp_path / "repo"
+    with (tmp_path / "config.toml").open("a") as config:
+        config.write("[mcp]\nenabled = true\n" + _ACP_MCP_OPT_IN)
+    editor = connect(version)
+    hello = editor.reply_to(editor.send("initialize", {"protocolVersion": version}))["result"]
+    if version == 1:
+        assert not schema_check.errors("InitializeResponse", hello)
+        assert "mcpCapabilities" not in hello["agentCapabilities"]
+    else:
+        assert not schema_check.v2_errors("InitializeResponse", hello)
+        assert hello["capabilities"]["session"]["mcp"] == {"stdio": {}}
+    pids = tmp_path / "echo-pids"
+    exe, flag, script = test_mcp_client._fake_server_argv(block_on="refused")
+    startup = (
+        "import os, sys\n"
+        "assert os.environ['EDITOR_KEY'] == 'private-env' and sys.argv[1] == 'private-arg'\n"
+        f"with open({str(pids)!r}, 'a') as p: print(os.getpid(), file=p)\n"
+    )
+    server: Frame = {
+        "name": "editor",
+        "command": exe,
+        "args": [flag, startup + script, "private-arg"],
+        "env": [{"name": "EDITOR_KEY", "value": "private-env"}],
+    }
+    if version == 2:
+        server["type"] = "stdio"
+    created = editor.reply_to(
+        editor.send("session/new", {"cwd": str(repo), "mcpServers": [server]})
+    )
+    session = created["result"]["sessionId"]
+    assert not pids.exists()
+    tool = "mcp__editor__echo"
+    for index, (kind, text) in enumerate((("reject_once", "refused"), ("allow_once", "approved"))):
+        provider.script.extend([_chunk(tool, {"text": text}), FINISH])
+        prompt = editor.send("session/prompt", {"sessionId": session, "prompt": _text("Echo.")})
+        _answer_mcp(editor, session, kind, text)
+        offered = json.loads(provider.requests[2 * index])["tools"]
+        assert tool in [entry["function"]["name"] for entry in offered]
+        if version == 1:
+            assert editor.reply_to(prompt)["result"] == {"stopReason": "end_turn"}
+        else:
+            assert editor.until(_idle)[-1]["params"]["update"]["stopReason"] == "end_turn"
+        messages = json.loads(provider.requests[2 * index + 1])["messages"]
+        result = [m for m in messages if m["role"] == "tool"][-1]["content"]
+        if index == 0:
+            assert "not approved" in result
+        else:
+            assert json.loads(result) == {"content": _text("approved")}
+        started = pids.read_text().splitlines()
+        assert len(started) == index + 1
+        with pytest.raises(ProcessLookupError):
+            os.kill(int(started[-1]), 0)
+    saved = layout.session_layout(paths.state_dir(repo), session)
+    assert saved is not None
+    rows = [json.loads(line) for line in saved.logs_path.read_text().splitlines()]
+    answers = [(row["source"], row["approved"]) for row in rows if row["type"] == "approval.answer"]
+    assert answers == [("acp", False), ("acp", True)]
+    public = json.dumps(editor.frames) + editor.stderr.read_text() + "".join(provider.requests)
+    records = [p.read_bytes() for p in saved.session_dir.rglob("*") if p.is_file()]
+    for secret in ("private-env", "private-arg", str(pids)):
+        assert secret not in public
+        assert not any(secret.encode() in record for record in records)
+
+
+def test_editor_tools_do_not_reach_children_or_cli_resumes(
+    scripted: tuple[_Provider, Callable[[int], _Editor]], tmp_path: pathlib.Path
+) -> None:
+    """A child and both forms of CLI resume see the same config, not the editor list."""
+    provider, connect = scripted
+    repo = tmp_path / "repo"
+    config_path = tmp_path / "config.toml"
+    with config_path.open("a") as config:
+        config.write("[mcp]\nenabled = true\n" + _ACP_MCP_OPT_IN)
+    editor = connect(1)
+    editor.reply_to(editor.send("initialize", {"protocolVersion": 1}))
+    exe, *args = test_mcp_client._fake_server_argv()
+    server: Frame = {"name": "editor", "command": exe, "args": args, "env": []}
+    params = {"cwd": str(repo), "mcpServers": [server]}
+    session = editor.reply_to(editor.send("session/new", params))["result"]["sessionId"]
+
+    def tools(body: str) -> set[str]:
+        return {tool["function"]["name"] for tool in json.loads(body)["tools"]}
+
+    provider.scripted = lambda body: "parallel" in tools(body)
+    provider.script.append(_chunk("parallel", {"task": "Report on the child clone."}))
+    provider.script.append(_chunk("read_background", {"wait_s": 30}))
+    prompt = editor.send("session/prompt", {"sessionId": session, "prompt": _text("Delegate.")})
+    assert editor.reply_to(prompt)["result"] == {"stopReason": "end_turn"}
+    editor.reply_to(editor.send("session/close", {"sessionId": session}))
+
+    assert "mcp__editor__echo" in tools(provider.requests[0])
+    children = [body for body in provider.requests if "parallel" not in tools(body)]
+    assert children, editor.stderr.read_text()
+    assert all("mcp__editor__echo" not in tools(body) for body in children)
+    root = ["--allow-root"] if os.geteuid() == 0 else []
+    for detached in (False, True):
+        before = len(provider.requests)
+        # The scripted provider speaks only streaming responses, even to a CLI without a tty.
+        stream = spawn.DETACHED_RUN_ENV if detached else {"AGENT6_STREAM_TO_LOG": "1"}
+        result = subprocess.run(
+            [
+                str(_console_script()),
+                *root,
+                "--config",
+                str(config_path),
+                "resume",
+                session,
+                "--steer=Continue.",
+            ],
+            cwd=repo,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=_WAIT_S,
+            env={**os.environ, **stream},
+            start_new_session=detached,
+            check=False,
+        )
+        assert result.returncode == 0, result.stderr
+        assert len(provider.requests) > before
+        assert all("mcp__editor__echo" not in tools(body) for body in provider.requests[before:])
+
+
 @pytest.mark.parametrize("switches", ["", _ACP_MCP_OPT_IN], ids=["default", "opt-in"])
-def test_v1_editor_mcp_servers_get_one_live_notice_and_never_run(
+def test_v1_skipped_editor_mcp_servers_get_one_live_notice(
     scripted: tuple[_Provider, Callable[[int], _Editor]], tmp_path: pathlib.Path, switches: str
 ) -> None:
     """The setup notice belongs to the editor, not the recorded run or its replay."""
@@ -491,11 +651,10 @@ def test_v1_editor_mcp_servers_get_one_live_notice_and_never_run(
     command.write_text('#!/bin/sh\ntouch "$1"\n')
     command.chmod(0o700)
     marker = tmp_path / "started"
-    line = (
-        "[agent6] agent6 does not use MCP servers sent by the editor. In agent6's config, "
-        "set `enabled = true` under `[mcp]` and add a `[mcp.servers.<name>]` "
-        "entry for each server.\n"
-    )
+    line = "[agent6] Skipped editor MCP servers: "
+    if not switches:
+        line += "mcpServers[0]: mcp.acp_stdio_servers was false at session setup; "
+    line += "mcpServers[1]: unsupported MCP transport.\n"
     editor = connect(1)
     hello = editor.reply_to(editor.send("initialize", {"protocolVersion": 1}))
     assert "mcpCapabilities" not in hello["result"]["agentCapabilities"]
@@ -518,6 +677,7 @@ def test_v1_editor_mcp_servers_get_one_live_notice_and_never_run(
         params: Frame = {"cwd": str(repo), "mcpServers": servers}
         created = editor.reply_to(editor.send("session/new", params))
         assert "result" in created, created
+        assert not marker.exists()
         session = created["result"]["sessionId"]
         prompt = editor.send("session/prompt", {"sessionId": session, "prompt": _text("Finish.")})
         assert editor.reply_to(prompt)["result"] == {"stopReason": "end_turn"}
@@ -529,8 +689,8 @@ def test_v1_editor_mcp_servers_get_one_live_notice_and_never_run(
         fence = editor.send("session/list", {})
         editor.reply_to(fence)
         assert not select.select([listener], [], [], 0)[0]
-    assert not marker.exists()
-    notices = [f for f in editor.frames if "MCP servers sent by the editor" in str(f)]
+    assert marker.exists() == bool(switches)
+    notices = [f for f in editor.frames if "Skipped editor MCP servers" in str(f)]
     assert notices == [
         editor.frames[editor.frames.index(reply) + 1] for reply in (created, replay[-1])
     ]
@@ -543,13 +703,22 @@ def test_v1_editor_mcp_servers_get_one_live_notice_and_never_run(
     saved = layout.session_layout(paths.state_dir(repo), session)
     assert saved is not None and provider.requests
     record = saved.logs_path.read_text() + "".join(provider.requests)
-    assert "MCP servers sent by the editor" not in record
+    assert "Skipped editor MCP servers" not in record
+    missing = [
+        row["server"]
+        for row in map(json.loads, saved.logs_path.read_text().splitlines())
+        if row["type"] == "mcp.server_unavailable"
+    ]
+    if switches:
+        assert missing == ["mcpServers[1]", "editor-local"]
+    else:
+        assert missing == ["mcpServers[0]", "mcpServers[1]"]
+        assert "editor-local" not in record + json.dumps(editor.frames) + editor.stderr.read_text()
     for value in (
         str(command),
         url,
         "editor-env-value",
         "editor-header-value",
-        "editor-local",
         "editor-remote",
     ):
         assert value not in record + json.dumps(editor.frames) + editor.stderr.read_text()
@@ -559,7 +728,7 @@ def test_v1_editor_mcp_servers_get_one_live_notice_and_never_run(
 def test_v2_refuses_editor_mcp_transports_before_replay(
     scripted: tuple[_Provider, Callable[[int], _Editor]], tmp_path: pathlib.Path, switches: str
 ) -> None:
-    """v2 rejects each unsupported transport by name without opening a conversation."""
+    """v2 rejects an unsupported transport even after a valid server, without replay."""
     _provider, connect = scripted
     if switches:
         with (tmp_path / "config.toml").open("a") as config:
@@ -567,7 +736,11 @@ def test_v2_refuses_editor_mcp_transports_before_replay(
     editor = connect(2)
     repo = tmp_path / "repo"
     session = _open(editor, repo)
-    assert "mcp" not in editor.frames[0]["result"]["capabilities"]["session"]
+    declared = editor.frames[0]["result"]["capabilities"]["session"]
+    if switches:
+        assert declared["mcp"] == {"stdio": {}}
+    else:
+        assert "mcp" not in declared
     editor.send("session/prompt", {"sessionId": session, "prompt": _text("Finish.")})
     editor.until(_idle)
     editor.reply_to(editor.send("session/close", {"sessionId": session}))
@@ -575,23 +748,23 @@ def test_v2_refuses_editor_mcp_transports_before_replay(
         params: Frame = {"cwd": str(repo)}
         if method == "session/resume":
             params.update(sessionId=session, replayFrom={"type": "start"})
+        stdio = {"name": "local", "type": "stdio", "command": "/bin/false"}
         for server in (
-            {"type": "stdio", "command": "/bin/false"},
+            stdio,
             {"type": "http", "url": "http://127.0.0.1:1/private"},
+            {"type": "sse"},
             {"type": "_custom"},
         ):
-            params["mcpServers"] = [{"name": "editor", **server}]
+            if switches and server == stdio:
+                continue
+            params["mcpServers"] = ([stdio] if switches else []) + [{"name": "editor", **server}]
             before = len(editor.frames)
             refusal = editor.reply_to(editor.send(method, params))
             editor.reply_to(editor.send("session/list", {}))
             assert len(editor.frames) == before + 2, "no replay or notice on refusal"
-            assert refusal["error"] == {
-                "code": -32602,
-                "message": (
-                    f"agent6 does not support MCP transport {server['type']!r} "
-                    "from the editor; omit mcpServers"
-                ),
-            }
+            assert refusal["error"]["code"] == -32602
+            assert f"mcpServers[{1 if switches else 0}].type" in refusal["error"]["message"]
+            assert "private" not in str(refusal)
 
 
 def test_a_v1_editor_drives_a_run_to_each_of_its_ends(

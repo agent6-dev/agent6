@@ -15,8 +15,8 @@ from typing import Any
 
 import pytest
 
-from agent6 import paths
-from agent6.sessions import process
+from agent6 import kinds, paths
+from agent6.sessions import ipc, process
 from agent6.ui.acp import server as acp_server
 from agent6.ui.acp import session as acp_session
 from tests import review_helpers
@@ -280,6 +280,62 @@ def test_resume_opens_a_recorded_run_under_its_own_id(tmp_path: pathlib.Path) ->
     assert opened["result"] == {"configOptions": []}
     assert notice["params"]["sessionId"] == "quiet-run-BBBBBB"
     assert "MCP servers" in notice["params"]["update"]["content"]["text"]
+
+
+@pytest.mark.parametrize(
+    ("version", "method"), [(1, "session/load"), (1, "session/resume"), (2, "session/resume")]
+)
+def test_reopen_replaces_editor_servers_and_answers_only_on_success(
+    tmp_path: pathlib.Path, version: int, method: str
+) -> None:
+    """Even an identical list can point at new programs. Refusal must not reset a deny."""
+    cwd = _repo(tmp_path)
+    config = tmp_path / "layer.toml"
+    config.write_text("[mcp]\nenabled = true\nacp_stdio_servers = true\n")
+    saved = _record(cwd, "run-AAAAAA", "the task", mtime=time.time())
+    params: dict[str, Any] = {"cwd": str(cwd), "sessionId": saved.name}
+    tag = {"type": "stdio"} if version == 2 else {}
+    local = {**tag, "name": "notes", "command": "/bin/true", "args": [], "env": []}
+    supplied = {"mcpServers": [local]}
+    sessions = _sessions(None)
+    sessions.config_paths = (config,)
+    init = _msg(1, "initialize", protocolVersion=version)
+
+    def send(request: str, **extra: Any) -> list[dict[str, Any]]:
+        return _drive(init + b"\n" + _msg(2, request, **params, **extra), sessions)[1:]
+
+    assert "result" in send(method, **supplied)[-1]
+    original = sessions.get(params).mcp_servers
+    assert original == (kinds.AcpMcpServer(name="notes", transport="stdio", command="/bin/true"),)
+    ipc.set_session_allow(saved, "mcp.notes")
+    ipc.set_session_allow(saved, "mcp.editor.notes")
+    ipc.set_session_deny(saved, "mcp.editor.gone")
+    assert "result" in send("session/options")[0]
+    invalid: list[dict[str, Any]] = [
+        {"configOptions": [{}]},
+        {"additionalDirectories": [str(cwd)]},
+        {"mcpServers": [local, local | {"name": "other", "env": [42]}]},
+    ]
+    if version == 2:
+        invalid.extend(
+            {"mcpServers": [local, other], "replayFrom": {"type": "start"}}
+            for other in (local, local | {"name": "other", "command": "relative"}, {"type": "sse"})
+        )
+    for bad in invalid:
+        (reply,) = send(method, **bad)
+        assert reply["error"]["code"] == -32602
+    assert sessions.get(params).mcp_servers is original
+    assert ipc.standing_answer(saved, "mcp.editor.notes") == "session"
+    assert ipc.standing_answer(saved, "mcp.editor.gone") == "session-deny"
+    replacements: list[dict[str, Any]] = [supplied, {}, supplied, {"mcpServers": []}]
+    for replacement in replacements:
+        ipc.set_session_allow(saved, "mcp.editor.notes")
+        ipc.set_session_deny(saved, "mcp.editor.gone")
+        assert "result" in send(method, **replacement)[-1]
+        assert sessions.get(params).mcp_servers == (original if replacement is supplied else ())
+        assert ipc.standing_answer(saved, "mcp.editor.notes") == ""
+        assert ipc.standing_answer(saved, "mcp.editor.gone") == ""
+        assert ipc.standing_answer(saved, "mcp.notes") == "session"
 
 
 def test_resume_refuses_a_run_whose_worker_is_alive(tmp_path: pathlib.Path) -> None:

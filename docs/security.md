@@ -57,7 +57,10 @@ The model reaches the machine through two surfaces:
 - The in-process tools, whose paths resolve against the file boundary ([File access](#3-file-access)).
 - Anything that executes, which runs in the jail ([Sandbox](#2-sandbox)).
 
-The model sees the fixed tool set in `src/agent6/tools/schema.py`, plus the tools of operator-configured MCP servers when `[mcp].enabled` is set, plus the provider's hosted web search when `providers.<name>.web_search` is set ([Network](#5-network)).
+The model sees the fixed tool set in `src/agent6/tools/schema.py`, plus configured MCP tools when `mcp.enabled` is true and the provider's hosted web search when `providers.<name>.web_search` is true ([Network](#5-network)).
+In ACP, enabling both `mcp.enabled` and `mcp.acp_stdio_servers` also trusts the [editor](acp.md#mcp-servers-from-the-editor) to supply executables, arguments and environment values.
+Both switches default to false.
+The programs run to discover tools before the first call asks for approval, even if the model calls no tool.
 
 - structured edits: `apply_edit`, `apply_patch`
 - read-only navigation: `read_file`, `list_dir`, `outline`, `find_definition`, `find_references`
@@ -108,7 +111,10 @@ It drops a control sequence inside text the model influenced (a file name, a com
 ### 2. Sandbox
 
 The effective isolation level applies to `run_command`, `run_verify_command`, `run_metric_command`, backgrounded commands and spawned MCP servers without `unconfined = true`.
-Under `sandbox.isolation = "container"` a run refuses a spawned MCP server without `unconfined = true`: agent6 starts MCP servers on this host, where that level runs no jail.
+An editor server gets the run's jail and no extra grants or opt-out from the editor.
+Under `full` it has its own network; `partial` shares the host network and `none` provides no confinement.
+Under `sandbox.isolation = "container"` agent6 starts no editor server and reports each skip.
+A configured spawned server without `unconfined = true` refuses a container run: agent6 starts MCP servers on this host, where that level runs no jail.
 
 `agent6 check mcp` and `agent6 mcp add` start a spawned MCP server under that jail with the repository bound read-only.
 `check mcp` applies the run's network and config refusals first and leaves a server it cannot hold that way unstarted: `unconfined = true`, a write grant (the server's `extra_write_paths`, `sandbox.extra_write_paths`, `sandbox.extra_device_paths`), or no jail at all.
@@ -859,7 +865,8 @@ There is no auto-update or remote control plane.
   Configured servers take `[mcp.servers.<name>].approve` (default `ask`) and the scope `mcp.<name>`.
   The execution roster reserves every configured name, even for a disabled server.
   A server supplied by the front-end always takes `ask` and the separate scope `mcp.editor.<name>`, even under `--auto-approve`.
-  ACP supplies none.
+  Each successful ACP session open replaces the editor list and clears its standing grants and denials, even for the same names.
+  Denying a call does not prevent the program from starting.
 - An "allow all" answer to an MCP prompt covers that server, never the command tools or another server.
 - At a terminal, "allow all" and "allow host" last through follow-ups at `next` until the `agent6` command exits.
   The first execution of a new terminal command clears the session's grants, even for `agent6 resume`.

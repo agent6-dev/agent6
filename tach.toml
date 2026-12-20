@@ -514,7 +514,6 @@ depends_on = [
   "agent6.json_input",
   "agent6.json_shape",
   "agent6.kinds",
-  "agent6.mcp",  # Server names must route to the same tool prefix as configured servers.
   # The model picker offers the routes every other front-end's picker offers.
   "agent6.models.choices",
   "agent6.paths",

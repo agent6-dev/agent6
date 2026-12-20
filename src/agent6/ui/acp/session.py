@@ -22,13 +22,14 @@ from typing import Any
 
 from agent6 import json_shape, kinds
 from agent6.app import preflight, stop
+from agent6.app.session import mcp_roster
 from agent6.app.session import setup as session_setup
 from agent6.config import layer, validation
 from agent6.config import model as config_model
-from agent6.sessions import id, process
+from agent6.sessions import id, ipc, process
 from agent6.sessions import layout as sessions_layout
 from agent6.ui import operator_images
-from agent6.ui.acp import auth, history, model, options, prompt, rpc, updates
+from agent6.ui.acp import auth, history, mcp_servers, model, options, prompt, rpc, updates
 from agent6.vcs.git import policy as git_policy
 from agent6.viewmodel import listing, tail
 
@@ -95,7 +96,7 @@ class Session:
     pending_title: str = ""
     title_lock: threading.Lock = dataclasses.field(default_factory=threading.Lock)
     config_options: list[dict[str, Any]] = dataclasses.field(default_factory=list[dict[str, Any]])
-    mcp_servers: tuple[kinds.AcpMcpServer, ...] = ()
+    mcp_servers: tuple[mcp_roster.EditorEntry, ...] = ()
 
     def is_running(self) -> bool:
         """Return whether an execution is in flight."""
@@ -129,12 +130,15 @@ class Sessions:
     _listed: dict[str, set[pathlib.Path]] = dataclasses.field(default_factory=dict)
     _ending: threading.Lock = dataclasses.field(default_factory=threading.Lock)
 
-    def new(self, params: dict[str, Any], *, version: int = 1) -> dict[str, Any]:
+    def new(
+        self, params: dict[str, Any], *, version: int = 1, stdio_declared: bool = False
+    ) -> dict[str, Any]:
         """Serve `session/new`.
 
         Args:
             params: The setup request.
             version: The protocol version for MCP servers and initial config options.
+            stdio_declared: The v2 handshake offered stdio.
 
         Returns:
             The reply with the new session's id, its config options and its commands.
@@ -143,24 +147,42 @@ class Sessions:
             RpcError: The cwd is relative or not a git repository, its config does not load,
                 its default is not ready, or the setup parameters are invalid.
         """
-        cwd = self._repository(params, opening_version=version)
+        cwd, servers = self._opening(params, version, stdio_declared=stdio_declared)
         # The conversation's id is the run id its first prompt records under (the runner adopts
         # it unless a run took it meanwhile), so the id an editor keeps across a restart is one
         # `session/resume` and `session/list` know.
         session = Session(acp_id=id.friendly_token(), cwd=cwd)
-        self._register(session, params, version)
-        return {"sessionId": session.acp_id, **self._setup(session)}
+        setup = self._register(session, params, version, servers)
+        return {"sessionId": session.acp_id, **setup}
 
-    def _register(self, session: Session, params: dict[str, Any], version: int) -> None:
-        """Apply validated picks in order, before replay or the setup reply."""
+    def _register(
+        self,
+        session: Session,
+        params: dict[str, Any],
+        version: int,
+        servers: tuple[mcp_roster.EditorEntry, ...],
+    ) -> dict[str, Any]:
+        """Return setup after committing the picks and replacing the entire editor list."""
+        candidate = dataclasses.replace(session, mcp_servers=servers)
         for key, value in options.initial(params.get("configOptions", []), version).items():
-            options.pick(session, self.build_options(session), key, value, initial=True)
+            options.pick(candidate, self.build_options(candidate), key, value, initial=True)
+        setup = self._setup(candidate)
+        # A new session has no run directory until its first prompt.
+        if session.session_id:
+            ipc.clear_editor_mcp_answers(
+                session.layout(self.state_dir_for(session.cwd)).session_dir
+            )
+        session.model = candidate.model
+        session.effort = candidate.effort
+        session.config_options = candidate.config_options
+        session.mcp_servers = servers
         self._by_id[session.acp_id] = session
+        return setup
 
     def preview(self, params: dict[str, Any]) -> dict[str, Any]:
         """Return setup without registering a session or changing the editor's last snapshot."""
-        _check_editor_extras(params, opening_version=None)
-        cwd = self._repository(params)
+        _check_editor_extras(params, preview=True)
+        cwd, _cfg = self._repository(params)
         if params.get("sessionId") is None:
             session = Session(acp_id="", cwd=cwd)
         else:
@@ -189,17 +211,26 @@ class Sessions:
         with git_policy.use(session_setup.git_ops_policy(cfg)):
             yield cfg
 
-    def _repository(
-        self, params: dict[str, Any], *, opening_version: int | None = None
-    ) -> pathlib.Path:
-        """Return the request's `cwd`: an absolute path to a git repository.
+    def _opening(
+        self, params: dict[str, Any], version: int, *, stdio_declared: bool
+    ) -> tuple[pathlib.Path, tuple[mcp_roster.EditorEntry, ...]]:
+        """Return the workspace and servers checked under the same config as authentication."""
+        cwd, cfg = self._repository(params)
+        _check_editor_extras(params)
+        servers = mcp_servers.for_session(
+            params.get("mcpServers"), version, cfg, stdio_declared=stdio_declared
+        )
+        auth.for_config(cfg).require_ready()
+        return cwd, servers
+
+    def _repository(self, params: dict[str, Any]) -> tuple[pathlib.Path, config_model.Config]:
+        """Return the request's repository and effective config.
 
         Args:
             params: The request's params.
-            opening_version: The protocol version for a session start, else None.
 
         Returns:
-            The cwd.
+            The cwd and its config.
 
         Raises:
             RpcError: The cwd is relative, its config does not load, or a workspace or
@@ -214,10 +245,7 @@ class Sessions:
             refusal = preflight.git_repo_refusal(cwd)
         if refusal is not None:
             raise rpc.RpcError(rpc.INVALID_PARAMS, refusal)
-        if opening_version is not None:
-            _check_editor_extras(params, opening_version=opening_version)
-            auth.for_config(cfg).require_ready()
-        return cwd
+        return cwd, cfg
 
     def _setup(self, session: Session) -> dict[str, Any]:
         """Return what a setup reply tells the editor: the config options and the commands."""
@@ -282,7 +310,7 @@ class Sessions:
         if params.get("cursor") is not None:
             raise rpc.RpcError(rpc.INVALID_PARAMS, "the listing is one page; it takes no cursor")
         cwds = (
-            [self._repository(params)]
+            [self._repository(params)[0]]
             if params.get("cwd") is not None
             else sorted({s.cwd for s in self._by_id.values()})
         )
@@ -359,6 +387,7 @@ class Sessions:
         *,
         notify: Callable[[str, model.Update], None],
         version: int = 1,
+        stdio_declared: bool = False,
     ) -> dict[str, Any]:
         """Serve `session/resume`: open a conversation on a recorded run.
 
@@ -371,6 +400,7 @@ class Sessions:
                 `replayFrom` cursor.
             notify: Sends each replayed update to the conversation it names.
             version: The protocol version for MCP servers and initial config options.
+            stdio_declared: The v2 handshake offered stdio.
 
         Returns:
             The reply with the session's config options and commands, after the replay's
@@ -384,10 +414,14 @@ class Sessions:
                 flight, or the cursor is not one agent6 replays from.
         """
         replay = _replays(params)
-        cwd = self._repository(params, opening_version=version)
+        cwd, servers = self._opening(params, version, stdio_declared=stdio_declared)
         session = self._recorded(cwd, params)
-        self._register(session, params, version)
         saved = session.layout(self.state_dir_for(session.cwd))
+        with self.git_under_config(session.cwd):
+            rows, _winners = listing.rows_for(
+                session.cwd, buckets=(kinds.session_bucket(ACP_MODE),)
+            )
+        setup = self._register(session, params, version, servers)
         if replay:
             updates.replay(
                 tail.tail_events(saved.logs_path, follow=False),
@@ -397,10 +431,6 @@ class Sessions:
                 notify=lambda update: notify(session.acp_id, update),
             )
             notify(session.acp_id, model.ReplayComplete())
-        with self.git_under_config(session.cwd):
-            rows, _winners = listing.rows_for(
-                session.cwd, buckets=(kinds.session_bucket(ACP_MODE),)
-            )
         row = next(
             (r for r in history.flat(rows) if r.summary.session_id == session.session_id), None
         )
@@ -408,7 +438,7 @@ class Sessions:
             row = listing.ListingRow(listing.summarize_session_dir(saved.session_dir))
         notify(session.acp_id, history.info(row, saved.session_dir))
         notify(session.acp_id, model.StateUpdate("idle"))
-        return self._setup(session)
+        return setup
 
     def _recorded(self, cwd: pathlib.Path, params: dict[str, Any]) -> Session:
         """Return the conversation `session/resume` opens on a recorded run.
@@ -633,35 +663,21 @@ def _replays(params: dict[str, Any]) -> bool:
     return True
 
 
-def _check_editor_extras(params: dict[str, Any], *, opening_version: int | None) -> None:
-    """Check workspace roots and editor MCP servers without importing either.
+def _check_editor_extras(params: dict[str, Any], *, preview: bool = False) -> None:
+    """Check workspace roots and the editor server list's shape.
 
     Args:
         params: The request's params.
-        opening_version: The protocol version for a session start, None for a preview.
+        preview: Only session opens take servers.
 
     Raises:
-        RpcError: Only a v1 start accepts a nonempty server list. No extra roots are supported.
+        RpcError: Malformed lists, extra roots or servers on a preview.
     """
     servers = params.get("mcpServers")
     if servers is not None and not json_shape.is_array(servers):
         raise rpc.RpcError(rpc.INVALID_PARAMS, "mcpServers must be a list")
-    if servers and opening_version is None:
-        raise rpc.RpcError(
-            rpc.INVALID_PARAMS,
-            "agent6 does not take MCP servers from the editor: configure them in "
-            "agent6's own config ([mcp.servers], `agent6 mcp add`) and remove "
-            "them from this agent's entry.",
-        )
-    if servers and opening_version == 2:
-        first = servers[0]
-        transport = first.get("type") if json_shape.is_object(first) else None
-        if not isinstance(transport, str) or not transport:
-            raise rpc.RpcError(rpc.INVALID_PARAMS, "mcpServers[0].type must name an MCP transport")
-        raise rpc.RpcError(
-            rpc.INVALID_PARAMS,
-            f"agent6 does not support MCP transport {transport!r} from the editor; omit mcpServers",
-        )
+    if servers and preview:
+        raise rpc.RpcError(rpc.INVALID_PARAMS, "omit mcpServers from session/options")
     additional = params.get("additionalDirectories")
     if additional is not None and not json_shape.is_array(additional):
         raise rpc.RpcError(rpc.INVALID_PARAMS, "additionalDirectories must be a list")

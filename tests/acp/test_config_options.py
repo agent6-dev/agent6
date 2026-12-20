@@ -171,6 +171,8 @@ def test_options_preview_and_initial_picks(
 ) -> None:
     """A preview opens nothing and setup applies only the supported initial values."""
     editor = _Editor(tmp_path, monkeypatch)
+    with editor.config.open("a") as config:
+        config.write("[mcp]\nenabled = true\nacp_stdio_servers = true\n")
     editor.call("initialize", {"protocolVersion": version})
     repo = _repo(tmp_path / "repo")
     params = {"cwd": str(repo)}
@@ -191,11 +193,16 @@ def test_options_preview_and_initial_picks(
         {**tag, "configId": "model", "value": "unavailable"},
         {"configId": "unknown", "type": "boolean", "value": False},
     ]
-    new = editor.call("session/new", params | {"configOptions": picks})["result"]
+    server: dict[str, Any] = {"name": "local", "command": "/bin/true", "args": [], "env": []}
+    if version == 2:
+        server["type"] = "stdio"
+    setup = {"configOptions": picks, "mcpServers": [server]}
+    new = editor.call("session/new", params | setup)["result"]
+    assert editor.sessions.get(new).mcp_servers
     assert [o["currentValue"] for o in new["configOptions"]] == ["anthropic/worker-model", "high"]
     method = "session/load" if version == 1 else "session/resume"
     picks[1] = {"configId": "model", "type": "boolean", "value": True}
-    opened = editor.call(method, existing | {"configOptions": picks})["result"]
+    opened = editor.call(method, existing | setup)["result"]
     assert [o["currentValue"] for o in opened["configOptions"]] == [
         "anthropic/recorded-model",
         "high",
@@ -205,9 +212,11 @@ def test_options_preview_and_initial_picks(
         for f in editor.frames()
     )
     session = editor.sessions.get(existing)
+    servers = session.mcp_servers
     before = session.config_options
     assert editor.call("session/options", existing)["result"] == opened
     assert session.config_options is before
+    assert servers and session.mcp_servers is servers
 
 
 @pytest.mark.parametrize("version", [1, 2])
