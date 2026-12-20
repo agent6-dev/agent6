@@ -19,44 +19,12 @@ The holds below describe the local jail, `full` and `partial` `sandbox.isolation
 
 **Holds**
 
-- No writes outside the workspace
-    - `sandbox.extra_write_paths` widens it, visible in `agent6 config show`
-    - the per-repo memory dir (file tools only) and the jail's persistent `HOME` (below) widen it, visible in `agent6 check sandbox`
-    - where `sandbox.isolation = "auto"` resolves to `partial` on Landlock ABI 1-2, truncation outside write grants is unconfined (warned)
-    - `partial` `sandbox.isolation`: file content only ([Does not hold](#threat-model))
-- No reads outside the workspace and a read-only system set for installed toolchains
-    - `full` `sandbox.isolation`: `/usr`, `/bin`, `/sbin`, `/lib`, `/lib64` and `/etc/alternatives` bound read-only into an otherwise empty rootfs, plus a curated `/dev`: the nodes `null`, `zero`, `urandom`, `random` and `full`, a private `/dev/shm`, and a private devpts (`/dev/pts`, `/dev/ptmx`) so a command can allocate a pseudo-terminal that reaches no host terminal
-    - `partial` `sandbox.isolation`: Landlock grants `/usr`, `/bin`, `/sbin`, `/lib`, `/lib64`, `/etc` and the `/dev` nodes `null`, `zero`, `urandom`, `random` and `full`
-        - `/proc`, the host's `/dev/shm` and the host's `/dev/pts` (the operator's own terminals) are not granted: `ps`, Python `multiprocessing` and pseudo-terminal allocation fail there, and work under `full` `sandbox.isolation`
-    - the operator's tool dirs ([Sandbox](#2-sandbox)), `sandbox.extra_read_paths` and the files of each listed skill that `use_skill` serves ([Skills](#skills)) add more; `agent6 check sandbox` prints the resolved set
-    - a child on the host network (`network = "host"`, or any `sandbox.isolation` but `full`) also reads what name resolution and TLS verification need, where the host has them: `/etc/resolv.conf` and the file it points to, `/etc/hosts`, `/etc/nsswitch.conf`, and the CA store (`/etc/ssl`, `/etc/pki`, `/etc/ca-certificates`).
-      File permissions still apply: the root-only private keys beside the certificates stay unreadable to a run that is not root
-    - `partial` `sandbox.isolation`: file content only ([Does not hold](#threat-model))
-- `/tmp` is writable at every level
-    - `full` `sandbox.isolation`: a private tmpfs discarded with the run
-    - `partial` `sandbox.isolation`: the host's `/tmp`
-- `HOME` is a directory of agent6's own under a jail; under `none` `sandbox.isolation` it is the operator's
-    - `full` `sandbox.isolation`: `/tmp/agent6-home`, created inside the private tmpfs and gone with the run; `[sandbox].home = "cache"` swaps in the persistent dir below, bind-mounted read-write at its real path
-    - `partial` `sandbox.isolation`: `$XDG_CACHE_HOME/agent6/homes/<repo-id>` (default `~/.cache/agent6/homes/<repo-id>`), one directory per repository, created `0700` by agent6 and Landlock-granted read-write like the workspace; every other repository's directory stays ungranted
-    - `none` `sandbox.isolation`: the operator's own HOME (`[sandbox].home = "host"`, what `auto` resolves to there); `[sandbox].home = "cache"` gives that persistent directory by convention only, since nothing confines the commands, and the start warning says so
-    - a linked worktree (`run --worktree`, a fork) gets its repository's directory, named by the git dir the session recorded and never by the worktree's own `.git` pointer; a child's clone and a machine state's clone get it too, named by the first directory below the workspace base directory, the owning repository's id
-    - a symlink, another user's directory, a mode open to group or others, or a path inside agent6's private dirs at that location refuses the run.
-      The mode is checked on every run (a jailed command can `chmod` its own HOME), and the refusal names `chmod 700`; nothing restores it silently
-- agent6's own git never pushes, force-pushes, rewrites history, or `reset --hard` ([Git](#7-git))
-    - a `git` the model runs through `run_command` is bounded by the sandbox instead: `protect_git` keeps `.git` unwritable under `full` `sandbox.isolation`, and push needs egress
-- No persistence after the run: no daemon, cron, `.bashrc` write, or setuid binary (one create path stays open, below)
-    - the exception is the jail's persistent `HOME` (`partial` `sandbox.isolation`, or `[sandbox].home = "cache"`): a file or binary written there reaches the next jailed run in that repository, and stays executable.
-      The operator's own shell, tools, and dotfiles never read it
-    - chmod-family syscalls (`fchmodat2` included) deny modes carrying `S_ISUID` / `S_ISGID`; ordinary chmod passes
-    - so do the create paths that take a mode: `creat`, `mknod`/`mknodat`, and `open`/`openat` with `O_CREAT` or `O_TMPFILE`.
-      `openat2` carries its mode behind a struct pointer, out of seccomp's reach, so a command can plant the bit through it.
-      Every jail mount is `nosuid`, and the file is owned by the operator's own uid, so outside the jail it grants no more than that uid (`--allow-root` below is the exception)
-    - every mount carries `nosuid` and `nodev`, except the bound `/dev` nodes (the builtin five: `null`, `zero`, `urandom`, `random`, `full`, plus any `sandbox.extra_device_paths` grant), which `nodev` would make unusable, and the private devpts, which carries `nosuid` and `noexec`
-    - `/tmp` allows exec (toolchain helpers)
-    - children write inside the jail's mount namespace (`full` `sandbox.isolation`) or the Landlock write grants (`partial`)
-    - command-session jobs use supervisor-owned descendant cleanup at every isolation level ([Owned-process cleanup](#owned-process-cleanup))
-    - a survivor fails the foreground command or background stop; unconfirmed session cleanup emits `jail.degraded`
-    - `partial` `sandbox.isolation`: file content only ([Does not hold](#threat-model))
+- **Writes** stay in the workspace, [write grants](#inside-the-jail) and [file-tool memory](#3-file-access); `auto` resolving to `partial` on Landlock ABI 1-2 leaves truncation unconfined (warned).
+- **Reads** stay in the workspace and [granted paths](#inside-the-jail), including system files, tools and skills; `partial` limits only file content for reads and writes.
+- **`/tmp`** is writable, private to the run under `full` and shared with the host under `partial`.
+- **`HOME`** is private to the run under `full` by default; `partial` or `sandbox.home = "cache"` gives commands a [persistent home per repository](#command-home).
+- **agent6's own git** never pushes, force-pushes, rewrites history or runs `reset --hard`; [model commands](#7-git) need egress to push and get `.git` protection from `protect_git` only under `full`.
+- **Persistence:** [cleanup](#owned-process-cleanup) stops owned jobs or reports failure; files can persist in write grants, including executables in cached `HOME` and setuid files created with [`openat2`](#devices-and-processes).
 
 **Does not hold**
 
@@ -223,12 +191,39 @@ A write grant includes both.
 |---|---|---|
 | Filesystem | Only paths mounted in a private root, at host paths | Host paths, with Landlock limiting file content, not metadata |
 | Writable by default | Workspace, private `/tmp` and `/dev/shm` | Workspace, host `/tmp` and persistent `HOME` |
-| Read and execute | System paths, operator tool directories and the files of listed [skills](#skills) served by `use_skill` | The same, with all of `/etc` in the system set |
+| Read and execute | System paths, operator tool directories and the files of listed [skills](#skills) served by `use_skill` | The same categories with broader system access |
 | Other processes | Commands share the run's PID namespace and, unless on the host network, its network namespace | Host processes and network, subject to [signal limits](#owned-process-cleanup) |
 
 `none` adds no command boundary; under `container` the [runtime and its mounts](#container-transport-boundary) decide access.
 If the selected launcher cannot start, execution fails ([supervisor protocol](architecture.md#jail-supervisor-protocol)).
 See [Command check-in](usage.md#command-check-in) for deadlines and background jobs.
+
+The read-only system set is `/usr`, `/bin`, `/sbin`, `/lib`, `/lib64` and `/etc/alternatives` under `full`; `partial` grants all of `/etc` instead of just `/etc/alternatives`.
+Host networking adds `/etc/resolv.conf`, `/etc/hosts` and `/etc/nsswitch.conf` for name resolution.
+Both `host` and `listed` add the CA store (`/etc/ssl`, `/etc/pki`, `/etc/ca-certificates`) for TLS.
+These grants include existing names and their symlink targets; ordinary permissions still exclude non-root readers from root-only private keys.
+
+`agent6 config show` lists configured path grants.
+`agent6 check sandbox` shows the resolved set, memory access and command `HOME`.
+
+#### Command HOME
+
+Under `full`, the default `HOME` is `/tmp/agent6-home` on the run's private tmpfs.
+Commands share that `/tmp` and can execute toolchain helpers there until the run ends and the tmpfs disappears.
+
+Under `partial`, or with `sandbox.home = "cache"`, agent6 creates `$XDG_CACHE_HOME/agent6/homes/<repo-id>` (default `~/.cache/agent6/homes/<repo-id>`) with mode `0700`.
+The jail grants read, write and execution there, not in other repositories' homes.
+`full` binds it at its real path.
+The next jailed run there can execute files left by the last one; the operator's shell and tools do not use it as their home.
+Outside writable paths, the operator's `.bashrc` and cron files have the same protection as other files.
+Under `partial` a command can still pass work to a host daemon ([threat model](#threat-model)).
+
+- A linked worktree takes the repository identity from the recorded git directory, not the checkout's writable pointer.
+- Child and machine clones share that home by the owner's repository id, the first directory below the workspace base.
+- Each run rejects a symlink, non-directory, another user's directory or a path inside an agent6 private directory.
+  A command can change its home's mode, so group or other access also refuses the next run with `chmod 700` instructions, never a silent repair.
+- Under `none`, `auto` selects `host`, the operator's home.
+  A `cache` choice there sets only the environment, not a boundary; startup warns.
 
 #### Grants and precedence
 
@@ -333,7 +328,19 @@ Under `full` the user namespace gives no `CAP_MKNOD` in the initial namespace.
 - `mount`, `umount2`, `pivot_root`, `mount_setattr`, `open_tree`, `move_mount`, `fsopen`, `fsconfig`, `fsmount`, `fspick`, `setns` and `unshare`
 - kernel replacement, `bpf`, `perf_event_open`, keyring operations (`keyctl`, `add_key`, `request_key`), module loading and removal, `reboot`, swap and clock setting
 
-Other calls pass this filter except for two argument checks: character or block devices in `mknod` and `mknodat`, and setuid or setgid modes on chmod and creation (see [Holds](#threat-model)).
+Other calls pass the filter except for two argument checks that also return `EPERM`:
+
+- `mknod` and `mknodat` cannot create character or block devices.
+- Modes with `S_ISUID` or `S_ISGID` fail on chmod calls (including `fchmodat2`), `creat`, `mknod`, `mknodat` and `open` or `openat` with `O_CREAT` or `O_TMPFILE`.
+  Ordinary chmod passes.
+
+`openat2` puts the mode behind a pointer the filter cannot inspect.
+A setuid bit created this way remains on the host inode, owned by the operator, including root with [the root opt-in](#4-commands-and-environment).
+Under `full`, `nosuid` prevents the jail from honoring the bit, not the host.
+
+**Mount flags.** `full` applies `nosuid` and `nodev` to the private root, ordinary binds and their submounts, `/tmp`, `/dev/shm` and `/proc`.
+Bound device nodes, including explicit grants, keep their source flags because `nodev` would disable them.
+Private devpts uses `nosuid` and `noexec`; `/proc` also has `noexec`.
 
 ### Captured output
 
@@ -373,6 +380,7 @@ No cleanup assumes PID 1 or sweeps unrelated processes in a shared namespace.
 - Completion is a supervisor response persisted by Python, not a writable command file or a transport exit code.
   Losing the channel before receiving completion leaves the command outcome unknown; a previously received exit code remains known.
 
+A survivor fails the foreground command or background stop; unconfirmed session cleanup emits `jail.degraded`.
 Cleanup is not a guarantee against uninterruptible kernel sleep, lost signal permission, or destruction of every owning supervisor outside a private PID namespace.
 Under `partial` on Landlock ABI 6 (Linux 6.12) a command can signal only the processes of its own jail, its supervisors and the run's other commands included.
 Below ABI 6, and under `none`, it can signal any process of the same user; `none` also provides no filesystem or privilege boundary.

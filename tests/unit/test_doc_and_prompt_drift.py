@@ -124,6 +124,26 @@ def test_security_docs_scope_escalation_and_install_claims_to_confined_levels() 
         assert line.startswith("- Under `partial` or `full` `sandbox.isolation`, ")
 
 
+def test_security_holds_has_one_line_per_boundary() -> None:
+    """Keep the six promises flat and the enforcement details in Sandbox."""
+    doc = (REPO / "docs/security.md").read_text()
+    holds = doc.split("**Holds**")[1].split("**Does not hold**")[0]
+    lines = [line for line in holds.splitlines() if line.strip()]
+    assert len(lines) == 6 and all(line.startswith("- ") for line in lines)
+    for line, subject in zip(
+        lines,
+        ("Writes", "Reads", "`/tmp`", "`HOME`", "agent6's own git", "Persistence"),
+        strict=True,
+    ):
+        assert subject in line
+    assert "ABI 1-2" in lines[0] and "truncation" in lines[0]
+    assert "partial" in lines[1] and "protect_git" in lines[4]
+    assert "openat2" in lines[5] and "HOME" in lines[5]
+    sandbox = doc.split("### 2. Sandbox")[1].split("### 3.")[0]
+    for term in ("devpts", "nosuid", "nodev", "fchmodat2", "S_ISUID", "chmod 700", "/etc/hosts"):
+        assert term in sandbox and term not in holds
+
+
 def test_jail_instructions_and_protocol_have_linked_owners() -> None:
     """A refusal or a hand-back leads to Usage; the channel contract lives in Architecture."""
     docs = REPO / "docs"
