@@ -8,6 +8,7 @@ marks, and a second harness resumes from the snapshot the first wrote.
 
 from __future__ import annotations
 
+import functools
 import json
 import pathlib
 import signal
@@ -21,10 +22,11 @@ import pytest
 
 from agent6 import budget as agent6_budget
 from agent6 import child_records, credit_usage, paths, token_usage
-from agent6.app import execution_finish
+from agent6.app import execution_finish, worktrees
 from agent6.app import stop as app_stop
 from agent6.app.parallel import children
 from agent6.app.parallel import relay as child_watch
+from agent6.app.parallel import resume as child_resume
 from agent6.config import model as config_model
 from agent6.harness import (
     loop,
@@ -287,6 +289,13 @@ def _reconcile(
         return recover(group, children)
 
     dispatcher.child_recoverer = recover_until
+    dispatcher.child_recoverable = functools.partial(
+        child_resume.recoverable,
+        cfg=cfg,
+        origin=repo,
+        record_state=paths.state_dir(repo),
+        parent=parent.name,
+    )
     conversation = loop_conversation.Conversation()
     parallel_recovery.reconcile(
         dispatcher,
@@ -775,7 +784,7 @@ def test_reparented_child_reports_what_stopped_it(
     notices = [block["text"] for msg in conversation.to_wire() for block in msg["content"]]
     assert returned["children"][0]["end"]["stopped_by"] == "parent_exit"
     cause = "stopped by the end of the execution that started it"
-    held = f"{ref} holds its work" if committed else "no commit imported"
+    held = f"imported ref: {ref}" if committed else "no commit imported"
     outcome = f"{cause}, not merged; {held}; conversation at last call: unknown; last ran"
     assert f"child {child.name} {outcome}" in notices[0]
     assert f"{child.name}: {outcome}" in notices[1]
@@ -783,6 +792,54 @@ def test_reparented_child_reports_what_stopped_it(
     for text in (transcript, listing_text):
         assert cause in text and "not merged" in text
         assert (ref if committed else "no commit imported") in text
+
+
+@pytest.mark.parametrize("committed", [False, True])
+@pytest.mark.parametrize("cause", ["", "parent", "deadline", "budget", "parent_exit"])
+def test_stopped_child_names_its_kept_clone(
+    short_repo: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    cause: child_records.StoppedBy,
+    committed: bool,
+) -> None:
+    """No imported commit did not mean no work: the clone held the child's edits."""
+    if cause == "parent_exit" and sys.platform != "linux":
+        pytest.skip("requires Linux PR_SET_PDEATHSIG")
+    repo = short_repo / "repo"
+    child_env.init_repo(repo)
+    parent = child_env.create_record(repo, "parent")
+    child = _running_child(repo, parent, "parent-p1", work=True)
+    cfg = child_env.config()
+    clone = worktrees.place(cfg, repo, "parent-p1") / "child-1"
+    with monkeypatch.context() as env:
+        child_env.launch_worker(repo, clone, cfg, env)
+    ref = f"agent6/{child.name}"
+    if committed:
+        _git(clone, "checkout", "-b", ref)
+        (clone / "work").write_text("committed")
+        _git(clone, "add", "work")
+        _git(clone, "commit", "-m", "work")
+    (clone / "pending").write_text("pending")
+    if cause in ("parent", "deadline", "budget"):
+        assert ipc.request_stop(child, "child", now=True, by=cause)
+    signum = signal.SIGUSR1 if cause == "parent_exit" else signal.SIGTERM
+    _child_signal(child, monkeypatch, signum)
+    _resume(parent, "next")
+    dispatcher, conversation = _reconcile(repo, parent, _tracker())
+    rows = [json.loads(line) for line in (parent / "logs.jsonl").read_text().splitlines()]
+    returned = next(row for row in rows if row["type"] == "parallel.returned")
+    transcript = transcript_text.parallel_returned_body(returned)
+    (listed,) = sessions_children.read_children(parent)
+    (line,) = child_work.roster(dispatcher)
+    notices = [block["text"] for msg in conversation.to_wire() for block in msg["content"]]
+    assert (clone / "pending").read_text() == "pending"
+    assert len(notices) >= 2
+    if committed:
+        assert f"imported ref: {ref}; kept clone: {clone}" in notices[0]
+    for text in (transcript, "\n".join(listed.lines(depth=1)), line.line(), *notices):
+        assert child_records.STOP_WORDS[cause] in text and "not merged" in text
+        assert (ref if committed else "no commit imported") in text
+        assert f"kept clone: {clone}" in text
 
 
 def test_a_child_the_resumed_parent_stops_names_its_parent(
@@ -818,6 +875,84 @@ def test_a_child_the_resumed_parent_stops_names_its_parent(
     )
     assert (res.end.status, res.end.stopped_by) == ("stopped", "parent")
     assert res.end.words == "stopped by its parent"
+
+
+@pytest.mark.parametrize("stage", ["clone", "launch", "prefix", "preflight", "manifest"])
+def test_interrupted_launch_reports_the_reason_and_what_remains(
+    short_repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, stage: str
+) -> None:
+    """A child left its clone and launch directory behind a bare 'never started'."""
+    repo = short_repo / "repo"
+    child_env.init_repo(repo)
+    parent = child_env.create_record(repo, "parent")
+    group = "parent-p1"
+    sid = group + "-l1"
+    child_dispatch.write_record(
+        parent,
+        child_dispatch.DispatchRecord(
+            identity=group,
+            source="operator",
+            owner="first",
+            turn=1,
+            base=_head(repo),
+            state="running",
+            children=(
+                child_dispatch.ChildRecord(session_id=sid, number=1, task="write", submitted=True),
+            ),
+        ),
+        now=1,
+    )
+    cfg = child_env.config()
+    clone = worktrees.place(cfg, repo, group) / "child-1"
+    kept = [f"kept clone: {clone}"]
+    if stage == "clone":
+        clone.mkdir(parents=True)
+    else:
+        with monkeypatch.context() as env:
+            launch, payload = child_env.launch_worker(repo, clone, cfg, env)
+        kept.append(f"kept launch directory: {launch.parent}")
+        assert payload.clone is not None
+        payload.clone.state.mkdir()
+        kept.append(f"kept state directory: {payload.clone.state}")
+    if stage == "prefix":
+        # The missing first id is a prefix of the tenth. Only an exact match is its record.
+        child_env.create_record(repo, sid + "0", parent=parent.name)
+    if stage in ("preflight", "manifest"):
+        directory = child_env.create_record(repo, sid, parent=parent.name)
+        if stage == "preflight":
+            (directory / "manifest.json").unlink()
+        (directory / "logs.jsonl").write_text('{"type":"approval.prompt"}\n{"type":')
+        kept.append(f"kept session directory: {directory}")
+    (clone / "untouched").write_text("preserve")
+    _resume(parent, "next")
+    dispatcher, conversation = _reconcile(repo, parent, _tracker())
+    (record,) = _records(parent)
+    (child,) = record.children
+    assert child.end is not None and child.end.status == "never_started"
+    assert child.settled and child.usage == child_dispatch.UsageRecord(
+        usd=0.0, model_tokens=token_usage.ZERO
+    )
+    (listed,) = sessions_children.read_children(parent)
+    (line,) = child_work.roster(dispatcher)
+    notices = [block["text"] for msg in conversation.to_wire() for block in msg["content"]]
+    reason = "never started: parent execution interrupted before the child reported its start"
+    rows = [json.loads(line) for line in (parent / "logs.jsonl").read_text().splitlines()]
+    returned = next(row for row in rows if row["type"] == "parallel.returned")
+    transcript = transcript_text.parallel_returned_body(returned)
+    assert f"never started  {sid}  {child.end.error}" in transcript
+    assert len(notices) == 2
+    for text in (
+        child.end.words,
+        record.message,
+        "\n".join(listed.lines(depth=1)),
+        line.line(),
+        *notices,
+    ):
+        assert reason in text
+        assert all(path in text for path in kept)
+    assert (clone / "untouched").read_text() == "preserve"
+    _, resumed = _reconcile(repo, parent, _tracker())
+    assert not resumed.to_wire()
 
 
 def test_a_crash_before_launch_resumes_to_nothing_ran(tmp_path: pathlib.Path) -> None:
@@ -863,6 +998,7 @@ def test_a_crash_before_launch_resumes_to_nothing_ran(tmp_path: pathlib.Path) ->
     (record,) = _records(session_dir)
     assert record.state == "complete" and record.delivered
     assert "nothing ran" in record.message
+    assert all(c.end and "parent execution interrupted" in c.end.error for c in record.children)
     assert budget2.available().usd == 10.0
     assert any("nothing ran" in t for t in _first_call_texts(provider2))
     # A third execution has nothing left to reconcile and delivers nothing again.
@@ -911,7 +1047,8 @@ def test_a_crash_after_one_child_started_recovers_it_once(tmp_path: pathlib.Path
     assert record.state == "complete"
     l1, l2 = record.children
     assert l1.merge is not None and l1.merge.status == "merged" and l1.settled
-    assert l2.end == child_records.ChildEnd("never_started") and l2.settled
+    assert l2.end and l2.end.status == "never_started" and l2.settled
+    assert "parent execution interrupted" in l2.end.error
     assert l2.merge == child_records.ChildMerge("no_changes")
     assert l2.usage == child_dispatch.UsageRecord(usd=0.0, model_tokens=token_usage.ZERO)
     assert budget2.estimate_usd()[0] == pytest.approx(1.5)
@@ -1038,9 +1175,23 @@ def test_recovering_unknown_usage_does_not_return_a_completed_group_again(
         "stopped_by": "",
         "error": "launch refused",
         "ref": "",
+        "kept_clone": "",
         "commits": 0,
         "context": {"tokens": None, "last_run_at": None},
     }
+
+
+def test_a_missing_start_does_not_erase_a_childs_usage(short_repo: pathlib.Path) -> None:
+    """A damaged first row does not turn a journal with spend into an unstarted launch."""
+    repo = short_repo / "repo"
+    child_env.init_repo(repo)
+    parent = child_env.create_record(repo, "parent")
+    child = _running_child(repo, parent, "parent-p1", work=True)
+    (child / "logs.jsonl").write_text('broken\n{"type":"budget.update","usd_total":0.5}\n')
+    _resume(parent, "next")
+    meter = _tracker()
+    _reconcile(repo, parent, meter)
+    assert meter.estimate_usd()[0] == 0.5
 
 
 def test_completed_record_needs_evidence_of_nonstart_to_charge_zero(
@@ -1076,12 +1227,15 @@ def test_completed_record_needs_evidence_of_nonstart_to_charge_zero(
         ),
     )
     child_dispatch.write_record(parent, record, now=1)
+    # A leftover clone with a lost journal cannot overturn a recorded failure.
+    (worktrees.place(child_env.config(), repo, record.identity) / "child-2").mkdir(parents=True)
     _reconcile(repo, parent, _tracker())
     (completed,) = _records(parent)
     unstarted, lost = completed.children
     assert unstarted.settled and unstarted.usage == child_dispatch.UsageRecord(
         usd=0.0, model_tokens=token_usage.ZERO
     )
+    assert lost.end == record.children[1].end
     assert not lost.settled and lost.usage is None
 
 

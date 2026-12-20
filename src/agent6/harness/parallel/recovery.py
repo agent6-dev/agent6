@@ -30,14 +30,12 @@ if TYPE_CHECKING:
 def reopened(
     record: child_dispatch.DispatchRecord,
     results: Sequence[child_records.ChildResult],
-    unstarted: set[str],
 ) -> admission.OpenDispatch:
     """Return an interrupted task as an open dispatch whose children have all ended.
 
     Args:
         record: The task's record.
-        results: The results of its children that have a session dir.
-        unstarted: Missing children known not to have started.
+        results: The results of its children that left files.
 
     Returns:
         The dispatch with each child's result resolved.
@@ -46,11 +44,7 @@ def reopened(
     children: list[child_records.StartedChild] = []
     for child in record.children:
         ended: concurrent.futures.Future[child_records.ChildResult] = concurrent.futures.Future()
-        end = child.end or (
-            child_records.ChildEnd("never_started")
-            if child.session_id in unstarted
-            else child_records.ChildEnd("failed", error="no child result")
-        )
+        end = child.end or child_records.ChildEnd("failed", error="no child result")
         ended.set_result(
             by_id.get(child.session_id)
             or child_records.ChildResult(
@@ -185,21 +179,37 @@ class _CreditHistory:
             )
 
 
-def _unstarted(
-    record: child_dispatch.DispatchRecord, results: Sequence[child_records.ChildResult]
-) -> set[str]:
-    """Return missing children that never started: by their recorded end, or with no end yet."""
-    returned = {res.spec.session_id for res in results}
-    return {
+def _recover(
+    record: child_dispatch.DispatchRecord,
+    recover: child_records.ChildRecoverer | None,
+    waiting: set[str],
+) -> tuple[list[child_records.ChildResult], set[str]]:
+    """Return recovered children and the ids that never started and left no files."""
+    if recover is None:
+        return [], waiting
+    children = [c.session_id for c in record.children if c.session_id not in waiting]
+    found = recover(record.identity, children) if children else []
+    # A lost journal cannot overturn a recorded end or zero a continuation's usage.
+    launching = {
         child.session_id
         for child in record.children
-        if child.session_id not in returned
-        and child.continuation is None
-        and (
-            (child.end is not None and child.end.status == "never_started")
-            or (child.end is None and record.state != "complete")
-        )
+        if child.continuation is None and child.end is None and record.state != "complete"
     }
+    results = [
+        res
+        for res in found
+        if res.end.status != "never_started" or res.spec.session_id in launching
+    ]
+    unstarted = (
+        launching
+        | waiting
+        | {
+            c.session_id
+            for c in record.children
+            if c.end is not None and c.end.status == "never_started" and c.continuation is None
+        }
+    )
+    return results, unstarted.difference(res.spec.session_id for res in results)
 
 
 def _interrupted(
@@ -271,7 +281,6 @@ def reconcile(  # noqa: PLR0912  # each durable dispatch state has its recovery 
         dispatcher.log(
             f"PARALLEL: reconciling the interrupted dispatch {record.identity} ({record.state})"
         )
-        children = [c.session_id for c in record.children if c.session_id not in waiting]
         if dispatcher.budget is not None:
             # The journal already holds these children's usage: charged once, by that execution.
             dispatcher.budget.mark_settled(
@@ -292,11 +301,7 @@ def reconcile(  # noqa: PLR0912  # each durable dispatch state has its recovery 
                             model_tokens=prior.model_tokens,
                         ),
                     )
-        results = (
-            dispatcher.child_recoverer(record.identity, children)
-            if dispatcher.child_recoverer is not None and children
-            else []
-        )
+        results, unstarted = _recover(record, dispatcher.child_recoverer, waiting)
         if dispatcher.budget is not None:
             for result in results:
                 child = record.child(result.spec.session_id)
@@ -307,8 +312,9 @@ def reconcile(  # noqa: PLR0912  # each durable dispatch state has its recovery 
                 ):
                     history = history or _CreditHistory.read(logs)
                     history.restore(dispatcher.budget, record, child, result.usage)
-        unstarted = _unstarted(record, results) if dispatcher.child_recoverer is not None else set()
-        unstarted.update(waiting)
+        record = parallel_dispatch.never_started(
+            record, unstarted, child_records.INTERRUPTED_LAUNCH
+        )
         if (
             record.state in ("prepared", "running")
             and unstarted
@@ -318,7 +324,7 @@ def reconcile(  # noqa: PLR0912  # each durable dispatch state has its recovery 
                 f"[parallel] group {record.identity}: dispatch interrupted before launch;"
                 " nothing ran."
             )
-            record = dispatcher.charged(parallel_dispatch.never_started(record, unstarted), {})
+            record = dispatcher.charged(record, {})
             dispatcher.emit_budget(record.turn)
             dispatcher.record_return(record, message)
             dispatcher.deliver(
@@ -327,7 +333,7 @@ def reconcile(  # noqa: PLR0912  # each durable dispatch state has its recovery 
             )
             continue
         if record.state == "complete" or record.source == "panel":
-            record = dispatcher.charged(parallel_dispatch.never_started(record, unstarted), {})
+            record = dispatcher.charged(record, {})
         if record.state == "complete":
             dispatcher.settled(record, {r.spec.session_id: r for r in results})
             completed = child_records.DispatchResult(
@@ -338,7 +344,7 @@ def reconcile(  # noqa: PLR0912  # each durable dispatch state has its recovery 
                 dispatcher.reported(conversation, record, results), results
             )
         else:
-            dispatcher.open[record.identity] = reopened(record, results, unstarted)
+            dispatcher.open[record.identity] = reopened(record, results)
             continue
         # A task's judges are written delivered: their result is the task's own notice.
         if not record.delivered:

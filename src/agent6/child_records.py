@@ -16,7 +16,7 @@ import re
 from collections.abc import Callable, Sequence
 from typing import Literal, Protocol, runtime_checkable
 
-from agent6 import budget, kinds
+from agent6 import budget, kinds, terminal
 
 # Who asked for a dispatch: the operator's steer, the model's tool call, or a review panel.
 DispatchSource = Literal["operator", "model", "panel"]
@@ -29,6 +29,7 @@ EndStatus = Literal["never_started", "finished", "stopped", "failed"]
 StoppedBy = Literal["", "parent", "deadline", "budget", "parent_exit"]
 # What the parent did with one child's work.
 MergeStatus = Literal["merged", "no_changes", "conflict", "failed", "retained"]
+INTERRUPTED_LAUNCH = "parent execution interrupted before the child reported its start"
 # The words every surface uses for what stopped a child.
 STOP_WORDS: dict[str, str] = {
     "": "stopped",
@@ -39,22 +40,18 @@ STOP_WORDS: dict[str, str] = {
 }
 
 
-def parent_exit_work(stop: str, merge: str, ref: str) -> str:
-    """Return the work label beside a parent's exit in the transcript and list.
+def stopped_work(held: str, kept_clone: str) -> str:
+    """Return what holds a stopped child's work.
 
     Args:
-        stop: The child's recorded stop cause.
-        merge: The parent's merge status.
-        ref: The imported ref, empty for no import.
+        held: What the imported ref holds, empty without a ref.
+        kept_clone: The clone at the stop, empty when unknown.
 
     Returns:
-        The unmerged outcome, empty when the usual merge label applies.
+        The import and the clone that holds any uncommitted edits.
     """
-    if stop != "parent_exit" or merge not in ("no_changes", "retained"):
-        return ""
-    if not ref:
-        return "not merged; no commit imported"
-    return "not merged; retained" if merge == "retained" else "not merged; no changes"
+    clone = f"; kept clone: {terminal.printable_name(kept_clone)}" if kept_clone else ""
+    return f"not merged; {held or 'no commit imported'}{clone}"
 
 
 # A failed child's error can be a generated worker label or arbitrary prose.
@@ -249,6 +246,7 @@ class ChildEnd:
         commits: The commits on `ref` beyond the child's base; 0 when it brought none; None
             when `ref` holds a tip whose count is unknown.
         context: Its last measured conversation size and activity.
+        kept_clone: The clone kept at the stop, empty when none was recorded.
     """
 
     status: EndStatus
@@ -257,6 +255,7 @@ class ChildEnd:
     ref: str = ""
     commits: int | None = 0
     context: ChildContext = ChildContext()
+    kept_clone: str = ""
 
     @property
     def has_result(self) -> bool:
@@ -520,7 +519,7 @@ class ChildRecoverer(Protocol):
     """Find an interrupted group's children, stop what still runs and import what finished."""
 
     def __call__(self, group: str, children: Sequence[str]) -> list[ChildResult]:
-        """Return a result per child found; a child with no session dir is missing."""
+        """Return a result per child found, including interrupted launches with files left."""
         ...
 
 

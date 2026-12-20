@@ -389,12 +389,13 @@ def _outcome(
         # The cause's phrase says the bare `stopped` itself.
         label = stop if label == "stopped" else f"{label} · {stop}"
     error = row.error if end.has_result else end.error or row.error
+    if end.status == "stopped" and (merge is None or merge.status in ("no_changes", "retained")):
+        work = child_records.stopped_work("retained" if end.ref else "", end.kept_clone)
+        return f"{label} · {work}", error
     if merge is None:
         return label, error
     if merge.status == "merged":
         label += f" · {format.parent_merge_label(parent, merge.sha)}"
-    elif work := child_records.parent_exit_work(end.stopped_by, merge.status, end.ref):
-        label += f" · {work}"
     elif end.has_result:
         label += f" · {merge.status.replace('_', ' ')}"
         if rank and merge.status in ("retained", "no_changes"):

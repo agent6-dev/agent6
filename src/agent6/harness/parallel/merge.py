@@ -80,9 +80,10 @@ def _held(end: child_records.ChildEnd) -> str:
     return f"{end.ref} holds {_commits(end.commits)}"
 
 
-def _stop_held(end: child_records.ChildEnd) -> str:
+def _stop_work(end: child_records.ChildEnd) -> str:
     """Return what holds a stopped child's work, as its notice and its note say it."""
-    return _held(end) if end.ref else "no commit imported"
+    held = f"imported ref: {end.ref}" if end.commits is None else _held(end)
+    return child_records.stopped_work(held if end.ref else "", end.kept_clone)
 
 
 def stopped_words(end: child_records.ChildEnd) -> str:
@@ -94,7 +95,6 @@ def stopped_words(end: child_records.ChildEnd) -> str:
     Returns:
         The words every surface of the parent uses for a stopped child.
     """
-    held = _stop_held(end)
     context = end.context
     size = f"{context.tokens} tokens" if context.tokens is not None else "unknown"
     age = (
@@ -103,7 +103,7 @@ def stopped_words(end: child_records.ChildEnd) -> str:
         else "last ran: unknown"
     )
     stop = child_records.STOP_WORDS[end.stopped_by]
-    return f"{stop}, not merged; {held}; conversation at last call: {size}; {age}"
+    return f"{stop}, {_stop_work(end)}; conversation at last call: {size}; {age}"
 
 
 def _failed_held(end: child_records.ChildEnd) -> str:
@@ -164,7 +164,7 @@ def child_note(child: child_records.ReturnedChild, rank: str = "") -> str:
         return f"{sid} ended; {work}: {end.words if end is not None else 'no end recorded'}"
     if end.status == "stopped" and (merge is None or merge.status != "merged"):
         stop = child_records.STOP_WORDS[end.stopped_by]
-        return f"{sid} {stop}; not merged; {_stop_held(end)}"
+        return f"{sid} {stop}; {_stop_work(end)}"
     if merge is not None and merge.status == "no_changes":
         ranked = f" ({rank})" if rank else ""
         return f"{sid} finished with no changes{ranked}"
@@ -285,12 +285,11 @@ def _summary_line(child: child_records.ReturnedChild, rank: str) -> str:
         return f"{named}: " + (
             conflict if status == "conflict" else f"FAILED -- {merge.error}; nothing merged."
         )
-    if status == "no_changes" and end.stopped_by != "parent_exit":
-        # A stopped child, a reviewer included, says what stopped it.
-        ranked = f" ({rank})" if rank else ""
-        return f"{sid}: {end.words} with no changes to merge{ranked}."
     if end.status == "stopped":
         return f"{sid}: {stopped_words(end)}."
+    if status == "no_changes":
+        ranked = f" ({rank})" if rank else ""
+        return f"{sid}: {end.words} with no changes to merge{ranked}."
     return f"{sid}: {merge_words(child, rank)}."
 
 

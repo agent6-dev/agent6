@@ -283,7 +283,15 @@ _PROVIDER = child_records.ChildEnd("failed", error="failed · provider error")
             "failed · provider error",
             "failed · provider error",
         ),
-        ("steer_abort", None, _STOPPED, "retained", "stopped", "stopped · retained", ""),
+        (
+            "steer_abort",
+            None,
+            _STOPPED,
+            "retained",
+            "stopped",
+            "stopped · not merged; retained",
+            "",
+        ),
         # The cause's phrase stands in for the bare `stopped`.
         (
             "steer_abort",
@@ -291,7 +299,7 @@ _PROVIDER = child_records.ChildEnd("failed", error="failed · provider error")
             dataclasses.replace(_STOPPED, stopped_by="parent"),
             "retained",
             "stopped",
-            "stopped by its parent · retained",
+            "stopped by its parent · not merged; retained",
             "",
         ),
         (
@@ -300,7 +308,7 @@ _PROVIDER = child_records.ChildEnd("failed", error="failed · provider error")
             dataclasses.replace(_STOPPED, stopped_by="deadline"),
             "retained",
             "stopped",
-            "ended at its deadline · retained",
+            "ended at its deadline · not merged; retained",
             "",
         ),
     ],
@@ -328,6 +336,22 @@ def test_parent_outcome_does_not_replace_the_childs_gate_or_stop_reason(
     assert (row["status"], row["merge"]["status"], row["status_label"]) == (word, merge, label)
     assert row["end"]["status"] == end.status and row["error"] == error
     assert label in receipt.render(receipt.read_receipt(parent, tmp_path))
+
+
+def test_a_stopped_child_names_its_clone_before_the_group_settles(tmp_path: pathlib.Path) -> None:
+    """A sibling still running hid the clone until the whole group returned."""
+    parent = _session(tmp_path, "root")
+    child = _session(tmp_path, "root-p1-l1", parent="root", finished=False)
+    with (child / "logs.jsonl").open("a") as log:
+        log.write('{"type":"session.stop","reason":"steer_abort"}\n')
+    record = _record("root-p1", [(child.name, None, None), ("root-p1-l2", None, None)])
+    end = child_records.ChildEnd("stopped", kept_clone="/checkout")
+    record = record.with_child(record.children[0].model_copy(update={"end": end}))
+    child_dispatch.write_record(parent, record.advanced("running"), now=1)
+    stopped, _ = wire.manifest_header(parent)["children"]
+    assert (
+        stopped["status_label"] == "stopped · not merged; no commit imported; kept clone: /checkout"
+    )
 
 
 def test_an_ended_child_whose_usage_is_unknown_reads_unknown(tmp_path: pathlib.Path) -> None:

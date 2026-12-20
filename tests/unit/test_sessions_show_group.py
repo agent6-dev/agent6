@@ -884,7 +884,7 @@ def test_cli_child_roster_text(
         "123 tokens",
         "$0.25",
         "elapsed",
-        "stopped by its parent · retained",
+        "stopped by its parent · not merged; retained",
         "refs/heads/stopped-work",
         "3 commits",
         "retained",

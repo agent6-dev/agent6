@@ -280,7 +280,8 @@ def test_summary_text_says_a_stopped_child_did_not_merge() -> None:
     text = parallel_merge.summary_text(_dispatch(), [idle, busy])
     assert text.splitlines() == [
         "[parallel] group p1 complete (2 child(ren)):",
-        "  - a: stopped at the run's budget with no changes to merge.",
+        "  - a: stopped at the run's budget, not merged; no commit imported;"
+        " conversation at last call: unknown; last ran: unknown.",
         "  - b: stopped by its parent, not merged; agent6/b holds 3 commits;"
         " conversation at last call: unknown; last ran: unknown.",
         "Every child stopped: nothing merged.",
@@ -368,11 +369,13 @@ def test_a_children_result_carries_its_finish_summary(tmp_path: pathlib.Path) ->
     assert (res.end.status, res.end.stopped_by) == ("stopped", "")
     assert parallel_merge.end_notice(res).splitlines()[0] == (
         "[parallel] child done stopped, not merged; no commit imported;"
+        f" kept clone: {tmp_path};"
         " conversation at last call: unknown; last ran: unknown."
     )
     returned = child_records.ReturnedChild("done", res.end, child_records.ChildMerge("no_changes"))
     assert parallel_merge.summary_text(_dispatch(), [returned]).splitlines()[1:] == [
-        "  - done: stopped with no changes to merge.",
+        f"  - done: stopped, not merged; no commit imported; kept clone: {tmp_path};"
+        " conversation at last call: unknown; last ran: unknown.",
         "Every child stopped: nothing merged.",
     ]
 

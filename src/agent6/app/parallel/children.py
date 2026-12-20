@@ -16,7 +16,7 @@ from collections.abc import Callable, Generator, Sequence
 from typing import Any, Protocol
 
 from agent6 import budget as agent6_budget
-from agent6 import child_records, directive, errors, kinds, paths, task_text
+from agent6 import child_records, directive, errors, kinds, paths, task_text, terminal
 from agent6.app import compare as app_compare
 from agent6.app import finalize, role_providers, stop, worktrees
 from agent6.app import reporter as app_reporter
@@ -659,6 +659,7 @@ def recorded_result(
         ref=imported.ref,
         commits=child_commits(origin, dest, imported),
         context=context,
+        kept_clone=str(spec.worktree) if status == "stopped" and spec.worktree.is_dir() else "",
     )
     return child_records.ChildResult(
         spec,
@@ -769,9 +770,8 @@ def recover_children(
 ) -> list[child_records.ChildResult]:
     """Return an interrupted group's children: the live stopped, the finished imported.
 
-    A child with no session dir never started. A live one is stopped as `agent6 stop` stops
-    a run and waited for. One whose clone is still on disk is imported and finalized; one
-    already imported is read as it stands.
+    Stop a live child as `agent6 stop` stops a run. Keep and report an interrupted
+    launch's files. Import a started child whose clone remains, or read its prior import.
 
     Args:
         group: The group id.
@@ -782,23 +782,52 @@ def recover_children(
         reporter: Receives the notes.
 
     Returns:
-        One result per child that has a session dir, in child order.
+        One result per child that left files, in child order.
     """
     worktree_root = worktrees.child_worktree_root(cfg, origin, group)
+    private = child_launch.launch_dir(paths.state_dir(origin), group)
+    # Preflight may write before the start. A lost start row cannot erase a charge or stop.
+    ran = journal.SESSION_START_EVENTS | {
+        journal.ModelCall.TYPE,
+        journal.BudgetUpdate.TYPE,
+        journal.SessionStop.TYPE,
+    }
     results: list[child_records.ChildResult] = []
     for child, session_id in enumerate(children, start=1):
         matches = sessions_layout.session_matches(record_state, session_id)
-        if not matches:
-            continue
-        child_dir = matches[0].session_dir
-        mode = "reviewer" if matches[0].subdir == "reviewers" else "run"
+        # These ids are complete: a missing -l1 must not stop or import -l10.
+        match = next((m for m in matches if m.session_id == session_id), None)
+        child_dir = match.session_dir if match else None
+        mode = "reviewer" if match and match.subdir == "reviewers" else "run"
         spec = child_records.ChildSpec(
             child, session_id, worktree_root / f"child-{child}", None, mode=mode
         )
         branch = git_read.run_branch_for(session_id)
-        if listing.session_is_live(child_dir):
+        if child_dir and listing.session_is_live(child_dir):
             outcome = stop.stop_session(child_dir, by_parent=True, wait_s=child_wait.STOP_GRACE_S)
             reporter.note(f"child {child} [{session_id}]: {outcome.message}")
+        if child_dir is None or not any(
+            row.get("type") in ran
+            for row in tail.tail_events(child_dir / sessions_layout.LOGS_NAME, follow=False)
+        ):
+            # The launcher's open handles died with it. Names alone cannot authorize deletion.
+            kept = [
+                f"kept {label}: {terminal.printable_name(str(path))}"
+                for label, path in (
+                    ("clone", spec.worktree),
+                    ("launch directory", private),
+                    ("state directory", paths.state_base() / paths.repo_id(spec.worktree)),
+                    ("session directory", child_dir),
+                )
+                if path is not None and path.is_dir()
+            ]
+            if kept:
+                reason = "; ".join([child_records.INTERRUPTED_LAUNCH, *kept])
+                end = child_records.ChildEnd("never_started", error=reason)
+                results.append(
+                    child_records.ChildResult(spec, child_dir or pathlib.Path(), branch, end)
+                )
+            continue
         if (spec.worktree / ".git").exists():
             res = child_records.Launched(spec, child_dir, branch)
             try:

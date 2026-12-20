@@ -634,7 +634,7 @@ The parent reports when a child starts, reads an operator message, stops or fini
 `sessions show <parent>` shows the parent's recorded checkout merge or how to merge its work.
 A failed launch has a row with its reason even when there is no child session to open.
 A work child shows its measured number of commits beyond start, including while it runs.
-A stopped child also shows the ref that holds its work.
+A stopped child shows the ref for imported commits and the path of the clone kept at the stop, when recorded.
 A reviewer shows its order and summary when it returns a verdict.
 To act on one running child, use `agent6 steer <child-id> "<message>"` or `agent6 stop <child-id>`.
 With `git.control = "agent6"`, every entry merges a task once: one child's work is merged onto the run's chain, and several children on one task are attempts, of which the first-ranked merges.
@@ -706,9 +706,13 @@ One notice per task names each child's outcome: the commit on the parent chain i
 A child that finished before its parent stopped keeps its own result, even if the parent was still importing its work.
 Its line adds `not merged: parent stopped` for pending commits.
 On resume the parent completes the interrupted dispatch under the same merge rules.
-On Linux, if the parent exits without stopping its running children, they stop at once and `agent6 resume` continues the dispatch.
-A stopped child never merges by itself, whoever stopped it: its parent, the operator, the run's budget or the end of the execution that started it.
-Its end notice and its line say what stopped it, that it did not merge, what holds its work, its conversation size at the last measured provider call, and how long ago it last ran; the model decides what to do with it.
+On Linux, a running child whose parent exits without requesting a stop records `stopped by the end of the execution that started it`.
+A stopped child never merges by itself.
+Its line and end notice distinguish a parent request, a deadline, the run's budget and the end of the parent execution.
+A direct interrupt reads `stopped`.
+Both say `not merged` and name the imported ref or say `no commit imported`.
+`kept clone: <path>` names the checkout that holds any uncommitted edits, even when no commit was imported.
+The end notice and background roster also show the conversation size at the last measured provider call and how long ago the child last ran.
 Missing measurements read as unknown.
 If the repository has neither a child's branch nor its chain, `agent6 sessions diff <child>` prints the available checkpoint patches in journal order.
 These are recorded previews, not a cumulative diff.
@@ -767,6 +771,8 @@ A child runs under the parent's own config and the run's remaining budget, with 
 `never started` gives the reason the launch failed.
 The launcher tries to remove the fresh clone, including setup output, and the state and private files it created.
 It leaves earlier checkouts and session records in place or names the archive of an earlier checkout.
+If the parent dies during launch, `agent6 resume` reports `never started: parent execution interrupted before the child reported its start` for a submitted child with no record of running.
+Recovery keeps and names any remaining clone, launch directory, child state directory and session directory.
 A merge can still be refused, for example if another attempt already merged.
 With a command's `background_id`, `read_background` returns the command preview, state, `returncode`, `duration_s` and `still_running` beside the output tail.
 The duration runs from launch to the present while the command runs, and to its end when a `read_background` wait or a stop saw it end.
@@ -799,7 +805,7 @@ If the child takes another turn, it reads the message under `PARENT STEERING (an
 A parent's steer is text for the child's model: `abort`, `/pin` or `/parallel` in it are words, not commands.
 It is refused for an id that is no child of the run, or one that has not started.
 `stop_background` cancels a queued start or stops a running child.
-A stopped child's work does not merge and its branch holds what it committed.
+A stopped child's [end notice](#parallel-directive) names what holds its work.
 `list_tasks` includes waiting ids in both `held_by` and `queued`.
 The `[harness queue]` line counts queued children separately from tasks added by the operator.
 The roster and resumed parent state show the same stopped-child facts as its end notice, with the age updated.

@@ -916,7 +916,8 @@ def test_a_task_whose_every_child_stopped_merges_nothing_and_says_so(
         "[parallel] group root-p1 complete (2 child(ren)):\n"
         "  - root-p1-l1: stopped by its parent, not merged; agent6/root-p1-l1"
         " holds 1 commit; conversation at last call: unknown; last ran: unknown.\n"
-        "  - root-p1-l2: stopped by its parent with no changes to merge.\n"
+        "  - root-p1-l2: stopped by its parent, not merged; no commit imported;"
+        " conversation at last call: unknown; last ran: unknown.\n"
         "Every child stopped: nothing merged."
     )
     assert _git(repo, "rev-parse", "HEAD") == before and dispatcher.open == {}
