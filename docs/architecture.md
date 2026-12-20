@@ -271,7 +271,8 @@ graph TD
 - A run ends through `finish_session` in run mode and `finish_planning` in plan mode.
 - The harness writes `plan.md` only after `finish_planning` passes the final stop check.
 - Ask mode has neither and ends on its final prose.
-- An accepted finish can hand work to the [operator's queue](#the-curator-and-its-locks) in the same conversation by default.
+- After an accepted finish for the opening job, the run continues with the [operator's queued tasks](#the-curator-and-its-locks).
+  The default [`compaction.clear_at_task_start = "off"`](usage.md#compaction) keeps the same conversation across tasks.
 - `harness/loop_finish.py` checks stops, hands over queued work and records how the run ended.
 - The end of the run emits `session.stop` and returns control to the front-end.
 
