@@ -126,7 +126,7 @@ screen. The PNGs are captured separately at 1920x1080.
 ## Run locally
 
 ```sh
-# needs vhs + ttyd + ffmpeg + ffprobe + agent6 on PATH
+# needs vhs + ffmpeg + ffprobe + agent6 on PATH
 bash docs/screenshots/generate.sh        # -> 01-hub.png … tour.webm
 bash docs/screenshots/cli_demo.sh        # -> cli-demo.webm (replay, no key)
 bash docs/screenshots/temps_demo.sh      # -> temps-demo.webm (replay, no key)
@@ -141,8 +141,8 @@ bash docs/screenshots/web_demo.sh hero   # -> hero-src-web.webm
 bash docs/screenshots/hero.sh            # -> hero-{tui,cli,web}.webm + .gif (needs the three sources)
 ```
 
-vhs renders through a headless Chromium; on Ubuntu set
-`kernel.apparmor_restrict_unprivileged_userns=0` first if rendering aborts.
+The replayed runs' jail needs unprivileged user namespaces; on Ubuntu set
+`kernel.apparmor_restrict_unprivileged_userns=0` first if a run aborts.
 
 ## In CI
 

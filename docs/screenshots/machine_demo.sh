@@ -97,7 +97,7 @@ if [ "$MODE" = record ]; then
 fi
 
 # replay: no key needed.
-for bin in vhs ttyd ffmpeg ffprobe agent6 python3; do
+for bin in vhs ffmpeg ffprobe agent6 python3; do
   command -v "$bin" >/dev/null 2>&1 || { echo "machine_demo.sh: missing required tool: $bin" >&2; exit 1; }
 done
 [ -s "$CASSETTE" ] || { echo "machine_demo.sh: missing cassette $CASSETTE (run 'machine_demo.sh record' first)" >&2; exit 1; }

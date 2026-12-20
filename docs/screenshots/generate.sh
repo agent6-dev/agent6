@@ -8,7 +8,7 @@
 # capture PNGs + tour.webm under docs/screenshots/out/ (gitignored).
 # No live LLM calls, no network, no API key; everything renders from the seeded
 # run logs. The pages workflow runs this before `zensical build`. Needs `vhs`,
-# `ttyd`, `ffmpeg`, `agent6`, and `python3` (with agent6 importable) on PATH.
+# `ffmpeg`, `agent6`, and `python3` (with agent6 importable) on PATH.
 set -euo pipefail
 
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
@@ -20,7 +20,7 @@ mkdir -p "$OUT"
 # them. generate.sh fails if it does not produce every one.
 SHOTS=(01-hub 02-run-dashboard 03-config 04-config-search 05-transcript 06-findings 07-receipt 08-help 09-logs)
 
-for bin in vhs ttyd ffmpeg ffprobe agent6 python3; do
+for bin in vhs ffmpeg ffprobe agent6 python3; do
   command -v "$bin" >/dev/null 2>&1 || { echo "generate.sh: missing required tool: $bin" >&2; exit 1; }
 done
 

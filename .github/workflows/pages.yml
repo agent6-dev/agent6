@@ -46,12 +46,12 @@ jobs:
         # The demo repo, the CLI the tapes drive, and the docs tools (zensical, Playwright, Pillow).
         run: uv sync --locked --all-extras
 
-      - name: Install ttyd + ffmpeg + fonts (Ubuntu repos)
+      - name: Install ffmpeg + fonts (Ubuntu repos)
         run: |
           set -eux
           sudo apt-get update
           # fonts-dejavu: the bold mono face keystroke_overlay.py draws toasts in.
-          sudo apt-get install -y ttyd ffmpeg fonts-jetbrains-mono fonts-noto-color-emoji fonts-dejavu
+          sudo apt-get install -y ffmpeg fonts-jetbrains-mono fonts-noto-color-emoji fonts-dejavu
 
       - name: Install vhs (pinned release, checksum-verified)
         # vhs is not in the Ubuntu repos. Rather than trust a rolling third-party
@@ -60,8 +60,8 @@ jobs:
         # from the published release asset (sha256sum vhs_<v>_Linux_x86_64.tar.gz).
         run: |
           set -eux
-          VHS_VERSION=0.11.0
-          VHS_SHA256=99cb634587eaae0473c1ea377db80c3a048c27f99fe0a7febb1a1e8cb7ee5009
+          VHS_VERSION=2.0.1
+          VHS_SHA256=3924d3e9fc9ae84704171475c4bc3d139a22b292025ed9d1c26dca1bd73ae9f2
           TARBALL=vhs_${VHS_VERSION}_Linux_x86_64.tar.gz
           curl -fsSL -o "$TARBALL" \
             "https://github.com/charmbracelet/vhs/releases/download/v${VHS_VERSION}/${TARBALL}"
@@ -71,9 +71,8 @@ jobs:
           vhs --version
 
       - name: Allow unprivileged user namespaces (Ubuntu 24.04 AppArmor)
-        # vhs renders through a headless Chromium whose sandbox needs unprivileged
-        # userns; the default 24.04 AppArmor policy blocks it (same restriction
-        # agent6's `full` isolation hits; see ci.yml).
+        # The replayed runs' jail needs unprivileged userns; the default 24.04
+        # AppArmor policy blocks it (see ci.yml).
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: Generate screenshots

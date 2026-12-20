@@ -8,7 +8,7 @@
 #
 # TAPE defaults to hero_run.tape; another tape (one with Screenshot lines) runs
 # against the same seeded repo and proxy, for checking a beat before re-cutting.
-# Needs vhs, ttyd, ffmpeg, agent6, python3 on PATH.
+# Needs vhs, ffmpeg, agent6, python3 on PATH.
 set -euo pipefail
 
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
@@ -24,11 +24,10 @@ CASSETTE="$SS/seed/cli-cassette.jsonl"
 # and non-tty replays match it (see cli_demo.sh).
 export AGENT6_FORCE_STREAM=1
 
-# vhs renders a headless Chromium whose sandbox needs unprivileged userns; the
-# jail needs it too. The default Ubuntu 24.04 AppArmor policy blocks it.
+# The jail needs unprivileged userns; the default Ubuntu 24.04 AppArmor policy blocks it.
 sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 >/dev/null 2>&1 || true
 
-for bin in vhs ttyd ffmpeg ffprobe agent6 python3; do
+for bin in vhs ffmpeg ffprobe agent6 python3; do
   command -v "$bin" >/dev/null 2>&1 || { echo "hero_run.sh: missing required tool: $bin" >&2; exit 1; }
 done
 [ -s "$CASSETTE" ] || { echo "hero_run.sh: missing cassette $CASSETTE (run 'cli_demo.sh record' first)" >&2; exit 1; }

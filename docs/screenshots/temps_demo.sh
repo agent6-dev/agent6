@@ -11,7 +11,7 @@
 # The cassette and seed/temps-repo (the temperature-conversion repo) are committed together;
 # the cassette's edits target that exact source.
 #
-# Needs vhs, ttyd, ffmpeg, agent6, python3 on PATH (replay); record needs only
+# Needs vhs, ffmpeg, agent6, python3 on PATH (replay); record needs only
 # agent6 + python3 + a key.
 set -euo pipefail
 
@@ -25,14 +25,13 @@ CASSETTE="$SS/seed/temps-cassette.jsonl"
 
 [ -x "$ROOT/.venv/bin/agent6" ] && export PATH="$ROOT/.venv/bin:$PATH"
 
-# Always drive the streaming code path. A real terminal (vhs/ttyd) auto-enables
+# Always drive the streaming code path. A real terminal (vhs) auto-enables
 # streaming because stderr is a tty, so the cassette must hold SSE responses;
 # forcing it on for both record and replay keeps the two halves in the same
 # format (and a non-tty CI replay then matches too).
 export AGENT6_FORCE_STREAM=1
 
-# vhs renders a headless Chromium whose sandbox needs unprivileged userns; the
-# jail needs it too. The default Ubuntu 24.04 AppArmor policy blocks it.
+# The jail needs unprivileged userns; the default Ubuntu 24.04 AppArmor policy blocks it.
 sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 >/dev/null 2>&1 || true
 
 TMP="$(mktemp -d)"
@@ -104,7 +103,7 @@ if [ "$MODE" = record ]; then
 fi
 
 # replay: no key needed; prove it by writing a dummy one.
-for bin in vhs ttyd ffmpeg ffprobe agent6 python3; do
+for bin in vhs ffmpeg ffprobe agent6 python3; do
   command -v "$bin" >/dev/null 2>&1 || { echo "temps_demo.sh: missing required tool: $bin" >&2; exit 1; }
 done
 [ -s "$CASSETTE" ] || { echo "temps_demo.sh: missing cassette $CASSETTE (run 'temps_demo.sh record' first)" >&2; exit 1; }
