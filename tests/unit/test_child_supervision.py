@@ -544,7 +544,8 @@ def test_arm_deadline_writes_the_stop_at_the_deadline(tmp_path: pathlib.Path) ->
     timers = child_agent.arm_deadline(d, time.time() + 0.2, grace_s=60.0)
     try:
         deadline = time.monotonic() + 5.0
-        while not ipc.stop_request_pending(d) and time.monotonic() < deadline:
+        # The abort steer is the stop's second write, after the marker.
+        while not ipc.steer_answer_is_abort(d) and time.monotonic() < deadline:
             time.sleep(0.02)
         assert ipc.stop_request_is_now(d)
         assert ipc.steer_answer_is_abort(d)
