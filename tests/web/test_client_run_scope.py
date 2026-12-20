@@ -132,7 +132,7 @@ def test_the_web_approval_box_offers_every_answer() -> None:
     script = page.client_script("client_run.js")
     table = json.loads(script.removeprefix("const approvalAnswers = ").split(";\n", 1)[0])
     assert [(row["answer"], row["label"]) for row in table] == [
-        (entry.answer, entry.label.capitalize()) for entry in keymap.APPROVAL_ANSWERS
+        (entry.answer, entry.display_label.capitalize()) for entry in keymap.APPROVAL_ANSWERS
     ]
     start = page.CLIENT_JS.index("for (const ap of")
     body = page.CLIENT_JS[start : page.CLIENT_JS.index("for (const q of", start)]
