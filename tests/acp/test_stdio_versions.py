@@ -174,14 +174,67 @@ class _Editor:
         self._log.close()
 
 
+def _console_script() -> pathlib.Path:
+    exe = pathlib.Path(sys.executable).with_name("agent6")
+    if not exe.is_file():
+        pytest.skip("agent6 console script is not installed beside the test interpreter")
+    return exe
+
+
+def test_registry_gets_terminal_auth_with_an_empty_home(tmp_path: pathlib.Path) -> None:
+    """The registry checks the v1 offer before any model or provider is configured."""
+    home = tmp_path / "home"
+    home.mkdir()
+    request = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": 1,
+            "clientInfo": {"name": "ACP Registry Validator", "version": "1.0.0"},
+            "clientCapabilities": {
+                "terminal": True,
+                "fs": {"readTextFile": True, "writeTextFile": True},
+                "_meta": {"terminal_output": True, "terminal-auth": True},
+            },
+        },
+    }
+    root = ["--allow-root"] if os.geteuid() == 0 else []
+    proc = subprocess.run(
+        [str(_console_script()), *root, "acp"],
+        cwd=tmp_path,
+        env={
+            "HOME": str(home),
+            "PATH": os.environ["PATH"],
+            "TERM": "dumb",
+            "TMPDIR": str(tmp_path),
+        },
+        input=json.dumps(request) + "\n",
+        check=False,
+        text=True,
+        capture_output=True,
+        timeout=_WAIT_S,
+    )
+    assert proc.returncode == 0, proc.stderr
+    response = json.loads(proc.stdout)
+    result = response["result"]
+    assert response == {"jsonrpc": "2.0", "id": 1, "result": result}
+    assert not schema_check.errors("InitializeResponse", result)
+    assert result["protocolVersion"] == 1
+    assert result["authMethods"] == [
+        {"type": "terminal", "id": "connect", "name": "Connect a provider", "args": ["connect"]}
+    ]
+    state = home / ".local" / "state" / "agent6"
+    for path in tmp_path.rglob("*"):
+        assert path.is_relative_to(state) or (path.is_dir() and path in state.parents), path
+
+
 @pytest.fixture
 def scripted(
     tmp_path: pathlib.Path, request: pytest.FixtureRequest
 ) -> Iterator[tuple[_Provider, Callable[[int], _Editor]]]:
     """Yield the scripted provider and a factory of editors on one repository."""
-    exe = pathlib.Path(sys.executable).with_name("agent6")
-    if not exe.is_file():
-        pytest.skip("agent6 console script is not installed beside the test interpreter")
+    exe = _console_script()
     repo = tmp_path / "repo"
     subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
     identity = ["-c", "user.name=t", "-c", "user.email=t@t"]
