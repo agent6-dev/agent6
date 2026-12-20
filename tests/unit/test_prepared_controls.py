@@ -16,6 +16,7 @@ import pytest
 from agent6 import kinds, paths
 from agent6.app import confine, preflight, reporter
 from agent6.app.session import runtime as session_runtime
+from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.sandbox import detect
 from agent6.tools import dispatch, results, tool_errors
@@ -54,6 +55,7 @@ def test_prepared_controls_match_policy_and_command_enforcement(
         "hide_paths": [str(hidden)],
     }
     cfg = _config(isolation="full", **(overrides if custom else {"network": "auto"}))
+    session_setup.apply_git_ops_policy(cfg)
     access = session_runtime.prepare_local_execution(cfg, root, "full")
     try:
         session = access.session
@@ -189,6 +191,7 @@ def test_lower_controls_distinguish_commands_from_file_tools(
         hide_paths=[str(hidden)],
     )
     assert confine.startup_refusal(cfg, isolation, root) is None
+    session_setup.apply_git_ops_policy(cfg)
     access = session_runtime.prepare_local_execution(cfg, root, isolation)
     d = dispatch.ToolDispatcher(root=root, config=cfg, isolation=isolation, command_access=access)
     try:
