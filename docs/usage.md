@@ -504,7 +504,8 @@ The suggestion is evidence for the worker and the operator, not an edit.
 A repeat on the same cited blob keeps its finding ID across rounds and resumes, even under a different label or suggested fix.
 The worker receives each finding once unless the feedback notice cut it.
 If a suggestion alone would hide the first finding, the notice marks the cut and the recorded finding keeps the full suggestion.
-A later pass, a skipped panel, or the rejection cap does not erase recorded findings.
+A later pass or a skipped panel does not erase recorded findings.
+After `review.max_rejections` rejected ends, panels still sit and record findings, but every end stands.
 A panel asked to review trees a complete panel already reviewed with the same paths and reviewers is not sat again: the journal records `review.reused` naming that panel, whose findings stand, and the worker hears that nothing new was raised.
 Reuse requires recorded matches for each reviewer's route, focus, temperature, effort and `review.max_turns`.
 `agent6 attach --json` includes structured review evidence, open counts, action history and completion state.
@@ -739,6 +740,7 @@ The pending label clears when the worker consumes the last steer.
 With [Anthropic server compaction](anthropic.md), the endpoint clears old tool output and writes a signed summary.
 The size settings, `/compact [focus]` and idle limits still apply.
 The cold-start mode, summary writer, gists and history retention settings apply only when agent6 compacts by itself.
+The helper's summary input must fit its known context window.
 
 **Resume with a cold cache.** A resume is cold if the provider or model differs from the last ordinary worker request in the journal.
 It is also cold if the time since that request began reaches the current provider's `idle_compact_s`.
@@ -792,6 +794,7 @@ The local helper reads operator answers in the replaced history, including full 
 The helper fallback for a signed endpoint summary omits those tool answers.
 
 `compaction.keep_recent_chars` caps the two together (default `80000`); `agent6 config show` gives the effective cap for the worker.
+For local compaction with `compaction.summarize_at_chars = "auto"`, the cap is at most half the resolved summary threshold.
 After reserving those messages, the newest eligible turn stays whole even if it exceeds the space left.
 At `0`, no optional history survives; the restart still carries pending work and any required plan or contract notice.
 `compaction.keep_thinking_turns` limits how many recent replies keep their thinking when a local drop rewrites tool results, at a cold `drop`, and when a local restart keeps turns.

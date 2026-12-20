@@ -504,12 +504,9 @@ class CompactionConfig(pydantic.BaseModel):
         },
         default="worker",
         description=(
-            "Local compaction only: "
-            "tier-2 writer: worker continues its own request with a summary instruction; "
-            "helper reads replaced history including operator answers but not other tool output, "
-            "bounded by its known window; "
-            "worker falls back once to helper on rejection or unusable output; claude_code "
-            "always uses helper because its live session cannot be rolled back"
+            "Who writes a local summary; `worker` falls back once to `helper` when refused or "
+            "unusable, and `claude_code` always uses `helper`, since its live session cannot roll "
+            "back"
         ),
     )
 
@@ -540,9 +537,8 @@ class CompactionConfig(pydantic.BaseModel):
         ge=-1,
         default=-1,
         description=(
-            "Local restart: reserve the newest N messages given to the run, word for word, "
-            "before selecting turns: operator steers and answers, and the whole task as the "
-            "oldest; -1: no count limit; 0: reserve none outside kept turns"
+            "At a local restart, keep the newest N messages the run was given (steers, answers and "
+            "the task) word for word; `-1`: no limit; `0`: none outside kept turns"
         ),
     )
     keep_recent_turns: int = pydantic.Field(
@@ -558,18 +554,16 @@ class CompactionConfig(pydantic.BaseModel):
         ge=0,
         default=80_000,
         description=(
-            "Local restart: shared character cap on reserved messages and recent "
-            "turns; the newest optional turn stays whole even if it exceeds the space left; "
-            "0: keep nothing optional; `auto` thresholds limit the cap to half of "
-            "`compaction.summarize_at_chars`"
+            "At a local restart, the character cap shared by kept messages and recent turns; the "
+            "newest turn stays whole even past the cap; `0`: keep nothing optional"
         ),
     )
     keep_thinking_turns: validation.NoLimitOrPositive = pydantic.Field(
         default=-1,
         description=(
-            "Local compaction: keep thinking on the newest N assistant turns when rewriting "
-            "results, at a cold drop or restarting; -1: keep all; minimum otherwise: 1, to "
-            "keep signed thinking with an in-flight tool call"
+            "Newest assistant turns that keep their thinking when local compaction rewrites "
+            "results or restarts; `-1`: all; else at least `1`, which keeps signed thinking with "
+            "an in-flight tool call"
         ),
     )
     summary_max_tokens: int = pydantic.Field(
@@ -586,10 +580,8 @@ class CompactionConfig(pydantic.BaseModel):
     elision_gists: bool = pydantic.Field(
         default=True,
         description=(
-            "Local compaction only: "
-            "large `read_file` results replaced at tier 1 by model-written gists before bare "
-            "placeholders; gists also dropped under continued pressure to keep the byte bound; "
-            "`compaction.elision_gists = false`: bare placeholders directly"
+            "Replace a large `read_file` result with a model-written gist before a bare "
+            "placeholder; gists go too under continued pressure; `false`: placeholders at once"
         ),
     )
 
@@ -653,10 +645,8 @@ class ReviewConfig(pydantic.BaseModel):
         },
         default="never",
         description=(
-            "In-loop panel over a run's diff so far, with findings sent to the model; only "
-            "finish-time review can gate finish; periodic review uses "
-            "`review.interval_turns`; without `review.reviewers`, one reviewer uses "
-            "`[models.reviewer]`; each reviewer runs as a child with its own session."
+            "When the in-loop panel reviews the run's diff so far and sends its findings to the "
+            "model; only a `finish` panel can block the finish"
         ),
     )
     interval_turns: int = pydantic.Field(
@@ -700,9 +690,8 @@ class ReviewConfig(pydantic.BaseModel):
         ge=1,
         default=4,
         description=(
-            "ends rejectable by a gating panel per run (`finish_session`, silent finish or "
-            "plateau stop); count preserved across resumes, never reset; at the cap: "
-            "panels and findings retained, every end accepted, no indefinite panel stall"
+            "How many times a blocking panel may reject the run's end (`finish_session`, a silent "
+            "finish or a plateau stop), counted across resumes; past that, every end stands"
         ),
     )
     min_remaining_budget_fraction: float = pydantic.Field(
@@ -720,10 +709,8 @@ class ReviewConfig(pydantic.BaseModel):
         strict=False,
         json_schema_extra={"display_safe": True},
         description=(
-            "ordered panel roster of tables with `focus` and optional `model`, "
-            "`temperature` and `effort`; every omitted field inherits the resolved "
-            "`[models.reviewer]`, `model` pinned or not; `model` is a provider/model route; "
-            'empty roster: one `security` reviewer unless `review.when = "never"`'
+            "The panel roster, in order: tables with `focus` and optional `model`, `temperature` "
+            "and `effort`; empty: one `security` reviewer"
         ),
     )
     concurrency: int = pydantic.Field(
@@ -738,9 +725,8 @@ class ReviewConfig(pydantic.BaseModel):
         ge=1,
         default=20,
         description=(
-            "turns a reviewer may take, turns that ask for tools included; each turn tells "
-            "the reviewer which reply it is, and a tool call in the last is not run; no "
-            "verdict within the limit: abstention, reported by the panel"
+            "Turns a reviewer may take, tool calls included; a tool call in the last turn is not "
+            "run, and no verdict by then counts as an abstention"
         ),
     )
 
