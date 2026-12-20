@@ -34,10 +34,13 @@ This page is the reference for the command-line surface; the patterns behind the
     - `sessions merge` merges the run's work into its target branch and `sessions prune` then removes the worktree, as it does for a run that committed nothing and left no edits
 - `--metric SPEC`: [measure a run](usage.md#measure-a-run), for example `--metric 'minimize -- python3 elapsed.py'`
 - `--standing "<goal>"`: a fallback goal the run returns to whenever its queue drains; only the operator retires it, and ceilings still end the run (`harness.standing_patience`)
+  Each re-entry without a tool call prompts the model to try another approach and reports the count; running a tool resets it.
 - `--pin "<text>"`: an instruction re-shown after every compaction
 - `--from <id>`: seed from another session's task, outcome, diff and plan; a plan id alone runs that plan, and `sessions show` prints `seeded from`
     - a plan whose open questions have blank `**A:**` lines still runs, after one warning that names them; `agent6 plan edit <id>` answers them first
-- `--decompose`: a task graph up front; `--skill NAME`: a skill in the prompt (a skill whose text waits on a person stalls an unattended run in `ask_user`; `agent6 skills disable NAME` keeps it out)
+- `--decompose`: require a task graph up front.
+  In benchmarks this helped mistral-small finish multi-part tasks but cost more capable models 2 to 4 times as many turns.
+- `--skill NAME`: a skill in the prompt (a skill whose text waits on a person stalls an unattended run in `ask_user`; `agent6 skills disable NAME` keeps it out)
 - `--image PATH`: send the image at PATH with the task, as the web composer does ([images with a message](usage.md#images-with-a-message)); repeat it for up to four images.
   `plan` takes it too.
 - `--session-id ID`: name the session yourself

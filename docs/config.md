@@ -488,12 +488,12 @@ The default is `clone`.
 |---|---|---|
 | `max_turns` | `-1` | loop turns per execution before stop reason `max_turns`; `harness.max_turns = -1`: unlimited; fresh allowance on resume |
 | `went_quiet_max_nudges` | `4` | Empty turns (no text, no tool call) re-asked per streak, reasoning-starvation bursts included; 0 ends the run on the first. |
-| `loop_guard_kill_threshold` | `10` | The same (tool, args) call this many times in a row ends the run as `loop_guard_killed` (the notice fires from three, every other turn); `harness.loop_guard_kill_threshold = -1`: the notice alone, no end. |
-| `stagnation_notice_after_s` | `300.0` | wall-clock seconds without the run's own edit or verify before one notice (recall spirals: few calls, long reasoning); `harness.stagnation_notice_after_s = 0`: disabled; clock from the first turn after the start gate, excluding operator wait time |
+| `loop_guard_kill_threshold` | `10` | This many identical tool calls (same tool, same arguments) in a row end the run as `loop_guard_killed`; a notice comes every other turn from three on; `-1`: the notice only |
+| `stagnation_notice_after_s` | `300.0` | Seconds from the first turn after the start gate with no edit or verify before the model gets one notice against a recall spiral (few calls, long reasoning); `0`: off; operator wait does not count |
 | `memory` | `"write"` | `harness.memory = "write"`: every mode reads facts, a run writes; `harness.memory = "read"`: every mode reads facts, no mode writes; both read and record operator rulings; `harness.memory = "off"`: neither facts nor rulings are read or written; `read_session` reads only this session and its children<ul><li><code>write</code>: Read facts and let a run write</li><li><code>read</code>: Read facts without writing</li><li><code>off</code>: Skip facts and operator rulings</li></ul> |
-| `memory_advisory` | `true` | one notice per run at the first red-to-green verify with no repo-memory write, inviting a durable repo fact; cost about two turns on a short fix; only under `harness.memory = "write"`; `harness.memory_advisory = false`: no notice |
-| `command_checkin_s` | `900.0` | seconds before the model's `run_command` returns as a background job; no timeout or kill, command still running; response: `returncode: null`, `still_running: true`, `background_id`; model options: wait with `read_background`, stop the job or carry on; also bounds each `read_background` wait, including children; `harness.command_checkin_s = 0`: background wait cap and hand-back disabled, foreground command killed at 600s |
-| `standing_patience` | `-1` | consecutive fruitless standing-goal re-entries (no executed tool call) before soft ends are honoured; `harness.standing_patience = -1`: no end from fruitless rounds alone, only budget, turn cap or operator stop; `harness.standing_patience = 0`: end on the first fruitless round; `harness.standing_patience = N`: escalating nudges for N fruitless re-entries, then soft ends honoured; streak reset by a round landing work |
+| `memory_advisory` | `true` | With `harness.memory = "write"`, one notice per run at the first red-to-green verify with no memory write, asking the model to save a lasting fact; costs about two turns per short fix; `false`: no notice |
+| `command_checkin_s` | `900.0` | Seconds before the model's `run_command` comes back as a still-running background job; also caps each `read_background` wait; `0`: no hand-back, and a foreground command dies at 600 s |
+| `standing_patience` | `-1` | Fruitless standing-goal re-entries in a row (no tool call ran) before a soft end stands; `-1`: never, so only the budget, turn cap or operator ends the run; `0`: the first one ends it |
 
 For a continuous score beside the pass/fail gate, [give the run a metric](usage.md#measure-a-run).
 
@@ -504,7 +504,9 @@ Each child works in a disposable clone.
 Under agent6-owned git, the parent merges one child's work into its chain; with several attempts, it merges only the winner.
 Under model-owned git, completed work stays on the imported refs.
 `harness.parallel.judges` names who ranks them: each judge is a reviewer child that reads and runs the attempts and answers with an order, and the lowest sum of ranks wins.
-A judge takes at most `review.max_turns` replies; with no usable order from any judge, the order is verify-pass first, then the cheaper of the known costs.
+Judges start together, so their total must fit `harness.parallel.max_children`.
+A role without a model route judges nothing.
+A judge takes at most `review.max_turns` replies; ties and the absence of a usable order go to a passing gate first, then the cheaper of the known costs.
 Under agent6-owned git, `git.auto_merge = true` merges the parent's work into the checkout branch.
 With `git.auto_merge = false`, `agent6 sessions merge <run id>` makes that merge.
 `--max-usd` caps the children and the judges together; `--auto-approve` forwards to every child.
@@ -515,16 +517,16 @@ Headless surfaces without a dispatcher answer "not available".
 
 | Field | Default | Meaning |
 |---|---|---|
-| `tool` | `false` | offer a run's model the `parallel` tool, which starts one task in isolated children (fresh clones of the committed tree, each an ordinary run that may edit) and returns their results at turn boundaries (`git.control` decides who merges), and `steer_child`, which instructs a running child or continues a stopped one; a child runs under the run's own config and its remaining budget, which the children share; `harness.parallel.tool = false`: no run is offered either; neither value changes `run --parallel`, the `/parallel` steer or the review panel |
-| `max_children` | `4` | The most children a run has running at once, `1` to `1024`; a dispatch asking for more is refused before anything is cloned; `review.reviewers` runs in batches limited by both this setting and `review.concurrency`, with no reviewer dropped. |
-| `judges` | `["reviewer"]` | who ranks the attempts at one task and the candidates of `sessions compare`: one role, `provider/model`, or positive reviewer count (such as `"2"`) per entry; the judges start together, so their total must fit `harness.parallel.max_children`; each reviewer child reads and runs the attempts under `review.max_turns` and answers with an order; the lowest sum of ranks wins, a tie going to the mechanical order (a passed gate first, then the lower known cost); a role with no model route judges nothing; `[]`, or no usable order: the mechanical order alone |
+| `tool` | `false` | Offer a run's model the `parallel` tool, which runs one task in isolated children, and `steer_child`; `run --parallel`, the `/parallel` steer and the review panel work either way |
+| `max_children` | `4` | The most children a run has running at once, `1` to `1024`; a dispatch asking for more is refused before anything is cloned |
+| `judges` | `["reviewer"]` | Who ranks attempts at one task and the candidates of `sessions compare`: per entry a role, a `provider/model` or a reviewer count such as `"2"`; `[]`: a passed gate first, then the lower known cost |
 
 ### `[harness.prompt]`
 
 | Field | Default | Meaning |
 |---|---|---|
-| `system_prompt_file` | `""` | file path replacing run mode's built-in base system prompt; dynamic blocks still appended; tool contracts supplied by the operator; startup warning for missing core tool names; empty: built-in base; assembled prompt, tool definitions and first message shown by `agent6 prompt show` |
-| `decompose` | `"auto"` | Ordered DAG subtasks worked one at a time before editing in run mode; required decomposition helps small models under-finishing multi-part tasks (measured on mistral-small), with 2-4x overhead for capable models; `config show` prints the resolved value; `--decompose` forces it for one run.<ul><li><code>auto</code>: Choose from worker model capability registry</li><li><code>on</code>: Require ordered task decomposition before editing</li><li><code>off</code>: Do not require task decomposition</li></ul> |
+| `system_prompt_file` | `""` | A file that replaces run mode's built-in base system prompt, tool contracts included; agent6 still appends its dynamic blocks and warns at start when a core tool goes unnamed |
+| `decompose` | `"auto"` | Before editing in run mode, split the task into ordered subtasks and work them one at a time; `--decompose` forces it for one run<ul><li><code>auto</code>: Choose from worker model capability registry</li><li><code>on</code>: Require ordered task decomposition before editing</li><li><code>off</code>: Do not require task decomposition</li></ul> |
 
 ### `[harness.verify]`
 

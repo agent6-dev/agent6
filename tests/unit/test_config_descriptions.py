@@ -30,9 +30,8 @@ _ROOT = pathlib.Path(__file__).resolve().parents[2]
             harness_config.HarnessConfig,
             "command_checkin_s",
             (
-                "also bounds each `read_background` wait, including children",
-                "`harness.command_checkin_s = 0`: background wait cap and hand-back disabled, "
-                "foreground command killed at 600s",
+                "also caps each `read_background` wait",
+                "`0`: no hand-back, and a foreground command dies at 600 s",
             ),
         ),
         (

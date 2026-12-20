@@ -167,14 +167,9 @@ class ParallelConfig(pydantic.BaseModel):
     tool: bool = pydantic.Field(
         default=False,
         description=(
-            "offer a run's model the `parallel` tool, which starts one task in isolated "
-            "children (fresh clones of the committed tree, each an ordinary run that may edit) "
-            "and returns their results at turn boundaries (`git.control` decides who merges), "
-            "and `steer_child`, which instructs a running child or continues a stopped one; "
-            "a child runs under the run's "
-            "own config and its remaining budget, which the children share; "
-            "`harness.parallel.tool = false`: no run is offered either; neither value changes "
-            "`run --parallel`, the `/parallel` steer or the review panel"
+            "Offer a run's model the `parallel` tool, which runs one task in isolated children, "
+            "and `steer_child`; `run --parallel`, the `/parallel` steer and the review panel work "
+            "either way"
         ),
     )
 
@@ -185,22 +180,17 @@ class ParallelConfig(pydantic.BaseModel):
         le=1024,
         default=4,
         description=(
-            "The most children a run has running at once, `1` to `1024`; a dispatch asking "
-            "for more is refused before anything is cloned; `review.reviewers` runs in batches "
-            "limited by both this setting and `review.concurrency`, with no reviewer dropped."
+            "The most children a run has running at once, `1` to `1024`; a dispatch asking for "
+            "more is refused before anything is cloned"
         ),
     )
 
     judges: validation.StrTuple = pydantic.Field(
         default=("reviewer",),
         description=(
-            "who ranks the attempts at one task and the candidates of `sessions compare`: "
-            'one role, `provider/model`, or positive reviewer count (such as `"2"`) per entry; '
-            "the judges start together, so their total must fit `harness.parallel.max_children`; "
-            "each reviewer child reads and runs the attempts under `review.max_turns` and answers "
-            "with an order; the lowest sum of ranks wins, a tie going to the "
-            "mechanical order (a passed gate first, then the lower known cost); a role with no "
-            "model route judges nothing; `[]`, or no usable order: the mechanical order alone"
+            "Who ranks attempts at one task and the candidates of `sessions compare`: per entry a "
+            'role, a `provider/model` or a reviewer count such as `"2"`; `[]`: a passed gate '
+            "first, then the lower known cost"
         ),
     )
 
@@ -249,10 +239,9 @@ class PromptConfig(pydantic.BaseModel):
     system_prompt_file: str = pydantic.Field(
         default="",
         description=(
-            "file path replacing run mode's built-in base system prompt; dynamic blocks still "
-            "appended; tool contracts supplied by the operator; startup warning for missing "
-            "core tool names; empty: built-in base; assembled prompt, tool definitions and "
-            "first message shown by `agent6 prompt show`"
+            "A file that replaces run mode's built-in base system prompt, tool contracts included; "
+            "agent6 still appends its dynamic blocks and warns at start when a core tool goes "
+            "unnamed"
         ),
     )
     # `auto` resolves per model in models.registry.decompose_default; the engine reads only `on`.
@@ -266,10 +255,8 @@ class PromptConfig(pydantic.BaseModel):
         },
         default="auto",
         description=(
-            "Ordered DAG subtasks worked one at a time before editing in run mode; required "
-            "decomposition helps small models under-finishing multi-part tasks (measured on "
-            "mistral-small), with 2-4x overhead for capable models; `config show` prints the "
-            "resolved value; `--decompose` forces it for one run."
+            "Before editing in run mode, split the task into ordered subtasks and work them one at "
+            "a time; `--decompose` forces it for one run"
         ),
     )
 
@@ -422,19 +409,18 @@ class HarnessConfig(pydantic.BaseModel):
     loop_guard_kill_threshold: validation.NoLimitOrPositive = pydantic.Field(
         default=10,
         description=(
-            "The same (tool, args) call this many times in a row ends the run as "
-            "`loop_guard_killed` (the notice fires from three, every other turn); "
-            "`harness.loop_guard_kill_threshold = -1`: the notice alone, no end."
+            "This many identical tool calls (same tool, same arguments) in a row end the run as "
+            "`loop_guard_killed`; a notice comes every other turn from three on; `-1`: the notice "
+            "only"
         ),
     )
     stagnation_notice_after_s: float = pydantic.Field(
         default=300.0,
         ge=0.0,
         description=(
-            "wall-clock seconds without the run's own edit or verify before one notice (recall "
-            "spirals: few calls, long reasoning); `harness.stagnation_notice_after_s = 0`: "
-            "disabled; clock from the first turn after the start gate, excluding operator wait "
-            "time"
+            "Seconds from the first turn after the start gate with no edit or verify before the "
+            "model gets one notice against a recall spiral (few calls, long reasoning); `0`: off; "
+            "operator wait does not count"
         ),
     )
     memory: Literal["write", "read", "off"] = pydantic.Field(
@@ -458,9 +444,9 @@ class HarnessConfig(pydantic.BaseModel):
     memory_advisory: bool = pydantic.Field(
         default=True,
         description=(
-            "one notice per run at the first red-to-green verify with no repo-memory write, "
-            "inviting a durable repo fact; cost about two turns on a short fix; "
-            'only under `harness.memory = "write"`; `harness.memory_advisory = false`: no notice'
+            'With `harness.memory = "write"`, one notice per run at the first red-to-green verify '
+            "with no memory write, asking the model to save a lasting fact; costs about two turns "
+            "per short fix; `false`: no notice"
         ),
     )
 
@@ -469,24 +455,18 @@ class HarnessConfig(pydantic.BaseModel):
         ge=0.0,
         default=900.0,
         description=(
-            "seconds before the model's `run_command` returns as a background job; no timeout "
-            "or kill, command still running; response: `returncode: null`, `still_running: "
-            "true`, `background_id`; model options: wait with `read_background`, stop the job "
-            "or carry on; also bounds each `read_background` wait, including children; "
-            "`harness.command_checkin_s = 0`: background wait cap and hand-back disabled, "
-            "foreground command killed at 600s"
+            "Seconds before the model's `run_command` comes back as a still-running background "
+            "job; also caps each `read_background` wait; `0`: no hand-back, and a foreground "
+            "command dies at 600 s"
         ),
     )
     standing_patience: int = pydantic.Field(
         ge=-1,
         default=-1,
         description=(
-            "consecutive fruitless standing-goal re-entries (no executed tool call) before soft "
-            "ends are honoured; `harness.standing_patience = -1`: no end from fruitless rounds "
-            "alone, only budget, turn cap or operator stop; `harness.standing_patience = 0`: "
-            "end on the first fruitless round; `harness.standing_patience = N`: escalating "
-            "nudges for N fruitless re-entries, then soft ends honoured; streak reset by a "
-            "round landing work"
+            "Fruitless standing-goal re-entries in a row (no tool call ran) before a soft end "
+            "stands; `-1`: never, so only the budget, turn cap or operator ends the run; `0`: the "
+            "first one ends it"
         ),
     )
     parallel: ParallelConfig = pydantic.Field(default_factory=ParallelConfig)
