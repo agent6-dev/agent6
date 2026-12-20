@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 
 use nix::mount::{mount, MsFlags};
 
-use super::mounts::{carried_mount_flags, remount_submounts, submounts, RO_FLOOR, RW_FLOOR};
-use super::under_system_bind;
+use super::mounts::{carried_mount_flags, remount_submounts, submounts};
+use crate::system::plan::{under_system_bind, RO_FLOOR, RW_FLOOR};
 use crate::Policy;
 
 /// Bind the operator's extra grants at their own paths: the ones at or below

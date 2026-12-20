@@ -44,21 +44,30 @@ def _rules(level: str) -> str:
     return " ".join(body[0].split())
 
 
-def _rule_paths(level: str, table: str, rule: str) -> tuple[str, ...]:
-    """Read the table only if the level uses it for the expected grant."""
+def _table_paths(table: str) -> tuple[str, ...]:
     src = (_LINUX / "plan.rs").read_text(encoding="utf-8")
     paths = re.search(rf"const {table}[^=]*=\s*\[(.*?)\];", src, re.S)
     assert paths, f"{table} not found in plan.rs"
-    assert f"for path in {table} {{ rules.push({rule}); }}" in _rules(level)
     return tuple(re.findall(r'"([^"]+)"', paths[1]))
 
 
+def _rule_paths(level: str, table: str, rule: str) -> tuple[str, ...]:
+    """Read the table only if the level uses it for the expected grant."""
+    assert f"for path in {table} {{ rules.push({rule}); }}" in _rules(level)
+    return _table_paths(table)
+
+
+def _bind_paths(table: str) -> tuple[str, ...]:
+    """Read the table only if the root plan binds its entries."""
+    src = (_LINUX / "plan.rs").read_text(encoding="utf-8")
+    steps = re.search(r"fn root_steps\b.*?\n}", src, re.S)
+    assert steps, "root_steps not found in plan.rs"
+    assert re.search(rf"for path in {table} {{[^}}]*bind\(Path::new\(path\)", steps[0])
+    return _table_paths(table)
+
+
 def test_full_system_binds_mirror_the_launcher() -> None:
-    src = (_LINUX / "filesystem.rs").read_text(encoding="utf-8")
-    m = re.search(r"const SYSTEM_BINDS[^=]*=\s*\[(.*?)\];", src, re.S)
-    assert m, "SYSTEM_BINDS not found in filesystem.rs"
-    launcher = tuple(re.findall(r'"([^"]+)"', m.group(1)))
-    assert launcher == sandbox_paths.FULL_SYSTEM_BINDS
+    assert _bind_paths("SYSTEM_BINDS") == sandbox_paths.FULL_SYSTEM_BINDS
 
 
 def test_partial_ro_base_mirrors_the_launcher() -> None:
@@ -86,10 +95,7 @@ def test_partial_device_nodes_mirror_the_launcher() -> None:
     for level in ("partial", "full"):
         writes = _rule_paths(level, "DEVICE_WRITES", "fixed(path, AccessFs::WriteFile)")
         assert writes == sandbox_paths.DEVICE_WRITES
-    mounts = (_LINUX / "filesystem.rs").read_text(encoding="utf-8")
-    binds = re.search(r"for dev in \[(.*?)\]", mounts)
-    assert binds
-    assert tuple(f"/dev/{n}" for n in re.findall(r'"([^"]+)"', binds[1])) == reads
+    assert _bind_paths("DEVICE_READS") == reads
 
 
 # A host keeps its skills and machines outside /tmp, which commands write under `partial`.

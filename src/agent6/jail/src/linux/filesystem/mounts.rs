@@ -138,14 +138,6 @@ pub fn remount_submounts(dst: &Path, flags: MsFlags, paths: Vec<PathBuf>) -> io:
     Ok(())
 }
 
-/// Read-only plus the nosuid/nodev floor: what every bind the child may not
-/// write carries, top mount and submounts alike.
-pub const RO_FLOOR: MsFlags = MsFlags::MS_RDONLY
-    .union(MsFlags::MS_NOSUID)
-    .union(MsFlags::MS_NODEV);
-/// The floor alone, for the binds that are writable by design.
-pub const RW_FLOOR: MsFlags = MsFlags::MS_NOSUID.union(MsFlags::MS_NODEV);
-
 #[cfg(test)]
 mod tests {
     use super::*;

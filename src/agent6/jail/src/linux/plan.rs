@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Linux namespaces, identity maps, Landlock and seccomp rules, without kernel calls.
+//! Linux namespaces, identity maps, mounts, Landlock and seccomp rules, without kernel calls.
 
 use std::collections::HashSet;
 use std::os::fd::RawFd;
 use std::path::{Path, PathBuf};
 
 use landlock::{Access, AccessFs, BitFlags, Scope, ABI};
+use nix::mount::MsFlags;
 use nix::sched::CloneFlags;
 
 use crate::Policy;
@@ -63,6 +64,189 @@ pub fn partial_scopes() -> BitFlags<Scope> {
 // Mapping the caller to root would change how tools such as tar restore ownership.
 pub fn id_map(id: u32) -> String {
     format!("{id} {id} 1\n")
+}
+
+pub const RW_FLOOR: MsFlags = MsFlags::MS_NOSUID.union(MsFlags::MS_NODEV);
+pub const RO_FLOOR: MsFlags = RW_FLOOR.union(MsFlags::MS_RDONLY);
+
+const SYSTEM_BINDS: [&str; 6] = [
+    "/usr",
+    "/bin",
+    "/sbin",
+    "/lib",
+    "/lib64",
+    "/etc/alternatives",
+];
+
+// A read grant under a system bind is already visible. A write grant cannot work.
+pub fn under_system_bind(path: &Path) -> bool {
+    SYSTEM_BINDS.iter().any(|dir| path.starts_with(dir))
+}
+
+#[derive(Debug, PartialEq)]
+pub struct MountSpec<'a> {
+    pub source: &'a Path,
+    pub target: PathBuf,
+    pub fs_type: &'static str,
+    pub flags: MsFlags,
+    pub options: &'static str,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum TreeFailure {
+    Required,
+    SkipMissing,
+    /// Skip a failed bind. If a bound tree cannot be secured, detach it or fail.
+    SkipOrDetach,
+}
+
+/// Steps fail the launch unless the step specifies what to skip.
+#[derive(Debug, PartialEq)]
+pub enum RootStep<'a> {
+    SnapshotGrants,
+    Mount(MountSpec<'a>),
+    CreateRoot,
+    Dir(PathBuf),
+    Home(PathBuf),
+    /// Recursive bind, top remount source, floor for the whole tree, failure policy.
+    Tree(MountSpec<'a>, Option<&'static str>, MsFlags, TreeFailure),
+    DeviceIfPresent(MountSpec<'a>),
+    CheckedDevice(MountSpec<'a>),
+    Symlink(&'static str, PathBuf),
+    OutsideGrants,
+    InsideGrants,
+    Protect(PathBuf),
+    Hide,
+    Pivot(PathBuf),
+}
+
+const OLD_ROOT: &str = "/.old_root";
+
+pub fn root_steps<'a>(policy: &'a Policy, stage: &Path, root: &'a Path) -> Vec<RootStep<'a>> {
+    use RootStep::*;
+    use TreeFailure::*;
+    let tmpfs = |source, target, options| {
+        Mount(MountSpec {
+            source,
+            target,
+            fs_type: "tmpfs",
+            flags: RW_FLOOR,
+            options,
+        })
+    };
+    // Real paths keep absolute references valid without a second alias to mask.
+    let bind = |source: &'a Path, flags| MountSpec {
+        source,
+        target: root.join(source.strip_prefix("/").unwrap_or(source)),
+        fs_type: "",
+        flags,
+        options: "",
+    };
+    let recursive = MsFlags::MS_BIND | MsFlags::MS_REC;
+    let mut steps = Vec::new();
+    if !policy.extra_ro_paths.is_empty() || !policy.extra_rw_paths.is_empty() {
+        steps.push(SnapshotGrants);
+    }
+    // A recursive bind of /tmp must skip the whole stage. Otherwise the
+    // workspace floor could make copies of the root's read-only binds writable.
+    steps.push(tmpfs(Path::new("tmpfs"), stage.into(), ""));
+    steps.push(Mount(MountSpec {
+        source: Path::new(""),
+        target: stage.into(),
+        fs_type: "",
+        flags: MsFlags::MS_UNBINDABLE,
+        options: "",
+    }));
+    steps.push(CreateRoot);
+    steps.push(tmpfs(root, root.into(), "size=64m"));
+    for dir in ["proc", "tmp", "dev", "etc", "home", "root"] {
+        steps.push(Dir(root.join(dir)));
+    }
+    for path in SYSTEM_BINDS {
+        steps.push(Tree(
+            bind(Path::new(path), recursive),
+            Some(""),
+            RO_FLOOR,
+            SkipMissing,
+        ));
+    }
+    // Build caches outgrow the root. Helpers under HOME need exec. Bind tools
+    // after the tmpfs so it cannot cover a tool installed under /tmp.
+    steps.push(tmpfs(Path::new(""), root.join("tmp"), "size=1g"));
+    steps.push(Home(root.join("tmp/agent6-home")));
+    for path in &policy.tool_paths {
+        steps.push(Tree(
+            bind(path, recursive),
+            Some(""),
+            RO_FLOOR,
+            SkipOrDetach,
+        ));
+    }
+    steps.push(Dir(root.join("proc")));
+    // Plain binds keep the nodes usable. No /dev/tty: it would give the child
+    // a channel to the host terminal. Only the private devpts supplies ptys.
+    for path in DEVICE_READS {
+        steps.push(DeviceIfPresent(bind(Path::new(path), MsFlags::MS_BIND)));
+    }
+    for path in &policy.extra_device_paths {
+        steps.push(CheckedDevice(bind(path, MsFlags::MS_BIND)));
+    }
+    steps.push(Dir(root.join("dev/shm")));
+    steps.push(tmpfs(Path::new("tmpfs"), root.join("dev/shm"), "mode=1777"));
+    steps.push(Dir(root.join("dev/pts")));
+    steps.push(Mount(MountSpec {
+        source: Path::new("devpts"),
+        target: root.join("dev/pts"),
+        fs_type: "devpts",
+        flags: MsFlags::MS_NOSUID | MsFlags::MS_NOEXEC,
+        options: "newinstance,ptmxmode=0666,mode=0620",
+    }));
+    steps.push(Symlink("pts/ptmx", root.join("dev/ptmx")));
+
+    // A containing grant must not cover the workspace, nor the workspace a
+    // grant inside it. Protection and masks must cover both.
+    steps.push(OutsideGrants);
+    let workspace = bind(&policy.cwd, recursive);
+    let cwd = workspace.target.clone();
+    steps.push(Tree(workspace, None, RW_FLOOR, Required));
+    steps.push(InsideGrants);
+    steps.push(Protect(cwd));
+    steps.push(Hide);
+    steps.push(Pivot(root.join(OLD_ROOT.trim_start_matches('/'))));
+    steps
+}
+
+pub fn cleanup_path(stage: &Path, pivoted: bool) -> PathBuf {
+    if pivoted {
+        Path::new(OLD_ROOT).join(stage.strip_prefix("/").unwrap_or(stage))
+    } else {
+        stage.to_path_buf()
+    }
+}
+
+#[derive(Debug, PartialEq)]
+pub enum AfterPivot<'a> {
+    Chdir(&'a Path),
+    ProcOrEmpty(MountSpec<'a>),
+    DetachOldRoot(&'static Path),
+}
+
+pub fn after_pivot(cwd: &Path) -> [AfterPivot<'_>; 4] {
+    use AfterPivot::*;
+    // A user namespace can mount proc only while a fully visible instance
+    // (the host's /.old_root/proc) is still attached.
+    [
+        Chdir(Path::new("/")),
+        ProcOrEmpty(MountSpec {
+            source: Path::new("proc"),
+            target: "/proc".into(),
+            fs_type: "proc",
+            flags: RW_FLOOR | MsFlags::MS_NOEXEC,
+            options: "",
+        }),
+        DetachOldRoot(Path::new(OLD_ROOT)),
+        Chdir(cwd),
+    ]
 }
 
 pub struct LandlockSets {
@@ -397,180 +581,4 @@ pub const MKNOD_SYSCALLS: [(i64, u8); 1] = [(libc::SYS_mknodat, 2)];
 pub const MKNOD_SYSCALLS: [(i64, u8); 2] = [(libc::SYS_mknod, 1), (libc::SYS_mknodat, 2)];
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_session_needs_both_namespace_descriptors() {
-        for (user, net) in [(None, None), (Some(7), None), (None, Some(5))] {
-            assert!(network("session", user, net).is_err());
-            assert!(matches!(network("host", user, net), Ok(Network::Host)));
-            assert!(matches!(network("none", user, net), Ok(Network::Private)));
-        }
-        assert!(network("unknown", Some(7), Some(5)).is_err());
-    }
-
-    #[test]
-    fn joining_replaces_only_user_and_network_creation() {
-        let private = CloneFlags::CLONE_NEWNS
-            | CloneFlags::CLONE_NEWPID
-            | CloneFlags::CLONE_NEWIPC
-            | CloneFlags::CLONE_NEWUTS;
-        let session = network("session", Some(7), Some(5)).unwrap();
-        let Network::Session(join) = session else {
-            panic!("session must join the holder");
-        };
-        assert_eq!(
-            join,
-            [
-                (7, CloneFlags::CLONE_NEWUSER),
-                (5, CloneFlags::CLONE_NEWNET)
-            ]
-        );
-        assert_eq!(session.unshare_flags(), private);
-        assert_eq!(
-            HOLDER_FLAGS,
-            CloneFlags::CLONE_NEWUSER | CloneFlags::CLONE_NEWNET
-        );
-        let host = network("host", Some(7), Some(5)).unwrap();
-        assert_eq!(host.unshare_flags(), private | CloneFlags::CLONE_NEWUSER);
-        let isolated = network("none", Some(7), Some(5)).unwrap();
-        assert_eq!(isolated.unshare_flags(), private | HOLDER_FLAGS);
-    }
-
-    #[test]
-    fn only_host_networks_need_socket_scope_and_only_partial_needs_signal_scope() {
-        let host = network("host", None, None).unwrap();
-        let private = network("none", None, None).unwrap();
-        let session = network("session", Some(7), Some(5)).unwrap();
-        assert_eq!(host.full_scopes(), Some(Scope::AbstractUnixSocket.into()));
-        assert_eq!(private.full_scopes(), None);
-        assert_eq!(session.full_scopes(), None);
-        assert_eq!(partial_scopes(), Scope::AbstractUnixSocket | Scope::Signal);
-    }
-
-    #[test]
-    fn identity_map_is_one_complete_line() {
-        assert_eq!(id_map(1001), "1001 1001 1\n");
-    }
-
-    #[test]
-    fn landlock_sets_handle_everything_and_the_writable_set_cannot_make_devices() {
-        let sets = landlock_sets();
-        assert_eq!(sets.handled, AccessFs::from_all(ABI::V3));
-        assert!(sets
-            .handled
-            .contains(AccessFs::MakeChar | AccessFs::MakeBlock));
-        assert!(!sets.all.contains(AccessFs::MakeChar));
-        assert!(!sets.all.contains(AccessFs::MakeBlock));
-        assert_eq!(
-            sets.all | AccessFs::MakeChar | AccessFs::MakeBlock,
-            sets.handled
-        );
-    }
-
-    #[test]
-    fn landlock_read_carries_execute_and_read_noexec_does_not() {
-        let sets = landlock_sets();
-        assert!(sets.read.contains(AccessFs::Execute));
-        assert!(!sets.read_noexec.contains(AccessFs::Execute));
-        assert_eq!(sets.read_noexec | AccessFs::Execute, sets.read);
-    }
-
-    #[test]
-    fn full_opens_mount_names_and_partial_opens_the_first_sources_in_rule_order() {
-        use FsRule::*;
-        let policy: Policy = serde_json::from_str(
-            r#"{
-                "cwd":"/work", "argv":["true"], "memory_limit_mib":0,
-                "extra_ro_paths":["/read"], "extra_rw_paths":["/write"],
-                "grant_sources":[["/read","/r"],["/read","/other"],["/write","/w"]],
-                "tool_paths":["/tool"], "extra_device_paths":["/dev/fuse"]
-            }"#,
-        )
-        .unwrap();
-        let sets = landlock_sets();
-        let device = sets.read | AccessFs::WriteFile;
-        assert_eq!(
-            sets.full_rules(&policy),
-            [
-                Required(Path::new("/"), AccessFs::ReadDir.into(), "root listing"),
-                Optional(&policy.cwd, sets.all, "cwd"),
-                fixed("/tmp", sets.all),
-                fixed("/dev/shm", sets.all),
-                Optional(Path::new("/proc"), sets.read_noexec, "/proc"),
-                fixed("/usr", sets.read),
-                fixed("/bin", sets.read),
-                fixed("/sbin", sets.read),
-                fixed("/lib", sets.read),
-                fixed("/lib64", sets.read),
-                fixed("/etc", sets.read),
-                fixed("/dev", sets.read),
-                fixed("/dev/pts", AccessFs::ReadFile | AccessFs::WriteFile),
-                Optional(Path::new("/tool"), sets.read, "tool"),
-                fixed("/dev/null", AccessFs::WriteFile),
-                fixed("/dev/zero", AccessFs::WriteFile),
-                fixed("/dev/full", AccessFs::WriteFile),
-                OptionalWithPath(Path::new("/dev/fuse"), device, "dev"),
-                OptionalWithPath(Path::new("/read"), sets.read, "ro"),
-                OptionalWithPath(Path::new("/write"), sets.all, "rw"),
-            ]
-        );
-
-        let protected = HashSet::from([PathBuf::from("/work/.git")]);
-        assert_eq!(
-            sets.partial_rules(&policy, &protected),
-            [
-                OptionalWithPath(&policy.cwd, sets.read, "r cwd"),
-                Walk(&policy.cwd, sets.all, &protected),
-                HostDevice(Path::new("/dev/fuse"), device),
-                HostWrite(Path::new("/tmp"), sets.all, &protected),
-                HostWrite(Path::new("/w"), sets.all, &protected),
-                OptionalWithPath(Path::new("/usr"), sets.read, "ro"),
-                OptionalWithPath(Path::new("/bin"), sets.read, "ro"),
-                OptionalWithPath(Path::new("/sbin"), sets.read, "ro"),
-                OptionalWithPath(Path::new("/lib"), sets.read, "ro"),
-                OptionalWithPath(Path::new("/lib64"), sets.read, "ro"),
-                OptionalWithPath(Path::new("/etc"), sets.read, "ro"),
-                OptionalWithPath(Path::new("/r"), sets.read, "ro"),
-                OptionalWithPath(Path::new("/tool"), sets.read, "ro"),
-                fixed("/dev/null", AccessFs::ReadFile),
-                fixed("/dev/zero", AccessFs::ReadFile),
-                fixed("/dev/urandom", AccessFs::ReadFile),
-                fixed("/dev/random", AccessFs::ReadFile),
-                fixed("/dev/full", AccessFs::ReadFile),
-                fixed("/dev/null", AccessFs::WriteFile),
-                fixed("/dev/zero", AccessFs::WriteFile),
-                fixed("/dev/full", AccessFs::WriteFile),
-            ]
-        );
-        assert_eq!(
-            sets.partial_rules(&policy, &HashSet::new())[0],
-            OptionalWithPath(&policy.cwd, sets.all, "rw cwd")
-        );
-    }
-
-    #[test]
-    fn carving_skips_protection_and_escapes_before_testing_for_a_directory() {
-        let cwd = Path::new("/work");
-        let protected = HashSet::from([PathBuf::from("/work/ops/spec")]);
-        let link = Path::new("/work/link");
-        let spec = Path::new("/work/ops/spec");
-        let unexpected_stat = || panic!("unexpected stat");
-        for (path, resolved, verdict) in [
-            (spec, link, Carve::Skip),
-            (link, spec, Carve::Skip),
-            (link, Path::new("/work/ops/spec/file"), Carve::Skip),
-            (link, Path::new("/outside"), Carve::Escape),
-        ] {
-            assert_eq!(
-                carve(path, resolved, cwd, &protected, unexpected_stat),
-                verdict
-            );
-        }
-        let ops = Path::new("/work/ops");
-        assert_eq!(carve(link, ops, cwd, &protected, || true), Carve::Descend);
-        assert_eq!(carve(link, ops, cwd, &protected, || false), Carve::Grant);
-        assert_eq!(carve(link, link, cwd, &protected, || true), Carve::Grant);
-    }
-}
+mod tests;
