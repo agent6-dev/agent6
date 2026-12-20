@@ -833,6 +833,9 @@ There is no auto-update or remote control plane.
 - A "deny all" answer to an MCP prompt withdraws that server's tools from the next turn.
 - A tool name matching no tool advertised by a configured server is refused before approval.
 - A prompt lists the answers it offers, and the gate takes no other: an answer it did not offer denies.
+  The CLI accepts an offered answer's label as well as its letter or alias.
+  Typing "deny" refuses this call only.
+  Where the prompt offers "deny all", "never" is its alias.
 - A scope holds one standing answer: the latest replaces the other, and an ask that waited behind another takes the answer given meanwhile for its scope.
   The detach prompt's "approve all" is an answer too: it replaces an earlier "deny all" for `command` and each `mcp.<server>`.
   `AGENT6_DETACHED_AWAY=approve` grants only a scope that holds no answer.

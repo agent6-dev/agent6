@@ -43,6 +43,11 @@ def test_a_hosts_ask_names_the_host_on_its_standing_answers() -> None:
         "[y/N/a/d]  (a = allow host, d = deny host, unlisted = deny unlisted, this session): "
     )
     assert [e.answer for e in host] == [*ipc.SCOPE_ANSWERS, "deny-unlisted"]
+    assert keymap.answer_for("allow host", host) == "session"
+    assert keymap.answer_for("deny host", host) == "session-deny"
+    assert keymap.answer_for("deny unlisted", host) == "deny-unlisted"
+    assert keymap.answer_for("allow all", host) == "no"
+    assert keymap.answer_for("deny all", host) == "no"
     assert keymap.answer_for("unlisted", host) == "deny-unlisted"
     assert keymap.answer_for("unlisted", _SCOPED) == "no"
 
@@ -61,6 +66,8 @@ def test_a_prompt_offers_only_the_answers_it_lists() -> None:
         "[N/a/d]  (a = allow host, d = deny host, this session): "
     )
     assert keymap.answer_for("y", choices) == "no"
+    assert keymap.answer_for("allow", choices) == "no"
+    assert keymap.answer_for("allow host", choices) == "session"
 
 
 def test_a_letter_or_its_word_answers() -> None:
@@ -68,8 +75,18 @@ def test_a_letter_or_its_word_answers() -> None:
         assert keymap.answer_for(typed, _SCOPED) == "yes"
     for typed in ("a", "all", "always", "session"):
         assert keymap.answer_for(typed, _SCOPED) == "session"
-    for typed in ("d", "deny", "never"):
+    for typed in ("d", "never"):
         assert keymap.answer_for(typed, _SCOPED) == "session-deny"
+
+
+def test_typed_labels_keep_the_scope_of_the_offered_answer() -> None:
+    """Typing 'deny' must not deny later calls, even when only 'deny all' is offered."""
+    assert keymap.answer_for("allow", _SCOPED) == "yes"
+    assert keymap.answer_for(" Allow All ", _SCOPED) == "session"
+    assert keymap.answer_for("deny", _SCOPED) == "no"
+    assert keymap.answer_for("deny all", _SCOPED) == "session-deny"
+    assert keymap.answer_for("deny", keymap.offered(("session-deny",))) == "no"
+    assert keymap.answer_for("allow host", _SCOPED) == "no"
 
 
 def test_anything_else_denies() -> None:
@@ -83,6 +100,9 @@ def test_a_scoped_answer_needs_a_scoped_prompt() -> None:
     assert keymap.answer_for("a", keymap.YES_NO) == "no"
     assert keymap.answer_for("d", keymap.YES_NO) == "no"
     assert keymap.answer_for("y", keymap.YES_NO) == "yes"
+    assert keymap.answer_for("allow", keymap.YES_NO) == "yes"
+    assert keymap.answer_for("allow all", keymap.YES_NO) == "no"
+    assert keymap.answer_for("deny all", keymap.YES_NO) == "no"
 
 
 def test_the_web_draws_the_answers_from_the_table() -> None:

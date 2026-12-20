@@ -49,9 +49,7 @@ APPROVAL_ANSWERS: tuple[Answer, ...] = (
         host_label="allow host",
     ),
     Answer("n", "no", "deny", ("no",)),
-    Answer(
-        "d", "session-deny", "deny all", ("deny", "never"), standing=True, host_label="deny host"
-    ),
+    Answer("d", "session-deny", "deny all", ("never",), standing=True, host_label="deny host"),
     Answer(None, "deny-unlisted", "deny unlisted", ("unlisted",), standing=True),
 )
 
@@ -83,7 +81,7 @@ YES_NO = offered(("yes", "no"))
 
 
 def answer_for(typed: str, choices: tuple[Answer, ...]) -> str:
-    """Return the answer a typed line means: an offered letter or alias, else "no".
+    """Match an offered letter, label or alias, else return "no".
 
     Args:
         typed: The operator's reply; case and surrounding whitespace are ignored.
@@ -94,7 +92,7 @@ def answer_for(typed: str, choices: tuple[Answer, ...]) -> str:
     """
     word = typed.strip().lower()
     for entry in choices:
-        if word in (entry.key, *entry.aliases):
+        if word in (entry.key, entry.label, *entry.aliases):
             return entry.answer
     return "no"
 
