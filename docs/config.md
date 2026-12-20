@@ -508,6 +508,9 @@ A minimal block is just `backend` (plus `base_url` for a non-default host).
 | `<name>.extra_query` | `{}` | Extra URL query parameters on every request (Azure's `api-version`). |
 | `<name>.oauth` | none | An OAuth issuer and public-client registration that `agent6 connect <name>` signs in at; needs `auth_style = "bearer"` and refuses `api_key_env` and `token_command` |
 | `<name>.http_timeout_s` | `600.0` | Seconds one HTTP call may take to read or write; the connect phase is capped at 20s. |
+| `<name>.stream_first_token_timeout_s` | `120.0` | Seconds a reply may stay silent before its first content block starts; past it, agent6 ends the attempt |
+| `<name>.stream_idle_timeout_s` | `45.0` | Seconds a reply may stay silent between events once content has started; past it, agent6 ends the attempt |
+| `<name>.stream_block_idle_timeout_s` | `300.0` | Seconds a reply may stay silent inside an open thinking or tool-call block; past it, agent6 ends the attempt |
 | `<name>.web_search` | `false` | Offer the provider's hosted web search on the worker's run and ask turns; needs `chatgpt`, or `anthropic` or `responses` at the vendor's own address |
 | `<name>.price_list_fallback` | per endpoint | A public model list in OpenRouter's format whose rates price a model this entry's own listing does not; empty: none; default: OpenRouter's list on direct Anthropic and OpenAI endpoints |
 | `<name>.prompt_caching` | `true` | prompt caching for `backend = "anthropic"` only; system prompt, tools and growing conversation re-read at 0.1x the input price |
@@ -750,7 +753,7 @@ Bedrock does not list the `service_tier` value `auto`.
 Reserved requires an arrangement with the AWS account team, not a `service_tier` setting in agent6.
 
 Flex [may take longer than Standard](https://aws.amazon.com/bedrock/service-tiers/).
-Raising [`http_timeout_s`](#providersname) does not extend agent6's 120 s wait for the first data event on an open stream.
+Raising [`http_timeout_s`](#providersname) does not extend [`stream_first_token_timeout_s`](#providersname), the wait for a reply's first content.
 
 **Limits.** With the default [`price_list_fallback`](#budget), agent6 has no token prices for these entries.
 agent6 has no backend for Converse or InvokeModel.

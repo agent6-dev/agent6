@@ -578,7 +578,7 @@ Bedrock does not list the `service_tier` value `auto`.
 Reserved requires an arrangement with the AWS account team, not a `service_tier` setting in agent6.
 
 Flex [may take longer than Standard](https://aws.amazon.com/bedrock/service-tiers/).
-Raising [`http_timeout_s`](#providersname) does not extend agent6's 120 s wait for the first data event on an open stream.
+Raising [`http_timeout_s`](#providersname) does not extend [`stream_first_token_timeout_s`](#providersname), the wait for a reply's first content.
 
 **Limits.** With the default [`price_list_fallback`](#budget), agent6 has no token prices for these entries.
 agent6 has no backend for Converse or InvokeModel.

@@ -46,6 +46,7 @@ def _call(
         "headers": {"accept": "text/event-stream"},
         "body": {"model": "m", "stream": True},
         "timeout_s": 5.0,
+        "stream_limits": kinds.StreamLimits(),
         "transcript_sink": sink,
         "should_abort": None,
         "should_interrupt": None,
@@ -139,7 +140,6 @@ class _ChunkedErrorResponse(_ErrorResponse):
 def test_idle_kill_before_output_reports_prefill_and_records(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    monkeypatch.setattr(stream_lifecycle, "STREAM_FIRST_DATA_TIMEOUT_S", 0.05)
     monkeypatch.setattr(stream_lifecycle, "STREAM_WATCHDOG_TICK_S", 0.01)
     sink = provider_types.TranscriptSink(tmp_path / "transcripts", objects_dir=tmp_path / "objects")
 
@@ -147,7 +147,7 @@ def test_idle_kill_before_output_reports_prefill_and_records(
         mock.patch("httpx2.stream", side_effect=_serve(_ParkedResponse())),
         pytest.raises(provider_types.ProviderIdleError, match="prefill"),
     ):
-        call = _call(sink)
+        call = _call(sink, stream_limits=kinds.StreamLimits(first_token_timeout_s=0.05))
         with call.recording():
             call.run(_drain)
 
@@ -159,9 +159,8 @@ def test_idle_kill_before_output_reports_prefill_and_records(
 
 
 def test_idle_kill_after_output_reports_mid_stream(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(stream_lifecycle, "STREAM_IDLE_TIMEOUT_S", 0.05)
-    monkeypatch.setattr(stream_lifecycle, "STREAM_FIRST_DATA_TIMEOUT_S", 30.0)
     monkeypatch.setattr(stream_lifecycle, "STREAM_WATCHDOG_TICK_S", 0.01)
+    limits = kinds.StreamLimits(first_token_timeout_s=30.0, idle_timeout_s=0.05)
 
     def consume(resp: httpx2.Response, clock: stream_lifecycle.StreamClock) -> None:
         for _line in resp.iter_lines():
@@ -174,43 +173,40 @@ def test_idle_kill_after_output_reports_mid_stream(monkeypatch: pytest.MonkeyPat
             provider_types.ProviderIdleError, match=r"Anthropic SSE stream idle .* mid-stream"
         ),
     ):
-        _call(api_label="Anthropic", backend="anthropic").run(consume)
+        _call(api_label="Anthropic", backend="anthropic", stream_limits=limits).run(consume)
 
 
 def test_idle_budget_prefers_the_thinking_phase_over_mid_stream() -> None:
     # A display:omitted thinking block streams only pings; the patient thinking
     # budget must win over the tight mid-stream budget while it is open, else a
     # long reason false-kills (the sonnet stylebook regression).
-    clock = stream_lifecycle.StreamClock()
-    assert clock.idle_budget() == (
-        stream_lifecycle.STREAM_FIRST_DATA_TIMEOUT_S,
-        "before any data (prefill)",
-    )
+    clock = stream_lifecycle.StreamClock(kinds.StreamLimits(1.0, 2.0, 3.0))
+    assert clock.idle_budget() == (1.0, "before any data (prefill)")
     clock.mark_output()
-    assert clock.idle_budget() == (stream_lifecycle.STREAM_IDLE_TIMEOUT_S, "mid-stream")
+    assert clock.idle_budget() == (2.0, "mid-stream")
     clock.enter_block("mid-thinking")
-    assert clock.idle_budget() == (stream_lifecycle.STREAM_BLOCK_IDLE_TIMEOUT_S, "mid-thinking")
+    assert clock.idle_budget() == (3.0, "mid-thinking")
     clock.exit_block()
-    assert clock.idle_budget() == (stream_lifecycle.STREAM_IDLE_TIMEOUT_S, "mid-stream")
+    assert clock.idle_budget() == (2.0, "mid-stream")
 
 
 def test_idle_budget_gives_an_open_tool_call_block_the_block_limit() -> None:
     """Only the open tool call gets the longer wait for its input."""
-    clock = stream_lifecycle.StreamClock()
+    clock = stream_lifecycle.StreamClock(kinds.StreamLimits(1.0, 2.0, 3.0))
     clock.mark_output()
     clock.enter_block("mid-tool-call")
-    assert clock.idle_budget() == (stream_lifecycle.STREAM_BLOCK_IDLE_TIMEOUT_S, "mid-tool-call")
+    assert clock.idle_budget() == (3.0, "mid-tool-call")
     clock.exit_block()
-    assert clock.idle_budget() == (stream_lifecycle.STREAM_IDLE_TIMEOUT_S, "mid-stream")
+    assert clock.idle_budget() == (2.0, "mid-stream")
 
 
 def test_idle_kill_in_thinking_reports_mid_thinking(monkeypatch: pytest.MonkeyPatch) -> None:
     # With output already seen, a wedged thinking block is bounded by the
     # thinking budget, not the (here deliberately huge) mid-stream one.
-    monkeypatch.setattr(stream_lifecycle, "STREAM_BLOCK_IDLE_TIMEOUT_S", 0.05)
-    monkeypatch.setattr(stream_lifecycle, "STREAM_IDLE_TIMEOUT_S", 30.0)
-    monkeypatch.setattr(stream_lifecycle, "STREAM_FIRST_DATA_TIMEOUT_S", 30.0)
     monkeypatch.setattr(stream_lifecycle, "STREAM_WATCHDOG_TICK_S", 0.01)
+    limits = kinds.StreamLimits(
+        first_token_timeout_s=30.0, idle_timeout_s=30.0, block_idle_timeout_s=0.05
+    )
 
     def consume(resp: httpx2.Response, clock: stream_lifecycle.StreamClock) -> None:
         for _line in resp.iter_lines():
@@ -224,7 +220,7 @@ def test_idle_kill_in_thinking_reports_mid_thinking(monkeypatch: pytest.MonkeyPa
             provider_types.ProviderIdleError, match=r"Anthropic SSE stream idle .* mid-thinking"
         ),
     ):
-        _call(api_label="Anthropic", backend="anthropic").run(consume)
+        _call(api_label="Anthropic", backend="anthropic", stream_limits=limits).run(consume)
 
 
 @pytest.mark.parametrize(
@@ -320,13 +316,12 @@ def test_operator_stop_classifies_when_close_ends_iteration_cleanly(
 def test_idle_kill_classifies_when_close_ends_iteration_cleanly(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(stream_lifecycle, "STREAM_FIRST_DATA_TIMEOUT_S", 0.05)
     monkeypatch.setattr(stream_lifecycle, "STREAM_WATCHDOG_TICK_S", 0.01)
     with (
         mock.patch("httpx2.stream", side_effect=_serve(_CleanlyClosedResponse())),
         pytest.raises(provider_types.ProviderIdleError, match="prefill"),
     ):
-        _call().run(_drain)
+        _call(stream_limits=kinds.StreamLimits(first_token_timeout_s=0.05)).run(_drain)
 
 
 def test_4xx_threads_status_retry_after_and_label(tmp_path: pathlib.Path) -> None:
@@ -586,8 +581,8 @@ def test_a_raising_abort_poll_leaves_the_watchdog_alive(monkeypatch: pytest.Monk
     An exception there would end the thread and with it the idle-hang detection, so the prefill kill
     still fires.
     """
-    monkeypatch.setattr(stream_lifecycle, "STREAM_FIRST_DATA_TIMEOUT_S", 0.05)
     monkeypatch.setattr(stream_lifecycle, "STREAM_WATCHDOG_TICK_S", 0.01)
+    limits = kinds.StreamLimits(first_token_timeout_s=0.05)
 
     def boom() -> bool:
         raise RuntimeError("operator state unreadable")
@@ -596,7 +591,7 @@ def test_a_raising_abort_poll_leaves_the_watchdog_alive(monkeypatch: pytest.Monk
         mock.patch("httpx2.stream", side_effect=_serve(_ParkedResponse())),
         pytest.raises(provider_types.ProviderError, match="prefill"),
     ):
-        _call(should_abort=boom, should_interrupt=boom).run(_drain)
+        _call(should_abort=boom, should_interrupt=boom, stream_limits=limits).run(_drain)
 
 
 @pytest.mark.parametrize("cost", [0.0, 0.25])

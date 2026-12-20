@@ -21,7 +21,7 @@ from typing import Any
 
 import agent6
 from agent6 import budget as agent6_budget
-from agent6 import json_input, json_shape
+from agent6 import json_input, json_shape, kinds
 from agent6.providers import claude_code_wire, provider_types, stream_lifecycle
 
 _MAX_LINE_BYTES = 8 * 1024 * 1024
@@ -345,16 +345,18 @@ class Watch:
         self,
         should_abort: Callable[[], bool] | None,
         should_interrupt: Callable[[], bool] | None,
+        limits: kinds.StreamLimits,
     ) -> None:
         """Start the clock in the prefill phase."""
         self._abort = should_abort
         self._interrupt = should_interrupt
+        self._limits = limits
         self._last_kind = "none"
-        self.clock = stream_lifecycle.StreamClock()
+        self.clock = stream_lifecycle.StreamClock(limits)
 
     def restart(self) -> None:
         """Start a new request in the first-data phase."""
-        self.clock = stream_lifecycle.StreamClock()
+        self.clock = stream_lifecycle.StreamClock(self._limits)
 
     def mark(self, line: Mapping[str, object]) -> None:
         """Count a line and poll for a stop even when the queue never empties."""

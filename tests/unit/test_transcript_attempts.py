@@ -109,7 +109,7 @@ def test_stream_attempt_keeps_one_record_with_its_outcome(
 ) -> None:
     """Every stream exit finalizes its pre-send record with partial evidence and observed usage."""
     monkeypatch.setattr(stream_lifecycle, "STREAM_WATCHDOG_TICK_S", 0.01)
-    monkeypatch.setattr(stream_lifecycle, "STREAM_IDLE_TIMEOUT_S", 0.05 if ending == "idle" else 45)
+    limits = kinds.StreamLimits(idle_timeout_s=0.05 if ending == "idle" else 45.0)
     writes: list[tuple[pathlib.Path, dict[str, Any]]] = []
     real_write = portable.atomic_write
 
@@ -128,6 +128,7 @@ def test_stream_attempt_keeps_one_record_with_its_outcome(
     provider = openai.OpenAIProvider(
         api_key=_SECRET,
         model="m",
+        stream_limits=limits,
         transcript_sink=provider_types.TranscriptSink(
             tmp_path, objects_dir=tmp_path / "objects"
         ).for_actor("worker"),

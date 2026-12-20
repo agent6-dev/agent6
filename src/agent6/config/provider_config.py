@@ -183,6 +183,44 @@ IdleCompactSeconds = Annotated[
     ),
 ]
 
+_STREAM_LIMITS = kinds.StreamLimits()
+
+StreamFirstTokenSeconds = Annotated[
+    float,
+    pydantic.Field(
+        gt=0.0,
+        allow_inf_nan=False,
+        description=(
+            "Seconds a reply may stay silent before its first content block starts; past it, "
+            "agent6 ends the attempt"
+        ),
+    ),
+]
+
+StreamIdleSeconds = Annotated[
+    float,
+    pydantic.Field(
+        gt=0.0,
+        allow_inf_nan=False,
+        description=(
+            "Seconds a reply may stay silent between events once content has started; past it, "
+            "agent6 ends the attempt"
+        ),
+    ),
+]
+
+StreamBlockIdleSeconds = Annotated[
+    float,
+    pydantic.Field(
+        gt=0.0,
+        allow_inf_nan=False,
+        description=(
+            "Seconds a reply may stay silent inside an open thinking or tool-call block; past "
+            "it, agent6 ends the attempt"
+        ),
+    ),
+]
+
 
 class _ProviderBase(pydantic.BaseModel):
     """The transport and auth fields every HTTP provider shares.
@@ -298,6 +336,9 @@ class _ProviderBase(pydantic.BaseModel):
             "Seconds one HTTP call may take to read or write; the connect phase is capped at 20s."
         ),
     )
+    stream_first_token_timeout_s: StreamFirstTokenSeconds = _STREAM_LIMITS.first_token_timeout_s
+    stream_idle_timeout_s: StreamIdleSeconds = _STREAM_LIMITS.idle_timeout_s
+    stream_block_idle_timeout_s: StreamBlockIdleSeconds = _STREAM_LIMITS.block_idle_timeout_s
     web_search: bool = pydantic.Field(default=False, description=_WEB_SEARCH_DESCRIPTION)
 
     @pydantic.model_validator(mode="before")
@@ -777,6 +818,9 @@ class ClaudeCodeProviderEntry(pydantic.BaseModel):
             'executable for `backend = "claude_code"` only; a name on PATH or an absolute path'
         ),
     )
+    stream_first_token_timeout_s: StreamFirstTokenSeconds = _STREAM_LIMITS.first_token_timeout_s
+    stream_idle_timeout_s: StreamIdleSeconds = _STREAM_LIMITS.idle_timeout_s
+    stream_block_idle_timeout_s: StreamBlockIdleSeconds = _STREAM_LIMITS.block_idle_timeout_s
     web_search: bool = pydantic.Field(default=False, description=_WEB_SEARCH_DESCRIPTION)
 
     @pydantic.model_validator(mode="after")

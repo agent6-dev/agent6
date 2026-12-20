@@ -153,6 +153,7 @@ class ClaudeCodeProvider:
     Attributes:
         model: The model id.
         binary: The Claude Code binary.
+        stream_limits: The silences after which the idle watchdog ends a reply.
         effort: The reasoning effort passed on argv.
         transcript_sink: Where each round is recorded.
         provider_name: The configured provider entry; empty for an unnamed direct client.
@@ -162,6 +163,7 @@ class ClaudeCodeProvider:
 
     model: str
     binary: str = "claude"
+    stream_limits: kinds.StreamLimits = dataclasses.field(default_factory=kinds.StreamLimits)
     effort: str | None = None
     transcript_sink: provider_types.TranscriptRecorder | None = None
     budget: agent6_budget.BudgetTracker | None = None
@@ -223,7 +225,7 @@ class ClaudeCodeProvider:
         if self.budget is not None:
             self.budget.check()
         tool_list = list(tools or ())
-        watch = claude_code_session.Watch(should_abort, should_interrupt)
+        watch = claude_code_session.Watch(should_abort, should_interrupt, self.stream_limits)
         s = self._cell[0] if tool_list else None
         try:
             if tool_list:

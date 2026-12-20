@@ -33,11 +33,6 @@ from agent6 import budget as agent6_budget
 from agent6 import kinds, media
 from agent6.providers import provider_types, request_headers, transport
 
-STREAM_FIRST_DATA_TIMEOUT_S = 120.0
-STREAM_IDLE_TIMEOUT_S = 45.0
-# Thinking and tool calls can stream only pings for minutes.
-# On 18 Dec a 25,206-character tool input arrived after 61 s of pings.
-STREAM_BLOCK_IDLE_TIMEOUT_S = 300.0
 # The tick also bounds how long a stop or steer waits; a quarter second reads as immediate.
 STREAM_WATCHDOG_TICK_S = 0.25
 _ERROR_BODY_PREFIX_BYTES = 8192
@@ -176,9 +171,10 @@ class StreamClock:
         last_data_at: The monotonic time of the last meaningful wire event.
     """
 
-    __slots__ = ("_block_phase", "_seen_output", "last_data_at")
+    __slots__ = ("_block_phase", "_limits", "_seen_output", "last_data_at")
 
-    def __init__(self) -> None:
+    def __init__(self, limits: kinds.StreamLimits) -> None:
+        self._limits = limits
         self.last_data_at = time.monotonic()
         self._seen_output = threading.Event()
         self._block_phase: str | None = None
@@ -206,10 +202,10 @@ class StreamClock:
             The timeout in seconds and the phase the idle error names.
         """
         if (phase := self._block_phase) is not None:
-            return (STREAM_BLOCK_IDLE_TIMEOUT_S, phase)
+            return (self._limits.block_idle_timeout_s, phase)
         if self._seen_output.is_set():
-            return (STREAM_IDLE_TIMEOUT_S, "mid-stream")
-        return (STREAM_FIRST_DATA_TIMEOUT_S, "before any data (prefill)")
+            return (self._limits.idle_timeout_s, "mid-stream")
+        return (self._limits.first_token_timeout_s, "before any data (prefill)")
 
 
 def safe_poll(fn: Callable[[], bool] | None) -> bool:
@@ -293,6 +289,7 @@ class SseCall:
         headers: The request headers.
         body: The request body.
         timeout_s: The read budget in seconds.
+        stream_limits: The silences after which the idle watchdog ends the reply.
         transcript_sink: Where the round-trip is recorded; None records nothing.
         should_abort: Polled each watchdog tick; True ends the turn as aborted.
         should_interrupt: Polled each watchdog tick; True ends the turn as interrupted.
@@ -307,6 +304,7 @@ class SseCall:
     headers: dict[str, str]
     body: dict[str, Any]
     timeout_s: float
+    stream_limits: kinds.StreamLimits
     transcript_sink: provider_types.TranscriptRecorder | None
     should_abort: Callable[[], bool] | None
     should_interrupt: Callable[[], bool] | None
@@ -372,7 +370,7 @@ class SseCall:
                 normalised here so it never bypasses the retry wrapper); one the
                 consumer raises itself propagates unchanged.
         """
-        clock = StreamClock()
+        clock = StreamClock(self.stream_limits)
         aborted = threading.Event()
         interrupted = threading.Event()
         idle_killed = threading.Event()

@@ -26,7 +26,7 @@ from unittest import mock
 import pytest
 
 from agent6 import budget as agent6_budget
-from agent6 import portable
+from agent6 import kinds, portable
 from agent6.app import role_providers
 from agent6.config import model as config_model
 from agent6.harness import result_fit
@@ -240,14 +240,11 @@ def test_child_env_is_curated(tmp_path: pathlib.Path, monkeypatch: pytest.Monkey
         assert env[name] == value
 
 
-def test_a_line_nested_deeply_is_an_error_and_the_reader_lives(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_line_nested_deeply_is_an_error_and_the_reader_lives(tmp_path: pathlib.Path) -> None:
     """A tool_use line nested 100,000 deep killed the reader thread; the round idled out."""
-    monkeypatch.setattr(stream_lifecycle, "STREAM_IDLE_TIMEOUT_S", 10.0)
     tool_use = {"id": "t1", "name": "read_file", "input": {"path": "a"}, "deep_input": 100_000}
     binary, _cap = _install(tmp_path, {"turns": [[_round(tool_uses=[tool_use])]]})
-    provider = _provider(binary)
+    provider = _provider(binary, stream_limits=kinds.StreamLimits(idle_timeout_s=10.0))
     try:
         unreadable = (
             "claude wrote an unreadable JSON line:"
@@ -278,15 +275,15 @@ def test_handshake_answers_mcp_initialize_first_and_advertises_tools_verbatim(
 
 
 def test_malformed_inline_frame_is_reported_instead_of_stranding_the_reader(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: pathlib.Path,
 ) -> None:
     # Long enough for the fake binary to start on a loaded box; a stranded reader still
     # ends on this timeout, with the other message.
-    monkeypatch.setattr(stream_lifecycle, "STREAM_FIRST_DATA_TIMEOUT_S", 10.0)
+    limits = kinds.StreamLimits(first_token_timeout_s=10.0)
     binary, cap = _install(tmp_path, {"malformed_initialize": True})
 
     with pytest.raises(provider_types.ProviderError, match="invalid stream-json message"):
-        _provider(binary).call(system="s", messages=USER0, tools=TOOLS)
+        _provider(binary, stream_limits=limits).call(system="s", messages=USER0, tools=TOOLS)
 
     assert not _alive(_spawns(cap)[0]["pid"])
 
@@ -670,21 +667,19 @@ def test_abort_and_interrupt_kill_the_child_and_the_next_call_respawns(
     provider.close()
 
 
-def _short_stream_limits(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(stream_lifecycle, "STREAM_FIRST_DATA_TIMEOUT_S", 2.0)
-    monkeypatch.setattr(stream_lifecycle, "STREAM_IDLE_TIMEOUT_S", 1.0)
-    monkeypatch.setattr(stream_lifecycle, "STREAM_BLOCK_IDLE_TIMEOUT_S", 3.0)
+_SHORT_STREAM_LIMITS = kinds.StreamLimits(
+    first_token_timeout_s=2.0, idle_timeout_s=1.0, block_idle_timeout_s=3.0
+)
 
 
 def test_omitted_thinking_with_the_clis_lines_outlives_the_block_limit(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: pathlib.Path,
 ) -> None:
     """Empty thinking deltas and token counts keep a long think alive without visible text."""
-    _short_stream_limits(monkeypatch)
     binary, _ = _install(
         tmp_path, {"while_thinking": "lines", "turns": [[_round(thinking_s=4.0, text="done")]]}
     )
-    provider = _provider(binary)
+    provider = _provider(binary, stream_limits=_SHORT_STREAM_LIMITS)
     started = time.monotonic()
     response = provider.call(system="s", messages=USER0, tools=TOOLS)
     provider.close()
@@ -693,13 +688,12 @@ def test_omitted_thinking_with_the_clis_lines_outlives_the_block_limit(
 
 
 def test_a_tool_call_block_silent_past_the_mid_stream_limit_survives(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: pathlib.Path,
 ) -> None:
     """The CLI can send only pings until the tool input arrives in a burst."""
-    _short_stream_limits(monkeypatch)
     tool = {"id": "tu", "name": "read_file", "input": {"path": "a"}}
     binary, _ = _install(tmp_path, {"turns": [[_round(tool_uses=[{**tool, "silent_s": 2.0}])]]})
-    provider = _provider(binary)
+    provider = _provider(binary, stream_limits=_SHORT_STREAM_LIMITS)
     started = time.monotonic()
     response = provider.call(system="s", messages=USER0, tools=TOOLS)
     provider.close()
@@ -723,16 +717,14 @@ def test_a_tool_call_block_silent_past_the_mid_stream_limit_survives(
 )
 def test_a_dead_stream_ends_at_the_limit_of_its_phase(
     tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
     rnd: dict[str, Any],
     limit: int,
     phase: str,
     event: str,
 ) -> None:
     """Pings neither extend a phase's limit nor replace its last counted line."""
-    _short_stream_limits(monkeypatch)
     binary, _ = _install(tmp_path, {"while_thinking": "ping", "turns": [[rnd]]})
-    provider = _provider(binary)
+    provider = _provider(binary, stream_limits=_SHORT_STREAM_LIMITS)
     started = time.monotonic()
     with pytest.raises(provider_types.ProviderIdleError) as exc:
         provider.call(system="s", messages=USER0, tools=TOOLS)
@@ -750,17 +742,11 @@ def test_idle_child_is_killed_after_the_stream_timeout(
     The short timeout starts with the round: a child slow to start on a loaded machine timed
     out before it recorded its pid.
     """
-    read_round = claude_code.ClaudeCodeProvider._read_round
 
-    def read_round_at_the_short_timeout(
-        self: claude_code.ClaudeCodeProvider, *args: Any
-    ) -> provider_types.ProviderResponse:
-        monkeypatch.setattr(stream_lifecycle, "STREAM_FIRST_DATA_TIMEOUT_S", 0.6)
-        return read_round(self, *args)
+    def restart_at_the_short_timeout(self: claude_code_session.Watch) -> None:
+        self.clock = stream_lifecycle.StreamClock(kinds.StreamLimits(first_token_timeout_s=0.6))
 
-    monkeypatch.setattr(
-        claude_code.ClaudeCodeProvider, "_read_round", read_round_at_the_short_timeout
-    )
+    monkeypatch.setattr(claude_code_session.Watch, "restart", restart_at_the_short_timeout)
     binary, cap = _install(tmp_path, {"hang_s": 10, "turns": [[_round(text="x")]]})
     provider = _provider(binary)
     with pytest.raises(provider_types.ProviderIdleError, match="produced no output") as exc:
@@ -769,34 +755,30 @@ def test_idle_child_is_killed_after_the_stream_timeout(
     assert not _alive(_spawns(cap)[0]["pid"])
 
 
-def test_stream_ping_does_not_mask_an_idle_child(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(stream_lifecycle, "STREAM_FIRST_DATA_TIMEOUT_S", 0.2)
+def test_stream_ping_does_not_mask_an_idle_child(tmp_path: pathlib.Path) -> None:
+    limits = kinds.StreamLimits(first_token_timeout_s=0.2)
     binary, _ = _install(
         tmp_path,
         {"hang_s": 0.8, "while_hanging": "ping", "turns": [[_round(text="late")]]},
     )
 
     with pytest.raises(provider_types.ProviderIdleError, match="produced no output"):
-        _provider(binary).call(system="s", messages=USER0, tools=TOOLS)
+        _provider(binary, stream_limits=limits).call(system="s", messages=USER0, tools=TOOLS)
 
 
-def test_a_repeated_plan_reading_does_not_mask_an_idle_child(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_repeated_plan_reading_does_not_mask_an_idle_child(tmp_path: pathlib.Path) -> None:
     """A repeated `rate_limit_event` does not re-mark the idle clock.
 
     The CLI repeats it while it waits out a window.
     """
-    monkeypatch.setattr(stream_lifecycle, "STREAM_FIRST_DATA_TIMEOUT_S", 0.2)
+    limits = kinds.StreamLimits(first_token_timeout_s=0.2)
     binary, _ = _install(
         tmp_path,
         {"hang_s": 0.8, "while_hanging": "rate_limit", "turns": [[_round(text="late")]]},
     )
 
     with pytest.raises(provider_types.ProviderIdleError, match="produced no output"):
-        _provider(binary).call(system="s", messages=USER0, tools=TOOLS)
+        _provider(binary, stream_limits=limits).call(system="s", messages=USER0, tools=TOOLS)
 
 
 def test_a_call_the_cli_refused_before_any_answer_is_the_loops_to_record(
@@ -1608,7 +1590,7 @@ def test_a_raising_operator_poll_leaves_the_watch_ticking() -> None:
     def boom() -> bool:
         raise RuntimeError("operator state unreadable")
 
-    claude_code_session.Watch(boom, boom).tick()
+    claude_code_session.Watch(boom, boom, kinds.StreamLimits()).tick()
 
 
 def test_the_result_cap_follows_the_role_that_drives_the_session() -> None:

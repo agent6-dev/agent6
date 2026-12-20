@@ -812,6 +812,12 @@ def test_provenance_survives_a_format_changing_provider_replace(repo: pathlib.Pa
     # The refilled defaults are DEFAULTS, not phantom global values.
     assert eff.sources["providers.foo.base_url"] == "default"
     assert eff.sources["providers.foo.http_timeout_s"] == "default"
+    stream_keys = (
+        "stream_first_token_timeout_s",
+        "stream_idle_timeout_s",
+        "stream_block_idle_timeout_s",
+    )
+    assert {eff.sources[f"providers.foo.{key}"] for key in stream_keys} == {"default"}
 
 
 def test_profile_key_is_rejected_in_flag_and_machine_layers(

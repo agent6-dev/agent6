@@ -273,6 +273,11 @@ def _provider_from_entry(
     Raises:
         ProviderError: The entry lacks a credential, or the effort has no equivalent.
     """
+    stream_limits = kinds.StreamLimits(
+        first_token_timeout_s=entry.stream_first_token_timeout_s,
+        idle_timeout_s=entry.stream_idle_timeout_s,
+        block_idle_timeout_s=entry.stream_block_idle_timeout_s,
+    )
     if isinstance(entry, provider_config.ClaudeCodeProviderEntry):
         if effort == "off":
             raise provider_types.ProviderError(
@@ -283,6 +288,7 @@ def _provider_from_entry(
         return claude_code.ClaudeCodeProvider(
             model=model,
             binary=entry.binary,
+            stream_limits=stream_limits,
             effort=effort,
             transcript_sink=transcript_sink,
             budget=budget,
@@ -320,6 +326,7 @@ def _provider_from_entry(
             extra_body=extra_body,
             extra_query=extra_query,
             timeout_s=entry.http_timeout_s,
+            stream_limits=stream_limits,
             transcript_sink=transcript_sink,
             budget=budget,
             provider_name=provider_name,
@@ -351,6 +358,7 @@ def _provider_from_entry(
             auth_style=entry.auth_style,
             prompt_caching=entry.prompt_caching,
             timeout_s=entry.http_timeout_s,
+            stream_limits=stream_limits,
             transcript_sink=transcript_sink,
             budget=budget,
             provider_name=provider_name,
@@ -372,6 +380,7 @@ def _provider_from_entry(
             extra_body=extra_body,
             extra_query=extra_query,
             timeout_s=entry.http_timeout_s,
+            stream_limits=stream_limits,
             transcript_sink=transcript_sink,
             budget=budget,
             provider_name=provider_name,
@@ -396,6 +405,7 @@ def _provider_from_entry(
         extra_body=extra_body,
         extra_query=extra_query,
         timeout_s=entry.http_timeout_s,
+        stream_limits=stream_limits,
         transcript_sink=transcript_sink,
         budget=budget,
         provider_name=provider_name,

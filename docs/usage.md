@@ -290,7 +290,7 @@ Every end has one reason and a headline every surface shows; [Exit codes and end
 
 A transient provider error (a 5xx, a 429, a dropped connection) is retried up to 30 times, with about ten minutes of backoff in all, before the run ends `failed · provider error`.
 The call ends early if two attempts fail without an HTTP status after running for at least 60 seconds each and their durations differ by at most 30 seconds.
-An attempt that agent6 ends because the stream stayed silent past its limit does not count.
+An attempt that agent6 ends because the stream stayed silent past its [stream limit](config.md#providersname) does not count.
 A request the provider refuses (a 4xx other than 408, 409, 425 and 429, as a status or in a stream's error frame) ends the call at once with the provider's reason.
 A `Retry-After` header sets the minimum wait between attempts, up to 120 seconds.
 A stop or a `/now` steer ends the wait between two attempts.

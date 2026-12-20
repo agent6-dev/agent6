@@ -31,7 +31,7 @@ from unittest import mock
 import httpx2
 import pytest
 
-from agent6 import budget
+from agent6 import budget, kinds
 from agent6.providers import openai, provider_types
 
 
@@ -476,10 +476,11 @@ def test_streaming_idle_watchdog_kills_heartbeat_only_stream(
     # Only heartbeats, no data line ever: this is the prefill-wedge case, so the
     # FIRST-data timeout governs (the mid-stream idle timeout only applies after
     # tokens start).
-    monkeypatch.setattr(stream_lifecycle, "STREAM_FIRST_DATA_TIMEOUT_S", 0.3)
     monkeypatch.setattr(stream_lifecycle, "STREAM_WATCHDOG_TICK_S", 0.05)
 
-    provider = openai.OpenAIProvider(api_key="sk-test", model="kimi")
+    provider = openai.OpenAIProvider(
+        api_key="sk-test", model="kimi", stream_limits=kinds.StreamLimits(first_token_timeout_s=0.3)
+    )
 
     class _BlockingHeartbeatResponse:
         def __init__(self) -> None:
@@ -541,11 +542,10 @@ def test_streaming_idle_watchdog_mid_stream_uses_the_short_timeout(
 
     from agent6.providers import stream_lifecycle
 
-    monkeypatch.setattr(stream_lifecycle, "STREAM_IDLE_TIMEOUT_S", 0.3)
-    monkeypatch.setattr(stream_lifecycle, "STREAM_FIRST_DATA_TIMEOUT_S", 30.0)
     monkeypatch.setattr(stream_lifecycle, "STREAM_WATCHDOG_TICK_S", 0.05)
 
-    provider = openai.OpenAIProvider(api_key="sk-test", model="kimi")
+    limits = kinds.StreamLimits(first_token_timeout_s=30.0, idle_timeout_s=0.3)
+    provider = openai.OpenAIProvider(api_key="sk-test", model="kimi", stream_limits=limits)
 
     class _DataThenStallResponse:
         def __init__(self) -> None:
@@ -628,10 +628,9 @@ def test_empty_role_delta_stays_in_the_prefill_budget(monkeypatch: pytest.Monkey
 
     from agent6.providers import stream_lifecycle
 
-    monkeypatch.setattr(stream_lifecycle, "STREAM_FIRST_DATA_TIMEOUT_S", 0.6)
-    monkeypatch.setattr(stream_lifecycle, "STREAM_IDLE_TIMEOUT_S", 0.2)
     monkeypatch.setattr(stream_lifecycle, "STREAM_WATCHDOG_TICK_S", 0.05)
-    provider = openai.OpenAIProvider(api_key="sk-test", model="kimi")
+    limits = kinds.StreamLimits(first_token_timeout_s=0.6, idle_timeout_s=0.2)
+    provider = openai.OpenAIProvider(api_key="sk-test", model="kimi", stream_limits=limits)
 
     class _RoleThenSilent:
         def __init__(self) -> None:

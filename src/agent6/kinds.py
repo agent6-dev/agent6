@@ -622,6 +622,23 @@ class ExecutionTargetStamp:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
+class StreamLimits:
+    """The silences, in seconds, after which agent6 ends a streaming reply.
+
+    Attributes:
+        first_token_timeout_s: The silence allowed before the reply's first content block starts.
+        idle_timeout_s: The silence allowed between events once content has started.
+        block_idle_timeout_s: The silence allowed inside an open thinking or tool-call block.
+    """
+
+    first_token_timeout_s: float = 120.0
+    idle_timeout_s: float = 45.0
+    # Thinking and tool calls can stream only pings for minutes.
+    # On 18 Dec a 25,206-character tool input arrived after 61 s of pings.
+    block_idle_timeout_s: float = 300.0
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
 class CallContext:
     """Identify one logical model call across its request attempts.
 

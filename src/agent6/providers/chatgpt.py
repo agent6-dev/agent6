@@ -181,6 +181,7 @@ class ChatGPTProvider:
         extra_body: Operator body keys merged last, as `wire.merge_extra_body` merges them.
         extra_query: Operator query parameters.
         timeout_s: The read budget in seconds.
+        stream_limits: The silences after which the idle watchdog ends a reply.
         auth_observer: Receives settled authentication outcomes; None observes nothing.
         transcript_sink: Where each round-trip is recorded.
         provider_name: The configured provider entry; empty for an unnamed direct client.
@@ -200,6 +201,7 @@ class ChatGPTProvider:
     extra_body: dict[str, Any] = dataclasses.field(default_factory=dict)
     extra_query: dict[str, str] = dataclasses.field(default_factory=dict)
     timeout_s: float = 600.0
+    stream_limits: kinds.StreamLimits = dataclasses.field(default_factory=kinds.StreamLimits)
     transcript_sink: provider_types.TranscriptRecorder | None = None
     auth_observer: provider_types.AuthObserver | None = None
     budget: agent6_budget.BudgetTracker | None = None
@@ -427,6 +429,7 @@ class ChatGPTProvider:
             headers=stream_headers,
             body=body,
             timeout_s=self.timeout_s,
+            stream_limits=self.stream_limits,
             transcript_sink=self.transcript_sink,
             facts=facts,
             should_abort=should_abort,

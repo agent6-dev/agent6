@@ -26,6 +26,7 @@ import httpx2
 import pytest
 
 from agent6 import budget as agent6_budget
+from agent6 import kinds
 from agent6.providers import anthropic, provider_types, stream_lifecycle, token_command
 
 
@@ -308,8 +309,7 @@ def test_a_quiet_tool_use_block_outlives_the_mid_stream_limit(
 ) -> None:
     """The HTTP watchdog must not end a tool call while its input is still being written."""
     monkeypatch.setattr(stream_lifecycle, "STREAM_WATCHDOG_TICK_S", 0.01)
-    monkeypatch.setattr(stream_lifecycle, "STREAM_IDLE_TIMEOUT_S", 0.1)
-    monkeypatch.setattr(stream_lifecycle, "STREAM_BLOCK_IDLE_TIMEOUT_S", 1.0)
+    limits = kinds.StreamLimits(idle_timeout_s=0.1, block_idle_timeout_s=1.0)
 
     def chunks() -> Iterator[bytes]:
         for line in _tool_use_stream():
@@ -321,7 +321,9 @@ def test_a_quiet_tool_use_block_outlives_the_mid_stream_limit(
         return contextlib.closing(httpx2.Response(200, content=chunks()))
 
     monkeypatch.setattr(httpx2, "stream", fake_stream)
-    provider = anthropic.AnthropicProvider(api_key="sk-test", model="claude-test")
+    provider = anthropic.AnthropicProvider(
+        api_key="sk-test", model="claude-test", stream_limits=limits
+    )
     resp = provider.call(
         system="sys",
         messages=[{"role": "user", "content": "x"}],

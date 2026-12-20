@@ -352,6 +352,7 @@ class AnthropicProvider:
         auth_style: The auth header style: `x_api_key` direct, `bearer` on Vertex.
         prompt_caching: Whether the system block and the last tool are cache marked.
         timeout_s: The read budget in seconds.
+        stream_limits: The silences after which the idle watchdog ends a reply.
         auth_observer: Receives settled authentication outcomes; None observes nothing.
         transcript_sink: Where each round-trip is recorded.
         provider_name: The configured provider entry; empty for an unnamed direct client.
@@ -371,6 +372,7 @@ class AnthropicProvider:
     auth_style: wire.AuthStyle = "x_api_key"
     prompt_caching: bool = True
     timeout_s: float = 120.0
+    stream_limits: kinds.StreamLimits = dataclasses.field(default_factory=kinds.StreamLimits)
     transcript_sink: provider_types.TranscriptRecorder | None = None
     auth_observer: provider_types.AuthObserver | None = None
     budget: agent6_budget.BudgetTracker | None = None
@@ -645,6 +647,7 @@ class AnthropicProvider:
             headers=stream_headers,
             body=body,
             timeout_s=self.timeout_s,
+            stream_limits=self.stream_limits,
             transcript_sink=self.transcript_sink,
             facts=facts,
             should_abort=should_abort,

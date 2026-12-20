@@ -32,6 +32,7 @@ import httpx2
 import pytest
 
 from agent6 import budget as agent6_budget
+from agent6 import kinds
 from agent6.providers import (
     anthropic,
     anthropic_parse,
@@ -513,10 +514,13 @@ class _PingOnlyStreamResponse:
 def test_anthropic_streaming_idle_watchdog_fires(monkeypatch: pytest.MonkeyPatch) -> None:
     # Ping-only, no data event ever = the prefill-wedge case, so the FIRST-data
     # timeout governs. Make it fire fast so the test runs in well under a second.
-    monkeypatch.setattr(stream_lifecycle, "STREAM_FIRST_DATA_TIMEOUT_S", 0.05)
     monkeypatch.setattr(stream_lifecycle, "STREAM_WATCHDOG_TICK_S", 0.01)
 
-    provider = anthropic.AnthropicProvider(api_key="sk-test", model="claude-3-5-sonnet")
+    provider = anthropic.AnthropicProvider(
+        api_key="sk-test",
+        model="claude-3-5-sonnet",
+        stream_limits=kinds.StreamLimits(first_token_timeout_s=0.05),
+    )
 
     def fake_stream(method: str, url: str, **kwargs: Any) -> _PingOnlyStreamResponse:
         return _PingOnlyStreamResponse()
