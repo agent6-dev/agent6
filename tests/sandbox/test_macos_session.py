@@ -11,12 +11,12 @@ from unittest import mock
 import pytest
 
 from agent6 import kinds, paths
-from agent6.app import confine, reporter
+from agent6.app import confine, preflight, reporter
 from agent6.app.session import runtime
 from agent6.config import model as config_model
 from agent6.sandbox import container_install, jail, jail_jobs, jail_session, jail_spawn
 from agent6.tools import git_jail
-from agent6.ui.cli import check_sandbox
+from agent6.ui.cli import check_cmds, check_sandbox, preflight_prompts, steer_tty
 from tests.sandbox import conftest
 
 
@@ -139,6 +139,74 @@ def test_check_identifies_the_unconfined_supervisor(
         assert any(row.status == "FAIL" and str(darwin) in row.detail for row in checks)
     else:
         assert "commands run unconfined" in output
+
+
+@pytest.mark.parametrize(("level", "status", "code"), [("auto", "FAIL", 1), ("none", "WARN", 0)])
+def test_check_and_startup_name_local_access_before_autorun(
+    darwin: pathlib.Path,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    level: str,
+    status: str,
+    code: int,
+) -> None:
+    """A working supervisor neither passes the jail check nor bypasses confirmation."""
+    monkeypatch.chdir(tmp_path)
+    config = tmp_path / "settings.toml"
+    config.write_text(f'[sandbox]\nisolation = "{level}"\nrun_commands = "allow"\n')
+    assert check_cmds._cmd_check((config,), section="sandbox") == code
+    check = capsys.readouterr().out
+    assert f"[{status}] jail: no jail to probe" in check
+    cfg = config_model.Config.model_validate(
+        {"sandbox": {"isolation": level, "run_commands": "allow"}}
+    )
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(steer_tty, "tty_prompt", mock.Mock(return_value="n"))
+    with pytest.raises(preflight.SessionRefusedError):
+        runtime.select_isolation(
+            cfg,
+            cwd=tmp_path,
+            confirm_unconfined=preflight_prompts.confirm_unconfined_autorun,
+            reporter=reporter.STDIO_REPORTER,
+        )
+    startup = capsys.readouterr().err
+    assert "UNSANDBOXED" in startup and "AUTO-APPROVED" in startup
+    if level == "auto":
+        assert "'auto' resolved to 'none'" in startup
+    for text in (check, startup):
+        assert "macOS has no local sandbox" in text
+        assert "commands have your filesystem, process and network access" in text
+        assert "jailed commands" not in text
+    assert "inside the private /tmp" not in check
+
+
+@pytest.mark.parametrize(("level", "mechanism"), [("full", "namespaces"), ("partial", "Landlock")])
+def test_linux_isolation_refuses_before_the_local_handshake(
+    darwin: pathlib.Path,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    level: str,
+    mechanism: str,
+) -> None:
+    """An explicit Linux level refuses with the same choices at check and startup."""
+    cfg = config_model.Config.model_validate({"sandbox": {"isolation": level}})
+    with mock.patch.object(jail_session.JailSession, "open", side_effect=AssertionError("started")):
+        checks = check_sandbox.check_sandbox_section(cfg)
+        with pytest.raises(preflight.SessionRefusedError):
+            runtime.select_isolation(
+                cfg,
+                cwd=tmp_path,
+                confirm_unconfined=lambda *_: pytest.fail("prompted"),
+                reporter=reporter.STDIO_REPORTER,
+            )
+    assert checks[0].status == "FAIL"
+    output = capsys.readouterr()
+    for text in (output.out, output.err):
+        assert f"sandbox.isolation = '{level}'" in text
+        assert "macOS" in text and mechanism in text and "seccomp" in text
+        assert "'auto'" in text and "'none'" in text
+        assert "'container'" in text and "Linux container" in text and "on Linux" in text
 
 
 @pytest.mark.parametrize("entry", ["session", "background", "once", "spawn"])

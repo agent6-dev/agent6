@@ -20,6 +20,9 @@ import sys
 from agent6 import kinds
 from agent6.sandbox import jail, landlock
 
+MACOS_NO_SANDBOX = "macOS has no local sandbox"
+MACOS_ACCESS = "Local commands have your filesystem, process and network access."
+
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class KernelInfo:
@@ -264,7 +267,11 @@ def degrade_reason(env: Environment) -> str | None:
         The cause, as a clause to embed in a sentence, or None.
     """
     if not env.sandbox_available:
-        return f"there is no Linux kernel sandbox on {sys.platform!r}"
+        return (
+            MACOS_NO_SANDBOX
+            if sys.platform == "darwin"
+            else f"there is no Linux kernel sandbox on {sys.platform!r}"
+        )
     if not env.seccomp_arch_supported:
         return (
             f"the jail's seccomp filter does not exist for {platform.machine()!r} "
@@ -331,6 +338,24 @@ class IsolationUnavailableError(Exception):
     """
 
 
+def _non_linux_refusal(requested: str) -> str:
+    """Return the Linux features the requested level needs and the alternatives here."""
+    if sys.platform == "darwin":
+        needs = "namespaces and seccomp" if requested == "full" else "Landlock and seccomp"
+        return (
+            f"sandbox.isolation = {requested!r} requires the Linux kernel sandbox ({needs})."
+            f" {MACOS_NO_SANDBOX}. Set sandbox.isolation = 'auto' or explicitly choose 'none'"
+            " to run unconfined. Choose 'container' for commands in a Linux container,"
+            " or run agent6 on Linux."
+        )
+    return (
+        f"sandbox.isolation = {requested!r} requires the Linux kernel sandbox "
+        f"(Landlock + seccomp + namespaces), which is not available on "
+        f"{sys.platform!r}. Set sandbox.isolation = 'auto' to run unsandboxed on this "
+        f"platform, or run agent6 on Linux for kernel-enforced isolation."
+    )
+
+
 def resolve_isolation(requested: str, env: Environment) -> kinds.IsolationLevel:
     """Resolve `[sandbox] isolation` against the host.
 
@@ -355,12 +380,7 @@ def resolve_isolation(requested: str, env: Environment) -> kinds.IsolationLevel:
     if not env.sandbox_available:
         if requested in ("auto", "none", "container"):
             return "none"
-        raise IsolationUnavailableError(
-            f"sandbox.isolation = {requested!r} requires the Linux kernel sandbox "
-            f"(Landlock + seccomp + namespaces), which is not available on "
-            f"{sys.platform!r}. Set sandbox.isolation = 'auto' to run unsandboxed on this "
-            f"platform, or run agent6 on Linux for kernel-enforced isolation."
-        )
+        raise IsolationUnavailableError(_non_linux_refusal(requested))
     if requested == "auto":
         # `none` is never silent: callers warn, and with auto-approved run_command a confirm
         # gate fires too.

@@ -75,28 +75,29 @@ def _confinement_warning(
             " configured grants. The timeout and sandbox.memory_limit_mib still apply inside."
         )
     if isolation == "none":
-        limits = (
-            "The timeout still applies. Local macOS commands have no memory cap."
-            " Use sandbox.isolation = 'container' to run commands in a Linux container."
-            if sys.platform == "darwin"
-            else "The timeout and sandbox.memory_limit_mib still apply. Only the surrounding"
-            " environment, a container for instance, bounds what a command can reach."
-            " Use sandbox.isolation = 'auto', 'full', or 'partial' for kernel-enforced isolation."
-        )
-        # The one owner of the cause; `check sandbox` prints the same.
-        return (
-            f"running UNSANDBOXED ({session_setup.no_jail_cause(cfg, env)}). "
-            "Every command runs as a plain subprocess, as you and with your HOME, with no "
-            "filesystem, network, "
-            "or syscall confinement: the LLM's run_command, the verify command, and "
-            f"any spawned MCP server. {limits}"
-            + (
+        cause = session_setup.no_jail_cause(cfg, env)
+        if sys.platform == "darwin":
+            if cfg.sandbox.isolation == "none" or detect.sandbox_disabled_by_env():
+                cause = f"{cause}; {detect.MACOS_NO_SANDBOX}"
+            access = (
+                f"{detect.MACOS_ACCESS} The timeout still applies. There is no memory cap."
+                " Use sandbox.isolation = 'container' to run commands in a Linux container."
+            )
+        else:
+            access = (
+                "Every command runs as a plain subprocess, as you and with your HOME, with no "
+                "filesystem, network, or syscall confinement: the LLM's run_command, the verify "
+                "command, and any spawned MCP server. The timeout and sandbox.memory_limit_mib "
+                "still apply. Only the surrounding environment, a container for instance, bounds "
+                "what a command can reach. Use sandbox.isolation = 'auto', 'full', or 'partial' "
+                "for kernel-enforced isolation."
+            )
+        if cfg.git.control == "agent6":
+            access += (
                 " git.control = 'agent6' is not enforced without the sandbox; "
                 "a commit the model makes goes on the checkout's branch."
-                if cfg.git.control == "agent6"
-                else ""
             )
-        )
+        return f"running UNSANDBOXED ({cause}). {access}"
     if isolation == "full" and env.landlock_abi < 1:
         return (
             "sandbox.isolation = 'full' runs without Landlock, because this kernel has none."
@@ -156,11 +157,12 @@ def warn_sandbox_gaps(
             " root-only files in the system dirs it is granted (/etc/shadow, /etc/sudoers, the"
             " host's ssh private keys). Run as your normal user."
         )
+    commands = "commands" if isolation == "none" else "jailed commands"
     if isolation != "full" and cfg.protects_git:
         reporter.warn(
             "sandbox.protect_git = 'auto': bind-remounting .git read-only needs"
-            f" sandbox.isolation = 'full', but this run resolved to {isolation!r}, so jailed"
-            " commands can write .git (the edit tools still refuse). Set sandbox.protect_git ="
+            f" sandbox.isolation = 'full', but this run resolved to {isolation!r}, so {commands}"
+            " can write .git (the edit tools still refuse). Set sandbox.protect_git ="
             " 'off' to accept that silently, or sandbox.isolation = 'full'."
         )
     persistent = tools_policy.persistent_jail_home(cfg, isolation, root, worktree_git_dir)
@@ -169,7 +171,7 @@ def warn_sandbox_gaps(
     if isolation != "full" and cfg.sandbox.network == "auto":
         reporter.warn(
             "sandbox.network = 'auto' requires sandbox.isolation = 'full' to give the run its own"
-            f" network, but this run resolved to {isolation!r}, so jailed commands share this"
+            f" network, but this run resolved to {isolation!r}, so {commands} share this"
             " host's network, including 127.0.0.1 and the cloud metadata address"
             " 169.254.169.254. Set sandbox.network = 'session' to refuse the run instead, or"
             " sandbox.isolation = 'full'."

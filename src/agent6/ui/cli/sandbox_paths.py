@@ -89,6 +89,8 @@ def _home_row(
     root: pathlib.Path,
     git_grant: pathlib.Path | None,
 ) -> Row:
+    if target_policy.jail_home_kind(cfg, selected) == "host":
+        return Row("rw", pathlib.Path.home().resolve(), "HOME", exact_only=True)
     persistent = tools_policy.persistent_jail_home(cfg, selected, root, git_grant)
     if persistent is None:
         return Row(

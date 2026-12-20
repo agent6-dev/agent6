@@ -141,11 +141,14 @@ def _header(
         f" userns {'yes' if env.userns_supported else 'no'}, Landlock ABI {abi}{sockets},"
         f" kernel {env.kernel.raw})",
     )
-    if selected == "none":
-        check_render.line("  ", session_setup.no_jail_cause(cfg, env), warning=True)
-    reason = detect.degrade_reason(env)
-    if cfg.sandbox.isolation == "auto" and reason is not None:
-        check_render.line("  ", f"'full' is unavailable because {reason}", warning=True)
+    if selected == "none" and jail.macos_supervisor() is not None:
+        check_render.line("  ", f"{detect.MACOS_NO_SANDBOX}. {detect.MACOS_ACCESS}", warning=True)
+    else:
+        if selected == "none":
+            check_render.line("  ", session_setup.no_jail_cause(cfg, env), warning=True)
+        reason = detect.degrade_reason(env)
+        if cfg.sandbox.isolation == "auto" and reason is not None:
+            check_render.line("  ", f"'full' is unavailable because {reason}", warning=True)
     gate = {
         "allow": "auto-approved",
         "ask": "prompted per call",
@@ -619,7 +622,7 @@ def check_sandbox_section(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
     check_render.rows(sandbox_paths.file_tool_rows(ws, grants))
     print()
     check_render.line(
-        f"  {common.sgr('jailed commands', '1')} ",
+        f"  {common.sgr('unconfined commands' if selected == 'none' else 'jailed commands', '1')} ",
         "(run_command, the verify gate, the metric command):",
     )
     enforcement = {

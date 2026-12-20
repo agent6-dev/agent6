@@ -261,8 +261,8 @@ def test_host_programs_report_missing_executables(
 
 
 def _commands_block(out: str) -> list[str]:
-    """Return the jailed-commands rows of the report."""
-    block = out.split("  jailed commands", 1)[1].split("\n\n", 1)[0]
+    """Return the command rows of the report."""
+    block = out.split("commands (run_command,", 1)[1].split("\n\n", 1)[0]
     return [line for line in block.splitlines()[1:] if line.startswith("    ")]
 
 
