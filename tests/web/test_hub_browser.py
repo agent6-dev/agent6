@@ -607,14 +607,16 @@ def test_a_phones_pickers_fold_behind_one_line_that_names_their_picks(
     page.goto(f"http://127.0.0.1:{port}/#/")
     summary = page.locator(".dock").get_by_role("button", name=re.compile("^run · "))
     pickers = page.locator(".dock .pickers").first
-    expect(summary).to_have_text("run · preset: none · configured")
+    expect(summary).to_have_text("run · preset: none · configured · max USD: 10 (default)")
     expect(summary).to_have_attribute("aria-expanded", "false")
     expect(pickers).to_be_hidden()
     summary.click()
     expect(summary).to_have_attribute("aria-expanded", "true")
     expect(pickers).to_be_visible()
     page.locator(".dock input[type=checkbox]").check()
-    expect(summary).to_have_text("run · preset: none · configured · worktree")
+    expect(summary).to_have_text(
+        "run · preset: none · configured · worktree · max USD: 10 (default)"
+    )
     page.locator(".dock .pickers").get_by_role("button", name="advanced", exact=True).click()
     page.locator(".dock select[title^='seed the run']").select_option("plan-AAAAAA")
     page.get_by_role("textbox", name="max USD").fill("2.5")
@@ -656,7 +658,7 @@ def test_a_folds_chevron_keeps_to_its_first_line(
         )
         return (min(ys) + max(ys)) / 2 - first
 
-    expect(summary).to_have_text("run · preset: none · no model")
+    expect(summary).to_have_text("run · preset: none · no model · max USD: 10 (default)")
     assert abs(offset()) <= 2
     summary.click()
     page.locator(".dock input[type=checkbox]").check()
@@ -718,10 +720,13 @@ def test_a_draft_comes_back_with_its_picks(
     expect(worktree).to_be_checked()
     expect(seed).to_have_value("plan-AAAAAA")
     expect(cap).to_have_value("2.5")
+    expect(cap).to_have_attribute("placeholder", "10 (default)")
     # A model list that fails to load leaves the draft's model to the next one that answers.
     page.route("**/api/routes*", lambda r: r.fulfill(status=503, json={"error": "down"}))
     page.reload()
     expect(page.locator(".toast")).to_contain_text("could not list the models")
+    expect(cap).to_have_value("2.5")
+    expect(cap).to_have_attribute("placeholder", "config unavailable")
     page.unroute("**/api/routes*")
     assert all("503" in e for e in errors), errors  # the refused list's console line
     errors.clear()
@@ -743,7 +748,9 @@ def test_a_phones_summary_line_says_when_no_model_resolves(
     page, errors = open_page(port)
     page.set_viewport_size({"width": 390, "height": 844})
     page.goto(f"http://127.0.0.1:{port}/#/")
-    expect(page.locator(".dock .picker-summary")).to_have_text("run · preset: none · no model")
+    expect(page.locator(".dock .picker-summary")).to_have_text(
+        "run · preset: none · no model · max USD: 10 (default)"
+    )
     assert not errors
 
 
@@ -897,6 +904,69 @@ def test_a_cut_picker_label_ends_in_an_ellipsis(
     assert not errors
 
 
+def test_only_the_last_preset_sets_the_blank_spend_cap(
+    open_page: Callable[[int], tuple[Page, list[str]]],
+    port: int,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The blank field said only 'config' and the folded controls omitted the cap."""
+    from playwright.sync_api import Route, expect
+
+    config = tmp_path / "config" / "agent6"
+    config.mkdir(parents=True)
+    (config / "config.toml").write_text(
+        "[presets.small.budget]\nmax_usd = 2.5\n[presets.free.budget]\nmax_usd = -1\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(config.parent))
+    page, errors = open_page(port)
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto(f"http://127.0.0.1:{port}/#/")
+    summary = page.locator(".dock .picker-summary")
+    expect(summary).to_contain_text("max USD: 10 (default)")
+    summary.click()
+    page.locator(".dock .pickers").get_by_role("button", name="advanced", exact=True).click()
+    cap = page.get_by_role("textbox", name="max USD")
+    preset = page.locator(".dock select[title^='config preset']")
+
+    def blank(label: str) -> None:
+        expect(cap).to_have_value("")
+        expect(cap).to_have_attribute("placeholder", label)
+        expect(summary).to_contain_text("max USD: " + label)
+
+    blank("10 (default)")
+    preset.select_option("small")
+    blank("2.5 (preset)")
+    held: list[Route] = []
+
+    def hold(route: Route) -> None:
+        held.append(route)
+
+    page.route("**/api/routes*preset=none", hold)
+    preset.select_option("none")
+    blank("…")
+    preset.select_option("free")
+    blank("unlimited (preset)")
+    with page.expect_request_finished(lambda r: r.url.endswith("preset=none")):
+        held[0].continue_()
+    blank("unlimited (preset)")
+    assert cap.evaluate("""e => {
+        const s = getComputedStyle(e), ctx = document.createElement('canvas').getContext('2d');
+        ctx.font = s.font;
+        return ctx.measureText(e.placeholder).width <=
+            e.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+    }""")
+    cap.fill("3.25")
+    preset.select_option("small")
+    expect(cap).to_have_attribute("placeholder", "2.5 (preset)")
+    expect(cap).to_have_value("3.25")
+    expect(summary).to_contain_text("max USD: 3.25")
+    cap.fill("")
+    blank("2.5 (preset)")
+    assert not errors
+
+
 def test_a_model_list_that_fails_to_load_leaves_the_config_default(
     open_page: Callable[[int], tuple[Page, list[str]]], port: int
 ) -> None:
@@ -910,6 +980,14 @@ def test_a_model_list_that_fails_to_load_leaves_the_config_default(
     expect(model).to_be_enabled()
     expect(model.locator("option")).to_have_text(["config default"])
     expect(page.locator(".toast.bad")).to_contain_text("could not list the models: ")
+    page.set_viewport_size({"width": 390, "height": 844})
+    summary = page.locator(".dock .picker-summary")
+    expect(summary).to_contain_text("max USD: config unavailable")
+    summary.click()
+    page.locator(".dock .pickers").get_by_role("button", name="advanced", exact=True).click()
+    expect(page.get_by_role("textbox", name="max USD")).to_have_attribute(
+        "placeholder", "config unavailable"
+    )
     errors[:] = [e for e in errors if "ERR_FAILED" not in e]  # the request the test aborted
     assert not errors
 
@@ -931,10 +1009,14 @@ def test_the_model_picker_says_it_is_resolving_until_its_routes_arrive(
     model = page.locator(".dock select[title^='the model']")
     expect(model.locator("option")).to_have_text(["…"])
     expect(model).to_be_disabled()
+    page.locator(".dock .pickers").get_by_role("button", name="advanced", exact=True).click()
+    cap = page.get_by_role("textbox", name="max USD")
+    expect(cap).to_have_attribute("placeholder", "…")
     for route in held:
         route.continue_()
     expect(model).to_be_enabled()
     expect(model.locator("option").first).to_contain_text("(")
+    expect(cap).to_have_attribute("placeholder", "10 (default)")
     assert not errors
 
 
@@ -1011,6 +1093,11 @@ def test_a_spend_cap_the_page_cannot_read_holds_start_back(
     start.click()
     expect(page.locator(".toast")).to_have_count(1)
     assert posted == [-1]
+    cap.fill("")
+    expect(cap).to_have_attribute("placeholder", "10 (default)")
+    with page.expect_response("**/api/new"):
+        start.click()
+    assert posted == [-1, None]
     advanced.click()
     expect(cap).to_be_hidden()
     assert not errors

@@ -28,7 +28,7 @@ function newWorkDock(presets, presetDefault, sessions) {
     const o = el('option', null, r.session_id + ' · ' + firstLine(r.task_line, 41));
     o.value = r.session_id; seed.appendChild(o);
   }
-  const cap = el('input', 'field'); cap.placeholder = 'config';
+  const cap = el('input', 'field'); cap.style.width = 'auto'; // Leave room for the cap's source.
   cap.title = 'the metered spend ceiling in USD for this session (--max-usd); -1 is unlimited';
   // Chromium can read 5,50 in a number input as 550.
   const capOk = () => /^(-?(\d+\.?\d*|\.\d+))?$/.test(cap.value.trim());
@@ -49,6 +49,8 @@ function newWorkDock(presets, presetDefault, sessions) {
   let routeRequest = 0;
   const fillRoutes = async () => {
     const request = ++routeRequest;
+    cap.placeholder = '…';
+    cap.dispatchEvent(new Event('input', { bubbles: true }));
     model.value = '';
     model.disabled = true;
     let d;
@@ -56,6 +58,7 @@ function newWorkDock(presets, presetDefault, sessions) {
       d = await getJSON('/api/routes?mode=' + encodeURIComponent(mode.value) + '&preset=' + encodeURIComponent(preset.value));
     } catch (e) {
       if (request === routeRequest) {
+        cap.placeholder = 'config unavailable';
         resolved.textContent = 'config default'; model.disabled = false;
         model.dispatchEvent(new Event('input', { bubbles: true }));
         toast('could not list the models: ' + e.message, true);
@@ -63,6 +66,7 @@ function newWorkDock(presets, presetDefault, sessions) {
       return;
     }
     if (request !== routeRequest) return;
+    cap.placeholder = d.cap_label;
     resolved.textContent = d.default_label;
     model.replaceChildren(resolved, ...(d.routes || []).map(r => new Option(r, r)));
     model.value = '';
@@ -126,7 +130,7 @@ function newWorkDock(presets, presetDefault, sessions) {
     const run = mode.value === 'run';
     return [mode.value, 'preset: ' + pickedName(preset), pickedModel(model),
       run && worktree.checked && 'worktree', run && seed.value && 'from plan: ' + seed.value,
-      cap.value.trim() && 'max USD: ' + cap.value.trim() + (capOk() ? '' : ' (not a number)')];
+      'max USD: ' + (cap.value.trim() || cap.placeholder) + (capOk() ? '' : ' (not a number)')];
   }));
   root.appendChild(picks);
   root.appendChild(more);
