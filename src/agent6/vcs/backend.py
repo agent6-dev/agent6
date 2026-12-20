@@ -80,9 +80,11 @@ def routed[**P, R](func: Callable[P, R]) -> Callable[P, R]:
 
     @functools.wraps(func)
     def dispatch(*args: P.args, **kwargs: P.kwargs) -> R:
-        backend = git_policy.current_policy().backend
-        if backend == "git":
+        policy = git_policy.current_policy()
+        if policy.check_checkout is not None:
+            policy.check_checkout()
+        if policy.backend == "git":
             return func(*args, **kwargs)
-        return _twin(backend, module, func)(*args, **kwargs)
+        return _twin(policy.backend, module, func)(*args, **kwargs)
 
     return dispatch

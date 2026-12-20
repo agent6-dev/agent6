@@ -23,6 +23,10 @@ from agent6.vcs.git import policy as git_policy
 _DIR = os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY
 
 
+class ParentTraversalError(OSError):
+    """A parent component would back out of a directory a command can link."""
+
+
 def location(
     cfg: model.Config, origin: pathlib.Path, base: pathlib.Path
 ) -> tuple[pathlib.Path, pathlib.Path]:
@@ -42,8 +46,8 @@ def location(
         Both paths are the resolved base if the walk reaches no writable root.
 
     Raises:
-        OSError: A link loops, the path backs out of a writable directory, or the
-            session's checkout resolves out of the outer checkout around it.
+        ParentTraversalError: The path backs out of a writable directory.
+        OSError: A link loops or the session resolves out of its outer checkout.
     """
     root = paths.checkout_root(origin)
     grants = policy.write_grants(cfg, root, policy.resolve_grants(cfg, root))
@@ -59,7 +63,7 @@ def location(
     while pending:
         if current in anchors:
             if ".." in pending:
-                raise OSError(f"cannot use '..' below {current}: {base}")
+                raise ParentTraversalError(f"cannot use '..' below {current}: {base}")
             return current, current.joinpath(*reversed(pending))
         name = pending.pop()
         if name == "..":
@@ -97,6 +101,29 @@ class Entry:
     path: pathlib.Path
     parent: int
     fd: int
+
+    def subdirs(self, prefix: str = "") -> list[pathlib.Path]:
+        """Return directory candidates, including links so that open reports the refusal.
+
+        Args:
+            prefix: The start of each candidate's name.
+
+        Returns:
+            Paths for notices and descriptor-relative opens.
+
+        Raises:
+            LaunchError: The directory could not be listed.
+        """
+        try:
+            with os.scandir(self.fd) as entries:
+                return sorted(
+                    self.path / entry.name
+                    for entry in entries
+                    if entry.name.startswith(prefix)
+                    and (entry.is_symlink() or entry.is_dir(follow_symlinks=False))
+                )
+        except OSError as exc:
+            raise launch.LaunchError(f"cannot list {self.path}: {exc}") from exc
 
     def destination(self) -> pathlib.Path:
         """Return a host path to the held directory on Linux, its name elsewhere."""
@@ -235,6 +262,10 @@ class Existing:
     origin: pathlib.Path
     _chain: list[Entry] = dataclasses.field(default_factory=list)
 
+    def for_group(self, handles: contextlib.ExitStack) -> Existing:
+        """Return a walk checking the same ancestors but closing this group's files separately."""
+        return Existing(handles, self.cfg, self.origin, self._chain.copy())
+
     def base(self, path: pathlib.Path) -> int:
         """Return the open base without creating it or following links below the anchor."""
         anchor, base = location(self.cfg, self.origin, path)
@@ -268,13 +299,26 @@ class Existing:
         except FileNotFoundError as exc:
             raise FileNotFoundError(exc.errno, exc.strerror, str(path)) from exc
         except OSError as exc:
-            raise launch.LaunchError(f"cannot open {path}: {exc}") from exc
+            reason = (
+                "a symlink or not a directory" if isinstance(exc, NotADirectoryError) else str(exc)
+            )
+            raise launch.LaunchError(f"cannot open {path}: {reason}") from exc
         self.handles.callback(os.close, fd)
         if file and not stat.S_ISREG(os.fstat(fd).st_mode):
             raise launch.LaunchError(f"not a regular file: {path}")
         entry = Entry(path, parent, fd)
         self._chain.append(entry)
         return entry
+
+    def jail_home(self, repo_id: str) -> Entry | None:
+        """Return the held jail home or None when absent, refusing links below the cache."""
+        home = paths.jail_cache_home_of(repo_id)
+        try:
+            cache = self.base(home.parent.parent)
+            homes = self.open(cache, home.parent)
+            return self.open(homes.fd, home)
+        except FileNotFoundError:
+            return None
 
     def checkout(self, path: pathlib.Path, receipt: launch.CloneReceipt) -> tuple[Entry, Entry]:
         """Hold the group and the checkout named by the receipt.

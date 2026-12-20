@@ -278,8 +278,8 @@ def cmd_prune(*, delete_squashed: bool = False, config_paths: tuple[pathlib.Path
     refs_deleted, refs_kept = _prune_chain_refs(
         cwd, repo_state, current, delete_squashed=delete_squashed
     )
-    clones_note, swept_any = _sweep_workdirs(cwd, repo_state, config_paths)
-    if not branches and not (refs_deleted or refs_kept or swept_any):
+    clones_note, reported = _sweep_workdirs(cwd, repo_state, config_paths)
+    if not branches and not (refs_deleted or refs_kept or reported):
         print("[agent6] nothing to prune: no agent6/* run branches, no chain refs.")
         return 0
     # A branch with no record cannot be confirmed merged: the stamp that held the squash is gone.
@@ -317,18 +317,24 @@ def _sweep_workdirs(
         config_paths: The `--config` files in command-line order, if any.
 
     Returns:
-        The summary-line note, and whether anything was swept or kept.
+        The summary-line note, and whether the sweep has results or a refused clone base.
     """
     try:
         cfg = layer.load_effective(cwd, config_paths).config
     except validation.ConfigError as exc:
         print(f"[agent6] worktree sweep skipped (config unreadable: {exc})", file=sys.stderr)
         return "", False
-    clones_swept, clones_kept = worktrees.sweep_group_clones(
-        cwd,
-        cfg,
-        note_keep=lambda path, why: print(f"[agent6] kept clone group at {path} ({why})"),
-    )
+    skipped = False
+    try:
+        clones_swept, clones_kept = worktrees.sweep_group_clones(
+            cwd,
+            cfg,
+            note_keep=lambda path, why: print(f"[agent6] kept clone group at {path} ({why})"),
+        )
+    except (errors.OperatorError, OSError) as exc:
+        print(f"[agent6] clone sweep skipped ({exc})", file=sys.stderr)
+        skipped = True
+        clones_swept = clones_kept = 0
     worktrees_removed, worktrees_kept = fork_worktrees.sweep_fork_worktrees(cwd, state)
     for fork_id, why in worktrees_removed:
         print(f"[agent6] removed {fork_id}'s worktree ({why})")
@@ -342,7 +348,7 @@ def _sweep_workdirs(
     )
     if worktrees_removed or worktrees_kept:
         note += f"; worktrees: removed {len(worktrees_removed)}, kept {len(worktrees_kept)}"
-    return note, bool(clones_swept or clones_kept or worktrees_removed or worktrees_kept)
+    return note, skipped or bool(note)
 
 
 def _prune_chain_refs(

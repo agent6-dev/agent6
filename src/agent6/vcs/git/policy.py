@@ -265,6 +265,7 @@ class GitPolicy:
         jail: Opens the jail of a checkout whose `.git` access record exists, for git at or
             under it. None, for a process that loaded no config, refuses git there.
         ref_identity: The run's commit overrides for clone, checkout and ref creation.
+        check_checkout: Recheck held directories before each routed operation during prune.
     """
 
     honor_repo_hooks: bool = False
@@ -272,6 +273,7 @@ class GitPolicy:
     backend: Literal["git", "gitoxide"] = "git"
     jail: jailed.Opener | None = None
     ref_identity: git_read.CommitIdentity | None = None
+    check_checkout: Callable[[], None] | None = None
 
 
 # The process's policy, set once at startup from `[git]`. Mutated, never rebound.

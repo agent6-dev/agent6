@@ -8,7 +8,6 @@ import contextlib
 import dataclasses
 import pathlib
 import shlex
-import shutil
 from collections.abc import Callable
 
 from agent6 import child_records, errors, kinds, paths
@@ -22,6 +21,7 @@ from agent6.sessions import child_dispatch, lineage, process
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs.git import ops as git_ops
+from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
 
 
@@ -40,12 +40,27 @@ def child_worktree_root(cfg: config_model.Config, origin: pathlib.Path, group: s
     Returns:
         `<worktree base>/<repo id>/<group>`, through operator links up to its anchor.
     """
+    return worktree_base(cfg, origin) / group
+
+
+def worktree_base(cfg: config_model.Config, origin: pathlib.Path) -> pathlib.Path:
+    """Return the per-repo directory shared by dispatch, recovery and prune.
+
+    Args:
+        cfg: The run's config.
+        origin: The repository.
+
+    Returns:
+        The worktree base plus the repo id, with links resolved only above the anchor.
+
+    Raises:
+        OperatorError: A parent component below a writable root makes the base unsafe.
+        ParentTraversalError: A parent component below a writable root affects an implicit base.
+        OSError: The anchor cannot be determined.
+    """
     configured = cfg.git.worktree.base_dir
-    path = (
-        base_dir(cfg, origin)
-        if configured == "auto" or cfg.sandbox.isolation == "container"
-        else pathlib.Path(configured)
-    )
+    implicit = configured == "auto" or cfg.sandbox.isolation == "container"
+    path = base_dir(cfg, origin) if implicit else pathlib.Path(configured)
     if not path.is_absolute():
         # Only leading parents refer to the physical cwd, before any possible link.
         start = pathlib.Path.cwd()
@@ -53,23 +68,16 @@ def child_worktree_root(cfg: config_model.Config, origin: pathlib.Path, group: s
             start = start.parent
             path = path.relative_to("..")
         path = start / path
-    _, base = directories.location(cfg, origin, path)
-    return base / paths.repo_id(origin) / group
-
-
-def worktree_base(cfg: config_model.Config, origin: pathlib.Path) -> pathlib.Path:
-    """Return the per-repo dir every child's worktree of the origin sits in.
-
-    Args:
-        cfg: The run's config.
-        origin: The repository.
-
-    Returns:
-        The base plus the repo id. The base is `[git.worktree].base_dir` as an absolute path,
-        or the cache's `worktrees` dir; under `sandbox.isolation = "container"` it is
-        `[container].worktree_base_dir` under the origin's checkout, which the container mounts.
-    """
-    return child_worktree_root(cfg, origin, "")
+    try:
+        _, base = directories.location(cfg, origin, path)
+    except directories.ParentTraversalError as exc:
+        if implicit:
+            raise
+        raise errors.OperatorError(
+            f'git.worktree.base_dir: {exc}. Use "wt" inside the working directory'
+            ' or "../wt" beside it.'
+        ) from exc
+    return base / paths.repo_id(origin)
 
 
 def base_dir(cfg: config_model.Config, origin: pathlib.Path) -> pathlib.Path:
@@ -294,7 +302,98 @@ def child_keep_reason(record_state: pathlib.Path, clone: pathlib.Path) -> str:
     )
 
 
-def sweep_group_clones(  # noqa: PLR0912  # one refusal per retained clone condition
+def _clone_keep_reason(held: directories.Existing, clone: directories.Entry, machine: bool) -> str:
+    """Return why this checkout keeps its group or an empty string if the proof holds.
+
+    Args:
+        held: The open paths checked before each Git operation.
+        clone: The open checkout and its name for the session lookup and jailed sender.
+        machine: Check a machine state rather than a child.
+
+    Returns:
+        A live, pending or unconfirmed worker, unpreserved files or unreachable commits.
+
+    Raises:
+        LaunchError: Git found another checkout or none at all.
+    """
+    origin = held.origin
+    state = paths.state_dir(origin)
+    records = () if machine else clone_sessions(state, clone.path)
+    if any(process.worker_is_alive(d) for d in records):
+        return "live child or descendant; stop it before pruning"
+    held.check()
+    checkout = clone.checkout()
+    # Git reports the physical name or the descriptor path. Never stat a returned name.
+    if git_read.toplevel(checkout) not in (clone.path, checkout):
+        raise child_launch.LaunchError(f"Git did not identify {clone.path} as the checkout root")
+    tips = [git_read.chain_tip(checkout, br) for br in git_read.list_run_branches(checkout)]
+    # A machine-state clone's work rides its chain ref, not a branch.
+    tips += [sha for _ref, sha in git_read.list_chain_refs(checkout)]
+    if not tips:
+        why = (
+            "no machine chain ref; review this clone before removing it"
+            if machine
+            else child_keep_reason(state, clone.path)
+        )
+        if why:
+            return why
+    if not machine:
+        group = clone.path.parent.name
+        session = (
+            records[0]
+            if records
+            else sessions_layout.bucket_dir(state, "runs")
+            / f"{group}-l{clone.path.name.removeprefix('child-')}"
+        )
+        held.check()
+        # A reviewer's end records no tree, and its clone holds no work to keep.
+        if session.parent.name != sessions_layout.EVIDENCE_BUCKET and (
+            why := child_trees.preserve(origin, checkout, session, held.cfg, sender_root=clone.path)
+        ):
+            return why
+        if child_trees.awaits_steer(session, group):
+            return "the parent still needs this clone for its pending or stopped child"
+    # Reachability, not existence: a loose object is one `git gc` from gone.
+    if any(
+        not git_read.commit_is_reachable(origin, tip) and not recorded_merged(origin, checkout, tip)
+        for tip in git_read.commit_tips(checkout)
+    ):
+        return "commits this repo cannot reach; merge or archive the clone first"
+    return ""
+
+
+def _sweep_group(held: directories.Existing, repo: int, path: pathlib.Path) -> str | None:
+    """Return a keep reason, an empty string for a swept group or None for a non-group."""
+    group = held.open(repo, path)
+    machine_id = path.name.removeprefix("machine-") if path.name.startswith("machine-") else ""
+    clones: list[directories.Entry] = []
+    for name in group.subdirs("state-" if machine_id else "child-"):
+        clone = held.open(group.fd, name)
+        held.open(clone.fd, name / ".git")
+        clones.append(clone)
+    if not clones:
+        return None
+    if machine_id and process.worker_is_alive(
+        sessions_layout.machines_root(paths.state_dir(held.origin)) / machine_id
+    ):
+        return "live machine; stop it before pruning"
+    homes: list[directories.Entry] = []
+    policy = dataclasses.replace(git_policy.current_policy(), check_checkout=held.check)
+    with git_policy.use(policy):
+        for clone in clones:
+            if why := _clone_keep_reason(held, clone, bool(machine_id)):
+                return why
+            held.check()
+            if home := held.jail_home(paths.repo_id(clone.destination())):
+                homes.append(home)
+    held.check()
+    for entry in (*homes, *clones):
+        entry.remove()
+    group.remove_group()
+    return ""
+
+
+def sweep_group_clones(
     origin: pathlib.Path,
     cfg: config_model.Config,
     *,
@@ -313,85 +412,36 @@ def sweep_group_clones(  # noqa: PLR0912  # one refusal per retained clone condi
 
     Returns:
         `(swept, kept)` group counts.
+
+    Raises:
+        OperatorError: The worktree base or repository directory is unsafe.
+        OSError: The repository's groups could not be listed.
     """
     base = worktree_base(cfg, origin)
-    if not base.is_dir():
-        return 0, 0
     swept = kept = 0
-    for group_dir in sorted(p for p in base.iterdir() if p.is_dir()):
-        machine_id = (
-            group_dir.name.removeprefix("machine-") if group_dir.name.startswith("machine-") else ""
-        )
-        pattern = "state-*" if machine_id else "child-*"
-        clones = [c for c in sorted(group_dir.glob(pattern)) if (c / ".git").is_dir()]
-        if not clones:
-            continue
-        if machine_id and process.worker_is_alive(
-            sessions_layout.machines_root(paths.state_dir(origin)) / machine_id
-        ):
-            kept += 1
-            note_keep(group_dir, "live machine; stop it before pruning")
-            continue
-        why = ""
-        for clone in clones:
-            if not machine_id and any(
-                process.worker_is_alive(d) for d in clone_sessions(paths.state_dir(origin), clone)
-            ):
-                why = "live child or descendant; stop it before pruning"
-                break
+    with contextlib.ExitStack() as handles:
+        held = directories.Existing(handles, cfg, origin)
+        try:
+            repo = held.open(held.base(base.parent), base)
+        except FileNotFoundError:
+            return 0, 0
+        for path in repo.subdirs():
             try:
-                tips = [git_read.chain_tip(clone, br) for br in git_read.list_run_branches(clone)]
-                # A machine-state clone's work rides its chain ref, not a branch.
-                tips += [sha for _ref, sha in git_read.list_chain_refs(clone)]
-                if not tips:
-                    why = (
-                        "no machine chain ref; review this clone before removing it"
-                        if machine_id
-                        else child_keep_reason(paths.state_dir(origin), clone)
-                    )
-                    if why:
-                        break
-                records = () if machine_id else clone_sessions(paths.state_dir(origin), clone)
-                if not machine_id:
-                    session = (
-                        records[0]
-                        if records
-                        else sessions_layout.bucket_dir(paths.state_dir(origin), "runs")
-                        / f"{group_dir.name}-l{clone.name.removeprefix('child-')}"
-                    )
-                    # A reviewer's end records no tree, and its clone holds no work to keep.
-                    if session.parent.name != sessions_layout.EVIDENCE_BUCKET and (
-                        why := child_trees.preserve(origin, clone, session, cfg)
-                    ):
-                        break
-                    if child_trees.awaits_steer(session, group_dir.name):
-                        why = "the parent still needs this clone for its pending or stopped child"
-                        break
-                tips = list(git_read.commit_tips(clone))
-                # Reachability, not existence: a loose object is one `git gc` from gone.
-                if any(
-                    not git_read.commit_is_reachable(origin, tip)
-                    and not recorded_merged(origin, clone, tip)
-                    for tip in tips
-                ):
-                    why = "commits this repo cannot reach; merge or archive the clone first"
-                    break
-            except child_dispatch.DispatchRecordError as exc:
+                with contextlib.ExitStack() as group:
+                    why = _sweep_group(held.for_group(group), repo.fd, path)
+            except (OSError, child_dispatch.DispatchRecordError, child_launch.LaunchError) as exc:
                 why = str(exc)
-                break
             except errors.GitError as exc:
                 why = (
                     f"git could not check its commits: {exc}; review this clone before removing it"
                 )
-                break
-        if not why:
-            for clone in clones:
-                shutil.rmtree(paths.jail_cache_home(clone), ignore_errors=True)
-            shutil.rmtree(group_dir, ignore_errors=True)
-            swept += 1
-        else:
-            kept += 1
-            note_keep(group_dir, why)
+            if why is None:
+                continue
+            if why:
+                kept += 1
+                note_keep(path, why)
+            else:
+                swept += 1
     return swept, kept
 
 
@@ -459,11 +509,8 @@ def _child_files(
 ) -> tuple[list[directories.Entry], directories.Entry | None]:
     """Return the held child files and launch group, skipping absent entries."""
     files: list[directories.Entry] = []
-    home = paths.jail_cache_home_of(state.name)
-    with contextlib.suppress(FileNotFoundError):
-        cache = held.base(home.parent.parent)
-        homes = held.open(cache, home.parent)
-        files.append(held.open(homes.fd, home))
+    if home := held.jail_home(state.name):
+        files.append(home)
     group = None
     with contextlib.suppress(FileNotFoundError):
         files.append(held.open(held.base(state.parent), state))

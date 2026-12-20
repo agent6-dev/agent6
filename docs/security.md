@@ -1253,6 +1253,12 @@ These two commands are the only place agent6 discovers a host: a run never signs
     - cleanup descends through the open checkout, the state directory named by the receipt and the corresponding jail home, even if a command moves an ancestor during removal
     - cleanup unlinks the child's config and launch file relative to the open private group
     - cleanup then removes the emptied group and its launch directory, never the shared repo directories above them
+    - `sessions prune` looks for child and machine groups under the same worktree base and repo id, without creating either
+    - the sweep skips a base or repo directory it cannot open and reports the first refusal
+    - it opens each group, its clones and their `.git` directories relative to open parents, refusing links below the launch anchor
+    - an unreadable clone keeps the whole group, even when its siblings could go
+    - the sweep checks these names before each Git operation and before removing the open jail homes and clones, then removes the group if empty
+    - these checks do not lock `.git` against changes inside a Git operation
     - after all launches settle, the dispatcher tries to remove the empty groups it created, leaving shared repo directories in place
     - a fresh continuation moves the earlier clone between open directories, so a link in place of the group cannot redirect the move
     - if a writer swaps the last name after the check, `rmdir` can remove an empty replacement, `rename` can move a replacement and `unlink` can remove a replacement file in the private group
