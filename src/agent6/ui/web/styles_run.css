@@ -112,6 +112,8 @@
 .run-app .drawer:focus-visible { outline-offset: -2px; }
 
 .run-app > .actions { margin-block: var(--page-top); }
+.run-refusals { flex-basis: 100%; font-size: var(--fs-m); overflow-wrap: anywhere; }
+.run-refusals:empty { display: none; }
 /* Delete stands apart at the bar's far end. */
 .run-more { display: none; }
 .run-more-items:not([popover]) { display: contents; }

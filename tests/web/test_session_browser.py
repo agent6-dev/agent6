@@ -514,6 +514,7 @@ def test_a_run_whose_manifest_cannot_be_read_closes_its_composer_and_says_why(
     expect(composer.locator(".pickers")).to_be_hidden()
     expect(composer.locator(".hint")).to_be_hidden()
     reason = (refusal.text_content() or "").removeprefix("cannot resume: ")
+    expect(page.locator(".run-refusals > div")).to_have_text([f"Fork, Merge: {reason}"])
     for name in ("Fork", "Merge…"):
         button = page.locator(".actions button", has_text=re.compile(f"^{name}$"))
         expect(button).to_be_disabled()

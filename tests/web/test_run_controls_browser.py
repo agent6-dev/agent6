@@ -4,7 +4,7 @@ import json
 import pathlib
 import re
 from collections.abc import Callable
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -21,6 +21,85 @@ browser = test_files_preview_browser.browser
 open_page = test_web_browser.open_page
 port = test_web_browser.port
 OpenPage = Callable[[int], tuple["Page", list[str]]]
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_run_refusals_follow_the_controls_even_with_more_closed(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path, width: int
+) -> None:
+    """A phone could not hover to read a disabled control's title."""
+    from playwright.sync_api import expect
+
+    session = session_logs.write_run(tmp_path, "live", [], live=True)
+    page, errors = open_page(port)
+    page.set_viewport_size({"width": width, "height": 844 if width == 390 else 800})
+    page.goto(f"http://127.0.0.1:{port}/#/session/live")
+    review = "the session is still live; its record is not complete"
+    live = "the session is still live; stop or let it finish first"
+    lines = page.locator(".run-refusals > div")
+    expect(lines).to_have_text([f"Review run: {review}", f"Merge, Delete: {live}"])
+    expect(lines.last).to_be_in_viewport(ratio=1)
+    if width == 390:
+        page.locator(".run-more").click()
+    bar = page.locator(".actions")
+    for label, reason in (("Review run", review), ("Merge…", live), ("Delete…", live)):
+        button = bar.get_by_role("button", name=label, exact=True)
+        expect(button).to_be_disabled()
+        expect(button).to_have_attribute("title", reason)
+        expect(button).to_have_accessible_description(re.compile(re.escape(reason)))
+        assert button.get_attribute("aria-describedby")
+    page.keyboard.press("Escape")
+    event_log.EventSink(session / "logs.jsonl").emit(
+        journal.SessionStop(execution_id="first", reason="finish_session", turns=1)
+    )
+    expect(lines).to_have_text(["Merge: this session recorded no commits to merge"])
+    expect(bar.locator("button[aria-describedby]")).to_have_text(["Merge…"])
+    assert not errors
+
+
+def test_merge_shows_the_selected_refusal_and_drops_hidden_actions(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path
+) -> None:
+    """Merge's title gives precedence to chain and review errors over missing commits."""
+    from playwright.sync_api import expect
+
+    page, errors = open_page(port)
+    page.set_viewport_size({"width": 390, "height": 844})
+    for name in ("merged", "review", "model", "reviewer"):
+        rows: list[dict[str, Any]] = []
+        if name in {"review", "model"}:
+            rows.append({"type": "review.panel", "panel_id": "broken", "target": {}})
+        session = session_logs.write_run(tmp_path, name, [*rows, {"type": "session.stop"}])
+        manifest: dict[str, Any] = {
+            "version": 0,
+            "session_id": name,
+            "mode": "reviewer" if name == "reviewer" else "run",
+            "git_control": "model" if name in {"model", "reviewer"} else "agent6",
+        }
+        if name == "merged":
+            manifest["merged"] = {"into": "checkout", "sha": "abc123", "tip": "t"}
+        (session / "manifest.json").write_text(json.dumps(manifest))
+        page.goto(f"http://127.0.0.1:{port}/#/session/{name}")
+        expect(page.locator(".card-head .kv")).to_contain_text(name)
+        lines = page.locator(".run-refusals > div")
+        merge = page.locator(".actions button", has_text="Merge…")
+        if name == "reviewer":
+            expect(merge).to_have_attribute("hidden", "")
+            expect(lines).to_have_count(0)
+            continue
+        if name == "merged":
+            reason = "already merged into checkout"
+        elif name == "model":
+            reason = "the model owns git in this run: no agent6 commit chain"
+        else:
+            expect(merge).to_have_attribute("title", re.compile("^Cannot read review evidence: "))
+            reason = merge.get_attribute("title") or ""
+        actions = "Fork, Merge" if name == "model" else "Merge"
+        expect(lines).to_have_text([f"{actions}: {reason}"])
+        expect(lines).to_be_visible()
+        expect(merge).to_have_attribute("title", reason)
+        assert lines.evaluate("e => e.scrollWidth <= e.clientWidth")
+    assert not errors
 
 
 def test_stop_after_turn_writes_no_request_until_confirmed(
