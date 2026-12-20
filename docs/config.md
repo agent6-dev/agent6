@@ -774,6 +774,7 @@ Invalid marks skip the tool; a header mismatch refreshes the listing and retries
 If a tool returns `input_required` with only `requestState`, agent6 echoes the state with a new request id, at most four times within `call_timeout_s`.
 A request for elicitation, sampling or roots fails: agent6 supplies none of these inputs.
 On timeout, agent6 cancels the stdio request (except `initialize`) or closes its HTTP stream.
+If a replacement stdio server times out on the same call, agent6 waits until the next call to start another.
 After a handshake agent6 answers a server's `ping`, refuses the server's other requests (`-32601`, method not found), and drops its notifications, log messages included.
 A server's request gets no answer when its id is neither an integer nor a string of at most 256 characters, or when 64 messages already wait for a stdio server that stopped reading.
 Under `2025-03-26`, a stdio server's batch of requests gets its answers as one array, or none past 64 answers.
@@ -824,7 +825,7 @@ Anything else that reaches an unconfined process is still a way out, so name the
 | `servers.<name>.approve` | `"ask"` | Whether this server's tool calls ask first; `--auto-approve` makes it `allow` for the run; to withhold the tools, set `enabled = false`<ul><li><code>ask</code>: Prompt before each server tool call</li><li><code>allow</code>: Call server tools without prompting</li></ul> |
 | `servers.<name>.protocol_version` | `"auto"` | MCP revision: probe in auto, or require this revision without probing.<ul><li><code>auto</code>: Probe for the newest shared revision</li><li><code>2026-07-28</code>: Use stateless requests</li><li><code>2025-11-25</code>: Require this handshake revision</li><li><code>2025-06-18</code>: Require this handshake revision</li><li><code>2025-03-26</code>: Require this handshake revision</li><li><code>2024-11-05</code>: Require this handshake revision</li></ul> |
 | `servers.<name>.startup_timeout_s` | `10.0` | Seconds to wait for discovery, the handshake or a page of tools; a stdio server gets at most 10 seconds to answer discovery. |
-| `servers.<name>.call_timeout_s` | `60.0` | Seconds one `tools/call` may take before it fails; a spawned server is restarted after a timeout; a call starts at most one replacement; if the server exited or its replacement timed out, the next call restarts it. |
+| `servers.<name>.call_timeout_s` | `60.0` | Seconds before a `tools/call` fails; each call can restart a spawned server once, after a timeout or if it finds the server has exited |
 | `servers.<name>.http_trust_env` | `false` | Let a `url` server's connection and the sign-in metadata on its origin use the environment's `HTTP(S)_PROXY`, `.netrc` and `SSL_CERT_FILE`; `false` keeps a local server's token off any proxy |
 
 ### `[mcp.servers.<name>.sandbox]`

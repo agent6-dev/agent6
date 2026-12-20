@@ -590,6 +590,7 @@ Invalid marks skip the tool; a header mismatch refreshes the listing and retries
 If a tool returns `input_required` with only `requestState`, agent6 echoes the state with a new request id, at most four times within `call_timeout_s`.
 A request for elicitation, sampling or roots fails: agent6 supplies none of these inputs.
 On timeout, agent6 cancels the stdio request (except `initialize`) or closes its HTTP stream.
+If a replacement stdio server times out on the same call, agent6 waits until the next call to start another.
 After a handshake agent6 answers a server's `ping`, refuses the server's other requests (`-32601`, method not found), and drops its notifications, log messages included.
 A server's request gets no answer when its id is neither an integer nor a string of at most 256 characters, or when 64 messages already wait for a stdio server that stopped reading.
 Under `2025-03-26`, a stdio server's batch of requests gets its answers as one array, or none past 64 answers.
