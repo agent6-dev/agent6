@@ -58,6 +58,9 @@ When the manifest cannot be read, **Run > Fork this session** is dimmed too, as 
 - `Ctrl+Z` leaves the view.
   A live run started with `agent6 run --tui` detaches after its current turn (`agent6 attach` reattaches); one opened with `attach --tui` or from the hub keeps running as it was.
 
+- From the message box, Tab opens a waiting question unless it completes text or an approval is open.
+  **Run > Answer a question** also opens queued questions.
+  While watching a machine, use **Machine > Answer a question**.
 - In a question prompt, pick an option or type in its answer field; `Ctrl+S` sends the answers, and Esc keeps them as a [draft](usage.md#drafts).
 
 ![A run transcript](screenshots/out/05-transcript.png)

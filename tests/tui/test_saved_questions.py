@@ -173,6 +173,8 @@ def test_the_question_dialog_keeps_a_draft_until_send(
     async def scenario() -> None:
         app = _App(saved)
         async with app.run_test(size=(140, 40)) as pilot:
+            await waits.wait_for(pilot, lambda: bool(app.state.questions), "waiting question")
+            app.action_answer_question()
             await waits.wait_for(
                 pilot,
                 lambda: (

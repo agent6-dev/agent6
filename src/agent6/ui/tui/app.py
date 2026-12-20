@@ -952,6 +952,24 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         """Return the context-window fill in percent at the last completed model call."""
         return state_view.context_fill(self.state)
 
+    @override
+    def action_focus_next(self) -> None:
+        """Tab from the run composer opens a waiting question after completion gets first try."""
+        if (
+            isinstance(self.screen, conversation.ConversationScreen | dashboard.DashboardScreen)
+            and isinstance(self.focused, composer.SteerInput)
+            and not self.screen.query(composer.ApprovalRow)
+            and self.session_controllable()
+        ):
+            for qp in self.state.questions:
+                if (
+                    qp.blocking
+                    and not qp.answered
+                    and self._prompts.open_set(self.session_dir, qp, live=True)
+                ):
+                    return
+        super().action_focus_next()
+
     def action_answer_question(self) -> None:
         """Open the oldest pending question whose dialog is closed, on this terminal."""
         if not self._prompts.open_pending(self.session_dir, self.state):

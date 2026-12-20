@@ -564,6 +564,7 @@ def test_render_and_modals(tmp_path: pathlib.Path) -> None:
                 )
             )
             app._tick()
+            app.action_answer_question()
             await pilot.pause()
             assert isinstance(app.screen, modals.QuestionModal)
             app.screen.query_one(
@@ -585,6 +586,7 @@ def test_render_and_modals(tmp_path: pathlib.Path) -> None:
                 )
             )
             app._tick()
+            app.action_answer_question()
             await pilot.pause()
             await pilot.press("z", "z")
             await pilot.press("enter")
@@ -592,6 +594,47 @@ def test_render_and_modals(tmp_path: pathlib.Path) -> None:
             assert (tmp_path / "questions" / "q2.answer").read_text(encoding="utf-8") == json.dumps(
                 ["zz"]
             )
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("dashboard", [False, True])
+@pytest.mark.parametrize("draft", ["", "hi"])
+def test_waiting_question_keeps_the_message_box_until_tab(
+    tmp_path: pathlib.Path, dashboard: bool, draft: str
+) -> None:
+    """A waiting question took the next message and Enter as its answer."""
+    (tmp_path / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (tmp_path / "logs.jsonl").write_text("", encoding="utf-8")
+
+    async def scenario() -> None:
+        app = tui_app.Agent6TUI(tmp_path)
+        async with app.run_test(size=(110, 34)) as pilot:
+            if dashboard:
+                await _show_dashboard(pilot)
+            else:
+                await waits.wait_for(pilot, lambda: _screen_is(app, "_conv"), "conversation")
+            app._handle_event(_ev(type="session.start", mode="run", user_task="task"))
+            bar = app.screen.query_one(composer.SteerInput)
+            await _settle_focus(pilot, bar)
+            if draft:
+                await pilot.press(*draft)
+            app._handle_event(
+                _ev(type="question.prompt", id="q1", questions=[{"question": "Which DB?"}])
+            )
+            app._tick()
+            await pilot.pause()
+            await pilot.press("y")
+            await pilot.press("enter")
+            assert not ipc.question_answers_written(tmp_path, "q1")
+            assert (tmp_path / "steer.answer").read_text(encoding="utf-8") == draft + "y"
+            await pilot.press("x", "tab")
+            await waits.mounted(pilot, modals.QuestionModal)
+            await pilot.press("p", "g", "enter")
+            assert ipc.read_question_answers(tmp_path, "q1", timeout_s=1.0) == ("pg",)
+            await _settle_focus(pilot, bar)
+            await pilot.press("y")
+            assert bar.text == "xy"
 
     asyncio.run(scenario())
 
@@ -627,6 +670,8 @@ def test_start_question_before_session_start_is_answerable(tmp_path: pathlib.Pat
     async def scenario() -> None:
         app = tui_app.Agent6TUI(tmp_path)
         async with app.run_test(size=(120, 40)) as pilot:
+            await waits.wait_for(pilot, lambda: bool(app.state.questions), "waiting question")
+            app.action_answer_question()
             await waits.wait_for(
                 pilot,
                 lambda: (
@@ -682,6 +727,8 @@ def test_a_question_answered_from_another_front_end_closes_the_modal(
     async def scenario() -> None:
         app = tui_app.Agent6TUI(tmp_path)
         async with app.run_test(size=(120, 40)) as pilot:
+            await waits.wait_for(pilot, lambda: bool(app.state.questions), "waiting question")
+            app.action_answer_question()
             await waits.wait_for(
                 pilot,
                 lambda: (
@@ -703,7 +750,7 @@ def test_a_question_answered_from_another_front_end_closes_the_modal(
             assert "Which name?" not in app.export_screenshot().replace("&#160;", " ")
             assert not (tmp_path / "questions" / "question-1.answer").exists()
             notes = [n.message for n in app._notifications]
-            assert notes == [ipc.ANSWERED_ELSEWHERE]
+            assert notes[-1] == ipc.ANSWERED_ELSEWHERE
 
     asyncio.run(scenario())
 
@@ -735,7 +782,7 @@ def test_a_submit_on_a_question_answered_elsewhere_writes_nothing(tmp_path: path
         id="question-1", questions=(state_types.Question("Which?"),)
     )
     fold = state.initial_state()
-    dispatcher.dispatch(tmp_path, dataclasses.replace(fold, questions=(question,)))
+    assert dispatcher.open_set(tmp_path, question, live=True)
     closed = dataclasses.replace(question, answered=True)
     dispatcher.dispatch(tmp_path, dataclasses.replace(fold, questions=(closed,)))
 
@@ -766,7 +813,7 @@ def test_a_covered_modal_whose_question_closed_elsewhere_goes_when_uncovered(
                 id="question-1", questions=(state_types.Question("Which?"),)
             )
             fold = state.initial_state()
-            dispatcher.dispatch(tmp_path, dataclasses.replace(fold, questions=(question,)))
+            assert dispatcher.open_set(tmp_path, question, live=True)
             await pilot.pause()
             assert isinstance(app.screen, modals.QuestionModal)
             app.push_screen(textual_screen.Screen())

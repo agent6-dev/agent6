@@ -1080,6 +1080,13 @@ def test_watch_screen_reopens_a_question_esc_kept_as_a_draft(tmp_path: pathlib.P
     async def scenario() -> None:
         app = _Host()
         async with app.run_test(size=(120, 40)) as pilot:
+            await waits.mounted(pilot, machmod.MachineWatchScreen)
+            watch = app.screen
+            assert isinstance(watch, machmod.MachineWatchScreen)
+            await waits.wait_for(
+                pilot, lambda: bool(watch._execution_fold.state.questions), "waiting question"
+            )
+            watch.action_answer_question()
             await waits.mounted(pilot, modals.QuestionModal)
             field(app).value = "postgres"
             await pilot.press("escape")

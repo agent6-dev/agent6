@@ -96,7 +96,7 @@ class MachineWatchScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
 
     Polls every 0.5s. While open it is an answer front-end for the instance: the
     current agent state's approvals dock as the run views' answer row and its
-    questions pop as modals; the machine's notifies and its end notify too.
+    questions open from the Machine menu.
     """
 
     HELP_TITLE: ClassVar = "agent6 machine — keys & actions"
@@ -480,7 +480,7 @@ class MachineWatchScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
             notify.desktop_notify(f"agent6: {ms.machine} {ended.status}", ended.reason)
 
     def _dispatch_prompts(self, *, live: bool) -> None:
-        """Dock the agent state's open approval and pop a modal per pending question.
+        """Dock the agent state's open approval and announce pending questions.
 
         Only while the machine runs: a parked or ended instance's fold still carries an
         unanswered prompt, but nothing would poll the answer.

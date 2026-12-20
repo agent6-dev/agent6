@@ -2,11 +2,8 @@
 # Copyright 2026 Eric Lesiuta
 """Prompt dispatch for a TUI view over a session's fold.
 
-One modal per unanswered question the run waits on (approvals dock as a row
-instead), its answer written to the session's file bridge, and the claim every
-surface takes a prompt through. A queued question is announced once and opened
-on request, so no modal stacks over a run that went on; so is a waiting one whose
-modal Esc closed. A modal opens with the set's draft and saves it as the operator
+Announce each question once and open it on request. Approvals dock as a row.
+A question modal opens with the set's draft and saves it as the operator
 types. A question another front-end answered closes its modal, which writes nothing.
 Shared by the run views, the machine watch view and the Questions screen.
 """
@@ -34,7 +31,7 @@ MACHINE_ANSWER_LOST = (
 
 
 class PromptDispatcher:
-    """Pop each pending prompt once, keyed by session dir and prompt id.
+    """Announce each pending prompt once, keyed by session dir and prompt id.
 
     A session boundary restarts the id counters (`reset`); a machine's next agent
     state has its own dir. An answer submitted once `answerable` turns false (the
@@ -66,7 +63,7 @@ class PromptDispatcher:
         self._seen.clear()
 
     def dispatch(self, session_dir: pathlib.Path, state: state_types.SessionState) -> None:
-        """Push a modal for each waiting, unclaimed question; announce a queued one once.
+        """Announce waiting and queued questions without taking focus.
 
         A question answered elsewhere closes its modal. A question a dead run left
         waiting is a queued one: its answer waits for the resume.
@@ -82,24 +79,19 @@ class PromptDispatcher:
                 closed = self._open.pop(key, None)
                 if closed is not None:
                     closed.close_answered_elsewhere(on_top=self._app.screen is closed)
-            elif not qp.blocking or not self._answerable():
-                if self.claim(session_dir, qp.id):
-                    first = (
-                        terminal.escape_unprintable(qp.questions[0].question)
-                        if qp.questions
-                        else ""
-                    )
-                    drafted = (
-                        f"; {ipc.DRAFT_SAVED}"
-                        if ipc.read_question_draft(session_dir, qp.id, len(qp.questions))
-                        else ""
-                    )
-                    self._app.notify(
-                        f"{qp.id} {qp.kind()}{drafted}: {first}\n{self._reopen}",
-                        timeout=8.0,
-                    )
             elif self.claim(session_dir, qp.id):
-                self._push(session_dir, qp, queued=False, live=True)
+                first = (
+                    terminal.escape_unprintable(qp.questions[0].question) if qp.questions else ""
+                )
+                drafted = (
+                    f"; {ipc.DRAFT_SAVED}"
+                    if ipc.read_question_draft(session_dir, qp.id, len(qp.questions))
+                    else ""
+                )
+                self._app.notify(
+                    f"{qp.id} {qp.kind()}{drafted}: {first}\n{self._reopen}",
+                    timeout=8.0,
+                )
 
     def open_pending(self, session_dir: pathlib.Path, state: state_types.SessionState) -> bool:
         """Push the modal for the oldest pending question not already open.
@@ -133,7 +125,6 @@ class PromptDispatcher:
             return False
         if ipc.question_answers_written(session_dir, qp.id):
             return False  # answered here already; the run reads the file at its next turn
-        # A waiting question opened here is claimed, so the dispatch never stacks a second.
         self.claim(session_dir, qp.id)
         self._push(session_dir, qp, queued=not (qp.blocking and live), live=live)
         return True
