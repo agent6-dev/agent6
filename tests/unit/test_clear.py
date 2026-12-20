@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import pathlib
 from typing import Any
@@ -11,7 +12,7 @@ import httpx2
 import pytest
 
 from agent6 import budget, directive, kinds, paths
-from agent6.app import conversation_state, role_providers
+from agent6.app import conversation_state, execution_harness, role_providers
 from agent6.config import model as config_model
 from agent6.context import memory
 from agent6.graph import curator, models
@@ -150,6 +151,9 @@ def _drive(
             return test_harness._tool_resp("read_file", {"path": "new.py"}, tool_id="toolu_new")
         return test_harness._resp("Done")
 
+    sink = event_log.EventSink(log)
+    if log_lines is not None:
+        sink.subscribe(functools.partial(execution_harness.headless_marker, log=log_lines.append))
     wf = test_harness._wf(
         root=pathlib.Path.cwd() if head else None,
         fallback_parent=head or None,
@@ -159,7 +163,7 @@ def _drive(
         logger=log_lines.append if log_lines is not None else test_harness._silent,
         provider=mock.Mock(call=worker),
         dispatcher=dispatcher,
-        events=event_log.EventSink(log),
+        events=sink,
         budget=ledger,
         resume_state_path=snap,
         state_dir=directory,
@@ -190,6 +194,15 @@ def _drive(
     assert not ipc.clear_requested(directory)
     assert ipc.read_compact_request(directory) is None
     return calls
+
+
+def test_headless_clear_reports_both_outcomes(tmp_path: pathlib.Path) -> None:
+    lines: list[str] = []
+    _drive(tmp_path, compact=True, log_lines=lines)
+    assert [line for line in lines if "compaction refused" in line] == [
+        "[agent6] compaction refused: /clear superseded /compact"
+    ]
+    assert sum("context cleared by the operator:" in line for line in lines) == 1
 
 
 def _events(directory: pathlib.Path) -> list[dict[str, Any]]:
