@@ -794,8 +794,7 @@ class Harness:
         if not endpoint and not cleared and action in (None, "resend", "drop"):
             restarted = self.compactor.compact(context)
         if restarted and self.contract is None:
-            state.focus.surfaced_task_id = None
-            self._maybe_surface_current_task(conversation, state)
+            self._maybe_surface_current_task(conversation, state, replay=True)
         if local_cold and self.contract is None:
             # The operator can edit plan.md while the helper is running, including on a resend.
             plan = self._maybe_inject_plan(
@@ -943,7 +942,11 @@ class Harness:
             self.tell(conversation, advisor(state, ctx))
 
     def _maybe_surface_current_task(
-        self, conversation: loop_conversation.Conversation, state: loop_state.LoopState
+        self,
+        conversation: loop_conversation.Conversation,
+        state: loop_state.LoopState,
+        *,
+        replay: bool = False,
     ) -> None:
         """Keep the worker on one task: advance the cursor and post the focus banner.
 
@@ -954,6 +957,7 @@ class Harness:
         Args:
             conversation: The conversation the banner enters.
             state: The execution's state; remembers the surfaced task.
+            replay: Restore a missing banner after a restart within the same turn.
         """
         if self.mode != "run" or self.curator is None:
             return
@@ -965,10 +969,18 @@ class Harness:
             return  # nothing decomposed yet, or the frontier is empty
         if cursor != current_id:
             self._move_cursor(current_id)
-        self.tell(conversation, guards.stuck_on_task(state, current_id, nodes[current_id], nodes))
-        if current_id == state.focus.surfaced_task_id:
-            return  # already surfaced; the banner survives tier-1 elision
         node = nodes[current_id]
+        if not replay:
+            self.tell(conversation, guards.stuck_on_task(state, current_id, node, nodes))
+            if current_id == state.focus.surfaced_task_id:
+                return
+        banner = dag_focus.current_task_banner(
+            current_id, node, decompose=self.config.harness.prompt.decompose == "on"
+        )
+        if replay and current_id == state.focus.surfaced_task_id:
+            if conversation.latest_notice(banner) is None:
+                conversation.notice(banner)
+            return
         if node.status == "pending":
             # Best-effort: the graph shows the task as worked.
             try:
@@ -977,9 +989,6 @@ class Harness:
                 )
             except (graph_curator.CuratorError, OSError, pydantic.ValidationError) as exc:
                 self.log(f"LOOP: mark in_progress skipped: {exc}")
-        banner = dag_focus.current_task_banner(
-            current_id, node, decompose=self.config.harness.prompt.decompose == "on"
-        )
         conversation.notice(banner)
         state.focus.surfaced_task_id = current_id
         self.log(f"LOOP: surfaced current task {current_id}")

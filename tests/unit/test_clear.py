@@ -118,6 +118,10 @@ def _drive(
 
     def dispatch(*args: Any, **kwargs: Any) -> results.RawResult:
         if during_tools:
+            if graph is not None:
+                current = graph.cursor()
+                assert current is not None
+                graph.update_status(models.UpdateStatusIntent(id=current, new_status="passed"))
             assert ipc.request_clear(directory)
         return results.RawResult({"content": "Unread evidence"})
 
@@ -161,6 +165,8 @@ def _drive(
             state = wf.tool_turn[1]
             assert state.spiral.call_streak == 1 and state.gates.review_rejections == 1
             assert state.memory.written
+            if graph is not None and not during_tools:
+                assert state.focus.turns_on_task == 1
             children.close.assert_not_called()
         if provider:
             return provider.call(**kwargs)
@@ -376,7 +382,8 @@ def test_clear_during_tools_removes_the_endpoint_instruction(tmp_path: pathlib.P
     assert "Continue from the endpoint summary above." not in text
 
 
-def test_clear_restates_focus_and_queue(tmp_path: pathlib.Path) -> None:
+@pytest.mark.parametrize("advance", [False, True])
+def test_clear_restates_focus_and_queue(tmp_path: pathlib.Path, advance: bool) -> None:
     session = layout.SessionLayout(state_dir=tmp_path, session_id="source-AAAA11")
     session.ensure()
     graph = curator.GraphCurator(session)
@@ -388,11 +395,13 @@ def test_clear_restates_focus_and_queue(tmp_path: pathlib.Path) -> None:
             )
         )
         parent = parent or node.id
-    before, after = _drive(session.session_dir, graph=graph)
-    for call in (before, after):
+    before, after = _drive(session.session_dir, graph=graph, during_tools=advance)
+    for call, changed in ((before, False), (after, advance)):
         text = str(call["messages"])
-        assert text.count("[harness focus]") == 1 and "First task" in text
-        assert "queued tasks=1" in text
+        assert text.count("[harness focus]") == 1
+        assert ("Queued task" if changed else "First task") in text
+        if not changed:
+            assert "queued tasks=1" in text
     assert len(graph.nodes()) == 3
 
 
