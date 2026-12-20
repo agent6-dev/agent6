@@ -41,8 +41,12 @@ Type@28ms `agent6 run --metric "maximize target 3 -- python3 score.py" "Find and
 Enter
 # The replayed run streams at model pace (~24s to the summary), then waits at
 # the follow-up prompt ("next (/exit to finish):"); typing earlier would steer
-# the run instead of the shell.
+# the run instead of the shell. Each late output is waited for hidden, so the
+# recording keeps the times hero.sh cuts at.
 Sleep 26s
+Hide
+Wait+Screen@90s /next \(.exit to finish\)/
+Show
 
 Type@40ms "/exit"
 Enter
@@ -51,7 +55,14 @@ Sleep 1.2s
 Type@40ms "agent6 sessions diff"
 Enter
 Sleep 4.5s
+Hide
+Wait+Screen@60s /return s\[mid\]/
+Show
 
 Type@40ms "agent6 sessions show"
 Enter
 Sleep 4.5s
+Hide
+Wait+Screen@60s /settings:/
+Show
+Sleep 1s
