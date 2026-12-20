@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use nix::mount::{mount, MsFlags};
 
-use super::mounts::{carried_mount_flags, remount_submounts, submounts};
+use super::mounts::{remount_bind, remount_submounts, submounts};
 use crate::system::plan::{under_system_bind, RO_FLOOR, RW_FLOOR};
 use crate::Policy;
 
@@ -139,14 +139,7 @@ fn bind_grant(
     )
     .map_err(|e| named(&format_args!("bind: {e}")))?;
     let floor = if read_only { RO_FLOOR } else { RW_FLOOR };
-    mount(
-        Some(""),
-        &dst,
-        Some(""),
-        MsFlags::MS_BIND | MsFlags::MS_REMOUNT | floor | carried_mount_flags(&dst),
-        Some(""),
-    )
-    .map_err(|e| named(&format_args!("remount: {e}")))?;
+    remount_bind(Some(""), &dst, floor).map_err(|e| named(&format_args!("remount: {e}")))?;
     let target = dst.canonicalize().map_err(|e| named(&e))?;
     remount_submounts(&target, floor, submounts(sources, &source, &target)).map_err(|e| named(&e))
 }
@@ -204,18 +197,8 @@ pub fn mask_hidden_paths(
                 Some(""),
             )
             .map_err(|e| io::Error::other(format!("mask {}: {e}", dst.display())))?;
-            mount(
-                Some(""),
-                &dst,
-                Some(""),
-                MsFlags::MS_BIND
-                    | MsFlags::MS_REMOUNT
-                    | RO_FLOOR
-                    | MsFlags::MS_NOEXEC
-                    | carried_mount_flags(&dst),
-                Some(""),
-            )
-            .map_err(|e| io::Error::other(format!("mask remount-ro {}: {e}", dst.display())))?;
+            remount_bind(Some(""), &dst, RO_FLOOR | MsFlags::MS_NOEXEC)
+                .map_err(|e| io::Error::other(format!("mask remount-ro {}: {e}", dst.display())))?;
         }
     }
     if empty_made {

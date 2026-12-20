@@ -14,7 +14,7 @@ use nix::unistd::{chdir, pivot_root};
 use super::plan::{self, AfterPivot, MountSpec, RootStep, TreeFailure, RO_FLOOR};
 use crate::{io_err, Policy};
 use grants::{bind_grants, mask_hidden_paths};
-use mounts::{carried_mount_flags, floor_submounts, read_mounts};
+use mounts::{floor_submounts, read_mounts, remount_bind};
 
 mod grants;
 mod mounts;
@@ -62,15 +62,9 @@ fn bind_tree(
         return Ok(());
     }
     bound?;
-    let secured = mount(
-        remount_source,
-        dst,
-        Some(""),
-        MsFlags::MS_BIND | MsFlags::MS_REMOUNT | floor | carried_mount_flags(dst),
-        Some(""),
-    )
-    .map_err(io_err)
-    .and_then(|()| floor_submounts(dst, floor));
+    let secured = remount_bind(remount_source, dst, floor)
+        .map_err(io_err)
+        .and_then(|()| floor_submounts(dst, floor));
     // An unsecured submount could let the child overwrite a tool the host
     // will run. A tool can be missing but must never be writable.
     if failure == TreeFailure::SkipOrDetach && secured.is_err() {
@@ -164,23 +158,9 @@ fn protect_paths(policy: &Policy, cwd_in: &Path) -> io::Result<()> {
                 target.display()
             ))
         })?;
-        mount(
-            Some(""),
-            &target,
-            Some(""),
-            // MS_NOSUID | MS_NODEV are an unconditional floor (secure-by-default
-            // even if the statvfs in carried_mount_flags fails). carried_mount_flags
-            // adds the source's OTHER locked flags (noexec, the atime family): in
-            // a user namespace the copied source mount's flags are locked, and a
-            // remount that tries to CLEAR one is refused EPERM. A workspace on
-            // a noexec filesystem (a common CIS hardening for /home) failed every
-            // jailed command under the default `full` + protect_git config. Its
-            // two sibling remounts (tool_paths, extra_ro_paths) already carry it;
-            // this one was missed.
-            MsFlags::MS_BIND | MsFlags::MS_REMOUNT | RO_FLOOR | carried_mount_flags(&target),
-            Some(""),
-        )
-        .map_err(|e| io::Error::other(format!("protect remount-ro {}: {e}", target.display())))?;
+        remount_bind(Some(""), &target, RO_FLOOR).map_err(|e| {
+            io::Error::other(format!("protect remount-ro {}: {e}", target.display()))
+        })?;
         // The recursive bind carries a mount nested below this protect path with
         // its own flags, and a remount does not recurse: floor each one.
         floor_submounts(&target, RO_FLOOR)?;

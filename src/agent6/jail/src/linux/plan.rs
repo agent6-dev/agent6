@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use landlock::{Access, AccessFs, BitFlags, Scope, ABI};
 use nix::mount::MsFlags;
 use nix::sched::CloneFlags;
+use nix::sys::statvfs::FsFlags;
 
 use crate::Policy;
 
@@ -68,6 +69,30 @@ pub fn id_map(id: u32) -> String {
 
 pub const RW_FLOOR: MsFlags = MsFlags::MS_NOSUID.union(MsFlags::MS_NODEV);
 pub const RO_FLOOR: MsFlags = RW_FLOOR.union(MsFlags::MS_RDONLY);
+
+/// Clearing a locked flag in a user namespace fails with EPERM. The floor
+/// applies even when statvfs could not report the bind's inherited flags.
+pub fn remount_flags(floor: MsFlags, observed: Option<FsFlags>) -> MsFlags {
+    let mut flags = MsFlags::MS_BIND | MsFlags::MS_REMOUNT | floor;
+    let Some(source) = observed else {
+        return flags;
+    };
+    // Linux ABI bit: nix does not define ST_RELATIME on musl.
+    const RELATIME: FsFlags = FsFlags::from_bits_retain(0x1000);
+    for (inherited, carry) in [
+        (FsFlags::ST_NOSUID, MsFlags::MS_NOSUID),
+        (FsFlags::ST_NODEV, MsFlags::MS_NODEV),
+        (FsFlags::ST_NOEXEC, MsFlags::MS_NOEXEC),
+        (FsFlags::ST_NOATIME, MsFlags::MS_NOATIME),
+        (FsFlags::ST_NODIRATIME, MsFlags::MS_NODIRATIME),
+        (RELATIME, MsFlags::MS_RELATIME),
+    ] {
+        if source.contains(inherited) {
+            flags |= carry;
+        }
+    }
+    flags
+}
 
 const SYSTEM_BINDS: [&str; 6] = [
     "/usr",

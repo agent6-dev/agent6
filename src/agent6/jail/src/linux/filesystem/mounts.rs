@@ -7,40 +7,21 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use nix::mount::{mount, MsFlags};
-use nix::sys::statvfs::{statvfs, FsFlags};
+use nix::sys::statvfs::statvfs;
 
-/// Mount flags a bind remount must repeat: the kernel refuses (EPERM) a
-/// remount that would CLEAR nosuid/nodev/noexec/atime flags the bind
-/// inherited from its source filesystem (e.g. a host /tmp mounted
-/// nosuid,nodev), so read them off the mounted dst and carry them over.
-pub fn carried_mount_flags(dst: &Path) -> MsFlags {
-    let mut flags = MsFlags::empty();
-    if let Ok(st) = statvfs(dst) {
-        let f = st.flags();
-        if f.contains(FsFlags::ST_NOSUID) {
-            flags |= MsFlags::MS_NOSUID;
-        }
-        if f.contains(FsFlags::ST_NODEV) {
-            flags |= MsFlags::MS_NODEV;
-        }
-        if f.contains(FsFlags::ST_NOEXEC) {
-            flags |= MsFlags::MS_NOEXEC;
-        }
-        if f.contains(FsFlags::ST_NOATIME) {
-            flags |= MsFlags::MS_NOATIME;
-        }
-        if f.contains(FsFlags::ST_NODIRATIME) {
-            flags |= MsFlags::MS_NODIRATIME;
-        }
-        // ST_RELATIME by raw bit (0x1000, kernel ABI): the kernel sets it in
-        // f_flag on every libc, but neither nix's FsFlags nor the libc crate
-        // defines the constant on musl, and the release wheel builds musl.
-        const ST_RELATIME_BIT: libc::c_ulong = 0x1000;
-        if f.bits() & ST_RELATIME_BIT != 0 {
-            flags |= MsFlags::MS_RELATIME;
-        }
-    }
-    flags
+use crate::system::plan;
+
+/// Read the mounted destination just before its remount. Each nested mount
+/// inherits its own flags, not its parent's.
+pub fn remount_bind(source: Option<&str>, dst: &Path, floor: MsFlags) -> nix::Result<()> {
+    let observed = statvfs(dst).ok().map(|stat| stat.flags());
+    mount(
+        source,
+        dst,
+        Some(""),
+        plan::remount_flags(floor, observed),
+        Some(""),
+    )
 }
 
 /// One mountinfo path field, with the kernel's octal escapes (\040 space, \011
@@ -121,14 +102,7 @@ pub fn floor_submounts(dst: &Path, flags: MsFlags) -> io::Result<()> {
 /// loop must work exactly on the kernels the syscall is absent from.
 pub fn remount_submounts(dst: &Path, flags: MsFlags, paths: Vec<PathBuf>) -> io::Result<()> {
     for mp in paths {
-        mount(
-            Some(""),
-            &mp,
-            Some(""),
-            MsFlags::MS_BIND | MsFlags::MS_REMOUNT | flags | carried_mount_flags(&mp),
-            Some(""),
-        )
-        .map_err(|e| {
+        remount_bind(Some(""), &mp, flags).map_err(|e| {
             io::Error::other(format!(
                 "remount of submount {}: {e}",
                 mp.strip_prefix(dst).unwrap_or(&mp).display()

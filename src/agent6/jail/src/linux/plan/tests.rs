@@ -186,6 +186,40 @@ fn only_a_successful_pivot_moves_the_stage_and_proc_precedes_detach() {
 }
 
 #[test]
+fn bind_remounts_carry_only_the_six_locked_flags() {
+    let base = MsFlags::MS_BIND | MsFlags::MS_REMOUNT;
+    // Isolate each input from the floor, which already includes nosuid and nodev.
+    for (source, carry) in [
+        (FsFlags::ST_NOSUID, MsFlags::MS_NOSUID),
+        (FsFlags::ST_NODEV, MsFlags::MS_NODEV),
+        (FsFlags::ST_NOEXEC, MsFlags::MS_NOEXEC),
+        (FsFlags::ST_NOATIME, MsFlags::MS_NOATIME),
+        (FsFlags::ST_NODIRATIME, MsFlags::MS_NODIRATIME),
+        (FsFlags::from_bits_retain(0x1000), MsFlags::MS_RELATIME),
+        (
+            FsFlags::ST_RDONLY | FsFlags::ST_SYNCHRONOUS,
+            MsFlags::empty(),
+        ),
+    ] {
+        assert_eq!(remount_flags(MsFlags::empty(), Some(source)), base | carry);
+    }
+}
+
+#[test]
+fn statvfs_failure_cannot_clear_the_bind_floor() {
+    let source = FsFlags::ST_NOEXEC | FsFlags::ST_NOATIME | FsFlags::ST_NODIRATIME;
+    for floor in [RW_FLOOR, RO_FLOOR, RO_FLOOR | MsFlags::MS_NOEXEC] {
+        let minimum = MsFlags::MS_BIND | MsFlags::MS_REMOUNT | floor;
+        assert_eq!(remount_flags(floor, None), minimum);
+        assert_eq!(remount_flags(floor, Some(FsFlags::empty())), minimum);
+        assert_eq!(
+            remount_flags(floor, Some(source)),
+            minimum | MsFlags::MS_NOEXEC | MsFlags::MS_NOATIME | MsFlags::MS_NODIRATIME
+        );
+    }
+}
+
+#[test]
 fn landlock_sets_handle_everything_and_the_writable_set_cannot_make_devices() {
     let sets = landlock_sets();
     assert_eq!(sets.handled, AccessFs::from_all(ABI::V3));
