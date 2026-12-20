@@ -19,6 +19,8 @@ from agent6.vcs.git import policy as git_policy
 
 # Local ops finish in well under a second; this fires only on a stuck filesystem or a held lock.
 GIT_TIMEOUT_S = 120.0
+# A clone by transfer, or a fetch that names its sender's policy: a large repository takes longer.
+GIT_TRANSFER_TIMEOUT_S = 1800.0
 # How long a timed-out git gets to unlink its lockfiles on SIGTERM before SIGKILL.
 GIT_TERM_GRACE_S = 5.0
 
@@ -73,6 +75,7 @@ def spawn(
     repo: pathlib.Path | None = None,
     *,
     own_group: bool = False,
+    timeout: float | None = None,
 ) -> tuple[tuple[str, ...], int, bytes, bytes]:
     """Run one hardened git command.
 
@@ -83,14 +86,16 @@ def spawn(
         stdin_text: Text fed to git's stdin.
         repo: The repository to harden when git runs elsewhere.
         own_group: Signal git and its helpers together on timeout.
+        timeout: Seconds before git is stopped; None means `GIT_TIMEOUT_S`.
 
     Returns:
         The full argv, exit code, stdout and stderr.
 
     Raises:
-        GitTimeoutError: The command got no answer within `GIT_TIMEOUT_S`.
+        GitTimeoutError: The command got no answer within its timeout.
         GitError: The repository could not be hardened.
     """
+    limit = GIT_TIMEOUT_S if timeout is None else timeout
     full_argv, extra = invocation(cwd, args, env_extra, repo)
     index_lock = (repo or cwd) / ".git" / "index.lock"
     lock_preexisted = index_lock.exists()
@@ -98,7 +103,7 @@ def spawn(
     try:
         # fsencode: a name decoded with surrogateescape goes back to git byte for byte.
         stdin_bytes = os.fsencode(stdin_text) if stdin_text is not None else None
-        out, err = proc.communicate(input=stdin_bytes, timeout=GIT_TIMEOUT_S)
+        out, err = proc.communicate(input=stdin_bytes, timeout=limit)
     except errors.GitError:
         raise  # the jail failed or its deadline fired: no git of this call runs
     except BaseException as exc:
@@ -112,10 +117,7 @@ def spawn(
                     repo or cwd, 'rm -f -- "$1"', str(index_lock), timeout=GIT_TERM_GRACE_S
                 )
         if isinstance(exc, subprocess.TimeoutExpired):
-            reason = (
-                f"timed out after {GIT_TIMEOUT_S:.0f}s"
-                " (a stuck filesystem or a held .git/index.lock?)"
-            )
+            reason = f"timed out after {limit:.0f}s (a stuck filesystem or a held .git/index.lock?)"
             raise errors.GitTimeoutError(f"git {' '.join(args)} {reason}", reason=reason) from exc
         raise
     return full_argv, proc.wait(), out, err
@@ -355,6 +357,7 @@ def run(
     stdin_text: str | None = None,
     repo: pathlib.Path | None = None,
     own_group: bool = False,
+    timeout: float | None = None,
 ) -> kinds.CommandResult:
     """Run one hardened git command in the repository.
 
@@ -366,6 +369,7 @@ def run(
         stdin_text: Text fed to git's stdin.
         repo: The repository, when git runs elsewhere; None means `cwd`.
         own_group: Signal git and its helpers together on timeout.
+        timeout: Seconds before git is stopped; None means `GIT_TIMEOUT_S`.
 
     Returns:
         The command's result, its output decoded lossily.
@@ -375,7 +379,7 @@ def run(
             the repository's config or name its checkout.
     """
     full_argv, returncode, out, err = spawn(
-        cwd, args, env_extra, stdin_text, repo=repo, own_group=own_group
+        cwd, args, env_extra, stdin_text, repo=repo, own_group=own_group, timeout=timeout
     )
     result = kinds.CommandResult(
         argv=full_argv,

@@ -1008,7 +1008,7 @@ Agent6 does not screen its argv.
       The clone's `git upload-pack` runs through `spawn_in_jail` under the policy a command in that clone gets; under `full` its network is its own and empty
     - an import that resolves a weaker `sandbox.isolation` than the clone's commands last ran under refuses and names both levels: a later `sessions prune` under another config, or with `AGENT6_DISABLE_SANDBOX=1`, would read the clone with more reach than they had.
       The clone's session manifest and its `.git` access record (below) each name a level, and the stronger is the floor; a `container` level and a session that records no level set no floor, and a record that names no level counts as `full`
-    - a sender that gives no answer in 120 s ends with its fetch, and the import fails
+    - a fetch of an import that runs past 1,800 s (the transfer limit) is stopped, and the import fails; the sender ends with its fetch
     - under `none` `sandbox.isolation` nothing confines it; under `container` it runs in the host's jail, at the level `auto` resolves to
     - `agent6-gitoxide` reads the clone on the host, so agent6 refuses a fetch through that helper when the sender needs a jail.
       With `git.backend = "gitoxide"`, the parent [checks the sender's isolation before dispatching work](usage.md#the-parallel-tool), including a continuation.
@@ -1055,6 +1055,7 @@ Any other clone copies the object files where a jailed command or a container's 
 - A clone of a recorded repository runs the repository's `git upload-pack` in the repository's git jail, and `git clone --no-local` on the host receives what it sends.
     - the clone holds only what that jail can read: an alternate, a `gitdir:` file, a `commondir` or a symlinked ref that names another repository brings none of that repository's objects
     - two fetches with the same jailed sender then bring the commits the repository's `refs/agent6/` refs hold, and the commit the clone's session starts at, when no ref brought it; the clone gains none of those refs
+    - the clone, or one of its fetches, that runs past 1,800 s (the transfer limit) is stopped, and the clone fails
     - measured once at `partial`, on a 101 MB `.git` on a shared 4-core machine: the clone took 17.7 s by transfer against 5.4 s for a local clone with copies, and its `.git` holds 37 MB against 101 MB
 - `sandbox.isolation = "auto"` takes the row of the level it resolves to.
 - `sandbox.protect_git = "on"` has one row: it refuses to run outside `full` `sandbox.isolation` and beside `git.control = "model"`.

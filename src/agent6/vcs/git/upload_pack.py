@@ -20,6 +20,7 @@ import pydantic
 
 from agent6 import kinds
 from agent6.sandbox import jail
+from agent6.vcs.git import command as git_command
 
 _RECORD = pydantic.TypeAdapter(kinds.JailPolicy)
 
@@ -42,6 +43,8 @@ def command(sender: kinds.JailPolicy, repository: pathlib.Path, record: pathlib.
         argv=("git", "upload-pack", str(repository.resolve())),
         # upload-pack reaches no network, and only the run itself joins its session network.
         network="none" if sender.isolation == "full" else sender.network,
+        # The receiver stops at the transfer limit; this deadline, a minute later, is a backstop.
+        timeout_s=git_command.GIT_TRANSFER_TIMEOUT_S + 60.0,
     )
     record.write_bytes(_RECORD.dump_json(served))
     argv = [sys.executable, "-P", "-E", "-m", "agent6.vcs.git.upload_pack", str(record)]

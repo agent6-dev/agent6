@@ -285,7 +285,8 @@ def scratch_fetch(
         The full name and sha of each ref the fetch wrote in the scratch repository.
 
     Raises:
-        GitError: A failed or unanswered fetch, or a state base or `.git` this process
+        GitError: A failed fetch, one that ran past its limit (`GIT_TRANSFER_TIMEOUT_S`
+            with a sender, else `GIT_TIMEOUT_S`), or a state base or `.git` this process
             cannot write. The reason carries no http(s) credentials.
     """
     objects, common, hashes = git_command.run(
@@ -325,6 +326,7 @@ def scratch_fetch(
                 + upload_pack.command(sender, pathlib.Path(url), scratch / "sender.json"),
             )
         )
+        limit = git_command.GIT_TIMEOUT_S if sender is None else git_command.GIT_TRANSFER_TIMEOUT_S
         try:
             # unpackLimit 1 keeps every fetch as one pack, the unit copied in below; git checks
             # the pack's objects first, and refuses a tree holding a `..` or `.git` entry.
@@ -347,11 +349,15 @@ def scratch_fetch(
                 own_group=sender is None and protocols == "file",
                 check=False,
                 env_extra=env,
+                timeout=limit,
             )
         except errors.GitTimeoutError as exc:
-            raise errors.GitError(
-                f"fetch from {source} got no answer within {git_command.GIT_TIMEOUT_S:.0f}s"
-            ) from exc
+            said = (
+                f"got no answer within {limit:.0f}s"
+                if sender is None
+                else f"took longer than the transfer limit of {limit:.0f}s and was stopped"
+            )
+            raise errors.GitError(f"fetch from {source} {said}") from exc
         if not fetched.ok:
             said = redact(fetched.stderr.strip()) or f"git fetch exited {fetched.returncode}"
             raise errors.GitError(f"fetch from {source} failed: {_with_terminal_note(said)}")

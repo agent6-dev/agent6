@@ -34,17 +34,17 @@ from tests import jail_cases
 _SESSION = "kid1"
 _BRANCH = "agent6/kid1"
 
-# One fetch from a clone under its `full` jail, with git's timeout cut to 3 s.
+# One fetch from a clone under its jail at the level named, the transfer limit cut to 3 s.
 _FETCH = """
 import pathlib, sys
 from agent6 import errors
 from agent6.config import model as config_model
 from agent6.tools import policy
 from agent6.vcs.git import command, ops
-command.GIT_TIMEOUT_S, command.GIT_TERM_GRACE_S = 3.0, 1.0
-origin, child = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-full = config_model.Config.model_validate({"sandbox": {"isolation": "full"}})
-sender = policy.workspace_jail(child, full, ran_under="full")
+command.GIT_TRANSFER_TIMEOUT_S, command.GIT_TERM_GRACE_S = 3.0, 1.0
+origin, child, level = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[4]
+confined = config_model.Config.model_validate({"sandbox": {"isolation": level}})
+sender = policy.workspace_jail(child, confined, ran_under=level)
 try:
     ops.fetch_branch(origin, child, sys.argv[3], sender=sender)
 except errors.GitError as exc:
@@ -232,8 +232,10 @@ def test_a_clean_clone_still_imports_under_its_jail(
     assert _git(origin, "show", f"{tip}:child.txt") == "child work"
 
 
-@pytest.mark.needs_namespaces
-def test_a_sender_that_never_answers_ends_with_its_fetch(tmp_path: pathlib.Path) -> None:
+@pytest.mark.parametrize("isolation", jail_cases.CONFINED)
+def test_a_sender_that_never_answers_ends_with_its_fetch(
+    tmp_path: pathlib.Path, isolation: str
+) -> None:
     """A stuck `git upload-pack` outlived its fetch and held the pipes the fetch's caller reads.
 
     The import then never returned. The clone's config is a FIFO nobody writes.
@@ -242,9 +244,10 @@ def test_a_sender_that_never_answers_ends_with_its_fetch(tmp_path: pathlib.Path)
     config = child / ".git" / "config"
     config.unlink()
     os.mkfifo(config)
+    spec = f"{_BRANCH}:{_BRANCH}"
     # Its own process group: a caller that never returns is stopped with all it started.
     fetch = subprocess.Popen(
-        [sys.executable, "-P", "-c", _FETCH, str(origin), str(child), f"{_BRANCH}:{_BRANCH}"],
+        [sys.executable, "-P", "-c", _FETCH, str(origin), str(child), spec, isolation],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
@@ -256,7 +259,28 @@ def test_a_sender_that_never_answers_ends_with_its_fetch(tmp_path: pathlib.Path)
         os.killpg(fetch.pid, signal.SIGKILL)
         fetch.communicate()
         pytest.fail("the fetch's caller never returned after the fetch timed out")
-    assert "got no answer within 3s" in out, out + err
+    said = f"fetch from {child} took longer than the transfer limit of 3s and was stopped"
+    assert said in out, out + err
+
+
+def test_a_sender_s_jail_outlasts_the_transfer_limit(tmp_path: pathlib.Path) -> None:
+    """The sender's jail kept the workspace's 600 s deadline and ended a transfer first.
+
+    The fetch then failed with the sender's end, not with the error that names the limit.
+    """
+    from agent6.tools import policy
+    from agent6.vcs.git import command, upload_pack
+
+    _origin, child, _session = _child(tmp_path)
+    unconfined = config_model.Config.model_validate({"sandbox": {"isolation": "none"}})
+    sender = policy.workspace_jail(child, unconfined, ran_under="none")
+    assert sender.timeout_s < command.GIT_TRANSFER_TIMEOUT_S
+    record = tmp_path / "sender.json"
+
+    upload_pack.command(sender, child, record)
+
+    served = json.loads(record.read_text(encoding="utf-8"))
+    assert served["timeout_s"] > command.GIT_TRANSFER_TIMEOUT_S + command.GIT_TERM_GRACE_S
 
 
 # The fetch: it starts the sender as git does, then dies once the shell has become the module.

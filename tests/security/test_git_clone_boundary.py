@@ -14,8 +14,11 @@ import contextlib
 import os
 import pathlib
 import shutil
+import signal
 import subprocess
+import sys
 import tempfile
+import time
 from collections.abc import Iterator
 
 import pytest
@@ -26,6 +29,24 @@ from agent6.vcs.git import ops as git_ops
 from tests import jail_cases
 from tests.security import test_git_import_boundary as import_boundary
 from tests.security import test_git_jail_routing as routing
+
+# One clone of a recorded repository at the level named, the transfer limit cut to 2 s.
+_CLONE = """
+import pathlib, sys
+from agent6 import errors
+from agent6.config import model as config_model
+from agent6.tools import git_jail
+from agent6.vcs.git import command, ops, policy
+command.GIT_TRANSFER_TIMEOUT_S, command.GIT_TERM_GRACE_S = 2.0, 1.0
+config = config_model.Config.model_validate(
+    {"sandbox": {"isolation": sys.argv[3], "protect_git": "off"}}
+)
+policy.set_policy(policy.GitPolicy(jail=git_jail.opener(config)))
+try:
+    ops.clone_repo(pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]))
+except errors.GitError as exc:
+    print(exc)
+"""
 
 
 @pytest.fixture
@@ -172,3 +193,36 @@ def test_a_clone_by_transfer_leaves_no_trace_of_its_sender(
     assert [key for key in keys if "uploadpack" in key.lower()] == []
     assert list(paths.state_base().rglob("sender.json")) == []
     assert import_boundary._git(clone, "config", "remote.origin.url") == str(origin)
+
+
+@pytest.mark.parametrize("isolation", jail_cases.CONFINED)
+def test_a_clone_whose_sender_never_answers_stops_at_the_transfer_limit(
+    tmp_path: pathlib.Path, isolation: str
+) -> None:
+    """A clone by transfer waited for its sender as long as a plain git call, 120 s.
+
+    The origin's config is a FIFO nobody writes, so its `git upload-pack` never answers.
+    """
+    origin = _origin(tmp_path)
+    routing._record(origin, isolation)
+    config = origin / ".git" / "config"
+    config.unlink()
+    os.mkfifo(config)
+    started = time.monotonic()
+    # Its own process group: a caller that never returns is stopped with all it started.
+    clone = subprocess.Popen(
+        [sys.executable, "-P", "-c", _CLONE, str(origin), str(tmp_path / "clone"), isolation],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
+    try:
+        out, err = clone.communicate(timeout=60)
+    except subprocess.TimeoutExpired:
+        os.killpg(clone.pid, signal.SIGKILL)
+        clone.communicate()
+        pytest.fail("the clone's caller never returned")
+    said = f"the clone of {origin} took longer than the transfer limit of 2s and was stopped"
+    assert said in out, out + err
+    assert time.monotonic() - started < 30

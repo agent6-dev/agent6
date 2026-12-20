@@ -384,7 +384,8 @@ def clone_repo(
             stored object. A clone by transfer writes a pack of its own either way.
 
     Raises:
-        GitError: The clone or a fetch failed, or the origin's git jail cannot open.
+        GitError: The clone or a fetch failed or ran past `GIT_TRANSFER_TIMEOUT_S`, or the
+            origin's git jail cannot open.
         GitJailMissingError: A record covers the origin, and this process set up no jail.
     """
     with git_policy.jail_at(origin) as found:
@@ -416,7 +417,8 @@ def _clone_by_transfer(
         holding: The commit the clone must hold; None for none.
 
     Raises:
-        GitError: The clone or a fetch failed, or agent6's temp folder cannot be made.
+        GitError: The clone or a fetch failed or ran past `GIT_TRANSFER_TIMEOUT_S`, or
+            agent6's temp folder cannot be made.
     """
     url = str(origin.absolute())
     try:
@@ -424,6 +426,7 @@ def _clone_by_transfer(
         folder = pathlib.Path(tempfile.mkdtemp(prefix="agent6-clone-", dir=paths.private_temp()))
     except OSError as exc:
         raise errors.GitError(f"cannot make a folder for the clone's sender: {exc}") from exc
+    limit = git_command.GIT_TRANSFER_TIMEOUT_S
     try:
         serving = upload_pack.command(sender, origin, folder / "sender.json")
         cloned = git_command.run(
@@ -435,7 +438,13 @@ def _clone_by_transfer(
             str(dest.absolute()),
             check=False,
             env_extra={**(git_policy.ref_env() or {}), "GIT_ALLOW_PROTOCOL": "file"},
+            timeout=limit,
         )
+    except errors.GitTimeoutError as exc:
+        raise errors.GitError(
+            f"the clone of {origin} took longer than the transfer limit of {limit:.0f}s"
+            " and was stopped"
+        ) from exc
     finally:
         shutil.rmtree(folder, ignore_errors=True)
     if not cloned.ok:
