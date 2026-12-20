@@ -7,7 +7,7 @@ import pathlib
 import sys
 
 from agent6 import kinds, paths
-from agent6.sessions import id, journal, objects, retention
+from agent6.sessions import id, journal, journal_model, objects, retention
 from agent6.sessions import layout as sessions_layout
 from agent6.ui.cli import common
 from agent6.viewmodel import transcript_render
@@ -77,7 +77,7 @@ def _restarts(logs: pathlib.Path, mode: str) -> dict[str, list[str]]:
     next_call = ""
     for event in session_log.events_backward(logs):
         kind = event.get("type")
-        if kind == journal.ModelCall.TYPE and transcript_render.drives_conversation(
+        if kind == journal_model.ModelCall.TYPE and transcript_render.drives_conversation(
             event, mode=mode
         ):
             identity = event.get("model_call_id")

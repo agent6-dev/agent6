@@ -16,7 +16,7 @@ from agent6 import budget as agent6_budget
 from agent6 import child_records
 from agent6.app.parallel import relay as child_watch
 from agent6.app.parallel import wait as child_wait
-from agent6.sessions import event_log, ipc, journal
+from agent6.sessions import event_log, ipc, journal, journal_model
 from agent6.tools import operator_prompts, schema
 from agent6.ui.cli import interact
 from agent6.viewmodel import listing
@@ -407,7 +407,7 @@ def test_the_watch_journals_the_meter_as_running_children_move_it(
     watch(child, "reviewer 1 child", "running")
     watch(child, "reviewer 1 child", "running")
     (row,) = rows
-    assert isinstance(row, journal.BudgetUpdate)
+    assert isinstance(row, journal_model.BudgetUpdate)
     assert (row.usd_total, row.usd_running_children) == (0.0, 0.25)
 
     # A move inside the interval waits for it; the cap does not.
@@ -416,7 +416,7 @@ def test_the_watch_journals_the_meter_as_running_children_move_it(
     assert len(rows) == 1
     monkeypatch.setattr(child_watch, "ROW_INTERVAL_S", 0.0)
     watch(child, "reviewer 1 child", "running")
-    assert [r.usd_running_children for r in rows if isinstance(r, journal.BudgetUpdate)] == [
+    assert [r.usd_running_children for r in rows if isinstance(r, journal_model.BudgetUpdate)] == [
         0.25,
         0.5,
     ]
@@ -424,7 +424,7 @@ def test_the_watch_journals_the_meter_as_running_children_move_it(
     (child / "logs.jsonl").write_text(json.dumps(_spend(1.5)) + "\n")
     assert watch(child, "reviewer 1 child", "running") is True
     last = rows[-1]
-    assert isinstance(last, journal.BudgetUpdate) and last.usd_running_children == 1.5
+    assert isinstance(last, journal_model.BudgetUpdate) and last.usd_running_children == 1.5
 
     # The parent's own parent reads the subtree from that journal.
     logs = tmp_path / "grandparent-view"

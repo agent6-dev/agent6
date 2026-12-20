@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from agent6 import budget, credit_usage, kinds, token_usage
-from agent6.sessions import journal
+from agent6.sessions import journal, journal_model
 from agent6.viewmodel import events
 from agent6.viewmodel.session import records as state_types
 from agent6.viewmodel.session import status as session_status
@@ -119,8 +119,8 @@ def apply(  # noqa: PLR0911, PLR0912  # one branch per family
                     verify_timeout_s=events.verify_limit_hit(outcome, limit),
                 ),
             )
-        case journal.ModelResult(ok=False, actor=actor, error=error) if not kinds.is_side_actor(
-            actor, mode=life.mode
+        case journal_model.ModelResult(ok=False, actor=actor, error=error) if (
+            not kinds.is_side_actor(actor, mode=life.mode)
         ):
             # A side call's failure never ends the run, so it is not the reason.
             return dataclasses.replace(
@@ -148,7 +148,7 @@ def apply(  # noqa: PLR0911, PLR0912  # one branch per family
                 life.environment or state_types.EnvironmentView(), outcome=outcome
             )
             return dataclasses.replace(core, lifecycle=dataclasses.replace(life, environment=view))
-        case journal.BudgetUpdate():
+        case journal_model.BudgetUpdate():
             return dataclasses.replace(
                 core,
                 budget=_usage(core.budget, event, raw),
@@ -220,7 +220,7 @@ def held_environment(
 
 
 def _usage(
-    prior: state_types.BudgetView, row: journal.BudgetUpdate, raw: Mapping[str, Any]
+    prior: state_types.BudgetView, row: journal_model.BudgetUpdate, raw: Mapping[str, Any]
 ) -> state_types.BudgetView:
     """Fold a budget row: the tracker counts since its start or resume, the session banks the rest.
 

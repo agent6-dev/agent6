@@ -12,7 +12,7 @@ from agent6 import child_records, token_usage
 from agent6.app import reporter
 from agent6.app.parallel import children, relay
 from agent6.config import model as config_model
-from agent6.sessions import event_log, journal
+from agent6.sessions import event_log, journal_model
 from agent6.ui import spawn
 from agent6.viewmodel import events, transcript
 from agent6.viewmodel.session import status as session_status
@@ -61,7 +61,7 @@ def parent_spawner(
                 say(f"{label}: calling {row.get('provider')}/{row.get('model')}")
             elif kind == "budget.update":
                 usage = events.parse_event(row)
-                if isinstance(usage, journal.BudgetUpdate):
+                if isinstance(usage, journal_model.BudgetUpdate):
                     tokens = token_usage.TokenCounts(usage.input_total, usage.output_total)
                     spend = session_status.usage_cell(
                         usage.usd_total,

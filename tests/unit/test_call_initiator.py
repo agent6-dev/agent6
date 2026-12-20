@@ -21,7 +21,7 @@ from agent6.harness import (
     provider_call,
 )
 from agent6.providers import openai, provider_types, request_headers
-from agent6.sessions import journal
+from agent6.sessions import journal_model
 from tests import launch_env
 from tests.unit import test_harness
 
@@ -248,7 +248,7 @@ def test_an_interrupted_retry_wait_closes_the_call(tmp_path: pathlib.Path, steer
 
     def on_event(event: object) -> None:
         nonlocal waiting
-        if isinstance(event, journal.ProviderRetry):
+        if isinstance(event, journal_model.ProviderRetry):
             waiting = True
 
     with launch_env.scripted_provider(reply_for=lambda _body: 503) as (url, requests):

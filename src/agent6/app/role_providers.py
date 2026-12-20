@@ -31,7 +31,7 @@ from agent6.providers import (
     token_command,
     transport,
 )
-from agent6.sessions import budget_events, event_log, journal
+from agent6.sessions import budget_events, event_log, journal_model
 
 
 def resolve_compaction_thresholds(
@@ -299,7 +299,9 @@ def _provider_from_entry(
     def observe_auth(event: provider_types.AuthEvent) -> None:
         if events is not None:
             events.emit(
-                journal.ProviderAuth(provider=provider_name, kind=event.kind, outcome=event.outcome)
+                journal_model.ProviderAuth(
+                    provider=provider_name, kind=event.kind, outcome=event.outcome
+                )
             )
 
     auth_observer = observe_auth if events is not None else None
@@ -393,7 +395,7 @@ def _provider_from_entry(
 
     def observe_retry(error: str) -> None:
         if events is not None:
-            events.emit(journal.ProviderRetry(attempt=1, error=error))
+            events.emit(journal_model.ProviderRetry(attempt=1, error=error))
 
     return openai.OpenAIProvider(
         api_key=key or "",
@@ -545,7 +547,7 @@ class InstrumentedProvider:
         )
         # Retries share the first attempt's model.call.
         if self.events is not None and context.attempt == 1:
-            self.events.emit(journal.ModelCall(**self._identity(call_context)))
+            self.events.emit(journal_model.ModelCall(**self._identity(call_context)))
         # Every live view subscribes to the delta events; a caller callback chains through.
         actor = self.actor
         events = self.events
@@ -558,13 +560,13 @@ class InstrumentedProvider:
 
         def _on_text(piece: str) -> None:
             if events is not None:
-                events.emit(journal.ModelTextDelta(actor=actor, text=piece, **identity))
+                events.emit(journal_model.ModelTextDelta(actor=actor, text=piece, **identity))
             if text_delta_callback is not None:
                 text_delta_callback(piece)
 
         def _on_thinking(piece: str) -> None:
             if events is not None:
-                events.emit(journal.ModelThinkingDelta(actor=actor, text=piece, **identity))
+                events.emit(journal_model.ModelThinkingDelta(actor=actor, text=piece, **identity))
             if thinking_delta_callback is not None:
                 thinking_delta_callback(piece)
 
@@ -648,7 +650,7 @@ class InstrumentedProvider:
             return
         for search in resp.web_searches:
             self.events.emit(
-                journal.ModelWebSearch(
+                journal_model.ModelWebSearch(
                     **self._identity(call_context),
                     search_id=search.id,
                     query=search.query,
@@ -684,7 +686,7 @@ class InstrumentedProvider:
         identity = self._identity(call_context)
         reply: dict[str, Any] = {"process_reply": True} if process_reply else {}
         self.events.emit(
-            journal.ModelAttempt(
+            journal_model.ModelAttempt(
                 **identity,
                 attempt=context.attempt,
                 request_id=request_ids[-1] if request_ids else None,
@@ -700,7 +702,7 @@ class InstrumentedProvider:
                     settled["thinking_blocks_dropped"] = response.thinking_blocks_dropped
                 if response.tool_results_cleared:
                     settled["tool_results_cleared"] = response.tool_results_cleared
-            self.events.emit(journal.ModelResult(**identity, **outcome, **settled))
+            self.events.emit(journal_model.ModelResult(**identity, **outcome, **settled))
 
     def record_stopped_call(
         self,
@@ -719,7 +721,7 @@ class InstrumentedProvider:
         """
         if self.events is not None:
             self.events.emit(
-                journal.ModelResult(
+                journal_model.ModelResult(
                     **self._identity(call_context),
                     ok=False,
                     error=str(reason)[:200],
@@ -742,7 +744,7 @@ class InstrumentedProvider:
         if self.events is not None:
             assert facts.context is not None and facts.context.call_context is not None
             self.events.emit(
-                journal.ProviderRequest(
+                journal_model.ProviderRequest(
                     **facts.context.call_context.event_fields(),
                     actor=self.actor,
                     provider=self.provider_name,

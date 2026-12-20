@@ -32,7 +32,16 @@ from agent6.harness.parallel import repo as child_repo
 from agent6.models import validate
 from agent6.prompts import notices
 from agent6.sandbox import detect, jail
-from agent6.sessions import child_dispatch, event_log, ipc, journal, journal_types, lineage, process
+from agent6.sessions import (
+    child_dispatch,
+    event_log,
+    ipc,
+    journal,
+    journal_model,
+    journal_types,
+    lineage,
+    process,
+)
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import policy as tools_policy
@@ -725,7 +734,7 @@ def child_usage(session_dir: pathlib.Path) -> agent6_budget.UsageSettlement | No
                 if kind != "budget.update":
                     continue
                 event = events.parse_event(raw)
-                if not isinstance(event, journal.BudgetUpdate) or event.account is None:
+                if not isinstance(event, journal_model.BudgetUpdate) or event.account is None:
                     continue
                 account = event.account
                 provider = account.provider or _child_provider(directory)
@@ -787,8 +796,8 @@ def recover_children(
     private = child_launch.launch_dir(paths.state_dir(origin), group)
     # Preflight may write before the start. A lost start row cannot erase a charge or stop.
     ran = journal_types.SESSION_START_EVENTS | {
-        journal.ModelCall.TYPE,
-        journal.BudgetUpdate.TYPE,
+        journal_model.ModelCall.TYPE,
+        journal_model.BudgetUpdate.TYPE,
         journal.SessionStop.TYPE,
     }
     results: list[child_records.ChildResult] = []

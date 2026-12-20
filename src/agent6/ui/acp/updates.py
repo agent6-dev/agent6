@@ -16,7 +16,7 @@ from typing import Any
 
 from agent6 import directive, evidence, json_shape, kinds
 from agent6.app.parallel import launch as child_launch
-from agent6.sessions import journal, journal_types
+from agent6.sessions import journal, journal_model, journal_types
 from agent6.ui.acp import model
 from agent6.viewmodel import events as viewmodel_events
 from agent6.viewmodel import receipt, transcript, transcript_items
@@ -187,7 +187,7 @@ class RunInfo:
             case "budget.update":
                 # The listing's cell: the dollars, $0 included, unless unpriced or a plan's points.
                 row = viewmodel_events.parse_event(event)
-                if isinstance(row, journal.BudgetUpdate):
+                if isinstance(row, journal_model.BudgetUpdate):
                     total = self.banked_usd + row.usd_total
                     plan = (row.plan_observed_points or 0.0) > 0 or (
                         row.account is not None and row.account.used_percent > 0

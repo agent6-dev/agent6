@@ -14,11 +14,11 @@ import pytest
 
 from agent6 import evidence, kinds, review_records
 from agent6.config import model as config_model
-from agent6.sessions import event_log, journal, journal_types
+from agent6.sessions import event_log, journal, journal_model, journal_types
 from agent6.tools import target_policy
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
-_RECORD_MODULES = {"journal": journal}
+_RECORD_MODULES = {"journal": journal, "journal_model": journal_model}
 
 
 def _record_references(source: str) -> set[type[journal.Event]]:
@@ -83,7 +83,7 @@ def test_the_sink_writes_the_envelope_and_leaves_unset_fields_out(tmp_path: path
     sink.emit(journal.LoopNote(text="ready"))
     sink.emit(journal.GraphUpdate(nodes={}, cursor=None))
     sink.emit(journal.PinRestored(pins=("keep tests",), count=1))
-    sink.emit(journal.BudgetUpdate(usd_total=0))
+    sink.emit(journal_model.BudgetUpdate(usd_total=0))
     rows = [json.loads(line) for line in sink.path.read_text().splitlines()]
     assert [row["type"] for row in rows] == [
         "loop.note",
@@ -105,7 +105,7 @@ def test_the_sink_writes_the_envelope_and_leaves_unset_fields_out(tmp_path: path
 
 def test_provider_request_documents_call_and_reviewer_identity() -> None:
     """The request record includes its parent call and optional reviewer identity."""
-    fields = journal.ProviderRequest.model_fields
+    fields = journal_model.ProviderRequest.model_fields
     assert {"model_call_id", "panel_id", "reviewer_index"} <= fields.keys()
     assert fields["model_call_id"].is_required()
     assert not fields["panel_id"].is_required() and not fields["reviewer_index"].is_required()

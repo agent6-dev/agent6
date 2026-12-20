@@ -35,6 +35,7 @@ from agent6.sessions import (
     event_log,
     ipc,
     journal,
+    journal_model,
     layout,
     lineage,
     process,
@@ -271,10 +272,10 @@ def test_panel_recovery_never_relaunches_merges_or_grants_twice(
         original_emit = executor.emit
 
         def crash_after_accounting(event: journal.Event) -> None:
-            if boundary == "accounting_failed" and isinstance(event, journal.BudgetUpdate):
+            if boundary == "accounting_failed" and isinstance(event, journal_model.BudgetUpdate):
                 raise _Crash
             original_emit(event)
-            if boundary == "accounting" and isinstance(event, journal.BudgetUpdate):
+            if boundary == "accounting" and isinstance(event, journal_model.BudgetUpdate):
                 raise _Crash
 
         executor.emit = crash_after_accounting

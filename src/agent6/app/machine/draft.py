@@ -13,7 +13,7 @@ from agent6.app import reporter as app_reporter
 from agent6.app.machine import check, scriptcheck
 from agent6.config import model as config_model
 from agent6.machine import authoring, contracts, dryrun, schema
-from agent6.sessions import event_log, journal
+from agent6.sessions import event_log, journal, journal_model
 
 _CREATE_TIMEOUT_S = 900.0
 
@@ -141,7 +141,7 @@ class Draft:
             f" (in={spend.input_tokens} tok, out={spend.output_tokens} tok)"
         )
         self.events.emit(
-            journal.BudgetUpdate(
+            journal_model.BudgetUpdate(
                 usd_total=spend.usd,
                 usd_partial=spend.partial,
                 usd_own_calls=spend.own,

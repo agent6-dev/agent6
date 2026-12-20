@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from agent6.sessions import journal
+from agent6.sessions import journal, journal_model
 
 EVENT_TYPES: dict[str, type[journal.Event]] = {
     "agents_md.loaded": journal.AgentsMdLoaded,
@@ -10,8 +10,8 @@ EVENT_TYPES: dict[str, type[journal.Event]] = {
     "approval.prompt": journal.ApprovalPrompt,
     "btw.answered": journal.BtwAnswered,
     "btw.opened": journal.BtwOpened,
-    "budget.turn": journal.BudgetTurn,
-    "budget.update": journal.BudgetUpdate,
+    "budget.turn": journal_model.BudgetTurn,
+    "budget.update": journal_model.BudgetUpdate,
     "checkpoint.committed": journal.CheckpointCommitted,
     "checkpoint.failed": journal.CheckpointFailed,
     "checkpoint.left_out": journal.CheckpointLeftOut,
@@ -63,13 +63,13 @@ EVENT_TYPES: dict[str, type[journal.Event]] = {
     "metric.sample": journal.MetricSample,
     "metric.set": journal.MetricSet,
     "metric.start": journal.MetricStart,
-    "model.attempt": journal.ModelAttempt,
-    "model.call": journal.ModelCall,
-    "model.reasoning_starvation": journal.ModelReasoningStarvation,
-    "model.result": journal.ModelResult,
-    "model.text_delta": journal.ModelTextDelta,
-    "model.thinking_delta": journal.ModelThinkingDelta,
-    "model.web_search": journal.ModelWebSearch,
+    "model.attempt": journal_model.ModelAttempt,
+    "model.call": journal_model.ModelCall,
+    "model.reasoning_starvation": journal_model.ModelReasoningStarvation,
+    "model.result": journal_model.ModelResult,
+    "model.text_delta": journal_model.ModelTextDelta,
+    "model.thinking_delta": journal_model.ModelThinkingDelta,
+    "model.web_search": journal_model.ModelWebSearch,
     "nudge.loop_guard": journal.NudgeLoopGuard,
     "nudge.metric_plateau": journal.NudgeMetricPlateau,
     "nudge.no_progress": journal.NudgeNoProgress,
@@ -99,11 +99,11 @@ EVENT_TYPES: dict[str, type[journal.Event]] = {
     "plan.reread": journal.PlanReread,
     "plan.write_failed": journal.PlanWriteFailed,
     "plan.written": journal.PlanWritten,
-    "provider.auth": journal.ProviderAuth,
-    "provider.empty_tool_call_retry": journal.ProviderEmptyToolCallRetry,
-    "provider.fatal": journal.ProviderFatal,
-    "provider.request": journal.ProviderRequest,
-    "provider.retry": journal.ProviderRetry,
+    "provider.auth": journal_model.ProviderAuth,
+    "provider.empty_tool_call_retry": journal_model.ProviderEmptyToolCallRetry,
+    "provider.fatal": journal_model.ProviderFatal,
+    "provider.request": journal_model.ProviderRequest,
+    "provider.retry": journal_model.ProviderRetry,
     "question.answer": journal.QuestionAnswer,
     "question.delivered": journal.QuestionDelivered,
     "question.prompt": journal.QuestionPrompt,

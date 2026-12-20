@@ -15,7 +15,7 @@ from typing import Any, get_args
 
 from agent6 import json_shape, terminal
 from agent6.graph import models, order
-from agent6.sessions import journal, layout, process
+from agent6.sessions import journal, journal_model, layout, process
 from agent6.viewmodel import events, format, log_line, review
 from agent6.viewmodel.session import core as session_core
 from agent6.viewmodel.session import records as state_types
@@ -146,7 +146,7 @@ def apply_event(  # noqa: C901, PLR0911, PLR0912, PLR0915  # one branch per even
                 recent_diffs=_push_bounded(state.recent_diffs, entry, _MAX_DIFF_HISTORY),
             )
 
-        case journal.ModelCall(actor=actor, model=model, provider=provider):
+        case journal_model.ModelCall(actor=actor, model=model, provider=provider):
             prior = state.last_model_call
             return dataclasses.replace(
                 state,
@@ -162,7 +162,7 @@ def apply_event(  # noqa: C901, PLR0911, PLR0912, PLR0915  # one branch per even
                 ),
             )
 
-        case journal.ModelTextDelta(text=piece):
+        case journal_model.ModelTextDelta(text=piece):
             # Scrub the concatenation: an escape sequence can arrive split across deltas.
             last = state.last_model_call
             if last is None or not last.in_flight or not piece:
@@ -173,7 +173,7 @@ def apply_event(  # noqa: C901, PLR0911, PLR0912, PLR0915  # one branch per even
                 last_model_call=dataclasses.replace(last, streamed_text=joined[-_STREAM_TAIL:]),
             )
 
-        case journal.ModelThinkingDelta(text=piece):
+        case journal_model.ModelThinkingDelta(text=piece):
             last = state.last_model_call
             if last is None or not last.in_flight or not piece:
                 return state
@@ -183,7 +183,9 @@ def apply_event(  # noqa: C901, PLR0911, PLR0912, PLR0915  # one branch per even
                 last_model_call=dataclasses.replace(last, streamed_thinking=joined[-_STREAM_TAIL:]),
             )
 
-        case journal.ModelResult(input_tokens=tin, cache_read_tokens=cr, cache_write_tokens=cc):
+        case journal_model.ModelResult(
+            input_tokens=tin, cache_read_tokens=cr, cache_write_tokens=cc
+        ):
             last = state.last_model_call
             if last is None:
                 return state

@@ -54,7 +54,7 @@ from agent6.harness.review import gate as review_gate
 from agent6.harness.verify import verdict as verify_verdict
 from agent6.providers import provider_types
 from agent6.sandbox import tool_paths
-from agent6.sessions import event_log, ipc, journal, process
+from agent6.sessions import event_log, ipc, journal, journal_model, process
 from agent6.tools import command_tools, mcp_client, operator_prompts
 from agent6.tools import dispatch as tools_dispatch
 from agent6.tools import policy as tools_policy
@@ -666,7 +666,7 @@ def test_different_or_short_cuts_and_http_errors_retry_with_elapsed_time(
     """A retry must name the failed attempt's duration, excluding prior attempts."""
     provider = _cut_provider(monkeypatch, [(first, status), (second, status)])
     logs: list[str] = []
-    events: list[journal.ProviderRetry] = []
+    events: list[journal_model.ProviderRetry] = []
     caller = dataclasses.replace(
         _caller(provider, retry_count=4), log=logs.append, emit=events.append
     )
@@ -697,7 +697,7 @@ def test_idle_kills_never_end_a_call_as_a_repeated_cut(monkeypatch: pytest.Monke
     provider = _cut_provider(
         monkeypatch, [(s, provider_types.ProviderIdleError("stream idle")) for s in durations]
     )
-    events: list[journal.ProviderRetry] = []
+    events: list[journal_model.ProviderRetry] = []
     caller = dataclasses.replace(_caller(provider, retry_count=5), emit=events.append)
     assert _call(caller).text == "ok"
     assert provider.call.call_count == 6

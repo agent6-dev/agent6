@@ -18,7 +18,7 @@ from agent6.harness.parallel import dispatch as parallel_dispatch
 from agent6.harness.parallel import merge as parallel_merge
 from agent6.harness.parallel import merge_request as child_merge
 from agent6.prompts import notices
-from agent6.sessions import child_dispatch, journal
+from agent6.sessions import child_dispatch, journal_model
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel import events, tail
 from agent6.viewmodel.session import log as session_log
@@ -101,7 +101,7 @@ class _CreditHistory:
                     continuations[group, child, sequence] = execution
                 case {"type": "budget.update"}:
                     row = events.parse_event(raw)
-                    if not isinstance(row, journal.BudgetUpdate):
+                    if not isinstance(row, journal_model.BudgetUpdate):
                         continue
                     # Later live rows repeat the keys of children already settled.
                     unbound_settlement = "credit_origins" not in raw and not settled.issuperset(

@@ -40,7 +40,7 @@ from agent6.harness.parallel import dispatch as parallel_dispatch
 from agent6.harness.parallel import recovery as parallel_recovery
 from agent6.harness.parallel import work as child_work
 from agent6.providers import provider_types
-from agent6.sessions import budget_events, child_dispatch, event_log, ipc, journal
+from agent6.sessions import budget_events, child_dispatch, event_log, ipc, journal, journal_model
 from agent6.tools import results as tools_results
 from agent6.ui import steer
 from agent6.ui.cli import sessions_children
@@ -650,7 +650,7 @@ def test_ownerless_continuation_needs_the_series_of_a_later_settlement(
     budget_events.emit_budget_update(meter, event_log.EventSink(child / "logs.jsonl").emit)
 
     _resume(parent, "interrupted-recovery")
-    settlement = journal.BudgetUpdate(
+    settlement = journal_model.BudgetUpdate(
         usd_total=0,
         settled_children=("parent-r1-l1",),
         credit_readings=(credit_usage.Reading(account, 20, 12),),

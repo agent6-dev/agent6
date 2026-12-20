@@ -24,7 +24,7 @@ from agent6.app import reporter as app_reporter
 from agent6.app.session import setup as session_setup
 from agent6.config import layer_data, validation
 from agent6.config import model as config_model
-from agent6.sessions import id, journal
+from agent6.sessions import id, journal, journal_model
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import operator_prompts
 from agent6.ui.acp import rpc, runner, stream, updates
@@ -1891,7 +1891,7 @@ def test_the_editor_gets_each_ending_fact_once(
                 execution_id="execution",
             )
         )
-        events.emit(journal.BudgetUpdate(usd_total=0.0028))
+        events.emit(journal_model.BudgetUpdate(usd_total=0.0028))
         events.emit(
             journal.SessionStop(
                 execution_id="execution",
@@ -2487,9 +2487,11 @@ def test_the_tail_sends_the_title_the_commands_and_the_usage(tmp_path: pathlib.P
             execution_id="execution",
         )
     )
-    sink.emit(journal.ModelCall(actor="worker", model="m", provider="p", model_call_id="call"))
     sink.emit(
-        journal.ModelResult(
+        journal_model.ModelCall(actor="worker", model="m", provider="p", model_call_id="call")
+    )
+    sink.emit(
+        journal_model.ModelResult(
             actor="worker",
             model="m",
             provider="p",
@@ -2500,7 +2502,7 @@ def test_the_tail_sends_the_title_the_commands_and_the_usage(tmp_path: pathlib.P
             cache_write_tokens=0,
         )
     )
-    sink.emit(journal.BudgetUpdate(usd_total=0.0, usd_partial=True))
+    sink.emit(journal_model.BudgetUpdate(usd_total=0.0, usd_partial=True))
     for _ in range(100):
         if len(sent) >= 3:
             break

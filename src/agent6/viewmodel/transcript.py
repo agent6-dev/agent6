@@ -17,7 +17,7 @@ from collections.abc import Iterable
 from typing import Any
 
 from agent6 import budget, evidence, json_shape, kinds
-from agent6.sessions import journal, journal_types
+from agent6.sessions import journal_model, journal_types
 from agent6.viewmodel import events as viewmodel_events
 from agent6.viewmodel import format, log_line, review, transcript_items, transcript_text
 from agent6.viewmodel.session import status as session_status
@@ -41,7 +41,7 @@ _BETWEEN_TURNS: dict[str, tuple[transcript_items.ItemKind, str]] = {
 _OPERATOR_TEXT = {"session.start": "user_task", "steer.injected": "text"}
 
 # An execution's spend before its first budget row: it made no model call, so nothing.
-_NOTHING_SPENT = journal.BudgetUpdate(usd_total=0.0)
+_NOTHING_SPENT = journal_model.BudgetUpdate(usd_total=0.0)
 
 
 def worker_models(events: Iterable[dict[str, Any]]) -> tuple[str, ...]:
@@ -156,7 +156,7 @@ class TranscriptFold:
             return True
         if etype == "budget.update":
             row = viewmodel_events.parse_event(event)
-            if isinstance(row, journal.BudgetUpdate):
+            if isinstance(row, journal_model.BudgetUpdate):
                 self._budget = row
             return True
         if etype == "verify.start":

@@ -18,7 +18,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any, cast, get_args
 
 from agent6 import child_records, evidence, json_shape, kinds
-from agent6.sessions import ipc, journal
+from agent6.sessions import ipc, journal, journal_model
 
 # The calls that end a session rather than work on it; literals, so no tools import.
 FINISH_TOOLS = frozenset({"finish_session", "finish_planning"})
@@ -251,20 +251,20 @@ def _cap(value: object) -> float | None:
     return None if value is None else float(value)  # pyrefly: ignore[bad-argument-type]
 
 
-def _account_reading(raw: dict[str, Any]) -> journal.AccountReading | None:
+def _account_reading(raw: dict[str, Any]) -> journal_model.AccountReading | None:
     """Return a budget row's account reading; a journal written before the record keys it flat."""
     nested = raw.get("account")
     if json_shape.is_object(nested):
-        return journal.AccountReading.model_validate(nested)
+        return journal_model.AccountReading.model_validate(nested)
     windows = [
-        journal.AccountWindow.model_validate(w)
+        journal_model.AccountWindow.model_validate(w)
         for w in raw.get("plan_windows") or ()
         if json_shape.is_object(w)
     ]
     used = float(raw.get("plan_used_percent") or 0.0)
     if not windows and used <= 0:
         return None
-    return journal.AccountReading(
+    return journal_model.AccountReading(
         provider="",
         used_percent=used,
         resets_at=float(raw.get("plan_resets_at") or 0.0),
@@ -364,7 +364,7 @@ def _parse_known(raw: dict[str, Any]) -> Event:  # noqa: C901, PLR0911, PLR0912 
                 subject=_text(raw, "subject"),
             )
         case "model.call":
-            return journal.ModelCall(
+            return journal_model.ModelCall(
                 actor=_text(raw, "actor"),
                 model=_text(raw, "model"),
                 provider=_text(raw, "provider"),
@@ -373,7 +373,7 @@ def _parse_known(raw: dict[str, Any]) -> Event:  # noqa: C901, PLR0911, PLR0912 
                 execution_id=raw.get("execution_id"),
             )
         case "model.attempt":
-            return journal.ModelAttempt(
+            return journal_model.ModelAttempt(
                 actor=_text(raw, "actor"),
                 model=_text(raw, "model"),
                 requested_service_tier=raw.get("requested_service_tier"),
@@ -393,7 +393,7 @@ def _parse_known(raw: dict[str, Any]) -> Event:  # noqa: C901, PLR0911, PLR0912 
                 cache_write_tokens=as_int(raw.get("cache_write_tokens")),
             )
         case "model.result":
-            return journal.ModelResult(
+            return journal_model.ModelResult(
                 actor=_text(raw, "actor"),
                 model=_text(raw, "model"),
                 requested_service_tier=raw.get("requested_service_tier"),
@@ -411,11 +411,11 @@ def _parse_known(raw: dict[str, Any]) -> Event:  # noqa: C901, PLR0911, PLR0912 
                 error=str(raw["error"]) if raw.get("error") else None,
             )
         case "model.text_delta":
-            return journal.ModelTextDelta(
+            return journal_model.ModelTextDelta(
                 actor=_text(raw, "actor"), text=_text(raw, "text"), **_call_identity(raw)
             )
         case "model.thinking_delta":
-            return journal.ModelThinkingDelta(
+            return journal_model.ModelThinkingDelta(
                 actor=_text(raw, "actor"), text=_text(raw, "text"), **_call_identity(raw)
             )
         case "tool.call":
@@ -459,7 +459,7 @@ def _parse_known(raw: dict[str, Any]) -> Event:  # noqa: C901, PLR0911, PLR0912 
                 baseline=bool(raw.get("baseline", False)),
             )
         case "budget.update":
-            return journal.BudgetUpdate(
+            return journal_model.BudgetUpdate(
                 settled_children=_strings(raw.get("settled_children")),
                 input_settled_children=_count(raw.get("input_settled_children")),
                 output_settled_children=_count(raw.get("output_settled_children")),

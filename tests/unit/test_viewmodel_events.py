@@ -11,7 +11,7 @@ degrades to RawEvent so the fold drops it instead of crashing.
 
 from __future__ import annotations
 
-from agent6.sessions import journal
+from agent6.sessions import journal, journal_model
 from agent6.viewmodel import events as ev
 
 
@@ -56,7 +56,7 @@ def test_unknown_and_telemetry_and_typeless_become_rawevent() -> None:
 
 def test_coercion_matches_the_folds_historical_defaults() -> None:
     # Missing fields default, not raise (the fold never validated).
-    assert ev.parse_event({"type": "model.call"}) == journal.ModelCall(
+    assert ev.parse_event({"type": "model.call"}) == journal_model.ModelCall(
         actor="", model="", provider="", model_call_id="", reviewer_index=None
     )
     # The pairing fields read with defaults, so a journal written without them folds as before;
@@ -64,13 +64,13 @@ def test_coercion_matches_the_folds_historical_defaults() -> None:
     paired = ev.parse_event(
         {"type": "model.call", "actor": "reviewer:x", "model_call_id": "abc", "reviewer_index": 1}
     )
-    assert paired == journal.ModelCall(
+    assert paired == journal_model.ModelCall(
         actor="reviewer:x", model="", provider="", model_call_id="abc", reviewer_index=1
     )
     result = ev.parse_event(
         {"type": "model.result", "ok": False, "model_call_id": "abc", "reviewer_index": True}
     )
-    assert isinstance(result, journal.ModelResult)
+    assert isinstance(result, journal_model.ModelResult)
     assert result.ok is False and result.reviewer_index is None and result.input_tokens == 0
     # An unknown verification word reads as none; a garbled numeric degrades the row.
     stop = ev.parse_event({"type": "session.stop", "verification": "maybe"})
@@ -121,7 +121,7 @@ def test_tool_rows_and_deltas_read_their_call_identity() -> None:
     delta = ev.parse_event(
         {"type": "model.text_delta", "actor": "worker", "text": "hi", "model_call_id": "c1"}
     )
-    assert isinstance(delta, journal.ModelTextDelta)
+    assert isinstance(delta, journal_model.ModelTextDelta)
     assert (delta.actor, delta.model_call_id) == ("worker", "c1")
     assert delta.execution_id is None  # a row without the field leaves it unset
 
@@ -137,7 +137,7 @@ def test_an_attempt_row_reads_into_its_record_with_defaults() -> None:
             "error": "x",
         }
     )
-    assert isinstance(row, journal.ModelAttempt)
+    assert isinstance(row, journal_model.ModelAttempt)
     assert row.actor == "worker"
     assert (row.attempt, row.ok, row.model_call_id, row.request_id) == (1, False, "c1", None)
 
@@ -145,12 +145,12 @@ def test_an_attempt_row_reads_into_its_record_with_defaults() -> None:
 def test_a_budget_row_reads_its_caps_and_account_as_recorded() -> None:
     """A missing cap is unknown, a recorded zero stays; a flat reading becomes the account."""
     bare = ev.parse_event({"type": "budget.update", "usd_total": 0.1})
-    assert isinstance(bare, journal.BudgetUpdate)
+    assert isinstance(bare, journal_model.BudgetUpdate)
     assert bare.usd_cap is None and bare.plan_cap is None and bare.account is None
     refused = ev.parse_event(
         {"type": "budget.update", "usd_total": 0.0, "usd_cap": 0, "plan_cap": -1}
     )
-    assert isinstance(refused, journal.BudgetUpdate)
+    assert isinstance(refused, journal_model.BudgetUpdate)
     assert refused.usd_cap == 0.0 and refused.plan_cap == -1.0
     # A journal written before the account record keys the reading flat, without a provider.
     flat = ev.parse_event(
@@ -164,7 +164,7 @@ def test_a_budget_row_reads_its_caps_and_account_as_recorded() -> None:
             ],
         }
     )
-    assert isinstance(flat, journal.BudgetUpdate) and flat.account is not None
+    assert isinstance(flat, journal_model.BudgetUpdate) and flat.account is not None
     assert flat.account.provider == "" and flat.account.used_percent == 42.0
     assert [w.name for w in flat.account.windows] == ["primary"]
     nested = ev.parse_event(
@@ -182,5 +182,5 @@ def test_a_budget_row_reads_its_caps_and_account_as_recorded() -> None:
             },
         }
     )
-    assert isinstance(nested, journal.BudgetUpdate) and nested.account is not None
+    assert isinstance(nested, journal_model.BudgetUpdate) and nested.account is not None
     assert nested.account.provider == "chatgpt"

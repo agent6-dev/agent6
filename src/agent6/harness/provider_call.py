@@ -17,7 +17,7 @@ from typing import Any, Literal
 from agent6 import json_shape, kinds, media
 from agent6.harness import loop_conversation
 from agent6.providers import provider_calls, provider_types, request_headers
-from agent6.sessions import journal
+from agent6.sessions import journal, journal_model
 
 # A timeout (408), a conflict (409), too early (425), a rate limit (429) and every 5xx retry.
 NON_RETRYABLE_HTTP_STATUSES = frozenset(set(range(300, 500)) - {408, 409, 425, 429})
@@ -482,7 +482,9 @@ class ProviderCaller:
                         " not retrying"
                     )
                     self.emit(
-                        journal.ProviderFatal(status_code=exc.status_code, error=str(exc)[:200])
+                        journal_model.ProviderFatal(
+                            status_code=exc.status_code, error=str(exc)[:200]
+                        )
                     )
                     raise
                 if self._ends_call(exc, context, elapsed, cuts):
@@ -494,7 +496,7 @@ class ProviderCaller:
                     f"{error} - LOOP: provider error attempt {attempt}/{attempts}"
                     f" - retrying in {delay:.2f}s"
                 )
-                self.emit(journal.ProviderRetry(attempt=attempt, error=error[:200]))
+                self.emit(journal_model.ProviderRetry(attempt=attempt, error=error[:200]))
                 serving, usage = exc.serving, exc.usage
             else:
                 self.counter.output_tokens += resp.output_tokens
@@ -509,7 +511,7 @@ class ProviderCaller:
                     f" retrying in {delay:.2f}s"
                 )
                 self.emit(
-                    journal.ProviderEmptyToolCallRetry(
+                    journal_model.ProviderEmptyToolCallRetry(
                         attempt=attempt,
                         stop_reason=resp.stop_reason,
                     )

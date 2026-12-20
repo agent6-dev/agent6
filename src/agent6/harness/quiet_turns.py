@@ -26,7 +26,7 @@ from agent6.harness import (
     provider_call,
 )
 from agent6.providers import provider_types
-from agent6.sessions import journal
+from agent6.sessions import journal, journal_model
 
 if TYPE_CHECKING:
     from agent6.harness import loop
@@ -274,7 +274,7 @@ def handle_went_quiet(
             f" providers/openai.py if it isn't already."
         )
         wf.emit(
-            journal.ModelReasoningStarvation(
+            journal_model.ModelReasoningStarvation(
                 turn=turn,
                 reasoning_chars=reasoning_chars,
                 output_tokens=resp.output_tokens,

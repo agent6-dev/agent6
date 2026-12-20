@@ -13,7 +13,7 @@ import pytest
 from agent6 import budget, kinds, paths
 from agent6.app.parallel import children
 from agent6.app.parallel import relay as child_watch
-from agent6.sessions import budget_events, child_dispatch, event_log, journal, layout
+from agent6.sessions import budget_events, child_dispatch, event_log, journal, journal_model, layout
 from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import view
 
@@ -141,7 +141,7 @@ def test_two_writers_cannot_append_an_older_budget_snapshot_last(tmp_path: pathl
     _balance(meter, "p", "shared", 10, 10)
     paused, competing, written = threading.Event(), threading.Event(), threading.Event()
 
-    def first(row: journal.BudgetUpdate) -> None:
+    def first(row: journal_model.BudgetUpdate) -> None:
         paused.set()
         assert competing.wait(5)
         written.wait(0.25)  # Give the newer write a chance to overtake this one.

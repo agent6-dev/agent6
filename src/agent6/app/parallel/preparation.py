@@ -14,7 +14,7 @@ from agent6 import child_records, journal_tail, json_shape, paths
 from agent6.app.parallel import directories, launch
 from agent6.context import memory
 from agent6.harness.parallel import repo as child_repo
-from agent6.sessions import journal, journal_types, layout
+from agent6.sessions import journal_model, journal_types, layout
 from agent6.vcs.git import read as git_read
 
 
@@ -197,7 +197,7 @@ class Attempt:
                     if row.get("worker_pid") == pid:
                         return True
                     foreign = True
-                if row.get("type") == journal.ModelCall.TYPE:
+                if row.get("type") == journal_model.ModelCall.TYPE:
                     called = True
         if foreign:
             raise launch.LaunchError("another worker reported a start in the child journal")

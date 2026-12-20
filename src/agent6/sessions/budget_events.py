@@ -7,13 +7,13 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from agent6 import budget as agent6_budget
-from agent6.sessions import journal
+from agent6.sessions import journal_model
 
 
-def budget_turn(budget: agent6_budget.BudgetTracker, turn: int) -> journal.BudgetTurn:
+def budget_turn(budget: agent6_budget.BudgetTracker, turn: int) -> journal_model.BudgetTurn:
     """Return a `budget.turn` event: the tracker's cumulative tokens and cost at a turn."""
     snap = budget.snapshot()
-    return journal.BudgetTurn(
+    return journal_model.BudgetTurn(
         turn=turn,
         input_tokens=snap.input_total,
         output_tokens=snap.output_total,
@@ -22,7 +22,7 @@ def budget_turn(budget: agent6_budget.BudgetTracker, turn: int) -> journal.Budge
     )
 
 
-def budget_update(budget: agent6_budget.BudgetTracker) -> journal.BudgetUpdate:
+def budget_update(budget: agent6_budget.BudgetTracker) -> journal_model.BudgetUpdate:
     """Return a `budget.update` row without consuming its balance readings."""
     snap = budget.snapshot(for_journal=True)
     account = None
@@ -30,12 +30,12 @@ def budget_update(budget: agent6_budget.BudgetTracker) -> journal.BudgetUpdate:
     if latest is not None:
         provider, spend = latest
         plan = spend.usage
-        account = journal.AccountReading(
+        account = journal_model.AccountReading(
             provider=provider,
             used_percent=plan.used_percent,
             resets_at=plan.resets_at,
             windows=[
-                journal.AccountWindow(
+                journal_model.AccountWindow(
                     name=w.name,
                     used_percent=w.used_percent,
                     window_minutes=w.window_minutes,
@@ -48,7 +48,7 @@ def budget_update(budget: agent6_budget.BudgetTracker) -> journal.BudgetUpdate:
             credits_balance=plan.credits_balance,
             observed_ns=plan.observed_ns,
         )
-    return journal.BudgetUpdate(
+    return journal_model.BudgetUpdate(
         settled_children=tuple(sorted(snap.settled_children)),
         input_settled_children=snap.child_model_tokens.input_tokens,
         output_settled_children=snap.child_model_tokens.output_tokens,
@@ -77,7 +77,7 @@ def budget_update(budget: agent6_budget.BudgetTracker) -> journal.BudgetUpdate:
 
 
 def emit_budget_update(
-    budget: agent6_budget.BudgetTracker, emit: Callable[[journal.BudgetUpdate], None]
+    budget: agent6_budget.BudgetTracker, emit: Callable[[journal_model.BudgetUpdate], None]
 ) -> None:
     """Journal the meter and confirm its balance readings after the append succeeds."""
     with budget.journal_lock:
