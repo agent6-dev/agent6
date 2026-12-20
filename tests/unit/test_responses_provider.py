@@ -234,7 +234,7 @@ def test_a_budgeted_call_without_usage_is_refused_and_a_priced_one_is_booked() -
     assert usage.calls == 2
 
 
-def test_a_temperature_refusal_drops_it_for_the_run() -> None:
+def test_a_temperature_refusal_keeps_the_setting() -> None:
     bodies: list[dict[str, Any]] = []
 
     def fake_post(*_a: Any, **kw: Any) -> httpx2.Response:
@@ -248,14 +248,12 @@ def test_a_temperature_refusal_drops_it_for_the_run() -> None:
 
     provider = _provider()
     with mock.patch("agent6.providers.transport.http_post", side_effect=fake_post):
-        first = provider.call(
-            system="s", messages=[{"role": "user", "content": "go"}], temperature=0.5
-        )
-        second = provider.call(
-            system="s", messages=[{"role": "user", "content": "go"}], temperature=0.5
-        )
-    assert first.text == "ok" and second.text == "ok"
-    assert [("temperature" in b) for b in bodies] == [True, False, False]
+        for _ in range(2):
+            with pytest.raises(provider_types.ProviderError, match="temperature"):
+                provider.call(
+                    system="s", messages=[{"role": "user", "content": "go"}], temperature=0.5
+                )
+    assert [body["temperature"] for body in bodies] == [0.5, 0.5]
 
 
 class _ErrorStream(_FakeStreamResponse):
@@ -270,36 +268,26 @@ class _ErrorStream(_FakeStreamResponse):
         yield self._body
 
 
-def test_a_streamed_html_400_naming_temperature_still_drops_it() -> None:
-    """The recovery read the shown title, so a page naming `temperature` was not retried."""
+def test_a_streamed_html_400_naming_temperature_ends_the_call() -> None:
     page = (
         "<html><head><title>Bad Request</title></head><body>"
         "Unsupported parameter: 'temperature' is not supported with this model.</body></html>"
     )
-    done = _evt(
-        {
-            "type": "response.completed",
-            "sequence_number": 1,
-            "response": {"status": "completed", "output": [_message("ok")], "usage": _USAGE},
-        }
-    )
-    bodies: list[dict[str, Any]] = []
-
-    def opener(*_a: Any, **kw: Any) -> _FakeStreamResponse:
-        bodies.append(json.loads(kw["content"]))
-        if len(bodies) == 1:
-            return _ErrorStream(status_code=400, body=page, content_type="text/html")
-        return _FakeStreamResponse(lines=done)
-
-    with mock.patch("agent6.providers.stream_lifecycle.http_stream", side_effect=opener):
-        resp = _provider().call(
+    with (
+        mock.patch(
+            "agent6.providers.stream_lifecycle.http_stream",
+            return_value=_ErrorStream(status_code=400, body=page, content_type="text/html"),
+        ) as stream,
+        pytest.raises(provider_types.ProviderError, match="Bad Request"),
+    ):
+        _provider().call(
             system="s",
             messages=[{"role": "user", "content": "go"}],
             temperature=0.5,
             text_delta_callback=lambda _t: None,
         )
-    assert resp.text == "ok"
-    assert [("temperature" in b) for b in bodies] == [True, False]
+    stream.assert_called_once()
+    assert json.loads(stream.call_args.kwargs["content"])["temperature"] == 0.5
 
 
 def test_a_stream_feeds_the_callbacks_and_settles_on_the_terminal_response() -> None:

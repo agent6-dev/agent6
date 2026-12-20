@@ -8,7 +8,7 @@ Validate that the provider's ``effort`` level:
   (with summarized display where display defaults to omitted) on models that
   removed budget_tokens, the mapped ``budget_tokens`` on older models, always
   lifting ``max_tokens`` for room to answer;
-* drops ``temperature`` (Anthropic rejects temperature with thinking);
+* keeps an explicit ``temperature`` alongside thinking;
 * sends disabled thinking for off and leaves it unset by default;
 * preserves streamed ``thinking`` blocks (with signature) in the
   reconstructed assistant content so they round-trip on the next turn.
@@ -55,7 +55,7 @@ def _capture_body(monkeypatch: pytest.MonkeyPatch, bodies: list[dict[str, Any]])
 
 
 @pytest.mark.parametrize("level", ["low", "medium", "high"])
-def test_thinking_enables_budget_and_drops_temperature(
+def test_thinking_enables_budget_and_keeps_temperature(
     monkeypatch: pytest.MonkeyPatch, level: str
 ) -> None:
     bodies: list[dict[str, Any]] = []
@@ -72,8 +72,7 @@ def test_thinking_enables_budget_and_drops_temperature(
     body = bodies[0]
     budget = anthropic._THINKING_BUDGET_TOKENS[level]
     assert body["thinking"] == {"type": "enabled", "budget_tokens": budget}
-    # Temperature must not be sent while thinking is enabled.
-    assert "temperature" not in body
+    assert body["temperature"] == 0.0
     # max_tokens must exceed the thinking budget so the model can answer.
     assert body["max_tokens"] > budget
 
@@ -103,7 +102,7 @@ def test_adaptive_models_use_adaptive_effort_and_summary(
         expected["block_binding"] = {"prefix_mismatch_behavior": "drop_block"}
     assert body["thinking"] == expected
     assert body["output_config"] == {"effort": "high"}
-    assert "temperature" not in body
+    assert body["temperature"] == 0.0
     assert body["max_tokens"] > anthropic._THINKING_BUDGET_TOKENS["high"]
 
 
@@ -126,7 +125,7 @@ def test_46_generation_uses_adaptive_without_display(
     body = bodies[0]
     assert body["thinking"] == {"type": "adaptive"}
     assert body["output_config"] == {"effort": "medium"}
-    assert "temperature" not in body
+    assert body["temperature"] == 0.0
 
 
 @pytest.mark.parametrize("model", ["claude-sonnet-4-5", "claude-haiku-4-5-20251001"])

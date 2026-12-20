@@ -994,7 +994,7 @@ def test_max_completion_tokens_400_adapts_and_latches(monkeypatch: pytest.Monkey
     assert "max_completion_tokens" in bodies[2] and "max_tokens" not in bodies[2]
 
 
-def test_temperature_400_adapts_and_retries(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_temperature_400_ends_the_call(monkeypatch: pytest.MonkeyPatch) -> None:
     bodies: list[dict[str, Any]] = []
     responses = [
         _FakeResponse(status_code=400, payload={}),
@@ -1010,12 +1010,11 @@ def test_temperature_400_adapts_and_retries(monkeypatch: pytest.MonkeyPatch) -> 
 
     monkeypatch.setattr("agent6.providers.transport.http_post", fake_post)
     provider = openai.OpenAIProvider(api_key="k", model="my-deployment", deployment="azure")
-    resp = provider.call(
-        system="s", messages=[{"role": "user", "content": "x"}], max_tokens=64, temperature=0.0
-    )
-    assert resp.text == "ok"
-    assert "temperature" in bodies[0]
-    assert "temperature" not in bodies[1]
+    with pytest.raises(provider_types.ProviderError, match="temperature"):
+        provider.call(
+            system="s", messages=[{"role": "user", "content": "x"}], max_tokens=64, temperature=0.0
+        )
+    assert [body["temperature"] for body in bodies] == [0.0]
 
 
 def test_null_usage_fields_do_not_crash(monkeypatch: pytest.MonkeyPatch) -> None:

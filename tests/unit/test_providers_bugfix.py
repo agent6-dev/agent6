@@ -537,7 +537,7 @@ def test_anthropic_streaming_idle_watchdog_fires(monkeypatch: pytest.MonkeyPatch
 
 
 # --------------------------------------------------------------------------
-# Bug #3: OpenAI-direct o-series uses max_completion_tokens, drops temperature
+# Bug #3: OpenAI-direct o-series uses max_completion_tokens, keeps temperature
 # --------------------------------------------------------------------------
 def _capture_body(provider: openai.OpenAIProvider) -> dict[str, Any]:
     captured: dict[str, Any] = {}
@@ -579,8 +579,7 @@ def test_openai_direct_oseries_uses_max_completion_tokens() -> None:
     body = _capture_body(provider)
     assert "max_tokens" not in body
     assert "max_completion_tokens" in body
-    # Temperature is dropped for o-series direct.
-    assert "temperature" not in body
+    assert body["temperature"] == 0.2
 
 
 def test_openrouter_oseries_still_uses_max_tokens() -> None:
@@ -656,9 +655,9 @@ def test_parse_response_preserves_provided_tool_call_ids() -> None:
 
 
 # --------------------------------------------------------------------------
-# claude-opus-4-8 rejects `temperature` (400) -> drop it and retry, then latch
+# A refused temperature ends the call without changing later requests.
 # --------------------------------------------------------------------------
-def test_anthropic_temperature_400_retries_without_temperature_then_latches() -> None:
+def test_anthropic_temperature_400_keeps_the_setting() -> None:
     provider = anthropic.AnthropicProvider(api_key="sk-test", model="claude-opus-4-8")
     err400 = _FakeJSONResponse(
         status_code=400,
@@ -694,25 +693,12 @@ def test_anthropic_temperature_400_retries_without_temperature_then_latches() ->
         return err400 if len(bodies) == 1 else ok200
 
     with mock.patch("agent6.providers.transport.http_post", side_effect=first_call):
-        resp = provider.call(
-            system="sys", messages=[{"role": "user", "content": "x"}], temperature=0.0
-        )
-    # First request carried temperature; the retry dropped it and succeeded.
-    assert "temperature" in bodies[0]
-    assert "temperature" not in bodies[1]
-    assert resp.text == "hello"
-
-    # The flag latched: a later call omits temperature from the very first request
-    # (no wasted 400 + full-context resend every turn).
-    bodies2: list[dict[str, Any]] = []
-
-    def second_call(*_a: object, **k: object) -> _FakeJSONResponse:
-        bodies2.append(json.loads(k["content"]))  # pyrefly: ignore[bad-argument-type]
-        return ok200
-
-    with mock.patch("agent6.providers.transport.http_post", side_effect=second_call):
+        with pytest.raises(provider_types.ProviderError, match="deprecated"):
+            provider.call(
+                system="sys", messages=[{"role": "user", "content": "x"}], temperature=0.0
+            )
         provider.call(system="sys", messages=[{"role": "user", "content": "y"}], temperature=0.0)
-    assert "temperature" not in bodies2[0]
+    assert [body["temperature"] for body in bodies] == [0.0, 0.0]
 
 
 # --------------------------------------------------------------------------

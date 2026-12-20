@@ -97,9 +97,6 @@ class ResponsesProvider:
     reasoning_effort: str | None = None
     service_tier: str | None = None
     credential: provider_types.BearerCredential | None = None
-    # Latched on a 400 naming `temperature` so the rest of the run omits it; a list, since
-    # the dataclass is frozen.
-    _omit_temperature: list[bool] = dataclasses.field(default_factory=lambda: [False])
 
     @property
     def _route(self) -> str:
@@ -114,23 +111,6 @@ class ResponsesProvider:
             headers[authed[0]] = authed[1]
         headers.update(self.extra_headers.render(facts))
         return headers
-
-    def _adapt_body_for_400(self, status: int | None, text: str, body: dict[str, Any]) -> bool:
-        """Drop `temperature` after a 400 naming it (a reasoning model); latch for the run.
-
-        Args:
-            status: The HTTP status.
-            text: The error text.
-            body: The request body, rewritten in place.
-
-        Returns:
-            Whether the body changed, so the call retries once.
-        """
-        if status == 400 and "temperature" in text and "temperature" in body:
-            self._omit_temperature[0] = True
-            body.pop("temperature", None)
-            return True
-        return False
 
     def _parse_response(self, data: dict[str, Any]) -> provider_types.ProviderResponse:
         """Parse a non-streaming response object.
@@ -188,7 +168,7 @@ class ResponsesProvider:
             tools: The tool definitions shown to the model.
             tool_choice: `none` forbids tool calls without removing their definitions.
             max_tokens: The output cap, sent as `max_output_tokens`.
-            temperature: The sampling temperature; dropped after the endpoint refuses it.
+            temperature: The sampling temperature, omitted when unset.
             extended_thinking: Ignored; this wire has no equivalent.
             reasoning_effort: A per-call effort over the provider's own.
             text_delta_callback: Receives visible text as it streams.
@@ -234,7 +214,7 @@ class ResponsesProvider:
             effort, extra_body_effort="effort" in taken
         ):
             body["reasoning"] = reasoning
-        if temperature is not None and "temperature" not in taken and not self._omit_temperature[0]:
+        if temperature is not None and "temperature" not in taken:
             body["temperature"] = temperature
         if self.service_tier is not None:
             body["service_tier"] = self.service_tier
@@ -256,8 +236,8 @@ class ResponsesProvider:
                 self.model, request_headers.responses_body_facts(body), context
             ),
             build_headers=self._build_headers,
-            adapt_400=self._adapt_body_for_400,
-            adapt_attempts=int("temperature" in body),
+            adapt_400=lambda _status, _text, _body: False,
+            adapt_attempts=0,
             require_metered=lambda data: _require_usage(data.get("usage")),
             parse=self._parse_response,
             stream=(

@@ -115,7 +115,7 @@ def _needs_reasoning_headroom(model: str) -> bool:
     )
 
 
-# OpenAI's own reasoning families, which on api.openai.com reject `max_tokens` and a temperature.
+# OpenAI's own reasoning families, which on api.openai.com reject `max_tokens`.
 _OPENAI_DIRECT_REASONING_PREFIXES: tuple[str, ...] = ("o1", "o3", "o4", "gpt-5")
 
 
@@ -188,9 +188,8 @@ class OpenAIProvider:
     service_tier: str | None = None
     credential: provider_types.BearerCredential | None = None
     # Latched on a parameter-rejection 400 (an Azure reasoning deployment has an arbitrary name)
-    # so the rest of the run builds the right body first; lists, since the dataclass is frozen.
+    # so the rest of the run builds the right body first; a list, since the dataclass is frozen.
     _use_max_completion_tokens: list[bool] = dataclasses.field(default_factory=lambda: [False])
-    _omit_temperature: list[bool] = dataclasses.field(default_factory=lambda: [False])
 
     @property
     def endpoint(self) -> str:
@@ -199,8 +198,6 @@ class OpenAIProvider:
 
     def _adapt_body_for_400(self, status: int | None, text: str, body: dict[str, Any]) -> bool:
         """Rewrite the body for a parameter-rejection 400 and latch the adaptation.
-
-        Covers "use max_completion_tokens" and "temperature is not supported".
 
         Args:
             status: The HTTP status.
@@ -215,10 +212,6 @@ class OpenAIProvider:
         if "max_tokens" in body and "max_completion_tokens" in (text or ""):
             self._use_max_completion_tokens[0] = True
             body["max_completion_tokens"] = body.pop("max_tokens")
-            return True
-        if "temperature" in body and "temperature" in (text or "").lower():
-            self._omit_temperature[0] = True
-            body.pop("temperature", None)
             return True
         return False
 
@@ -257,7 +250,7 @@ class OpenAIProvider:
             tools: The tool definitions shown to the model.
             tool_choice: `none` forbids tool calls without removing their definitions.
             max_tokens: The output cap; lifted to the reasoning floor for a reasoning model.
-            temperature: The sampling temperature; omitted where the host rejects one.
+            temperature: The sampling temperature, omitted when unset.
             extended_thinking: Ignored; this wire has no equivalent of a thinking budget.
             reasoning_effort: A per-call effort over the provider's own.
             text_delta_callback: Receives visible text as it streams.
@@ -295,7 +288,7 @@ class OpenAIProvider:
             streaming=streaming,
             extra_query=self.extra_query,
         )
-        # Only api.openai.com's own reasoning models reject `max_tokens` and a temperature.
+        # Only api.openai.com's own reasoning models reject `max_tokens`.
         is_openai_direct = provider_config.is_openai_direct(self.base_url, self.deployment)
         is_openai_direct_reasoning = is_openai_direct and _is_openai_direct_reasoning_model(
             self.model
@@ -318,12 +311,7 @@ class OpenAIProvider:
                 body["reasoning"] = {"enabled": False}
             else:
                 body["reasoning"] = {"effort": effort}
-        if (
-            temperature is not None
-            and "temperature" not in taken
-            and not is_openai_direct_reasoning
-            and not self._omit_temperature[0]
-        ):
+        if temperature is not None and "temperature" not in taken:
             body["temperature"] = temperature
         if tools:
             body["tools"] = openai_messages.tools_to_openai(tools)
@@ -356,7 +344,7 @@ class OpenAIProvider:
             ),
             build_headers=self._build_headers,
             adapt_400=self._adapt_body_for_400,
-            adapt_attempts=int("max_tokens" in body) + int("temperature" in body),
+            adapt_attempts=int("max_tokens" in body),
             require_metered=lambda data: _require_metered_usage(
                 data.get("usage"), source="OpenAI response"
             ),

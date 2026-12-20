@@ -338,11 +338,6 @@ def _tool_payload(
     return payload
 
 
-def _is_temperature_400(status: int | None, text: str, body: dict[str, Any]) -> bool:
-    """Return whether a 400 rejects a `temperature` the body still carries."""
-    return status == 400 and "temperature" in body and "temperature" in (text or "").lower()
-
-
 @dataclasses.dataclass(frozen=True, slots=True)
 class AnthropicProvider:
     """The Anthropic provider, constructed once per run.
@@ -359,8 +354,7 @@ class AnthropicProvider:
         transcript_sink: Where each round-trip is recorded.
         provider_name: The configured provider entry; empty for an unnamed direct client.
         budget: The run's tracker; None skips metering.
-        effort: The reasoning level; anything but "off" enables extended thinking
-            and drops `temperature`, which the wire rejects while thinking.
+        effort: The reasoning level; an explicit level other than "off" enables thinking.
         extra_headers: The entry's extra headers, rendered per request.
         extra_body: Operator body keys merged last, as `wire.merge_extra_body` merges them.
         extra_query: Operator query parameters.
@@ -385,26 +379,6 @@ class AnthropicProvider:
     extra_body: dict[str, Any] = dataclasses.field(default_factory=dict)
     extra_query: dict[str, str] = dataclasses.field(default_factory=dict)
     credential: provider_types.BearerCredential | None = None
-    # Latched on a "temperature is deprecated" 400 so the rest of the run omits it; a list, since
-    # the dataclass is frozen.
-    _omit_temperature: list[bool] = dataclasses.field(default_factory=lambda: [False])
-
-    def _adapt_body_for_400(self, status: int | None, text: str, body: dict[str, Any]) -> bool:
-        """Drop `temperature` on a 400 that rejects it and latch the omission.
-
-        Args:
-            status: The HTTP status.
-            text: The error text.
-            body: The request body, rewritten in place.
-
-        Returns:
-            Whether the body was adapted, so the transport retries once.
-        """
-        if not _is_temperature_400(status, text, body):
-            return False
-        self._omit_temperature[0] = True
-        body.pop("temperature", None)
-        return True
 
     def _build_headers(
         self, token: str, facts: request_headers.RequestFacts, required: tuple[str, ...] = ()
@@ -464,7 +438,7 @@ class AnthropicProvider:
             tools: The tool definitions shown to the model.
             tool_choice: `none` forbids tool calls without removing their definitions.
             max_tokens: The output cap; lifted to leave room to answer after thinking.
-            temperature: The sampling temperature; dropped while thinking.
+            temperature: The sampling temperature, omitted when unset.
             reasoning_effort: A per-call level over the provider's own.
             text_delta_callback: Receives visible text as it streams.
             thinking_delta_callback: Receives reasoning text as it streams.
@@ -541,17 +515,12 @@ class AnthropicProvider:
             body["tools"] = tool_payload
         if tool_choice == "none":
             body["tool_choice"] = {"type": tool_choice}
+        if temperature is not None and "temperature" not in taken:
+            body["temperature"] = temperature
         wire.merge_extra_body(body, self.extra_body)
-        # The block sent sets both, whether the effort or `extra_body.thinking` wrote it.
+        # Both effort and `extra_body.thinking` can set the reserve.
         reserve = _thinking_reserve(body.get("thinking"))
-        if reserve is None:
-            if (
-                temperature is not None
-                and "temperature" not in taken
-                and not self._omit_temperature[0]
-            ):
-                body["temperature"] = temperature
-        elif "output_cap" not in taken:
+        if reserve is not None and "output_cap" not in taken:
             body["max_tokens"] = max(max_tokens, reserve + DEFAULT_MAX_TOKENS)
         _check_budget(body, thinking_budget, level)
         betas = _history_options(body, compaction, model=self.model, deployment=self.deployment)
@@ -571,8 +540,8 @@ class AnthropicProvider:
                 self.model, request_headers.anthropic_body_facts(body), context
             ),
             build_headers=lambda token, facts: self._build_headers(token, facts, betas),
-            adapt_400=self._adapt_body_for_400,
-            adapt_attempts=int("temperature" in body),
+            adapt_400=lambda _status, _text, _body: False,
+            adapt_attempts=0,
             require_metered=lambda data: anthropic_parse.require_metered_usage(
                 data.get("usage"), source="Anthropic response"
             ),

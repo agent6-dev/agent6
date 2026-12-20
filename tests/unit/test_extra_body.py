@@ -105,7 +105,7 @@ def make_chatgpt(
 def test_the_anthropic_body() -> None:
     """A thinking table beside the role's effort was refused mid-run, as a conflict."""
     base = _body(_anthropic({}))
-    assert base["max_tokens"] == 24576 and "temperature" not in base
+    assert base["max_tokens"] == 24576 and base["temperature"] == 0.2
     assert base["thinking"] == {"type": "enabled", "budget_tokens": 16384}
     # A tuning key replaces agent6's value.
     assert _body(_anthropic({"temperature": 0.7})) == {**base, "temperature": 0.7}
@@ -114,7 +114,7 @@ def test_the_anthropic_body() -> None:
         **base,
         "thinking": {"type": "enabled", "budget_tokens": 16384, "display": "omitted"},
     }
-    # A key on the effort's paths takes the effort: no budget, so the cap and temperature return.
+    # A key on the effort's paths takes the effort: no budget, so the cap returns.
     assert _body(_anthropic({"thinking": {"type": "disabled"}})) == {
         **base,
         "max_tokens": 1000,
@@ -131,10 +131,10 @@ def test_the_anthropic_body() -> None:
         ("high", {"thinking": {"type": "enabled", "budget_tokens": 16384}}, 16384),
     ],
 )
-def test_the_anthropic_cap_and_temperature_follow_the_thinking_block_sent(
+def test_only_the_anthropic_cap_follows_the_thinking_block_sent(
     effort: str | None, extra_body: dict[str, Any], budget: int
 ) -> None:
-    """`extra_body.thinking` sent `max_tokens` 1000 and a temperature, which the API refuses."""
+    """A thinking block raised the output cap but also suppressed the set temperature."""
     provider = anthropic.AnthropicProvider(
         api_key="k", model="claude-test", prompt_caching=False, effort=effort, extra_body=extra_body
     )
@@ -142,6 +142,7 @@ def test_the_anthropic_cap_and_temperature_follow_the_thinking_block_sent(
         "system": [{"type": "text", "text": "s"}],
         "messages": _MESSAGES,
         "max_tokens": budget + anthropic.DEFAULT_MAX_TOKENS,
+        "temperature": 0.2,
         "model": "claude-test",
         "thinking": {"type": "enabled", "budget_tokens": budget},
     }
