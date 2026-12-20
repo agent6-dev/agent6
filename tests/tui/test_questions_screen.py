@@ -202,10 +202,10 @@ def test_a_questions_control_characters_show_escaped_in_the_list_and_the_dialog(
     assert picked == r"o1\x1b[2Jx"
 
 
-def test_a_set_answered_elsewhere_closes_its_open_dialog(
+def test_a_set_answered_elsewhere_withdraws_its_form(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The next refresh closes the dialog and says the set was answered from another surface."""
+    """The next refresh withdraws the form without dropping keys into the table."""
     monkeypatch.chdir(tmp_path)
     waiting, _queued, _ended = _three_sets(tmp_path)
 
@@ -219,6 +219,10 @@ def test_a_set_answered_elsewhere_closes_its_open_dialog(
             )
             assert ipc.write_question_answers(waiting, "question-1", ["pg"])
             screen.action_refresh()
+            await pilot.pause()
+            assert isinstance(app.screen, modals.QuestionModal)
+            assert ipc.ANSWERED_ELSEWHERE in app.export_screenshot().replace("&#160;", " ")
+            await pilot.press("escape")
             await waits.wait_for(pilot, lambda: app.screen is screen, "the dialog to close")
             await waits.wait_for(
                 pilot,

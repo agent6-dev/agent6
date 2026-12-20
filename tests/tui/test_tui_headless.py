@@ -694,14 +694,11 @@ def test_start_question_before_session_start_is_answerable(tmp_path: pathlib.Pat
     asyncio.run(scenario())
 
 
-def test_a_question_answered_from_another_front_end_closes_the_modal(
-    tmp_path: pathlib.Path,
+@pytest.mark.parametrize("draft", ["", "/cle"])
+def test_answer_elsewhere_cannot_send_the_underlying_draft(
+    tmp_path: pathlib.Path, draft: str
 ) -> None:
-    """A question another front-end answered closes its modal, which writes no answer.
-
-    The modal stayed up over a run that had moved on, and its later submit wrote an answer
-    file for a prompt already closed.
-    """
+    """Another surface answering sent the next keystrokes to the message box."""
     (tmp_path / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     (tmp_path / "manifest.json").write_text(
         json.dumps({"mode": "run", "session_id": tmp_path.name, "user_task": "t"}),
@@ -728,6 +725,10 @@ def test_a_question_answered_from_another_front_end_closes_the_modal(
         app = tui_app.Agent6TUI(tmp_path)
         async with app.run_test(size=(120, 40)) as pilot:
             await waits.wait_for(pilot, lambda: bool(app.state.questions), "waiting question")
+            bar = app.screen.query_one(composer.SteerInput)
+            await _settle_focus(pilot, bar)
+            if draft:
+                await pilot.press(*draft)
             app.action_answer_question()
             await waits.wait_for(
                 pilot,
@@ -741,16 +742,19 @@ def test_a_question_answered_from_another_front_end_closes_the_modal(
             assert "Which name?" in app.export_screenshot().replace("&#160;", " ")
             with logs.open("a", encoding="utf-8") as fh:
                 fh.write(json.dumps(answer) + "\n")
-            await waits.wait_for(
-                pilot,
-                lambda: not isinstance(app.screen, modals.QuestionModal),
-                "the modal to close",
-            )
+            await waits.wait_for(pilot, lambda: app.state.questions[0].answered, "remote answer")
+            app._tick()
             await pilot.pause()
-            assert "Which name?" not in app.export_screenshot().replace("&#160;", " ")
-            assert not (tmp_path / "questions" / "question-1.answer").exists()
-            notes = [n.message for n in app._notifications]
-            assert notes[-1] == ipc.ANSWERED_ELSEWHERE
+            await pilot.press("a", "r")
+            await pilot.press("enter")
+            assert not ipc.clear_requested(tmp_path)
+            assert not (tmp_path / "steer.answer").exists()
+            assert not ipc.question_answers_written(tmp_path, "question-1")
+            assert isinstance(app.screen, modals.QuestionModal)
+            assert ipc.ANSWERED_ELSEWHERE in app.export_screenshot().replace("&#160;", " ")
+            await pilot.press("escape")
+            await _settle_focus(pilot, bar)
+            assert bar.text == draft
 
     asyncio.run(scenario())
 
@@ -792,13 +796,10 @@ def test_a_submit_on_a_question_answered_elsewhere_writes_nothing(tmp_path: path
     assert not (tmp_path / "questions" / "question-1.answer").exists()
 
 
-def test_a_covered_modal_whose_question_closed_elsewhere_goes_when_uncovered(
+def test_a_covered_question_answered_elsewhere_returns_to_a_notice(
     tmp_path: pathlib.Path,
 ) -> None:
-    """A modal under another screen when its question closes is gone once that screen closes.
-
-    It stayed in the stack and resurfaced, offering an answer nobody would read.
-    """
+    """An answer elsewhere must not uncover a stale form or skip past it to a command."""
 
     class _Host(textual_app.App[None]):
         pass
@@ -825,6 +826,9 @@ def test_a_covered_modal_whose_question_closed_elsewhere_goes_when_uncovered(
             app.pop_screen()
             await pilot.pause()
             await pilot.pause()
+            assert isinstance(app.screen, modals.QuestionModal)
+            assert ipc.ANSWERED_ELSEWHERE in app.export_screenshot().replace("&#160;", " ")
+            await pilot.press("escape")
             assert not any(isinstance(s, modals.QuestionModal) for s in app.screen_stack)
 
     asyncio.run(scenario())

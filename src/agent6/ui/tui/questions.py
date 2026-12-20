@@ -128,7 +128,7 @@ class QuestionsScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
         self.action_refresh()
 
     def action_refresh(self) -> None:
-        """Reread the open sets, close a dialog whose set closed, and refill the list.
+        """Reread the open sets, mark a closed set, and refill the list.
 
         The cursor stays on the set it was on, wherever its row moved.
         """
@@ -137,7 +137,7 @@ class QuestionsScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
         self._sets = questions.open_sets(self.repo_cwd, self._folds)
         for answer_dir, dispatcher in self._dispatchers.items():
             still = {s.prompt.id for s in self._sets if s.answer_dir == answer_dir}
-            dispatcher.close_gone(answer_dir, still)
+            dispatcher.mark_gone(answer_dir, still)
         now = time.time()
         rows = [self._cells(s, now) for s in self._sets]
         widths = [

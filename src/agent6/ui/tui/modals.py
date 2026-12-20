@@ -17,6 +17,7 @@ from textual import app, binding, containers, events, screen, widgets
 from textual import timer as textual_timer
 
 from agent6 import terminal
+from agent6.sessions import ipc
 from agent6.ui.tui import forms
 from agent6.viewmodel import questions
 from agent6.viewmodel.session import records as state_types
@@ -440,6 +441,9 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
     #question-box #question-submit:hover { background: $primary 30%; }
     #question-box #question-submit:focus { background: $primary; color: $text; text-style: bold; }
     #question-hint { margin-top: 1; color: $text-muted; }
+    #question-closed { display: none; }
+    QuestionModal.-answered #question-box > * { display: none; }
+    QuestionModal.-answered #question-box > #question-closed { display: block; }
     """
 
     BINDINGS: ClassVar = [
@@ -483,24 +487,12 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
         self._draft_timer: textual_timer.Timer | None = None
         self._answered_elsewhere = False
 
-    def close_answered_elsewhere(self, *, on_top: bool) -> None:
-        """Dismiss without a result: now when on top, else once the screen covering it closes.
-
-        `dismiss` pops the top of the stack, whichever screen that is.
-
-        Args:
-            on_top: Whether this modal is the app's top screen.
-        """
+    def mark_answered_elsewhere(self) -> None:
+        """Withdraw the form without sending the next keystroke to the screen beneath it."""
         self._stop_draft_timer()
-        if on_top:
-            self.dismiss(None)
-        else:
-            self._answered_elsewhere = True
-
-    def on_screen_resume(self) -> None:
-        """Close a covered modal whose question was answered while it waited."""
-        if self._answered_elsewhere:
-            self.dismiss(None)
+        self._save_draft = None
+        self._answered_elsewhere = True
+        self.add_class("-answered")
 
     @override
     def compose(self) -> app.ComposeResult:
@@ -548,6 +540,7 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
                 )
             yield widgets.Button("Send (ctrl+s)", id="question-submit", compact=True)
             yield widgets.Static("Enter next field · Esc keep as draft", id="question-hint")
+            yield widgets.Static(ipc.ANSWERED_ELSEWHERE, id="question-closed")
 
     def on_mount(self) -> None:
         """Focus the first answer field."""
@@ -606,6 +599,9 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
 
     def action_submit(self) -> None:
         """Send: dismiss with every answer, stripped; an all-empty Send asks first."""
+        if self._answered_elsewhere:
+            self.dismiss(None)
+            return
         answers = tuple(field.strip() for field in self._fields())
         if not any(answers):
             self._confirm_empty()
@@ -624,7 +620,6 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
         many = len(self.questions) > 1
 
         def skip(yes: bool | None) -> None:
-            # A question answered elsewhere meanwhile closes on resume, writing nothing.
             if yes and self.is_active and not self._answered_elsewhere:
                 self._stop_draft_timer()
                 self.dismiss(tuple("" for _ in self.questions))
