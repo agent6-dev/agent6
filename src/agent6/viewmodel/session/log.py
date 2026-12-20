@@ -419,9 +419,8 @@ def scan_session_log(logs: pathlib.Path) -> LogScan:  # noqa: C901, PLR0912, PLR
                 if etype in ("session.start", "session.resume"):
                     final_verify_id = None
                     child_verification = None
-                elif etype == "diff.updated":
-                    if isinstance(sha := ev.get("sha"), str) and sha:
-                        source_tip = sha
+                elif etype == "diff.updated" and isinstance(sha := ev.get("sha"), str) and sha:
+                    source_tip = sha
                 ep = events.event_epoch(ev.get("ts"))
                 if ep is not None:
                     last_ep = ep

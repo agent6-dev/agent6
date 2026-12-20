@@ -430,9 +430,12 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         if etype == "approval.prompt":
             self._approval = (str(event.get("id", "")), str(event.get("prompt", "")))
             self._approval_done = None
-        elif etype == "approval.answer":
-            if self._approval is not None and self._approval[0] == str(event.get("id", "")):
-                self._note_answered("allowed" if event.get("approved") else "denied")
+        elif (
+            etype == "approval.answer"
+            and self._approval is not None
+            and self._approval[0] == str(event.get("id", ""))
+        ):
+            self._note_answered("allowed" if event.get("approved") else "denied")
         if etype in ("model.call", "model.result"):
             self._live_think.clear()
             self._live_text.clear()
