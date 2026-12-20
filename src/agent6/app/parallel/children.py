@@ -515,19 +515,24 @@ def run_child_to_completion(
         by: child_records.StoppedBy = (
             "deadline" if overdue else "budget" if over_budget else "parent"
         )
-        asked = ipc.request_stop(res.session_dir, now=immediate, by=by)
-        if not immediate:
 
-            def escalate() -> bool:
-                # The child finishes its turn; a later `now` or a teardown escalates.
-                torn_down = hard_stop is not None and hard_stop.is_set()
-                return torn_down or (stop_is_now is not None and stop_is_now())
+        def ask(*, now: bool) -> bool:
+            if ipc.request_stop(res.session_dir, now=now, by=by):
+                return True
+            reporter.warn(f"could not write the stop request for {spec.session_id}")
+            return False
 
-            if child_wait.await_child(res, poll_interval_s=poll_interval_s, should_stop=escalate):
-                asked = True
-            else:
-                asked = ipc.request_stop(res.session_dir, now=True, by=by)
-                immediate = True
+        def escalate() -> bool:
+            # The child finishes its turn; a later `now` or a teardown escalates.
+            torn_down = hard_stop is not None and hard_stop.is_set()
+            return torn_down or (stop_is_now is not None and stop_is_now())
+
+        asked = ask(now=immediate)
+        if not immediate and not child_wait.await_child(
+            res, poll_interval_s=poll_interval_s, should_stop=escalate
+        ):
+            asked = ask(now=True)
+            immediate = True
         if immediate and not child_wait.drain_child(
             res, poll_interval_s=poll_interval_s, hard_stop=hard_stop
         ):

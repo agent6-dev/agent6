@@ -1043,7 +1043,7 @@ class Harness:
             )
             # A reply can beat the stream watchdog's first poll, even with a stop on disk.
             if self.bridge.should_abort():
-                return loop_steer.finish_stop(self, turn, state, call_cut=True)
+                return loop_steer.finish_stop(self, turn, state, call="discarded")
             # A signed summary covers the request that produced this reply, not a future request.
             if self.compaction.endpoint.writes_summary:
                 assert self.compactor is not None
@@ -1062,7 +1062,7 @@ class Harness:
                 turn=turn,
             )
         except provider_types.ProviderAborted:
-            return loop_steer.finish_stop(self, turn, state, call_cut=True)
+            return loop_steer.finish_stop(self, turn, state, call="interrupted")
         except provider_types.ProviderInterrupted:
             # The watchdog ended the turn for a steer; the partial turn is discarded.
             self.log(f"LOOP: steer requested mid-turn at turn {turn}")
@@ -1208,7 +1208,7 @@ class Harness:
                     raise tool_errors.ToolError(refusal)
                 tree_before = tool_effects.tree_before_command(self, name)
                 if self.bridge.should_abort():
-                    return loop_steer.finish_stop(self, turn.number, state, call_cut=False)
+                    return loop_steer.finish_stop(self, turn.number, state)
                 result = self.dispatcher.dispatch(
                     name,
                     tool_input,
@@ -1716,7 +1716,7 @@ class Harness:
         end: loop_snapshot.End,
         *,
         turn: int,
-        live_children: tuple[str, ...] | None = None,
+        stop: ipc.StopRequest | None = None,
     ) -> loop_snapshot.SessionResult:
         """Record the end and return the execution's result.
 
@@ -1726,21 +1726,21 @@ class Harness:
             state: The execution's state.
             end: The end declared.
             turn: The turn it ended on.
-            live_children: The descendants counted by the stop command, if any.
+            stop: The request with the stop command's live count, if any.
 
         Returns:
             The execution's result.
         """
         # Verification and checkpointing can outlive the call that asked to finish.
         if end.completed and self.bridge.should_abort():
-            return loop_steer.finish_stop(self, turn, state, call_cut=False)
+            return loop_steer.finish_stop(self, turn, state)
         # Children end with the execution that started them; a stopped child never merges.
         stopped, ended = self.children.close(turn) if self.children is not None else ((), ())
-        ended = tuple(child for child in ended if child not in (live_children or ()))
-        counted = live_children if live_children is not None else stopped
+        stop = stop or ipc.StopRequest()
+        ended = tuple(child for child in ended if child not in (stop.live_children or ()))
+        counted = stop.live_children if stop.live_children is not None else stopped
         if counted:
-            label = "live at stop" if live_children is not None else "stopped with the run"
-            notice = f"{label}: {', '.join(counted)}"
+            notice = stop.live_notice or f"stopped with the run: {', '.join(counted)}"
             self.log(f"LOOP: {len(counted)} child(ren) {notice}")
             end = dataclasses.replace(end, summary=f"{end.summary}; {notice}")
         if ended:

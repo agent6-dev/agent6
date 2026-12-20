@@ -89,8 +89,8 @@ def _worker_repo(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pat
     ("urgency", "command", "when", "cut"),
     [
         ("after_turn", False, "after turn 1", ""),
-        ("now", False, "during turn 1", ""),
-        ("abort", False, "during turn 1", ""),
+        ("now", False, "during turn 1", "; model reply discarded"),
+        ("abort", False, "during turn 1", "; model reply discarded"),
         ("now", True, "during turn 1", "; running command was cut short"),
         ("abort", True, "during turn 1", "; running command was cut short"),
         ("after_turn", True, "after turn 1", ""),
@@ -110,11 +110,15 @@ def test_worker_stop_words_match_the_request(
     session_id = "words-AAAAAA"
     session_dir = paths.state_dir(tmp_path) / "sessions" / "runs" / session_id
 
-    def call(**_kwargs: Any) -> provider_types.ProviderResponse:
+    def stop() -> None:
         if urgency == "abort":
             assert ipc.submit_steer(session_dir, "abort", now=True)
         else:
             assert ipc.request_stop(session_dir, now=urgency == "now")
+
+    def call(**_kwargs: Any) -> provider_types.ProviderResponse:
+        if not command:
+            stop()
         tool = {
             "type": "tool_use",
             "id": "t1",
@@ -140,20 +144,19 @@ def test_worker_stop_words_match_the_request(
     # The launcher cannot run nested here: the result is the one the dispatcher builds for a
     # command an immediate stop ended, or for one a stop after the step let finish.
     cut_now = urgency != "after_turn"
-    monkeypatch.setattr(
-        command_tools,
-        "run_model_command",
-        mock.Mock(
-            return_value=results.ExecResult(
-                returncode=-15 if cut_now else 0,
-                stdout="",
-                stderr="",
-                duration_s=8.0,
-                exec_failed=False,
-                stopped_by_operator=cut_now,
-            )
-        ),
-    )
+
+    def run_command(*_args: Any, **_kwargs: Any) -> results.ExecResult:
+        stop()
+        return results.ExecResult(
+            returncode=-15 if cut_now else 0,
+            stdout="",
+            stderr="",
+            duration_s=8.0,
+            exec_failed=False,
+            stopped_by_operator=cut_now,
+        )
+
+    monkeypatch.setattr(command_tools, "run_model_command", run_command)
     assert entry.main(["--config", str(cfg), "run", "--session-id", session_id, "task"]) == 130
     output = capsys.readouterr().out
     assert "tool_error:" not in output
@@ -551,7 +554,8 @@ def test_a_now_stop_arrives_with_its_urgency(
     rename = pathlib.Path.replace
 
     def replace(src: pathlib.Path, dst: pathlib.Path) -> pathlib.Path:
-        seen.append(ipc.stop_request_pending(tmp_path))
+        if dst == tmp_path / ipc.STOP_REQUEST_FILE:
+            seen.append(ipc.stop_request_pending(tmp_path))
         return rename(src, dst)
 
     monkeypatch.setattr(pathlib.Path, "replace", replace)

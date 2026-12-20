@@ -432,7 +432,9 @@ Every end has one reason (`stop_reason` in `agent6 sessions show --json` and `se
 When a child handles a stop that names its cause, its `session.stop` records `stopped_by` (`parent`, `deadline` or `budget`).
 An import error does not change that end.
 `sessions list --children` shows the child's own headline and [what the parent did with its work](usage.md#the-parallel-tool).
-The parent's `live at stop:` list names the children counted by `agent6 stop`.
+The parent's `live at stop:` list names the children counted by the first pending `agent6 stop`, including on a handled signal.
+`model reply discarded` means the reply arrived in full after the request.
+`model call was cut short` means the provider reported an interruption.
 
 - `finish_session` reads `passed` over a green gate and a bare `finished` with no gate
 - `silent_finish` means the model stopped calling tools without calling `finish_session`, and the harness took its last answer as the end

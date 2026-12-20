@@ -1650,6 +1650,11 @@ class StopRequest(pydantic.BaseModel, frozen=True, extra="forbid"):
     by: child_records.StoppedBy = ""
     live_children: tuple[str, ...] | None = None
 
+    @property
+    def live_notice(self) -> str:
+        """Name the descendants counted by the stop command, even after they end."""
+        return f"live at stop: {', '.join(self.live_children)}" if self.live_children else ""
+
 
 def request_stop(
     session_dir: pathlib.Path,
@@ -1657,8 +1662,8 @@ def request_stop(
     now: bool = False,
     by: child_records.StoppedBy = "",
     live_children: tuple[str, ...] | None = None,
-) -> bool:
-    """Drop the "stop after this turn" marker the session honors at its next boundary.
+) -> StopRequest | None:
+    """Publish a stop, preserving the first count and the strongest urgency.
 
     The finished turn's tool results and auto-commit land first: a command the turn is running
     finishes. The session dir is created here: ACP can cancel after assigning the id but
@@ -1666,28 +1671,32 @@ def request_stop(
 
     Args:
         session_dir: The session directory.
-        now: Write the urgency into the marker, so a running foreground command is ended at once
-            and the turn ends there. The model call in flight is cut by the steer `abort`.
+        now: Interrupt the turn through both the marker and the abort steer.
         by: For a child, who requested the stop.
         live_children: The live descendants the stop message counts, if known.
 
     Returns:
-        Whether all requested writes succeeded. Either immediate signal suffices to stop.
+        The published request, or None if either write failed.
     """
-    written = True
+    request = None
+    path = session_dir / STOP_REQUEST_FILE
     try:
         paths.mkdir_for_real_user(session_dir)
-        # A reader between a create and a write would take a `now` stop for a plain one.
-        marker = "now" if now else ""
-        if by or live_children is not None:
-            marker = StopRequest(now=now, by=by, live_children=live_children).model_dump_json()
-        portable.atomic_write(session_dir / STOP_REQUEST_FILE, marker)
+        with portable.locked_file(path):
+            if path.exists():
+                pending = read_stop_request(session_dir)
+                if pending.live_children is not None:
+                    live_children = pending.live_children
+                if pending.now or not now:
+                    now, by = pending.now, pending.by
+            request = StopRequest(now=now, by=by, live_children=live_children)
+            portable.atomic_write(path, request.model_dump_json())
     except OSError:
-        written = False
+        request = None
     # Publish the cause before waking a prompt. Try both channels even if one fails.
-    if now:
-        return submit_steer(session_dir, "abort", now=True) and written
-    return written
+    if now and not submit_steer(session_dir, "abort", now=True):
+        return None
+    return request
 
 
 def stop_request_pending(session_dir: pathlib.Path) -> bool:

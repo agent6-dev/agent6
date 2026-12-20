@@ -28,7 +28,9 @@ def prepare(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.
     return paths.state_dir(repo) / "sessions" / "runs" / "parent-AAAAAA"
 
 
-def run(parent: pathlib.Path, reply: Callable[[dict[str, Any]], launch_env.Reply]) -> int:
+def run(
+    parent: pathlib.Path, reply: Callable[[dict[str, Any]], launch_env.Reply], *flags: str
+) -> int:
     """Run a parent against a hand-driven provider, with child dispatch enabled."""
     tmp_path = pathlib.Path.cwd().parent
     with launch_env.scripted_provider(reply_for=reply) as (url, _calls):
@@ -50,6 +52,7 @@ def run(parent: pathlib.Path, reply: Callable[[dict[str, Any]], launch_env.Reply
                 str(config),
                 "run",
                 "--auto-approve",
+                *flags,
                 "--session-id",
                 parent.name,
                 "PARENT: split",

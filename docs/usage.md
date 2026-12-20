@@ -744,6 +744,9 @@ HTTP calls waiting for response headers and non-streaming calls can run until th
 Once the session receives the stop, it discards a late reply, skips any remaining tools and rejects a pending finish.
 With `--after-turn` it finishes its current turn first.
 The stop message and the parent's `live at stop:` list count the same descendants, even if one finishes its turn before the parent ends.
+A repeat request keeps that count and can interrupt a deferred stop.
+The command names sessions whose requests it could not write.
+A parent that cannot read its request or record an end may leave no list.
 Worker import preserves descendant records and receipts in the original repository's state directory before clone cleanup.
 Their spend is included in the worker's total, not an extra charge, and their evidence certifies only the child's reviewed target, not the top-level tree.
 A child that needs an approval, or waits on an `ask_user`, asks on the run that dispatched it: the prompt names the child, and a standing answer given there covers the run's children.

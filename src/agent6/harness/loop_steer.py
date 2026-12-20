@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Sequence
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from agent6 import child_records, directive, terminal
 from agent6.harness import loop_conversation, loop_resume, loop_snapshot, loop_state, metric_rules
@@ -133,7 +133,7 @@ def operator_stop(
     """
     if not (harness.bridge.stop_requested() or harness.bridge.should_abort()):
         return None
-    return finish_stop(harness, turn, state, call_cut=False)
+    return finish_stop(harness, turn, state)
 
 
 def finish_stop(
@@ -141,7 +141,7 @@ def finish_stop(
     turn: int,
     state: loop_state.LoopState,
     *,
-    call_cut: bool,
+    call: Literal["interrupted", "discarded", ""] = "",
     parked: bool = False,
 ) -> loop_snapshot.SessionResult:
     """Record what stopped the execution before consuming its requests.
@@ -150,18 +150,20 @@ def finish_stop(
         harness: The execution's harness.
         turn: The turn the stop arrived in or after.
         state: The execution's state.
-        call_cut: The provider aborted or its reply arrived after an immediate stop.
+        call: Whether the provider aborted or returned a reply the run discarded.
         parked: The execution was parked waiting for a steer.
 
     Returns:
         The stopped execution's result.
     """
     request = ipc.read_stop_request(harness.session_dir)
-    immediate = call_cut or request.now or harness.bridge.should_abort()
+    immediate = bool(call) or request.now or harness.bridge.should_abort()
     when = f"during turn {turn}" if immediate else f"after turn {turn}"
     cut = "; running command was cut short" if immediate and state.command_cut else ""
-    if call_cut:
+    if call == "interrupted":
         cut = "; model call was cut short"
+    elif call == "discarded":
+        cut = "; model reply discarded"
     if immediate:
         harness.bridge.steer_clear()
     if by := request.by:
@@ -182,7 +184,7 @@ def finish_stop(
             fields={"stopped_by": by} if by else {},
         ),
         turn=turn,
-        live_children=request.live_children,
+        stop=request,
     )
     # Watchers need the parent's urgency until the last child returns.
     harness.bridge.stop_clear()
@@ -493,7 +495,7 @@ def park_for_steer(
     harness.emit(journal.LoopParked(turn=turn, reason=reason))
     while True:
         if harness.bridge.stop_requested():
-            return finish_stop(harness, turn, state, call_cut=False, parked=True)
+            return finish_stop(harness, turn, state, parked=True)
         if harness.bridge.should_abort():
             return steer_outcome(harness, "abort", turn, state)
         if harness.bridge.steer_requested():
@@ -532,7 +534,7 @@ def steer_outcome(
         The end, or None when the execution goes on.
     """
     if steer_result == "abort" and harness.bridge.stop_requested():
-        return finish_stop(harness, turn, state, call_cut=False)
+        return finish_stop(harness, turn, state)
     if steer_result in ("abort", "exit"):
         # "exit" is the same stop; its reason tells the CLI to skip the follow-up prompt.
         reason: loop_snapshot.SessionEndReason = (

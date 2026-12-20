@@ -378,7 +378,7 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
         else:
             tree = execution_finish.tree_left_before_the_loop(cwd, inputs, hidden)
             reason = execution_finish.journal_escape(
-                events, exc, execution_id=execution_id, turns=0, tree=tree
+                events, exc, execution_id=execution_id, turns=0, tree=tree, reporter=reporter
             )
             reporter.err(f"\n[agent6] {label} {reason}")
         with contextlib.ExitStack() as cleanup:
@@ -559,6 +559,7 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
                             execution_id=wf.execution_id,
                             turns=wf.turns_reached,
                             tree=execution_finish.tree_left(wf, mode),
+                            reporter=reporter,
                         )
                     raise
         except loop_snapshot.ResumeError as exc:
@@ -584,6 +585,7 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
                 exc,
                 execution_id=wf.execution_id if wf else execution_id,
                 turns=wf.turns_reached if wf else 0,
+                reporter=reporter,
             )
         reporter.err(f"\n[agent6] {label} {execution_finish.escape_reason(exc).replace('_', ' ')}")
         raise

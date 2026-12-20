@@ -134,7 +134,7 @@ def test_stop_during_child_call_and_sibling_import(
             return
         assert _end(live)["reason"] == "steer_abort"
         assert _end(live)["stopped_by"] == "parent"
-        assert "model call was cut short" in _end(live)["summary"]
+        assert "model reply discarded" in _end(live)["summary"]
         assert "late answer" not in (live / "logs.jsonl").read_text()
         assert not (repo / "early.txt").exists()
         assert entry.cli_main(["sessions", "list", "--children"]) == 0

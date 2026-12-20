@@ -91,6 +91,7 @@ def journal_escape(
     execution_id: str,
     turns: int,
     tree: str = "",
+    reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER,
 ) -> loop_snapshot.SessionEndReason:
     """Journal the end an escape leaves.
 
@@ -103,6 +104,7 @@ def journal_escape(
         execution_id: The execution that stopped.
         turns: The turns reached.
         tree: The tree the run leaves, so the next resume tells its files from the operator's.
+        reporter: Where to show the live count when a signal stops the run.
 
     Returns:
         The reason journaled.
@@ -110,8 +112,12 @@ def journal_escape(
     reason = escape_reason(exc)
     left: dict[str, Any] = {"tree": tree} if tree else {}
     # A blocked call can take the stop's SIGTERM before it reads the request.
-    if reason == "interrupted" and (by := ipc.read_stop_request(events.path.parent).by):
-        left["stopped_by"] = by
+    if reason == "interrupted":
+        request = ipc.read_stop_request(events.path.parent)
+        if request.by:
+            left["stopped_by"] = request.by
+        if notice := request.live_notice:
+            left["summary"] = notice
     with contextlib.suppress(event_log.EventWriteError):
         events.emit(
             journal.SessionStop(
@@ -122,6 +128,8 @@ def journal_escape(
                 **left,
             )
         )
+    if summary := left.get("summary"):
+        reporter.err(f"[agent6] {summary}")
     return reason
 
 

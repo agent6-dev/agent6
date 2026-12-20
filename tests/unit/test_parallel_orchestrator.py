@@ -2480,7 +2480,7 @@ def test_a_plain_stop_escalates_to_now_when_the_operator_stops_again(
 
     def recording_request(
         session_dir: pathlib.Path, *, now: bool = False, by: child_records.StoppedBy = ""
-    ) -> bool:
+    ) -> ipc.StopRequest | None:
         asked.append(now)
         return real_request(session_dir, now=now, by=by)
 

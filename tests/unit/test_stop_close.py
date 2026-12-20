@@ -37,7 +37,7 @@ def test_after_turn_survives_parent_close(
         closing.set()
         return wait(*args, **kwargs)
 
-    def send(directory: pathlib.Path, **kwargs: Any) -> bool:
+    def send(directory: pathlib.Path, **kwargs: Any) -> ipc.StopRequest | None:
         result = request_stop(directory, **kwargs)
         if directory == child and closing.is_set():
             sent.set()

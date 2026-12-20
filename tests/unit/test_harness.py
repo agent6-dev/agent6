@@ -7865,30 +7865,6 @@ def test_session_start_carries_the_operators_words_under_a_seed() -> None:
     assert start["user_task"] == "add a module docstring to calc.py"
 
 
-@pytest.mark.parametrize("parked", [True, False])
-def test_a_stop_while_waiting_for_a_steer_counts_live_children(
-    tmp_path: pathlib.Path, parked: bool
-) -> None:
-    """A parked run or a waiting steering prompt could lose the stop's live list."""
-    wf = _wf(
-        events=event_log.EventSink(tmp_path / "logs.jsonl"),
-        bridge=operator_bridge.OperatorBridge(
-            stop_requested=lambda: ipc.stop_request_pending(tmp_path),
-            should_abort=lambda: ipc.immediate_stop(tmp_path),
-            stop_clear=lambda: ipc.clear_stop_request(tmp_path),
-        ),
-    )
-    assert ipc.request_stop(tmp_path, now=True, live_children=("worker", "reviewer"))
-    if parked:
-        result = loop_steer.park_for_steer(
-            wf, loop_conversation.Conversation(), _state(), turn=1, reason="quiet"
-        )
-    else:
-        result = loop_steer.steer_outcome(wf, "abort", 1, _state())
-    assert result and result.summary.endswith("; live at stop: worker, reviewer")
-    assert not ipc.stop_request_pending(tmp_path)
-
-
 def test_interactive_quiet_turn_parks_and_a_steer_continues_the_conversation() -> None:
     """Interactively, going quiet is a turn boundary: the run parks and a steer continues it.
 
