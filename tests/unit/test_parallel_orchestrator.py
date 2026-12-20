@@ -1285,7 +1285,7 @@ def test_cleanup_preserves_unimported_child(
     # Each clone's persistent jail home, as the first command of a child under `partial` leaves it.
     homes = [paths.jail_cache_home(child.worktree) for child in children]
     for home in homes:
-        home.mkdir(parents=True)
+        paths.mkdir_for_real_user(home)
 
     results = _run_children(
         "t", children, cfg=cfg, origin=origin, runtime=runtime, group="fan", spawner=spawner
@@ -2318,7 +2318,7 @@ def test_sweep_keeps_a_clone_holding_unmerged_commits(
     git_ops.create_branch(foreign, "agent6/fan-c-l1")
 
     for clone in (unmerged, merged):
-        paths.jail_cache_home(clone).mkdir(parents=True)
+        paths.mkdir_for_real_user(paths.jail_cache_home(clone))
 
     swept, kept = worktrees.sweep_group_clones(origin, cfg)
     assert (swept, kept) == (1, 1)  # the foreign repo's dir is not counted
