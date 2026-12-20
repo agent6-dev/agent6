@@ -658,7 +658,7 @@ def test_failed_diff_keeps_the_error_separate_from_patch_text() -> None:
     state = viewmodel_state.fold_session(rows)
     first, last = state_view.session_state_as_dict(state)["recent_diffs"]
     assert first["error"] == "bad object" and first["patch"] == ""
-    assert last["error"] == "" and state.latest_diff == "+ok"
+    assert last["error"] == "" and state.recent_diffs[-1].patch == "+ok"
 
 
 def test_diff_updated_stores_latest_patch() -> None:
@@ -666,10 +666,10 @@ def test_diff_updated_stores_latest_patch() -> None:
         viewmodel_state.initial_state(),
         {"type": "diff.updated", "sha": "abc", "patch": "diff text"},
     )
-    assert s.latest_diff == "diff text"
+    assert s.recent_diffs[-1].patch == "diff text"
     # a newer diff replaces the prior one
     s = viewmodel_state.apply_event(s, {"type": "diff.updated", "sha": "def", "patch": "newer"})
-    assert s.latest_diff == "newer"
+    assert s.recent_diffs[-1].patch == "newer"
 
 
 def test_run_end_marks_finished() -> None:
@@ -730,7 +730,7 @@ def test_full_run_trace_replay() -> None:
     assert s.tasks[0].status == "passed"
     assert s.tasks[1].status == "failed"
     assert s.cursor_task_id == "two"
-    assert s.latest_diff == "+ added"
+    assert s.recent_diffs[-1].patch == "+ added"
     assert s.budget.tracker.input_tokens == 50
 
 
@@ -1623,3 +1623,21 @@ def test_the_account_reading_names_its_provider_and_survives_a_resume() -> None:
     s = viewmodel_state.apply_event(s, {"type": "session.resume"})
     assert s.budget.account == account
     assert s.budget.tracker.plan_cap is None and s.budget.session.plan_observed_points == 1.0
+
+
+def test_empty_failed_and_cut_checkpoint_previews(tmp_path: pathlib.Path) -> None:
+    """An empty preview is still recorded. A failure is not a cut notice."""
+    from agent6.viewmodel.session import patches
+
+    rows = [
+        {"type": "diff.updated", "sha": "aaaaaaa", "patch": "", "truncated": False},
+        {"type": "diff.updated", "sha": "bbbbbbb", "patch": "", "error": "bad object"},
+        {"type": "diff.updated", "sha": "ccccccc", "patch": "+added", "truncated": True},
+    ]
+    (tmp_path / "logs.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
+    empty, failed, cut = dict(patches.recorded_patches(tmp_path)).values()
+    assert not (empty.patch or empty.note or empty.error)
+    assert failed.error == "bad object" and not failed.note
+    assert cut.note == "Recorded patch truncated" and not cut.error
+    wire = state_view.session_state_as_dict(viewmodel_state.fold_session(rows))
+    assert [d["truncated"] for d in wire["recent_diffs"]] == [False, None, True]

@@ -113,7 +113,7 @@ const patch = 'diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n-p
 const payload = {patch, cumulative: false,
   old_spans: {'a.py': [[[0, 4, 'keyword']]]}, new_spans: {'a.py': [[[0, 6, 'keyword']]]}};
 const state = {mode: 'run', git_control: 'agent6',
-  commits: [{sha: 'abcdef1', label: 'one'}], latest_diff: patch};
+  commits: [{sha: 'abcdef1', label: 'one'}], recent_diffs: [{sha: 'abcdef1', patch}]};
 const calls = [];
 getJSON = async url => { calls.push(url); return payload; };
 let finished = false;

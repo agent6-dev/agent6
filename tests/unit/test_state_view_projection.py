@@ -28,7 +28,6 @@ def test_every_state_field_has_an_explicit_wire_classification() -> None:
         "environment",
         "compact_gists_live",
         "compact_elided",
-        "latest_diff",
         "log_tail",
         "undone_text",
         "finished",

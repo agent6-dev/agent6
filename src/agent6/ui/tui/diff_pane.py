@@ -115,7 +115,10 @@ class DiffPane(forms.ScrollPane):
             if preview is not None:
                 # The parent can import the commit without another row in the child's journal.
                 self._rendered = None
-                append_colored_diff(body, preview.patch)
+                if preview.error:
+                    body.append(terminal.scrub_terminal_controls(preview.error))
+                    return body
+                append_colored_diff(body, preview.patch or "(no diff)")
                 if preview.note:
                     body.append(terminal.scrub_terminal_controls(preview.note) + "\n", style="dim")
                 return body
@@ -173,7 +176,7 @@ class DiffPane(forms.ScrollPane):
             filt: The border title's suffix for the filter.
         """
         self.sync_nav(s)
-        key = (sel, s.recent_diffs, s.last_verify, s.latest_diff, self.commit_sel, self.cumulative)
+        key = (sel, s.recent_diffs, s.last_verify, self.commit_sel, self.cumulative)
         if self._rendered is not None and all(
             a is b for a, b in zip(self._rendered, key, strict=True)
         ):
@@ -280,8 +283,8 @@ class DiffPane(forms.ScrollPane):
                 dt.append("\n… (truncated)", style="dim")
         elif s.recent_diffs and s.recent_diffs[-1].error:
             dt.append(terminal.scrub_terminal_controls(s.recent_diffs[-1].error))
-        elif s.latest_diff:
-            append_colored_diff(dt, s.latest_diff, cap=2000)
+        elif s.recent_diffs:
+            append_colored_diff(dt, s.recent_diffs[-1].patch or "(no diff)", cap=2000)
         elif verify is not None:
             dt.append(f"verify passed ({verify.duration_s:.1f}s)", style="bold green")
         else:

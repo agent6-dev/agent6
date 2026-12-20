@@ -54,7 +54,6 @@ PUBLIC_STATE_FIELDS = (
     "undone_to",
     "undone_text",
     "finish_summary",
-    "latest_diff",
     "commits",
     "steer_requests",
     "compact_elided",

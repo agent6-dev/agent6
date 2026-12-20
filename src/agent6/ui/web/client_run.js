@@ -716,7 +716,7 @@ function paintLog(cards, s) {
 function paintCommits(cards, s) {
   cards._frame = s; // "latest commit" paints the newest frame's details
   const preview = s.recent_diffs?.at(-1);
-  if (!cardChanged(cards, 'diff', [s.mode, s.git_control, s.commits_ref, s.commits, s.latest_diff, preview?.error])) return;
+  if (!cardChanged(cards, 'diff', [s.mode, s.git_control, s.commits_ref, s.commits, preview])) return;
   cards.diff.innerHTML = '';
   cards._diffGeneration = (cards._diffGeneration || 0) + 1;
   cards._diffCache ||= new Map();
@@ -773,7 +773,7 @@ function paintCommits(cards, s) {
         body.appendChild(el('div', 'muted', preview.error));
         return;
       }
-      const latest = recorded && s.latest_diff;
+      const latest = recorded && preview.patch;
       if (latest) body.appendChild(renderDiff({patch: latest}));
       else body.appendChild(loading);
       const url = cards._base + '/diff?sha=' + encodeURIComponent(sha) + '&cumulative=' + (cum.checked ? '1' : '0');

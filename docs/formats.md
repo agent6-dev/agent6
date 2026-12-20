@@ -1640,7 +1640,7 @@ The `row` additions belong to approvals and commits, not the snapshot root.
 - `log_tail` (`JSON`): The retained log lines as plain strings rather than LogLine records.
 - `log_count` (`int`): The monotonic count of log lines ever; a live viewer diffs on it, since `len(log_tail)` freezes once the window saturates.
 - `tool_count` (`int`): The calls this execution dispatched, a finish tool apart, as the conversation's end line counts them; `len(tool_calls)` is a bounded window.
-- `recent_diffs` (`tuple[DiffView, ...]`): The bounded auto-commit diffs, for task filtering.
+- `recent_diffs` (`tuple[DiffView, ...]`): The bounded auto-commit diffs, latest last, for task filtering.
 - `started` (`bool`): An execution has begun; a parked or created run has none.
 - `finished` (`bool`): A session.stop was folded and no later execution began.
 - `verification` (`Literal['passed', 'failed', 'unverified', 'not_applicable'] | None`): The final verification word, or None when unknown.
@@ -1652,7 +1652,6 @@ The `row` additions belong to approvals and commits, not the snapshot root.
 - `undone_to` (`str`): The child session /undo forked, which surfaces follow.
 - `undone_text` (`str`): The message /undo took back, for the composer to refill.
 - `finish_summary` (`str`): The finish tool's summary, the agent's closing statement.
-- `latest_diff` (`str`): The patch of the most recent auto-commit.
 - `commits` (`tuple[RunCommit, ...]`): The run's per-turn commits, oldest first.
 - `steer_requests` (`int`): The monotonic count of mid-run steer requests; the TUI compares it with its own count to react once per press.
 - `compact_elided` (`int`): The elision markers in the current context.
@@ -3451,6 +3450,7 @@ Source: `viewmodel.session.records.DiffView`.
 - `task_id` (`str | None`): The task in focus when the commit was made, or null.
 - `sha` (`str`): The auto-commit identifier.
 - `error` (`str`): Why the patch could not be read, or empty on success.
+- `truncated` (`bool | None`): Whether the patch was cut, or null when unknown.
 
 ### RunCommit
 

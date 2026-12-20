@@ -714,8 +714,8 @@ def commit_diff_payload(
         sha = commits[-1].sha
     recorded = patches.child_patch(repo, session_dir, m, sha, cumulative=cumulative)
     if recorded is not None:
-        if not recorded.patch:
-            return None, recorded.note
+        if recorded.error:
+            return None, recorded.error
         return {
             "patch": recorded.patch,
             "note": recorded.note,

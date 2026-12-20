@@ -111,12 +111,14 @@ class DiffView:
         task_id: The task in focus when the commit was made, or null.
         sha: The auto-commit identifier.
         error: Why the patch could not be read, or empty on success.
+        truncated: Whether the patch was cut, or null when unknown.
     """
 
     patch: str
     task_id: str | None = None
     sha: str = ""
     error: str = ""
+    truncated: bool | None = None
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -541,7 +543,7 @@ class SessionState:
             since `len(log_tail)` freezes once the window saturates.
         tool_count: The calls this execution dispatched, a finish tool apart, as the
             conversation's end line counts them; `len(tool_calls)` is a bounded window.
-        recent_diffs: The bounded auto-commit diffs, for task filtering.
+        recent_diffs: The bounded auto-commit diffs, latest last, for task filtering.
         started: An execution has begun; a parked or created run has none.
         finished: A session.stop was folded and no later execution began.
         verification: The final verification word, or None when unknown.
@@ -554,7 +556,6 @@ class SessionState:
         undone_to: The child session /undo forked, which surfaces follow.
         undone_text: The message /undo took back, for the composer to refill.
         finish_summary: The finish tool's summary, the agent's closing statement.
-        latest_diff: The patch of the most recent auto-commit.
         commits: The run's per-turn commits, oldest first.
         steer_requests: The monotonic count of mid-run steer requests; the TUI
             compares it with its own count to react once per press.
@@ -603,7 +604,6 @@ class SessionState:
     undone_to: str = ""
     undone_text: str = ""
     finish_summary: str = ""
-    latest_diff: str = ""
     commits: tuple[RunCommit, ...] = ()
     steer_requests: int = 0
     compact_elided: int = 0

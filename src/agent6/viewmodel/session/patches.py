@@ -22,7 +22,8 @@ class RecordedPatch:
     """The journaled patch and its cut notice, or an empty patch and the reason."""
 
     patch: str
-    note: str
+    note: str = ""
+    error: str = ""
 
 
 def child_commit_note(
@@ -51,13 +52,11 @@ def child_commit_note(
     return f"no child branch or chain in this repository; {measure}"
 
 
-def _preview(row: dict[str, Any]) -> RecordedPatch | None:
+def _preview(row: dict[str, Any]) -> RecordedPatch:
     event = events.parse_event(row)
     assert isinstance(event, journal.DiffUpdated)
     if event.error:
-        return RecordedPatch("", event.error)
-    if not event.patch:
-        return None
+        return RecordedPatch("", error=event.error)
     note = ""
     if event.truncated:
         note = "Recorded patch truncated"
@@ -73,7 +72,7 @@ def recorded_patches(session_dir: pathlib.Path) -> Iterator[tuple[str, RecordedP
         session_dir: The child's session record.
 
     Yields:
-        The commit id and its patch, with a note on truncation or failure.
+        The commit id and its patch, with a cut notice or a failure reason.
     """
     for row in tail.tail_events(session_dir / layout.LOGS_NAME, follow=False):
         sha = row.get("sha")
@@ -81,9 +80,8 @@ def recorded_patches(session_dir: pathlib.Path) -> Iterator[tuple[str, RecordedP
             row.get("type") == journal.DiffUpdated.TYPE
             and isinstance(sha, str)
             and _SHA.fullmatch(sha)
-            and (preview := _preview(row)) is not None
         ):
-            yield sha, preview
+            yield sha, _preview(row)
 
 
 def recorded_error(session_dir: pathlib.Path, sha: str) -> str:
@@ -94,7 +92,7 @@ def recorded_error(session_dir: pathlib.Path, sha: str) -> str:
     """
     for commit, preview in recorded_patches(session_dir):
         if commit.startswith(sha):
-            return "" if preview.patch else preview.note
+            return preview.error
     return ""
 
 
@@ -121,7 +119,7 @@ def child_patch(
     if run.parallel is None or not run.parallel.parent:
         return None
     if not _SHA.fullmatch(sha):
-        return RecordedPatch("", f"not a commit sha: {sha!r}")
+        return RecordedPatch("", error=f"not a commit sha: {sha!r}")
     selected = ""
     for row in tail.tail_events(session_dir / layout.LOGS_NAME, follow=False):
         match row:
@@ -132,13 +130,12 @@ def child_patch(
                 if cumulative:
                     return RecordedPatch(
                         "",
-                        "Cumulative diff available after the parent imports this child's commits",
+                        error="Cumulative diff available after the parent imports"
+                        " this child's commits",
                     )
                 selected = commit
             case {"type": "diff.updated", "sha": str(commit)} if selected and commit == selected:
-                if (preview := _preview(row)) is not None:
-                    return preview
-                break
+                return _preview(row)
             case _:
                 continue
-    return RecordedPatch("", f"No patch recorded for {sha}")
+    return RecordedPatch("", error=f"No patch recorded for {sha}")
