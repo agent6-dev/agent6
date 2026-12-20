@@ -276,6 +276,7 @@ class Attempt:
 
     def _started(self, pid: int) -> bool:
         # A poll may have consumed the report, or a stop may have cut it off.
+        called = foreign = False
         with (
             contextlib.suppress(FileNotFoundError),
             (self.session / layout.LOGS_NAME).open("rb") as log,
@@ -284,18 +285,20 @@ class Attempt:
             log.seek(self.start_at)
             while log.tell() < end:
                 row = json.loads(log.readline())
-                if isinstance(row, dict) and (
-                    row.get("type") == journal.ModelCall.TYPE
-                    or (
-                        row.get("type") in journal.SESSION_START_EVENTS
-                        and row.get("worker_pid") == pid
-                    )
-                ):
-                    return True
-        return False
+                if not isinstance(row, dict):
+                    continue
+                if row.get("type") in journal.SESSION_START_EVENTS:
+                    if row.get("worker_pid") == pid:
+                        return True
+                    foreign = True
+                if row.get("type") == journal.ModelCall.TYPE:
+                    called = True
+        if foreign:
+            raise launch.LaunchError("another worker reported a start in the child journal")
+        return called
 
     def _unknown_start(self, exc: Exception) -> None:
-        self.keep(self.session, f"could not read the child journal: {exc}")
+        self.keep(self.session, f"could not confirm the child start: {exc}")
         for entry in self._created:
             if entry.kind != "parent":
                 self.keep(entry.path, "unknown start")
@@ -316,7 +319,7 @@ class Attempt:
             try:
                 if directory is None and pid and self._started(pid):
                     directory = self.session
-            except (OSError, ValueError) as exc:
+            except (OSError, ValueError, launch.LaunchError) as exc:
                 self._release(undo=False)
                 self._unknown_start(exc)
                 return child_records.ChildResult(

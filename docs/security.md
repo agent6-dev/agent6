@@ -1113,6 +1113,8 @@ These two commands are the only place agent6 discovers a host: a run never signs
     - cancelling a relayed preflight prompt gives the child no approval and leaves the watch free to stop it
     - on a stop before the start report, or if a running child ignores its stop request, the watch sends TERM to the child's process group, escalates to KILL after the grace and reaps it
     - if a startup callback raises, the launcher stops and reaps the child before checking its journal
+    - a different worker can take the session writer lock during launch
+    - if only that worker reports a start, the launcher keeps the files without attributing its model calls to the child
     - for a child that never starts, the launcher removes files and directories it created through open directory descriptors
     - the launcher resolves state and worktree bases outside the checkout, host `/tmp` and configured sandbox write paths before opening them
     - under those paths it refuses a link at the base name, as it does for a group

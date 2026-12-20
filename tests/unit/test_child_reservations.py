@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+import json
+import os
 import pathlib
+import sys
 import threading
 
 import pytest
 
 from agent6 import child_records, paths
 from agent6.app import worktrees
-from agent6.app.parallel import children, launch, preparation
+from agent6.app.parallel import children, launch, preparation, wait
 from agent6.config import model
 from agent6.harness.parallel import repo as child_repo
+from agent6.sessions import lock
 from agent6.ui.cli import parallel
 from agent6.vcs.git import ops
 from tests.unit import test_children_background as background
@@ -117,3 +121,43 @@ def test_swapped_reservation(
         group.close()
     assert background._git(root, "branch", "--show-current")
     assert "reserved checkout was replaced" in result.end.error
+
+
+def test_another_worker_wins_the_journal(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The spawner does not hold the session writer lock while the bootstrap starts."""
+    repo = tmp_path / "repo"
+    background._init_repo(repo)
+    cfg = model.Config.model_validate({"git": {"worktree": {"base_dir": str(tmp_path / "clones")}}})
+    state = paths.state_dir(repo)
+    directory = wait.child_dir(state, "co-p1-l1", mode="run")
+    fd: int | None = None
+
+    def other_writer() -> list[str]:
+        nonlocal fd
+        fd = lock.acquire_single_writer(directory)
+        assert fd is not None
+        assert lock.acquire_single_writer(directory) is None
+        with (directory / "logs.jsonl").open("a") as log:
+            log.write(json.dumps({"type": "session.start", "worker_pid": os.getpid()}) + "\n")
+            log.write('{"type":"model.call"}\n')
+        return [sys.executable, "-c", "raise SystemExit(2)"]
+
+    monkeypatch.setattr(launch, "bootstrap_argv", other_writer)
+    group = children.build_child_spawner(
+        cfg,
+        repo,
+        state,
+        explicit_leaves=frozenset(),
+        parent_session_id="co",
+        runtime=parallel.child_runtime(),
+    )
+    try:
+        (child,) = group([child_records.ChildTask("work", None)], "p1")
+        result = child.result.result(timeout=15)
+    finally:
+        group.close()
+        lock.release_single_writer(fd)
+    assert result.end.status == "failed" and "another worker" in result.end.error
+    assert not result.import_error and result.spec.worktree.is_dir()
