@@ -321,15 +321,18 @@ class Config(pydantic.BaseModel):
             rm = entry.resolve(reviewer)
             if rm is None:
                 continue
+            local = entry.temperature is not None
             holder = (
                 ("review", "reviewers", index)
-                if entry.temperature is not None
+                if local
                 else ("models", self.models.source_role("reviewer", "temperature"))
             )
             if refusal := self._temperature_refusal(
                 rm.provider, rm.temperature, holder, f"review.reviewers.{index}"
             ):
-                refusals.append(refusal)
+                # An entry's own value at the root: the reviewers array is one entry in the
+                # file, so dropping that value would drop every reviewer.
+                refusals.append(((), *refusal[1:]) if local else refusal)
         validation.refuse_at_keys(type(self).__name__, refusals)
         return self
 
