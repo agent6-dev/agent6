@@ -741,20 +741,23 @@ A worker child's configured harness panel may still run its reviewers; neither t
 The knob neither authorizes nor disables `run --parallel`, the `/parallel` steer or the review panel.
 
 A `run --parallel` run made no model call: `agent6 resume <id> --steer "..."` continues it with the worker model from the parent's tree, including any merged child work.
-`agent6 stop ID` on a session with live children stops its descendants too, by the lineage their manifests record, including reviewers behind a worker that already ended.
-An immediate stop interrupts running commands and model streams.
+`agent6 stop ID` requests a stop for the session and its live descendants, including reviewers behind a worker that already ended.
+An immediate stop can interrupt running commands and model streams.
 HTTP calls waiting for response headers and non-streaming calls can run until the response or a signal.
-Once the session receives the stop, it discards a late reply, skips any remaining tools and rejects a pending finish.
-With `--after-turn` it finishes its current turn first.
-The stop message and the parent's `live at stop:` list count the same descendants, even if one finishes its turn before the parent ends.
-A repeat request keeps that count and can interrupt a deferred stop.
+If the run sees an immediate stop when the call returns, it discards the reply.
+It checks again before each tool, after approval and before accepting a finish.
+A tool or finish can still go through if the stop arrives after its last check.
+
+`--after-turn` asks each run to stop at the turn boundary, so the current turn can still finish normally.
+A later immediate stop or a forced shutdown can [cut the turn short](state-machines.md#execution-semantics).
+Even a deferred stop can end a child before it reports its start.
 The command names sessions whose requests it could not write.
-A parent that cannot read its request or record an end may leave no list.
+The [live count](cli.md#exit-codes-and-end-reasons) records who was running, not who stopped.
 Worker import preserves descendant records and receipts in the original repository's state directory before clone cleanup.
 Their spend is included in the worker's total, not an extra charge, and their evidence certifies only the child's reviewed target, not the top-level tree.
 A child that needs an approval, or waits on an `ask_user`, asks on the run that dispatched it: the prompt names the child, and a standing answer given there covers the run's children.
 A question nobody answers on that run (`away mode deny`) returns `unanswered` to the child with the same note; a question the child queued (`wait: false`) stays on the child's own row.
-Children end with the execution that started them: when the run stops, or ends any other way, its running children are stopped and their spend is charged.
+When the run ends, it asks its running children to stop and charges their spend.
 Before its first call a resumed parent sees the ended children it can continue.
 Agent6 retains their work; a continued child only merges at its parent's request.
 A dispatch with work still to merge at the end returns when the parent resumes.

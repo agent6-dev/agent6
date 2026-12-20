@@ -670,15 +670,15 @@ extra_read_paths = ["/srv/inbox"]
 
 A workflow routes on its recorded step outcome.
 Within a run, [a task dispatched to a child](usage.md#the-parallel-tool) stays open for the parent's model to mark from the report; with no parent model, agent6 marks it.
-`agent6 stop` requests a stop for each live descendant before waiting for any of them.
-With `--after-turn`, the parent waits for each child's turn even if its own turn ends first.
-The first pending stop carries the live child ids, even if a child ends before the parent reads it.
-Repeated requests preserve this list and can raise the urgency but not lower it.
-The parent includes the list on a handled signal too.
+`agent6 stop` requests a stop for each live descendant it finds before waiting for any of them.
 The command reports failed writes even if the other stop channel worked.
-The child's `session.stop` determines its result, even if the parent had to signal it.
+With `--after-turn`, the parent waits for a running child's turn even if its own turn ends first.
+A later immediate stop, an abort or a forced shutdown can interrupt that wait.
+Closing without a pending parent stop requests an immediate stop, as can a deadline or budget limit.
+Before a child reports its start, even a deferred stop can end its process.
+When the parent can read the child's `session.stop`, it takes the end from that event, even if it had to signal the child.
 The dispatch records an import failure separately in `import_error`.
-If the parent stops before merging finished work, the dispatch stays in `settling` until resume.
+When the parent closes with finished work still to merge, it leaves the dispatch in `settling` for resume.
 
 ### The engine as a pure reducer
 

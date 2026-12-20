@@ -194,8 +194,8 @@ agent6 steer ID "focus on X"  # queue an instruction; --now interrupts the call 
 agent6 steer ID /compact      # restart with a summary
 agent6 steer ID /clear        # restart without a summary before the next model call
 agent6 answer ID "yes"        # answer a pending question or approval (bare: list them and any draft; --question QID picks a question set)
-agent6 stop ID                # stop during the current turn (the worker killed if it does not answer); --all
-agent6 stop ID --after-turn   # finish the current turn, then stop
+agent6 stop ID                # request an immediate stop, signal an unresponsive worker; --all
+agent6 stop ID --after-turn   # request a stop at the turn boundary
 agent6 ps                     # live sessions of every repository on the machine; --children, --json
 ```
 
@@ -434,9 +434,11 @@ Every end has one reason (`stop_reason` in `agent6 sessions show --json` and `se
 When a child handles a stop that names its cause, its `session.stop` records `stopped_by` (`parent`, `deadline` or `budget`).
 An import error does not change that end.
 `sessions list --children` shows the child's own headline and [what the parent did with its work](usage.md#the-parallel-tool).
-The parent's `live at stop:` list names the children counted by the first pending `agent6 stop`, including on a handled signal.
-`model reply discarded` means the reply arrived in full after the request.
-`model call was cut short` means the provider reported an interruption.
+While the parent's stop request stays on disk, repeat requests keep its first count of live descendants.
+If the parent reads that list when recording a stop, it names them under `live at stop:`, even on a handled signal.
+A failed write can leave the count and the list out of step.
+`model reply discarded` means the run saw an immediate stop when it checked the returned reply.
+`model call was cut short` means the call or a retry wait was interrupted.
 
 - `finish_session` reads `passed` over a green gate and a bare `finished` with no gate
 - `silent_finish` means the model stopped calling tools without calling `finish_session`, and the harness took its last answer as the end
