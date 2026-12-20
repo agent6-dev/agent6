@@ -1991,4 +1991,180 @@ mod invariants {
             }
         }
     }
+
+    mod rights {
+        use super::*;
+        use AccessFs::*;
+
+        /// docs/security.md, Devices and processes: "Landlock grants `MakeChar` and `MakeBlock` nowhere".
+        /// Inside the jail: "A write grant includes both."
+        #[test]
+        fn both_levels_handle_every_v3_right_and_withhold_both_device_rights() {
+            let sets = landlock_sets();
+            let read = ReadFile | ReadDir | Execute;
+            let write = WriteFile
+                | Truncate
+                | Refer
+                | RemoveDir
+                | RemoveFile
+                | MakeDir
+                | MakeReg
+                | MakeSock
+                | MakeFifo
+                | MakeSym;
+            assert_eq!(sets.handled, read | write | MakeChar | MakeBlock);
+            assert_eq!(sets.all, read | write);
+            assert_eq!(sets.read, read);
+            assert_eq!(sets.read_noexec, ReadDir | ReadFile);
+            let adapter = include_str!("landlock.rs");
+            check_adapter(
+                adapter,
+                &["Ruleset::default() .handle_access(sets.handled)"],
+            );
+            let code = adapter_code(adapter);
+            for level in ["full", "partial"] {
+                let (_, body) = code.split_once(&format!("fn landlock_{level}(")).unwrap();
+                let body = body.split_once(" } ").unwrap().0;
+                assert!(
+                    body.contains(
+                        "let sets = plan::landlock_sets(); let ruleset = create(&sets)?;"
+                    ),
+                    "{level}: {body}"
+                );
+                assert!(
+                    body.contains(&format!("apply(ruleset, sets.{level}_rules(")),
+                    "{level}: {body}"
+                );
+            }
+        }
+
+        /// docs/security.md, Inside the jail: "Workspace, private `/tmp` and `/dev/shm`".
+        /// Grants and precedence: "`partial` puts the Landlock rule on the resolved path, `full` binds it at the configured name".
+        #[test]
+        fn only_defaults_and_policy_writes_get_more_than_read_and_execute() {
+            let sets = landlock_sets();
+            let read = ReadFile | ReadDir | Execute;
+            let protect = HashSet::new();
+            for (names, sources) in [
+                (vec![], vec![]),
+                (vec!["/out"], vec!["/real"]),
+                (
+                    vec!["/out", "/out", "/both", "/out/nested", "/out2"],
+                    vec!["/real", "/real", "/both", "/out/nested", "/out2"],
+                ),
+            ] {
+                for level in ["full", "partial"] {
+                    let policy = &parsed(json!({
+                        "isolation": level, "extra_rw_paths": names, "extra_ro_paths": ["/in", "/both"],
+                        "tool_paths": ["/tool"], "extra_device_paths": ["/dev/fuse"],
+                        "grant_sources": [["/in", "/src"], ["/out", "/real"],
+                                          ["/in", "/later"], ["/out", "/later"]]
+                    })).policy;
+                    let mut expected = vec![
+                        ("/ws", sets.all),
+                        ("/tmp", sets.all),
+                        ("/dev/fuse", read | WriteFile),
+                        ("/dev/null", WriteFile.into()),
+                        ("/dev/zero", WriteFile.into()),
+                        ("/dev/full", WriteFile.into()),
+                    ];
+                    let (rules, input, writes) = if level == "full" {
+                        expected
+                            .extend([("/dev/shm", sets.all), ("/dev/pts", ReadFile | WriteFile)]);
+                        (sets.full_rules(policy), "/in", &names)
+                    } else {
+                        (sets.partial_rules(policy, &protect), "/src", &sources)
+                    };
+                    expected.extend(writes.iter().map(|&p| (p, sets.all)));
+                    expected.sort_by_key(|&(p, _)| p);
+                    let mut actual = Vec::new();
+                    let mut reads = Vec::new();
+                    for (path, access) in rules.iter().map(rule_access) {
+                        let p = path.to_str().unwrap();
+                        assert!(
+                            !access.intersects(MakeBlock | MakeChar),
+                            "{policy:?} {path:?} {access:?}"
+                        );
+                        if !read.contains(access) {
+                            actual.push((p, access));
+                        } else if access == read {
+                            reads.push(p);
+                        }
+                    }
+                    actual.sort_by_key(|&(p, _)| p);
+                    assert_eq!(actual, expected, "{policy:?}");
+                    let mut ordinary = vec![
+                        "/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc", input, "/both", "/tool",
+                    ];
+                    if level == "full" {
+                        ordinary.push("/dev");
+                    }
+                    reads.sort_unstable();
+                    ordinary.sort_unstable();
+                    assert_eq!(reads, ordinary, "{policy:?}");
+                }
+            }
+        }
+
+        /// docs/security.md, Masks and refusals: "directory listings across the private root".
+        /// Devices and processes: "Landlock grants read without execution."
+        #[test]
+        fn only_root_listing_requires_an_open_and_proc_never_gets_execute() {
+            use FsRule::*;
+            let protected = HashSet::new();
+            let sets = landlock_sets();
+            for level in ["full", "partial"] {
+                let policy = &parsed(json!({
+                    "isolation": level, "hide_paths": ["/hidden"],
+                    "extra_ro_paths": ["/missing"], "extra_rw_paths": ["/gone"]
+                }))
+                .policy;
+                let rules = if level == "full" {
+                    sets.full_rules(policy)
+                } else {
+                    sets.partial_rules(policy, &protected)
+                };
+                let read = OptionalWithPath(Path::new("/missing"), sets.read, "ro");
+                let write = if level == "full" {
+                    OptionalWithPath(Path::new("/gone"), sets.all, "rw")
+                } else {
+                    HostWrite(Path::new("/gone"), sets.all, &protected)
+                };
+                assert!(
+                    rules.contains(&read) && rules.contains(&write),
+                    "{policy:?} {rules:?}"
+                );
+                let special: Vec<_> = rules
+                    .into_iter()
+                    .filter(|rule| {
+                        let (p, _) = rule_access(rule);
+                        matches!(rule, Required(..))
+                            || p == Path::new("/")
+                            || p.starts_with("/proc")
+                    })
+                    .collect();
+                if level == "full" {
+                    assert_eq!(
+                        special,
+                        [
+                            Required(Path::new("/"), ReadDir.into(), "root listing"),
+                            Optional(Path::new("/proc"), ReadDir | ReadFile, "/proc"),
+                        ],
+                        "{policy:?}"
+                    );
+                } else {
+                    assert!(special.is_empty(), "{policy:?} {special:?}");
+                }
+            }
+            let code = include_str!("landlock.rs");
+            assert_eq!(adapter_code(code).matches("PathFd::new(").count(), 2);
+            check_adapter(code, &[
+                "FsRule::Required(path, access, name) => { let fd = PathFd::new(path).map_err(io_err)?;",
+                "let Ok(fd) = PathFd::new(path) else { return Ok(ruleset); };",
+                "FsRule::Optional(path, access, name) => grant(ruleset, path, access, name)",
+                "FsRule::OptionalWithPath(path, access, kind) => grant( ruleset, path, access,",
+                "grant(ruleset, path, access, format_args!(\"rw {}\", path.display()))",
+            ]);
+        }
+    }
 }
