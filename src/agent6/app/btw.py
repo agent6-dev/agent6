@@ -18,6 +18,7 @@ import pathlib
 import time
 from collections.abc import Callable
 
+from agent6 import json_shape
 from agent6.sessions import layout
 from agent6.viewmodel import format, listing
 
@@ -129,7 +130,7 @@ def _final_prose(session_dir: pathlib.Path) -> str:
             event = json.loads(line)
         except ValueError:
             continue  # a torn last line while it was still writing
-        if isinstance(event, dict) and event.get("type") == "model.result":
+        if json_shape.is_object(event) and event.get("type") == "model.result":
             answer = str(event.get("text", "")) or answer
     return answer.strip()
 
