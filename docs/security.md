@@ -978,14 +978,16 @@ There is no auto-update or remote control plane.
     - Fetch and Fetch PR refuse overlapping remote names because their tracking refs share a namespace.
     - tags, submodules and `FETCH_HEAD` are left alone.
     - The network step runs in a scratch repository in agent6's state base (`$XDG_STATE_HOME/agent6/fetch/`), which no jail reaches.
-      There git reads the operator's global and system config and no key of the project's `.git/config`: a jailed command can write that file below `full` `sandbox.isolation`.
+      There `git fetch` reads the operator's global and system config and no key of the project's `.git/config`: a jailed command can write that file below `full` `sandbox.isolation`.
     - The project lends its object store and the remote's URL; the page shows that URL, and the fetch connects wherever it points with the operator's own credentials for that host.
       That git runs on the host and reads those object files, and a jailed command can write them where it can write `.git`.
-      A file planted there can tell it that an object exists; to copy an object out of another repository it also needs a remote that sends a crafted pack, a link among the object files, and that object's id.
+      A file planted there can tell it that an object exists.
+      An alternate planted there that names another repository makes it list that repository's refs on the host (`git for-each-ref`) and send their tips to the remote.
+      To copy an object out of another repository, a jailed command also needs a remote that sends a crafted pack, an alternate or a link among the object files, and that object's id.
     - The transport is https, ssh or a local path, checked on the URL and again by git (`GIT_ALLOW_PROTOCOL`).
     - The sending side of a network remote runs on the remote's host.
       For a local remote, a path or a `file://` URL, the sending side is the `git upload-pack` of the repository at that path, and it runs where agent6's own git runs there: in the git jail of a recorded repository, else on the host.
-    - A fetch with no answer in 120 s is stopped; one whose sending side runs in a git jail is stopped at 1,800 s (the transfer limit).
+    - A fetch still running at 120 s is stopped; one whose sending side runs in a git jail is stopped at 1,800 s (the transfer limit).
       A failure's reason carries no http(s) user or password.
 - One operator-only exception: `sessions prune --delete-squashed` force-deletes a run branch or chain ref the manifest confirms was squash-merged.
   The base must still hold the recorded commit or the run's content (merging the ref into the base would change no file).
@@ -1063,10 +1065,12 @@ Agent6 does not screen its argv.
     - every other fetch out of the repository (seeding its clone, a resume, a machine state, the Git page's Fetch of a local remote) runs the repository's `git upload-pack` in its git jail, and brings only what that jail can read.
       git also serves `<path>.git` where the path a fetch names holds no repository: a fetch whose path no record covers refuses where a record covers `<path>.git` and its git jail runs at `full` or `partial`
     - agent6's own git reads that `.git` too, so a status, a diff or a log of such a checkout can show content the model shaped
-    - under `partial` that git can also learn that an object outside the checkout exists and change such a file's times, as a command there can ([Does not hold](#threat-model))
+    - under `partial` that git can also learn that an object outside the checkout exists and change an outside object file's times, as a command there can ([Does not hold](#threat-model))
+        - `git cat-file -e` finds another repository's commit through a planted alternate or a symlinked loose object
+        - git freshens an outside object file in place of writing an object an alternate already holds, which sets that file's access, modification and change times
     - where agent6's own git runs on the host, it writes where such a `.git` points: a fetch into a session's clone whose `commondir` names another repository writes the fetched commits and refs there.
       In a recorded clone's git jail, it writes only where that jail can
-    - a clone holds its own copy of the repository's object files where a jailed command or a container's command can write its `.git` (the table below)
+    - a clone holds its own copy of the repository's object files where a jailed command or a container's command can write the clone's `.git` (the table below)
     - agent6 records the write access for the checkout before commands get it, in its own state (`$XDG_STATE_HOME/agent6/<checkout-id>/git-writable`), with the `sandbox.isolation` they run under; each start that leaves `.git` writable writes it again, and a later config that protects `.git` leaves the record.
       Dropping a machine state's clone removes its record.
       The sentence every surface prints is: "A model's commands could write this checkout's .git: treat .git there like any file the model wrote."
@@ -1085,10 +1089,10 @@ Agent6 does not screen its argv.
 
 A `git clone` on one filesystem shares each object file with its repository by hard link.
 A write to such a file in the clone rewrites the repository's stored object: the repository then shows the written content under the stored id, and only `git fsck` reports it.
-A clone of a repository with a `.git` access record shares no object file: git's transfer protocol makes it, and it holds a pack of its own at every row of the table.
+A clone of a repository with a `.git` access record shares no object file where the repository's git jail runs at `full` or `partial`: git's transfer protocol makes it, and it holds a pack of its own.
 Any other clone copies the object files where a jailed command or a container's command can write the clone's `.git` (`git clone --no-hardlinks`), and keeps the hard links at every other row.
 
-| `sandbox.isolation` | `sandbox.protect_git` | `git.control` | The clone's `.git` | Its object files |
+| `sandbox.isolation` | `sandbox.protect_git` | `git.control` | The clone's `.git` | Its object files, unless by transfer |
 |---|---|---|---|---|
 | `full` | `auto` or `on` | `agent6` | read-only to commands, refused to the edit tools | hard links |
 | `full` | `auto` | `model` | writable | copied |
@@ -1110,12 +1114,12 @@ Any other clone copies the object files where a jailed command or a container's 
 - `sandbox.isolation = "auto"` takes the row of the level it resolves to.
 - `sandbox.protect_git = "on"` has one row: it refuses to run outside `full` `sandbox.isolation` and beside `git.control = "model"`.
 - Under `none` a command reaches the repository's `.git` whatever the clone holds: with no jail it writes every file you can.
-  Where the edit tools can write the clone's `.git` (`protect_git = "off"` or `git.control = "model"`), they can write the repository's object files through the links too.
+  Where the edit tools can write the clone's `.git` (`protect_git = "off"` or `git.control = "model"`), they can write the repository's object files through the links too, once a command makes them writable: git makes them read-only.
 - Under `container` the repository's object files can sit outside what the container mounts: a linked worktree keeps them in its main repository.
   A copy keeps the container's commands away from them.
 - Each start that lets a jailed command or a container's command write a checkout's `.git` copies every object file of that checkout that has another hard link, before the commands start.
   The copy covers every such file, whatever made the link: a clone made under `none`, a clone made by hand, a link made after an earlier start.
-    - a fixed `/bin/sh` script in the checkout's git jail copies each such file to a temporary name in its folder and renames the copy over it
+    - a fixed `/bin/sh` script, run in the checkout's git jail or else on the host, copies each such file to a temporary name in its folder and renames the copy over it
     - when it copies a file, the start prints one line: `[agent6] /work/repo: copied 7 object files that had another hard link (1,894 bytes); the model's commands can now write this checkout's .git`
     - a copy that fails, or runs past 120 s, fails the start with its reason; the `.git` access record stays, and the next start copies the files still shared
 - Measured on a 144 MB `.git`: a clone takes 0.42 to 0.48 s with hard links and 0.67 to 0.79 s copied, and a copied clone holds 134 MB more.
