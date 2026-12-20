@@ -912,22 +912,23 @@ def test_the_restore_recipe_names_the_file_as_it_is_not_as_it_prints(
 def test_resume_names_the_files_the_operator_kept_in_the_tree_to_the_model(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, policy: str
 ) -> None:
-    """An outside edit kept for the run is named to the model before its first call.
-
-    Without the notice the model holds the file as it last read it and writes over the
-    operator's change. The run's own file, unchanged, is not named.
-    """
+    """The first request names only the kept edits without telling the model what to read."""
     repo = _setup(tmp_path, monkeypatch, policy)
+    _git(repo, "mv", "b.py", "b\nc.py")
+    _git(repo, "commit", "-q", "-m", "name with a newline")
     _stopped_run(repo, monkeypatch, "tree-TELL01", _edit("z.txt", "1\n"))
     (repo / "a.py").write_text("x = 2\n", encoding="utf-8")
+    (repo / "b\nc.py").write_text("y = 2\n", encoding="utf-8")
     _answering_frontend(monkeypatch, "include")
 
     rc, prov = _resume_recording(monkeypatch, "tree-TELL01", [_finish()])
 
     assert rc == 0
     told = [t for t in _user_texts(prov.requests[0]) if "since the last execution" in t]
-    assert len(told) == 1
-    assert "a.py" in told[0] and "z.txt" not in told[0]
+    assert told == [
+        '<harness topic="resume">The operator changed a.py, "b\\nc.py" since the last execution'
+        " and left the edits uncommitted in the working tree.</harness>"
+    ]
     assert (repo / "a.py").read_text(encoding="utf-8") == "x = 2\n"
 
 

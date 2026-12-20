@@ -510,7 +510,7 @@ class Harness:
                 notices.render(
                     notices.Topic.RESUME,
                     f"The operator changed {names} since the last execution and left the"
-                    " edits uncommitted in the working tree. Read them before editing them.",
+                    " edits uncommitted in the working tree.",
                 )
             )
             self.log(f"LOOP: operator edits kept in the tree: {names}")
