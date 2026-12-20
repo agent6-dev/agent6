@@ -50,8 +50,6 @@ Type "l"
 Sleep 4.5s
 Escape
 Sleep 1.5s
-Down 4
-Sleep 1s
 Type "v"
 Sleep 4s
 Type "e"

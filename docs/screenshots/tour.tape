@@ -76,10 +76,8 @@ Escape
 Sleep 1s
 
 # --- the reviewed run's findings and receipt -----------------------------
-# The selection starts on the top row; review order lists the run with two
-# open warnings fifth, after the four unverified runs.
-Down 4
-Sleep 800ms
+# The selection starts on the top row: the hub lists by last activity, and the
+# run with two open warnings is the newest.
 Type "v"
 Sleep 2.5s
 Screenshot docs/screenshots/out/06-findings.png
@@ -90,8 +88,6 @@ Escape
 Sleep 800ms
 Escape
 Sleep 1s
-Up 4
-Sleep 800ms
 
 # --- open the top run -> the conversation, the run app's primary view ----
 # (assistant turns, tool calls, the composer bar). It opens following the

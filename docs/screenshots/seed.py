@@ -14,29 +14,12 @@ from __future__ import annotations
 import os
 import shutil
 import sys
-import time
 from pathlib import Path
 
 from agent6.paths import global_config_dir, state_dir
 from agent6.sessions.layout import bucket_dir
 
 SEED = Path(__file__).resolve().parent / "seed" / "runs"
-
-# Newest first: the order the hub lists runs (we space mtimes so the sort is
-# stable regardless of copy order). The featured run sits on top.
-ORDER = [
-    # The featured run: passed, with a full dashboard to show. The dead one
-    # (no session.stop, "worker exited") stays in the list a row down, where it
-    # documents the state without being the site's first impression.
-    "ready-rowan-A5P972",
-    # Two runs with current-code evidence: open review findings, and a merged receipt.
-    "merry-fountain-B7XAJS",
-    "upright-fox-5B71YT",
-    "willing-glen-9ZYWWB",
-    "friendly-crane-1X3ER0",
-    "tidy-river-165YS6",
-    "thoughtful-comet-1TQASW",
-]
 
 DEMO_CONFIG = """\
 # Demo config used only to render the docs screenshots; no secrets here.
@@ -96,18 +79,11 @@ def main() -> None:
         shutil.rmtree(runs_dir)
     runs_dir.mkdir(parents=True)
 
-    # Copy in ORDER, oldest first, spacing mtimes 5 min apart so the hub's
-    # newest-first sort puts the featured run on top.
-    base = time.time() - len(ORDER) * 300
+    # The hub lists runs by their last recorded event, so the journals set the order.
     found = sorted(p.name for p in SEED.iterdir() if p.is_dir())
-    ordered = [r for r in ORDER if r in found] + [r for r in found if r not in ORDER]
-    for i, session_id in enumerate(reversed(ordered)):
-        dst = runs_dir / session_id
-        shutil.copytree(SEED / session_id, dst)
-        mtime = base + i * 300
-        for p in [*dst.rglob("*"), dst]:
-            os.utime(p, (mtime, mtime))
-    print(f"seeded {len(ordered)} runs -> {runs_dir}")
+    for session_id in found:
+        shutil.copytree(SEED / session_id, runs_dir / session_id)
+    print(f"seeded {len(found)} runs -> {runs_dir}")
 
     cfg = global_config_dir()
     cfg.mkdir(parents=True, exist_ok=True)
