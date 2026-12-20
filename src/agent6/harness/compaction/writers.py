@@ -7,6 +7,7 @@ import json
 from collections.abc import Sequence
 from typing import Any, Literal
 
+from agent6 import json_shape
 from agent6.harness import loop_conversation
 from agent6.harness.compaction import retention, window
 from agent6.prompts import compaction, notices
@@ -141,7 +142,9 @@ def rejection(response: provider_types.ProviderResponse) -> str:
         isinstance(block, dict) and block.get("type") == "refusal"
         for block in raw.get("content", [])
     ) or any(
-        isinstance(choice, dict) and (choice.get("message") or {}).get("refusal")
+        json_shape.is_object(choice)
+        and json_shape.is_mapping(message := choice.get("message"))
+        and message.get("refusal")
         for choice in raw.get("choices", [])
     )
     if refusal or response.stop_reason.lower() in ("refusal", "content_filter"):

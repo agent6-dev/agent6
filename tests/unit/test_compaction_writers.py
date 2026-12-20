@@ -11,7 +11,7 @@ from agent6 import budget
 from agent6.config import harness_config
 from agent6.harness import loop_conversation, loop_state
 from agent6.harness.compaction import driver, strategy, window
-from agent6.providers import provider_calls, provider_types, responses_codec
+from agent6.providers import openai_parse, provider_calls, provider_types, responses_codec
 from agent6.sessions import event_log
 from agent6.sessions import layout as sessions_layout
 from tests.unit import test_harness
@@ -182,6 +182,19 @@ def test_worker_preserves_request_and_skips_tier_one() -> None:
         (response(stop_reason="max_tokens"), "output cap"),
         (response(stop_reason="refusal"), "refusal"),
         (response(raw={"choices": [{"message": {"refusal": "no"}}]}), "refusal"),
+        (
+            openai_parse.parse_response(
+                {
+                    "choices": [
+                        {"message": {"content": "summary"}, "finish_reason": "stop"},
+                        {"message": "malformed"},
+                        {"message": {"refusal": "no"}},
+                    ],
+                    "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+                }
+            ),
+            "refusal",
+        ),
         (response(tool_uses=({"id": "bad", "name": "run_command", "input": {}},)), "tool call"),
         (provider_types.ProviderError("request too big", status_code=400), "request too big"),
     ],
