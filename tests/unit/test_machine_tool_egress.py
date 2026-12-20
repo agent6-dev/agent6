@@ -167,6 +167,15 @@ def scratch() -> Iterator[pathlib.Path]:
         shutil.rmtree(made, ignore_errors=True)
 
 
+@pytest.fixture(autouse=True)
+def _system_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Start agent6 with PATH `/usr/bin:/bin`, not the PATH that ran pytest.
+
+    Under `partial`, `python3` cannot read the `pyvenv.cfg` of an ungranted venv first on PATH.
+    """
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+
+
 # --- a tool state's network is its config table's -----------------------
 
 
