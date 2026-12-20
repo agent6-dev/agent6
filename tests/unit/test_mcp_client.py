@@ -526,12 +526,14 @@ def test_a_timed_out_call_restarts_the_server_before_the_next_call() -> None:
         mgr.close()
 
 
-def test_the_started_line_counts_one_tool_as_one_tool() -> None:
+@pytest.mark.parametrize("origin", ["config", "editor"])
+def test_the_started_line_counts_one_tool_as_one_tool(origin: tools_mcp_client.MCPOrigin) -> None:
     logs: list[str] = []
     mgr = tools_mcp_client.MCPManager.start(
         [
             tools_mcp_client.MCPServerSpec(
                 name="one",
+                origin=origin,
                 command=_fake_server_argv(single_tool=True),
                 startup_timeout_s=5.0,
                 call_timeout_s=5.0,
@@ -540,10 +542,9 @@ def test_the_started_line_counts_one_tool_as_one_tool() -> None:
         logger=logs.append,
     )
     mgr.close()
-    assert any(
-        line.startswith("[mcp] started 'one' (1 tool, protocol 2024-11-05, network: ")
-        for line in logs
-    ), logs
+    assert logs == [
+        f"[mcp] started 'one' (1 tool, protocol 2024-11-05, network: unconfined, source: {origin})"
+    ]
 
 
 def test_a_stderr_tail_is_cut_at_a_line_and_says_what_was_dropped() -> None:

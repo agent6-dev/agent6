@@ -34,6 +34,7 @@ from agent6.app import frontend as app_frontend
 from agent6.app import reporter as app_reporter
 from agent6.app.parallel import children as app_children
 from agent6.app.parallel import relay as child_watch
+from agent6.app.session import mcp_roster
 from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
 from agent6.config import layer_data
@@ -407,12 +408,13 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
             reporter.note(f"{'resume ' if inputs.resuming else ''}session id: {inputs.session_id}")
 
         # A bounded conversation starts no server: its tool surface is the contract's.
+        editor_servers = frontend.mcp_servers if inputs.contract is None else ()
         if inputs.contract is None:
             mcp_manager = session_setup.start_mcp_manager_if_enabled(
                 cfg,
                 cwd,
                 inputs.isolation,
-                editor_servers=frontend.mcp_servers,
+                editor_servers=editor_servers,
                 reporter=reporter,
                 events=events,
                 session_net=session_net,
@@ -506,6 +508,7 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
             inputs,
             session=session,
             tools=tools,
+            mcp_settings=mcp_roster.observations(editor_servers),
             steer_state=steer_state,
             spawner=spawner,
             after_auto_commit=after_auto_commit,

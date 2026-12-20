@@ -89,7 +89,8 @@ def test_agent6_connects_instead_of_spawning() -> None:
             assert [(d.server_name, d.tool_name) for d in mgr.descriptors()] == [("remote", "ping")]
             # Its network is its own: agent6 jails nothing about it.
             assert logs == [
-                "[mcp] started 'remote' (1 tool, protocol 2024-11-05, network: remote (not jailed))"
+                "[mcp] started 'remote' (1 tool, protocol 2024-11-05, network: remote (not jailed),"
+                " source: config)"
             ]
             assert mgr.call("mcp__remote__ping", {}) == {
                 "content": [{"type": "text", "text": "pong"}]

@@ -1690,7 +1690,8 @@ class MCPManager:
             if logger is not None:
                 logger(
                     f"[mcp] started {name!r} ({tool_count(len(srv.tools))},"
-                    f" protocol {srv.protocol_version}, network: {mgr.networks[name]})"
+                    f" protocol {srv.protocol_version}, network: {mgr.networks[name]},"
+                    f" source: {spec.origin})"
                 )
                 for line in skip_notices(srv.skipped):
                     logger(f"[mcp] {line}")

@@ -90,6 +90,7 @@ def build_harness(
     *,
     session: session_runtime.SessionProviders,
     tools: session_runtime.SessionTools,
+    mcp_settings: tuple[journal.SettingObservation, ...],
     steer_state: app_frontend.SteerHooks,
     spawner: app_children.GroupSpawner | None,
     after_auto_commit: Callable[[int, str], kinds.AutoCommitDirective],
@@ -113,6 +114,7 @@ def build_harness(
         inputs: What the lifecycle hands the body.
         session: The run's providers.
         tools: The curator and dispatcher pair and the compaction thresholds.
+        mcp_settings: The editor's MCP transports, without connection details.
         steer_state: The steer state the bridge polls.
         spawner: The dispatch spawner, or None.
         after_auto_commit: The hook a `run -i` calls after each commit.
@@ -153,7 +155,7 @@ def build_harness(
         events.emit(journal.CompactRefused(reason=reason))
 
     launch = child_launch.read()
-    settings = execution_settings.observations(cfg, inputs.effective)
+    settings = execution_settings.observations(cfg, inputs.effective) + mcp_settings
     if not inputs.tui_enabled and not from_next_prompt:
         events.subscribe(
             functools.partial(

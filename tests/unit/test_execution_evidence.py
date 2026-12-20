@@ -276,6 +276,9 @@ def resumed(
     prior = b""
     for resuming in (False, True):
         surface = cli_run.session_frontend()
+        if not resuming:
+            server = kinds.AcpMcpServer(name="client", transport="stdio", command="/private")
+            surface = dataclasses.replace(surface, mcp_servers=(server,))
         try:
             end = execution.run_execution(
                 cfg,
@@ -317,6 +320,13 @@ def test_app_run_and_resume_preserve_execution_evidence(resumed: layout.SessionL
     assert [row["execution_id"] for row in starts] == expected_ids
     assert starts[1]["turn"] > 1
     view = receipt.read_receipt(resumed.session_dir, pathlib.Path.cwd())
+    assert [
+        (record.execution_id, row.key, row.value)
+        for record in view.settings
+        for row in record.settings
+        if row.source == "editor"
+    ] == [(expected_ids[0], "mcpServers[0].transport", "stdio")]
+    assert "/private" not in resumed.logs_path.read_text()
     expected_tree = subprocess.check_output(("git", "rev-parse", "HEAD^{tree}"), text=True).strip()
     assert expected_tree and view.verifications
     for verification in view.verifications:

@@ -11,6 +11,7 @@ import pydantic
 from agent6 import kinds
 from agent6.config import model as config_model
 from agent6.config import sandbox_config
+from agent6.sessions import journal
 from agent6.tools import mcp_client
 
 
@@ -29,6 +30,18 @@ class Roster:
 
     starts: tuple[Server, ...]
     skips: tuple[mcp_client.MCPStartFailure, ...]
+
+
+def observations(
+    servers: tuple[kinds.AcpMcpServer, ...],
+) -> tuple[journal.SettingObservation, ...]:
+    """Return one transport per editor input, including skips, without recording raw names."""
+    return tuple(
+        journal.SettingObservation(
+            key=f"mcpServers[{index}].transport", value=server.transport, source="editor"
+        )
+        for index, server in enumerate(servers)
+    )
 
 
 def build(cfg: config_model.Config, editor_servers: tuple[kinds.AcpMcpServer, ...] = ()) -> Roster:

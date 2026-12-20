@@ -6,8 +6,8 @@ from __future__ import annotations
 
 import pathlib
 
-from agent6 import paths
-from agent6.app.session import setup
+from agent6 import kinds, paths
+from agent6.app.session import mcp_roster, setup
 from agent6.config import layer
 from agent6.sessions import event_log, journal, process
 from agent6.viewmodel import execution_settings, receipt, telemetry
@@ -46,6 +46,32 @@ def test_settings_record_the_rows_config_show_prints(tmp_path: pathlib.Path) -> 
     assert rows["models.default.effort"].file == str(cfg)
     assert rows["models.default.model"].file == str(extra)
     assert "web.metrics_route" not in rows
+
+
+def test_editor_evidence_keeps_only_position_and_transport_and_stays_local() -> None:
+    """Arguments, headers and even a rejected name can contain private text."""
+    servers = (
+        kinds.AcpMcpServer(
+            name="local",
+            transport="stdio",
+            command="/private",
+            args=("arg",),
+            env=(("KEY", "secret"),),
+        ),
+        kinds.AcpMcpServer(
+            name="../private",
+            transport="http",
+            url="https://example.org/?q=value",
+            headers=(("key", "secret"),),
+        ),
+    )
+    rows = mcp_roster.observations(servers)
+    assert rows == (
+        journal.SettingObservation(key="mcpServers[0].transport", value="stdio", source="editor"),
+        journal.SettingObservation(key="mcpServers[1].transport", value="http", source="editor"),
+    )
+    assert all(row.file is None for row in rows)
+    assert execution_settings.export_settings([row.model_dump() for row in rows]) == []
 
 
 def test_an_unset_effort_is_not_recorded_as_a_setting(tmp_path: pathlib.Path) -> None:
