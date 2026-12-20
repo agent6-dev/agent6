@@ -209,8 +209,7 @@ def _print_tasks(session_dir: pathlib.Path) -> None:
     # The fold's views carry their depth; the id leads the line, as `/retire` names a task.
     for tv in s.tasks:
         icon = format.TASK_STATUS_GLYPH.get(tv.status, "·")
-        marker = "▸ " if tv.is_cursor else ""
-        print(f"  {format.short_task_id(tv.id):>3}  {'  ' * tv.depth}{marker}{icon} {tv.title}")
+        print(f"  {format.short_task_id(tv.id):>3}  {'  ' * tv.depth}{icon} {tv.title}")
 
 
 def _print_help(offered: dict[str, str]) -> None:
