@@ -217,3 +217,10 @@ def test_a_model_task_blocks_handover_until_it_passes(tmp_path: pathlib.Path) ->
     assert [row["turn"] for row in run.events("finish.refused.tasks")] == [2]
     assert _QUEUED not in run.calls[3]
     assert "Current task (0002)" in run.calls[4]
+
+
+@pytest.mark.parametrize("source", ["docs/usage.md", "src/agent6/harness/tasks/operator_tasks.py"])
+def test_queue_descriptions_quote_the_operator_count(source: str) -> None:
+    """The label excludes subtasks queued by the model."""
+    text = (pathlib.Path(__file__).resolve().parents[2] / source).read_text(encoding="utf-8")
+    assert "`operator-queued tasks=N`" in text

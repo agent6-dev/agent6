@@ -3,7 +3,7 @@
 """Write the tasks the operator gives a run to its task graph.
 
 The root task a fresh run starts on, the standing goal (`run --standing`, `/standing`) and
-what `/task` and `/retire` queue. The next model call sees the count (`queued tasks=N`)
+what `/task` and `/retire` queue. The next model call sees the count (`operator-queued tasks=N`)
 on the `[harness queue]` line even while the opening job runs.
 """
 
