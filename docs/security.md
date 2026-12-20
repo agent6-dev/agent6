@@ -990,7 +990,7 @@ Agent6 does not screen its argv.
   agent6 lists the repository's content drivers and then runs its git command: a driver written into `.git/config` between the two steps is not blanked, and runs in that jail.
     - the jail is the one a command in the checkout gets, with `.git` writable, no network, and a temp folder and a config folder of its own under agent6's state
     - each process shares one git jail per checkout and agent6 config
-        - each jail reads the operator's git config, including the commit identity, when it opens
+        - under `git.backend = "git"`, each jail reads the operator's git config, including the commit identity, when it opens; under `"gitoxide"` no git runs in it, and it reads none
         - each `jail_at` block, running command and temporary git folder holds its jail
         - when agent6 removes or moves a checkout, it stops reusing that checkout's git jails and closes each as soon as it has no holds
         - above eight open git jails, the process closes the least recently used jail without a hold

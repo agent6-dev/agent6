@@ -21,9 +21,11 @@ from collections.abc import Iterator
 import pytest
 
 from agent6 import kinds, paths
+from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.sandbox import jail
 from agent6.tools import git_jail, policy
+from agent6.vcs.git import command as git_command
 from tests import jail_cases
 
 # Keys as `git config --list` prints them. Off the list: secrets, then two keys beside listed ones.
@@ -442,6 +444,29 @@ def test_one_git_jail_opens_per_checkout_and_config_and_closes_at_the_end(
         assert not first.jail.folder.exists() and not other.jail.folder.exists()
         with pytest.raises(jail.JailUnavailableError, match="closed"):
             first.spawner.spawn(["true"], env=(), cwd=checkout)
+
+
+@pytest.mark.parametrize("isolation", jail_cases.CONFINED)
+def test_a_file_command_runs_in_the_jail_under_the_gitoxide_backend(
+    tmp_path: pathlib.Path, isolation: str
+) -> None:
+    """Under `git.backend = "gitoxide"` a recorded checkout's git jail refused to open.
+
+    The jail read the operator's git config with git, which agent6 starts under no other
+    backend, so each file command there failed, the `.git/info/exclude` edit included.
+    """
+    checkout = _repo(tmp_path / "repo")
+    _record(checkout, isolation)
+    raw = {
+        "sandbox": {"isolation": isolation, "protect_git": "off"},
+        "git": {"backend": "gitoxide"},
+    }
+    session_setup.apply_git_ops_policy(config_model.Config.model_validate(raw))
+    exclude = checkout / ".git" / "info" / "exclude"
+
+    assert git_command.add_line(checkout, exclude, "probe/")
+
+    assert exclude.read_text(encoding="utf-8").splitlines()[-1] == "probe/"
 
 
 @jail_cases.needs_partial

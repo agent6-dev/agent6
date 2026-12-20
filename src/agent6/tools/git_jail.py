@@ -204,8 +204,9 @@ def opener(
 ) -> Callable[[pathlib.Path], contextlib.AbstractContextManager[Open | None]]:
     """Return a function that holds a recorded checkout's git jail under a config.
 
-    A checkout shares one jail across equal agent6 configs. Each jail reads the operator's
-    git config, including the commit identity, when it opens. Each block, command and
+    A checkout shares one jail across equal agent6 configs. Under `git.backend = "git"`, each
+    jail reads the operator's git config, including the commit identity, when it opens; under
+    another backend no git runs in it, and it reads none. Each block, command and
     temporary folder holds its jail. Above eight open jails the process closes the least
     recently used jail without a hold, if any. When agent6 removes or moves a checkout,
     its jails close as soon as they have no holds.
@@ -260,7 +261,11 @@ def _launch(checkout: pathlib.Path, config: config_model.Config) -> Open | None:
     # Commands can rewrite a linked worktree's `.git` file: take the git dir from its record.
     held = paths.git_exposure(checkout)
     git_dir = held.git_dir if held is not None else None
-    made = for_checkout(checkout, config, operator_config(), worktree_git_dir=git_dir)
+    # Under another backend agent6 starts no git: only the fixed file commands run here.
+    operator = (
+        operator_config() if config.git.backend == "git" else OperatorGitConfig((), None, None)
+    )
+    made = for_checkout(checkout, config, operator, worktree_git_dir=git_dir)
     if made is None:
         return None
     try:
