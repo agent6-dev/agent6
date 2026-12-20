@@ -116,13 +116,97 @@ def test_an_edit_under_the_store_records_the_fact_name(tmp_path: pathlib.Path) -
     _edit(wf, state, str(store / "quirk.md"))
     assert state.memory.wrote == ["quirk"]
     assert state.memory.created == []
-    assert state.memory.written is True
-    # An edit under the store of a name outside the rule is a memory write for the nudges,
-    # but names no fact.
+    # A name outside the rule names no fact.
     state = _state()
     _edit(wf, state, str(store / "Other.md"))
-    assert state.memory.written is True
     assert state.memory.wrote == []
+
+
+def test_memory_dir_edit_leaves_the_workspace_untouched() -> None:
+    wf = _wf(pathlib.Path("/tmp/state"))
+    state = _state()
+    turn = _turn()
+    tool_effects.note(
+        wf,
+        state,
+        turn,
+        "apply_edit",
+        results.EditResult(applied=("create",), path="/tmp/state/memory/new-fact.md"),
+        {"path": "/tmp/state/memory/new-fact.md", "edits": []},
+    )
+    assert turn.wrote_memory is True
+    assert state.ever_edited is False
+    assert turn.edited is False
+
+
+def test_patch_headers_distinguish_the_store_from_workspace_edits() -> None:
+    """Only a patch wholly under the memory store leaves the verified tree untouched."""
+
+    def note(patch: str) -> tuple[loop_state.LoopState, loop_state.TurnState]:
+        wf = _wf(pathlib.Path("/tmp/state"))
+        state = _state()
+        turn = _turn()
+        tool_effects.note(
+            wf,
+            state,
+            turn,
+            "apply_patch",
+            results.PatchResult(path="new-fact.md", bytes_written=2),
+            {"patch": patch},
+        )
+        return state, turn
+
+    memory = "--- /dev/null\n+++ /tmp/state/memory/new-fact.md\n@@ -0,0 +1 @@\n+x\n"
+    state, turn = note(memory)
+    assert (turn.wrote_memory, state.ever_edited, turn.edited) == (True, False, False)
+    v4a = "*** Begin Patch\n*** Add File: /tmp/state/memory/other.md\n+x\n*** End Patch\n"
+    state, turn = note(v4a)
+    assert (turn.wrote_memory, state.ever_edited, turn.edited) == (True, False, False)
+    workspace = "--- a/src/code.py\n+++ b/src/code.py\n@@ -1 +1 @@\n-a\n+b\n"
+    state, turn = note(workspace)
+    assert (turn.wrote_memory, state.ever_edited, turn.edited) == (False, True, True)
+    both = "diff --git a/src/code.py b/src/code.py\n" + workspace + "diff --git a/x b/x\n" + memory
+    state, turn = note(both)
+    assert state.memory.wrote == ["new-fact"]
+    assert state.ever_edited and turn.edited
+
+
+def test_a_preview_edit_is_no_edit() -> None:
+    """A preview neither records facts nor withdraws a green verify."""
+
+    def preview(path: str) -> results.PreviewResult:
+        return results.PreviewResult(
+            path=path, diff="", hunks=1, bytes_before=1, bytes_after=2, truncated=False
+        )
+
+    calls: list[tuple[str, dict[str, object]]] = [
+        ("apply_edit", {"path": "/tmp/state/memory/f.md", "edits": [], "preview": True}),
+        ("apply_edit", {"path": "src/code.py", "edits": [], "preview": True}),
+        ("apply_patch", {"patch": "--- a/src/code.py\n+++ b/src/code.py\n@@ -1 +1 @@\n-a\n+b\n"}),
+    ]
+    for name, tool_input in calls:
+        wf, state, turn = _wf(pathlib.Path("/tmp/state")), _state(), _turn()
+        tool_effects.note(
+            wf, state, turn, name, preview(str(tool_input.get("path", "src/code.py"))), tool_input
+        )
+        assert (turn.wrote_memory, state.ever_edited, turn.edited) == (False, False, False)
+        assert turn.edit_since_verify_pass is False
+
+
+def test_workspace_edit_is_not_a_store_write() -> None:
+    wf = _wf(pathlib.Path("/tmp/state"))
+    state = _state()
+    turn = _turn()
+    tool_effects.note(
+        wf,
+        state,
+        turn,
+        "apply_edit",
+        results.EditResult(applied=("replace",), path="src/code.py"),
+        {"path": "src/code.py", "edits": []},
+    )
+    assert turn.wrote_memory is False
+    assert state.ever_edited is True
 
 
 def test_the_edit_tools_create_marks_the_fact_created(tmp_path: pathlib.Path) -> None:
@@ -206,7 +290,6 @@ def test_a_state_dir_behind_a_symlink_still_counts(tmp_path: pathlib.Path) -> No
     _edit(wf, state, str(store / "quirk.md"))
     assert state.memory.read == {"quirk": 1}
     assert state.memory.wrote == ["quirk"]
-    assert state.memory.written is True
 
 
 def test_only_names_the_store_accepts_are_counted(tmp_path: pathlib.Path) -> None:
@@ -254,11 +337,8 @@ def test_a_execution_that_touched_nothing_writes_no_record(tmp_path: pathlib.Pat
     assert not memory.use_path(tmp_path).exists()
 
 
-def test_a_resumed_execution_starts_its_own_count_with_the_nudge_flags_carried() -> None:
-    """The nudge flags are run-lifetime (the snapshot); the touched facts are execution-local.
-
-    A resumed execution records only what it touches itself.
-    """
+def test_a_resumed_execution_starts_its_own_count() -> None:
+    """A resumed execution records only what it touches itself."""
     snap = loop_snapshot.SessionSnapshot(
         system="s",
         messages=[],
@@ -267,20 +347,11 @@ def test_a_resumed_execution_starts_its_own_count_with_the_nudge_flags_carried()
         root_task_id=None,
         original_task="go",
         verify_command=(),
-        memory_written=True,
-        memory_flip_nudged=True,
     )
     state = _state()
     loop_state.restore_completion_state(state, snap)
-    assert (state.memory.written, state.memory.flip_nudged) == (True, True)
     assert (state.memory.wrote, state.memory.read) == ([], {})
-    # The shape itself: the snapshot carries the two flags and nothing
-    # else of the memory bookkeeping, so no restore can bring an execution's
-    # touched facts into the next one.
-    assert {f for f in loop_snapshot.SessionSnapshot.model_fields if f.startswith("memory_")} == {
-        "memory_written",
-        "memory_flip_nudged",
-    }
+    assert not any(f.startswith("memory_") for f in loop_snapshot.SessionSnapshot.model_fields)
 
 
 def test_finish_records_the_use(tmp_path: pathlib.Path) -> None:

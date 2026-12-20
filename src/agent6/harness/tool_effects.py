@@ -257,7 +257,6 @@ def _note_memory_touch(
             state.memory.read[fact] = state.memory.read.get(fact, 0) + 1
         return False
     if name in ("apply_edit", "apply_patch"):
-        state.memory.written = True
         for fact, op in touch.facts.items():
             state.memory.note_write(fact, op)
         return touch.whole_store

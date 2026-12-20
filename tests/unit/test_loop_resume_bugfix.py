@@ -149,8 +149,8 @@ def test_snapshot_persists_completion_scalars(tmp_path: pathlib.Path) -> None:
     assert "metric_at_ceiling" not in json.loads(snap.read_text())
 
 
-def test_snapshot_preserves_run_lifetime_memory_state(tmp_path: pathlib.Path) -> None:
-    """A resume keeps a prior red, the memory write and the once-only flip advisory."""
+def test_snapshot_preserves_prior_verify_failure(tmp_path: pathlib.Path) -> None:
+    """A resume keeps a prior red."""
     snap = tmp_path / "loop_state.json"
     config = types.SimpleNamespace(
         sandbox=types.SimpleNamespace(hide_paths=()),
@@ -169,8 +169,6 @@ def test_snapshot_preserves_run_lifetime_memory_state(tmp_path: pathlib.Path) ->
     wf = _wf(resume_state_path=snap, config=config)
     state = loop_state.LoopState(original_task="t", tool_calls=0)
     state.verify.ever_failed = True
-    state.memory.written = True
-    state.memory.flip_nudged = True
     state.system, state.tool_calls, state.root_task_id = "s", 0, None
     loop_resume.save_resume_snapshot(wf, state, [], next_turn=3)
 
@@ -179,8 +177,6 @@ def test_snapshot_preserves_run_lifetime_memory_state(tmp_path: pathlib.Path) ->
     loop_state.restore_completion_state(fresh, loaded)
 
     assert fresh.verify.ever_failed is True
-    assert fresh.memory.written is True
-    assert fresh.memory.flip_nudged is True
 
 
 def test_completed_prose_turn_is_snapshotted_before_the_boundary(tmp_path: pathlib.Path) -> None:

@@ -201,8 +201,6 @@ class SessionSnapshot(pydantic.BaseModel):
         verify_withheld: Whether approval withheld the gate in the saved execution.
         verify_scoped: Whether the full gate overran its timeout; a fact about the suite, so it
             carries unconditionally.
-        memory_written: Whether the worker wrote a memory fact; the flip advisory is once per run.
-        memory_flip_nudged: Whether the memory flip advisory fired.
         ok_tool_calls: The executed dispatches, for the standing spin guard.
         standing_tools_mark: The dispatch count at the last standing re-entry, -1 before any.
         standing_fruitless: The fruitless standing re-entries in a row.
@@ -254,8 +252,6 @@ class SessionSnapshot(pydantic.BaseModel):
     baseline_ok: bool | None = None
     verify_scoped: bool = False
     verify_withheld: bool = False
-    memory_written: bool = False
-    memory_flip_nudged: bool = False
     ok_tool_calls: int = 0
     standing_tools_mark: int = -1
     standing_fruitless: int = 0

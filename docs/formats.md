@@ -737,12 +737,6 @@ Repeated identical tool calls triggered a warning.
 
 Shared fields: `turn`, `tool`, `streak`.
 
-### nudge.memory_flip
-
-Verification turned green and the model was asked to record the lesson.
-
-Shared fields: `turn`.
-
 ### nudge.metric_plateau
 
 A metric plateau prompted another attempt.

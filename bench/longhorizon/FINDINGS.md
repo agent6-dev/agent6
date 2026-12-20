@@ -58,7 +58,6 @@ A capable model loses no score to the 16k regime on these tasks; it pays in re-r
   Against no nudge it is higher by 1.65 turns (twice the standard error is 0.95).
   Runs with a memory write: 11 of 20 with both nudges, 11 of 20 with the advisory alone.
   On orchard the advisory alone added 0.58 memory files per session against 0.67 in the same-day control (n=12 sessions each, no measured difference); the deferral fired in 0 of 24 control sessions.
-  The deferred finish is removed; the advisory ships behind `harness.memory_advisory`, default on.
 - On three tasks green at the base (n=12 runs per arm), 8 runs per arm caused a red of their own.
   The base-red rule kept the writes (1.42 with both nudges, 1.33 under the rule, no measured difference); no nudge dropped them to 0.
 - On orchard the base-red rule ends the writes (gpt-6-astra, n=4 sequences per arm, 12 sessions).

@@ -67,7 +67,7 @@ class LoopState:
         metric: The metric guard.
         quiet: The empty-turn guard.
         stagnation: The stagnation guard.
-        memory: The memory nudge state.
+        memory: The facts read and written this execution.
         standing: The standing goal's state.
         reach: The reachability guard.
         focus: The DAG focus guard.
@@ -141,8 +141,6 @@ def restore_completion_state(state: LoopState, snap: loop_snapshot.SessionSnapsh
     state.verify.ever_failed = snap.verify_ever_failed
     state.verify.scoped = snap.verify_scoped
     state.settled.gateless_ever_edited = snap.gateless_ever_edited
-    state.memory.written = snap.memory_written
-    state.memory.flip_nudged = snap.memory_flip_nudged
     state.parallel_groups_dispatched = snap.parallel_groups_dispatched
     state.last_steer = snap.last_steer
     state.pins = list(snap.pins)
@@ -193,8 +191,6 @@ class TurnState:
             appended after (or, for the broken-verify flag, between them).
         verify_just_passed: Verify went green this turn.
         verify_just_failed: Verify went red this turn.
-        verify_flipped_green: Verify went green this turn after the run's last
-            verify was red; feeds the one-shot memory flip advisory.
         edit_since_verify_pass: An edit after a passing verify in the same turn
             changed the tree that verify validated; only the auto-commit gate
             reads it.
@@ -228,7 +224,6 @@ class TurnState:
     )
     verify_just_passed: bool = False
     verify_just_failed: bool = False
-    verify_flipped_green: bool = False
     edit_since_verify_pass: bool = False
     edited: bool = False
     wrote_memory: bool = False

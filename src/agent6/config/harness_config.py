@@ -428,15 +428,6 @@ class HarnessConfig(pydantic.BaseModel):
             "direct children"
         ),
     )
-    # Measured in bench/longhorizon/FINDINGS.md: most memory writes follow this notice.
-    memory_advisory: bool = pydantic.Field(
-        default=True,
-        description=(
-            'With `harness.memory = "write"`, one notice per run at the first red-to-green verify '
-            "with no memory write, asking the model to save a lasting repository fact; costs "
-            "about two turns per short fix; `false`: no notice"
-        ),
-    )
 
     # 900 because the hand-back is non-destructive: handing back early costs one poll cycle.
     command_checkin_s: float = pydantic.Field(

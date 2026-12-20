@@ -302,8 +302,6 @@ def save_resume_snapshot(
         baseline_ok=state.verify.baseline_ok,
         verify_scoped=state.verify.scoped,
         verify_withheld=harness.dispatcher.verify_withheld,
-        memory_written=state.memory.written,
-        memory_flip_nudged=state.memory.flip_nudged,
         standing_tools_mark=state.standing.tools_mark,
         standing_fruitless=state.standing.fruitless,
         ok_tool_calls=state.ok_tool_calls,

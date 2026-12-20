@@ -1087,13 +1087,6 @@ class NudgeLoopGuard(Event):
     streak: int = pydantic.Field(description="Number of consecutive matching turns or calls.")
 
 
-class NudgeMemoryFlip(Event):
-    """Verification turned green and the model was asked to record the lesson."""
-
-    TYPE: ClassVar[str] = "nudge.memory_flip"
-    turn: int = pydantic.Field(description="The execution's turn number.")
-
-
 class NudgeMetricPlateau(Event):
     """A metric plateau prompted another attempt."""
 
@@ -2328,7 +2321,6 @@ EVENT_TYPES: dict[str, type[Event]] = {
     "model.thinking_delta": ModelThinkingDelta,
     "model.web_search": ModelWebSearch,
     "nudge.loop_guard": NudgeLoopGuard,
-    "nudge.memory_flip": NudgeMemoryFlip,
     "nudge.metric_plateau": NudgeMetricPlateau,
     "nudge.no_progress": NudgeNoProgress,
     "nudge.plan_finish": NudgePlanFinish,

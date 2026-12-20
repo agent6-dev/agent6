@@ -230,15 +230,15 @@ class VerifyGate:
             return
         if rc == 0:
             turn.verify_just_passed = True
-            if verdict.last_ok is False:
-                turn.verify_flipped_green = True
-                if paths := self.test_only_paths_since_red(verdict.red_tree):
-                    turn.tool_results.append(
-                        loop_conversation.Notice(nudges.test_only_green_notice(paths))
-                    )
-                    shown = " ".join(map(terminal.printable_name, paths))
-                    self.log(f"  verify flipped green over test-only edits: {shown}")
-                    self.emit(journal.VerifyTestOnlyGreen(turn=turn.number, paths=list(paths)))
+            if verdict.last_ok is False and (
+                paths := self.test_only_paths_since_red(verdict.red_tree)
+            ):
+                turn.tool_results.append(
+                    loop_conversation.Notice(nudges.test_only_green_notice(paths))
+                )
+                shown = " ".join(map(terminal.printable_name, paths))
+                self.log(f"  verify flipped green over test-only edits: {shown}")
+                self.emit(journal.VerifyTestOnlyGreen(turn=turn.number, paths=list(paths)))
             turn.edit_since_verify_pass = False
         else:
             turn.verify_just_failed = True
@@ -392,10 +392,9 @@ class VerifyGate:
     def start_baseline(self, state: loop_state.LoopState) -> list[loop_conversation.Notice]:
         """Run the gate on the unedited tree before a fresh run's first turn; record the baseline.
 
-        The verdict is the baseline's, not a pass or a failure of the run's own: the settled
-        guard and the memory advisory wait for those. A gate that produced no verdict records
-        nothing. An unexecutable operator command raises `OperatorCommandUnexecutableError` for
-        the loop to end on.
+        The settled guard waits for a pass of the run's own. A gate that produced no verdict
+        records nothing. An unexecutable operator command raises
+        `OperatorCommandUnexecutableError` for the loop to end on.
 
         Args:
             state: The execution's state.

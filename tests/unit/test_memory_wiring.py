@@ -61,6 +61,48 @@ def test_run_mode_always_carries_the_memory_header(tmp_path: pathlib.Path) -> No
     assert "first line concise" in prompt_blocks.memory_block("", "/state/memory", writes=True)
 
 
+def test_verify_recovery_sends_no_memory_notice(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A red then green verify leaves the memory store available without asking for a write."""
+    from unittest import mock
+
+    import httpx2
+
+    from agent6.providers import anthropic, transport
+    from agent6.tools import results
+    from tests.unit import test_harness
+
+    tools, state = _dispatcher(tmp_path, monkeypatch)
+    worker = test_harness._wf(
+        tmp_path / "repo",
+        state_dir=state,
+        config=tools.config.with_verify_command(("true",)),
+        provider=anthropic.AnthropicProvider("test", "claude-sonnet-5-5"),
+        dispatcher=tools,
+        max_turns=3,
+    )
+    bodies: list[bytes] = []
+
+    def post(url: str, *, content: bytes, **kwargs: object) -> httpx2.Response:
+        bodies.append(content)
+        call = test_harness._tool_resp("run_verify_command", tool_id=f"verify-{len(bodies)}")
+        return httpx2.Response(200, json=call.raw | {"stop_reason": call.stop_reason, "usage": {}})
+
+    checks = [
+        results.ExecResult(returncode=rc, stdout=out, stderr="", duration_s=0.1, exec_failed=False)
+        for rc, out in [(1, "first failed"), (0, "second passed"), (0, "done")]
+    ]
+    with (
+        mock.patch.object(transport, "http_post", post),
+        mock.patch.object(tools, "dispatch", side_effect=checks),
+    ):
+        worker.run("Check the parser.")
+    assert b"first failed" in bodies[1] and b"second passed" in bodies[2]
+    assert b"<memory>" in bodies[2] and b"apply_edit" in bodies[2]
+    assert b"[harness memory]" not in bodies[2]
+
+
 def test_an_execution_keeps_its_recent_facts_and_its_draw(tmp_path: pathlib.Path) -> None:
     """The most recent read or write leads; only another execution redraws the rest."""
     from unittest import mock
@@ -187,9 +229,8 @@ def test_mixed_patch_records_memory_and_workspace_effects(
 ) -> None:
     """One patch over the workspace and the store is workspace work that also wrote a fact.
 
-    Judged as workspace work alone, the fact got no provenance, the flip advisory stayed armed
-    at a model that had just written memory, and the left-out advisory named the store file
-    as ignored by git whenever the repo ignores that name.
+    Judged as workspace work alone, the fact got no provenance and the left-out notice
+    named the store file as ignored by git whenever the repo ignores that name.
     The workspace half keeps its own left-out notice.
     """
     import subprocess
@@ -233,7 +274,6 @@ def test_mixed_patch_records_memory_and_workspace_effects(
     )
     tool_effects.note(wf, state, turn, "apply_patch", result, tool_input)
     assert state.ever_edited and not state.verify.green_and_untouched
-    assert state.memory.written
     assert state.memory.wrote == ["fresh"]
     assert state.memory.created == ["fresh"]
     note = tool_effects.left_out_note(wf, turn, result)
@@ -301,7 +341,7 @@ def test_a_memory_write_does_not_withdraw_a_green_verify(
     result = mock.MagicMock()
     result.path = str(target)
     tool_effects.note(wf, state, turn, "apply_edit", result, {"path": str(target), "edits": []})
-    assert state.memory.written is True
+    assert turn.wrote_memory is True
     assert state.verify.green_and_untouched  # the green survived
     # A workspace edit still marks the tree.
     tool_effects.note(wf, state, turn, "apply_edit", result, {"path": "src/x.py", "edits": []})

@@ -433,19 +433,13 @@ def stagnation(
 class MemoryState:
     """The run's memory bookkeeping.
 
-    The flip advisory goes silent once the worker recorded anything.
-
     Attributes:
-        written: The worker edited anything under the store. Persisted.
-        flip_nudged: The flip advisory went out. Persisted.
         wrote: The facts this execution wrote, for the use record.
         created: The facts an edit tool made rather than changed.
         deleted: The facts this execution deleted.
         read: Reads per fact this execution.
     """
 
-    written: bool = False
-    flip_nudged: bool = False
     wrote: list[str] = dataclasses.field(default_factory=list)
     created: list[str] = dataclasses.field(default_factory=list)
     deleted: list[str] = dataclasses.field(default_factory=list)
@@ -474,43 +468,6 @@ class MemoryState:
             self.wrote.append(fact)
         if op == "create" and fact not in self.created:
             self.created.append(fact)
-
-
-def memory_flip(
-    turn: loop_state.TurnState, state: loop_state.LoopState, ctx: advice.TurnContext
-) -> advice.Nudge | None:
-    """Advise once per run, at the first red-to-green verify with no memory write.
-
-    That is the moment a hard-won root cause is in hand; `nudges` holds the
-    measurement behind it. The red has to be one of the run's own verifies: a gate that
-    was red before the first turn is the baseline, and every fix would flip it.
-
-    Args:
-        turn: The turn whose tools ran.
-        state: The run's loop state.
-        ctx: The turn's facts.
-
-    Returns:
-        The advisory, or None.
-    """
-    if not (
-        turn.verify_flipped_green
-        and state.verify.ever_failed
-        and ctx.mode == "run"
-        and ctx.memory_advisory
-        and not state.memory.written
-        and not state.memory.flip_nudged
-    ):
-        return None
-    state.memory.flip_nudged = True
-    return advice.Nudge(
-        nudges.MEMORY_FLIP_NUDGE,
-        event=journal.NudgeMemoryFlip(turn=turn.number),
-        log=(
-            "  memory: verify flipped green with nothing recorded;"
-            " the model is asked to write the rule"
-        ),
-    )
 
 
 @dataclasses.dataclass(slots=True)
@@ -745,7 +702,6 @@ def plan_budget_nudge(state: loop_state.LoopState, ctx: advice.TurnContext) -> a
 # The order is the order the notices reach the model and the precedence among the
 # stops; a stop the tool-error ladder raised during dispatch outranks them all.
 AFTER_TOOLS: tuple[advice.Advisor, ...] = (
-    memory_flip,
     loop_guard_notice,
     stagnation,
     metric_rules.metric_plateau,

@@ -77,7 +77,6 @@ def _drive(
             head_sha=head,
             verify_command=verify,
             last_verify_ok=True,
-            memory_written=True,
             review_rejections_total=1,
         ).model_dump_json()
     )
@@ -167,7 +166,6 @@ def _drive(
             assert wf.tool_turn is not None
             state = wf.tool_turn[1]
             assert state.spiral.call_streak == 1 and state.gates.review_rejections == 1
-            assert state.memory.written
             if graph is not None and not during_tools:
                 assert state.focus.turns_on_task == 1
             children.close.assert_not_called()

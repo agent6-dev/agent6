@@ -859,11 +859,8 @@ def test_a_models_own_timed_out_gate_gets_the_scoped_followup(
     assert state.verify.scoped is True
     assert turn.verify_just_passed is True  # the scoped green stands
     assert "not a full-suite pass" in turn.tool_results[-1].text
-    # One verdict per turn, as on the harness path: the 124 is not noted as a
-    # fail beside the scoped green (a `verify_fail` panel and the memory
-    # flip nudge key on those flags).
+    # The timeout must not trigger a verify_fail panel beside the scoped green.
     assert turn.verify_just_failed is False
-    assert turn.verify_flipped_green is False
     assert state.verify.fail_streak == 0
 
 

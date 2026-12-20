@@ -29,7 +29,6 @@ def turn_context(**overrides: Any) -> advice.TurnContext:
         "verify_retries": 2,
         "finish_validator": None,
         "metric": None,
-        "memory_advisory": False,
         "gate_present": lambda: False,
         "tree_sha": lambda: "",
         "tree_green": lambda: None,

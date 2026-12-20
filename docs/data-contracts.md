@@ -142,7 +142,7 @@ The loop-owned conversation: typed messages over the provider wire.
 
 - **Written by:** harness/loop
 - **Read by:** app/fork, harness/{agents_md, loop_resume, loop_snapshot, loop_state, loop_steer, operator_bridge, provider_call, quiet_turns, tool_effects}, harness/compaction/{calls, driver, retention, rules, strategy, window, writers}, harness/parallel/{dispatch, merge_request, recovery}, harness/tasks/standing, harness/verify/gate
-- **Guarded by:** [golden_loop_wire.json](https://github.com/agent6-dev/agent6/blob/master/tests/unit/data/golden_loop_wire.json) (63 test files exercise it)
+- **Guarded by:** [golden_loop_wire.json](https://github.com/agent6-dev/agent6/blob/master/tests/unit/data/golden_loop_wire.json) (62 test files exercise it)
 
 ## SessionManifest
 
@@ -191,8 +191,6 @@ Hold a session's end and the snapshot a resume re-enters.
 | `baseline_ok` | `bool | None` | `None` |
 | `verify_scoped` | `bool` | `False` |
 | `verify_withheld` | `bool` | `False` |
-| `memory_written` | `bool` | `False` |
-| `memory_flip_nudged` | `bool` | `False` |
 | `ok_tool_calls` | `int` | `0` |
 | `standing_tools_mark` | `int` | `-1` |
 | `standing_fruitless` | `int` | `0` |

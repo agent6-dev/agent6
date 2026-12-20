@@ -458,7 +458,7 @@ def test_a_red_the_model_runs_on_the_untouched_base_is_not_the_runs_own_failure(
 
 
 def test_a_red_start_gate_is_not_the_runs_own_failure(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A red start gate would make every fix a red-to-green flip of the run's, advisory included."""
+    """A red start gate belongs to the baseline, not the run's failure streak."""
     state, (wf, _) = _state(), _start_wf(1)
     _patch_git(monkeypatch, wf)
     wf.gate.start_baseline(state)

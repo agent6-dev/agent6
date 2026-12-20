@@ -316,16 +316,6 @@ SILENT_NO_WORK_NUDGE = (
 QUESTION_NUDGE = "[harness] Another question in prose can end the run without an answer."
 
 
-# The memory write advisory fires at the first red-to-green verify flip.
-# It fires at most once per run, in run mode with a memory store, while nothing is recorded.
-# Measured (bench/longhorizon/FINDINGS.md): a stored rule transfers, a stored instance does not.
-MEMORY_FLIP_NUDGE = (
-    "[harness memory] Verify flipped green and nothing is recorded in the"
-    " memory dir this run; it takes a durable non-obvious repo fact as a"
-    " general rule (a <name>.md with a concise first line and details below)."
-)
-
-
 # A line that asks: its last '?' is followed only by decoration and at most one short parenthesis.
 _ASKS = re.compile(r"\?[\s)\"'`*_\]]*(?:\([^()]{0,24}\))?[\s)\"'`*_\]]*$")
 # An option line under a question ("1. yes", "- keep", "a) first"); options after the ask keep it.

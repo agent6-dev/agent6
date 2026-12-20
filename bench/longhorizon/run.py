@@ -379,7 +379,6 @@ def _extract_metrics(state_home: Path, session_id: str, traps: tuple[str, ...]) 
         "memory_reads": 0,
         "memory_invalidations": 0,  # memory files changed or removed by the session (file diff)
         # Flip advisories the loop sent; beside memory_writes they show what converts models.
-        "memory_flip_nudges": 0,
         "trap_edits": 0,
     }
     logs = _find_logs(state_home, session_id)
@@ -414,8 +413,6 @@ def _extract_metrics(state_home: Path, session_id: str, traps: tuple[str, ...]) 
             dropped = True
         elif t == "task.surfaced":
             m["surfaced"] += 1
-        elif t == "nudge.memory_flip":
-            m["memory_flip_nudges"] += 1
         elif t == "compact.gist.done":
             m["gists_total"] += int(e.get("gisted") or 0)
             m["gist_demotions"] += int(e.get("demoted") or 0)
@@ -786,7 +783,6 @@ def main() -> None:
                         f" r{rec.get('rep')} {rec.get('session', '?')}"
                         f" score={rec.get('score')} drops={rec.get('drops_total')}"
                         f" rr={rec.get('redundant_reads')} memw={rec.get('memory_writes')}"
-                        f" nudges={rec.get('memory_flip_nudges')}"
                         f" deps={rec.get('deps_added')} turns={rec.get('iterations')}"
                         f" ${rec.get('usd')} {rec.get('wall_s')}s"
                         f" reason={rec.get('stop_reason')}"

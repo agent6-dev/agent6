@@ -89,8 +89,6 @@ class TurnContext:
     finish_validator: Callable[[dict[str, Any] | None], list[str]] | None
     # The active metric, or None when this execution does not measure.
     metric: directive.MetricSpec | None
-    # A memory store is wired and `[harness].memory_advisory` is on.
-    memory_advisory: bool
     gate_present: Callable[[], bool]
     tree_sha: Callable[[], str]
     tree_green: Callable[[], bool | None]

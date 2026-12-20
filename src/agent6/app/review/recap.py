@@ -49,7 +49,6 @@ _NOTICE_EVENTS = (
     "nudge.metric_plateau",
     "finish.refused.metric",
     "nudge.verify_settled",
-    "nudge.memory_flip",
     "jail.tool_unreachable",
 )
 # Each directive's words come from its accepted journal event.

@@ -253,7 +253,7 @@ def test_progress_restarts_the_streak_and_a_verify_run_is_neutral() -> None:
 
 
 def test_a_memory_store_write_restarts_the_idle_streak() -> None:
-    """The settled nudge followed the memory advisory: the writes it asked for counted as idle."""
+    """Writing to the store counts as progress even though the workspace stays clean."""
     wf = loop.Harness(
         chain=run_chain.RunChain(pathlib.Path("/tmp")),
         config=config_model.Config(),
