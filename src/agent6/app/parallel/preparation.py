@@ -179,7 +179,7 @@ class Attempt:
         self._directory(root.parent.parent)
         self._directory(root.parent)
         fd = self._directory(root, tree=True)
-        # Linux procfs keeps even the helper's cleanup on the reserved tree.
+        # Both clones run on the host: only its procfs exposes the launcher's descriptor.
         dest = pathlib.Path(f"/proc/{os.getpid()}/fd/{fd}") if sys.platform == "linux" else root
         try:
             child_repo.clone_worktree(origin, dest, copy_objects=copy_objects)

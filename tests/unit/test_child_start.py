@@ -6,8 +6,10 @@ import json
 import os
 import pathlib
 import shutil
+import subprocess
 import sys
 import tempfile
+from unittest import mock
 
 import pytest
 
@@ -18,6 +20,7 @@ from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.context import memory
 from agent6.harness import loop_snapshot
+from agent6.harness.parallel import repo as child_repo
 from agent6.sessions import child_dispatch, process
 from agent6.ui.cli import parallel
 from agent6.vcs.git import ops as git_ops
@@ -588,3 +591,34 @@ def test_leaf_removed_during_cleanup(
     result = _dispatch(cfg, tmp_path / "repo")
     assert removed and result.end.status == "never_started"
     assert not result.spec.worktree.exists()
+
+
+def test_reserved_clone_runs_on_host(
+    cfg: config_model.Config, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The clone needs the launcher's procfs, even at a recorded origin."""
+    repo = tmp_path / "repo"
+    clone = child_repo.clone_worktree
+    seen: list[str] = []
+
+    def observe(origin: pathlib.Path, dest: pathlib.Path, *, copy_objects: bool) -> None:
+        assert dest.parent == pathlib.Path(f"/proc/{os.getpid()}/fd")
+        record = paths.git_exposure_record(origin)
+        record.parent.mkdir(parents=True, exist_ok=True)
+        record.write_text("full\n")
+        try:
+            with mock.patch.object(subprocess, "Popen", wraps=subprocess.Popen) as started:
+                clone(origin, dest, copy_objects=copy_objects)
+            seen.extend(started.call_args.args[0])
+        finally:
+            record.unlink()
+
+    monkeypatch.setattr(child_repo, "clone_worktree", observe)
+    monkeypatch.setattr(launch, "bootstrap_argv", lambda: [str(tmp_path / "missing")])
+    result = _dispatch(cfg, repo)
+    assert "failed to start" in result.end.error, result.end.error
+    if cfg.git.backend == "git":
+        assert pathlib.Path(seen[0]).name == "git" and "clone" in seen
+        assert seen[-1].startswith(f"/proc/{os.getpid()}/fd/")
+    else:
+        assert seen == [str(helper.HELPER)]
