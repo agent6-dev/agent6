@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import pathlib
 from collections.abc import Callable
 from typing import TYPE_CHECKING
@@ -93,4 +94,30 @@ def test_find_reaches_live_text_and_respects_hidden_thinking(
     page.get_by_role("button", name="detail: collapsed").click()
     page.get_by_role("button", name="detail: expanded").click()
     expect(live).not_to_contain_text("EarlierThought")
+    assert not errors
+
+
+def test_a_frame_that_leaves_the_live_text_keeps_its_selection(
+    open_page: Callable[[int], tuple[Page, list[str]]], port: int, tmp_path: pathlib.Path
+) -> None:
+    """Each stream frame replaced the live lines, dropping a selection and a find's reveal."""
+    from playwright.sync_api import expect
+
+    rows = [
+        {"type": "model.call", "actor": "worker", "model": "m", "provider": "p"},
+        {"type": "model.text_delta", "text": "LiveAnswer so far"},
+    ]
+    session = session_logs.write_run(tmp_path, "keep-AAA111", rows, live=True)
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/session/keep-AAA111")
+    live = page.locator(".card-conv .conv-live")
+    expect(live).to_contain_text("LiveAnswer")
+    live.select_text()
+    node = {"title": "Check", "status": "pending", "parent_id": None, "children": ()}
+    update = {"type": "graph.update", "nodes": {"0001": node}, "cursor": None}
+    with (session / "logs.jsonl").open("a", encoding="utf-8") as log:
+        log.write(json.dumps(update) + "\n")
+    # The frame that paints the task also repaints the live lines.
+    expect(page.locator(".card-tasks .tree")).to_contain_text("Check")
+    assert page.evaluate("getSelection().toString()") == "LiveAnswer so far"
     assert not errors

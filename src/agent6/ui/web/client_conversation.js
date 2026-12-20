@@ -170,55 +170,66 @@ function makeConv(url, box, body, empty = {}) {
   };
   conv.close = () => { conv.closed = true; if (conv.timer) { clearTimeout(conv.timer); conv.timer = null; } };
   let revealedThinking = false;
-  conv.setLive = (s) => {
-    liveState = s;
-    conv.finished = notLive(s);
+  // The live lines for a state; sets whether the live block and the empty note show.
+  const liveLines = (s) => {
     const r = s.last_model_call;
-    liveThinking = !conv.finished && !s.operator_blocked && !!r?.streamed_thinking;
-    if (!liveThinking) revealedThinking = false;
-    showControl();
-    liveHost.innerHTML = '';
     const note = itemsHost.querySelector('.conv-empty');
     if (notLive(s)) {
       const dead = s.dead_state || '';
       liveHost.style.display = dead ? '' : 'none';
-      if (dead) liveHost.appendChild(el('div', 'muted', dead));
       if (note) { note.textContent = emptyNote(); note.style.display = dead ? 'none' : ''; }
-      return;
+      return dead ? [el('div', 'muted', dead)] : [];
     }
     // An unanswered prompt means neither thinking nor working.
     if (s.operator_blocked) {
       const waiting = s.status === 'waiting';
       liveHost.style.display = waiting ? '' : 'none';
       if (note) note.style.display = 'none';
-      if (waiting) liveHost.appendChild(el('div', 'muted', '· ' + runState(s)));
-      return;
+      return waiting ? [el('div', 'muted', '· ' + runState(s))] : [];
     }
     if (!r) {
       liveHost.style.display = 'none';
       if (note) { note.textContent = emptyNote(); note.style.display = ''; }
-      return;
+      return [];
     }
     const think = r.streamed_thinking, text = r.streamed_text;
     liveHost.style.display = '';
     if (note) note.style.display = 'none';
-    if (think || text) {
-      if (think && conv.detail !== 'hidden') {
-        const line = el('div');
-        line.appendChild(el('span', 'lt', '· thinking… '));
-        const words = line.appendChild(el('div', 's-thinking'));
-        words.append(proseLines()(think));
-        if (conv.detail !== 'expanded' && !revealedThinking) words.hidden = 'until-found';
-        words.addEventListener('beforematch', () => {
-          box.classList.remove('tail');
-          revealedThinking = true;
-        });
-        liveHost.appendChild(line);
-      }
-      if (text) liveHost.appendChild(el('div')).append(proseLines()(text));
-    } else {
-      const hb = el('div', 'muted'); hb.id = 'hb-line'; liveHost.appendChild(hb); hbTick();
+    if (!think && !text) {
+      const hb = el('div', 'muted'); hb.id = 'hb-line';
+      return [hb];
     }
+    const lines = [];
+    if (think && conv.detail !== 'hidden') {
+      const line = el('div');
+      line.appendChild(el('span', 'lt', '· thinking… '));
+      const words = line.appendChild(el('div', 's-thinking'));
+      words.append(proseLines()(think));
+      if (conv.detail !== 'expanded' && !revealedThinking) words.hidden = 'until-found';
+      words.addEventListener('beforematch', () => {
+        box.classList.remove('tail');
+        revealedThinking = true;
+      });
+      lines.push(line);
+    }
+    if (text) {
+      const line = el('div');
+      line.append(proseLines()(text));
+      lines.push(line);
+    }
+    return lines;
+  };
+  conv.setLive = (s) => {
+    liveState = s;
+    conv.finished = notLive(s);
+    liveThinking = !conv.finished && !s.operator_blocked && !!s.last_model_call?.streamed_thinking;
+    if (!liveThinking) revealedThinking = false;
+    showControl();
+    const lines = liveLines(s), shown = liveHost.childNodes;
+    // Replacing unchanged lines would cancel a find's pending reveal in them and drop a selection.
+    if (lines.length === shown.length && lines.every((line, i) => line.isEqualNode(shown[i]))) return;
+    liveHost.replaceChildren(...lines);
+    hbTick();
   };
   // Reserve room for all three labels so the detail control stays still.
   const cycle = button.appendChild(el('span', 'cycle'));
