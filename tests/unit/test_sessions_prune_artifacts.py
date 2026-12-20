@@ -10,7 +10,7 @@ from agent6 import paths
 from agent6.harness import loop_snapshot
 from agent6.providers import provider_types
 from agent6.sessions import layout as sessions_layout
-from agent6.sessions import lock
+from agent6.sessions import lock, outputs, retention
 from agent6.ui.cli import entry
 
 
@@ -65,11 +65,13 @@ def _session(
 def test_prune_artifacts_keeps_recovery_and_records_counts_and_sequence(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Explicit age pruning deletes the three stores, not recovery, graph or journal state."""
+    """Explicit age pruning deletes the stores, not recovery, graph or journal state."""
     monkeypatch.chdir(tmp_path)
     layout = _session(tmp_path, "old-run", age=10)
-    names = ("transcripts", "checkpoints", "objects")
-    counts = {name: len(list((layout.session_dir / name).glob("*.json"))) for name in names}
+    outputs.store(layout.session_dir, "first")
+    outputs.store(layout.session_dir, "second")
+    names = ("transcripts", "checkpoints", "objects", "outputs")
+    counts = {name: len(list((layout.session_dir / name).iterdir())) for name in names}
     kept = {
         p: p.read_bytes()
         for p in layout.session_dir.rglob("*")
@@ -84,10 +86,12 @@ def test_prune_artifacts_keeps_recovery_and_records_counts_and_sequence(
     assert receipt["last_transcript_seq"] == 2
     assert datetime.datetime.fromisoformat(receipt["pruned_at"]) >= before
     out = capsys.readouterr().out
-    assert layout.session_id in out and all(name in out for name in names)
+    assert layout.session_id in out and all(f"{name}/" in out for name in names)
+    assert "outputs/ (2 files)" in out
     stamp = receipt["pruned_at"]
     assert entry.main(["sessions", "transcript", layout.session_id]) == 2
-    assert stamp in capsys.readouterr().err
+    notice = capsys.readouterr().err
+    assert stamp in notice and all(f"{name}/" in notice for name in names)
     assert entry.main(["sessions", "transcript"]) == 2
     assert stamp in capsys.readouterr().err
     assert entry.main(["fork", layout.session_id, "--at-turn", "1", "--no-run"]) == 2
@@ -108,6 +112,21 @@ def test_prune_artifacts_keeps_recovery_and_records_counts_and_sequence(
         .seq
         == 4
     )
+
+
+def test_prune_notice_names_only_the_stores_in_the_receipt(tmp_path: pathlib.Path) -> None:
+    """An old receipt must not claim that pruning removed saved outputs."""
+    receipt = {
+        "pruned_at": "2026-01-01T00:00:00Z",
+        "counts": {"transcripts": 1, "checkpoints": 1, "objects": 2},
+        "last_transcript_seq": 1,
+    }
+    (tmp_path / "pruned.json").write_text(json.dumps(receipt))
+    record = retention.read_pruned(tmp_path)
+    assert record is not None
+    notice = record.notice("old-run")
+    assert "outputs" not in notice
+    assert all(f"{name}/" in notice for name in record.counts)
 
 
 def test_prune_uses_last_execution_end_across_buckets_and_respects_writer_lock(

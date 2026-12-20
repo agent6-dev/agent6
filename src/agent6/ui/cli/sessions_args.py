@@ -297,8 +297,8 @@ def _add_prune_parser(sessions_sub: argparse._SubParsersAction[argparse.Argument
         "--history",
         action="store_true",
         help=(
-            "With --older-than DAYS, delete the transcripts, checkpoints and objects of finished"
-            " sessions whose last execution ended more than DAYS ago, in place of git data."
+            "With --older-than DAYS, delete the transcripts, checkpoints, objects and saved"
+            " outputs of finished sessions whose last execution ended more than DAYS ago."
             " Recovery state, journals, receipts and git data stay."
         ),
     )

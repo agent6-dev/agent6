@@ -9,7 +9,6 @@ virtualenv or installed-package tree, and the operator's `extra_protect_paths`.
 
 from __future__ import annotations
 
-import json
 import os
 import pathlib
 import stat
@@ -24,13 +23,14 @@ from agent6.tools import (
     patch_apply,
     results,
     schema,
+    text_pages,
     tool_errors,
 )
 
 if TYPE_CHECKING:
     from agent6.tools import dispatch
 
-# What read_file pulls into memory; a bigger file returns its capped prefix with truncated=True.
+# A workspace or grant file above this cap returns its prefix with truncated=True.
 MAX_READ_CHARS = 5_000_000
 
 
@@ -59,21 +59,12 @@ def agent6_docs(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.ToolR
             f"unknown agent6 doc {args.name!r}; available: {', '.join(available) or '(none)'}"
         )
     lines = content.splitlines(keepends=True)
-    first = args.start_line - 1
-    end = len(lines) if args.limit is None else min(len(lines), first + args.limit)
-    last, used = first, 0
-    while last < end:
-        # The quotes json.dumps adds are not part of the line.
-        used += len(json.dumps(lines[last], ensure_ascii=False).encode()) - 2
-        # The first line always goes in, so every page moves on.
-        if last > first and used > schema.DOCS_PAGE_BYTES:
-            break
-        last += 1
+    page = text_pages.page(lines, args.start_line, args.limit)
     return results.DocsContentResult(
         name=args.name,
-        content="".join(lines[first:last]),
+        content="".join(page),
         start_line=args.start_line,
-        lines_returned=last - first,
+        lines_returned=len(page),
         lines_total=len(lines),
     )
 
@@ -120,10 +111,10 @@ def resolve_read_path(
 def read_file(
     ctx: dispatch.ToolContext, raw: dict[str, Any]
 ) -> results.ReadFileResult | results.ReadMediaResult:
-    """Read bounded text or deliver one inspected static image or PDF.
+    """Read a saved output page, bounded file text or one inspected static image or PDF.
 
     Args:
-        ctx: The run's workspace boundary.
+        ctx: The run's workspace boundary and session directory.
         raw: The tool call's arguments.
 
     Returns:
@@ -133,6 +124,9 @@ def read_file(
         ToolError: The path is not a file, or its content or range is unsupported.
     """
     args = schema.ReadFileInput.model_validate(raw)
+    saved = text_pages.saved_output(ctx.session_dir, args)
+    if saved is not None:
+        return saved
     sp = resolve_read_path(ctx.workspace, args.path, "file")
     data = path_safety.read_bytes_contained(sp, limit_bytes=media.DOCUMENT_MAX_BYTES + 1)
     if data.startswith((b"%PDF-", b"\x89PNG\r\n\x1a\n", b"\xff\xd8", b"GIF87a", b"GIF89a")) or (

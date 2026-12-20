@@ -380,7 +380,9 @@ A replaced host log path never selects bytes to read or a destination to write.
 These protections do not provide filesystem confinement under `none`.
 
 Output is untrusted data, never a completion signal.
-Raw bytes are preserved on the host; tool output scrubs terminal escapes and labels tail truncation.
+The host log keeps raw bytes for commands started in the background or handed back while running.
+For a command that finishes in the foreground, the launcher's capture ends with the job.
+Tool output scrubs terminal escapes and labels tail truncation.
 Background completion comes from supervisor status and stop responses; losing the channel records an unknown outcome unless an exit code was already received.
 Copied bytes survive channel loss, but unread target bytes may be lost.
 The per-response bound does not limit total log storage; capture and host persistence failures are reported rather than treated as command success.
@@ -451,7 +453,10 @@ The jail check fails when `auto` resolves to `none` and warns for explicit `none
 Jailed commands in a linked worktree also receive the recorded [git-directory bind](#2-sandbox), but that grant adds no path to the file tools' boundary.
 
 `read_file`, `list_dir`, `apply_edit`, and `apply_patch` run in the agent process and ask no approval.
-Every path they take resolves through `Workspace`:
+For an absolute path ending in `/agent6-outputs/<sha256>.txt`, `read_file` reads the current session's [saved output](#saved-outputs) instead of opening the supplied path.
+`<sha256>` must be 64 lowercase hex digits.
+This lookup reads nothing else under the state base, even when the output is missing.
+All other paths resolve through `Workspace`:
 
     workspace root
       + [sandbox].extra_read_paths (read) / extra_write_paths (write)
@@ -1714,6 +1719,14 @@ The Claude Code binary runs outside the jail and receives the original attachmen
 The adapter sends images as MCP image items and PDFs as embedded resource items, not base64 text tool results.
 Its 50,000-byte text guard and 8 MiB line cap remain in force; the line cap includes base64, envelopes and notices on both continuation and replay.
 The installed binary's forwarding and storage behavior require a live check; agent6's retention policy covers its own records, not the child or upstream provider.
+
+### Saved outputs
+
+Under the state base, agent6 writes UTF-8 text to `<session directory>/outputs/<sha256>.txt` through a temporary file and a rename.
+The name uses the SHA-256 of the file's bytes.
+The folder has mode `0700` and each file has mode `0600`.
+`read_file` opens the folder and file from the session directory without following symlinks.
+The jail grants no extra access to saved outputs.
 
 ### Images an operator sends
 

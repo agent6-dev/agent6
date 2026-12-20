@@ -1441,14 +1441,15 @@ Readers materialize references, accept older full records, and raise `ObjectStor
 
 ### Artifact pruning
 
-`sessions prune --older-than DAYS` removes `transcripts/`, `checkpoints/` and `objects/` together from finished sessions whose last execution ended more than DAYS ago, writing `pruned.json` first so an interrupted prune cannot reuse a sequence.
+`sessions prune --history --older-than DAYS` removes `transcripts/`, `checkpoints/`, `objects/` and `outputs/` together from finished sessions whose last execution ended more than DAYS ago.
+It writes `pruned.json` first so an interrupted prune cannot reuse a sequence.
 The manifest, journal, receipt, recovery state and graph store stay.
 After a prune the journal's `changes` name removed objects, so a reader shows no diff.
 `sessions transcript` reports the prune, a fork at a removed checkpoint refuses with the same notice, and a resumed session continues its transcript sequence above the saved one.
 Nothing is deleted automatically and nothing is compressed.
 
 - `pruned_at` (`pydantic.types.AwareDatetime`): The UTC time pruning began.
-- `counts` (`dict[Literal['transcripts', 'checkpoints', 'objects'], int]`): The file counts selected for removal in each directory.
+- `counts` (`dict[Literal['transcripts', 'checkpoints', 'objects', 'outputs'], int]`): The file counts selected for removal in each directory.
 - `last_transcript_seq` (`int`): The highest removed sequence, including earlier prunes.
 
 ### Attempt record

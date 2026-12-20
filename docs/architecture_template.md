@@ -412,6 +412,7 @@ Work starts through `run --parallel`, a composer's `/parallel` directive, a live
 | `plan.md` | the plan itself, in plan sessions |
 | `transcripts/<timestamp>-<seq>.json` | provider attempt records with redacted request references, outcomes and response evidence |
 | `objects/<sha256 hex>.json` | distinct sanitized JSON values shared by transcripts and numbered checkpoints, and each file's text before and after an edit, referenced by its `tool.result` |
+| `outputs/<sha256>.txt` | [saved outputs](security.md#saved-outputs) named by the SHA-256 of their UTF-8 bytes |
 | `pruned.json` | explicit artifact pruning time, file counts and last transcript sequence |
 | `worker.pid` | the worker process and its [execution id](formats.md#execution-stop), if recorded |
 | `approvals/`, `questions/` | one `<id>.answer` file per prompt, whichever front-end answers, in `questions/` the operator's unsent `<id>.draft` ([drafts](usage.md#drafts)), and in `approvals/` the session-wide allow and deny marker per scope, a child's in its run's dir |

@@ -195,6 +195,7 @@ CONTRACTS: tuple[Contract, ...] = (
             "tools/fs_tools.py",
             "tools/sessions.py",
             "tools/skill_tools.py",
+            "tools/text_pages.py",
         ),
         pins=("tests/unit/test_tool_result_wire.py", "tests/unit/test_tool_result_summaries.py"),
     ),

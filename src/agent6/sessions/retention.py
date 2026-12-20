@@ -24,14 +24,17 @@ class Pruned(pydantic.BaseModel):
     model_config = pydantic.ConfigDict(extra="forbid", frozen=True)
 
     pruned_at: pydantic.AwareDatetime
-    counts: dict[Literal["transcripts", "checkpoints", "objects"], pydantic.NonNegativeInt]
+    counts: dict[
+        Literal["transcripts", "checkpoints", "objects", "outputs"], pydantic.NonNegativeInt
+    ]
     last_transcript_seq: pydantic.NonNegativeInt
 
     def notice(self, session_id: str) -> str:
         """Return the shared transcript and fork notice."""
         timestamp = self.model_dump(mode="json")["pruned_at"]
+        folders = ", ".join(f"{name}/" for name in self.counts)
         return (
-            f"session {session_id}: transcripts, checkpoints and objects were pruned at {timestamp}"
+            f"session {session_id}: pruned {folders} at {timestamp}"
             f" (transcript sequences through {self.last_transcript_seq})"
         )
 

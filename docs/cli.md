@@ -274,7 +274,7 @@ In `attach --json`, `last_model_call.actor` identifies the [caller](usage.md#mod
 
 ```sh
 agent6 sessions prune         # delete merged agent6/* branches and worktrees, report the rest
-agent6 sessions prune --history --older-than 30 # delete stored transcripts, checkpoints and objects of sessions ended more than 30 days ago
+agent6 sessions prune --history --older-than 30 # delete transcripts, checkpoints, objects and saved outputs of sessions ended more than 30 days ago
 agent6 sessions remove ID     # delete one run's history; asks [y/N] on a controlling terminal, otherwise requires an id or --yes; --yes skips the question, --asks clears saved asks
 ```
 
@@ -284,7 +284,9 @@ When that base branch is gone, prune checks the checked-out branch.
 A later change to the same lines on the base can hide that match: such a run stays unmerged until you delete its ref.
 Only deletion of their unreachable branches and chain refs needs `--delete-squashed`.
 
-`sessions prune --history --older-than DAYS` removes `transcripts/`, `checkpoints/` and `objects/` together from finished sessions whose last execution ended more than DAYS ago, prints each session's id and file counts, and leaves a `pruned.json` receipt; the manifest, logs, receipt, recovery state and graph store stay.
+`sessions prune --history --older-than DAYS` removes `transcripts/`, `checkpoints/`, `objects/` and `outputs/` together from finished sessions whose last execution ended more than DAYS ago.
+It prints each session's id and file counts and leaves a `pruned.json` receipt.
+The manifest, logs, receipt, recovery state and graph store stay.
 Nothing is deleted automatically, and there is no retention setting.
 The [Formats reference](formats.md#provider-transcripts) describes the object store and the receipt.
 

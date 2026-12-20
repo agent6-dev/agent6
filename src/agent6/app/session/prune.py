@@ -8,7 +8,7 @@ import shutil
 
 from agent6 import portable
 from agent6.app import reporter as app_reporter
-from agent6.sessions import layout, lock, process, retention
+from agent6.sessions import layout, lock, outputs, process, retention
 from agent6.viewmodel.session import log as session_log
 
 
@@ -51,7 +51,7 @@ def prune_artifacts(
                     or scan.evidence_notes
                 ):
                     continue
-                directories = ("transcripts", "checkpoints", "objects")
+                directories = ("transcripts", "checkpoints", "objects", outputs.DIR_NAME)
                 if not any((session_dir / name).exists() for name in directories):
                     continue
                 record = retention.Pruned(
