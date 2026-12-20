@@ -13,7 +13,16 @@ import tomllib
 from agent6 import errors, json_shape, paths, portable
 from agent6.app import confine
 from agent6.app.machine import state_configs
-from agent6.config import io, layer, layer_data, layer_presets, notices, validation, write
+from agent6.config import (
+    io,
+    layer,
+    layer_data,
+    layer_presets,
+    notices,
+    validation,
+    write,
+    write_validation,
+)
 from agent6.machine import schema as machine_schema
 from agent6.machine import semantics
 from agent6.sandbox import detect
@@ -374,7 +383,7 @@ def _write_machine(
 
 def _warn_if_still_broken() -> None:
     """Warn when the config still fails to load after a kept write, naming the layer."""
-    if (after := write.merged_config_error(pathlib.Path.cwd())) is not None:
+    if (after := write_validation.merged_config_error(pathlib.Path.cwd())) is not None:
         common.warn(
             "the config is still invalid because of a value this edit did not"
             f" write; fix that one on its own:\n{after}"
@@ -398,7 +407,11 @@ def _cmd_config_get(
     eff = _effective_with_overlay(config_paths, machine)
     schema = config_view.field_schema(type(eff.config), io.split_key(key))
     keys = [key]
-    if schema is not None and schema.py_type == "table" and not write.names_a_section(key):
+    if (
+        schema is not None
+        and schema.py_type == "table"
+        and not write_validation.names_a_section(key)
+    ):
         keys = [leaf for leaf in layer.leaf_keys(eff) if leaf.startswith(key + ".")] or keys
     for leaf in keys:
         shown = _value_and_origin(eff, leaf)
@@ -470,7 +483,7 @@ def _cmd_config_set(
     if machine is None:
         keys = (
             [io.render_key((*io.split_key(key), leaf)) for leaf in parsed]
-            if json_shape.is_object(parsed) and write.names_a_section(key)
+            if json_shape.is_object(parsed) and write_validation.names_a_section(key)
             else [key]
         )
         message = notices.write_message(
@@ -484,7 +497,7 @@ def _config_key_error(key: str, eff: layer_data.EffectiveConfig) -> str:
     """Return the error for a key that is a section or unknown, with its did-you-mean."""
     if any(candidate.startswith(key + ".") for candidate in layer.leaf_keys(eff)):
         return f"{key!r} is not a config leaf (see `agent6 config show`)."
-    return write.unknown_key_error(key, pathlib.Path.cwd(), eff=eff)
+    return write_validation.unknown_key_error(key, pathlib.Path.cwd(), eff=eff)
 
 
 def _not_a_leaf(
@@ -531,7 +544,9 @@ def _cmd_config_unset(
         schema = config_view.field_schema(type(eff.config), io.split_key(key))
         found = layer.effective_leaf(eff, key)
         known_leaf = found is not None or (
-            schema is not None and schema.py_type == "table" and not write.names_a_section(key)
+            schema is not None
+            and schema.py_type == "table"
+            and not write_validation.names_a_section(key)
         )
         held = layer_data.source_key(eff.config, key)
         if found is not None and held != key and found[1] != "default":
@@ -630,7 +645,9 @@ def _config_list_edit(
         prior = write.editable_text(target)
         text = io.upsert_leaf_text(prior, prefix + key, items, path=target)
         if machine is None:
-            err = write.write_validated(pathlib.Path.cwd(), target, text, written=[(key, items)])
+            err = write_validation.write_validated(
+                pathlib.Path.cwd(), target, text, written=[(key, items)]
+            )
         else:
             err = _write_machine(target, prior, text, config_paths)
         if err:

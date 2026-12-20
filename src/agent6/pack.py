@@ -20,7 +20,7 @@ from typing import Literal
 import pydantic
 
 from agent6 import errors, installs, name_rule, pack_manifest, paths, portable
-from agent6.config import io, layer, layer_data, write
+from agent6.config import io, layer, layer_data, write, write_validation
 from agent6.machine import schema as machine_schema
 from agent6.sessions import event_log, journal, layout, lock, process
 from agent6.sessions import manifest as sessions_manifest
@@ -264,7 +264,7 @@ def _fold_global_config(root: pathlib.Path) -> tuple[str, ...]:
                 text = io.upsert_leaf_text(
                     text, owner, io.read_toml_leaf(merged, owner), path=target
                 )
-            error = write.write_validated(
+            error = write_validation.write_validated(
                 root,
                 target,
                 text,

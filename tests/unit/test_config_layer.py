@@ -11,7 +11,16 @@ import pytest
 
 from agent6 import errors
 from agent6 import paths as paths_mod
-from agent6.config import io, layer, layer_data, notices, provider_config, validation, write
+from agent6.config import (
+    io,
+    layer,
+    layer_data,
+    notices,
+    provider_config,
+    validation,
+    write,
+    write_validation,
+)
 from agent6.config import model as config_model
 from agent6.viewmodel import config_view
 
@@ -442,13 +451,21 @@ def test_set_config_value_rejects_a_masked_invalid_provider_base_url(repo: pathl
 
 def test_written_value_error_catches_an_invalid_container_element(tmp_path: pathlib.Path) -> None:
     """An error under `sandbox.hosts.0` is the written value's own."""
-    assert write.written_value_error("sandbox.hosts", [5], repo_root=tmp_path) is not None
     assert (
-        write.written_value_error("providers.x.token_command", [1], repo_root=tmp_path) is not None
+        write_validation.written_value_error("sandbox.hosts", [5], repo_root=tmp_path) is not None
     )
-    assert write.written_value_error("sandbox.hosts", ["ok.example"], repo_root=tmp_path) is None
     assert (
-        write.written_value_error("providers.x.token_command", ["gcloud"], repo_root=tmp_path)
+        write_validation.written_value_error("providers.x.token_command", [1], repo_root=tmp_path)
+        is not None
+    )
+    assert (
+        write_validation.written_value_error("sandbox.hosts", ["ok.example"], repo_root=tmp_path)
+        is None
+    )
+    assert (
+        write_validation.written_value_error(
+            "providers.x.token_command", ["gcloud"], repo_root=tmp_path
+        )
         is None
     )
 
@@ -457,7 +474,7 @@ def test_a_scalar_written_to_a_list_leaf_names_both_ways_to_write_one(
     tmp_path: pathlib.Path,
 ) -> None:
     """A scalar written to a list leaf names the array form and `config add`."""
-    err = write.written_value_error(
+    err = write_validation.written_value_error(
         "harness.verify.command", "python -m pytest", repo_root=tmp_path
     )
     assert err is not None
@@ -546,12 +563,14 @@ def test_written_value_error_catches_a_section_wide_rule(tmp_path: pathlib.Path)
         ("git.auto_stash_pop", True),  # needs auto_stash
         ("web.host", "0.0.0.0"),  # non-loopback needs the opt-in
     ):
-        assert write.written_value_error(key, value, repo_root=tmp_path) is not None, (
+        assert write_validation.written_value_error(key, value, repo_root=tmp_path) is not None, (
             f"{key} slipped through"
         )
     # A provider filled in over several sets still validates field by field.
     assert (
-        write.written_value_error("providers.x.base_url", "https://api.example", repo_root=tmp_path)
+        write_validation.written_value_error(
+            "providers.x.base_url", "https://api.example", repo_root=tmp_path
+        )
         is None
     )
 
@@ -1194,8 +1213,8 @@ def test_provider_members_are_derived_from_the_union() -> None:
     from agent6.config import provider_config
 
     declared = get_args(get_args(provider_config.ProviderEntry)[0])
-    assert set(write.PROVIDER_MEMBERS) == set(declared)
-    assert len(write.PROVIDER_MEMBERS) == len(declared) >= 2
+    assert set(write_validation.PROVIDER_MEMBERS) == set(declared)
+    assert len(write_validation.PROVIDER_MEMBERS) == len(declared) >= 2
 
 
 def test_the_unknown_key_hint_reads_the_repo_root_not_the_cwd(
@@ -1209,6 +1228,6 @@ def test_the_unknown_key_hint_reads_the_repo_root_not_the_cwd(
     rcfg.parent.mkdir(parents=True, exist_ok=True)
     rcfg.write_text('[mcp.servers.notes]\ncommand = ["notes-mcp"]\n', encoding="utf-8")
     monkeypatch.chdir(elsewhere)
-    assert "'mcp.servers.notes.command'" in write.unknown_key_error(
+    assert "'mcp.servers.notes.command'" in write_validation.unknown_key_error(
         "mcp.servers.notes.comand", repo
     )

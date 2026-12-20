@@ -20,7 +20,7 @@ from agent6.config import (
     layer_presets,
     provider_templates,
     validation,
-    write,
+    write_validation,
 )
 from agent6.config import model as config_model
 from agent6.machine import installed
@@ -278,7 +278,7 @@ def _complete_config_keys(
             if (schema := config_view.field_schema(config_model.Config, io.split_key(key)))
             is not None
             and schema.py_type == "table"
-            and not write.names_a_section(key)
+            and not write_validation.names_a_section(key)
         }
     except validation.ConfigError:
         keys = set()

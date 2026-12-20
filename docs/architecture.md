@@ -120,6 +120,8 @@ graph TD
 - **[`config`](https://github.com/agent6-dev/agent6/tree/master/src/agent6/config)**: The config models, file IO and layered resolve.
     - A shared package: any layer may import it, and it imports no layer.
     - The IO and layering are imported from `agent6.config.io` and `agent6.config.layer`.
+    - `write` manages the config lock and preset edits.
+    - `write_validation` checks each edit before publishing it atomically.
     - Main modules: `model`, `layer`, `io`, `write`, `secret_store`.
 - **[`context`](https://github.com/agent6-dev/agent6/tree/master/src/agent6/context)**: Store repository memory and discover operator-installed skills.
     - A shared package: any layer may import it, and it imports no layer.
