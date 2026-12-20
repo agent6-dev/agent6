@@ -1831,12 +1831,6 @@ class StandingSet(Event):
     title: str = pydantic.Field(description="Task or standing-goal text.")
 
 
-class SteerAborted(Event):
-    """The operator's steer aborted the run."""
-
-    TYPE: ClassVar[str] = "steer.aborted"
-
-
 class SteerDetached(Event):
     """The operator's steer stopped the run for background resume."""
 
@@ -2376,7 +2370,6 @@ EVENT_TYPES: dict[str, type[Event]] = {
     "skills.warning": SkillsWarning,
     "standing.resumed": StandingResumed,
     "standing.set": StandingSet,
-    "steer.aborted": SteerAborted,
     "steer.detached": SteerDetached,
     "steer.exited": SteerExited,
     "steer.feedback": SteerFeedback,

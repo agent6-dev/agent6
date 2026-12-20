@@ -1225,10 +1225,6 @@ The operator set a standing goal.
 
 Shared fields: `task_id`, `title`.
 
-### steer.aborted
-
-The operator's steer aborted the run.
-
 ### steer.detached
 
 The operator's steer stopped the run for background resume.
