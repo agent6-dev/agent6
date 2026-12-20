@@ -364,7 +364,7 @@ def test_an_editor_value_reaches_only_its_server_and_its_replacement(
             "desktop": False,
         }
         assert manager.call("mcp__first__check", {}) == received
-        proc = manager._servers["first"]._proc
+        proc = manager._servers["first"].proc
         assert proc is not None
         proc.popen.wait(timeout=5)
         assert manager.call("mcp__first__check", {}) == received

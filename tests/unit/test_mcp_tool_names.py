@@ -529,8 +529,8 @@ def test_a_call_to_an_exited_server_does_not_follow_its_name_to_another_tool(
     with contextlib.closing(mcp_client.MCPManager.start([spec])) as mgr:
         assert mgr.call("mcp__s__a_b", {})["content"][0]["text"] == "a.b"
         srv = mgr._servers["s"]
-        assert srv._proc is not None
-        srv._proc.popen.wait(timeout=5)
+        assert srv.proc is not None
+        srv.proc.popen.wait(timeout=5)
         with pytest.raises(mcp_rpc.MCPError) as caught:
             mgr.call("mcp__s__a_b", {})
     assert str(caught.value) == _MOVED

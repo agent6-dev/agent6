@@ -208,6 +208,8 @@ The graph is a side store: it never picks the next tool.
 - `app/session/mcp_roster.py` selects the MCP servers for one execution.
   The roster keeps a rejected editor entry's position, transport and reason without its launch data.
   The dispatcher reads each running server's approval policy from the spec `MCPManager` started it with.
+- `tools/mcp_client.py` owns the state of each MCP connection and the process for each stdio server.
+  `tools/mcp_wire.py` exchanges messages over stdio or HTTP using that state.
   Both transports use `mcp/redaction.py` to remove each server's private inputs from [MCP replies](security.md#mcp-replies).
 - Each built-in routes to its family function with a frozen `ToolContext` and the raw arguments.
 - Commands and verification share the [execution target](#execution-targets).

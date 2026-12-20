@@ -28,7 +28,7 @@ from agent6.app.session import setup
 from agent6.config import model as config_model
 from agent6.mcp import protocol
 from agent6.sessions import event_log
-from agent6.tools import mcp_catalog, mcp_rpc
+from agent6.tools import mcp_catalog, mcp_rpc, mcp_wire
 from agent6.tools import mcp_client as tools_mcp_client
 
 
@@ -481,8 +481,8 @@ def test_a_call_starts_an_exited_server_once(
     try:
         name = "mcp__s__read"
         assert srv.call_tool(name, {})["content"][0]["text"] == "1"
-        assert srv._proc is not None
-        srv._proc.popen.wait(timeout=5)
+        assert srv.proc is not None
+        srv.proc.popen.wait(timeout=5)
         if replacement == "answers":
             assert srv.call_tool(name, {})["content"][0]["text"] == "2"
         else:
@@ -983,9 +983,9 @@ def test_a_restarted_servers_survivors_accumulate(monkeypatch: pytest.MonkeyPatc
     )
     procs = [subprocess.Popen(["sleep", "60"], start_new_session=True) for _ in range(2)]
     try:
-        srv._proc = jail.JailedProcess(procs[0], frozenset())
+        srv.proc = jail.JailedProcess(procs[0], frozenset())
         assert srv.close() == frozenset({4321})
-        srv._proc = jail.JailedProcess(procs[1], frozenset())
+        srv.proc = jail.JailedProcess(procs[1], frozenset())
         assert srv.close() == frozenset({4321, 4322})
     finally:
         for proc in procs:
@@ -1012,27 +1012,26 @@ def test_a_call_cut_short_by_another_callers_restart_is_retried_once(
         ]
     )
     tool = f"{mcp_catalog.MCP_TOOL_PREFIX}slow__echo"
-    server = mgr._servers["slow"]
-    send = server._queue_line
+    send = mcp_wire.queue_line
     b_sent, restarted = threading.Event(), threading.Event()
     replies: list[dict[str, Any]] = []
     b = threading.Thread(target=lambda: replies.append(mgr.call(tool, {"text": "hi"})))
     attempts: list[tuple[str, int]] = []
 
-    def send_in_order(message: dict[str, Any]) -> None:
-        send(message)
+    def send_in_order(server: tools_mcp_client._MCPServer, message: dict[str, Any]) -> None:
+        send(server, message)
         if message.get("method") != "tools/call":
             return
         text = message["params"]["arguments"]["text"]
-        attempts.append((text, server._generation))
+        attempts.append((text, server.generation))
         if text == "sleep":
             b.start()
             assert b_sent.wait(5), "B did not send its call"
-        elif server._generation == 0:
+        elif server.generation == 0:
             b_sent.set()
             assert restarted.wait(5), "A did not restart the server under B's call"
 
-    monkeypatch.setattr(server, "_queue_line", send_in_order)
+    monkeypatch.setattr(mcp_wire, "queue_line", send_in_order)
     try:
         with pytest.raises(
             mcp_rpc.MCPError,
@@ -1067,7 +1066,7 @@ def test_the_manager_hands_back_every_survivor_of_its_servers(
     survived = tools_mcp_client._MCPServer(
         name="a", command=("x",), startup_timeout_s=1.0, call_timeout_s=1.0
     )
-    survived._proc = jail.JailedProcess(escapee, frozenset())
+    survived.proc = jail.JailedProcess(escapee, frozenset())
     clean = tools_mcp_client._MCPServer(
         name="b", command=("x",), startup_timeout_s=1.0, call_timeout_s=1.0
     )

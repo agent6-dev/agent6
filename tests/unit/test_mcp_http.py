@@ -16,7 +16,7 @@ import pytest
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.config import sandbox_config
-from agent6.tools import mcp_client, mcp_rpc
+from agent6.tools import mcp_client, mcp_rpc, mcp_wire
 from agent6.tools import mcp_http as tools_mcp_http
 from tests import mcp_peer
 
@@ -602,12 +602,12 @@ def test_another_requests_answer_is_not_taken_as_this_one(wrong_id: object, show
             command=(),
             startup_timeout_s=5.0,
             call_timeout_s=5.0,
-            # `_exchange` sends tools/call alone, so the stream under test answers it.
+            # `mcp_wire.exchange` sends tools/call alone, so the stream under test answers it.
             http=tools_mcp_http.HttpTransport(name="s", url=url),
             protocol_version="2025-11-25",
         )
         with pytest.raises(mcp_rpc.MCPError) as caught:
-            srv._exchange("tools/call", {}, timeout_s=5.0)
+            mcp_wire.exchange(srv, "tools/call", {}, timeout_s=5.0)
         assert str(caught.value) == (
             f"server 's' answered tools/call with a response {shown}, not to 1"
         )
@@ -631,7 +631,7 @@ def test_a_string_id_is_not_shown(monkeypatch: pytest.MonkeyPatch, token: str) -
             protocol_version="2025-11-25",
         )
         with pytest.raises(mcp_rpc.MCPError) as caught:
-            srv._exchange("tools/call", {}, timeout_s=5.0)
+            mcp_wire.exchange(srv, "tools/call", {}, timeout_s=5.0)
     finally:
         httpd.shutdown()
     assert str(caught.value) == (
@@ -683,12 +683,12 @@ def test_a_server_request_is_not_taken_as_a_response() -> None:
             command=(),
             startup_timeout_s=5.0,
             call_timeout_s=5.0,
-            # `_exchange` sends tools/call alone, so the stream under test answers it.
+            # `mcp_wire.exchange` sends tools/call alone, so the stream under test answers it.
             http=tools_mcp_http.HttpTransport(name="s", url=url),
             protocol_version="2025-11-25",
         )
         with pytest.raises(mcp_rpc.MCPError, match="sent no response to tools/call"):
-            srv._exchange("tools/call", {}, timeout_s=5.0)
+            mcp_wire.exchange(srv, "tools/call", {}, timeout_s=5.0)
     finally:
         httpd.shutdown()
 

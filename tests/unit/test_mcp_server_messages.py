@@ -585,7 +585,7 @@ def test_a_server_that_floods_requests_without_reading_leaves_the_outbox_at_its_
         assert outcome, "the call hung"
         assert isinstance(outcome[0], dict), outcome
         # The answer follows the 5000 pings on the one reader, so every ping has been taken.
-        outbox = mgr._servers["s"]._outbox
+        outbox = mgr._servers["s"].outbox
         assert outbox is not None
         assert outbox.qsize() <= 64, outbox.qsize()
     finally:

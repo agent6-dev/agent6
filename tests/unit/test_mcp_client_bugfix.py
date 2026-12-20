@@ -22,7 +22,7 @@ from agent6 import kinds
 from agent6.app.session import setup
 from agent6.config import model as config_model
 from agent6.sessions import event_log
-from agent6.tools import mcp_catalog, mcp_client, mcp_rpc
+from agent6.tools import mcp_catalog, mcp_client, mcp_rpc, mcp_wire
 
 
 def _iserror_server_argv() -> tuple[str, ...]:
@@ -561,7 +561,7 @@ def test_timed_out_requests_leave_no_pending_residue() -> None:
     """Timed-out requests leave no pending residue.
 
     A reply landing after its caller timed out is dropped, not stored; a reader that retains any
-    response-shaped message once no request is left to pop it grows `_pending` (up to 8 MiB per
+    response-shaped message once no request is left to pop it grows `pending` (up to 8 MiB per
     entry) without bound against a slow or runaway server.
     """
     mgr = mcp_client.MCPManager.start(
@@ -581,8 +581,8 @@ def test_timed_out_requests_leave_no_pending_residue() -> None:
                 srv._request("tools/call", {"name": "slow"}, timeout_s=0.02)
         # A call through the manager restarts the server on timeout; this pins the reader itself.
         assert srv._request("barrier", {}, timeout_s=5.0) == {}
-        with srv._pending_cv:
-            pending = dict(srv._pending)
+        with srv.pending_cv:
+            pending = dict(srv.pending)
         assert pending == {}
     finally:
         mgr.close()
@@ -614,11 +614,11 @@ def test_two_responses_before_the_waiter_reads_its_slot_keep_the_first(
     """A duplicate arriving before the caller wakes cannot replace the published answer."""
     srv = mcp_client._MCPServer("s", (), 1, 1)
 
-    def answer_twice(request: dict[str, Any]) -> None:
+    def answer_twice(server: mcp_client._MCPServer, request: dict[str, Any]) -> None:
         for result in ("first", "second"):
-            srv._take({"jsonrpc": "2.0", "id": request["id"], "result": result})
+            mcp_wire.take(server, {"jsonrpc": "2.0", "id": request["id"], "result": result})
 
-    monkeypatch.setattr(srv, "_queue_line", answer_twice)
+    monkeypatch.setattr(mcp_wire, "queue_line", answer_twice)
     assert srv._request("tools/call", {}, timeout_s=1) == "first"
 
 

@@ -19,7 +19,6 @@ the dispatcher turns into a failed tool result.
 from __future__ import annotations
 
 import dataclasses
-import json
 import math
 import os
 import pathlib
@@ -28,30 +27,13 @@ import subprocess
 import threading
 import time
 from collections.abc import Callable, Iterable
-from typing import IO, Any, Literal
+from typing import Any, Literal
 
-from agent6 import child_env, json_input, json_shape, kinds, portable
+from agent6 import child_env, json_shape, kinds, portable
 from agent6.mcp import names, protocol, redaction
 from agent6.sandbox import jail
 from agent6.sessions import ipc
-from agent6.tools import mcp_catalog, mcp_http, mcp_rpc
-
-# A longer line is a protocol error and is dropped; 8 MiB covers a tools/list of dozens of tools.
-_MAX_LINE_BYTES = 8 * 1024 * 1024
-# At this many messages waiting, a stdio server has stopped reading: its request is dropped.
-_MAX_QUEUED_ANSWERS = 64
-
-
-# The JSON type of a parsed value other than an integer, for a diagnostic that cannot show it.
-_JSON_TYPES: dict[type, str] = {
-    bool: "a boolean",
-    dict: "an object",
-    float: "a number",
-    list: "an array",
-    str: "a string",
-    type(None): "null",
-}
-
+from agent6.tools import mcp_catalog, mcp_http, mcp_rpc, mcp_wire
 
 _MAX_STATE_RETRIES = 4
 
@@ -112,29 +94,6 @@ def _spawn_server(
     return jail.spawn_in_jail(
         unconfined, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
     )
-
-
-# A stdio server's stdin queue: a message, a 2025-03-26 array of answers, or None to stop.
-type _Outbox = queue.SimpleQueue[dict[str, Any] | list[dict[str, Any]] | None]
-
-
-def _write_outbox(stdin: IO[bytes], outbox: _Outbox) -> None:
-    """Write one process's queued messages until told to stop or the process is gone.
-
-    The pipe's one writer: a server that stops reading fills it, and a write blocked there must
-    not hold back the reader or outlast a call's timeout.
-
-    Args:
-        stdin: That process's stdin; a restart's new process never gets the old messages.
-        outbox: The messages, in order; None ends the writer.
-    """
-    while (message := outbox.get()) is not None:
-        line = json.dumps(message, separators=(",", ":")).encode("utf-8") + b"\n"
-        try:
-            stdin.write(line)
-            stdin.flush()
-        except (OSError, ValueError):
-            return  # the process is gone; ValueError is a closed stream
 
 
 type MCPOrigin = Literal["config", "editor"]
@@ -211,32 +170,32 @@ class _MCPServer:
     protocol_version: str = ""
     logger: Callable[[str], None] | None = None
     probe_notice: str = ""
-    _private: redaction.Redactor = redaction.EMPTY
+    private: redaction.Redactor = redaction.EMPTY
     # Set once `notifications/initialized` is sent; a handshake revision takes requests only then.
     _handshake_finished: bool = False
-    _proc: jail.JailedProcess | None = None
+    proc: jail.JailedProcess | None = None
     # The tail of stderr, drained by a thread and read only to explain a failure.
-    _errors: list[bytes] = dataclasses.field(default_factory=list)
+    errors: list[bytes] = dataclasses.field(default_factory=list)
     # Pids the sweep of each close could not kill, handed to the manager with the last close's.
     _survivors: set[int] = dataclasses.field(default_factory=set)
-    _next_id: int = 1
-    _id_lock: threading.Lock = dataclasses.field(default_factory=threading.Lock)
+    next_id: int = 1
+    id_lock: threading.Lock = dataclasses.field(default_factory=threading.Lock)
     # One slot per in-flight request, registered before the write and filled only while
     # registered, so a late or unsolicited reply is dropped and the map stays bounded.
-    _pending: dict[int, dict[str, object] | None] = dataclasses.field(default_factory=dict)
-    _pending_cv: threading.Condition = dataclasses.field(default_factory=threading.Condition)
+    pending: dict[int, dict[str, object] | None] = dataclasses.field(default_factory=dict)
+    pending_cv: threading.Condition = dataclasses.field(default_factory=threading.Condition)
     # A request snapshots the counter at registration: only a later drop explains its timeout.
-    _last_dropped_line: tuple[int, str] = (0, "")
-    _reader: threading.Thread | None = None
+    last_dropped_line: tuple[int, str] = (0, "")
+    reader: threading.Thread | None = None
     # Every message for a stdio server's stdin, in order, for its one writer; None ends it.
-    _outbox: _Outbox | None = None
-    _stderr_reader: threading.Thread | None = None
-    _reader_stop: threading.Event = dataclasses.field(default_factory=threading.Event)
+    outbox: mcp_wire.Outbox | None = None
+    stderr_reader: threading.Thread | None = None
+    reader_stop: threading.Event = dataclasses.field(default_factory=threading.Event)
     _tools: tuple[mcp_catalog.MCPToolDescriptor, ...] = ()
     _skipped: tuple[mcp_catalog.MCPToolSkip, ...] = ()
     # Bumped under `_restart_lock` by the caller that replaces the process: a request in flight
     # under another caller ends as MCPRestarted the moment it changes.
-    _generation: int = 0
+    generation: int = 0
     _restart_lock: threading.Lock = dataclasses.field(default_factory=threading.Lock)
     _needs_start: bool = False  # a failed or deferred restart, not an explicit close
     # Releases the keeper thread a restart spawned the process from; set by `close`.
@@ -247,29 +206,7 @@ class _MCPServer:
         """Use the values passed to this process or the credentials of this connection."""
         if self.http is not None:
             return self.http.redactor
-        return self._private
-
-    def _quoted(self, text: str) -> str:
-        """Return a peer's string redacted, then quoted and bounded.
-
-        Quoting first escapes a backslash or a newline, which a credential then no longer matches.
-
-        Args:
-            text: A string the peer sent.
-
-        Returns:
-            The string to show.
-        """
-        return mcp_rpc.bounded_inline_text(repr(self.redactor.text(text)))
-
-    def _stderr_tail(self, *, settle: bool = False) -> str:
-        """Return the redacted tail of stderr, after a short join of its drainer when asked."""
-        if settle and self._stderr_reader is not None:
-            self._stderr_reader.join(timeout=0.1)
-        # The drainer can lose the start of a value. A live writer can still hold its end.
-        if self._private.values:
-            return redaction.REDACTED if self._errors else ""
-        return portable.stderr_tail(self._errors)
+        return self.private
 
     def start(self) -> None:
         """Spawn the process, or connect over HTTP, and run the handshake.
@@ -278,7 +215,7 @@ class _MCPServer:
             MCPError: The server is already started, could not be spawned, or failed the
                 handshake; the process is terminated.
         """
-        if self._proc is not None:
+        if self.proc is not None:
             raise mcp_rpc.MCPError(f"server {self.name!r} already started")
         try:
             if self.http is None:
@@ -300,42 +237,43 @@ class _MCPServer:
         Raises:
             MCPError: The process could not start.
         """
-        self._reader_stop.clear()
-        self._errors = []
+        self.reader_stop.clear()
+        self.errors = []
         if self.pass_env:
             env = dict(self.policy.env) if self.policy is not None else os.environ
-            self._private = self._private.including(env.get(key, "") for key in self.pass_env)
+            self.private = self.private.including(env.get(key, "") for key in self.pass_env)
         try:
-            self._proc = _spawn_server(
+            self.proc = _spawn_server(
                 self.command, self.policy, self.pass_env, session_net=self.session_net
             )
         except (OSError, jail.JailUnavailableError) as exc:
             # The OS can already have quoted a private argument in the exception text.
-            detail = type(exc).__name__ if self._private.values else str(exc)
+            detail = type(exc).__name__ if self.private.values else str(exc)
             raise mcp_rpc.MCPError(f"could not spawn MCP server {self.name!r}: {detail}") from None
-        if self._proc.stderr is not None:
-            self._stderr_reader = threading.Thread(
+        if self.proc.stderr is not None:
+            self.stderr_reader = threading.Thread(
                 target=portable.drain_stderr,
-                args=(self._proc.stderr, self._errors),
+                args=(self.proc.stderr, self.errors),
                 name=f"mcp-stderr[{self.name}]",
                 daemon=True,
             )
-            self._stderr_reader.start()
-        if self._proc.stdin is not None:
-            self._outbox = queue.SimpleQueue()
+            self.stderr_reader.start()
+        if self.proc.stdin is not None:
+            self.outbox = queue.SimpleQueue()
             threading.Thread(
-                target=_write_outbox,
-                args=(self._proc.stdin, self._outbox),
+                target=mcp_wire.write_outbox,
+                args=(self.proc.stdin, self.outbox),
                 name=f"mcp-writer[{self.name}]",
                 daemon=True,
             ).start()
         # The reader starts before the first request so the initialize response cannot race it.
-        self._reader = threading.Thread(
-            target=self._read_loop,
+        self.reader = threading.Thread(
+            target=mcp_wire.read_loop,
+            args=(self,),
             name=f"mcp-reader[{self.name}]",
             daemon=True,
         )
-        self._reader.start()
+        self.reader.start()
 
     def _refresh_tools(self, deadline: float = math.inf) -> None:
         """Replace the roster and its header marks from one complete listing."""
@@ -365,7 +303,7 @@ class _MCPServer:
         seen_cursors: set[str] = set()
         while True:
             params: dict[str, object] = {"cursor": cursor} if cursor else {}
-            left = self._left(deadline, "tools/list", self.call_timeout_s)
+            left = mcp_wire.left(self, deadline, "tools/list", self.call_timeout_s)
             listed = self._request(
                 "tools/list", params, timeout_s=min(left, self.startup_timeout_s)
             )
@@ -435,7 +373,7 @@ class _MCPServer:
         if self.http is None:
             # Silence is how an older stdio server answers; the official Python SDK waits 10 s.
             timeout_s = min(timeout_s, protocol.DISCOVER_WAIT_S)
-        result = self._exchange("server/discover", {}, timeout_s=timeout_s)
+        result = mcp_wire.exchange(self, "server/discover", {}, timeout_s=timeout_s)
         if not json_shape.is_object(result) or not json_shape.is_object(result.get("capabilities")):
             raise mcp_rpc.LegacyPeerError(f"server {self.name!r} returned no discovery result")
         return self._select_version(result.get("supportedVersions"))
@@ -590,18 +528,18 @@ class _MCPServer:
             with self._restart_lock:
                 tool_name = same_tool()
                 if self._needs_start or (
-                    self._proc is not None and self._proc.popen.poll() is not None
+                    self.proc is not None and self.proc.popen.poll() is not None
                 ):
                     if started:
                         raise mcp_rpc.MCPError(f"server {self.name!r} is not running")
-                    status = self._restart(self._generation)
+                    status = self._restart(self.generation)
                     if self._needs_start:
                         raise mcp_rpc.MCPError(f"server {self.name!r}: {status}")
                     started = True
                     tool_name = same_tool()
-                if self._proc is None and self.http is None:
+                if self.proc is None and self.http is None:
                     raise mcp_rpc.MCPError(f"server {self.name!r} is not running")
-                generation = self._generation
+                generation = self.generation
             try:
                 return self._call(tool_name, arguments)
             except mcp_rpc.MCPTimeoutError as exc:
@@ -627,9 +565,9 @@ class _MCPServer:
         Returns:
             What happened, for the call's error.
         """
-        if self._generation != generation:
+        if self.generation != generation:
             return "the server was already restarted by another call"
-        self._generation += 1
+        self.generation += 1
         self.close()
         if defer:
             self._needs_start = True
@@ -702,7 +640,7 @@ class _MCPServer:
         refreshed = False
         while True:
             try:
-                left = self._left(deadline, "tools/call", self.call_timeout_s)
+                left = mcp_wire.left(self, deadline, "tools/call", self.call_timeout_s)
                 result = self._request("tools/call", params, timeout_s=left)
             except mcp_rpc.ResponseError as exc:
                 if (
@@ -746,12 +684,12 @@ class _MCPServer:
 
     def _close_process(self) -> frozenset[int]:
         """Return the survivors after closing the pipes and reaping the old process."""
-        self._reader_stop.set()
-        if self._outbox is not None:
-            self._outbox.put(None)
-            self._outbox = None
-        proc = self._proc
-        self._proc = None
+        self.reader_stop.set()
+        if self.outbox is not None:
+            self.outbox.put(None)
+            self.outbox = None
+        proc = self.proc
+        self.proc = None
         if proc is None:
             return frozenset(self._survivors)
         try:
@@ -760,24 +698,8 @@ class _MCPServer:
             return frozenset(self._survivors)
         finally:
             # A thread blocked on a request must not hang on a server this teardown killed.
-            with self._pending_cv:
-                self._pending_cv.notify_all()
-
-    def _allocate_id(self) -> int:
-        """Return the next request id."""
-        with self._id_lock:
-            req_id = self._next_id
-            self._next_id += 1
-            return req_id
-
-    def _pin_refused(self, supported: object) -> mcp_rpc.MCPError:
-        """Return the setting that refused to negotiate and the server's advertised revisions."""
-        listed = ", ".join(supported) if mcp_rpc.is_version_list(supported) else "(not listed)"
-        listed = mcp_rpc.bounded_inline_text(self.redactor.text(listed)) or "(none)"
-        return mcp_rpc.MCPError(
-            f"mcp.servers.{self.name}.protocol_version = {self.version_setting!r} refused;"
-            f" server {self.name!r} speaks {listed}"
-        )
+            with self.pending_cv:
+                self.pending_cv.notify_all()
 
     def _initialize(self, requested: str, within_s: float = math.inf) -> None:
         """Run `initialize` and `notifications/initialized`, agreeing on a protocol version.
@@ -790,14 +712,15 @@ class _MCPServer:
         Raises:
             MCPError: A request failed or ran out of time, or the server answered a version
                 agent6 does not speak.
-        """
+        """  # noqa: DOC501  # `pin_refused` builds the MCPError named above
         timeout_s = min(self.startup_timeout_s, within_s)
         deadline = time.monotonic() + timeout_s
         self.protocol_version = ""
         self._handshake_finished = False
         if self.http is not None:
             self.http.session_id = ""
-        init = self._exchange(
+        init = mcp_wire.exchange(
+            self,
             "initialize",
             {
                 "protocolVersion": requested,
@@ -810,10 +733,10 @@ class _MCPServer:
             raise mcp_rpc.MCPError(f"server {self.name!r} returned non-dict initialize result")
         version = init.get("protocolVersion")
         if self.version_setting not in ("auto", version):
-            raise self._pin_refused([version])
+            raise mcp_wire.pin_refused(self, [version])
         if version not in protocol.HANDSHAKE_VERSIONS:
             answered = (
-                f"protocol version {self._quoted(version)}"
+                f"protocol version {mcp_wire.quoted(self, version)}"
                 if isinstance(version, str)
                 else "a protocol version that is not a string"
             )
@@ -822,32 +745,12 @@ class _MCPServer:
                 f" agent6 speaks {', '.join(protocol.HANDSHAKE_VERSIONS)}"
             )
         self.protocol_version = version
-        self._send_one_way(
+        mcp_wire.send_one_way(
+            self,
             {"jsonrpc": "2.0", "method": "notifications/initialized"},
-            timeout_s=self._left(deadline, "initialize", timeout_s),
+            timeout_s=mcp_wire.left(self, deadline, "initialize", timeout_s),
         )
         self._handshake_finished = True
-
-    def _left(self, deadline: float, method: str, timeout_s: float) -> float:
-        """Return the seconds left of a request's `timeout_s`, which ends at `deadline`.
-
-        Args:
-            deadline: The `time.monotonic()` reading at which the request times out.
-            method: The request's method, named in the error.
-            timeout_s: The request's timeout, named in the error.
-
-        Returns:
-            The seconds left.
-
-        Raises:
-            MCPError: None are left.
-        """
-        left = deadline - time.monotonic()
-        if left <= 0:
-            raise mcp_rpc.MCPError(
-                f"server {self.name!r} did not answer {method} within {timeout_s:g}s"
-            )
-        return left
 
     def _request(
         self,
@@ -871,7 +774,7 @@ class _MCPServer:
             MCPTimeoutError: No response arrived in time.
             MCPRestarted: Another caller replaced the server while this request was in flight.
             MCPError: The server died, sent no or someone else's response, or returned an error.
-        """
+        """  # noqa: DOC501  # `http_error` builds the MCPError named above
         deadline = time.monotonic() + timeout_s
         legacy = (
             self.version_setting
@@ -883,312 +786,31 @@ class _MCPServer:
             and not protocol.stateless(self.protocol_version)
             and not self._handshake_finished
         ):
-            self._initialize(legacy, self._left(deadline, method, timeout_s))
+            self._initialize(legacy, mcp_wire.left(self, deadline, method, timeout_s))
         try:
-            return self._exchange(method, params, timeout_s=self._left(deadline, method, timeout_s))
+            return mcp_wire.exchange(
+                self, method, params, timeout_s=mcp_wire.left(self, deadline, method, timeout_s)
+            )
         except mcp_http.MCPSessionExpiredError:
-            self._initialize(legacy, self._left(deadline, method, timeout_s))
+            self._initialize(legacy, mcp_wire.left(self, deadline, method, timeout_s))
         except mcp_rpc.ResponseError as exc:
             if exc.code != protocol.UNSUPPORTED_VERSION or exc.status == 401:
                 raise
             selected = self._select_version(exc.data.get("supported"))
             if protocol.stateless(selected):
-                selected = self._discover(selected, self._left(deadline, method, timeout_s))
+                selected = self._discover(
+                    selected, mcp_wire.left(self, deadline, method, timeout_s)
+                )
             if protocol.stateless(selected):
                 self.protocol_version = selected
             else:
-                self._initialize(selected, self._left(deadline, method, timeout_s))
+                self._initialize(selected, mcp_wire.left(self, deadline, method, timeout_s))
         try:
-            return self._exchange(method, params, timeout_s=self._left(deadline, method, timeout_s))
-        except mcp_http.MCPSessionExpiredError as exc:
-            raise self._http_error(exc) from exc
-
-    def _exchange(self, method: str, params: dict[str, object], *, timeout_s: float) -> object:
-        """Return the result of one request under a fresh id, without retrying.
-
-        Args:
-            method: The JSON-RPC method.
-            params: The parameters, without the stateless metadata.
-            timeout_s: How long to wait.
-
-        Returns:
-            The response's `result`; a `CallState` for a stateless `input_required` tool call.
-
-        Raises:
-            MCPError: The answer is missing, mismatched or not supported.
-            MCPSessionExpiredError: The session expired.
-        """
-        version = self.protocol_version
-        stateless = protocol.stateless(version)
-        req_id = self._allocate_id()
-        payload = {
-            "jsonrpc": "2.0",
-            "id": req_id,
-            "method": method,
-            "params": {**params, "_meta": protocol.metadata(version)} if stateless else params,
-        }
-        status = None
-        if self.http is None:
-            response = self._stdio_response(payload, req_id, method, timeout_s)
-        else:
-            try:
-                response = self.http.send(
-                    payload,
-                    protocol_version=version,
-                    marks=next(
-                        (d.header_marks for d in self._tools if d.tool_name == params.get("name")),
-                        (),
-                    )
-                    if method == "tools/call"
-                    else (),
-                    timeout_s=timeout_s,
-                    on_message=None if stateless else self._answer_server,
-                )
-            except mcp_http.MCPSessionExpiredError:
-                raise
-            except mcp_http.MCPHttpError as exc:
-                if exc.rpc_error is None:
-                    raise self._http_error(exc) from exc
-                status = exc.status
-                response = {"id": req_id, "error": exc.rpc_error}
-            if response is None:
-                raise mcp_rpc.MCPError(f"server {self.name!r} sent no response to {method}")
-            reply_id = response.get("id")
-            if type(reply_id) is not int or reply_id != req_id:
-                # Only an integer is shown: any other id could carry a secret the peer echoes.
-                shown = (
-                    f"to id {reply_id}"
-                    if type(reply_id) is int
-                    else f"whose id is {_JSON_TYPES[type(reply_id)]}"
-                )
-                raise mcp_rpc.MCPError(
-                    f"server {self.name!r} answered {method} with a response {shown},"
-                    f" not to {req_id}"
-                )
-        error = response.get("error")
-        if (
-            self.version_setting != "auto"
-            and status != 401
-            and json_shape.is_object(error)
-            and error.get("code") == protocol.UNSUPPORTED_VERSION
-        ):
-            data = error.get("data")
-            raise self._pin_refused(data.get("supported") if json_shape.is_object(data) else None)
-        result = mcp_rpc.result_of(
-            response, name=self.name, method=method, redact=self.redactor, status=status
-        )
-        if (
-            stateless
-            and json_shape.is_object(result)
-            and result.get("resultType", "complete") != "complete"
-        ):
-            if method == "tools/call" and result["resultType"] == "input_required":
-                return mcp_rpc.continuation(self.name, result)
-            kind = result["resultType"]
-            named = (
-                f"unsupported resultType {self._quoted(kind)}"
-                if isinstance(kind, str)
-                else "a resultType that is not a string"
+            return mcp_wire.exchange(
+                self, method, params, timeout_s=mcp_wire.left(self, deadline, method, timeout_s)
             )
-            raise mcp_rpc.MCPError(f"server {self.name!r} {method} returned {named}")
-        return result
-
-    def _stdio_response(
-        self, payload: dict[str, Any], req_id: int, method: str, timeout_s: float
-    ) -> dict[str, object]:
-        """Return the stdio response for this id.
-
-        Args:
-            payload: The request.
-            req_id: The request's id, which the response must carry.
-            method: The request's method, for the error.
-            timeout_s: How long to wait.
-
-        Returns:
-            The response message.
-
-        Raises:
-            MCPRestarted: Another call replaced the process.
-            MCPTimeoutError: The deadline passed.
-            EndOfStreamError: The server closed stdout.
-        """
-        generation = self._generation
-        outbox = self._outbox
-        with self._pending_cv:
-            self._pending[req_id] = None
-            drops_before = self._last_dropped_line[0]
-        try:
-            self._queue_line(payload)
-            deadline = time.monotonic() + timeout_s
-            with self._pending_cv:
-                while (response := self._pending[req_id]) is None:
-                    if self._generation != generation:
-                        raise mcp_rpc.MCPRestarted(
-                            f"server {self.name!r} was restarted under {method}"
-                        )
-                    remaining = deadline - time.monotonic()
-                    if remaining <= 0:
-                        # Never cancel initialize, or enqueue an old id on a replacement process.
-                        if method != "initialize" and outbox is not None:
-                            outbox.put(
-                                {
-                                    "jsonrpc": "2.0",
-                                    "method": "notifications/cancelled",
-                                    "params": {"requestId": req_id},
-                                }
-                            )
-                        # A server that logs its reason then waits on stdin would read as a timeout.
-                        said = self._stderr_tail()
-                        detail = f": {said}" if said else ""
-                        drops, reason = self._last_dropped_line
-                        if drops != drops_before:
-                            detail += f"; {reason}"
-                        raise mcp_rpc.MCPTimeoutError(
-                            f"server {self.name!r} timed out after"
-                            f" {timeout_s:.1f}s on {method}{detail}"
-                        )
-                    # A server that crashed mid-call would otherwise cost the full timeout.
-                    if self._reader is not None and not self._reader.is_alive():
-                        said = self._stderr_tail(settle=True)
-                        detail = f": {said}" if said else ""
-                        raise mcp_rpc.EndOfStreamError(
-                            f"server {self.name!r} died before responding to {method}{detail}"
-                        )
-                    self._pending_cv.wait(timeout=min(remaining, 0.25))
-        finally:
-            with self._pending_cv:
-                self._pending.pop(req_id, None)
-        return response
-
-    def _send_one_way(self, message: dict[str, Any], *, timeout_s: float) -> None:
-        """Send a message that gets no response: a notification, or an answer to the server.
-
-        Args:
-            message: The JSON-RPC message.
-            timeout_s: How long an HTTP send may take.
-
-        Raises:
-            MCPError: The transport failed.
-        """
-        if self.http is not None:
-            try:
-                self.http.send(message, timeout_s=timeout_s, protocol_version=self.protocol_version)
-            except mcp_http.MCPHttpError as exc:
-                raise self._http_error(exc) from exc
-            return
-        self._queue_line(message)
-
-    def _answer_server(self, message: dict[str, object], timeout_s: float) -> None:
-        """Answer a request an HTTP server sent before its response; drop a notification.
-
-        Args:
-            message: A JSON-RPC message carrying a `method`.
-            timeout_s: What is left of the request that carried it, so answers never stretch a
-                call past its timeout.
-
-        Raises:
-            MCPError: The answer could not be sent.
-        """
-        if (reply := mcp_rpc.reply_to(message)) is not None:
-            self._send_one_way(reply, timeout_s=timeout_s)
-
-    def _http_error(self, exc: mcp_http.MCPHttpError) -> mcp_rpc.MCPError:
-        """Return a transport failure as the MCPError every caller handles, its text redacted."""
-        text = self.redactor.text(str(exc))
-        if exc.status is not None and 400 <= exc.status < 500:
-            return mcp_rpc.ResponseError(text, code=None, data=None, status=exc.status)
-        return mcp_rpc.MCPError(text)
-
-    def _queue_line(self, obj: dict[str, Any]) -> None:
-        """Queue one JSON-RPC message for the server's stdin.
-
-        Args:
-            obj: The message.
-
-        Raises:
-            MCPError: The server is HTTP, or gone.
-        """
-        if self.http is not None:
-            raise mcp_rpc.MCPError(f"server {self.name!r} is HTTP; _queue_line is the stdio path")
-        outbox = self._outbox
-        if outbox is None:
-            raise mcp_rpc.MCPError(f"server {self.name!r} is not writable (process gone)")
-        outbox.put(obj)
-
-    def _note_dropped_line(self, proc: jail.JailedProcess, reason: str) -> None:
-        """Keep the last drop from this process for requests that time out waiting on it."""
-        with self._pending_cv:
-            if proc is self._proc:
-                self._last_dropped_line = self._last_dropped_line[0] + 1, reason
-
-    def _read_loop(self) -> None:
-        """Publish each response line into its pending slot until EOF or stop."""
-        proc = self._proc
-        if proc is None or proc.stdout is None:
-            return
-        stream = proc.stdout
-        outbox = self._outbox
-        while not self._reader_stop.is_set():
-            try:
-                # Bounded: an unbounded readline() would buffer a multi-GiB line before any check.
-                raw = stream.readline(_MAX_LINE_BYTES + 1)
-            except (OSError, ValueError):
-                break
-            if not raw:
-                break  # EOF
-            if len(raw) > _MAX_LINE_BYTES:
-                self._note_dropped_line(
-                    proc,
-                    f"the server sent a line over {_MAX_LINE_BYTES >> 20} MiB, which agent6"
-                    " dropped",
-                )
-                # The rest of the line is drained in bounded chunks and the payload dropped.
-                while raw and not raw.endswith(b"\n"):
-                    raw = stream.readline(_MAX_LINE_BYTES + 1)
-                continue
-            try:
-                msg: object = json_input.loads(raw.decode("utf-8", errors="replace"))
-            except json.JSONDecodeError as exc:
-                reason = mcp_rpc.bounded_inline_text(self.redactor.text(str(exc)))
-                self._note_dropped_line(
-                    proc, f"the server's last line was not valid JSON: {reason}"
-                )
-                continue
-            # A 2025-03-26 server may send a batch: an array of messages on one line.
-            replies = [
-                reply
-                for one in (msg if json_shape.is_array(msg) else [msg])
-                if json_shape.is_object(one) and (reply := self._take(one)) is not None
-            ]
-            # Only that revision answers with one array; past 64 answers it is dropped, as a full
-            # queue drops an answer.
-            if json_shape.is_array(msg) and self.protocol_version == protocol.BATCH_VERSION:
-                answers = [replies] if 0 < len(replies) <= _MAX_QUEUED_ANSWERS else []
-            else:
-                answers = replies
-            for answer in answers:
-                if outbox is not None and outbox.qsize() < _MAX_QUEUED_ANSWERS:
-                    outbox.put(answer)
-
-    def _take(self, msg: dict[str, object]) -> dict[str, object] | None:
-        """Publish the response to one of ours, or return the answer to the server's request.
-
-        Args:
-            msg: One message the server sent.
-
-        Returns:
-            agent6's answer; None for a response, a notification or an id it does not echo.
-        """
-        if "method" in msg:
-            # The server's own request, whose id can collide with one of ours, or a
-            # notification, which gets no answer.
-            return None if protocol.stateless(self.protocol_version) else mcp_rpc.reply_to(msg)
-        req_id = msg.get("id")
-        if type(req_id) is int:
-            with self._pending_cv:
-                if req_id in self._pending and self._pending[req_id] is None:
-                    self._pending[req_id] = msg
-                    self._pending_cv.notify_all()
+        except mcp_http.MCPSessionExpiredError as exc:
+            raise mcp_wire.http_error(self, exc) from exc
 
 
 @dataclasses.dataclass
@@ -1247,7 +869,7 @@ class MCPManager:
                 session_net=session_net,
                 logger=logger,
                 version_setting=spec.protocol_version,
-                _private=redaction.EMPTY.including(
+                private=redaction.EMPTY.including(
                     (*spec.env_values, *redaction.arguments(spec.command))
                 )
                 if spec.origin == "editor"

@@ -976,7 +976,7 @@ def test_most_recent_run_id_uses_log_activity_not_name_or_dir_touch(tmp_path: pa
 
 
 def test_serve_bounds_every_stdin_read(tmp_path: pathlib.Path) -> None:
-    """serve() reads with an explicit size bound (mirroring the embedded client's _read_loop).
+    """serve() reads with an explicit size bound like the client's mcp_wire.read_loop.
 
     The old unbounded readline() buffered an entire runaway line into memory BEFORE the 4 MiB check,
     so the cap could not prevent memory exhaustion.

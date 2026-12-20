@@ -36,7 +36,6 @@ _OUTSIDE = (
 
 # Files whose plain reads are not converted yet; the scan skips them.
 _SKIPPED = (
-    "tools/mcp_client.py",
     "tools/mcp_http.py",
     "ui/mcp_server.py",
 )
