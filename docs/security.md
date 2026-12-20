@@ -340,6 +340,7 @@ A setuid bit created this way remains on the host inode, owned by the operator, 
 Under `full`, `nosuid` prevents the jail from honoring the bit, not the host.
 
 **Mount flags.** `full` applies `nosuid` and `nodev` to the private root, ordinary binds and their submounts, `/tmp`, `/dev/shm` and `/proc`.
+The launcher indexes grant sources once in the private mount namespace and reapplies each grant's flags to its nested mounts at every destination, including grants reopened through a mask.
 Bound device nodes, including explicit grants, keep their source flags because `nodev` would disable them.
 Private devpts uses `nosuid` and `noexec`; `/proc` also has `noexec`.
 

@@ -5,9 +5,11 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 import os
 import pathlib
 import shutil
+import subprocess
 import tempfile
 from collections.abc import Callable, Iterator
 
@@ -45,6 +47,46 @@ def _granted(cwd: pathlib.Path, grant: pathlib.Path, *, write: bool) -> kinds.Ja
         extra_rw_paths=(grant,) if write else (),
         timeout_s=10.0,
     )
+
+
+@pytest.mark.needs_namespaces
+def test_grants_share_one_mountinfo_read_including_rebinds(tmp_path: pathlib.Path) -> None:
+    """Count launcher opens, subtracting the system and workspace mounts common to both runs."""
+    trace = shutil.which("strace")
+    if not trace:
+        pytest.skip("strace unavailable")
+    ws = tmp_path / "workspace"
+    outside = tmp_path / "hidden" / "read"
+    inside = ws / "read"
+    write = tmp_path / "write"
+    for path in (outside, inside, write):
+        path.mkdir(parents=True)
+
+    log = tmp_path / "opens"
+    argv = [trace, "-f", "-qq", "-e", "trace=%file", "-o", log, jail.require_jail_binary()]
+
+    def reads(policy: kinds.JailPolicy) -> int:
+        done = subprocess.run(
+            argv,
+            input=json.dumps(jail.policy_spec(policy)),
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        if "ptrace" in done.stderr and "Operation not permitted" in done.stderr:
+            pytest.skip("tracing unavailable")
+        assert done.returncode == 0, done.stderr
+        assert json.loads(done.stdout)["returncode"] == 0, done.stdout
+        return log.read_bytes().count(b'"/proc/self/mountinfo"')
+
+    base = kinds.JailPolicy(cwd=ws, isolation="full", argv=("/bin/true",), timeout_s=10.0)
+    grants = dataclasses.replace(
+        base,
+        extra_ro_paths=(outside, inside),
+        extra_rw_paths=(write,),
+        hide_paths=(outside.parent,),
+    )
+    assert reads(grants) - reads(base) == 1
 
 
 def _launch_errors(policy: kinds.JailPolicy) -> tuple[str, str]:

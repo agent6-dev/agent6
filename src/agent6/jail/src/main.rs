@@ -15,6 +15,7 @@
 //! Exits 0 if it successfully ran the child (regardless of child exit code).
 //! Exits non-zero only when sandbox SETUP failed — in that case stderr explains why.
 
+use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::{self, BufRead, Read, Write};
@@ -748,41 +749,39 @@ fn mountinfo_path(field: &[u8]) -> PathBuf {
     PathBuf::from(OsString::from_vec(out))
 }
 
-/// The mount points nested UNDER `dir` in this mount namespace that a path
-/// still resolves to. `dir` is canonicalized first: mountinfo prints resolved
-/// paths, so a symlinked component (a symlinked /tmp) would miss every prefix
-/// match and silently skip a floor.
-fn submounts_under(dir: &Path) -> io::Result<Vec<PathBuf>> {
-    let dir = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
-    let raw = fs::read("/proc/self/mountinfo")?;
-    Ok(live_submounts(&raw, &dir))
+fn read_mounts() -> io::Result<BTreeSet<PathBuf>> {
+    Ok(live_mounts(&fs::read("/proc/self/mountinfo")?))
 }
 
-/// The mountinfo entries under `dir` that are still reachable by path.
-///
-/// Lines appear in mount order, and a mount KEEPS its line after a later
-/// mount covers its mount point or an ancestor of it. A remount addressed
-/// through such a shadowed path lands on whatever the path resolves to now
-/// (EINVAL where that is not a mount point). A recursive covering bind lists
-/// its carried copies on their own later lines, so dropping shadowed entries
-/// loses nothing.
-fn live_submounts(raw: &[u8], dir: &Path) -> Vec<PathBuf> {
-    let mounts: Vec<PathBuf> = raw
-        .split(|b| *b == b'\n')
+/// A later mount shadows earlier lines at or below its path. Walk backwards
+/// so a recursive bind's own copies survive but the mounts it covered do not.
+fn live_mounts(raw: &[u8]) -> BTreeSet<PathBuf> {
+    let mut live = BTreeSet::new();
+    for mp in raw
+        .rsplit(|b| *b == b'\n')
         .filter_map(|line| line.split(|b| *b == b' ').nth(4))
         .map(mountinfo_path)
-        .collect();
-    let mut out = Vec::new();
-    for (i, mp) in mounts.iter().enumerate() {
-        if mp == dir || !mp.starts_with(dir) {
-            continue;
+    {
+        if !mp.ancestors().any(|ancestor| live.contains(ancestor)) {
+            live.insert(mp);
         }
-        if mounts[i + 1..].iter().any(|later| mp.starts_with(later)) {
-            continue; // shadowed: a later mount covers it or an ancestor
-        }
-        out.push(mp.clone());
     }
-    out
+    live
+}
+
+/// Paths sort by component: all strict descendants follow the source together.
+fn submounts(mounts: &BTreeSet<PathBuf>, source: &Path, dst: &Path) -> Vec<PathBuf> {
+    use std::ops::Bound::{Excluded, Unbounded};
+    mounts
+        .range::<Path, _>((Excluded(source), Unbounded))
+        .map_while(|mp| mp.strip_prefix(source).ok())
+        .map(|relative| dst.join(relative))
+        .collect()
+}
+
+fn floor_submounts(dst: &Path, flags: MsFlags) -> io::Result<()> {
+    let dir = dst.canonicalize().unwrap_or_else(|_| dst.to_path_buf());
+    remount_submounts(dst, flags, submounts(&read_mounts()?, &dir, &dir))
 }
 
 /// Repeat a bind's own `flags` on every mount NESTED under `dst`.
@@ -797,8 +796,8 @@ fn live_submounts(raw: &[u8], dir: &Path) -> Vec<PathBuf> {
 /// mount_setattr is Linux 5.12+, and `full` admits Landlock-less kernels
 /// older than that, where these binds are the ONLY filesystem boundary. The
 /// loop must work exactly on the kernels the syscall is absent from.
-fn floor_submounts(dst: &Path, flags: MsFlags) -> io::Result<()> {
-    for mp in submounts_under(dst)? {
+fn remount_submounts(dst: &Path, flags: MsFlags, paths: Vec<PathBuf>) -> io::Result<()> {
+    for mp in paths {
         mount(
             Some(""),
             &mp,
@@ -845,6 +844,13 @@ fn make_stage() -> io::Result<PathBuf> {
 /// Mount the jail's root at `new_root` inside `stage`, and in it everything
 /// the policy shows.
 fn build_rootfs(policy: &Policy, stage: &Path, new_root: &Path) -> io::Result<()> {
+    // The namespace is private. Snapshot grant sources before the unbindable
+    // stage exists: a recursive bind of /tmp skips that whole subtree.
+    let sources = if policy.extra_ro_paths.is_empty() && policy.extra_rw_paths.is_empty() {
+        BTreeSet::new()
+    } else {
+        read_mounts()?
+    };
     // Unbindable: a recursive bind skips the stage and all under it. The bind
     // of a workspace or grant that contains /tmp would otherwise carry a copy
     // of the root as built so far. The copy keeps the stage's directory busy,
@@ -1053,7 +1059,7 @@ fn build_rootfs(policy: &Policy, stage: &Path, new_root: &Path) -> io::Result<()
     std::os::unix::fs::symlink("pts/ptmx", new_root.join("dev/ptmx"))?;
     // Grants outside the workspace first: the workspace bind below lands on
     // top of a grant that contains it, and stays writable under a read grant.
-    bind_grants(policy, new_root, false)?;
+    bind_grants(policy, new_root, &sources, false)?;
     // Bind the cwd RW, at its REAL path. Every mount in this root is at the
     // path it has outside -- tool dirs, operator grants, and the workspace
     // alike -- so a path means the same thing on both sides of the boundary.
@@ -1090,7 +1096,7 @@ fn build_rootfs(policy: &Policy, stage: &Path, new_root: &Path) -> io::Result<()
     // whole point there too.
     floor_submounts(&cwd_in, RW_FLOOR)?;
     // Grants inside the workspace, on top of it.
-    bind_grants(policy, new_root, true)?;
+    bind_grants(policy, new_root, &sources, true)?;
     // Re-bind each protect path RO, after every grant bind: a grant at or
     // above a protect path would cover a bind made before it. Subdirs
     // and individual files are both supported; non-existent entries are
@@ -1173,7 +1179,7 @@ fn build_rootfs(policy: &Policy, stage: &Path, new_root: &Path) -> io::Result<()
         floor_submounts(&target, RO_FLOOR)?;
     }
 
-    mask_hidden_paths(policy, new_root)
+    mask_hidden_paths(policy, new_root, &sources)
 }
 
 /// Build the jail's root in a directory of its own, pivot into it, and remove
@@ -1250,14 +1256,19 @@ fn setup_rootfs(policy: &Policy) -> io::Result<()> {
 ///
 /// A granted toolchain works via its own absolute paths and shebangs. A grant
 /// whose source is absent from the host is skipped.
-fn bind_grants(policy: &Policy, new_root: &Path, inside_cwd: bool) -> io::Result<()> {
+fn bind_grants(
+    policy: &Policy,
+    new_root: &Path,
+    sources: &BTreeSet<PathBuf>,
+    inside_cwd: bool,
+) -> io::Result<()> {
     let wanted = |grant: &&PathBuf| grant.starts_with(&policy.cwd) == inside_cwd;
     for grant in policy.extra_ro_paths.iter().filter(wanted) {
         // Under a system bind the grant is already visible read+exec.
         if !policy.grant_source(grant).exists() || under_system_bind(grant) {
             continue;
         }
-        bind_grant(grant, policy.grant_source(grant), new_root, true)?;
+        bind_grant(grant, policy.grant_source(grant), new_root, sources, true)?;
     }
     for grant in policy.extra_rw_paths.iter().filter(wanted) {
         if !policy.grant_source(grant).exists() {
@@ -1271,7 +1282,7 @@ fn bind_grants(policy: &Policy, new_root: &Path, inside_cwd: bool) -> io::Result
                 grant.display()
             )));
         }
-        bind_grant(grant, policy.grant_source(grant), new_root, false)?;
+        bind_grant(grant, policy.grant_source(grant), new_root, sources, false)?;
     }
     Ok(())
 }
@@ -1303,7 +1314,13 @@ fn unbindable_grant(path: &Path) -> Option<&'static str> {
 /// binary or device node placed in it keeps those bits inside the jail.
 /// Every failure names the grant, the step and the OS error: the operator
 /// listed the path, and a bare errno does not say which one.
-fn bind_grant(grant: &Path, source: &Path, new_root: &Path, read_only: bool) -> io::Result<()> {
+fn bind_grant(
+    grant: &Path,
+    source: &Path,
+    new_root: &Path,
+    sources: &BTreeSet<PathBuf>,
+    read_only: bool,
+) -> io::Result<()> {
     let kind = if read_only { "read" } else { "write" };
     let from = if source == grant {
         String::new()
@@ -1345,8 +1362,13 @@ fn bind_grant(grant: &Path, source: &Path, new_root: &Path, read_only: bool) -> 
             })
             .map_err(|e| named(&format_args!("mount point: {e}")))?,
     }
+    // mountinfo names resolved paths. Bind the same source we look up so
+    // a symlinked component cannot silently drop the nested floors.
+    let source = source
+        .canonicalize()
+        .map_err(|e| named(&format_args!("bind: {e}")))?;
     mount(
-        Some(source),
+        Some(source.as_path()),
         &dst,
         Some(""),
         MsFlags::MS_BIND | MsFlags::MS_REC,
@@ -1362,7 +1384,8 @@ fn bind_grant(grant: &Path, source: &Path, new_root: &Path, read_only: bool) -> 
         Some(""),
     )
     .map_err(|e| named(&format_args!("remount: {e}")))?;
-    floor_submounts(&dst, floor).map_err(|e| named(&e))
+    let target = dst.canonicalize().map_err(|e| named(&e))?;
+    remount_submounts(&target, floor, submounts(sources, &source, &target)).map_err(|e| named(&e))
 }
 
 /// Mask the policy's hidden paths out of the assembled root: an empty RO
@@ -1375,7 +1398,11 @@ fn bind_grant(grant: &Path, source: &Path, new_root: &Path, read_only: bool) -> 
 /// holes, e.g. a machine's data dir under the state dir. Masks stay
 /// writable until the re-binds land, then remount read-only (non-recursive,
 /// so a re-bound RW hole keeps its writability).
-fn mask_hidden_paths(policy: &Policy, new_root: &Path) -> io::Result<()> {
+fn mask_hidden_paths(
+    policy: &Policy,
+    new_root: &Path,
+    sources: &BTreeSet<PathBuf>,
+) -> io::Result<()> {
     let mut masked_dirs: Vec<PathBuf> = Vec::new();
     // The one empty file every hidden file is masked with, in the jail's own
     // root tmpfs. Unlinked once the masks are bound: the mounts keep it, and
@@ -1449,7 +1476,7 @@ fn mask_hidden_paths(policy: &Policy, new_root: &Path) -> io::Result<()> {
         if !policy.grant_source(src).exists() {
             continue;
         }
-        bind_grant(src, policy.grant_source(src), new_root, ro)?;
+        bind_grant(src, policy.grant_source(src), new_root, sources, ro)?;
     }
     for dst in &masked_dirs {
         // Plain (non-bind, non-recursive) remount: the tmpfs itself goes RO
@@ -2725,11 +2752,29 @@ mod tests {
     }
 
     #[test]
-    fn live_submounts_lists_carried_submounts_and_decodes_escapes() {
+    fn grant_submounts_follow_the_source_to_each_destination() {
+        let raw = b"21 1 0:1 / /real rw - tmpfs a rw\n\
+22 21 0:2 / /real/nest/stale rw - tmpfs b rw\n\
+23 21 0:3 / /real/nest rw - tmpfs c rw\n\
+24 23 0:4 / /real/nest/a\\040b rw - tmpfs d rw\n\
+25 1 0:5 / /really rw - tmpfs e rw\n";
+        let mounts = live_mounts(raw);
+        for path in ["/root/alias", "/root/ws/grant", "/root/alias"] {
+            let dst = Path::new(path);
+            assert_eq!(
+                submounts(&mounts, Path::new("/real"), dst),
+                vec![dst.join("nest"), dst.join("nest/a b")]
+            );
+        }
+    }
+
+    #[test]
+    fn submounts_lists_carried_submounts_and_decodes_escapes() {
         let raw: &[u8] = b"22 1 0:1 / / rw - ext4 /dev/x rw\n\
 23 22 0:2 / /ws rw - ext4 /dev/y rw\n\
 24 23 0:3 / /ws/a\\040b rw - tmpfs tmpfs rw\n";
-        let got = live_submounts(raw, Path::new("/ws"));
+        let ws = Path::new("/ws");
+        let got = submounts(&live_mounts(raw), ws, ws);
         assert_eq!(got, vec![PathBuf::from("/ws/a b")]);
     }
 
@@ -2742,7 +2787,8 @@ mod tests {
 24 23 0:3 / /ws/.git/objects rw - tmpfs tmpfs rw\n\
 25 23 0:4 / /ws/.git ro - ext4 /dev/y ro\n\
 26 25 0:3 / /ws/.git/objects ro - tmpfs tmpfs ro\n";
-        let got = live_submounts(raw, Path::new("/ws"));
+        let ws = Path::new("/ws");
+        let got = submounts(&live_mounts(raw), ws, ws);
         assert_eq!(
             got,
             vec![PathBuf::from("/ws/.git"), PathBuf::from("/ws/.git/objects")]
@@ -2754,7 +2800,8 @@ mod tests {
         let raw: &[u8] = b"23 22 0:2 / /ws rw - ext4 /dev/y rw\n\
 24 23 0:3 / /ws/v rw - tmpfs a rw\n\
 25 23 0:4 / /ws/v rw - tmpfs b rw\n";
-        let got = live_submounts(raw, Path::new("/ws"));
+        let ws = Path::new("/ws");
+        let got = submounts(&live_mounts(raw), ws, ws);
         assert_eq!(got, vec![PathBuf::from("/ws/v")]);
     }
 
@@ -2764,7 +2811,8 @@ mod tests {
 24 23 0:3 / /ws/v rw - tmpfs a rw\n\
 25 24 0:4 / /ws/v/deep rw - tmpfs b rw\n\
 26 22 0:5 / /wsx rw - tmpfs c rw\n";
-        let got = live_submounts(raw, Path::new("/ws"));
+        let ws = Path::new("/ws");
+        let got = submounts(&live_mounts(raw), ws, ws);
         assert_eq!(
             got,
             vec![PathBuf::from("/ws/v"), PathBuf::from("/ws/v/deep")]

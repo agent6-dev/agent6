@@ -146,12 +146,19 @@ def test_a_submount_inside_a_grant_carries_the_floor_too(tmp_path: pathlib.Path)
 
         libc = ctypes.CDLL(None, use_errno=True)
         ws, ro, tools = (Path(p) for p in sys.argv[1:4])
+        alias = ro.parent / "hidden" / "alias"
+        alias.parent.mkdir()
+        alias.symlink_to(ro)
         for sub in (ws / "vendor", ro / "sub", tools / "sub"):
             if libc.mount(b"tmpfs", str(sub).encode(), b"tmpfs", 0, None) != 0:
                 print("MOUNT_FAILED", ctypes.get_errno())
                 raise SystemExit(0)
 
         probe = (
+            "import os, sys\\n"
+            "flags = os.statvfs(sys.argv[1]).f_flag\\n"
+            "floor = os.ST_RDONLY | os.ST_NOSUID | os.ST_NODEV\\n"
+            "print('rebound', flags & floor == floor)\\n"
             "for l in open('/proc/self/mountinfo'):\\n"
             "    f = l.split(' - ')[0].split()\\n"
             "    print(f[4], f[5])\\n"
@@ -159,10 +166,12 @@ def test_a_submount_inside_a_grant_carries_the_floor_too(tmp_path: pathlib.Path)
         res = run_in_jail(
             JailPolicy(
                 cwd=ws,
-                argv=("python3", "-c", probe),
+                argv=("python3", "-c", probe, str(alias / "sub")),
                 isolation="full",
                 tool_paths=(tools,),
-                extra_ro_paths=(ro,),
+                extra_ro_paths=(ro, alias),
+                grant_sources=((alias, ro),),
+                hide_paths=(alias.parent,),
                 timeout_s=20.0,
             )
         )
@@ -189,13 +198,15 @@ def test_a_submount_inside_a_grant_carries_the_floor_too(tmp_path: pathlib.Path)
         check=False,
     )
     out = proc.stdout
-    if "MOUNT_FAILED" in out or proc.returncode != 0:
+    if "MOUNT_FAILED" in out or proc.stderr.startswith("unshare:"):
         pytest.skip(f"could not nest a mount: {out[:200]} {proc.stderr[:200]}")
+    assert proc.returncode == 0, proc.stderr
+    assert "rebound True" in out, out
     rows = [ln.split() for ln in out.strip().splitlines() if ln.startswith("/")]
     if not rows:
         pytest.skip(f"probe did not run: {out[:200]} {proc.stderr[:300]}")
 
-    nested = [(mp, fl) for mp, fl in rows if mp.endswith(("/vendor", "/sub"))]
+    nested = [(mp, fl) for mp, fl in rows if mp.endswith(("/vendor", "/ro/sub", "/tools/sub"))]
     assert len(nested) == 3, f"the submounts did not reach the jail: {rows}"
     for mountpoint, flags in nested:
         assert "nosuid" in flags and "nodev" in flags, f"{mountpoint} lacks the floor: {flags}"
