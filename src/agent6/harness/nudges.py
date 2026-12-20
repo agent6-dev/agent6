@@ -76,16 +76,10 @@ def plan_finish_words(turns: int, remaining: float | None) -> str:
 
 
 def unreachable_tool_notice(binary: str) -> str:
-    """Return the note for a binary the host has but the jail cannot execute."""
+    """Return the notice for two sandbox exec failures."""
     return (
-        f"NOTE: `{binary}` is installed on this machine but the sandbox"
-        " cannot execute it: a reachability problem (a per-user or"
-        " version-manager install the jail does not mount), not a problem"
-        " with your code. Tell the operator to install it into a standard"
-        " bin dir (~/.local/bin, /usr/local/bin) or grant its real"
-        " directory via sandbox.extra_read_paths; if the tool exists"
-        " inside the workspace, call it by that path. Do not keep probing"
-        " for it."
+        f"NOTE: `{binary}` is an executable file on this machine, and the sandbox has failed"
+        " to execute it twice in a row."
     )
 
 

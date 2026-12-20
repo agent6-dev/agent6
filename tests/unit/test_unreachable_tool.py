@@ -7,6 +7,8 @@ A nonzero exit, an absent binary, a different binary or a later call draws none.
 
 from __future__ import annotations
 
+import pathlib
+
 from agent6.harness import guards, loop_state
 from agent6.sessions import journal
 from agent6.tools import results
@@ -18,14 +20,22 @@ def _exec(*, exec_failed: bool) -> results.ExecResult:
     )
 
 
-def test_the_second_exec_failure_of_a_host_binary_draws_one_note() -> None:
+def test_the_second_exec_failure_of_a_host_binary_draws_one_note(tmp_path: pathlib.Path) -> None:
+    """An executable outside PATH says nothing about the cause of the sandbox failures."""
     state = loop_state.LoopState(original_task="t", tool_calls=0)
-    argv = {"argv": ["sh", "-c", "true"]}
+    binary = tmp_path / "local-tool"
+    binary.write_text("#!/bin/sh\nexit 0\n")
+    binary.chmod(0o700)
+    argv = {"argv": [str(binary)]}
     assert guards.unreachable_tool(state, "run_command", argv, _exec(exec_failed=True)) is None
     note = guards.unreachable_tool(state, "run_command", argv, _exec(exec_failed=True))
-    assert note is not None and "`sh` is installed on this machine" in note.text
-    assert note.event == journal.JailToolUnreachable(binary="sh")
-    assert note.log == "LOOP: sandbox tool unreachable: sh exists on host, fails in jail"
+    assert note is not None
+    assert note.text == (
+        f"NOTE: `{binary}` is an executable file on this machine, and the sandbox has failed"
+        " to execute it twice in a row."
+    )
+    assert note.event == journal.JailToolUnreachable(binary=str(binary))
+    assert note.log == f"LOOP: sandbox tool unreachable: {binary} exists on host, fails in jail"
     assert state.reach.warned is True
     assert guards.unreachable_tool(state, "run_command", argv, _exec(exec_failed=True)) is None
 

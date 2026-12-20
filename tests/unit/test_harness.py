@@ -6367,7 +6367,7 @@ def test_drive_loop_denial_streak_gets_policy_nudge_not_malformed(tmp_path: path
                 self.denial_nudges += 1
             if nudges.TOOL_ERROR_NUDGE[:26] in last:
                 self.malformed_nudges += 1
-            if "installed on this machine" in last:
+            if "is an executable file on this machine" in last:
                 self.reach_notes += 1
             return _tool_resp(
                 "run_command",
@@ -6642,9 +6642,7 @@ def test_tool_error_spiral_stops_without_blaming_the_sandbox(tmp_path: pathlib.P
 
         def call(self, **kwargs: Any) -> provider_types.ProviderResponse:
             self.calls += 1
-            if any(
-                word in _turn_input(kwargs["messages"]) for word in ("sandbox-\n", "reachability")
-            ):
+            if "is an executable file on this machine" in _turn_input(kwargs["messages"]):
                 self.reach_hits += 1
             return _tool_resp(
                 "run_command", {"argv": ["python3", "-c", "x"]}, tool_id=f"c{self.calls}"
@@ -7084,7 +7082,7 @@ def _run_command_provider(calls_before_idle: int) -> Any:
 
         def call(self, **kwargs: Any) -> provider_types.ProviderResponse:
             self.calls += 1
-            if "the sandbox cannot execute it" in _turn_input(kwargs["messages"]):
+            if "is an executable file on this machine" in _turn_input(kwargs["messages"]):
                 self.reachability_notes += 1
             if self.calls <= calls_before_idle:
                 return _tool_resp(
