@@ -1,4 +1,4 @@
-- Terse Architecture Decision Record (TADR): living document with all standing decisions, one decision to one line, 150 chars max
+Terse Architecture Decision Record (TADR): living document with all standing decisions, one decision to one line, 150 chars max
 - State, not opinion: agent6 only controls, sets and shows the state of the world; every opinion comes from the operator's instructions alone
 - Plugins: agent6 gets no plugin system; it plugs into standards instead: ACP, OpenTelemetry, skills and MCP
 - Integrations: agent6 has none built in; machine create can write the integration scripts as they are needed
