@@ -787,11 +787,11 @@ class RawResult(ToolResult):
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class StartedResult(ToolResult):
-    """The `parallel` tool's result: the children one task started, or why it started none.
+    """The `parallel` tool's result: the dispatch or its refusal.
 
     Attributes:
-        children: The started children's session ids, the handles the background tools take.
-        message: What started and how to follow it, or the refusal.
+        children: The dispatched children's session ids, the handles the background tools take.
+        message: What was dispatched and how to follow it, or the refusal.
     """
 
     children: tuple[str, ...]
@@ -808,7 +808,7 @@ class StartedResult(ToolResult):
     @override
     def summary(self) -> str:
         """Return the one-line summary."""
-        return f"started {len(self.children)}" if self.children else "nothing started"
+        return f"dispatched {len(self.children)}" if self.children else "nothing started"
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

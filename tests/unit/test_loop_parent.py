@@ -504,8 +504,8 @@ def test_two_tasks_merge_in_the_order_written_and_record_their_commits(
     ]
     assert not events.of("parallel.failed")
     texts = _user_texts(_final_messages(provider))
-    # The steer's answer says what started; each child's end and each task's merge follow.
-    (started,) = [t for t in texts if t.startswith("[parallel] started")]
+    # The steer's answer names the dispatch; each child's end and each task's merge follow.
+    (started,) = [t for t in texts if t.startswith("[parallel] dispatched")]
     assert started.splitlines() == [
         parallel_merge.started_text(["run-abc-p1-l1"]),
         parallel_merge.started_text(["run-abc-p2-l1"]),
@@ -602,8 +602,8 @@ def test_a_count_above_one_ranks_its_children_and_merges_one(tmp_path: pathlib.P
     assert (record.merge_policy, record.spec, len(record.children)) == ("rank", "3", 3)
     (merge,) = _merges(provider)
     assert "run-cnt-p1-l1: rank 3 of 3; retained on agent6/run-cnt-p1-l1 (1 commit)." in merge
-    (started,) = [t for t in _user_texts(_final_messages(provider)) if "started" in t]
-    assert started.startswith("[parallel] started 3 attempts at one task: run-cnt-p1-l1, ")
+    (started,) = [t for t in _user_texts(_final_messages(provider)) if "dispatched" in t]
+    assert started.startswith("[parallel] dispatched 3 attempts at one task: run-cnt-p1-l1, ")
 
 
 @pytest.mark.parametrize("task", ["src/x.py: add a test", "2 task", "5 task"])

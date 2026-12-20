@@ -175,21 +175,21 @@ def child_note(child: child_records.ReturnedChild, rank: str = "") -> str:
 
 
 def started_text(children: Sequence[str]) -> str:
-    """Return the line that says what a task started and how its parent follows it.
+    """Return the dispatch notice with each child's session id.
 
     Args:
-        children: The started children's session ids, in child order.
+        children: The dispatched children's session ids, in child order.
 
     Returns:
         The line: the tool's answer, or a steer's notice.
     """
     if len(children) == 1:
         return (
-            f"[parallel] started child {children[0]}. A notice arrives when it ends and when"
+            f"[parallel] dispatched child {children[0]}. A notice arrives when it ends and when"
             " its dispatch completes; read_background reads it and stop_background stops it, by id."
         )
     return (
-        f"[parallel] started {len(children)} attempts at one task: {', '.join(children)}."
+        f"[parallel] dispatched {len(children)} attempts at one task: {', '.join(children)}."
         " A notice arrives as each ends and when the dispatch completes after ranking in the"
         " background. read_background reads one and stop_background stops one, by id."
     )

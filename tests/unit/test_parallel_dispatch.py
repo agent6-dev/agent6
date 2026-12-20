@@ -253,10 +253,10 @@ def test_the_end_notice_gives_the_childs_report_and_the_merge_notice_gives_its_o
 def test_started_text_tells_one_child_from_attempts() -> None:
     """The line a dispatch answers with names each child's id, the handle the tools take."""
     assert parallel_merge.started_text(["run-p1-l1"]).startswith(
-        "[parallel] started child run-p1-l1. "
+        "[parallel] dispatched child run-p1-l1. "
     )
     assert parallel_merge.started_text(["run-p1-l1", "run-p1-l2"]).startswith(
-        "[parallel] started 2 attempts at one task: run-p1-l1, run-p1-l2. "
+        "[parallel] dispatched 2 attempts at one task: run-p1-l1, run-p1-l2. "
     )
 
 

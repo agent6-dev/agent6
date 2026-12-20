@@ -87,7 +87,7 @@ class _Work:
         self.started.append((task, spec))
         child = f"run-p{len(self.started)}-l1"
         self.lines.append(child_tools.ChildLine(child, 1, "running", task, True))
-        return tools_results.StartedResult((child,), f"[parallel] started child {child}.")
+        return tools_results.StartedResult((child,), f"[parallel] dispatched child {child}.")
 
     def roster(self) -> tuple[child_tools.ChildLine, ...]:
         return tuple(self.lines)
@@ -154,7 +154,7 @@ def test_enabled_in_run_mode_the_tool_shows_and_answers_with_the_childs_id(
     assert result.to_wire() == {
         "dispatched": True,
         "children": ["run-p1-l1"],
-        "message": "[parallel] started child run-p1-l1.",
+        "message": "[parallel] dispatched child run-p1-l1.",
     }
     assert work.started == [("consult the reviewer", "reviewer")]
     refused = tools_results.StartedResult((), "[parallel] nothing dispatched.")

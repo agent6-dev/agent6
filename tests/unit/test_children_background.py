@@ -280,7 +280,7 @@ def test_a_finished_task_merges_at_the_next_boundary_while_an_earlier_one_still_
     # Turn 2 read both handles as tool results while both children ran.
     assert children.tasks == {one: "write a", two: "write b"}
     for sid in (one, two):
-        assert f"[parallel] started child {sid}." in provider.seen[1]
+        assert f"[parallel] dispatched child {sid}." in provider.seen[1]
     assert "[parallel] child" not in provider.seen[2]
     # Turn 4 read the second task's end and its merge, while the first task still ran.
     assert (
@@ -1187,15 +1187,17 @@ def test_a_child_whose_clone_failed_leaves_its_task_available(
         runtime=cli_parallel.child_runtime(),
     )
     work = child_work.ChildWork(wf)
-    assert work.start("", "", task_id="0002").children == ("run-p1-l1",)
+    result = work.start("", "", task_id="0002")
+    assert result.children == ("run-p1-l1",)
     assert wf.tool_turn
     conversation, _, _ = wf.tool_turn
-    deadline = time.monotonic() + 10
-    while not wf.parallel.settle(conversation, 2):
-        assert time.monotonic() < deadline, "the launch failure never returned"
-        time.sleep(0.05)
+    work.wait("run-p1-l1", 10, lambda: False)
+    assert wf.parallel.settle(conversation, 2)
     (child,) = child_dispatch.read_records(graph.layout.session_dir)[0].children
     assert child.end == child_records.ChildEnd("never_started", error="git clone failed: disk full")
+    assert result.message.startswith("[parallel] dispatched child run-p1-l1.")
+    assert result.summary() == "dispatched 1"
+    assert [line.state for line in work.roster()] == ["never started: git clone failed: disk full"]
     node = graph.nodes()["0002"]
     assert (node.status, node.held_by, node.awaiting_mark) == ("pending", (), False)
 

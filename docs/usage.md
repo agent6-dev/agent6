@@ -686,7 +686,8 @@ A merge records its commit on the attached open task.
 Reopen a failed task before continuing its child or requesting an attached merge.
 Continuing a child after its task has passed or been retired leaves that task alone.
 One call is one task.
-The call starts its children in fresh clones of the committed tree, under the run's shared remaining budget, and returns at once with each child's session id.
+The call dispatches its children and returns their session ids without waiting for them to start.
+Each new child gets a fresh clone of the committed tree and shares the run's remaining budget.
 With `git.control = "model"`, the model must commit its changes before calling `parallel`; agent6 does not checkpoint a dirty tree for it.
 Each child is an ordinary run with the same tools as the parent and may edit its clone.
 After import the clone goes, unless the child stopped or the clone holds work the parent cannot preserve.
