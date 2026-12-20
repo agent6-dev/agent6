@@ -9,7 +9,16 @@ refuse.
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Iterator, Mapping
 from typing import cast
+
+
+def _valid_dict(value: Mapping[object, object]) -> dict[object, object]:
+    return {valid_unicode(k): valid_unicode(v) for k, v in value.items()}
+
+
+def _valid_items(values: Iterable[object]) -> Iterator[object]:
+    return map(valid_unicode, values)
 
 
 def valid_unicode[T](value: T) -> T:
@@ -33,9 +42,9 @@ def valid_unicode[T](value: T) -> T:
             return cast(T, text)
         return value
     if isinstance(value, dict):
-        return cast(T, {valid_unicode(k): valid_unicode(v) for k, v in value.items()})
+        return cast(T, _valid_dict(value))
     if isinstance(value, list):
-        return cast(T, [valid_unicode(v) for v in value])
+        return cast(T, list(_valid_items(value)))
     if isinstance(value, tuple):
-        return cast(T, tuple(valid_unicode(v) for v in value))
+        return cast(T, tuple(_valid_items(value)))
     return value

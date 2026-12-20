@@ -40,3 +40,13 @@ def test_containers_are_walked_and_other_values_kept() -> None:
         "n": None,
         "f": 1.5,
     }
+
+
+def test_mixed_keys_do_not_stop_the_walk() -> None:
+    """A non-text key must not hide invalid strings in keys or nested values."""
+    value = {7: ["a\ud800"], (1, "b\udcff"): ("c\ud800",), "d\ud800": 2}
+    assert unicode_text.valid_unicode(value) == {
+        7: ["a\ufffd"],
+        (1, "b\ufffd"): ("c\ufffd",),
+        "d\ufffd": 2,
+    }
