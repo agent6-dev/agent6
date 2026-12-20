@@ -382,8 +382,13 @@ def start_children(page: Page) -> None:
     toast(page, "One task, three attempts: /parallel starts a child for each")
     click(page, ".dock textarea", settle=300)
     page.keyboard.type(f"/parallel 3 -- {WORKFLOW_TASK}", delay=24)
+    # The preview of the children grows the dock upward, which moves Start.
+    page.locator(".dock .parallel-preview").wait_for()
     page.wait_for_timeout(1500)
-    click(page, ".dock button.primary", label="Start the run", settle=1200)
+    # The server answers once the run has made its session dir; `spawn_and_locate` stops at 25 s.
+    with page.expect_response("**/api/session/new", timeout=30000) as started:
+        click(page, ".dock button.primary", label="Start the run", settle=1200)
+    assert started.value.ok, started.value.text()
     page.locator(".drawer details.card-children").wait_for(timeout=30000)
 
 
@@ -420,6 +425,8 @@ def switch_sessions(page: Page) -> None:
     toast(page, "Ctrl+K switches session: here, to the child that got the message")
     page.wait_for_selector("dialog[open] input.field")
     page.keyboard.type(child[-5:], delay=90)
+    # Enter opens the selected row, which shows once the picker has listed the sessions.
+    page.locator("dialog[open] [aria-selected=true]", has_text=child).wait_for()
     page.wait_for_timeout(900)
     page.keyboard.press("Enter")
     page.wait_for_url(f"**/#/session/{child}")
@@ -435,6 +442,7 @@ def read_review(page: Page) -> None:
     page.keyboard.press("Control+k")
     page.wait_for_selector("dialog[open] input.field")
     page.keyboard.type("percentile", delay=90)
+    page.locator("dialog[open] [aria-selected=true]", has_text="percentile").wait_for()
     page.wait_for_timeout(900)
     page.keyboard.press("Enter")
     page.wait_for_selector(".card-findings .finding-counts")
@@ -451,6 +459,9 @@ def merge_run(page: Page) -> None:
     children = page.locator(".drawer details.card-children > summary")
     click(page, children, label="Each row follows its child to its end")
     children.get_by_text("children: 1 merged, 1 retained, 1 stopped").wait_for(timeout=120000)
+    # The run finishes after its children read merged, and the hub offers Merge… only then.
+    status = page.locator(".drawer .card-head .kv .k", has_text=re.compile("^status$"))
+    status.locator("+ .v", has_text=re.compile("^finished")).wait_for()
     toast(page, "One merged into the run, one kept on its branch, one stopped")
     page.wait_for_timeout(2400)
     page.evaluate("location.hash = '#/'")
