@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 
 import pytest
@@ -13,30 +14,34 @@ from agent6.app.parallel import children, launch
 from agent6.app.session import setup
 from agent6.config import model
 from agent6.harness import loop_snapshot
+from agent6.harness.parallel import repo as child_repo
 from agent6.ui.cli import parallel
 from agent6.vcs.git import fetch, ops, read
+from agent6.vcs.gitoxide import helper
 from tests import child_env
 from tests.unit import test_children_background as background
 
 
-@pytest.fixture
-def cfg(tmp_path: pathlib.Path) -> model.Config:
-    cfg = model.Config.model_validate(
+@pytest.fixture(params=["git", "gitoxide"])
+def cfg(request: pytest.FixtureRequest, tmp_path: pathlib.Path) -> model.Config:
+    if request.param == "gitoxide" and not helper.HELPER.is_file():
+        pytest.skip("the agent6-gitoxide helper is not built")
+    return model.Config.model_validate(
         {
             "git": {
-                "backend": "git",
+                "backend": request.param,
                 "commit": {"name": "Configured", "email": "configured@example.org"},
                 "worktree": {"base_dir": str(tmp_path / "clones")},
             }
         }
     )
-    setup.apply_git_ops_policy(cfg)
-    return cfg
 
 
+@pytest.mark.parametrize("cfg", ["git"], indirect=True)
 @pytest.mark.parametrize("operation", ["tracking", "worktree", "stash", "stash_paths"])
 def test_git_ref_identity(tmp_path: pathlib.Path, operation: str, cfg: model.Config) -> None:
     """The receiving reflog must not silently take the host identity."""
+    setup.apply_git_ops_policy(cfg)
     repo = tmp_path / "repo"
     background._init_repo(repo)
     clone = tmp_path / "child"
@@ -62,6 +67,14 @@ def test_git_ref_identity(tmp_path: pathlib.Path, operation: str, cfg: model.Con
     )
 
 
+def _clear_identity(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for role in ("AUTHOR", "COMMITTER"):
+        for field in ("NAME", "EMAIL"):
+            monkeypatch.delenv(f"GIT_{role}_{field}")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+
 def test_fresh_continuation_fetch(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, cfg: model.Config
 ) -> None:
@@ -85,15 +98,16 @@ def test_fresh_continuation_fetch(
     (directory / "loop_state.json").write_text(snapshot.model_dump_json())
     background._git(repo, "checkout", "-qb", read.run_branch_for(sid))
     background._git(repo, "commit", "-qm", "child", "--allow-empty")
+    tip = background._git(repo, "rev-parse", "HEAD")
     background._git(repo, "checkout", "-q", "-")
-    for role in ("AUTHOR", "COMMITTER"):
-        for field in ("NAME", "EMAIL"):
-            monkeypatch.delenv(f"GIT_{role}_{field}")
-    monkeypatch.setenv("HOME", str(tmp_path))
+    _clear_identity(tmp_path, monkeypatch)
+    setup.apply_git_ops_policy(cfg)
     checkout = ops.checkout_detached
 
     def log_all(root: pathlib.Path, rev: str) -> None:
         checkout(root, rev)
+        keys = background._git(root, "config", "--local", "--name-only", "--list").splitlines()
+        assert {"user.name", "user.email"}.isdisjoint(keys)
         background._git(root, "config", "core.logAllRefUpdates", "always")
 
     captured: list[str] = []
@@ -101,7 +115,7 @@ def test_fresh_continuation_fetch(
     def bootstrap() -> list[str]:
         root = worktrees.child_worktree_root(cfg, repo, "co-p1") / "child-1"
         captured.append(
-            background._git(root, "reflog", "-1", "--format=%gn <%ge>", read.chain_ref_for(sid))
+            background._git(root, "reflog", "-1", "--format=%H %gn <%ge>", read.chain_ref_for(sid))
         )
         return [str(tmp_path / "missing")]
 
@@ -122,4 +136,33 @@ def test_fresh_continuation_fetch(
     finally:
         group.close()
     assert "failed to start" in result.end.error
-    assert captured == ["Configured <configured@example.org>"]
+    assert captured == [f"{tip} Configured <configured@example.org>"]
+
+
+@pytest.mark.parametrize("local", [False, True], ids=["no-local", "conflicting-local"])
+def test_child_import_ref_identity(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, cfg: model.Config, local: bool
+) -> None:
+    """The imported branch takes the run's identity even when the parent sets its own."""
+    cfg = cfg.with_sandbox_overrides(disable_sandbox=True)
+    setup.apply_git_ops_policy(cfg)
+    repo = tmp_path / "repo"
+    background._init_repo(repo)
+    clone = tmp_path / "child"
+    child_repo.clone_worktree(repo, clone)
+    directory = child_env.create_record(repo, "co-p1-l1", parent="co")
+    branch = read.run_branch_for(directory.name)
+    background._git(clone, "checkout", "-qb", branch)
+    background._git(clone, "commit", "-qm", "child", "--allow-empty")
+    tip = background._git(clone, "rev-parse", "HEAD")
+    _clear_identity(tmp_path, monkeypatch)
+    if not local:
+        background._git(repo, "config", "--remove-section", "user")
+
+    imported = child_repo.import_run(repo, clone, branch, directory, cfg)
+
+    assert (imported.ref, imported.tip) == (branch, tip)
+    assert (
+        background._git(repo, "reflog", "-1", "--format=%gn <%ge>", branch)
+        == "Configured <configured@example.org>"
+    )

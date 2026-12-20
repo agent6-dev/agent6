@@ -564,7 +564,7 @@ def _fetch_local(
         path,
         "fetch_local",
         _FETCHED,
-        identity=gitoxide_read.request_identity(path),
+        identity=_ref_identity(path),
         source=source.absolute(),
         refspecs=[os.fsencode(s) for s in refspecs],
         update_head_ok=update_head_ok,
