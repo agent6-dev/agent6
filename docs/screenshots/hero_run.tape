@@ -76,7 +76,9 @@ Sleep 1s
 Hide
 Type "clear" Enter
 Type "agent6 tui" Enter
-Sleep 2.5s
+# The hub lists the finished run before the recording resumes.
+Wait+Screen@60s /passed . unmerged/
+Sleep 500ms
 Show
 Sleep 2.5s
 Type "n"
