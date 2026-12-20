@@ -59,15 +59,13 @@ def _dispatch(*children: str, ranked: tuple[str, ...] = ()) -> child_dispatch.Di
 
 
 def test_segment_children_expands_counts_and_models() -> None:
-    three = parallel_dispatch.segment_children(directive.Segment(task="t", spec="3"), limit=4)
+    three = parallel_dispatch.segment_children([directive.Segment(task="t", spec="3")])[0]
     assert [lt.model for lt in three] == [None, None, None]
-    children = parallel_dispatch.segment_children(
-        directive.Segment(task="t", spec="m1,m2"), limit=4
-    )
+    children = parallel_dispatch.segment_children([directive.Segment(task="t", spec="m1,m2")])[0]
     assert [lt.model for lt in children] == ["m1", "m2"]
     assert all(lt.task == "t" for lt in children)
     with pytest.raises(directive.DirectiveError):
-        parallel_dispatch.segment_children(directive.Segment(task="t", spec="0"), limit=4)
+        parallel_dispatch.segment_children([directive.Segment(task="t", spec="0")])[0]
 
 
 def test_merge_ref_never_raises(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -190,17 +188,16 @@ def test_segment_children_carry_the_operator_pins_out_of_band() -> None:
     task.
     """
     children = parallel_dispatch.segment_children(
-        directive.Segment(spec="2", task="refactor the model layer"),
+        [directive.Segment(spec="2", task="refactor the model layer")],
         ["never touch schema files"],
-        limit=4,
-    )
+    )[0]
     assert len(children) == 2
     for child in children:
         assert child.task == "refactor the model layer"
         assert child.pins == ("never touch schema files",)
 
     # No pins: nothing rides along.
-    plain = parallel_dispatch.segment_children(directive.Segment(spec="", task="do it"), limit=4)
+    plain = parallel_dispatch.segment_children([directive.Segment(spec="", task="do it")])[0]
     assert plain[0].task == "do it" and plain[0].pins == ()
 
 

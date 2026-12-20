@@ -618,7 +618,8 @@ Each child works in a disposable clone.
 Under agent6-owned git, the parent merges one child's work into its chain; with several attempts, it merges only the winner.
 Under model-owned git, completed work stays on the imported refs.
 `harness.parallel.judges` names who ranks them: each judge is a reviewer child that reads and runs the attempts and answers with an order, and the lowest sum of ranks wins.
-Judges start together, so their total must fit `harness.parallel.max_children`.
+A roster holds at most 1024 judges.
+`sessions compare` runs them in batches of at most `harness.parallel.max_children`.
 A role without a model route judges nothing.
 A judge takes at most `review.max_turns` replies; ties and the absence of a usable order go to a passing gate first, then the cheaper of the known costs.
 Under agent6-owned git, `git.auto_merge = true` merges the parent's work into the checkout branch.
@@ -632,7 +633,7 @@ Headless surfaces without a dispatcher answer "not available".
 | Field | Default | Meaning |
 |---|---|---|
 | `tool` | `false` | Offer a run's model the `parallel` tool, which runs one task in isolated children, and `steer_child`; `run --parallel`, the `/parallel` steer and the review panel work either way |
-| `max_children` | `4` | The most children a run has running at once, `1` to `1024`; a dispatch asking for more is refused before anything is cloned |
+| `max_children` | `4` | The most children a run executes at once, `1` to `1024`. Additional children wait in order. One request accepts at most 1024 children |
 | `judges` | `["reviewer"]` | Who ranks attempts at one task and the candidates of `sessions compare`: per entry a role, a `provider/model` or a reviewer count such as `"2"`; `[]`: a passed gate first, then the lower known cost |
 
 ### `[harness.prompt]`

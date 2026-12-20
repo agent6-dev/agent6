@@ -103,31 +103,28 @@ def rank(
     judges = parallel_rank.configured_judges(cfg, log=reporter.err)
     if len(candidates) < 2 or not judges or spawner is None:
         return RankOutcome(mechanical, "", "mechanical")
-    tasks = [
-        dataclasses.replace(
-            task,
-            limits=child_records.ChildLimits(
-                max_turns=cfg.review.max_turns,
-                deadline_at=time.time() + parallel_panel.PANEL_BATCH_DEADLINE_S,
-            ),
-        )
-        for task in parallel_rank.judge_tasks(
-            judges, candidates, base="", max_turns=cfg.review.max_turns, tools=None
-        )
-    ]
+    tasks = parallel_rank.judge_tasks(
+        judges, candidates, base="", max_turns=cfg.review.max_turns, tools=None
+    )
     ids = [c.session_id for c in candidates]
     replies: list[parallel_rank.JudgeReply] = []
     spent, unknown = 0.0, False
+    width = cfg.harness.parallel.max_children
+    results: list[child_records.ChildResult] = []
     with judging_status():
-        try:
-            results: list[child_records.ChildResult] = [
-                child.result.result() for child in spawner(tasks, "r1", at=None)
-            ]
-        except Exception as exc:
-            # A judge that cannot start is reported: the table must not read as ranked by it.
-            detail = str(exc).splitlines()[0] if str(exc).strip() else exc.__class__.__name__
-            reporter.err(f"the judges could not start ({detail})")
-            results = []
+        for offset in range(0, len(tasks), width):
+            limits = child_records.ChildLimits(
+                max_turns=cfg.review.max_turns,
+                deadline_at=time.time() + parallel_panel.PANEL_BATCH_DEADLINE_S,
+            )
+            batch = [dataclasses.replace(t, limits=limits) for t in tasks[offset : offset + width]]
+            try:
+                started = spawner(batch, f"r{offset // width + 1}", at=None)
+                results.extend(child.result.result() for child in started)
+            except Exception as exc:
+                detail = str(exc).splitlines()[0] if str(exc).strip() else exc.__class__.__name__
+                reporter.err(f"the judges could not start ({detail})")
+                break
     for judge, res in zip(judges, results, strict=False):
         reply = parallel_rank.read_reply(
             judge.selector,

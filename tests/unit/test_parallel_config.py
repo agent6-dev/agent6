@@ -36,8 +36,6 @@ def test_parallel_and_workspace_defaults() -> None:
 
 
 def test_parallel_max_children_bounds() -> None:
-    # le=1024: the cap itself is capped, or a huge max_children re-opens the
-    # huge-count allocation the spec grammar refuses against.
     with pytest.raises(ValueError):
         harness_config.ParallelConfig(max_children=0)  # pyrefly: ignore[bad-argument-type]
     with pytest.raises(ValueError):
@@ -45,12 +43,12 @@ def test_parallel_max_children_bounds() -> None:
     assert harness_config.ParallelConfig(max_children=1024).max_children == 1024
 
 
-@pytest.mark.parametrize("judges", [["2", "2"], ["2", "worker", "reviewer"], ["helper"] * 4])
+@pytest.mark.parametrize(
+    "judges", [["512", "513"], ["1023", "worker", "reviewer"], ["helper"] * 1025]
+)
 def test_judge_limit_counts_the_whole_roster(judges: list[str]) -> None:
     """Counts and names share one limit, even when a role has no route."""
-    with pytest.raises(
-        validation.ConfigError, match=r"harness.parallel.judges.*4.*max_children = 3"
-    ):
+    with pytest.raises(validation.ConfigError, match=r"harness.parallel.judges.*1025.*1024"):
         config_model.validate_config(
             {"harness": {"parallel": {"max_children": 3, "judges": judges}}}
         )

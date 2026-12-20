@@ -19,37 +19,37 @@ def _segs(text: str) -> list[tuple[str, str]]:
 
 
 def test_parse_spec_omitted_is_one_default_child() -> None:
-    assert directive.parse_spec("", limit=4) == [None]
-    assert directive.parse_spec("   ", limit=4) == [None]
+    assert directive.parse_spec("") == [None]
+    assert directive.parse_spec("   ") == [None]
 
 
 def test_parse_spec_int_is_n_default_children() -> None:
-    assert directive.parse_spec("3", limit=4) == [None, None, None]
-    assert directive.parse_spec("1", limit=4) == [None]
+    assert directive.parse_spec("3") == [None, None, None]
+    assert directive.parse_spec("1") == [None]
 
 
 def test_counts_in_selector_lists_choose_default_children() -> None:
-    assert directive.parse_spec("1,worker,2", limit=4) == [None, "worker", None, None]
-    with pytest.raises(directive.DirectiveError, match="max_children = 3"):
-        directive.parse_spec("2,worker,2", limit=3)
+    assert directive.parse_spec("1,worker,2") == [None, "worker", None, None]
+    with pytest.raises(directive.DirectiveError, match="1024"):
+        directive.parse_spec("512,worker,512")
 
 
 def test_parse_spec_model_list_is_one_child_per_model() -> None:
-    assert directive.parse_spec("gpt-5,opus", limit=4) == ["gpt-5", "opus"]
-    assert directive.parse_spec("kimi, glm ", limit=4) == ["kimi", "glm"]
+    assert directive.parse_spec("gpt-5,opus") == ["gpt-5", "opus"]
+    assert directive.parse_spec("kimi, glm ") == ["kimi", "glm"]
 
 
 def test_parse_spec_slash_model_id_is_one_child() -> None:
     # provider/model ids pass through whole; the CLI --parallel value shares this
-    assert directive.parse_spec("moonshotai/kimi-k2.6", limit=4) == ["moonshotai/kimi-k2.6"]
-    assert directive.parse_spec("a/b,c/d", limit=4) == ["a/b", "c/d"]
+    assert directive.parse_spec("moonshotai/kimi-k2.6") == ["moonshotai/kimi-k2.6"]
+    assert directive.parse_spec("a/b,c/d") == ["a/b", "c/d"]
 
 
 def test_parse_spec_zero_and_empty_models_raise() -> None:
     with pytest.raises(directive.DirectiveError):
-        directive.parse_spec("0", limit=4)
+        directive.parse_spec("0")
     with pytest.raises(directive.DirectiveError):
-        directive.parse_spec(",", limit=4)
+        directive.parse_spec(",")
 
 
 def test_parse_spec_over_limit_refuses_before_allocating() -> None:
@@ -58,11 +58,11 @@ def test_parse_spec_over_limit_refuses_before_allocating() -> None:
     Pinned with small values: a test that proves the bound by allocating past it is the bug it tests
     for.
     """
-    with pytest.raises(directive.DirectiveError, match=r"max_children = 4"):
-        directive.parse_spec("9", limit=4)
-    with pytest.raises(directive.DirectiveError, match=r"max_children = 2"):
-        directive.parse_spec("a,b,c", limit=2)
-    assert directive.parse_spec("4", limit=4) == [None] * 4  # the bound is inclusive
+    with pytest.raises(directive.DirectiveError, match=r"1024"):
+        directive.parse_spec("1025")
+    with pytest.raises(directive.DirectiveError, match=r"1024"):
+        directive.parse_specs(["1023", "a,b,c"])
+    assert directive.parse_spec("1024") == [None] * 1024  # the bound is inclusive
 
 
 # --- directive gate: only a leading exact /parallel token -----------------
@@ -112,7 +112,7 @@ def test_only_an_explicit_separator_introduces_a_spec(
     """Paths, counts and model lists stay task text without `--`."""
     (seg,) = directive.parse_directive(text) or []
     assert (seg.spec, seg.task) == (spec, task)
-    assert directive.parse_spec(seg.spec, limit=4) == models
+    assert directive.parse_spec(seg.spec) == models
 
 
 def test_bare_model_name_stays_task_text() -> None:
@@ -191,12 +191,12 @@ def test_spec_without_task_refuses_with_the_reason(text: str) -> None:
 
 
 def test_child_limit_applies_only_to_an_explicit_spec() -> None:
-    (seg,) = directive.parse_directive("/parallel 5 -- task") or []
-    with pytest.raises(directive.DirectiveError, match=r"requests 5 children.*max_children = 4"):
-        directive.parse_spec(seg.spec, limit=4)
-    (seg,) = directive.parse_directive("/parallel 5 task") or []
-    assert directive.parse_spec(seg.spec, limit=4) == [None]
-    assert seg.task == "5 task"
+    (seg,) = directive.parse_directive("/parallel 1025 -- task") or []
+    with pytest.raises(directive.DirectiveError, match=r"1025 children.*1024"):
+        directive.parse_spec(seg.spec)
+    (seg,) = directive.parse_directive("/parallel 1025 task") or []
+    assert directive.parse_spec(seg.spec) == [None]
+    assert seg.task == "1025 task"
 
 
 def test_empty_segment_mid_message_raises() -> None:
@@ -218,10 +218,10 @@ def test_superscript_digit_is_not_a_child_count() -> None:
     `isdigit()` accepts superscripts `int()` rejects, so `/parallel ²` raised a bare ValueError past
     every DirectiveError-catching caller.
     """
-    assert directive.parse_spec("\u00b2", limit=4) == ["\u00b2"]  # a (bogus) model token, no raise
+    assert directive.parse_spec("\u00b2") == ["\u00b2"]  # a (bogus) model token, no raise
     assert _segs("/parallel \u00b2 fix the bug") == [("", "\u00b2 fix the bug")]
     # A genuine Unicode decimal digit still counts as a child count (int('٢')==2).
-    assert directive.parse_spec("\u0662", limit=4) == [None, None]
+    assert directive.parse_spec("\u0662") == [None, None]
 
 
 # --- /pin steer directive ------------------------------------------------------

@@ -58,7 +58,7 @@ def test_a_selector_resolves_to_complete_settings() -> None:
 
 def test_each_prefix_changes_only_its_attempts_effort() -> None:
     cfg = _cfg()
-    spec = directive.parse_spec("low:worker,max:p/org/m:free@high", limit=2)
+    spec = directive.parse_spec("low:worker,max:p/org/m:free@high")
     assert [cfg.child_settings(selector) for selector in spec] == [
         kinds.ModelSettings(kinds.ModelRoute("o", "worker-model"), "low", 0.3),
         kinds.ModelSettings(kinds.ModelRoute("p", "org/m:free@high"), "max", 0.3),
@@ -69,8 +69,8 @@ def test_each_prefix_changes_only_its_attempts_effort() -> None:
     assert cfg.child_settings("off:reviewer") == kinds.ModelSettings(
         kinds.ModelRoute("p", "review-model"), "off", 0.0
     )
-    assert directive.parse_spec("", limit=1) == [None]
-    assert directive.parse_spec("2,high:worker", limit=3) == [None, None, "high:worker"]
+    assert directive.parse_spec("") == [None]
+    assert directive.parse_spec("2,high:worker") == [None, None, "high:worker"]
 
 
 @pytest.mark.parametrize(

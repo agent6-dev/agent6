@@ -42,6 +42,7 @@ from agent6.providers import provider_types
 from agent6.sessions import event_log, ipc, process
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import operator_prompts
+from agent6.ui import parallel_preview
 from agent6.ui.cli import child_agent, entry, interact
 from agent6.ui.cli import parallel as parallel_cmd
 from agent6.vcs.git import ops as git_ops
@@ -286,9 +287,7 @@ def _specs(
     tmp_path: pathlib.Path, cfg: config_model.Config, group: str, spec: str
 ) -> list[child_records.ChildSpec]:
     """Plan a group's children as the dispatcher does: one per selector, numbered from 1."""
-    settings = app_children.child_settings(
-        cfg, directive.parse_spec(spec, limit=cfg.harness.parallel.max_children)
-    )
+    settings = app_children.child_settings(cfg, directive.parse_spec(spec))
     return [
         child_records.ChildSpec(
             number=i,
@@ -404,13 +403,15 @@ def test_a_parallel_spec_no_cache_can_check_warns_and_proceeds(
     assert "WARNING: unvalidated model o/made-up/model:" in capsys.readouterr().err
 
 
-def test_a_parallel_spec_over_the_child_cap_is_refused() -> None:
-    """A count over `[harness.parallel].max_children` refuses before any session exists."""
+def test_parallel_limits_one_submission_not_one_wave(tmp_path: pathlib.Path) -> None:
+    """The CLI and preview accept more than one wave but count the entire directive."""
     cfg = config_model.Config.model_validate({"harness": {"parallel": {"max_children": 2}}})
-
-    refusal = parallel_cmd.spec_refusal(cfg, "3")
-
-    assert refusal is not None and "max_children = 2" in refusal
+    assert parallel_cmd.spec_refusal(cfg, "3") is None
+    assert "1024" in (parallel_cmd.spec_refusal(cfg, "1025") or "")
+    preview = parallel_preview.describe("/parallel 5 -- a /parallel b", tmp_path)
+    assert preview and preview.ready and "at most 4" in preview.text
+    over = parallel_preview.describe("/parallel 1024 -- a /parallel b", tmp_path, new_work=True)
+    assert over and not over.ready and "1024" in over.text
 
 
 def test_children_take_the_parents_away_mode(monkeypatch: pytest.MonkeyPatch) -> None:

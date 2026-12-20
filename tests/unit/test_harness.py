@@ -7670,13 +7670,10 @@ def test_dispatch_returns_what_started_and_settle_tells_the_rest(tmp_path: pathl
         conversation,
         4,
         _state(),
-        [directive.Segment(spec="3", task="a"), directive.Segment(spec="3", task="b")],
+        [directive.Segment(spec="512", task="a"), directive.Segment(spec="513", task="b")],
     )
     assert refused.children == () and refused.groups == ()
-    assert (
-        "this asks for 6 children with 0 running, over [harness.parallel].max_children = 4"
-        in refused.message
-    )
+    assert "1025 children" in refused.message
     assert len(conversation.messages) == before
 
 

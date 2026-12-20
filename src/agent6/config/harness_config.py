@@ -168,15 +168,14 @@ class ParallelConfig(pydantic.BaseModel):
         ),
     )
 
-    # `le` bounds the cap itself, or a huge max_children re-opens the allocation parse_spec refuses.
     # Static, not CPU-derived: children are I/O-bound and the same config must load on every box.
     max_children: int = pydantic.Field(
         ge=1,
         le=1024,
         default=4,
         description=(
-            "The most children a run has running at once, `1` to `1024`; a dispatch asking for "
-            "more is refused before anything is cloned"
+            "The most children a run executes at once, `1` to `1024`. "
+            "Additional children wait in order. One request accepts at most 1024 children"
         ),
     )
 
@@ -216,12 +215,10 @@ class ParallelConfig(pydantic.BaseModel):
             Each entry's selector and judge count, in order.
 
         Raises:
-            ConfigError: A count is invalid or the roster exceeds `max_children`.
+            ConfigError: A count is invalid or the roster exceeds 1024 judges.
         """
         try:
-            return directive.counted_selectors(
-                self.judges, default="reviewer", limit=self.max_children
-            )
+            return directive.counted_selectors(self.judges, default="reviewer")
         except directive.DirectiveError as exc:
             raise validation.ConfigError(str(exc)) from exc
 

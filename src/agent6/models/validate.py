@@ -311,11 +311,10 @@ def directive_model_refusal(
     except validation.ConfigError:
         return None  # a broken config is its own error elsewhere
     try:
-        cap = cfg.harness.parallel.max_children
         routes = [
             chosen.route if (chosen := cfg.child_settings(m)) is not None else None
-            for seg in segments
-            for m in agent6_directive.parse_spec(seg.spec, limit=cap)
+            for group in agent6_directive.parse_specs([seg.spec for seg in segments])
+            for m in group
         ]
     except (validation.ConfigError, agent6_directive.DirectiveError) as exc:
         return str(exc)

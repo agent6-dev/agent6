@@ -471,6 +471,7 @@ def _stub_reviewers(
         def start(
             children: list[child_records.ChildTask], group: str, *, at: str | None = None
         ) -> list[child_records.StartedChild]:
+            assert len(children) <= cfg.harness.parallel.max_children
             started: list[child_records.StartedChild] = []
             for number, child in enumerate(children, start=1):
                 assert child.contract is not None and child.settings is not None
@@ -1065,7 +1066,15 @@ def test_several_judges_rank_by_the_lowest_sum_of_ranks(
         },
     )
 
-    outcome = _rank(_judges_cfg("reviewer", "worker"), _three_candidates(), tmp_path)
+    cfg = _judges_cfg("reviewer", "worker")
+    cfg = cfg.model_copy(
+        update={
+            "harness": cfg.harness.model_copy(
+                update={"parallel": cfg.harness.parallel.model_copy(update={"max_children": 1})}
+            )
+        }
+    )
+    outcome = _rank(cfg, _three_candidates(), tmp_path)
 
     # Places summed: A 0+2, B 2+1, C 1+0.
     assert outcome.ranking == ("run-C", "run-A", "run-B")

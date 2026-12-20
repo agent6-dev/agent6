@@ -781,9 +781,9 @@ def test_three_tasks_each_record_their_own_outcome(tmp_path: pathlib.Path) -> No
 
 
 def test_the_cap_counts_every_child_a_message_asks_for(tmp_path: pathlib.Path) -> None:
-    """Three tasks of two attempts each ask for six against max_children 4 and are refused.
+    """The allocation bound covers all segments.
 
-    The refusal comes before any clone, checkpoint or DAG node and names the total and the knob.
+    The refusal comes before any clone, checkpoint or DAG node and names the total and the limit.
     """
     repo = tmp_path / "repo"
     _init_repo(repo)
@@ -795,7 +795,7 @@ def test_the_cap_counts_every_child_a_message_asks_for(tmp_path: pathlib.Path) -
     wf = _build_wf(
         repo,
         provider,
-        steer_text="/parallel 2 -- a\n/parallel 2 -- b\n/parallel 2 -- c",
+        steer_text="/parallel 512 -- a\n/parallel 512 -- b\n/parallel c",
         child_spawner=spawner,
         graph=graph,
         events=events,
@@ -804,7 +804,7 @@ def test_the_cap_counts_every_child_a_message_asks_for(tmp_path: pathlib.Path) -
     assert spawner.calls == []
     assert not [n for n in graph.entries.values() if n.created_by == "steering"]
     texts = _user_texts(_final_messages(provider))
-    refusal = "this asks for 6 children with 0 running, over [harness.parallel].max_children = 4"
+    refusal = "1025 children"
     assert any(refusal in t and "nothing dispatched" in t for t in texts)
     # The operator who sent the steer reads the refusal in the run's journal.
     assert [refusal in f["text"] for f in events.of("steer.feedback")] == [True]
@@ -955,7 +955,7 @@ def test_spawner_raising_never_aborts_the_run(tmp_path: pathlib.Path) -> None:
         ("/parallel", "needs a task"),
         ("/parallel -- task", "needs a spec before --"),
         ("/parallel 2 --", "needs a task after --"),
-        ("/parallel 5 -- task", "requests 5 children but [harness.parallel].max_children = 4"),
+        ("/parallel 1025 -- task", "1025 children"),
     ],
 )
 def test_invalid_parallel_directive_dispatches_nothing_and_names_the_reason(

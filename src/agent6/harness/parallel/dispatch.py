@@ -34,27 +34,22 @@ if TYPE_CHECKING:
 
 
 def segment_children(
-    seg: directive.Segment, pins: Sequence[str] = (), *, limit: int
-) -> list[child_records.ChildTask]:
-    """Expand one segment into its children, one model per child.
-
-    A bad spec (zero children, an empty model list, more than the limit) raises `DirectiveError`
-    from `parse_spec`. Operator pins ride on every child out of band: the spawner's `--pin`
-    channel seeds the child's own pin state, so a child never merges work that violates a
-    standing instruction, and the task text stays the child's manifest task.
+    segments: Sequence[directive.Segment], pins: Sequence[str] = ()
+) -> list[list[child_records.ChildTask]]:
+    """Expand a submission, keeping the operator's pins out of the manifest task.
 
     Args:
-        seg: The segment.
-        pins: The operator's pins.
-        limit: `[harness.parallel].max_children`.
+        segments: One segment per work task.
+        pins: The operator's standing instructions.
 
     Returns:
-        The children; a model of None is the worker model.
+        Each task's children, in attempt order.
     """
     child_pins = tuple(pins)
-    models = directive.parse_spec(seg.spec, limit=limit)
+    groups = directive.parse_specs([seg.spec for seg in segments])
     return [
-        child_records.ChildTask(task=seg.task, model=model, pins=child_pins) for model in models
+        [child_records.ChildTask(task=seg.task, model=model, pins=child_pins) for model in group]
+        for seg, group in zip(segments, groups, strict=True)
     ]
 
 
@@ -217,7 +212,7 @@ class ParallelDispatcher:
                 source, "parallel dispatch is not available in this front-end; continuing normally."
             )
         try:
-            tasks = [segment_children(seg, state.pins, limit=self.max_children) for seg in segments]
+            tasks = segment_children(segments, state.pins)
         except directive.DirectiveError as exc:
             return self.refused(
                 source, f"bad /parallel spec: {str(exc).rstrip('.')}; nothing dispatched."

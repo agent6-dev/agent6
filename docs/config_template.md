@@ -496,7 +496,8 @@ Each child works in a disposable clone.
 Under agent6-owned git, the parent merges one child's work into its chain; with several attempts, it merges only the winner.
 Under model-owned git, completed work stays on the imported refs.
 `harness.parallel.judges` names who ranks them: each judge is a reviewer child that reads and runs the attempts and answers with an order, and the lowest sum of ranks wins.
-Judges start together, so their total must fit `harness.parallel.max_children`.
+A roster holds at most 1024 judges.
+`sessions compare` runs them in batches of at most `harness.parallel.max_children`.
 A role without a model route judges nothing.
 A judge takes at most `review.max_turns` replies; ties and the absence of a usable order go to a passing gate first, then the cheaper of the known costs.
 Under agent6-owned git, `git.auto_merge = true` merges the parent's work into the checkout branch.

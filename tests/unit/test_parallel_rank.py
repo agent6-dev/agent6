@@ -18,7 +18,6 @@ from agent6 import budget, child_records, directive, kinds, paths
 from agent6.app import reporter as app_reporter
 from agent6.app.parallel import children as app_children
 from agent6.config import model as config_model
-from agent6.config import validation
 from agent6.harness import loop_conversation, loop_state, run_chain
 from agent6.harness.parallel import dispatch as parallel_dispatch
 from agent6.harness.parallel import merge as parallel_merge
@@ -320,8 +319,8 @@ def test_a_judge_is_a_reviewer_child_with_the_tools_a_reviewer_is_handed() -> No
     assert parallel_rank.configured_judges(config_model.Config(), log=lambda _m: None) == ()
 
 
-def test_scheduling_checks_the_whole_roster_against_the_current_limit() -> None:
-    """A config copy with a lower limit must not schedule a previously valid judge roster."""
+def test_judge_roster_survives_a_lower_concurrency_limit() -> None:
+    """Reducing concurrency keeps every judge."""
     cfg = config_model.Config.model_validate(
         {
             "providers": {"p": {"backend": "openai"}},
@@ -333,8 +332,7 @@ def test_scheduling_checks_the_whole_roster_against_the_current_limit() -> None:
     narrowed = cfg.model_copy(
         update={"harness": cfg.harness.model_copy(update={"parallel": parallel})}
     )
-    with pytest.raises(validation.ConfigError, match=r"4 children.*max_children = 3"):
-        parallel_rank.configured_judges(narrowed, log=lambda _m: None)
+    assert len(parallel_rank.configured_judges(narrowed, log=lambda _m: None)) == 4
 
 
 # ---- the dispatcher: judges in the background of the run -----------------------------------------

@@ -134,13 +134,18 @@ class Segment:
     node_id: str | None = None
 
 
-def counted_selectors(entries: Sequence[str], *, default: str, limit: int) -> list[tuple[str, int]]:
+MAX_CHILDREN_PER_REQUEST = 1024
+
+
+def counted_selectors(
+    entries: Sequence[str], *, default: str, prior: int = 0
+) -> list[tuple[str, int]]:
     """Count one roster without building a list of its children.
 
     Args:
         entries: The individual counts or selectors, in roster order.
         default: The selector a count repeats.
-        limit: The most children this roster may request.
+        prior: Children counted in earlier segments of this request.
 
     Returns:
         One (selector, count) per nonblank entry.
@@ -149,7 +154,8 @@ def counted_selectors(entries: Sequence[str], *, default: str, limit: int) -> li
         DirectiveError: A count is invalid or the roster exceeds the limit.
     """
     counted: list[tuple[str, int]] = []
-    total = 0
+    limit = MAX_CHILDREN_PER_REQUEST
+    total = prior
     for index, entry in enumerate(entries, 1):
         selector = entry.strip()
         if not selector:
@@ -169,9 +175,8 @@ def counted_selectors(entries: Sequence[str], *, default: str, limit: int) -> li
         if total > limit:
             qualifier = "at least " if index < len(entries) else ""
             raise DirectiveError(
-                f"parallel spec requests {qualifier}{total} children but"
-                f" [harness.parallel].max_children = {limit}."
-                " Request fewer, or raise [harness.parallel].max_children."
+                f"parallel request includes {qualifier}{total} children."
+                f" The limit is {limit} children per request."
             )
         counted.append((selector, count))
     return counted
@@ -192,28 +197,35 @@ def split_selector(text: str) -> tuple[str | None, str]:
     return effort, selector
 
 
-def parse_spec(spec: str, *, limit: int) -> list[str | None]:
-    """Parse a child spec into one entry per child, the grammar the directive and the CLI share.
+def parse_specs(specs: Sequence[str]) -> list[list[str | None]]:
+    """Count the entire submission before expanding any segment.
 
     Args:
-        spec: A comma-separated list of positive counts or `[EFFORT:]SELECTOR` entries.
-        limit: The caller's `[harness.parallel].max_children`; an over-limit count refuses before
-            the list is built.
+        specs: Each segment's comma-separated counts and selectors.
 
     Returns:
-        One entry per child: None for the worker's own settings, else the child's selector
-        text for the caller to resolve. "" is one default child.
+        The selectors per segment, with None for the worker's own settings.
 
     Raises:
-        DirectiveError: The count is not positive or over the limit, or the list
-            names no models.
+        DirectiveError: An invalid count, an empty list or an oversized submission.
     """
-    if not spec.strip():
-        return [None]
-    counted = counted_selectors(spec.split(","), default="", limit=limit)
-    if not counted:
-        raise DirectiveError(f"parallel spec {spec!r} names no models")
-    return [selector or None for selector, count in counted for _ in range(count)]
+    groups: list[list[tuple[str, int]]] = []
+    total = 0
+    for spec in specs:
+        entries = spec.split(",") if spec.strip() else ["1"]
+        counted = counted_selectors(entries, default="", prior=total)
+        if not counted:
+            raise DirectiveError(f"parallel spec {spec!r} names no models")
+        groups.append(counted)
+        total += sum(count for _, count in counted)
+    return [
+        [selector or None for selector, count in group for _ in range(count)] for group in groups
+    ]
+
+
+def parse_spec(spec: str) -> list[str | None]:
+    """Return one task's selectors, with one worker for the empty spec."""
+    return parse_specs([spec])[0]
 
 
 # A leading `/pin` token; everything after it is one pinned instruction.

@@ -40,13 +40,11 @@ def spec_refusal(cfg: config_model.Config, spec: str) -> str | None:
         spec: The `--parallel` child spec.
 
     Returns:
-        The refusal: a bad count, a child over `[harness.parallel].max_children`, or a selector
+        The refusal: a bad count, an oversized request, or a selector
         that names no model; None when the spec can run.
     """
     try:
-        settings = app_children.child_settings(
-            cfg, directive.parse_spec(spec, limit=cfg.harness.parallel.max_children)
-        )
+        settings = app_children.child_settings(cfg, directive.parse_spec(spec))
     except (validation.ConfigError, directive.DirectiveError) as exc:
         return str(exc)
     verdict = validate.validate_spec_models(

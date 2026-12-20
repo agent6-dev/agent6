@@ -53,17 +53,15 @@ def describe(
         limit = layer.load_effective(
             cwd, config_paths, preset=preset
         ).config.harness.parallel.max_children
-        counts = [len(directive.parse_spec(t.spec, limit=limit)) for t in tasks]
+        counts = [len(group) for group in directive.parse_specs([t.spec for t in tasks])]
     except (directive.DirectiveError, validation.ConfigError) as exc:
         return ParallelPreview(terminal.scrub_terminal_controls(str(exc)), False)
     total = sum(counts)
-    if not new_work and total > limit:
-        return ParallelPreview(
-            f"{total} children exceed [harness.parallel].max_children = {limit}", False
-        )
     children = "child" if total == 1 else "children"
     noun = "task" if len(tasks) == 1 else "tasks"
     lines = [f"Parallel request: {total} {children} for {len(tasks)} {noun}"]
+    if (max(counts) if new_work else total) > limit:
+        lines.append(f"Each run executes at most {limit} children at once. The rest wait in order.")
     for index, (task, count) in enumerate(zip(tasks, counts, strict=True), 1):
         attempts = "attempt" if count == 1 else "attempts"
         lines.append(f"{index}. {count} {attempts} ({task.spec or 'default'}): {task.task}")
