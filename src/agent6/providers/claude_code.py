@@ -425,7 +425,7 @@ class ClaudeCodeProvider:
             The round's response.
         """
         plan_before = s.plan
-        watch.limit = stream_lifecycle.STREAM_FIRST_DATA_TIMEOUT_S
+        watch.restart()
         while not r.ended:
             line = claude_code_protocol.next_line(s, watch)
             kind = line.get("type")
@@ -508,7 +508,6 @@ class ClaudeCodeProvider:
         Raises:
             ProviderError: The turn failed, or another round started first.
         """
-        watch.limit = stream_lifecycle.STREAM_IDLE_TIMEOUT_S
         while True:
             line = claude_code_protocol.next_line(s, watch)
             if line.get("type") == "result":

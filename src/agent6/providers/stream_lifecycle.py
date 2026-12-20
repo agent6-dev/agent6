@@ -12,8 +12,8 @@ httpx2's read timeout resets on every byte, and gateways send heartbeat bytes
 hangs, so a wedged stream never times out on its own. The consume loop marks each
 meaningful event on a `StreamClock` and a watchdog thread closes the response once
 the gap exceeds the phase's budget: patient before the first output token
-(prefill), tight once output flows, and patient again inside a display-omitted
-thinking block, which streams pings only by design.
+(prefill), tight once output flows, and patient again inside a thinking or
+tool-call block. Claude Code uses the same clock for its stdout lines.
 """
 
 from __future__ import annotations
@@ -35,8 +35,9 @@ from agent6.providers import provider_types, request_headers, transport
 
 STREAM_FIRST_DATA_TIMEOUT_S = 120.0
 STREAM_IDLE_TIMEOUT_S = 45.0
-# A thinking block streams pings only; the tight mid-stream budget would kill a long think.
-STREAM_THINKING_IDLE_TIMEOUT_S = 300.0
+# Thinking and tool calls can stream only pings for minutes.
+# On 18 Dec a 25,206-character tool input arrived after 61 s of pings.
+STREAM_BLOCK_IDLE_TIMEOUT_S = 300.0
 # The tick also bounds how long a stop or steer waits; a quarter second reads as immediate.
 STREAM_WATCHDOG_TICK_S = 0.25
 _ERROR_BODY_PREFIX_BYTES = 8192
@@ -175,12 +176,12 @@ class StreamClock:
         last_data_at: The monotonic time of the last meaningful wire event.
     """
 
-    __slots__ = ("_in_thinking", "_seen_output", "last_data_at")
+    __slots__ = ("_block_phase", "_seen_output", "last_data_at")
 
     def __init__(self) -> None:
         self.last_data_at = time.monotonic()
         self._seen_output = threading.Event()
-        self._in_thinking = threading.Event()
+        self._block_phase: str | None = None
 
     def mark_data(self) -> None:
         """Mark a meaningful wire event."""
@@ -190,25 +191,22 @@ class StreamClock:
         """Mark the first real content (text, reasoning or tool tokens); prefill is over."""
         self._seen_output.set()
 
-    def enter_thinking(self) -> None:
-        """Enter a display-omitted thinking block, which streams pings only."""
-        self._in_thinking.set()
+    def enter_block(self, phase: str) -> None:
+        """Start the longer wait for a thinking or tool-call block."""
+        self._block_phase = phase
 
-    def exit_thinking(self) -> None:
-        """Leave the thinking block."""
-        self._in_thinking.clear()
+    def exit_block(self) -> None:
+        """Restore the idle budget outside the block."""
+        self._block_phase = None
 
     def idle_budget(self) -> tuple[float, str]:
         """Return the active idle timeout and its label.
 
-        A thinking block gets the patient budget, prefill the first-data budget,
-        and output the tight mid-stream budget.
-
         Returns:
             The timeout in seconds and the phase the idle error names.
         """
-        if self._in_thinking.is_set():
-            return (STREAM_THINKING_IDLE_TIMEOUT_S, "mid-thinking")
+        if (phase := self._block_phase) is not None:
+            return (STREAM_BLOCK_IDLE_TIMEOUT_S, phase)
         if self._seen_output.is_set():
             return (STREAM_IDLE_TIMEOUT_S, "mid-stream")
         return (STREAM_FIRST_DATA_TIMEOUT_S, "before any data (prefill)")
@@ -368,8 +366,9 @@ class SseCall:
         Raises:
             ProviderInterrupted: The operator asked to steer mid-stream.
             ProviderAborted: The operator stopped the run mid-stream.
-            ProviderError: An API error status, the idle watchdog, a transport
-                error, or a malformed 2xx frame (a shape error from the consumer is
+            ProviderIdleError: The idle watchdog ended the reply.
+            ProviderError: An API error status, a transport error or a malformed
+                2xx frame (a shape error from the consumer is
                 normalised here so it never bypasses the retry wrapper); one the
                 consumer raises itself propagates unchanged.
         """
@@ -425,7 +424,7 @@ class SseCall:
                         f"(only heartbeats). Upstream model appears wedged."
                     ),
                 )
-                raise provider_types.ProviderError(
+                raise provider_types.ProviderIdleError(
                     f"{self.api_label} SSE stream idle for >{phase_s:.0f}s {where} "
                     "(only heartbeats received); upstream model appears wedged."
                 ) from cause

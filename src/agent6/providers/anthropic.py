@@ -728,7 +728,7 @@ class AnthropicProvider:
                         if json_shape.is_array(cited := cb.get("citations")):
                             citations_acc[idx] = list(cited)
                     elif btype == "thinking":
-                        clock.enter_thinking()
+                        clock.enter_block("mid-thinking")
                         thinking_acc[idx] = [
                             anthropic_parse.response_string(
                                 cb.get("thinking", ""), "content thinking"
@@ -751,6 +751,7 @@ class AnthropicProvider:
                             }
                         )
                     elif btype in ("tool_use", "server_tool_use"):
+                        clock.enter_block("mid-tool-call")
                         # A hosted tool's call streams its input as agent6's own tools do.
                         tool_input = cb.get("input", {})
                         if not json_shape.is_object(tool_input):
@@ -840,7 +841,7 @@ class AnthropicProvider:
                             text_block["citations"] = cited
                         content_blocks.append(text_block)
                     elif idx in thinking_acc:
-                        clock.exit_thinking()
+                        clock.exit_block()
                         block_out: dict[str, Any] = {
                             "type": "thinking",
                             "thinking": "".join(thinking_acc.pop(idx)),
@@ -853,6 +854,7 @@ class AnthropicProvider:
                         block_out["signature"] = sig
                         content_blocks.append(block_out)
                     elif idx in tool_acc:
+                        clock.exit_block()
                         tu = tool_acc.pop(idx)
                         partial = "".join(json_partial.pop(idx, []))
                         if partial:

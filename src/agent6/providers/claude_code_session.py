@@ -338,8 +338,7 @@ class Watch:
     """The wait loop's per-tick checks: operator stop and steer, and the idle clock.
 
     Attributes:
-        limit: The active idle budget, one of the SSE providers' phase thresholds.
-        last_at: The monotonic time of the last meaningful line.
+        clock: The current request's idle clock.
     """
 
     def __init__(
@@ -350,12 +349,21 @@ class Watch:
         """Start the clock in the prefill phase."""
         self._abort = should_abort
         self._interrupt = should_interrupt
-        self.limit = stream_lifecycle.STREAM_FIRST_DATA_TIMEOUT_S
-        self.last_at = time.monotonic()
+        self._last_kind = "none"
+        self.clock = stream_lifecycle.StreamClock()
 
-    def mark(self) -> None:
-        """Poll for a stop even when the queue never empties."""
-        self.last_at = time.monotonic()
+    def restart(self) -> None:
+        """Start a new request in the first-data phase."""
+        self.clock = stream_lifecycle.StreamClock()
+
+    def mark(self, line: Mapping[str, object]) -> None:
+        """Count a line and poll for a stop even when the queue never empties."""
+        self.clock.mark_data()
+        kind = str(line.get("type") or "none")
+        detail = line.get("subtype") if kind == "system" else None
+        if kind == "stream_event" and json_shape.is_mapping(event := line.get("event")):
+            detail = event.get("type")
+        self._last_kind = f"{kind} {detail}" if detail else kind
         self._check_stop()
 
     def _check_stop(self) -> None:
@@ -368,13 +376,16 @@ class Watch:
         Raises:
             ProviderAborted: The operator stopped the run.
             ProviderInterrupted: The operator asked to steer.
-            ProviderError: The idle budget ran out.
+            ProviderIdleError: The idle budget ran out.
         """
         self._check_stop()
         if stream_lifecycle.safe_poll(self._interrupt):
             raise provider_types.ProviderInterrupted("steer requested mid-turn")
-        if time.monotonic() - self.last_at > self.limit:
-            raise provider_types.ProviderError(f"claude produced no output for {self.limit:.0f}s")
+        limit, phase = self.clock.idle_budget()
+        if time.monotonic() - self.clock.last_data_at > limit:
+            raise provider_types.ProviderIdleError(
+                f"claude produced no output for {limit:.0f}s {phase} (last line: {self._last_kind})"
+            )
 
 
 def note_refusals(s: Session, line: Mapping[str, object]) -> None:

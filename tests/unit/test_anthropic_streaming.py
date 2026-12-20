@@ -15,8 +15,10 @@ Validate that when a ``text_delta_callback`` is supplied, the provider:
 
 from __future__ import annotations
 
+import contextlib
 import json
 import pathlib
+import time
 from collections.abc import Iterator
 from typing import Any
 
@@ -24,7 +26,7 @@ import httpx2
 import pytest
 
 from agent6 import budget as agent6_budget
-from agent6.providers import anthropic, provider_types, token_command
+from agent6.providers import anthropic, provider_types, stream_lifecycle, token_command
 
 
 class FakeStreamResponse:
@@ -299,6 +301,33 @@ def test_streaming_reassembles_tool_use_input_across_deltas(
     assert tu["id"] == "tu_xyz"
     assert tu["input"] == {"path": "."}
     assert resp.stop_reason == "tool_use"
+
+
+def test_a_quiet_tool_use_block_outlives_the_mid_stream_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The HTTP watchdog must not end a tool call while its input is still being written."""
+    monkeypatch.setattr(stream_lifecycle, "STREAM_WATCHDOG_TICK_S", 0.01)
+    monkeypatch.setattr(stream_lifecycle, "STREAM_IDLE_TIMEOUT_S", 0.1)
+    monkeypatch.setattr(stream_lifecycle, "STREAM_BLOCK_IDLE_TIMEOUT_S", 1.0)
+
+    def chunks() -> Iterator[bytes]:
+        for line in _tool_use_stream():
+            if line == "event: content_block_delta":
+                time.sleep(0.25)
+            yield f"{line}\n".encode()
+
+    def fake_stream(*args: Any, **kwargs: Any) -> contextlib.closing[httpx2.Response]:
+        return contextlib.closing(httpx2.Response(200, content=chunks()))
+
+    monkeypatch.setattr(httpx2, "stream", fake_stream)
+    provider = anthropic.AnthropicProvider(api_key="sk-test", model="claude-test")
+    resp = provider.call(
+        system="sys",
+        messages=[{"role": "user", "content": "x"}],
+        text_delta_callback=lambda _: None,
+    )
+    assert resp.tool_uses == ({"id": "tu_xyz", "name": "list_dir", "input": {"path": "."}},)
 
 
 def test_streaming_callback_exception_does_not_break_stream(

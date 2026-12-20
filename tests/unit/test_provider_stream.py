@@ -4,7 +4,7 @@
 
 The per-provider suites (test_openai_streaming, test_anthropic_streaming,
 test_providers_bugfix) exercise event parsing through their providers; these
-pin the shared lifecycle itself: the two-phase idle watchdog, operator
+pin the shared lifecycle itself: the phase-based idle watchdog, operator
 stop/steer classification, 4xx surfacing, and transcript records.
 """
 
@@ -145,7 +145,7 @@ def test_idle_kill_before_output_reports_prefill_and_records(
 
     with (
         mock.patch("httpx2.stream", side_effect=_serve(_ParkedResponse())),
-        pytest.raises(provider_types.ProviderError, match="prefill"),
+        pytest.raises(provider_types.ProviderIdleError, match="prefill"),
     ):
         call = _call(sink)
         with call.recording():
@@ -171,7 +171,7 @@ def test_idle_kill_after_output_reports_mid_stream(monkeypatch: pytest.MonkeyPat
     with (
         mock.patch("httpx2.stream", side_effect=_serve(_ParkedResponse(["data: x"]))),
         pytest.raises(
-            provider_types.ProviderError, match=r"Anthropic SSE stream idle .* mid-stream"
+            provider_types.ProviderIdleError, match=r"Anthropic SSE stream idle .* mid-stream"
         ),
     ):
         _call(api_label="Anthropic", backend="anthropic").run(consume)
@@ -188,16 +188,26 @@ def test_idle_budget_prefers_the_thinking_phase_over_mid_stream() -> None:
     )
     clock.mark_output()
     assert clock.idle_budget() == (stream_lifecycle.STREAM_IDLE_TIMEOUT_S, "mid-stream")
-    clock.enter_thinking()
-    assert clock.idle_budget() == (stream_lifecycle.STREAM_THINKING_IDLE_TIMEOUT_S, "mid-thinking")
-    clock.exit_thinking()
+    clock.enter_block("mid-thinking")
+    assert clock.idle_budget() == (stream_lifecycle.STREAM_BLOCK_IDLE_TIMEOUT_S, "mid-thinking")
+    clock.exit_block()
+    assert clock.idle_budget() == (stream_lifecycle.STREAM_IDLE_TIMEOUT_S, "mid-stream")
+
+
+def test_idle_budget_gives_an_open_tool_call_block_the_block_limit() -> None:
+    """Only the open tool call gets the longer wait for its input."""
+    clock = stream_lifecycle.StreamClock()
+    clock.mark_output()
+    clock.enter_block("mid-tool-call")
+    assert clock.idle_budget() == (stream_lifecycle.STREAM_BLOCK_IDLE_TIMEOUT_S, "mid-tool-call")
+    clock.exit_block()
     assert clock.idle_budget() == (stream_lifecycle.STREAM_IDLE_TIMEOUT_S, "mid-stream")
 
 
 def test_idle_kill_in_thinking_reports_mid_thinking(monkeypatch: pytest.MonkeyPatch) -> None:
     # With output already seen, a wedged thinking block is bounded by the
     # thinking budget, not the (here deliberately huge) mid-stream one.
-    monkeypatch.setattr(stream_lifecycle, "STREAM_THINKING_IDLE_TIMEOUT_S", 0.05)
+    monkeypatch.setattr(stream_lifecycle, "STREAM_BLOCK_IDLE_TIMEOUT_S", 0.05)
     monkeypatch.setattr(stream_lifecycle, "STREAM_IDLE_TIMEOUT_S", 30.0)
     monkeypatch.setattr(stream_lifecycle, "STREAM_FIRST_DATA_TIMEOUT_S", 30.0)
     monkeypatch.setattr(stream_lifecycle, "STREAM_WATCHDOG_TICK_S", 0.01)
@@ -206,12 +216,12 @@ def test_idle_kill_in_thinking_reports_mid_thinking(monkeypatch: pytest.MonkeyPa
         for _line in resp.iter_lines():
             clock.mark_data()
             clock.mark_output()
-            clock.enter_thinking()
+            clock.enter_block("mid-thinking")
 
     with (
         mock.patch("httpx2.stream", side_effect=_serve(_ParkedResponse(["data: x"]))),
         pytest.raises(
-            provider_types.ProviderError, match=r"Anthropic SSE stream idle .* mid-thinking"
+            provider_types.ProviderIdleError, match=r"Anthropic SSE stream idle .* mid-thinking"
         ),
     ):
         _call(api_label="Anthropic", backend="anthropic").run(consume)
@@ -314,7 +324,7 @@ def test_idle_kill_classifies_when_close_ends_iteration_cleanly(
     monkeypatch.setattr(stream_lifecycle, "STREAM_WATCHDOG_TICK_S", 0.01)
     with (
         mock.patch("httpx2.stream", side_effect=_serve(_CleanlyClosedResponse())),
-        pytest.raises(provider_types.ProviderError, match="prefill"),
+        pytest.raises(provider_types.ProviderIdleError, match="prefill"),
     ):
         _call().run(_drain)
 

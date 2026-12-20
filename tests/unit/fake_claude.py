@@ -43,6 +43,15 @@ Scenario keys (all optional):
 - `hang_s`: sleep this long before each round's `message_start`.
 - `while_hanging`: `ping` emits stream `ping` events during that sleep,
   `rate_limit` emits `rate_limit_event` lines.
+- `tick_s`: seconds between the lines below (default: 0.1).
+- A round's `after_start_s`: seconds of pings after `message_start`.
+- A round's `thinking_s`: seconds to wait before the thinking signature.
+- `while_thinking`: `lines` (default) sends an empty `thinking_delta` and
+  a `system/thinking_tokens` line each tick, as CLI 2.1.347 does with the
+  display omitted. `ping` sends only pings.
+- A round's `between_s`: seconds of pings after the thinking block stops.
+- A tool use's `silent_s`: seconds of pings between the first empty
+  `input_json_delta` and the tool input.
 - `die_in_round`: exit 3 with `die_message` (default `boom`) on stderr after
   that round's `message_start` (rounds count across turns).
 - `die_after_delta`: exit 3 after the first text or thinking delta.
@@ -300,21 +309,86 @@ class _Fake:
             }
         )
 
-    def _hang(self) -> None:
-        """Sleep `hang_s`, emitting the scenario's `while_hanging` keepalive."""
-        deadline = time.monotonic() + float(self.scenario.get("hang_s", 0))
-        keepalive = self.scenario.get("while_hanging")
+    def _thinking_tokens(self) -> None:
+        _emit(
+            {
+                "type": "system",
+                "subtype": "thinking_tokens",
+                "estimated_tokens": 5,
+                "session_id": SESSION_ID,
+            }
+        )
+
+    def _wait(
+        self,
+        seconds: float,
+        keepalive: str | None = "ping",
+        *,
+        index: int = 0,
+        tick_s: float | None = None,
+    ) -> None:
+        """Emit the scripted lines until the next event is due."""
+        deadline = time.monotonic() + seconds
+        tick = tick_s if tick_s is not None else self.scenario.get("tick_s", 0.1)
         while (left := deadline - time.monotonic()) > 0:
             if keepalive == "ping":
                 self.stream({"type": "ping"})
             elif keepalive == "rate_limit":
                 self.rate_limit({})
-            time.sleep(min(left, 0.05) if keepalive else left)
+            elif keepalive == "lines":
+                self.stream(
+                    {
+                        "type": "content_block_delta",
+                        "index": index,
+                        "delta": {"type": "thinking_delta", "thinking": ""},
+                    }
+                )
+                self._thinking_tokens()
+            time.sleep(min(left, tick) if keepalive else left)
+
+    def _thinking_block(
+        self, rnd: dict[str, Any], message_id: str, start_usage: dict[str, Any]
+    ) -> int:
+        """Stream the optional opening block and return the next block index."""
+        index = 0
+        thinking = rnd.get("thinking", "")
+        if not thinking and not rnd.get("thinking_s"):
+            return 0
+        self.stream(
+            {
+                "type": "content_block_start",
+                "index": index,
+                "content_block": {"type": "thinking", "thinking": "", "signature": ""},
+            }
+        )
+        if thinking:
+            self._thinking_tokens()
+            self.deltas(index, "thinking_delta", "thinking", thinking)
+        self._wait(
+            rnd.get("thinking_s", 0), self.scenario.get("while_thinking", "lines"), index=index
+        )
+        self.stream(
+            {
+                "type": "content_block_delta",
+                "index": index,
+                "delta": {"type": "signature_delta", "signature": "sig"},
+            }
+        )
+        self.assistant_line(
+            message_id,
+            {"type": "thinking", "thinking": thinking, "signature": "sig"},
+            start_usage,
+        )
+        self.stream({"type": "content_block_stop", "index": index})
+        self._wait(rnd.get("between_s", 0))
+        return 1
 
     def play_round(self, rnd: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
         """Stream one API round; return the tool calls it left pending."""
         self.round_no += 1
-        self._hang()
+        self._wait(
+            float(self.scenario.get("hang_s", 0)), self.scenario.get("while_hanging"), tick_s=0.05
+        )
         rl = self.scenario.get("rate_limit", {})
         if rl.get("when") == "before_round":
             self.rate_limit()
@@ -357,38 +431,8 @@ class _Fake:
             sys.stderr.write(str(self.scenario.get("die_message", "boom")) + "\n")
             sys.stderr.flush()
             sys.exit(3)
-        index = 0
-        if rnd.get("thinking"):
-            self.stream(
-                {
-                    "type": "content_block_start",
-                    "index": index,
-                    "content_block": {"type": "thinking", "thinking": "", "signature": ""},
-                }
-            )
-            _emit(
-                {
-                    "type": "system",
-                    "subtype": "thinking_tokens",
-                    "estimated_tokens": 5,
-                    "session_id": SESSION_ID,
-                }
-            )
-            self.deltas(index, "thinking_delta", "thinking", rnd["thinking"])
-            self.stream(
-                {
-                    "type": "content_block_delta",
-                    "index": index,
-                    "delta": {"type": "signature_delta", "signature": "sig"},
-                }
-            )
-            self.assistant_line(
-                message_id,
-                {"type": "thinking", "thinking": rnd["thinking"], "signature": "sig"},
-                start_usage,
-            )
-            self.stream({"type": "content_block_stop", "index": index})
-            index += 1
+        self._wait(rnd.get("after_start_s", 0))
+        index = self._thinking_block(rnd, message_id, start_usage)
         pending: list[tuple[str, dict[str, Any]]] = []
         first_rid: str | None = None
         for n, tool_use in enumerate(rnd.get("tool_uses", [])):
@@ -414,6 +458,9 @@ class _Fake:
                     "delta": {"type": "input_json_delta", "partial_json": ""},
                 }
             )
+            if silent_s := tool_use.get("silent_s"):
+                self._wait(silent_s)
+                self.deltas(index, "input_json_delta", "partial_json", json.dumps(block["input"]))
             deep = int(tool_use.get("deep_input", 0))
             shown = {**block, "input": "<deep>"} if deep else block
             self.assistant_line(message_id, shown, start_usage, deep=deep)

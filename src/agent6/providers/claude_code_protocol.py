@@ -127,7 +127,7 @@ def await_call(
     Raises:
         ProviderError: The CLI refused the call itself or moved on without it.
     """
-    watch.limit = stream_lifecycle.STREAM_FIRST_DATA_TIMEOUT_S
+    watch.restart()
     while tool_use_id not in s.calls:
         if tool_use_id in s.refused:
             raise provider_types.ProviderError(
@@ -299,5 +299,5 @@ def next_line(
         if kind == "stream_event" and json_shape.is_mapping(event) and event.get("type") == "ping":
             watch.tick()
             continue
-        watch.mark()
+        watch.mark(line)
         return line

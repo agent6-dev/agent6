@@ -10,7 +10,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from agent6 import kinds
-from agent6.providers import claude_code_session, claude_code_wire, stream_lifecycle
+from agent6.providers import claude_code_session, claude_code_wire
 
 EMAIL_PLACEHOLDER = "<operator-email>"
 
@@ -61,16 +61,15 @@ def stream_event(
         r.serving = r.serving.observe(message)
         r.message_id = str(message.get("id", ""))
         r.usage.update(message.get("usage") or {})
-        watch.limit = stream_lifecycle.STREAM_IDLE_TIMEOUT_S
     elif kind == "content_block_start":
-        thinking = (event.get("content_block") or {}).get("type") == "thinking"
-        watch.limit = (
-            stream_lifecycle.STREAM_THINKING_IDLE_TIMEOUT_S
-            if thinking
-            else stream_lifecycle.STREAM_IDLE_TIMEOUT_S
-        )
+        watch.clock.mark_output()
+        block_type = (event.get("content_block") or {}).get("type")
+        if block_type == "thinking":
+            watch.clock.enter_block("mid-thinking")
+        elif block_type == "tool_use":
+            watch.clock.enter_block("mid-tool-call")
     elif kind == "content_block_stop":
-        watch.limit = stream_lifecycle.STREAM_IDLE_TIMEOUT_S
+        watch.clock.exit_block()
         emit_delta(s, r, "", r.cb, final=True)
     elif kind == "content_block_delta":
         delta = event.get("delta") or {}

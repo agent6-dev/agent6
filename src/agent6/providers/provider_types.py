@@ -224,6 +224,10 @@ class ProviderError(Exception):
         self.usage = usage
 
 
+class ProviderIdleError(ProviderError):
+    """agent6 ended the reply because no counted event arrived within its phase's limit."""
+
+
 class UnreportedUsageError(ProviderError):
     """A budgeted call's answer came back without a usage reading, so its cost is unknown."""
 

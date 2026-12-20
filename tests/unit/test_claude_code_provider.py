@@ -660,6 +660,78 @@ def test_abort_and_interrupt_kill_the_child_and_the_next_call_respawns(
     provider.close()
 
 
+def _short_stream_limits(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(stream_lifecycle, "STREAM_FIRST_DATA_TIMEOUT_S", 2.0)
+    monkeypatch.setattr(stream_lifecycle, "STREAM_IDLE_TIMEOUT_S", 1.0)
+    monkeypatch.setattr(stream_lifecycle, "STREAM_BLOCK_IDLE_TIMEOUT_S", 3.0)
+
+
+def test_omitted_thinking_with_the_clis_lines_outlives_the_block_limit(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Empty thinking deltas and token counts keep a long think alive without visible text."""
+    _short_stream_limits(monkeypatch)
+    binary, _ = _install(
+        tmp_path, {"while_thinking": "lines", "turns": [[_round(thinking_s=4.0, text="done")]]}
+    )
+    provider = _provider(binary)
+    started = time.monotonic()
+    response = provider.call(system="s", messages=USER0, tools=TOOLS)
+    provider.close()
+    assert time.monotonic() - started >= 4.0
+    assert response.text == "done"
+
+
+def test_a_tool_call_block_silent_past_the_mid_stream_limit_survives(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The CLI can send only pings until the tool input arrives in a burst."""
+    _short_stream_limits(monkeypatch)
+    tool = {"id": "tu", "name": "read_file", "input": {"path": "a"}}
+    binary, _ = _install(tmp_path, {"turns": [[_round(tool_uses=[{**tool, "silent_s": 2.0}])]]})
+    provider = _provider(binary)
+    started = time.monotonic()
+    response = provider.call(system="s", messages=USER0, tools=TOOLS)
+    provider.close()
+    assert time.monotonic() - started >= 2.0
+    assert response.tool_uses == (tool,)
+
+
+@pytest.mark.parametrize(
+    ("rnd", "limit", "phase", "event"),
+    [
+        (_round(after_start_s=6, text="late"), 2, "before any data (prefill)", "message_start"),
+        (_round(thinking_s=6, text="late"), 3, "mid-thinking", "content_block_start"),
+        (
+            _round(tool_uses=[{"name": "read_file", "silent_s": 6}]),
+            3,
+            "mid-tool-call",
+            "content_block_delta",
+        ),
+        (_round(thinking="x", between_s=6, text="late"), 1, "mid-stream", "content_block_stop"),
+    ],
+)
+def test_a_dead_stream_ends_at_the_limit_of_its_phase(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    rnd: dict[str, Any],
+    limit: int,
+    phase: str,
+    event: str,
+) -> None:
+    """Pings neither extend a phase's limit nor replace its last counted line."""
+    _short_stream_limits(monkeypatch)
+    binary, _ = _install(tmp_path, {"while_thinking": "ping", "turns": [[rnd]]})
+    provider = _provider(binary)
+    started = time.monotonic()
+    with pytest.raises(provider_types.ProviderIdleError) as exc:
+        provider.call(system="s", messages=USER0, tools=TOOLS)
+    assert limit <= time.monotonic() - started < limit + 0.75
+    assert str(exc.value) == (
+        f"claude produced no output for {limit}s {phase} (last line: stream_event {event})"
+    )
+
+
 def test_idle_child_is_killed_after_the_stream_timeout(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -681,7 +753,7 @@ def test_idle_child_is_killed_after_the_stream_timeout(
     )
     binary, cap = _install(tmp_path, {"hang_s": 10, "turns": [[_round(text="x")]]})
     provider = _provider(binary)
-    with pytest.raises(provider_types.ProviderError, match="produced no output") as exc:
+    with pytest.raises(provider_types.ProviderIdleError, match="produced no output") as exc:
         provider.call(system="s", messages=USER0, tools=TOOLS)
     assert not exc.value.fatal
     assert not _alive(_spawns(cap)[0]["pid"])
@@ -696,7 +768,7 @@ def test_stream_ping_does_not_mask_an_idle_child(
         {"hang_s": 0.8, "while_hanging": "ping", "turns": [[_round(text="late")]]},
     )
 
-    with pytest.raises(provider_types.ProviderError, match="produced no output"):
+    with pytest.raises(provider_types.ProviderIdleError, match="produced no output"):
         _provider(binary).call(system="s", messages=USER0, tools=TOOLS)
 
 
@@ -713,7 +785,7 @@ def test_a_repeated_plan_reading_does_not_mask_an_idle_child(
         {"hang_s": 0.8, "while_hanging": "rate_limit", "turns": [[_round(text="late")]]},
     )
 
-    with pytest.raises(provider_types.ProviderError, match="produced no output"):
+    with pytest.raises(provider_types.ProviderIdleError, match="produced no output"):
         _provider(binary).call(system="s", messages=USER0, tools=TOOLS)
 
 
