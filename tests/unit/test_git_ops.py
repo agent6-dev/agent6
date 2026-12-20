@@ -735,7 +735,17 @@ def test_restore_stash_raced_drop_puts_the_bystander_back(
         return res
 
     monkeypatch.setattr(git_command, "run", racing_run)
-    assert git_ops.restore_stash(tmp_path, entry) is True
+    identity = git_read.CommitIdentity(name="Configured", email="configured@example.org")
+    with git_policy.use(git_policy.GitPolicy(ref_identity=identity)):
+        assert git_ops.restore_stash(tmp_path, entry) is True
+    reflog = subprocess.run(
+        ["git", "reflog", "-1", "--format=%gn <%ge>", "refs/stash"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert reflog.stdout.strip() == "Configured <configured@example.org>"
     assert (tmp_path / "pre.txt").read_text(encoding="utf-8") == "pre-run work\n"
     listing = subprocess.run(
         ["git", "-C", str(tmp_path), "stash", "list"], capture_output=True, text=True, check=True

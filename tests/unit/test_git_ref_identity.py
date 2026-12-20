@@ -34,7 +34,7 @@ def cfg(tmp_path: pathlib.Path) -> model.Config:
     return cfg
 
 
-@pytest.mark.parametrize("operation", ["tracking", "worktree", "stash"])
+@pytest.mark.parametrize("operation", ["tracking", "worktree", "stash", "stash_paths"])
 def test_git_ref_identity(tmp_path: pathlib.Path, operation: str, cfg: model.Config) -> None:
     """The receiving reflog must not silently take the host identity."""
     repo = tmp_path / "repo"
@@ -53,7 +53,9 @@ def test_git_ref_identity(tmp_path: pathlib.Path, operation: str, cfg: model.Con
     else:
         ref = "refs/stash"
         (clone / "README.md").write_text("edited")
-        ops.stash_tracked_changes(clone, "tracked")
+        ops.stash_tracked_changes(
+            clone, "tracked", ["README.md"] if operation == "stash_paths" else []
+        )
     assert (
         background._git(clone, "reflog", "-1", "--format=%gn <%ge>", ref)
         == "Configured <configured@example.org>"
