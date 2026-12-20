@@ -248,8 +248,7 @@ def stuck_on_task_nudge(task_id: str, node: models.TaskNode, turns: int) -> str:
 def initial_dag_hint(root_id: str | None, mode: str, decompose: bool) -> str:
     """Return the DAG hint appended to the first user message.
 
-    Only run and plan expose the DAG tools (tools/schema.py); ask wires a curator
-    but no `add_task`, so a hint there would name a tool the model cannot call.
+    Only run and plan expose the DAG tools, even though ask also wires a curator.
     The decompose-first directive is run-mode only: it references the run-only
     `<decompose-first>` system block and tells the worker to edit.
 
@@ -272,9 +271,4 @@ def initial_dag_hint(root_id: str | None, mode: str, decompose: bool) -> str:
             " <decompose-first>), then work the first one. Do not edit"
             " before the plan exists.",
         )
-    return "\n\n" + notices.render(
-        notices.Topic.TASK,
-        "The DAG-as-tool surface is wired. Root task id is"
-        f" `{root_id}`. Use `add_task` to break this into trackable"
-        " subtasks (or skip the DAG entirely - it's optional).",
-    )
+    return "\n\n" + notices.render(notices.Topic.TASK, f"Root task id: `{root_id}`.")

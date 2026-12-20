@@ -251,6 +251,11 @@ def test_decompose_flag_adds_all_three_hints_for_one_run_only(
             first = calls[start]["messages"]
             assert ("<decompose-first>" in first[0]["content"]) == bool(flags)
             assert ("Do not edit" in first[1]["content"]) == bool(flags)
+            if not flags:
+                assert (
+                    '\n\n<harness topic="task">Root task id: `0001`.</harness>'
+                    in first[1]["content"]
+                )
             focused = next(
                 m["content"]
                 for m in calls[start + 1]["messages"]
@@ -261,24 +266,24 @@ def test_decompose_flag_adds_all_three_hints_for_one_run_only(
     assert "decompose: auto-enabled" not in captured.out + captured.err
 
 
-def test_dag_hint_renders_only_where_the_dag_tools_exist() -> None:
-    """The DAG hint renders only for modes whose tool surface has `add_task`.
+@pytest.mark.parametrize(("mode", "decompose"), [("run", False), ("plan", False), ("plan", True)])
+def test_opening_dag_notice_only_names_the_root(mode: str, decompose: bool) -> None:
+    """Plan mode never inherits the run's decomposition directive."""
+    assert dag_focus.initial_dag_hint("0042", mode, decompose) == (
+        '\n\n<harness topic="task">Root task id: `0042`.</harness>'
+    )
 
-    The decompose-first directive is run-only (it references the run-only `<decompose-first>` block
-    and tells the worker to edit); ask wires a curator too but exposes no DAG tools, so a hint there
-    names a tool the model cannot call.
-    """
+
+def test_dag_hint_renders_only_where_the_dag_tools_exist() -> None:
+    """Even explicit decomposition needs a root and the DAG tools."""
     hint = dag_focus.initial_dag_hint
     rid = "01" + "A" * 24
     run_dec = hint(rid, "run", True)
     assert "<decompose-first>" in run_dec and "Do not edit" in run_dec
-    plan_hint = hint(rid, "plan", True)
-    assert "<decompose-first>" not in plan_hint and "optional" in plan_hint
-    for mode in ("ask", "read_only"):
-        assert hint(rid, mode, True) == ""
-    # decompose off, or no curator, never emits the directive
-    assert "<decompose-first>" not in hint(rid, "run", False)
-    assert hint(None, "run", True) == ""
+    for mode in ("ask", "read_only", "reviewer"):
+        assert hint(rid, mode, True) == hint(rid, mode, False) == ""
+    for mode in ("run", "plan"):
+        assert hint(None, mode, True) == hint(None, mode, False) == ""
 
 
 def test_system_prompt_file_validator_rejects_missing(tmp_path: pathlib.Path) -> None:
