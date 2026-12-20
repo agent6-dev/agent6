@@ -254,7 +254,7 @@ def test_initialize_selects_the_highest_version_at_most_the_one_requested(
     else:
         assert not schema_check.v2_errors("InitializeResponse", reply["result"])
         assert reply["result"]["capabilities"] == {
-            "session": {"prompt": {"image": {}}, "title": {}}
+            "session": {"prompt": {"image": {}}, "options": {}, "title": {}}
         }
 
 
@@ -293,7 +293,10 @@ def test_a_v2_session_setup_carries_the_commands_and_valid_options(tmp_path: pat
     sessions = _sessions()
     sessions.build_options = lambda _session: [_OPTION]
     new = {"id": 2, "method": "session/new", "params": {"cwd": str(cwd)}}
-    _, created = _exchange(_initialize(), new, sessions=sessions)
+    preview = {"id": 3, "method": "session/options", "params": new["params"]}
+    _, snapshot, created = _exchange(_initialize(), preview, new, sessions=sessions)
+    assert not schema_check.v2_errors("SessionOptionsResponse", snapshot["result"])
+    assert created["result"] == snapshot["result"] | {"sessionId": created["result"]["sessionId"]}
     assert not schema_check.v2_errors("NewSessionResponse", created["result"])
     names = {command["name"] for command in created["result"]["availableCommands"]}
     assert {"pin", "review", "receipt"} <= names

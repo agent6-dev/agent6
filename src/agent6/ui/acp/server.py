@@ -97,6 +97,7 @@ class ACPServer:
         self._handlers = {
             "initialize": self._initialize,
             "session/new": self._session_new,
+            "session/options": self._session_options,
             "session/list": self._session_list,
             "session/set_title": self._session_set_title,
             "session/load": self._session_load,
@@ -385,7 +386,13 @@ class ACPServer:
 
     def _session_new(self, params: dict[str, Any], _req_id: object) -> dict[str, Any]:
         """Return the reply to `session/new`: the new session's id, options and commands."""
-        return wire.result(self.protocol_version, self._sessions().new(params))
+        return wire.result(
+            self.protocol_version, self._sessions().new(params, version=self.protocol_version)
+        )
+
+    def _session_options(self, params: dict[str, Any], _req_id: object) -> dict[str, Any]:
+        """Return the setup snapshot without opening a session."""
+        return wire.result(self.protocol_version, self._sessions().preview(params))
 
     def _session_list(self, params: dict[str, Any], _req_id: object) -> dict[str, Any]:
         """Return the reply to `session/list`: the recorded runs, newest first."""
@@ -405,7 +412,7 @@ class ACPServer:
         if self.protocol_version == 1:
             # v1's resume has no replay cursor: `session/load` is its replay.
             params = {key: value for key, value in params.items() if key != "replayFrom"}
-        opened = self._sessions().resume(params, notify=self.update)
+        opened = self._sessions().resume(params, notify=self.update, version=self.protocol_version)
         return wire.result(self.protocol_version, opened)
 
     def _session_set_config_option(self, params: dict[str, Any], _req_id: object) -> dict[str, Any]:

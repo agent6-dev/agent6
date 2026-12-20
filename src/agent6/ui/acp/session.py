@@ -126,11 +126,12 @@ class Sessions:
     _listed: dict[str, set[pathlib.Path]] = dataclasses.field(default_factory=dict)
     _ending: threading.Lock = dataclasses.field(default_factory=threading.Lock)
 
-    def new(self, params: dict[str, Any]) -> dict[str, Any]:
+    def new(self, params: dict[str, Any], *, version: int = 1) -> dict[str, Any]:
         """Serve `session/new`.
 
         Args:
-            params: The request's `cwd`, `mcpServers` and `additionalDirectories`.
+            params: The setup request.
+            version: The protocol version for initial config options.
 
         Returns:
             The reply with the new session's id, its config options and its commands.
@@ -146,8 +147,23 @@ class Sessions:
         # it unless a run took it meanwhile), so the id an editor keeps across a restart is one
         # `session/resume` and `session/list` know.
         session = Session(acp_id=id.friendly_token(), cwd=cwd)
-        self._by_id[session.acp_id] = session
+        self._register(session, params, version)
         return {"sessionId": session.acp_id, **self._setup(session)}
+
+    def _register(self, session: Session, params: dict[str, Any], version: int) -> None:
+        """Apply validated picks in order, before replay or the setup reply."""
+        for key, value in options.initial(params.get("configOptions", []), version).items():
+            options.pick(session, self.build_options(session), key, value, initial=True)
+        self._by_id[session.acp_id] = session
+
+    def preview(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Return setup without registering a session or changing the editor's last snapshot."""
+        if params.get("sessionId") is None:
+            _refuse_editor_extras(params)
+            session = Session(acp_id="", cwd=self._repository(params))
+        else:
+            session = dataclasses.replace(self._recorded(params))
+        return self._setup(session)
 
     @contextlib.contextmanager
     def git_under_config(self, cwd: pathlib.Path) -> Generator[None]:
@@ -235,27 +251,9 @@ class Sessions:
                 "a prompt is running on this session; an option applies from the next prompt,"
                 " so set it once this one ends",
             )
-        config_id, value = params.get("configId"), params.get("value")
-        offered = {
-            option["configId"]: [choice["value"] for choice in option["options"]]
-            for option in self.build_options(session)
-        }
-        if not isinstance(config_id, str) or config_id not in offered:
-            known = ", ".join(offered) or "none"
-            raise rpc.RpcError(
-                rpc.INVALID_PARAMS,
-                f"unknown config option {config_id!r}; this session offers: {known}",
-            )
-        if not isinstance(value, str) or value not in offered[config_id]:
-            raise rpc.RpcError(
-                rpc.INVALID_PARAMS,
-                f"{value!r} is not one of the {len(offered[config_id])} values"
-                f" {config_id!r} offers",
-            )
-        if config_id == options.MODEL:
-            session.model = value
-        else:
-            session.effort = options.EFFORT_LEVELS.get(value)
+        options.pick(
+            session, self.build_options(session), params.get("configId"), params.get("value")
+        )
         return {"configOptions": self._options(session)}
 
     def list(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -348,7 +346,11 @@ class Sessions:
         return {"title": title}
 
     def resume(
-        self, params: dict[str, Any], *, notify: Callable[[str, model.Update], None]
+        self,
+        params: dict[str, Any],
+        *,
+        notify: Callable[[str, model.Update], None],
+        version: int = 1,
     ) -> dict[str, Any]:
         """Serve `session/resume`: open a conversation on a recorded run.
 
@@ -360,6 +362,7 @@ class Sessions:
             params: The run's `sessionId`, the repository's absolute `cwd`, and an optional
                 `replayFrom` cursor.
             notify: Sends each replayed update to the conversation it names.
+            version: The protocol version for initial config options.
 
         Returns:
             The reply with the session's config options and commands, after the replay's
@@ -373,7 +376,8 @@ class Sessions:
                 flight, or the cursor is not one agent6 replays from.
         """
         replay = _replays(params)
-        session = self._open(params)
+        session = self._recorded(params)
+        self._register(session, params, version)
         saved = session.layout(self.state_dir_for(session.cwd))
         if replay:
             updates.replay(
@@ -397,7 +401,7 @@ class Sessions:
         notify(session.acp_id, model.StateUpdate("idle"))
         return self._setup(session)
 
-    def _open(self, params: dict[str, Any]) -> Session:
+    def _recorded(self, params: dict[str, Any]) -> Session:
         """Return the conversation `session/resume` opens on a recorded run.
 
         Args:
@@ -447,9 +451,7 @@ class Sessions:
                 )
             # The conversation is open already; its counters and picked options carry on.
             return known
-        session = Session(acp_id=session_id, cwd=cwd, session_id=session_id)
-        self._by_id[session_id] = session
-        return session
+        return Session(acp_id=session_id, cwd=cwd, session_id=session_id)
 
     def close(self, params: dict[str, Any], *, settled: Callable[[], None]) -> None:
         """Serve `session/close`: end a conversation, cancelling a prompt in flight.

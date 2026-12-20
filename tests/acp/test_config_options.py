@@ -164,6 +164,84 @@ def test_a_new_session_offers_the_model_and_the_effort_as_complete_lists(
     assert "modes" not in editor.frames()[-1]["result"]  # an ACP session only opens runs
 
 
+@pytest.mark.parametrize("version", [1, 2])
+def test_options_preview_and_initial_picks(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, version: int
+) -> None:
+    """A preview opens nothing and setup applies only the supported initial values."""
+    editor = _Editor(tmp_path, monkeypatch)
+    editor.call("initialize", {"protocolVersion": version})
+    repo = _repo(tmp_path / "repo")
+    params = {"cwd": str(repo)}
+    recorded = {"driver": {"provider": "anthropic", "model": "recorded-model"}}
+    _recorded_run(repo, "run-BBBB22", models=recorded)
+    existing = params | {"sessionId": "run-BBBB22"}
+    fresh = editor.call("session/options", params)["result"]
+    saved = editor.call("session/options", existing)["result"]
+    assert fresh["configOptions"][0]["currentValue"] == "anthropic/worker-model"
+    assert saved["configOptions"][0]["currentValue"] == "anthropic/recorded-model"
+    assert not editor.sessions._by_id and len(editor.frames()) == 3
+    missing = editor.call("session/options", params | {"sessionId": "gone"})
+    assert missing["error"]["code"] == -32002
+    tag = {"type": "id"} if version == 2 else {}
+    high = {**tag, "configId": "effort", "value": "high"}
+    picks = [
+        high,
+        {**tag, "configId": "model", "value": "unavailable"},
+        {"configId": "unknown", "type": "boolean", "value": False},
+    ]
+    new = editor.call("session/new", params | {"configOptions": picks})["result"]
+    assert [o["currentValue"] for o in new["configOptions"]] == ["anthropic/worker-model", "high"]
+    method = "session/load" if version == 1 else "session/resume"
+    picks[1] = {"configId": "model", "type": "boolean", "value": True}
+    opened = editor.call(method, existing | {"configOptions": picks})["result"]
+    assert [o["currentValue"] for o in opened["configOptions"]] == [
+        "anthropic/recorded-model",
+        "high",
+    ]
+    assert not any(
+        f.get("params", {}).get("update", {}).get("sessionUpdate") == "config_option_update"
+        for f in editor.frames()
+    )
+    session = editor.sessions.get(existing)
+    before = session.config_options
+    assert editor.call("session/options", existing)["result"] == opened
+    assert session.config_options is before
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_initial_picks_are_validated_before_mutation(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, version: int
+) -> None:
+    editor = _Editor(tmp_path, monkeypatch)
+    editor.call("initialize", {"protocolVersion": version})
+    repo = _repo(tmp_path / "repo")
+    _recorded_run(repo, "run-AAAA11")
+    params = {"cwd": str(repo), "sessionId": "run-AAAA11"}
+    pick = {"type": "id", "configId": "effort", "value": "high"}
+    invalid: list[Any] = [
+        None,
+        {},
+        [0],
+        [pick, pick],
+        [pick, {}],
+        [pick | {"value": False}],
+        [pick | {"type": "boolean"}],
+        [pick | {"configId": 5}],
+    ]
+    if version == 2:
+        invalid.append([{"configId": "effort", "value": "high"}])
+    for entries in invalid:
+        reply = editor.call("session/new", {"cwd": str(repo), "configOptions": entries})
+        assert reply["error"]["code"] == -32602
+    assert not editor.sessions._by_id
+    editor.call("session/resume", params)
+    count = len(editor.frames())
+    bad = editor.call("session/resume", params | {"configOptions": [pick, {}]})
+    assert bad["error"]["code"] == -32602 and len(editor.frames()) == count + 1
+    assert editor.sessions.get(params).effort is None
+
+
 def test_a_set_option_answers_with_the_complete_list(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

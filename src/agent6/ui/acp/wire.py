@@ -341,7 +341,7 @@ def error(version: int, error: rpc.RpcError, *, method: str = "") -> dict[str, A
     """Return the error object with the code the method defines."""
     code = (
         _V1_CODES.get(error.code, error.code)
-        if version == 1 and method != "session/set_title"
+        if version == 1 and method not in ("session/options", "session/set_title")
         else error.code
     )
     body: dict[str, Any] = {"code": code, "message": error.message}
@@ -372,7 +372,13 @@ def initialize_result(version: int, agent_version: str) -> dict[str, Any]:
                 # An image block's inline data is taken; its uri is never opened.
                 "promptCapabilities": {"embeddedContext": False, "image": True},
                 # An editor lists recorded runs, reopens one after a restart and closes a thread.
-                "sessionCapabilities": {"list": {}, "resume": {}, "close": {}, "title": {}},
+                "sessionCapabilities": {
+                    "list": {},
+                    "resume": {},
+                    "close": {},
+                    "options": {},
+                    "title": {},
+                },
             },
             "agentInfo": info,
             "authMethods": [],
@@ -380,7 +386,7 @@ def initialize_result(version: int, agent_version: str) -> dict[str, Any]:
     return {
         "protocolVersion": version,
         "info": info,
-        "capabilities": {"session": {"prompt": {"image": {}}, "title": {}}},
+        "capabilities": {"session": {"prompt": {"image": {}}, "options": {}, "title": {}}},
         "authMethods": [],
     }
 

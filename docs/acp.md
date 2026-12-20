@@ -154,7 +154,7 @@ A session is one conversation in one directory.
 
 - `session/new` carries an absolute `cwd`, a git repository, whose own layered config applies
   Each execution uses that directory without changing the connection process's cwd.
-  A request that runs git in a directory (`session/new`, `session/list`, `session/load`, `session/resume`, `/receipt`) runs it under that directory's [`[git]` keys](security.md#7-git), and answers `-32603` with the error of a config that does not load.
+  A request that runs git in a directory (`session/new`, `session/options`, `session/list`, `session/load`, `session/resume`, `/receipt`) runs it under that directory's [`[git]` keys](security.md#7-git), and answers `-32603` with the error of a config that does not load.
 - the first prompt starts an `agent6 run`; every later prompt resumes it with the text as its steering instruction (an execution that died before its first checkpoint leaves nothing to resume: the next prompt starts a new run, and the editor is told)
   After an undo on another surface, the next prompt follows the run's continuation.
 - under v1 a busy session refuses a prompt rather than queueing it; under v2 the prompt [steers the run](#a-prompt-during-a-run)
@@ -185,6 +185,11 @@ A session is one conversation in one directory.
 
 `session/new`, `session/load` and `session/resume` answer with `configOptions`: two selects an editor shows as pickers.
 
+- `session/options` previews setup for an absolute `cwd`, with `sessionId` for a recorded run, without opening or changing a session.
+  A missing run gets `-32002`.
+- Setup accepts `configOptions` in order: each entry names a `configId` and `value` with `type: "id"` (the default in v1).
+  A malformed entry or duplicate id rejects setup with `-32602` before any pick applies.
+  Unsupported picks are ignored; the reply shows the actual values.
 - `model` (category `model`): the routes the configured providers offer, the list every other front-end's picker offers.
   Its current value is the route the next prompt runs: the picked one, else the one the run recorded, else the config's.
 - `effort` (category `thought_level`): `inherit`, which takes the config's effort, then `auto`, `off`, `low`, `medium`, `high`, `xhigh` and `max`

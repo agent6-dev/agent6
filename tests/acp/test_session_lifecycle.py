@@ -91,6 +91,7 @@ def test_the_handshake_advertises_the_session_lifecycle() -> None:
         "list": {},
         "resume": {},
         "close": {},
+        "options": {},
         "title": {},
     }
     assert capabilities["loadSession"] is True
