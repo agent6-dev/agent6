@@ -277,7 +277,6 @@ class VerifyGate:
                     )
                 )
                 return
-            # An instant exit with no tests run is a broken gate, flagged once, not a failure.
             if not verdict.broken_warned and nudges.verify_did_not_run(
                 result.stdout, result.stderr, result.duration_s
             ):

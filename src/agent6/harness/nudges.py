@@ -112,7 +112,7 @@ def reasoning_starved_nudge(output_tokens: int) -> str:
     )
 
 
-# A verify that failed at once with one of these ran no tests: the runner itself is absent.
+# A failing test can print the same text as a runner that failed to start.
 _VERIFY_DEAD_SIGNATURES = (
     "no module named pytest",
     "no module named _pytest",
@@ -163,17 +163,13 @@ BASELINE_RED_NOTICE = notices.render(
 
 VERIFY_BROKEN_NUDGE = notices.render(
     notices.Topic.VERIFY,
-    "Verify exited at once without running tests:"
-    " the runner is missing or misconfigured, not a test failure. The"
-    " project's own test command (setup.cfg, tox.ini, pyproject, bin/test)"
-    " runs via run_command.",
+    "Verify failed within 3 seconds. "
+    "Its output matched a pattern agent6 checks for a runner startup failure.",
 )
 
 
 def verify_did_not_run(stdout_tail: str, stderr_tail: str, duration_s: float) -> bool:
-    """Return whether a failed verify ran no tests because the runner is absent.
-
-    Requires a fast exit, so a real suite that import-errors deep in a long run is not flagged.
+    """Return whether a fast verify matches a runner startup failure pattern.
 
     Args:
         stdout_tail: The verify's last stdout bytes.
@@ -181,7 +177,7 @@ def verify_did_not_run(stdout_tail: str, stderr_tail: str, duration_s: float) ->
         duration_s: How long the verify ran.
 
     Returns:
-        Whether the failure carries a dead-runner signature within three seconds.
+        Whether the output matches and the command ran for at most three seconds.
     """
     if duration_s > 3.0:
         return False

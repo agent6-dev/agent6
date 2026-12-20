@@ -49,8 +49,8 @@ from agent6.harness.verify import verdict as verify_verdict
 from agent6.providers import provider_types
 from agent6.sandbox import tool_paths
 from agent6.sessions import event_log, ipc, journal, process
+from agent6.tools import command_tools, mcp_client, operator_prompts
 from agent6.tools import dispatch as tools_dispatch
-from agent6.tools import mcp_client, operator_prompts
 from agent6.tools import policy as tools_policy
 from agent6.tools import results as tools_results
 from agent6.tools import schema as tools_schema
@@ -6662,86 +6662,86 @@ def test_verify_that_changes_the_tree_reports_no_verdict(
     )
 
 
-def test_note_verify_result_flags_a_dead_verify(tmp_path: pathlib.Path) -> None:
-    """A verify that failed instantly for a missing runner draws the verify-broken nudge once.
-
-    A legitimate slow test failure is not flagged.
-    """
-    from agent6.harness import nudges
-
-    wf = _wf(
-        root=tmp_path,
-        config=mock.MagicMock(),
-        provider=mock.MagicMock(),
-        dispatcher=mock.MagicMock(
-            last_verification=None, execution_id="execution", verify_withheld=False
-        ),
-    )
-    st = _state()
-    turn = _turn(number=1)
-    # dead verify: instant, "No module named pytest"
-    wf.gate.note_result(
-        st,
-        turn,
-        tools_results.ExecResult(
-            returncode=1,
-            stdout="",
-            stderr="No module named pytest",
-            duration_s=0.02,
-            exec_failed=False,
-        ),
-    )
-    texts = [it.text for it in turn.tool_results if isinstance(it, loop_conversation.Notice)]
-    assert any(nudges.VERIFY_BROKEN_NUDGE[:24] in t for t in texts)
-    assert st.verify.broken_warned is True
-
-    # a second dead verify does not re-warn
-    turn2 = _turn(number=2)
-    wf.gate.note_result(
-        st,
-        turn2,
-        tools_results.ExecResult(
-            returncode=1,
-            stdout="",
-            stderr="No module named pytest",
-            duration_s=0.02,
-            exec_failed=False,
-        ),
-    )
-    assert not any(
-        isinstance(it, loop_conversation.Notice) and "Verify exited at once" in it.text
-        for it in turn2.tool_results
-    )
+_VERIFY_STARTUP_MATCH = (
+    '<harness topic="verify">Verify failed within 3 seconds. '
+    "Its output matched a pattern agent6 checks for a runner startup failure.</harness>"
+)
 
 
-def test_note_verify_result_does_not_flag_real_failure(tmp_path: pathlib.Path) -> None:
-    from agent6.harness import nudges
+def test_verify_reports_only_the_first_fast_startup_match(
+    tmp_path: pathlib.Path, build_dispatcher: Callable[..., tools_dispatch.ToolDispatcher]
+) -> None:
+    """A test failure can match a startup pattern. The notice follows the actual result."""
+    failure = tools_results.ExecResult(
+        returncode=1,
+        stdout="5 failed, 200 passed",
+        stderr="FileNotFoundError: No such file or directory: 'fixture.json'",
+        duration_s=3.0,
+        exec_failed=False,
+    )
+    attempts = {
+        "nonmatch": dataclasses.replace(failure, stderr="AssertionError: x != y", duration_s=0.02),
+        "slow": dataclasses.replace(failure, duration_s=3.01),
+        "match": failure,
+        "repeat": failure,
+    }
+    provider = mock.MagicMock()
+    edit = {"path": "a.txt", "old_string": "x", "new_string": "changed"}
+    provider.call.side_effect = [
+        _tool_resp("apply_edit", edit, tool_id="edit"),
+        *(_tool_resp("run_verify_command", tool_id=key) for key in attempts),
+        _tool_resp("finish_session", {"summary": "checked"}, tool_id="finish"),
+    ]
+    wf, _ = test_verification_evidence._gate_harness(
+        tmp_path, build_dispatcher, provider, {"command": ["pytest"]}
+    )
+    with mock.patch.object(command_tools, "run_argv_in_jail", side_effect=attempts.values()):
+        result = wf.run("Edit a.txt and check the tree.")
+    assert result.verification == "failed"
+    requests = provider.call.call_args_list[2:]
+    for (tool_id, attempt), call in zip(attempts.items(), requests, strict=True):
+        check, *texts = call.kwargs["messages"][-1]["content"]
+        assert (check["type"], check["tool_use_id"]) == ("tool_result", tool_id)
+        payload = json.loads(check["content"])
+        assert payload["returncode"] == 1
+        assert payload["duration_s"] == attempt.duration_s
+        assert payload["stdout"] == attempt.stdout
+        assert payload["stderr"] == attempt.stderr
+        notices = [b["text"] for b in texts if b["text"].startswith('<harness topic="verify">')]
+        assert notices == ([_VERIFY_STARTUP_MATCH] if tool_id == "match" else [])
 
-    wf = _wf(
-        root=tmp_path,
-        config=mock.MagicMock(),
-        provider=mock.MagicMock(),
-        dispatcher=mock.MagicMock(
-            last_verification=None, execution_id="execution", verify_withheld=False
-        ),
+
+@pytest.mark.parametrize("adopted", [True, False])
+def test_missing_runner_withdraws_only_an_adopted_command(
+    tmp_path: pathlib.Path,
+    build_dispatcher: Callable[..., tools_dispatch.ToolDispatcher],
+    adopted: bool,
+) -> None:
+    """A missing module withdraws an adopted command instead of warning about a pattern."""
+    provider = mock.MagicMock()
+    edit = {"path": "pyproject.toml", "kind": "create", "new_string": '[project]\nname = "x"\n'}
+    provider.call.side_effect = [
+        _tool_resp("apply_edit", edit, tool_id="edit"),
+        _tool_resp("run_verify_command", tool_id="verify"),
+        _tool_resp("finish_session", {"summary": "checked"}, tool_id="finish"),
+    ]
+    command = ["python3", "-m", "pytest", "-q"]
+    wf, _ = test_verification_evidence._gate_harness(
+        tmp_path, build_dispatcher, provider, {"command": "auto" if adopted else command}
     )
-    st = _state()
-    turn = _turn(number=1)
-    # a real test failure: took real time, ordinary assertion output
-    wf.gate.note_result(
-        st,
-        turn,
-        tools_results.ExecResult(
-            returncode=1,
-            stdout="5 failed, 200 passed",
-            stderr="AssertionError: x != y",
-            duration_s=12.4,
-            exec_failed=False,
-        ),
+    failure = tools_results.ExecResult(
+        returncode=1, stdout="", stderr="No module named pytest", duration_s=0.02, exec_failed=False
     )
-    texts = [it.text for it in turn.tool_results if isinstance(it, loop_conversation.Notice)]
-    assert not any(nudges.VERIFY_BROKEN_NUDGE[:24] in t for t in texts)
-    assert st.verify.broken_warned is False
+    with mock.patch.object(command_tools, "run_argv_in_jail", return_value=failure):
+        result = wf.run("Create the project and check the tree.")
+    check, notice = provider.call.call_args.kwargs["messages"][-1]["content"]
+    assert (check["type"], check["tool_use_id"]) == ("tool_result", "verify")
+    if adopted:
+        assert result.verification == "not_applicable"
+        assert notice["text"].startswith('<harness topic="verify">The adopted verify command')
+    else:
+        assert result.verification == "failed"
+        assert notice["text"] == _VERIFY_STARTUP_MATCH
 
 
 @pytest.mark.parametrize(
@@ -6758,7 +6758,7 @@ def test_note_verify_result_does_not_flag_real_failure(tmp_path: pathlib.Path) -
 def test_a_test_module_import_error_is_not_a_dead_verify(
     stdout: str, broken: bool, tmp_path: pathlib.Path
 ) -> None:
-    """A test module missing its own import is a red gate; only a missing runner is broken."""
+    """The missing-module pattern matches quoted 'pytest' but not 'humanize'."""
     wf = _wf(
         root=tmp_path,
         config=mock.MagicMock(),
@@ -6777,10 +6777,8 @@ def test_a_test_module_import_error_is_not_a_dead_verify(
         ),
     )
     assert st.verify.broken_warned is broken
-    assert broken is any(
-        isinstance(it, loop_conversation.Notice) and "Verify exited at once" in it.text
-        for it in turn.tool_results
-    )
+    texts = [it.text for it in turn.tool_results if isinstance(it, loop_conversation.Notice)]
+    assert texts == ([_VERIFY_STARTUP_MATCH] if broken else [])
 
 
 def test_tool_error_spiral_stops_without_blaming_the_sandbox(tmp_path: pathlib.Path) -> None:
