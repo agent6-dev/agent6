@@ -20,7 +20,7 @@ from agent6.sessions import child_dispatch
 from agent6.ui.cli import parallel
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.gitoxide import helper
-from tests import child_env
+from tests import child_env, launch_env
 from tests.unit import test_children_background as background
 
 
@@ -83,15 +83,48 @@ def _dispatch(
         group.close()
 
 
-def test_missing_identity_does_not_suggest_configuring_a_disposable_clone(
-    cfg: config_model.Config, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The parent's repo-local identity does not travel into a fresh checkout."""
+def _clear_identity(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("AGENT6_ALLOW_ROOT", "1")
     for role in ("AUTHOR", "COMMITTER"):
         monkeypatch.delenv(f"GIT_{role}_NAME")
         monkeypatch.delenv(f"GIT_{role}_EMAIL")
+
+
+def test_commit_overrides_reach_the_child_checkout(
+    cfg: config_model.Config, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The clone has no local identity for the detached checkout or the child's refs."""
+    _clear_identity(tmp_path, monkeypatch)
+    repo = tmp_path / "repo"
+    clone = worktrees.child_worktree_root(cfg, repo, "co-p1") / "child-1"
+    reflog: list[str] = []
+
+    def capture_checkout(_request: object) -> None:
+        reflog.extend(background._git(clone, "reflog", "--format=%gn <%ge>").splitlines())
+
+    with launch_env.scripted_provider(before_reply=capture_checkout) as (url, calls):
+        config = config_model.Config.model_validate(
+            {
+                **child_env.config(url).model_dump(),
+                "git": {
+                    **cfg.git.model_dump(),
+                    "commit": {"name": "Configured", "email": "configured@example.org"},
+                },
+            }
+        )
+        session_setup.apply_git_ops_policy(config)
+        result = _dispatch(config, repo)
+    assert result.end.status == "finished", result.end.error
+    assert calls
+    assert set(reflog) == {"Configured <configured@example.org>"}
+
+
+def test_missing_identity_does_not_suggest_configuring_a_disposable_clone(
+    cfg: config_model.Config, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The parent's repo-local identity does not travel into a fresh checkout."""
+    _clear_identity(tmp_path, monkeypatch)
     result = _dispatch(cfg, tmp_path / "repo")
     assert result.end.status == "never_started"
     reason = result.end.error

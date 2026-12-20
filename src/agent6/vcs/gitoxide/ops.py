@@ -18,6 +18,7 @@ import pydantic
 from agent6 import errors, kinds
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import ops as git_ops
+from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
 from agent6.vcs.gitoxide import helper
 from agent6.vcs.gitoxide import read as gitoxide_read
@@ -190,6 +191,10 @@ def force_delete_squash_merged_branch(path: pathlib.Path, branch: str) -> bool:
         return False
 
 
+def _ref_identity(path: pathlib.Path) -> tuple[bytes, bytes]:
+    return gitoxide_read.request_identity(path, git_policy.current_policy().ref_identity)
+
+
 def create_branch(path: pathlib.Path, name: str, *, start_point: str | None = None) -> None:
     """Create the branch and check it out, or only check it out when it exists."""
     if gitoxide_read.branch_exists(path, name):
@@ -199,7 +204,7 @@ def create_branch(path: pathlib.Path, name: str, *, start_point: str | None = No
         path,
         "create_branch",
         _NOTHING,
-        identity=gitoxide_read.request_identity(path),
+        identity=_ref_identity(path),
         name=os.fsencode(name),
         start_point=None if start_point is None else os.fsencode(start_point),
     )
@@ -207,7 +212,7 @@ def create_branch(path: pathlib.Path, name: str, *, start_point: str | None = No
 
 def set_ref(path: pathlib.Path, ref: str, sha: str) -> None:
     """Point a ref at a sha with no checkout."""
-    _update_ref(path, gitoxide_read.request_identity(path), ref, sha)
+    _update_ref(path, _ref_identity(path), ref, sha)
 
 
 def delete_ref(path: pathlib.Path, ref: str) -> None:
@@ -221,7 +226,7 @@ def checkout_detached(path: pathlib.Path, rev: str) -> None:
         path,
         "checkout_detached",
         _NOTHING,
-        identity=gitoxide_read.request_identity(path),
+        identity=_ref_identity(path),
         rev=os.fsencode(rev),
     )
 
@@ -251,7 +256,7 @@ def add_branch(path: pathlib.Path, name: str, sha: str) -> None:
         path,
         "update_refs",
         _NOTHING,
-        identity=gitoxide_read.request_identity(path),
+        identity=_ref_identity(path),
         edits=[
             {"name": os.fsencode(f"refs/heads/{name}"), "new": os.fsencode(commit), "expected": ""}
         ],
@@ -279,7 +284,7 @@ def clone_repo(origin: pathlib.Path, dest: pathlib.Path, *, copy_objects: bool =
         None,
         "clone_repo",
         _NOTHING,
-        identity=gitoxide_read.request_identity(origin),
+        identity=_ref_identity(origin),
         origin=origin.absolute(),
         dest=dest.absolute(),
         default_branch=b"main",
@@ -350,7 +355,7 @@ def switch_branch(path: pathlib.Path, name: str) -> None:
         path,
         "switch_branch",
         _NOTHING,
-        identity=gitoxide_read.request_identity(path),
+        identity=_ref_identity(path),
         name=os.fsencode(name),
     )
 

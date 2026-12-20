@@ -16,10 +16,13 @@ import shutil
 import subprocess
 import threading
 from collections.abc import Callable, Generator, Sequence
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from agent6 import child_env, errors, host_path, terminal
 from agent6.vcs.git import jailed
+
+if TYPE_CHECKING:
+    from agent6.vcs.git import read as git_read
 
 
 def git_path() -> str | None:
@@ -261,12 +264,14 @@ class GitPolicy:
         backend: `git.backend`: the program agent6's own git operations run.
         jail: Opens the jail of a checkout whose `.git` access record exists, for git at or
             under it. None, for a process that loaded no config, refuses git there.
+        ref_identity: The run's commit overrides for clone, checkout and ref creation.
     """
 
     honor_repo_hooks: bool = False
     honor_repo_drivers: bool = False
     backend: Literal["git", "gitoxide"] = "git"
     jail: jailed.Opener | None = None
+    ref_identity: git_read.CommitIdentity | None = None
 
 
 # The process's policy, set once at startup from `[git]`. Mutated, never rebound.

@@ -227,17 +227,16 @@ def create_branch(path: pathlib.Path, name: str, *, start_point: str | None = No
     """
     existing = git_command.run(path, "branch", "--list", name, check=False)
     if existing.ok and existing.stdout.strip():
-        git_command.run(path, "checkout", name)
-    elif start_point:
-        git_command.run(path, "checkout", "-b", name, start_point)
+        args = (name,)
     else:
-        git_command.run(path, "checkout", "-b", name)
+        args = ("-b", name, start_point) if start_point else ("-b", name)
+    git_command.run(path, "checkout", *args, env_extra=_ref_env())
 
 
 @backend.routed
 def set_ref(path: pathlib.Path, ref: str, sha: str) -> None:
     """Point a ref at a sha with no checkout; the operator's branches use `create_branch_at`."""
-    git_command.run(path, "update-ref", ref, sha)
+    git_command.run(path, "update-ref", ref, sha, env_extra=_ref_env())
 
 
 @backend.routed
@@ -249,7 +248,7 @@ def delete_ref(path: pathlib.Path, ref: str) -> None:
 @backend.routed
 def checkout_detached(path: pathlib.Path, rev: str) -> None:
     """Check out the rev detached, in an agent6-owned clone, never the operator's checkout."""
-    git_command.run(path, "checkout", "-q", "--detach", rev)
+    git_command.run(path, "checkout", "-q", "--detach", rev, env_extra=_ref_env())
 
 
 @backend.routed
@@ -338,7 +337,7 @@ def add_branch(path: pathlib.Path, name: str, sha: str) -> None:
     Raises:
         GitError: The name is no valid branch name, or the branch exists.
     """
-    git_command.run(path, "branch", name, sha)
+    git_command.run(path, "branch", name, sha, env_extra=_ref_env())
 
 
 @backend.routed
@@ -366,6 +365,7 @@ def clone_repo(origin: pathlib.Path, dest: pathlib.Path, *, copy_objects: bool =
         *(("--no-hardlinks",) if copy_objects else ()),
         str(origin.absolute()),
         str(dest.absolute()),
+        env_extra=_ref_env(),
     )
 
 
@@ -600,7 +600,11 @@ def switch_branch(path: pathlib.Path, name: str) -> None:
     base = git_read.chain_tip(path, "HEAD") or git_read.empty_tree(path)
     target = f"refs/heads/{name}"
     _check_required_filters(path, git_read.tree_diff_paths(path, base, target), target=target)
-    git_command.run(path, "switch", name)
+    git_command.run(path, "switch", name, env_extra=_ref_env())
+
+
+def _ref_env() -> dict[str, str] | None:
+    return _identity_env(git_policy.current_policy().ref_identity)
 
 
 def _identity_env(identity: git_read.CommitIdentity | None) -> dict[str, str] | None:

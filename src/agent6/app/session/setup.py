@@ -31,6 +31,7 @@ from agent6.config import (
     validation,
 )
 from agent6.config import model as config_model
+from agent6.harness import run_chain
 from agent6.models import cache, pricing
 from agent6.providers import claude_code, oauth, oauth_mcp, provider_types
 from agent6.sandbox import detect, jail
@@ -220,10 +221,14 @@ def git_ops_policy(cfg: config_model.Config) -> git_policy.GitPolicy:
         cfg: The resolved config.
 
     Returns:
-        `[git]`'s hook, driver and backend keys, and the jail of a recorded checkout.
+        The backend, hook and driver policy, jail opener and commit overrides for reflogs.
     """
     return git_policy.GitPolicy(
-        cfg.git.run_repo_hooks, cfg.git.run_repo_drivers, cfg.git.backend, git_jail.opener(cfg)
+        cfg.git.run_repo_hooks,
+        cfg.git.run_repo_drivers,
+        cfg.git.backend,
+        git_jail.opener(cfg),
+        ref_identity=run_chain.commit_identity(cfg.git.commit, None),
     )
 
 
