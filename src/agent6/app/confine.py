@@ -10,6 +10,7 @@ A half-measure reads as a guarantee it cannot keep, so these checks warn or refu
 from __future__ import annotations
 
 import pathlib
+import sys
 from collections.abc import Callable, Mapping, Sequence
 
 from agent6 import errors, host_path, kinds, pack, pack_manifest, paths
@@ -74,17 +75,21 @@ def _confinement_warning(
             " configured grants. The timeout and sandbox.memory_limit_mib still apply inside."
         )
     if isolation == "none":
+        limits = (
+            "The timeout still applies. Local macOS commands have no memory cap."
+            " Use sandbox.isolation = 'container' to run commands in a Linux container."
+            if sys.platform == "darwin"
+            else "The timeout and sandbox.memory_limit_mib still apply. Only the surrounding"
+            " environment, a container for instance, bounds what a command can reach."
+            " Use sandbox.isolation = 'auto', 'full', or 'partial' for kernel-enforced isolation."
+        )
         # The one owner of the cause; `check sandbox` prints the same.
         return (
             f"running UNSANDBOXED ({session_setup.no_jail_cause(cfg, env)}). "
             "Every command runs as a plain subprocess, as you and with your HOME, with no "
             "filesystem, network, "
             "or syscall confinement: the LLM's run_command, the verify command, and "
-            "any spawned MCP server. The timeout and sandbox.memory_limit_mib still "
-            "apply. Only the "
-            "surrounding environment, a container for instance, bounds what a command "
-            "can reach. Use sandbox.isolation = 'auto', 'full', or 'partial' for "
-            "kernel-enforced isolation."
+            f"any spawned MCP server. {limits}"
             + (
                 " git.control = 'agent6' is not enforced without the sandbox; "
                 "a commit the model makes goes on the checkout's branch."
@@ -891,6 +896,11 @@ def config_refusal(
         lambda: check_workspace_packs(workspace, warn=reporter.warn),
         lambda: check_container_mcp_servers(cfg),
         lambda: check_mcp_network_support(cfg, isolation) if mcp_network else None,
+        lambda: (
+            jail.local_memory_refusal(cfg.sandbox.memory_limit_mib)
+            if cfg.sandbox.isolation != "container"
+            else None
+        ),
         # Before `check_hide_paths_support`, so a workspace under an entry gets its own refusal.
         lambda: check_workspace_outside_hidden_paths(cfg, workspace),
         lambda: check_hide_paths_support(cfg, isolation, workspace, worktree_git_dir),

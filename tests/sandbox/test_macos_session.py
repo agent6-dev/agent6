@@ -2,19 +2,22 @@
 
 from __future__ import annotations
 
+import os
 import pathlib
+import subprocess
 import sys
 from unittest import mock
 
 import pytest
 
-from agent6 import kinds
-from agent6.app import reporter
+from agent6 import kinds, paths
+from agent6.app import confine, reporter
 from agent6.app.session import runtime
 from agent6.config import model as config_model
-from agent6.sandbox import jail, jail_spawn
+from agent6.sandbox import container_install, jail, jail_jobs, jail_session, jail_spawn
 from agent6.tools import git_jail
 from agent6.ui.cli import check_sandbox
+from tests.sandbox import conftest
 
 
 @pytest.fixture
@@ -136,3 +139,115 @@ def test_check_identifies_the_unconfined_supervisor(
         assert any(row.status == "FAIL" and str(darwin) in row.detail for row in checks)
     else:
         assert "commands run unconfined" in output
+
+
+@pytest.mark.parametrize("entry", ["session", "background", "once", "spawn"])
+def test_local_cap_refuses_before_starting_any_process(
+    darwin: pathlib.Path, tmp_path: pathlib.Path, entry: str
+) -> None:
+    """Neither an unavailable launcher nor the direct subprocess paths can hide a lost cap."""
+    darwin.unlink()
+    policy = kinds.JailPolicy(
+        cwd=tmp_path, argv=("/bin/true",), isolation="none", network="host", memory_limit_mib=128
+    )
+    with (
+        mock.patch.object(
+            jail.subprocess, "Popen", side_effect=AssertionError("started a process")
+        ),
+        pytest.raises(jail.JailUnavailableError) as info,
+    ):
+        if entry == "session":
+            jail_session.JailSession.open(policy)
+        elif entry == "background":
+            jail_jobs.start_in_jail(policy, outcome_dir=tmp_path / "job")
+        elif entry == "once":
+            jail.run_in_jail(policy)
+        else:
+            jail.spawn_in_jail(policy)
+    text = str(info.value)
+    assert "sandbox.memory_limit_mib" in text and "-1" in text and "Linux" in text
+
+
+def test_uncapped_direct_commands_need_no_supervisor(
+    darwin: pathlib.Path, tmp_path: pathlib.Path
+) -> None:
+    darwin.unlink()
+    policy = kinds.JailPolicy(cwd=tmp_path, argv=("/bin/echo", "direct"), isolation="none")
+    assert jail.run_in_jail(policy).stdout == "direct\n"
+    child = jail.spawn_in_jail(policy, stdout=subprocess.PIPE)
+    try:
+        assert child.popen.communicate(timeout=10)[0] == b"direct\n"
+    finally:
+        child.close()
+
+
+def test_check_and_startup_refuse_the_same_local_cap(
+    darwin: pathlib.Path,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    cfg = config_model.Config.model_validate({"sandbox": {"memory_limit_mib": 128}})
+    checks = check_sandbox.check_sandbox_section(cfg)
+    output = capsys.readouterr().out
+    refusal = confine.startup_refusal(cfg, "none", tmp_path)
+    assert refusal and "sandbox.memory_limit_mib" in refusal
+    assert any(row.status == "FAIL" and refusal in row.detail for row in checks)
+    assert "per-process data-segment cap" not in output
+
+
+def test_startup_does_not_promise_a_local_memory_cap(
+    darwin: pathlib.Path, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    runtime.select_isolation(
+        config_model.Config(),
+        cwd=tmp_path,
+        confirm_unconfined=lambda *_: True,
+        reporter=reporter.STDIO_REPORTER,
+    )
+    warning = capsys.readouterr().err
+    assert "UNSANDBOXED" in warning and "no memory cap" in warning
+
+
+def test_only_the_linux_container_accepts_the_cap_on_a_mac(
+    target: conftest.Target,
+    static_launcher: pathlib.Path,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The container's internal `none` must not trigger a local refusal or launcher lookup."""
+    root = target.discovery.target.host_root
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.delenv("AGENT6_JAIL_BIN")
+    monkeypatch.setattr(container_install, "_BIN", tmp_path)
+    (tmp_path / f"agent6-jail-{os.uname().machine}").symlink_to(static_launcher)
+    cfg = config_model.Config.model_validate(
+        {
+            "sandbox": {"isolation": "container", "memory_limit_mib": 128},
+            "container": {"exec": target.discovery.exec},
+        }
+    )
+    selected = runtime.select_isolation(
+        cfg, cwd=root, confirm_unconfined=lambda *_: False, reporter=reporter.STDIO_REPORTER
+    )
+    assert selected == "none"
+    access = runtime.prepare_container_execution(
+        cfg,
+        root,
+        runtime.container_options(cfg),
+        state_dir=paths.state_dir(root),
+        session_id="container-run",
+        execution_id="e1",
+    )
+    try:
+        result = access.session.run(("/bin/sh", "-c", "ulimit -d"))
+        assert isinstance(result, kinds.CommandResult) and result.stdout.strip() == "131072"
+        assert git_jail.opener(cfg)(root) is None
+    finally:
+        assert not access.close()
+    # The same numeric limit is unsupported for local execution on this host.
+    local = config_model.Config.model_validate(
+        {"sandbox": {"isolation": "none", "memory_limit_mib": 128}}
+    )
+    assert confine.startup_refusal(local, selected, root)

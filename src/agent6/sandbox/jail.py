@@ -459,6 +459,17 @@ def policy_spec(policy: kinds.JailPolicy) -> dict[str, Any]:
     }
 
 
+def local_memory_refusal(memory_limit_mib: int) -> str | None:
+    """Return the refusal for a memory cap this host cannot enforce on local commands."""
+    if sys.platform == "darwin" and memory_limit_mib > 0:
+        return (
+            f"agent6 cannot enforce a {memory_limit_mib} MiB per-process cap"
+            " on local macOS commands."
+            " Set sandbox.memory_limit_mib = -1 for no cap or run commands on Linux."
+        )
+    return None
+
+
 def memory_cap(memory_limit_mib: int) -> Callable[[], None]:
     """Return a `preexec_fn` setting the child's RLIMIT_DATA, as the launcher does under `none`.
 
@@ -467,7 +478,12 @@ def memory_cap(memory_limit_mib: int) -> Callable[[], None]:
 
     Returns:
         The function to run in the child before exec.
+
+    Raises:
+        JailUnavailableError: This host cannot enforce the requested cap.
     """
+    if refusal := local_memory_refusal(memory_limit_mib):
+        raise JailUnavailableError(refusal)
 
     def _setup() -> None:
         if memory_limit_mib > 0:
@@ -933,7 +949,7 @@ def spawn_in_jail(
 
     Raises:
         JailBinaryError: The launcher is missing or cannot be executed.
-        JailUnavailableError: The policy needs a session network and none was wired.
+        JailUnavailableError: The memory cap is unsupported or a required network is missing.
     """
     argv = list(policy.argv)
     # Any later child of this process not in the snapshot escaped the server; close sweeps it.
@@ -1003,8 +1019,8 @@ def run_in_jail(
         The command's result; a timeout is rc 124, an unexecutable argv rc 127.
 
     Raises:
-        JailUnavailableError: The launcher is missing, its setup failed, or a process
-            the command left behind could not be killed.
+        JailUnavailableError: The memory cap is unsupported, the launcher is missing,
+            setup failed or a process the command left behind could not be killed.
     """
     if policy.isolation == "none":
         return _run_unsandboxed(policy)

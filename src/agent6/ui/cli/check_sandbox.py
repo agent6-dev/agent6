@@ -183,7 +183,10 @@ def _header(
             warning=True,
         )
     mem = cfg.sandbox.memory_limit_mib
-    effective = f"{mem}MiB per-process data-segment cap" if mem > 0 else "no cap"
+    if jail.local_memory_refusal(mem):
+        effective = "unsupported on macOS"
+    else:
+        effective = f"{mem}MiB per-process data-segment cap" if mem > 0 else "no cap"
     check_render.line(
         f"  memory:    {common.sgr(effective, '1')} ", f"(sandbox.memory_limit_mib = {mem})"
     )

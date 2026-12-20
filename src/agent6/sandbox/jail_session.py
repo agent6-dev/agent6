@@ -206,9 +206,11 @@ class JailSession:
             The session, ready for its first request.
 
         Raises:
-            jail.JailUnavailableError: The launcher died during setup.
+            jail.JailUnavailableError: The memory cap is unsupported or the launcher failed setup.
             JailBinaryError: The launcher is missing or cannot be executed.
         """
+        if refusal := jail.local_memory_refusal(policy.memory_limit_mib):
+            raise jail.JailUnavailableError(refusal)
         native = jail.macos_supervisor() if policy.isolation == "none" else None
         binary = native or jail.require_jail_binary()
         join_args, join_fds = jail.network_join_args(policy, session_net)

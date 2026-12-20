@@ -167,12 +167,13 @@ class SandboxConfig(pydantic.BaseModel):
     )
     # RLIMIT_DATA rather than RLIMIT_AS so V8, the JVM and ASAN, which reserve address space
     # without committing it, keep working. A guardrail, never a security control; set before
-    # exec at every isolation level.
+    # exec at every Linux isolation level.
     memory_limit_mib: validation.NoLimitOrPositive = pydantic.Field(
         default=-1,
         description=(
-            "Per-process data-segment cap (`RLIMIT_DATA`) in MiB for jailed commands and their "
-            "children; `-1`: no cap; going over it is an ordinary command error"
+            "Per-process data-segment cap (`RLIMIT_DATA`) in MiB for Linux commands and their "
+            "children, including in a container; going over it is an ordinary command error. "
+            "Local macOS commands require `-1` (no cap)"
         ),
     )
     # On top of /usr /bin /lib /lib64 /etc /dev and the workspace; no effect under `none`.

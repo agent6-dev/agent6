@@ -141,7 +141,7 @@ An explicit command path skips this advisory lookup, not command approval or con
 |---|---|
 | `full` | user namespace (one uid, the operator's own) + mount + PID + IPC + UTS namespaces (hostname `agent6`), a network namespace unless `sandbox.network = "host"`, `pivot_root` rootfs, private `/proc` and `/tmp`, curated `/dev`, Landlock where the kernel has it, seccomp, `NO_NEW_PRIVS`, capability drop, timeout |
 | `partial` | Landlock, seccomp, `NO_NEW_PRIVS`, capability drop, timeout. No namespaces, no rootfs |
-| `none` | No confinement: no namespaces, Landlock or seccomp. The timeout still applies. Linux supports `memory_limit_mib`; the macOS launcher refuses a positive cap |
+| `none` | No confinement: no namespaces, Landlock or seccomp. The timeout still applies. Linux supports `memory_limit_mib`; local macOS commands require `-1` (no cap) |
 | `container` | None from agent6: commands run inside the selected container through the launcher's `none` branch; the runtime and the container's mounts bound them ([container transport boundary](#container-transport-boundary)) |
 | `auto` *(default)* | The strongest of `full`, `partial` and `none` this host supports; never `container` |
 
@@ -203,7 +203,9 @@ The supervisor provides no sandbox, and a failed handshake stops the run.
 One-shot commands and long-lived spawns under `none` run directly.
 Agent6's git runs on the host when its isolation resolves to `none`.
 Neither `network = "none"` nor `network = "host"` restricts network access under `none`.
-The supervisor cannot verify memory cap enforcement on macOS, so it requires `memory_limit_mib = 0` in the policy and each command request.
+On macOS, agent6 cannot verify memory cap enforcement and refuses a positive `sandbox.memory_limit_mib` before starting a local session, one-shot command or long-lived process.
+The native supervisor requires `memory_limit_mib = 0` (no cap) in the wire policy and each command request.
+The Linux launcher inside a container enforces the configured cap even on a Mac host.
 If the selected launcher cannot start, execution fails ([supervisor protocol](architecture.md#jail-supervisor-protocol)).
 See [Command check-in](usage.md#command-check-in) for deadlines and background jobs.
 
