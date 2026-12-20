@@ -14,6 +14,8 @@ import pytest
 
 from agent6 import budget, child_records, credit_usage, token_usage
 from agent6.sessions import child_dispatch, completion, process
+from agent6.ui.cli import sessions_children
+from agent6.ui.tui import dashboard_children
 from agent6.viewmodel import children as vm_children
 from agent6.viewmodel import listing, receipt, wire
 
@@ -101,6 +103,32 @@ def _merged(sha: str = "b" * 40) -> _Outcome:
 
 
 _NEVER: _Outcome = (child_records.ChildEnd("never_started"), child_records.ChildMerge("no_changes"))
+
+
+@pytest.mark.parametrize("surface", ["cli", "tui", "json"])
+def test_the_child_keeps_the_requested_selector_and_the_recorded_effort(
+    tmp_path: pathlib.Path, surface: str
+) -> None:
+    parent = _session(tmp_path, "parent")
+    sid = "parent-p1-l1"
+    directory = _session(tmp_path, sid, parent="parent", number=1, group="parent-p1")
+    path = directory / "manifest.json"
+    manifest = json.loads(path.read_text())
+    source = "providers.p.extra_body.reasoning.effort (configured)"
+    manifest["models"]["driver"].update(effort="low", effort_source=source)
+    path.write_text(json.dumps(manifest))
+    record = _record("parent-p1", [(sid, _merged(), 0.5)])
+    child = record.child(sid).model_copy(update={"model": "max:reviewer"})
+    child_dispatch.write_record(parent, record.model_copy(update={"children": (child,)}), now=1.0)
+    (row,) = vm_children.children_of(parent)
+    cli = sessions_children.ChildRow(row, None, None)
+    if surface == "json":
+        assert cli.as_dict()["route"] == "p/m"
+        assert cli.as_dict()["effort"] == f"low from {source}"
+        return
+    line = cli.lines()[0] if surface == "cli" else dashboard_children.child_cells(row)[-2].plain
+    assert "max:reviewer" in line and "p/m" in line
+    assert f"effort low from {source}" in line
 
 
 def test_children_come_from_the_records_in_dispatch_then_child_order(

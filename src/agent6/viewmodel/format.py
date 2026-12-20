@@ -79,6 +79,17 @@ def format_model_route(driver: manifest.ModelBrief | None) -> str:
     return f"{driver.provider}/{driver.model}" if driver.provider else driver.model
 
 
+def format_model_effort(driver: manifest.ModelBrief | None) -> str:
+    """Return the recorded effort and its source, or nothing for older manifests."""
+    if driver is None or not driver.effort_source:
+        return ""
+    if driver.effort is not None:
+        return f"{driver.effort} from {driver.effort_source}"
+    if driver.effort_source == "provider default":
+        return driver.effort_source
+    return f"from {driver.effort_source}"
+
+
 SPINNER_FRAMES = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 
 

@@ -53,6 +53,7 @@ class ChildView:
         verdict_order: A reviewer's order of attempts, best first.
         verdict_summary: The summary from the reviewer's verdict.
         holds_task: The id of the task this child holds, or None.
+        effort: The recorded effort and its source, or "" when unavailable.
     """
 
     session_id: str
@@ -80,6 +81,17 @@ class ChildView:
     verdict_summary: str = ""
     merged_into_parent: str = ""
     holds_task: str | None = None
+    effort: str = ""
+
+    @property
+    def model_text(self) -> str:
+        """Show what the operator or model requested beside what the child recorded."""
+        text = self.route or self.model or ""
+        if self.model and self.route and self.model != self.route:
+            text += f" ({self.model})"
+        if self.effort:
+            text += f" effort {self.effort}"
+        return text
 
     def with_status(self, word: str, reason: format.StatusReason = "") -> ChildView:
         """Return the row with its session or launch status and the reason in words."""
@@ -243,11 +255,13 @@ def _session_child(
             source="panel" if child_dir.parent.name == layout.EVIDENCE_BUCKET else "",
             task=scan.task_label.task or manifest.user_task,
         )
+    driver = manifest.models.driver if manifest is not None else None
     row = dataclasses.replace(
         row.with_status(status, reason),
         launched=True,
         commits=commits,
-        route=format.format_model_route(manifest.models.driver) if manifest is not None else "",
+        route=format.format_model_route(driver),
+        effort=format.format_model_effort(driver),
         current_tool=scan.current_tool if live else "",
         turn=scan.turn,
         elapsed_s=max(0, int(end - scan.start_ep))

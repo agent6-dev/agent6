@@ -50,9 +50,7 @@ class ChildRow:
             if depth
             else f"  {rank}{c.group_label}  {ident}"
         )
-        route = c.route or c.model or "?"
-        if c.model and c.route and c.model != c.route:
-            route += f" ({c.model})"
+        route = c.model_text or "?"
         state = self.lineage["status_label"] if self.lineage is not None else c.status_label
         if c.error:
             state += f": {' '.join(c.error.split())}"

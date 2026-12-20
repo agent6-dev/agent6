@@ -32,16 +32,7 @@ def model_lines(m: manifest.SessionManifest) -> tuple[str, ...]:
     for role, brief in roles.items():
         if brief is None:
             continue
-        # Old records did not capture effort; absence is not a provider default.
-        effort = "not recorded"
-        if brief.effort_source:
-            effort = (
-                f"{brief.effort} from {brief.effort_source}"
-                if brief.effort is not None
-                else brief.effort_source
-                if brief.effort_source == "provider default"
-                else f"from {brief.effort_source}"
-            )
+        effort = format.format_model_effort(brief) or "not recorded"
         lines.append(f"{role} {format.format_model_route(brief)} effort {effort}")
     return tuple(lines)
 

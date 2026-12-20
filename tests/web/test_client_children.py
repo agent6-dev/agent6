@@ -14,6 +14,21 @@ from agent6 import budget
 from tests.web import client_assets
 
 
+def test_child_facts_distinguish_the_selector_from_the_provider_override() -> None:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is needed to exercise the children client")
+    scenario = """
+console.log(childFacts({model: 'max:reviewer', route: 'p/m', verdict_order: [],
+  effort: 'low from providers.p.extra_body.reasoning.effort (configured)'}));
+"""
+    facts = subprocess.check_output(
+        [node, "-"], input=client_assets.script("children") + scenario, text=True
+    )
+    assert "max:reviewer" in facts and "p/m" in facts
+    assert "effort low from providers.p.extra_body.reasoning.effort (configured)" in facts
+
+
 def test_a_childs_spend_prints_as_every_surface_prints_dollars() -> None:
     """A spend of $0.049765199999999996 printed with every digit of its float."""
     node = shutil.which("node")

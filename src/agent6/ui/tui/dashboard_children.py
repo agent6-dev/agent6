@@ -63,7 +63,7 @@ def child_cells(child: children.ChildView) -> tuple[text.Text, ...]:
             else ""
         ),
         text.Text(f"{child.elapsed_s}s" if child.elapsed_s is not None else ""),
-        text.Text(child.route or child.model or ""),
+        text.Text(child.model_text),
         text.Text(" ".join(" · ".join(result).split())),
     )
 

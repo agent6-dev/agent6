@@ -2758,6 +2758,7 @@ Source: `viewmodel.children.ChildView`.
 - `verdict_summary` (`str`): The summary from the reviewer's verdict.
 - `merged_into_parent` (`str`): The parent session whose chain received the merge, "" without a merge.
 - `holds_task` (`str | None`): The id of the task this child holds, or None.
+- `effort` (`str`): The recorded effort and its source, or "" when unavailable.
 
 ### DispatchView
 
