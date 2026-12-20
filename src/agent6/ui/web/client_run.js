@@ -506,7 +506,7 @@ function paintRun(cards, s) {
   const isDead = notLive(s);
   // An ended run hides its live controls; a reviewer's record offers no compact, fork, merge or review.
   const offered = (action) => s.session_actions?.[action] !== false;
-  const shown = { stop: !isDead, turn: !isDead, compact: !isDead && offered('compact'),
+  const shown = { stop: !isDead, turn: !isDead, compact: !isDead && s.session_actions?.compact === true,
                   clear: !isDead && s.session_actions?.clear === true,
                   fork: offered('fork'), merge: offered('merge') && (!s.merged_into_parent || s.unmerged),
                   review: offered('review') };

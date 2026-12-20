@@ -210,7 +210,7 @@ def manifest_header(
         ("clear", "compact", "fork", "merge", "resume", "review"), m.mode != "reviewer"
     )
     if m.parallel is not None:
-        header["session_actions"]["clear"] = False
+        header["session_actions"].update(clear=False, compact=False)
     if blocker := listing.manifest_resume_blocker(m, session_dir.name):
         header["manifest_resume_blocker"] = blocker
     header["git_control"] = m.git_control

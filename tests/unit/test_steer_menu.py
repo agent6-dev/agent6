@@ -288,6 +288,7 @@ def test_pause_menu_compact_requests_compaction(
 ) -> None:
     from agent6.sessions import ipc
 
+    (tmp_path / "manifest.json").write_text("{}")
     (tmp_path / "logs.jsonl").write_text("", encoding="utf-8")
     assert steer_menu.pause_menu(tmp_path, input_fn=_feed(["/compact"])) is None  # EOF -> continue
     assert ipc.read_compact_request(tmp_path) == ""  # marker pending, no focus
@@ -526,6 +527,7 @@ def test_pause_menu_compact_accepts_focus(
     """`/compact <focus>` routes to the compact request; an ambiguous prefix stays a steer."""
     from agent6.sessions import ipc
 
+    (tmp_path / "manifest.json").write_text("{}")
     (tmp_path / "logs.jsonl").write_text("", encoding="utf-8")
     assert (
         steer_menu.pause_menu(tmp_path, input_fn=_feed(["/compact keep the auth decisions"]))
@@ -742,6 +744,7 @@ def test_pause_help_lists_the_registered_commands(
 ) -> None:
     from agent6 import directive
 
+    (tmp_path / "manifest.json").write_text("{}")
     steer_menu.pause_menu(tmp_path, input_fn=_feed(["/help", ""]), btw_runner=lambda *_: (True, ""))
     offered = dict(
         line.strip().split(maxsplit=1)
@@ -861,9 +864,10 @@ def test_pause_menu_answer_marks_a_draft_and_keeps_one_left_early(
     assert not ipc.question_answers_written(tmp_path, "question-2")
 
 
-def test_child_pause_menu_hides_clear(
+def test_child_pause_menu_hides_context_commands(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     (tmp_path / "manifest.json").write_text('{"parallel":{"parent":"source-AAAA11"}}')
     assert steer_menu.pause_menu(tmp_path, input_fn=_feed(["/help", "go"])) == "go"
-    assert "/clear" not in capsys.readouterr().out
+    help_text = capsys.readouterr().out
+    assert "/clear" not in help_text and "/compact" not in help_text

@@ -86,7 +86,8 @@ function makeComposer(id) {
   const suggest = attachCommandSuggest(ta, root, () => {
     const rows = finished === false ? composerCommands.steer : composerCommands.resume;
     return rows.filter(([command]) => !(modelGit && command === '/undo') &&
-      (command !== '/clear' || actions?.clear === true));
+      (command !== '/clear' || actions?.clear === true) &&
+      (command !== '/compact' || actions?.compact === true));
   });
   const models = attachParallelSuggest(ta, root);
   const refs = attachRefSuggest(ta, root, () => id);

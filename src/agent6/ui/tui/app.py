@@ -796,7 +796,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         Returns:
             None for a disabled fork or a refused resume, else the default.
         """
-        if action == "clear" and ipc.context_refusal(self.session_dir, action):
+        if action in ("clear", "compact") and ipc.context_refusal(self.session_dir, action):
             return False
         if action == "resume" and self.resume_refusal():
             return None

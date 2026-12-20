@@ -45,6 +45,7 @@ def _offered(session_dir: pathlib.Path, btw_runner: BtwRunner | None) -> dict[st
         offered.pop("/btw", None)
     if ipc.context_refusal(session_dir, "clear"):
         offered.pop("/clear")
+        offered.pop("/compact")
     return offered
 
 

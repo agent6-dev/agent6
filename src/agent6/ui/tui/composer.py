@@ -73,7 +73,9 @@ def composer_labels(
     return ("new session", "Enter starts · Ctrl-J newline")
 
 
-def steer_suggestion_rows(text: str, *, mode: ComposerMode) -> list[tuple[str, str]]:
+def steer_suggestion_rows(
+    text: str, *, mode: ComposerMode, context: bool = True
+) -> list[tuple[str, str]]:
     """Return the (command, help) rows matching a `/…` first word still being typed.
 
     A draft describes a machine and offers no slash commands.
@@ -81,6 +83,7 @@ def steer_suggestion_rows(text: str, *, mode: ComposerMode) -> list[tuple[str, s
     Args:
         text: The composer's text.
         mode: The composer's mode.
+        context: The session accepts manual context requests.
 
     Returns:
         The matching rows.
@@ -92,21 +95,22 @@ def steer_suggestion_rows(text: str, *, mode: ComposerMode) -> list[tuple[str, s
     return [
         (c.name, keymap.composer_help(c.name, c.help, web=False))
         for c in directive.commands_for(mode)
-        if c.name.startswith(text)
+        if c.name.startswith(text) and (context or c.name not in ("/compact", "/clear"))
     ]
 
 
-def complete_steer(text: str, *, mode: ComposerMode) -> str | None:
+def complete_steer(text: str, *, mode: ComposerMode, context: bool = True) -> str | None:
     """Return the Tab completion of a command word, or None when Tab keeps its focus meaning.
 
     Args:
         text: The composer's text.
         mode: The composer's mode.
+        context: The session accepts manual context requests.
 
     Returns:
         The unique match and a space, else the matches' common prefix; None without a match.
     """
-    rows = steer_suggestion_rows(text, mode=mode)
+    rows = steer_suggestion_rows(text, mode=mode, context=context)
     if not rows:
         return None
     if len(rows) == 1:
@@ -151,7 +155,9 @@ class SteerSuggest(widgets.Static):
         if preview is not None:
             self.show_text(rich_text.Text(preview.text))
             return
-        rows = steer_suggestion_rows(text, mode=mode)
+        rows = steer_suggestion_rows(
+            text, mode=mode, context=mode != "steer" or self.app.check_action("clear", ()) is True
+        )
         body: rich_text.Text | None = ref_suggestion_line(refs) if refs is not None else None
         if rows:
             body = rich_text.Text()
@@ -509,6 +515,8 @@ class SteerInput(widgets.TextArea):
         title, keys = composer_labels(
             mode, continue_as=continue_as, needs_new_work=needs_new_work, refusal=refusal
         )
+        if mode == "steer" and not self.app.check_action("clear", ()):
+            title = title.partition(" (")[0]
         # A border title is cut at the bar's width; the placeholder wraps.
         placeholder = refusal if mode == "resume" and not continue_as else ""
         if self.placeholder != placeholder:
@@ -538,7 +546,11 @@ class SteerInput(widgets.TextArea):
             event.stop()
             self.insert("\n")
         elif event.key == "tab":
-            completed = complete_steer(self.text, mode=self.mode)
+            completed = complete_steer(
+                self.text,
+                mode=self.mode,
+                context=self.mode != "steer" or self.app.check_action("clear", ()) is True,
+            )
             if completed is not None:
                 event.prevent_default()
                 event.stop()

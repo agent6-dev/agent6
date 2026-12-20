@@ -147,6 +147,8 @@ def _compact(
     Returns:
         Whether the request was written, and what to say.
     """
+    if reason := ipc.context_refusal(session_dir, "compact"):
+        return False, reason
     if not ipc.request_compact(session_dir, focus=focus):
         return False, "could not write the compaction request"
     return True, "compaction requested; it applies before the next model call"

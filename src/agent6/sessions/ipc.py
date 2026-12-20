@@ -1824,19 +1824,28 @@ def request_compact(session_dir: pathlib.Path, focus: str = "") -> bool:
     return True
 
 
-def read_compact_request(session_dir: pathlib.Path) -> str | None:
+def read_compact_request(
+    session_dir: pathlib.Path, *, refuse: Callable[[str], None] | None = None
+) -> str | None:
     """Return the pending compact request's focus.
 
     Args:
         session_dir: The session directory.
+        refuse: Report a marker the worker cannot honor.
 
     Returns:
         The focus, "" for a plain compact; None when no request is pending.
     """
     try:
-        return (session_dir / COMPACT_REQUEST_FILE).read_text(encoding="utf-8")
+        focus = (session_dir / COMPACT_REQUEST_FILE).read_text(encoding="utf-8")
     except OSError:
         return None
+    if reason := context_refusal(session_dir, "compact"):
+        clear_compact_request(session_dir)
+        if refuse is not None:
+            refuse(reason)
+        return None
+    return focus
 
 
 def clear_compact_request(session_dir: pathlib.Path) -> None:

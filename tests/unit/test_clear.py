@@ -232,7 +232,8 @@ def test_headless_clear_reports_both_outcomes(tmp_path: pathlib.Path) -> None:
 
 
 @pytest.mark.parametrize("missing", [True, False])
-def test_clear_marker_cannot_bypass_lineage(tmp_path: pathlib.Path, missing: bool) -> None:
+@pytest.mark.parametrize("command", ["clear", "compact"])
+def test_marker_cannot_bypass_lineage(tmp_path: pathlib.Path, missing: bool, command: str) -> None:
     child = layout.SessionLayout(state_dir=tmp_path, session_id="source-AAAA11-p1-l1")
     child.ensure()
     directory = child.session_dir
@@ -241,6 +242,7 @@ def test_clear_marker_cannot_bypass_lineage(tmp_path: pathlib.Path, missing: boo
     history = loop_conversation.Conversation()
     history.notice(_TASK, origin="operator")
     drops._reads(history, "Old evidence")
+    drops._reads(history, "More evidence")
     snap = directory / "loop_state.json"
     snap.write_text(
         test_harness._resume_snapshot(
@@ -256,26 +258,31 @@ def test_clear_marker_cannot_bypass_lineage(tmp_path: pathlib.Path, missing: boo
         max_turns=1,
         events=event_log.EventSink(directory / "logs.jsonl"),
         bridge=operator_bridge.OperatorBridge(
+            compact_requested=lambda: ipc.read_compact_request(directory),
+            compact_clear=lambda: ipc.clear_compact_request(directory),
             take_clear=lambda: ipc.take_clear_request(directory),
             clear_requested=lambda: ipc.clear_requested(directory),
         ),
     )
-    (directory / "clear.request").touch()
+    (directory / f"{command}.request").touch()
     wf.resume(steer="Continue")
     assert "Old evidence" in str(worker.call.call_args.kwargs["messages"])
-    assert not (directory / "clear.request").exists()
-    assert not any(e["type"] == "compact.cleared" for e in _events(directory))
+    assert not (directory / f"{command}.request").exists()
+    assert not any(
+        e["type"] in ("compact.cleared", "compact.summarize.call") for e in _events(directory)
+    )
 
 
-def test_clear_requires_parent_manifest(tmp_path: pathlib.Path) -> None:
-    assert not directive_actions.submit_composer_line(tmp_path, "/clear")[0]
-    assert not (tmp_path / "clear.request").exists()
+def test_context_requires_parent_manifest(tmp_path: pathlib.Path) -> None:
+    for command in ("clear", "compact"):
+        assert not directive_actions.submit_composer_line(tmp_path, f"/{command}")[0]
+        assert not (tmp_path / f"{command}.request").exists()
 
 
-def test_child_has_no_clear_button(tmp_path: pathlib.Path) -> None:
+def test_child_has_no_context_buttons(tmp_path: pathlib.Path) -> None:
     (tmp_path / "manifest.json").write_text('{"parallel":{"parent":"source-AAAA11"}}')
     actions = wire.manifest_header(tmp_path)["session_actions"]
-    assert actions["resume"] and not actions["clear"]
+    assert actions["resume"] and not actions["clear"] and not actions["compact"]
 
 
 def _events(directory: pathlib.Path) -> list[dict[str, Any]]:

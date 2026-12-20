@@ -390,6 +390,7 @@ def test_stop_after_turn_and_compact_drop_markers_on_a_live_run(
     _srv, port = server
     _make_run(tmp_path, "run-m", [{"type": "session.start"}])
     runs = paths.state_dir(tmp_path) / "sessions" / "runs" / "run-m"
+    (runs / "manifest.json").write_text("{}")
     (runs / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
     status, data = _post(port, "/api/session/run-m/stop", {"after_turn": True})
     assert status == 200 and data["ok"] is True
@@ -2145,6 +2146,7 @@ def test_steer_compact_directive_routes_to_compact_request(
     _srv, port = server
     session_dir = paths.state_dir(tmp_path) / "sessions" / "runs" / "compact-run"
     session_dir.mkdir(parents=True)
+    (session_dir / "manifest.json").write_text("{}")
     (session_dir / "logs.jsonl").write_text("", encoding="utf-8")
     (session_dir / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
     status, body = _post(

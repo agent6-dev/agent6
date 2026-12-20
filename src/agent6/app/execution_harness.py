@@ -148,6 +148,9 @@ def build_harness(
         ipc.promote_queued_steer(layout.session_dir)
         return steer_state.requested()
 
+    def refuse_context(reason: str) -> None:
+        events.emit(journal.CompactRefused(reason=reason))
+
     launch = child_launch.read()
     settings = execution_settings.observations(cfg, inputs.effective)
     if not inputs.tui_enabled:
@@ -205,13 +208,12 @@ def build_harness(
             steer_clear=steer_state.clear,
             steer_prompt=steer_state.prompt,
             steer_reset=steer_state.reset_stage,
-            compact_requested=lambda: ipc.read_compact_request(layout.session_dir),
+            compact_requested=lambda: ipc.read_compact_request(
+                layout.session_dir, refuse=refuse_context
+            ),
             compact_clear=lambda: ipc.clear_compact_request(layout.session_dir),
             clear_requested=lambda: ipc.clear_requested(layout.session_dir),
-            take_clear=lambda: ipc.take_clear_request(
-                layout.session_dir,
-                refuse=lambda reason: events.emit(journal.CompactRefused(reason=reason)),
-            ),
+            take_clear=lambda: ipc.take_clear_request(layout.session_dir, refuse=refuse_context),
             stop_requested=lambda: ipc.stop_request_pending(layout.session_dir),
             stop_clear=lambda: ipc.clear_stop_request(layout.session_dir),
             should_abort=steer_state.abort_pending,

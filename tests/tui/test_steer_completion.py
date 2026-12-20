@@ -79,6 +79,7 @@ def test_tab_completes_unique_and_stalls_ambiguous() -> None:
 def test_typing_slash_shows_hints_and_tab_completes(tmp_path: pathlib.Path) -> None:
     run = tmp_path / "run"
     run.mkdir()
+    (run / "manifest.json").write_text("{}")
     (run / "logs.jsonl").write_text(
         json.dumps({"type": "session.start", "mode": "run", "user_task": "t"}) + "\n",
         encoding="utf-8",

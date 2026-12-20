@@ -1950,6 +1950,7 @@ def test_composer_compact_directive_routes_to_compact_request(tmp_path: pathlib.
         {"type": "session.start", "session_id": "live-01", "mode": "run", "user_task": "t"},
         {"type": "model.call", "actor": "worker", "model": "m", "provider": "p"},
     ]
+    (tmp_path / "manifest.json").write_text("{}")
     (tmp_path / "logs.jsonl").write_text(
         "".join(json.dumps(e) + "\n" for e in events), encoding="utf-8"
     )
@@ -2481,7 +2482,28 @@ def test_read_only_views_have_one_frame(modal: textual_screen.ModalScreen[None])
     asyncio.run(scenario())
 
 
-def test_child_cannot_clear(tmp_path: pathlib.Path) -> None:
+def test_child_cannot_clear_or_compact(tmp_path: pathlib.Path) -> None:
     (tmp_path / "manifest.json").write_text('{"parallel":{"parent":"source-AAAA11"}}')
     app = tui_app.Agent6TUI(tmp_path)
     assert not app.check_action("clear", ())
+    assert not app.check_action("compact", ())
+
+
+def test_child_composer_does_not_offer_context_commands(tmp_path: pathlib.Path) -> None:
+    import os
+
+    (tmp_path / "manifest.json").write_text('{"parallel":{"parent":"source-AAAA11"}}')
+    (tmp_path / "logs.jsonl").write_text("")
+    process.write_worker_pid(tmp_path, os.getpid())
+
+    async def scenario() -> None:
+        app = tui_app.Agent6TUI(tmp_path)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await _show_dashboard(pilot)
+            bar = app._dash.query_one("#dash-input", widgets.TextArea)
+            assert "/clear" not in str(bar.border_title) and "/compact" not in str(bar.border_title)
+            bar.focus()
+            await pilot.press("/", "c", "l", "tab")
+            assert bar.text == "/cl"
+
+    asyncio.run(scenario())

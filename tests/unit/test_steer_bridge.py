@@ -329,6 +329,7 @@ def test_the_turn_boundary_settles_background_commands(tmp_path: pathlib.Path) -
 def test_compact_request_carries_focus(tmp_path: pathlib.Path) -> None:
     """The compact marker body is the optional summary focus: "" is plain, None is no request."""
     assert sessions_ipc.read_compact_request(tmp_path) is None
+    (tmp_path / "manifest.json").write_text("{}")
     sessions_ipc.request_compact(tmp_path)
     assert sessions_ipc.read_compact_request(tmp_path) == ""
     sessions_ipc.request_compact(tmp_path, focus="weigh the auth decisions")
@@ -391,6 +392,7 @@ def test_compact_request_publishes_atomically(
         real(path, data)
 
     monkeypatch.setattr(portable, "atomic_write", spy)
+    (tmp_path / "manifest.json").write_text("{}")
     ipc.request_compact(tmp_path, focus="pin the auth decisions")
     assert (tmp_path / "compact.request", "pin the auth decisions") in calls
     assert ipc.read_compact_request(tmp_path) == "pin the auth decisions"

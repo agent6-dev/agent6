@@ -149,6 +149,7 @@ def test_steer_compact_writes_the_compaction_marker(
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / ".state"))
     monkeypatch.chdir(tmp_path)
     d = _run_session(tmp_path, "tiny-run-GGGG77")
+    (d / "manifest.json").write_text("{}")
     process.write_worker_pid(d, os.getpid())
 
     assert entry.main(["steer", "tiny-run-GGGG77", "/compact focus on test failures"]) == 0

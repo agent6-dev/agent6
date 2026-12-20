@@ -441,6 +441,8 @@ def compact_run(cwd: pathlib.Path, session_id: str) -> tuple[bool, str]:
     session_dir = _live_session_dir(cwd, session_id)
     if isinstance(session_dir, tuple):
         return session_dir
+    if reason := ipc.context_refusal(session_dir, "compact"):
+        return False, reason
     if not ipc.request_compact(session_dir):
         return False, "could not write the compaction request"
     return True, "compaction requested"

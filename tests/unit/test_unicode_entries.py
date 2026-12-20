@@ -235,6 +235,7 @@ def test_directives_hold_valid_text(tmp_path: pathlib.Path) -> None:
     """A goal or a compact focus with a lone surrogate failed its write."""
     ipc.queue_request(tmp_path, "standing", "goal \ud800")
     assert [r.text for r in ipc.drain_requests(tmp_path)] == ["goal \ufffd"]
+    (tmp_path / "manifest.json").write_text("{}")
     assert ipc.request_compact(tmp_path, "focus \ud800")
     assert ipc.read_compact_request(tmp_path) == "focus \ufffd"
 
