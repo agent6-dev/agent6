@@ -68,7 +68,7 @@ def _checkpoint(
 
 
 def _run_that_moved_on(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *, checkpoint_attributes: str = ""
 ) -> tuple[pathlib.Path, str, str]:
     """A repo and a run whose turn-1 checkpoint sits at c1, with edits committed and in flight.
 
@@ -80,6 +80,8 @@ def _run_that_moved_on(
     _git(repo, "init", "-q", "-b", "main")
     (repo / "a.txt").write_text("one\n", encoding="utf-8")
     (repo / "same.txt").write_text("same\n", encoding="utf-8")
+    if checkpoint_attributes:
+        (repo / ".gitattributes").write_text(checkpoint_attributes, encoding="utf-8")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-q", "-m", "c1")
     c1 = _git(repo, "rev-parse", "HEAD")
@@ -122,6 +124,51 @@ def _run_that_moved_on(
         layout.checkpoint_path(2).read_text(encoding="utf-8"), encoding="utf-8"
     )
     return repo, c1, c2
+
+
+@pytest.mark.parametrize("source", ["worktree", "incoming", "neither"])
+def test_undo_refuses_a_required_filter_before_moving_any_file(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, source: str
+) -> None:
+    """A failed smudge during rewind can leave the checkout half restored after the fork."""
+    rule = "same.txt filter=rig\n"
+    repo, checkpoint, _ = _run_that_moved_on(
+        tmp_path, monkeypatch, checkpoint_attributes=rule if source == "incoming" else ""
+    )
+    # Keep the filtered file out of the snapshot: only the rewind needs its driver.
+    (repo / "same.txt").unlink()
+    (repo / ".gitattributes").write_text(rule if source == "worktree" else "", encoding="utf-8")
+    _git(repo, "config", "filter.rig.required", "true")
+    _git(repo, "config", "filter.rig.clean", "cat")
+    _git(repo, "config", "filter.rig.smudge", "cat")
+    before = {p.name: p.read_bytes() for p in repo.iterdir() if p.is_file()}
+    index = (repo / ".git/index").read_bytes()
+    said: list[str] = []
+
+    result = undo.undo_fork(
+        (), "run-AAAA11", cwd=repo, reporter=reporter.Reporter(said.append, said.append)
+    )
+
+    assert result is not None, said
+    child, text = result
+    assert text == "steer 1"
+    assert git_read.chain_tip(repo, git_read.chain_ref_for(child)) == checkpoint
+    source_run = sessions_layout.SessionLayout(
+        state_dir=paths.state_dir(repo), session_id="run-AAAA11"
+    )
+    assert session_log.scan_session_log(source_run.logs_path).undone_to == child
+    assert _git(repo, "rev-parse", "HEAD") == checkpoint
+    assert (repo / ".git/index").read_bytes() == index
+    after = {p.name: p.read_bytes() for p in repo.iterdir() if p.is_file()}
+    if source == "neither":
+        assert after == {"a.txt": b"one\n", "same.txt": b"same\n", "notes.md": b"mine\n"}
+        return
+    assert after == before
+    message = "\n".join(said)
+    assert "checkout refused at same.txt" in message
+    assert "filter 'rig' is marked required" in message
+    assert "git config --local --remove-section filter.rig" in message
+    assert f"Fork {child} continues from the tree as it is." in message
 
 
 def test_undo_of_a_model_controlled_run_refuses_before_committing(
