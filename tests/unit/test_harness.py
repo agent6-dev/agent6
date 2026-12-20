@@ -16,6 +16,7 @@ import os
 import pathlib
 import subprocess
 import types
+from collections.abc import Callable
 from typing import Any, Literal, override
 from unittest import mock
 
@@ -48,13 +49,14 @@ from agent6.harness.verify import verdict as verify_verdict
 from agent6.providers import provider_types
 from agent6.sandbox import tool_paths
 from agent6.sessions import event_log, ipc, journal, process
+from agent6.tools import dispatch as tools_dispatch
 from agent6.tools import mcp_client, operator_prompts
 from agent6.tools import policy as tools_policy
 from agent6.tools import results as tools_results
 from agent6.tools import schema as tools_schema
 from agent6.viewmodel.session import status as session_status
 from tests import child_env
-from tests.unit import test_instrumented_provider
+from tests.unit import test_instrumented_provider, test_verification_evidence
 from tests.unit.turn_context import turn_context
 
 # The `[git]` surface the loop reads, empty as a real Config carries it unset.
@@ -6635,6 +6637,29 @@ def test_drive_loop_tool_error_streak_resets_on_success(tmp_path: pathlib.Path) 
         )
     assert provider.nudges == 0
     assert result.reason != "tool_error_stuck"
+
+
+def test_verify_that_changes_the_tree_reports_no_verdict(
+    tmp_path: pathlib.Path, build_dispatcher: Callable[..., tools_dispatch.ToolDispatcher]
+) -> None:
+    """A zero exit still leaves a changed tree unverified, without a request to retry."""
+    provider = mock.MagicMock()
+    provider.call.side_effect = [
+        _tool_resp("run_verify_command", tool_id="verify"),
+        _tool_resp("finish_session", {"summary": "checked"}, tool_id="finish"),
+    ]
+    wf, _ = test_verification_evidence._gate_harness(
+        tmp_path, build_dispatcher, provider, {"command": ["sh", "-c", "echo changed > a.txt"]}
+    )
+    result = wf.run("Check the tree.")
+    assert result.verification == "unverified"
+    check, notice = provider.call.call_args.kwargs["messages"][-1]["content"]
+    assert (check["type"], check["tool_use_id"]) == ("tool_result", "verify")
+    assert json.loads(check["content"])["returncode"] == 0
+    assert notice["text"] == (
+        '<harness topic="verify">The verification command changed the tree. '
+        "Its result does not certify the resulting tree.</harness>"
+    )
 
 
 def test_note_verify_result_flags_a_dead_verify(tmp_path: pathlib.Path) -> None:

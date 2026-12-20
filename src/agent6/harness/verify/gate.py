@@ -229,8 +229,7 @@ class VerifyGate:
                         notices.render(
                             notices.Topic.VERIFY,
                             "The verification command changed the tree. "
-                            "Its result does not certify the resulting tree; "
-                            "run verification again.",
+                            "Its result does not certify the resulting tree.",
                         )
                     )
                 )
