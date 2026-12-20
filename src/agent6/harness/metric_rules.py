@@ -177,7 +177,7 @@ def format_metric_feedback(
     best_line = format_metric_sample(best) if best is not None else "none parsed yet"
 
     if latest.score is None:
-        verdict = "latest metric score was not parsed; inspect output before trusting this edit"
+        verdict = "latest metric score was not parsed"
     elif previous_best is None:
         verdict = "first parsed metric sample"
     else:
@@ -216,9 +216,7 @@ METRIC_PLATEAU_PATIENCE = 3
 # Without a reached target, only a low or unknown budget spends plateau patience.
 METRIC_PLATEAU_STOP_BELOW_BUDGET = 0.25
 
-METRIC_PLATEAU_NUDGE = (
-    "The recent verified edits did not improve the metric; {budget}. The best commit stands."
-)
+METRIC_PLATEAU_NUDGE = "The last parsed score tied the previous best; {budget}."
 
 
 # An early finish_session on an optimisation run is deferred a bounded number of times.

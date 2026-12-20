@@ -15,6 +15,8 @@ import pytest
 from agent6 import directive
 from agent6.harness import advice, loop_conversation, loop_state, metric_rules
 from agent6.sessions import journal
+from agent6.tools import results as tools_results
+from tests.unit import test_harness
 from tests.unit.turn_context import turn_context
 
 
@@ -28,6 +30,77 @@ def _tie(turn: int) -> loop_state.TurnState:
     )
     turn_state.metric_plateau_finish = "score plateaued at 10"
     return turn_state
+
+
+def _metric_notices(
+    scores: list[float], result: tools_results.MetricResult, remaining: float | None
+) -> list[str]:
+    """Return the notices on the wire after one automatic reading."""
+    metric = directive.parse_metric_spec("maximize -- score")
+    dispatcher = mock.MagicMock(last_verification=None, verify_withheld=False)
+    dispatcher.dispatch.return_value = result
+    wf = test_harness._wf(mode="run", dispatcher=dispatcher, metric=metric)
+    state = loop_state.LoopState(original_task="t", tool_calls=0)
+    state.metric.history = [
+        metric_rules.MetricSample(label=f"auto turn {i}", score=score, returncode=0)
+        for i, score in enumerate(scores, 1)
+    ]
+    turn = test_harness._turn(number=len(scores) + 1)
+    ctx = turn_context(turn=turn.number, metric=metric, budget_remaining=lambda: remaining)
+    assert wf._sample_metric(state, turn, sha="") is None
+    assert wf._turn_advisors(state, turn, ctx) is None
+    conversation = loop_conversation.Conversation()
+    conversation.results(turn.tool_results)
+    return [block["text"] for block in conversation.to_wire()[-1]["content"]]
+
+
+def test_unparsed_metric_keeps_the_best_and_both_output_tails() -> None:
+    """An unparsed reading reports the last 500 characters of each stream."""
+    out, err = "x" * 500, "y" * 500
+    result = tools_results.MetricResult(
+        returncode=1,
+        stdout="omit" + out,
+        stderr="omit" + err,
+        duration_s=0.1,
+        exec_failed=False,
+        score=None,
+    )
+    assert _metric_notices([10], result, None) == [
+        '<harness topic="metric">goal: maximize (higher is better)\n'
+        "latest: auto turn 2: score=unparsed, exit=1\n"
+        "best: auto turn 1: score=10, exit=0\n"
+        "verdict: latest metric score was not parsed\n"
+        "trajectory (last 5):\n"
+        "- auto turn 1: score=10, exit=0\n"
+        "- auto turn 2: score=unparsed, exit=1\n"
+        f"stdout tail: {out}\nstderr tail: {err}</harness>"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("remaining", "budget"),
+    [
+        (None, "the remaining budget is unknown"),
+        (0.8, "80% of the budget remains"),
+        (0.2, "20% of the budget remains"),
+    ],
+)
+def test_plateau_reports_the_last_parsed_tie_and_budget(
+    remaining: float | None, budget: str
+) -> None:
+    """A later unparsed reading leaves the tie with the previous best intact."""
+    scores = [8.0, 10.0, 7.0, 9.0]
+    tied = test_harness._metric_result(10.0)
+    unparsed = tools_results.MetricResult(
+        returncode=0, stdout="no score", stderr="", duration_s=0.1, exec_failed=False, score=None
+    )
+    _, on_tie = _metric_notices(scores, tied, remaining)
+    _, after_tie = _metric_notices([*scores, 10.0], unparsed, remaining)
+    expected = (
+        '<harness topic="plateau">The last parsed score tied the previous best; '
+        f"{budget}.</harness>"
+    )
+    assert on_tie == after_tie == expected
 
 
 def test_a_tie_with_runway_is_a_notice_that_costs_no_patience() -> None:
