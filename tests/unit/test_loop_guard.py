@@ -627,7 +627,7 @@ def test_stagnation_notice_fires_once_without_attempts(tmp_path: pathlib.Path) -
     notices = _stagnation_blocks(_final_messages(provider))
     assert len(notices) == 1, notices
     # No verify command here, so the notice names no gate the prompt says the run lacks.
-    assert "nothing edited yet" in notices[0]
+    assert "the edit tools have made no workspace change" in notices[0]
     assert "verify" not in notices[0]
 
     # A gate the policy withholds is not a gate either: `run_commands = "deny"` takes it away.
@@ -645,7 +645,9 @@ def test_stagnation_notice_fires_once_without_attempts(tmp_path: pathlib.Path) -
     wf3.config.harness.verify.command = ("true",)
     wf3.config = _knobs(wf3.config, stagnation_notice_after_s=1e-9)
     wf3.run("investigate")
-    assert "nothing edited yet" in _stagnation_blocks(_final_messages(denied))[0]
+    denied_notice = _stagnation_blocks(_final_messages(denied))[0]
+    assert "the edit tools have made no workspace change" in denied_notice
+    assert "verify" not in denied_notice
 
     # With a gate the run can actually reach, the same notice names it.
     gated = mock.MagicMock()
@@ -657,7 +659,7 @@ def test_stagnation_notice_fires_once_without_attempts(tmp_path: pathlib.Path) -
     wf2.config.harness.verify.command = ("true",)
     wf2.config = _knobs(wf2.config, stagnation_notice_after_s=1e-9)
     wf2.run("investigate")
-    assert "no edit and no verify" in _stagnation_blocks(_final_messages(gated))[0]
+    assert "no verify has passed or failed" in _stagnation_blocks(_final_messages(gated))[0]
 
 
 def test_stagnation_ignores_time_blocked_on_the_operator(tmp_path: pathlib.Path) -> None:

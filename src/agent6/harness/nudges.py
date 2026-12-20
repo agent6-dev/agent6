@@ -223,16 +223,17 @@ VERIFY_SETTLED_NUDGE = (
 )
 
 
-# Injected once when a run has spent `stagnation_notice_after_s` with no edit and no verify.
+# The stagnation clock starts after the start gate, whose verdict does not count here.
 STAGNATION_NUDGE = (
-    "[stagnation] {minutes} minutes in, no edit and no verify yet; the budget"
-    " is finite, and finish_session ends the run with its summary."
+    "[stagnation] Since this execution's first turn began, the edit tools have made no"
+    " workspace change and no verify has passed or failed (timer: {minutes} min, rounded down,"
+    " minimum 1 min)."
 )
 
 # The gateless variant names no verify step: there is no gate to run.
 STAGNATION_NUDGE_GATELESS = (
-    "[stagnation] {minutes} minutes in and nothing edited yet; the budget is"
-    " finite, and finish_session ends the run with its summary."
+    "[stagnation] Since this execution's first turn began, the edit tools have made no"
+    " workspace change (timer: {minutes} min, rounded down, minimum 1 min)."
 )
 
 # The budget line: what the execution has used of each cap, read before each worker call.
