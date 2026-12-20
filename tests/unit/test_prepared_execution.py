@@ -171,6 +171,35 @@ def test_unconfined_commands_inherit_only_under_the_policy_without_secrets(
         access.close()
 
 
+@pytest.mark.parametrize("isolation", ["partial", "full"])
+def test_sandbox_pass_env_adds_set_names_under_the_command_policy_only(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, isolation: kinds.IsolationLevel
+) -> None:
+    """Passed values override defaults, not policy settings, and do not reach an MCP server."""
+    monkeypatch.setenv("A6_PROBE", "ok")
+    monkeypatch.setenv("A6_EMPTY", "")
+    monkeypatch.setenv("A6_OTHER", "private")
+    monkeypatch.delenv("A6_MISSING", raising=False)
+    monkeypatch.setenv("CI", "yes")
+    monkeypatch.setenv("UV_NO_SYNC", "0")
+    monkeypatch.setenv("PATH", "/one/bin")
+    cfg = _config(
+        isolation=isolation,
+        pass_env=["A6_PROBE", "A6_EMPTY", "A6_MISSING", "PATH", "HOME", "UV_NO_SYNC"],
+    )
+    with exec_cmds.exec_policy(tmp_path, cfg, isolation, ("true",)) as command:
+        env = dict(command.env)
+        assert env["A6_PROBE"] == "ok" and env["A6_EMPTY"] == ""
+        assert "A6_MISSING" not in env and "A6_OTHER" not in env
+        assert env["CI"] == "yes" and env["UV_NO_SYNC"] == "0"
+        assert env["HOME"] != os.environ["HOME"]
+        assert env["PATH"].startswith("/one/bin:/usr/bin:/bin")
+    server = session_setup.mcp_server_policy(
+        cfg, tmp_path, isolation, sandbox_config.MCPServerEntry(command=("server",))
+    )
+    assert server is not None and "A6_PROBE" not in dict(server.env)
+
+
 @pytest.mark.parametrize(
     "isolation,network,home",
     [("full", "session", "tmp"), ("partial", "host", "cache"), ("none", "host", "host")],
@@ -179,7 +208,7 @@ def test_effective_controls_cover_every_sandbox_leaf(
     isolation: kinds.IsolationLevel, network: str, home: str
 ) -> None:
     """The local record covers permissions and limits as well as confinement."""
-    cfg = _config(isolation="auto", network="auto", memory_limit_mib=128)
+    cfg = _config(isolation="auto", network="auto", memory_limit_mib=128, pass_env=["A6_PROBE"])
     rows = target_policy.effective_controls(cfg, isolation)
     by_leaf = {row.leaf: row for row in rows}
     assert len(rows) == len(type(cfg.sandbox).model_fields)
@@ -187,6 +216,12 @@ def test_effective_controls_cover_every_sandbox_leaf(
     assert by_leaf["sandbox.isolation"].effective == isolation
     assert by_leaf["sandbox.network"].effective == network
     assert by_leaf["sandbox.home"].effective == home
+    passed = by_leaf["sandbox.pass_env"]
+    assert passed.configured == ("A6_PROBE",)
+    if isolation == "none":
+        assert "inherit" in passed.behaviour and not passed.effective
+    else:
+        assert passed.effective == ("A6_PROBE",)
     assert by_leaf["sandbox.memory_limit_mib"].effective == 128
     assert by_leaf["sandbox.memory_limit_mib"].owner == "agent6"
     assert by_leaf["sandbox.run_commands"].effective == "allow"

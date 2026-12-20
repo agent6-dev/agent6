@@ -22,6 +22,41 @@ from agent6.ui.web import model
 from agent6.viewmodel import config_view
 
 
+def test_sandbox_pass_env_shows_names_and_origin_but_not_values(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Config inspection exposes names, never the credentials behind them."""
+    monkeypatch.setenv("A6_PROBE", "private-value")
+    key = "sandbox.pass_env"
+    default = json.loads(config_view.render_show(layer.load_effective(tmp_path), as_json=True))
+    assert (default[key]["value"], default[key]["source"]) == ([], "default")
+    path = tmp_path / "env.toml"
+    path.write_text('[sandbox]\npass_env = ["A6_PROBE"]\n')
+    output = config_view.render_show(layer.load_effective(tmp_path, (path,)), as_json=True)
+    row = json.loads(output)[key]
+    assert (row["value"], row["source"]) == (["A6_PROBE"], f"flag ({path})")
+    assert "private-value" not in output
+
+
+@pytest.mark.parametrize("isolation", ["auto", "full", "partial", "none", "container"])
+@pytest.mark.parametrize(
+    "name,reason",
+    [("MY_KEY", "provider API key env var MY_KEY"), ("AGENT6_WEB_SECRET", "web sign-in secret")],
+)
+def test_sandbox_pass_env_refuses_agent6_secrets_at_load(
+    isolation: str, name: str, reason: str
+) -> None:
+    """Even an isolation level that ignores the list cannot store forbidden names."""
+    with pytest.raises(pydantic.ValidationError, match=reason) as exc:
+        config_model.Config.model_validate(
+            {
+                "providers": {"p": {"backend": "anthropic", "api_key_env": "MY_KEY"}},
+                "sandbox": {"isolation": isolation, "pass_env": [name]},
+            }
+        )
+    assert exc.value.errors()[0]["loc"] == ("sandbox", "pass_env")
+
+
 def test_descriptions_render_the_shared_choice_meanings(tmp_path: pathlib.Path) -> None:
     """CLI text and JSON expose the same value meanings as the config view."""
     effective = layer.load_effective(tmp_path)

@@ -398,8 +398,7 @@ class Config(pydantic.BaseModel):
             The model unchanged.
 
         Raises:
-            pydantic.ValidationError: An MCP server's or the machine's `pass_env` names a
-                provider key, refused at that `pass_env`.
+            pydantic.ValidationError: A `pass_env` names a provider key, refused at that `pass_env`.
         """
         keys = self.provider_key_env_names()
         lists: list[tuple[tuple[str, ...], tuple[str, ...], str]] = [
@@ -407,6 +406,7 @@ class Config(pydantic.BaseModel):
             for name, srv in self.mcp.servers.items()
         ]
         lists.append((("machine", "pass_env"), self.machine.pass_env, "a machine's tool"))
+        lists.append((("sandbox", "pass_env"), self.sandbox.pass_env, "a sandboxed command"))
         refusals: list[validation.Refusal] = []
         for path, names, who in lists:
             where = f"[{'.'.join(path[:-1])}].pass_env"

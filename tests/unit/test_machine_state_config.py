@@ -385,9 +385,16 @@ def test_machine_cannot_raise_an_operator_budget_cap(
 
 def test_every_sandbox_key_has_a_rule() -> None:
     """A new sandbox key fails here until it gets a rule."""
-    assert set(state_configs._WITHIN) | set(state_configs._COVERS) == set(
-        sandbox_config.SandboxConfig.model_fields
-    )
+    rules = set(state_configs._WITHIN) | set(state_configs._COVERS)
+    assert rules | {"pass_env"} == set(sandbox_config.SandboxConfig.model_fields)
+
+
+def test_sandbox_pass_env_must_match_the_operator_list_exactly() -> None:
+    """The default rule rejects even a subset or a reordering."""
+    operator = _cfg(pass_env=["A", "B"])
+    assert not _widening(operator, _cfg(pass_env=["A", "B"]))
+    for names in (["A"], ["A", "B", "C"], ["B", "A"]):
+        assert "sandbox.pass_env" in _widening(operator, _cfg(pass_env=names))
 
 
 def test_a_key_with_no_rule_must_equal_the_operators(monkeypatch: pytest.MonkeyPatch) -> None:

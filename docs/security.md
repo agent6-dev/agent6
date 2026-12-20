@@ -41,6 +41,7 @@ The holds below describe the local jail, `full` and `partial` `sandbox.isolation
   Abstract unix sockets and signals are scoped to the jail on Landlock ABI 6 (Linux 6.12); an older kernel leaves both open, and the run warns
     - by default the environment carries no address for one, but a daemon's socket sits at its usual path.
       A jailed command gets `LANG`, `LC_ALL`, `TERM` and `CI` from the host by default.
+      Under `partial` and `full`, `sandbox.pass_env` also passes the variables you name to the model's commands and `agent6 exec`.
       agent6 sets `HOME` and `PATH`, defaults `PYTHONDONTWRITEBYTECODE` and `UV_NO_SYNC` to `1` and passes the configured `[git.commit]` identity as `GIT_AUTHOR_*` and `GIT_COMMITTER_*`.
       A machine tool also gets `AGENT6_MACHINE_DATA_DIR` when the machine has a data directory.
       A jailed MCP server's base drops `DISPLAY`, `WAYLAND_DISPLAY`, `DBUS_SESSION_BUS_ADDRESS`, and `XDG_RUNTIME_DIR` (`curated_env(desktop=False)`)
@@ -1242,7 +1243,11 @@ The [workspace transfer flow](usage.md#carry-your-state-with-the-workspace) expl
     - unconfined paths (`sandbox.isolation = "none"`, git subprocesses, MCP servers, token commands) drop every configured `api_key_env` name
     - a command with no jail (`sandbox.isolation = "none"`, `agent6 exec` included) inherits agent6's environment minus those names, the `agent6 web` secret and git's repository-location variables (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`, `GIT_ALTERNATE_OBJECT_DIRECTORIES`, `GIT_COMMON_DIR`, `GIT_PREFIX`, `GIT_IMPLICIT_WORK_TREE`, `GIT_GRAFT_FILE`, `GIT_SHALLOW_FILE`, `GIT_NAMESPACE`), so a git hook that started agent6 cannot point the command's git at another repository; git's config variables (`GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>`, `GIT_CONFIG_PARAMETERS`) stay
       Other credentials in the environment reach the command, including when `auto` resolves to `none`.
-    - config load refuses `[mcp.servers.*].pass_env` or `[machine].pass_env` naming a provider's `api_key_env` or `AGENT6_WEB_SECRET`
+    - `[sandbox].pass_env` defaults to `[]` and has no effect under `none` or `container`.
+      Under `partial` and `full`, commands receive each named variable set in agent6's environment, subject to the policy overrides above.
+      A credential you pass is readable by the model.
+      Passing a path grants no access to it.
+    - at every isolation level config load refuses `[sandbox].pass_env`, `[mcp.servers.*].pass_env` or `[machine].pass_env` naming a provider's `api_key_env` or `AGENT6_WEB_SECRET`
     - the execution roster takes an editor stdio server's `env` values literally, without looking up those names on the host
       Only that server's policy carries the values, including on restart.
       The roster refuses desktop addresses, empty names, `=` in names and NUL in either field.

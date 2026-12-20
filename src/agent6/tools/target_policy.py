@@ -174,6 +174,13 @@ def effective_controls(
         else "",
     )
     row("run_commands", sb.run_commands, "command permission; session approvals may change it")
+    row(
+        "pass_env",
+        sb.pass_env if confined else (),
+        "commands receive the named variables when set"
+        if confined
+        else "commands inherit agent6's environment",
+    )
     fetch_offered = full and sb.network != "host"
     row(
         "hosts",
@@ -302,6 +309,7 @@ def container_controls(config: config_model.Config) -> tuple[kinds.EffectiveCont
         "command permission; session approvals may change it",
         "agent6",
     )
+    row("pass_env", (), "not applied; commands use the container's environment", "container")
     for name in ("hosts", "hosts_unlisted"):
         row(
             name,

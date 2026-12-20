@@ -176,6 +176,14 @@ class SandboxConfig(pydantic.BaseModel):
             "local macOS commands require `-1` (no cap)"
         ),
     )
+    pass_env: validation.PassEnv = pydantic.Field(
+        default=(),
+        description=(
+            "Environment variables sandboxed commands receive, by name, under `partial` and `full` "
+            "`sandbox.isolation`; under `none` commands inherit agent6's environment. Provider "
+            "`api_key_env` names and `AGENT6_WEB_SECRET` are refused."
+        ),
+    )
     # On top of /usr /bin /lib /lib64 /etc /dev and the workspace; no effect under `none`.
     extra_read_paths: validation.StrTuple = pydantic.Field(
         default=(),

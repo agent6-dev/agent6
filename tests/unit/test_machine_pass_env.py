@@ -116,8 +116,9 @@ def test_the_jail_gets_only_the_declared_variables_that_are_set(
     monkeypatch.setenv("X_TOKEN", "t0k3n")
     monkeypatch.delenv("X_REGION", raising=False)
     monkeypatch.setenv("OTHER_SECRET", "no")
+    cfg = config_model.Config.model_validate({"sandbox": {"pass_env": ["OTHER_SECRET"]}})
     factory = run.machine_tool_policy_factory(
-        {"fetch": state_configs.StateConfig(config_model.Config(), "full")},
+        {"fetch": state_configs.StateConfig(cfg, "full")},
         tmp_path,
         protect_paths=(),
         data_dir=None,

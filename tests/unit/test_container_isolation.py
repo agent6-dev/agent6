@@ -379,7 +379,10 @@ def test_selection_skips_the_unconfined_confirm(tmp_path: pathlib.Path) -> None:
 
 def test_the_control_rows_name_the_container_as_the_owner() -> None:
     """Every sandbox leaf reads with its effective behaviour and enforcement owner."""
-    rows = {c.leaf: c for c in target_policy.container_controls(_cfg(network="session"))}
+    cfg = _cfg(network="session", pass_env=["A6_PROBE"])
+    rows = {c.leaf: c for c in target_policy.container_controls(cfg)}
+    assert rows["sandbox.pass_env"].configured == ("A6_PROBE",)
+    assert not rows["sandbox.pass_env"].effective
     assert rows["sandbox.isolation"].effective == "container"
     assert rows["sandbox.network"].owner == "container" and rows["sandbox.network"].reason
     assert rows["sandbox.home"].effective == "host"

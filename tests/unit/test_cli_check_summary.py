@@ -15,7 +15,7 @@ from unittest import mock
 import pytest
 
 from agent6 import budget as agent6_budget
-from agent6 import paths
+from agent6 import host_path, paths
 from agent6.app import preflight
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
@@ -149,29 +149,24 @@ def test_check_summary_carries_info_through(
     assert "—" not in out
 
 
-def test_check_verify_uses_the_jail_path_not_the_ambient_path(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("on_start_path,status", [(True, "PASS"), (False, "FAIL")])
+def test_check_verify_uses_the_command_path_not_the_current_path(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, on_start_path: bool, status: str
 ) -> None:
-    """A host-only PATH entry cannot make a verify command executable inside the jail."""
-    from agent6.ui.cli import check_cmds
-
+    """The advisory lookup follows the commands' PATH even after agent6 changes its own."""
     host_bin = tmp_path / "host-bin"
     host_bin.mkdir()
     executable = host_bin / "host-only"
     executable.write_text("#!/bin/sh\n", encoding="utf-8")
     executable.chmod(0o755)
-    monkeypatch.setenv("PATH", str(host_bin))
-    cfg = config_model.Config.model_validate(
-        {
-            "harness": {
-                "verify": {"command": ["host-only"]},
-            }
-        }
-    )
+    monkeypatch.setenv("PATH", str(host_bin if on_start_path else tmp_path))
+    host_path.drop_workspace(tmp_path)
+    monkeypatch.setenv("PATH", str(tmp_path if on_start_path else host_bin))
+    cfg = config_model.Config.model_validate({"harness": {"verify": {"command": ["host-only"]}}})
 
-    checks = check_cmds._doctor_check_verify(cfg)
+    checks = cli_check_cmds._doctor_check_verify(cfg)
 
-    assert [(check.name, check.status) for check in checks] == [("verify.head", "FAIL")]
+    assert [(check.name, check.status) for check in checks] == [("verify.head", status)]
 
 
 def test_check_verify_says_what_this_repo_infers(

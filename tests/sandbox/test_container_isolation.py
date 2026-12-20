@@ -30,9 +30,14 @@ def test_a_prepared_container_run_settles_its_lease_through_the_dispatcher(
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     root = target.discovery.target.host_root
     subprocess.run(["git", "-C", str(root), "init", "-q"], check=True)
+    monkeypatch.setenv("A6_PROBE", "host-only")
     cfg = config_model.Config.model_validate(
         {
-            "sandbox": {"isolation": "container", "run_commands": "allow"},
+            "sandbox": {
+                "isolation": "container",
+                "run_commands": "allow",
+                "pass_env": ["A6_PROBE"],
+            },
             "container": {"exec": list(target.discovery.exec)},
             "review": {"when": "never"},
         }
@@ -77,7 +82,7 @@ def test_a_prepared_container_run_settles_its_lease_through_the_dispatcher(
         command_access=access,
     )
     try:
-        result = tools.dispatcher.run_setup(("/bin/sh", "-c", "echo inside"))
+        result = tools.dispatcher.run_setup(("/bin/sh", "-c", 'echo "${A6_PROBE-inside}"'))
         assert result.returncode == 0 and result.stdout == "inside\n"
     finally:
         tools.dispatcher.close()

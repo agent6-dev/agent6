@@ -518,7 +518,9 @@ def command_env(config: config_model.Config, isolation: kinds.IsolationLevel) ->
     """
     if isolation == "none":
         return child_env.unjailed_env({})
-    return result_format.passthrough_env()
+    env = result_format.passthrough_env()
+    env.update({k: os.environ[k] for k in config.sandbox.pass_env if k in os.environ})
+    return env
 
 
 def jail_policy(
