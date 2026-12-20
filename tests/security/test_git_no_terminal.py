@@ -23,6 +23,7 @@ from agent6.tools import git_jail
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import fetch as git_fetch
 from agent6.vcs.git import policy as git_policy
+from tests import jail_cases
 
 _NOTE = "agent6's git has no terminal to ask on."
 
@@ -50,6 +51,7 @@ def _clone(work: pathlib.Path) -> None:
 
 
 @pytest.mark.parametrize("network", [_fetch, _clone], ids=["fetch", "clone"])
+@jail_cases.needs_procfs
 def test_ssh_under_agent6s_git_has_no_terminal_and_the_failure_says_why(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -119,7 +121,7 @@ class _CtrlC:
         return self.proc.communicate(input, timeout)
 
 
-@pytest.mark.parametrize("isolation", [None, "partial"], ids=["host", "partial"])
+@pytest.mark.parametrize("isolation", [None, jail_cases.PARTIAL], ids=["host", "partial"])
 def test_ctrl_c_during_a_git_command_ends_git(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, isolation: str | None
 ) -> None:

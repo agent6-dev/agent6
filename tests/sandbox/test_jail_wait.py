@@ -11,8 +11,7 @@ import pytest
 
 from agent6 import kinds
 from agent6.sandbox import jail, jail_session
-
-_LEVELS = [pytest.param("full", marks=pytest.mark.needs_namespaces), "partial"]
+from tests import jail_cases
 
 
 def _policy(root: pathlib.Path, isolation: kinds.IsolationLevel, script: str) -> kinds.JailPolicy:
@@ -22,7 +21,7 @@ def _policy(root: pathlib.Path, isolation: kinds.IsolationLevel, script: str) ->
     )
 
 
-@pytest.mark.parametrize("isolation", _LEVELS)
+@pytest.mark.parametrize("isolation", jail_cases.CONFINED)
 def test_a_launcher_started_with_sigchld_ignored_still_reads_the_exit(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, isolation: kinds.IsolationLevel
 ) -> None:
@@ -50,7 +49,7 @@ def test_a_launcher_started_with_sigchld_ignored_still_reads_the_exit(
     assert (served.returncode, served.stdout.strip()) == (3, "hi"), served
 
 
-@pytest.mark.parametrize("isolation", _LEVELS)
+@pytest.mark.parametrize("isolation", jail_cases.CONFINED)
 def test_a_grandchild_holding_the_pipe_ends_the_capture_two_seconds_later(
     tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
 ) -> None:

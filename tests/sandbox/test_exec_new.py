@@ -20,6 +20,8 @@ from collections.abc import Iterator
 
 import pytest
 
+from tests import jail_cases
+
 _CLI = (sys.executable, "-c", "from agent6.ui.cli import entry; raise SystemExit(entry.cli_main())")
 
 
@@ -142,7 +144,7 @@ _UNSANDBOXED = {"AGENT6_DISABLE_SANDBOX": "1"}
     ("level", "isolation"),
     [
         pytest.param(_UNSANDBOXED, None, id="none"),
-        pytest.param({}, "partial", id="partial"),
+        pytest.param({}, "partial", id="partial", marks=jail_cases.needs_partial),
         pytest.param({}, None, id="default", marks=pytest.mark.needs_namespaces),
     ],
 )

@@ -21,7 +21,7 @@ from agent6.sandbox import jail
 from agent6.tools import policy as tools_policy
 from agent6.ui.cli import parallel
 from agent6.vcs.git import ops, read
-from tests import child_env
+from tests import child_env, jail_cases
 from tests.unit import test_child_reservations as reservations
 from tests.unit import test_child_start as child_start
 from tests.unit import test_child_tree_cleanup as tree_cleanup
@@ -162,6 +162,7 @@ def _start(cfg: config_model.Config, repo: pathlib.Path, parent: str, phase: str
 @pytest.mark.parametrize("level", range(4), ids=["base", "repo", "group", "clone"])
 @pytest.mark.parametrize("phase", ["launch", "continuation"])
 @pytest.mark.parametrize("anchor", ["tmp", "grant", "mcp"])
+@jail_cases.needs_partial
 def test_a_partial_command_links_each_level_during_a_start(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,

@@ -24,10 +24,7 @@ from agent6 import kinds, paths
 from agent6.config import model as config_model
 from agent6.sandbox import jail
 from agent6.tools import git_jail, policy
-
-_jailed = pytest.mark.needs_namespaces
-# `partial` needs no namespaces: Landlock and seccomp bind without them.
-_LEVELS = [pytest.param("full", marks=_jailed), "partial"]
+from tests import jail_cases
 
 # Keys as `git config --list` prints them. Off the list: secrets, then two keys beside listed ones.
 _UNLISTED = {
@@ -106,6 +103,7 @@ def _open(
     return made
 
 
+@jail_cases.needs_partial
 def test_the_written_config_carries_only_the_listed_keys(tmp_path: pathlib.Path) -> None:
     """A URL with a token, a credential helper, an extra header, a signing key or an ssh command.
 
@@ -138,6 +136,7 @@ def test_the_written_config_carries_only_the_listed_keys(tmp_path: pathlib.Path)
 
 
 @pytest.mark.parametrize("ignore", ["missing", "none"])
+@jail_cases.needs_partial
 def test_the_ignore_and_attributes_files_are_always_named(
     tmp_path: pathlib.Path, ignore: str
 ) -> None:
@@ -167,7 +166,7 @@ def test_the_ignore_and_attributes_files_are_always_named(
     assert not made.folder.exists()
 
 
-@pytest.mark.parametrize("level", _LEVELS)
+@pytest.mark.parametrize("level", jail_cases.CONFINED)
 @pytest.mark.parametrize("network", ["session", "host"])
 @pytest.mark.parametrize("linked", [False, True])
 def test_the_git_jail_is_the_commands_jail_but_for_the_named_differences(
@@ -211,7 +210,7 @@ def test_the_git_jail_is_the_commands_jail_but_for_the_named_differences(
     assert {k for k, v in env.items() if commands_env.get(k) != v} == named
 
 
-@pytest.mark.parametrize("level", _LEVELS)
+@pytest.mark.parametrize("level", jail_cases.CONFINED)
 def test_git_in_the_jail_commits_and_reads_only_the_written_config(
     tmp_path: pathlib.Path, level: kinds.IsolationLevel
 ) -> None:
@@ -245,7 +244,7 @@ def test_git_in_the_jail_commits_and_reads_only_the_written_config(
     }, f"{listed.stdout}\nHOME={home}"
 
 
-@pytest.mark.parametrize("level", _LEVELS)
+@pytest.mark.parametrize("level", jail_cases.CONFINED)
 def test_a_driver_planted_in_the_repository_writes_nothing_outside(
     tmp_path: pathlib.Path, elsewhere: pathlib.Path, level: kinds.IsolationLevel
 ) -> None:
@@ -272,7 +271,7 @@ def test_a_driver_planted_in_the_repository_writes_nothing_outside(
     assert not marker.exists(), "the planted driver wrote outside the checkout"
 
 
-@_jailed
+@pytest.mark.needs_namespaces
 def test_the_git_jail_has_no_network_under_full(tmp_path: pathlib.Path) -> None:
     """agent6's git joined the network a command in the checkout had: the host's, here."""
     checkout = _repo(tmp_path / "repo")
@@ -305,7 +304,7 @@ def test_the_git_jail_has_no_network_under_full(tmp_path: pathlib.Path) -> None:
     assert peers == [], "the git jail reached the host's network"
 
 
-@pytest.mark.parametrize("level", _LEVELS)
+@pytest.mark.parametrize("level", jail_cases.CONFINED)
 @pytest.mark.parametrize("rewritten", ["inside the workspace", "to another worktree"])
 def test_a_rewritten_worktree_pointer_is_never_followed(
     tmp_path: pathlib.Path, level: kinds.IsolationLevel, rewritten: str
@@ -416,7 +415,7 @@ def test_the_lookup_takes_the_first_recorded_folder_at_or_above_a_path(
     assert paths.recorded_checkout(nested / "x") == nested
 
 
-@pytest.mark.parametrize("isolation", _LEVELS)
+@pytest.mark.parametrize("isolation", jail_cases.CONFINED)
 def test_one_git_jail_opens_per_checkout_and_config_and_closes_at_the_end(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, isolation: str
 ) -> None:
@@ -444,6 +443,7 @@ def test_one_git_jail_opens_per_checkout_and_config_and_closes_at_the_end(
         first.spawn(["true"], env={}, cwd=checkout)
 
 
+@jail_cases.needs_partial
 def test_a_recorded_linked_worktree_gets_no_jail_from_its_pointer(tmp_path: pathlib.Path) -> None:
     """A worktree's `.git` pointer is model-writable: the jail never takes its git dir from it.
 

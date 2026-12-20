@@ -20,9 +20,7 @@ from agent6.config import model as config_model
 from agent6.sandbox import jail, jail_session
 from agent6.tools import dispatch
 from agent6.tools import policy as tools_policy
-
-# The `partial` cases need no namespaces: Landlock and seccomp bind without them.
-_FULL = pytest.param("full", marks=pytest.mark.needs_namespaces)
+from tests import jail_cases
 
 
 @pytest.fixture
@@ -155,7 +153,7 @@ def test_a_write_grant_holding_a_read_only_mount_names_the_grant_and_the_mount(
         assert f"write grant {grant}: remount of submount {nested.name}: EPERM" in error
 
 
-@pytest.mark.parametrize("isolation", [_FULL, "partial"])
+@pytest.mark.parametrize("isolation", jail_cases.CONFINED)
 def test_a_grant_repointed_between_two_launches_keeps_the_tree_the_run_started_with(
     scratch: pathlib.Path,
     isolation: kinds.IsolationLevel,
@@ -204,7 +202,7 @@ def test_a_grant_repointed_between_two_launches_keeps_the_tree_the_run_started_w
         assert after["returncode"] != 0, after
 
 
-@pytest.mark.parametrize("isolation", [_FULL, "partial"])
+@pytest.mark.parametrize("isolation", jail_cases.CONFINED)
 def test_a_symlinked_grant_is_readable_at_its_spelled_name(
     scratch: pathlib.Path, isolation: kinds.IsolationLevel
 ) -> None:

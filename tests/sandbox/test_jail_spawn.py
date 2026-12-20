@@ -15,6 +15,7 @@ import select
 import signal
 import socket
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import Generator
@@ -23,6 +24,10 @@ import pytest
 
 from agent6 import kinds
 from agent6.sandbox import jail, jail_spawn
+
+pytestmark = pytest.mark.skipif(
+    sys.platform != "linux", reason="requires the Linux spawn channel and pidfds"
+)
 
 # No test here asserts a boundary (paths, network, /proc), so `none` runs every one.
 _LEVELS = [pytest.param("full", marks=pytest.mark.needs_namespaces), "partial", "none"]

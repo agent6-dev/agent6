@@ -13,9 +13,12 @@ import pytest
 
 from agent6 import kinds
 from agent6.sandbox import jail, jail_jobs
+from tests import jail_cases
+
+_CAPS = [pytest.param(64, marks=jail_cases.needs_memory_cap), 0]
 
 
-@pytest.mark.parametrize("cap_mib", [64, 0])
+@pytest.mark.parametrize("cap_mib", _CAPS)
 def test_the_one_shot_none_path_applies_the_memory_cap(
     tmp_path: pathlib.Path, cap_mib: int
 ) -> None:
@@ -40,7 +43,7 @@ def test_the_one_shot_none_path_applies_the_memory_cap(
         assert result.returncode == 0
 
 
-@pytest.mark.parametrize("cap_mib", [64, 0])
+@pytest.mark.parametrize("cap_mib", _CAPS)
 def test_the_detached_none_path_applies_the_memory_cap(
     tmp_path: pathlib.Path, cap_mib: int
 ) -> None:
@@ -69,7 +72,7 @@ def test_the_detached_none_path_applies_the_memory_cap(
     assert job.close() == ""
 
 
-@pytest.mark.parametrize("cap_mib", [64, 0])
+@pytest.mark.parametrize("cap_mib", _CAPS)
 def test_a_child_spawned_at_the_none_level_gets_the_memory_cap(
     tmp_path: pathlib.Path, cap_mib: int
 ) -> None:

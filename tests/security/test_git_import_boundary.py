@@ -29,10 +29,7 @@ from agent6.config import model as config_model
 from agent6.harness.parallel import repo as child_repo
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
-
-_jailed = pytest.mark.needs_namespaces
-# `partial` needs no namespaces: Landlock and seccomp bind without them.
-_LEVELS = [pytest.param("full", marks=_jailed), "partial"]
+from tests import jail_cases
 
 _SESSION = "kid1"
 _BRANCH = "agent6/kid1"
@@ -133,7 +130,7 @@ def _rig(rigging: str, child: pathlib.Path, other: pathlib.Path) -> None:
         (git_dir / "commondir").write_text(f"{other_git}\n", encoding="utf-8")
 
 
-@pytest.mark.parametrize("isolation", _LEVELS)
+@pytest.mark.parametrize("isolation", jail_cases.CONFINED)
 @pytest.mark.parametrize("control", ["agent6", "model"])
 @pytest.mark.parametrize("rigging", ["alternates", "symlinked-ref", "gitdir", "commondir"])
 def test_a_rigged_clone_imports_nothing_of_another_repository(
@@ -211,7 +208,7 @@ def test_an_import_refuses_a_weaker_level_than_the_child_ran_under(
     assert not git_read.branch_exists(origin, _BRANCH)
 
 
-@pytest.mark.parametrize("isolation", _LEVELS)
+@pytest.mark.parametrize("isolation", jail_cases.CONFINED)
 @pytest.mark.parametrize("control", ["agent6", "model"])
 def test_a_clean_clone_still_imports_under_its_jail(
     tmp_path: pathlib.Path, control: str, isolation: str
@@ -235,7 +232,7 @@ def test_a_clean_clone_still_imports_under_its_jail(
     assert _git(origin, "show", f"{tip}:child.txt") == "child work"
 
 
-@_jailed
+@pytest.mark.needs_namespaces
 def test_a_sender_that_never_answers_ends_with_its_fetch(tmp_path: pathlib.Path) -> None:
     """A stuck `git upload-pack` outlived its fetch and held the pipes the fetch's caller reads.
 
@@ -286,6 +283,7 @@ def _running(pid: int) -> bool:
     return stat.rsplit(")", 1)[1].split()[0] != "Z"
 
 
+@jail_cases.needs_procfs
 def test_a_sender_whose_fetch_died_while_it_started_does_not_serve(
     tmp_path: pathlib.Path,
 ) -> None:

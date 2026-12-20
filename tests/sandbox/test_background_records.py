@@ -16,9 +16,10 @@ from agent6.sandbox import jail_session
 from agent6.sessions import layout
 from agent6.sessions import shells as session_shells
 from agent6.tools import background, command_tools, dispatch
+from tests import jail_cases
 
 
-@pytest.mark.parametrize("isolation", ["none", "partial", "full"])
+@pytest.mark.parametrize("isolation", jail_cases.LOCAL)
 def test_loss_after_confirmed_stop_preserves_exit_and_records_missing_output(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, isolation: kinds.IsolationLevel
 ) -> None:
@@ -81,6 +82,7 @@ def test_loss_after_confirmed_stop_preserves_exit_and_records_missing_output(
 
 
 @pytest.mark.parametrize("isolation", ["none", "partial"])
+@jail_cases.needs_procfs
 def test_job_supervisor_loss_marks_capture_incomplete_after_observed_exit(
     tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
 ) -> None:
@@ -124,7 +126,7 @@ def test_job_supervisor_loss_marks_capture_incomplete_after_observed_exit(
         session.close()
 
 
-@pytest.mark.parametrize("isolation", ["partial", "full"])
+@pytest.mark.parametrize("isolation", [jail_cases.PARTIAL, jail_cases.FULL])
 def test_dispatcher_adoption_does_not_grant_host_records(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, isolation: kinds.IsolationLevel
 ) -> None:

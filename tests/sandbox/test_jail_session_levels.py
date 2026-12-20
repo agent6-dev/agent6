@@ -2,7 +2,7 @@
 # Copyright 2026 Eric Lesiuta
 """One serving launcher at every isolation level, `none` included.
 
-Every level uses private job subreapers; cleanup does not depend on PID namespaces.
+On Linux every level uses private job subreapers; cleanup does not depend on PID namespaces.
 """
 
 from __future__ import annotations
@@ -20,9 +20,10 @@ import pytest
 
 from agent6 import kinds
 from agent6.sandbox import jail, jail_jobs, jail_session, jail_spawn
+from tests import jail_cases
 
 # `partial` and `none` need no namespaces; the `full` case is marked per-test.
-_NO_NAMESPACE_LEVELS: tuple[kinds.IsolationLevel, ...] = ("partial", "none")
+_NO_NAMESPACE_LEVELS = (jail_cases.PARTIAL, "none")
 
 
 def _session(cwd: pathlib.Path, isolation: kinds.IsolationLevel) -> jail_session.JailSession:
@@ -109,6 +110,7 @@ def test_backgrounding_works_without_a_pid_namespace(
 
 
 @pytest.mark.parametrize("isolation", _NO_NAMESPACE_LEVELS)
+@jail_cases.needs_procfs
 def test_a_backgrounded_command_dies_with_the_session(
     tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
 ) -> None:
@@ -131,6 +133,7 @@ def test_a_backgrounded_command_dies_with_the_session(
 
 
 @pytest.mark.parametrize("isolation", _NO_NAMESPACE_LEVELS)
+@jail_cases.needs_subreaper
 def test_a_setsid_escapee_does_not_outlive_its_command(
     tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
 ) -> None:
@@ -153,6 +156,7 @@ def test_a_setsid_escapee_does_not_outlive_its_command(
 
 
 @pytest.mark.parametrize("isolation", _NO_NAMESPACE_LEVELS)
+@jail_cases.needs_subreaper
 def test_a_backgrounded_setsid_daemon_dies_with_the_session(
     tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
 ) -> None:
@@ -179,6 +183,7 @@ def test_a_backgrounded_setsid_daemon_dies_with_the_session(
 
 
 @pytest.mark.parametrize("isolation", _NO_NAMESPACE_LEVELS)
+@jail_cases.needs_subreaper
 def test_a_backgrounded_setsid_daemon_dies_at_its_stop(
     tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
 ) -> None:
@@ -368,6 +373,7 @@ def test_a_repeat_stop_after_the_launcher_died_keeps_the_recorded_exit(
 
 @pytest.mark.parametrize("isolation", _NO_NAMESPACE_LEVELS)
 @pytest.mark.parametrize("older_first", [False, True])
+@jail_cases.needs_subreaper
 def test_a_stop_spares_a_sibling_background_commands_daemon(
     tmp_path: pathlib.Path, isolation: kinds.IsolationLevel, older_first: bool
 ) -> None:
@@ -419,6 +425,7 @@ def test_the_unconfined_level_says_so_on_startup(tmp_path: pathlib.Path) -> None
         session.close()
 
 
+@jail_cases.needs_partial
 def test_a_confined_level_stays_silent_on_startup(tmp_path: pathlib.Path) -> None:
     """The unconfined warning must not fire for a level that does confine."""
     session = _session(tmp_path, "partial")
@@ -434,7 +441,7 @@ def test_a_confined_level_stays_silent_on_startup(tmp_path: pathlib.Path) -> Non
 def _serve_raw(cwd: pathlib.Path) -> subprocess.Popen[bytes]:
     """A serving launcher driven directly, with the check-in request written by hand."""
     proc = subprocess.Popen(
-        [str(jail.require_jail_binary())],
+        [str(jail_cases.local_supervisor())],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -572,9 +579,8 @@ def test_a_non_positive_timeout_never_kills(tmp_path: pathlib.Path) -> None:
         proc.wait(timeout=10)
 
 
-@pytest.mark.parametrize(
-    "isolation", [pytest.param("full", marks=pytest.mark.needs_namespaces), *_NO_NAMESPACE_LEVELS]
-)
+@pytest.mark.parametrize("isolation", [jail_cases.FULL, *_NO_NAMESPACE_LEVELS])
+@jail_cases.needs_memory_cap
 def test_the_memory_limit_reads_back_on_every_path(
     tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
 ) -> None:
@@ -613,7 +619,7 @@ def test_a_policy_without_the_memory_limit_is_refused(tmp_path: pathlib.Path, mo
     )
     del spec["memory_limit_mib"]
     result = subprocess.run(
-        [str(jail.require_jail_binary())],
+        [str(jail_cases.local_supervisor())],
         input=(json.dumps({**spec, "mode": mode}) + "\n").encode(),
         capture_output=True,
         timeout=30,

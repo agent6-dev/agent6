@@ -13,9 +13,10 @@ from agent6 import kinds
 from agent6.sandbox import jail, jail_jobs, jail_session
 from agent6.sessions import shells as session_shells
 from agent6.tools import background
+from tests import jail_cases
 
 
-@pytest.fixture(params=["none", "partial", "full"])
+@pytest.fixture(params=jail_cases.LOCAL)
 def session(
     tmp_path: pathlib.Path, request: pytest.FixtureRequest
 ) -> Iterator[jail_session.JailSession]:
@@ -184,7 +185,7 @@ def test_host_log_replacement_never_redirects_session_copies(
         shells.stop_all()
 
 
-@pytest.mark.parametrize("isolation", ["none", "partial", "full"])
+@pytest.mark.parametrize("isolation", jail_cases.LOCAL)
 def test_teardown_copies_output_before_private_session_cleanup(
     tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
 ) -> None:

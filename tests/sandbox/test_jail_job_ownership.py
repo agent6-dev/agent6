@@ -20,6 +20,7 @@ from agent6 import kinds
 from agent6.sandbox import jail, jail_session
 from agent6.sessions import shells as session_shells
 from agent6.tools import background
+from tests import jail_cases
 
 
 class Peer:
@@ -29,7 +30,7 @@ class Peer:
         self, cwd: pathlib.Path, isolation: str = "none", *, prefix: tuple[str, ...] = ()
     ) -> None:
         self.proc = subprocess.Popen(
-            [*prefix, str(jail.require_jail_binary())],
+            [*prefix, str(jail_cases.local_supervisor())],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -98,7 +99,7 @@ def alive(pid: int) -> bool:
         return False
 
 
-@pytest.fixture(params=["none", "partial"])
+@pytest.fixture(params=["none", jail_cases.PARTIAL])
 def peer(tmp_path: pathlib.Path, request: pytest.FixtureRequest) -> Iterator[Peer]:
     owner = Peer(tmp_path, request.param)
     try:
@@ -128,6 +129,7 @@ def daemon(marker: pathlib.Path, *, hold: bool, double_fork: bool) -> list[str]:
 
 
 @pytest.mark.parametrize("double_fork", [False, True])
+@jail_cases.needs_subreaper
 def test_foreground_completion_reaps_detached_descendants(
     peer: Peer, tmp_path: pathlib.Path, double_fork: bool
 ) -> None:
@@ -143,6 +145,7 @@ def test_foreground_completion_reaps_detached_descendants(
 
 
 @pytest.mark.parametrize("double_fork", [False, True])
+@jail_cases.needs_subreaper
 def test_background_stop_reaps_detached_descendants(
     peer: Peer, tmp_path: pathlib.Path, double_fork: bool
 ) -> None:
@@ -157,6 +160,7 @@ def test_background_stop_reaps_detached_descendants(
 
 
 @pytest.mark.parametrize("foreground", [False, True])
+@jail_cases.needs_subreaper
 def test_cleanup_does_not_kill_a_sibling_that_joined_the_group(
     peer: Peer, tmp_path: pathlib.Path, foreground: bool
 ) -> None:
@@ -192,6 +196,7 @@ def test_repeated_stop_retains_the_stop_outcome(peer: Peer) -> None:
     assert peer.ask("stop", **job_field(job)) == first
 
 
+@jail_cases.needs_procfs
 def test_losing_the_worker_channel_never_supplies_a_command_exit(peer: Peer) -> None:
     """The worker's death is not the command's exit status."""
     job = peer.ask("background", memory_limit_mib=0, argv=["/bin/sleep", "60"])
@@ -209,6 +214,7 @@ def test_losing_the_worker_channel_never_supplies_a_command_exit(peer: Peer) -> 
         assert "unknown" in answer["error"]
 
 
+@jail_cases.needs_procfs
 def test_failed_job_ownership_starts_no_command(tmp_path: pathlib.Path) -> None:
     """Allow the supervisor's children file, but deny the worker's before it can spawn."""
     tool = shutil.which("setpriv")
@@ -269,6 +275,7 @@ def test_handles_are_instance_scoped_and_reject_foreign_or_stale_values(
         other.close()
 
 
+@jail_cases.needs_subreaper
 def test_two_launchers_do_not_reap_each_others_late_orphans(
     peer: Peer, tmp_path: pathlib.Path
 ) -> None:
@@ -293,6 +300,7 @@ def test_two_launchers_do_not_reap_each_others_late_orphans(
         other.close()
 
 
+@jail_cases.needs_subreaper
 def test_a_late_double_fork_stays_with_its_job(peer: Peer, tmp_path: pathlib.Path) -> None:
     gate = tmp_path / "go"
     marker = tmp_path / "late.pid"
@@ -308,6 +316,7 @@ def test_a_late_double_fork_stays_with_its_job(peer: Peer, tmp_path: pathlib.Pat
     assert not pathlib.Path(f"/proc/{pid}").exists()
 
 
+@jail_cases.needs_subreaper
 def test_job_reaper_cleans_up_after_session_supervisor_loss(
     peer: Peer, tmp_path: pathlib.Path
 ) -> None:
@@ -322,6 +331,7 @@ def test_job_reaper_cleans_up_after_session_supervisor_loss(
     assert not pathlib.Path(f"/proc/{pid}").exists(), "private job channel loss left a descendant"
 
 
+@jail_cases.needs_subreaper
 def test_eof_cleans_owned_descendants_without_being_pid_one(tmp_path: pathlib.Path) -> None:
     owner = Peer(tmp_path)
     marker = tmp_path / "eof.pid"
@@ -378,6 +388,7 @@ def test_close_reports_unconfirmed_cleanup_after_supervisor_loss(tmp_path: pathl
 
 
 @pytest.mark.parametrize("isolation", ["none", "partial"])
+@jail_cases.needs_subreaper
 def test_closing_a_hung_transport_leaves_job_reapers_alive(
     tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
 ) -> None:

@@ -13,9 +13,10 @@ from agent6.app.session import runtime as session_runtime
 from agent6.config import model as config_model
 from agent6.sessions import event_log, layout
 from agent6.tools import background, dispatch
+from tests import jail_cases
 
 
-@pytest.mark.parametrize("isolation", ["none", "partial", "full"])
+@pytest.mark.parametrize("isolation", jail_cases.LOCAL)
 @pytest.mark.parametrize("failure", ["copy", "outcome"])
 def test_registration_rollback_retains_private_job_until_persistence_succeeds(
     tmp_path: pathlib.Path,
@@ -105,7 +106,7 @@ def test_registration_rollback_retains_private_job_until_persistence_succeeds(
 
 
 @pytest.mark.parametrize("detached", [False, True], ids=["handed_back", "detached"])
-@pytest.mark.parametrize("isolation", ["none", "partial", "full"])
+@pytest.mark.parametrize("isolation", jail_cases.LOCAL)
 def test_dispatcher_close_retains_capture_until_copy_succeeds(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,

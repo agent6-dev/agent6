@@ -17,6 +17,7 @@ from agent6 import kinds
 from agent6.config import model as config_model
 from agent6.sandbox import detect, jail
 from agent6.tools import policy
+from tests import jail_cases
 
 _CONNECT = (
     "import socket, sys\n"
@@ -65,6 +66,7 @@ def _needs_scope() -> None:
         pytest.skip("Landlock ABI 6 scopes abstract sockets; this kernel is older")
 
 
+@jail_cases.needs_partial
 def test_partial_cannot_connect_to_a_host_abstract_socket(
     tmp_path: pathlib.Path, listener: str
 ) -> None:

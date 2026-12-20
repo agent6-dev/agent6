@@ -17,8 +17,7 @@ import pytest
 
 from agent6 import kinds
 from agent6.sandbox import jail
-
-_LEVELS = [pytest.param("full", marks=pytest.mark.needs_namespaces), "partial"]
+from tests import jail_cases
 
 
 def _policy(cwd: pathlib.Path, isolation: kinds.IsolationLevel, script: str) -> kinds.JailPolicy:
@@ -45,7 +44,7 @@ def _read_until(fd: int, pattern: bytes, timeout_s: float = 20.0) -> bytes:
     pytest.fail(f"never saw {pattern!r} in {seen!r}")
 
 
-@pytest.mark.parametrize("isolation", _LEVELS)
+@pytest.mark.parametrize("isolation", jail_cases.CONFINED)
 def test_the_command_runs_in_the_foreground_of_its_controlling_terminal(
     tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
 ) -> None:
@@ -78,7 +77,7 @@ def test_the_command_runs_in_the_foreground_of_its_controlling_terminal(
     assert not left
 
 
-@pytest.mark.parametrize("isolation", _LEVELS)
+@pytest.mark.parametrize("isolation", jail_cases.CONFINED)
 def test_a_command_that_lost_the_foreground_reads_its_terminal_again(
     tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
 ) -> None:
@@ -114,7 +113,7 @@ def test_a_command_that_lost_the_foreground_reads_its_terminal_again(
     assert not left
 
 
-@pytest.mark.parametrize("isolation", _LEVELS)
+@pytest.mark.parametrize("isolation", jail_cases.CONFINED)
 def test_a_command_a_signal_ended_exits_128_plus_the_signal(
     tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
 ) -> None:

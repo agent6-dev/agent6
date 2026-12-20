@@ -14,6 +14,7 @@ import pytest
 from agent6 import kinds
 from agent6.sandbox import detect, jail, jail_session
 from agent6.tools import verify_infer
+from tests import jail_cases
 
 
 def test_executable_lookup_reads_the_prepared_environment(tmp_path: pathlib.Path) -> None:
@@ -38,9 +39,7 @@ def test_executable_lookup_reads_the_prepared_environment(tmp_path: pathlib.Path
         session.close()
 
 
-@pytest.mark.parametrize(
-    "isolation", [pytest.param("full", marks=pytest.mark.needs_namespaces), "partial"]
-)
+@pytest.mark.parametrize("isolation", jail_cases.CONFINED)
 def test_lookup_respects_target_filesystem_visibility(isolation: kinds.IsolationLevel) -> None:
     """Host-visible PATH entries do not bypass mounts or Landlock during target lookup."""
     if isolation == "partial" and detect.probed_environment().landlock_abi < 1:
@@ -78,9 +77,7 @@ def test_lookup_respects_target_filesystem_visibility(isolation: kinds.Isolation
             assert session.close() == ""
 
 
-@pytest.mark.parametrize(
-    "isolation", [pytest.param("full", marks=pytest.mark.needs_namespaces), "partial", "none"]
-)
+@pytest.mark.parametrize("isolation", [*jail_cases.CONFINED, "none"])
 @pytest.mark.parametrize("readable_alternative", [False, True])
 def test_execute_only_lookup_is_indeterminate_not_missing(
     tmp_path: pathlib.Path, isolation: kinds.IsolationLevel, readable_alternative: bool
@@ -133,9 +130,7 @@ def test_execute_only_lookup_is_indeterminate_not_missing(
         assert session.close() == ""
 
 
-@pytest.mark.parametrize(
-    "isolation", [pytest.param("full", marks=pytest.mark.needs_namespaces), "partial", "none"]
-)
+@pytest.mark.parametrize("isolation", [*jail_cases.CONFINED, "none"])
 @pytest.mark.parametrize(
     ("script_mode", "shell_available", "expected"),
     [
@@ -343,9 +338,7 @@ def test_timed_out_lookup_refuses_even_with_a_normal_exit_code(
         session.close()
 
 
-@pytest.mark.parametrize(
-    "isolation", [pytest.param("full", marks=pytest.mark.needs_namespaces), "partial", "none"]
-)
+@pytest.mark.parametrize("isolation", [*jail_cases.CONFINED, "none"])
 @pytest.mark.parametrize(
     "shell_mode", [None, 0o111, 0o755], ids=["missing", "execute-only", "readable"]
 )

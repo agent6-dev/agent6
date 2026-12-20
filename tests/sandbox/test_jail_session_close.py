@@ -9,6 +9,7 @@ import json
 import pathlib
 import select
 import subprocess
+import sys
 import time
 from typing import IO, Any
 
@@ -17,6 +18,7 @@ import pytest
 from agent6 import kinds
 from agent6.sandbox import jail, jail_jobs, jail_session
 from agent6.sessions import shells as session_shells
+from tests import jail_cases
 
 
 class _FakeProc:
@@ -70,9 +72,7 @@ def test_close_kills_a_launcher_that_ignored_eof() -> None:
     assert proc.killed
 
 
-@pytest.mark.parametrize(
-    "isolation", ["none", "partial", pytest.param("full", marks=pytest.mark.needs_namespaces)]
-)
+@pytest.mark.parametrize("isolation", jail_cases.LOCAL)
 def test_close_drains_a_response_interrupted_before_it_was_read(
     tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
 ) -> None:
@@ -91,7 +91,11 @@ def test_close_drains_a_response_interrupted_before_it_was_read(
     try:
         with pytest.raises(KeyboardInterrupt):
             session.run(
-                ("python3", "-c", "print('x' * (1024 * 1024))"),
+                (
+                    sys.executable if isolation == "none" else "python3",
+                    "-c",
+                    "print('x' * (1024 * 1024))",
+                ),
                 interrupted=interrupt_response,
             )
     finally:

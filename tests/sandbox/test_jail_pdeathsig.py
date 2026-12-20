@@ -21,7 +21,7 @@ import sys
 import textwrap
 import time
 
-from tests.jail_env import require_userns_jail
+import pytest
 
 
 def _pgrep(token: str) -> list[str]:
@@ -29,8 +29,9 @@ def _pgrep(token: str) -> list[str]:
     return [ln for ln in out.stdout.split() if ln.strip()]
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="requires Linux PR_SET_PDEATHSIG")
+@pytest.mark.needs_namespaces
 def test_sigkilled_agent_takes_its_jailed_command_down(tmp_path: pathlib.Path) -> None:
-    require_userns_jail()
     token = f"60.{os.getpid()}"  # a unique sleep duration doubling as the pgrep handle
     script = tmp_path / "agent.py"
     script.write_text(

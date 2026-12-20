@@ -31,9 +31,10 @@ from agent6 import kinds
 from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
-from agent6.sandbox import jail, jail_session
+from agent6.sandbox import jail_session
 from agent6.sessions import ipc, process
 from agent6.tools import dispatch
+from tests import jail_cases
 
 
 def _dispatcher(tmp_path: pathlib.Path, checkin: float) -> dispatch.ToolDispatcher:
@@ -175,6 +176,7 @@ def test_the_verify_gate_is_never_handed_back(tmp_path: pathlib.Path) -> None:
 
 
 @pytest.mark.parametrize("checkin", [0.5, 0.0])
+@jail_cases.needs_procfs
 def test_nothing_a_handed_back_command_started_outlives_the_run(
     tmp_path: pathlib.Path, checkin: float
 ) -> None:
@@ -423,16 +425,13 @@ def test_a_plan_command_is_handed_back_at_the_check_in(tmp_path: pathlib.Path) -
         d.close()
 
 
-_LEVELS = ["none", "partial", pytest.param("full", marks=pytest.mark.needs_namespaces)]
-
-
 @contextlib.contextmanager
 def _supervisor(
     cwd: pathlib.Path, isolation: kinds.IsolationLevel = "none"
 ) -> Generator[subprocess.Popen[bytes]]:
     """Drive the real launcher using only its standard streams."""
     proc = subprocess.Popen(
-        [str(jail.require_jail_binary())],
+        [str(jail_cases.local_supervisor())],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -501,7 +500,7 @@ def test_the_response_deadline_includes_the_final_newline() -> None:
             proc.wait(timeout=5)
 
 
-@pytest.mark.parametrize("isolation", _LEVELS)
+@pytest.mark.parametrize("isolation", jail_cases.LOCAL)
 @pytest.mark.parametrize("handback", [False, True])
 def test_command_channel_cancel_precedes_the_checkin(
     tmp_path: pathlib.Path, isolation: kinds.IsolationLevel, handback: bool
@@ -567,7 +566,7 @@ def test_completion_racing_cancel_cannot_cancel_the_next_request(
         assert after["stdout"] == "next\n"
 
 
-@pytest.mark.parametrize("isolation", _LEVELS)
+@pytest.mark.parametrize("isolation", jail_cases.LOCAL)
 def test_incomplete_cancellation_does_not_block_command_polling(
     tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
 ) -> None:
@@ -592,7 +591,7 @@ def test_incomplete_cancellation_does_not_block_command_polling(
         assert after["id"] == 2 and after["returncode"] == 0 and after["stdout"] == "next\n"
 
 
-@pytest.mark.parametrize("isolation", _LEVELS)
+@pytest.mark.parametrize("isolation", jail_cases.LOCAL)
 @pytest.mark.parametrize(
     ("frame", "close_input", "error"),
     [
@@ -601,6 +600,7 @@ def test_incomplete_cancellation_does_not_block_command_polling(
         pytest.param(b'{"kind":oops}\n', False, b"expected value", id="malformed"),
     ],
 )
+@jail_cases.needs_procfs
 def test_invalid_input_stops_a_foreground_command_without_waiting_for_its_deadline(
     tmp_path: pathlib.Path,
     isolation: kinds.IsolationLevel,

@@ -10,11 +10,10 @@ import pytest
 
 from agent6 import kinds
 from agent6.sandbox import jail
+from tests import jail_cases
 
-_LEVELS = [pytest.param("full", marks=pytest.mark.needs_namespaces), "partial"]
 
-
-@pytest.mark.parametrize("isolation", _LEVELS)
+@pytest.mark.parametrize("isolation", jail_cases.CONFINED)
 @pytest.mark.parametrize("whole", ["workspace", "write grant", "link"])
 def test_the_launcher_refuses_a_workspace_or_write_grant_of_root(
     tmp_path: pathlib.Path, isolation: kinds.IsolationLevel, whole: str

@@ -9,14 +9,21 @@ import time
 import pytest
 
 from agent6 import kinds
-from agent6.sandbox import jail, jail_session
+from agent6.sandbox import jail_session
 from agent6.sessions import shells as session_shells
 from agent6.tools import background
+from tests import jail_cases
 
 
 @pytest.mark.parametrize(
     ("isolation", "lose_worker"),
-    [("none", False), ("partial", False), ("full", False), ("none", True), ("partial", True)],
+    [
+        ("none", False),
+        pytest.param("partial", False, marks=jail_cases.needs_partial),
+        pytest.param("full", False, marks=pytest.mark.needs_namespaces),
+        pytest.param("none", True, marks=jail_cases.needs_procfs),
+        pytest.param("partial", True, marks=jail_cases.needs_procfs),
+    ],
 )
 @pytest.mark.parametrize("observe_exit", [False, True])
 def test_launcher_capture_failure_is_visible_before_stop(
@@ -27,7 +34,7 @@ def test_launcher_capture_failure_is_visible_before_stop(
     observe_exit: bool,
 ) -> None:
     """A full target capture keeps its partial bytes and reports loss before cleanup."""
-    binary = jail.require_jail_binary()
+    binary = jail_cases.local_supervisor()
     wrapper = tmp_path / "limited-launcher"
     wrapper.write_text(
         "#!/usr/bin/python3\nimport os, resource, signal, sys\n"

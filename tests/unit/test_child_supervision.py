@@ -165,6 +165,7 @@ time.sleep(60)
 """
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="requires Linux PR_SET_PDEATHSIG")
 def test_spawn_child_ties_the_child_to_its_parent(tmp_path: pathlib.Path) -> None:
     """Killing the parent ends its child: the child carries PDEATHSIG."""
     parent = subprocess.Popen(

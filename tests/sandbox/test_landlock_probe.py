@@ -5,12 +5,14 @@
 from __future__ import annotations
 
 import pathlib
+import sys
 
 import pytest
 
 from agent6.sandbox import landlock
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="requires the Linux Landlock syscall")
 def test_landlock_abi_reports_the_kernel_version() -> None:
     """On a Landlock kernel the probe reports the real ABI, at least 1.
 

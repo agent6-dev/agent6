@@ -3,18 +3,19 @@ from __future__ import annotations
 import os
 import pathlib
 import subprocess
+import sys
 import time
 
 import pytest
 
 from agent6 import kinds
 from agent6.sandbox import jail, jail_session
+from tests import jail_cases
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="requires the Linux launcher probe request")
 @pytest.mark.parametrize("constructor", ["open", "connect"])
-@pytest.mark.parametrize(
-    "isolation", ["none", "partial", pytest.param("full", marks=pytest.mark.needs_namespaces)]
-)
+@pytest.mark.parametrize("isolation", jail_cases.LOCAL)
 def test_local_capture_ignores_inherited_tmpdir(
     tmp_path: pathlib.Path,
     host_tmp_path: pathlib.Path,
