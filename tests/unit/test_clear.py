@@ -7,10 +7,11 @@ import pathlib
 from typing import Any
 from unittest import mock
 
+import httpx2
 import pytest
 
 from agent6 import budget, directive, kinds, paths
-from agent6.app import conversation_state
+from agent6.app import conversation_state, role_providers
 from agent6.config import model as config_model
 from agent6.context import memory
 from agent6.graph import curator, models
@@ -39,6 +40,7 @@ def _drive(
     keep: int = -1,
     chars: int = 80000,
     provider: Any = None,
+    log_lines: list[str] | None = None,
     head: str = "",
     graph: curator.GraphCurator | None = None,
 ) -> list[dict[str, Any]]:
@@ -89,6 +91,17 @@ def _drive(
     children.close.return_value = ((), ())
     helper = mock.Mock()
     config = config_model.Config().with_verify_command(verify)
+    if isinstance(provider, anthropic.AnthropicProvider):
+        config = config_model.Config.model_validate(
+            {
+                "providers": {"test": {"backend": "anthropic", "extra_body": provider.extra_body}},
+                "models": {"default": {"model": f"test/{provider.model}"}},
+            }
+        ).with_verify_command(verify)
+    if provider is not None:
+        provider = role_providers.InstrumentedProvider(
+            provider, "worker", "model", "test", None, ledger
+        )
     dispatcher = mock.MagicMock(
         config=config, last_verification=None, execution_id="new", verify_withheld=False
     )
@@ -142,6 +155,8 @@ def _drive(
         fallback_parent=head or None,
         curator=graph,
         config=config,
+        media_input=role_providers.input_capabilities(config, config.models.resolve("worker")),
+        logger=log_lines.append if log_lines is not None else test_harness._silent,
         provider=mock.Mock(call=worker),
         dispatcher=dispatcher,
         events=event_log.EventSink(log),
@@ -179,6 +194,54 @@ def _drive(
 
 def _events(directory: pathlib.Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in (directory / "logs.jsonl").read_text().splitlines()]
+
+
+@pytest.mark.parametrize("endpoint", [False, True])
+@pytest.mark.parametrize("strict", [False, True])
+def test_clear_with_signed_thinking(tmp_path: pathlib.Path, endpoint: bool, strict: bool) -> None:
+    binding = {"prefix_mismatch_behavior": "error"}
+    extra = {"thinking": {"type": "adaptive", "block_binding": binding}} if strict else {}
+    provider = anthropic.AnthropicProvider(
+        "test", "claude-sonnet-5-5", effort="high", extra_body=extra
+    )
+    bodies: list[dict[str, Any]] = []
+    lines: list[str] = []
+    thinking = {"type": "thinking", "thinking": "Unread reasoning", "signature": "bound"}
+    tool = {"type": "tool_use", "name": "read_file", "id": "toolu_new", "input": {"path": "new.py"}}
+
+    def post(url: str, *, content: bytes, **kwargs: Any) -> httpx2.Response:
+        bodies.append(json.loads(content))
+        first = len(bodies) == 1
+        return httpx2.Response(
+            200,
+            json={
+                "content": [thinking, tool] if first else [{"type": "text", "text": "Done"}],
+                "stop_reason": "tool_use" if first else "end_turn",
+                "usage": {"input_tokens": 1, "output_tokens": 1},
+            },
+        )
+
+    with mock.patch.object(transport, "http_post", post):
+        _drive(tmp_path, provider=provider, endpoint=endpoint, log_lines=lines)
+    before, after = bodies
+    messages = after["messages"]
+    assert "toolu_new" in str(messages) and "Unread evidence" in str(messages)
+    events = _events(tmp_path)
+    saved = (tmp_path / "loop_state.json").read_text()
+    if strict:
+        assert after["thinking"]["block_binding"] == binding
+        assert _NOTICE not in str(messages) and "Old evidence" in str(messages)
+        assert "bound" in str(messages) and "bound" in saved and "Old evidence" in saved
+        assert any(
+            e["type"] == "compact.refused" and "prefix_mismatch_behavior" in e["reason"]
+            for e in events
+        )
+        assert not any(e["type"] == "compact.cleared" for e in events)
+    else:
+        assert after["thinking"]["block_binding"]["prefix_mismatch_behavior"] == "drop_block"
+        assert "Old evidence" in str(before) and _NOTICE in str(messages)
+        assert "Unread reasoning" not in str(messages) and "Unread reasoning" not in saved
+        assert any("WARNING" in line and "thinking" in line for line in lines)
 
 
 @pytest.mark.parametrize("endpoint", [False, True])

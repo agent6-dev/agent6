@@ -27,6 +27,8 @@ If the endpoint returns no block, the journal records the reason and the helper 
 **Thinking.** On these models with thinking enabled, direct and Vertex requests ask the API to drop a thinking block whose prefix fails verification instead of refusing the request.
 This also applies when agent6 compacts by itself.
 An operator's own `extra_body.thinking.block_binding` is sent as written.
+`/clear` drops thinking signed for the discarded history and warns in the log.
+With `prefix_mismatch_behavior = "error"`, agent6 refuses the clear if the unread tool turn has signed thinking.
 `agent6 sessions receipt ID` reports the most thinking blocks the endpoint dropped and the most tool results it cleared on one request.
 The endpoint repeats both on every request, since each request carries the full history.
 

@@ -727,7 +727,15 @@ class Harness:
         if not isinstance(self.compactor, strategy.ClearContextStrategy):
             self.emit(journal.CompactRefused(reason="this strategy does not support /clear"))
             return False
-        if not self.compactor.clear_context(context):
+        entry = self.config.providers.get(self.media_input.route.provider)
+        strict = False
+        if entry is not None and entry.backend == "anthropic":
+            match entry.extra_body:
+                case {"thinking": {"block_binding": {"prefix_mismatch_behavior": "error"}}}:
+                    strict = True
+                case _:
+                    pass
+        if not self.compactor.clear_context(context, strict=strict):
             return False
         state.cold_start = None
         loop_steer.after_clear(self, context.conversation, state)

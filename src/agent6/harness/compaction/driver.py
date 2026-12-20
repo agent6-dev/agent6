@@ -91,7 +91,7 @@ class _Scheduled:
             ),
         )
 
-    def clear_context(self, context: strategy.Context) -> bool:
+    def clear_context(self, context: strategy.Context, *, strict: bool) -> bool:
         """Return whether a no-summary restart replaced any history."""
         if _take_focus(context) is not None:
             context.emit(journal.CompactRefused(reason="/clear superseded /compact"))
@@ -117,6 +117,34 @@ class _Scheduled:
         if not replay.replaced:
             context.emit(journal.CompactRefused(reason="/clear: no history to drop"))
             return False
+        # Only the unread tool turn survives. Its signature binds it to the discarded prefix.
+        for index, message in enumerate(replay.tail):
+            if not isinstance(message, history.AssistantMessage) or not any(
+                isinstance(block, dict)
+                and (
+                    block.get("type") == "redacted_thinking"
+                    or (block.get("type") == "thinking" and block.get("signature"))
+                )
+                for block in message.raw_content
+            ):
+                continue
+            if strict:
+                context.emit(
+                    journal.CompactRefused(
+                        reason=(
+                            "/clear cannot keep signed thinking with "
+                            'prefix_mismatch_behavior = "error". '
+                            'Set it to "drop_block" to clear.'
+                        )
+                    )
+                )
+                return False
+            reply, removed = message.without_thinking()
+            replay = dataclasses.replace(
+                replay, tail=(*replay.tail[:index], reply, *replay.tail[index + 1 :])
+            )
+            context.log("WARNING: /clear dropped thinking signed for the earlier history")
+            context.emit(journal.CompactThinkingDropped(messages=1, chars=removed))
         # The task survives even when the operator quote allowance is zero.
         task = "" if self.endpoint else context.task.text
         self._truncate(context, replay, task, opening)
