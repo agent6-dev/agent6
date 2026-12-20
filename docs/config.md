@@ -924,7 +924,7 @@ For Go's compiled-package cache, see [Go build cache](cli.md#go-build-cache).
 | `extra_read_paths` | `[]` | Paths outside the repository that jailed commands and the file tools may read and run, at their real locations, such as toolchains and shared data; grant only what the build needs |
 | `extra_write_paths` | `[]` | Paths outside the repository that jailed commands and the file tools may read and write, at their real locations, such as build caches and sibling checkouts; grant only what the task writes |
 | `extra_device_paths` | `[]` | Device nodes under `/dev` that jailed commands may read and write directly, such as `/dev/nvidiactl`, `/dev/nvidia0` and `/dev/nvidia-uvm` for GPU compute; each must exist as a character or block device, or the run refuses |
-| `hide_paths` | `[]` | Paths the run can never read or write, even inside a wider grant; an entry inside the repository also stays out of every tree agent6 commits or compares |
+| `hide_paths` | `[]` | Paths the file tools refuse at every `sandbox.isolation`; for commands, `full` masks them, `partial` and `container` refuse a start that would expose one, and `none` leaves them unrestricted; an entry inside the repository also stays out of every tree agent6 commits or compares |
 
 ## `[skills]`
 

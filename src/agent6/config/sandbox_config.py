@@ -279,8 +279,10 @@ class SandboxConfig(pydantic.BaseModel):
     hide_paths: validation.StrTuple = pydantic.Field(
         default=(),
         description=(
-            "Paths the run can never read or write, even inside a wider grant; an entry inside the "
-            "repository also stays out of every tree agent6 commits or compares"
+            "Paths the file tools refuse at every `sandbox.isolation`; for commands, `full` masks "
+            "them, `partial` and `container` refuse a start that would expose one, and `none` "
+            "leaves them unrestricted; an entry inside the repository also stays out of every "
+            "tree agent6 commits or compares"
         ),
     )
 
