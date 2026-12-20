@@ -14,7 +14,7 @@ import time
 from collections.abc import Callable
 from typing import Any, Literal
 
-from agent6 import kinds, media
+from agent6 import json_shape, kinds, media
 from agent6.harness import loop_conversation
 from agent6.providers import provider_calls, provider_types, request_headers
 from agent6.sessions import journal
@@ -137,9 +137,9 @@ def reasoning_starvation(resp: provider_types.ProviderResponse) -> int:
         return 0
     reasoning_chars = 0
     raw_content = (resp.raw or {}).get("content") or []
-    if isinstance(raw_content, list):
+    if json_shape.is_array(raw_content):
         for block in raw_content:
-            if isinstance(block, dict) and block.get("type") == "thinking":
+            if json_shape.is_object(block) and block.get("type") == "thinking":
                 reasoning_chars += len(str(block.get("thinking") or ""))
     return reasoning_chars
 
