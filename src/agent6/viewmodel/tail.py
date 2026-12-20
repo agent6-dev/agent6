@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""Tail a JSONL journal with the stdlib alone."""
+"""Tail a JSONL journal with no third-party dependencies."""
 
 from __future__ import annotations
 
@@ -10,6 +10,8 @@ import pathlib
 import time
 from collections.abc import Callable, Iterator
 from typing import Any
+
+from agent6 import json_shape
 
 
 def tail_events(
@@ -182,7 +184,7 @@ def journal_size(path: pathlib.Path) -> int:
         return 0
 
 
-def _parse_event_line(line: bytes) -> dict[str, Any] | None:
+def _parse_event_line(line: bytes) -> dict[str, object] | None:
     """Return one journal line decoded, None for a blank, malformed or non-object line."""
     if not line.strip():
         return None
@@ -190,7 +192,7 @@ def _parse_event_line(line: bytes) -> dict[str, Any] | None:
         evt = json.loads(line.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError):
         return None
-    return evt if isinstance(evt, dict) else None
+    return evt if json_shape.is_object(evt) else None
 
 
 class LogTail:
