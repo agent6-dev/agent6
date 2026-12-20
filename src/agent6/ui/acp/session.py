@@ -24,10 +24,11 @@ from agent6 import json_shape, kinds
 from agent6.app import preflight, stop
 from agent6.app.session import setup as session_setup
 from agent6.config import layer, validation
+from agent6.config import model as config_model
 from agent6.sessions import id, process
 from agent6.sessions import layout as sessions_layout
 from agent6.ui import operator_images
-from agent6.ui.acp import history, model, options, prompt, rpc, updates
+from agent6.ui.acp import auth, history, model, options, prompt, rpc, updates
 from agent6.vcs.git import policy as git_policy
 from agent6.viewmodel import listing, tail
 
@@ -138,11 +139,10 @@ class Sessions:
 
         Raises:
             RpcError: The cwd is relative or not a git repository, its config does not load,
-                or the params carry MCP servers or additional directories, which agent6
-                takes from the operator's config only.
+                its default is not ready, or the params carry MCP servers or additional
+                directories, which agent6 takes from the operator's config only.
         """
-        cwd = self._repository(params)
-        _refuse_editor_extras(params)
+        cwd = self._repository(params, opening=True)
         # The conversation's id is the run id its first prompt records under (the runner adopts
         # it unless a run took it meanwhile), so the id an editor keeps across a restart is one
         # `session/resume` and `session/list` know.
@@ -158,15 +158,16 @@ class Sessions:
 
     def preview(self, params: dict[str, Any]) -> dict[str, Any]:
         """Return setup without registering a session or changing the editor's last snapshot."""
+        _refuse_editor_extras(params)
+        cwd = self._repository(params)
         if params.get("sessionId") is None:
-            _refuse_editor_extras(params)
-            session = Session(acp_id="", cwd=self._repository(params))
+            session = Session(acp_id="", cwd=cwd)
         else:
-            session = dataclasses.replace(self._recorded(params))
+            session = dataclasses.replace(self._recorded(cwd, params))
         return self._setup(session)
 
     @contextlib.contextmanager
-    def git_under_config(self, cwd: pathlib.Path) -> Generator[None]:
+    def git_under_config(self, cwd: pathlib.Path) -> Generator[config_model.Config]:
         """Run this thread's git in the block under the `[git]` keys of the directory's config.
 
         A prompt's run sets the process policy; a request keeps its own directory's.
@@ -175,7 +176,7 @@ class Sessions:
             cwd: The directory whose config the block's git runs under.
 
         Yields:
-            Nothing.
+            The directory's effective config.
 
         Raises:
             RpcError: The directory's config does not load; the block does not run.
@@ -185,30 +186,34 @@ class Sessions:
         except validation.ConfigError as exc:
             raise rpc.RpcError(rpc.INTERNAL_ERROR, str(exc)) from exc
         with git_policy.use(session_setup.git_ops_policy(cfg)):
-            yield
+            yield cfg
 
-    def _repository(self, params: dict[str, Any]) -> pathlib.Path:
+    def _repository(self, params: dict[str, Any], *, opening: bool = False) -> pathlib.Path:
         """Return the request's `cwd`: an absolute path to a git repository.
 
         Args:
             params: The request's params.
+            opening: Check the editor's extras and the default before opening a session.
 
         Returns:
             The cwd.
 
         Raises:
-            RpcError: The cwd is relative, its config does not load, or the wall `agent6 run`
-                puts in front of a workspace refuses it.
+            RpcError: The cwd is relative, its config does not load, or a workspace or
+                session check refuses it.
         """
         raw_cwd = params.get("cwd")
         if not isinstance(raw_cwd, str) or not pathlib.Path(raw_cwd).is_absolute():
             raise rpc.RpcError(rpc.INVALID_PARAMS, "cwd must be an absolute path")
         cwd = pathlib.Path(raw_cwd)
         # This directory becomes the jail's.
-        with self.git_under_config(cwd):
+        with self.git_under_config(cwd) as cfg:
             refusal = preflight.git_repo_refusal(cwd)
         if refusal is not None:
             raise rpc.RpcError(rpc.INVALID_PARAMS, refusal)
+        if opening:
+            _refuse_editor_extras(params)
+            auth.for_config(cfg).require_ready()
         return cwd
 
     def _setup(self, session: Session) -> dict[str, Any]:
@@ -370,13 +375,14 @@ class Sessions:
             worker or a prompt in flight is refused.
 
         Raises:
-            RpcError: The cwd is not a repository or its config does not load, the id names
-                no recorded run of it, the record is a plan or an ask, the run's worker is
+            RpcError: The cwd is not a repository, its config does not load, its default is
+                not ready, the id names no run, the record is a plan or an ask, its worker is
                 alive, this connection has it open for another directory or with a prompt in
                 flight, or the cursor is not one agent6 replays from.
         """
         replay = _replays(params)
-        session = self._recorded(params)
+        cwd = self._repository(params, opening=True)
+        session = self._recorded(cwd, params)
         self._register(session, params, version)
         saved = session.layout(self.state_dir_for(session.cwd))
         if replay:
@@ -401,20 +407,19 @@ class Sessions:
         notify(session.acp_id, model.StateUpdate("idle"))
         return self._setup(session)
 
-    def _recorded(self, params: dict[str, Any]) -> Session:
+    def _recorded(self, cwd: pathlib.Path, params: dict[str, Any]) -> Session:
         """Return the conversation `session/resume` opens on a recorded run.
 
         Args:
-            params: The run's `sessionId` and the repository's absolute `cwd`.
+            cwd: The checked repository.
+            params: The request naming the run's `sessionId`.
 
         Returns:
             The conversation, new or already open on this connection.
 
         Raises:
-            RpcError: The resume checks refuse the run or the editor's extras.
+            RpcError: The resume checks refuse the run.
         """
-        cwd = self._repository(params)
-        _refuse_editor_extras(params)
         session_id = params.get("sessionId")
         if not isinstance(session_id, str) or not session_id:
             raise rpc.RpcError(rpc.INVALID_PARAMS, "sessionId must be a non-empty string")

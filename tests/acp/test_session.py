@@ -25,6 +25,7 @@ from agent6.sessions import ipc, process
 from agent6.ui.acp import prompt, rpc
 from agent6.ui.acp import server as acp_server
 from agent6.ui.acp import session as acp_session
+from tests.acp import test_runner
 
 
 def _ends(_session: acp_session.Session, _text: str) -> str:
@@ -57,9 +58,7 @@ def test_a_new_session_refuses_editor_supplied_mcp_servers(tmp_path: pathlib.Pat
 
     A nonempty list read for nothing showed servers connected that never existed.
     """
-    import subprocess
-
-    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    test_runner._repo(tmp_path)
     sessions = _sessions(_ends)
     (reply,) = _drive(
         _msg(1, "session/new", cwd=str(tmp_path), mcpServers=[{"name": "x", "command": "srv"}])

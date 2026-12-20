@@ -57,6 +57,10 @@ Each `auth/status` request rereads the launch directory's config and reports one
 - `unauthenticated`: the default model, its provider or a required credential is missing or unusable
 - `unknown`: agent6 cannot read the config or the required secrets file
 
+`session/new`, `session/load` and `session/resume` check the default in the request's `cwd`, which can differ from the launch directory.
+If that default is missing or lacks a usable credential, agent6 answers `-32000` before opening a session or replaying history.
+After configuring the default or signing in, retry the request on the same connection.
+
 ## What the editor sees
 
 ACP sends the editor updates from the same journal as `agent6 attach`: reasoning, each tool call and its outcome, automatic commits and how the run ended.

@@ -49,6 +49,7 @@ class _Editor:
     """An ACP connection whose frames are read back from its output."""
 
     def __init__(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
         self.config = tmp_path / "cfg.toml"
         self.config.write_text(_CONFIG, encoding="utf-8")
         # What each provider's cached listing offers, beside the roles' own models.

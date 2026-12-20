@@ -4,11 +4,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import os
 import pathlib
-import subprocess
 import threading
 import time
 from typing import Any
@@ -20,6 +20,7 @@ from agent6.sessions import process
 from agent6.ui.acp import server as acp_server
 from agent6.ui.acp import session as acp_session
 from tests import review_helpers
+from tests.acp import test_runner
 
 
 @pytest.fixture(autouse=True)
@@ -76,10 +77,7 @@ def _record(
 
 
 def _repo(tmp_path: pathlib.Path) -> pathlib.Path:
-    root = tmp_path / "repo"
-    root.mkdir()
-    subprocess.run(["git", "init", "-q", str(root)], check=True)
-    return root
+    return test_runner._repo(tmp_path / "repo")
 
 
 def test_the_handshake_advertises_the_session_lifecycle() -> None:
@@ -164,6 +162,41 @@ def test_list_names_the_repositorys_resumable_runs_newest_first(tmp_path: pathli
     )
     assert "absolute" in relative["error"]["message"]
     assert elsewhere["error"]["code"] == -32602 and "cursor" in paged["error"]["message"]
+
+
+@pytest.mark.parametrize(
+    ("version", "method"), [(1, "session/load"), (1, "session/resume"), (2, "session/resume")]
+)
+def test_reopen_checks_the_request_default_before_registration_or_replay(
+    tmp_path: pathlib.Path, version: int, method: str
+) -> None:
+    """An editor can preview but cannot open or replay a run without a default."""
+    cwd = test_runner._repo(tmp_path / "repo", configured=False)
+    saved = _record(cwd, "run-AAAAAA", "the task", mtime=time.time())
+    params: dict[str, Any] = {"cwd": str(cwd), "sessionId": saved.name}
+    with contextlib.closing(test_runner._Wire()) as wire:
+        wire.send(id=1, method="initialize", params={"protocolVersion": version})
+        wire.recv()
+        wire.send(id=2, method="session/options", params=params)
+        assert "result" in wire.recv()
+        if version == 2:
+            params["replayFrom"] = {"type": "start"}
+        wire.send(id=3, method=method, params=params)
+        refused = wire.recv()
+        assert refused["id"] == 3 and refused["error"]["code"] == -32000
+        assert wire.server.sessions is not None and not wire.server.sessions._by_id
+        paths.repo_config_path(cwd).write_text(test_runner._KEYLESS)
+        wire.send(id=4, method=method, params=params)
+        updates: list[str] = []
+        while (frame := wire.recv()).get("id") != 4:
+            updates.append(frame["params"]["update"]["sessionUpdate"])
+        assert "result" in frame
+        assert wire.server.sessions.get(params).session_id == saved.name
+        assert "session_info_update" in updates
+        if method == "session/load":
+            assert "user_message_chunk" in updates
+        if version == 2:
+            assert "replay_complete" in updates
 
 
 def test_resume_opens_a_recorded_run_under_its_own_id(tmp_path: pathlib.Path) -> None:

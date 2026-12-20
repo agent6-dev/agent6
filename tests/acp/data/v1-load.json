@@ -5,6 +5,9 @@
   "result": {
    "protocolVersion": 1,
    "agentCapabilities": {
+    "auth": {
+     "status": {}
+    },
     "loadSession": true,
     "promptCapabilities": {
      "embeddedContext": false,

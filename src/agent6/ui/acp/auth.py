@@ -9,6 +9,7 @@ import time
 from typing import Literal
 
 from agent6.config import layer, provider_config, secret_store, validation
+from agent6.config import model as config_model
 from agent6.providers import oauth
 from agent6.ui.acp import rpc
 
@@ -41,6 +42,11 @@ def status(cwd: pathlib.Path, config_paths: tuple[pathlib.Path, ...]) -> Status:
         cfg = layer.load_effective(cwd, config_paths).config
     except validation.ConfigError:
         return Status("unknown", "Cannot read the config. Run `agent6 check config`.")
+    return for_config(cfg)
+
+
+def for_config(cfg: config_model.Config) -> Status:
+    """Return the default model's readiness for the config the request loaded."""
     route = cfg.models.resolve("default")
     if route is None:
         return Status("unauthenticated", "No default model. Run `agent6 model default`.")

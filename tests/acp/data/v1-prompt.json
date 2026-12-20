@@ -5,6 +5,9 @@
   "result": {
    "protocolVersion": 1,
    "agentCapabilities": {
+    "auth": {
+     "status": {}
+    },
     "loadSession": true,
     "promptCapabilities": {
      "embeddedContext": false,
@@ -30,7 +33,72 @@
   "id": 2,
   "result": {
    "sessionId": "<session>",
-   "configOptions": []
+   "configOptions": [
+    {
+     "id": "model",
+     "name": "Model",
+     "description": "The worker's provider/model route, from the next prompt.",
+     "category": "model",
+     "type": "select",
+     "currentValue": "local/x",
+     "options": [
+      {
+       "value": "local/x",
+       "name": "local/x"
+      }
+     ]
+    },
+    {
+     "id": "effort",
+     "name": "Effort",
+     "description": "The worker's reasoning effort, from the next prompt.",
+     "category": "thought_level",
+     "type": "select",
+     "currentValue": "inherit",
+     "options": [
+      {
+       "value": "inherit",
+       "name": "inherit",
+       "description": "Take the config's effort"
+      },
+      {
+       "value": "auto",
+       "name": "auto",
+       "description": "Use the backend's level for the model"
+      },
+      {
+       "value": "off",
+       "name": "off",
+       "description": "Disable reasoning effort"
+      },
+      {
+       "value": "low",
+       "name": "low",
+       "description": "Use low reasoning effort"
+      },
+      {
+       "value": "medium",
+       "name": "medium",
+       "description": "Use medium reasoning effort"
+      },
+      {
+       "value": "high",
+       "name": "high",
+       "description": "Use high reasoning effort"
+      },
+      {
+       "value": "xhigh",
+       "name": "xhigh",
+       "description": "Use extra-high reasoning effort where supported"
+      },
+      {
+       "value": "max",
+       "name": "max",
+       "description": "Use maximum reasoning effort where supported"
+      }
+     ]
+    }
+   ]
   }
  },
  {

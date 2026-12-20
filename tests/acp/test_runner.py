@@ -34,6 +34,11 @@ from agent6.vcs.git import command as git_command
 from agent6.viewmodel import tail as viewmodel_tail
 from tests import launch_env
 
+_KEYLESS = (
+    '[providers.local]\nbackend = "openai"\nauth_style = "none"\n'
+    '[models.default]\nmodel = "local/x"\n'
+)
+
 
 class _Wire:
     """A live connection: messages in one pipe, replies out the other."""
@@ -101,9 +106,13 @@ def _ignore(
     return stop.StopOutcome(path.name, True, "requested", f"{path.name} stop requested")
 
 
-def _repo(path: pathlib.Path) -> pathlib.Path:
-    """A session's cwd has to pass the same git-repo wall `agent6 run` uses."""
+def _repo(path: pathlib.Path, *, configured: bool = True) -> pathlib.Path:
+    """Give session tests a git repository and, by default, a keyless model."""
     subprocess.run(["git", "init", "-q", "-b", "main", str(path)], check=True)
+    if configured:
+        cfg = paths.repo_config_path(path)
+        cfg.parent.mkdir(parents=True, exist_ok=True)
+        cfg.write_text(_KEYLESS)
     return path
 
 
@@ -2333,7 +2342,7 @@ def test_a_cancel_during_the_lifecycles_startup_stops_the_execution(
         return None
 
     monkeypatch.setattr(session_setup, "check_provider_keys", _no_keys)  # no key here
-    repo = _repo(tmp_path / "repo")
+    repo = _repo(tmp_path / "repo", configured=False)
     subprocess.run(
         ["git", "-C", str(repo), "commit", "-q", "--allow-empty", "-m", "seed"], check=True
     )
@@ -2375,6 +2384,40 @@ def test_a_cancel_during_the_lifecycles_startup_stops_the_execution(
     assert seen == [(True, False, False)]
 
 
+@pytest.mark.parametrize("version", [1, 2])
+def test_new_checks_the_request_default_before_registering_a_session(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, version: int
+) -> None:
+    """A ready launch directory cannot vouch for another repository's default."""
+    monkeypatch.chdir(tmp_path)
+    launch = paths.global_config_path()
+    launch.parent.mkdir(parents=True)
+    launch.write_text(_KEYLESS)
+    repo = _repo(tmp_path / "repo", configured=False)
+    cfg = paths.repo_config_path(repo)
+    cfg.parent.mkdir(parents=True, exist_ok=True)
+    cfg.write_text('[models.default]\nmodel = "work/y"\n')
+    overlay = pathlib.Path("editor.toml")
+    overlay.write_text('[providers.work]\nbackend = "anthropic"\napi_key_env = "WORK_KEY"\n')
+    monkeypatch.delenv("WORK_KEY", raising=False)
+    wire = _Wire(config_paths=(overlay,))
+    try:
+        wire.send(id=1, method="initialize", params={"protocolVersion": version})
+        wire.recv()
+        wire.send(id=2, method="auth/status", params={})
+        assert wire.recv()["result"] == {"state": "not_required"}
+        wire.send(id=3, method="session/new", params={"cwd": str(repo)})
+        error = wire.recv()["error"]
+        assert error["code"] == -32000 and "work" in error["message"]
+        assert wire.server.sessions is not None and not wire.server.sessions._by_id
+        assert not (cfg.parent / "sessions").exists()
+        monkeypatch.setenv("WORK_KEY", "available")
+        wire.send(id=4, method="session/new", params={"cwd": str(repo)})
+        assert wire.recv()["result"]["sessionId"]
+    finally:
+        wire.close()
+
+
 def test_a_missing_provider_key_refuses_the_prompt_before_any_state(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2385,7 +2428,7 @@ def test_a_missing_provider_key_refuses_the_prompt_before_any_state(
     """
     from agent6 import paths
 
-    repo = _repo(tmp_path / "repo")
+    repo = _repo(tmp_path / "repo", configured=False)
     config_dir = pathlib.Path(os.environ["XDG_CONFIG_HOME"]) / "agent6"
     config_dir.mkdir(parents=True)
     (config_dir / "config.toml").write_text(
