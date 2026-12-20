@@ -2,6 +2,148 @@
 use super::*;
 use paths::GrantPass;
 
+fn policy() -> Policy {
+    serde_json::from_str(r#"{"cwd":"/ws", "argv":["true"], "memory_limit_mib":0}"#).unwrap()
+}
+
+#[test]
+fn full_builds_the_root_in_the_namespace_child_before_rules_and_filters() {
+    use SetupStep::*;
+    for (name, net) in [("none", Network::Private), ("host", Network::Host)] {
+        let mut input = policy();
+        input.network = name.into();
+        let plan = decide(input);
+        assert_eq!(plan.mode, Mode::Once);
+        let mut expected = vec![Namespaces(net), ForkAndTie, Root, FullRules];
+        if name == "host" {
+            expected.push(Scopes(Scope::AbstractUnixSocket.into()));
+        }
+        expected.push(Seccomp);
+        assert_eq!(plan.setup_steps(None, None).unwrap(), expected);
+    }
+    let mut input = policy();
+    input.mode = "serve".into();
+    input.network = "session".into();
+    let plan = decide(input);
+    assert_eq!(plan.mode, Mode::Serve);
+    assert_eq!(
+        plan.setup_steps(Some(7), Some(5)).unwrap(),
+        [
+            Namespaces(Network::Session([
+                (7, CloneFlags::CLONE_NEWUSER),
+                (5, CloneFlags::CLONE_NEWNET),
+            ])),
+            ForkAndTie,
+            Root,
+            FullRules,
+            Seccomp,
+        ]
+    );
+}
+
+#[test]
+fn partial_scopes_the_host_without_joining_and_only_none_runs_unconfined() {
+    use SetupStep::*;
+    let mut input = policy();
+    input.isolation = "partial".into();
+    input.mode = "exec".into();
+    input.network = "session".into();
+    let plan = decide(input);
+    assert_eq!(plan.mode, Mode::Exec);
+    assert_eq!(
+        plan.setup_steps(Some(7), Some(5)).unwrap(),
+        [
+            PartialRules,
+            Scopes(Scope::AbstractUnixSocket | Scope::Signal),
+            Seccomp
+        ]
+    );
+    let mut input = plan.policy;
+    input.isolation = "none".into();
+    input.mode = "other".into();
+    let plan = decide(input);
+    assert_eq!(plan.mode, Mode::Once);
+    assert_eq!(plan.setup_steps(Some(7), Some(5)).unwrap(), [Unconfined]);
+}
+
+#[test]
+fn every_level_checks_the_network_and_pair_before_refusing_unknown_isolation() {
+    for level in ["full", "partial", "none", "other"] {
+        let mut input = policy();
+        input.isolation = level.into();
+        input.network = "invalid".into();
+        let plan = decide(input);
+        assert_eq!(
+            plan.setup_steps(None, None).unwrap_err(),
+            "unknown network: invalid"
+        );
+        let mut input = plan.policy;
+        input.network = "session".into();
+        let plan = decide(input);
+        assert_eq!(
+            plan.setup_steps(None, Some(5)).unwrap_err(),
+            "network = session needs --userns-fd and --netns-fd"
+        );
+        if level == "other" {
+            assert_eq!(
+                plan.setup_steps(Some(7), Some(5)).unwrap_err(),
+                "unknown sandbox isolation: other"
+            );
+        }
+    }
+}
+
+#[test]
+fn only_confined_roots_are_checked_and_only_a_resolved_write_source_can_refuse() {
+    for level in ["full", "partial", "none", "other"] {
+        let mut input = policy();
+        input.isolation = level.into();
+        input.extra_rw_paths = vec!["/".into(), "/grant".into(), "/later".into()];
+        input.grant_sources = vec![("/grant".into(), "/source".into())];
+        let mut plan = decide(input);
+        let mut checked = Vec::new();
+        let result = plan.prepare_paths("/resolved".into(), |source| {
+            checked.push(source.to_owned());
+            (source == Path::new("/source")).then(|| PathBuf::from("/"))
+        });
+        let workspace = plan.prepare_paths("/".into(), |_| panic!("unexpected source lookup"));
+        if matches!(level, "full" | "partial") {
+            assert_eq!(checked, [Path::new("/"), Path::new("/source")]);
+            assert!(result.unwrap_err().starts_with("write grant /grant "));
+            assert!(workspace.unwrap_err().starts_with("workspace / "));
+        } else {
+            assert!(checked.is_empty());
+            result.unwrap();
+            workspace.unwrap();
+        }
+    }
+}
+
+#[test]
+fn hidden_names_expand_after_the_last_write_lookup() {
+    let mut input = policy();
+    input.extra_rw_paths.push("/grant".into());
+    input.grant_sources.push(("/grant".into(), "/real".into()));
+    input.hide_paths.push("/secret".into());
+    let mut plan = decide(input);
+    let mut checked = Vec::new();
+    plan.prepare_paths("/resolved".into(), |path| {
+        checked.push(path.to_owned());
+        (path == Path::new("/secret")).then(|| PathBuf::from("/real/data"))
+    })
+    .unwrap();
+    assert_eq!(checked, [Path::new("/real"), Path::new("/secret")]);
+    assert_eq!(plan.policy.cwd, Path::new("/resolved"));
+    assert_eq!(
+        plan.policy.hide_paths,
+        [
+            Path::new("/secret"),
+            Path::new("/real/data"),
+            Path::new("/grant/data")
+        ]
+    );
+}
+
 #[test]
 fn only_session_needs_both_namespace_descriptors() {
     for (user, net) in [(None, None), (Some(7), None), (None, Some(5))] {

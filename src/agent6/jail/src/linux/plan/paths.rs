@@ -6,8 +6,45 @@ use std::path::{Path, PathBuf};
 
 use nix::mount::MsFlags;
 
-use super::{MountSpec, RO_FLOOR, RW_FLOOR, SYSTEM_BINDS};
+use super::{Isolation, MountSpec, Plan, RO_FLOOR, RW_FLOOR, SYSTEM_BINDS};
 use crate::Policy;
+
+impl Plan {
+    /// Check each confined write source before looking up any hidden name.
+    pub fn prepare_paths(
+        &mut self,
+        cwd: PathBuf,
+        mut resolve: impl FnMut(&Path) -> Option<PathBuf>,
+    ) -> Result<(), String> {
+        let policy = &mut self.policy;
+        policy.cwd = cwd;
+        if matches!(self.isolation, Isolation::Full | Isolation::Partial) {
+            // A recursive write grant on / under partial would cover the host.
+            let root = Path::new("/");
+            if policy.cwd == root {
+                return Err(
+                    "workspace / is the whole filesystem; a jail needs a folder below it".into(),
+                );
+            }
+            for grant in &policy.extra_rw_paths {
+                if resolve(grant_source(policy, grant)).as_deref() == Some(root) {
+                    return Err(format!(
+                        "write grant {} is the whole filesystem; grant the folders a command writes",
+                        grant.display()
+                    ));
+                }
+            }
+        }
+        // Mounts use real paths. Mask those as well as the given names.
+        let real_hidden = policy
+            .hide_paths
+            .iter()
+            .filter_map(|path| resolve(path))
+            .collect();
+        extend_hidden(policy, real_hidden);
+        Ok(())
+    }
+}
 
 pub fn grant_source<'a>(policy: &'a Policy, grant: &'a Path) -> &'a Path {
     policy
@@ -18,7 +55,7 @@ pub fn grant_source<'a>(policy: &'a Policy, grant: &'a Path) -> &'a Path {
 }
 
 /// Each batch excludes names in earlier batches, not duplicates within it.
-pub fn extend_hidden(policy: &mut Policy, mut resolved: Vec<PathBuf>) {
+fn extend_hidden(policy: &mut Policy, mut resolved: Vec<PathBuf>) {
     resolved.retain(|real| !policy.hide_paths.contains(real));
     policy.hide_paths.extend(resolved);
 

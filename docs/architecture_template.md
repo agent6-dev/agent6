@@ -228,6 +228,8 @@ Built-in tools: <!-- generated: tool-names -->.
 - `jail/src/main.rs` reads the policy and dispatches commands.
   The build selects the `system` module for the target OS.
 - `jail/src/linux/` prepares the Linux session.
+  In `linux/plan.rs`, `decide` turns the policy into one `Plan` without system calls.
+  The plan checks resolved paths before the network settings and orders the setup steps for `Session::new`.
   `linux/plan.rs` selects namespaces and Landlock scopes and formats the identity maps.
   For `full`, it orders mounts, protection, masks and rebinds and selects the flags for each bind remount.
   It orders the filesystem rules and decides where the `partial` workspace walk descends.

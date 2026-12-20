@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Linux namespaces, identity maps, mounts, Landlock and seccomp rules, without kernel calls.
+//! Linux dispatch and confinement decisions without kernel calls.
 
 use std::collections::HashSet;
 use std::os::fd::RawFd;
@@ -14,8 +14,90 @@ use crate::Policy;
 
 pub mod paths;
 
+#[derive(Debug, PartialEq)]
+pub enum Mode {
+    Once,
+    Exec,
+    Serve,
+}
+
+enum Isolation {
+    Full,
+    Partial,
+    Unconfined,
+    Unknown,
+}
+
+pub struct Plan {
+    pub policy: Policy,
+    pub mode: Mode,
+    isolation: Isolation,
+}
+
+/// An unknown level must survive path and network checks but can never run.
+pub fn decide(policy: Policy) -> Plan {
+    let mode = match policy.mode.as_str() {
+        "serve" => Mode::Serve,
+        "exec" => Mode::Exec,
+        _ => Mode::Once,
+    };
+    let isolation = match policy.isolation.as_str() {
+        "full" => Isolation::Full,
+        "partial" => Isolation::Partial,
+        "none" => Isolation::Unconfined,
+        _ => Isolation::Unknown,
+    };
+    Plan {
+        policy,
+        mode,
+        isolation,
+    }
+}
+
+#[derive(Debug, PartialEq)]
+pub enum SetupStep {
+    Namespaces(Network),
+    ForkAndTie,
+    Root,
+    FullRules,
+    PartialRules,
+    Scopes(BitFlags<Scope>),
+    Seccomp,
+    Unconfined,
+}
+
+impl Plan {
+    pub fn setup_steps(
+        &self,
+        user: Option<RawFd>,
+        net: Option<RawFd>,
+    ) -> Result<Vec<SetupStep>, String> {
+        use SetupStep::*;
+        // Validate the pair even when the launcher will not enter the namespaces.
+        let network = network(&self.policy.network, user, net)?;
+        match self.isolation {
+            Isolation::Full => {
+                let scopes = network.full_scopes();
+                let mut steps = vec![Namespaces(network), ForkAndTie, Root, FullRules];
+                if let Some(scopes) = scopes {
+                    steps.push(Scopes(scopes));
+                }
+                steps.push(Seccomp);
+                Ok(steps)
+            }
+            Isolation::Partial => Ok(vec![PartialRules, Scopes(partial_scopes()), Seccomp]),
+            Isolation::Unconfined => Ok(vec![Unconfined]),
+            Isolation::Unknown => Err(format!(
+                "unknown sandbox isolation: {}",
+                self.policy.isolation
+            )),
+        }
+    }
+}
+
 pub const HOLDER_FLAGS: CloneFlags = CloneFlags::CLONE_NEWUSER.union(CloneFlags::CLONE_NEWNET);
 
+#[derive(Debug, PartialEq)]
 pub enum Network {
     Host,
     Private,
@@ -23,7 +105,7 @@ pub enum Network {
     Session([(RawFd, CloneFlags); 2]),
 }
 
-pub fn network(name: &str, user: Option<RawFd>, net: Option<RawFd>) -> Result<Network, String> {
+fn network(name: &str, user: Option<RawFd>, net: Option<RawFd>) -> Result<Network, String> {
     match (name, user, net) {
         ("host", _, _) => Ok(Network::Host),
         ("none", _, _) => Ok(Network::Private),
@@ -51,7 +133,7 @@ impl Network {
     }
 
     // The PID namespace already keeps signals inside the jail.
-    pub fn full_scopes(&self) -> Option<BitFlags<Scope>> {
+    fn full_scopes(&self) -> Option<BitFlags<Scope>> {
         match self {
             Self::Host => Some(Scope::AbstractUnixSocket.into()),
             Self::Private | Self::Session(_) => None,
@@ -60,7 +142,7 @@ impl Network {
 }
 
 // Partial shares both the host's network and its PID namespace.
-pub fn partial_scopes() -> BitFlags<Scope> {
+fn partial_scopes() -> BitFlags<Scope> {
     Scope::AbstractUnixSocket | Scope::Signal
 }
 

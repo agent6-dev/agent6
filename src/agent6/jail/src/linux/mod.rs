@@ -3,6 +3,7 @@
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
+use std::os::fd::RawFd;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -11,8 +12,8 @@ use ::landlock::RulesetCreated;
 use nix::sys::wait::{waitpid, WaitStatus};
 use nix::unistd::{fork, ForkResult};
 
+use crate::die;
 use crate::owner::ExitWatch;
-use crate::{die, Policy};
 
 pub mod fdpass;
 mod filesystem;
@@ -63,11 +64,41 @@ enum Rules {
 pub struct Session(Rules);
 
 impl Session {
-    fn new(rules: Rules) -> Self {
+    pub fn new(plan: &plan::Plan, user: Option<RawFd>, net: Option<RawFd>) -> Self {
+        use plan::SetupStep::*;
+        let mut rules = None;
+        for step in plan.setup_steps(user, net).unwrap_or_else(|e| die(e)) {
+            match step {
+                Namespaces(network) => namespaces::setup_namespaces(network)
+                    .unwrap_or_else(|e| die(format!("namespace setup failed: {e}"))),
+                ForkAndTie => fork_namespace_child(),
+                Root => filesystem::setup_rootfs(&plan.policy)
+                    .unwrap_or_else(|e| die(format!("rootfs setup failed: {e}"))),
+                FullRules => {
+                    let set = landlock::landlock_full(&plan.policy)
+                        .unwrap_or_else(|e| die(format!("landlock failed: {e}")));
+                    rules = Some(Rules::Full(set));
+                }
+                PartialRules => {
+                    let set = landlock::landlock_partial(&plan.policy)
+                        .unwrap_or_else(|e| die(format!("landlock failed: {e}")));
+                    rules = Some(Rules::Partial(set));
+                }
+                Scopes(scopes) => landlock::scope_to_jail(scopes)
+                    .unwrap_or_else(|e| die(format!("landlock scope failed: {e}"))),
+                Seccomp => {
+                    seccomp::apply_seccomp().unwrap_or_else(|e| die(format!("seccomp failed: {e}")))
+                }
+                Unconfined => {
+                    crate::warn_unconfined();
+                    rules = Some(Rules::Unconfined);
+                }
+            }
+        }
         if let Err(e) = process::hide_from_children() {
             die(format!("PR_SET_DUMPABLE failed: {e}"));
         }
-        Self(rules)
+        Self(rules.expect("each plan selects the session rules"))
     }
 
     fn restrict(&self) -> io::Result<()> {
@@ -112,11 +143,7 @@ impl Session {
 /// A job borrows its worker's subreaper. A one-shot launcher owns a process group.
 pub struct Owner<'a>(Option<&'a mut Children>);
 
-pub fn full(policy: &Policy, network: plan::Network) -> Session {
-    let scopes = network.full_scopes();
-    if let Err(e) = namespaces::setup_namespaces(network) {
-        die(format!("namespace setup failed: {e}"));
-    }
+fn fork_namespace_child() {
     // Only children forked after unshare(CLONE_NEWPID) enter the new PID namespace.
     // Mounting a fresh /proc therefore has to happen in the child.
     let launcher_pid = std::process::id() as libc::pid_t;
@@ -150,50 +177,9 @@ pub fn full(policy: &Policy, network: plan::Network) -> Session {
             if Path::new("/proc/self").exists() && !Path::new(&launcher_proc).exists() {
                 die("launcher died before the death-signal tie landed");
             }
-            if let Err(e) = filesystem::setup_rootfs(policy) {
-                die(format!("rootfs setup failed: {e}"));
-            }
-            let ruleset = match landlock::landlock_full(policy) {
-                Ok(ruleset) => ruleset,
-                Err(e) => die(format!("landlock failed: {e}")),
-            };
-            if let Some(scopes) = scopes {
-                if let Err(e) = landlock::scope_to_jail(scopes) {
-                    die(format!("landlock scope failed: {e}"));
-                }
-            }
-            if let Err(e) = seccomp::apply_seccomp() {
-                die(format!("seccomp failed: {e}"));
-            }
-            Session::new(Rules::Full(ruleset))
         }
         Err(e) => die(format!("fork failed: {e}")),
     }
-}
-
-pub fn partial(policy: &Policy) -> Session {
-    // No namespaces, no pivot_root. Landlock confines the FS; seccomp +
-    // NO_NEW_PRIVS bound the syscall surface; we still operate on the real cwd
-    // and inherit the original /proc, /tmp, network namespace from the parent.
-    // This is the isolation level that runs under default-seccomp Docker where
-    // CLONE_NEWUSER is blocked.
-    let ruleset = match landlock::landlock_partial(policy) {
-        Ok(ruleset) => ruleset,
-        Err(e) => die(format!("landlock failed: {e}")),
-    };
-    if let Err(e) = landlock::scope_to_jail(plan::partial_scopes()) {
-        die(format!("landlock scope failed: {e}"));
-    }
-    if let Err(e) = seccomp::apply_seccomp() {
-        die(format!("seccomp failed: {e}"));
-    }
-    Session::new(Rules::Partial(ruleset))
-}
-
-/// Only the literal isolation level `none` reaches this path.
-pub fn unconfined() -> Session {
-    crate::warn_unconfined();
-    Session::new(Rules::Unconfined)
 }
 
 pub struct Children(File);

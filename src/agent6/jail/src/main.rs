@@ -217,7 +217,7 @@ fn main() {
     // `--spawn-fd N`: one end of a datagram socket pair, on which a serving launcher receives
     // the descriptors of each command to start. Close-on-exec at once: no command inherits it.
     let spawn = fd_arg(&args, "--spawn-fd").map(system::fdpass::spawn_socket);
-    let mut policy = match policy_fd {
+    let policy = match policy_fd {
         // from_raw_fd owns the fd and closes it at end of scope, so the child
         // never inherits the policy channel.
         Some(fd) => {
@@ -226,67 +226,33 @@ fn main() {
         }
         None => read_policy(io::stdin().lock()),
     };
-    if spawn.is_some() && policy.mode != "serve" {
+    let mut plan = plan::decide(policy);
+    if spawn.is_some() && plan.mode != plan::Mode::Serve {
         die("--spawn-fd needs mode = \"serve\"");
     }
     // The workspace is mounted, granted and entered at its real path: under a
     // symlinked name, a grant on its real parent shows the same tree without
     // the read-only protect binds.
     if args.iter().any(|a| a == "--installed") {
-        system::probe::open_directory(&policy.cwd)
+        system::probe::open_directory(&plan.policy.cwd)
             .unwrap_or_else(|e| die(format!("workspace mapping directory: {e}")));
     }
-    policy.cwd = policy.workspace();
-    if matches!(policy.isolation.as_str(), "full" | "partial") {
-        refuse_whole_filesystem(&policy);
-    }
-    // A hidden path is masked under its real name as well as the given one:
-    // every mount sits at a real path, where a name through a symlink is absent.
-    let real_hidden = policy
-        .hide_paths
-        .iter()
-        .filter_map(|hp| hp.canonicalize().ok())
-        .collect();
-    plan::paths::extend_hidden(&mut policy, real_hidden);
-
-    let network = plan::network(&policy.network, userns_fd, netns_fd).unwrap_or_else(|e| die(e));
-    let session = match policy.isolation.as_str() {
-        "full" => system::full(&policy, network),
-        "partial" => system::partial(&policy),
-        "none" => system::unconfined(),
-        other => die(format!("unknown sandbox isolation: {other}")),
-    };
-    dispatch(&policy, spawn, session)
-}
-
-/// Refuse a jail whose workspace or a write grant is `/`: under `partial` every
-/// folder of the host would be writable.
-#[cfg(target_os = "linux")]
-fn refuse_whole_filesystem(policy: &Policy) {
-    let root = Path::new("/");
-    if policy.cwd == root {
-        die("workspace / is the whole filesystem; a jail needs a folder below it");
-    }
-    for grant in &policy.extra_rw_paths {
-        let source = plan::paths::grant_source(policy, grant);
-        if source.canonicalize().is_ok_and(|real| real == root) {
-            die(format!(
-                "write grant {} is the whole filesystem; grant the folders a command writes",
-                grant.display()
-            ));
-        }
-    }
+    plan.prepare_paths(plan.policy.workspace(), |path| path.canonicalize().ok())
+        .unwrap_or_else(|e| die(e));
+    let session = system::Session::new(&plan, userns_fd, netns_fd);
+    dispatch(&plan, spawn, session)
 }
 
 #[cfg(target_os = "linux")]
-fn dispatch(policy: &Policy, spawn: Option<OwnedFd>, session: system::Session) -> ! {
-    if policy.mode == "serve" {
+fn dispatch(plan: &plan::Plan, spawn: Option<OwnedFd>, session: system::Session) -> ! {
+    let policy = &plan.policy;
+    if plan.mode == plan::Mode::Serve {
         session::serve(&policy.cwd, &session, spawn);
     }
     let mut owner = session.once();
     // A one-shot launcher never hands a command back (its spec sets no
     // check-in), so there is no pid to carry out of here.
-    let outcome = if policy.mode == "exec" {
+    let outcome = if plan.mode == plan::Mode::Exec {
         run_child_exec(&policy.child_spec(), &policy.cwd, &owner)
     } else {
         run_child(
