@@ -245,6 +245,8 @@ def format_log_line(event: dict[str, Any]) -> str:  # noqa: C901, PLR0912, PLR09
                 if pins
                 else "no pinned instructions"
             )
+        case "compact.cleared":
+            salient = transcript_text.compact_cleared_body(event)
         case "compact.cold_start":
             salient = str(event.get("message", ""))
         case "compact.dropped":

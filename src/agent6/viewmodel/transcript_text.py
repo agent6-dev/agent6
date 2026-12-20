@@ -363,6 +363,13 @@ def standing_set_body(event: dict[str, Any]) -> str:
     return f"standing goal: {str(event.get('title', '')).strip()}".rstrip(": ")
 
 
+def compact_cleared_body(event: dict[str, Any]) -> str:
+    """Return the message counts for a restart without a summary."""
+    dropped = grammar.plural(viewmodel_events.as_int(event.get("dropped_messages")), "message")
+    kept = viewmodel_events.as_int(event.get("kept_messages"))
+    return f"context cleared by the operator: {dropped} dropped, {kept} kept"
+
+
 def compact_done_body(event: dict[str, Any]) -> str:
     """Return the line for a tier-2 compaction: the summary's size and the messages kept."""
     chars = viewmodel_events.as_int(event.get("summary_chars"))
@@ -443,6 +450,7 @@ MARKER_BODIES: dict[str, Callable[[dict[str, Any]], str | None]] = {
     "standing.set": standing_set_body,
     "task.request_refused": request_refused_body,
     "compact.requested": compact_requested_body,
+    "compact.cleared": compact_cleared_body,
     "compact.cold_start": lambda e: str(e.get("message", "")),
     "compact.summarize.done": compact_done_body,
     "compact.summarize.failed": compact_failed_body,

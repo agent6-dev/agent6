@@ -8,7 +8,8 @@ import pathlib
 from typing import Any
 
 from agent6.sessions import event_log, journal
-from agent6.viewmodel import transcript, transcript_text
+from agent6.viewmodel import cache_usage, log_line, transcript, transcript_text
+from agent6.viewmodel.session import state as viewmodel_state
 from agent6.viewmodel.session import status as session_status
 
 
@@ -1126,6 +1127,31 @@ def test_restate_names_a_call_still_running() -> None:
         {"type": "tool.call", "name": "run_command", "args_preview": {"argv": ["sleep", "60"]}},
     ]
     assert "[running] run_command sleep 60" in transcript.restate(events)
+
+
+def test_clear_event_folds_to_one_marker() -> None:
+    row: dict[str, Any] = {
+        "type": "compact.cleared",
+        "reason": "operator",
+        "task_id": "",
+        "dropped_messages": 41,
+        "dropped_chars": 183220,
+        "kept_messages": 2,
+    }
+    (marker,) = transcript.fold_transcript([row])
+    assert marker.kind == "marker"
+    assert marker.body == "context cleared by the operator: 41 messages dropped, 2 kept"
+    assert marker.body in log_line.format_log_line(row)
+    state = viewmodel_state.apply_event(
+        viewmodel_state.initial_state(), {"type": "compact.restored", "elided": 4, "gists": 2}
+    )
+    assert (state.compact_elided, state.compact_gists_live) == (4, 2)
+    state = viewmodel_state.apply_event(state, row)
+    assert (state.compact_elided, state.compact_gists_live) == (0, 0)
+    usage = cache_usage.CacheUsageFold()
+    usage.observe(row)
+    usage.observe({"type": "model.call", "actor": "worker", "model_call_id": "next"})
+    assert usage.after == {"next"}
 
 
 def test_compaction_renders_as_markers_on_the_conversation() -> None:

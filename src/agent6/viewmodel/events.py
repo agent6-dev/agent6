@@ -557,6 +557,14 @@ def _parse_known(raw: dict[str, Any]) -> Event:  # noqa: C901, PLR0911, PLR0912 
             return journal.PinRestored(
                 pins=_strings(raw.get("pins", ()) or ()), count=as_int(raw.get("count"))
             )
+        case "compact.cleared":
+            return journal.CompactCleared(
+                reason="operator",
+                task_id=_text(raw, "task_id"),
+                dropped_messages=as_int(raw.get("dropped_messages")),
+                dropped_chars=as_int(raw.get("dropped_chars")),
+                kept_messages=as_int(raw.get("kept_messages")),
+            )
         case "compact.restored":
             return journal.CompactRestored(
                 elided=as_int(raw.get("elided")), gists=as_int(raw.get("gists"))

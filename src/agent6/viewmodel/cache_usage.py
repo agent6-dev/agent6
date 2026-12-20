@@ -147,7 +147,7 @@ class CacheUsageFold:
             (kind in ("compact.dropped", "compact.deduped") and _count(row, "count"))
             or (kind == "compact.thinking_dropped" and _count(row, "messages"))
             or (kind == "compact.gist.done" and _count(row, "demoted"))
-            or kind == "compact.summarize.done"
+            or kind in ("compact.cleared", "compact.summarize.done")
             or (kind == "compact.cold_start" and row.get("action") == "truncate")
         ):
             self.pending = True
