@@ -22,10 +22,14 @@ from tests.sandbox import conftest
 
 @pytest.fixture
 def darwin(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
-    """Install a real serving peer under the Mac package name on Linux."""
-    if sys.platform != "linux":
-        pytest.skip("simulated macOS with the Linux supervisor")
-    binary = jail.require_jail_binary().resolve()
+    """Exercise the Mac package layout with the host's real supervisor."""
+    if sys.platform == "darwin":
+        binary = jail.macos_supervisor()
+        assert binary is not None
+    elif sys.platform == "linux":
+        binary = jail.require_jail_binary().resolve()
+    else:
+        pytest.skip("requires the Linux or macOS command supervisor")
     package = tmp_path / "sandbox"
     bundled = package / "_bin" / "agent6-launcher"
     bundled.parent.mkdir(parents=True)

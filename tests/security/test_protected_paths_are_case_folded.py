@@ -81,25 +81,27 @@ def test_a_protect_path_covers_the_same_name_cased_differently(tmp_path: pathlib
     assert (protected / "build.sh").read_text(encoding="utf-8") == "echo real\n"
 
 
-def test_an_installed_package_tree_is_refused_in_any_casing(tmp_path: pathlib.Path) -> None:
+@pytest.mark.parametrize("cased", ["site-packages", "SITE-PACKAGES", "Site-Packages"])
+def test_an_installed_package_tree_is_refused_in_any_casing(
+    tmp_path: pathlib.Path, cased: str
+) -> None:
     """Editing an installed tree corrupts the operator's venv, unseen in any diff (gitignored)."""
-    for cased in ("site-packages", "SITE-PACKAGES", "Site-Packages"):
-        tree = tmp_path / "lib" / cased / "pkg"
-        tree.mkdir(parents=True)
-        (tree / "mod.py").write_text("VALUE = 1\n", encoding="utf-8")
-        d = dispatch.ToolDispatcher(root=tmp_path, config=config_model.Config(), isolation="none")
-        try:
-            with pytest.raises(tool_errors.ToolError, match="installed-package tree"):
-                d.dispatch(
-                    "apply_edit",
-                    {
-                        "path": f"lib/{cased}/pkg/mod.py",
-                        "edits": [{"old_string": "VALUE = 1", "new_string": "VALUE = 2"}],
-                    },
-                )
-        finally:
-            d.close()
-        assert (tree / "mod.py").read_text(encoding="utf-8") == "VALUE = 1\n"
+    tree = tmp_path / "lib" / cased / "pkg"
+    tree.mkdir(parents=True)
+    (tree / "mod.py").write_text("VALUE = 1\n", encoding="utf-8")
+    d = dispatch.ToolDispatcher(root=tmp_path, config=config_model.Config(), isolation="none")
+    try:
+        with pytest.raises(tool_errors.ToolError, match="installed-package tree"):
+            d.dispatch(
+                "apply_edit",
+                {
+                    "path": f"lib/{cased}/pkg/mod.py",
+                    "edits": [{"old_string": "VALUE = 1", "new_string": "VALUE = 2"}],
+                },
+            )
+    finally:
+        d.close()
+    assert (tree / "mod.py").read_text(encoding="utf-8") == "VALUE = 1\n"
 
 
 def test_a_neighbour_that_merely_starts_the_same_is_untouched(tmp_path: pathlib.Path) -> None:
