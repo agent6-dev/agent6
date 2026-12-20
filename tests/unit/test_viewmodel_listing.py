@@ -94,7 +94,7 @@ def test_task_snippet_is_the_operators_words_under_a_from_seed_and_skills() -> N
     from agent6 import task_text
 
     seeded = (
-        '<prior-run id="agile-echo-H2EWX5">\nThis question is about a PRIOR agent6 run.\n'
+        '<prior-run id="agile-echo-H2EWX5">\nThis digest describes an earlier agent6 run.\n'
         "## Run task\nhow many functions?\n</prior-run>\n\n"
         "add a module docstring to calc.py"
     )

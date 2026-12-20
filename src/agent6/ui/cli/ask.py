@@ -220,9 +220,8 @@ def build_session_seed(cwd: pathlib.Path, session_id: str, *, latest: bool) -> S
         source_session_id=target,
         text=(
             f'<prior-run id="{target}">\n'
-            "This question is about a PRIOR agent6 run. Its run state lives outside the"
-            " workspace and is not reachable with read_file, so everything you have"
-            " about it is in this digest.\n\n"
+            "This digest describes an earlier agent6 run. Its run state lives outside the"
+            " workspace and is not reachable with read_file.\n\n"
             f"## Run task\n{manifest.user_task}\n"
             + (f"continued: {manifest.continued_task}\n" if manifest.continued_task else "")
             + "\n"

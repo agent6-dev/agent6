@@ -37,7 +37,7 @@ when = "never"
 
 class _Finisher:
     def __init__(self) -> None:
-        self.messages: list[object] = []
+        self.messages: list[list[dict[str, Any]]] = []
         self.answer_ask = False
 
     def call(self, **kwargs: Any) -> provider_types.ProviderResponse:
@@ -193,6 +193,30 @@ def test_a_seeded_asks_manifest_records_its_resolved_source(
     prompt = json.dumps(provider.messages)
     assert "source run task" in prompt
     assert "what should I do next?" in prompt
+
+
+@pytest.mark.parametrize("mode", ["ask", "run"])
+def test_the_seed_header_claims_only_what_holds_for_an_ask_and_a_run(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    """The header called a seeded task "This question" and the digest all the model had."""
+    repo, provider = _setup(tmp_path, monkeypatch)
+    source = "source-run-AAA111"
+    _seed_source(repo, "runs", source)
+    provider.answer_ask = mode == "ask"
+
+    assert entry.cli_main([mode, "--from", source, "Read the earlier run"]) == 0
+    header = (
+        f'<prior-run id="{source}">\n'
+        "This digest describes an earlier agent6 run. Its run state lives outside the workspace "
+        "and is not reachable with read_file.\n\n"
+        "## Run task"
+    )
+    assert any(
+        header in block.get("text", "")
+        for message in provider.messages[0]
+        for block in message["content"]
+    )
 
 
 @pytest.mark.parametrize("continuation", ["resume", "fork"])
