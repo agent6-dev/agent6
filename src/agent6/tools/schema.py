@@ -413,7 +413,7 @@ class ListFindingsInput(_ToolInput):
         " disposition, and `session_id` names this session. Read-only: the operator"
         " resolves or reopens a finding with `agent6 sessions resolve` or"
         " `agent6 sessions reopen`, and asks for a fix with `agent6 steer"
-        " <session_id> --finding <id>`; propose what to do and name the command."
+        " <session_id> --finding <id>`."
     )
 
     all: bool = False
