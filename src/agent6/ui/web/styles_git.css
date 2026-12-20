@@ -208,6 +208,10 @@
   .gc-row { padding-right: 0.5rem; gap: 0.5rem; }
   .gc-subj > .gref { max-width: 40%; }
 }
+/* On the smallest graphs the date and refs fit in the commit panel and the row's name. */
+@container git-graph (width < 28rem) {
+  .gc-when, .gc-subj > .gref { display: none; }
+}
 @container git-side (width <= 32.4375rem) {
   .gcmp-pick { display: grid; grid-template-columns: 1fr auto; }
   .gcmp-pick .gpick:last-child { grid-column: 1 / -1; }
