@@ -104,13 +104,11 @@ class Workspace:
         clone: The receipt for the prepared checkout.
         notice: The workspace as the parent's answer names it.
         attempt: The owner of any new checkout.
-        reuse: The previous launch belongs to the checked workspace.
     """
 
     clone: child_launch.CloneReceipt
     notice: str
     attempt: preparation.Attempt
-    reuse: bool
 
     def checked(self, root: pathlib.Path) -> child_launch.CloneReceipt:
         """Return the receipt for the prepared clone.
@@ -312,7 +310,6 @@ def prepare(
             check_workspace(spec, private, parent=parent, record_state=record_state),
             "its kept clone",
             attempt,
-            reuse=True,
         )
     note = (
         "a fresh clone restored to its end tree"
@@ -322,8 +319,7 @@ def prepare(
             " uncommitted files could not be restored"
         )
     )
-    reuse = spec.worktree.exists() or spec.worktree.is_symlink()
-    if reuse:
+    if spec.worktree.exists() or spec.worktree.is_symlink():
         # Keep an unmeasured checkout that holds the only copy, outside the group sweep.
         check_workspace(spec, private, parent=parent, record_state=record_state)
         archive = (
@@ -354,4 +350,4 @@ def prepare(
         result = attempt.finish(None, 0, str(exc))
         assert isinstance(result, child_records.ChildResult)
         raise child_launch.LaunchError(result.end.error) from exc
-    return Workspace(clone, note, attempt, reuse=reuse)
+    return Workspace(clone, note, attempt)

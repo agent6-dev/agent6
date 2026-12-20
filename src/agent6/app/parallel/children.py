@@ -259,9 +259,7 @@ def bridge_spawner(
                 # A local clone takes the whole odb, so the chain's commits are present.
                 git_ops.checkout_detached(spec.worktree, at)
             clone = child_launch.CloneReceipt.capture(spec.worktree)
-        attempt.prepare_private(
-            private, reuse=bool(continuation) and (workspace is None or workspace.reuse)
-        )
+        attempt.prepare_private(private, reuse=bool(continuation))
         config = worktrees.write_child_config(
             cfg, spec, explicit_leaves=explicit_leaves, into=private, publish=attempt.write
         )

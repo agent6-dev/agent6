@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import shutil
 import sys
 import tempfile
 
@@ -337,9 +338,9 @@ Path('work').write_text('keep')
     assert (result.spec.worktree / "work").read_text() == "keep"
 
 
-@pytest.mark.parametrize("fresh", [True, False])
+@pytest.mark.parametrize("case", ["kept", "fresh", "restore", "removed"])
 def test_continuation_start_failure(
-    cfg: config_model.Config, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, fresh: bool
+    cfg: config_model.Config, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
     """A restored checkout is disposable, unlike the earlier execution and its files."""
     repo = tmp_path / "repo"
@@ -403,16 +404,37 @@ def test_continuation_start_failure(
         parent_session_id="co",
         runtime=parallel.child_runtime(),
     )
+    fresh = case != "kept"
     continuation = child_records.ChildContinuation(1, "finish", fresh=fresh)
+    tasks = [child_records.ChildTask("work", None, continuation=continuation)]
     try:
-        (child,) = group([child_records.ChildTask("work", None, continuation=continuation)], "p1")
+        if case == "removed":
+            shutil.rmtree(clone)
+        elif case == "restore":
+            with monkeypatch.context() as patch:
+
+                def fail_checkout(root: pathlib.Path, rev: str) -> None:
+                    raise OSError("restore failed")
+
+                patch.setattr(git_ops, "checkout_detached", fail_checkout)
+                with pytest.raises(children.ParallelError, match="restore failed"):
+                    group(tasks, "p1")
+            assert not clone.exists()
+        else:
+            (first,) = group(tasks, "p1")
+            failed = first.result.result(timeout=15)
+            assert failed.end.status == "never_started" and "exited 2" in failed.end.error
+            assert f"kept {clone.parent.parent if fresh else clone}" in failed.end.error
+            assert clone.exists() is not fresh
+        assert config.read_text() == "older" and path.read_bytes() == before
+        (child,) = group(tasks, "p1")
         result = child.result.result(timeout=15)
     finally:
         group.close()
-    assert result.end.status == "never_started" and "exited 2" in result.end.error
+    assert result.end.status == "never_started" and "exited 2" in result.end.error, result.end.error
     assert clone.exists() is not fresh
-    (kept,) = clone.parent.parent.glob("kept-*/*") if fresh else [clone]
-    assert (kept / "draft").read_text() == "uncommitted"
+    if case != "removed":
+        (kept,) = clone.parent.parent.glob("kept-*/*") if fresh else [clone]
+        assert (kept / "draft").read_text() == "uncommitted"
     assert (receipt.state / "older").read_text() == "keep"
     assert config.read_text() == "older" and path.read_bytes() == before
-    assert f"kept {kept}" in result.end.error
