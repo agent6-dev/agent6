@@ -6,3 +6,5 @@ It imports `viewmodel`, `sessions` and `config`, and no layer below `ui`.
 `otlp` and `prometheus` encode the projection's records, and neither opens a socket.
 Main modules: `export`, `otlp`, `prometheus`.
 """
+
+from __future__ import annotations

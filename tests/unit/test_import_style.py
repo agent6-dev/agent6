@@ -7,6 +7,7 @@ nothing from agent6. `pyproject.toml`'s `banned-from` covers external modules.
 """
 
 from __future__ import annotations
+import __future__
 
 import ast
 import pathlib
@@ -55,6 +56,13 @@ def test_no_name_is_imported_from_a_leaf_module() -> None:
 def test_the_external_list_holds_no_agent6_module() -> None:
     """The tree rule above owns agent6's modules; the list names only external ones."""
     assert not [m for m in _banned_from() if m.startswith("agent6")]
+
+
+def test_package_initializers_use_future_annotations() -> None:
+    """Even an initializer with only a docstring needs its own future import."""
+    for path in sorted((_ROOT / "src/agent6").rglob("__init__.py")):
+        code = compile(path.read_bytes(), path, "exec", dont_inherit=True)
+        assert code.co_flags & __future__.annotations.compiler_flag, path
 
 
 def test_package_initializers_import_nothing_from_agent6() -> None:
