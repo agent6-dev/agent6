@@ -564,9 +564,8 @@ class Config(pydantic.BaseModel):
             worker = self.models.resolve("worker")
             route = self.model_route(name)
             temperature = worker.temperature if worker is not None else None
-            if refusal := self._temperature_refusal(
-                route.provider, temperature, ("models", "worker"), text
-            ):
+            holder = ("models", self.models.source_role("worker", "temperature"))
+            if refusal := self._temperature_refusal(route.provider, temperature, holder, text):
                 raise validation.ConfigError(refusal[2])
             settings = kinds.ModelSettings(
                 route,

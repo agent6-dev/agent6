@@ -119,18 +119,20 @@ def test_load_refuses_temperature_at_its_source(
     ) in str(error.value)
 
 
-def test_child_dispatch_refuses_worker_temperature_on_a_plan_route() -> None:
+@pytest.mark.parametrize("holder", ["worker", "default"])
+def test_child_dispatch_refuses_worker_temperature_on_a_plan_route(holder: str) -> None:
+    """A temperature the worker inherits from `models.default` was blamed on `models.worker`."""
     cfg = model.Config.model_validate(
         {
             "providers": {"p": {"backend": "openai"}, "plan": {"backend": "chatgpt"}},
-            "models": {"worker": {"model": "p/m", "temperature": 0.2}},
+            "models": {holder: {"model": "p/m", "temperature": 0.2}},
         }
     )
     with pytest.raises(validation.ConfigError) as error:
         child_runtime.child_settings(cfg, ["plan/example"])
     assert str(error.value) == (
-        'models.worker.temperature = 0.2 reaches plan/example on backend "chatgpt", which has no '
-        "temperature field; remove it, or set it only on roles whose provider takes it"
+        f'models.{holder}.temperature = 0.2 reaches plan/example on backend "chatgpt", which has '
+        "no temperature field; remove it, or set it only on roles whose provider takes it"
     )
 
 
