@@ -19,7 +19,7 @@ from agent6 import budget as agent6_budget
 from agent6 import child_records, errors, kinds, paths, task_text
 from agent6.app import compare as app_compare
 from agent6.app import reporter as app_reporter
-from agent6.app import stop, worktrees
+from agent6.app import role_providers, stop, worktrees
 from agent6.app.parallel import directories, preparation
 from agent6.app.parallel import launch as child_launch
 from agent6.app.parallel import relay as child_watch
@@ -1224,6 +1224,15 @@ def build_child_spawner(
             settings = [child.settings or cfg.child_settings(child.model) for child in children]
         except validation.ConfigError as exc:
             raise ParallelError(str(exc)) from exc
+        # An id the run's model names, not a role's, passes its provider's own check.
+        for child, chosen in zip(children, settings, strict=True):
+            if (
+                child.task_source == "model"
+                and chosen is not None
+                and (child.model or "").strip() not in kinds.MODEL_ROLES
+                and (refusal := role_providers.model_id_refusal(cfg, chosen.route))
+            ):
+                raise ParallelError(refusal)
         verdict = validate.validate_spec_models(
             [s.route if s is not None else None for s in settings], cfg
         )

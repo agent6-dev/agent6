@@ -221,6 +221,21 @@ def build_role_provider(
     )
 
 
+def model_id_refusal(cfg: config_model.Config, route: kinds.ModelRoute) -> str | None:
+    """Return why the route's provider refuses a model id the run's model names, or None.
+
+    Args:
+        cfg: The effective config.
+        route: The provider and the model id.
+
+    Returns:
+        The provider's refusal, or None.
+    """
+    if isinstance(cfg.providers.get(route.provider), provider_config.ClaudeCodeProviderEntry):
+        return claude_code.model_id_refusal(route.provider, route.model)
+    return None
+
+
 def _provider_from_entry(
     provider_name: str,
     entry: Any,

@@ -29,6 +29,7 @@ import dataclasses
 import os
 import pathlib
 import queue
+import re
 import shutil
 import signal
 import subprocess
@@ -59,6 +60,30 @@ _PLAN_READING_DRAIN_S = stream_lifecycle.STREAM_WATCHDOG_TICK_S
 _PLAN_READING_GRACE_S = 3.0
 # The reserve the compaction thresholds keep below the window; past it the session restarts.
 _CONTEXT_RESERVE_TOKENS = 16_384
+
+
+# `claude --model` runs outside the jail, so an id the run's model names keeps to these characters.
+_MODEL_ID = re.compile(r"[A-Za-z][A-Za-z0-9._-]{0,41}")
+
+
+def model_id_refusal(provider: str, model: str) -> str | None:
+    """Return why an id the run's model names cannot run, or None when it can.
+
+    Args:
+        provider: The provider's config name.
+        model: The model id.
+
+    Returns:
+        The refusal, or None.
+    """
+    if _MODEL_ID.fullmatch(model):
+        return None
+    return (
+        f"invalid model id {f'{provider}/{model}'!r}: a {provider} model id named in the parallel"
+        " tool's spec starts with a letter, holds only letters, digits, '.', '-' and '_', and is"
+        " at most 42 characters long. A model id of another form runs only through a configured"
+        " role: name the role in the spec"
+    )
 
 
 def _missing_binary(binary: str) -> str:
