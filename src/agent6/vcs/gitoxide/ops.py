@@ -232,7 +232,28 @@ def checkout_detached(path: pathlib.Path, rev: str) -> None:
 
 
 def add_worktree(path: pathlib.Path, dest: pathlib.Path, sha: str) -> None:
-    """Add a linked worktree detached at the sha, a fork's own checkout."""
+    """Add a linked worktree detached at the sha, a fork's own checkout.
+
+    Args:
+        path: The repository.
+        dest: Where the worktree goes.
+        sha: The commit to check out.
+
+    Raises:
+        OperatorError: A record covers the repository, and its git jail confines: git would add
+            the worktree in that jail.
+        GitError: The repository's git jail cannot open, or the helper failed.
+    """
+    with git_policy.jail_at(path) as found:
+        if found is not None:
+            # The model can write the repository's `.git`: a `commondir` or a link there leads
+            # the helper's writes out of that jail.
+            raise errors.OperatorError(
+                f'git.backend = "gitoxide" cannot add a linked worktree of {path}: git writes that'
+                f' repository under its sandbox.isolation = "{found.jail.policy.isolation}" jail,'
+                ' and the agent6-gitoxide helper runs on the host; set git.backend = "git" to run'
+                " git"
+            )
     dest.parent.mkdir(parents=True, exist_ok=True)
     helper.run(
         path,

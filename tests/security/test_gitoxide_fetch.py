@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""Where the gitoxide twins of a local fetch and a clone may read the repository they read from."""
+"""Where the gitoxide twins of a local fetch, a clone and a worktree add may open a repository."""
 
 from __future__ import annotations
 
@@ -95,3 +95,30 @@ def test_a_clone_of_a_recorded_repository_refuses_and_starts_no_helper(
         ' host; set git.backend = "git" to run git'
     )
     assert not started.exists()
+
+
+@pytest.mark.parametrize("isolation", jail_cases.CONFINED)
+def test_a_linked_worktree_of_a_recorded_repository_refuses_and_starts_no_helper(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, isolation: kinds.IsolationLevel
+) -> None:
+    """The helper added a recorded repository's worktree on the host, where its `.git` leads."""
+    started = _stub(tmp_path, monkeypatch)
+    repo = tmp_path / "repo"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    paths.write_git_exposure(repo, paths.GitExposure(isolation, None))
+    config = config_model.Config.model_validate(
+        {"git": {"backend": "gitoxide"}, "sandbox": {"isolation": isolation, "protect_git": "off"}}
+    )
+    jailed = git_policy.GitPolicy(backend="gitoxide", jail=git_jail.opener(config))
+    dest = tmp_path / "worktrees" / "fork"
+
+    with git_policy.use(jailed), pytest.raises(errors.OperatorError) as refused:
+        git_ops.add_worktree(repo, dest, "HEAD")
+
+    assert str(refused.value) == (
+        f'git.backend = "gitoxide" cannot add a linked worktree of {repo}: git writes that'
+        f' repository under its sandbox.isolation = "{isolation}" jail, and the agent6-gitoxide'
+        ' helper runs on the host; set git.backend = "git" to run git'
+    )
+    assert not started.exists()
+    assert not dest.parent.exists()

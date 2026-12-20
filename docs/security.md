@@ -998,7 +998,8 @@ Agent6 does not screen its argv.
   agent6 lists the repository's content drivers and then runs its git command: a driver written into `.git/config` between the two steps is not blanked, and runs in that jail.
     - the jail is the one a command in the checkout gets, with `.git` writable, no network, and a temp folder and a config folder of its own under agent6's state
     - a linked worktree added from that checkout (`git.worktree.kind = "linked"`) is made by one `git worktree add` in that jail.
-      For that call, the jail grants one more folder read-write: the new worktree's, which agent6 makes empty first
+      For that call, the jail grants one more folder read-write: the new worktree's, which agent6 makes empty first.
+      The agent6-gitoxide helper would add the worktree on the host, so under `git.backend = "gitoxide"` agent6 refuses that add and names `git.backend`
     - each process shares one git jail per checkout and agent6 config
         - under `git.backend = "git"`, each jail reads the operator's git config, including the commit identity, when it opens; under `"gitoxide"` no git runs in it, and it reads none
         - each `jail_at` block, running command and temporary git folder holds its jail
