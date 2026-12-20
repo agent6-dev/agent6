@@ -1112,4 +1112,43 @@ mod invariants {
             assert!(code.contains(&condition), "missing {condition}");
         }
     }
+
+    /// docs/security.md, Secrets and `connect`: "a jailed command's environment is built from its policy".
+    #[test]
+    fn child_environment_preserves_every_pair_and_defaults_only_missing_keys() {
+        use std::ffi::OsStr;
+
+        let path = ("PATH", "/usr/bin:/bin");
+        let home = ("HOME", "/home");
+        let custom_path = ("PATH", "/tools");
+        let custom_home = ("HOME", "/work");
+        let empty_path = ("PATH", "");
+        let empty_home = ("HOME", "");
+        let other = ("PYTHONPATH", "/lib");
+        for (input, appended) in [
+            (vec![], vec![path, home]),
+            (vec![other, ("home", "ignored")], vec![path, home]),
+            (vec![custom_path], vec![home]),
+            (vec![custom_home], vec![path]),
+            (vec![custom_home, other, custom_path], vec![]),
+            (vec![empty_path], vec![home]),
+            (vec![empty_home], vec![path]),
+            (vec![empty_path, empty_home], vec![]),
+            (vec![empty_home, other, custom_home], vec![path]),
+            (vec![custom_path, other, empty_path], vec![home]),
+        ] {
+            let plan = parsed(json!({"env": input}));
+            let child = plan.policy.child_spec();
+            let expected: Vec<_> = input
+                .iter()
+                .chain(&appended)
+                .map(|(key, value)| (OsStr::new(key), OsStr::new(value)))
+                .collect();
+            assert_eq!(
+                child.environment().collect::<Vec<_>>(),
+                expected,
+                "env={input:?}"
+            );
+        }
+    }
 }
