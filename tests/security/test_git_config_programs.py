@@ -23,6 +23,7 @@ import pytest
 from agent6 import errors
 from agent6.vcs import commit_graph
 from agent6.vcs.git import history as git_history
+from agent6.vcs.git import index_ops
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
 from tests import jail_env
@@ -126,10 +127,10 @@ def test_a_commit_runs_no_maintenance_of_the_repository(tmp_path: pathlib.Path) 
         _git(root, "config", key, value)
 
     (root / "f.txt").write_text("v3\n", encoding="utf-8")
-    git_ops.commit_paths(root, "third", ("f.txt",))
+    index_ops.commit_paths(root, "third", ("f.txt",))
     (root / "f.txt").write_text("v4\n", encoding="utf-8")
-    git_ops.stage_paths(root, ["f.txt"])
-    git_ops.commit_index(root, "fourth")
+    index_ops.stage_paths(root, ["f.txt"])
+    index_ops.commit_index(root, "fourth")
     assert not marker.exists(), "the repository's gc.recentObjectsHook ran on the host"
 
 

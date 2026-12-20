@@ -22,6 +22,7 @@ from agent6.vcs.git import fetch as git_fetch
 from agent6.vcs.git import files as git_files
 from agent6.vcs.git import grep as git_grep
 from agent6.vcs.git import history as git_history
+from agent6.vcs.git import index_ops
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel import format, listing
@@ -523,7 +524,7 @@ def stage(repo: pathlib.Path, rel_paths: Sequence[str]) -> str:
     """
     checked = [_check_path(p) for p in rel_paths]
     return _git_write(
-        repo, lambda: (git_ops.stage_paths(repo, checked), f"staged {_count(checked)}")[1]
+        repo, lambda: (index_ops.stage_paths(repo, checked), f"staged {_count(checked)}")[1]
     )
 
 
@@ -539,7 +540,7 @@ def unstage(repo: pathlib.Path, rel_paths: Sequence[str]) -> str:
     """
     checked = [_check_path(p) for p in rel_paths]
     return _git_write(
-        repo, lambda: (git_ops.unstage_paths(repo, checked), f"unstaged {_count(checked)}")[1]
+        repo, lambda: (index_ops.unstage_paths(repo, checked), f"unstaged {_count(checked)}")[1]
     )
 
 
@@ -567,7 +568,7 @@ def discard(repo: pathlib.Path, rel_path: str) -> str:
     if state[1:2] in ("", " "):
         raise GitRequestError(f"{rel} has no unstaged change to discard")
     return _git_write(
-        repo, lambda: (git_ops.restore_worktree_file(repo, rel), f"restored {rel}")[1]
+        repo, lambda: (index_ops.restore_worktree_file(repo, rel), f"restored {rel}")[1]
     )
 
 
@@ -590,7 +591,7 @@ def commit(repo: pathlib.Path, message: str) -> dict[str, str]:
     """
     if not message.strip():
         raise GitRequestError("a commit needs a message")
-    sha = _git_write(repo, lambda: git_ops.commit_index(repo, message.strip()))
+    sha = _git_write(repo, lambda: index_ops.commit_index(repo, message.strip()))
     return {"sha": sha, "message": f"committed {sha[:12]}"}
 
 

@@ -23,7 +23,7 @@ from agent6.harness import loop_snapshot
 from agent6.harness.parallel import repo as child_repo
 from agent6.sessions import lock
 from agent6.ui.cli import parallel
-from agent6.vcs.git import ops, read
+from agent6.vcs.git import index_ops, ops, read
 from agent6.vcs.gitoxide import helper
 from tests import child_env
 from tests.unit import test_children_background as background
@@ -274,7 +274,9 @@ def test_swapped_continuation(
     other = tmp_path / "other"
     ops.clone_repo(repo, other)
     held = _repository_state(other)
-    source = child_repo if after == "clone_worktree" else ops
+    modules = {"clone_worktree": child_repo, "restore_child_trees": index_ops}
+    source = modules.get(after, ops)
+    target = modules.get(before, ops)
     operation = getattr(source, after)
 
     def swap(*args: object, **kwargs: object) -> None:
@@ -300,7 +302,7 @@ def test_swapped_continuation(
     continuation = child_records.ChildContinuation(1, "finish", fresh=True, commits=1)
     try:
         with (
-            mock.patch.object(ops, before, wraps=getattr(ops, before))
+            mock.patch.object(target, before, wraps=getattr(target, before))
             if before != "capture"
             else contextlib.nullcontext() as write,
             pytest.raises(children.ParallelError, match=_REFUSED),

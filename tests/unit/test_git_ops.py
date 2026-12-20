@@ -18,6 +18,7 @@ import pytest
 from agent6 import errors, kinds
 from agent6.vcs import commit_message, review
 from agent6.vcs.git import command as git_command
+from agent6.vcs.git import index_ops
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
@@ -126,7 +127,7 @@ def test_commit_paths_ignores_unrelated_staged_work(tmp_path: pathlib.Path) -> N
     (tmp_path / "AGENTS.md").write_text("# scaffold\n", encoding="utf-8")
     (tmp_path / ".gitignore").write_text(".agent6/\n", encoding="utf-8")
 
-    git_ops.commit_paths(tmp_path, "chore: scaffold", ("AGENTS.md", ".gitignore"))
+    index_ops.commit_paths(tmp_path, "chore: scaffold", ("AGENTS.md", ".gitignore"))
 
     committed = subprocess.run(
         ["git", "-C", str(tmp_path), "show", "--name-only", "--format=", "HEAD"],
@@ -2648,7 +2649,7 @@ def test_a_name_handed_to_git_is_the_file_and_never_a_glob(tmp_path: pathlib.Pat
     (tmp_path / "a*.txt").write_text("star\n", encoding="utf-8")
     (tmp_path / "ab.txt").write_text("other\n", encoding="utf-8")
     assert git_read.paths_dirty(tmp_path, ("a*.txt",))
-    git_ops.commit_paths(tmp_path, "one file", ("a*.txt",))
+    index_ops.commit_paths(tmp_path, "one file", ("a*.txt",))
     tracked = subprocess.run(
         ["git", "-C", str(tmp_path), "ls-files"], capture_output=True, text=True, check=True
     ).stdout.split()

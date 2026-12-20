@@ -24,6 +24,7 @@ import pytest
 
 from agent6 import errors
 from agent6.vcs.git import command as git_command
+from agent6.vcs.git import index_ops
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import policy as git_policy
 
@@ -376,7 +377,7 @@ def test_staging_runs_no_filter_whose_name_holds_an_equals_sign(tmp_path: pathli
     root = _repo(tmp_path / "r")
     _arm_equals_filter(root, marker)
     git_policy.set_policy(git_policy.GitPolicy())
-    git_ops.stage_paths(root, ["f.txt"])
+    index_ops.stage_paths(root, ["f.txt"])
     assert not marker.exists(), "the repo's clean filter ran a host command"
     assert _git(root, "show", ":f.txt").stdout == "v2\n"
 

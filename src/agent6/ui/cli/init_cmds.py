@@ -11,6 +11,7 @@ from agent6 import errors, paths
 from agent6.config import layer, validation
 from agent6.config import model as config_model
 from agent6.ui.cli import common, init_wizard
+from agent6.vcs.git import index_ops
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
 
@@ -87,7 +88,7 @@ def _offer_git_setup(
         print(f"  Not committed. When ready: git add {' '.join(rel)} && git commit")
         return
     try:
-        git_ops.commit_paths(root, _SCAFFOLD_COMMIT_MESSAGE, rel)
+        index_ops.commit_paths(root, _SCAFFOLD_COMMIT_MESSAGE, rel)
         print(f"  committed the agent6 scaffold ({', '.join(rel)})")
     except errors.GitError as exc:
         # Most likely a missing git identity, actionable, not fatal.
@@ -125,7 +126,7 @@ def _offer_scaffold_commit(
         print(f"  Not committed. Before `agent6 run`: {manual}")
         return
     try:
-        git_ops.commit_paths(root, _SCAFFOLD_COMMIT_MESSAGE, rel)
+        index_ops.commit_paths(root, _SCAFFOLD_COMMIT_MESSAGE, rel)
     except errors.GitError as exc:
         print(f"  commit failed: {exc}")
         print(f"  Commit it yourself before `agent6 run`: {manual}")

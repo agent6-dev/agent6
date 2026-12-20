@@ -128,6 +128,7 @@ depends_on = [
   "agent6.unicode_text",
   "agent6.vcs.commit_message",
   "agent6.vcs.git.commit_data",
+  "agent6.vcs.git.index_ops",
   "agent6.vcs.git.ops",
   "agent6.vcs.git.policy",
   "agent6.vcs.git.read",
@@ -237,6 +238,7 @@ depends_on = [
   "agent6.ui.telemetry",
   "agent6.ui.tui",
   "agent6.ui.web",
+  "agent6.vcs.git.index_ops",
   "agent6.vcs.git.ops",
   "agent6.vcs.git.policy",
   "agent6.vcs.git.read",
@@ -698,6 +700,7 @@ depends_on = [
   "agent6.vcs.git.files",
   "agent6.vcs.git.grep",
   "agent6.vcs.git.history",
+  "agent6.vcs.git.index_ops",
   "agent6.vcs.git.ops",
   # Each Git page request installs the policy its own config gives.
   "agent6.vcs.git.policy",
@@ -960,6 +963,10 @@ depends_on = ["agent6.errors", "agent6.vcs.backend", "agent6.vcs.git.command", "
 [[modules]]
 path = "agent6.vcs.git.history"
 depends_on = ["agent6.errors", "agent6.path_safety", "agent6.vcs.backend", "agent6.vcs.git.command", "agent6.vcs.git.read"]
+
+[[modules]]
+path = "agent6.vcs.git.index_ops"
+depends_on = ["agent6.errors", "agent6.terminal", "agent6.vcs.backend", "agent6.vcs.git.command", "agent6.vcs.git.commit_data", "agent6.vcs.git.ops", "agent6.vcs.git.policy", "agent6.vcs.git.read"]
 
 [[modules]]
 path = "agent6.vcs.git.ops"

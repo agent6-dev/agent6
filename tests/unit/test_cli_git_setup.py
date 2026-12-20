@@ -15,6 +15,7 @@ from agent6.config import model as config_model
 from agent6.config import validation
 from agent6.ui.cli import entry, init_wizard
 from agent6.ui.cli import init_cmds as ic
+from agent6.vcs.git import index_ops
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
 
@@ -119,7 +120,7 @@ def test_offer_git_setup_commit_failure_stages_only_the_scaffold(
         raise errors.GitError("identity missing")
 
     monkeypatch.setattr(init_wizard, "_ask", _yes)
-    monkeypatch.setattr(git_ops, "commit_paths", _fail_commit)
+    monkeypatch.setattr(index_ops, "commit_paths", _fail_commit)
     ic._offer_git_setup(fresh_dir, (scaffold,), interactive=True)
 
     out = capsys.readouterr().out

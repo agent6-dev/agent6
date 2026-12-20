@@ -27,6 +27,7 @@ from agent6.harness import loop_snapshot
 from agent6.sessions import event_log, journal, lock, process
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
+from agent6.vcs.git import index_ops
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
@@ -204,7 +205,7 @@ def _rewind_checkout(
         put_back = [p for p in differing if p in own and p not in since]
         left = [p for p in differing if p not in put_back]
     if put_back:
-        target = git_ops.tree_with_paths_from(checkout, current, sha, put_back)
+        target = index_ops.tree_with_paths_from(checkout, current, sha, put_back)
         git_ops.sync_worktree(checkout, current, target)
     return _Rewound(put_back, left)
 

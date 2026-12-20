@@ -962,7 +962,8 @@ There is no auto-update or remote control plane.
 
 - On macOS, agent6's own git runs on the host, outside any jail, under both `none` and `container`.
   Even when commands run in a Linux container, a change to the mounted checkout's `.git` can affect git on the Mac.
-- agent6's own commits, refs and merges go through `vcs/git/ops.py`, its queries through `vcs/git/read.py`, and the web Git and Files tabs' reads through `vcs/git/history.py` and `vcs/git/files.py`.
+- agent6 commits selected paths or the index through `vcs/git/index_ops.py`.
+  Chain commits, refs and merges go through `vcs/git/ops.py`, queries through `vcs/git/read.py`, and the web Git and Files tabs' reads through `vcs/git/history.py` and `vcs/git/files.py`.
   Only the `vcs` package's modules may import the private runner, `vcs/git/command.py`, enforced by `test_only_the_vcs_package_imports_the_runner`.
     - the package spells no destructive verb at all: `push`, `reset --hard`, `commit --amend`, `rebase`, `filter-branch` / `filter-repo` and any `--force` / `-f` appear nowhere in it, so there is nothing to enable.
       `test_the_vcs_package_never_spells_a_destructive_verb` pins every verb but `filter-repo` in every module of the package, exempting two argv: `push` inside a `git stash push`, and the one `branch -D` below

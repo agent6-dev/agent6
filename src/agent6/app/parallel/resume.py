@@ -20,6 +20,7 @@ from agent6.harness.parallel import repo as child_repo
 from agent6.sessions import child_dispatch, manifest, process
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import git_jail
+from agent6.vcs.git import index_ops
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel.session import log as session_log
@@ -356,7 +357,7 @@ def prepare(
                 git_ops.fetch_branch(attempt.checkout(), origin, f"{tip}:{chain}", sender=None)
                 git_ops.create_branch_at(attempt.checkout(), ref, tip)
             if end.end_tree:
-                git_ops.restore_child_trees(attempt.checkout(), end.end_tree, end.index_tree)
+                index_ops.restore_child_trees(attempt.checkout(), end.end_tree, end.index_tree)
             clone = attempt.receipt()
             stamps.write_manifest(
                 directory / manifest.MANIFEST_NAME,

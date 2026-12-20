@@ -5,6 +5,7 @@ import subprocess
 
 import pytest
 
+from agent6.vcs.git import index_ops
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
 
@@ -50,7 +51,7 @@ def test_temporary_indexes_do_not_write_shared_indexes(
         tree = git_read.worktree_tree(root, "HEAD", ())
         assert _git(root, "show", f"{tree}:new") == "untracked"
     elif operation == "restore":
-        tree = git_ops.tree_with_paths_from(root, "HEAD", "HEAD~1", ("tracked",))
+        tree = index_ops.tree_with_paths_from(root, "HEAD", "HEAD~1", ("tracked",))
         assert _git(root, "show", f"{tree}:tracked") == "base"
     else:
         git_ops.sync_worktree(root, "HEAD", "HEAD~1")

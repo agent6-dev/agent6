@@ -42,6 +42,7 @@ from agent6.ui.web import git_model
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import files as git_files
 from agent6.vcs.git import history as git_history
+from agent6.vcs.git import index_ops
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
@@ -138,7 +139,7 @@ def test_a_filter_name_reaches_the_refusal_escaped(tmp_path: pathlib.Path) -> No
         config.write(f'[filter "{_ESCAPING_NAME}"]\n\tclean = cat\n\trequired = true\n')
     (root / "f.txt").write_text("longer\n", encoding="utf-8")
     with pytest.raises(errors.GitError) as caught:
-        git_ops.restore_worktree_file(root, "f.txt")
+        index_ops.restore_worktree_file(root, "f.txt")
     said = caught.value.safe_message
     assert all(line.isprintable() for line in said.splitlines()), said
     assert f"filter '{json.dumps(_ESCAPING_NAME)}' is marked required" in said
@@ -506,7 +507,7 @@ def _restore_fails(root: pathlib.Path, rel: str) -> errors.GitError:
     """Run a restore that git fails; return its error after checking it left no trace."""
     before = {p.name: p.read_bytes() for p in (root / rel).parent.iterdir() if p.is_file()}
     with pytest.raises(errors.GitError) as caught:
-        git_ops.restore_worktree_file(root, rel)
+        index_ops.restore_worktree_file(root, rel)
     after = {p.name: p.read_bytes() for p in (root / rel).parent.iterdir() if p.is_file()}
     assert after == before
     for said in (str(caught.value), caught.value.safe_message):
@@ -551,7 +552,7 @@ def test_a_restore_that_succeeds_leaves_no_copy_behind(tmp_path: pathlib.Path) -
     _git(root, "add", "sub")
     _git(root, "commit", "-qm", "sub")
     (root / "sub" / "g.md").write_text("two\n", encoding="utf-8")
-    git_ops.restore_worktree_file(root, "sub/g.md")
+    index_ops.restore_worktree_file(root, "sub/g.md")
     assert [p.name for p in (root / "sub").iterdir()] == ["g.md"]
     assert (root / "sub" / "g.md").read_text(encoding="utf-8") == "one\n"
 
@@ -576,7 +577,7 @@ def test_a_restore_in_a_directory_that_takes_no_new_name_is_refused(
     (root / "sub").chmod(0o555)
     try:
         with pytest.raises(errors.GitError) as caught:
-            git_ops.restore_worktree_file(root, "sub/g.md")
+            index_ops.restore_worktree_file(root, "sub/g.md")
     finally:
         (root / "sub").chmod(0o755)
     assert str(caught.value) == (
@@ -601,7 +602,7 @@ def test_a_restore_whose_file_goes_away_is_refused_and_leaves_no_copy(
 
     monkeypatch.setattr(tempfile, "mkstemp", gone)
     with pytest.raises(errors.GitError, match="It could not be moved aside: No such file"):
-        git_ops.restore_worktree_file(root, "sub/g.md")
+        index_ops.restore_worktree_file(root, "sub/g.md")
     assert list((root / "sub").iterdir()) == []
 
 
@@ -622,7 +623,7 @@ def test_a_restore_that_cannot_put_the_file_back_says_where_it_is(
     monkeypatch.setattr(git_command, "run", failing)
     try:
         with pytest.raises(errors.GitError) as caught:
-            git_ops.restore_worktree_file(root, "sub/g.md")
+            index_ops.restore_worktree_file(root, "sub/g.md")
     finally:
         (root / "sub").chmod(0o755)
     (copy,) = (root / "sub").iterdir()

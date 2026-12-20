@@ -23,6 +23,7 @@ from agent6 import errors, kinds, path_safety
 from agent6.vcs import review_submodules
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import history as git_history
+from agent6.vcs.git import index_ops
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
@@ -293,7 +294,7 @@ def test_automatic_staging_skips_only_unborn_nested_repositories(
     assert (root / ".git/index").read_bytes() == index
     assert "cd empty" not in trace.read_text()
     with pytest.raises(errors.GitError, match="does not have a commit checked out"):
-        git_ops.stage_paths(root, ["empty"])
+        index_ops.stage_paths(root, ["empty"])
 
 
 def test_a_checkpoint_runs_no_git_inside_the_nested_repository_it_recorded(
@@ -471,7 +472,7 @@ def test_staging_records_a_nested_repository_under_an_ignored_directory(
     _arm(nested, program)
     (nested / "f.txt").write_text("v3\n", encoding="utf-8")
 
-    git_ops.stage_paths(root, paths)
+    index_ops.stage_paths(root, paths)
     assert _git(root, "ls-files", "--stage", "deps/lib") == f"160000 {at} 0\tdeps/lib"
     assert not marker.exists(), _RAN
 
@@ -483,7 +484,7 @@ def test_staging_an_ignored_path_fails_beside_a_nested_repository(tmp_path: path
     (root / "deps" / "new.txt").write_text("new\n", encoding="utf-8")
 
     with pytest.raises(errors.GitError, match="paths are ignored"):
-        git_ops.stage_paths(root, ["deps/new.txt"])
+        index_ops.stage_paths(root, ["deps/new.txt"])
     assert _git(root, "diff", "--cached", "--name-only") == ""
 
 
@@ -516,15 +517,15 @@ def test_staging_a_path_runs_no_git_inside_a_nested_repository(tmp_path: pathlib
     (nested / "f.txt").write_text("edited\n", encoding="utf-8")
     (root / "f.txt").write_text("v2\n", encoding="utf-8")
 
-    git_ops.stage_paths(root, ["vendor"])
-    git_ops.stage_paths(root, ["."])
+    index_ops.stage_paths(root, ["vendor"])
+    index_ops.stage_paths(root, ["."])
     assert _git(root, "diff", "--cached", "--name-only") == "f.txt"
     assert not marker.exists(), _RAN
 
     at = _move(nested, "v2\n")
-    git_ops.stage_paths(root, ["f.txt"])
+    index_ops.stage_paths(root, ["f.txt"])
     assert _git(root, "diff", "--cached", "--name-only") == "f.txt"  # a path beside it stages alone
-    git_ops.stage_paths(root, ["vendor"])
+    index_ops.stage_paths(root, ["vendor"])
     assert _git(root, "ls-files", "--stage", "vendor") == f"160000 {at} 0\tvendor"
     assert not marker.exists(), _RAN
 
@@ -535,7 +536,7 @@ def test_staging_no_path_stages_nothing_beside_a_nested_repository(tmp_path: pat
     _record_nested(root)
     (root / "f.txt").write_text("v2\n", encoding="utf-8")
 
-    git_ops.stage_paths(root, [])
+    index_ops.stage_paths(root, [])
     assert _git(root, "diff", "--cached", "--name-only") == ""
 
 
@@ -547,7 +548,7 @@ def test_staging_leaves_a_skip_worktree_gitlink_in_the_index(tmp_path: pathlib.P
     _git(root, "update-index", "--skip-worktree", "vendor")
     _move(nested, "v2\n")
 
-    git_ops.stage_paths(root, ["."])
+    index_ops.stage_paths(root, ["."])
     assert _git(root, "ls-files", "--stage", "vendor") == f"160000 {at} 0\tvendor"
 
 
@@ -562,14 +563,14 @@ def test_a_path_commit_runs_no_git_inside_a_nested_repository(tmp_path: pathlib.
 
     for unchanged in ("f.txt", "vendor"):
         with pytest.raises(errors.GitError) as refused:
-            git_ops.commit_paths(root, "empty", (unchanged,))
+            index_ops.commit_paths(root, "empty", (unchanged,))
         assert not marker.exists(), _RAN
         assert "nothing to commit" in str(refused.value)
     assert _git(root, "rev-parse", "HEAD") == head
 
     at = _move(nested, "v2\n")
     (root / "f.txt").write_text("v2\n", encoding="utf-8")
-    sha = git_ops.commit_paths(root, "pointer", ("vendor",))
+    sha = index_ops.commit_paths(root, "pointer", ("vendor",))
     assert git_read.tree_entry(root, sha, "vendor") == f"160000 commit {at}"
     assert git_read.tree_diff_paths(root, head, sha) == ["vendor"]
     assert not marker.exists(), _RAN
@@ -598,10 +599,10 @@ def test_a_change_undone_before_the_commit_gets_no_status_from_git(
 
     monkeypatch.setattr(git_command, "run", undo_after_the_check)
     if commit == "paths":
-        sha = git_ops.commit_paths(root, "raced", ("f.txt",))
+        sha = index_ops.commit_paths(root, "raced", ("f.txt",))
     else:
-        git_ops.stage_paths(root, ["f.txt"])
-        sha = git_ops.commit_index(root, "raced")
+        index_ops.stage_paths(root, ["f.txt"])
+        sha = index_ops.commit_index(root, "raced")
     assert not marker.exists(), _RAN
     assert git_read.tree_sha(root, sha) == git_read.tree_sha(root, head)  # an empty commit
 
