@@ -286,8 +286,21 @@ def clone_repo(
         holding: Unused: the helper copies every object file, so the clone holds every
             commit the origin holds.
         copy_objects: Unused: the helper always copies the object files.
+
+    Raises:
+        OperatorError: A record covers the origin, and its git jail confines: git would read
+            the origin in that jail.
+        GitError: The origin's git jail cannot open, or the helper failed.
     """
     del holding, copy_objects
+    with git_policy.jail_at(origin) as found:
+        if found is not None:
+            # The model can write the origin's `.git`: an alternate there reaches any repository.
+            raise errors.OperatorError(
+                f'git.backend = "gitoxide" cannot clone {origin}: git reads that repository under'
+                f' its sandbox.isolation = "{found.jail.policy.isolation}" jail, and the'
+                ' agent6-gitoxide helper runs on the host; set git.backend = "git" to run git'
+            )
     helper.run(
         None,
         "clone_repo",

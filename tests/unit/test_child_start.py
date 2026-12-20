@@ -931,7 +931,10 @@ def test_recorded_clone_is_checked_out_by_name(
 def test_reserved_clone_runs_on_host(
     cfg: config_model.Config, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The clone needs the launcher's procfs: at a recorded origin only the sender is jailed."""
+    """The clone needs the launcher's procfs: at a recorded origin only the sender is jailed.
+
+    The gitoxide helper would read a recorded origin on the host, so that clone refuses.
+    """
     repo = tmp_path / "repo"
     clone = child_repo.clone_worktree
     seen: list[list[str]] = []
@@ -945,21 +948,24 @@ def test_reserved_clone_runs_on_host(
         record.write_text("partial\n")
         try:
             with mock.patch.object(subprocess, "Popen", wraps=subprocess.Popen) as started:
-                clone(origin, dest, holding=holding, copy_objects=copy_objects)
-            seen.extend(list(call.args[0]) for call in started.call_args_list)
+                try:
+                    clone(origin, dest, holding=holding, copy_objects=copy_objects)
+                finally:
+                    seen.extend(list(call.args[0]) for call in started.call_args_list)
         finally:
             record.unlink()
 
     monkeypatch.setattr(child_repo, "clone_worktree", observe)
     monkeypatch.setattr(launch, "bootstrap_argv", lambda: [str(tmp_path / "missing")])
     result = _dispatch(cfg, repo)
-    assert "failed to start" in result.end.error, result.end.error
     if cfg.git.backend == "git":
+        assert "failed to start" in result.end.error, result.end.error
         (cloned,) = [argv for argv in seen if "clone" in argv]
         assert pathlib.Path(cloned[0]).name == "git" and "--no-local" in cloned
         assert cloned[-1].startswith(f"/proc/{os.getpid()}/fd/")
     else:
-        assert seen == [[str(helper.HELPER)]]
+        assert result.end.error.startswith(f"clone {repo} -> "), result.end.error
+        assert [str(helper.HELPER)] not in seen
 
 
 @jail_cases.needs_partial

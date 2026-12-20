@@ -1052,6 +1052,7 @@ Any other clone copies the object files where a jailed command or a container's 
 
 - The rows hold for every clone agent6 makes: a `run --worktree` run's, a fork's, a child's, a machine state's.
   Under `git.backend = "gitoxide"` the helper copies the object files at every row.
+  That helper reads the repository on the host, so agent6 refuses to clone a recorded repository through it where the repository's git jail runs at `full` or `partial`, and names `git.backend`.
 - A clone of a recorded repository runs the repository's `git upload-pack` in the repository's git jail, and `git clone --no-local` on the host receives what it sends.
     - the clone holds only what that jail can read: an alternate, a `gitdir:` file, a `commondir` or a symlinked ref that names another repository brings none of that repository's objects
     - two fetches with the same jailed sender then bring the commits the repository's `refs/agent6/` refs hold, and the commit the clone's session starts at, when no ref brought it; the clone gains none of those refs
