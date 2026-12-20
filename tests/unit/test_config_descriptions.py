@@ -38,9 +38,8 @@ _ROOT = pathlib.Path(__file__).resolve().parents[2]
             harness_config.RoleModel,
             "temperature",
             (
-                "not sent with Anthropic thinking",
-                "`chatgpt` and `claude_code`",
-                "dropped for the run once the endpoint refuses it",
+                "unset sends none",
+                "refused at load on `chatgpt` and `claude_code`",
             ),
         ),
         (provider_config.OpenAIProviderEntry, "base_url", ('and for `backend = "responses"`',)),
