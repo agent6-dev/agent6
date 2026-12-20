@@ -45,6 +45,16 @@
   border-bottom: 1px solid var(--a6-border);
 }
 
+.md-header__button[for="__drawer"] > .md-visually-hidden {
+  all: unset;
+  display: block;
+  /* Align the label beside the theme's 1.2rem block icon. */
+  margin-block-start: -1.2rem;
+  margin-inline-start: 1.6rem;
+  font-size: 0.9rem;
+  line-height: 1.2rem;
+}
+
 .md-search__button {
   background-color: var(--a6-panel);
   color: var(--md-default-fg-color--light);
