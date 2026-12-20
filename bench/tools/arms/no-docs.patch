@@ -20,15 +20,13 @@
  
 --- a/src/agent6/harness/prompt/blocks.py
 +++ b/src/agent6/harness/prompt/blocks.py
-@@ -100,10 +100,7 @@
-             " matching the schema the task names."
-         )
+@@ -105,8 +105,7 @@
      if mode == "ask":
--        return (
+         return notices.render(
+             notices.Topic.TASK,
 -            "The question is above; a message with no tool call is the answer"
--            " (`agent6_docs` covers agent6's own behaviour)."
--        )
-+        return "The question is above; a message with no tool call is the answer."
+-            " (`agent6_docs` covers agent6's own behaviour).",
++            "The question is above; a message with no tool call is the answer.",
+         )
      if run_commands == "deny" or not has_gate:
-         return "The task is above; `finish_session` requests the run end."
-     return (
+         return notices.render(
