@@ -16,14 +16,13 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Generator
-from typing import Any, TextIO, cast
+from typing import Any, TextIO
 
-from agent6 import kinds, terminal
+from agent6 import terminal
 from agent6.sessions import journal
 from agent6.ui import notify
 from agent6.ui.cli import task_tree, terminal_guard
 from agent6.viewmodel import events, format, transcript, transcript_items, transcript_style
-from agent6.viewmodel.session import status as session_status
 
 _ANSI = {
     "dim": "\033[2m",
@@ -322,12 +321,7 @@ class ConsoleView:
             return
         who = self._session_id or "run"
         if event.get("type") == "session.stop":
-            word, detail = session_status.status_word(
-                finished=True,
-                verification=cast("kinds.Verification | None", event.get("verification")),
-                stop_reason=str(event.get("reason", "")),
-                scoped=bool(event.get("scoped", False)),
-            )
+            word, detail = self._fold.end_status(event)
             title, body = f"agent6: {who} {word}", str(detail)
         else:
             title, body = f"agent6: {who} needs you", format.attention_line(event) or ""

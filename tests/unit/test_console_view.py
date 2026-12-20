@@ -10,6 +10,7 @@ import time
 import types
 from collections.abc import Callable
 from typing import Any, override
+from unittest import mock
 
 import pytest
 
@@ -68,6 +69,25 @@ def test_a_fresh_prompt_or_end_sends_a_desktop_notice(monkeypatch: pytest.Monkey
         ("agent6: run needs you", "Which port?"),
         ("agent6: run passed", ""),
     ]
+
+
+@pytest.mark.parametrize("reason", ["finish_session", "gate_red_at_base"])
+def test_the_desktop_notice_names_the_same_timeout_as_the_stream(reason: str) -> None:
+    """The stop carries no timeout. The preceding gate supplies it."""
+    with mock.patch.object(console_render.notify, "desktop_notify") as send:
+        out = _render(
+            [
+                {"type": "verify.end", "outcome": "timed_out", "exit_code": 124, "timeout_s": 3},
+                {
+                    "type": "session.stop",
+                    "verification": "unverified",
+                    "reason": reason,
+                    "ts": _now_iso(),
+                },
+            ]
+        )
+    assert "finished · gate timed out" in out
+    send.assert_called_once_with("agent6: run finished", "gate timed out")
 
 
 def test_reasoning_tool_call_and_result_all_render() -> None:

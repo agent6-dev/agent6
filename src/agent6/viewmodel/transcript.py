@@ -176,6 +176,25 @@ class TranscriptFold:
             return True
         return False
 
+    def end_status(self, event: dict[str, Any]) -> tuple[str, format.StatusReason]:
+        """Read the stop with this execution's gate evidence.
+
+        Args:
+            event: The session.stop row.
+
+        Returns:
+            The word and detail for the transcript and desktop notice.
+        """
+        return session_status.status_word(
+            finished=True,
+            verification=viewmodel_events.verification_word(event.get("verification")),
+            stop_reason=str(event.get("reason", "")),
+            scoped=bool(event.get("scoped", False)),
+            gate_red=self._gate is not None and not self._gate[0],
+            gate_timed_out=self._gate is not None and self._gate[1],
+            stranded=self._stranded,
+        )
+
     def _receipt_detail(self) -> str:
         """Return the execution's spending, recorded duration and counts."""
         row = self._budget
@@ -296,15 +315,7 @@ class TranscriptFold:
             counts = self._receipt_detail()
             reason = str(event.get("reason", ""))
             verification = viewmodel_events.verification_word(event.get("verification"))
-            word, detail = session_status.status_word(
-                finished=True,
-                verification=verification,
-                stop_reason=reason,
-                scoped=bool(event.get("scoped", False)),
-                gate_red=self._gate is not None and not self._gate[0],
-                gate_timed_out=self._gate is not None and self._gate[1],
-                stranded=self._stranded,
-            )
+            word, detail = self.end_status(event)
             body = session_status.end_text(reason, str(event.get("summary", "")), self._finish)
             self._ended = True
             out.append(
