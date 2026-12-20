@@ -950,6 +950,8 @@ There is no auto-update or remote control plane.
       The clone's session manifest and its `.git` access record (below) each name a level, and the stronger is the floor; a `container` level and a session that records no level set no floor, and a record that names no level counts as `full`
     - a sender that gives no answer in 120 s ends with its fetch, and the import fails
     - under `none` `sandbox.isolation` nothing confines it; under `container` it runs in the host's jail, at the level `auto` resolves to
+    - `agent6-gitoxide` reads the clone on the host, so agent6 refuses a fetch through that helper when the sender needs a jail.
+      With `git.backend = "gitoxide"`, the parent [checks the sender's isolation before dispatching work](usage.md#the-parallel-tool), including a continuation.
     - seeding reads the repository on the host: the `git clone` that makes a clone, and a fetch from the repository into its clone
     - agent6's own git reads that `.git` too, so a status, a diff or a log of such a checkout can show content the model shaped
     - under `partial` that git can also learn that an object outside the checkout exists and change such a file's times, as a command there can ([Does not hold](#threat-model))

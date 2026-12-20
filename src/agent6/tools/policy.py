@@ -707,6 +707,27 @@ def _recorded(root: pathlib.Path) -> tuple[str, str]:
     return "full", "its commands ran under a level its record does not name, counted as 'full',"
 
 
+def host_isolation(config: config_model.Config) -> kinds.IsolationLevel:
+    """Resolve isolation on the host before checking a workspace's recorded floor.
+
+    A container runs the workspace's commands, but the host runs the sender of a fetch.
+
+    Args:
+        config: The run's configuration.
+
+    Returns:
+        The host level, resolving `container` as `auto`.
+
+    Raises:
+        IsolationUnavailableError: The host cannot provide the configured level.
+        JailUnavailableError: The launcher cannot be executed.
+    """
+    requested = config.sandbox.isolation
+    return detect.resolve_isolation(
+        "auto" if requested == "container" else requested, detect.probed_environment()
+    )
+
+
 def workspace_isolation(
     root: pathlib.Path, config: config_model.Config, *, ran_under: str = ""
 ) -> kinds.IsolationLevel:
@@ -732,10 +753,7 @@ def workspace_isolation(
         JailUnavailableError: The launcher cannot be executed, or the level resolved here
             is weaker than the floor.
     """
-    requested = config.sandbox.isolation
-    isolation = detect.resolve_isolation(
-        "auto" if requested == "container" else requested, detect.probed_environment()
-    )
+    isolation = host_isolation(config)
     floors = [f for f in (_ran_under(ran_under), _recorded(root)) if f[0] in _LEVELS]
     floor, said = max(floors, key=lambda f: _LEVELS.index(f[0]), default=("none", ""))
     if _LEVELS.index(isolation) < _LEVELS.index(floor):

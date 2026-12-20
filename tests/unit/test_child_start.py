@@ -42,6 +42,7 @@ def cfg(request: pytest.FixtureRequest, tmp_path: pathlib.Path) -> config_model.
             "git": {"backend": request.param, "worktree": {"base_dir": str(tmp_path / "clones")}},
             "models": {"default": {"model": "p/local"}},
             "providers": {"p": {"backend": "openai", "base_url": "http://127.0.0.1:1/v1"}},
+            "sandbox": {"isolation": "none" if request.param == "gitoxide" else "auto"},
         }
     )
     session_setup.apply_git_ops_policy(config)

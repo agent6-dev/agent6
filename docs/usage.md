@@ -744,7 +744,11 @@ Continuing a child after its task has passed or been retired leaves that task al
 One call is one task.
 The call dispatches its children and returns their session ids without waiting for them to start.
 Each new child gets a fresh clone of the committed tree and shares the run's remaining budget.
-Both Git backends use the parent's `[git.commit]` name and email overrides for the child's clone, detached checkout and permitted local fetches between parent and child.
+Both Git backends can prepare the clone.
+The parent's `[git.commit]` name and email overrides apply to the clone, detached checkout and permitted local fetches between parent and child.
+Only `git.backend = "git"` can import commits from a [jailed sender](security.md#7-git).
+With `git.backend = "gitoxide"`, agent6 refuses to start or continue a work child when the sender's `sandbox.isolation` resolves to `full` or `partial`.
+For `sandbox.isolation = "container"`, the sender uses the level `auto` resolves to on the host.
 With `git.control = "model"`, the model must commit its changes before calling `parallel`; agent6 does not checkpoint a dirty tree for it.
 Each child is an ordinary run with the same tools as the parent and may edit its clone.
 After import, agent6 tries to remove the clone unless the child stopped, a worker is still live or agent6 cannot confirm the work is safe to remove.

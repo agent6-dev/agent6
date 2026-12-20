@@ -228,7 +228,10 @@ def test_swapped_continuation(
     repo = tmp_path / "repo"
     background._init_repo(repo)
     cfg = model.Config.model_validate(
-        {"git": {"backend": backend, "worktree": {"base_dir": str(tmp_path / "clones")}}}
+        {
+            "git": {"backend": backend, "worktree": {"base_dir": str(tmp_path / "clones")}},
+            "sandbox": {"isolation": "none" if backend == "gitoxide" else "auto"},
+        }
     )
     setup.apply_git_ops_policy(cfg)
     sid = "co-p1-l1"

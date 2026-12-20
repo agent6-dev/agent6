@@ -31,9 +31,11 @@ from agent6.config import validation
 from agent6.harness.parallel import repo as child_repo
 from agent6.models import validate
 from agent6.prompts import notices
+from agent6.sandbox import detect, jail
 from agent6.sessions import child_dispatch, event_log, ipc, journal, lineage, process
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
+from agent6.tools import policy as tools_policy
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel import children as vm_children
@@ -1204,7 +1206,7 @@ def resolve(
     """Return the validated child settings before any part of a request launches.
 
     Args:
-        cfg: The parent's model roles and providers.
+        cfg: The parent's configuration.
         reporter: Where to send model warnings.
         children: The requested tasks in dispatch order.
 
@@ -1213,6 +1215,7 @@ def resolve(
 
     Raises:
         ParallelError: A selector or route is invalid.
+        WorkImportError: The backend cannot import work under the sender's isolation.
     """
     # The routes are validated before any clone; no model cache warns and proceeds.
     try:
@@ -1234,6 +1237,20 @@ def resolve(
     )
     if verdict.refused:
         raise ParallelError(validate.refusal_message(verdict, directive=True))
+    if cfg.git.backend == "gitoxide" and any(child.contract is None for child in children):
+        try:
+            isolation = tools_policy.host_isolation(cfg)
+        except (detect.IsolationUnavailableError, jail.JailUnavailableError) as exc:
+            raise child_records.WorkImportError(
+                f'Cannot resolve sandbox.isolation = "{cfg.sandbox.isolation}" for the sender'
+                " on the host."
+            ) from exc
+        if isolation != "none":
+            raise child_records.WorkImportError(
+                f'The sender\'s sandbox.isolation resolves to "{isolation}" on the host. '
+                'git.backend = "gitoxide" cannot import child commits because agent6-gitoxide '
+                'runs outside that jail. Set git.backend = "git".'
+            )
     if verdict.warned:
         reporter.warn(validate.warning_message(verdict))
     return [

@@ -385,6 +385,10 @@ class SelectionError(Exception):
     """A roster cannot be resolved before launch."""
 
 
+class WorkImportError(SelectionError):
+    """The run cannot import work, regardless of the child selector."""
+
+
 @runtime_checkable
 class ResolvingSpawner(Protocol):
     """An application spawner can check a whole request before starting any part."""

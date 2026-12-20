@@ -211,9 +211,12 @@ class ParallelDispatcher:
             )
             tasks = [[next(resolved) for _ in group] for group in tasks]
         except (directive.DirectiveError, child_records.SelectionError) as exc:
-            return self.refused(
-                source, f"bad /parallel spec: {str(exc).rstrip('.')}; nothing dispatched."
+            message = (
+                f"Nothing dispatched. {exc}"
+                if isinstance(exc, child_records.WorkImportError)
+                else f"bad /parallel spec: {str(exc).rstrip('.')}; nothing dispatched."
             )
+            return self.refused(source, message)
         admission.fill(self)
         if self.closed:
             return self.refused(source, f"{self.closed}; nothing dispatched.")
