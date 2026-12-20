@@ -41,7 +41,7 @@ def stash_tracked_changes(path: pathlib.Path, message: str, paths: Collection[st
     """
     kept = set(git_read.gitlinks(path))
     if not paths and not kept:
-        git_command.run(path, "stash", "push", "--message", message)
+        git_command.run(path, "stash", "push", "--message", message, env_extra=git_policy.ref_env())
         return
     if paths:
         tracked = git_read.tree_paths(path, "HEAD") | set(git_read.tracked_files(path))
@@ -57,6 +57,7 @@ def stash_tracked_changes(path: pathlib.Path, message: str, paths: Collection[st
         "--pathspec-from-file=-",
         "--pathspec-file-nul",
         stdin_text="\0".join(specs),
+        env_extra=git_policy.ref_env(),
     )
 
 
@@ -129,7 +130,9 @@ def _drop_by_sha(path: pathlib.Path, sha: str) -> None:
     # The stash commit's subject is the reflog's "On <branch>: <message>".
     subject = git_command.run(path, "log", "-1", "--format=%s", taken, check=False).stdout.strip()
     subject = subject or "restored by agent6"
-    store = git_command.run(path, "stash", "store", "-m", subject, taken, check=False)
+    store = git_command.run(
+        path, "stash", "store", "-m", subject, taken, env_extra=git_policy.ref_env(), check=False
+    )
     if not store.ok:
         # The commit still exists under `taken`, so the message carries the recovery.
         detail = store.stderr.strip() or store.stdout.strip() or f"exit {store.returncode}"
@@ -230,13 +233,13 @@ def create_branch(path: pathlib.Path, name: str, *, start_point: str | None = No
         args = (name,)
     else:
         args = ("-b", name, start_point) if start_point else ("-b", name)
-    git_command.run(path, "checkout", *args, env_extra=_ref_env())
+    git_command.run(path, "checkout", *args, env_extra=git_policy.ref_env())
 
 
 @backend.routed
 def set_ref(path: pathlib.Path, ref: str, sha: str) -> None:
     """Point a ref at a sha with no checkout; the operator's branches use `create_branch_at`."""
-    git_command.run(path, "update-ref", ref, sha, env_extra=_ref_env())
+    git_command.run(path, "update-ref", ref, sha, env_extra=git_policy.ref_env())
 
 
 @backend.routed
@@ -248,7 +251,7 @@ def delete_ref(path: pathlib.Path, ref: str) -> None:
 @backend.routed
 def checkout_detached(path: pathlib.Path, rev: str) -> None:
     """Check out the rev detached, in an agent6-owned clone, never the operator's checkout."""
-    git_command.run(path, "checkout", "-q", "--detach", rev, env_extra=_ref_env())
+    git_command.run(path, "checkout", "-q", "--detach", rev, env_extra=git_policy.ref_env())
 
 
 @backend.routed
@@ -264,7 +267,15 @@ def add_worktree(path: pathlib.Path, dest: pathlib.Path, sha: str) -> None:
         sha: The commit to check out.
     """
     dest.parent.mkdir(parents=True, exist_ok=True)
-    git_command.run(path, "worktree", "add", "--detach", str(dest.absolute()), sha)
+    git_command.run(
+        path,
+        "worktree",
+        "add",
+        "--detach",
+        str(dest.absolute()),
+        sha,
+        env_extra=git_policy.ref_env(),
+    )
 
 
 @backend.routed
@@ -337,7 +348,7 @@ def add_branch(path: pathlib.Path, name: str, sha: str) -> None:
     Raises:
         GitError: The name is no valid branch name, or the branch exists.
     """
-    git_command.run(path, "branch", name, sha, env_extra=_ref_env())
+    git_command.run(path, "branch", name, sha, env_extra=git_policy.ref_env())
 
 
 @backend.routed
@@ -365,7 +376,7 @@ def clone_repo(origin: pathlib.Path, dest: pathlib.Path, *, copy_objects: bool =
         *(("--no-hardlinks",) if copy_objects else ()),
         str(origin.absolute()),
         str(dest.absolute()),
-        env_extra=_ref_env(),
+        env_extra=git_policy.ref_env(),
     )
 
 
@@ -405,7 +416,7 @@ def commit_paths(
         path, "diff", "--cached", "--quiet", "--", *paths, check=False, env_extra=literal
     ).ok:
         raise errors.GitError("nothing to commit: the paths hold no change")
-    env_extra = {**(_identity_env(identity) or {}), **literal}
+    env_extra = {**(git_policy.identity_env(identity) or {}), **literal}
     full_message = _full_message(message, trailers, identity)
     git_command.run(
         path, "commit", "--allow-empty", "-m", full_message, "--", *paths, env_extra=env_extra
@@ -584,7 +595,7 @@ def commit_index(
     if git_command.run(path, "diff", "--cached", "--quiet", check=False).ok:
         raise errors.GitError("nothing is staged")
     git_command.run(
-        path, "commit", "--allow-empty", "-m", message, env_extra=_identity_env(identity)
+        path, "commit", "--allow-empty", "-m", message, env_extra=git_policy.identity_env(identity)
     )
     return git_command.run(path, "rev-parse", "HEAD").stdout.strip()
 
@@ -600,23 +611,7 @@ def switch_branch(path: pathlib.Path, name: str) -> None:
     base = git_read.chain_tip(path, "HEAD") or git_read.empty_tree(path)
     target = f"refs/heads/{name}"
     _check_required_filters(path, git_read.tree_diff_paths(path, base, target), target=target)
-    git_command.run(path, "switch", name, env_extra=_ref_env())
-
-
-def _ref_env() -> dict[str, str] | None:
-    return _identity_env(git_policy.current_policy().ref_identity)
-
-
-def _identity_env(identity: git_read.CommitIdentity | None) -> dict[str, str] | None:
-    """Return the author and committer env for a commit, or None for the repo's own identity."""
-    if identity is None:
-        return None
-    env: dict[str, str] = {}
-    if identity.name:
-        env["GIT_AUTHOR_NAME"] = env["GIT_COMMITTER_NAME"] = identity.name
-    if identity.email:
-        env["GIT_AUTHOR_EMAIL"] = env["GIT_COMMITTER_EMAIL"] = identity.email
-    return env or None
+    git_command.run(path, "switch", name, env_extra=git_policy.ref_env())
 
 
 def _full_message(
@@ -681,7 +676,7 @@ def chain_commit(
         *parent_args,
         "-m",
         _full_message(message, trailers, identity),
-        env_extra=_identity_env(identity),
+        env_extra=git_policy.identity_env(identity),
     ).stdout.strip()
     git_command.run(path, "update-ref", ref, sha)
     _advance_run_branch(path, also_branch, sha, expected=parent)
@@ -897,7 +892,7 @@ def _chain_merge(
             theirs,
             "-m",
             _full_message(message, None, identity),
-            env_extra=_identity_env(identity),
+            env_extra=git_policy.identity_env(identity),
         ).stdout.strip()
     # The worktree first: a file it cannot move (an edit the run never committed) refuses
     # here and leaves the refs where they were; the new commit dangles until they move.
@@ -951,7 +946,7 @@ def chain_continue_from(
             head,
             "-m",
             _full_message(message, None, identity),
-            env_extra=_identity_env(identity),
+            env_extra=git_policy.identity_env(identity),
         ).stdout.strip()
     git_command.run(path, "update-ref", ref, sha)
     _advance_run_branch(path, also_branch, sha, expected=tip)
@@ -1173,6 +1168,7 @@ def _fetch_local(
             f"agent6: fetch {source}",
             "--stdin",
             stdin_text="".join(updates),
+            env_extra=git_policy.ref_env(),
         )
 
 
@@ -1376,7 +1372,7 @@ def merge_commit(
         *parent_args,
         "-m",
         text,
-        env_extra=_identity_env(identity),
+        env_extra=git_policy.identity_env(identity),
     ).stdout.strip()
     return MergeResult(sha, False, ())
 

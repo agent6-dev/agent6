@@ -717,3 +717,20 @@ def git_environment(
     # Set last: no inherited variable and no dropped name changes what a driver's override reads.
     env[BLANK_ENV] = ""
     return env
+
+
+def ref_env() -> dict[str, str] | None:
+    """Return the run identity for Git operations that write reflogs."""
+    return identity_env(current_policy().ref_identity)
+
+
+def identity_env(identity: git_read.CommitIdentity | None) -> dict[str, str] | None:
+    """Return the author and committer env for a commit, or None for the repo's own identity."""
+    if identity is None:
+        return None
+    env: dict[str, str] = {}
+    if identity.name:
+        env["GIT_AUTHOR_NAME"] = env["GIT_COMMITTER_NAME"] = identity.name
+    if identity.email:
+        env["GIT_AUTHOR_EMAIL"] = env["GIT_COMMITTER_EMAIL"] = identity.email
+    return env or None

@@ -249,6 +249,7 @@ def move_tracking_refs(
         f"agent6: fetch {name}",
         "--stdin",
         "-z",
+        env_extra=git_policy.ref_env(),
         stdin_text="".join(
             f"update {ref}\0{sha}\0{before.get(ref, '0' * len(sha))}\0"
             for ref, sha in moved.items()
