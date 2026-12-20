@@ -18,9 +18,13 @@ import json
 import pathlib
 from typing import Any
 
+import pytest
+
+from agent6 import kinds
 from agent6.config import model as config_model
 from agent6.graph import order
-from agent6.tools import fs_tools
+from agent6.harness import toolset
+from agent6.tools import dispatch, fs_tools
 from agent6.tools import schema as tools_schema
 
 _GOLDEN = pathlib.Path(__file__).parent / "data" / "golden_tool_schemas.json"
@@ -104,6 +108,26 @@ def test_extra_tool_schemas_structure_matches_golden() -> None:
     )
 
 
+@pytest.mark.parametrize("mode", ["run", "machine", "read_only"])
+def test_finish_session_describes_the_end_request_and_gate_proposal(
+    tmp_path: pathlib.Path, mode: kinds.SessionMode
+) -> None:
+    dispatcher = dispatch.ToolDispatcher(
+        root=tmp_path, config=config_model.Config(), mode="machine" if mode == "read_only" else mode
+    )
+    tools = toolset.tool_definitions(dispatcher, mode=mode)
+    (finish,) = [tool for tool in tools if tool.name == "finish_session"]
+    assert finish.description == (
+        "Request the end of the run. summary tells the operator what was done and what remains."
+        " Later tool calls in the same response are not executed."
+    )
+    assert finish.input_schema["properties"]["stale_gate"]["description"] == (
+        "A proposed replacement for a verify command that no longer matches the task because"
+        " it cannot run or tests behaviour this run deliberately changed. The proposal neither"
+        " changes the gate nor passes the run."
+    )
+
+
 def test_read_background_does_not_claim_the_default_configured_interval() -> None:
     """The description never claims the 900-second default once an operator configures another.
 
@@ -172,7 +196,6 @@ def test_an_ask_user_question_is_bounded_like_every_other_model_string() -> None
     They reach the journal, an ACP permission title, the TUI modal and the web composer verbatim.
     """
     import pydantic
-    import pytest
 
     ok = tools_schema.AskUserInput.model_validate(
         {"questions": [{"question": "which port?", "options": ["80"]}]}
@@ -193,7 +216,6 @@ def test_add_task_parent_id_is_bounded_like_its_siblings() -> None:
     "" passed the schema and silently attached the task to the run root; None still means root.
     """
     import pydantic
-    import pytest
 
     tools_schema.DagAddTaskInput(title="t")  # omitted -> root, unchanged
     tools_schema.DagAddTaskInput(title="t", parent_id="0003")
@@ -212,8 +234,6 @@ def test_wire_schema_strips_schema_titles_but_keeps_a_field_named_title() -> Non
     The old stripper dropped every "title" key, add_task's `title` field included, so tests
     pinned a schema the model never saw.
     """
-    from agent6.harness import toolset
-
     add_task = tools_schema.wire_schema(tools_schema.DagAddTaskInput)
     assert "title" in add_task["properties"] and add_task["required"] == ["title"]
     assert "title" not in add_task and "title" not in add_task["properties"]["title"]

@@ -477,9 +477,8 @@ class FinishSessionInput(_ToolInput):
 
     TOOL_NAME: ClassVar[str] = "finish_session"
     TOOL_DESCRIPTION: ClassVar[str] = (
-        "End the run cleanly. summary: for the operator, what was done and"
-        " left undone, a paragraph at most (a machine's step answers in one"
-        " line). Tool calls after it are not executed."
+        "Request the end of the run. summary tells the operator what was done and what remains."
+        " Later tool calls in the same response are not executed."
     )
 
     summary: str = pydantic.Field(min_length=1)
@@ -494,11 +493,9 @@ class FinishSessionInput(_ToolInput):
     stale_gate: str = pydantic.Field(
         default="",
         description=(
-            "Set only when the verify command no longer matches the task: it"
-            " pins behaviour this run deliberately changed, or cannot run."
-            " Give the command you believe is right; it records a proposal"
-            " and never changes the gate or passes the run. A merely failing"
-            " gate means fix the work."
+            "A proposed replacement for a verify command that no longer matches the task because"
+            " it cannot run or tests behaviour this run deliberately changed. The proposal neither"
+            " changes the gate nor passes the run."
         ),
     )
 
