@@ -269,7 +269,7 @@ V2_VERIFY_WHEN = {
         " output, then the run ends red; a gate the harness saw red on the"
         " untouched base is not returned until it has passed once."
     ),
-    "never": "The harness does not run it after a turn or at finish_session.",
+    "never": "The harness does not run it after a turn or when the run ends.",
 }
 
 V2_NO_VERIFY_BLOCK = """<no-verify-command>

@@ -53,6 +53,20 @@ def test_an_early_prose_stall_is_steered_back_a_bounded_number_of_times() -> Non
     assert quiet_turns.silent_no_work(_state(), turn_context(turn=2, mode="ask")) is None
 
 
+def test_a_green_baseline_does_not_count_as_a_pass_on_a_changed_tree() -> None:
+    state = _state()
+    state.verify.note_baseline(ok=True)
+    early = turn_context(turn=2)
+    nudge = quiet_turns.silent_no_work(state, early)
+    assert nudge is not None
+    assert (
+        "of a run with no edit and no verify pass on a changed tree, such a turn is returned,"
+        " twice at most;" in nudge.text
+    )
+    state.verify.note_pass()
+    assert quiet_turns.silent_no_work(state, early) is None
+
+
 def test_a_question_in_prose_draws_one_nudge_per_run() -> None:
     state = _state()
     nudge = quiet_turns.question_in_prose(state, turn_context(turn=5), "Should I keep squash?")

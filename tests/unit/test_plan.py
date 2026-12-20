@@ -406,7 +406,10 @@ def test_metric_help_does_not_make_sampling_depend_on_commits(
     with pytest.raises(SystemExit):
         parser.build_parser().parse_args(["run", "--help"])
     help_text = " ".join(capsys.readouterr().out.split())
-    assert "--metric SPEC Score this run after an editing turn that did not call it:" in help_text
+    assert (
+        "--metric SPEC Score this run after each editing turn that did not run the metric:"
+        in help_text
+    )
 
 
 def test_build_system_prompt_describes_auto_metric_feedback(tmp_path: pathlib.Path) -> None:

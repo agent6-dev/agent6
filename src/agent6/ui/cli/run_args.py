@@ -105,7 +105,7 @@ def _add_run_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) ->
         type=_metric_arg,
         metavar="SPEC",
         help=(
-            "Score this run after an editing turn that did not call it: "
+            "Score this run after each editing turn that did not run the metric: "
             f"{directive.METRIC_SYNTAX}. "
             "Quote the whole spec. Without a pattern, read the last printed number. "
             f"{directive.METRIC_POLICY} "
