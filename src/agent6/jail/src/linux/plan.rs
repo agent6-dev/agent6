@@ -1784,4 +1784,211 @@ mod invariants {
             ]);
         }
     }
+
+    mod masks {
+        use super::*;
+
+        /// docs/security.md, Masks and refusals: "each given and resolved name, including the
+        /// corresponding name inside a symlinked grant."
+        #[test]
+        fn masks_cover_all_aliases_of_the_source_and_its_children() {
+            for (given, real, expected) in [
+                (vec![], None, vec![]),
+                (vec!["/missing"], None, vec!["/missing"]),
+                (
+                    vec!["/host/src/f"],
+                    None,
+                    vec!["/host/src/f", "/a/f", "/b/f"],
+                ),
+                (vec!["/link"], Some("/host"), vec!["/link", "/host"]),
+                (
+                    vec!["/link"],
+                    Some("/host/src2"),
+                    vec!["/link", "/host/src2"],
+                ),
+                (
+                    vec!["/link"],
+                    Some("/host/src"),
+                    vec!["/link", "/host/src", "/a", "/b"],
+                ),
+                (
+                    vec!["/link", "/link"],
+                    Some("/host/src/f"),
+                    vec![
+                        "/link",
+                        "/link",
+                        "/host/src/f",
+                        "/host/src/f",
+                        "/a/f",
+                        "/b/f",
+                        "/a/f",
+                        "/b/f",
+                    ],
+                ),
+                (
+                    vec!["/link", "/a/f", "/host/src/f"],
+                    Some("/host/src/f"),
+                    vec!["/link", "/a/f", "/host/src/f", "/b/f"],
+                ),
+            ] {
+                let mut plan = parsed(json!({
+                    "hide_paths": given, "extra_ro_paths": ["/a", "/b"],
+                    "grant_sources": [["/a", "/host/src"], ["/b", "/host/src"]]
+                }));
+                let facts = format!("{:?} /link -> {real:?}", plan.policy);
+                let mut checked = Vec::new();
+                plan.prepare_paths("/ws".into(), |p| {
+                    checked.push(p.to_owned());
+                    if p == Path::new("/link") {
+                        real.map(PathBuf::from)
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or_else(|e| panic!("{facts}: {e}"));
+                assert_eq!(
+                    checked,
+                    given.iter().map(PathBuf::from).collect::<Vec<_>>(),
+                    "{facts}"
+                );
+                // A trailing slash breaks a file bind even though Path equality ignores it.
+                let names: Vec<_> = plan
+                    .policy
+                    .hide_paths
+                    .iter()
+                    .map(|p| p.as_os_str())
+                    .collect();
+                assert_eq!(names, expected, "{facts}");
+            }
+        }
+
+        /// docs/security.md, Masks and refusals: "A hidden file or directory looks empty; writes fail".
+        #[test]
+        fn mask_kinds_are_late_and_only_file_masks_share_an_unlinked_inode() {
+            use paths::MaskStep::*;
+            use std::cell::Cell;
+            let policy = &parsed(json!({"hide_paths": ["/a", "/b"]})).policy;
+            let root = Path::new("/stage/root");
+            let empty = root.join(".agent6-hidden-file");
+            let dir = |p: &str| {
+                Directory(MountSpec {
+                    source: Path::new("tmpfs"),
+                    target: root.join(p),
+                    fs_type: "tmpfs",
+                    flags: RW | MsFlags::MS_NOEXEC,
+                    options: "mode=0755",
+                })
+            };
+            let file = |p: &str, create| File {
+                bind: MountSpec {
+                    source: &empty,
+                    target: root.join(p),
+                    fs_type: "",
+                    flags: MsFlags::MS_BIND,
+                    options: "",
+                },
+                create,
+                floor: RO | MsFlags::MS_NOEXEC,
+            };
+            let d = Some(true);
+            let f = Some(false);
+            for (kinds, expected) in [
+                ([None, None], vec![]),
+                ([None, d], vec![dir("b")]),
+                ([d, None], vec![dir("a")]),
+                ([d, d], vec![dir("a"), dir("b")]),
+                ([None, f], vec![file("b", true), Unlink(&empty)]),
+                ([f, None], vec![file("a", true), Unlink(&empty)]),
+                ([d, f], vec![dir("a"), file("b", true), Unlink(&empty)]),
+                ([f, d], vec![file("a", true), dir("b"), Unlink(&empty)]),
+                (
+                    [f, f],
+                    vec![file("a", true), file("b", false), Unlink(&empty)],
+                ),
+            ] {
+                let facts = format!("{policy:?} is_dir={kinds:?}");
+                let seen = Cell::new(0);
+                let mut steps = paths::mask_steps(root, &policy.hide_paths, &empty, |p| {
+                    let i = seen.get();
+                    assert_eq!(p, root.join(["a", "b"][i]), "{facts}");
+                    seen.set(i + 1);
+                    kinds[i]
+                });
+                assert_eq!(seen.get(), 0, "{facts}");
+                for (i, step) in expected.into_iter().enumerate() {
+                    assert_eq!(steps.next(), Some(step), "{facts} step={i}");
+                    if i == 0 && kinds[0].is_some() {
+                        assert_eq!(seen.get(), 1, "{facts} second target probed too soon");
+                    }
+                }
+                assert_eq!(steps.next(), None, "{facts}");
+                assert_eq!(seen.get(), 2, "{facts}");
+            }
+        }
+
+        /// docs/security.md, Masks and refusals: "the launcher rebinds grants through a covering mask."
+        /// Mount flags: "including grants reopened through a mask."
+        #[test]
+        fn only_present_strict_descendants_reopen_before_non_recursive_sealing() {
+            use paths::GrantPass::ThroughMasks;
+            let mut plan = parsed(json!({
+                "hide_paths": ["/data/h", "/usr/tools"],
+                "extra_ro_paths": ["/data", "/alias", "/data/h", "/data/h2/r", "/data/sibling",
+                                   "/data/h/r", "/usr/tools/r", "/alias/h/r", "/data/h/r"],
+                "extra_rw_paths": ["/data/h", "/data/h/w", "/data/h/gone", "/real/h/w", "/else"],
+                "grant_sources": [["/alias", "/real"], ["/data/h/w", "/src"], ["/else", "/real/h/other"]]
+            }));
+            plan.prepare_paths("/ws".into(), |p| {
+                (p == Path::new("/data/h")).then(|| "/real/h".into())
+            })
+            .unwrap_or_else(|e| panic!("{:?}: {e}", plan.policy));
+            let policy = &plan.policy;
+            let root = Path::new("/stage/root");
+            let mut checked = Vec::new();
+            let binds = grant_binds(policy, ThroughMasks, |p| {
+                checked.push(p.to_owned());
+                p != Path::new("/data/h/gone")
+            });
+            let facts = format!("{policy:?} missing=/data/h/gone");
+            assert_eq!(
+                checked,
+                [
+                    "/src",
+                    "/data/h/gone",
+                    "/real/h/w",
+                    "/data/h/r",
+                    "/usr/tools/r",
+                    "/alias/h/r",
+                    "/data/h/r"
+                ]
+                .map(PathBuf::from),
+                "{facts}"
+            );
+            assert_eq!(
+                binds,
+                [
+                    (Path::new("/src"), root.join("data/h/w"), RW),
+                    (Path::new("/real/h/w"), root.join("real/h/w"), RW),
+                    (Path::new("/data/h/r"), root.join("data/h/r"), RO),
+                    (Path::new("/usr/tools/r"), root.join("usr/tools/r"), RO),
+                    (Path::new("/alias/h/r"), root.join("alias/h/r"), RO),
+                    (Path::new("/data/h/r"), root.join("data/h/r"), RO),
+                ],
+                "{facts}"
+            );
+            for mask in ["data/h", "usr/tools", "real/h", "alias/h"] {
+                assert_eq!(
+                    paths::seal_mask(root.join(mask)),
+                    MountSpec {
+                        source: Path::new(""),
+                        target: root.join(mask),
+                        fs_type: "",
+                        flags: MsFlags::MS_REMOUNT | RO | MsFlags::MS_NOEXEC,
+                        options: "",
+                    },
+                    "{facts} mask={mask}"
+                );
+            }
+        }
+    }
 }
