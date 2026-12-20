@@ -435,9 +435,49 @@ def _swap_archive_group(
     return marker
 
 
+def _check_failed_archive(
+    case: str,
+    tmp_path: pathlib.Path,
+    clone: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    group: children.GroupSpawner,
+    tasks: list[child_records.ChildTask],
+) -> None:
+    if case == "failed_move":
+        with (
+            mock.patch.object(os, "rename", side_effect=OSError("move failed")),
+            pytest.raises(children.ParallelError, match="move failed") as failure,
+        ):
+            group(tasks, "p1")
+        (folder,) = clone.parent.parent.glob("kept-*")
+        assert not list(folder.iterdir())
+        assert (clone / "draft").read_text() == "uncommitted"
+        assert str(folder) in str(failure.value)
+        return
+    marker = _swap_archive_group(tmp_path, clone, monkeypatch, after_check=case == "archive")
+    with pytest.raises(children.ParallelError):
+        group(tasks, "p1")
+    assert marker.read_text() == "keep"
+    kept = tmp_path / "moved" / clone.name
+    if case == "move":
+        (kept,) = clone.parent.parent.glob("kept-*/*")
+    assert (kept / "draft").read_text() == "uncommitted"
+
+
 @pytest.mark.parametrize(
     "case",
-    ["kept", "fresh", "restore", "removed", "abandoned", "corrupt", "cache", "archive", "move"],
+    [
+        "kept",
+        "fresh",
+        "restore",
+        "removed",
+        "abandoned",
+        "corrupt",
+        "cache",
+        "archive",
+        "move",
+        "failed_move",
+    ],
 )
 def test_continuation_start_failure(
     cfg: config_model.Config, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, case: str
@@ -532,17 +572,8 @@ def test_continuation_start_failure(
     continuation = child_records.ChildContinuation(1, "finish", fresh=fresh)
     tasks = [child_records.ChildTask("work", None, continuation=continuation)]
     try:
-        if case in {"archive", "move"}:
-            marker = _swap_archive_group(
-                tmp_path, clone, monkeypatch, after_check=case == "archive"
-            )
-            with pytest.raises(children.ParallelError):
-                group(tasks, "p1")
-            assert marker.read_text() == "keep"
-            kept = tmp_path / "moved" / clone.name
-            if case == "move":
-                (kept,) = clone.parent.parent.glob("kept-*/*")
-            assert (kept / "draft").read_text() == "uncommitted"
+        if case in {"archive", "move", "failed_move"}:
+            _check_failed_archive(case, tmp_path, clone, monkeypatch, group, tasks)
             return
         if case == "corrupt":
             script = "import sys; open(sys.argv[1], 'a').write('broken\\n')"
@@ -679,18 +710,23 @@ def test_link_above_base(
         assert link.is_symlink()
 
 
-def test_renamed_clone_is_reported(
-    cfg: config_model.Config, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("rename", ["clone", "group"])
+def test_renamed_directory_is_reported(
+    cfg: config_model.Config, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, rename: str
 ) -> None:
     """Removal through the held descriptor leaves an empty directory under a new name."""
-    script = "from pathlib import Path; p = Path.cwd(); p.rename(p.with_name('moved')); exit(2)"
-    monkeypatch.setattr(launch, "bootstrap_argv", lambda: [sys.executable, "-c", script])
-    result = _dispatch(cfg, tmp_path / "repo")
-    clone = result.spec.worktree
-    assert not list(clone.with_name("moved").iterdir())
-    assert str(clone) in result.end.error and "directory moved" in result.end.error
+    repo = tmp_path / "repo"
+    target = worktrees.child_worktree_root(cfg, repo, "co-p1")
+    if rename == "clone":
+        target /= "child-1"
+    script = "import sys, os; os.rename(sys.argv[1], sys.argv[2]); sys.exit(2)"
+    argv = [sys.executable, "-c", script, str(target), str(target.with_name("moved"))]
+    monkeypatch.setattr(launch, "bootstrap_argv", lambda: argv)
+    result = _dispatch(cfg, repo)
+    assert not list(target.with_name("moved").iterdir())
+    assert str(target) in result.end.error and "directory moved" in result.end.error
     if sys.platform == "linux":
-        assert str(clone.with_name("moved")) in result.end.error
+        assert str(target.with_name("moved")) in result.end.error
 
 
 def test_finish_exception_releases_group(

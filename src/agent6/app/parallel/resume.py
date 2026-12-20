@@ -338,9 +338,12 @@ def prepare(
             folder = group.path.parent / f"kept-{secrets.token_hex(12)}"
             with contextlib.ExitStack() as handles:
                 kept, _ = directories.directory(handles, group.parent, folder, reserve="exclusive")
-                os.rename(
-                    spec.worktree.name, spec.session_id, src_dir_fd=group.fd, dst_dir_fd=kept.fd
-                )
+                try:
+                    os.rename(
+                        spec.worktree.name, spec.session_id, src_dir_fd=group.fd, dst_dir_fd=kept.fd
+                    )
+                except OSError as exc:
+                    raise child_launch.LaunchError(f"kept {folder}: {exc}") from exc
             archive = folder / spec.session_id
             note += f"; earlier clone kept at {archive}"
             attempt.keep(archive, "earlier checkout")

@@ -108,8 +108,9 @@ class Entry:
             else:
                 os.rmdir(self.path.name, dir_fd=self.parent)
         except FileNotFoundError as exc:
-            if tree:
-                reason = "directory moved or removed, emptied the reservation"
+            if not file:
+                reason = "directory moved or removed"
+                reason += ", emptied the reservation" if tree else ""
                 with contextlib.suppress(OSError):
                     reason += f" at {pathlib.Path(f'/proc/self/fd/{self.fd}').readlink()}"
                 raise launch.LaunchError(reason) from exc
