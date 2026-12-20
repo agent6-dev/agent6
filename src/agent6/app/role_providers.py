@@ -381,6 +381,11 @@ def _provider_from_entry(
             credential=credential,
             auth_observer=auth_observer,
         )
+
+    def observe_retry(error: str) -> None:
+        if events is not None:
+            events.emit(journal.ProviderRetry(attempt=1, error=error))
+
     return openai.OpenAIProvider(
         api_key=key or "",
         model=model,
@@ -399,6 +404,7 @@ def _provider_from_entry(
         service_tier=entry.wire_tier,
         credential=credential,
         auth_observer=auth_observer,
+        retry_observer=observe_retry if events is not None else None,
     )
 
 

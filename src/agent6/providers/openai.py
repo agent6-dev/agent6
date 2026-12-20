@@ -162,6 +162,7 @@ class OpenAIProvider:
         extra_query: Operator query parameters (Azure's `api-version`).
         timeout_s: The read budget in seconds.
         auth_observer: Receives settled authentication outcomes; None observes nothing.
+        retry_observer: Records the output cap retry when the endpoint requires another spelling.
         transcript_sink: Where each round-trip is recorded.
         provider_name: The configured provider entry; empty for an unnamed direct client.
         setting_keys: The typed keys to name on a sampling refusal.
@@ -183,6 +184,7 @@ class OpenAIProvider:
     timeout_s: float = 120.0
     transcript_sink: provider_types.TranscriptRecorder | None = None
     auth_observer: provider_types.AuthObserver | None = None
+    retry_observer: Callable[[str], None] | None = dataclasses.field(default=None, kw_only=True)
     budget: agent6_budget.BudgetTracker | None = None
     provider_name: str = ""
     setting_keys: transport.SettingKeys = dataclasses.field(
@@ -191,8 +193,7 @@ class OpenAIProvider:
     reasoning_effort: str | None = None
     service_tier: str | None = None
     credential: provider_types.BearerCredential | None = None
-    # Latched on a parameter-rejection 400 (an Azure reasoning deployment has an arbitrary name)
-    # so the rest of the run builds the right body first; a list, since the dataclass is frozen.
+    # An Azure deployment's name does not say which spelling the endpoint accepts.
     _use_max_completion_tokens: list[bool] = dataclasses.field(default_factory=lambda: [False])
 
     @property
@@ -214,8 +215,13 @@ class OpenAIProvider:
         if status != 400:
             return False
         if "max_tokens" in body and "max_completion_tokens" in (text or ""):
+            # The output cap has no config key: keep agent6's value and change only the spelling.
             self._use_max_completion_tokens[0] = True
             body["max_completion_tokens"] = body.pop("max_tokens")
+            if self.retry_observer is not None:
+                self.retry_observer(
+                    "HTTP 400: retrying with max_completion_tokens instead of max_tokens"
+                )
             return True
         return False
 

@@ -201,3 +201,14 @@ def test_extra_body_refusal_does_not_blame_the_replaced_key(tmp_path: pathlib.Pa
     result, (body,) = _run(tmp_path, cfg, [httpx2.Response(400, text="unsupported temperature")])
     assert body["temperature"] == 0.8
     assert result.reason == "provider_error" and "request sent" not in result.summary
+
+
+def test_output_cap_respelling_records_one_retry(tmp_path: pathlib.Path) -> None:
+    failure = httpx2.Response(400, text="Use max_completion_tokens instead of max_tokens")
+    _, (first, second) = _run(tmp_path, _config(), [failure, _success()])
+    cap = first.pop("max_tokens")
+    assert second == {**first, "max_completion_tokens": cap}
+    rows = [json.loads(line) for line in (tmp_path / "logs.jsonl").read_text().splitlines()]
+    (retry,) = [row for row in rows if row["type"] == "provider.retry"]
+    assert retry["attempt"] == 1
+    assert retry["error"] == "HTTP 400: retrying with max_completion_tokens instead of max_tokens"
