@@ -64,6 +64,23 @@ def base_dir(cfg: config_model.Config, origin: pathlib.Path) -> pathlib.Path:
     return paths.worktree_base(cfg.git.worktree.base_dir)
 
 
+def launch_base(cfg: config_model.Config, origin: pathlib.Path, base: pathlib.Path) -> pathlib.Path:
+    """Resolve an operator link, leaving writable names for the no-follow open.
+
+    Returns:
+        The base to open for this launch.
+    """
+    writable = (
+        paths.checkout_root(origin),
+        pathlib.Path("/tmp"),  # noqa: S108  # partial grants host /tmp
+        *map(pathlib.Path, cfg.sandbox.extra_write_paths),
+    )
+    parent = base.parent.resolve()
+    if any(parent.is_relative_to(root.resolve()) for root in writable):
+        return base
+    return base.resolve()
+
+
 def place(cfg: config_model.Config, origin: pathlib.Path, group: str) -> pathlib.Path:
     """Return where a new group's worktrees go, kept out of the origin's git when inside it.
 
@@ -101,7 +118,13 @@ def place(cfg: config_model.Config, origin: pathlib.Path, group: str) -> pathlib
                     f" --no-index {probe}` names the rule; remove it, or set {key} to a"
                     " directory git ignores."
                 )
-    return child_worktree_root(cfg, origin, group)
+    configured = cfg.git.worktree.base_dir
+    location = (
+        base_dir(cfg, origin)
+        if configured == "auto" or cfg.sandbox.isolation == "container"
+        else pathlib.Path(configured).absolute()
+    )
+    return launch_base(cfg, origin, location) / paths.repo_id(origin) / group
 
 
 def holds(cfg: config_model.Config, tree: pathlib.Path) -> bool:

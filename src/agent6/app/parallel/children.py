@@ -293,7 +293,11 @@ def bridge_spawner(
                 ),
                 publish=attempt.write,
             )
-            attempt.prepare_state(origin, clone.state, seed=cfg.harness.memory != "off")
+            attempt.prepare_state(
+                origin,
+                worktrees.launch_base(cfg, origin, clone.state.parent) / clone.state.name,
+                seed=cfg.harness.memory != "off",
+            )
         except (
             child_launch.LaunchError,
             child_repo.ChildRepoError,

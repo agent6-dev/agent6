@@ -488,3 +488,38 @@ def test_continuation_start_failure(
         assert (kept / "draft").read_text() == "uncommitted"
     assert (receipt.state / "older").read_text() == "keep"
     assert config.read_text() == "older" and path.read_bytes() == before
+
+
+@pytest.mark.parametrize("link", ["state", "worktrees", "group", "repo"])
+def test_launch_links(
+    cfg: config_model.Config, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, link: str
+) -> None:
+    """Only the operator's bases can point to a different disk."""
+    repo = tmp_path / "repo"
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    base = str(repo / "inside") if link == "repo" else "auto"
+    cfg = cfg.model_copy(
+        update={
+            "git": cfg.git.model_copy(
+                update={"worktree": cfg.git.worktree.model_copy(update={"base_dir": base})}
+            )
+        }
+    )
+    target = tmp_path / "disk"
+    target.mkdir()
+    path = paths.state_base() if link == "state" else worktrees.base_dir(cfg, repo)
+    if link == "group":
+        path = worktrees.child_worktree_root(cfg, repo, "co-p1")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.symlink_to(target)
+    monkeypatch.setattr(
+        launch, "bootstrap_argv", lambda: [sys.executable, "-c", "raise SystemExit(2)"]
+    )
+    result = _dispatch(cfg, repo, prepared=True)
+    assert result.end.status == "never_started"
+    if link in {"state", "worktrees"}:
+        assert "exited 2" in result.end.error, result.end.error
+    else:
+        assert result.pid == 0 and not list(target.iterdir())
+    assert path.is_symlink()

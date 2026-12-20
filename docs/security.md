@@ -1114,6 +1114,8 @@ These two commands are the only place agent6 discovers a host: a run never signs
     - on a stop before the start report, or if a running child ignores its stop request, the watch sends TERM to the child's process group, escalates to KILL after the grace and reaps it
     - if a startup callback raises, the launcher stops and reaps the child before checking its journal
     - for a child that never starts, the launcher removes files and directories it created through open directory descriptors
+    - the launcher resolves state and worktree bases outside the checkout, host `/tmp` and configured sandbox write paths before opening them
+    - under those paths it refuses a link at the base name, as it does for a group
     - a sibling can rename a group in a [shared container](#container-transport-boundary) or on host `/tmp` under `partial`
     - cleanup descends from the open checkout or state directory, not from a replacement at its path
     - a reviewer also enforces its deadline inside its own process
