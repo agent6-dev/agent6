@@ -804,8 +804,13 @@ def test_a_review_notice_is_cut_head_first_at_a_character_boundary() -> None:
     The cut keeps the head (the findings lead), lands inside the byte budget, and names the bytes it
     dropped.
     """
-    assert review_panel.review_notice("short") == "[review]\nshort"
+    assert review_panel.review_notice("short") == '<harness topic="review">short</harness>'
     text = "\u6f22" * 2_000  # three bytes a character
-    head, marker = review_panel.review_notice(text).removeprefix("[review]\n").rsplit("\n", 1)
-    assert head == "\u6f22" * (review_panel.REVIEW_NOTICE_BYTES // 3)
+    head, marker = (
+        review_panel.review_notice(text)
+        .removeprefix('<harness topic="review">')
+        .removesuffix("</harness>")
+        .rsplit("\n", 1)
+    )
+    assert head == "\u6f22" * 1312
     assert marker == f"[review: {6_000 - len(head.encode())} more bytes cut]"

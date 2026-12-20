@@ -14,6 +14,7 @@ the first message already names the opening job.
 from __future__ import annotations
 
 from agent6.graph import models, order
+from agent6.prompts import notices
 
 # After one of these runs the loop re-snapshots the graph (the graph.update event).
 DAG_MUTATING_TOOLS = frozenset({"add_task", "update_task"})
@@ -170,10 +171,14 @@ def current_task_banner(task_id: str, node: models.TaskNode, *, decompose: bool 
         The banner text.
     """
     title = node.title.strip() or "(untitled)"
-    lines = [f"[harness focus] Current task ({task_id}): {title}"]
+    heading = f"Current task ({task_id}):"
+    lines = [f"{heading} {title}"]
+    prefix = ""
     if models.queued_by_operator(node):
+        prefix = notices.render(notices.Topic.FOCUS, heading) + " " + title + "\n"
         if (queued := _operator_request(node)) != title:
-            lines.append(queued)
+            prefix += queued + "\n"
+        lines.clear()
         lines.append(
             "The operator queued this task while the run was going. Their wording is the"
             " spec: work it as written, and add_task child subtasks under it if it is large."
@@ -209,7 +214,7 @@ def current_task_banner(task_id: str, node: models.TaskNode, *, decompose: bool 
             "If this task is itself large or multi-step, add child subtasks under"
             f" it (parent_id={task_id}) breaking it into finer steps, then do those."
         )
-    return "\n".join(lines)
+    return prefix + notices.render(notices.Topic.FOCUS, "\n".join(lines))
 
 
 def stuck_on_task_nudge(task_id: str, node: models.TaskNode, turns: int) -> str:
@@ -227,15 +232,16 @@ def stuck_on_task_nudge(task_id: str, node: models.TaskNode, turns: int) -> str:
         The nudge text.
     """
     title = node.title.strip() or "(untitled)"
-    return (
-        f"[harness] You have spent {turns} turns on the current task"
+    return notices.render(
+        notices.Topic.TASK,
+        f"You have spent {turns} turns on the current task"
         f" ({task_id}: {title}) without concluding it. Pick ONE now and record it:\n"
         "- Too big? Split it into smaller ordered subtasks with add_task and work"
         " the first one.\n"
         "- Effectively done? Mark it passed with update_task.\n"
         "- Not needed? Mark it obsolete or skipped with update_task.\n"
         "Keep the task list in step with your progress rather than working on"
-        " without updating it."
+        " without updating it.",
     )
 
 
@@ -258,15 +264,17 @@ def initial_dag_hint(root_id: str | None, mode: str, decompose: bool) -> str:
     if root_id is None or mode not in ("run", "plan"):
         return ""
     if mode == "run" and decompose:
-        return (
-            "\n\nThe DAG-as-tool surface is wired (root task id"
+        return "\n\n" + notices.render(
+            notices.Topic.TASK,
+            "The DAG-as-tool surface is wired (root task id"
             f" `{root_id}`). START by calling `add_task` several times to"
             " lay out your whole plan as ordered subtasks (see"
             " <decompose-first>), then work the first one. Do not edit"
-            " before the plan exists."
+            " before the plan exists.",
         )
-    return (
-        "\n\nThe DAG-as-tool surface is wired. Root task id is"
+    return "\n\n" + notices.render(
+        notices.Topic.TASK,
+        "The DAG-as-tool surface is wired. Root task id is"
         f" `{root_id}`. Use `add_task` to break this into trackable"
-        " subtasks (or skip the DAG entirely - it's optional)."
+        " subtasks (or skip the DAG entirely - it's optional).",
     )

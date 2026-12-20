@@ -137,7 +137,7 @@ During the run:
 - commands ask for approval by default (`sandbox.run_commands = "ask"`): allow one call or the whole session
 - without a terminal (CI, [cron](cli.md#scheduled-runs)) a run refuses to start under `ask` unless an away-mode is set; a hub-spawned run parks at a prompt until a front-end answers it ([approvals](security.md#6-approvals))
 - `/task <text>` queues work after the opening job, even if the model added no subtasks
-    - the next model call sees the count on the `[harness queue]` line (`operator-queued tasks=N`), even before the opening job ends
+    - the next model call sees the count on the `queue` notice (`operator-queued tasks=N`), even before the opening job ends
     - `/tasks` shows the opening job in progress, then passed above the queued work
     - when the opening job clears the [finish gates](architecture.md#the-curator-and-its-locks), the run continues with the queued work in the [same conversation by default](#compaction)
 - the run ends when the model finishes the work, the operator stops it (`agent6 stop ID`) or a ceiling (budget, turns) stops it

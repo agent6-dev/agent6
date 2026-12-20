@@ -318,7 +318,7 @@ class ParallelDispatcher:
                     ],
                 )
             )
-        return child_records.Started(tuple(ids), "\n".join(lines), tuple(accepted))
+        return child_records.Started(tuple(ids), tuple(lines), tuple(accepted))
 
     def announce(
         self,
@@ -445,8 +445,10 @@ class ParallelDispatcher:
             if self.restored(task, results):
                 (res,) = results
                 conversation.notice(
-                    f"[parallel] child {res.spec.session_id} could not continue: {res.end.error}."
-                    " Its earlier result stands."
+                    parallel_merge.delivery(
+                        f"child {res.spec.session_id} could not continue: {res.end.error}."
+                        " Its earlier result stands."
+                    )
                 )
                 del self.open[identity]
                 told = True
@@ -508,7 +510,7 @@ class ParallelDispatcher:
             child = told.child(res.spec.session_id)
             if child.reported:
                 continue
-            conversation.notice(parallel_merge.end_notice(res))
+            conversation.notice(parallel_merge.delivery(parallel_merge.end_notice(res)))
             told = ended(told, {res.spec.session_id: res})
             told = told.with_child(
                 told.child(child.session_id).model_copy(update={"reported": True})
@@ -885,7 +887,7 @@ class ParallelDispatcher:
             conversation: The run's conversation.
             result: The dispatch's result, or a refusal.
         """
-        conversation.notice(result.message)
+        conversation.notice(parallel_merge.delivery(result.message))
         self.record_delivery(result)
 
     def record_delivery(self, result: child_records.DispatchResult) -> None:
@@ -995,4 +997,4 @@ class ParallelDispatcher:
         message = f"[parallel] {msg}"
         if source == "operator":
             self.emit(journal.SteerFeedback(text=message))
-        return child_records.Started((), message)
+        return child_records.Started((), (message,))

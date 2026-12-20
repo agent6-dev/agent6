@@ -181,7 +181,7 @@ def test_a_red_start_gate_past_the_base_reaches_the_model_and_records_no_baselin
     _patch_git(monkeypatch, wf)
     notices = wf.gate.start_baseline(state)
     assert state.verify.baseline_ok is None and state.verify.last_ok is None
-    assert [n.text.split(":")[0] for n in notices] == ["[harness verify] start"]
+    assert [n.text.split(":")[0] for n in notices] == ['<harness topic="verify">start']
 
 
 def test_a_start_gate_without_a_verdict_records_nothing(monkeypatch: pytest.MonkeyPatch) -> None:

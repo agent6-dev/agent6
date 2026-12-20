@@ -9,6 +9,7 @@ import json
 from typing import Any, Literal
 
 from agent6 import json_input, kinds
+from agent6.prompts import notices
 
 # Anthropic vision guide: ~1,600 tokens per 1.15 MP image, at 4 chars/token; PDF is uncalibrated.
 MEDIA_CONTEXT_CHARS = 6_400
@@ -58,6 +59,8 @@ def _source_path(text: str) -> str:
     label = text.split("; ", 1)[0]
     if label.startswith(("image: ", "document: ")) and label.endswith(" KiB"):
         return label.split(": ", 1)[1].rsplit(", ", 1)[0]
+    if text.startswith(notices.Topic.MEDIA.opener) and text.endswith(notices.CLOSER):
+        text = text.removeprefix(notices.Topic.MEDIA.opener).removesuffix(notices.CLOSER)
     if text.startswith(("image from tool call ", "document from tool call ")):
         return text.partition(": ")[2]
     return ""

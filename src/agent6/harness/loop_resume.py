@@ -18,6 +18,7 @@ from agent6.harness import (
 from agent6.harness.compaction import cold_start, strategy
 from agent6.harness.compaction import rules as compaction_rules
 from agent6.prompts import compaction as prompts_compaction
+from agent6.prompts import notices
 from agent6.providers import provider_types
 from agent6.sessions import journal
 
@@ -119,7 +120,7 @@ def seed_carryover(
             # The correction waits for an execution with the gate: keep it pending.
             harness.dispatcher.verify_withheld = True
         if fact := harness.verify_fact(state):
-            conversation.notice(f"[harness verify] {fact}")
+            conversation.notice(notices.render(notices.Topic.VERIFY, fact))
         harness.emit(journal.PinRestored(pins=list(state.pins), count=len(state.pins)))
         elided, gists = compaction_rules.count_elisions(conversation)
         harness.emit(journal.CompactRestored(elided=elided, gists=gists))

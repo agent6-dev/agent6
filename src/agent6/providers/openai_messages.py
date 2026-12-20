@@ -12,6 +12,7 @@ import json
 import pathlib
 from typing import Any
 
+from agent6.prompts import notices
 from agent6.providers import provider_types
 
 
@@ -58,7 +59,12 @@ def tool_result_media(
         if not isinstance(source, dict) or source.get("type") != "base64":
             continue
         label = f"{item['type']} from tool call {block.get('tool_use_id', '')}: {path}"
-        parts.append({"type": "input_text" if responses else "text", "text": label})
+        parts.append(
+            {
+                "type": "input_text" if responses else "text",
+                "text": notices.render(notices.Topic.MEDIA, label),
+            }
+        )
         url = f"data:{source['media_type']};base64,{source['data']}"
         if item["type"] == "image":
             parts.append(

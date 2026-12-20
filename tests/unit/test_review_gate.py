@@ -193,7 +193,7 @@ def test_before_finish_panel_revokes_finish_and_injects_findings() -> None:
     iter1_user_msg = conversation.to_wire()[2]
     assert iter1_user_msg["role"] == "user"
     blocks = [b for b in iter1_user_msg["content"] if b.get("type") == "text"]
-    assert any("[review]" in b["text"] for b in blocks)
+    assert any('<harness topic="review">' in b["text"] for b in blocks)
     assert any("TODOs" in b["text"] for b in blocks)
 
 
@@ -337,7 +337,7 @@ def test_silent_finish_panel_revokes_and_continues() -> None:
     assert panel.calls == 2
     wire = conversation.to_wire()
     joined = " ".join(b.get("text", "") for m in wire for b in m["content"] if isinstance(b, dict))
-    assert "[review]" in joined and "not yet" in joined
+    assert '<harness topic="review">' in joined and "not yet" in joined
 
 
 def _verify_pass_tool_use(tu_id: str) -> dict[str, Any]:
@@ -429,7 +429,7 @@ def test_periodic_panel_injects_text_into_next_user_msg() -> None:
         )
     iter1_user_msg = conversation.to_wire()[2]
     text_blocks = [b for b in iter1_user_msg["content"] if b.get("type") == "text"]
-    assert any("[review]" in b["text"] for b in text_blocks)
+    assert any('<harness topic="review">' in b["text"] for b in text_blocks)
     assert any("CONSIDER X" in b["text"] for b in text_blocks)
 
 
@@ -475,7 +475,7 @@ def test_on_verify_fail_panel_fires_only_on_nonzero_exit() -> None:
     assert panel.calls == 1
     iter2_user_msg = conversation.to_wire()[4]
     text_blocks = [b for b in iter2_user_msg["content"] if b.get("type") == "text"]
-    assert any("[review]" in b["text"] for b in text_blocks)
+    assert any('<harness topic="review">' in b["text"] for b in text_blocks)
 
 
 def test_on_verify_fail_panel_skipped_when_no_verify_call() -> None:
@@ -645,7 +645,7 @@ def test_a_silent_finish_is_certified_and_reviewed_like_a_finish() -> None:
         ctx = wf._turn_context(state, turn=5, execution_start=1)
         assert quiet_turns.handle_silent_finish(wf, "Done.", conv, state, turn, ctx) is None
         texts = [b["text"] for m in conv.to_wire() for b in m["content"] if b.get("type") == "text"]
-        assert any("[harness verify] finish: verify_command exit 1" in t for t in texts)
+        assert any('<harness topic="verify">finish: verify_command exit 1' in t for t in texts)
         assert any("the next red finish ends the run" in t for t in texts)
         assert panel.calls == 0  # a red gate returns the end before the panel sits
         # The return is spent: the next silent finish stands, the panel sits and approves.

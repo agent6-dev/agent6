@@ -1744,11 +1744,11 @@ def test_build_child_spawner_builds_specs_and_preserves_order(
     assert sorted(s[0] for s in seen) == [1, 2]  # every child ran once
     assert (
         results[0].spec.sibling_notice
-        == "[harness siblings]\n[co-p1-l1] ended: t\n[co-p2-l2] not ended: task b"
+        == '<harness topic="siblings">[co-p1-l1] ended: t\n[co-p2-l2] not ended: task b</harness>'
     )
     assert (
         results[1].spec.sibling_notice
-        == "[harness siblings]\n[co-p1-l1] ended: t\n[co-p2-l1] not ended: task a"
+        == '<harness topic="siblings">[co-p1-l1] ended: t\n[co-p2-l1] not ended: task a</harness>'
     )
     # One name for the group: `adopt_orphan_child` and the clone sweep both
     # derive a child's clone from the lineage its manifest recorded, so the dir

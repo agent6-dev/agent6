@@ -55,7 +55,9 @@ def test_the_initiator_follows_the_latest_notice_origin() -> None:
     assert conv.initiator == "agent"
     conv.notice("TASK: do it", origin="operator")
     assert conv.initiator == "user"
-    conv.notice("[harness verify] the gate's baseline is green")  # a preamble keeps the turn
+    conv.notice(
+        '<harness topic="verify">the gate\'s baseline is green'
+    )  # a preamble keeps the turn
     assert conv.initiator == "user"
     conv.assistant([{"type": "text", "text": "working"}])
     assert conv.initiator == "agent"

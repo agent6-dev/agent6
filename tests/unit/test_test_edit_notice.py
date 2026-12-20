@@ -19,7 +19,7 @@ from agent6.harness import loop, loop_conversation, loop_state, nudges, run_chai
 from agent6.sessions import journal
 from agent6.tools import results
 
-NOTICE_HEAD = "[harness verify] The gate was red at the last verify and green at this one;"
+NOTICE_HEAD = '<harness topic="verify">The gate was red at the last verify and green at this one;'
 EVENT = "verify.test_only_green"
 
 
@@ -36,11 +36,11 @@ def test_the_notice_states_the_world_and_caps_its_list() -> None:
     text = nudges.test_only_green_notice([f"tests/test_{i:02d}.py" for i in range(15)])
     assert text.startswith(NOTICE_HEAD)
     assert "tests/test_00.py, " in text
-    assert text.endswith("tests/test_11.py (+3 more).")
+    assert text.endswith("tests/test_11.py (+3 more).</harness>")
     assert "tests/test_12.py" not in text
     assert "Confirm" not in text and "usually wrong" not in text
     assert nudges.test_only_green_notice(["tests/test_a.py"]).endswith(
-        " every file changed in between is a test file: tests/test_a.py."
+        " every file changed in between is a test file: tests/test_a.py.</harness>"
     )
 
 
@@ -159,7 +159,7 @@ def test_a_source_edit_then_red_then_a_test_edit_then_green_is_noticed(
     turn3 = _turn(3)
     _verify(wf, state, turn3, 0)
     assert _notices(turn3) == [
-        f"{NOTICE_HEAD} every file changed in between is a test file: tests/test_mod.py."
+        f"{NOTICE_HEAD} every file changed in between is a test file: tests/test_mod.py.</harness>"
     ]
     assert _fired(emitted) == [{"turn": 3, "paths": ("tests/test_mod.py",)}]
 

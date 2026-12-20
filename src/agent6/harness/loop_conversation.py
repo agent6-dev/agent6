@@ -34,7 +34,7 @@ from collections.abc import Callable, Sequence
 from typing import Any, Literal
 
 from agent6 import kinds, media, operator_input, unicode_text
-from agent6.harness import nudges
+from agent6.prompts import notices
 
 TaskSource = Literal["harness", "operator", "model", "panel"]
 NoticeOrigin = TaskSource | Literal["plan", "restart", "contract", "reply_count"]
@@ -213,10 +213,7 @@ class UserMessage:
         """Return the standalone planner notice, including its header."""
         if len(self.items) != 1 or not isinstance(notice := self.items[0], Notice):
             return None
-        if notice.origin == "plan" or (
-            notice.origin == "harness"
-            and notice.text.startswith(nudges.PLAN_ON_DISK_HEADER + "\n\n")
-        ):
+        if notice.origin == "plan":
             return notice.text
         return None
 
@@ -451,11 +448,11 @@ class Conversation:
             self.notice(text, origin="plan")
         return True
 
-    def latest_notice(self, prefix: str) -> str | None:
-        """Return the newest notice starting with the prefix, as far as the history still holds it.
+    def latest_notice(self, topic: notices.Topic) -> str | None:
+        """Return the newest harness notice on the topic, as far as the history still holds it.
 
         Args:
-            prefix: The notice's leading words.
+            topic: The subject to find.
 
         Returns:
             The notice's text, or None when a restart replaced it or none was shown.
@@ -463,7 +460,11 @@ class Conversation:
         for message in reversed(self._messages):
             if isinstance(message, UserMessage):
                 for item in reversed(message.items):
-                    if isinstance(item, Notice) and item.text.startswith(prefix):
+                    if (
+                        isinstance(item, Notice)
+                        and item.origin == "harness"
+                        and item.text.startswith(topic.opener)
+                    ):
                         return item.text
         return None
 
@@ -609,7 +610,9 @@ class Conversation:
         items = list(message.items)
         items[item_idx] = dataclasses.replace(
             item,
-            text="\n".join((item.text, *lines)),
+            text="\n".join(
+                (item.text, *(notices.render(notices.Topic.MEDIA, line) for line in lines))
+            ),
             images=tuple(image for image in item.images if not reasons[id(image)]),
         )
         self._messages[message_idx] = UserMessage(items=tuple(items))
@@ -839,7 +842,7 @@ def _with_image(
             ref = _snapshot_ref(source)
             loaded = load_image(ref) if load_image is not None else "its file was not reloaded"
             if isinstance(loaded, str):
-                line = unshown_image_line(ref, loaded)
+                line = notices.render(notices.Topic.MEDIA, unshown_image_line(ref, loaded))
                 return dataclasses.replace(notice, text=f"{notice.text}\n{line}")
         else:
             if set(source) != {"type", "media_type", "data"} or source["type"] != "base64":

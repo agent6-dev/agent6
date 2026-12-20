@@ -487,13 +487,18 @@ class Started:
 
     Attributes:
         children: The accepted ids, including children waiting for a place.
-        message: What started and how to follow it, or the refusal.
+        messages: One report per accepted task or refusal.
         groups: The group id of each dispatch record written.
     """
 
     children: tuple[str, ...]
-    message: str
+    messages: tuple[str, ...]
     groups: tuple[str, ...] = ()
+
+    @property
+    def message(self) -> str:
+        """Return the plain tool reply."""
+        return "\n".join(self.messages)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

@@ -50,7 +50,7 @@ def test_other_http_wires_keep_the_recorded_message_boundaries(
 ) -> None:
     """The tree uses this reviewer's focus and cap even when commands were not offered."""
     last = (
-        "[harness] reply 1 of 1, the last: reply with your verdict now."
+        '<harness topic="reply">reply 1 of 1, the last: reply with your verdict now.'
         " A tool call in this reply is not run."
     )
     messages: list[dict[str, Any]] = [{"role": "user", "content": t} for t in (env.OPENING, last)]

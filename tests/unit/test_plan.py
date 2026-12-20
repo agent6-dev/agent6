@@ -254,7 +254,7 @@ def test_decompose_flag_adds_all_three_hints_for_one_run_only(
             focused = next(
                 m["content"]
                 for m in calls[start + 1]["messages"]
-                if m["role"] == "user" and "[harness focus]" in m["content"]
+                if m["role"] == "user" and '<harness topic="focus">' in m["content"]
             )
             assert ("add child subtasks under" in focused) == bool(flags)
     captured = capsys.readouterr()
@@ -441,7 +441,7 @@ def test_build_system_prompt_describes_auto_metric_feedback(tmp_path: pathlib.Pa
     )
     assert "three times" in text and "quarter" in text and "plateau" in text
     assert "target: 8" in text
-    assert "[harness metric]" in text
+    assert '<harness topic="metric">' in text
     assert "After an editing turn that did not call it, the harness runs it and reports" in text
     # Run-mode only: plan/ask do not expose `run_metric_command`, and the
     # auto-metric-after-verify behaviour the block describes is the run loop's.

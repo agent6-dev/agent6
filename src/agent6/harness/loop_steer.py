@@ -13,6 +13,7 @@ from agent6.harness import loop_conversation, loop_resume, loop_snapshot, loop_s
 from agent6.harness.parallel import merge as parallel_merge
 from agent6.harness.parallel import recovery as parallel_recovery
 from agent6.harness.parallel import tasks as child_tasks
+from agent6.prompts import notices
 from agent6.sessions import child_dispatch, ipc, journal
 from agent6.tools import operator_prompts, tool_errors, waits
 from agent6.vcs.git import ops as git_ops
@@ -305,7 +306,9 @@ def operator_state(
         harness.emit(journal.OperatorPresence(presence=presence))
     if boundary and presence and presence != state.operator_presence_notified:
         state.operator_presence_notified = presence
-        conversation.notice(f"OPERATOR PRESENCE: {presence}.")
+        conversation.notice(
+            notices.render(notices.Topic.PRESENCE, f"OPERATOR PRESENCE: {presence}.")
+        )
     late = prompts.collect_answers()
     if not late:
         return False
@@ -338,18 +341,18 @@ def pending_notice(pending: Sequence[operator_prompts.QuestionRequest]) -> str:
     lines = ["QUESTIONS PENDING (asked earlier, no answer yet):"]
     for request in pending:
         lines.extend(f"{request.id}: {question.question}" for question in request.questions)
-    return "\n".join(lines)
+    return notices.render(notices.Topic.QUESTIONS, "\n".join(lines))
 
 
 def after_clear(
     harness: loop.Harness, conversation: loop_conversation.Conversation, state: loop_state.LoopState
 ) -> None:
     """Restore presence and open questions unless the unread input already states them."""
-    if not conversation.latest_notice("OPERATOR PRESENCE:"):
+    if not conversation.latest_notice(notices.Topic.PRESENCE):
         state.operator_presence_notified = ""
     operator_state(harness, conversation, state)
     pending = harness.prompts.pending()
-    if pending and conversation.latest_notice("QUESTIONS PENDING") != pending_notice(pending):
+    if pending and conversation.latest_notice(notices.Topic.QUESTIONS) != pending_notice(pending):
         conversation.notice(pending_notice(pending))
 
 
@@ -380,20 +383,27 @@ def merged_in_notice(merged: git_ops.ChainMerge) -> str:
         them; or that the work already held the branch.
     """
     if not merged.merged:
-        return f"The run's work already contains {merged.branch}; nothing was merged in."
+        return notices.render(
+            notices.Topic.RESUME,
+            f"The run's work already contains {merged.branch}; nothing was merged in.",
+        )
     head = (
         f"{merged.branch} was merged into this run's work before this execution"
         f" (commit {merged.sha[:12]})."
     )
     if not merged.conflicts:
-        return f"{head} No conflicts. Check the merged result against the task before finishing."
+        return notices.render(
+            notices.Topic.RESUME,
+            f"{head} No conflicts. Check the merged result against the task before finishing.",
+        )
     shown = ", ".join(terminal.printable_name(p) for p in merged.conflicts)
     notes = "".join(f"\n  {terminal.printable_name(n)}" for n in merged.notes)
-    return (
+    return notices.render(
+        notices.Topic.RESUME,
         f"{head} Conflicts were left in: {shown}. A text conflict carries both sides between"
         f" markers; a binary or a modify/delete keeps one side, the other at {merged.branch}."
         f" Git's notes:{notes}\nResolve each one keeping both intents, remove every marker, and"
-        " keep the verify command green before finishing."
+        " keep the verify command green before finishing.",
     )
 
 

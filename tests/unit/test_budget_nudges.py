@@ -17,7 +17,7 @@ from typing import Any, override
 from agent6 import budget, kinds, media
 from agent6.harness import guards, loop_conversation, loop_state, nudges, operator_bridge
 from agent6.harness.compaction import window as compaction_window
-from agent6.prompts import review
+from agent6.prompts import notices, review
 from agent6.providers import provider_types
 from agent6.sessions import ipc, journal
 from agent6.tools import results
@@ -40,9 +40,9 @@ def test_the_planner_is_told_once_on_a_low_budget_or_too_many_turns() -> None:
     state = _state()
     nudge = guards.plan_budget_nudge(state, low)
     assert nudge is not None and nudge.text == (
-        "[harness budget] finish_planning has not been called, with 35% of the budget left; "
+        '<harness topic="finish">finish_planning has not been called, with 35% of the budget left; '
         "the loop halts when a cap is crossed, and the plan exists only once finish_planning "
-        "writes it."
+        "writes it.</harness>"
     )
     assert nudge.event == journal.NudgePlanFinish(
         turn=1, budget_remaining=nudges.PLAN_BUDGET_NUDGE_BELOW
@@ -63,16 +63,17 @@ def test_plan_finish_notice_reports_completed_turns_and_the_budget_reading() -> 
     nudge = guards.plan_budget_nudge(_state(), ctx)
     assert nudge is not None
     assert nudge.text == (
-        "[harness budget] finish_planning has not been called after 14 turns, with 30% of the "
+        '<harness topic="finish">finish_planning has not been called'
+        " after 14 turns, with 30% of the "
         "budget left; the loop halts when a cap is crossed, and the plan exists only once "
-        "finish_planning writes it."
+        "finish_planning writes it.</harness>"
     )
     no_budget = turn_context(mode="plan", turn=18, execution_start=6)
     nudge = guards.plan_budget_nudge(_state(), no_budget)
     assert nudge is not None
     assert nudge.text == (
-        "[harness budget] finish_planning has not been called after 12 turns; "
-        "the plan exists only once finish_planning writes it."
+        '<harness topic="finish">finish_planning has not been called after 12 turns; '
+        "the plan exists only once finish_planning writes it.</harness>"
     )
 
 
@@ -106,7 +107,7 @@ def _budget_lines(messages: list[dict[str, Any]]) -> list[str]:
         for message in messages
         if message["role"] == "user"
         for block in message["content"]
-        if block.get("text", "").startswith("[harness budget]")
+        if block.get("text", "").startswith('<harness topic="budget">')
     ]
 
 
@@ -198,7 +199,7 @@ def test_each_call_reads_the_plan_points_the_execution_has_moved(tmp_path: pathl
     worker = _drive(tmp_path, tracker, [18, 64, 65, 65])
 
     def line(moved: int) -> str:
-        return f"[harness budget] this execution: plan moved={moved}/95pt"
+        return f'<harness topic="budget">this execution: plan moved={moved}/95pt</harness>'
 
     assert worker.lines == [
         [line(0)],
@@ -216,8 +217,8 @@ def test_a_low_budget_plain_run_reads_only_its_meter(tmp_path: pathlib.Path) -> 
     tracker.record_plan_preflight(_PLAN_ROUTE.provider, _plan_reading(10))
     worker = _drive(tmp_path, tracker, [11, 11])
     assert worker.lines[-1] == [
-        "[harness budget] this execution: plan moved=0/1.25pt",
-        "[harness budget] this execution: plan moved=1/1.25pt",
+        '<harness topic="budget">this execution: plan moved=0/1.25pt</harness>',
+        '<harness topic="budget">this execution: plan moved=1/1.25pt</harness>',
     ]
 
 
@@ -240,9 +241,9 @@ def test_context_counts_the_last_whole_input_only_for_a_known_window(
     known = _drive(tmp_path, _tracker(), [18, 64], max_turns=7, media_input=_KNOWN)
     unknown = _drive(tmp_path, _tracker(), [18, 64], max_turns=7, media_input=_UNKNOWN)
     for turn in (2, 3):
-        base = f"[harness budget] this execution: turn={turn}/7"
-        assert unknown.lines[turn - 1][-1] == base
-        assert known.lines[turn - 1][-1] == base + "; context tokens=82000/200000 (41%)"
+        base = f'<harness topic="budget">this execution: turn={turn}/7'
+        assert unknown.lines[turn - 1][-1] == base + "</harness>"
+        assert known.lines[turn - 1][-1] == base + "; context tokens=82000/200000 (41%)</harness>"
     assert known.systems == unknown.systems
     assert known.marked == unknown.marked
     assert known.requests[0][:-1] == unknown.requests[0][:-1]
@@ -255,8 +256,8 @@ def test_context_without_a_report_is_an_estimate(tmp_path: pathlib.Path) -> None
     worker = _drive(tmp_path, _tracker(), [], max_turns=7, media_input=_KNOWN)
     tokens = math.ceil((worker.prefix_chars[0] + len("TASK:\nfix")) / 4)
     assert worker.lines[0][-1] == (
-        f"[harness budget] this execution: turn=1/7; context tokens=about {tokens}/200000"
-        f" ({tokens / 200_000:.0%})"
+        f'<harness topic="budget">this execution: turn=1/7; context tokens=about {tokens}/200000'
+        f" ({tokens / 200_000:.0%})</harness>"
     )
 
 
@@ -304,7 +305,7 @@ def _drive_restart(
 def test_a_restart_that_replaced_the_budget_line_shows_it_again(tmp_path: pathlib.Path) -> None:
     """A plan reading can hold for many turns; a summary in between would leave no line to read."""
     worker = _drive_restart(tmp_path)
-    line = "[harness budget] this execution: plan moved=0/95pt"
+    line = '<harness topic="budget">this execution: plan moved=0/95pt</harness>'
     assert worker.lines == [[line], [line], [line], [line]]
     # The third call's history starts at the restart; its one line follows the kept turn.
     assert "PROGRESS: listed two directories." in worker.opened[2]
@@ -315,11 +316,11 @@ def test_context_after_a_restart_counts_the_new_history(tmp_path: pathlib.Path) 
     """The first request after a summary has neither the old input nor the helper's input."""
     worker = _drive_restart(tmp_path, media_input=_KNOWN)
     assert "PROGRESS: listed two directories." in worker.opened[2]
-    base = "[harness budget] this execution: plan moved=0/95pt; context tokens="
+    base = '<harness topic="budget">this execution: plan moved=0/95pt; context tokens='
     after = worker.lines[2][-1]
-    assert re.fullmatch(re.escape(base) + r"about \d+/200000 \(\d+%\)", after)
+    assert re.fullmatch(re.escape(base) + r"about \d+/200000 \(\d+%\)</harness>", after)
     assert after != worker.lines[0][-1]
-    assert worker.lines[3][-1] == worker.lines[1][-1] == base + "82000/200000 (41%)"
+    assert worker.lines[3][-1] == worker.lines[1][-1] == base + "82000/200000 (41%)</harness>"
 
 
 def test_context_after_a_clear_estimates_until_the_next_reply(tmp_path: pathlib.Path) -> None:
@@ -346,8 +347,8 @@ def test_context_after_a_clear_estimates_until_the_next_reply(tmp_path: pathlib.
     )
     assert "without a summary" in worker.opened[2]
     (after,) = worker.lines[2]
-    assert re.fullmatch(r".*turn=3/7; context tokens=about \d+/200000 \(\d+%\)", after)
-    assert worker.lines[3][-1].endswith("turn=4/7; context tokens=82000/200000 (41%)")
+    assert re.fullmatch(r".*turn=3/7; context tokens=about \d+/200000 \(\d+%\)</harness>", after)
+    assert worker.lines[3][-1].endswith("turn=4/7; context tokens=82000/200000 (41%)</harness>")
 
 
 def test_context_after_clearing_uses_the_rewritten_history_or_the_endpoints_count(
@@ -379,10 +380,10 @@ def test_context_after_clearing_uses_the_rewritten_history_or_the_endpoints_coun
         )
 
     local = run(endpoint=False)
-    assert local.lines[2][-1].endswith("context tokens=82000/1000000 (8%)")
+    assert local.lines[2][-1].endswith("context tokens=82000/1000000 (8%)</harness>")
     assert "; context tokens=about " in local.lines[3][-1]
     remote = run(endpoint=True)
-    assert remote.lines[4][-1].endswith("context tokens=40000/1000000 (4%)")
+    assert remote.lines[4][-1].endswith("context tokens=40000/1000000 (4%)</harness>")
 
 
 def test_an_execution_with_no_cap_reads_no_budget_line(tmp_path: pathlib.Path) -> None:
@@ -397,7 +398,7 @@ def test_a_turn_cap_is_read_each_turn_as_the_cap_counts_it(tmp_path: pathlib.Pat
     """The turn meter counts from the execution's first turn, as `max_turns` does."""
     worker = _drive(tmp_path, _tracker(), [18, 64], max_turns=7)
     assert [lines[-1] for lines in worker.lines] == [
-        f"[harness budget] this execution: turn={turn}/7" for turn in (1, 2, 3)
+        f'<harness topic="budget">this execution: turn={turn}/7</harness>' for turn in (1, 2, 3)
     ]
 
 
@@ -424,14 +425,14 @@ def test_the_budget_line_reads_each_capped_ledger_as_its_cap_counts_it() -> None
     def line() -> str:
         return nudges.budget_line(tracker.snapshot(), turn=3, max_turns=20)
 
-    start = "[harness budget] this execution: plan moved=0/95pt; "
-    assert line() == start + "metered=$0/$10.00; fallback tokens=0/2000; turn=3/20"
+    start = '<harness topic="budget">this execution: plan moved=0/95pt; '
+    assert line() == start + "metered=$0/$10.00; fallback tokens=0/2000; turn=3/20</harness>"
     _record(tracker, kinds.ModelRoute("api", "priced"), cost_usd=0.42)
-    assert line() == start + "metered=$0.42/$10.00; fallback tokens=0/2000; turn=3/20"
+    assert line() == start + "metered=$0.42/$10.00; fallback tokens=0/2000; turn=3/20</harness>"
     _record(tracker, kinds.ModelRoute("local", "unpriced"))
-    assert line() == start + "metered=~$0.42/$10.00; fallback tokens=600/2000; turn=3/20"
+    assert line() == start + "metered=~$0.42/$10.00; fallback tokens=600/2000; turn=3/20</harness>"
     tracker.note_running("child", budget.UsageSettlement(usd=0.25, usd_partial=False, tokens=100))
-    assert line() == start + "metered=~$0.67/$10.00; fallback tokens=700/2000; turn=3/20"
+    assert line() == start + "metered=~$0.67/$10.00; fallback tokens=700/2000; turn=3/20</harness>"
 
 
 def test_the_budget_line_omits_an_unlimited_and_a_refused_ledger() -> None:
@@ -441,7 +442,7 @@ def test_the_budget_line_omits_an_unlimited_and_a_refused_ledger() -> None:
     assert nudges.budget_line(_tracker().snapshot(), turn=1, max_turns=-1) == ""
     assert nudges.budget_line(None, turn=1, max_turns=-1) == ""
     assert nudges.budget_line(None, turn=2, max_turns=5) == (
-        "[harness budget] this execution: turn=2/5"
+        '<harness topic="budget">this execution: turn=2/5</harness>'
     )
 
 
@@ -449,13 +450,13 @@ def test_the_newest_budget_line_is_read_from_the_history() -> None:
     """A line a restart replaced is shown again: the history is what the model can read."""
     conv = loop_conversation.Conversation()
     conv.notice("TASK")
-    assert conv.latest_notice(nudges.BUDGET_LINE_PREFIX) is None
-    conv.notice(nudges.BUDGET_LINE_PREFIX + "turn=1/5")
+    assert conv.latest_notice(notices.Topic.BUDGET) is None
+    conv.notice(nudges.budget_line(None, turn=1, max_turns=5))
     conv.notice(nudges.STAGNATION_NUDGE)
-    conv.notice(nudges.BUDGET_LINE_PREFIX + "turn=2/5")
-    assert conv.latest_notice(nudges.BUDGET_LINE_PREFIX) == nudges.BUDGET_LINE_PREFIX + "turn=2/5"
+    conv.notice(nudges.budget_line(None, turn=2, max_turns=5))
+    assert conv.latest_notice(notices.Topic.BUDGET) == nudges.budget_line(None, turn=2, max_turns=5)
     conv.restart("summary")
-    assert conv.latest_notice(nudges.BUDGET_LINE_PREFIX) is None
+    assert conv.latest_notice(notices.Topic.BUDGET) is None
 
 
 def test_the_queue_reports_only_changed_counts_and_its_drain() -> None:
@@ -476,7 +477,7 @@ def test_the_queue_reports_only_changed_counts_and_its_drain() -> None:
             block["text"]
             for message in conversation.to_wire()
             for block in message["content"]
-            if block.get("text", "").startswith("[harness queue]")
+            if block.get("text", "").startswith('<harness topic="queue">')
         ]
 
     assert lines() == []
@@ -488,8 +489,8 @@ def test_the_queue_reports_only_changed_counts_and_its_drain() -> None:
     nodes["held"] = test_harness._tn("held", parent_id="root", created_by="user", held_by=("c",))
     nodes["own"] = test_harness._tn("own", parent_id="root", created_by="worker")
     first = (
-        "[harness queue] running children=2; queued children=3;"
-        " operator-queued tasks=1; awaiting mark=0"
+        '<harness topic="queue">running children=2; queued children=3;'
+        " operator-queued tasks=1; awaiting mark=0</harness>"
     )
     assert lines() == [first]
     assert lines() == [first]
@@ -497,14 +498,14 @@ def test_the_queue_reports_only_changed_counts_and_its_drain() -> None:
     children.running.return_value = 0
     children.queued.return_value = 0
     returned = (
-        "[harness queue] running children=0; queued children=0;"
-        " operator-queued tasks=0; awaiting mark=1"
+        '<harness topic="queue">running children=0; queued children=0;'
+        " operator-queued tasks=0; awaiting mark=1</harness>"
     )
     assert lines() == [first, returned]
     nodes["q"] = nodes["q"].model_copy(update={"status": "failed", "awaiting_mark": False})
     empty = (
-        "[harness queue] running children=0; queued children=0;"
-        " operator-queued tasks=0; awaiting mark=0"
+        '<harness topic="queue">running children=0; queued children=0;'
+        " operator-queued tasks=0; awaiting mark=0</harness>"
     )
     assert lines() == [first, returned, empty]
     assert lines() == [first, returned, empty]

@@ -16,7 +16,7 @@ from agent6 import directive, kinds
 from agent6.config import model as config_model
 from agent6.config import provider_config
 from agent6.context import skills
-from agent6.prompts import loop
+from agent6.prompts import loop, notices
 from agent6.tools import target_policy
 
 
@@ -92,22 +92,30 @@ def initial_instructions(mode: str, run_commands: str, *, has_gate: bool) -> str
         The header line.
     """
     if mode == "plan":
-        return "The task is above; `finish_planning` ends the pass with the plan markdown."
+        return notices.render(
+            notices.Topic.TASK,
+            "The task is above; `finish_planning` ends the pass with the plan markdown.",
+        )
     if mode == "read_only":
-        return (
+        return notices.render(
+            notices.Topic.TASK,
             "The task is above; `finish_session` ends the step with a `result`"
-            " matching the schema the task names."
+            " matching the schema the task names.",
         )
     if mode == "ask":
-        return (
+        return notices.render(
+            notices.Topic.TASK,
             "The question is above; a message with no tool call is the answer"
-            " (`agent6_docs` covers agent6's own behaviour)."
+            " (`agent6_docs` covers agent6's own behaviour).",
         )
     if run_commands == "deny" or not has_gate:
-        return "The task is above; `finish_session` requests the run end."
-    return (
+        return notices.render(
+            notices.Topic.TASK, "The task is above; `finish_session` requests the run end."
+        )
+    return notices.render(
+        notices.Topic.TASK,
         "The task is above; `run_verify_command` checks the work and `finish_session`"
-        " requests the run end."
+        " requests the run end.",
     )
 
 
@@ -334,7 +342,7 @@ def build_system_prompt(
         "__AUTO_COMMIT_RULE__",
         _commit_rule(config, commands_allowed=allowed),
     )
-    parts = [base]
+    parts = [base, notices.SYSTEM_LINE]
 
     # Read-only machine states get only the budget cap and their base prompt.
     if not includes_repo_priors(mode):

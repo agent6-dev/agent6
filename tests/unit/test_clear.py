@@ -351,6 +351,30 @@ def test_clear_with_signed_thinking(tmp_path: pathlib.Path, endpoint: bool, stri
     else:
         assert after["thinking"]["block_binding"]["prefix_mismatch_behavior"] == "drop_block"
         assert "Old evidence" in str(before) and _NOTICE in str(messages)
+        # Account for every block on the wire, including the operator's two deliveries.
+        if endpoint:
+            assert messages[0]["content"][0]["text"] == _TASK
+            messages = messages[1:]
+        restart, call, result, answers, steer, presence, questions, budget_line, queue = (
+            block for message in messages for block in message["content"]
+        )
+        assert (_TASK in restart["text"]) is not endpoint
+        assert call["id"] == result["tool_use_id"] == "toolu_new"
+        assert answers["text"] == (
+            "OPERATOR ANSWERS (to questions asked earlier):\nq1\n  Q: Answered?\n  A: Late answer"
+        )
+        assert steer["text"] == (
+            "OPERATOR STEERING (a mid-run instruction from the operator):\nUnread instruction"
+        )
+        assert [b["text"] for b in (presence, questions, budget_line, queue)] == [
+            '<harness topic="presence">OPERATOR PRESENCE: no front-end or terminal attached; '
+            "away mode unset.</harness>",
+            '<harness topic="questions">QUESTIONS PENDING (asked earlier, no answer yet):\n'
+            "q2: Outstanding?</harness>",
+            '<harness topic="budget">this execution: fallback tokens=20/1000; turn=2/2</harness>',
+            '<harness topic="queue">running children=1; operator-queued tasks=0; '
+            "awaiting mark=0</harness>",
+        ]
         assert "Unread reasoning" not in str(messages) and "Unread reasoning" not in saved
         assert any("WARNING" in line and "thinking" in line for line in lines)
 
@@ -439,7 +463,7 @@ def test_clear_restates_focus_and_queue(tmp_path: pathlib.Path, advance: bool) -
     before, after = _drive(session.session_dir, graph=graph, during_tools=advance)
     for call, changed in ((before, False), (after, advance)):
         text = str(call["messages"])
-        assert text.count("[harness focus]") == 1
+        assert text.count('<harness topic="focus">Current task') == 1
         assert ("Queued task" if changed else "First task") in text
         if not changed:
             assert "operator-queued tasks=1" in text

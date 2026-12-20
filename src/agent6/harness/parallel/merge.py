@@ -14,6 +14,7 @@ from agent6 import child_records, errors, task_text, terminal
 from agent6.graph import curator as graph_curator
 from agent6.graph import models as graph_models
 from agent6.harness.tasks import focus as dag_focus
+from agent6.prompts import notices
 from agent6.sessions import child_dispatch
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
@@ -172,6 +173,11 @@ def child_note(child: child_records.ReturnedChild, rank: str = "") -> str:
         ranked = f" ({rank})" if rank else ""
         return f"{sid} finished with no changes{ranked}"
     return f"{sid} finished; {merge_words(child, rank)}"
+
+
+def delivery(message: str) -> str:
+    """Return a dispatch report for the model, leaving the shared record alone."""
+    return notices.render(notices.Topic.PARALLEL, message.removeprefix("[parallel] "))
 
 
 def started_text(children: Sequence[str], *, states: Sequence[str]) -> str:

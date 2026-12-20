@@ -321,7 +321,7 @@ def test_cold_planner_restart_counts_the_request_with_one_current_plan(
     plan.write_text("Keep the local fixture.")
     saved = _history()
     if saved_plan is not None:
-        saved.notice(f"{nudges.PLAN_ON_DISK_HEADER}\n\n{saved_plan}")
+        saved.notice(f"{nudges.PLAN_ON_DISK_HEADER}\n\n{saved_plan}", origin="plan")
     previous = [rules.request(actor="planner", model="other")]
     resend, _, _, _ = _resume(tmp_path, "resend", previous, plan=plan, saved=saved)
     sent, rows, _, _ = _resume(tmp_path, mode, previous, plan=plan, saved=saved)
@@ -352,7 +352,7 @@ def test_a_planner_restart_without_plan_md_keeps_the_checkpoint_plan(
             b["text"]
             for m in messages
             for b in m["content"]
-            if b.get("text", "").startswith("[harness plan]")
+            if b.get("text", "").startswith('<harness topic="plan">')
         ] == [notice]
 
 

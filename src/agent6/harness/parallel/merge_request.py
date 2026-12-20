@@ -152,7 +152,11 @@ def settle(
                     error=outcome.error,
                 )
             )
-            conversation.notice(parallel_merge.summary_text(record, [result], task_id=task_id))
+            conversation.notice(
+                parallel_merge.delivery(
+                    parallel_merge.summary_text(record, [result], task_id=task_id)
+                )
+            )
             record = record.with_child(
                 child.model_copy(
                     update={"merge_request": asked.model_copy(update={"delivered": True})}

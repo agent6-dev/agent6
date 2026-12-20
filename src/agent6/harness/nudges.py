@@ -14,6 +14,7 @@ import re
 from collections.abc import Sequence
 
 from agent6 import budget, grammar
+from agent6.prompts import notices
 
 # No-progress guard (run mode): consecutive verify failures sharing one normalized signature.
 # A green verify or a different failure resets the streak (evidence: bench/coreagent/FINDINGS.md).
@@ -28,20 +29,22 @@ TOOL_ERROR_NUDGE_AFTER = 3
 TOOL_ERROR_ESCALATE_AFTER = 5
 TOOL_ERROR_STOP_AFTER = 8
 
-TOOL_ERROR_NUDGE = (
-    "[harness tool-error] The last three tool calls failed with the same error;"
-    " the run ends at the eighth in a row."
+TOOL_ERROR_NUDGE = notices.render(
+    notices.Topic.TOOL,
+    "The last three tool calls failed with the same error; the run ends at the eighth in a row.",
 )
-TOOL_ERROR_ESCALATION = (
-    "[harness tool-error] Five consecutive tool calls failed with the same error signature;"
-    " the run ends after eight consecutive failures with that signature."
+TOOL_ERROR_ESCALATION = notices.render(
+    notices.Topic.TOOL,
+    "Five consecutive tool calls failed with the same error signature;"
+    " the run ends after eight consecutive failures with that signature.",
 )
 
 # A streak of ToolDeniedError refusals: the call was refused, not malformed.
-TOOL_DENIED_NUDGE = (
-    "[harness tool-error] Refused by policy, not a failure: the same call gets"
+TOOL_DENIED_NUDGE = notices.render(
+    notices.Topic.TOOL,
+    "Refused by policy, not a failure: the same call gets"
     " the same refusal, and the refusal names what applies. Tools that need no"
-    " approval, and finish_session, are available."
+    " approval, and finish_session, are available.",
 )
 
 
@@ -52,19 +55,20 @@ LOOP_GUARD_NOTICE_AFTER = 3
 def loop_guard_words(tool: str, streak: int, threshold: int) -> str:
     """Return the notice after a streak of identical calls of one tool."""
     limit = f"; the run ends at {threshold}" if threshold > 0 else ""
-    return (
-        f"[loop-guard] You have called `{tool}` with"
+    return notices.render(
+        notices.Topic.LOOP,
+        f"You have called `{tool}` with"
         f" identical arguments {streak} times in a row{limit}."
         " Re-issuing the same call will not move the run forward. Change"
         " your approach: try different arguments, a different"
         " tool, commit to an edit, or call `finish_session` if"
-        " you have already done what the task requires."
+        " you have already done what the task requires.",
     )
 
 
 def plan_finish_words(turns: int, remaining: float | None) -> str:
     """Return the plan pass's finish notice: the turns completed, and the budget left once spent."""
-    words = "[harness budget] finish_planning has not been called"
+    words = "finish_planning has not been called"
     if turns:
         words += f" after {grammar.plural(turns, 'turn')}"
     # A full reading is an unspent budget or a tracker with no cap: neither is a fact to report.
@@ -74,32 +78,37 @@ def plan_finish_words(turns: int, remaining: float | None) -> str:
         )
     else:
         words += ";"
-    return words + " the plan exists only once finish_planning writes it."
+    return notices.render(
+        notices.Topic.FINISH, words + " the plan exists only once finish_planning writes it."
+    )
 
 
 def unreachable_tool_notice(binary: str) -> str:
     """Return the notice for two sandbox exec failures."""
-    return (
-        f"NOTE: `{binary}` is an executable file on this machine, and the sandbox has failed"
-        " to execute it twice in a row."
+    return notices.render(
+        notices.Topic.TOOL,
+        f"`{binary}` is an executable file on this machine, and the sandbox has failed"
+        " to execute it twice in a row.",
     )
 
 
 # The empty turn (no text, no tool_use); a starved reasoner gets its own nudge below.
-WENT_QUIET_NUDGE = (
-    "[harness] Your previous turn was empty (no text, no tool call); this"
+WENT_QUIET_NUDGE = notices.render(
+    notices.Topic.TURN,
+    "Your previous turn was empty (no text, no tool call); this"
     " message is the harness's. A tool call continues the run; finish_session"
-    " ends it."
+    " ends it.",
 )
 
 
 def reasoning_starved_nudge(output_tokens: int) -> str:
     """Return the nudge after a turn that spent its whole output cap on reasoning."""
-    return (
-        f"[harness] Your previous turn spent its whole output budget ({output_tokens}"
+    return notices.render(
+        notices.Topic.TURN,
+        f"Your previous turn spent its whole output budget ({output_tokens}"
         " tokens) on reasoning, with no visible content and no tool call; this"
         " message is the harness's. A tool call continues the run; finish_session"
-        " ends it."
+        " ends it.",
     )
 
 
@@ -142,21 +151,22 @@ def unrunnable_signature(argv: tuple[str, ...], rc: int | None, stdout: str, std
 
 
 VERIFY_UNADOPTED_NOTICE = (
-    "[harness] The adopted verify command `{cmd}` cannot run here ({why});"
+    "The adopted verify command `{cmd}` cannot run here ({why});"
     " the run is gateless again: run_verify_command is not available and"
     " the harness commits each editing step."
 )
 
-BASELINE_RED_NOTICE = (
-    "[harness] That verify ran on an unmodified tree: the gate was already"
-    " failing before your changes."
+BASELINE_RED_NOTICE = notices.render(
+    notices.Topic.VERIFY,
+    "That verify ran on an unmodified tree: the gate was already failing before your changes.",
 )
 
-VERIFY_BROKEN_NUDGE = (
-    "[harness verify-broken] Verify exited at once without running tests:"
+VERIFY_BROKEN_NUDGE = notices.render(
+    notices.Topic.VERIFY,
+    "Verify exited at once without running tests:"
     " the runner is missing or misconfigured, not a test failure. The"
     " project's own test command (setup.cfg, tox.ini, pyproject, bin/test)"
-    " runs via run_command."
+    " runs via run_command.",
 )
 
 
@@ -185,15 +195,17 @@ def tool_error_signature(name: str, error_text: str) -> str:
     return f"{name}:{re.sub(r'[0-9]+', '#', error_text)[:200]}"
 
 
-NO_PROGRESS_NUDGE = (
-    "[harness no-progress] Verify has failed four times with the same error;"
-    " the edits so far have not changed the outcome."
+NO_PROGRESS_NUDGE = notices.render(
+    notices.Topic.VERIFY,
+    "Verify has failed four times with the same error;"
+    " the edits so far have not changed the outcome.",
 )
 
-NO_PROGRESS_ESCALATION = (
-    "[harness no-progress] The identical failure persists; the run ends at"
+NO_PROGRESS_ESCALATION = notices.render(
+    notices.Topic.VERIFY,
+    "The identical failure persists; the run ends at"
     " the tenth. Earlier file content is readable (`git show HEAD:<path>`)"
-    " and restorable with apply_edit."
+    " and restorable with apply_edit.",
 )
 
 _SIG_NOISE = re.compile(r"line \d+|0x[0-9a-fA-F]+|\d+\.\d+s\b|:\d+:|/tmp/\S+|\bin \d+(\.\d+)?s\b")
@@ -218,27 +230,25 @@ TASK_FINISH_PATIENCE = 3
 
 # The settled nudge (run mode): idle turns after a green verify or an editing step.
 VERIFY_SETTLED_NUDGE_AFTER = 3
-VERIFY_SETTLED_NUDGE = (
-    "[harness settled] The last three turns changed nothing; finish_session ends the run."
+VERIFY_SETTLED_NUDGE = notices.render(
+    notices.Topic.SETTLED, "The last three turns changed nothing; finish_session ends the run."
 )
 
 
 # The stagnation clock starts after the start gate, whose verdict does not count here.
 STAGNATION_NUDGE = (
-    "[stagnation] Since this execution's first turn began, the edit tools have made no"
+    "Since this execution's first turn began, the edit tools have made no"
     " workspace change and no verify has passed or failed (timer: {minutes} min, rounded down,"
     " minimum 1 min)."
 )
 
 # The gateless variant names no verify step: there is no gate to run.
 STAGNATION_NUDGE_GATELESS = (
-    "[stagnation] Since this execution's first turn began, the edit tools have made no"
+    "Since this execution's first turn began, the edit tools have made no"
     " workspace change (timer: {minutes} min, rounded down, minimum 1 min)."
 )
 
 # The budget line: what the execution has used of each cap, read before each worker call.
-BUDGET_LINE_PREFIX = "[harness budget] this execution: "
-QUEUE_LINE_PREFIX = "[harness queue] "
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -292,30 +302,34 @@ def budget_line(
             f"context tokens={about}{context.tokens}/{context.window}"
             f" ({context.tokens / context.window:.0%})"
         )
-    return BUDGET_LINE_PREFIX + "; ".join(meters)
+    return notices.render(notices.Topic.BUDGET, "this execution: " + "; ".join(meters))
 
 
 # plan.md on disk is the plan; the planner's conversation only holds a copy.
 # The loop re-reads the file each turn and prepends this header when it differs from the last shown.
-PLAN_ON_DISK_HEADER = (
-    "[harness plan] plan.md on disk now reads as follows; it supersedes every"
+PLAN_ON_DISK_HEADER = notices.render(
+    notices.Topic.PLAN,
+    "plan.md on disk now reads as follows; it supersedes every"
     " earlier version in this conversation (operator edits: answers under"
     " `**A:**`, new constraints, deletions). The plan_markdown passed to"
-    " finish_planning overwrites the file."
+    " finish_planning overwrites the file.",
 )
 
 # Silent finish before any work (run mode): an early prose turn on an untouched tree is a stall.
 # A later prose finish stays honored as the implicit-finish path.
 SILENT_NO_WORK_PATIENCE = 2
-SILENT_NO_WORK_NUDGE = (
-    "[harness] The last turn had no tool call. In the first three turns of a run"
+SILENT_NO_WORK_NUDGE = notices.render(
+    notices.Topic.TURN,
+    "The last turn had no tool call. In the first three turns of a run"
     " with no workspace change by the edit tools and no verify pass on a changed tree,"
     " such a turn is returned, twice at most; the tools do the work, and finish_session"
-    " ends the run (its summary carries a blocker)."
+    " ends the run (its summary carries a blocker).",
 )
 
 
-QUESTION_NUDGE = "[harness] Another question in prose can end the run without an answer."
+QUESTION_NUDGE = notices.render(
+    notices.Topic.TURN, "Another question in prose can end the run without an answer."
+)
 
 
 # A line that asks: its last '?' is followed only by decoration and at most one short parenthesis.
@@ -359,25 +373,27 @@ def ends_with_question(text: str) -> bool:
 
 def standing_fruitless_nudge(reason: str, task_id: str, title: str, streak: int) -> str:
     """Return the re-entry notice for a round that landed nothing."""
-    return (
-        f"[harness] The run would have ended here ({reason}), and nothing has"
+    return notices.render(
+        notices.Topic.STANDING,
+        f"The run would have ended here ({reason}), and nothing has"
         f" landed since the last re-entry (fruitless round {streak}). The"
         f" standing task ({task_id}: {title}) continues: dig deeper or try a"
         " different approach -- a different angle, tool, or part of the repo;"
         " do not repeat the previous round. The run ends on its budget or an"
-        " operator stop."
+        " operator stop.",
     )
 
 
 def standing_resume_nudge(reason: str, task_id: str, title: str) -> str:
     """Return the notice that re-enters the standing goal in place of a soft end."""
-    return (
-        f"[harness] The run would have ended here ({reason}), but the standing"
+    return notices.render(
+        notices.Topic.STANDING,
+        f"The run would have ended here ({reason}), but the standing"
         f" task ({task_id}: {title}) continues. Re-enter it now: pick the next"
         " piece of that goal, insert any new work you discover with add_task"
         " (ordinary tasks always run first), and write decisions down rather"
         " than asking questions. The run ends on its budget or an operator"
-        " stop."
+        " stop.",
     )
 
 
@@ -418,7 +434,8 @@ def test_only_green_notice(paths: Sequence[str]) -> str:
     shown = sorted(paths)[:TEST_ONLY_LIST_CAP]
     more = len(paths) - len(shown)
     listed = ", ".join(shown) + (f" (+{more} more)" if more else "")
-    return (
-        "[harness verify] The gate was red at the last verify and green at this one;"
-        f" every file changed in between is a test file: {listed}."
+    return notices.render(
+        notices.Topic.VERIFY,
+        "The gate was red at the last verify and green at this one;"
+        f" every file changed in between is a test file: {listed}.",
     )

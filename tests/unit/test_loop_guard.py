@@ -110,7 +110,7 @@ def _loop_guard_blocks(messages: list[dict[str, Any]]) -> list[str]:
             if not isinstance(block, dict) or block.get("type") != "text":
                 continue
             text = block.get("text", "")
-            if text.startswith("[loop-guard]"):
+            if text.startswith('<harness topic="loop">'):
                 out.append(text)
     return out
 
@@ -587,7 +587,7 @@ def _stagnation_blocks(messages: list[dict[str, Any]]) -> list[str]:
         for block in content:
             if isinstance(block, dict) and block.get("type") == "text":
                 text = block.get("text", "")
-                if text.startswith("[stagnation]"):
+                if text.startswith('<harness topic="stagnation">'):
                     out.append(text)
     return out
 
@@ -964,8 +964,8 @@ def test_loop_notice_names_only_a_configured_limit(threshold: int, ending: str) 
     nudge = guards.loop_guard_notice(turn, state, turn_context(loop_guard_kill_threshold=threshold))
     assert nudge is not None
     assert nudge.text.startswith(
-        "[loop-guard] You have called `read_file` with identical arguments 3 times in a row"
-        + ending
+        '<harness topic="loop">You have called `read_file` with identical'
+        " arguments 3 times in a row" + ending
     )
 
 

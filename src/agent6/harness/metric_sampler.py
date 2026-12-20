@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Literal
 
 from agent6 import directive
 from agent6.harness import metric_rules
+from agent6.prompts import notices
 from agent6.sessions import journal
 from agent6.tools import dispatch, results, tool_errors
 from agent6.viewmodel.session import log as session_log
@@ -59,10 +60,13 @@ class MetricSampler:
     def notice(self) -> str:
         """Return the metric instruction that supersedes the frozen system prompt."""
         if not self.active or self.dispatcher.metric is None:
-            return "[harness metric] No active metric. Disregard any earlier metric instructions."
-        return (
-            f"[harness metric] {directive.METRIC_POLICY} "
-            f"The operator's current metric: {self.dispatcher.metric.text()}"
+            return notices.render(
+                notices.Topic.METRIC, "No active metric. Disregard any earlier metric instructions."
+            )
+        return notices.render(
+            notices.Topic.METRIC,
+            f"{directive.METRIC_POLICY} "
+            f"The operator's current metric: {self.dispatcher.metric.text()}",
         )
 
     @property

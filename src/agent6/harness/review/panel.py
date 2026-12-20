@@ -11,6 +11,7 @@ import dataclasses
 from typing import Literal
 
 from agent6 import kinds, review_records
+from agent6.prompts import notices
 from agent6.vcs import review
 
 ReviewBlockOn = Literal["none", "any", "model_quorum", "all"]
@@ -97,12 +98,14 @@ REVIEW_NOTICE_BYTES = 4_000
 
 
 def review_notice(text: str) -> str:
-    """Return the `[review]` notice for the text, cut to `REVIEW_NOTICE_BYTES` with a marker."""
-    body = text.encode()
-    if len(body) <= REVIEW_NOTICE_BYTES:
-        return f"[review]\n{text}"
-    head = body[:REVIEW_NOTICE_BYTES].decode(errors="ignore")
-    return f"[review]\n{head}\n[review: {len(body) - len(head.encode())} more bytes cut]"
+    """Return a complete review notice within the byte limit, marking any cut."""
+    room = REVIEW_NOTICE_BYTES - len(notices.render(notices.Topic.REVIEW, ""))
+    if notices.body_bytes(text) > room:
+        size = len(text.encode())
+        marker = "\n[review: {} more bytes cut]"
+        head = notices.head(text, room - len(marker.format(size)))
+        text = head + marker.format(size - len(head.encode()))
+    return notices.render(notices.Topic.REVIEW, text)
 
 
 def _overlaps(a: tuple[int, int], b: tuple[int, int]) -> bool:
@@ -258,14 +261,14 @@ def findings_within(
         Whole findings, or the first finding with a marked cut in its suggestion.
     """
     for n in range(len(findings), 0, -1):
-        if len(render_findings(findings[:n], labels).encode()) <= budget:
+        if notices.body_bytes(render_findings(findings[:n], labels)) <= budget:
             return findings[:n]
     if findings and (patch := findings[0].suggestion):
         marker = "\n[suggestion cut; full text in the recorded finding]"
         marked = findings[0].model_copy(update={"suggestion": marker})
-        room = budget - len(render_findings((marked,), labels).encode())
+        room = budget - notices.body_bytes(render_findings((marked,), labels))
         if room >= 0:
-            head = patch.encode()[:room].decode(errors="ignore")
+            head = notices.head(patch, room)
             return (marked.model_copy(update={"suggestion": head + marker}),)
     return ()
 
@@ -273,7 +276,7 @@ def findings_within(
 def render_findings(
     findings: tuple[review_records.Finding, ...], labels: dict[str, str] | None = None
 ) -> str:
-    """Return merged findings as a `[review]` block for the worker or the CLI, "" when empty."""
+    """Return merged findings as text for the worker or the CLI, "" when empty."""
     if not findings:
         return ""
     lines = []

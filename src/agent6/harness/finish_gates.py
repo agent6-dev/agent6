@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from agent6.harness import advice, loop_snapshot, metric_rules, nudges
 from agent6.harness.verify import gate as verify_gate
 from agent6.harness.verify import verdict as verify_verdict
+from agent6.prompts import notices
 from agent6.sessions import journal
 from agent6.tools import schema
 
@@ -179,11 +180,12 @@ def task_finish_nudge(open_tasks: Sequence[tuple[str, str]], gates: FinishGates)
         return None  # cap reached: the end goes through, the receipt names them
     gates.task_nudges_used += 1
     listing = "\n".join(f"- {tid}: {title}" for tid, title in open_tasks)
-    return (
-        f"[harness] finish_session deferred: {len(open_tasks)} task(s) are"
+    return notices.render(
+        notices.Topic.FINISH,
+        f"finish_session deferred: {len(open_tasks)} task(s) are"
         f" pending or in_progress:\n{listing}\n"
         "update_task marks one skipped or obsolete; the run ends once the"
-        f" list is clear, or on the {nudges.TASK_FINISH_PATIENCE + 1}th call."
+        f" list is clear, or on the {nudges.TASK_FINISH_PATIENCE + 1}th call.",
     )
 
 
@@ -228,10 +230,11 @@ def contract_refusal(problems: Sequence[str]) -> str:
     Returns:
         The refusal text.
     """
-    return (
+    return notices.render(
+        notices.Topic.FINISH,
         "finish_session refused: "
         + "; ".join(problems)
-        + ". Call finish_session again with a `result` that satisfies the schema."
+        + ". Call finish_session again with a `result` that satisfies the schema.",
     )
 
 
@@ -318,11 +321,14 @@ def children_finish(
     refused = "finish_session refused" if ending == "finish_session" else "the run cannot end yet"
     listing = "\n".join(f"- {child}: {standing}" for child, standing in children)
     return advice.Refusal(
-        f"[harness] {refused}: {len(children)} child(ren) have pending work:\n{listing}\n"
-        "read_background with a child's id reads it, read_background with wait_s and no id"
-        " waits for the next to end, and stop_background stops one, whose work then does not"
-        " merge. Tasks complete at a turn boundary after their children end, and attempts"
-        " once their judges have ranked them.",
+        notices.render(
+            notices.Topic.FINISH,
+            f"{refused}: {len(children)} child(ren) have pending work:\n{listing}\n"
+            "read_background with a child's id reads it, read_background with wait_s and no id"
+            " waits for the next to end, and stop_background stops one, whose work then does not"
+            " merge. Tasks complete at a turn boundary after their children end, and attempts"
+            " once their judges have ranked them.",
+        ),
         event=journal.FinishRefusedChildren(
             turn=turn.number, children=[child for child, _standing in children], trigger=ending
         ),

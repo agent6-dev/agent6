@@ -10,7 +10,7 @@ import re
 from typing import Any
 
 from agent6 import path_safety
-from agent6.prompts import review
+from agent6.prompts import notices, review
 from agent6.providers import provider_types, responses_codec
 from agent6.sessions import completion, layout, objects
 
@@ -110,7 +110,7 @@ def _opening(path: pathlib.Path, body: dict[str, Any], focus: str) -> Opening:
     content = messages[-1]["content"]
     text = content if isinstance(content, str) else content[-1]["text"]
     limit = (
-        re.match(r"\[harness\] reply 1 of ([1-9]\d*)[.,]", text)
+        re.match(re.escape(notices.Topic.REPLY.opener) + r"reply 1 of ([1-9]\d*)[.,]", text)
         if len(messages) > 1
         else re.search(r"\bYou have (?:at most )?([1-9]\d*) replies\b", system)
     )

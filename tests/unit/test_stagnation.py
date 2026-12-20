@@ -36,9 +36,10 @@ def test_the_notice_fires_once_and_names_the_gate_only_when_one_can_run() -> Non
     nudge = guards.stagnation(_turn(), state, _ctx(gate_present=lambda: True))
     assert nudge is not None
     assert nudge.text == (
-        "[stagnation] Since this execution's first turn began, the edit tools have made no"
+        '<harness topic="stagnation">Since this execution\'s first turn'
+        " began, the edit tools have made no"
         " workspace change and no verify has passed or failed (timer: 1 min, rounded down,"
-        " minimum 1 min)."
+        " minimum 1 min).</harness>"
     )
     assert isinstance(nudge.event, journal.NudgeStagnation) and nudge.event.turn == 4
     assert state.stagnation.nudged is True
@@ -49,8 +50,9 @@ def test_the_gateless_notice_names_only_the_edit_tools() -> None:
     gateless = guards.stagnation(_turn(), _state(), _ctx())
     assert gateless is not None
     assert gateless.text == (
-        "[stagnation] Since this execution's first turn began, the edit tools have made no"
-        " workspace change (timer: 1 min, rounded down, minimum 1 min)."
+        '<harness topic="stagnation">Since this execution\'s first turn'
+        " began, the edit tools have made no"
+        " workspace change (timer: 1 min, rounded down, minimum 1 min).</harness>"
     )
     assert "verify" not in gateless.text
 

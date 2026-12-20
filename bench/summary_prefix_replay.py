@@ -15,6 +15,7 @@ from unittest import mock
 
 from agent6.harness import loop_conversation
 from agent6.harness.compaction import calls, window, writers
+from agent6.prompts import notices
 from agent6.providers import chatgpt, provider_types, responses_codec, transport
 from agent6.sessions import objects
 
@@ -48,7 +49,11 @@ def _images(items: list[Body]) -> Iterator[tuple[str, Body]]:
         parts = item.get("content", ())
         for i, part in enumerate(parts):
             if part["type"] == "input_image":
-                label = parts[i - 1]["text"]
+                label = (
+                    parts[i - 1]["text"]
+                    .removeprefix(notices.Topic.MEDIA.opener)
+                    .removesuffix(notices.CLOSER)
+                )
                 if not label.startswith("image from tool call "):
                     raise ReplayError("image has no tool call label")
                 call_id, _, path = label.removeprefix("image from tool call ").partition(": ")
@@ -116,14 +121,14 @@ def _last_exchange(reply: list[Body], following: Body) -> list[Body]:
     if start is None or [x.get("call_id") for x in tail[start : start + len(ids)]] != ids:
         raise ReplayError("retained tail is missing the last tool results")
     end = start + len(ids)
-    notices: list[Body] = []
+    trailing: list[Body] = []
     for item in tail[end:]:
         if _group(item) != "notices":
             raise ReplayError("unexpected exchange after the last result")
         # The following worker request carries a fresh focus banner after the restart.
-        if not item["content"][0]["text"].startswith("[harness focus]"):
-            notices.append(item)
-    return [*reply, *tail[start:end], *notices]
+        if not item["content"][0]["text"].startswith(notices.Topic.FOCUS.opener):
+            trailing.append(item)
+    return [*reply, *tail[start:end], *trailing]
 
 
 def build(

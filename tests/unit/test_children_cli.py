@@ -297,17 +297,17 @@ def test_a_parent_reads_each_result_and_marks_both_tasks(
             for message in body["messages"]
             if message["role"] == "user"
             for line in _text(message).splitlines()
-            if line.startswith("[parallel] ")
+            if line.startswith('<harness topic="parallel">')
         ]
 
     def finished(sid: str) -> str:
         ref = f"agent6/{sid}" if control == "agent6" else f"refs/agent6/{sid}/head"
-        return f"[parallel] child {sid} finished. {ref} holds 1 commit."
+        return f'<harness topic="parallel">child {sid} finished. {ref} holds 1 commit.'
 
     # The parent's third call read the second task's end and its merge: the first task ran on.
     assert notices(parent[2]) == [
         finished(two),
-        f"[parallel] group {session}-p2 complete (1 child(ren)):",
+        f'<harness topic="parallel">group {session}-p2 complete (1 child(ren)):',
     ]
     assert "summary: wrote b.txt" in json.dumps(parent[2])
     order = [(who, turn) for who, turn, _body in seen]
@@ -315,9 +315,9 @@ def test_a_parent_reads_each_result_and_marks_both_tasks(
     # Its fourth call read the first task's end and its merge.
     assert notices(parent[3]) == [
         finished(two),
-        f"[parallel] group {session}-p2 complete (1 child(ren)):",
+        f'<harness topic="parallel">group {session}-p2 complete (1 child(ren)):',
         finished(one),
-        f"[parallel] group {session}-p1 complete (1 child(ren)):",
+        f'<harness topic="parallel">group {session}-p1 complete (1 child(ren)):',
     ]
     assert "summary: wrote a.txt" in json.dumps(parent[3])
     # One task still ran when the read returned the other child's fields and transcript.
@@ -539,7 +539,7 @@ def test_a_reviewer_ranks_real_attempts_under_both_git_settings(
             return [("finish_session", {"summary": "wrote x.txt"})]
         if turn == 0:
             return [("parallel", {"task": "CHILD: write x.txt", "spec": "2"})]
-        if "[parallel] group" in json.dumps(body["messages"]):
+        if '<harness topic=\\"parallel\\">group' in json.dumps(body["messages"]):
             return [("finish_session", {"summary": "the ranked task completed"})]
         return [("read_background", {"wait_s": 120})]
 
@@ -589,8 +589,8 @@ def test_a_reviewer_ranks_real_attempts_under_both_git_settings(
     assert "verify: not_applicable" in opening
     assert "DIFF: none" not in opening
     assert len(re.findall(r"^branch: ", opening, re.MULTILINE)) == 2
-    assert "[harness] reply 1 of 5." in json.dumps(judge[0]["messages"])
-    assert "[harness] reply 2 of 5." in json.dumps(judge[1]["messages"])
+    assert '<harness topic=\\"reply\\">reply 1 of 5.' in json.dumps(judge[0]["messages"])
+    assert '<harness topic=\\"reply\\">reply 2 of 5.' in json.dumps(judge[1]["messages"])
     ran = json.loads(_text(next(m for m in reversed(judge[1]["messages"]) if m["role"] == "tool")))
     subject = "agent6 turn 1: update x.txt" if control == "agent6" else "child work"
     assert (ran["returncode"], ran["stdout"].strip()) == (0, subject)

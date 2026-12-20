@@ -156,7 +156,7 @@ def test_task_after_answer(
         assert state.fold_session(events[:first]).tasks[0].status == "passed"
         assert [t.title for t in state.fold_session(events).tasks] == [_START[-1], _TASK]
         messages = str(calls[1]["messages"])
-        assert f"[harness focus] Current task (0002): {_TASK}" in messages
+        assert f'<harness topic="focus">Current task (0002):</harness> {_TASK}' in messages
         assert f"/task {_TASK}" not in messages
         assert not any(row["type"] == "steer.injected" for row in events)
 

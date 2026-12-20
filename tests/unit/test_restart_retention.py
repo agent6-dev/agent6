@@ -228,7 +228,7 @@ def test_a_fact_a_kept_notice_states_is_not_repeated_by_the_restart() -> None:
     assert all(fact in notice for fact in facts)
     _reply(conv, "ok")
     # A resume states both before its first request; the restart keeps those unread notices.
-    conv.notice(f"[harness verify] {facts[0]}")
+    conv.notice(f'<harness topic="verify">{facts[0]}')
     conv.notice(facts[1])
     notice = _restart_run(wf, conv, state, keep_recent_turns=0)
     whole = "\n".join(b["text"] for m in conv.to_wire() for b in m["content"] if "text" in b)

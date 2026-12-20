@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from agent6.graph import models, order
 from agent6.harness import advice, finish_gates, loop_snapshot, metric_rules, nudges
 from agent6.harness.tasks import focus as dag_focus
+from agent6.prompts import notices
 from agent6.sessions import journal
 from agent6.tools import results
 
@@ -420,7 +421,7 @@ def stagnation(
     minutes = max(1, int(elapsed // 60))
     text = nudges.STAGNATION_NUDGE if ctx.gate_present() else nudges.STAGNATION_NUDGE_GATELESS
     return advice.Nudge(
-        text.format(minutes=minutes),
+        notices.render(notices.Topic.STAGNATION, text.format(minutes=minutes)),
         event=journal.NudgeStagnation(turn=turn.number, elapsed_s=int(elapsed)),
         log=(
             f"  stagnation: {minutes}min with no edit and no verify;"

@@ -17,6 +17,7 @@ from agent6.harness.parallel import continuation as child_continue
 from agent6.harness.parallel import dispatch as parallel_dispatch
 from agent6.harness.parallel import merge as parallel_merge
 from agent6.harness.parallel import merge_request as child_merge
+from agent6.prompts import notices
 from agent6.sessions import child_dispatch, journal
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel import events, tail
@@ -359,5 +360,8 @@ def reconcile(  # noqa: PLR0912  # each durable dispatch state has its recovery 
     ]
     if available:
         conversation.notice(
-            "[parallel] children this run can continue with steer_child:\n" + "\n".join(available)
+            notices.render(
+                notices.Topic.PARALLEL,
+                "children this run can continue with steer_child:\n" + "\n".join(available),
+            )
         )

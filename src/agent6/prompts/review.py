@@ -10,6 +10,8 @@ task's attempts, sees the rank prompt.
 
 from __future__ import annotations
 
+from agent6.prompts import notices
+
 # One call over a finished run's record, markdown out, nothing written back.
 RUN_REVIEW_SYSTEM_PROMPT = """You review the record of one finished agent6 run: what the operator
 asked, what the model did, how it ended, and what the operator corrected.
@@ -82,12 +84,16 @@ def reply_notice(reply: int, max_turns: int, *, panel: bool = False) -> str:
         The count; on the last reply, that it is the last and that its tool calls are not run.
     """
     if reply < max_turns:
-        return f"[harness] reply {reply} of {max_turns}."
+        return notices.render(notices.Topic.REPLY, f"reply {reply} of {max_turns}.")
     if panel:
-        return f"[harness] reply {reply} of {max_turns}, the last. A tool call here is not run."
-    return (
-        f"[harness] reply {reply} of {max_turns}, the last: reply with your verdict now."
-        " A tool call in this reply is not run."
+        return notices.render(
+            notices.Topic.REPLY,
+            f"reply {reply} of {max_turns}, the last. A tool call here is not run.",
+        )
+    return notices.render(
+        notices.Topic.REPLY,
+        f"reply {reply} of {max_turns}, the last: reply with your verdict now."
+        " A tool call in this reply is not run.",
     )
 
 

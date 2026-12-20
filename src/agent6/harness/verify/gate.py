@@ -20,6 +20,7 @@ from agent6.harness import loop_conversation, nudges, run_chain
 from agent6.harness.prompt import repo_context
 from agent6.harness.verify import scope as verify_scope
 from agent6.harness.verify import verdict as verify_verdict
+from agent6.prompts import notices
 from agent6.sessions import journal
 from agent6.tools import dispatch, results, tool_errors, verify_infer
 from agent6.vcs.git import read as git_read
@@ -74,9 +75,9 @@ def harness_verify_notice(result: results.ExecResult, why: HarnessVerifyWhy) -> 
         The notice text.
     """
     verdict = "passed" if result.returncode == 0 else f"exit {result.returncode}"
-    tail = f"{result.stdout}\n{result.stderr}".strip()[-VERIFY_TAIL_CHARS:]
-    head = f"[harness verify] {why}: verify_command {verdict} ({result.duration_s:.0f}s)."
-    return f"{head}\n{tail}" if tail else head
+    tail = notices.tail(f"{result.stdout}\n{result.stderr}".strip(), VERIFY_TAIL_CHARS)
+    head = f"{why}: verify_command {verdict} ({result.duration_s:.0f}s)."
+    return notices.render(notices.Topic.VERIFY, f"{head}\n{tail}" if tail else head)
 
 
 def scoped_verify_notice(
@@ -93,13 +94,13 @@ def scoped_verify_notice(
         The notice text.
     """
     verdict = "passed" if result.returncode == 0 else f"exit {result.returncode}"
-    tail = f"{result.stdout}\n{result.stderr}".strip()[-VERIFY_TAIL_CHARS:]
+    tail = notices.tail(f"{result.stdout}\n{result.stderr}".strip(), VERIFY_TAIL_CHARS)
     head = (
-        f"[verify] verify_command overran its {timeout_s:.0f}s budget;"
+        f"verify_command overran its {timeout_s:.0f}s budget;"
         f" the gate ran scoped to the tests nearest the run's change ({', '.join(paths)}):"
         f" {verdict} ({result.duration_s:.0f}s). A scoped green is not a full-suite pass."
     )
-    return f"{head}\n{tail}" if tail else head
+    return notices.render(notices.Topic.VERIFY, f"{head}\n{tail}" if tail else head)
 
 
 def gate_withheld_notice(head: str, exc: Exception) -> str:
@@ -112,9 +113,10 @@ def gate_withheld_notice(head: str, exc: Exception) -> str:
     Returns:
         The notice text.
     """
-    return (
+    return notices.render(
+        notices.Topic.VERIFY,
         f"{head}: not run: {exc}."
-        " The gate is withheld for the rest of the run; the run ends unverified."
+        " The gate is withheld for the rest of the run; the run ends unverified.",
     )
 
 
@@ -137,9 +139,10 @@ def finish_red_notice(*, used: int, retries: int) -> str:
             " before the run ends red"
         )
     )
-    return (
-        f"[harness] finish_session not honoured: the verify gate did not certify the tree"
-        f" (return {used} of {retries}); {ending}."
+    return notices.render(
+        notices.Topic.FINISH,
+        f"finish_session not honoured: the verify gate did not certify the tree"
+        f" (return {used} of {retries}); {ending}.",
     )
 
 
@@ -223,8 +226,12 @@ class VerifyGate:
             if record and record.tree_before and record.tree_after and not record.stable_tree:
                 turn.tool_results.append(
                     loop_conversation.Notice(
-                        "[harness] The verification command changed the tree. "
-                        "Its result does not certify the resulting tree; run verification again."
+                        notices.render(
+                            notices.Topic.VERIFY,
+                            "The verification command changed the tree. "
+                            "Its result does not certify the resulting tree; "
+                            "run verification again.",
+                        )
                     )
                 )
             return
@@ -264,7 +271,10 @@ class VerifyGate:
                 )
                 turn.tool_results.append(
                     loop_conversation.Notice(
-                        nudges.VERIFY_UNADOPTED_NOTICE.format(cmd=cmd, why=why)
+                        notices.render(
+                            notices.Topic.VERIFY,
+                            nudges.VERIFY_UNADOPTED_NOTICE.format(cmd=cmd, why=why),
+                        )
                     )
                 )
                 return
@@ -358,9 +368,12 @@ class VerifyGate:
         )
         turn.tool_results.append(
             loop_conversation.Notice(
-                "[harness] The repo now has a recognizable project, so a verify"
-                f" command was adopted and gates the rest of this run: `{cmd}`."
-                " Run run_verify_command to check your work."
+                notices.render(
+                    notices.Topic.VERIFY,
+                    "The repo now has a recognizable project, so a verify"
+                    f" command was adopted and gates the rest of this run: `{cmd}`."
+                    " Run run_verify_command to check your work.",
+                )
             )
         )
 
@@ -413,7 +426,7 @@ class VerifyGate:
             result = self.dispatcher.run_verify()
         except tool_errors.ToolDeniedError as exc:
             self.dispatcher.verify_withheld = True
-            return [loop_conversation.Notice(gate_withheld_notice("[harness verify] start", exc))]
+            return [loop_conversation.Notice(gate_withheld_notice("start", exc))]
         except tool_errors.ToolError:
             return []
         observed = verdict.observe(result.verification)
@@ -441,10 +454,10 @@ class VerifyGate:
             self.log(f"LOOP: gate {word} before the run, on a tree past the base: no baseline")
         if ok:
             return []
-        notices = [loop_conversation.Notice(harness_verify_notice(result, "start"))]
+        baseline = [loop_conversation.Notice(harness_verify_notice(result, "start"))]
         if judged:
-            notices.append(loop_conversation.Notice(nudges.BASELINE_RED_NOTICE))
-        return notices
+            baseline.append(loop_conversation.Notice(nudges.BASELINE_RED_NOTICE))
+        return baseline
 
     def after_rank_merge(self, state: loop_state.LoopState) -> None:
         """Run the gate on the tree a rank merge left, as the run's own verdict.
@@ -502,13 +515,13 @@ class VerifyGate:
             state.stagnation.harness_gate_s += result.duration_s
         except tool_errors.ToolDeniedError as exc:
             self.dispatcher.verify_withheld = True
-            turn.tool_results.append(
-                loop_conversation.Notice(gate_withheld_notice(f"[harness verify] {why}", exc))
-            )
+            turn.tool_results.append(loop_conversation.Notice(gate_withheld_notice(why, exc)))
             return
         except tool_errors.ToolError as exc:
             turn.tool_results.append(
-                loop_conversation.Notice(f"[harness verify] {why}: not run: {exc}")
+                loop_conversation.Notice(
+                    notices.render(notices.Topic.VERIFY, f"{why}: not run: {exc}")
+                )
             )
             return
         if (
@@ -573,12 +586,14 @@ class VerifyGate:
         except tool_errors.ToolDeniedError as exc:
             self.dispatcher.verify_withheld = True
             turn.tool_results.append(
-                loop_conversation.Notice(gate_withheld_notice("[verify] scoped re-run", exc))
+                loop_conversation.Notice(gate_withheld_notice("scoped re-run", exc))
             )
             return None
         except tool_errors.ToolError as exc:
             turn.tool_results.append(
-                loop_conversation.Notice(f"[verify] scoped re-run not run: {exc}")
+                loop_conversation.Notice(
+                    notices.render(notices.Topic.VERIFY, f"scoped re-run not run: {exc}")
+                )
             )
             return None
         self.note_result(state, turn, result)

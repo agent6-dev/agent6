@@ -30,6 +30,7 @@ from agent6.config import model as config_model
 from agent6.config import validation
 from agent6.harness.parallel import repo as child_repo
 from agent6.models import validate
+from agent6.prompts import notices
 from agent6.sessions import child_dispatch, event_log, ipc, journal, lineage, process
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
@@ -1108,7 +1109,9 @@ def _specs_with_siblings(
     for spec in specs:
         lines = [line for sid, line in rows.items() if sid != spec.session_id]
         launches.append(
-            dataclasses.replace(spec, sibling_notice="\n".join(["[harness siblings]", *lines]))
+            dataclasses.replace(
+                spec, sibling_notice=notices.render(notices.Topic.SIBLINGS, "\n".join(lines))
+            )
         )
     return launches
 

@@ -454,7 +454,9 @@ def test_finish_mode_runs_the_gate_when_a_finish_arrives_over_an_unverified_tree
 
     dispatcher.run_verify.assert_called_once_with(extra_argv=())
     assert state.verify.green_and_untouched and turn.verify_just_passed
-    assert _notices(turn) == ["[harness verify] finish: verify_command passed (1s).\n3 passed"]
+    assert _notices(turn) == [
+        '<harness topic="verify">finish: verify_command passed (1s).\n3 passed</harness>'
+    ]
     _verify_gate(wf, state, turn)
     assert turn.finish == finish_gates.FinishCall("finish_session", "done")
 
@@ -617,8 +619,8 @@ def test_a_denied_gate_is_withheld_for_the_run_and_the_finish_stands() -> None:
     turn = _turn(finishing=True, edited=True)
     wf.gate.harness_verify(state, turn)
     assert _notices(turn) == [
-        "[harness verify] finish: not run: run_verify_command not approved."
-        " The gate is withheld for the rest of the run; the run ends unverified."
+        '<harness topic="verify">finish: not run: run_verify_command not approved.'
+        " The gate is withheld for the rest of the run; the run ends unverified.</harness>"
     ]
     _verify_gate(wf, state, turn)
     assert turn.finish == finish_gates.FinishCall("finish_session", "done")  # no bounce
@@ -806,7 +808,9 @@ def test_a_gate_that_cannot_take_appended_paths_stays_a_plain_timeout(
     wf.gate.harness_verify(state, turn)
     dispatcher.run_verify.assert_called_once_with(extra_argv=())
     assert state.verify.scoped is False
-    assert _notices(turn) == ["[harness verify] finish: verify_command exit 124 (1s)."]
+    assert _notices(turn) == [
+        '<harness topic="verify">finish: verify_command exit 124 (1s).</harness>'
+    ]
 
 
 def test_a_timeout_with_no_nearby_tests_stands(
@@ -917,8 +921,8 @@ def test_a_denied_scoped_rerun_withholds_the_gate_for_the_run(
     wf.gate.harness_verify(state, turn)
     assert dispatcher.verify_withheld is True
     assert (
-        "[verify] scoped re-run: not run: run_verify_command not approved."
-        " The gate is withheld for the rest of the run; the run ends unverified."
+        '<harness topic="verify">scoped re-run: not run: run_verify_command not approved.'
+        " The gate is withheld for the rest of the run; the run ends unverified.</harness>"
     ) in _notices(turn)
     turn2 = _turn(finishing=True, edited=True)
     wf.gate.harness_verify(state, turn2)

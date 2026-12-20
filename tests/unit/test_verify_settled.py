@@ -58,7 +58,8 @@ def test_idle_turns_draw_one_nudge_and_no_end() -> None:
     # Turn 1 measures the tree, so the nudge lands at idle 3 on turn 4.
     assert len(nudge_answers) == 1 and answers[3] is nudge_answers[0]
     assert nudge_answers[0].text == (
-        "[harness settled] The last three turns changed nothing; finish_session ends the run."
+        '<harness topic="settled">The last three turns changed nothing;'
+        " finish_session ends the run.</harness>"
     )
     assert nudge_answers[0].event == journal.NudgeVerifySettled(turn=4, idle=3)
     assert state.settled.idle == 100

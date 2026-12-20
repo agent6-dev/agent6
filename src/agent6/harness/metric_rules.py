@@ -15,6 +15,7 @@ import re
 from typing import TYPE_CHECKING, Any, Literal
 
 from agent6.harness import advice, loop_snapshot
+from agent6.prompts import notices
 from agent6.sessions import journal
 
 if TYPE_CHECKING:
@@ -188,7 +189,6 @@ def format_metric_feedback(
         )
 
     lines = [
-        "[harness metric]",
         f"goal: {goal} ({'lower' if goal == 'minimize' else 'higher'} is better)",
         f"latest: {format_metric_sample(latest)}",
         f"best: {best_line}",
@@ -207,7 +207,7 @@ def format_metric_feedback(
             lines.append(f"stdout tail: {latest.stdout_tail[-500:]}")
         if latest.stderr_tail:
             lines.append(f"stderr tail: {latest.stderr_tail[-500:]}")
-    return "\n".join(lines)
+    return notices.render(notices.Topic.METRIC, "\n".join(lines))
 
 
 # Plateau notices a run in its final budget slice gets before the loop ends it.
@@ -217,16 +217,16 @@ METRIC_PLATEAU_PATIENCE = 3
 METRIC_PLATEAU_STOP_BELOW_BUDGET = 0.25
 
 METRIC_PLATEAU_NUDGE = (
-    "[harness plateau] The recent verified edits did not improve the metric;"
-    " {budget}. The best commit stands."
+    "The recent verified edits did not improve the metric; {budget}. The best commit stands."
 )
 
 
 # An early finish_session on an optimisation run is deferred a bounded number of times.
 METRIC_EARLY_FINISH_PATIENCE = 3
-METRIC_FINISH_NUDGE = (
-    "[harness budget] finish_session deferred: more than a quarter of the budget remains. "
-    f"The metric allows a finish after {METRIC_EARLY_FINISH_PATIENCE} deferrals."
+METRIC_FINISH_NUDGE = notices.render(
+    notices.Topic.FINISH,
+    "finish_session deferred: more than a quarter of the budget remains. "
+    f"The metric allows a finish after {METRIC_EARLY_FINISH_PATIENCE} deferrals.",
 )
 
 
@@ -244,7 +244,7 @@ def metric_plateau_nudge(budget_remaining: float | None) -> str:
         if budget_remaining is not None
         else "the remaining budget is unknown"
     )
-    return METRIC_PLATEAU_NUDGE.format(budget=budget)
+    return notices.render(notices.Topic.PLATEAU, METRIC_PLATEAU_NUDGE.format(budget=budget))
 
 
 def metric_plateau_summary(

@@ -143,7 +143,7 @@ def test_media_wire_bodies_and_attribution(
         parts.append(
             {
                 "type": "input_text" if is_responses else "text",
-                "text": f"{kind} from tool call {call_id}: {path}",
+                "text": f'<harness topic="media">{kind} from tool call {call_id}: {path}</harness>',
             }
         )
         url = f"data:{mime};base64,{encoded}"

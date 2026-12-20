@@ -206,7 +206,7 @@ def test_panels_count_and_inject_each_finding_once(
         b["text"]
         for m in messages
         for b in m.get("content", [])
-        if b.get("type") == "text" and b["text"].startswith("[review]")
+        if b.get("type") == "text" and b["text"].startswith('<harness topic="review">')
     ]
     assert len(feedback) == rejections
     assert "".join(feedback).count("hardcoded key") == 1
@@ -396,7 +396,7 @@ def test_a_finish_retried_on_unchanged_trees_reuses_the_panel(
         b["text"]
         for m in messages
         for b in m.get("content", [])
-        if b.get("type") == "text" and b["text"].startswith("[review]")
+        if b.get("type") == "text" and b["text"].startswith('<harness topic="review">')
     ]
     assert len(feedback) == 1 and "hardcoded key" in feedback[0]
 
@@ -436,7 +436,7 @@ def test_observe_only_panels_do_not_repeat_findings(
         b["text"]
         for m in messages
         for b in m.get("content", [])
-        if b.get("type") == "text" and b["text"].startswith("[review]")
+        if b.get("type") == "text" and b["text"].startswith('<harness topic="review">')
     )
     assert feedback.count("hardcoded key") == 1
     prompt = reviewer_provider.call.call_args_list[1].kwargs["messages"][0]["content"][0]["text"]
@@ -650,7 +650,7 @@ def test_findings_the_notice_cut_are_not_remembered_as_injected(
         b["text"]
         for m in messages
         for b in m.get("content", [])
-        if b.get("type") == "text" and b["text"].startswith("[review]")
+        if b.get("type") == "text" and b["text"].startswith('<harness topic="review">')
     ]
     assert result.reason == "finish_session" and result.turns == 4
     shown = [[f"finding {i}" for i in (1, 2, 3) if f"finding {i}" in n] for n in notices]

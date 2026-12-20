@@ -286,7 +286,10 @@ def test_a_reviewer_compacts_and_keeps_its_opening(tmp_path: pathlib.Path, char_
     assert "SUMMARY: read big.txt" in sent and sent.count(opening) == 1
     assert "Operator message:" not in sent
     # The count is said after the restart too: it is told each turn, not kept in the history.
-    assert sent.count("[harness] reply ") == 1 and "[harness] reply 2 of 6." in sent
+    assert (
+        sent.count('<harness topic=\\"reply\\">reply ') == 1
+        and '<harness topic=\\"reply\\">reply 2 of 6.' in sent
+    )
 
 
 def test_a_retried_call_does_not_use_a_turn(tmp_path: pathlib.Path) -> None:
@@ -497,11 +500,12 @@ def test_a_reviewer_reads_its_reply_count_on_every_turn_and_that_the_last_is_the
 
     assert (result.reason, provider.call.call_count) == ("answered", 3)
     sent = [json.dumps(call.kwargs["messages"]) for call in provider.call.call_args_list]
-    assert [text.count("[harness] reply ") for text in sent] == [1, 2, 3]
-    assert "[harness] reply 1 of 3." in sent[0]
-    assert "[harness] reply 2 of 3." in sent[1]
+    assert [text.count('<harness topic=\\"reply\\">reply ') for text in sent] == [1, 2, 3]
+    assert '<harness topic=\\"reply\\">reply 1 of 3.' in sent[0]
+    assert '<harness topic=\\"reply\\">reply 2 of 3.' in sent[1]
     assert (
-        "[harness] reply 3 of 3, the last: reply with your verdict now. A tool call in this"
+        '<harness topic=\\"reply\\">reply 3 of 3, the last: reply with'
+        " your verdict now. A tool call in this"
         " reply is not run." in sent[2]
     )
     # The tool list stays on the wire: a request whose history holds tool calls keeps it.

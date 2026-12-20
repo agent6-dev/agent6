@@ -1167,7 +1167,7 @@ def test_drive_loop_auto_runs_metric_after_verify_pass(
                 return _tool_resp("run_verify_command")
             rendered = _turn_input(messages)
             self.saw_metric_feedback = self.saw_metric_feedback or (
-                "[harness metric]" in rendered
+                '<harness topic="metric">' in rendered
                 and "score=42" in rendered
                 and "first parsed metric sample" in rendered
             )
@@ -2393,7 +2393,7 @@ def test_drive_loop_plateau_nudges_before_stopping(tmp_path: pathlib.Path) -> No
         def call(self, **kwargs: Any) -> provider_types.ProviderResponse:
             self.calls += 1
             rendered = _turn_input(kwargs["messages"])
-            if "[harness plateau]" in rendered:
+            if '<harness topic="plateau">' in rendered:
                 self.saw_plateau_nudge = True
                 return _tool_resp("finish_session", {"summary": "pivoted"}, tool_id="fin")
             return _tool_resp("run_verify_command", tool_id=f"verify-{self.calls}")
@@ -2488,7 +2488,7 @@ def test_drive_loop_plateau_final_nudge_fires_in_final_budget_slice(tmp_path: pa
 
         def call(self, **kwargs: Any) -> provider_types.ProviderResponse:
             self.calls += 1
-            if "[harness plateau]" in _turn_input(kwargs["messages"]):
+            if '<harness topic="plateau">' in _turn_input(kwargs["messages"]):
                 self.saw_final_nudge = True
             # Vary the call each turn so the repeat guard (10 identical calls) stays out of the way.
             return _tool_resp(
@@ -2589,7 +2589,7 @@ def test_drive_loop_plan_finish_nudge_fires_once_at_the_turn_threshold(
 
         def call(self, **kwargs: Any) -> provider_types.ProviderResponse:
             self.calls += 1
-            if "[harness budget] finish_planning" in _turn_input(kwargs["messages"]):
+            if '<harness topic="finish">finish_planning' in _turn_input(kwargs["messages"]):
                 self.nudged_on.append(self.calls)
             # never finish on our own -> the loop must force the issue
             return _tool_resp("read_file", {"path": f"f{self.calls}.py"}, tool_id=f"r-{self.calls}")
@@ -2639,7 +2639,7 @@ def test_drive_loop_plan_finish_nudge_fires_on_low_budget(
 
         def call(self, **kwargs: Any) -> provider_types.ProviderResponse:
             self.calls += 1
-            if "[harness budget] finish_planning" in _turn_input(kwargs["messages"]):
+            if '<harness topic="finish">finish_planning' in _turn_input(kwargs["messages"]):
                 self.nudged_on.append(self.calls)
             return _tool_resp("read_file", {"path": f"f{self.calls}.py"}, tool_id=f"r-{self.calls}")
 
@@ -2680,7 +2680,7 @@ def test_drive_loop_verify_settled_nudges_once_and_runs_on(tmp_path: pathlib.Pat
 
         def call(self, **kwargs: Any) -> provider_types.ProviderResponse:
             self.calls += 1
-            if "[harness settled]" in _turn_input(kwargs["messages"]):
+            if '<harness topic="settled">' in _turn_input(kwargs["messages"]):
                 self.nudges += 1
             if self.calls == 1:
                 return _tool_resp("run_verify_command", tool_id="v1")  # -> verify passes
@@ -2793,7 +2793,7 @@ def test_drive_loop_verify_settled_does_not_fire_before_first_verify(
 
         def call(self, **kwargs: Any) -> provider_types.ProviderResponse:
             self.calls += 1
-            if "[harness settled]" in _turn_input(kwargs["messages"]):
+            if '<harness topic="settled">' in _turn_input(kwargs["messages"]):
                 self.saw_nudge = True
             if self.calls >= 6:
                 return _tool_resp("finish_session", {"summary": "done"}, tool_id="fin")
@@ -2855,7 +2855,7 @@ def test_drive_loop_verify_settled_neutral_on_reverify(tmp_path: pathlib.Path) -
 
         def call(self, **kwargs: Any) -> provider_types.ProviderResponse:
             self.calls += 1
-            if "[harness settled]" in _turn_input(kwargs["messages"]):
+            if '<harness topic="settled">' in _turn_input(kwargs["messages"]):
                 self.saw_nudge = True
             return _tool_resp("run_verify_command", tool_id=f"v{self.calls}")  # always re-verify
 
@@ -2920,7 +2920,7 @@ def test_drive_loop_verify_settled_dormant_on_metric_runs(tmp_path: pathlib.Path
 
         def call(self, **kwargs: Any) -> provider_types.ProviderResponse:
             self.calls += 1
-            if "[harness settled]" in _turn_input(kwargs["messages"]):
+            if '<harness topic="settled">' in _turn_input(kwargs["messages"]):
                 self.saw_nudge = True
             if self.calls == 1:
                 return _tool_resp("run_verify_command", tool_id="v1")  # verify passes
@@ -2991,7 +2991,7 @@ def test_metric_plateau_nudge_states_the_remaining_budget() -> None:
     """The plateau notice is one fact with the run's remaining budget."""
     assert "the remaining budget is unknown" in metric_rules.metric_plateau_nudge(None)
     assert "80% of the budget remains" in metric_rules.metric_plateau_nudge(0.80)
-    assert metric_rules.metric_plateau_nudge(0.20).startswith("[harness plateau]")
+    assert metric_rules.metric_plateau_nudge(0.20).startswith('<harness topic="plateau">')
 
 
 def test_a_batch_count_on_the_score_line_cannot_end_a_plateau_with_budget_left(
@@ -3008,7 +3008,7 @@ def test_a_batch_count_on_the_score_line_cannot_end_a_plateau_with_budget_left(
         def call(self, **kwargs: Any) -> provider_types.ProviderResponse:
             self.calls += 1
             rendered = _turn_input(kwargs["messages"])
-            if "[harness plateau]" in rendered:
+            if '<harness topic="plateau">' in rendered:
                 self.plateau_nudges_seen += 1
             return _tool_resp("run_verify_command", tool_id=f"verify-{self.calls}")
 
@@ -5522,7 +5522,7 @@ def test_drive_loop_gateless_run_is_nudged_after_commit(tmp_path: pathlib.Path) 
 
         def call(self, **kwargs: Any) -> provider_types.ProviderResponse:
             self.calls += 1
-            if "[harness settled]" in _turn_input(kwargs["messages"]):
+            if '<harness topic="settled">' in _turn_input(kwargs["messages"]):
                 self.nudges += 1
             if self.calls == 1:
                 # an edit -> gateless auto-commit -> seeds gateless_ever_edited
@@ -6631,7 +6631,7 @@ def test_note_verify_result_flags_a_dead_verify(tmp_path: pathlib.Path) -> None:
         ),
     )
     assert not any(
-        isinstance(it, loop_conversation.Notice) and "verify-broken" in it.text
+        isinstance(it, loop_conversation.Notice) and "Verify exited at once" in it.text
         for it in turn2.tool_results
     )
 
@@ -6700,7 +6700,7 @@ def test_a_test_module_import_error_is_not_a_dead_verify(
     )
     assert st.verify.broken_warned is broken
     assert broken is any(
-        isinstance(it, loop_conversation.Notice) and "verify-broken" in it.text
+        isinstance(it, loop_conversation.Notice) and "Verify exited at once" in it.text
         for it in turn.tool_results
     )
 
@@ -7650,15 +7650,20 @@ def test_dispatch_returns_what_started_and_settle_tells_the_rest(tmp_path: pathl
         conversation, 3, _state(), [directive.Segment(spec="", task="consult")], source="model"
     )
     assert started == child_records.Started(
-        ("run-p1-l1",), parallel_merge.started_text(["run-p1-l1"], states=["failed"]), ("run-p1",)
+        ("run-p1-l1",),
+        (parallel_merge.started_text(["run-p1-l1"], states=["failed"]),),
+        ("run-p1",),
     )
     assert len(conversation.messages) == before
     dispatched = [e for e in ev.events if e["type"] == "parallel.dispatched"]
     assert dispatched and dispatched[0]["source"] == "model"
     assert wf.parallel.settle(conversation, 3)
     said = json.dumps(conversation.to_wire())
-    assert "[parallel] child run-p1-l1 ended without a result (child failed)" in said
-    assert "[parallel] group run-p1 complete (1 child(ren))" in said
+    assert (
+        '<harness topic=\\"parallel\\">child run-p1-l1 ended without a result (child failed)'
+        in said
+    )
+    assert '<harness topic=\\"parallel\\">group run-p1 complete (1 child(ren))' in said
     assert "FAILED -- no result (child failed); nothing merged." in said
     (child,) = wf.parallel.record("run-p1").children
     assert child.end is not None and child.merge is not None
@@ -8492,7 +8497,6 @@ def test_an_adopted_gate_that_cannot_run_is_un_adopted(tmp_path: pathlib.Path) -
     and that argv is never re-adopted; a configured gate stays red.
     """
     from agent6.config import model as config_model
-    from agent6.harness import nudges
 
     argv = ("python3", "-m", "pytest", "-q")
     events: list[dict[str, Any]] = []
@@ -8528,7 +8532,7 @@ def test_an_adopted_gate_that_cannot_run_is_un_adopted(tmp_path: pathlib.Path) -
     dispatcher.drop_verify_command.assert_called_once()
     assert st.verify.adopted == () and argv in st.verify.unadoptable
     texts = [it.text for it in turn.tool_results if isinstance(it, loop_conversation.Notice)]
-    assert any(t.startswith(nudges.VERIFY_UNADOPTED_NOTICE[:30]) for t in texts)
+    assert any(t.startswith('<harness topic="verify">The adopted verify command') for t in texts)
     assert not st.verify.broken_warned
     # No verdict: the turn is not "verify failed" (the panel and checkpoint logic key on the flag).
     assert turn.verify_just_failed is False
@@ -9130,12 +9134,12 @@ def test_the_focus_surface_fits_a_standing_task(tmp_path: pathlib.Path) -> None:
         for item in message.items
         if isinstance(item, loop_conversation.Notice)
     ]
-    banner = next(t for t in texts if t.startswith("[harness focus]"))
+    banner = next(t for t in texts if t.startswith('<harness topic="focus">'))
     assert standing.id in banner and "standing task" in banner
     assert "mark it passed with update_task" not in banner
     assert "only the operator retires it" in banner
     assert f"A {tools_schema.FinishSessionInput.TOOL_NAME} while it is ready can return" in banner
-    assert not any(t.startswith("[harness] You have spent") for t in texts)
+    assert not any(t.startswith('<harness topic="task">You have spent') for t in texts)
 
 
 def test_a_turn_declaring_two_ends_reviewers_the_panel_once(tmp_path: pathlib.Path) -> None:
@@ -9472,7 +9476,9 @@ def test_a_late_answer_enters_at_the_operator_boundary(tmp_path: pathlib.Path) -
     question = (tools_schema.UserQuestion(question="Which DB?", options=("pg", "sqlite")),)
     assert prompts.ask(question, wait=False).status == "pending"
     assert loop_steer.operator_boundary(wf, conversation, 1, state) is None
-    assert _texts(conversation) == [f"OPERATOR PRESENCE: {prompts.presence()}."]
+    assert _texts(conversation) == [
+        f'<harness topic="presence">OPERATOR PRESENCE: {prompts.presence()}.</harness>'
+    ]
     assert ipc.write_question_answers(tmp_path, "question-1", ["pg"])
     assert loop_steer.operator_boundary(wf, conversation, 2, state) is None
     answers = _texts(conversation)[-1]
@@ -9583,11 +9589,16 @@ def test_the_presence_notice_fires_once_and_on_change(tmp_path: pathlib.Path) ->
     conversation = loop_conversation.Conversation.from_wire([])
     loop_steer.operator_boundary(wf, conversation, 1, state)
     loop_steer.operator_boundary(wf, conversation, 2, state)
-    assert _texts(conversation) == [f"OPERATOR PRESENCE: {prompts.presence()}."]
+    assert _texts(conversation) == [
+        f'<harness topic="presence">OPERATOR PRESENCE: {prompts.presence()}.</harness>'
+    ]
     assert "attached" in prompts.presence()
     process.register_frontend(tmp_path, os.getpid())
     loop_steer.operator_boundary(wf, conversation, 3, state)
-    assert _texts(conversation)[-1] == "OPERATOR PRESENCE: a front-end is attached."
+    assert (
+        _texts(conversation)[-1]
+        == '<harness topic="presence">OPERATOR PRESENCE: a front-end is attached.</harness>'
+    )
 
 
 @pytest.mark.parametrize("wake", ["answer", "steer"])
@@ -9641,9 +9652,13 @@ def test_presence_flips_in_a_park_coalesce_at_the_turn_boundary(
         away,
         "a front-end is attached",
     ]
-    assert [text for text in _texts(conversation) if text.startswith("OPERATOR PRESENCE")] == [
-        f"OPERATOR PRESENCE: {away}.",
-        "OPERATOR PRESENCE: a front-end is attached.",
+    assert [
+        text
+        for text in _texts(conversation)
+        if text.startswith('<harness topic="presence">OPERATOR PRESENCE')
+    ] == [
+        f'<harness topic="presence">OPERATOR PRESENCE: {away}.</harness>',
+        '<harness topic="presence">OPERATOR PRESENCE: a front-end is attached.</harness>',
     ]
 
 
@@ -9670,9 +9685,14 @@ def test_a_resume_opens_with_the_answers_and_the_pending_questions(tmp_path: pat
     conversation = loop_conversation.Conversation.from_wire([])
     loop_steer.resume_opening(wf, conversation, state)
     presence, answers, pending = _texts(conversation)
-    assert presence == f"OPERATOR PRESENCE: {prompts.presence()}."
+    assert (
+        presence == f'<harness topic="presence">OPERATOR PRESENCE: {prompts.presence()}.</harness>'
+    )
     assert answers.startswith("OPERATOR ANSWERS") and "question-3" in answers and "pg" in answers
-    assert pending.startswith("QUESTIONS PENDING") and "question-5: Keep the cache?" in pending
+    assert (
+        pending.startswith('<harness topic="questions">QUESTIONS PENDING')
+        and "question-5: Keep the cache?" in pending
+    )
     assert state.delivered_questions == ["question-3"]
 
 

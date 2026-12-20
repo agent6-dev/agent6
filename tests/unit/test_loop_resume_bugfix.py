@@ -218,7 +218,7 @@ def test_completed_prose_turn_is_snapshotted_before_the_boundary(tmp_path: pathl
     assert loaded.next_turn == 2  # the prose turn is a COMPLETED turn
     dumped = json.dumps(loaded.messages)
     assert "answer in prose" in dumped  # the model's turn survives the stop
-    assert "[harness]" in dumped  # and so does the nudge that answered it
+    assert '<harness topic=\\"turn\\">' in dumped  # and so does the nudge that answered it
 
 
 def test_snapshot_persists_and_restores_parallel_group_counter(tmp_path: pathlib.Path) -> None:
@@ -1413,8 +1413,8 @@ def test_a_resume_onto_another_tree_keeps_the_verified_tree_as_a_fact(
     notice = last.items[-1]
     assert isinstance(notice, loop_conversation.Notice)
     assert notice.text == (
-        f"[harness verify] The last verification ran `true` on tree {'c' * 12}; no verdict"
-        " covers the tree as it stands."
+        f'<harness topic="verify">The last verification ran `true` on tree {"c" * 12}; no verdict'
+        " covers the tree as it stands.</harness>"
     )
     # A gateless run with no verification recorded hears nothing.
     bare = _wf(root=repo, events=ev)
@@ -1616,9 +1616,9 @@ def test_resume_restates_execution_local_gate_availability(
     A resume that cannot run commands keeps the withholding recorded for one that can.
     """
     notice = (
-        "[harness verify] start: not run: run_verify_command not run: the run was asked"
+        '<harness topic="verify">start: not run: run_verify_command not run: the run was asked'
         " to stop while awaiting approval. The gate is withheld for the rest of the run;"
-        " the run ends unverified."
+        " the run ends unverified.</harness>"
     )
     messages = [
         {"role": "user", "content": [{"type": "text", "text": "TASK: tidy"}]},
@@ -1677,13 +1677,13 @@ def test_resume_restates_execution_local_gate_availability(
     wf.resume()
 
     told = json.dumps(provider.call.call_args.kwargs["messages"])
-    assert notice in told
+    assert json.dumps(notice) in told
     correction = "Any earlier notice withholding the gate applied only to that execution."
     if policy == "deny" or not withheld:
         assert correction not in told
     else:
         assert correction in told
-        assert told.index(correction) > told.index(notice)
+        assert told.index(correction) > told.index(json.dumps(notice))
         assert "run_verify_command is available in this execution" in told
         dispatcher.run_verify.assert_called_once()
     saved = loop_snapshot.load_session_snapshot(path)

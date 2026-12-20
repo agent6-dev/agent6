@@ -48,8 +48,8 @@ def test_the_ladder_nudges_escalates_then_stops() -> None:
     assert escalation.event.streak == nudges.TOOL_ERROR_ESCALATE_AFTER == 5
     assert nudges.TOOL_ERROR_STOP_AFTER == 8
     assert escalation.text == (
-        "[harness tool-error] Five consecutive tool calls failed with the same error signature;"
-        " the run ends after eight consecutive failures with that signature."
+        '<harness topic="tool">Five consecutive tool calls failed with the same error signature;'
+        " the run ends after eight consecutive failures with that signature.</harness>"
     )
     assert escalation.event.level == 2
     assert isinstance(stop, advice.Stop) and stop.end().reason == "tool_error_stuck"

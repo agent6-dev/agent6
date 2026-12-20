@@ -281,20 +281,21 @@ def test_a_finished_task_merges_at_the_next_boundary_while_an_earlier_one_still_
     assert children.tasks == {one: "write a", two: "write b"}
     for sid in (one, two):
         assert f"[parallel] dispatched child {sid} (starting)." in provider.seen[1]
-    assert "[parallel] child" not in provider.seen[2]
+    assert '<harness topic=\\"parallel\\">child' not in provider.seen[2]
     # Turn 4 read the second task's end and its merge, while the first task still ran.
     assert (
-        f"[parallel] child {two} finished. agent6/{two} holds 1 commit.\\nsummary: wrote b"
-        in provider.seen[3]
+        f'<harness topic=\\"parallel\\">child {two} finished. agent6/{two}'
+        " holds 1 commit.\\nsummary: wrote b" in provider.seen[3]
     )
-    assert "[parallel] group run-p2 complete (1 child(ren))" in provider.seen[3]
-    assert "[parallel] group run-p1" not in provider.seen[3]
+    assert '<harness topic=\\"parallel\\">group run-p2 complete (1 child(ren))' in provider.seen[3]
+    assert '<harness topic=\\"parallel\\">group run-p1' not in provider.seen[3]
     # Turn 5 read the first task's end and its merge.
     last = provider.seen[4]
     assert (
-        f"[parallel] child {one} finished. agent6/{one} holds 1 commit.\\nsummary: wrote a" in last
+        f'<harness topic=\\"parallel\\">child {one} finished. agent6/{one}'
+        " holds 1 commit.\\nsummary: wrote a" in last
     )
-    assert "[parallel] group run-p1 complete (1 child(ren))" in last
+    assert '<harness topic=\\"parallel\\">group run-p1 complete (1 child(ren))' in last
     assert (repo / "a.txt").exists() and (repo / "b.txt").exists()
     records = child_dispatch.read_records(tmp_path / "run")
     assert [(r.identity, r.state, r.delivered, r.source) for r in records] == [
@@ -396,12 +397,12 @@ def test_an_end_stops_the_children_still_running_and_a_resume_merges_nothing_of_
 
     # The resumed model reads what it resumed into: the child, its branch, its commits.
     assert (
-        f"[parallel] child {child} stopped by its parent, not merged;"
+        f'<harness topic=\\"parallel\\">child {child} stopped by its parent, not merged;'
         f" agent6/{child} holds 1 commit(s); conversation at last call: unknown; last ran: unknown."
         in resumed.seen[0]
     )
     assert (
-        "[parallel] group run-p1 complete (1 child(ren)):\\n"
+        '<harness topic=\\"parallel\\">group run-p1 complete (1 child(ren)):\\n'
         f"  - {child}: stopped by its parent, not merged; agent6/{child} holds"
         " 1 commit(s); conversation at last call: unknown; last ran: unknown."
         "\\nEvery child stopped: nothing merged." in resumed.seen[0]
@@ -782,7 +783,7 @@ def test_a_child_merge_reports_why_git_could_not_read_the_worktree(
     (repo / ".gitattributes").write_text("*.bin filter=rig\n", encoding="utf-8")
     (repo / "data.bin").write_bytes(b"data")
     assert dispatcher.settle(conversation, 3)
-    notice = str(conversation.to_wire())
+    notice = json.dumps(conversation.to_wire())
     assert "git could not read the working tree: " in notice
     assert "filter 'rig' is marked required" in notice
     assert "fatal:" not in notice
@@ -838,7 +839,7 @@ def test_attempts_are_told_as_each_ends_and_merge_once_all_have(tmp_path: pathli
     ]
     assert (repo / "x.txt").read_text(encoding="utf-8") == "first\n"
     said = json.dumps(conversation.to_wire())
-    assert said.count("[parallel] child root-p1-l2 finished.") == 1
+    assert said.count('<harness topic=\\"parallel\\">child root-p1-l2 finished.') == 1
     assert dispatcher.open == {}
 
 
@@ -913,7 +914,8 @@ def test_a_task_whose_every_child_stopped_merges_nothing_and_says_so(
     assert _git(repo, "rev-parse", "HEAD") == before and dispatcher.open == {}
     said = json.dumps(conversation.to_wire())
     assert (
-        "[parallel] child root-p1-l2 stopped by its parent, not merged; no commit imported;"
+        '<harness topic=\\"parallel\\">child root-p1-l2 stopped by its'
+        " parent, not merged; no commit imported;"
         " conversation at last call: unknown; last ran: unknown." in said
     )
 
@@ -1039,7 +1041,7 @@ def test_the_model_reads_a_running_child_waits_for_it_and_stops_another(
         f"[{two}] attempt 1 · stopping: b",
         f"[{two}] attempt 1 · {words}: b",
     )
-    assert f"[parallel] child {two} {words}." in provider.seen[3]
+    assert f'<harness topic=\\"parallel\\">child {two} {words}.' in provider.seen[3]
     assert "Every child stopped: nothing merged." in provider.seen[3]
     # The wait for the next child to end returned with the first task's child ended.
     waited = _tool_answers(provider.seen[4])[-1]
@@ -1047,7 +1049,7 @@ def test_the_model_reads_a_running_child_waits_for_it_and_stops_another(
         f"[{one}] attempt 1 · ended, task pending: write a",
         f"[{two}] attempt 1 · {words} · 1 commit beyond start: b",
     ]
-    assert "[parallel] group run-p1 complete" in provider.seen[4]
+    assert '<harness topic=\\"parallel\\">group run-p1 complete' in provider.seen[4]
     assert (repo / "a.txt").exists() and not (repo / f"{two}.txt").exists()
     assert _git(repo, "rev-parse", "--verify", f"agent6/{two}")
     roster = child_work.roster(wf.parallel)
@@ -1183,7 +1185,7 @@ def test_finish_session_is_refused_until_every_task_has_merged(tmp_path: pathlib
 
     assert (result.reason, result.turns) == ("finish_session", 4)
     refusal = (
-        "[harness] finish_session refused: 1 child(ren) have pending work:\\n"
+        '<harness topic=\\"finish\\">finish_session refused: 1 child(ren) have pending work:\\n'
         f"- {child}: starting\\n"
         "read_background with a child's id reads it, read_background with wait_s and no id"
         " waits for the next to end, and stop_background stops one, whose work then does not"
@@ -1191,7 +1193,7 @@ def test_finish_session_is_refused_until_every_task_has_merged(tmp_path: pathlib
         " once their judges have ranked them."
     )
     assert refusal in provider.seen[2]
-    assert "[parallel] group run-p1 complete" in provider.seen[3]
+    assert '<harness topic=\\"parallel\\">group run-p1 complete' in provider.seen[3]
     assert (repo / "a.txt").exists() and children.stopped == []
     (refused,) = _events(tmp_path / "run", "finish.refused.children")
     assert (refused["turn"], refused["children"], refused["trigger"]) == (
@@ -1224,7 +1226,7 @@ def test_a_finish_in_the_turn_a_child_ended_waits_for_its_work_to_merge(
 
     assert (result.reason, result.summary) == ("finish_session", "after the merge")
     assert f"- {child}: ended, task pending" in provider.seen[2]
-    assert "[parallel] group run-p1 complete" in provider.seen[2]
+    assert '<harness topic=\\"parallel\\">group run-p1 complete' in provider.seen[2]
 
 
 def test_a_prose_only_turn_does_not_end_a_run_whose_children_run(tmp_path: pathlib.Path) -> None:
@@ -1246,7 +1248,10 @@ def test_a_prose_only_turn_does_not_end_a_run_whose_children_run(tmp_path: pathl
     result = wf.run("start")
 
     assert (result.reason, result.turns) == ("finish_session", 6)
-    assert "[harness] the run cannot end yet: 1 child(ren) have pending work:" in provider.seen[4]
+    assert (
+        '<harness topic=\\"finish\\">the run cannot end yet: 1 child(ren) have pending work:'
+        in provider.seen[4]
+    )
     assert f"- {child}: starting" in provider.seen[4]
     (refused,) = _events(tmp_path / "run", "finish.refused.children")
     assert (refused["turn"], refused["trigger"]) == (4, "silent_finish")
@@ -1285,7 +1290,7 @@ def test_a_dispatched_task_joins_the_task_graph_when_its_work_merges(
     result = wf.run("start")
 
     assert result.reason == "finish_session"
-    assert not any("[harness focus] Current task" in seen for seen in provider.seen[:3])
+    assert not any('<harness topic=\\"focus\\">Current task' in seen for seen in provider.seen[:3])
     nodes = curator.nodes()
     (root,) = [node for node in nodes.values() if node.parent_id is None]
     tasks = {node.title: node for node in nodes.values() if node.parent_id is not None}
@@ -1689,10 +1694,10 @@ def test_a_merge_at_the_runs_last_boundary_is_in_the_snapshot_a_resume_reads(
     resumed = _Script((None, _calls(("finish_session", {"summary": "done"}))))
     _harness(repo, tmp_path / "run", resumed, _Children(repo, "run"), max_turns=2).resume()
     assert (
-        f"[parallel] child {child} finished. agent6/{child} holds 1 commit.\\nsummary: wrote a"
-        in resumed.seen[0]
+        f'<harness topic=\\"parallel\\">child {child} finished.'
+        f" agent6/{child} holds 1 commit.\\nsummary: wrote a" in resumed.seen[0]
     )
-    assert resumed.seen[0].count("[parallel] group run-p1 complete") == 1
+    assert resumed.seen[0].count('<harness topic=\\"parallel\\">group run-p1 complete') == 1
 
 
 def test_an_end_is_held_while_attempts_are_ranked_and_a_wait_waits_for_their_judge(
@@ -1734,15 +1739,18 @@ def test_an_end_is_held_while_attempts_are_ranked_and_a_wait_waits_for_their_jud
     assert time.monotonic() - started < 20.0, "the wait ended with the judge, not at its 30 seconds"
     # The judge is a reviewer child the run started once both attempts had ended.
     assert children.tasks[judge] == "Rank 2 attempts"
-    assert "[parallel] group" not in provider.seen[2]
+    assert '<harness topic=\\"parallel\\">group' not in provider.seen[2]
     # The finish in the turn after came back: both attempts were being ranked.
     refusal = provider.seen[3]
-    assert "[harness] finish_session refused: 2 child(ren) have pending work:" in refusal
+    assert (
+        '<harness topic=\\"finish\\">finish_session refused: 2 child(ren) have pending work:'
+        in refusal
+    )
     assert f"- {one}: being ranked" in refusal and f"- {two}: being ranked" in refusal
     assert "and attempts once their judges have ranked them." in refusal
     # The wait for the next to end waited for the judge; its end ranked and merged the task.
     last = provider.seen[4]
-    assert "[parallel] group run-p1 complete (2 child(ren))" in last
+    assert '<harness topic=\\"parallel\\">group run-p1 complete (2 child(ren))' in last
     assert (
         "Ranked by verify result, then cost: no judge gave a usable order (default: it left"
         " no verdict)." in last

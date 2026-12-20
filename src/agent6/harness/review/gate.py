@@ -277,7 +277,7 @@ REVIEW_REJECTED = {
 
 
 def take_notice(turn: loop_state.TurnState) -> str | None:
-    """Return the turn's findings as its `[review]` notice, once; None when it has none."""
+    """Return the turn's findings as its review notice, once; None when it has none."""
     text, turn.review_text = turn.review_text, None
     return review_panel.review_notice(text) if text else None
 
@@ -588,7 +588,7 @@ class ReviewGate:
             target: The reviewed comparison and its diff; None outside a review session.
 
         Returns:
-            The `[review]` notice of the findings; None when no panel sat.
+            The review notice of the findings; None when no panel sat.
         """
         if target is None or not self.available():
             return None

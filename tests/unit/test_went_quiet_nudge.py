@@ -140,7 +140,7 @@ def _nudge_blocks(messages: list[dict[str, Any]]) -> list[str]:
         for block in content:
             if isinstance(block, dict) and block.get("type") == "text":
                 text = block.get("text", "")
-                if text.startswith("[harness]"):
+                if text.startswith('<harness topic="turn">'):
                     out.append(text)
     return out
 

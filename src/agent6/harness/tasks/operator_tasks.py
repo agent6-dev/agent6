@@ -4,7 +4,7 @@
 
 The root task a fresh run starts on, the standing goal (`run --standing`, `/standing`) and
 what `/task` and `/retire` queue. The next model call sees the count (`operator-queued tasks=N`)
-on the `[harness queue]` line even while the opening job runs.
+on the `queue` line even while the opening job runs.
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from agent6 import task_text
 from agent6.graph import curator as graph_curator
 from agent6.graph import models, order
 from agent6.harness import advice
+from agent6.prompts import notices
 from agent6.sessions import ipc, journal
 
 
@@ -247,9 +248,9 @@ class OperatorTasks:
             f"- {n.id}: {task_text.clip_title(' '.join(n.title.splitlines()), 120)}"
             for n in tasks.waiting
         )
-        return (
-            f"[harness] {root_id} passed. {count} {noun} queued by the operator {verb} pending:"
-            f"\n{listing}"
+        return notices.render(
+            notices.Topic.TASK,
+            f"{root_id} passed. {count} {noun} queued by the operator {verb} pending:\n{listing}",
         )
 
     @property

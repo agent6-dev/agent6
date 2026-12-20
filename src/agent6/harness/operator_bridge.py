@@ -17,6 +17,8 @@ from agent6 import child_records, grammar, kinds, operator_input
 from agent6 import directive as agent6_directive
 from agent6.context import skills
 from agent6.harness import loop_conversation, nudges
+from agent6.harness.parallel import merge as parallel_merge
+from agent6.prompts import notices
 from agent6.sessions import attachments, child_dispatch, ipc, journal
 
 if TYPE_CHECKING:
@@ -81,8 +83,9 @@ def stored_images(
     for ref in refs:
         loaded = stored_image(session_dir, ref)
         if isinstance(loaded, str):
-            lines.append(loop_conversation.unshown_image_line(ref, loaded))
-            report(lines[-1])
+            line = loop_conversation.unshown_image_line(ref, loaded)
+            report(line)
+            lines.append(notices.render(notices.Topic.MEDIA, line))
         else:
             images.append(loaded)
     return tuple(images), "".join(f"\n{line}" for line in lines)
@@ -460,7 +463,7 @@ class Steering:
         try:
             instruction = agent6_directive.parse_pin(steer_text)
         except agent6_directive.DirectiveError as exc:
-            conversation.notice(f"OPERATOR STEERING: nothing pinned: {exc}")
+            conversation.notice(notices.render(notices.Topic.PIN, f"nothing pinned: {exc}"))
             self.log(f"  /pin refused: {exc}")
             return True
         if instruction is None:
@@ -519,5 +522,5 @@ class Steering:
             started = self.parallel().dispatch(
                 conversation, turn, state, segments, source="operator"
             )
-        conversation.notice(started.message)
+        conversation.notice("\n".join(parallel_merge.delivery(line) for line in started.messages))
         return True

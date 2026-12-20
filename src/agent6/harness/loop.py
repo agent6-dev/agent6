@@ -79,6 +79,7 @@ from agent6.harness.verify import gate as verify_gate
 from agent6.harness.verify import verdict as verify_verdict
 from agent6.models import registry as models_registry
 from agent6.prompts import compaction as compaction_prompts
+from agent6.prompts import notices
 from agent6.prompts import review as review_prompts
 from agent6.providers import provider_calls, provider_types
 from agent6.sessions import budget_events, completion, ipc, journal, process
@@ -374,7 +375,7 @@ class Harness:
         )
         conversation = loop_conversation.Conversation()
         conversation.notice(contract.opening, origin="contract")
-        return contract.system, conversation, None, ()
+        return contract.system + "\n\n" + notices.SYSTEM_LINE, conversation, None, ()
 
     def _container_roots(self) -> tuple[str, str] | None:
         """Return the command and host roots when the commands run in a container, else None."""
@@ -484,8 +485,11 @@ class Harness:
             was = " ".join(snapshot.verify_command) or "none"
             now = " ".join(gate) or "none"
             conversation.notice(
-                f"[harness] This run's verify gate changed between executions: it was `{was}`,"
-                f" it is now `{now}`. The instructions above still name the old one."
+                notices.render(
+                    notices.Topic.RESUME,
+                    f"This run's verify gate changed between executions: it was `{was}`,"
+                    f" it is now `{now}`. The instructions above still name the old one.",
+                )
             )
             self.log(f"LOOP: verify gate swapped on resume: {was} -> {now}")
             self.emit(journal.VerifySwapped(was=list(snapshot.verify_command), now=list(gate)))
@@ -493,9 +497,12 @@ class Harness:
         if snapshot.verify_withheld and gate and self.dispatcher.command_policy() != "deny":
             # Denial resets per execution; its notice can survive even in a compacted summary.
             conversation.notice(
-                "[harness verify] Resumed: run_verify_command is available in this execution."
-                " Any earlier notice withholding the gate"
-                " applied only to that execution. This is not a verify verdict."
+                notices.render(
+                    notices.Topic.VERIFY,
+                    "Resumed: run_verify_command is available in this execution."
+                    " Any earlier notice withholding the gate"
+                    " applied only to that execution. This is not a verify verdict.",
+                )
             )
         if self.merged_in is not None:
             conversation.notice(loop_steer.merged_in_notice(self.merged_in))
@@ -506,8 +513,11 @@ class Harness:
             more = len(self.operator_edits) - len(shown)
             names = ", ".join(shown) + (f", +{more} more" if more else "")
             conversation.notice(
-                f"[harness] The operator changed {names} since the last execution and left the"
-                " edits uncommitted in the working tree. Read them before editing them."
+                notices.render(
+                    notices.Topic.RESUME,
+                    f"The operator changed {names} since the last execution and left the"
+                    " edits uncommitted in the working tree. Read them before editing them.",
+                )
             )
             self.log(f"LOOP: operator edits kept in the tree: {names}")
 
@@ -949,7 +959,7 @@ class Harness:
             max_turns=self.max_turns,
             context=meter,
         )
-        if line and conversation.latest_notice(nudges.BUDGET_LINE_PREFIX) != line:
+        if line and conversation.latest_notice(notices.Topic.BUDGET) != line:
             conversation.notice(line)
         if self.mode == "run":
             running = self.children.running() if self.children is not None else 0
@@ -963,10 +973,11 @@ class Harness:
                 and models.queued_by_operator(node)
                 for node in nodes
             )
-            previous = conversation.latest_notice(nudges.QUEUE_LINE_PREFIX)
-            queue = (
-                f"{nudges.QUEUE_LINE_PREFIX}running children={running}; queued children={waiting};"
-                f" operator-queued tasks={queued}; awaiting mark={awaiting}"
+            previous = conversation.latest_notice(notices.Topic.QUEUE)
+            queue = notices.render(
+                notices.Topic.QUEUE,
+                f"running children={running}; queued children={waiting};"
+                f" operator-queued tasks={queued}; awaiting mark={awaiting}",
             )
             if (running or waiting or queued or awaiting or previous) and queue != previous:
                 conversation.notice(queue)
@@ -1052,7 +1063,7 @@ class Harness:
             current_id, node, decompose=self.config.harness.prompt.decompose == "on"
         )
         if cleared and current_id == state.focus.surfaced_task_id:
-            if conversation.latest_notice(banner) is None:
+            if conversation.latest_notice(notices.Topic.FOCUS) != banner:
                 conversation.notice(banner)
             return ""
         if node.status == "pending":
@@ -1817,8 +1828,11 @@ class Harness:
                 turn.finish = None
                 state.settled.restart()
                 conversation.notice(
-                    "[harness] finish_session deferred: an operator answer arrived."
-                    " Read it before finishing."
+                    notices.render(
+                        notices.Topic.FINISH,
+                        "finish_session deferred: an operator answer arrived."
+                        " Read it before finishing.",
+                    )
                 )
                 return None
             if finish.kind == "finish_session" and self.handover(

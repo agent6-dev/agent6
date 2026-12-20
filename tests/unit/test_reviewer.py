@@ -487,7 +487,10 @@ def test_reviewer_first_request_names_the_call_budget(max_turns: int) -> None:
     assert "verdict" not in system
     if max_turns == 1:
         messages = json.dumps(provider.call.call_args_list[0].kwargs["messages"])
-        assert "[harness] reply 1 of 1, the last. A tool call here is not run." in messages
+        assert (
+            '<harness topic=\\"reply\\">reply 1 of 1, the last. A tool call here is not run.'
+            in messages
+        )
 
 
 def test_reviewer_returns_a_verdict_on_the_sixth_call(monkeypatch: pytest.MonkeyPatch) -> None:

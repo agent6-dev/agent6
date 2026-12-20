@@ -132,7 +132,7 @@ task at a time.
   lands; the harness surfaces a task only once its dependencies are settled
   (passed, skipped or obsolete).
 - The work: the harness surfaces the current task each turn as a
-  `[harness focus]` banner. An investigate task ends with its finding
+  `<harness topic="focus">` banner. An investigate task ends with its finding
   carried forward; a coding task with the edit and `run_verify_command`.
   `update_task(id, status="passed")` when its acceptance holds moves the
   focus to the next task; a phase with children is done when they are.
@@ -288,7 +288,7 @@ This run has a continuous-score metric (call via `run_metric_command`):
   target: {target}
 
 After an editing turn that did not call it, the harness runs it and reports
-the latest and best scores in a `[harness metric]` block.
+the latest and best scores in a `<harness topic="metric">` block.
 Manual calls are allowed.
 {policy}
 </metric-command>
