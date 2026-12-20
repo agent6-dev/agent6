@@ -290,7 +290,7 @@ def test_mcp_serve_refuses_container_isolation_before_any_command(tmp_path: path
 
 def test_mcp_serve_refuses_a_config_a_run_refuses(tmp_path: pathlib.Path) -> None:
     """`mcp serve` started under a config every run and `exec` refuse at start."""
-    ws = tmp_path / "ws"
+    ws = tmp_path / "container"
     ws.mkdir()
     marker = tmp_path / "ran"
     toml = f'[sandbox]\nrun_commands = "allow"\nhide_paths = ["{ws}"]\n'
@@ -298,6 +298,7 @@ def test_mcp_serve_refuses_a_config_a_run_refuses(tmp_path: pathlib.Path) -> Non
     assert done.returncode == 2
     assert done.stdout == b""
     err = done.stderr.decode("utf-8")
-    assert err.startswith(f"REFUSING: the workspace {str(ws)!r} is under {str(ws)!r}"), err
-    assert "container" not in err
+    prefix = f"REFUSING: the workspace {str(ws)!r} is under {str(ws)!r}"
+    assert err.startswith(prefix), err
+    assert "container" not in err.removeprefix(prefix)
     assert not marker.exists()
