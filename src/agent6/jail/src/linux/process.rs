@@ -51,7 +51,7 @@ struct CapData {
     inheritable: u32,
 }
 
-/// Make this process's /proc entry unreadable to the commands it runs.
+/// Make this process's /proc entry unreadable to the commands it runs without CAP_SYS_PTRACE.
 ///
 /// The launcher answers every request on its stdout and, under `full`, is PID 1
 /// of the jail's own PID namespace. A command that opens `/proc/1/fd/1` writes
@@ -61,9 +61,10 @@ struct CapData {
 /// (a pipe reopened through /proc/<pid>/fd is exempt) and neither does the
 /// seccomp ptrace deny (reaching another /proc entry is a permission check,
 /// not that syscall). With dumpable 0 the check is ptrace_may_access, which
-/// demands CAP_SYS_PTRACE in this user namespace -- which every child gives up
-/// in `drop_capabilities`. Both halves are needed: the command runs as the
-/// launcher's own uid, which passes the same-uid check on its own.
+/// demands CAP_SYS_PTRACE in this user namespace -- which every child under
+/// `full` and `partial` gives up in `drop_capabilities`. Both halves are needed:
+/// the command runs as the launcher's own uid, which passes the same-uid check on
+/// its own.
 pub fn hide_from_children() -> io::Result<()> {
     if unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) } != 0 {
         return Err(io::Error::last_os_error());
@@ -71,12 +72,12 @@ pub fn hide_from_children() -> io::Result<()> {
     Ok(())
 }
 
-/// Drop every capability, in the child, between fork and exec.
+/// Drop every capability in the child between fork and exec, under `full` and `partial`.
 ///
 /// The launcher created the jail's user namespace, so it holds a full
 /// capability set over everything that namespace owns -- CAP_SYS_PTRACE over
-/// itself included -- and a forked child inherits it. Nothing agent6 runs
-/// needs a capability: the files it touches are owned by the command's own
+/// itself included -- and a forked child inherits it. A confined command needs
+/// no capability: the files it touches are owned by the command's own
 /// uid. With uid 0 inside (`--allow-root`) exec would keep the bounding set as
 /// the new permitted set, so the child drops everything itself.
 /// Async-signal-safe: raw syscalls only.
@@ -133,9 +134,12 @@ impl CommandOwner for Owner<'_> {
         } else {
             0
         };
+        let clear_capabilities = self.clear_capabilities;
         unsafe {
             cmd.pre_exec(move || {
-                drop_capabilities()?;
+                if clear_capabilities {
+                    drop_capabilities()?;
+                }
                 if mem_bytes == 0 {
                     return Ok(());
                 }
@@ -169,7 +173,7 @@ impl CommandOwner for Owner<'_> {
     /// Reap the command before sweeping its descendants so its status remains available.
     fn finish(&mut self, mut child: Child) -> io::Result<Completion> {
         let pid = child.id() as i32;
-        if self.0.is_some() {
+        if self.children.is_some() {
             // A sibling job can join the group, so target only the held child.
             wait::kill(pid);
         } else {
@@ -191,7 +195,7 @@ impl CommandOwner for Owner<'_> {
     }
 
     fn cleanup(&mut self) -> io::Result<Vec<i32>> {
-        match &mut self.0 {
+        match &mut self.children {
             Some(children) => children.stop(),
             None => Ok(Vec::new()),
         }

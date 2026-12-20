@@ -152,7 +152,7 @@ An explicit command path skips this advisory lookup, not command approval or con
 |---|---|
 | `full` | user namespace (one uid, the operator's own) + mount + PID + IPC + UTS namespaces (hostname `agent6`), a network namespace unless `sandbox.network = "host"`, `pivot_root` rootfs, private `/proc` and `/tmp`, curated `/dev`, Landlock where the kernel has it, seccomp, `NO_NEW_PRIVS`, capability drop, timeout |
 | `partial` | Landlock, seccomp, `NO_NEW_PRIVS`, capability drop, timeout. No namespaces, no rootfs |
-| `none` | No confinement: no namespaces, Landlock or seccomp. The timeout still applies. Linux supports `memory_limit_mib`; local macOS commands require `-1` (no cap) |
+| `none` | No confinement: no namespaces, Landlock or seccomp. A command keeps the capabilities agent6 holds, for example as root in a container. The timeout still applies. Linux supports `memory_limit_mib`; local macOS commands require `-1` (no cap) |
 | `container` | None from agent6: commands run inside the selected container through the launcher's `none` branch; the runtime and the container's mounts bound them ([container transport boundary](#container-transport-boundary)) |
 | `auto` *(default)* | The strongest of `full`, `partial` and `none` this host supports; never `container` |
 

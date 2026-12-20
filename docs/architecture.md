@@ -495,7 +495,7 @@ Built-in tools: `agent6_docs`, `read_file`, `list_dir`, `apply_edit`, `apply_pat
 - `sandbox/jail_protocol.py` frames requests and responses and drains launcher stderr independently, keeping its last 64 KiB so diagnostics cannot block a response.
 - Foreground and background commands get `/dev/null` on stdin and separate stdout and stderr pipes.
   They inherit neither protocol streams nor private job channels.
-  On Linux both supervisor layers set dumpable to 0; after the capability drop an unprivileged same-user child cannot reopen those descriptors through `/proc/<pid>/fd`.
+  On Linux both supervisor layers set dumpable to 0; after the capability drop under `full` and `partial` an unprivileged same-user child cannot reopen those descriptors through `/proc/<pid>/fd`.
 
 On Linux a spawn starts one command on the caller's own descriptors.
 
@@ -531,7 +531,7 @@ On Linux a spawn starts one command on the caller's own descriptors.
 - `run_child` in `jail/src/main.rs` handles capture, timeouts and check-in.
   The owner observes exit without reaping and uses `jail/src/poll.rs` to wait for control messages or a deadline.
 - On Linux each worker opens its own list of children as a subreaper before applying filesystem restrictions.
-  `linux/process.rs` ties each command to its parent, drops capabilities and applies the memory limit before exec.
+  `linux/process.rs` ties each command to its parent, drops capabilities under `full` and `partial` and applies the memory limit before exec.
   `linux/wait.rs` uses pidfds to wake the worker on exit.
 - A Linux spawn (`jail/src/jobs/spawn.rs`) gets a private subreaper too, which kills what the command left before it writes the end frame.
   The worker receives the channel close-on-exec, so the command never holds it.

@@ -129,19 +129,29 @@ impl Session {
     /// Only a worker with its own children file can take ownership of a session command.
     pub fn job_owner<'a>(&self, children: &'a mut Children) -> io::Result<Owner<'a>> {
         self.restrict()?;
-        Ok(Owner(Some(children)))
+        Ok(Owner {
+            children: Some(children),
+            clear_capabilities: !matches!(self.0, Rules::Unconfined),
+        })
     }
 
     pub fn once(self) -> Owner<'static> {
         if let Err(e) = self.restrict() {
             die(format!("landlock failed: {e}"));
         }
-        Owner(None)
+        Owner {
+            children: None,
+            clear_capabilities: !matches!(self.0, Rules::Unconfined),
+        }
     }
 }
 
 /// A job borrows its worker's subreaper. A one-shot launcher owns a process group.
-pub struct Owner<'a>(Option<&'a mut Children>);
+/// `clear_capabilities` is false only under `none`.
+pub struct Owner<'a> {
+    children: Option<&'a mut Children>,
+    clear_capabilities: bool,
+}
 
 fn fork_namespace_child() {
     // Only children forked after unshare(CLONE_NEWPID) enter the new PID namespace.
