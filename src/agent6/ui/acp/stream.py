@@ -21,6 +21,7 @@ from agent6.sessions import journal
 from agent6.ui.acp import updates
 from agent6.viewmodel import tail as viewmodel_tail
 from agent6.viewmodel import transcript, transcript_items
+from agent6.viewmodel.session import status as session_status
 
 if TYPE_CHECKING:
     from agent6.ui.acp import runner
@@ -254,5 +255,6 @@ def send_item(
     if within:
         announced.add(within)
     elif item.kind == "done":
-        ending = (item.body.strip(), updates.status_line(item))
+        status = updates.status_line(item)
+        ending = ("" if item.arg in session_status.OPERATOR_STOPS else item.body.strip(), status)
         print("\n\n".join(part for part in ending if part), file=sys.stderr)

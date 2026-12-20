@@ -574,7 +574,9 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
                 reporter.err(f"\n[agent6] {label} had ended; its result stands")
             else:
                 interrupted = True
-                reporter.err(f"\n[agent6] {label} interrupted")
+                # The live transcript already shows the journaled stop and its reason.
+                if not console_stream and not inputs.tui_enabled:
+                    reporter.err("\n[agent6] run interrupted")
     except (KeyboardInterrupt, Exception) as exc:
         # An escape after the run ended is the execution's failure: the run's end stays its last.
         if (

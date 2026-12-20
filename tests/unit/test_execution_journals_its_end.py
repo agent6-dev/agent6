@@ -1135,8 +1135,9 @@ def test_a_closed_output_pipe_ends_the_run_as_a_stop_not_a_crash(tmp_path: pathl
     assert ended["type"] == "session.stop" and ended["reason"] == "interrupted"
 
 
+@pytest.mark.parametrize("followup", [False, True])
 def test_an_interrupted_end_records_the_tree_the_run_left(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, followup: bool
 ) -> None:
     """A Ctrl-C or SIGTERM end carries `tree` as a declared end does.
 
@@ -1162,7 +1163,15 @@ def test_an_interrupted_end_records_the_tree_the_run_left(
         ) -> loop_snapshot.SessionResult:
             raise KeyboardInterrupt
 
+        def resume(self, **_kwargs: object) -> loop_snapshot.SessionResult:
+            raise KeyboardInterrupt
+
     frontend = _wired_frontend(monkeypatch, order, harness=_Workflow, cfg=config_model.Config())
+
+    def stream_modes(_tui: bool) -> tuple[bool, bool]:
+        return followup, followup
+
+    frontend = dataclasses.replace(frontend, stream_modes=stream_modes)
     said: list[str] = []
     end = execution.run_execution(
         config_model.Config(),
@@ -1175,7 +1184,8 @@ def test_an_interrupted_end_records_the_tree_the_run_left(
             isolation="partial",
             tui_enabled=False,
             interactive=False,
-            task="do the thing",
+            task=None if followup else "do the thing",
+            resuming=followup,
             gate=lambda c, _b, _a: c,
             chain_branch=None,
             base_sha="",
@@ -1202,7 +1212,10 @@ def test_an_interrupted_end_records_the_tree_the_run_left(
         ("interrupted", 2, "tree-at-the-signal")
     ]
     assert end.rc == finalize.EXIT_OPERATOR_STOP
-    assert "\n[agent6] run interrupted" in said
+    if followup:
+        assert not any(line.endswith(" interrupted") for line in said)
+    else:
+        assert "\n[agent6] run interrupted" in said
 
 
 def _interrupted() -> str:
@@ -1273,7 +1286,7 @@ def test_a_second_interrupt_during_the_tree_read_still_journals_the_end(
     ]
     assert [(e["reason"], e["turns"], e.get("tree")) for e in ends] == [("interrupted", 2, None)]
     assert end.rc == finalize.EXIT_OPERATOR_STOP
-    assert "\n[agent6] run interrupted" in said
+    assert "\n[agent6] run interrupted" not in said
 
 
 def test_an_escape_before_the_harness_exists_records_the_tree_too(

@@ -139,11 +139,12 @@ def end_text(reason: str, summary: str = "", finish_summary: str = "") -> str:
         finish_summary: The finish tool's summary; only a clean end may use it.
 
     Returns:
-        The journaled sentence, else a clean end's finish summary; a journal with neither
-        has the reason word its label already shows.
+        The journaled sentence, else a clean end's finish summary or a stop's reason.
     """
     if summary.strip():
         return summary.strip()
+    if reason in OPERATOR_STOPS:
+        return reason.replace("_", " ")
     if reason in MODEL_ENDS:
         return finish_summary.strip()
     return ""

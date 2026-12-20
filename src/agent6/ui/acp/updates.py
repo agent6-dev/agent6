@@ -403,7 +403,7 @@ def updates_for(
             result.append(
                 model.Message("agent", message_id or _new_id(), printable(summary + "\n\n"))
             )
-        elif summary:
+        elif summary and item.arg not in session_status.OPERATOR_STOPS:
             # A stop's sentence (a spend ceiling, an operator stop) is agent6's, not the model's.
             result.append(notice(summary, message_id))
         result.append(notice(status_line(item), f"{message_id}:status" if message_id else ""))
@@ -459,6 +459,8 @@ def status_line(item: transcript_items.TranscriptItem) -> str:
         detail (cost, wall time, counts, commit subject) when it has one.
     """
     parts = [f"Session {item.name or 'ended'}"]
+    if item.arg in session_status.OPERATOR_STOPS and item.body.strip():
+        parts[0] += f"  {item.body.strip()}"
     if item.detail:
         parts.append(f"- {item.detail}")
     return " ".join(parts)

@@ -25,6 +25,12 @@ def _render(events: list[dict[str, object]]) -> str:
     return buf.getvalue()
 
 
+def test_interrupted_stop_shows_its_recorded_reason() -> None:
+    """A signal left a bare stopped line, followed by a second line naming a resume."""
+    rendered = _render([{"type": "session.stop", "reason": "interrupted"}])
+    assert "stopped  interrupted" in rendered
+
+
 def test_commit_shows_the_recorded_error_instead_of_a_line_count() -> None:
     """A checkpoint with an unreadable patch still counts as a commit."""
     row: dict[str, object] = {

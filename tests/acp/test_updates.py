@@ -688,6 +688,18 @@ def test_a_plan_row_written_before_the_account_record_keeps_its_points_the_spend
     ]
 
 
+def test_operator_stop_names_the_reason_on_the_status_line() -> None:
+    """The editor's stop line lost the reason from the preceding notice."""
+    stopped = transcript_items.TranscriptItem(
+        "done", body="operator stopped the run during turn 3", name="stopped", arg="steer_abort"
+    )
+    texts = [
+        u["params"]["update"]["content"]["text"]
+        for u in v1.updates_for(stopped, acp_session_id="s")
+    ]
+    assert texts == ["[agent6] Session stopped  operator stopped the run during turn 3\n"]
+
+
 def test_a_stops_sentence_is_agent6s_line_and_a_finish_summary_the_models() -> None:
     """A harness-written end sentence is not sent in the model's voice.
 
