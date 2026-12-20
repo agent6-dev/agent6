@@ -70,6 +70,9 @@ def discover(server: mcp_client._MCPServer, version: str, within_s: float = math
 def negotiate(server: mcp_client._MCPServer) -> None:
     """Probe before falling back to a handshake on a legacy answer.
 
+    Args:
+        server: The running server.
+
     Raises:
         MCPError: Restarting a peer that exited during the probe failed.
     """
@@ -108,6 +111,9 @@ def negotiate(server: mcp_client._MCPServer) -> None:
 
 def probe(server: mcp_client._MCPServer) -> str:
     """Return the shared revision, retrying one recognized version error.
+
+    Args:
+        server: The running server.
 
     Returns:
         The newest shared revision, which may be a handshake revision.
