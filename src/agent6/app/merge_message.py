@@ -8,7 +8,7 @@ import pathlib
 from collections.abc import Callable
 
 from agent6 import budget as agent6_budget
-from agent6 import errors
+from agent6 import errors, json_shape
 from agent6.app import role_providers
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
@@ -224,11 +224,13 @@ def _closing_statements(session_dir: pathlib.Path, taken: set[str]) -> tuple[str
         kind = event.get("type")
         if kind in _CHILD_RETURNS:
             # A requested merge reports its status at the top level; a return, per child.
-            children = (
-                ({"session_id": event.get("child"), "merge": {"status": event.get("status")}},)
-                if kind == "parallel.child_merged"
-                else event.get("children") or ()
-            )
+            children = event.get("children")
+            if kind == "parallel.child_merged":
+                children = (
+                    {"session_id": event.get("child"), "merge": {"status": event.get("status")}},
+                )
+            elif not json_shape.is_array(children):
+                continue
             for child in children:
                 sid = child.get("session_id") if isinstance(child, dict) else None
                 merge = child.get("merge") if isinstance(child, dict) else None

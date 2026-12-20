@@ -1714,6 +1714,32 @@ def test_the_merged_child_supplies_a_parallel_runs_squash_body(tmp_path: pathlib
     assert merge_message.finish_summaries(layout) == ("Added stats.",)
 
 
+def test_bad_child_records_do_not_hide_or_reorder_merges(tmp_path: pathlib.Path) -> None:
+    """Each child contributes once, at its first successful merge in journal order."""
+    from agent6.app import merge_message
+
+    layout = sessions_layout.SessionLayout(state_dir=tmp_path, session_id="parent")
+    merged = {"status": "merged"}
+    children = [
+        None,
+        {"session_id": "a", "merge": "merged"},
+        {"session_id": "b", "merge": merged},
+        {"session_id": "a", "merge": merged},
+    ]
+    _journal(
+        layout.session_dir,
+        {"type": "parallel.returned", "children": 2},
+        {"type": "parallel.returned", "children": children},
+        {"type": "parallel.child_merged", "child": "b", "status": "merged"},
+    )
+    for child in ("a", "b"):
+        _journal(
+            layout.session_dir.with_name(child),
+            {"type": "session.stop", "reason": "silent_finish", "summary": child},
+        )
+    assert merge_message.finish_summaries(layout) == ("b", "a")
+
+
 def test_an_explicit_child_merge_supplies_the_squash_body(tmp_path: pathlib.Path) -> None:
     """Only a successful merge_child contributes a closing statement to the parent."""
     from agent6.app import merge_message
