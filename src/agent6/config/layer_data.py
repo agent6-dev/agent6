@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import dataclasses
 import pathlib
+import shlex
 import tomllib
 from collections.abc import Callable
 from typing import Any, Literal, cast
@@ -415,6 +416,17 @@ def in_providers(leaf: str) -> bool:
     return io.split_key(leaf)[:1] == ["providers"]
 
 
+def provider_unset_hint(leaf: str, layer: LayerName) -> str | None:
+    """Return the manual unset command for a renamed provider key in a writable layer."""
+    if layer not in ("global", "repo"):
+        return None
+    parts = io.split_key(leaf)
+    if len(parts) != 3 or parts[0] != "providers" or parts[2] != "api_format":
+        return None
+    target = "--repo " if layer == "repo" else ""
+    return f"agent6 config unset {target}{shlex.quote(leaf)}"
+
+
 def leaf_fix_hint(
     layers: list[Layer], source_of_leaf: dict[str, str]
 ) -> Callable[[str, str], str | None]:
@@ -440,7 +452,9 @@ def leaf_fix_hint(
         if layer.path is None:
             # A preset's override or a file-less machine overlay: no single file to point at.
             return f"    set by the {layer.name} layer"
-        if layer.name == "flag":
+        if unset := provider_unset_hint(leaf, layer.name):
+            fix = unset
+        elif layer.name == "flag":
             fix = f"edit {layer.path}"
         elif error_type == "extra_forbidden":
             fix = f"edit {layer.path}" if in_providers(leaf) else "agent6 config fix"

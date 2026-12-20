@@ -72,6 +72,7 @@ It can be empty or absent when the global config supplies a provider and model.
 - `agent6 config fill`: materialize defaults + global config into the global file; pass `--force` to replace an existing file.
   The repo layer and any selected preset are left as-is.
 - `agent6 config fix`: drop auto-removable invalid entries (unknown keys, stale values; none in `[providers]`) from the global and repo configs and their presets, a global value a repo override masks included, naming each, and report entries that need manual repair; `--machine-file FILE` repairs an overlay instead.
+  For `providers.p.api_format`, the diagnostic shows the replacement `backend` line and the `config unset` command for the global or repo file that holds the key.
 - `agent6 check`: validate config + sandbox + provider keys without starting an agent run.
 
 ---

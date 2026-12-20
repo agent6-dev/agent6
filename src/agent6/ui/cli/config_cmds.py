@@ -694,10 +694,14 @@ def _print_removed(removed: list[layer.InvalidEntry], machine: pathlib.Path | No
 def _report_by_hand(diag: layer.ConfigDiagnosis) -> None:
     """Print the errors `config fix` leaves for the operator to edit."""
     if diag.held:
-        notes = "\n".join(f"  - {e.leaf}: {e.message}  [{e.layer}: {e.path}]" for e in diag.held)
+        notes: list[str] = []
+        for e in diag.held:
+            notes.append(f"  - {e.leaf}: {e.message}  [{e.layer}: {e.path}]")
+            if unset := layer_data.provider_unset_hint(e.file_key, e.layer):
+                notes.append(f"    fix: {unset}")
         common.error(
             "config still invalid (a provider entry names a credential and where to send it,"
-            f" so config fix drops nothing from it); edit the entry by hand:\n{notes}"
+            " so config fix drops nothing from it); edit the entry by hand:\n" + "\n".join(notes)
         )
     if diag.blocked:
         common.error(

@@ -1353,6 +1353,28 @@ def test_fix_leaves_an_entry_whose_dropped_key_would_repoint_a_credential(
 _KEYED = '[providers.p]\nbackend = "openai"\napi_key_env = "CORP_KEY"\n'
 
 
+@pytest.mark.parametrize("repo", [False, True], ids=["global", "repo"])
+@pytest.mark.parametrize("verb", ["show", "fix"])
+def test_renamed_provider_key_offers_a_working_unset(
+    iso: pathlib.Path, capsys: pytest.CaptureFixture[str], repo: bool, verb: str
+) -> None:
+    """Setting the refused key to another value cannot repair it."""
+    target = paths.repo_config_path(iso) if repo else iso / "g" / "agent6" / "config.toml"
+    target.parent.mkdir(parents=True)
+    before = '[providers.p]\napi_format = "anthropic"\n'
+    target.write_text(before)
+    assert _refuse(["config", verb]) == 2
+    diagnostic = capsys.readouterr().err
+    assert target.read_text() == before
+    assert 'backend = "anthropic"' in diagnostic
+    assert "config set" not in diagnostic
+    command = f"agent6 config unset {'--repo ' if repo else ''}providers.p.api_format"
+    assert f"    fix: {command}\n" in diagnostic
+    assert _run(command.split()[1:]) == 0
+    assert "api_format" not in target.read_text()
+    assert _run(["config", "show"]) == 0
+
+
 @pytest.mark.parametrize(
     ("before", "key"),
     [
