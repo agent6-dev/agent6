@@ -326,7 +326,8 @@ The verify command is the success gate.
 
 - Pin one with `harness.verify.command` or `agent6 init`; with `"auto"`, the default, each run infers one and prints it, or runs gateless when nothing is inferable.
 - `harness.verify.command = []` runs gateless: nothing is inferred or adopted.
-- By default the model can run it (`run_verify_command`) and the harness never does: an end that no run of the gate covers reads `unverified` and exits 0.
+- By default only the model runs the gate (`run_verify_command`).
+  If it skips a configured gate, the run reads `finished · unverified` and exits 0.
   `harness.verify.when = "finish"` makes the harness run it when `finish_session` arrives over an unverified tree, and `"turn"` after every editing turn.
 - With `harness.verify.at_start = true` and `harness.verify.when` set to `"finish"` or `"turn"`, a fresh run runs the gate once before its first turn, so a gate red at the base is known as that.
   This costs one gate call and suits a fast check on a suite that already fails.
@@ -335,7 +336,7 @@ The verify command is the success gate.
 - Under `finish` or `turn`, a red gate at finish returns to the model with its output up to `harness.verify.retries` times, then the run ends red.
   If the gate failed at the base and never passed, `finish_session` reads `finished · gate red at base` unless the model reports a stale gate.
   agent6 does not compare the two failures.
-- An unverified run's end guidance counts visible uncommitted changes and new untracked files as work, regardless of Git control or commit policy.
+- The guidance for `finished · unverified` counts visible uncommitted changes and new untracked files as work, regardless of Git control or commit policy.
   Files untracked at start, hidden paths and ignored output stay excluded.
 - The red-gate end block reads the session's first recorded baseline, including earlier executions before a resume: a green base attributes the red gate to this run's edits, a red base says the gate was red there too.
 - A fork starts its own log without the parent's baseline; its base is the commit it forked from.
@@ -364,6 +365,7 @@ With `harness.verify.command = "auto"`, each run takes the first command it find
 ### Verify timeouts
 
 `harness.verify.timeout_s` limits each gate call, including a retry.
+If the last gate call stops at that limit, it gives no verdict and the run reads `finished · gate timed out`.
 If a full pytest gate times out during a turn in `run` mode, agent6 looks for test files near the changes and retries on those files if it finds any.
 This applies to the harness and to the model's `run_verify_command`, even with `harness.verify.when = "never"`.
 

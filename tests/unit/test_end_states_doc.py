@@ -22,23 +22,16 @@ from agent6.viewmodel.session import status as session_status
 
 _CLI = pathlib.Path(__file__).resolve().parents[2] / "docs" / "cli.md"
 
-# A gate state an end can stand over: its name, then `verification`, `gate_red`, `gate_timed_out`,
-# the `verification` word the loop writes for it, and whether the harness runs the gate itself.
-_Gate = tuple[str, bool | None, bool, bool, kinds.Verification, bool]
-_GREEN: _Gate = ("gate green", True, False, False, "passed", True)
-_NO_GATE: _Gate = ("no gate", None, False, False, "not_applicable", False)
-_RED: _Gate = ("gate red", False, True, False, "failed", True)
-_TIMED_OUT: _Gate = ("gate timed out", False, True, True, "failed", True)
-_UNVERIFIED: _Gate = ("unverified under a harness gate", False, False, False, "unverified", True)
-_UNJUDGED: _Gate = (
-    "unverified with the harness gate off",
-    False,
-    False,
-    False,
-    "unverified",
-    False,
-)
-_NOT_GREEN = (_RED, _TIMED_OUT, _UNVERIFIED, _UNJUDGED)
+# Exit cell text, gate_red, gate_timed_out, session.stop verification, harness_gate.
+_Gate = tuple[str, bool, bool, kinds.Verification, bool]
+_GREEN: _Gate = ("gate green", False, False, "passed", True)
+_NO_GATE: _Gate = ("no gate", False, False, "not_applicable", False)
+_RED: _Gate = ("gate red", True, False, "failed", True)
+_TIMED_OUT: _Gate = ("gate timed out with `finish` or `turn`", True, True, "unverified", True)
+_MODEL_TIMEOUT: _Gate = ("gate timed out with `never`", True, True, "unverified", False)
+_UNVERIFIED: _Gate = ("unverified with `finish` or `turn`", False, False, "unverified", True)
+_UNJUDGED: _Gate = ("unverified with `never`", False, False, "unverified", False)
+_NOT_GREEN = (_RED, _TIMED_OUT, _MODEL_TIMEOUT, _UNVERIFIED, _UNJUDGED)
 _ANY_GATE = (_GREEN, _NO_GATE, *_NOT_GREEN)
 
 # The ends built `completed=True`, each with the gate states it can stand over. Every other
@@ -73,7 +66,7 @@ def _row(reason: loop_snapshot.SessionEndReason) -> str:
     gates = _COMPLETED.get(reason, (_UNVERIFIED,))
     labels: list[str] = []
     exits: dict[int, list[str]] = {}
-    for name, _legacy_verdict, gate_red, gate_timed_out, verification, harness_gate in gates:
+    for name, gate_red, gate_timed_out, verification, harness_gate in gates:
         word, detail = session_status.status_word(
             finished=True,
             verification=verification,

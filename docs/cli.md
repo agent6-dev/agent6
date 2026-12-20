@@ -377,11 +377,11 @@ Exit codes for `agent6 run`, `ask` and `resume`, for scripts to branch on:
 
 | Code | Meaning |
 |---|---|
-| `0` | finished with a green gate, no gate, or an unverified final tree with `harness.verify.when = "never"` |
+| `0` | finished with a green gate, no gate, or an unverified final tree (including a gate timeout) under `harness.verify.when = "never"` |
 | `1` | ended unfinished: out of turns, stuck, a provider error, a crash |
 | `2` | operator error (bad flag or config, a refusal before anything ran) |
 | `3` | budget exhausted, including a `run --parallel` run whose budget ended every child |
-| `4` | finished over a red or timed-out verify gate, or a never-run gate under `harness.verify.when = "finish"` or `"turn"` |
+| `4` | finished with a red gate even under `harness.verify.when = "never"`, or an unverified final tree (including a gate timeout) under `"finish"` or `"turn"` |
 | `5` | finished, but the run made no commit and left uncommitted edits (a run that changed nothing, or one with `[git].commit_per_turn = false`, stays `0`) |
 | `130` | interrupted, or stopped by the operator: Ctrl-C, SIGTERM to a run, ask or plan (`timeout`, CI, the kill `agent6 stop` falls back to), `agent6 stop`, abort or exit at the pause menu, stop after a commit |
 | `141` | the output pipe closed (`agent6 ... \| head`) |
@@ -399,14 +399,14 @@ Every end has one reason (`stop_reason` in `agent6 sessions show --json` and `se
 
 | End reason | Headline | Exit code |
 |---|---|---|
-| `finish_session` | `passed`, `finished`, `finished · gate red`, `finished · gate timed out`, `finished · unverified` | `0` (gate green, no gate, unverified with the harness gate off), `4` (gate red, gate timed out, unverified under a harness gate) |
+| `finish_session` | `passed`, `finished`, `finished · gate red`, `finished · gate timed out`, `finished · unverified` | `0` (gate green, no gate, gate timed out with `never`, unverified with `never`), `4` (gate red, gate timed out with `finish` or `turn`, unverified with `finish` or `turn`) |
 | `finish_planning` | `planned` | `0` |
 | `answered` | `answered` | `0` |
-| `silent_finish` | `finished · no finish call`, `finished · gate red`, `finished · gate timed out`, `finished · unverified` | `0` (gate green, no gate, unverified with the harness gate off), `4` (gate red, gate timed out, unverified under a harness gate) |
+| `silent_finish` | `finished · no finish call`, `finished · gate red`, `finished · gate timed out`, `finished · unverified` | `0` (gate green, no gate, gate timed out with `never`, unverified with `never`), `4` (gate red, gate timed out with `finish` or `turn`, unverified with `finish` or `turn`) |
 | `went_quiet` | `failed · went quiet` | `1` |
 | `budget_exhausted` | `failed · budget exhausted` | `3` |
 | `provider_error` | `failed · provider error` | `1` |
-| `metric_plateau` | `finished · metric plateau`, `finished · gate red`, `finished · gate timed out`, `finished · unverified` | `0` (gate green, no gate, unverified with the harness gate off), `4` (gate red, gate timed out, unverified under a harness gate) |
+| `metric_plateau` | `finished · metric plateau`, `finished · gate red`, `finished · gate timed out`, `finished · unverified` | `0` (gate green, no gate, gate timed out with `never`, unverified with `never`), `4` (gate red, gate timed out with `finish` or `turn`, unverified with `finish` or `turn`) |
 | `no_progress` | `failed · no progress` | `1` |
 | `tool_error_stuck` | `failed · tool error stuck` | `1` |
 | `verify_command_unexecutable` | `failed · verify command unexecutable` | `1` |
@@ -423,9 +423,9 @@ Every end has one reason (`stop_reason` in `agent6 sessions show --json` and `se
 | `plan_unreadable` | `failed · plan unreadable` | `1` |
 | `max_turns` | `failed · max turns` | `1` |
 | `ask_repl_empty` | none: no end is recorded | `0` |
-| `gate_stale` | `finished · gate stale` | `4` (gate red, gate timed out, unverified under a harness gate), `0` (unverified with the harness gate off) |
+| `gate_stale` | `finished · gate stale` | `4` (gate red, gate timed out with `finish` or `turn`, unverified with `finish` or `turn`), `0` (gate timed out with `never`, unverified with `never`) |
 | `gate_red_at_base` | `finished · gate red at base` | `4` |
-| `children_ranked` | `finished · children ranked`, `finished · gate red`, `finished · gate timed out`, `finished · unverified` | `0` (gate green, no gate, unverified with the harness gate off), `4` (gate red, gate timed out, unverified under a harness gate) |
+| `children_ranked` | `finished · children ranked`, `finished · gate red`, `finished · gate timed out`, `finished · unverified` | `0` (gate green, no gate, gate timed out with `never`, unverified with `never`), `4` (gate red, gate timed out with `finish` or `turn`, unverified with `finish` or `turn`) |
 | `no_child_result` | `failed · no child result` | `1` |
 | `no_child_passed` | `failed · no child passed` | `4` |
 

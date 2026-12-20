@@ -322,7 +322,7 @@ class VerifyConfig(pydantic.BaseModel):
         description=(
             "When the harness runs the verify command; this setting does not restrict the "
             "model's `run_verify_command`; with a gate, an uncovered final tree reads "
-            "`unverified` unless the last gate run failed"
+            "`unverified` unless the last gate run failed or timed out"
         ),
     )
     at_start: bool = pydantic.Field(
