@@ -744,38 +744,25 @@ class BudgetConfig(pydantic.BaseModel):
     max_usd: float = pydantic.Field(
         default=10.0,
         description=(
-            "cap on the metered spend of one run (provider-reported cost, else price times "
-            "tokens at the route's rates, including cache tokens), plus observed account credit "
-            "declines; at the cap: resumable end "
-            "(`budget_exhausted`); fresh budget per resumed execution; `budget.max_usd = -1`: "
-            "unlimited; `budget.max_usd = 0`: every metered call refused; per-run override: "
-            "`--max-usd`"
+            "Cap on one execution's metered spend: the reported cost, else tokens at the route's "
+            "rates, cache tokens included, plus observed credit declines; at the cap the run ends, "
+            "resumable"
         ),
     )
     max_tokens_fallback: int = pydantic.Field(
         ge=-1,
         default=2_000_000,
         description=(
-            "input-plus-output token cap for unpriceable calls (local models, models without "
-            "price data); `budget.max_tokens_fallback = -1`: unlimited; "
-            "`budget.max_tokens_fallback = 0`: unmeterable models refused; per-run override: "
-            "`--max-tokens-fallback`"
+            "Input plus output token cap for calls agent6 cannot price, such as local models and "
+            "models without price data"
         ),
     )
 
     max_plan_points: float = pydantic.Field(
         default=-1.0,  # the float the loader validates it to, so `config fill` is idempotent
         description=(
-            "subscription-plan percentage-point cap per run; rise in the account's reported "
-            "used-percent, summed across window resets (values above 100 meaningful), largest "
-            "movement across multiple windows; a window counts as reset when its reported reset "
-            "time moves later by more than a minute; a lower reading whose reset time has not "
-            "moved counts nothing; one more reading at the end of the run; whole-percent "
-            "readings, each tick counted as a full point; early stop at the cap, never late; "
-            "in-flight call still completed; `budget.max_plan_points = -1`: unlimited; "
-            "`budget.max_plan_points = 0`: plan-metered calls refused; per-run override: "
-            "`--max-plan-points`; each concurrent run counts the whole account-window increase "
-            "toward its own cap, not just its own share of the spend."
+            "Cap on the plan percentage points one execution moves the account's usage windows, "
+            "summed across window resets; other users of the account count too"
         ),
     )
 
@@ -783,16 +770,9 @@ class BudgetConfig(pydantic.BaseModel):
     allow_plan_overage: bool = pydantic.Field(
         default=False,
         description=(
-            'plan overage for `backend = "chatgpt"` or `"claude_code"`: purchased credits or '
-            "extra usage after the included window, possible auto top-up through the saved "
-            "payment method; `budget.allow_plan_overage = false`: circuit breaker, not a "
-            "guarantee; account windows and credit state read at chatgpt preflight and from "
-            "every response's headers, or from every claude_code round's rate-limit event; "
-            "with `budget.allow_plan_overage = false`, exhausted window and credits present: "
-            "stop at the next boundary, in-flight call "
-            "still completed; a chatgpt credit-balance drop read as dollars against "
-            "`budget.max_usd` under either value; no claude_code credit-balance reading, "
-            "extra usage not metered by `budget.max_usd`; included-plan usage unaffected"
+            "Let a `chatgpt` or `claude_code` plan draw on purchased credits or extra usage past "
+            "its included window; `false` stops the run at the next boundary, a circuit breaker "
+            "and not a guarantee"
         ),
     )
 

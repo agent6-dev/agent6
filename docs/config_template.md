@@ -254,6 +254,7 @@ agent6 model default chatgpt/gpt-5.6-sol
 - A refused `effort` stops the call with the endpoint's reason.
 - `agent6 connect chatgpt --logout` signs out: the grant is revoked at the OAuth authority (best effort) and the tokens leave `secrets.toml`.
 - Calls are plan-metered: every response carries the account's rate-limit windows.
+  agent6 also reads the windows and credits at preflight.
   `[budget].max_plan_points` caps the plan movement observed during one run (`--max-plan-points` per run).
   Each call records $0 in call costs, but an observed decline in purchased credits counts toward `[budget].max_usd`.
 
@@ -276,6 +277,7 @@ agent6 model default claude/claude-sonnet-4-5
 - Spend is plan-metered: every round reports the account's 5-hour and 7-day windows.
   `[budget].max_plan_points` caps the plan movement observed during one run (`--max-plan-points` per run).
   Dollar figures stay an authoritative $0; the binary's own list-price estimate is not recorded.
+  Extra usage past the included window does not count toward `[budget].max_usd`: the binary reports no credit balance.
 - Ignored: `[models.<role>].temperature` and the loop's per-call output-token cap (the binary owns sampling).
   Refused: `effort = "off"` (`claude --effort` has no off value; use `low`).
 - Optional roles inherit the default; override one with `agent6 model helper claude/claude-haiku-4-5`.
@@ -492,6 +494,13 @@ Before each model call, the worker reads what the execution has used of each cap
 
 `--max-usd` / `--max-tokens-fallback` / `--max-plan-points` override per run.
 A flag's value is recorded with the run: a resume without that flag runs under it again, and a flag on the resume replaces it for later resumes too.
+
+`max_plan_points` counts the largest movement among the account's windows.
+When a window's reported reset time advances by more than a minute, the new reading counts in full, so a cap above 100 can apply.
+A lower reading in the same window adds nothing.
+With whole-percent readings each tick counts a full point, so the run can stop early; a call in flight still completes.
+At the end agent6 requests one last reading for each metered plan it can query.
+
 Priced calls and observed credit declines share the USD ceiling.
 The cap counts each call once, including calls made by children.
 Within one parent execution, parent and child readings of the same credit balance form one series in observation order.

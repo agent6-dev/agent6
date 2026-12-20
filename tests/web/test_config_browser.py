@@ -791,7 +791,7 @@ def test_a_config_rows_edit_button_carries_the_settings_description(
     _config(page, port)
     title = page.locator('[data-key="budget.max_usd"]').get_attribute("title")
     assert title
-    assert title.startswith("cap on the metered spend of one run")
+    assert title.startswith("Cap on one execution's metered spend")
     cdp = page.context.new_cdp_session(page)
     nodes = cdp.send("Accessibility.getFullAXTree")["nodes"]
     described = {
@@ -907,7 +907,7 @@ def test_a_config_editor_describes_its_value_field(
         described[key] = field.get("description", {}).get("value", "")
         page.keyboard.press("Escape")
         dialog.wait_for(state="detached")
-    assert described["budget.max_usd"].startswith("cap on the metered spend of one run")
+    assert described["budget.max_usd"].startswith("Cap on one execution's metered spend")
     isolation = described["sandbox.isolation"]
     assert isolation.endswith("Strongest supported isolation, warning below full")
     assert len(isolation) > len("Strongest supported isolation, warning below full") + 20

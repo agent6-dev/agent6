@@ -187,6 +187,7 @@ One point is one percentage point of the usage window that moved most during the
 Movement between readings accumulates across resets and includes other consumers' use of the account.
 
 The tokens and the points against `max_plan_points` on `sessions show` are the latest execution's.
+Each concurrent run counts the whole account's plan movement, including other users' calls.
 `elapsed` on a resumed run is the wall time from its first start to its last event, the time between executions included.
 `N questions unanswered` beside a status counts the questions of the current execution that nobody was attached to see; a resume starts the count again.
 

@@ -308,6 +308,7 @@ agent6 model default chatgpt/gpt-5.6-sol
 - A refused `effort` stops the call with the endpoint's reason.
 - `agent6 connect chatgpt --logout` signs out: the grant is revoked at the OAuth authority (best effort) and the tokens leave `secrets.toml`.
 - Calls are plan-metered: every response carries the account's rate-limit windows.
+  agent6 also reads the windows and credits at preflight.
   `[budget].max_plan_points` caps the plan movement observed during one run (`--max-plan-points` per run).
   Each call records $0 in call costs, but an observed decline in purchased credits counts toward `[budget].max_usd`.
 
@@ -330,6 +331,7 @@ agent6 model default claude/claude-sonnet-4-5
 - Spend is plan-metered: every round reports the account's 5-hour and 7-day windows.
   `[budget].max_plan_points` caps the plan movement observed during one run (`--max-plan-points` per run).
   Dollar figures stay an authoritative $0; the binary's own list-price estimate is not recorded.
+  Extra usage past the included window does not count toward `[budget].max_usd`: the binary reports no credit balance.
 - Ignored: `[models.<role>].temperature` and the loop's per-call output-token cap (the binary owns sampling).
   Refused: `effort = "off"` (`claude --effort` has no off value; use `low`).
 - Optional roles inherit the default; override one with `agent6 model helper claude/claude-haiku-4-5`.
@@ -649,13 +651,20 @@ Before each model call, the worker reads what the execution has used of each cap
 
 | Field | Default | Meaning |
 |---|---|---|
-| `max_usd` | `10.0` | cap on the metered spend of one run (provider-reported cost, else price times tokens at the route's rates, including cache tokens), plus observed account credit declines; at the cap: resumable end (`budget_exhausted`); fresh budget per resumed execution; `budget.max_usd = -1`: unlimited; `budget.max_usd = 0`: every metered call refused; per-run override: `--max-usd` |
-| `max_tokens_fallback` | `2000000` | input-plus-output token cap for unpriceable calls (local models, models without price data); `budget.max_tokens_fallback = -1`: unlimited; `budget.max_tokens_fallback = 0`: unmeterable models refused; per-run override: `--max-tokens-fallback` |
-| `max_plan_points` | `-1.0` | subscription-plan percentage-point cap per run; rise in the account's reported used-percent, summed across window resets (values above 100 meaningful), largest movement across multiple windows; a window counts as reset when its reported reset time moves later by more than a minute; a lower reading whose reset time has not moved counts nothing; one more reading at the end of the run; whole-percent readings, each tick counted as a full point; early stop at the cap, never late; in-flight call still completed; `budget.max_plan_points = -1`: unlimited; `budget.max_plan_points = 0`: plan-metered calls refused; per-run override: `--max-plan-points`; each concurrent run counts the whole account-window increase toward its own cap, not just its own share of the spend. |
-| `allow_plan_overage` | `false` | plan overage for `backend = "chatgpt"` or `"claude_code"`: purchased credits or extra usage after the included window, possible auto top-up through the saved payment method; `budget.allow_plan_overage = false`: circuit breaker, not a guarantee; account windows and credit state read at chatgpt preflight and from every response's headers, or from every claude_code round's rate-limit event; with `budget.allow_plan_overage = false`, exhausted window and credits present: stop at the next boundary, in-flight call still completed; a chatgpt credit-balance drop read as dollars against `budget.max_usd` under either value; no claude_code credit-balance reading, extra usage not metered by `budget.max_usd`; included-plan usage unaffected |
+| `max_usd` | `10.0` | Cap on one execution's metered spend: the reported cost, else tokens at the route's rates, cache tokens included, plus observed credit declines; at the cap the run ends, resumable |
+| `max_tokens_fallback` | `2000000` | Input plus output token cap for calls agent6 cannot price, such as local models and models without price data |
+| `max_plan_points` | `-1.0` | Cap on the plan percentage points one execution moves the account's usage windows, summed across window resets; other users of the account count too |
+| `allow_plan_overage` | `false` | Let a `chatgpt` or `claude_code` plan draw on purchased credits or extra usage past its included window; `false` stops the run at the next boundary, a circuit breaker and not a guarantee |
 
 `--max-usd` / `--max-tokens-fallback` / `--max-plan-points` override per run.
 A flag's value is recorded with the run: a resume without that flag runs under it again, and a flag on the resume replaces it for later resumes too.
+
+`max_plan_points` counts the largest movement among the account's windows.
+When a window's reported reset time advances by more than a minute, the new reading counts in full, so a cap above 100 can apply.
+A lower reading in the same window adds nothing.
+With whole-percent readings each tick counts a full point, so the run can stop early; a call in flight still completes.
+At the end agent6 requests one last reading for each metered plan it can query.
+
 Priced calls and observed credit declines share the USD ceiling.
 The cap counts each call once, including calls made by children.
 Within one parent execution, parent and child readings of the same credit balance form one series in observation order.
