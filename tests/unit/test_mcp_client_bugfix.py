@@ -22,7 +22,7 @@ from agent6 import kinds
 from agent6.app.session import setup
 from agent6.config import model as config_model
 from agent6.sessions import event_log
-from agent6.tools import mcp_catalog, mcp_client, mcp_rpc, mcp_wire
+from agent6.tools import mcp_catalog, mcp_client, mcp_handshake, mcp_rpc, mcp_wire
 
 
 def _iserror_server_argv() -> tuple[str, ...]:
@@ -578,9 +578,9 @@ def test_timed_out_requests_leave_no_pending_residue() -> None:
         srv = mgr._servers["fake"]
         for _ in range(2):
             with pytest.raises(mcp_rpc.MCPError, match="timed out"):
-                srv._request("tools/call", {"name": "slow"}, timeout_s=0.02)
+                mcp_handshake.request(srv, "tools/call", {"name": "slow"}, timeout_s=0.02)
         # A call through the manager restarts the server on timeout; this pins the reader itself.
-        assert srv._request("barrier", {}, timeout_s=5.0) == {}
+        assert mcp_handshake.request(srv, "barrier", {}, timeout_s=5.0) == {}
         with srv.pending_cv:
             pending = dict(srv.pending)
         assert pending == {}
@@ -619,7 +619,7 @@ def test_two_responses_before_the_waiter_reads_its_slot_keep_the_first(
             mcp_wire.take(server, {"jsonrpc": "2.0", "id": request["id"], "result": result})
 
     monkeypatch.setattr(mcp_wire, "queue_line", answer_twice)
-    assert srv._request("tools/call", {}, timeout_s=1) == "first"
+    assert mcp_handshake.request(srv, "tools/call", {}, timeout_s=1) == "first"
 
 
 def _junk_line_server_argv(junk: str) -> tuple[str, ...]:

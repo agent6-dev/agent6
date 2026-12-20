@@ -211,6 +211,7 @@ The graph is a side store: it never picks the next tool.
 - `tools/mcp_client.py` owns the state of each MCP connection and the process for each stdio server.
   `tools/mcp_wire.py` exchanges messages over stdio or HTTP using that state.
   Both transports use `mcp/redaction.py` to remove each server's private inputs from [MCP replies](security.md#mcp-replies).
+  `tools/mcp_handshake.py` negotiates the revision and keeps the request deadline across retries.
 - Each built-in routes to its family function with a frozen `ToolContext` and the raw arguments.
 - Commands and verification share the [execution target](#execution-targets).
   File tools resolve paths on the host through the workspace boundary.

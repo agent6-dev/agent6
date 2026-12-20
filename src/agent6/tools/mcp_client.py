@@ -33,7 +33,7 @@ from agent6 import child_env, json_shape, kinds, portable
 from agent6.mcp import names, protocol, redaction
 from agent6.sandbox import jail
 from agent6.sessions import ipc
-from agent6.tools import mcp_catalog, mcp_http, mcp_rpc, mcp_wire
+from agent6.tools import mcp_catalog, mcp_handshake, mcp_http, mcp_rpc, mcp_wire
 
 _MAX_STATE_RETRIES = 4
 
@@ -172,7 +172,7 @@ class _MCPServer:
     probe_notice: str = ""
     private: redaction.Redactor = redaction.EMPTY
     # Set once `notifications/initialized` is sent; a handshake revision takes requests only then.
-    _handshake_finished: bool = False
+    handshake_finished: bool = False
     proc: jail.JailedProcess | None = None
     # The tail of stderr, drained by a thread and read only to explain a failure.
     errors: list[bytes] = dataclasses.field(default_factory=list)
@@ -221,11 +221,11 @@ class _MCPServer:
             if self.http is None:
                 self._spawn()
             if self.version_setting == "auto":
-                self._negotiate()
+                mcp_handshake.negotiate(self)
             elif protocol.stateless(self.version_setting):
                 self.protocol_version = self.version_setting
             else:
-                self._initialize(self.version_setting)
+                mcp_handshake.initialize(self, self.version_setting)
             self._refresh_tools()
         except mcp_rpc.MCPError:
             self.close()
@@ -304,8 +304,8 @@ class _MCPServer:
         while True:
             params: dict[str, object] = {"cursor": cursor} if cursor else {}
             left = mcp_wire.left(self, deadline, "tools/list", self.call_timeout_s)
-            listed = self._request(
-                "tools/list", params, timeout_s=min(left, self.startup_timeout_s)
+            listed = mcp_handshake.request(
+                self, "tools/list", params, timeout_s=min(left, self.startup_timeout_s)
             )
             if not json_shape.is_object(listed) or not json_shape.is_array(
                 page := listed.get("tools")
@@ -330,156 +330,6 @@ class _MCPServer:
                 )
             seen_cursors.add(next_cursor)
             cursor = next_cursor
-
-    def _select_version(self, supported: object) -> str:
-        """Return the newest shared revision.
-
-        Args:
-            supported: The revisions the server listed, unvalidated.
-
-        Returns:
-            The first revision of `protocol.PROTOCOL_VERSIONS` the server lists.
-
-        Raises:
-            LegacyPeerError: The server did not list revisions.
-            MCPError: No revision is shared.
-        """
-        if not mcp_rpc.is_version_list(supported):
-            raise mcp_rpc.LegacyPeerError(f"server {self.name!r} did not list supported revisions")
-        for version in protocol.PROTOCOL_VERSIONS:
-            if version in supported:
-                return version
-        listed = mcp_rpc.bounded_inline_text(self.redactor.text(", ".join(supported))) or "(none)"
-        raise mcp_rpc.MCPError(
-            f"server {self.name!r} speaks {listed};"
-            f" agent6 speaks {', '.join(protocol.PROTOCOL_VERSIONS)}"
-        )
-
-    def _discover(self, version: str, within_s: float = math.inf) -> str:
-        """Return the newest shared revision from one discovery request.
-
-        Args:
-            version: The revision the request carries.
-            within_s: The time the caller has left.
-
-        Returns:
-            The newest revision the server and agent6 share.
-
-        Raises:
-            LegacyPeerError: The answer is not a discovery result.
-        """
-        self.protocol_version = version
-        timeout_s = min(self.startup_timeout_s, within_s)
-        if self.http is None:
-            # Silence is how an older stdio server answers; the official Python SDK waits 10 s.
-            timeout_s = min(timeout_s, protocol.DISCOVER_WAIT_S)
-        result = mcp_wire.exchange(self, "server/discover", {}, timeout_s=timeout_s)
-        if not json_shape.is_object(result) or not json_shape.is_object(result.get("capabilities")):
-            raise mcp_rpc.LegacyPeerError(f"server {self.name!r} returned no discovery result")
-        return self._select_version(result.get("supportedVersions"))
-
-    def _negotiate(self) -> None:
-        """Probe before falling back to a handshake on a legacy answer.
-
-        Raises:
-            MCPError: Restarting a peer that exited during the probe failed.
-        """
-        legacy = protocol.HANDSHAKE_VERSIONS[0]
-        timed_out = False
-        try:
-            selected = self._probe()
-        except mcp_rpc.MCPTimeoutError as exc:
-            timed_out = True
-            reason = (
-                f"{exc}; trying initialize. Pin mcp.servers.{self.name}.protocol_version"
-                " to skip the server/discover wait"
-            )
-            self.probe_notice = reason
-            if self.logger is not None:
-                self.logger(f"[mcp] {reason}")
-        except mcp_rpc.EndOfStreamError as exc:
-            reason = str(exc)
-            self._close_process()
-            try:
-                self._spawn()
-            except mcp_rpc.MCPError as failed:
-                raise mcp_rpc.MCPError(
-                    f"{reason}; restarting for initialize failed: {failed}"
-                ) from failed
-        except mcp_rpc.LegacyPeerError as exc:
-            reason = str(exc)
-        else:
-            if protocol.stateless(selected):
-                self.protocol_version = selected
-                return
-            reason = f"server/discover listed handshake revision {selected}"
-            legacy = selected
-        self._fallback(legacy, reason, rediscover=timed_out)
-
-    def _probe(self) -> str:
-        """Return the shared revision, retrying one recognized version error.
-
-        Returns:
-            The newest shared revision, which may be a handshake revision.
-
-        Raises:
-            LegacyPeerError: The reply did not identify a stateless server.
-            ResponseError: The server refused authorization or a stateless request.
-        """
-        version = protocol.PROTOCOL_VERSIONS[0]
-        retried = False
-        while True:
-            try:
-                return self._discover(version)
-            except mcp_rpc.ResponseError as exc:
-                if exc.status == 401 or exc.code in (
-                    protocol.HEADER_MISMATCH,
-                    protocol.MISSING_CAPABILITY,
-                ):
-                    raise
-                if exc.code != protocol.UNSUPPORTED_VERSION:
-                    raise mcp_rpc.LegacyPeerError(str(exc)) from exc
-                version = self._select_version(exc.data.get("supported"))
-                if not protocol.stateless(version):
-                    return version
-                if retried:
-                    raise
-                retried = True
-
-    def _fallback(self, legacy: str, reason: str, *, rediscover: bool) -> None:
-        """Try a handshake, preserving the probe's answer if both fail.
-
-        Args:
-            legacy: The handshake revision to request.
-            reason: Why the probe settled no revision, kept in the error.
-            rediscover: The probe timed out, so a server that refuses `initialize` may be a slow
-                stateless one: it gets `server/discover` once more, whatever the error code.
-
-        Raises:
-            MCPError: Neither request established a protocol revision.
-        """
-        try:
-            self._initialize(legacy)
-        except mcp_rpc.MCPError as exc:
-            failure = f"{reason}; initialize failed: {exc}"
-            if (
-                isinstance(exc, mcp_rpc.ResponseError)
-                and (rediscover or exc.code == protocol.UNSUPPORTED_VERSION)
-                and exc.status != 401
-            ):
-                try:
-                    version = (
-                        protocol.PROTOCOL_VERSIONS[0]
-                        if rediscover
-                        else self._select_version(exc.data.get("supported"))
-                    )
-                    if protocol.stateless(version):
-                        self.protocol_version = self._discover(version)
-                        if protocol.stateless(self.protocol_version):
-                            return
-                except mcp_rpc.MCPError as retry:
-                    raise mcp_rpc.MCPError(f"{failure}; server/discover failed: {retry}") from retry
-            raise mcp_rpc.MCPError(failure) from exc
 
     @property
     def tools(self) -> tuple[mcp_catalog.MCPToolDescriptor, ...]:
@@ -641,7 +491,7 @@ class _MCPServer:
         while True:
             try:
                 left = mcp_wire.left(self, deadline, "tools/call", self.call_timeout_s)
-                result = self._request("tools/call", params, timeout_s=left)
+                result = mcp_handshake.request(self, "tools/call", params, timeout_s=left)
             except mcp_rpc.ResponseError as exc:
                 if (
                     refreshed
@@ -700,117 +550,6 @@ class _MCPServer:
             # A thread blocked on a request must not hang on a server this teardown killed.
             with self.pending_cv:
                 self.pending_cv.notify_all()
-
-    def _initialize(self, requested: str, within_s: float = math.inf) -> None:
-        """Run `initialize` and `notifications/initialized`, agreeing on a protocol version.
-
-        Args:
-            requested: The handshake revision to request.
-            within_s: The time the caller has left; both messages share the smaller of it and
-                `startup_timeout_s`.
-
-        Raises:
-            MCPError: A request failed or ran out of time, or the server answered a version
-                agent6 does not speak.
-        """  # noqa: DOC501  # `pin_refused` builds the MCPError named above
-        timeout_s = min(self.startup_timeout_s, within_s)
-        deadline = time.monotonic() + timeout_s
-        self.protocol_version = ""
-        self._handshake_finished = False
-        if self.http is not None:
-            self.http.session_id = ""
-        init = mcp_wire.exchange(
-            self,
-            "initialize",
-            {
-                "protocolVersion": requested,
-                "capabilities": {},
-                "clientInfo": protocol.client_info(),
-            },
-            timeout_s=timeout_s,
-        )
-        if not json_shape.is_object(init):
-            raise mcp_rpc.MCPError(f"server {self.name!r} returned non-dict initialize result")
-        version = init.get("protocolVersion")
-        if self.version_setting not in ("auto", version):
-            raise mcp_wire.pin_refused(self, [version])
-        if version not in protocol.HANDSHAKE_VERSIONS:
-            answered = (
-                f"protocol version {mcp_wire.quoted(self, version)}"
-                if isinstance(version, str)
-                else "a protocol version that is not a string"
-            )
-            raise mcp_rpc.MCPError(
-                f"server {self.name!r} answered {answered};"
-                f" agent6 speaks {', '.join(protocol.HANDSHAKE_VERSIONS)}"
-            )
-        self.protocol_version = version
-        mcp_wire.send_one_way(
-            self,
-            {"jsonrpc": "2.0", "method": "notifications/initialized"},
-            timeout_s=mcp_wire.left(self, deadline, "initialize", timeout_s),
-        )
-        self._handshake_finished = True
-
-    def _request(
-        self,
-        method: str,
-        params: dict[str, object],
-        *,
-        timeout_s: float,
-    ) -> object:
-        """Send one request and wait for its response.
-
-        Args:
-            method: The JSON-RPC method.
-            params: The parameters.
-            timeout_s: How long to wait.
-
-        Returns:
-            The response's `result`.
-
-        Raises:
-            ResponseError: The peer refused the request.
-            MCPTimeoutError: No response arrived in time.
-            MCPRestarted: Another caller replaced the server while this request was in flight.
-            MCPError: The server died, sent no or someone else's response, or returned an error.
-        """  # noqa: DOC501  # `http_error` builds the MCPError named above
-        deadline = time.monotonic() + timeout_s
-        legacy = (
-            self.version_setting
-            if self.version_setting != "auto"
-            else protocol.HANDSHAKE_VERSIONS[0]
-        )
-        if (
-            self.http is not None
-            and not protocol.stateless(self.protocol_version)
-            and not self._handshake_finished
-        ):
-            self._initialize(legacy, mcp_wire.left(self, deadline, method, timeout_s))
-        try:
-            return mcp_wire.exchange(
-                self, method, params, timeout_s=mcp_wire.left(self, deadline, method, timeout_s)
-            )
-        except mcp_http.MCPSessionExpiredError:
-            self._initialize(legacy, mcp_wire.left(self, deadline, method, timeout_s))
-        except mcp_rpc.ResponseError as exc:
-            if exc.code != protocol.UNSUPPORTED_VERSION or exc.status == 401:
-                raise
-            selected = self._select_version(exc.data.get("supported"))
-            if protocol.stateless(selected):
-                selected = self._discover(
-                    selected, mcp_wire.left(self, deadline, method, timeout_s)
-                )
-            if protocol.stateless(selected):
-                self.protocol_version = selected
-            else:
-                self._initialize(selected, mcp_wire.left(self, deadline, method, timeout_s))
-        try:
-            return mcp_wire.exchange(
-                self, method, params, timeout_s=mcp_wire.left(self, deadline, method, timeout_s)
-            )
-        except mcp_http.MCPSessionExpiredError as exc:
-            raise mcp_wire.http_error(self, exc) from exc
 
 
 @dataclasses.dataclass
