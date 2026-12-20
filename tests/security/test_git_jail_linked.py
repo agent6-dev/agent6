@@ -165,6 +165,37 @@ def test_a_worktree_run_in_a_linked_worktree_of_its_own_runs_and_merges(
     assert _git(main, "worktree", "list", "--porcelain").count("worktree ") == 1
 
 
+def test_a_worktree_run_from_a_recorded_repository_works_in_a_linked_worktree(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A `run --worktree` from a repository an earlier run recorded could not add its worktree.
+
+    git ran the add in the repository's git jail, which could not write the new folder.
+    """
+    main = _repo(tmp_path / "main")
+    first, _calls = _run(main, [launch_env.FINISH], ("partial", "auto"))
+    assert first.returncode == 0, first.stderr
+    assert _record(main) == "partial\n"
+    extra = '\n[git]\ncontrol = "agent6"\n\n[git.worktree]\nkind = "linked"\n'
+
+    proc, calls = _run(
+        main, [_CREATE, launch_env.FINISH], ("partial", "auto"), "--worktree", extra=extra
+    )
+
+    assert proc.returncode == 0, proc.stderr
+    assert calls, "the run never reached the model"
+    runs = paths.state_dir(main) / "sessions" / "runs"
+    manifests = {
+        name: json.loads((runs / name / "manifest.json").read_text()) for name in _sessions(main)
+    }
+    # Session ids are random words: the run with a worktree is found by its manifest.
+    ((session, manifest),) = [(n, m) for n, m in manifests.items() if m["worktree"] is not None]
+    worktree = pathlib.Path(manifest["worktree"])
+    assert manifest["worktree_git_dir"] == str(main / ".git")
+    assert _record(worktree) == f"partial\n{main / '.git'}\n"
+    assert _git(main, "show", f"agent6/{session}:note.txt") == "hello"
+
+
 # Plants a repository with a worktree entry for this checkout, whose filter leaves a marker, and
 # points `.git` at the entry.
 _PLANT = (
