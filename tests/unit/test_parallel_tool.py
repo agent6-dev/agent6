@@ -396,6 +396,11 @@ def test_the_description_names_every_role_the_providers_and_the_limits(
     assert text.startswith("Start one task in a child session (a subagent) on a fresh clone")
     assert "return at once with the child's id. Call it once per task." in text
     assert "starts that many attempts at the same task" in text
+    assert (
+        "`[EFFORT:]SELECTOR`: a role supplies its model, effort and temperature;"
+        " `provider/model` uses the worker's effort and temperature. The prefix replaces only"
+        " that attempt's effort: auto (backend choice), off, low, medium, high, xhigh, max."
+    ) in text
     assert "blocks until" not in text
     assert "default: p/base, effort high, temperature 0.7" in text
     assert "worker: p/base, effort high, temperature 0.7 (as default)" in text
@@ -481,7 +486,7 @@ def test_the_model_starts_attempts_and_the_call_returns_their_ids_at_once(
 
     provider = mock.MagicMock()
     provider.call.side_effect = [
-        _resp_tool("parallel", {"task": "consult", "spec": "reviewer,default"}, "t1"),
+        _resp_tool("parallel", {"task": "consult", "spec": "off:reviewer,xhigh:p/base"}, "t1"),
         _resp_tool("read_file", {"path": "README.md"}, "t2"),
     ]
     cfg = _config(tool=True)
@@ -525,7 +530,10 @@ def test_the_model_starts_attempts_and_the_call_returns_their_ids_at_once(
     assert wire.count("[parallel] child run-abc-p1-l") == 2
     assert "run-abc-p1-l1 (agent6/run-abc-p1-l1): merged into parent chain at" in wire
     assert "run-abc-p1-l2: rank 2 of 2; retained on agent6/run-abc-p1-l2 (1 commit)." in wire
-    assert [child.model for child in seen] == ["reviewer", "default"]
+    assert [cfg.child_settings(child.model) for child in seen] == [
+        kinds.ModelSettings(kinds.ModelRoute("q", "critic"), "off", 0.7),
+        kinds.ModelSettings(kinds.ModelRoute("p", "base"), "xhigh", 0.7),
+    ]
     # A child the model starts runs under its parent's config: no cap of its own.
     assert [child.limits for child in seen] == [None, None]
     assert all(
@@ -533,7 +541,7 @@ def test_the_model_starts_attempts_and_the_call_returns_their_ids_at_once(
     )
     (record,) = child_dispatch.read_records(session_dir)
     assert record.source == "model" and record.state == "complete" and record.delivered
-    assert (record.merge_policy, record.spec) == ("rank", "reviewer,default")
+    assert (record.merge_policy, record.spec) == ("rank", "off:reviewer,xhigh:p/base")
     assert [c.limits for c in record.children] == [None, None]
     assert record.node_id is not None
     assert graph.get(record.node_id).rationale == "dispatched through /parallel by the model"

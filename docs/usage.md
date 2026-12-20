@@ -620,16 +620,20 @@ With no judge, with one candidate, or when no judge gives a usable order, the or
 An attempt whose cost is unknown or only a lower bound follows the known costs, in the order the attempts started.
 A judge's findings are not kept as a review: only its order and reason are.
 Under agent6-owned git, the other children keep their branches, so `agent6 sessions merge <child> --into <branch>` merges one by hand.
-`SPEC` is a comma-separated list of positive counts, role names or `provider/model` entries, the same as `run --parallel`.
+`SPEC` is a comma-separated list of positive counts or `[EFFORT:]SELECTOR` entries, the same as `run --parallel`.
 Each count starts that many children on the worker settings.
 A count above one, or several selectors, means attempts at the one task; a second `/parallel` in the message is a second task.
 The TUI and web composers preview the number of children and the spec for each task as you type.
 At the `run -i` commit prompt, enter the line to preview it.
 Repeat the same line to send it, or type another command.
 An exact role name (`default`, `worker`, `planner`, `reviewer`, `helper`) selects that role's model, effort and temperature together.
-`provider/model` runs that model with the worker's effort and temperature.
+`provider/model` uses the worker's effort and temperature, even for a model named like a role (`provider/reviewer`).
 If the worker has a temperature, dispatch refuses `provider/model` on the `chatgpt` and `claude_code` backends.
-Write a model named like a role as `provider/reviewer`.
+Prefix either selector, not a count, with `EFFORT:` to replace only that attempt's effort.
+Choose `auto` to let the backend choose for the selected model, or request `off`, `low`, `medium`, `high`, `xhigh` or `max`.
+Only a colon before the first slash marks an effort.
+An effort set through the provider's `extra_body` takes precedence.
+Claude Code refuses `off`; Anthropic models that use a thinking budget refuse `xhigh` and `max`.
 The spec ends at a whitespace-delimited `--` token.
 Without `--`, the whole segment is task text for one default child, even if it starts with a path, a number or a model name.
 A bare `--`, a missing task, or more children than `[harness.parallel].max_children` allows to run at once, counting the children already running, is refused with the reason.
@@ -639,6 +643,7 @@ The run's conversation shows the operator the refusal of a `/parallel` steer, an
 /parallel src/x.py: add a test
 /parallel 2 -- fix the parser
 /parallel worker,reviewer -- compare the designs
+/parallel low:worker,max:p/org/m:free@high -- fix the parser
 /parallel 2 -- task A /parallel 3 -- task B
 ```
 
@@ -747,7 +752,8 @@ A pending merge of another attempt refuses the call.
 A conflict merges nothing, names the files and the ref holding the work, and permits another request.
 A requested merge survives a parent resume.
 The run counts its children's spend while they run and ends them once the sum reaches a cap, so the total can pass the cap by what was in flight.
-The tool's description names every role's resolved model, effort and temperature and the configured providers, so the model can pick a selector such as `reviewer`.
+The `parallel` tool's `spec` accepts the same selectors, such as `low:worker,auto:reviewer`.
+The description lists the effort words, the configured providers and each role's resolved model, effort and temperature.
 The two tools are offered only in run mode, never inside a child and never in a front-end without a child dispatcher; a call that slips past the list is refused with the reason.
 A worker child's configured harness panel may still run its reviewers; neither the worker's model nor its `/parallel` steer may dispatch work.
 The knob neither authorizes nor disables `run --parallel`, the `/parallel` steer or the review panel.

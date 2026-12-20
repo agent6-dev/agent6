@@ -358,8 +358,21 @@ def _provider_cfg(
     )
 
 
-def test_a_parallel_spec_naming_an_unknown_model_is_refused_before_any_session(
+def test_the_cli_checks_the_route_after_the_effort(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    _write_models_cache(tmp_path / "cache" / "agent6", "o", ["kimi", "org/m:free@high"])
+    cfg = _provider_cfg("kimi")
+    assert parallel_cmd.spec_refusal(cfg, "low:worker,max:o/org/m:free@high") is None
+    assert parallel_cmd.spec_refusal(cfg, "2") is None
+    refusal = parallel_cmd.spec_refusal(cfg, "low:2")
+    assert refusal and "auto, off, low, medium, high, xhigh, max" in refusal
+
+
+@pytest.mark.parametrize("prefix", ["", "auto:"])
+def test_a_parallel_spec_naming_an_unknown_model_is_refused_before_any_session(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, prefix: str
 ) -> None:
     """A typo in `--parallel` refuses with the closest id when a fresh listing confirms it."""
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
@@ -374,7 +387,7 @@ def test_a_parallel_spec_naming_an_unknown_model_is_refused_before_any_session(
 
     monkeypatch.setattr(models_validate, "_fresh_listing", _listing)
 
-    refusal = parallel_cmd.spec_refusal(_provider_cfg(), "o/moonshotai/kimi-k2.7")
+    refusal = parallel_cmd.spec_refusal(_provider_cfg(), prefix + "o/moonshotai/kimi-k2.7")
 
     assert refusal is not None
     assert "unknown model 'o/moonshotai/kimi-k2.7'" in refusal
@@ -455,6 +468,11 @@ def test_parent_dispatch_refuses_unknown_model(
         app_children.ParallelError, match=r"unknown model 'o/moonshotai/kimi-k2\.7'"
     ):
         dispatch([child_records.ChildTask(task="do it", model="o/moonshotai/kimi-k2.7")], "p1")
+    with pytest.raises(app_children.ParallelError, match="auto, off, low, medium"):
+        dispatch(
+            [child_records.ChildTask(task="do it", model=m) for m in ("low:worker", "deep:worker")],
+            "p2",
+        )
 
 
 def test_parent_dispatch_wait_honors_a_stop_request(

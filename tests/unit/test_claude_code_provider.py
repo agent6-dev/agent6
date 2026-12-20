@@ -1083,6 +1083,10 @@ def test_factory_builds_the_provider_and_refuses_effort_off(tmp_path: pathlib.Pa
         "claude-haiku-4-5",
     )
     assert provider.context_tokens == 200_000
+    parent = cfg("high")
+    child = parent.with_model_settings("worker", parent.child_settings("off:worker"))
+    with pytest.raises(provider_types.ProviderError, match="effort = off"):
+        role_providers.build_role_provider(child, "worker", transcript_sink=sink, budget=_budget())
     with pytest.raises(provider_types.ProviderError, match="effort = off") as exc:
         role_providers.build_role_provider(
             cfg("off"), "worker", transcript_sink=sink, budget=_budget()

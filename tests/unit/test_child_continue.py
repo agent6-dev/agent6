@@ -6,7 +6,7 @@ import pathlib
 
 import pytest
 
-from agent6 import child_records, directive
+from agent6 import child_records, directive, kinds
 from agent6.harness import loop_conversation, loop_state
 from agent6.harness.parallel import merge_request as child_merge
 from agent6.harness.parallel import work as child_work
@@ -133,7 +133,7 @@ def test_a_second_attempt_keeps_its_number_on_continuation(
     conversation = loop_conversation.Conversation()
     state = loop_state.LoopState(original_task="work", tool_calls=0)
     first, second = dispatcher.dispatch(
-        conversation, 1, state, [directive.Segment(task="work", spec="2")]
+        conversation, 1, state, [directive.Segment(task="work", spec="low:worker,medium:p/other")]
     ).children
     children.stop(first)
     children.stop(second)
@@ -145,6 +145,9 @@ def test_a_second_attempt_keeps_its_number_on_continuation(
         children: list[child_records.ChildTask], group: str, *, at: str | None = None
     ) -> list[child_records.StartedChild]:
         assert children[0].continuation == child_records.ChildContinuation(2, "continue", commits=1)
+        assert background._config().child_settings(children[0].model) == kinds.ModelSettings(
+            kinds.ModelRoute("p", "other"), "medium", 0.0
+        )
         return [child_records.StartedChild(second, future)]
 
     dispatcher.child_spawner = start

@@ -339,8 +339,10 @@ class ParallelInput(_ToolInput):
         " starts that many attempts at the same task, ranked once all have ended."
         ' With `git.control = "agent6"` the first merges onto this run at a turn boundary;'
         ' with `git.control = "model"` the result names the ref that holds each child\'s commits.'
-        " A selector that is a role name brings its model, effort and temperature;"
-        " `provider/model` runs with the worker's. A notice arrives when a child ends,"
+        " `[EFFORT:]SELECTOR`: a role supplies its model, effort and temperature;"
+        " `provider/model` uses the worker's effort and temperature. The prefix replaces only"
+        " that attempt's effort: auto (backend choice), off, low, medium, high, xhigh, max."
+        " A notice arrives when a child ends,"
         " with its summary, and when its dispatch completes. `read_background` reads a child"
         " or waits for the next to end; `steer_child` sends an instruction to a running"
         " child or continues an unmerged child; `stop_background` stops one. `finish_session`"

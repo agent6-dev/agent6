@@ -10,7 +10,8 @@
 
 A message is a directive only when it starts with the exact token.
 A whitespace-delimited `/parallel` token starts each segment.
-A segment's spec is a comma-separated list of counts, roles or `provider/model` entries.
+A segment's spec lists counts, roles or `provider/model` entries separated by commas.
+An `EFFORT:` prefix applies to one role or route.
 A whitespace-delimited `--` token ends it.
 Without `--`, the whole segment is task text for one default child.
 Task text keeps its internal whitespace and newlines, including later `--` tokens.
@@ -176,11 +177,26 @@ def counted_selectors(entries: Sequence[str], *, default: str, limit: int) -> li
     return counted
 
 
+def split_selector(text: str) -> tuple[str | None, str]:
+    """Split an optional effort from a child selector, keeping colons in model ids.
+
+    Args:
+        text: One selector or completion fragment.
+
+    Returns:
+        The effort word or None, and the role or route, both unvalidated.
+    """
+    if ":" not in text.partition("/")[0]:
+        return None, text
+    effort, _, selector = text.partition(":")
+    return effort, selector
+
+
 def parse_spec(spec: str, *, limit: int) -> list[str | None]:
     """Parse a child spec into one entry per child, the grammar the directive and the CLI share.
 
     Args:
-        spec: A comma-separated list of positive counts, role names or `provider/model` entries.
+        spec: A comma-separated list of positive counts or `[EFFORT:]SELECTOR` entries.
         limit: The caller's `[harness.parallel].max_children`; an over-limit count refuses before
             the list is built.
 
@@ -340,7 +356,7 @@ def spec_fragment(text: str) -> str | None:
         text: The composer text.
 
     Returns:
-        The fragment after the last comma, or None when the text is not a directive,
+        The fragment after the last comma and effort, or None when the text is not a directive,
         the segment contains `--`, or the spec is a child count.
     """
     body = text.lstrip()
@@ -353,7 +369,7 @@ def spec_fragment(text: str) -> str | None:
     spec = raw.strip()
     if spec.isdecimal():
         return None
-    return spec.rsplit(",", 1)[-1].strip()
+    return split_selector(spec.rsplit(",", 1)[-1].strip())[1]
 
 
 def stray_directive(text: str) -> str | None:
@@ -557,7 +573,8 @@ COMMANDS: tuple[SlashCommand, ...] = (
     ),
     SlashCommand(
         "/parallel [SPEC --] TASK",
-        "dispatch children: /parallel [SPEC --] TASK (SPEC: count or models; repeat to queue more)",
+        "dispatch children: /parallel [SPEC --] TASK (SPEC: count or comma-separated"
+        " [EFFORT:]role or [EFFORT:]provider/model; repeat to queue more)",
         "starts children",
         _STEER | _at("start", "acp start", "run -i"),
         "agent6.harness.operator_bridge.Steering.directive",

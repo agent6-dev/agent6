@@ -11,7 +11,7 @@ import pathlib
 from collections.abc import Callable
 from typing import Any
 
-from agent6 import kinds, paths
+from agent6 import directive, kinds, paths
 from agent6.app import resume_record
 from agent6.app.review import actions as review_actions
 from agent6.config import (
@@ -160,8 +160,8 @@ def _complete_model_routes(prefix: str, **kw: object) -> list[str]:
 @_never_raises
 def _complete_parallel_models(prefix: str, **kw: object) -> list[str]:
     """Return the selectors for `run --parallel`, completing the entry after the last comma."""
-    head, sep, frag = prefix.rpartition(",")
-    lead = head + sep
+    _, frag = directive.split_selector(prefix.rpartition(",")[2].lstrip())
+    lead = prefix.removesuffix(frag)
     roles = [lead + role for role in kinds.MODEL_ROLES if role.startswith(frag)]
     return roles + [lead + r for r in _complete_model_routes(frag, **kw)]
 

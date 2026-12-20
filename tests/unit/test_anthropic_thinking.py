@@ -23,6 +23,7 @@ from typing import Any
 import httpx2
 import pytest
 
+from agent6.config import model as config_model
 from agent6.providers import anthropic, anthropic_parse, provider_types, request_headers
 
 
@@ -52,6 +53,37 @@ def _capture_body(monkeypatch: pytest.MonkeyPatch, bodies: list[dict[str, Any]])
         return _FakeResponse(status_code=200, payload=_ok_payload())
 
     monkeypatch.setattr("agent6.providers.transport.http_post", fake_post)
+
+
+def test_auto_on_another_model_avoids_the_workers_unsupported_effort(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cfg = config_model.Config.model_validate(
+        {
+            "providers": {"a": {"backend": "anthropic"}},
+            "models": {"default": {"model": "a/claude-opus-4-8", "effort": "xhigh"}},
+        }
+    )
+    bodies: list[dict[str, Any]] = []
+    _capture_body(monkeypatch, bodies)
+
+    def call(selector: str, extra_body: dict[str, Any] | None = None) -> None:
+        child = cfg.with_model_settings("worker", cfg.child_settings(selector))
+        selected = child.role_settings("worker")
+        provider = anthropic.AnthropicProvider(
+            api_key="sk-test",
+            model=selected.route.model,
+            effort=selected.effort,
+            extra_body=extra_body or {},
+        )
+        provider.call(system="sys", messages=[{"role": "user", "content": "x"}])
+
+    with pytest.raises(provider_types.ProviderError, match=r"thinking budget.*xhigh"):
+        call("a/claude-test")
+    call("auto:a/claude-test")
+    assert "thinking" not in bodies[0]
+    call("max:a/claude-test", {"thinking": {"type": "disabled"}})
+    assert bodies[1]["thinking"] == {"type": "disabled"}
 
 
 @pytest.mark.parametrize("level", ["low", "medium", "high"])

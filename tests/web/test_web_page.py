@@ -386,6 +386,9 @@ async function check(text, wanted, caret = text.length, replacement = null) {
   await check('/parallel 2 -- task /parallel o/beta', ['o/beta']);
   const text = '/parallel 2 -- task /parallel o/alpha, o/beTAIL -- task';
   await check(text, ['o/beta'], text.indexOf('TAIL'), text.replace('o/beTAIL', 'o/beta'));
+  const mixed = '/parallel low:o/alpha, max:o/beTAIL -- task';
+  await check(mixed, ['o/beta'], mixed.indexOf('TAIL'), mixed.replace('o/beTAIL', 'o/beta'));
+  await check('/parallel low:o/a, o/vendor:b', []);
   const spaced = '/parallel o/beta -- task';
   await check(spaced, ['o/beta'], spaced.indexOf(' --') + 1, spaced);
   await check('  /PARALLEL o/b', ['o/beta']);

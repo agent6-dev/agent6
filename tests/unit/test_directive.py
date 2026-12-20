@@ -312,6 +312,8 @@ def test_spec_fragment_later_segment_under_construction() -> None:
     """A later `/parallel` segment's spec fragment completes like the first one's."""
     assert directive.spec_fragment("/parallel 2 -- task A /parallel gp") == "gp"
     assert directive.spec_fragment("/parallel 2 -- task A /parallel gpt-5,op") == "op"
+    assert directive.spec_fragment("/parallel low:helper,max:p/model:free") == "p/model:free"
+    assert directive.spec_fragment("/parallel p/a,off:rev") == "rev"
 
 
 @pytest.mark.parametrize(

@@ -915,6 +915,7 @@ depends_on = [
   "agent6.config.sandbox_config",
   "agent6.config.surface_config",
   "agent6.config.validation",
+  "agent6.directive",
   "agent6.kinds",
 ]
 

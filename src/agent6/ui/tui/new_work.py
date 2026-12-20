@@ -38,7 +38,8 @@ _INTRO = (
     " from and a spend cap in USD.\n"
     "A run from a plan needs no task.\n"
     "/parallel [SPEC --] TASK previews child attempts.\n"
-    "SPEC is a count or a list of selectors. Repeat /parallel for another task."
+    "SPEC is a count or a list of [EFFORT:]role or [EFFORT:]provider/model entries."
+    " Repeat /parallel for another task."
 )
 _WORKTREE = "worktree"
 

@@ -526,7 +526,7 @@ def test_two_tasks_merge_in_the_order_written_and_record_their_commits(
 def test_a_model_list_starts_one_attempt_per_model_and_merges_the_first_ranked(
     tmp_path: pathlib.Path,
 ) -> None:
-    """`/parallel a/b,c -- task` is two attempts at one task under a single node."""
+    """Mixed efforts in a steer reach two attempts under a single node."""
     repo = tmp_path / "repo"
     _init_repo(repo)
     parent_id = "run-mdl"
@@ -538,7 +538,7 @@ def test_a_model_list_starts_one_attempt_per_model_and_merges_the_first_ranked(
     wf = _build_wf(
         repo,
         provider,
-        steer_text="/parallel a/b,c -- refactor the parser",
+        steer_text="/parallel low:a/b,max:worker -- refactor the parser",
         child_spawner=spawner,
         graph=graph,
         events=events,
@@ -548,8 +548,18 @@ def test_a_model_list_starts_one_attempt_per_model_and_merges_the_first_ranked(
     # Two children, same task, one per model, in list order.
     children = spawner.calls[0][0]
     assert [(ln.task, ln.model) for ln in children] == [
-        ("refactor the parser", "a/b"),
-        ("refactor the parser", "c"),
+        ("refactor the parser", "low:a/b"),
+        ("refactor the parser", "max:worker"),
+    ]
+    cfg = config_model.Config.model_validate(
+        {
+            "providers": {"a": {"backend": "openai", "base_url": "https://a.example/v1"}},
+            "models": {"default": {"model": "a/base"}},
+        }
+    )
+    assert [cfg.child_settings(child.model) for child in children] == [
+        kinds.ModelSettings(kinds.ModelRoute("a", "b"), "low", 0.0),
+        kinds.ModelSettings(kinds.ModelRoute("a", "base"), "max", 0.0),
     ]
     # One DAG node for the task, open with a merge sha, its note naming both children.
     steering = [n for n in graph.entries.values() if n.created_by == "steering"]

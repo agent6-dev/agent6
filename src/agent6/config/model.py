@@ -9,14 +9,15 @@ are checked by `Config.require_runnable` rather than at load, so `config show` a
 
 from __future__ import annotations
 
+import dataclasses
 import pathlib
 import tomllib
 from collections.abc import Callable
-from typing import Annotated, Any, Literal, override
+from typing import Annotated, Any, Literal, get_args, override
 
 import pydantic
 
-from agent6 import child_env, kinds
+from agent6 import child_env, directive, kinds
 from agent6.config import (
     container_config,
     git_config,
@@ -28,6 +29,8 @@ from agent6.config import (
     surface_config,
     validation,
 )
+
+_EFFORTS: tuple[kinds.EffortSetting, ...] = get_args(kinds.EffortSetting)
 
 
 def preset_name(name: str) -> str:
@@ -529,31 +532,47 @@ class Config(pydantic.BaseModel):
                 (`default`, `worker`, `planner`, `reviewer`, `helper`) for that role's route,
                 effort and temperature together; any other text for a `provider/model`
                 route run with the worker's effort and temperature. A model named like a
-                role is written `provider/reviewer`.
+                role is written `provider/reviewer`. Prefix either selector with `EFFORT:`
+                to replace just the effort, `auto:` for the backend's choice.
 
         Returns:
             The child's complete settings, or None for the worker's own.
 
         Raises:
-            ConfigError: No route resolves, or the route cannot take the worker's temperature.
+            ConfigError: The prefix is invalid, no route resolves, or the route cannot take
+                the worker's temperature.
         """
         text = (selector or "").strip()
         if not text:
             return None
-        if text in kinds.MODEL_ROLES:
-            return self.role_settings(text)
-        worker = self.models.resolve("worker")
-        route = self.model_route(text)
-        temperature = worker.temperature if worker is not None else None
-        if refusal := self._temperature_refusal(
-            route.provider, temperature, ("models", "worker"), text
+        prefix, name = directive.split_selector(text)
+        # Select a fixed literal: the Claude Code backend uses it as an argv element.
+        effort = next((word for word in _EFFORTS if word == prefix), None)
+        if prefix is not None and (
+            effort is None or not name or name.isdecimal() or ":" in name.partition("/")[0]
         ):
-            raise validation.ConfigError(refusal[2])
-        return kinds.ModelSettings(
-            route,
-            effort=worker.level if worker is not None else None,
-            temperature=temperature,
-        )
+            raise validation.ConfigError(
+                f"{text!r}: use EFFORT:role or EFFORT:provider/model, not a prefixed count."
+                f" EFFORT: {', '.join(_EFFORTS)}"
+            )
+        if name in kinds.MODEL_ROLES:
+            settings = self.role_settings(name)
+        else:
+            worker = self.models.resolve("worker")
+            route = self.model_route(name)
+            temperature = worker.temperature if worker is not None else None
+            if refusal := self._temperature_refusal(
+                route.provider, temperature, ("models", "worker"), text
+            ):
+                raise validation.ConfigError(refusal[2])
+            settings = kinds.ModelSettings(
+                route,
+                effort=worker.level if worker is not None else None,
+                temperature=temperature,
+            )
+        if effort is None:
+            return settings
+        return dataclasses.replace(settings, effort=None if effort == "auto" else effort)
 
     def with_model_settings(
         self, role: kinds.RoleName, settings: kinds.ModelSettings | None

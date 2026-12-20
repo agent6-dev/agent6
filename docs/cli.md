@@ -21,9 +21,10 @@ This page is the reference for the command-line surface; the patterns behind the
   The web and TUI resume composers default to that route and offer the config's routes as choices.
   A resume that changes the route prints both the chosen and recorded routes.
 - `--parallel 3` starts a parent run with three isolated attempts at the task ([parallel](config.md#harnessparallel)).
-  A list such as `reviewer,provider/model-a` selects a role or model per attempt.
+  A list such as `low:reviewer,max:provider/model-a` selects a role or model per attempt.
   A role supplies its own effort and temperature.
-  A model uses the worker's settings.
+  A `provider/model` route uses the worker's effort and temperature.
+  Prefix either with `EFFORT:` to replace only that attempt's effort: `auto` (backend choice), `off`, `low`, `medium`, `high`, `xhigh` or `max`.
   `harness.parallel.judges` ranks the attempts.
   Under agent6-owned git the table shows which attempt, if any, the parent will try to merge into its chain.
   A conflict leaves the parent chain unchanged.

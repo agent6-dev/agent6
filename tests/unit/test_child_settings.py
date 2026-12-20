@@ -8,9 +8,9 @@ import pathlib
 
 import pytest
 
-from agent6 import child_records, kinds
+from agent6 import child_records, directive, kinds
 from agent6.app import worktrees
-from agent6.config import layer, validation
+from agent6.config import child_snapshot, layer, validation
 from agent6.config import model as config_model
 from agent6.ui.cli import completers
 
@@ -56,6 +56,31 @@ def test_a_selector_resolves_to_complete_settings() -> None:
     assert literal is not None and literal.route == kinds.ModelRoute("p", "reviewer")
 
 
+def test_each_prefix_changes_only_its_attempts_effort() -> None:
+    cfg = _cfg()
+    spec = directive.parse_spec("low:worker,max:p/org/m:free@high", limit=2)
+    assert [cfg.child_settings(selector) for selector in spec] == [
+        kinds.ModelSettings(kinds.ModelRoute("o", "worker-model"), "low", 0.3),
+        kinds.ModelSettings(kinds.ModelRoute("p", "org/m:free@high"), "max", 0.3),
+    ]
+    assert cfg.child_settings("p/org/m:free@high") == kinds.ModelSettings(
+        kinds.ModelRoute("p", "org/m:free@high"), "medium", 0.3
+    )
+    assert cfg.child_settings("off:reviewer") == kinds.ModelSettings(
+        kinds.ModelRoute("p", "review-model"), "off", 0.0
+    )
+    assert directive.parse_spec("", limit=1) == [None]
+    assert directive.parse_spec("2,high:worker", limit=3) == [None, None, "high:worker"]
+
+
+@pytest.mark.parametrize(
+    "selector", ["low:2", "auto:", ":worker", "high:low:worker", "deep:p/m", "--help:worker"]
+)
+def test_a_bad_effort_selector_names_the_accepted_words(selector: str) -> None:
+    with pytest.raises(validation.ConfigError, match="auto, off, low, medium, high, xhigh, max"):
+        _cfg().child_settings(selector)
+
+
 def test_a_role_without_a_route_refuses() -> None:
     assert config_model.Config().child_settings("") is None  # the worker's own, whatever it is
     with pytest.raises(validation.ConfigError, match=r"models\.worker: no model route"):
@@ -83,7 +108,25 @@ def test_the_child_config_reads_back_the_selected_settings(tmp_path: pathlib.Pat
     )
 
 
+@pytest.mark.parametrize(("prefix", "level"), [("auto", None), ("high", "high")])
+def test_a_saved_child_does_not_reinherit_effort(
+    tmp_path: pathlib.Path, prefix: str, level: kinds.EffortLevel | None
+) -> None:
+    cfg = _cfg()
+    spec = child_records.ChildSpec(
+        1, "fan-l1", tmp_path / "child-1", settings=cfg.child_settings(f"{prefix}:reviewer")
+    )
+    written = worktrees.write_child_config(
+        cfg, spec, explicit_leaves=frozenset(), into=tmp_path / "launch"
+    ).path
+    saved = child_snapshot.load(spec.worktree, written).config
+    assert saved.role_settings("worker") == kinds.ModelSettings(
+        kinds.ModelRoute("p", "review-model"), level, 0.0
+    )
+
+
 def test_the_parallel_completer_offers_role_names_before_routes() -> None:
     offered = completers._complete_parallel_models("rev")
     assert offered[:1] == ["reviewer"]
     assert completers._complete_parallel_models("o/x,wor")[:1] == ["o/x,worker"]
+    assert completers._complete_parallel_models("low:o/x,auto:rev")[:1] == ["low:o/x,auto:reviewer"]

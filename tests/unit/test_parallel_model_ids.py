@@ -164,9 +164,18 @@ def test_a_model_named_claude_code_id_inside_the_rule_starts(
     assert answer["dispatched"] and started == [f"cc/{model}"]
 
 
-def test_a_role_set_to_an_id_of_another_form_starts_by_the_roles_name(
+def test_an_effort_on_a_route_does_not_bypass_the_id_check(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    answer, started = _answer(tmp_path, monkeypatch, "low:cc/sonnet[1m]")
+    assert not answer["dispatched"] and started == []
+    assert "starts with a letter" in answer["message"]
+
+
+@pytest.mark.parametrize("selector", ["reviewer", "low:reviewer"])
+def test_a_role_set_to_an_id_of_another_form_starts_by_the_roles_name(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, selector: str
+) -> None:
     """The operator's role id is outside the rule, and the run's model reaches it by name."""
-    answer, started = _answer(tmp_path, monkeypatch, "reviewer")
+    answer, started = _answer(tmp_path, monkeypatch, selector)
     assert answer["dispatched"] and started == ["cc/sonnet[1m]"]

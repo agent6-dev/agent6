@@ -16,7 +16,7 @@ from collections.abc import Callable, Generator, Sequence
 from typing import Any, Protocol
 
 from agent6 import budget as agent6_budget
-from agent6 import child_records, errors, kinds, paths, task_text
+from agent6 import child_records, directive, errors, kinds, paths, task_text
 from agent6.app import compare as app_compare
 from agent6.app import reporter as app_reporter
 from agent6.app import role_providers, stop, worktrees
@@ -1242,10 +1242,11 @@ def build_child_spawner(
             raise ParallelError(str(exc)) from exc
         # An id the run's model names, not a role's, passes its provider's own check.
         for child, chosen in zip(children, settings, strict=True):
+            _, selector = directive.split_selector((child.model or "").strip())
             if (
                 child.task_source == "model"
                 and chosen is not None
-                and (child.model or "").strip() not in kinds.MODEL_ROLES
+                and selector not in kinds.MODEL_ROLES
                 and (refusal := role_providers.model_id_refusal(cfg, chosen.route))
             ):
                 raise ParallelError(refusal)

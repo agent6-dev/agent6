@@ -78,6 +78,11 @@ function attachParallelSuggest(task, root) {
     while (fragEnd < end && v[fragEnd] !== ',') fragEnd++;
     while (fragStart < fragEnd && /\s/.test(v[fragStart])) fragStart++;
     while (fragEnd > fragStart && /\s/.test(v[fragEnd - 1])) fragEnd--;
+    const effort = /^[^/:]*:/.exec(v.slice(fragStart, fragEnd));
+    if (effort) {
+      fragStart += effort[0].length;
+      if (caret < fragStart) return null;
+    }
     return { fragStart, fragEnd, text: v.slice(fragStart, Math.min(caret, fragEnd)) };
   };
   const close = () => {
