@@ -166,9 +166,11 @@ class SessionInfoUpdate:
 
     Attributes:
         title: The task's headline.
+        updated_at: The listing's last activity when reopening a run.
     """
 
     title: str
+    updated_at: str | None = None
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

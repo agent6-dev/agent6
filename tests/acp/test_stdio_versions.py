@@ -532,7 +532,7 @@ def test_a_v2_editor_drives_a_run_to_each_of_its_ends(
     replayed = again.until(lambda f: f.get("id") == resume)
     assert not schema_check.v2_errors("ResumeSessionResponse", replayed[-1]["result"])
     kinds = [f["params"]["update"]["sessionUpdate"] for f in replayed[:-1]]
-    assert kinds[-2:] == ["replay_complete", "state_update"]
+    assert kinds[-3:] == ["replay_complete", "session_info_update", "state_update"]
     said = [(u["content"][0]["text"], u["messageId"]) for u in _updates(replayed, "user_message")]
     assert [text for text, _id in said[:4]] == [
         "Finish.",

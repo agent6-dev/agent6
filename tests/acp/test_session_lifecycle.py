@@ -131,7 +131,7 @@ def test_list_names_the_repositorys_resumable_runs_newest_first(tmp_path: pathli
 def test_resume_opens_a_recorded_run_under_its_own_id(tmp_path: pathlib.Path) -> None:
     """A resumed thread's next prompt reaches the runner with the run id set, nothing new minted."""
     cwd = _repo(tmp_path)
-    _record(cwd, "quiet-run-AAAAAA", "the task", mtime=time.time())
+    _record(cwd, "quiet-run-AAAAAA", "the task", mtime=1_700_000_000)
     _record(cwd, "quiet-run-BBBBBB", "another", mtime=time.time())
     _record(cwd, "a-plan-CCCCCC", "a plan", bucket="plans", mtime=time.time())
     seen: list[tuple[str, str, str]] = []
@@ -145,7 +145,7 @@ def test_resume_opens_a_recorded_run_under_its_own_id(tmp_path: pathlib.Path) ->
     def resume(req_id: int, session_id: str) -> bytes:
         return _msg(req_id, "session/resume", cwd=str(cwd), sessionId=session_id, mcpServers=[])
 
-    unknown, prefix, plan, resumed, again, prompted = _drive(
+    unknown, prefix, plan, info, resumed, repeated, again, prompted = _drive(
         resume(1, "gone-run-ZZZZZZ")
         + b"\n"
         + resume(2, "quiet-run")
@@ -168,6 +168,12 @@ def test_resume_opens_a_recorded_run_under_its_own_id(tmp_path: pathlib.Path) ->
     assert "no recorded run 'gone-run-ZZZZZZ'" in unknown["error"]["message"]
     assert "no recorded run 'quiet-run'" in prefix["error"]["message"]
     assert "is a plan; an editor resumes runs" in plan["error"]["message"]
+    assert info == repeated
+    assert info["params"]["update"] == {
+        "sessionUpdate": "session_info_update",
+        "title": "the task",
+        "updatedAt": "2023-11-14T22:13:20+00:00",
+    }
     # A session table with no option builder offers none.
     assert resumed["result"] == {"configOptions": []} == again["result"]
     assert prompted["result"] == {"stopReason": "end_turn"}
@@ -181,11 +187,12 @@ def test_resume_opens_a_recorded_run_under_its_own_id(tmp_path: pathlib.Path) ->
     assert f"quiet-run-AAAAAA is open for {cwd}; close it" in elsewhere["error"]["message"]
     alias = tmp_path / "alias"
     alias.symlink_to(cwd)
-    (same,) = _drive(
+    alias_info, same = _drive(
         _msg(10, "session/resume", cwd=str(alias), sessionId="quiet-run-AAAAAA", mcpServers=[])
         + b"\n",
         sessions,
     )
+    assert alias_info == info
     assert same["result"] == {"configOptions": []}
     (editor_servers,) = _drive(
         _msg(
@@ -270,6 +277,13 @@ def test_load_replays_the_recorded_conversation_before_answering(
     assert all(frame["method"] == "session/update" for frame in frames[:-1])
     assert all(frame["params"]["sessionId"] == d.name for frame in frames[:-1])
     updates = [frame["params"]["update"] for frame in frames[:-1]]
+    listed = sessions.list({})["sessions"]
+    row = next(r for r in listed if r["sessionId"] == d.name)
+    assert updates.pop() == {
+        "sessionUpdate": "session_info_update",
+        "title": row["title"],
+        "updatedAt": row["updatedAt"],
+    }
     assert [update["sessionUpdate"] for update in updates] == [
         "user_message_chunk",
         "agent_thought_chunk",
@@ -443,7 +457,8 @@ def test_reopened_thread_seeds_execution_without_replaying_on_resume(
     frames = _drive(_msg(1, method, cwd=str(cwd), sessionId=saved.name) + b"\n", sessions)
     assert frames[-1]["result"] == {"configOptions": []}
     if method == "session/resume":
-        assert len(frames) == 1
+        assert len(frames) == 2
+        assert frames[0]["params"]["update"]["sessionUpdate"] == "session_info_update"
 
 
 @pytest.mark.parametrize(

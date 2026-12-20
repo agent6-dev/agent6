@@ -345,6 +345,18 @@
  },
  {
   "jsonrpc": "2.0",
+  "method": "session/update",
+  "params": {
+   "sessionId": "pinned-run-AAAAAA",
+   "update": {
+    "sessionUpdate": "session_info_update",
+    "title": "Fix the bug",
+    "updatedAt": "2026-07-14T10:00:18+00:00"
+   }
+  }
+ },
+ {
+  "jsonrpc": "2.0",
   "id": 2,
   "result": {
    "configOptions": []

@@ -375,7 +375,8 @@ def test_a_v2_resume_replays_then_marks_the_end_then_reports_idle(tmp_path: path
     bodies = [frame["params"]["update"] for frame in frames[1:-1]]
     for frame in frames[1:-1]:
         assert not schema_check.v2_errors("UpdateSessionNotification", frame["params"]), frame
-    assert [body["sessionUpdate"] for body in bodies[-2:]] == ["replay_complete", "state_update"]
+    assert bodies[-3] == {"sessionUpdate": "replay_complete"}
+    assert bodies[-2] == _listed_info(cwd)
     assert bodies[-1] == {"sessionUpdate": "state_update", "state": "idle"}
     assert bodies[0]["sessionUpdate"] == "user_message"
     assert bodies[0]["content"] == [{"type": "text", "text": "# Fix the bug\n\nRestore the thing."}]
@@ -383,12 +384,22 @@ def test_a_v2_resume_replays_then_marks_the_end_then_reports_idle(tmp_path: path
     assert frames[-1]["result"]["availableCommands"]
 
 
-def test_a_v2_resume_without_a_cursor_reports_its_state_alone(tmp_path: pathlib.Path) -> None:
+def _listed_info(cwd: pathlib.Path) -> dict[str, Any]:
+    (row,) = _sessions().list({"cwd": str(cwd)})["sessions"]
+    return {
+        "sessionUpdate": "session_info_update",
+        "title": row["title"],
+        "updatedAt": row["updatedAt"],
+    }
+
+
+def test_a_v2_resume_without_a_cursor_reports_info_then_idle(tmp_path: pathlib.Path) -> None:
     cwd, run = _recorded(tmp_path)
     resume = {"id": 2, "method": "session/resume", "params": {"sessionId": run, "cwd": str(cwd)}}
     frames = _exchange(_initialize(), resume, sessions=_sessions())
     assert [frame["params"]["update"] for frame in frames[1:-1]] == [
-        {"sessionUpdate": "state_update", "state": "idle"}
+        _listed_info(cwd),
+        {"sessionUpdate": "state_update", "state": "idle"},
     ]
     cursor = resume["params"] | {"replayFrom": {"type": "message", "messageId": "m"}}
     refused = _exchange(

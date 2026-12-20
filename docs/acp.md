@@ -164,6 +164,7 @@ A session is one conversation in one directory.
   A run with a live worker can be listed, but `session/resume` cannot open it yet.
   Without `cwd` it covers every repository the connection has a session open in.
 - `session/resume` opens a conversation on a recorded run by that id, so an editor reopens its thread after a restart.
+  Both `session/resume` and `session/load` send the listing's `title` and `updatedAt` in `session_info_update` after any replay.
   `session/resume` refuses a plan, an ask, a run whose worker is alive, or a run `agent6 resume` would refuse.
   It also refuses a run this connection has open for another directory or with a prompt in flight.
 - `session/load` opens the recorded run like `session/resume`, replays its journal as ordered `session/update` notifications, then returns.
@@ -246,7 +247,7 @@ An editor that requests `protocolVersion: 2` gets the same runs through v2's mes
 
 - `session/new` and `session/resume` answer with `availableCommands` beside `configOptions`; an option's key is `configId`
 - `session/resume` takes `replayFrom: {"type": "start"}` to replay the conversation, then sends `replay_complete`.
-  Every resume sends the session's `state_update` before its reply.
+  Every resume sends `session_info_update` then an idle `state_update` before its reply.
   There is no `session/load`.
 - `session/set_config_option` needs `type: "id"`
 - `session/request_permission` carries the prompt as `title` and names the gated call as its `subject`; a prompt that gates no call has no subject.
@@ -282,7 +283,6 @@ v2 rules agent6 does not meet:
 
 - a request before `initialize` is served as v1 instead of answering `-32600`
 - `session/resume` of a session with a prompt in flight on the same connection is refused instead of synchronized
-- a resume sends no `session_info_update`
 
 ## Troubleshooting
 

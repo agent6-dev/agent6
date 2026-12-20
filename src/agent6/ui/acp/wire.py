@@ -81,7 +81,7 @@ def v2(update: model.Update) -> dict[str, Any]:
             options = update.config_options
             body = {"sessionUpdate": "config_option_update", "configOptions": options}
         case model.SessionInfoUpdate():
-            body = {"sessionUpdate": "session_info_update", "title": update.title}
+            body = _info(update)
         case model.UsageUpdate():
             # `cost` is a patch: null clears a total an earlier update set.
             cost = None if update.cost_usd is None else _cost(update.cost_usd)
@@ -95,6 +95,14 @@ def v2(update: model.Update) -> dict[str, Any]:
                 body["error"] = error(2, update.error)
         case model.ReplayComplete():
             body = {"sessionUpdate": "replay_complete"}
+    return body
+
+
+def _info(update: model.SessionInfoUpdate) -> dict[str, Any]:
+    """Return a title patch with the activity only when known."""
+    body = {"sessionUpdate": "session_info_update", "title": update.title}
+    if update.updated_at is not None:
+        body["updatedAt"] = update.updated_at
     return body
 
 
@@ -234,7 +242,7 @@ def v1(update: model.Update) -> dict[str, Any] | None:
             options = v1_config_options(update.config_options)
             body = {"sessionUpdate": "config_option_update", "configOptions": options}
         case model.SessionInfoUpdate():
-            body = {"sessionUpdate": "session_info_update", "title": update.title}
+            body = _info(update)
         case model.UsageUpdate():
             body = {"sessionUpdate": "usage_update", "used": update.used, "size": update.size}
             if update.cost_usd is not None:

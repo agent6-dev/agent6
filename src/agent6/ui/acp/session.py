@@ -289,18 +289,12 @@ class Sessions:
                 if listing.resume_blocker(saved.session_dir):
                     continue  # a parent, a child, a run without a checkpoint: not reopened
                 activity = row.group_last_activity
-                when = (
-                    datetime.datetime.fromtimestamp(activity, tz=datetime.UTC).isoformat(
-                        timespec="seconds"
-                    )
-                    if activity
-                    else None
-                )
+                info = _info(row)
                 entry = {
                     "sessionId": row.summary.session_id,
                     "cwd": str(cwd),
-                    "title": row.summary.task_label.line(),
-                    "updatedAt": when,
+                    "title": info.title,
+                    "updatedAt": info.updated_at,
                 }
                 ranked.append((activity, entry))
         ranked.sort(key=lambda pair: pair[0], reverse=True)
@@ -333,8 +327,8 @@ class Sessions:
         """
         replay = _replays(params)
         session = self._open(params)
+        saved = session.layout(self.state_dir_for(session.cwd))
         if replay:
-            saved = session.layout(self.state_dir_for(session.cwd))
             updates.replay(
                 tail.tail_events(saved.logs_path, follow=False),
                 session_id=session.session_id,
@@ -343,6 +337,14 @@ class Sessions:
                 notify=lambda update: notify(session.acp_id, update),
             )
             notify(session.acp_id, model.ReplayComplete())
+        with self.git_under_config(session.cwd):
+            rows, _winners = listing.rows_for(
+                session.cwd, buckets=(kinds.session_bucket(ACP_MODE),)
+            )
+        row = next((r for r in _flat(rows) if r.summary.session_id == session.session_id), None)
+        if row is None:
+            row = listing.ListingRow(listing.summarize_session_dir(saved.session_dir))
+        notify(session.acp_id, _info(row))
         notify(session.acp_id, model.StateUpdate("idle"))
         return self._setup(session)
 
@@ -609,3 +611,14 @@ def _flat(rows: list[listing.ListingRow]) -> list[listing.ListingRow]:
         out.append(row)
         out.extend(_flat(list(row.children)))
     return out
+
+
+def _info(row: listing.ListingRow) -> model.SessionInfoUpdate:
+    """Return the same headline and group activity for listing and reopening."""
+    activity = row.group_last_activity
+    when = (
+        datetime.datetime.fromtimestamp(activity, tz=datetime.UTC).isoformat(timespec="seconds")
+        if activity
+        else None
+    )
+    return model.SessionInfoUpdate(row.summary.task_label.line(), when)
