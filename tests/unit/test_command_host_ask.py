@@ -410,7 +410,8 @@ def test_y_on_the_ask_is_a_deny_at_the_terminal_and_the_bridge() -> None:
     choices = keymap.offered(host_gate.COMMAND_ANSWERS, host=True)
     assert [c.label for c in choices] == ["allow host", "deny", "deny host", "deny unlisted"]
     assert keymap.approval_prompt_suffix(choices) == (
-        "[N/a/d]  (a = allow host, d = deny host, unlisted = deny unlisted, this session): "
+        "[N/a/d]  (a = allow host for this session, d = deny host for this session, "
+        "unlisted = deny unlisted for this session): "
     )
     assert keymap.answer_for("y", choices) == "no"
     assert ipc.record_answer(None, "yes", "host.pypi.org", host_gate.COMMAND_ANSWERS) == (

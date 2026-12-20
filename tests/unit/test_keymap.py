@@ -28,19 +28,30 @@ def test_the_answers_and_their_order() -> None:
     ]
 
 
-def test_the_cli_prompt_line_is_unchanged() -> None:
-    """The line an operator has learned: the plain answers, then the scoped pair explained."""
+def test_the_cli_names_the_duration_of_each_standing_answer() -> None:
     assert keymap.approval_prompt_suffix(_SCOPED) == (
-        "[y/N/a/d]  (a = allow all, d = deny all, this session): "
+        "[y/N/a/d]  (a = allow all for this session, d = deny all for this session): "
     )
     assert keymap.approval_prompt_suffix(keymap.YES_NO) == "[y/N]: "
+
+
+def test_stdin_accepts_the_displayed_label_only_where_offered() -> None:
+    assert [e.display_label for e in keymap.YES_NO] == ["allow", "deny"]
+    host = keymap.offered(fetch.ANSWERS, host=True)
+    for choices in (_SCOPED, host):
+        for entry in choices:
+            assert keymap.answer_for(f" {entry.display_label.upper()} ", choices) == entry.answer
+    assert keymap.answer_for("allow all for this session", host) == "no"
+    assert keymap.answer_for("deny host for this session", _SCOPED) == "no"
+    assert keymap.answer_for("allow all for this session", keymap.YES_NO) == "no"
 
 
 def test_a_hosts_ask_names_the_host_on_its_standing_answers() -> None:
     """A host's standing answers say "host": "allow all" beside a host reads as every host."""
     host = keymap.offered(fetch.ANSWERS, host=True)
     assert keymap.approval_prompt_suffix(host) == (
-        "[y/N/a/d]  (a = allow host, d = deny host, unlisted = deny unlisted, this session): "
+        "[y/N/a/d]  (a = allow host for this session, d = deny host for this session, "
+        "unlisted = deny unlisted for this session): "
     )
     assert [e.answer for e in host] == [*ipc.SCOPE_ANSWERS, "deny-unlisted"]
     assert keymap.answer_for("allow host", host) == "session"
@@ -63,7 +74,7 @@ def test_a_prompt_offers_only_the_answers_it_lists() -> None:
     """A prompt with no "allow once" shows no `y`, and its letter denies."""
     choices = keymap.offered(("session", "no", "session-deny"), host=True)
     assert keymap.approval_prompt_suffix(choices) == (
-        "[N/a/d]  (a = allow host, d = deny host, this session): "
+        "[N/a/d]  (a = allow host for this session, d = deny host for this session): "
     )
     assert keymap.answer_for("y", choices) == "no"
     assert keymap.answer_for("allow", choices) == "no"

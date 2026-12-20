@@ -20,7 +20,7 @@ class Answer:
     Attributes:
         key: The letter; None for an answer typed as its word, clicked, or chosen as a tab stop.
         answer: The value written to the answer bridge.
-        label: The word every surface shows for it.
+        label: The short label without the duration.
         aliases: The words the CLI prompt also takes.
         standing: The answer stands for the rest of the session.
         grants: Allows the call; the bridge's rule, pinned to this table.
@@ -34,6 +34,11 @@ class Answer:
     standing: bool = False
     grants: bool = False
     host_label: str = ""
+
+    @property
+    def display_label(self) -> str:
+        """Name the duration of a standing answer."""
+        return f"{self.label} for this session" if self.standing else self.label
 
 
 # The order they are offered in, everywhere.
@@ -92,7 +97,7 @@ def answer_for(typed: str, choices: tuple[Answer, ...]) -> str:
     """
     word = typed.strip().lower()
     for entry in choices:
-        if word in (entry.key, entry.label, *entry.aliases):
+        if word in (entry.key, entry.label, entry.display_label, *entry.aliases):
             return entry.answer
     return "no"
 
@@ -103,8 +108,10 @@ def approval_prompt_suffix(choices: tuple[Answer, ...]) -> str:
     ordered = [e for e in choices if not e.standing] + [e for e in choices if e.standing]
     letters = "/".join(k.upper() if e.answer == "no" else k for e in ordered if (k := e.key))
     # An answer with no letter is explained by the word that answers it.
-    scoped = ", ".join(f"{e.key or e.aliases[0]} = {e.label}" for e in choices if e.standing)
-    return f"[{letters}]  ({scoped}, this session): " if scoped else f"[{letters}]: "
+    scoped = ", ".join(
+        f"{e.key or e.aliases[0]} = {e.display_label}" for e in choices if e.standing
+    )
+    return f"[{letters}]  ({scoped}): " if scoped else f"[{letters}]: "
 
 
 TUI_SEND_KEY = "Enter"
