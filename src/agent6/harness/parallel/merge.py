@@ -207,6 +207,8 @@ def end_notice(res: child_records.ChildResult) -> str:
         its work.
     """
     sid, end = res.spec.session_id, res.end
+    if res.import_error:
+        return f"[parallel] child {sid} {end.words}; {res.import_error}"
     if end.status == "never_started":
         return f"[parallel] child {sid} ended without a result: {end.words}"
     if end.status == "failed":

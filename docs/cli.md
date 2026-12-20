@@ -429,7 +429,8 @@ Every end has one reason (`stop_reason` in `agent6 sessions show --json` and `se
 | `no_child_result` | `failed · no child result` | `1` |
 | `no_child_passed` | `failed · no child passed` | `4` |
 
-When a parent stops a child, the child's `session.stop` records `stopped_by` (`parent`, `deadline` or `budget`) alongside the end reason.
+When a child handles a stop that names its cause, its `session.stop` records `stopped_by` (`parent`, `deadline` or `budget`).
+An import error does not change that end.
 `sessions list --children` shows the child's own headline and [what the parent did with its work](usage.md#the-parallel-tool).
 The parent's `live at stop:` list names the children counted by `agent6 stop`.
 

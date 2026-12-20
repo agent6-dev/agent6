@@ -61,20 +61,22 @@ def segment_children(
 def ended(
     record: child_dispatch.DispatchRecord, by_id: dict[str, child_records.ChildResult]
 ) -> child_dispatch.DispatchRecord:
-    """Return the record with each returned child's end and report, recorded once per execution.
+    """Return the record with each returned child's end, report and import outcome.
 
     Args:
         record: The dispatch's record.
         by_id: The results that came back, by session id.
 
     Returns:
-        The record; a child whose end is recorded keeps it.
+        The record, including the results recovered on resume.
     """
     for child in record.children:
         res = by_id.get(child.session_id)
-        if child.end is None and res is not None:
+        if res is not None:
             record = record.with_child(
-                child.model_copy(update={"end": res.end, "report": res.report})
+                child.model_copy(
+                    update={"end": res.end, "report": res.report, "import_error": res.import_error}
+                )
             )
     return record
 
@@ -638,7 +640,9 @@ class ParallelDispatcher:
             stopped.extend(
                 res.spec.session_id
                 for res in results
-                if res.spec.session_id in asked and res.end.stopped_by == "parent"
+                if res.spec.session_id in asked
+                and res.end.status == "stopped"
+                and res.end.stopped_by == "parent"
             )
             if task.record.node_id and all(res.end.status != "finished" for res in results):
                 # No work can merge. Release the listed task even if the parent never resumes.
@@ -852,7 +856,9 @@ class ParallelDispatcher:
             end = child.end
             # An uncounted tip is held: git decides at the merge.
             held = end.ref and (end.commits != 0 or not self.chain.ref)
-            if record.merge_policy == "record_only" or not held:
+            if child.import_error:
+                merge = child_records.ChildMerge("failed", error=child.import_error)
+            elif record.merge_policy == "record_only" or not held:
                 merge = child_records.ChildMerge("no_changes")
             elif (
                 end.status != "finished"

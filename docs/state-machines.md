@@ -673,7 +673,8 @@ Within a run, [a task dispatched to a child](usage.md#the-parallel-tool) stays o
 `agent6 stop` requests a stop for each live descendant before waiting for any of them.
 With `--after-turn`, the parent waits for each child's turn even if its own turn ends first.
 The stop request carries the live child ids so the parent reports the same list even if a child ends while the request travels.
-The child's `session.stop` determines its result.
+The child's `session.stop` determines its result, even if the parent had to signal it.
+The dispatch records an import failure separately in `import_error`.
 If the parent stops before merging finished work, the dispatch stays in `settling` until resume.
 
 ### The engine as a pure reducer

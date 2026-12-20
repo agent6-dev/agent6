@@ -143,6 +143,7 @@ class ChildRecord(pydantic.BaseModel, frozen=True, extra="forbid"):
         continuation: The latest continuation, or None for the initial execution.
         detached: Whether this child's follow-up leaves the dispatch's final task alone.
         end: How its latest execution ended, as the parent recorded it; None until it ended.
+        import_error: Why its work did not import, independent of how it ended.
         report: What it said at its end, its finish summary; "" until its end was recorded
             or when it gave none.
         reported: Whether its parent's conversation holds the notice of its end.
@@ -160,6 +161,7 @@ class ChildRecord(pydantic.BaseModel, frozen=True, extra="forbid"):
     continuation: ContinuationRecord | None = None
     detached: bool = False
     end: child_records.ChildEnd | None = None
+    import_error: str = ""
     report: str = ""
     reported: bool = False
     usage: UsageRecord | None = None

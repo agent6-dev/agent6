@@ -295,6 +295,7 @@ class ChildResult:
             way.
         pid: The child process when the parent ended it without an import, or the spawn
             started one that never reported; 0 otherwise.
+        import_error: Why the parent did not import the child's work.
     """
 
     spec: ChildSpec
@@ -306,6 +307,7 @@ class ChildResult:
     usage: budget.UsageSettlement | None = None
     report: str = ""
     pid: int = 0
+    import_error: str = ""
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

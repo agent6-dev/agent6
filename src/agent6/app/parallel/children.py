@@ -539,8 +539,7 @@ def run_child_to_completion(
                 + f" did not end within the grace; its process {how}; not imported"
                 " (its clone keeps its work)"
             )
-            end = child_records.ChildEnd("failed", stopped_by=by, error=error)
-            return child_records.ChildResult(spec, res.session_dir, res.branch, end, pid=res.pid)
+            return _unimported(res, origin, error)
     try:
         imported = parallel_results.import_child(
             res, origin, import_lock, cfg, continuing=bool(continuation)
@@ -548,9 +547,7 @@ def run_child_to_completion(
     except child_repo.ChildRepoError as exc:
         # The clone holds the only copy of the child's work: say where it is.
         error = f"{exc}; its work is kept in {res.spec.worktree}"
-        return child_records.ChildResult(
-            res.spec, res.session_dir, res.branch, child_records.ChildEnd("failed", error=error)
-        )
+        return _unimported(res, origin, error)
     return finish_import(
         res,
         imported,
@@ -802,7 +799,9 @@ def recover_children(
             try:
                 imported = parallel_results.import_child(res, origin, None, cfg, continuing=True)
             except child_repo.ChildRepoError as exc:
-                results.append(_failed(spec, child_dir, branch, str(exc)))
+                results.append(
+                    _unimported(res, origin, f"{exc}; its work is kept in {spec.worktree}")
+                )
                 continue
             results.append(
                 finish_import(
@@ -818,7 +817,9 @@ def recover_children(
         try:
             manifest = sessions_manifest.read_manifest(child_dir)
         except sessions_manifest.ManifestError as exc:
-            results.append(_failed(spec, child_dir, branch, str(exc)))
+            results.append(
+                _unimported(child_records.Launched(spec, child_dir, branch), origin, str(exc))
+            )
             continue
         ref = git_read.chain_ref_for(session_id) if manifest.git_control == "model" else branch
         tip = git_read.chain_tip(origin, ref) or ""
@@ -828,13 +829,13 @@ def recover_children(
     return results
 
 
-def _failed(
-    spec: child_records.ChildSpec, session_dir: pathlib.Path, branch: str, error: str
+def _unimported(
+    res: child_records.Launched, origin: pathlib.Path, error: str
 ) -> child_records.ChildResult:
-    """Return the result of a child whose record could not be read back."""
-    return child_records.ChildResult(
-        spec, session_dir, branch, child_records.ChildEnd("failed", error=error)
-    )
+    """Return the journaled result even when the clone still holds the only copy of the work."""
+    imported = child_records.Imported(res.session_dir, "", "")
+    result = recorded_result(res.spec, res.branch, res.session_dir, imported, origin=origin)
+    return dataclasses.replace(result, pid=res.pid, import_error=error)
 
 
 def build_child_recoverer(

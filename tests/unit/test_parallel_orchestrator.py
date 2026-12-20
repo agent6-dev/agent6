@@ -1234,7 +1234,8 @@ def test_cleanup_preserves_unimported_child(
         "t", children, cfg=cfg, origin=origin, runtime=runtime, group="fan", spawner=spawner
     )
 
-    assert [res.end.has_result for res in results] == [False, True]  # child 2 still imported
+    assert [res.end.status for res in results] == ["finished", "finished"]
+    assert results[0].import_error and not results[1].import_error
     # Child 1 kept: its clone with its branch, and its record.
     assert children[0].worktree.is_dir()
     assert git_read.branch_exists(children[0].worktree, "agent6/fan-l1")
@@ -1245,7 +1246,7 @@ def test_cleanup_preserves_unimported_child(
     # A clone's jail home goes with the clone and stays with a kept one.
     assert homes[0].is_dir() and not homes[1].exists()
     # The refusal names the kept clone so the operator can act on it.
-    assert str(children[0].worktree) in results[0].end.error
+    assert str(children[0].worktree) in results[0].import_error
 
 
 # ---------------------------------------------------------------------------
@@ -1858,11 +1859,7 @@ def test_await_child_returns_when_should_stop_fires(
 def test_run_child_to_completion_interrupted_stops_child_and_skips_import(
     origin: pathlib.Path, tmp_path: pathlib.Path, runtime: app_children.ChildRuntime
 ) -> None:
-    """An interrupted await asks the child to stop and returns a failed end without importing.
-
-    The child keeps running detached; with hard_stop set the bounded grace is skipped: teardown is
-    prompt. The end keeps what stopped the child, which only its error text held.
-    """
+    """Skipping the grace records a missed import, not a confirmed stop by the parent."""
     import os
     import threading
 
@@ -1897,10 +1894,9 @@ def test_run_child_to_completion_interrupted_stops_child_and_skips_import(
         should_stop=hard_stop.is_set,
         hard_stop=hard_stop,
     )
-    assert (res.end.status, res.end.stopped_by) == ("failed", "parent")
-    assert res.end.words.startswith(
-        "stopped by its parent: no result (child was asked to stop and did not end within the"
-        " grace; its process "
+    assert (res.end.status, res.end.stopped_by) == ("failed", "")
+    assert res.import_error.startswith(
+        "child was asked to stop and did not end within the grace; its process "
     )
     assert ipc.stop_request_is_now(child_dir) is True  # the child was asked to stop at once
     assert child_dir.is_dir()  # nothing was moved/imported
@@ -2508,7 +2504,8 @@ def test_a_plain_stop_escalates_to_now_when_the_operator_stops_again(
     assert asked == [False, True]
     assert ipc.steer_answer_is_abort(child_dir)
     assert ipc.read_stop_request(child_dir).by == "parent"
-    assert (res.end.status, res.end.stopped_by) == ("failed", "parent")
+    assert (res.end.status, res.end.stopped_by) == ("failed", "")
+    assert "not imported" in res.import_error
     assert ipc.stop_request_is_now(child_dir)
 
 

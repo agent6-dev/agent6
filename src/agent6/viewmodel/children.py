@@ -340,7 +340,7 @@ def _recorded_child(
         end=end,
         merge=merge,
         merged_into_parent=parent if merge is not None and merge.status == "merged" else "",
-        error=error,
+        error=child.import_error or error,
         current_tool="",
     )
 
