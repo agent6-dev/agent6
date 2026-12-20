@@ -123,11 +123,11 @@ def main() -> None:
         if not p.exists():
             sys.exit(f"make_cover.py: missing input {p} (run the media pipeline first)")
 
-    cli = _cover_fit(_cli_frame(cli_webm), top_crop=48, x_shift=36)
-    # 422 puts the middle cut in the gap between the transcript's line-number
-    # gutter and its event column (measured: no x is clean for both that and
+    cli = _cover_fit(_cli_frame(cli_webm), top_crop=56, x_shift=20)
+    # 408 puts the middle cut in the gap between the log's timestamp column
+    # and its event column (measured: no x is clean for both that and
     # the menu bar's "View", and a ragged gutter is the worse clip).
-    tui = _cover_fit(Image.open(tui_png).convert("RGB"), top_crop=0, x_shift=422)
+    tui = _cover_fit(Image.open(tui_png).convert("RGB"), top_crop=0, x_shift=408)
     # x_shift lands the WEB slice on the run view's details drawer (task graph /
     # budget / tool calls, logical x ~216-513 of the 1280-wide shot): the
     # conversation-primary layout keeps the widgets there, and the slice right
