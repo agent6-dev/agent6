@@ -169,6 +169,10 @@ def collect(dispatcher: dispatch.ParallelDispatcher, group: OpenDispatch) -> int
 
     A completion after the poll retains its place until the next poll charges it.
 
+    Args:
+        dispatcher: The dispatcher that collects child results.
+        group: The open dispatch to update.
+
     Returns:
         The number of watches still holding places.
     """

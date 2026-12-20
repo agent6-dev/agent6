@@ -1125,6 +1125,15 @@ def _prepared_workspaces(
 ) -> Generator[list[child_resume.Workspace | None]]:
     """Own restored checkouts until each watch thread takes over.
 
+    Args:
+        specs: Launch specifications in dispatch order.
+        children: Tasks in the same order, including continuations.
+        cfg: The parent's configuration.
+        origin: The parent's repository.
+        group: The dispatch group id.
+        parent: The parent session id.
+        record_state: Where the parent and children keep their records.
+
     Yields:
         The pending workspace per child, cleared on handoff.
 
@@ -1184,6 +1193,14 @@ def resolve(
     children: list[child_records.ChildTask],
 ) -> list[child_records.ChildTask]:
     """Return the validated child settings before any part of a request launches.
+
+    Args:
+        cfg: The parent's model roles and providers.
+        reporter: Where to send model warnings.
+        children: The requested tasks in dispatch order.
+
+    Returns:
+        The tasks with their resolved settings, in request order.
 
     Raises:
         ParallelError: A selector or route is invalid.

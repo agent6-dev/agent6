@@ -651,6 +651,15 @@ def commit_diff(
 ) -> str:
     """Return the patch one commit introduced, without its message.
 
+    Args:
+        path: The repository.
+        sha: The commit.
+        max_chars: The maximum number of decoded characters to return.
+        check: Raise on failure so the checkpoint can record the reason.
+
+    Returns:
+        The patch text, or an empty string on an unchecked helper failure.
+
     Raises:
         GitError: The helper failed and `check` is set.
     """

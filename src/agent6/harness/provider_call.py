@@ -537,6 +537,12 @@ class ProviderCaller:
     ) -> bool:
         """Check a transient failure against earlier cuts of this call.
 
+        Args:
+            exc: The provider error for this attempt.
+            context: The attempt's request context.
+            elapsed: The attempt's duration in seconds.
+            cuts: Long cut durations in seconds, extended on a new duration.
+
         Returns:
             Whether the attempt exhausted retries or repeated a long cut.
         """

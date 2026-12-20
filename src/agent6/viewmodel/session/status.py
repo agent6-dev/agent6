@@ -166,6 +166,14 @@ def gate_word(verification: kinds.Verification | None, *, timed_out: bool) -> st
     """Return the gate's word for display.
 
     A timeout leaves the tree unverified. Older journals can pair it with `failed`.
+
+    Args:
+        verification: The recorded verdict, if any.
+        timed_out: Whether the gate hit its time limit.
+
+    Returns:
+        `timed_out` for a timeout recorded as `unverified` or `failed`, otherwise
+        the verdict or an empty string.
     """
     if timed_out and verification in ("unverified", "failed"):
         return "timed_out"

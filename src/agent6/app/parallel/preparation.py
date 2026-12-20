@@ -69,6 +69,10 @@ class Attempt:
     def clone(self, origin: pathlib.Path, *, copy_objects: bool) -> None:
         """Reserve the checkout before either backend can populate or clear it.
 
+        Args:
+            origin: The parent's repository.
+            copy_objects: Whether to copy the repository's object files.
+
         Raises:
             ChildRepoError: The clone failed.
         """
@@ -139,6 +143,10 @@ class Attempt:
     def write(self, path: pathlib.Path, text: str) -> None:
         """Record the private file before writing the first byte.
 
+        Args:
+            path: The file in the group's private launch directory.
+            text: The contents to write as UTF-8.
+
         Raises:
             LaunchError: The name is taken.
         """
@@ -155,6 +163,11 @@ class Attempt:
 
     def prepare_state(self, origin: pathlib.Path, state: pathlib.Path, *, seed: bool) -> None:
         """Seed only a new store and mark the execution's journal boundary.
+
+        Args:
+            origin: The repository supplying the parent's memory store.
+            state: The child's state directory.
+            seed: Whether to copy memory into a new store.
 
         Raises:
             LaunchError: A prior state path is not a plain directory.
@@ -208,6 +221,11 @@ class Attempt:
         self, directory: pathlib.Path | None, pid: int, error: str
     ) -> child_records.Launched | child_records.ChildResult:
         """Hand a started child to the watch, or undo this attempt after reap or spawn failure.
+
+        Args:
+            directory: The reported session directory, or None without a start report.
+            pid: The worker's process id, or zero if it never spawned.
+            error: The launch failure to report if the child did not start.
 
         Returns:
             The worker to follow or the failure with any paths kept.

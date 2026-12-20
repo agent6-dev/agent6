@@ -31,6 +31,15 @@ def location(
     A session in another checkout's worktrees anchors at that checkout: commands of the
     outer session can link any directory between the two.
 
+    Args:
+        cfg: The configuration that sets write grants.
+        origin: The session's checkout.
+        base: The requested worktree base.
+
+    Returns:
+        The first writable root and the base with links above that root resolved.
+        Both paths are the resolved base if the walk reaches no writable root.
+
     Raises:
         OSError: A link loops, the path backs out of a writable directory, or the
             session's checkout resolves out of the outer checkout around it.
@@ -145,6 +154,13 @@ def directory(
     reserve: Literal["exclusive", "state"] | None = None,
 ) -> tuple[Entry, bool]:
     """Create or open one plain directory relative to its parent.
+
+    Args:
+        handles: The stack that closes the directory descriptor.
+        parent: The open parent directory descriptor.
+        path: The directory path. Only the last component is opened.
+        reserve: Require an empty new directory for `exclusive`, allow existing
+            state for `state`, or omit the reservation for shared directories.
 
     Returns:
         The open entry and whether mkdir succeeded.

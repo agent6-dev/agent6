@@ -87,6 +87,10 @@ def recorded_patches(session_dir: pathlib.Path) -> Iterator[tuple[str, RecordedP
 def recorded_error(session_dir: pathlib.Path, sha: str) -> str:
     """Look up a picked commit's read failure when git has no patch for it.
 
+    Args:
+        session_dir: The session record holding the journal.
+        sha: The commit id or its prefix.
+
     Returns:
         The recorded reason, or an empty string if the journal has none.
     """

@@ -106,6 +106,11 @@ def place(cfg: config_model.Config, origin: pathlib.Path, group: str) -> pathlib
 def exclude_base(cfg: config_model.Config, origin: pathlib.Path, base: pathlib.Path) -> None:
     """Keep a base inside the checkout out of commits.
 
+    Args:
+        cfg: The isolation setting selects the base key to report on failure.
+        origin: The repository that needs the local exclusion.
+        base: The worktree base directory.
+
     Raises:
         OperatorError: A `.gitignore` rule un-ignores the base.
     """
