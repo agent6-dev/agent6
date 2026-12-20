@@ -764,3 +764,29 @@ def test_verify_finishes_while_the_dashboard_covers_the_conversation(
             assert "the run died" not in body
 
     asyncio.run(scenario())
+
+
+def test_follow_survives_a_stop_dialog(tmp_path: pathlib.Path) -> None:
+    """An end line that arrived under the stop dialog sat below the fold on return."""
+    run = tmp_path / "run"
+    many = [_EVENTS[0], *(_EVENTS[5:7] * 25)]
+
+    async def scenario() -> None:
+        app = _hosted(run, many, live=True)
+        async with app.run_test(size=(100, 30)) as pilot:
+            await pilot.pause()
+            scroll = app._conv._scroll()
+            assert scroll.max_scroll_y and _following(scroll)
+            app.action_stop_now()
+            await pilot.pause()
+            with (run / "logs.jsonl").open("a") as log:
+                log.write(json.dumps({**_EVENTS[-1], "summary": "Passed tests. " * 20}) + "\n")
+            (run / "worker.pid").unlink()
+            await waits.wait_for(pilot, lambda: app.state.finished, "the session to finish")
+            await pilot.pause()
+            await pilot.press("y")
+            await pilot.pause()
+            assert "● passed" in _body_text(app)
+            assert _following(scroll), (scroll.scroll_y, scroll.max_scroll_y)
+
+    asyncio.run(scenario())

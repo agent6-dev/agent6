@@ -317,6 +317,7 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         """Stamp the title, fold the log and start the poll."""
         self.app.sub_title = self._title("conversation")
         self._reload()
+        self._scroll().anchor()
         self._timer = self.set_interval(0.3, self._poll)
         # The jump pill follows the scroll position; the poll calls _sync_jump on growth.
         self.watch(self._scroll(), "scroll_y", self._sync_jump, init=False)
