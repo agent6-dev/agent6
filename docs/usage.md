@@ -254,8 +254,8 @@ Every front-end answers a prompt by writing one file in the session directory, a
 ## When a run goes wrong
 
 ```sh
-agent6 resume <session-id>           # continue from the last snapshot; --force past a diverged chain or run branch
-agent6 fork <session-id> --at-turn 7 # a new run from turn 7; --steer seeds it, --no-run only creates it
+agent6 resume ID           # continue from the last snapshot; --force past a diverged chain or run branch
+agent6 fork ID --at-turn 7 # a new run from turn 7; --steer seeds it, --no-run only creates it
 ```
 
 State is snapshotted before each model call and checkpointed per turn.
@@ -412,14 +412,14 @@ File-only citations, unsupported files or base paths, ambiguous mappings, unavai
 Historical observations without this evidence remain unknown.
 
 ```bash
-agent6 sessions findings <id>                    # open findings and review version
-agent6 sessions findings <id> --all --json        # include resolved findings and action history
-agent6 steer <id> --finding <finding-id>          # submit Fix to a live worker
-agent6 steer <id> --finding <finding-id> --resume # confirm Resume to fix for a stopped run
-agent6 steer <id> --finding A --finding B         # one steer carrying several findings
-agent6 steer <id> --all-findings                  # every open finding without a queued Fix
-agent6 sessions resolve <id> <finding-id> --as fixed --reason "Reproduced and corrected"
-agent6 sessions reopen <id> <finding-id> --reason "Still reproducible"
+agent6 sessions findings ID                     # open findings and review version
+agent6 sessions findings ID --all --json        # include resolved findings and action history
+agent6 steer ID --finding FINDING_ID            # submit Fix to a live worker
+agent6 steer ID --finding FINDING_ID --resume   # confirm Resume to fix for a stopped run
+agent6 steer ID --finding A --finding B         # one steer carrying two findings
+agent6 steer ID --all-findings                  # every open finding without a queued Fix
+agent6 sessions resolve ID FINDING_ID --as fixed --reason "Reproduced and corrected"
+agent6 sessions reopen ID FINDING_ID --reason "Still reproducible"
 ```
 
 - Resolve accepts `fixed`, `false_positive`, `intentional`, `wont_fix`, `duplicate`, or `pre_existing`.
@@ -509,10 +509,10 @@ With the panel off, the answer is the worker's markdown alone.
 
 ```sh
 agent6 plan "refactor the config loader"      # no edit tools; run --from <id> executes it
-agent6 plan show <session-id>                 # print the plan
-agent6 plan edit <session-id>                 # open plan.md in $EDITOR (answer its open questions)
-agent6 resume <session-id> --steer "answered" # the planner re-reads and revises
-agent6 sessions review <session-id>           # read-only review of a finished run's record
+agent6 plan show ID                          # print the plan
+agent6 plan edit ID                          # open plan.md in $EDITOR (answer its open questions)
+agent6 resume ID --steer "answered"          # the planner re-reads and revises
+agent6 sessions review ID                    # read-only review of a finished run's record
 agent6 ask "how does the task-graph curator work?"
 ```
 

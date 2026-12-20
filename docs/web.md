@@ -23,9 +23,9 @@ On a phone, navigation sits below a single column:
 
 ```bash
 agent6 web              # serve the hub on http://127.0.0.1:7658
-agent6 web <session-id> # open a session on load
-agent6 web <machine>    # open a machine instance on load
-agent6 web <draft>      # open a `machine create` draft on load (read-only)
+agent6 web ID           # open a session on load
+agent6 web MACHINE      # open a machine instance on load
+agent6 web DRAFT        # open a machine create draft on load (read-only)
 ```
 
 `--host` / `--port` override the [`[web]`](config.md#web) config for one invocation.
@@ -339,7 +339,8 @@ See [request and response fields](formats.md#web-api).
 <details markdown="1">
 <summary>HTTP endpoints and finding actions</summary>
 
-Sign in once for a token, then send it as a bearer header with each other API call.
+Sign in with the server's secret, then send the returned token as a bearer header with each other API call.
+Replace the example secret, token, session ID and machine name with yours.
 [Ingress](security.md#ingress) covers transport, credentials, request limits and preview containment.
 
 ```bash
@@ -347,12 +348,14 @@ curl -s -H 'Content-Type: application/json' \
   -d '{"secret": "amber-acorn-agile-alder-alert-arrow"}' localhost:7658/api/login
 # {"ok": true, "token": "<64 hex characters>"}
 A='Authorization: Bearer <token>'
+id='<session-id>'
+name='<machine-name>'
 curl -s -H "$A" localhost:7658/api/hub                       # hub state, sessions by last activity
-curl -s -H "$A" localhost:7658/api/session/<id>              # a run's state, as JSON
-curl -s -H "$A" localhost:7658/api/session/<id>/conversation # the folded conversation
-curl -s -H "$A" localhost:7658/api/machine/<name>            # a machine's state, as JSON
+curl -s -H "$A" "localhost:7658/api/session/$id"             # a run's state, as JSON
+curl -s -H "$A" "localhost:7658/api/session/$id/conversation" # the folded conversation
+curl -s -H "$A" "localhost:7658/api/machine/$name"           # a machine's state, as JSON
 curl -s -H "$A" localhost:7658/api/config                    # effective config
-curl -sN -H "$A" localhost:7658/api/session/<id>/events      # SSE: a snapshot per change
+curl -sN -H "$A" "localhost:7658/api/session/$id/events"     # SSE: a snapshot per change
 ```
 
 - sign-in: `POST` `/api/login` with `{"secret": "<secret>"}` answers the token; a wrong secret answers `403`

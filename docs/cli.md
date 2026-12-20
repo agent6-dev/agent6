@@ -129,7 +129,7 @@ See the [installation trust boundary](security.md#container-transport-boundary).
 
 agent6 installed in the container runs there, in its own jail, what container isolation refuses: a run with spawned MCP servers, `agent6 mcp serve`, `agent6 machine run` and `agent6 machine create`.
 Install it as on a Linux host ([Installation](installation.md)).
-`uv tool install --python 3.13` fetches Python 3.13 when the image lacks it.
+`uv tool install --python 3.13 agent6` fetches Python 3.13 when the image lacks it.
 Its config, sessions and provider key are the container's: a run there refuses until the variable its `api_key_env` names is set inside, for example with `podman exec -e NAME=value`.
 
 The level depends on what the container allows (measured with rootless Podman 5.7.0 on 2026-12-07):
@@ -144,7 +144,7 @@ For Docker and rootful Podman, see the [measured levels](security.md#effective-c
 An MCP client starts the server through the runtime's exec, in the workspace's path inside the container:
 
 ```sh
-podman exec -i -w /workspaces/proj <container> agent6 mcp serve
+podman exec -i -w /workspaces/proj CONTAINER agent6 mcp serve
 ```
 
 `sandbox.run_commands = "allow"` in the container's config publishes its command tools ([As an MCP server](acp.md#as-an-mcp-server)).
@@ -234,10 +234,14 @@ agent6 sessions merge         # merge into the run's starting branch (warns firs
 agent6 resume ID --merge main # merge main into the run's work first; a conflict's markers are the run's first task
 agent6 sessions transcript    # the conversation as text; --no-thinking, --seq N, --tools calls|none
 agent6 sessions graph         # the task graph, each line led by the id /retire takes
-agent6 sessions compare <ids> # >=2 runs ranked by harness.parallel.judges (the reviewer model by default; the mechanical order when no judge returns a ranking), or a group's saved verdict; --rejudge
-agent6 sessions dir [<id>]    # the repo's run history, or that session's directory
-agent6 history search <text>  # grep this repository's sessions' persisted data; --regex
+agent6 sessions compare A B   # rank two or more runs with harness.parallel.judges; --rejudge
+agent6 sessions dir ID        # this session's directory; omit ID for the repository's run history
+agent6 history search TEXT    # search this repository's saved conversations; --regex
 ```
+
+For a parallel group's saved verdict, pass its ID alone to `sessions compare`.
+By default, the reviewer model ranks the runs.
+If no judge returns a ranking, agent6 [orders the attempts by verification and cost](usage.md#parallel-directive).
 
 With `git.merge_method = "tasks"`, `sessions merge` combines each subtask's consecutive checkpoints into one commit.
 Its message is the subtask title and acceptance criteria, appended to the model's message under `model`.
@@ -262,7 +266,7 @@ In `attach --json`, `last_model_call.actor` identifies the [caller](usage.md#mod
 ```sh
 agent6 sessions prune         # delete merged agent6/* branches and worktrees, report the rest
 agent6 sessions prune --history --older-than 30 # delete stored transcripts, checkpoints and objects of sessions ended more than 30 days ago
-agent6 sessions remove [<id>] # delete one run's history; asks [y/N] on a controlling terminal, otherwise requires an id or --yes; --yes skips the question, --asks clears saved asks
+agent6 sessions remove ID     # delete one run's history; asks [y/N] on a controlling terminal, otherwise requires an id or --yes; --yes skips the question, --asks clears saved asks
 ```
 
 `sessions prune` removes merged worktrees, including squash and task merges (`tasks` is the default), but keeps worktrees holding work no commit has.
@@ -280,8 +284,8 @@ At launch, a note names the state directory when its filesystem has less than 10
 ## Run a command in the sandbox
 
 ```sh
-agent6 exec ID -- <command>   # a command inside the run's jail and network, on your terminal or pipe
-agent6 exec --new [<command>] # a command, or your shell, in a fresh sandbox built from the config; no run needed
+agent6 exec ID -- pwd         # a command inside the run's jail and network, on your terminal or pipe
+agent6 exec --new             # your shell in a fresh sandbox; append -- COMMAND to run a command instead
 agent6 forward ID 8000        # reach a port inside the run's network; --local-port N
 ```
 
@@ -495,7 +499,7 @@ prometheus_file = "/var/lib/node_exporter/textfile/agent6.prom"
 ```sh
 agent6 config set --secret telemetry.headers.Authorization 'Bearer <token>'
 agent6 telemetry export                 # every session with a journal, once
-agent6 telemetry export <id> --follow   # one session, as its journal grows
+agent6 telemetry export ID --follow     # one session, as its journal grows
 agent6 config show telemetry            # every key with its origin
 ```
 
@@ -522,7 +526,7 @@ agent6 config show telemetry            # every key with its origin
 
 ## Other commands
 
-```sh
+```text
 agent6 check [section]                               # sandbox (isolation, host program paths, boundaries, probes), config (provider keys), MCP, verify
 agent6 init [--yes] [--ecosystem E]                  # the setup wizard: per-repo config, verify command, AGENTS.md
 agent6 memory add|list|show|remove                   # the index renders each fact's first non-empty line
