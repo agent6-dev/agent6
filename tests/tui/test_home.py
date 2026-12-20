@@ -288,7 +288,7 @@ def test_new_task_view_starts_the_chosen_mode_and_preset(
 ) -> None:
     """Enter in the draft composer starts `<mode>` under the picked preset; Ctrl-J is a newline.
 
-    A located session dir is the hub's return value.
+    The hub follows the located session.
     """
     import asyncio
 
@@ -334,10 +334,12 @@ def test_new_task_view_starts_the_chosen_mode_and_preset(
             assert composer.complete_steer("/r", mode=bar.mode) == "/review "
             await pilot.press("a", "ctrl+j", "b", "enter")
             deadline = time.monotonic() + 10
-            while app.return_value is None and time.monotonic() < deadline:
+            while (
+                app.screen is bar.screen or not app.screen.is_mounted
+            ) and time.monotonic() < deadline:
                 await pilot.pause(0.05)
             assert started == [("plan", "a\nb", "review")]
-            assert app.return_value == tmp_path / "located"
+            assert app.session_dir == tmp_path / "located"
 
     asyncio.run(scenario())
 
@@ -505,6 +507,42 @@ def test_new_task_view_keeps_the_text_on_a_refusal(
     asyncio.run(scenario())
 
 
+def test_typing_during_a_slow_start_reaches_the_conversation(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The new session takes input before its worker writes the first event."""
+    import threading
+
+    from agent6.ui.tui import composer, conversation, home
+
+    root = tmp_path / ".agent6"
+    gate = threading.Event()
+
+    def start(cwd: pathlib.Path, mode: str, task: str, **kwargs: object):
+        assert gate.wait(5)
+        return _write_run(root, "runs", "r1", [{"type": "session.start", "user_task": task}]), ""
+
+    monkeypatch.setattr(spawn, "spawn_new_work", start)
+
+    async def scenario() -> None:
+        app = home.Agent6HomeApp(root, tmp_path)
+        async with app.run_test() as pilot:
+            try:
+                await pilot.press("n", "x", "enter", "a", "b", "c")
+                bar = app.screen.query_one(composer.SteerInput)
+                assert bar.has_focus and bar.text == "abc"
+                assert bar.mode == "steer" and app.sub_title.startswith("conversation")
+            finally:
+                gate.set()
+            await waits.wait_for(
+                pilot, lambda: isinstance(app.screen, conversation.ConversationScreen), "live view"
+            )
+            await pilot.press("d")
+            assert app.screen.query_one("#conv-input", composer.SteerInput).text == "abcd"
+
+    asyncio.run(scenario())
+
+
 def test_the_starting_notice_paints_ansi_cyan(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -552,7 +590,11 @@ def test_the_starting_notice_paints_ansi_cyan(
             finally:
                 gate.set()
             assert style.bold and style.color == _ANSI_CYAN
-            await waits.wait_for(pilot, lambda: app.return_value is not None, "the start to finish")
+            await waits.wait_for(
+                pilot,
+                lambda: app.screen is not notice.screen and app.screen.is_mounted,
+                "the start to finish",
+            )
 
     asyncio.run(scenario())
 
@@ -1535,7 +1577,9 @@ def test_new_task_view_model_box_follows_the_mode_and_preset(
             await pilot.pause()
             await pilot.press("t", "enter")
             deadline = time.monotonic() + 10
-            while app.return_value is None and time.monotonic() < deadline:
+            while (
+                app.screen is screen or not app.screen.is_mounted
+            ) and time.monotonic() < deadline:
                 await pilot.pause(0.05)
 
     asyncio.run(scenario("o/a"))
@@ -1622,7 +1666,9 @@ def test_new_task_view_model_box_says_none_when_no_route_resolves(
             await pilot.pause()
             await pilot.press("t", "enter")
             deadline = time.monotonic() + 10
-            while app.return_value is None and time.monotonic() < deadline:
+            while (
+                app.screen is screen or not app.screen.is_mounted
+            ) and time.monotonic() < deadline:
                 await pilot.pause(0.05)
             assert started == [("run", "t", "bad", "")]
 

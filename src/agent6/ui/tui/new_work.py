@@ -14,7 +14,7 @@ from __future__ import annotations
 import contextlib
 import pathlib
 from collections.abc import Callable, Iterable
-from typing import ClassVar, override
+from typing import TYPE_CHECKING, ClassVar, cast, override
 
 import textual
 from rich import text as rich_text
@@ -28,6 +28,9 @@ from agent6.ui import parallel_preview, path_completion, spawn
 from agent6.ui.tui import composer, forms, menubar, screen_chrome
 from agent6.viewmodel import listing
 from agent6.viewmodel.session import status as session_status
+
+if TYPE_CHECKING:
+    from agent6.ui.tui import app as tui_app
 
 _INTRO = (
     "Describe the task (or the question, for ask).\n"
@@ -93,7 +96,7 @@ def plan_choices(summaries: Iterable[listing.SessionSummary]) -> list[tuple[str,
 class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
     """Type a task, pick a mode, a preset and a model; Enter starts it.
 
-    Lives in the hub app: the located session dir is the hub's return value. The
+    The hub follows the located session in place. The
     preset and model pickers open on the config's own choice, which adds no flag;
     any other pick rides as `--preset` or `--model`.
     """
@@ -166,7 +169,7 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
             plans: The plans the run can start from, as (label, session id) rows.
             seed_from: The plan picked on opening, "" for none.
             task: The composer's initial text.
-            on_started: Receives the started session's dir; None exits the app with it.
+            on_started: Receives the started session's dir; None opens it in the hub.
         """
         super().__init__()
         self.repo_cwd = repo_cwd
@@ -286,6 +289,9 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
     def _on_task_changed(self) -> None:
         """Describe the draft and keep the model matches under the caret."""
         bar = self.query_one("#draft-input", composer.SteerInput)
+        if self._starting:
+            self.query_one("#draft-suggest", composer.SteerSuggest).show_text(None)
+            return
         text = bar.text
         hint = model_suggestions(self._routes, text)
         if hint is None and (refs := bar.ref_suggestions()) is not None:
@@ -306,6 +312,7 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
     def on_steer_input_submitted(self, message: composer.SteerInput.Submitted) -> None:
         """Start the session with the picked mode, checkout, preset, model, plan and cap."""
         if self._starting:
+            self.query_one("#draft-input", composer.SteerInput).insert(message.text)
             return
         mode = str(self.query_one("#draft-mode", widgets.Select).value)
         preset = str(self.query_one("#draft-preset", widgets.Select).value)
@@ -322,6 +329,13 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
             max_usd=max_usd,
         )
         self._starting = True
+        if self._on_started is None:
+            self.app.sub_title = "conversation"
+            self.query_one("#draft-options").display = False
+            self.query_one("#draft-advanced").display = False
+            bar = self.query_one("#draft-input", composer.SteerInput)
+            bar.set_mode(mode="steer")
+            bar.allow_empty = False
         self._notice(f"starting the {mode}…", "bold cyan")
         self._start(self.app, mode, message.text, preset, model, options)
 
@@ -362,7 +376,15 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
         self._starting = False
         if session_dir is not None:
             if self._on_started is None:
-                self.app.exit(session_dir)
+                if not self.is_attached:
+                    self.app.exit(session_dir)
+                    return
+                host = cast("tui_app.Agent6TUI", self.app)
+                host.call_next(
+                    host.follow_start,
+                    session_dir,
+                    self.query_one("#draft-input", composer.SteerInput),
+                )
             else:
                 self._on_started(session_dir)
                 self.dismiss(None)
@@ -374,7 +396,13 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
         self._notice(err or "could not start", "bold red")
         with contextlib.suppress(query.NoMatches):
             bar = self.query_one("#draft-input", composer.SteerInput)
-            bar.load_text(task)
+            self.app.sub_title = "new session"
+            self.query_one("#draft-options").display = True
+            self.query_one("#draft-advanced").display = True
+            self._follow_seed()
+            mode = self.query_one("#draft-mode", widgets.Select).value
+            bar.set_mode(mode="start" if mode == "run" else "plan/ask")
+            bar.load_text(f"{task}\n{bar.text}" if bar.text else task)
             bar.move_cursor(bar.document.end)
             bar.focus()
 

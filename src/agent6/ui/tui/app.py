@@ -101,20 +101,22 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
 
     def __init__(
         self,
-        session_dir: pathlib.Path,
+        session_dir: pathlib.Path | None,
         *,
         exit_on_end: bool = False,
         from_hub: bool = False,
         config_paths: tuple[pathlib.Path, ...] = (),
     ) -> None:
         super().__init__()
-        self.session_dir = session_dir
+        self._session_dir = session_dir
+        self._dash: dashboard.DashboardScreen
+        self._conv: conversation.ConversationScreen
+        self.dir_status: tuple[str, format.StatusReason] = ("", "")
         self._review_running = False  # Run > Review this run…: one call at a time
         # The invocation's `--config` files; a detach-resume it spawns re-applies them.
         self.config_paths = config_paths
         # From the hub loop, Esc returns to it and q quits it; standalone, both close the view.
         self.from_hub = from_hub
-        self.logs_path = session_dir / layout.LOGS_NAME
         self.state: state_types.SessionState = state.initial_state()
         self._transcript = transcript.TranscriptFold()
         self.verification_item: transcript_items.TranscriptItem | None = None
@@ -135,11 +137,13 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         self.detached = False
         self._merge = merges.MergeState()
         self._manifest_due = 0.0
-        # The (word, reason) the hub row shows too, refreshed on the ~1/s heartbeat; derived,
-        # never latched, so a crash then a resume reads as running again.
-        self.dir_status: tuple[str, format.StatusReason] = session_status.status_for_session_dir(
-            session_dir, state_view.status_facts(self.state)
-        )
+        # A run is silent for a whole reasoning turn; the ~1/s repaint tells thinking from hung.
+        self.last_event_arrival = time.monotonic()
+        self._heartbeat_at = 0.0
+        self.spin = 0
+        # The preset and model a composer resume continues under ("" is no flag).
+        self.resume_preset = ""
+        self.resume_model = ""
         # The journal prefix folded at open; the reader starts after it.
         self._seed_log_count = 0
         self._reader_start_at = 0
@@ -152,6 +156,27 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         self.unreadable = ""
         # Why the manifest that reads refuses every resume, as `sessions show` words it, or "".
         self.manifest_resume_blocker = ""
+        if session_dir is not None:
+            self._bind_session(session_dir)
+
+    @property
+    def session_dir(self) -> pathlib.Path:
+        """The session being viewed, once the hub has located it."""
+        assert self._session_dir is not None
+        return self._session_dir
+
+    @property
+    def logs_path(self) -> pathlib.Path:
+        """The journal the run views follow."""
+        return self.session_dir / layout.LOGS_NAME
+
+    def _bind_session(self, session_dir: pathlib.Path) -> None:
+        self._session_dir = session_dir
+        # The (word, reason) the hub row shows too, refreshed on the ~1/s heartbeat; derived,
+        # never latched, so a crash then a resume reads as running again.
+        self.dir_status = session_status.status_for_session_dir(
+            session_dir, state_view.status_facts(self.state)
+        )
         try:
             manifest = sessions_manifest.read_manifest(session_dir)
         except sessions_manifest.ManifestError as exc:
@@ -163,13 +188,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
                 manifest, session_dir.name
             )
             self.mode = manifest.mode or "run"
-        # A run is silent for a whole reasoning turn; the ~1/s repaint tells thinking from hung.
-        self.last_event_arrival = time.monotonic()
-        self._heartbeat_at = 0.0
-        self.spin = 0
-        # The preset and model a composer resume continues under ("" is no flag).
-        self.resume_preset = ""
-        self.resume_model = ""
+        config_paths = self.config_paths
         presets = layer_presets.available_preset_names(pathlib.Path.cwd(), config_paths)
         routes = choices.available_routes(pathlib.Path.cwd(), config_paths)
         self._dash = dashboard.DashboardScreen(
@@ -244,9 +263,23 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         elif screen is self._conv:
             self.sub_title = self.screen_title("conversation")
 
-    def on_mount(self) -> None:
+    async def on_mount(self) -> None:
         """Claim the session, fold the log on disk, push both views and start the reader."""
         theme.setup_theme(self)  # apply the saved theme before the first paint
+        if self._session_dir is not None:
+            await self._follow_session()
+
+    async def follow_start(self, session_dir: pathlib.Path, draft: composer.SteerInput) -> None:
+        """Take over the hub terminal without closing its input driver."""
+        self._bind_session(session_dir)
+        await self._follow_session()
+        bar = self._conv.query_one("#conv-input", composer.SteerInput)
+        self._conv.set_focus(bar)
+        if draft.text:
+            bar.load_text(draft.text)
+            bar.selection = draft.selection
+
+    async def _follow_session(self) -> None:
         # A per-process claim; concurrent web, TUI and attach viewers each hold their own.
         process.register_frontend(self.session_dir, os.getpid())
         self.sub_title = self.run_title()
@@ -255,7 +288,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         # so popping it hides it and Ctrl+D toggles the two views.
         self.push_screen(self._dash)
         self.install_screen(self._conv, "conversation")
-        self.push_screen(self._conv)
+        await self.push_screen(self._conv)
         if self.state.undone_to:
             # After an /undo folded at open, the operator can edit the message it took back.
             self.call_after_refresh(self._fill_composers, self.state.undone_text)
@@ -289,7 +322,8 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
     def on_unmount(self) -> None:
         """Stop the reader and drop this process's front-end claim."""
         self._stop.set()
-        process.unregister_frontend(self.session_dir, os.getpid())
+        if self._session_dir is not None:
+            process.unregister_frontend(self.session_dir, os.getpid())
 
     # --- reader thread -----------------------------------------------
 
@@ -819,6 +853,8 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         Returns:
             None for a disabled fork or a refused resume, else the default.
         """
+        if self._session_dir is None:
+            return action not in ("detach_exit", "clear", "compact", "fork", "resume")
         if action in ("clear", "compact") and ipc.context_refusal(self.session_dir, action):
             return False
         if action == "resume" and self.resume_refusal():
@@ -985,8 +1021,22 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
     ) -> Iterable[textual_app.SystemCommand]:
         """Yield textual's palette commands minus the four the menus replace."""
         for cmd in super().get_system_commands(screen):
-            if cmd.title not in ("Keys", "Screenshot", "Theme", "Quit"):
+            if cmd.title in ("Keys", "Screenshot", "Theme"):
+                continue
+            if cmd.title != "Quit" or self._session_dir is None:
                 yield cmd
+
+    def print_detach_hint(self) -> None:
+        """Print the reattach command after leaving the terminal."""
+        if not self.detached:
+            return
+        sid = self.session_dir.name
+        if self.exit_on_end:
+            # The parent's lifecycle prints the reattach line once the run is in the background.
+            print(f"[agent6] leaving the view: {sid} detaches to the background after this turn.")
+        else:
+            print(f"[agent6] detached: {sid} keeps running.")
+            print(f"          reattach:  agent6 attach {sid}")
 
 
 def run_tui(
@@ -1015,14 +1065,7 @@ def run_tui(
         session_dir = result.open_next
         app = Agent6TUI(session_dir, from_hub=from_hub, config_paths=config_paths)
         result = app.run() or TuiExit()
-    if app.detached:
-        sid = session_dir.name
-        if app.exit_on_end:
-            # The parent's lifecycle prints the reattach line once the run is in the background.
-            print(f"[agent6] leaving the view: {sid} detaches to the background after this turn.")
-        else:
-            print(f"[agent6] detached: {sid} keeps running.")
-            print(f"          reattach:  agent6 attach {sid}")
+    app.print_detach_hint()
     return result
 
 

@@ -159,6 +159,7 @@ def test_the_hub_footer_names_the_enter_action_of_its_focused_table(tmp_path: pa
             assert [h for h in shown if h.endswith(" Open")], shown
             await pilot.press("enter")
             await pilot.pause()
+        assert isinstance(hub.return_value, pathlib.Path)
         return hub.return_value
 
     opened = asyncio.run(scenario())

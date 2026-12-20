@@ -8,6 +8,7 @@ import pytest
 from textual import pilot as textual_pilot
 from textual import widgets
 
+from agent6.ui.tui import app as tui_app
 from agent6.ui.tui import files, home, menubar
 from tests.tui import waits
 
@@ -20,7 +21,7 @@ def repo(tmp_path: pathlib.Path) -> pathlib.Path:
     return root
 
 
-async def _open_files(pilot: textual_pilot.Pilot[pathlib.Path | None]) -> None:
+async def _open_files(pilot: textual_pilot.Pilot[tui_app.TuiExit]) -> None:
     await waits.mounted(pilot, home.HomeScreen)
     await pilot.press("F")
     await waits.mounted(pilot, files.FilesScreen)
@@ -45,7 +46,7 @@ def test_files_opens_from_the_hub_and_returns(repo: pathlib.Path, close_key: str
     asyncio.run(scenario())
 
 
-async def _select(pilot: textual_pilot.Pilot[pathlib.Path | None], name: str) -> None:
+async def _select(pilot: textual_pilot.Pilot[tui_app.TuiExit], name: str) -> None:
     tree = pilot.app.screen.query_one(widgets.DirectoryTree)
     node = tree.root
     for part in pathlib.Path(name).parts:

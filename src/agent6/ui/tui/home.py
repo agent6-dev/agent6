@@ -10,7 +10,7 @@ every other verb shells out to the CLI the same way.
 from __future__ import annotations
 
 import pathlib
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from typing import ClassVar, override
 
 from agent6.config import layer_presets
@@ -33,6 +33,7 @@ from agent6.config import layer, validation
 from agent6.models import choices
 from agent6.sessions import layout, manifest
 from agent6.ui import keymap, notify, spawn
+from agent6.ui.tui import app as tui_app
 from agent6.ui.tui import (
     config_page,
     files,
@@ -691,23 +692,10 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
         self.app.push_screen(questions.QuestionsScreen(self.repo_cwd))
 
 
-class Agent6HomeApp(theme.PlainNotify, theme.MuxPointerShapes, app.App[pathlib.Path | None]):
-    """The hub app; `run()` returns the session dir to open, or None to quit.
+class Agent6HomeApp(tui_app.Agent6TUI):
+    """The hub opens newly started sessions in its own terminal."""
 
-    A thin shell around `HomeScreen`, so the hub's key bindings stay screen-scoped.
-    """
-
-    TITLE = "agent6"
-    CSS = (
-        theme.PALETTE_CSS
-        + """
-    Screen { layers: base dropdown; background: $surface; }
-    /* The Screen rule matches modals too; this restores their translucent backdrop. */
-    ModalScreen { background: $background 60%; }
-    * { scrollbar-size-vertical: 1; scrollbar-size-horizontal: 1; }
-    /* The one-row footer has no room for a scrollbar, which would replace every hint. */
-    Footer { scrollbar-size-vertical: 0; scrollbar-size-horizontal: 0; }
-    Input, TextArea { pointer: text; }
+    CSS = """
     #sessions { height: 1fr; border: round $primary; background: $surface; }
     #sessions:focus { border: round $accent; }
     /* A panel-coloured header, and a selection bar only when focused. */
@@ -717,7 +705,6 @@ class Agent6HomeApp(theme.PlainNotify, theme.MuxPointerShapes, app.App[pathlib.P
         background: $primary 40%; color: $text; text-style: bold;
     }
     """
-    )
 
     def __init__(
         self,
@@ -726,24 +713,14 @@ class Agent6HomeApp(theme.PlainNotify, theme.MuxPointerShapes, app.App[pathlib.P
         config_paths: tuple[pathlib.Path, ...] = (),
     ) -> None:
         """Bind the app to the state dir, the repo and the config path."""
-        super().__init__()
+        super().__init__(None, from_hub=True, config_paths=config_paths)
         self.agent6_dir = agent6_dir
         self.repo_cwd = repo_cwd
-        self.config_paths = config_paths
-
-    def on_mount(self) -> None:
-        """Apply the saved theme before the first paint, then push the hub."""
-        theme.setup_theme(self)
-        self.push_screen(HomeScreen(self.agent6_dir, self.repo_cwd, self.config_paths))
 
     @override
-    def get_system_commands(
-        self, screen: textual_screen.Screen[object]
-    ) -> Iterable[app.SystemCommand]:
-        """Yield textual's palette commands minus the ones the hub's own menus replace."""
-        for cmd in super().get_system_commands(screen):
-            if cmd.title not in ("Keys", "Screenshot", "Theme"):
-                yield cmd
+    async def on_mount(self) -> None:
+        """Apply the saved theme before the first paint, then push the hub."""
+        self.push_screen(HomeScreen(self.agent6_dir, self.repo_cwd, self.config_paths))
 
 
 def _merge_run(
@@ -790,4 +767,11 @@ def run_home(
     agent6_dir: pathlib.Path, repo_cwd: pathlib.Path, config_paths: tuple[pathlib.Path, ...] = ()
 ) -> pathlib.Path | None:
     """Return the session dir the hub chose to open, or None to quit."""
-    return Agent6HomeApp(agent6_dir, repo_cwd, config_paths).run()
+    while True:
+        hub = Agent6HomeApp(agent6_dir, repo_cwd, config_paths)
+        result = hub.run()
+        hub.print_detach_hint()
+        if not isinstance(result, tui_app.TuiExit):
+            return result
+        if result.quit_hub or result.open_next is not None:
+            return result.open_next

@@ -18,6 +18,8 @@ Click an image to enlarge it.
 ## Hub
 
 The new-work composer (`n`) picks the mode, the checkout (this one or a new worktree), the preset and the model; a second row picks the plan to run from and a spend cap in USD.
+Press Enter to open the conversation.
+You can draft your next message while the session starts.
 A plan's **Run this plan…** opens the same composer with the plan chosen.
 At 140 columns or more the table adds a run's branch.
 For a non-live run with a branch, `R` opens the composer with `/review <branch>`.

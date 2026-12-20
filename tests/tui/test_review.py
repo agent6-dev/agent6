@@ -21,7 +21,7 @@ from tests import review_helpers
 from tests.tui import waits
 
 
-async def _open_findings(pilot: textual_pilot.Pilot[pathlib.Path | None]) -> None:
+async def _open_findings(pilot: textual_pilot.Pilot[tui_app.TuiExit]) -> None:
     await waits.mounted(pilot, home.HomeScreen)
     await pilot.press("v")
     await waits.mounted(pilot, review.FindingsScreen)
