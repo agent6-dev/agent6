@@ -16,7 +16,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Literal
 
 from agent6 import errors, kinds, terminal
-from agent6.harness import loop_conversation, nudges, run_chain
+from agent6.harness import loop_conversation, nudges, result_fit, run_chain
 from agent6.harness.prompt import repo_context
 from agent6.harness.verify import scope as verify_scope
 from agent6.harness.verify import verdict as verify_verdict
@@ -30,9 +30,6 @@ if TYPE_CHECKING:
 
 VerifyWhen = Literal["finish", "turn", "never"]
 HarnessVerifyWhy = Literal["finish", "turn", "start"]
-
-# Characters of gate output the model sees, from the end.
-VERIFY_TAIL_CHARS = 2000
 
 
 def harness_verify_due(
@@ -64,24 +61,33 @@ def harness_verify_due(
     return None
 
 
-def harness_verify_notice(result: results.ExecResult, why: HarnessVerifyWhy) -> str:
-    """Return the notice for a gate run the harness started: the verdict and output tail.
+def harness_verify_notice(
+    result: results.ExecResult,
+    why: HarnessVerifyWhy,
+    store: result_fit.OutputStore = result_fit.NO_SESSION,
+) -> str:
+    """Return the notice for a gate run the harness started: the verdict and output.
 
     Args:
         result: The gate's result.
         why: What triggered the run.
+        store: Where a cut saves the joined output.
 
     Returns:
         The notice text.
     """
     verdict = "passed" if result.returncode == 0 else f"exit {result.returncode}"
-    tail = notices.tail(f"{result.stdout}\n{result.stderr}".strip(), VERIFY_TAIL_CHARS)
+    output = result_fit.verify_output(result, store)
     head = f"{why}: verify_command {verdict} ({result.duration_s:.0f}s)."
-    return notices.render(notices.Topic.VERIFY, f"{head}\n{tail}" if tail else head)
+    return notices.render(notices.Topic.VERIFY, f"{head}\n{output}" if output else head)
 
 
 def scoped_verify_notice(
-    result: results.ExecResult, *, timeout_s: float, paths: tuple[str, ...]
+    result: results.ExecResult,
+    *,
+    timeout_s: float,
+    paths: tuple[str, ...],
+    store: result_fit.OutputStore = result_fit.NO_SESSION,
 ) -> str:
     """Return the notice for a scoped gate run, which names its paths and what a scoped green means.
 
@@ -89,18 +95,19 @@ def scoped_verify_notice(
         result: The gate's result.
         timeout_s: The budget the full command overran.
         paths: The test paths the gate ran.
+        store: Where a cut saves the joined output.
 
     Returns:
         The notice text.
     """
     verdict = "passed" if result.returncode == 0 else f"exit {result.returncode}"
-    tail = notices.tail(f"{result.stdout}\n{result.stderr}".strip(), VERIFY_TAIL_CHARS)
+    output = result_fit.verify_output(result, store)
     head = (
         f"verify_command overran its {timeout_s:.0f}s budget;"
         f" the gate ran scoped to the tests nearest the run's change ({', '.join(paths)}):"
         f" {verdict} ({result.duration_s:.0f}s). A scoped green is not a full-suite pass."
     )
-    return notices.render(notices.Topic.VERIFY, f"{head}\n{tail}" if tail else head)
+    return notices.render(notices.Topic.VERIFY, f"{head}\n{output}" if output else head)
 
 
 def gate_withheld_notice(head: str, exc: Exception) -> str:
@@ -163,6 +170,7 @@ class VerifyGate:
         dispatcher: The run's dispatcher, which runs the gate.
         log: The run's text logger.
         emit: The run's event emitter.
+        store: Where a cut saves the joined output.
     """
 
     configured: tuple[str, ...]
@@ -177,6 +185,7 @@ class VerifyGate:
     dispatcher: dispatch.ToolDispatcher
     log: Callable[[str], None]
     emit: Callable[..., None]
+    store: result_fit.OutputStore = result_fit.NO_SESSION
 
     def judged_the_base_commit(
         self, verdict: verify_verdict.VerifyVerdict, result: results.ExecResult
@@ -451,7 +460,7 @@ class VerifyGate:
             self.log(f"LOOP: gate {word} before the run, on a tree past the base: no baseline")
         if ok:
             return []
-        baseline = [loop_conversation.Notice(harness_verify_notice(result, "start"))]
+        baseline = [loop_conversation.Notice(harness_verify_notice(result, "start", self.store))]
         if judged:
             baseline.append(loop_conversation.Notice(nudges.BASELINE_RED_NOTICE))
         return baseline
@@ -529,9 +538,9 @@ class VerifyGate:
             return
         self.note_result(state, turn, result)
         notice = (
-            scoped_verify_notice(result, timeout_s=self.timeout_s, paths=scope)
+            scoped_verify_notice(result, timeout_s=self.timeout_s, paths=scope, store=self.store)
             if scope
-            else harness_verify_notice(result, why)
+            else harness_verify_notice(result, why, self.store)
         )
         turn.tool_results.append(loop_conversation.Notice(notice))
 
@@ -596,7 +605,9 @@ class VerifyGate:
         self.note_result(state, turn, result)
         turn.tool_results.append(
             loop_conversation.Notice(
-                scoped_verify_notice(result, timeout_s=self.timeout_s, paths=scope)
+                scoped_verify_notice(
+                    result, timeout_s=self.timeout_s, paths=scope, store=self.store
+                )
             )
         )
         return result

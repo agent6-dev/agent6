@@ -10,7 +10,7 @@ import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from agent6 import kinds
+from agent6 import kinds, terminal
 from agent6.context import skills
 from agent6.sandbox import jail, jail_session
 from agent6.sessions import journal
@@ -193,8 +193,8 @@ def run_model_command(
         )
     return results.ExecResult(
         returncode=view.returncode if stopped_by_operator else None,
-        stdout=result_format.clip_tail(outcome.stdout),
-        stderr=result_format.clip_tail(outcome.stderr),
+        stdout=terminal.scrub_terminal_escapes(outcome.stdout),
+        stderr=terminal.scrub_terminal_escapes(outcome.stderr),
         duration_s=outcome.duration_s,
         exec_failed=False,
         background_id="" if stopped_by_operator else view.id,
@@ -391,7 +391,7 @@ def run_metric_command(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> result
             "host, use a path inside the workspace, or grant its real directory "
             "via sandbox.extra_read_paths."
         )
-    # Scored from the unclipped outcome: the display clip's marker matches a loose pattern.
+    # The operator's pattern can match terminal escapes.
     score = result_format.parse_metric_score(outcome.stdout, outcome.stderr, pattern=metric.pattern)
     res = dataclasses.replace(
         result_format.exec_result(outcome, timeout_s=timeout_s),

@@ -21,6 +21,7 @@ from agent6.harness import (
     loop_conversation,
     operator_bridge,
     provider_call,
+    result_fit,
     run_chain,
 )
 from agent6.harness.compaction import elision
@@ -351,7 +352,7 @@ def test_a_file_over_the_cap_is_named_with_its_size_and_the_answer_stays() -> No
     )
 
     big = json.dumps({"content": "y" * 2_000})
-    capped = elision.cap_tool_result(big, tool_name="read_file", cap=600)
+    capped, _ = result_fit.cap_tool_result(big, tool_name="read_file", cap=600)
     item, whole = agents_md.append(
         loop_conversation.ToolResultItem("t1", capped, call), loads[:1], cap=600
     )

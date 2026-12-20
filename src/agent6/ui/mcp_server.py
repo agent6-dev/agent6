@@ -55,6 +55,16 @@ _CONTAINER_REFUSAL = (
 )
 
 
+def clip_tail(wire: dict[str, Any], limit: int = 20_000) -> dict[str, Any]:
+    """Return the last `limit` characters per stream. The server has no session folder."""
+    for part in ("stdout", "stderr"):
+        text = wire.get(part)
+        if isinstance(text, str) and len(text) > limit:
+            wire[part] = f"... {len(text) - limit} earlier chars clipped ...\n" + text[-limit:]
+            wire[f"{part}_truncated"] = True
+    return wire
+
+
 def _response(
     req_id: Any, *, result: Any = None, error: dict[str, Any] | None = None
 ) -> dict[str, Any]:
@@ -587,7 +597,7 @@ class MCPServer:
     def _h_run_verify_command(self, _args: dict[str, Any]) -> dict[str, Any]:
         """Return the verify command's result."""
         try:
-            return self._dispatcher.dispatch("run_verify_command", {}).to_wire()
+            return clip_tail(self._dispatcher.dispatch("run_verify_command", {}).to_wire())
         finally:
             self._set_aside_planted_packs()
 
@@ -595,7 +605,8 @@ class MCPServer:
     def _h_run_in_sandbox(self, args: dict[str, Any]) -> dict[str, Any]:
         """Return the result of running an argv in the jail."""
         try:
-            return self._dispatcher.dispatch("run_command", {"argv": list(args["argv"])}).to_wire()
+            result = self._dispatcher.dispatch("run_command", {"argv": list(args["argv"])})
+            return clip_tail(result.to_wire())
         finally:
             self._set_aside_planted_packs()
 
@@ -608,7 +619,7 @@ class MCPServer:
             verify_result = self._dispatcher.dispatch("run_verify_command", {})
         finally:
             self._set_aside_planted_packs()
-        return {"apply": apply_result.to_wire(), "verify": verify_result.to_wire()}
+        return {"apply": apply_result.to_wire(), "verify": clip_tail(verify_result.to_wire())}
 
     def _h_get_task_graph(self, args: dict[str, Any]) -> dict[str, Any]:
         """Load a session's task graph.

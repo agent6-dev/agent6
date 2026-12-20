@@ -45,13 +45,16 @@ class ReadFileInput(_ToolInput):
 
     TOOL_NAME: ClassVar[str] = "read_file"
     TOOL_DESCRIPTION: ClassVar[str] = (
-        "Read UTF-8 text (`start_line` is 1-based, `limit` selects lines, only a file's first"
-        " 5,000,000 characters are read, and `truncated: true` marks a longer file) or a static"
-        " PNG/JPEG/GIF/WebP image or PDF attachment"
+        "Read UTF-8 text (`start_line` is 1-based, `limit` selects lines, only the first"
+        " 5,000,000 characters of any other file are read, and `truncated: true` marks a longer"
+        " file) or a static PNG/JPEG/GIF/WebP image or PDF attachment"
         " from a repo-relative path (absolute only inside granted directories)."
         " Media ignores `limit` and refuses a `start_line` other than 1."
         f" Each image is limited to 2 MiB and {IMAGE_MAX_SIDE:,} pixels per side."
         " Each turn and each request can hold up to four images (4 MiB total) and one PDF (10 MiB)."
+        " A saved output, a path ending in `agent6-outputs/<64 hex digits>.txt` that a cut result"
+        " or a compaction marker names, is read to its end as text: whole lines up to 32,000 bytes"
+        " per call, and a line over 5,000 characters counts as one line per 5,000 characters."
     )
 
     path: str = pydantic.Field(min_length=1)
@@ -295,8 +298,8 @@ class FetchInput(_ToolInput):
     TOOL_NAME: ClassVar[str] = "fetch"
     TOOL_DESCRIPTION: ClassVar[str] = (
         "Fetch an https URL (GET; other schemes are refused). Returns status,"
-        " content type, and body text; a response over 1 MiB is refused, not"
-        " truncated, and a redirect is returned, not followed."
+        " content type, and body text; a response over 1 MiB is refused,"
+        " and a redirect is returned, not followed."
     )
 
     url: str = pydantic.Field(min_length=1)

@@ -809,7 +809,9 @@ agent6 model default claude/claude-sonnet-4-5
   Tier-1 text compaction shrinks the model's context at that next restart, not before.
   Removing or changing a retained media result forces a restart.
 - Claude Code appends the account email to every system prompt it sends; agent6 replaces it with `<operator-email>` in the model's returned text.
-- Text-only tool results are capped at 34,000 bytes of UTF-8 for this provider (60,000 elsewhere): Claude Code writes a result over 50,000 bytes under `~/.claude/projects` and hands the model a 2 KB preview of it, and the turn's notices (a verify tail, a review critique, the nudges) ride in the same payload, with 16,000 bytes kept for them.
+- Above 34,000 UTF-8 bytes, agent6 keeps both ends of the [tool output](usage.md#compaction) and saves the full text.
+  The turn's notices share the payload, with 16,000 bytes reserved for them.
+  Claude Code writes a result over 50,000 bytes under `~/.claude/projects` and hands the model a 2 KB preview.
 - Image and PDF attachments use MCP image or resource items, outside the text cap.
   The provider checks text plus notices against the 50,000-byte guard and each complete encoded stdin line against 8 MiB.
   See [Media retention](security.md#media-retention) for the child process and upstream boundary.

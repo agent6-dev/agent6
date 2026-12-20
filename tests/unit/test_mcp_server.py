@@ -665,7 +665,7 @@ def test_run_verify_delegates_to_dispatcher(
     def fake_dispatch(name: str, args: dict[str, Any]) -> results.ToolResult:
         captured.append((name, args))
         return results.ExecResult(
-            returncode=0, stdout="", stderr="", duration_s=0.0, exec_failed=False
+            returncode=0, stdout="a" * 20_003, stderr="", duration_s=0.0, exec_failed=False
         )
 
     monkeypatch.setattr(server._dispatcher, "dispatch", fake_dispatch)
@@ -680,6 +680,9 @@ def test_run_verify_delegates_to_dispatcher(
             }
         ],
     )
+    wire = resps[0]["result"]["structuredContent"]
+    assert wire["stdout"] == "... 3 earlier chars clipped ...\n" + "a" * 20_000
+    assert wire["stdout_truncated"] is True
     # The MCP tool and the dispatcher's handler share one name.
     assert captured == [("run_verify_command", {})]
     assert resps[0]["result"]["structuredContent"]["returncode"] == 0

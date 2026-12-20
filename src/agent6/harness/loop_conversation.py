@@ -35,6 +35,7 @@ from typing import Any, Literal
 
 from agent6 import json_shape, kinds, media, operator_input, unicode_text
 from agent6.prompts import notices
+from agent6.sessions import outputs as session_outputs
 
 TaskSource = Literal["harness", "operator", "model", "panel"]
 NoticeOrigin = TaskSource | Literal["plan", "restart", "contract", "reply_count"]
@@ -112,6 +113,7 @@ class ToolResultItem:
             never rebuilds an id index; in-memory only.
         attachment: The optional attachment, kept separately from the text.
         unshown_answer: Operator words the tool payload cap or repeat stub omitted.
+        outputs: Saved text the model can read again.
     """
 
     tool_use_id: str
@@ -119,6 +121,7 @@ class ToolResultItem:
     for_call: ToolUse
     attachment: kinds.MediaAttachment | None = None
     unshown_answer: str | None = None
+    outputs: tuple[session_outputs.OutputRef, ...] = ()
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

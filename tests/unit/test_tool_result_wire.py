@@ -27,8 +27,7 @@ import pytest
 from agent6 import directive, kinds
 from agent6.config import model as config_model
 from agent6.graph import curator, models
-from agent6.harness import nudges, tool_effects
-from agent6.harness.compaction import elision as compaction_elision
+from agent6.harness import nudges, result_fit, tool_effects
 from agent6.sandbox import jail_session
 from agent6.sessions import layout
 from agent6.tools import (
@@ -326,19 +325,11 @@ def test_exec_result_preserves_non_escape_characters() -> None:
     assert result["stdout"] == result["stderr"] == text
 
 
-def test_clip_tail_counts_text_after_the_scrub() -> None:
-    """Escape bytes do not consume the command tail's character budget."""
-    assert result_format.clip_tail("\x1b[32m" + "." * 20_000 + "\x1b[0m") == "." * 20_000
-    assert result_format.clip_tail("\x1b[32m" + "." * 20_003 + "\x1b[0m") == (
-        "... 3 earlier chars clipped ...\n" + "." * 20_000
-    )
-
-
 def test_command_escape_bytes_do_not_consume_the_wire_cap() -> None:
     """The harness's byte cap sees command text without the escape bytes."""
     text = "\x1b[32m.\x1b[0m" * 1000
     payload = _dumps(result_format.exec_result(_cmd_result(stdout=text)))
-    capped = compaction_elision.cap_tool_result(payload, tool_name="run_command", cap=2000)
+    capped, _ = result_fit.cap_tool_result(payload, tool_name="run_command", cap=2000)
     assert json.loads(capped)["stdout"] == "." * 1000
 
 
@@ -400,7 +391,7 @@ def test_metric_pattern_reads_raw_output_before_the_scrub_and_clip(
     ):
         out = d.dispatch("run_metric_command", {}).to_wire()
     assert out["score"] == 42.0
-    assert out["stdout"] == "... 5010 earlier chars clipped ...\n" + "y" * 20_000
+    assert out["stdout"] == "SCORE: 42\n" + "y" * 25_000
 
 
 def test_wire_read_background_command(
@@ -411,7 +402,7 @@ def test_wire_read_background_command(
     handoff = kinds.BackgroundHandoff(
         argv=("sleep", "60"),
         handle="42",
-        stdout="\x1b[32mout\x1b[0m\n",
+        stdout="\x1b[32mout\x1b[0m\n" + "x" * 25_000,
         stderr="\x1b[31merr\x1b[0m\n",
         duration_s=900.0,
     )
@@ -445,7 +436,7 @@ def test_wire_read_background_command(
             clock.monotonic.return_value = 1000.0
             out = d.dispatch("run_command", {"argv": ["sleep", "60"]}).to_wire()
             assert out["returncode"] is None and out["still_running"] is True
-            assert out["stdout"] == "out\n" and out["stderr"] == "err\n"
+            assert out["stdout"] == "out\n" + "x" * 25_000 and out["stderr"] == "err\n"
             args = {"id": out["background_id"], "wait_s": 0}
             clock.monotonic.return_value = 1002.0
             live = d.dispatch("read_background", args)
@@ -589,20 +580,16 @@ def test_wire_exec_result_stopped_by_operator(returncode: int | None) -> None:
     )
 
 
-def test_wire_run_command_clip_names_dropped_chars(
+def test_dispatch_keeps_streams_whole_for_the_fit(
     tmp_path: pathlib.Path, build_dispatcher: Callable[..., dispatch.ToolDispatcher]
 ) -> None:
-    """Output over the 20k cap leads with a marker naming the dropped char count.
-
-    A bare tail read as the complete output.
-    """
+    """The dispatcher does not clip a command before the harness saves it."""
     d = build_dispatcher(root=tmp_path, config=_config(tmp_path))
     big = "x" * 25_000
     with mock.patch.object(jail_session.JailSession, "run", return_value=_cmd_result(stdout=big)):
         out = d.dispatch("run_command", {"argv": ["echo", "hi"]})
     stdout = _wire(out)["stdout"]
-    assert stdout.startswith("... 5000 earlier chars clipped ...\n")
-    assert stdout.endswith("x" * 100) and len(stdout) < 20_100
+    assert stdout == big
     d.metric = directive.parse_metric_spec("minimize 'CYCLES: (\\d+)' -- /usr/bin/true")
     with mock.patch.object(
         jail_session.JailSession, "run", return_value=_cmd_result(stdout="CYCLES: 42")

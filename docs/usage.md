@@ -905,6 +905,13 @@ The size settings, `/compact [focus]` and idle limits still apply.
 The cold-start mode, summary writer, gists and history retention settings apply only when agent6 compacts by itself.
 The helper's summary input is cut, oldest first, to fit its known context window.
 
+**Tool output.** One result fits in 60,000 UTF-8 bytes (34,000 on Claude Code).
+Each command stream keeps up to 20,000 characters, a quarter from the start and the rest from the end when cut.
+Harness verify notices keep up to 2,000 characters of output, including the cut line.
+Other results use three quarters of the available bytes for the start and the rest for the end.
+The cut line counts what was omitted and names the [saved output](security.md#saved-outputs), marked partial if the launcher lost output, or says why the save failed.
+`read_file` reads it in pages of up to 32,000 bytes, counting each 5,000 characters of a long line as a line.
+
 **Size limits.** Above `compaction.drop_at_chars`, agent6 aims to cut tool output to half that limit.
 The newest two results, results the model has yet to read and operator answers can keep it above that target.
 Locally, agent6 replaces old results with short notes that tell the model how to read the file or run the tool again.

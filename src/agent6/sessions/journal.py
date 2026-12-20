@@ -1201,6 +1201,19 @@ class OperatorPresence(Event):
     presence: str = pydantic.Field(description="The observed operator attachment and away state.")
 
 
+class OutputWriteFailed(Event):
+    """A tool result or verify notice could not save its output."""
+
+    TYPE: ClassVar[str] = "output.write_failed"
+    provider_tool_call_id: str = pydantic.Field(
+        description="The provider's tool-use identifier; empty for a harness verify notice."
+    )
+    path: str = pydantic.Field(
+        description="The intended output file; empty without a session folder."
+    )
+    error: str = pydantic.Field(description="The failure diagnostic.")
+
+
 class PackQuarantined(Event):
     """An ending operation left a `.agent6/pack.json` that `agent6 pack` did not write."""
 
@@ -2336,6 +2349,7 @@ EVENT_TYPES: dict[str, type[Event]] = {
     "nudge.verify_settled": NudgeVerifySettled,
     "nudge.went_quiet": NudgeWentQuiet,
     "operator.presence": OperatorPresence,
+    "output.write_failed": OutputWriteFailed,
     "pack.quarantined": PackQuarantined,
     "parallel.child_activity": ParallelChildActivity,
     "parallel.child_continued": ParallelChildContinued,

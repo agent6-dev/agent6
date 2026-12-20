@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""Bound tool results and render compaction markers and distilled gists."""
+"""Render compaction markers and distilled gists."""
 
 from __future__ import annotations
 
@@ -11,9 +11,6 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Final
 
 from agent6 import json_shape
-from agent6.harness.review import panel as review_panel
-from agent6.harness.verify import gate as verify_gate
-from agent6.providers import claude_code_wire
 
 # Every placeholder variant shares the prefix: idempotency checks and tests key on it.
 ELISION_PREFIX = "<elided by context compaction"
@@ -209,66 +206,3 @@ def parse_gist_lines(text: str, paths: Sequence[str]) -> dict[str, str]:
         if head in wanted and rest:
             out[head] = rest
     return out
-
-
-# 60_000 bytes of UTF-8 (~15k tokens) fits most source files whole; bytes, because the
-# Claude Code provider's persistence threshold that displaces it is measured in bytes.
-TOOL_RESULT_CAP_BYTES = 60_000
-
-
-# A Claude Code turn's tool_result carries the trailing notices too, and the whole
-# stays under the persist threshold with the notices at their largest.
-CLAUDE_CODE_NOTICE_ROOM_BYTES = (
-    4 * verify_gate.VERIFY_TAIL_CHARS + review_panel.REVIEW_NOTICE_BYTES + 4_000
-)
-
-
-CLAUDE_CODE_RESULT_CAP_BYTES = (
-    claude_code_wire.CLAUDE_CODE_PERSIST_BYTES - CLAUDE_CODE_NOTICE_ROOM_BYTES
-)
-
-
-def cap_tool_result(content: str, *, tool_name: str, cap: int = TOOL_RESULT_CAP_BYTES) -> str:
-    """Cap a serialized tool_result payload without producing malformed JSON.
-
-    A payload over the cap becomes a JSON envelope with the byte limit, the
-    head of the content and the shown and total character counts.
-
-    Args:
-        content: The serialized result.
-        tool_name: The tool's name; picks the guidance.
-        cap: The bound in bytes of UTF-8.
-
-    Returns:
-        The payload unchanged when it fits, else the envelope.
-    """
-    if len(content.encode()) <= cap:
-        return content
-    guidance = f"The result exceeded {cap} bytes."
-    if tool_name == "read_file":
-        guidance += " For text, `start_line` and `limit` select lines."
-
-    def envelope(head_len: int) -> str:
-        head = content[:head_len]
-        return json.dumps(
-            {
-                "_tool_result_truncated": True,
-                "tool": tool_name,
-                "shown_chars": len(head),
-                "total_chars": len(content),
-                "head": head,
-                "guidance": guidance,
-            },
-            ensure_ascii=False,
-        )
-
-    # Bisect on encoded length: escapes and wide characters make a raw-char budget
-    # overshoot the cap (118k emitted against 60k observed).
-    lo, hi = 0, min(len(content), cap)
-    while lo < hi:
-        mid = (lo + hi + 1) // 2
-        if len(envelope(mid).encode()) <= cap:
-            lo = mid
-        else:
-            hi = mid - 1
-    return envelope(lo)

@@ -41,6 +41,7 @@ from agent6.harness import (
     metric_sampler,
     operator_bridge,
     provider_call,
+    result_fit,
     run_chain,
     run_checkpoint,
     toolset,
@@ -403,10 +404,16 @@ class Harness:
         return models_registry.context_window(route.provider, route.model)
 
     @functools.cached_property
+    def output_store(self) -> result_fit.OutputStore:
+        """Return the session store for tool results and verify notices."""
+        return result_fit.OutputStore(self.session_dir, self.emit)
+
+    @functools.cached_property
     def gate(self) -> verify_gate.VerifyGate:
         """Return the verify gate over the config's command."""
         verify = self.config.harness.verify
         return verify_gate.VerifyGate(
+            store=self.output_store,
             configured=() if verify.command == "auto" else tuple(verify.command),
             when=verify.when,
             at_start=verify.at_start,

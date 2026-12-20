@@ -809,6 +809,15 @@ The operator's observed attachment state changed.
 
 - `presence` (`str`): The observed operator attachment and away state.
 
+### output.write_failed
+
+A tool result or verify notice could not save its output.
+
+Shared fields: `error`.
+
+- `provider_tool_call_id` (`str`): The provider's tool-use identifier; empty for a harness verify notice.
+- `path` (`str`): The intended output file; empty without a session folder.
+
 ### pack.quarantined
 
 An ending operation left a `.agent6/pack.json` that `agent6 pack` did not write.

@@ -20,8 +20,8 @@ from agent6.harness import (
     loop_state,
     memory_touch,
     nudges,
+    result_fit,
 )
-from agent6.harness.compaction import elision
 from agent6.harness.tasks import focus as dag_focus
 from agent6.sessions import journal
 from agent6.tools import mcp_client, results, tool_errors
@@ -37,6 +37,7 @@ def bounded_result(
     attachment: kinds.MediaAttachment | None,
     result: results.ToolResult | None,
     cap: int,
+    store: result_fit.OutputStore = result_fit.NO_SESSION,
 ) -> loop_conversation.ToolResultItem:
     """Keep the bounded tool payload and any operator answer it omits.
 
@@ -47,17 +48,16 @@ def bounded_result(
         attachment: The accepted media, if any.
         result: The tool's typed result, if the call returned.
         cap: The text payload limit in bytes.
+        store: Where a cut saves the text.
 
     Returns:
         A paired result with omitted operator words available for a local restart.
     """
-    payload = (
-        content
-        if attachment is not None
-        else elision.cap_tool_result(
-            served if served is not None else content, tool_name=call.name, cap=cap
-        )
+    payload, refs = result_fit.fit(
+        content, result, tool_name=call.name, call_id=call.id, cap=cap, store=store
     )
+    if served is not None:
+        payload = served
     answer = None
     if (
         payload != content
@@ -66,7 +66,7 @@ def bounded_result(
         and result.answers
     ):
         answer = "\n".join(result.answers)
-    return loop_conversation.ToolResultItem(call.id, payload, call, attachment, answer)
+    return loop_conversation.ToolResultItem(call.id, payload, call, attachment, answer, refs)
 
 
 def left_out_note(wf: loop.Harness, turn: loop_state.TurnState, result: results.ToolResult) -> str:

@@ -21,8 +21,7 @@ import pytest
 from agent6 import directive, kinds
 from agent6.app.session import runtime as session_runtime
 from agent6.config import model as config_model
-from agent6.harness import loop_conversation, tool_effects
-from agent6.harness.compaction import elision as compaction_elision
+from agent6.harness import loop_conversation, result_fit, tool_effects
 from agent6.sandbox import jail_session
 from agent6.sessions import process
 from agent6.tools import (
@@ -1529,7 +1528,7 @@ _ESCAPES = "".join(f'{i} "quoted" \\path\\ \u00e9\u00e9\t\n' for i in range(6_00
 
 @pytest.mark.parametrize(
     "cap",
-    [compaction_elision.TOOL_RESULT_CAP_BYTES, compaction_elision.CLAUDE_CODE_RESULT_CAP_BYTES],
+    [result_fit.TOOL_RESULT_CAP_BYTES, result_fit.CLAUDE_CODE_RESULT_CAP_BYTES],
 )
 @pytest.mark.parametrize(
     ("name", "stub"),

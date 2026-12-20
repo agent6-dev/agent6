@@ -12,8 +12,7 @@ from collections.abc import Sequence
 from typing import Literal
 
 from agent6 import json_input, json_shape, kinds, media
-from agent6.harness import loop_conversation, nudges
-from agent6.harness.compaction import elision as compaction_elision
+from agent6.harness import loop_conversation, nudges, result_fit
 from agent6.models import registry
 from agent6.providers import provider_calls, provider_types
 
@@ -213,7 +212,7 @@ class CompactionSettings:
 
     drop_at_chars: int = DROP_BLOCKS_AT_CHARS
     summarize_at_chars: int = SUMMARIZE_AT_CHARS
-    tool_result_cap_bytes: int = compaction_elision.TOOL_RESULT_CAP_BYTES
+    tool_result_cap_bytes: int = result_fit.TOOL_RESULT_CAP_BYTES
     keep_operator_messages: int = -1
     keep_recent_turns: int = -1
     keep_recent_chars: int = KEEP_RECENT_CHARS

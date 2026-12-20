@@ -75,15 +75,6 @@ def head(text: str, room: int) -> str:
     return raw[:room].decode(errors="ignore")
 
 
-def tail(text: str, chars: int) -> str:
-    """Return the original suffix that fits in chars characters after quoting."""
-    text = text[-chars:]
-    start = 0
-    for match in reversed(list(_DELIMITER.finditer(text))):
-        if match.start() < start:
-            break
-        start += 3
-        if match.start() < start:
-            start = match.start() + 1
-            break
-    return text[start:]
+def body_chars(text: str) -> int:
+    """Return the character count of a body after quoting."""
+    return len(_DELIMITER.sub("&lt;", text))

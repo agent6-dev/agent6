@@ -256,7 +256,7 @@ def test_attempt_records_tree_id_scope_and_output_caps(
     assert len(end["stdout_tail"]) == 2000
     assert end["stdout_truncated"] is True and end["stderr_truncated"] is False
     assert result.to_wire()["verification"]["verify_id"] == end["verify_id"]
-    assert result.to_wire()["stdout_truncated"] is True
+    assert result.to_wire()["stdout_truncated"] is False
 
 
 @pytest.mark.parametrize("model", [False, True])
@@ -438,8 +438,8 @@ def test_a_verifying_command_cannot_certify_its_own_edit(
     assert not state.verify.judged_and_untouched
 
 
-def test_result_format_marks_both_stream_caps() -> None:
-    """Result clipping reports completeness separately for stdout and stderr."""
+def test_result_format_marks_only_launcher_cuts() -> None:
+    """Only the launcher can have cut a stream before the result enters the conversation."""
     raw = kinds.CommandResult(
         argv=("true",),
         returncode=0,
@@ -449,7 +449,7 @@ def test_result_format_marks_both_stream_caps() -> None:
         exec_failed=False,
     )
     wire = result_format.exec_result(raw).to_wire()
-    assert wire.get("stdout_truncated") is True
+    assert wire.get("stdout_truncated") is False
     assert wire.get("stderr_truncated") is False
 
 

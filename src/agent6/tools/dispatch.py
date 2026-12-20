@@ -451,7 +451,7 @@ class ToolDispatcher:
             OperatorCommandUnexecutableError: An operator verify or metric command cannot run in
                 the jail; the loop aborts rather than surface it to the model.
         """
-        # The finish tools' `summary` is the human end-of-run statement: kept whole.
+        # The preview keeps up to 2,000 characters of the finish tools' `summary`.
         max_chars = 2000 if name in ("finish_session", "finish_planning") else 200
         preview = result_format.truncate_args(raw_input, max_value_chars=max_chars)
         # Concurrent reviewers interleave events, and name-based pairing cross-stamps calls.

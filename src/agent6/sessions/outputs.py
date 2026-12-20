@@ -4,10 +4,25 @@ from __future__ import annotations
 
 import hashlib
 import pathlib
+from typing import Literal
+
+import pydantic
 
 from agent6 import paths, portable
 
 DIR_NAME = "outputs"
+Part = Literal["result", "stdout", "stderr"]
+
+
+class OutputRef(pydantic.BaseModel, frozen=True, extra="forbid"):
+    """Name the text behind a tool result by its digest and its model-visible path."""
+
+    sha256: str = pydantic.Field(pattern=r"^[0-9a-f]{64}$")
+    path: str
+    part: Part
+    unit: Literal["bytes", "characters"]
+    total: int = pydantic.Field(ge=0)
+    complete: bool
 
 
 def store(session_dir: pathlib.Path, text: str) -> str:

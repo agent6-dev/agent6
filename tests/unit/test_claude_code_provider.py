@@ -29,7 +29,7 @@ from agent6 import budget as agent6_budget
 from agent6 import portable
 from agent6.app import role_providers
 from agent6.config import model as config_model
-from agent6.harness.compaction import elision as compaction_elision
+from agent6.harness import result_fit
 from agent6.providers import (
     claude_code,
     claude_code_session,
@@ -1497,22 +1497,16 @@ def test_the_loop_caps_results_tighter_for_a_claude_code_worker() -> None:
         }
     )
     cap = session_runtime.tool_result_cap_bytes(cc, "worker")
-    assert (
-        cap
-        == compaction_elision.CLAUDE_CODE_RESULT_CAP_BYTES
-        < compaction_elision.TOOL_RESULT_CAP_BYTES
-    )
+    assert cap == result_fit.CLAUDE_CODE_RESULT_CAP_BYTES < result_fit.TOOL_RESULT_CAP_BYTES
     assert (
         session_runtime.tool_result_cap_bytes(config_model.Config(), "worker")
-        == compaction_elision.TOOL_RESULT_CAP_BYTES
+        == result_fit.TOOL_RESULT_CAP_BYTES
     )
-    assert (
-        compaction_elision.CLAUDE_CODE_RESULT_CAP_BYTES < claude_code_wire.CLAUDE_CODE_PERSIST_BYTES
-    )
-    wide = compaction_elision.cap_tool_result("\u6f22" * 45_000, tool_name="read_file", cap=cap)
+    assert result_fit.CLAUDE_CODE_RESULT_CAP_BYTES < claude_code_wire.CLAUDE_CODE_PERSIST_BYTES
+    wide, _ = result_fit.cap_tool_result("\u6f22" * 45_000, tool_name="read_file", cap=cap)
     gate = results.ExecResult(
         returncode=1,
-        stdout="\U0001f600" * (2 * verify_gate.VERIFY_TAIL_CHARS),
+        stdout="\U0001f600" * (2 * result_fit.VERIFY_OUTPUT_CHARS),
         stderr="",
         duration_s=3.0,
         exec_failed=False,
@@ -1554,12 +1548,9 @@ def test_the_result_cap_follows_the_role_that_drives_the_session() -> None:
     )
     assert (
         session_runtime.tool_result_cap_bytes(cfg, "planner")
-        == compaction_elision.CLAUDE_CODE_RESULT_CAP_BYTES
+        == result_fit.CLAUDE_CODE_RESULT_CAP_BYTES
     )
-    assert (
-        session_runtime.tool_result_cap_bytes(cfg, "worker")
-        == compaction_elision.TOOL_RESULT_CAP_BYTES
-    )
+    assert session_runtime.tool_result_cap_bytes(cfg, "worker") == result_fit.TOOL_RESULT_CAP_BYTES
 
 
 def test_the_turns_notices_survive_a_turn_the_cli_refused_whole(

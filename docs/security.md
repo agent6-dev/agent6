@@ -382,7 +382,7 @@ These protections do not provide filesystem confinement under `none`.
 Output is untrusted data, never a completion signal.
 The host log keeps raw bytes for commands started in the background or handed back while running.
 For a command that finishes in the foreground, the launcher's capture ends with the job.
-Tool output scrubs terminal escapes and labels tail truncation.
+agent6 scrubs terminal escapes from command output and marks a [cut](usage.md#compaction) with the omitted count and the saved file or the reason the save failed.
 Background completion comes from supervisor status and stop responses; losing the channel records an unknown outcome unless an exit code was already received.
 Copied bytes survive channel loss, but unread target bytes may be lost.
 The per-response bound does not limit total log storage; capture and host persistence failures are reported rather than treated as command success.
@@ -1609,7 +1609,7 @@ A fixed set of modules also shells out directly with `subprocess.run` / `Popen`,
   Prompts, tool results, and notices travel on stdin, so model- or repo-derived text never becomes an argv element.
   Curated environment, `--tools ""`, `--allowedTools mcp__agent6`, `--setting-sources ""`, `--strict-mcp-config`, `--disable-slash-commands`, `--no-session-persistence`; CLAUDE.md, auto-memory, and auto-compaction off by environment; `system/init` is audited so a tool outside `mcp__agent6__*` or an API-key source refuses the run.
   Unjailed: it needs the operator's login under `$HOME` and its own egress, at the agent process's trust tier.
-  The loop clips tool-result text at 34,000 bytes, reserving 16,000 bytes for the turn's notices.
+  Above 34,000 bytes the loop keeps both ends of the [tool output](usage.md#compaction) and saves the full text, reserving 16,000 bytes for the turn's notices.
   Claude Code's persistence threshold applies to the combined text: agent6 refuses a result over 50,000 bytes including notices.
   `claude auth status --json` runs the same way for the sign-in preflight.
 - `sessions/process.py`: `ps -p <pid> -o lstart=` and `ps -p <pid> -o stat=` on hosts without `/proc` (macOS), for process start-time identity and zombie checks, over a pid agent6 recorded.

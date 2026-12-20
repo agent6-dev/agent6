@@ -147,9 +147,11 @@ def test_run_command_does_not_claim_full_isolation_gives_the_run_its_own_network
 
 def test_read_file_names_the_text_cutoff_before_line_selection() -> None:
     assert (
-        f"first {fs_tools.MAX_READ_CHARS:,} characters are read, and `truncated: true`"
-        in tools_schema.ReadFileInput.TOOL_DESCRIPTION
+        f"first {fs_tools.MAX_READ_CHARS:,} characters of any other file are read,"
+        " and `truncated: true`" in tools_schema.ReadFileInput.TOOL_DESCRIPTION
     )
+
+    assert "whole lines up to 32,000 bytes per call" in tools_schema.ReadFileInput.TOOL_DESCRIPTION
 
 
 def test_add_task_describes_title_and_acceptance_without_prescribing_a_format() -> None:

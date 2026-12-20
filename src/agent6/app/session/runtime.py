@@ -34,7 +34,7 @@ from agent6.config import harness_config, provider_config
 from agent6.config import model as config_model
 from agent6.context import skills
 from agent6.graph import curator as graph_curator
-from agent6.harness.compaction import elision as compaction_elision
+from agent6.harness import result_fit
 from agent6.harness.review import gate as review_gate
 from agent6.providers import provider_calls, provider_types
 from agent6.sandbox import container, detect, jail, jail_session
@@ -93,8 +93,8 @@ def tool_result_cap_bytes(cfg: config_model.Config, role: kinds.RoleName) -> int
     rm = cfg.models.resolve(role)
     entry = cfg.providers.get(rm.provider) if rm is not None else None
     if isinstance(entry, provider_config.ClaudeCodeProviderEntry):
-        return compaction_elision.CLAUDE_CODE_RESULT_CAP_BYTES
-    return compaction_elision.TOOL_RESULT_CAP_BYTES
+        return result_fit.CLAUDE_CODE_RESULT_CAP_BYTES
+    return result_fit.TOOL_RESULT_CAP_BYTES
 
 
 def select_isolation(

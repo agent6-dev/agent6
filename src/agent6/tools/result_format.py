@@ -215,32 +215,25 @@ def tail_truncated(text: str, capture_truncated: bool | None) -> bool | None:
     return True if len(text) > _TOOL_OUTPUT_TAIL else capture_truncated
 
 
-def clip_tail(text: str, limit: int = 20_000) -> str:
-    """Return the last `limit` chars after scrubbing escapes, naming what was dropped."""
-    text = terminal.scrub_terminal_escapes(text)
-    if len(text) <= limit:
-        return text
-    return f"... {len(text) - limit} earlier chars clipped ...\n" + text[-limit:]
+def capture_truncated(text: str, stderr: str) -> bool | None:
+    """Return whether the launcher cut the stream, or None if it lost the end."""
+    if capture.GAP.search(text):
+        return True
+    if "[agent6-jail] output capture ended early:" in stderr:
+        return None
+    return False
 
 
 def exec_result(res: kinds.CommandResult, *, timeout_s: float = 0.0) -> results.ExecResult:
-    """Return the model's view of a finished command: the tails of both streams."""
-    incomplete = "[agent6-jail] output capture ended early:" in res.stderr
-
-    def truncated(text: str) -> bool | None:
-        if (
-            len(terminal.scrub_terminal_escapes(text)) > 20_000
-            or capture.GAP.search(text) is not None
-        ):
-            return True
-        return None if incomplete else False
-
+    """Return both scrubbed streams before the harness fits them to the provider's limit."""
+    stdout = terminal.scrub_terminal_escapes(res.stdout)
+    stderr = terminal.scrub_terminal_escapes(res.stderr)
     return results.ExecResult(
         returncode=res.returncode,
-        stdout=clip_tail(res.stdout),
-        stderr=clip_tail(res.stderr),
-        stdout_truncated=truncated(res.stdout),
-        stderr_truncated=truncated(res.stderr),
+        stdout=stdout,
+        stderr=stderr,
+        stdout_truncated=capture_truncated(stdout, stderr),
+        stderr_truncated=capture_truncated(stderr, stderr),
         duration_s=res.duration_s,
         exec_failed=res.exec_failed,
         timeout_s=timeout_s,
