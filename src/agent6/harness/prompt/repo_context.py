@@ -19,6 +19,7 @@ from agent6.vcs.git import read as git_read
 
 _REPO_MAP_MAX_LINES = 60
 _REPO_MAP_MAX_FILES_PER_DIR = 6
+_TOP_LEVEL_BYTES = 4096
 # AGENTS.md is injected whole; past this size the operator is warned at session start.
 AGENTS_MD_WARN_CHARS = 40_000
 
@@ -253,6 +254,50 @@ def _build_repo_map(tracked: tuple[str, ...]) -> str:
     return "\n".join(rows)
 
 
+def top_level_listing(entries: tuple[str, ...], omitted: int) -> str:
+    """Render the listing measured against the prompt's byte limit.
+
+    Args:
+        entries: The names that fit.
+        omitted: The number left out for space.
+
+    Returns:
+        The comma-separated names and any omission marker.
+    """
+    if omitted:
+        entries = (*entries, f"... ({omitted} more entries)")
+    return ", ".join(entries)
+
+
+def _top_level(workspace: path_safety.Workspace) -> tuple[tuple[str, ...], int]:
+    """Make room for the count only if the full listing overflows.
+
+    Args:
+        workspace: The root and its hidden paths.
+
+    Returns:
+        The longest prefix of whole entries that fits and the remaining count.
+    """
+    entries = sorted(
+        (not p.is_dir(), terminal.printable_name(p.name))
+        for p in workspace.root.iterdir()
+        if not p.name.startswith(".") and not workspace.is_denied(p.resolve())
+    )
+    shown: list[str] = []
+    size = 0
+    for is_file, name in entries:
+        entry = name if is_file else name + "/"
+        size += len(entry.encode()) + (2 if shown else 0)
+        if size > _TOP_LEVEL_BYTES:
+            break
+        shown.append(entry)
+    omitted = len(entries) - len(shown)
+    while omitted and len(top_level_listing(tuple(shown), omitted).encode()) > _TOP_LEVEL_BYTES:
+        shown.pop()
+        omitted += 1
+    return tuple(shown), omitted
+
+
 def load_repo_summary(root: pathlib.Path, hide: tuple[str, ...] = ()) -> kinds.RepoSummary:
     """Build the workspace's `RepoSummary`, shared by every mode.
 
@@ -273,13 +318,7 @@ def load_repo_summary(root: pathlib.Path, hide: tuple[str, ...] = ()) -> kinds.R
     base, directories = ancestor_directories(root)
     sources = read_agents_md(base, directories, hide)
     workspace = path_safety.host_workspace(root, hide)
-    top = tuple(
-        sorted(
-            terminal.printable_name(p.name) + ("/" if p.is_dir() else "")
-            for p in root.iterdir()
-            if not p.name.startswith(".") and not workspace.is_denied(p.resolve())
-        )
-    )
+    top, omitted = _top_level(workspace)
     # An unfiltered rglob would count .git/.venv/build junk and walk the tree every startup.
     tracked = tuple(
         name
@@ -292,6 +331,7 @@ def load_repo_summary(root: pathlib.Path, hide: tuple[str, ...] = ()) -> kinds.R
         head_sha=head_sha,
         file_count=len(tracked),
         top_level=top,
+        top_level_omitted=omitted,
         agents_md=_joined(directories[-1], sources),
         agents_md_files=tuple(name for name, _ in sources),
         recent_log=git_read.recent_log(root, n=20) if in_git else "",

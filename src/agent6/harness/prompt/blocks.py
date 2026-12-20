@@ -16,6 +16,7 @@ from agent6 import directive, kinds
 from agent6.config import model as config_model
 from agent6.config import provider_config
 from agent6.context import skills
+from agent6.harness.prompt import repo_context
 from agent6.prompts import loop, notices
 from agent6.tools import target_policy
 
@@ -170,7 +171,7 @@ def repo_priors_block(repo: kinds.RepoSummary) -> str:
     )
     return loop.V2_REPO_BLOCK_TEMPLATE.format(
         repo_line=repo_line,
-        top_level=", ".join(repo.top_level),
+        top_level=repo_context.top_level_listing(repo.top_level, repo.top_level_omitted),
         agents_block=agents_block,
         repo_map_block=repo_map_block,
         recent=f"Recent commits at run start:\n{repo.recent_log or '(none)'}",

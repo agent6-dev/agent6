@@ -38,7 +38,8 @@ To connect a provider and start your first run, see [Usage](usage.md).
 - `--image PATH`: attach a local image to the task in `run` or `plan`.
   Repeat the flag for each image, subject to the [message limits](usage.md#images-with-a-message).
 - `--session-id ID`: name the session yourself
-- `agent6 prompt show [--mode run|plan|ask|read_only] [--json]`: preview the system prompt, built-in tools and first message with a task placeholder; MCP tools are discovered at run start and are not included
+- `agent6 prompt show [--mode run|plan|ask|read_only] [--json]`: preview the system prompt, built-in tools and first message with a task placeholder; MCP tools are discovered at run start and are not included.
+  The prompt lists top-level folders before files in up to 4,096 UTF-8 bytes, including the count of entries left out for space.
 
 ### Commands inside a dev container
 

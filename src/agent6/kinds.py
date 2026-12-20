@@ -769,7 +769,7 @@ class RepoSummary:
         branch: The checked-out branch; "" outside git.
         head_sha: HEAD's sha; "" outside git.
         file_count: How many tracked files.
-        top_level: The top-level entries.
+        top_level: The top-level entries shown in the prompt.
         agents_md: The AGENTS.md text.
         recent_log: The recent one-line log; "" outside git.
         repo_map: A directory map of `path/  (N files: a, b, ...)` rows, capped to a
@@ -778,6 +778,7 @@ class RepoSummary:
             names the situation instead of a fake repo header.
         agents_md_files: The AGENTS.md files `agents_md` holds, relative to the git root,
             root first.
+        top_level_omitted: Visible entries left out to fit the listing.
     """
 
     root: pathlib.Path
@@ -790,6 +791,7 @@ class RepoSummary:
     repo_map: str = ""
     is_git: bool = True
     agents_md_files: tuple[str, ...] = ()
+    top_level_omitted: int = 0
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

@@ -492,6 +492,8 @@ All other paths resolve through `Workspace`:
   A rule file's real path must stay inside the start folder and outside `.git`; extra read grants do not extend the rule search.
 - The existence probes (a root `verify.sh`, a manifest, loose `test_*.py` files) and the model call's top-level listing leave out a file under the hidden set, by its name or its link target.
   A link out of the root still counts as present.
+- The listing fits 4,096 UTF-8 bytes, including separators and the count of entries left out for space.
+  Neither hidden nor dot-prefixed entries count.
 
 **Code-review rules.** The reviewer reads historical `AGENTS.md` blobs from the base tree, not the checkout.
 The workspace hidden-path policy applies before reading a rule blob.
