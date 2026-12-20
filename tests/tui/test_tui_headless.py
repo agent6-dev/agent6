@@ -541,7 +541,7 @@ def test_render_and_modals(tmp_path: pathlib.Path) -> None:
             await pilot.press("n")
             assert await waits.answer_written(tmp_path, pilot, "ap2") == "no"
 
-            # An external steer request routes to the docked bar, which takes focus.
+            # An external steer request leaves the focused bar ready for a message.
 
             app._handle_event(_ev(type="steer.signalled", source="sigint"))
             app._tick()
@@ -1617,6 +1617,42 @@ def test_compact_now_drops_the_marker_for_a_live_run(tmp_path: pathlib.Path) -> 
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("draft", ["", "/cle"])
+def test_external_steer_cannot_send_a_search(tmp_path: pathlib.Path, draft: str) -> None:
+    """Enter to find the next match sent a message or ran /clear after a steer signal."""
+    (tmp_path / "manifest.json").write_text(
+        json.dumps({"mode": "run", "session_id": tmp_path.name})
+    )
+    (tmp_path / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (tmp_path / "logs.jsonl").write_text(
+        json.dumps(_ev(type="session.start", mode="run", user_task="art")) + "\n",
+        encoding="utf-8",
+    )
+
+    async def scenario() -> None:
+        app = tui_app.Agent6TUI(tmp_path)
+        async with app.run_test() as pilot:
+            await waits.wait_for(pilot, lambda: _screen_is(app, "_conv"), "conversation")
+            bar = app.screen.query_one(composer.SteerInput)
+            await _settle_focus(pilot, bar)
+            await pilot.press(*draft, "ctrl+f")
+            field = app.screen.query_one("#find-text", widgets.Input)
+            await _settle_focus(pilot, field)
+            app._handle_event(_ev(type="steer.signalled", source="sigint"))
+            app._tick()
+            await pilot.pause()
+            await pilot.press("a", "r")
+            await pilot.press("enter")
+            assert not ipc.clear_requested(tmp_path)
+            assert not (tmp_path / "steer.answer").exists()
+            assert app.focused is field and field.value == "ar"
+            await pilot.press("escape")
+            await _settle_focus(pilot, bar)
+            assert bar.text == draft
+
+    asyncio.run(scenario())
+
+
 def test_payload_literal_does_not_swallow_a_real_steer(tmp_path: pathlib.Path) -> None:
     # The seed counts steers as the fold does: a payload quoting the event name must not inflate it.
 
@@ -1648,15 +1684,15 @@ def test_payload_literal_does_not_swallow_a_real_steer(tmp_path: pathlib.Path) -
             assert app.state.steer_requests == 0
             app._handle_event(_ev(type="steer.signalled", source="sigint"))
             app._tick()
-            bar = app._dash.query_one(composer.SteerInput)
-            await _settle_focus(pilot, bar)
-            assert app.focused is bar
+            await pilot.pause()
+            assert app.focused is app._dash.query_one("#log")
+            assert any(n.message.startswith("steering requested") for n in app._notifications)
 
     asyncio.run(scenario())
 
 
 def test_historical_steer_request_does_not_grab_the_bar_on_open(tmp_path: pathlib.Path) -> None:
-    # A stale steer request left by a detached Ctrl-C is not live; only one arriving later routes.
+    # A stale steer request left by a detached Ctrl-C is not live; only one arriving later notifies.
 
     (tmp_path / "logs.jsonl").write_text(
         "".join(
@@ -1685,11 +1721,12 @@ def test_historical_steer_request_does_not_grab_the_bar_on_open(tmp_path: pathli
             assert app.state.steer_requests == 1  # the historical event WAS folded
             bar = app._dash.query_one("#dash-input", composer.SteerInput)
             assert app.focused is not bar  # but it did NOT grab the composer
-            # a NEW steer request (a live Ctrl-C while watching) still routes here
+            assert not any(n.message.startswith("steering requested") for n in app._notifications)
             app._handle_event(_ev(type="steer.signalled", source="sigint"))
             app._tick()
-            await _settle_focus(pilot, bar)
-            assert app.focused is bar
+            await pilot.pause()
+            assert app.focused is app._dash.query_one("#log")
+            assert any(n.message.startswith("steering requested") for n in app._notifications)
 
     asyncio.run(scenario())
 

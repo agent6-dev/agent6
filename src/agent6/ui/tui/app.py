@@ -452,13 +452,13 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             return None
 
     def _tick(self) -> None:
-        """Dispatch prompts, route steer requests, beat the heartbeat and repaint once."""
+        """Dispatch prompts, announce steer requests, beat the heartbeat and repaint once."""
         if self._screen_or_none() is not None:
             self._prompts.dispatch(self.session_dir, self.state)
-        # An external steer request goes to the composer bar once (steer_requests is monotonic).
+        # Announce an external steer request once (steer_requests is monotonic).
         if self.state.steer_requests > self._seen_steer:
             self._seen_steer = self.state.steer_requests
-            self._steer_request_to_bar()
+            self.notify("steering requested: type an instruction and press Enter")
         # The ~1/s status refresh is how a death, a parked resume or a revival is noticed.
         now = time.monotonic()
         if now - self._heartbeat_at >= 1.0:
@@ -678,11 +678,6 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         elif stack[-1] is self._dash:
             with contextlib.suppress(query.NoMatches):
                 self._dash.query_one("#dash-input", composer.SteerInput).focus()
-
-    def _steer_request_to_bar(self) -> None:
-        """Route an external steer request to the visible composer bar and say why."""
-        self._focus_composer()
-        self.notify("steering requested: type an instruction and press Enter")
 
     def action_compact(self) -> None:
         """Submit `/compact` to a live run; a finished one has nothing to compact."""
