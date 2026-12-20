@@ -448,6 +448,7 @@ Built-in tools: `agent6_docs`, `read_file`, `list_dir`, `outline`, `find_definit
   It orders the filesystem rules and decides where the `partial` workspace walk descends.
   `linux/plan/paths.rs` selects grant sources and the names to mask from the paths the launcher resolves.
   `linux/filesystem.rs` builds the root, pivots into it and removes the stage.
+  `linux/filesystem/grants.rs` reads each grant's mount point after earlier binds have landed.
   `linux/filesystem/mounts.rs` reads each bind's flags at its destination just before remounting it.
   `linux/landlock.rs` walks the directories, opens paths and enforces the rules.
   Under `full`, `linux/namespaces.rs` closes each namespace descriptor as soon as its `setns` call returns.

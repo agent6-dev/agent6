@@ -105,11 +105,6 @@ const SYSTEM_BINDS: [&str; 6] = [
     "/etc/alternatives",
 ];
 
-// A read grant under a system bind is already visible. A write grant cannot work.
-pub fn under_system_bind(path: &Path) -> bool {
-    SYSTEM_BINDS.iter().any(|dir| path.starts_with(dir))
-}
-
 #[derive(Debug, PartialEq)]
 pub struct MountSpec<'a> {
     pub source: &'a Path,
@@ -140,8 +135,7 @@ pub enum RootStep<'a> {
     DeviceIfPresent(MountSpec<'a>),
     CheckedDevice(MountSpec<'a>),
     Symlink(&'static str, PathBuf),
-    OutsideGrants,
-    InsideGrants,
+    Grants(paths::GrantPass),
     Protect(PathBuf),
     Hide,
     Pivot(PathBuf),
@@ -164,7 +158,7 @@ pub fn root_steps<'a>(policy: &'a Policy, stage: &Path, root: &'a Path) -> Vec<R
     // Real paths keep absolute references valid without a second alias to mask.
     let bind = |source: &'a Path, flags| MountSpec {
         source,
-        target: root.join(source.strip_prefix("/").unwrap_or(source)),
+        target: paths::under_root(root, source),
         fs_type: "",
         flags,
         options: "",
@@ -232,11 +226,11 @@ pub fn root_steps<'a>(policy: &'a Policy, stage: &Path, root: &'a Path) -> Vec<R
 
     // A containing grant must not cover the workspace, nor the workspace a
     // grant inside it. Protection and masks must cover both.
-    steps.push(OutsideGrants);
+    steps.push(Grants(paths::GrantPass::Outside));
     let workspace = bind(&policy.cwd, recursive);
     let cwd = workspace.target.clone();
     steps.push(Tree(workspace, None, RW_FLOOR, Required));
-    steps.push(InsideGrants);
+    steps.push(Grants(paths::GrantPass::Inside));
     steps.push(Protect(cwd));
     steps.push(Hide);
     steps.push(Pivot(root.join(OLD_ROOT.trim_start_matches('/'))));

@@ -8,139 +8,43 @@ use std::path::{Path, PathBuf};
 
 use nix::mount::{mount, MsFlags};
 
+use super::apply_mount;
 use super::mounts::{remount_bind, remount_submounts, submounts};
-use crate::system::plan::{paths::grant_source, under_system_bind, RO_FLOOR, RW_FLOOR};
+use crate::system::plan::paths::{self, Grant, GrantAccess, MountPoint};
+use crate::system::plan::RO_FLOOR;
 use crate::Policy;
 
-/// Bind the operator's extra grants at their own paths: the ones at or below
-/// the workspace when `inside_cwd`, the others when not. The others are bound
-/// before the workspace and these after it, so a grant that contains the
-/// workspace sits under it and a grant inside it sits on top.
-///
-/// A granted toolchain works via its own absolute paths and shebangs. A grant
-/// whose source is absent from the host is skipped.
-pub fn bind_grants(
-    policy: &Policy,
-    new_root: &Path,
-    sources: &BTreeSet<PathBuf>,
-    inside_cwd: bool,
-) -> io::Result<()> {
-    let wanted = |grant: &&PathBuf| grant.starts_with(&policy.cwd) == inside_cwd;
-    for grant in policy.extra_ro_paths.iter().filter(wanted) {
-        // Under a system bind the grant is already visible read+exec.
-        if !grant_source(policy, grant).exists() || under_system_bind(grant) {
-            continue;
-        }
-        bind_grant(grant, grant_source(policy, grant), new_root, sources, true)?;
-    }
-    for grant in policy.extra_rw_paths.iter().filter(wanted) {
-        if !grant_source(policy, grant).exists() {
-            continue;
-        }
-        // The covering system mount is read-only: refuse rather than mount a
-        // write grant no write reaches.
-        if under_system_bind(grant) {
-            return Err(io::Error::other(format!(
-                "write grant {} sits under a read-only system mount",
-                grant.display()
-            )));
-        }
-        bind_grant(grant, grant_source(policy, grant), new_root, sources, false)?;
-    }
-    Ok(())
-}
-
-/// Why a grant at `path` cannot be bound, whatever it holds. Checked before
-/// the bind because the bind itself succeeds: the root covers every mount made
-/// so far and fails a later step, and `/dev` under the nodev floor opens no
-/// device, which fails every command instead of the launch.
-fn unbindable_grant(path: &Path) -> Option<&'static str> {
-    if path == Path::new("/") {
-        Some(
-            "the root directory cannot be granted: bound over the jail's own root it would \
-             replace every mount the sandbox is made of. Grant the directories a command needs.",
-        )
-    } else if path == Path::new("/dev") {
-        Some(
-            "/dev cannot be granted: bound over the jail's device nodes it opens none of them, \
-             and no command could start. Name a device in sandbox.extra_device_paths.",
-        )
-    } else {
-        None
-    }
-}
-
-/// Bind `source` at the grant's own path under `new_root`, with the read-only
-/// or the writable floor on its top mount and on every mount nested in it.
-///
-/// The floor matters most on a writable grant: without the remount a setuid
-/// binary or device node placed in it keeps those bits inside the jail.
-/// Every failure names the grant, the step and the OS error: the operator
-/// listed the path, and a bare errno does not say which one.
-fn bind_grant(
-    grant: &Path,
-    source: &Path,
-    new_root: &Path,
-    sources: &BTreeSet<PathBuf>,
-    read_only: bool,
-) -> io::Result<()> {
-    let kind = if read_only { "read" } else { "write" };
-    let from = if source == grant {
-        String::new()
-    } else {
-        format!(" (bound from {})", source.display())
-    };
-    let named = |what: &dyn std::fmt::Display| {
-        io::Error::other(format!("{kind} grant {}{from}: {what}", grant.display()))
-    };
-    if let Some(why) = unbindable_grant(grant) {
-        return Err(named(&why));
-    }
-    let dst = new_root.join(grant.strip_prefix("/").unwrap_or(grant));
-    // An earlier bind may already hold the name: the same grant listed twice,
-    // or one inside a granted directory. That entry is the mount point, and
-    // this bind lands over it; creating it again would write through the
-    // earlier mount.
-    match fs::symlink_metadata(&dst) {
-        // A mount through a link lands where the link points, which the
-        // earlier bind decides. The name already shows the link, so a read
-        // grant adds nothing; a write grant cannot be honored.
-        Ok(meta) if meta.file_type().is_symlink() => {
-            if read_only {
-                return Ok(());
-            }
-            return Err(named(
-                &"a symbolic link is already at its mount point, inside an earlier grant, \
-                  and no mount goes through a link. Grant the link's target.",
-            ));
-        }
-        Ok(_) => {}
-        Err(_) => fs::create_dir_all(dst.parent().unwrap_or(Path::new("/")))
+pub fn bind_grant(grant: Grant, new_root: &Path, sources: &BTreeSet<PathBuf>) -> io::Result<()> {
+    let named = |what: &dyn std::fmt::Display| io::Error::other(format!("{grant}: {what}"));
+    let dst = grant.target(new_root).map_err(io::Error::other)?;
+    let link = fs::symlink_metadata(&dst)
+        .ok()
+        .map(|m| m.file_type().is_symlink());
+    match grant.mount_point(link).map_err(io::Error::other)? {
+        MountPoint::Skip => return Ok(()),
+        MountPoint::Reuse => {}
+        MountPoint::Create => fs::create_dir_all(dst.parent().unwrap_or(Path::new("/")))
             .and_then(|()| {
-                if source.is_dir() {
+                if grant.source.is_dir() {
                     fs::create_dir_all(&dst)
                 } else {
-                    fs::File::create(&dst).map(drop)
+                    File::create(&dst).map(drop)
                 }
             })
             .map_err(|e| named(&format_args!("mount point: {e}")))?,
     }
     // mountinfo names resolved paths. Bind the same source we look up so
     // a symlinked component cannot silently drop the nested floors.
-    let source = source
+    let source = grant
+        .source
         .canonicalize()
         .map_err(|e| named(&format_args!("bind: {e}")))?;
-    mount(
-        Some(source.as_path()),
-        &dst,
-        Some(""),
-        MsFlags::MS_BIND | MsFlags::MS_REC,
-        Some(""),
-    )
-    .map_err(|e| named(&format_args!("bind: {e}")))?;
-    let floor = if read_only { RO_FLOOR } else { RW_FLOOR };
-    remount_bind(Some(""), &dst, floor).map_err(|e| named(&format_args!("remount: {e}")))?;
-    let target = dst.canonicalize().map_err(|e| named(&e))?;
+    let bind = paths::recursive_bind(&source, dst);
+    apply_mount(&bind).map_err(|e| named(&format_args!("bind: {e}")))?;
+    let floor = grant.floor();
+    remount_bind(Some(""), &bind.target, floor)
+        .map_err(|e| named(&format_args!("remount: {e}")))?;
+    let target = bind.target.canonicalize().map_err(|e| named(&e))?;
     remount_submounts(&target, floor, submounts(sources, &source, &target)).map_err(|e| named(&e))
 }
 
@@ -206,11 +110,11 @@ pub fn mask_hidden_paths(
     }
     // Re-open the policy's own grants beneath hidden roots. Failures are LOUD:
     // the policy promised these paths, and a mask must not silently eat one.
-    for (src, ro) in policy
+    for (src, access) in policy
         .extra_rw_paths
         .iter()
-        .map(|p| (p, false))
-        .chain(policy.extra_ro_paths.iter().map(|p| (p, true)))
+        .map(|p| (p, GrantAccess::Write))
+        .chain(policy.extra_ro_paths.iter().map(|p| (p, GrantAccess::Read)))
     {
         if !policy
             .hide_paths
@@ -219,10 +123,19 @@ pub fn mask_hidden_paths(
         {
             continue;
         }
-        if !grant_source(policy, src).exists() {
+        let source = paths::grant_source(policy, src);
+        if !source.exists() {
             continue;
         }
-        bind_grant(src, grant_source(policy, src), new_root, sources, ro)?;
+        bind_grant(
+            Grant {
+                name: src,
+                source,
+                access,
+            },
+            new_root,
+            sources,
+        )?;
     }
     for dst in &masked_dirs {
         // Plain (non-bind, non-recursive) remount: the tmpfs itself goes RO

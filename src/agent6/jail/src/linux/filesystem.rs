@@ -13,7 +13,7 @@ use nix::unistd::{chdir, pivot_root};
 
 use super::plan::{self, AfterPivot, MountSpec, RootStep, TreeFailure, RO_FLOOR};
 use crate::{io_err, Policy};
-use grants::{bind_grants, mask_hidden_paths};
+use grants::{bind_grant, mask_hidden_paths};
 use mounts::{floor_submounts, read_mounts, remount_bind};
 
 mod grants;
@@ -183,8 +183,11 @@ fn build_and_pivot(policy: &Policy, stage: &Path, new_root: &Path) -> io::Result
             DeviceIfPresent(bind) => bind_device(&bind, false)?,
             CheckedDevice(bind) => bind_device(&bind, true)?,
             Symlink(src, dst) => std::os::unix::fs::symlink(src, dst)?,
-            OutsideGrants => bind_grants(policy, new_root, &sources, false)?,
-            InsideGrants => bind_grants(policy, new_root, &sources, true)?,
+            Grants(pass) => {
+                for grant in pass.grants(policy, Path::exists) {
+                    bind_grant(grant.map_err(io::Error::other)?, new_root, &sources)?;
+                }
+            }
             Protect(cwd) => protect_paths(policy, &cwd)?,
             Hide => mask_hidden_paths(policy, new_root, &sources)?,
             Pivot(put_old) => {

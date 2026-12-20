@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
+use paths::{Grant, GrantAccess::*, GrantPass, MountPoint};
 
 #[test]
 fn only_session_needs_both_namespace_descriptors() {
@@ -194,14 +195,115 @@ fn root_mounts_keep_real_paths_and_only_the_workspace_remount_has_a_null_source(
                 "newinstance,ptmxmode=0666,mode=0620"
             )),
             Symlink("pts/ptmx", root.join("dev/ptmx")),
-            OutsideGrants,
+            Grants(GrantPass::Outside),
             Tree(bind("/ws", recursive), None, rw, Required),
-            InsideGrants,
+            Grants(GrantPass::Inside),
             Protect(root.join("ws")),
             Hide,
             Pivot(root.join(".old_root")),
         ]
     );
+}
+
+#[test]
+fn each_grant_pass_checks_sources_in_order_before_deciding_on_system_binds() {
+    let policy: Policy = serde_json::from_str(
+        r#"{"cwd":"/ws", "argv":["true"], "memory_limit_mib":0,
+            "extra_ro_paths":["/ws/r", "/usr/lib", "/ws2", "/r"],
+            "extra_rw_paths":["/usr/missing", "/ws", "/w", "/usr/bin"],
+            "grant_sources":[["/usr/lib","/lib-src"],["/ws2","/ws/real"],["/ws/r","/r-src"]]}"#,
+    )
+    .unwrap();
+    let mut checked = Vec::new();
+    let outside: Vec<_> = GrantPass::Outside
+        .grants(&policy, |source| {
+            checked.push(source.to_owned());
+            source != Path::new("/usr/missing")
+        })
+        .collect();
+    assert_eq!(
+        checked,
+        [
+            "/lib-src",
+            "/ws/real",
+            "/r",
+            "/usr/missing",
+            "/w",
+            "/usr/bin"
+        ]
+        .map(PathBuf::from)
+    );
+    assert_eq!(
+        outside,
+        [
+            Ok(Grant {
+                name: Path::new("/ws2"),
+                source: Path::new("/ws/real"),
+                access: Read
+            }),
+            Ok(Grant {
+                name: Path::new("/r"),
+                source: Path::new("/r"),
+                access: Read
+            }),
+            Ok(Grant {
+                name: Path::new("/w"),
+                source: Path::new("/w"),
+                access: Write
+            }),
+            Err("write grant /usr/bin sits under a read-only system mount".into()),
+        ]
+    );
+    assert_eq!(
+        GrantPass::Inside
+            .grants(&policy, |_| true)
+            .collect::<Vec<_>>(),
+        [
+            Ok(Grant {
+                name: Path::new("/ws/r"),
+                source: Path::new("/r-src"),
+                access: Read
+            }),
+            Ok(Grant {
+                name: Path::new("/ws"),
+                source: Path::new("/ws"),
+                access: Write
+            }),
+        ]
+    );
+}
+
+#[test]
+fn grant_targets_reject_root_and_dev_and_never_follow_a_final_link() {
+    let root = Path::new("/stage/root");
+    let read = Grant {
+        name: Path::new("/g"),
+        source: Path::new("/real"),
+        access: Read,
+    };
+    let write = Grant {
+        access: Write,
+        ..read
+    };
+    for grant in [&read, &write] {
+        for name in ["/", "/dev"] {
+            let refused = Grant {
+                name: Path::new(name),
+                ..*grant
+            };
+            assert!(refused.target(root).is_err());
+        }
+        assert_eq!(grant.target(root).unwrap(), root.join("g"));
+        assert_eq!(grant.mount_point(None), Ok(MountPoint::Create));
+        assert_eq!(grant.mount_point(Some(false)), Ok(MountPoint::Reuse));
+    }
+    assert_eq!(read.mount_point(Some(true)), Ok(MountPoint::Skip));
+    assert!(write
+        .mount_point(Some(true))
+        .unwrap_err()
+        .starts_with("write grant /g (bound from /real): a symbolic link"));
+    assert_eq!(read.floor(), RO_FLOOR);
+    assert_eq!(write.floor(), RW_FLOOR);
 }
 
 #[test]
