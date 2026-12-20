@@ -1140,7 +1140,9 @@ def test_clear_event_folds_to_one_marker() -> None:
     }
     (marker,) = transcript.fold_transcript([row])
     assert marker.kind == "marker"
-    assert marker.body == "context cleared by the operator: 41 messages dropped, 2 kept"
+    assert marker.body == (
+        "context cleared: 41 messages dropped; kept the task, 2 messages. The session continues."
+    )
     assert marker.body in log_line.format_log_line(row)
     state = viewmodel_state.apply_event(
         viewmodel_state.initial_state(), {"type": "compact.restored", "elided": 4, "gists": 2}

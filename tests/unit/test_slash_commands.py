@@ -24,6 +24,8 @@ def test_clear_is_offered_where_compact_is() -> None:
     assert "/clear" in commands
     clear = commands["/clear"]
     assert clear.usage == "/clear"
+    assert "conversation" in clear.help and "keep the session" in clear.help
+    assert "new session" in clear.help
     assert clear.accepts == commands["/compact"].accepts == {"pause", "steer", "script"}
     assert clear.refuses == commands["/compact"].refuses
     assert {"acp", "child", "resume"} <= clear.refuses

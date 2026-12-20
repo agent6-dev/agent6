@@ -548,7 +548,8 @@ COMMANDS: tuple[SlashCommand, ...] = (
     ),
     SlashCommand(
         "/clear",
-        "clear the context without a summary",
+        "drop the conversation, keep the session (tasks, files, memory). "
+        "A new session starts empty",
         "controls the run",
         _LIVE,
         "agent6.ui.directive_actions._clear",

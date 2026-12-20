@@ -17,7 +17,7 @@ from typing import ClassVar
 
 import pydantic
 
-from agent6 import budget
+from agent6 import budget, grammar
 from agent6.graph import curator as graph_curator
 from agent6.graph import models
 from agent6.harness import advice
@@ -152,15 +152,27 @@ class _Scheduled:
         # The task survives even when the operator quote allowance is zero.
         task = request if request is not None else "" if opening else context.task.text
         self._truncate(context, replay, task, opening)
-        context.emit(
-            journal.CompactCleared(
-                reason="task" if starting_task else "operator",
-                task_id=starting_task,
-                dropped_messages=len(replay.replaced),
-                dropped_chars=sum(map(compaction_window.message_chars, replay.replaced)),
-                kept_messages=len(replay.tail),
-            )
+        cleared = journal.CompactCleared(
+            reason="task" if starting_task else "operator",
+            task_id=starting_task,
+            dropped_messages=len(replay.replaced),
+            dropped_chars=sum(map(compaction_window.message_chars, replay.replaced)),
+            kept_messages=len(replay.tail),
         )
+        context.emit(cleared)
+        # The journal counts replayed messages, not the pins and operator inputs within them.
+        kept = []
+        if context.pins:
+            kept.append(grammar.plural(len(context.pins), "pin"))
+        messages_kept = len(replay.quotes) + sum(
+            len(retention.operator_words(item))
+            for message in replay.tail
+            if isinstance(message, history.UserMessage)
+            for item in retention.inputs(message)
+        )
+        if messages_kept:
+            kept.append(f"{messages_kept} of your messages")
+        context.log(grammar.clear_line(cleared.dropped_messages, reason=cleared.reason, kept=kept))
         return True
 
     def _truncate(

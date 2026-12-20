@@ -781,7 +781,10 @@ The pending label clears when the worker consumes the last steer.
 
 ## Compaction
 
-**Clear a live conversation.** Use `/compact [focus]` to keep a summary or `/clear` to drop earlier turns and summaries without a model call.
+**Clear a live conversation.** In some agents `/clear` starts a new session.
+Here `/clear` drops earlier turns and summaries without a model call.
+The session continues.
+Start a new session for an empty conversation and task list, or use `/compact [focus]` to keep a summary.
 `/clear` takes no argument and applies before the next worker call, after the current turn's tools finish.
 It takes precedence over a pending `/compact`.
 

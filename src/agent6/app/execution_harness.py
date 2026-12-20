@@ -44,7 +44,6 @@ def headless_marker(event: dict[str, Any], *, log: Callable[[str], None]) -> Non
     """
     if event.get("type") in (
         "agents_md.loaded",
-        "compact.cleared",
         "compact.refused",
         "jail.degraded",
         "pack.quarantined",

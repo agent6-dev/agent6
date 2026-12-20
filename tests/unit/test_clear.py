@@ -228,18 +228,23 @@ def test_headless_clear_reports_both_outcomes(tmp_path: pathlib.Path) -> None:
     assert [line for line in lines if "compaction refused" in line] == [
         "[agent6] compaction refused: /clear superseded /compact"
     ]
-    assert sum("context cleared by the operator:" in line for line in lines) == 1
+    assert [line for line in lines if "context cleared" in line] == [
+        "[agent6] context cleared: 11 messages dropped; kept the task, 1 pin, "
+        "4 of your messages. The session continues."
+    ]
 
 
 def test_clear_attribution_requires_the_recorded_reason(tmp_path: pathlib.Path) -> None:
     _drive(tmp_path)
     (row,) = (e for e in _events(tmp_path) if e["type"] == "compact.cleared")
     (marker,) = transcript.fold_transcript([row])
-    assert " by the operator:" in marker.body
+    assert "context cleared:" in marker.body
+    (started,) = transcript.fold_transcript([{**row, "reason": "task"}])
+    assert started.body == marker.body.replace("cleared:", "cleared at task start:")
     del row["reason"]
-    for other in (row, {**row, "reason": "task"}):
+    for other in (row, {**row, "reason": "unknown"}):
         (unattributed,) = transcript.fold_transcript([other])
-        assert unattributed.body == marker.body.replace(" by the operator", "")
+        assert unattributed.body == marker.body
         assert unattributed.body in log_line.format_log_line(other)
     assert isinstance(events.parse_event(row), events.RawEvent)
     recorded = events.parse_event({**row, "reason": "task"})

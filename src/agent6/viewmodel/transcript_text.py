@@ -365,10 +365,13 @@ def standing_set_body(event: dict[str, Any]) -> str:
 
 def compact_cleared_body(event: dict[str, Any]) -> str:
     """Return the message counts for a restart without a summary."""
-    dropped = grammar.plural(viewmodel_events.as_int(event.get("dropped_messages")), "message")
+    dropped = viewmodel_events.as_int(event.get("dropped_messages"))
     kept = viewmodel_events.as_int(event.get("kept_messages"))
-    by = " by the operator" if event.get("reason") == "operator" else ""
-    return f"context cleared{by}: {dropped} dropped, {kept} kept"
+    return grammar.clear_line(
+        dropped,
+        reason=str(event.get("reason", "")),
+        kept=[grammar.plural(kept, "message")] if kept else [],
+    )
 
 
 def compact_done_body(event: dict[str, Any]) -> str:

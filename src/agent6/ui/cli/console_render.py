@@ -117,8 +117,9 @@ class ConsoleView:
             self._heartbeat.start()
 
     def __call__(self, event: dict[str, Any]) -> None:
-        """Feed one event."""
-        self.feed(event)
+        """Feed live events except clears, which the loop prints with per-kind counts."""
+        if event.get("type") != "compact.cleared":
+            self.feed(event)
 
     def queue_btw(self, block: str) -> None:
         """Queue a finished /btw answer, printed whole at the next turn boundary."""

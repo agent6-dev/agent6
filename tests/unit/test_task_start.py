@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import dataclasses
+import functools
 import json
 import pathlib
 from unittest import mock
@@ -11,6 +12,7 @@ from unittest import mock
 import pytest
 
 from agent6 import kinds, media
+from agent6.app import execution_harness
 from agent6.config import child_snapshot, harness_config
 from agent6.config import model as config_model
 from agent6.graph import curator
@@ -110,6 +112,23 @@ def test_frontier(tmp_path: pathlib.Path, trigger: str, expected: list[str]) -> 
     assert "read-1" not in request
     assert "finish-5" in request
     assert "The earlier history was left out without a summary." in request
+
+
+def test_task_clear_line(tmp_path: pathlib.Path) -> None:
+    """The live line counts operator inputs, not tool messages and harness notices."""
+    run = _run(tmp_path)
+    lines: list[str] = []
+    run.worker.logger = lines.append
+    assert run.worker.events is not None
+    run.worker.events.subscribe(
+        functools.partial(execution_harness.headless_marker, log=lines.append)
+    )
+    run.play(opening._read(1), opening._read(2), opening._finish(3), opening._read(4), queue_at=0)
+    (row,) = run.events("compact.cleared")
+    assert [line for line in lines if "context cleared" in line] == [
+        f"[agent6] context cleared at task start: {row['dropped_messages']} messages dropped; "
+        "kept the task. The session continues."
+    ]
 
 
 def test_standing_and_resume(tmp_path: pathlib.Path) -> None:
