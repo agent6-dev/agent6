@@ -15,7 +15,14 @@ import re
 from typing import Any, override
 
 from agent6 import budget, kinds, media
-from agent6.harness import guards, loop_conversation, loop_state, nudges, operator_bridge
+from agent6.harness import (
+    guards,
+    loop_conversation,
+    loop_prepare,
+    loop_state,
+    nudges,
+    operator_bridge,
+)
 from agent6.harness.compaction import window as compaction_window
 from agent6.prompts import notices, review
 from agent6.providers import provider_types
@@ -472,7 +479,7 @@ def test_the_queue_reports_only_changed_counts_and_its_drain() -> None:
     ctx = turn_context(mode="run")
 
     def lines() -> list[str]:
-        wf._show_run_state(conversation, ctx)
+        loop_prepare.show_run_state(wf, conversation, ctx)
         return [
             block["text"]
             for message in conversation.to_wire()

@@ -19,6 +19,7 @@ from agent6.graph import models
 from agent6.harness import (
     loop,
     loop_conversation,
+    loop_prepare,
     loop_state,
     loop_steer,
     operator_bridge,
@@ -145,7 +146,7 @@ def test_the_banner_gives_an_operator_task_its_full_text(
     _take_requests(wf, root)
     curator.update_status(models.UpdateStatusIntent(id=root, new_status="passed"))
     conversation = loop_conversation.Conversation()
-    wf._maybe_surface_current_task(conversation, _state(root))
+    loop_prepare.maybe_surface_current_task(wf, conversation, _state(root))
 
     assert conversation.to_wire()[0]["content"][0]["text"] == (
         '<harness topic="focus">Current task (0002):</harness> Add a --json flag\n'

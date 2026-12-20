@@ -31,7 +31,6 @@ from agent6 import (
 )
 from agent6.config import model as config_model
 from agent6.graph import curator as graph_curator
-from agent6.graph import models
 from agent6.harness import (
     advice,
     agents_md,
@@ -40,13 +39,13 @@ from agent6.harness import (
     loop_conversation,
     loop_finish,
     loop_opening,
+    loop_prepare,
     loop_resume,
     loop_snapshot,
     loop_state,
     loop_steer,
     loop_tools,
     metric_sampler,
-    nudges,
     operator_bridge,
     provider_call,
     quiet_turns,
@@ -54,7 +53,6 @@ from agent6.harness import (
     run_checkpoint,
     toolset,
 )
-from agent6.harness.compaction import calls as compaction_calls
 from agent6.harness.compaction import driver as compaction_driver
 from agent6.harness.compaction import strategy
 from agent6.harness.compaction import window as compaction_window
@@ -63,17 +61,14 @@ from agent6.harness.parallel import rank as parallel_rank
 from agent6.harness.parallel import work as child_work
 from agent6.harness.review import gate as harness_review_gate
 from agent6.harness.review import history as review_history
-from agent6.harness.tasks import focus as dag_focus
 from agent6.harness.tasks import operator_tasks as harness_operator_tasks
 from agent6.harness.tasks import standing as harness_standing_goal
 from agent6.harness.verify import gate as verify_gate
 from agent6.models import registry as models_registry
-from agent6.prompts import compaction as compaction_prompts
 from agent6.prompts import notices
-from agent6.prompts import review as review_prompts
 from agent6.providers import provider_calls, provider_types
-from agent6.sessions import budget_events, ipc, journal
-from agent6.tools import dispatch, operator_prompts, schema, tool_errors, waits
+from agent6.sessions import ipc, journal
+from agent6.tools import dispatch, operator_prompts, tool_errors, waits
 from agent6.vcs.git import ops as git_ops
 
 if TYPE_CHECKING:
@@ -494,7 +489,7 @@ class Harness:
                 self.compactor, strategy.IdleStrategy
             ):
                 state.idle_deadline = self.compactor.idle(
-                    self.compaction_context(conversation, state, tools),
+                    loop_prepare.compaction_context(self, conversation, state, tools),
                     self.caller.counter.request_started,
                 )
             if not assistant.tool_uses:
@@ -590,191 +585,6 @@ class Harness:
             conversation.notice(notice)
         return None
 
-    def _clear_context(
-        self, state: loop_state.LoopState, context: strategy.Context, starting_task: str = ""
-    ) -> bool:
-        """Return whether the clear replaced history, giving operator commands priority."""
-        if self.bridge.take_clear():
-            starting_task = ""
-        elif not starting_task or context.compact_requested() is not None:
-            return False
-        else:
-            state.skip_remaining_compaction = True
-        if not isinstance(self.compactor, strategy.ClearContextStrategy):
-            self.emit(journal.CompactRefused(reason="this strategy does not support /clear"))
-            return False
-        entry = self.config.providers.get(self.media_input.route.provider)
-        strict = False
-        if entry is not None and entry.backend == "anthropic":
-            match entry.extra_body:
-                case {"thinking": {"block_binding": {"prefix_mismatch_behavior": "error"}}}:
-                    strict = True
-                case _:
-                    pass
-        current = state.focus.surfaced_task_id
-        request = (
-            dag_focus.clear_request(self.curator.nodes(), current)
-            if self.curator and current
-            else None
-        )
-        if not self.compactor.clear_context(
-            context, strict=strict, starting_task=starting_task, request=request
-        ):
-            return False
-        state.cold_start = None
-        loop_steer.after_clear(self, context.conversation, state)
-        return True
-
-    def _turn_pre_call(
-        self,
-        *,
-        conversation: loop_conversation.Conversation,
-        state: loop_state.LoopState,
-        ctx: advice.TurnContext,
-        tools: list[provider_types.ToolDefinition],
-    ) -> list[dict[str, Any]] | loop_snapshot.SessionResult:
-        """Prepare the context for this turn's model call.
-
-        Prepare notices and cache marks before compaction, then save the exact call history.
-
-        Args:
-            conversation: The conversation to prepare.
-            state: The execution's state.
-            ctx: This turn's context.
-            tools: The tools the worker receives this turn.
-
-        Returns:
-            The wire the model call sends, or the parked end when plan.md cannot be read.
-        """
-        # The turn the `parallel` tool dispatches for, set before its calls run.
-        self.tool_turn = (conversation, state, ctx.turn)
-        self._emit_budget(ctx.turn)
-        plan_on_disk = False
-        starting_task = ""
-        if self.contract is None:
-            plan_on_disk = self._maybe_inject_plan(conversation, state, turn=ctx.turn)
-            if isinstance(plan_on_disk, loop_snapshot.SessionResult):
-                return plan_on_disk
-            starting_task = self._turn_before_call(conversation, state, ctx)
-        endpoint = self.compaction.endpoint.writes_summary
-        for call_id, reason in conversation.limit_attachments(append_only=endpoint):
-            self.emit(journal.MediaRefused(provider_tool_call_id=call_id, reason=reason))
-        if not endpoint:
-            conversation.unsign(compaction_prompts.unsigned_summary_notice)
-        conversation.roll_cache_marks()
-        assert self.compactor is not None
-        context = self.compaction_context(conversation, state, tools)
-        state.skip_remaining_compaction = False
-        cleared = self._clear_context(state, context, starting_task)
-        cold = state.cold_start is not None
-        local_cold = cold and not endpoint
-        before = compaction_window.context_chars(conversation) if cold else 0
-        action = loop_resume.apply_cold_start(self, state, context) if cold else None
-        restarted = cleared or action in ("summarize", "truncate")
-        if action is not None and not restarted:
-            # A step that keeps the conversation is counted before the ordinary checks.
-            loop_resume.report_cold_start(
-                self, state, action, before - compaction_window.context_chars(conversation)
-            )
-        # An endpoint summary covers a request already sent, so it follows the reply instead.
-        if (
-            not endpoint
-            and not cleared
-            and not state.skip_remaining_compaction
-            and action in (None, "resend", "drop")
-        ):
-            restarted = self.compactor.compact(context)
-        # A request can arrive while a summary writer is running.
-        cleared = cleared or (context.clear_requested() and self._clear_context(state, context))
-        restarted = restarted or cleared
-        if restarted and self.contract is None:
-            self._maybe_surface_current_task(conversation, state, replay=True, cleared=cleared)
-        if local_cold and self.contract is None:
-            # The operator can edit plan.md while the helper is running, including on a resend.
-            plan = self._maybe_inject_plan(
-                conversation, state, turn=ctx.turn, restarted=restarted, required=plan_on_disk
-            )
-            if isinstance(plan, loop_snapshot.SessionResult):
-                return plan
-        if action is not None and state.cold_start is not None:
-            # A cold restart is counted with the notices the worker receives.
-            loop_resume.report_cold_start(
-                self, state, action, before - compaction_window.context_chars(conversation)
-            )
-        if ctx.turn == ctx.execution_start and self.sibling_notice:
-            conversation.notice(self.sibling_notice)
-        meter = compaction_window.context_meter(
-            conversation,
-            window=self.context_window,
-            prefix_chars=context.prefix_chars,
-            last=state.last_prompt,
-        )
-        self._show_run_state(conversation, ctx, meter)
-        # On a warm continuation a second roll would drop the previous call's cache mark.
-        if local_cold or restarted or self.contract is not None:
-            conversation.roll_cache_marks()
-        # The one numbered-checkpoint writer: the state this turn's model call consumes.
-        loop_resume.save_resume_snapshot(
-            self,
-            state,
-            conversation.to_wire(snapshot=True),
-            next_turn=ctx.turn,
-            write_checkpoint=True,
-        )
-        return conversation.to_wire()
-
-    def _maybe_inject_plan(
-        self,
-        conversation: loop_conversation.Conversation,
-        state: loop_state.LoopState,
-        *,
-        turn: int,
-        restarted: bool = False,
-        required: bool = False,
-    ) -> bool | loop_snapshot.SessionResult:
-        """Show the planner the plan.md on disk when it changed.
-
-        The file is the plan and `agent6 plan edit` writes the operator's answers to it between
-        executions; an unreadable file parks the execution rather than run on stale direction.
-
-        Args:
-            conversation: The conversation the plan enters.
-            state: The execution to park if the file is unreadable.
-            turn: The current turn.
-            restarted: Replace the retained plan notice instead of appending another.
-            required: The file was readable before compaction.
-
-        Returns:
-            Whether the plan was read from disk, or the parked end on failure.
-        """
-        if self.mode != "plan" or self.plan_output_path is None:
-            return False
-        try:
-            text = self.plan_output_path.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError) as exc:
-            if isinstance(exc, FileNotFoundError) and not required:
-                return False
-            session_id = self.session_id or "<session-id>"
-            remedy = f"plan.md unreadable: {exc}; fix it and `agent6 resume {session_id}`"
-            self.log(f"LOOP: {remedy}")
-            self.emit(journal.PlanReadFailed(path=str(self.plan_output_path), error=str(exc)))
-            return loop_finish.finish(
-                self,
-                state,
-                loop_snapshot.End("plan_unreadable", remedy, checkpoint=False),
-                turn=turn,
-            )
-        notice = f"{nudges.PLAN_ON_DISK_HEADER}\n\n{text}"
-        if conversation.show_plan(notice, restarted=restarted):
-            self.log(f"  plan re-read from disk: {len(text)} chars")
-            self.emit(
-                journal.PlanReread(
-                    path=str(self.plan_output_path),
-                    bytes=len(text.encode("utf-8")),
-                )
-            )
-        return True
-
     @functools.cached_property
     def context_window(self) -> int | None:
         """Return the driving model's window for the worker budget line."""
@@ -782,158 +592,6 @@ class Harness:
         if self.contract is not None or not route.model:
             return None
         return models_registry.context_window(route.provider, route.model)
-
-    def _show_run_state(
-        self,
-        conversation: loop_conversation.Conversation,
-        ctx: advice.TurnContext,
-        meter: nudges.ContextMeter | None = None,
-    ) -> None:
-        """Show the worker its budget and queue when either changes.
-
-        The history holds the last line shown, so a line a restart replaced shows again.
-        A reviewer reads its reply count on every request instead.
-
-        Args:
-            conversation: The conversation the line enters.
-            ctx: This turn's context.
-            meter: The worker's context reading, when available.
-        """
-        if self.contract is not None:
-            conversation.notice(
-                review_prompts.reply_notice(
-                    ctx.turn,
-                    self.contract.max_turns,
-                    panel=self.contract.review_binding is not None,
-                ),
-                origin="reply_count",
-            )
-            return
-        line = nudges.budget_line(
-            self.budget.snapshot() if self.budget is not None else None,
-            turn=ctx.turn - ctx.execution_start + 1,
-            max_turns=self.max_turns,
-            context=meter,
-        )
-        if line and conversation.latest_notice(notices.Topic.BUDGET) != line:
-            conversation.notice(line)
-        if self.mode == "run":
-            running = self.children.running() if self.children is not None else 0
-            waiting = self.children.queued() if self.children is not None else 0
-            nodes = self.curator.nodes().values() if self.curator is not None else ()
-            awaiting = sum(node.awaiting_mark for node in nodes)
-            queued = sum(
-                node.status == "pending"
-                and not node.held_by
-                and not node.awaiting_mark
-                and models.queued_by_operator(node)
-                for node in nodes
-            )
-            previous = conversation.latest_notice(notices.Topic.QUEUE)
-            queue = notices.render(
-                notices.Topic.QUEUE,
-                f"running children={running}; queued children={waiting};"
-                f" operator-queued tasks={queued}; awaiting mark={awaiting}",
-            )
-            if (running or waiting or queued or awaiting or previous) and queue != previous:
-                conversation.notice(queue)
-
-    def _turn_before_call(
-        self,
-        conversation: loop_conversation.Conversation,
-        state: loop_state.LoopState,
-        ctx: advice.TurnContext,
-    ) -> str:
-        """Add the operator's queued tasks, the focus banner, then the before-call advice.
-
-        The advice comes last so a finish directive follows the focus banner.
-
-        Args:
-            conversation: The conversation the notices enter.
-            state: The execution's state.
-            ctx: This turn's context.
-
-        Returns:
-            The task id requesting a clear, or an empty string.
-        """
-        starting_task = self._maybe_surface_current_task(
-            conversation, state, first=ctx.turn == ctx.execution_start
-        )
-        for advisor in guards.BEFORE_CALL:
-            loop_advice.tell(self, conversation, advisor(state, ctx))
-        return starting_task
-
-    def _maybe_surface_current_task(
-        self,
-        conversation: loop_conversation.Conversation,
-        state: loop_state.LoopState,
-        *,
-        first: bool = False,
-        replay: bool = False,
-        cleared: bool = False,
-    ) -> str:
-        """Keep the worker on one task: advance the cursor and post the focus banner.
-
-        The current task is the cursor while it points at an open subtask, else the first
-        open subtask whose dependencies passed; the banner posts when the focus changes.
-        Run mode only; a curator write that fails logs and continues.
-
-        Args:
-            conversation: The conversation the banner enters.
-            state: The execution's state; remembers the surfaced task.
-            first: The first call of a run or resume.
-            replay: Restore a missing banner after a restart within the same turn.
-            cleared: A clear keeps a newly posted banner as unread input.
-
-        Returns:
-            The task id requesting a clear, or an empty string.
-        """
-        if self.mode != "run" or self.curator is None:
-            return ""
-        cursor = self.curator.cursor()
-        nodes = self.curator.nodes()
-        current_id = dag_focus.current_task_id(nodes, cursor)
-        clear = (
-            not replay
-            and state.root_task_id
-            and dag_focus.clear_at_start(
-                self.config.compaction.clear_at_task_start,
-                nodes,
-                state.root_task_id,
-                current_id,
-                state.started_tasks,
-                first=first,
-            )
-        )
-        if current_id is None:
-            state.focus.clear()
-            return ""  # nothing decomposed yet, or the frontier is empty
-        if cursor != current_id:
-            loop_opening.move_cursor(self, current_id)
-        node = nodes[current_id]
-        if not replay:
-            interval = self.config.harness.task_stuck_notice_after_turns
-            loop_advice.tell(
-                self, conversation, guards.stuck_on_task(state, current_id, node, nodes, interval)
-            )
-            if current_id == state.focus.surfaced_task_id:
-                return ""
-        banner = dag_focus.current_task_banner(
-            current_id, node, decompose=self.config.harness.prompt.decompose == "on"
-        )
-        if cleared and current_id == state.focus.surfaced_task_id:
-            if conversation.latest_notice(notices.Topic.FOCUS) != banner:
-                conversation.notice(banner)
-            return ""
-        if node.status == "pending":
-            loop_opening.mark_in_progress(self, current_id)
-        conversation.notice(banner)
-        state.focus.surfaced_task_id = current_id
-        self.log(f"LOOP: surfaced current task {current_id}")
-        self.emit(journal.TaskSurfaced(task_id=current_id))
-        # The cursor and status writes above bypass dispatch, which emits graph.update.
-        loop_opening.emit_graph_snapshot(self)
-        return current_id if clear else ""
 
     def _turn_provider_call(  # noqa: PLR0911
         self,
@@ -977,7 +635,9 @@ class Harness:
                 initiator=conversation.initiator,
                 call_context=state.call_context,
                 compaction=(
-                    self.compactor.clearing(self.compaction_context(conversation, state, tools))
+                    self.compactor.clearing(
+                        loop_prepare.compaction_context(self, conversation, state, tools)
+                    )
                     if not state.skip_remaining_compaction
                     and isinstance(self.compactor, strategy.ClearingStrategy)
                     else None
@@ -995,8 +655,8 @@ class Harness:
                 panel_id=binding.panel_id if binding else None,
                 reviewer_index=binding.reviewer_index if binding else None,
             )
-            prepared = self._turn_pre_call(
-                conversation=conversation, state=state, ctx=ctx, tools=tools
+            prepared = loop_prepare.turn_pre_call(
+                self, conversation=conversation, state=state, ctx=ctx, tools=tools
             )
             if isinstance(prepared, loop_snapshot.SessionResult):
                 return prepared
@@ -1040,7 +700,8 @@ class Harness:
             ):
                 assert self.compactor is not None
                 summary_context = dataclasses.replace(
-                    self.compaction_context(conversation, state, tools), awaiting_reply=True
+                    loop_prepare.compaction_context(self, conversation, state, tools),
+                    awaiting_reply=True,
                 )
                 state.skip_remaining_compaction = self.compactor.compact(summary_context)
                 if state.skip_remaining_compaction:
@@ -1185,103 +846,6 @@ class Harness:
             provider=self.provider,
             log=self.log,
             emit=self.emit,
-        )
-
-    def compaction_context(
-        self,
-        conversation: loop_conversation.Conversation,
-        state: loop_state.LoopState,
-        tools: list[provider_types.ToolDefinition],
-    ) -> strategy.Context:
-        """Bind the strategy's services to this turn.
-
-        Args:
-            conversation: The history prepared for the worker.
-            state: The run's task, pins and call identity.
-            tools: This turn's tool list.
-
-        Returns:
-            The context for one strategy call.
-        """
-        calls = compaction_calls.Calls(
-            self.provider,
-            self.caller,
-            self.compaction,
-            conversation,
-            state.system,
-            tools,
-            self.call.temperature,
-            state.execution_id,
-            state.call_context,
-            self.budget.check if self.budget is not None else lambda: None,
-            self.bridge.stop_now,
-            self.bridge.should_interrupt,
-        )
-
-        def notice(
-            operator_messages: Sequence[str] = (),
-            *,
-            task: str = "",
-            kept: Sequence[loop_conversation.Message] = (),
-            summary: str = "",
-            truncated: bool = False,
-            endpoint: bool = False,
-        ) -> str:
-            stated = [
-                item.text
-                for message in kept
-                if isinstance(message, loop_conversation.UserMessage)
-                for item in message.items
-                if isinstance(item, loop_conversation.Notice)
-            ]
-
-            def unstated(fact: str) -> str:
-                # A resume states these before its first request; a kept copy is enough.
-                return "" if any(fact in text for text in stated) else fact
-
-            return compaction_prompts.context_restart_notice(
-                self.mode,
-                task=task,
-                summary=summary,
-                endpoint_task=state.original_task if endpoint else None,
-                truncated=truncated,
-                operator_messages=operator_messages,
-                session_id=self.session_id
-                if any(t.name == schema.ReadSessionInput.TOOL_NAME for t in tools)
-                else "",
-                pins=state.pins,
-                decisions=loop_opening.load_decisions(self),
-                dag_available=self.dispatcher.dag_available,
-                verification=unstated(loop_opening.verify_fact(self, state)),
-                metric=unstated(self.metrics.notice() if self.metrics.revision else ""),
-            )
-
-        return strategy.Context(
-            execution_id=state.execution_id,
-            conversation=conversation,
-            settings=self.compaction,
-            prefix_chars=compaction_window.request_prefix_chars(state.system, tools),
-            task=loop_conversation.Notice(
-                state.original_task, self.task_source, (state.original_task,)
-            ),
-            pins=state.pins,
-            restart_notice=notice,
-            endpoint_notice=lambda: notice(endpoint=True),
-            call_worker=calls.call_worker,
-            call_endpoint=calls.call_endpoint,
-            call_helper=calls.call_helper,
-            check_stop=calls.check_stop,
-            check_budget=calls.check_budget,
-            compact_requested=self.bridge.compact_requested,
-            compact_clear=self.bridge.compact_clear,
-            clear_requested=self.bridge.clear_requested,
-            curator=self.curator
-            if self.curator is not None and self.config.compaction.task_checkoff
-            else None,
-            root_task_id=state.root_task_id,
-            log=self.log,
-            emit=self.emit,
-            emit_graph_snapshot=functools.partial(loop_opening.emit_graph_snapshot, self),
         )
 
     @functools.cached_property
@@ -1435,12 +999,3 @@ class Harness:
         """Emit one record when a log is wired."""
         if self.events is not None:
             self.events.emit(event)
-
-    def _emit_budget(self, turn: int) -> None:
-        """Emit the per-turn usage heartbeat that tells a long model call from a stall.
-
-        Args:
-            turn: The turn about to call.
-        """
-        if self.budget is not None:
-            self.emit(budget_events.budget_turn(self.budget, turn))

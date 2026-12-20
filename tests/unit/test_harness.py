@@ -33,6 +33,7 @@ from agent6.harness import (
     loop_conversation,
     loop_finish,
     loop_opening,
+    loop_prepare,
     loop_resume,
     loop_snapshot,
     loop_state,
@@ -3575,7 +3576,9 @@ def _restart_via_wire(
 ) -> None:
     conversation = loop_conversation.Conversation.from_wire(messages)
     compaction_driver.Tiered().summarize_and_restart(
-        wf.compaction_context(conversation, state if state is not None else _state(), [])
+        loop_prepare.compaction_context(
+            wf, conversation, state if state is not None else _state(), []
+        )
     )
     messages[:] = conversation.to_wire()
 
@@ -3586,7 +3589,9 @@ def _compact_via_wire(
     conversation = loop_conversation.Conversation.from_wire(messages)
     assert wf.compactor is not None
     out = wf.compactor.compact(
-        wf.compaction_context(conversation, state if state is not None else _state(), [])
+        loop_prepare.compaction_context(
+            wf, conversation, state if state is not None else _state(), []
+        )
     )
     messages[:] = conversation.to_wire()
     return out
@@ -4175,7 +4180,7 @@ class _FakeCurator:
 def _surface(wf: loop.Harness, st: Any, messages: list[dict[str, Any]]) -> None:
     """Wire-in/wire-out driver so the tests keep asserting on message dicts."""
     conversation = loop_conversation.Conversation.from_wire(messages)
-    wf._maybe_surface_current_task(conversation, st)
+    loop_prepare.maybe_surface_current_task(wf, conversation, st)
     messages[:] = conversation.to_wire()
 
 
@@ -4439,7 +4444,9 @@ def test_a_restart_does_not_re_fire_on_the_next_turn() -> None:
     assert wf.compactor is not None
     assert (
         wf.compactor.compact(
-            dataclasses.replace(wf.compaction_context(conversation, st, []), prefix_chars=prefix)
+            dataclasses.replace(
+                loop_prepare.compaction_context(wf, conversation, st, []), prefix_chars=prefix
+            )
         )
         is True
     )
@@ -4448,7 +4455,9 @@ def test_a_restart_does_not_re_fire_on_the_next_turn() -> None:
     # Same conversation, one turn later, nothing added.
     assert (
         wf.compactor.compact(
-            dataclasses.replace(wf.compaction_context(conversation, st, []), prefix_chars=prefix)
+            dataclasses.replace(
+                loop_prepare.compaction_context(wf, conversation, st, []), prefix_chars=prefix
+            )
         )
         is False
     )
@@ -4687,7 +4696,9 @@ def test_compaction_repeats_the_applied_metric(replace: bool) -> None:
     _restart_via_wire(wf, messages, state=state)
     notice = wf.metrics.notice()
     assert notice in messages[0]["content"][0]["text"]
-    context = wf.compaction_context(loop_conversation.Conversation.from_wire(messages), state, [])
+    context = loop_prepare.compaction_context(
+        wf, loop_conversation.Conversation.from_wire(messages), state, []
+    )
     assert notice in context.endpoint_notice()
 
 
@@ -4747,7 +4758,7 @@ def test_summarize_and_restart_rejects_checkoff_without_a_summary() -> None:
     before = conversation.to_wire()
 
     restarted = compaction_driver.Tiered().summarize_and_restart(
-        wf.compaction_context(conversation, _state(), [])
+        loop_prepare.compaction_context(wf, conversation, _state(), [])
     )
 
     assert restarted is False
@@ -5672,7 +5683,7 @@ def test_run_result_docstring_enumerates_every_loop_reason() -> None:
     import inspect
 
     reasons: set[str] = set()
-    modules = (guards, loop, loop_finish, loop_tools)
+    modules = (guards, loop, loop_finish, loop_prepare, loop_tools)
     source = "\n".join(inspect.getsource(module) for module in modules)
     for node in ast.walk(ast.parse(source)):
         if not isinstance(node, ast.Call):
@@ -9062,7 +9073,7 @@ def test_the_focus_surface_fits_a_standing_task(tmp_path: pathlib.Path) -> None:
     conversation.notice("TASK: keep the fleet green")
 
     for _ in range(wf.config.harness.task_stuck_notice_after_turns + 2):
-        wf._maybe_surface_current_task(conversation, state)
+        loop_prepare.maybe_surface_current_task(wf, conversation, state)
 
     texts = [
         item.text

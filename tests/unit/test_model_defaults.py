@@ -14,7 +14,7 @@ from agent6.app import preflight, role_providers
 from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
 from agent6.config import layer, layer_data, model, validation
-from agent6.harness import loop_conversation, loop_state
+from agent6.harness import loop_conversation, loop_prepare, loop_state
 from agent6.harness.compaction import driver as compaction_driver
 from agent6.harness.compaction import elision as compaction_elision
 from agent6.harness.compaction import window as compaction_window
@@ -275,8 +275,8 @@ def test_helper_jobs_do_not_use_the_reviewer_route(
             helper_temperature=role_providers.role_temperature(cfg, "helper"),
         ),
     )
-    ctx = harness.compaction_context(
-        loop_conversation.Conversation(), loop_state.LoopState("task", 0), []
+    ctx = loop_prepare.compaction_context(
+        harness, loop_conversation.Conversation(), loop_state.LoopState("task", 0), []
     )
     compaction_driver.distill_gists(
         ctx, (compaction_elision.GistRequest(path="a.py", content="print(1)"),)

@@ -17,7 +17,7 @@ from agent6 import directive, kinds
 from agent6.config import model as config_model
 from agent6.config import validation
 from agent6.harness import loop as loopmod
-from agent6.harness import loop_state, provider_call, run_chain, toolset
+from agent6.harness import loop_prepare, loop_state, provider_call, run_chain, toolset
 from agent6.harness.prompt import blocks as prompt_blocks
 from agent6.harness.tasks import focus as dag_focus
 from agent6.providers import provider_types
@@ -891,8 +891,8 @@ def test_an_unreadable_plan_parks_the_execution(tmp_path: pathlib.Path) -> None:
             plan_output_path=plan,
             logger=lambda _m: None,
         )
-        got = wf._maybe_inject_plan(
-            mock.MagicMock(), loop_state.LoopState(original_task="t", tool_calls=4), turn=3
+        got = loop_prepare.maybe_inject_plan(
+            wf, mock.MagicMock(), loop_state.LoopState(original_task="t", tool_calls=4), turn=3
         )
     finally:
         plan.chmod(0o600)

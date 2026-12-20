@@ -12,7 +12,7 @@ import pydantic
 import pytest
 
 from agent6 import kinds
-from agent6.harness import loop_conversation, loop_state, run_chain
+from agent6.harness import loop_conversation, loop_prepare, loop_state, run_chain
 from agent6.harness.compaction import driver
 from agent6.harness.compaction import elision as compaction_elision
 from agent6.harness.compaction import rules as compaction_rules
@@ -311,7 +311,9 @@ def test_thinking_is_not_stripped_without_a_tool_result_rewrite(tmp_path: pathli
     before = conv.to_wire()
     assert wf.compactor is not None
     wf.compactor.compact(
-        wf.compaction_context(conv, loop_state.LoopState(original_task="task", tool_calls=3), [])
+        loop_prepare.compaction_context(
+            wf, conv, loop_state.LoopState(original_task="task", tool_calls=3), []
+        )
     )
     assert conv.to_wire() == before
 
@@ -856,8 +858,8 @@ def test_tier1_thinking_retention_uses_minus_one_for_unlimited(
     assert wf.compactor is not None
     assert (
         wf.compactor.compact(
-            wf.compaction_context(
-                conv, loop_state.LoopState(original_task="task", tool_calls=3), []
+            loop_prepare.compaction_context(
+                wf, conv, loop_state.LoopState(original_task="task", tool_calls=3), []
             )
         )
         is False
@@ -992,7 +994,8 @@ def test_a_refused_checkoff_id_does_not_drop_the_rest(tmp_path: pathlib.Path) ->
     )
 
     driver.apply_checkoff(
-        wf.compaction_context(
+        loop_prepare.compaction_context(
+            wf,
             loop_conversation.Conversation(),
             loop_state.LoopState("task", 0, root_task_id=root.id),
             [],

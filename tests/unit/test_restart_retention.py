@@ -15,7 +15,14 @@ import pytest
 from agent6 import directive
 from agent6.context import skills
 from agent6.harness import loop_conversation as history
-from agent6.harness import loop_opening, loop_resume, loop_snapshot, loop_tools, tool_effects
+from agent6.harness import (
+    loop_opening,
+    loop_prepare,
+    loop_resume,
+    loop_snapshot,
+    loop_tools,
+    tool_effects,
+)
 from agent6.harness.compaction import driver, window
 from agent6.prompts import compaction
 from agent6.providers import (
@@ -167,7 +174,9 @@ def _restart_run(wf: Any, conv: history.Conversation, state: Any, **settings: An
         window.CompactionSettings(helper=helper, helper_context_tokens=200000, summarizer="helper"),
         **settings,
     )
-    assert driver.Tiered().summarize_and_restart(wf.compaction_context(conv, state, []))
+    assert driver.Tiered().summarize_and_restart(
+        loop_prepare.compaction_context(wf, conv, state, [])
+    )
     return _notice(conv)
 
 

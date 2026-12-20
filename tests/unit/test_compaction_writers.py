@@ -9,7 +9,7 @@ import pytest
 
 from agent6 import budget
 from agent6.config import harness_config
-from agent6.harness import loop_conversation, loop_state
+from agent6.harness import loop_conversation, loop_prepare, loop_state
 from agent6.harness.compaction import driver, strategy, window
 from agent6.providers import openai_parse, provider_calls, provider_types, responses_codec
 from agent6.sessions import event_log
@@ -99,7 +99,8 @@ def context(
             **settings,
         ),
     )
-    turn = harness.compaction_context(
+    turn = loop_prepare.compaction_context(
+        harness,
         conversation or history(),
         loop_state.LoopState(task, 1, system="system", pins=list(pins)),
         tools or [],
@@ -149,7 +150,7 @@ def test_restart_names_its_readable_journal(tmp_path: pathlib.Path, offered: boo
     )
     conv = history()
     tools = [provider_types.ToolDefinition("read_session", "Read entries", {})] if offered else []
-    turn = harness.compaction_context(conv, loop_state.LoopState("task", 1), tools)
+    turn = loop_prepare.compaction_context(harness, conv, loop_state.LoopState("task", 1), tools)
     assert driver.Tiered().compact(turn)
     request = str(conv.to_wire())
     assert "short summary" in request and "operator direction" not in request

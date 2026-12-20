@@ -171,7 +171,7 @@ CONTRACTS: tuple[Contract, ...] = (
         title="SessionSnapshot",
         module="agent6.harness.loop_snapshot",
         primary=("SessionSnapshot",),
-        writers=("harness/loop.py",),
+        writers=("harness/loop_resume.py",),
         pins=("tests/unit/data/golden_loop_wire.json",),
     ),
     Contract(

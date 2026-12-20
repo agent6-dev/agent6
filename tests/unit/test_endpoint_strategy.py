@@ -16,6 +16,7 @@ from agent6.harness import (
     loop_advice,
     loop_conversation,
     loop_opening,
+    loop_prepare,
     loop_resume,
     loop_snapshot,
     loop_state,
@@ -151,7 +152,8 @@ def test_a_route_without_the_endpoint_reads_an_adopted_summary_as_text() -> None
     conv.adopt(block, [], "task and pins")
     wf = test_harness._wf(provider=fixtures.Writer(fixtures.response()))
     state = loop_state.LoopState("task", 1, system="sys")
-    wire = wf._turn_pre_call(
+    wire = loop_prepare.turn_pre_call(
+        wf,
         conversation=conv,
         state=state,
         ctx=loop_advice.turn_context(wf, state, turn=2, execution_start=1),
@@ -374,7 +376,7 @@ def test_restored_signed_summary_does_not_change_the_task_author(
     )
     system, conv, _, _ = loop_opening.open_task(wf, original)
     state = loop_state.LoopState(original, 0, system=system, operator_task=words)
-    ctx = wf.compaction_context(conv, state, [])
+    ctx = loop_prepare.compaction_context(wf, conv, state, [])
     assert driver.Endpoint().summarize_and_restart(ctx)
     assert conv.to_wire()[0]["content"] == [signed.summary_block]
     _with_reads(conv, 1)
