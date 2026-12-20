@@ -40,9 +40,11 @@ def _homes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> dict[str,
     home = tmp_path / "home"
     home.mkdir()
     env = {"PATH": os.environ["PATH"], "HOME": str(home), "PYTHONPATH": str(root / "src")}
-    for name in ("XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME"):
+    for name in ("XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME"):
         env[name] = str(tmp_path / name.lower())
         monkeypatch.setenv(name, env[name])
+    # The test's cache home links the grammars already downloaded; an empty one downloads them.
+    env["XDG_CACHE_HOME"] = os.environ["XDG_CACHE_HOME"]
     env["AGENT6_WEB_SECRET"] = signin.SECRET
     return env
 
