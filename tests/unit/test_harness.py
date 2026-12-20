@@ -9750,8 +9750,8 @@ def test_the_snapshot_carries_the_delivered_question_ids(tmp_path: pathlib.Path)
     assert saved.delivered_questions == ("question-3", "question-4")
 
 
-def test_image_results_bypass_cap_and_repeat_stubbing() -> None:
-    """Each explicit image read retains its attachment and its full metadata."""
+def test_image_results_cap_the_text_but_keep_the_attachment_on_each_read() -> None:
+    """Even a cut path keeps the attachment on the second read."""
     image = kinds.MediaAttachment(b"x" * 90000, "image/png", "x" * 70000 + ".png")
     dispatcher = mock.MagicMock(
         last_verification=None, execution_id="execution", verify_withheld=False
@@ -9765,7 +9765,9 @@ def test_image_results_bypass_cap_and_repeat_stubbing() -> None:
         loop_tools.turn_dispatch_tools(wf, state, turn, turn_context.turn_context())
         item = turn.tool_results[0]
         assert item.attachment is image
-        assert json.loads(item.content) == tools_results.ReadMediaResult(image).to_wire()
+        envelope = json.loads(item.content)
+        assert envelope["_tool_result_truncated"] and envelope["tool"] == "read_file"
+        assert ".png" in envelope["tail"]
 
 
 @pytest.mark.parametrize("modality", ["image", "document"])

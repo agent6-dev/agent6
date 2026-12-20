@@ -544,14 +544,14 @@ def test_interrupted_turn_keeps_answers_to_repeated_call_ids_in_order(
 
 def test_endpoint_fallback_omits_the_answer_notice_from_a_kept_turn() -> None:
     # Even words shaped like a prior summary are still a tool answer.
-    first = compaction.unsigned_summary_notice("a" * 600 + " capped ending")
+    first = compaction.unsigned_summary_notice("a" * 300 + " omitted middle " + "b" * 300)
     conv = _answers(first, "short answer")
     _restart(conv, keep_recent_turns=1, keep_operator_messages=0, keep_recent_chars=2000)
     conv = history.Conversation.from_wire(conv.to_wire(snapshot=True))
     wire = conv.to_wire()
     assert any(b.get("text") == first for m in wire for b in m["content"])
     assert all(
-        "capped ending" not in str(b)
+        "omitted middle" not in str(b)
         for m in wire
         for b in m["content"]
         if b["type"] == "tool_result"
@@ -565,7 +565,7 @@ def test_endpoint_fallback_omits_the_answer_notice_from_a_kept_turn() -> None:
     assert driver.Endpoint().summarize_and_restart(ctx)
     prompt = helper.calls[0]["messages"][0]["content"]
     assert "Which file?" in prompt and "Check the parser." in prompt
-    assert "capped ending" not in prompt and "short answer" not in prompt
+    assert "omitted middle" not in prompt and "short answer" not in prompt
 
 
 @pytest.mark.parametrize("operators", [1, 2])

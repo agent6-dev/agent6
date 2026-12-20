@@ -55,7 +55,8 @@ def _repo(tmp_path: pathlib.Path) -> pathlib.Path:
 
 
 class _Events:
-    def __init__(self) -> None:
+    def __init__(self, path: pathlib.Path) -> None:
+        self.path = path
         self.events: list[dict[str, Any]] = []
 
     def emit(self, event: journal.Event) -> None:
@@ -101,7 +102,7 @@ def _dispatch_edit(
         last_verification=None, execution_id="execution", verify_withheld=False
     )
     dispatcher.dispatch.return_value = result
-    events = _Events()
+    events = _Events(repo.parent / "events.jsonl")
     wf = test_harness._wf(repo, mode="run", dispatcher=dispatcher, events=events)
     wf.chain = run_chain.RunChain(
         repo, ref="refs/agent6/t/head", fallback_parent="HEAD", untracked_at_start=untracked
@@ -184,7 +185,7 @@ def test_an_edit_whose_ignore_check_fails_says_so_and_the_run_goes_on(
 
     monkeypatch.setattr(git_command, "spawn", refused)
     logged: list[str] = []
-    events = _Events()
+    events = _Events(repo.parent / "events.jsonl")
     wf = test_harness._wf(repo, mode="run", events=events, logger=logged.append)
     wf.chain = run_chain.RunChain(
         repo,
