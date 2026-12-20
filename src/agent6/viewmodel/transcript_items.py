@@ -8,7 +8,7 @@ import shlex
 from collections.abc import Mapping
 from typing import Any, Literal
 
-from agent6 import terminal
+from agent6 import json_shape, terminal
 from agent6.sessions import objects
 from agent6.viewmodel import events as viewmodel_events
 from agent6.viewmodel import log_line, transcript_text
@@ -33,7 +33,7 @@ class StoredChange:
     after: str | None
 
 
-def stored_changes(raw: Any) -> tuple[StoredChange, ...]:
+def stored_changes(raw: object) -> tuple[StoredChange, ...]:
     """Return the file changes a `tool.result` journaled.
 
     Args:
@@ -43,14 +43,20 @@ def stored_changes(raw: Any) -> tuple[StoredChange, ...]:
         One entry per well-formed change; none for a journal written before the field.
     """
     out: list[StoredChange] = []
-    for entry in raw if isinstance(raw, list) else ():
-        if not isinstance(entry, dict) or not isinstance(entry.get("path"), str):
+    for entry in raw if json_shape.is_array(raw) else ():
+        if not json_shape.is_object(entry) or not isinstance(path := entry.get("path"), str):
             continue
-        sides = [entry.get("before"), entry.get("after")]
-        ids = [side.get("$object") if isinstance(side, dict) else None for side in sides]
-        # A side that is neither null nor a reference would read as a create or a delete.
-        if all(side is None or isinstance(ref, str) for side, ref in zip(sides, ids, strict=True)):
-            out.append(StoredChange(entry["path"], ids[0], ids[1]))
+        ids: list[str | None] = []
+        for side in (entry.get("before"), entry.get("after")):
+            if side is None:
+                ids.append(None)
+            elif json_shape.is_object(side) and isinstance(ref := side.get("$object"), str):
+                ids.append(ref)
+            else:
+                # A malformed side must not read as a create or a delete.
+                break
+        else:
+            out.append(StoredChange(path, ids[0], ids[1]))
     return tuple(out)
 
 
@@ -283,7 +289,7 @@ class PendingItems:
             key = f"verify:{verify_id or self._next_verify}"
         previous = self._pending.pop(key, (TranscriptItem("verify", call_id=str(key)), ""))[0]
         cmd = event.get("command")
-        command = shlex.join(str(a) for a in cmd) if isinstance(cmd, list) else previous.arg
+        command = shlex.join(str(a) for a in cmd) if json_shape.is_array(cmd) else previous.arg
         command = terminal.scrub_terminal_controls(command)
         if starting:
             detail = "waiting for approval" if event.get("approval_required") else ""

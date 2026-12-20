@@ -6,9 +6,10 @@ from __future__ import annotations
 
 import re
 import shlex
+from collections.abc import Mapping
 from typing import Any
 
-from agent6 import budget, evidence, terminal
+from agent6 import budget, evidence, json_shape, terminal
 from agent6.viewmodel import events, format, review, transcript_text
 
 
@@ -20,7 +21,7 @@ def _edit_kind(edit: dict[str, object]) -> str:
     return "replace" if edit.get("old_string") else "create"
 
 
-def _render_arg_value(key: str, value: Any) -> str:
+def _render_arg_value(key: str, value: object) -> str:
     """Render one arg value for a reader.
 
     Args:
@@ -33,14 +34,14 @@ def _render_arg_value(key: str, value: Any) -> str:
     """
     if key in format.PATH_KEYS and isinstance(value, str):
         return format.tool_path(value)
-    if key == "argv" and isinstance(value, list) and value:
+    if key == "argv" and json_shape.is_array(value) and value:
         return shlex.join(str(a) for a in value)
-    if key == "questions" and isinstance(value, list) and value:
+    if key == "questions" and json_shape.is_array(value) and value:
         first = value[0]
-        q = first.get("question", "") if isinstance(first, dict) else str(first)
+        q = first.get("question", "") if json_shape.is_object(first) else str(first)
         return str(q) + (f" (+{len(value) - 1})" if len(value) > 1 else "")
-    if key == "edits" and isinstance(value, list) and value:
-        return ", ".join(_edit_kind(e) if isinstance(e, dict) else str(e) for e in value)
+    if key == "edits" and json_shape.is_array(value) and value:
+        return ", ".join(_edit_kind(e) if json_shape.is_object(e) else str(e) for e in value)
     return value if isinstance(value, str) else repr(value)
 
 
@@ -48,16 +49,16 @@ def _render_arg_value(key: str, value: Any) -> str:
 _CLIP_MARK = re.compile(r"… \(\d+ (?:chars|items)\)\Z")
 
 
-def _clipped(value: Any) -> bool:
+def _clipped(value: object) -> bool:
     """Return whether the journal holds an argument value cut."""
     if isinstance(value, str):
         return bool(_CLIP_MARK.search(value))
-    if isinstance(value, list):
+    if json_shape.is_array(value):
         return any(_clipped(v) for v in value)
     return False
 
 
-def whole_path(args: dict[str, Any]) -> str:
+def whole_path(args: Mapping[str, object]) -> str:
     """Return a tool call's `path` or `file` argument as the model sent it.
 
     Args:
@@ -73,7 +74,7 @@ def whole_path(args: dict[str, Any]) -> str:
     return ""
 
 
-def whole_command_line(args: dict[str, Any]) -> str:
+def whole_command_line(args: Mapping[str, object]) -> str:
     """Return a `run_command` call's argv as one shell line, as the model sent it.
 
     Args:
@@ -84,17 +85,17 @@ def whole_command_line(args: dict[str, Any]) -> str:
         200 characters, or past 10 arguments).
     """
     argv = args.get("argv")
-    if not isinstance(argv, list) or not argv or _clipped(argv):
+    if not json_shape.is_array(argv) or not argv or _clipped(argv):
         return ""
     return shlex.join(str(a) for a in argv)
 
 
-def _as_list(value: Any) -> list[Any]:
+def _as_list(value: object) -> list[object]:
     """Return an untrusted event field as a list, empty for any other type."""
-    return list(value) if isinstance(value, list) else []
+    return value if json_shape.is_array(value) else []
 
 
-def render_args(args: dict[str, Any], *, max_value: int = 80) -> str:
+def render_args(args: Mapping[str, object], *, max_value: int = 80) -> str:
     """Render an args dict as `k=v, ...` on one line.
 
     Args:
@@ -113,13 +114,13 @@ def render_args(args: dict[str, Any], *, max_value: int = 80) -> str:
     return ", ".join(pairs)
 
 
-def _holds_newline(value: Any) -> bool:
+def _holds_newline(value: object) -> bool:
     """Return whether a string with a newline sits anywhere in the value."""
     if isinstance(value, str):
         return "\n" in value
-    if isinstance(value, dict):
+    if json_shape.is_object(value):
         return any(_holds_newline(v) for v in value.values())
-    if isinstance(value, list):
+    if json_shape.is_array(value):
         return any(_holds_newline(v) for v in value)
     return False
 
@@ -129,7 +130,7 @@ def _indent(lines: list[str]) -> list[str]:
     return [f"  {ln}" if ln else "" for ln in lines]
 
 
-def _block(value: Any) -> list[str]:
+def _block(value: object) -> list[str]:
     """Return a value holding a multi-line string as YAML-like lines.
 
     Args:
@@ -142,20 +143,20 @@ def _block(value: Any) -> list[str]:
     if isinstance(value, str):
         return value.removesuffix("\n").split("\n")
     lines: list[str] = []
-    if isinstance(value, dict):
+    if json_shape.is_object(value):
         for k, v in value.items():
             if _holds_newline(v):
                 lines.extend([f"{k}:", *_indent(_block(v))])
             else:
                 lines.append(f"{k}: {v!r}")
         return lines
-    for v in value:
+    for v in _as_list(value):
         first, *rest = _block(v) if _holds_newline(v) else [repr(v)]
         lines.extend([f"- {first}", *_indent(rest)])
     return lines
 
 
-def render_args_detail(args: dict[str, Any]) -> str:
+def render_args_detail(args: Mapping[str, object]) -> str:
     """Render the recorded argument preview for a detail view.
 
     Args:
@@ -208,7 +209,7 @@ def format_log_line(event: dict[str, Any]) -> str:  # noqa: C901, PLR0912, PLR09
             salient = review.rules_notice(event) or ""
         case "graph.update":
             nodes = event.get("nodes", {})
-            salient = f"{len(nodes)} tasks" if isinstance(nodes, dict) else ""
+            salient = f"{len(nodes)} tasks" if json_shape.is_object(nodes) else ""
         case "diff.updated":
             salient = diff_summary(event)
         case "task.queued" | "task.retired" | "standing.set":
@@ -303,7 +304,7 @@ def format_log_line(event: dict[str, Any]) -> str:  # noqa: C901, PLR0912, PLR09
         case "mcp.server_unavailable":
             salient = f"{event.get('server')} unavailable: {_cut(str(event.get('error', '')), 120)}"
         case "mcp.tools_skipped":
-            named = [t for t in event.get("tools") or () if isinstance(t, dict)]
+            named = [t for t in event.get("tools") or () if json_shape.is_object(t)]
             tools = ", ".join(repr(str(t.get("tool", ""))) for t in named)
             salient = _cut(f"{event.get('server')}: {event.get('count')} not offered: {tools}", 160)
         case "model.web_search":
@@ -339,7 +340,7 @@ def format_log_line(event: dict[str, Any]) -> str:  # noqa: C901, PLR0912, PLR09
             salient = f"id={event.get('id')} approved={event.get('approved')}"
         case "question.prompt":
             qs = _as_list(event.get("questions"))
-            first = str(qs[0].get("question", "")) if qs and isinstance(qs[0], dict) else ""
+            first = str(qs[0].get("question", "")) if qs and json_shape.is_object(qs[0]) else ""
             salient = (f"[{len(qs)}] " if len(qs) > 1 else "") + _cut(
                 terminal.escape_unprintable(first), 80
             )

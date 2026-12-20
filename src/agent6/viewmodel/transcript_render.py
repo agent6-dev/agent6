@@ -80,7 +80,7 @@ def load_transcripts(transcripts_dir: pathlib.Path) -> list[dict[str, Any]]:
             obj = json.loads(p.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        if isinstance(obj, dict):
+        if json_shape.is_object(obj):
             out.append(objects.materialize(obj, transcripts_dir.parent / "objects", record_path=p))
     out.sort(key=transcript_seq)
     return out
@@ -91,23 +91,23 @@ def drives_conversation(t: dict[str, Any], *, mode: str = "") -> bool:
     return not kinds.is_side_actor(str(t.get("actor") or ""), mode=mode)
 
 
-def _as_dict(value: Any) -> dict[str, Any]:
+def _as_dict(value: object) -> dict[str, object]:
     """Return the value as a dict, a JSON string decoded, empty for anything else."""
     if isinstance(value, str):
         try:
             value = json_input.loads(value)
         except ValueError:
             return {}
-    return value if isinstance(value, dict) else {}
+    return value if json_shape.is_object(value) else {}
 
 
 def _shape(req: dict[str, Any], resp: dict[str, Any]) -> str:
     """Return the provider wire shape of one transcript: openai, anthropic or responses."""
-    if isinstance(resp.get("choices"), list):
+    if json_shape.is_array(resp.get("choices")):
         return "openai"
-    if isinstance(resp.get("content"), list) and resp.get("role"):
+    if json_shape.is_array(resp.get("content")) and resp.get("role"):
         return "anthropic"
-    if isinstance(resp.get("output"), list) or isinstance(req.get("input"), list):
+    if json_shape.is_array(resp.get("output")) or json_shape.is_array(req.get("input")):
         return "responses"
     # Anthropic carries a top-level `system`; OpenAI a system message.
     return "anthropic" if "system" in req else "openai"
@@ -126,7 +126,7 @@ def _item_text(item: dict[str, Any]) -> str:
     return "".join(
         str(part.get("text", ""))
         for part in content or []
-        if isinstance(part, dict) and part.get("type") in ("input_text", "output_text", "text")
+        if json_shape.is_object(part) and part.get("type") in ("input_text", "output_text", "text")
     )
 
 
@@ -154,7 +154,7 @@ def _responses_messages(items: list[Any], names: dict[str, str]) -> list[Message
             current = None
 
     for item in items:
-        if not isinstance(item, dict):
+        if not json_shape.is_object(item):
             continue
         kind = item.get("type")
         if kind == "message" and item.get("role") != "assistant":
@@ -186,7 +186,7 @@ def _responses_messages(items: list[Any], names: dict[str, str]) -> list[Message
     return messages
 
 
-def _same_item(a: Any, b: Any) -> bool:
+def _same_item(a: object, b: object) -> bool:
     """Return whether a replayed Responses input item is the recorded output item.
 
     By id when both carry one, else by what it says, since a replayed message drops
@@ -199,7 +199,7 @@ def _same_item(a: Any, b: Any) -> bool:
     Returns:
         True when `a` replays `b`.
     """
-    if not isinstance(a, dict) or not isinstance(b, dict) or a.get("type") != b.get("type"):
+    if not json_shape.is_object(a) or not json_shape.is_object(b) or a.get("type") != b.get("type"):
         return False
     key = "call_id" if a.get("type") == "function_call" else "id"
     if a.get(key) and b.get(key):
@@ -212,14 +212,14 @@ def _same_item(a: Any, b: Any) -> bool:
     return a == b
 
 
-def _pretty_args(raw: Any) -> str:
+def _pretty_args(raw: object) -> str:
     """Return tool-call arguments as compact one-line JSON, or as text when not JSON."""
     if isinstance(raw, str):
         try:
             raw = json_input.loads(raw)
         except ValueError:
             return raw.strip()
-    if isinstance(raw, dict):
+    if json_shape.is_object(raw):
         raw = {
             key: format.tool_path(value)
             if key in format.PATH_KEYS and isinstance(value, str)
@@ -286,7 +286,7 @@ def _anthropic_messages(m: dict[str, Any], names: dict[str, str]) -> list[Messag
     calls: list[tuple[str, str]] = []
     tool_results: list[Message] = []
     for b in content or []:
-        if not isinstance(b, dict):
+        if not json_shape.is_object(b):
             continue
         match b.get("type"):
             case "text":
@@ -353,9 +353,9 @@ def _elided_strings(msg: dict[str, Any]) -> list[str]:
     if isinstance(content, str):
         if content.startswith(ELISION_MARKER_PREFIX):
             out.append(content)
-    elif isinstance(content, list):
+    elif json_shape.is_array(content):
         for item in content:
-            if isinstance(item, dict):
+            if json_shape.is_object(item):
                 inner = item.get("content")
                 if isinstance(inner, str) and inner.startswith(ELISION_MARKER_PREFIX):
                     out.append(inner)
@@ -395,7 +395,7 @@ def _elision_marker(prev: list[Any], msgs: list[Any], upto: int) -> str:
     labels: list[str] = []
     for i in range(min(upto, len(prev), len(msgs))):
         cur_m, prev_m = msgs[i], prev[i]
-        if not isinstance(cur_m, dict) or not isinstance(prev_m, dict):
+        if not json_shape.is_object(cur_m) or not json_shape.is_object(prev_m):
             continue
         before = collections.Counter(_elision_identity(s) for s in _elided_strings(prev_m))
         for s in _elided_strings(cur_m):
@@ -520,7 +520,7 @@ def fold_conversation(
             new_messages = [
                 tt
                 for m in fresh
-                if isinstance(m, dict)
+                if json_shape.is_object(m)
                 for tt in _request_messages(m, shape, names)
             ]
         for tt in new_messages:
@@ -536,7 +536,8 @@ def fold_conversation(
         prev_len = len(msgs)
         prev_msgs = list(msgs)
         pending_response = bool(response_messages)
-        prev_output = list(resp.get("output") or []) if shape == "responses" else []
+        output = resp.get("output") if shape == "responses" else None
+        prev_output = list(output) if json_shape.is_sequence(output) else []
     return messages
 
 

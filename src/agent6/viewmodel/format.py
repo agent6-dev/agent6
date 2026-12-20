@@ -16,9 +16,9 @@ import pathlib
 import shlex
 import time
 from collections.abc import Mapping, Sequence
-from typing import Any, Literal
+from typing import Literal
 
-from agent6 import budget, paths, terminal
+from agent6 import budget, json_shape, paths, terminal
 from agent6.sessions import manifest
 
 # Text characters, not graphics, so every terminal font renders them.
@@ -33,6 +33,16 @@ TASK_STATUS_GLYPH = {
 
 
 PATH_KEYS = ("path", "file")
+
+
+def string_tuple(items: Sequence[object]) -> tuple[str, ...]:
+    """Return the strings in order, or nothing if even one item is not a string."""
+    result: list[str] = []
+    for item in items:
+        if not isinstance(item, str):
+            return ()
+        result.append(item)
+    return tuple(result)
 
 
 def tool_path(value: str) -> str:
@@ -58,7 +68,7 @@ def tool_path(value: str) -> str:
 def setup_output(event: Mapping[str, object]) -> str:
     """Return a setup event's command, exit code and retained output for every surface."""
     raw = event.get("command")
-    argv = [str(a) for a in raw] if isinstance(raw, list) else []
+    argv = [str(a) for a in raw] if json_shape.is_array(raw) else []
     how = "could not start" if event.get("exec_failed") else f"exit {event.get('exit_code', '?')}"
     lines = [
         line
@@ -218,7 +228,7 @@ def format_usage_cell(
     return f"{points} + {dollars}" if usd > 0 or partial else points
 
 
-def attention_line(event: Mapping[str, Any]) -> str | None:
+def attention_line(event: Mapping[str, object]) -> str | None:
     """Return what a prompt row asks the operator, or None for a row that is not a prompt.
 
     Args:
@@ -233,9 +243,9 @@ def attention_line(event: Mapping[str, Any]) -> str | None:
         head = str(event.get("prompt", "")).strip().splitlines()
         text = head[0] if head else "approval"
     elif kind == "question.prompt":
-        questions = event.get("questions") or []
-        first = questions[0] if isinstance(questions, list) and questions else {}
-        text = str(first.get("question", "")) if isinstance(first, dict) else ""
+        questions = event.get("questions")
+        first = questions[0] if json_shape.is_array(questions) and questions else None
+        text = str(first.get("question", "")) if json_shape.is_object(first) else ""
         text = text.strip().splitlines()[0] if text.strip() else "question"
         if event.get("wait") is False:
             text = f"queued question: {text}"

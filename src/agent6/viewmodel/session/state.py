@@ -11,9 +11,9 @@ from __future__ import annotations
 import dataclasses
 import pathlib
 from collections.abc import Callable, Iterable
-from typing import Any
+from typing import Any, get_args
 
-from agent6 import terminal
+from agent6 import json_shape, terminal
 from agent6.graph import models, order
 from agent6.sessions import journal, layout, process
 from agent6.viewmodel import events, format, log_line, review
@@ -365,6 +365,9 @@ def _mirror(
     )
 
 
+_TASK_STATUSES: tuple[state_types.NodeStatus, ...] = get_args(state_types.NodeStatus)
+
+
 def task_tree_views(
     nodes: dict[str, Any], cursor: str | None
 ) -> tuple[state_types.TaskNodeView, ...]:
@@ -385,16 +388,15 @@ def task_tree_views(
     def visit(nid: str, depth: int) -> None:
         """Append the node and its subtree, skipping a malformed or already-seen node."""
         node = nodes.get(nid)
-        if not isinstance(node, dict) or nid in seen:
+        if not json_shape.is_object(node) or nid in seen:
             return
         seen.add(nid)
         created_by, standing = str(node.get("created_by", "")), bool(node.get("standing", False))
         parent_id = node.get("parent_id")
-        holders = node.get("held_by")
-        if not isinstance(holders, (list, tuple)) or not all(isinstance(h, str) for h in holders):
-            holders = ()
+        held = node.get("held_by")
+        holders = format.string_tuple(held) if json_shape.is_sequence(held) else ()
         queued = node.get("queued")
-        if isinstance(queued, (list, tuple)):
+        if json_shape.is_sequence(queued):
             holders = [f"{sid} (queued)" if sid in queued else sid for sid in holders]
         note = models.owner_note(
             created_by=created_by,
@@ -413,11 +415,12 @@ def task_tree_views(
                 ),
             )
         )
+        status_word = node.get("status")
         out.append(
             state_types.TaskNodeView(
                 id=nid,
                 title=str(node.get("title", "")),
-                status=node.get("status", "pending"),
+                status=next((s for s in _TASK_STATUSES if s == status_word), "pending"),
                 depth=depth,
                 is_cursor=(nid == cursor and not holders),
                 created_by=created_by,
@@ -427,7 +430,7 @@ def task_tree_views(
             )
         )
         children = node.get("children", ())
-        if not isinstance(children, (list, tuple)):
+        if not json_shape.is_sequence(children):
             return
         for child in children:
             visit(str(child), depth + 1)
@@ -436,7 +439,7 @@ def task_tree_views(
     roots = [
         nid
         for nid in sorted(nodes, key=order.id_order)
-        if not isinstance((n := nodes[nid]), dict) or n.get("parent_id") is None
+        if not json_shape.is_object(n := nodes[nid]) or n.get("parent_id") is None
     ]
     for nid in roots:
         visit(nid, 0)

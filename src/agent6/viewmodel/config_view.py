@@ -17,7 +17,7 @@ from typing import Annotated, Any, Literal, Union, get_args, get_origin
 import pydantic
 import pydantic_core
 
-from agent6 import kinds
+from agent6 import json_shape, kinds
 from agent6.config import io, layer_data, layer_presets
 from agent6.config import model as config_model
 from agent6.models import choices as models_choices
@@ -118,16 +118,18 @@ class ConfigView:
     layers: tuple[layer_data.Layer, ...]
 
 
-def _unwrap_optional(ann: Any) -> Any:
+def _unwrap_optional(ann: object) -> object:
     """Return `X` for `X | None` or `X | Literal["auto"]`, leaving a wider union untouched."""
-    if get_origin(ann) in (Union, types.UnionType):
-        rest = [a for a in get_args(ann) if a is not type(None) and a != Literal["auto"]]
+    origin: object = get_origin(ann)
+    if origin in (Union, types.UnionType):
+        args: tuple[object, ...] = get_args(ann)
+        rest = [a for a in args if a is not type(None) and a != Literal["auto"]]
         if len(rest) == 1:
             return rest[0]
     return ann
 
 
-def _literal_choices(ann: Any) -> tuple[str, ...] | None:
+def _literal_choices(ann: object) -> tuple[str, ...] | None:
     """Return a Literal annotation's members as strings, None for any other annotation."""
     ann = _unwrap_optional(ann)
     if get_origin(ann) is Literal:
@@ -135,7 +137,7 @@ def _literal_choices(ann: Any) -> tuple[str, ...] | None:
     return None
 
 
-def _nested_model(ann: Any) -> type[pydantic.BaseModel] | None:
+def _nested_model(ann: object) -> type[pydantic.BaseModel] | None:
     """Return the pydantic model an annotation names, None for any other annotation."""
     ann = _unwrap_optional(ann)
     if isinstance(ann, type) and issubclass(ann, pydantic.BaseModel):
@@ -143,7 +145,7 @@ def _nested_model(ann: Any) -> type[pydantic.BaseModel] | None:
     return None
 
 
-def _value_models(ann: Any) -> tuple[type[pydantic.BaseModel], ...]:
+def _value_models(ann: object) -> tuple[type[pydantic.BaseModel], ...]:
     """Return the models a `dict` field's values take.
 
     Args:
@@ -157,12 +159,13 @@ def _value_models(ann: Any) -> tuple[type[pydantic.BaseModel], ...]:
     ann = _unwrap_optional(ann)
     if get_origin(ann) is not dict:
         return ()
-    val = get_args(ann)[1]
+    val: object = get_args(ann)[1]
     if get_origin(val) is Annotated:
         val = get_args(val)[0]
-    if get_origin(val) in (Union, types.UnionType):
-        members = get_args(val)
-        models = tuple(m for m in members if _nested_model(m) is not None)
+    origin: object = get_origin(val)
+    if origin in (Union, types.UnionType):
+        members: tuple[object, ...] = get_args(val)
+        models = tuple(model for m in members if (model := _nested_model(m)) is not None)
         return models if len(models) == len(members) else ()
     model = _nested_model(val)
     return (model,) if model is not None else ()
@@ -205,12 +208,12 @@ def _merge_field_schema(
     )
 
 
-def _type_label(ann: Any) -> str:
+def _type_label(ann: object) -> str:
     """Return the `py_type` word for an annotation."""
     ann = _unwrap_optional(ann)
     if get_origin(ann) is Annotated:
         ann = get_args(ann)[0]
-    origin = get_origin(ann) or ann
+    origin: object = get_origin(ann) or ann
     if origin is Literal:
         return "choice"
     if origin in (list, tuple):
@@ -239,13 +242,13 @@ def field_schema(model_cls: type[pydantic.BaseModel], parts: list[str]) -> Field
     fi = getattr(model_cls, "model_fields", {}).get(name)
     if fi is None or fi.exclude:
         return None
-    ann = fi.annotation
-    extra = fi.json_schema_extra
-    meanings = extra.get("choice_meanings", {}) if isinstance(extra, dict) else {}
-    choice_meanings = (
-        {str(k): str(v) for k, v in meanings.items()} if isinstance(meanings, dict) else {}
-    )
-    safe = isinstance(extra, dict) and extra.get("display_safe") is True
+    ann: object = fi.annotation
+    extra: object = fi.json_schema_extra
+    metadata: dict[str, object] = extra if json_shape.is_object(extra) else {}
+    raw = metadata.get("choice_meanings")
+    meanings: dict[object, object] = raw if isinstance(raw, dict) else {}
+    choice_meanings = {str(k): str(v) for k, v in meanings.items()}
+    safe = metadata.get("display_safe") is True
     if len(parts) == 1:
         default = fi.default
         if default is pydantic_core.PydanticUndefined:
@@ -265,7 +268,7 @@ def field_schema(model_cls: type[pydantic.BaseModel], parts: list[str]) -> Field
     if models and len(parts) >= 3:
         return _merge_field_schema(models, parts[2:])
     if not models and get_origin(ann) is dict:
-        value_type = get_args(ann)[1]
+        value_type: object = get_args(ann)[1]
         return FieldSchema(
             py_type=_type_label(value_type),
             choices=_literal_choices(value_type),
@@ -311,20 +314,21 @@ def _entry_defaults(eff: layer_data.EffectiveConfig) -> dict[str, Any]:
     merged, _ = layer_data.merge_layers(list(eff.layers))
     out: dict[str, Any] = {}
 
-    def walk(model: pydantic.BaseModel, raw: dict[str, Any], prefix: tuple[str, ...]) -> None:
+    def walk(model: pydantic.BaseModel, raw: dict[str, object], prefix: tuple[str, ...]) -> None:
         for name in type(model).model_fields:
             value, sub = getattr(model, name), raw.get(name)
-            if not isinstance(sub, dict):
+            if not json_shape.is_object(sub):
                 continue
             if isinstance(value, pydantic.BaseModel):
                 walk(value, sub, (*prefix, name))
-            elif isinstance(value, dict):
+            elif json_shape.is_object(value):
                 for key, entry in value.items():
-                    if isinstance(entry, pydantic.BaseModel) and isinstance(sub.get(key), dict):
-                        entry_defaults(entry, sub[key], (*prefix, name, key))
+                    fields = sub.get(key)
+                    if isinstance(entry, pydantic.BaseModel) and json_shape.is_object(fields):
+                        entry_defaults(entry, fields, (*prefix, name, key))
 
     def entry_defaults(
-        entry: pydantic.BaseModel, raw: dict[str, Any], prefix: tuple[str, ...]
+        entry: pydantic.BaseModel, raw: dict[str, object], prefix: tuple[str, ...]
     ) -> None:
         for leaf in layer_data.flatten_leaves(raw):
             try:
@@ -338,12 +342,12 @@ def _entry_defaults(eff: layer_data.EffectiveConfig) -> dict[str, Any]:
     return out
 
 
-def _without(table: dict[str, Any], parts: list[str]) -> dict[str, Any]:
+def _without(table: dict[str, object], parts: list[str]) -> dict[str, object]:
     """Return a copy of the table without the leaf at the path."""
     out = dict(table)
     head, *rest = parts
-    if rest and isinstance(out.get(head), dict):
-        out[head] = _without(out[head], rest)
+    if rest and json_shape.is_object(sub := out.get(head)):
+        out[head] = _without(sub, rest)
     else:
         out.pop(head, None)
     return out
@@ -464,7 +468,7 @@ def format_leaf(leaf: str, value: Any) -> str:
     return format_value(value, display_safe=schema.display_safe, mask_value=schema.mask_value)
 
 
-def display_mapping(value: Any, *, display_safe: bool = False) -> Any:
+def display_mapping(value: object, *, display_safe: bool = False) -> object:
     """Return mapping keys with masked values unless the model marks them display-safe.
 
     Args:
@@ -477,8 +481,10 @@ def display_mapping(value: Any, *, display_safe: bool = False) -> Any:
     if display_safe:
         return value
     if isinstance(value, dict):
-        return {key: "***" for key in value}
-    if isinstance(value, (list, tuple)):
+        # Python config can carry non-string keys. Mask their values too.
+        table: dict[object, object] = value
+        return {key: "***" for key in table}
+    if json_shape.is_sequence(value):
         return [display_mapping(item) for item in value]
     return value
 

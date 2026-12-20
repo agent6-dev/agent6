@@ -9,7 +9,7 @@ import shlex
 from collections.abc import Callable
 from typing import Any
 
-from agent6 import budget, child_records, evidence, grammar, terminal
+from agent6 import budget, child_records, evidence, grammar, json_shape, terminal
 from agent6.viewmodel import events as viewmodel_events
 from agent6.viewmodel import format, review
 
@@ -37,7 +37,7 @@ def clip(text: str, n: int = 60) -> str:
     return text if len(text) <= n else text[: n - 3] + "…"
 
 
-def call_preview(name: str, args: Any) -> str:
+def call_preview(name: str, args: object) -> str:
     """Return a bounded preview of an `apply_edit` call's first hunk, "" for other tools.
 
     Args:
@@ -47,13 +47,13 @@ def call_preview(name: str, args: Any) -> str:
     Returns:
         The changed lines of the first edit, clipped, with counts of what was left out.
     """
-    if name != "apply_edit" or not isinstance(args, dict):
+    if name != "apply_edit" or not json_shape.is_object(args):
         return ""
     edits = args.get("edits")
-    if not isinstance(edits, list) or not edits:
+    if not json_shape.is_array(edits) or not edits:
         return ""
     first = edits[0]
-    if not isinstance(first, dict):
+    if not json_shape.is_object(first):
         return ""
     old = str(first.get("old_string", ""))
     new = str(first.get("new_string", ""))
@@ -72,7 +72,7 @@ def call_preview(name: str, args: Any) -> str:
     return "\n".join(lines)
 
 
-def salient_arg(args: Any, *, limit: int | None = 60) -> str:
+def salient_arg(args: object, *, limit: int | None = 60) -> str:
     """Return the one argument worth showing beside a tool name.
 
     Args:
@@ -83,19 +83,19 @@ def salient_arg(args: Any, *, limit: int | None = 60) -> str:
         An argv as a shell line, a question's text, the first primary arg found, else
         the first pair; "" when there are no args.
     """
-    if not isinstance(args, dict) or not args:
+    if not json_shape.is_object(args) or not args:
         return ""
 
     def cut(text: str) -> str:
         return text if limit is None else clip(text, limit)
 
     argv = args.get("argv")
-    if isinstance(argv, list) and argv:
+    if json_shape.is_array(argv) and argv:
         return cut(shlex.join(str(a) for a in argv))
     questions = args.get("questions")
-    if isinstance(questions, list) and questions:
+    if json_shape.is_array(questions) and questions:
         first = questions[0]
-        q = first.get("question", "") if isinstance(first, dict) else str(first)
+        q = first.get("question", "") if json_shape.is_object(first) else str(first)
         more = f" (+{len(questions) - 1})" if len(questions) > 1 else ""
         return cut(str(q)) + more
     for key in PRIMARY_ARGS:
@@ -107,7 +107,7 @@ def salient_arg(args: Any, *, limit: int | None = 60) -> str:
     return cut(f"{key}={value}")
 
 
-def head_shows_every_arg(args: Any) -> bool:
+def head_shows_every_arg(args: object) -> bool:
     """Return whether a tool's head, its `salient_arg`, shows every argument whole.
 
     Args:
@@ -117,7 +117,7 @@ def head_shows_every_arg(args: Any) -> bool:
         True for no args, or for one plain value or argv the head leaves uncut; a list or a
         mapping, such as questions with their options, never reads whole on one line.
     """
-    if not isinstance(args, dict) or not args:
+    if not json_shape.is_object(args) or not args:
         return True
     (key, value), *more = args.items()
     if more or (key != "argv" and isinstance(value, (dict, list))):
@@ -142,7 +142,7 @@ def parallel_dispatched_body(event: dict[str, Any]) -> str:
         names the tasks alone.
     """
     tasks_raw = event.get("tasks")
-    tasks = [str(t).strip() for t in tasks_raw] if isinstance(tasks_raw, list) else []
+    tasks = [str(t).strip() for t in tasks_raw] if json_shape.is_array(tasks_raw) else []
     n = len(tasks)
     if event.get("source") == "panel":
         head = f"dispatched {n} reviewer{'' if n == 1 else 's'} ({parallel_group_label(event)})"
@@ -169,7 +169,7 @@ def parallel_compared_body(event: dict[str, Any]) -> str:
         The head line naming who ranked, one line per candidate, then the judge's rationale.
     """
     raw = event.get("ranking")
-    rows = [r for r in raw if isinstance(r, dict)] if isinstance(raw, list) else []
+    rows = [r for r in raw if json_shape.is_object(r)] if json_shape.is_array(raw) else []
     by = str(event.get("ranked_by", "")).strip() or "?"
     count = grammar.plural(len(rows), "candidate")
     head = f"compared {parallel_group_label(event)}: {count}, ranked by {by}"
@@ -198,8 +198,8 @@ def parallel_returned_body(event: dict[str, Any]) -> str:
     """
     children_raw = event.get("children")
     children = (
-        [ln for ln in children_raw if isinstance(ln, dict)]
-        if isinstance(children_raw, list)
+        [ln for ln in children_raw if json_shape.is_object(ln)]
+        if json_shape.is_array(children_raw)
         else []
     )
     panel = event.get("source") == "panel"
@@ -211,11 +211,11 @@ def parallel_returned_body(event: dict[str, Any]) -> str:
     return "\n".join([head, *(_returned_child(ln, panel=panel) for ln in children)])
 
 
-def _returned_child(row: dict[str, Any], *, panel: bool) -> str:
+def _returned_child(row: dict[str, object], *, panel: bool) -> str:
     """Return one child of a `parallel.returned` event: how it ended, then its merge."""
-    end, merge = row.get("end"), row.get("merge")
-    end = end if isinstance(end, dict) else {}
-    merge = merge if isinstance(merge, dict) else {}
+    raw_end, raw_merge = row.get("end"), row.get("merge")
+    end: dict[str, object] = raw_end if json_shape.is_object(raw_end) else {}
+    merge: dict[str, object] = raw_merge if json_shape.is_object(raw_merge) else {}
     end_status, merge_status = str(end.get("status") or ""), str(merge.get("status") or "")
     if panel and end_status in ("finished", "stopped"):
         word = "returned"  # a reviewer has no work to merge; its verdict follows in the panel
@@ -234,7 +234,7 @@ def _returned_child(row: dict[str, Any], *, panel: bool) -> str:
     stop = str(end.get("stopped_by") or "")
     parts.append(child_records.STOP_WORDS.get(stop, stop) if stop else "")
     conflicts = merge.get("conflicts")
-    if merge_status == "conflict" and isinstance(conflicts, list) and conflicts:
+    if merge_status == "conflict" and json_shape.is_array(conflicts) and conflicts:
         parts.append(f"merge conflict in {', '.join(str(c) for c in conflicts)}")
     parts.extend((str(end.get("error") or "").strip(), str(merge.get("error") or "").strip()))
     return "  ".join(part for part in parts if part)
@@ -258,7 +258,7 @@ def child_merge_body(event: dict[str, Any]) -> str:
     if status not in ("conflict", "failed", "no_changes"):
         return f"child {child}: unsupported merge outcome {status!r}"
     conflicts = event.get("conflicts")
-    named = isinstance(conflicts, list) and conflicts
+    named = json_shape.is_array(conflicts) and conflicts
     why = (
         str(event.get("error") or "")
         or (f"merge conflict in {', '.join(str(c) for c in conflicts)}" if named else "")
@@ -307,7 +307,7 @@ def mcp_tools_skipped_body(event: dict[str, Any]) -> str:
         A line per named tool with why, then one counting the tools the event does not name.
     """
     server = str(event.get("server", ""))
-    tools = [t for t in event.get("tools") or () if isinstance(t, dict)]
+    tools = [t for t in event.get("tools") or () if json_shape.is_object(t)]
     lines = [
         f"tool {str(t.get('tool', ''))!r} of MCP server {server!r} is not offered to the model:"
         f" {str(t.get('reason', '')).strip()}"
@@ -334,7 +334,7 @@ def web_search_body(event: dict[str, Any]) -> str:
     query = " ".join(str(event.get("query", "")).split())
     status = str(event.get("status") or "")
     raw = event.get("urls")
-    urls = [str(url) for url in raw] if isinstance(raw, list) else []
+    urls = [str(url) for url in raw] if json_shape.is_array(raw) else []
     head = (f"Search: {query}" if query else "Search") + (
         f" ({status})" if status not in ("", "completed") else ""
     )

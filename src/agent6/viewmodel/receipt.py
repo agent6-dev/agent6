@@ -242,7 +242,7 @@ def as_dict(view: ReceiptView) -> dict[str, Any]:
     Returns:
         Its structured wire form, with the shared rendering (output bodies left out) as `text`.
     """
-    payload = pydantic.TypeAdapter(ReceiptView).dump_python(view, mode="json")
+    payload: dict[str, object] = pydantic.TypeAdapter(ReceiptView).dump_python(view, mode="json")
     payload["revert_request"] = revert_request(view)
     payload["revert_commands"] = revert_commands(view)
     payload["text"] = render(view, include_output=False)

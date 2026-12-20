@@ -16,7 +16,7 @@ import re
 from collections.abc import Iterable
 from typing import Any
 
-from agent6 import budget, evidence, kinds
+from agent6 import budget, evidence, json_shape, kinds
 from agent6.sessions import journal
 from agent6.viewmodel import events as viewmodel_events
 from agent6.viewmodel import format, log_line, review, transcript_items, transcript_text
@@ -222,7 +222,7 @@ class TranscriptFold:
             The flushed message, then the pins item; nothing when every pin was shown.
         """
         raw = [event.get("text", "")] if etype == "pin.added" else event.get("pins") or ()
-        texts = [str(t).strip() for t in raw] if isinstance(raw, list) else []
+        texts = [str(t).strip() for t in raw] if json_shape.is_array(raw) else []
         fresh = [t for t in texts if t and t not in self._pins_shown]
         if not fresh:
             return []

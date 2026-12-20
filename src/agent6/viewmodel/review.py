@@ -6,12 +6,12 @@
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from typing import Any, Literal
 
 import pydantic
 
-from agent6 import review_records, terminal
+from agent6 import json_shape, review_records, terminal
 from agent6.sessions import event_log
 from agent6.viewmodel import events
 
@@ -644,6 +644,26 @@ def notice_texts(event: Mapping[str, Any]) -> tuple[str, ...]:
         return (f"Cannot read review notice: {exc}",)
 
 
+def _serialized_rows(value: object) -> Iterator[dict[str, object]]:
+    """Yield the serialized findings or observations for annotation in place.
+
+    Args:
+        value: The serialized field.
+
+    Yields:
+        Each record in order.
+
+    Raises:
+        ReviewReadError: The serialized field is not an array of objects.
+    """
+    if not json_shape.is_array(value):
+        raise ReviewReadError("Expected an array of review records")
+    for row in value:
+        if not json_shape.is_object(row):
+            raise ReviewReadError("Expected a review record object")
+        yield row
+
+
 def as_dict(view: ReviewView) -> dict[str, Any]:
     """Return JSON-ready evidence, including nested boundary models and merge facts.
 
@@ -660,7 +680,7 @@ def as_dict(view: ReviewView) -> dict[str, Any]:
     Returns:
         The JSON-safe review with computed merge and attribution facts.
     """
-    result = pydantic.TypeAdapter(ReviewView).dump_python(view, mode="json")
+    result: dict[str, object] = pydantic.TypeAdapter(ReviewView).dump_python(view, mode="json")
     result["summary"] = view.summary
     result["merge_guard"] = dataclasses.asdict(view.merge_guard)
     labels = {
@@ -668,10 +688,10 @@ def as_dict(view: ReviewView) -> dict[str, Any]:
         for p in view.panels
         if p.result and p.result.repeat_merge
     }
-    for row, finding in zip(result["findings"], view.findings, strict=True):
+    for row, finding in zip(_serialized_rows(result["findings"]), view.findings, strict=True):
         row.pop("repeat_label")
-        for obs in row["observations"]:
-            panel_labels = labels.get(obs["panel_id"], {})
+        for obs in _serialized_rows(row["observations"]):
+            panel_labels = labels.get(str(obs["panel_id"]), {})
             if finding.finding_id in panel_labels:
                 obs["repeat_label"] = panel_labels[finding.finding_id]
         row["line_origin"] = finding.line_origin.model_dump(mode="json")

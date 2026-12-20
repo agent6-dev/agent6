@@ -14,7 +14,7 @@ import json
 from collections.abc import Mapping
 from typing import Any, ClassVar, Literal
 
-from agent6 import evidence
+from agent6 import evidence, json_shape
 from agent6.viewmodel import events as viewmodel_events
 from agent6.viewmodel import (
     execution_settings,
@@ -423,7 +423,7 @@ class TelemetryFold:
         fields: dict[str, telemetry_records.AttributeValue] = {
             "agent6.panel.id": key,
             "agent6.panel.trigger": str(event.get("trigger", "")),
-            "agent6.panel.reviewers": len(reviewers) if isinstance(reviewers, list) else 0,
+            "agent6.panel.reviewers": len(reviewers) if json_shape.is_array(reviewers) else 0,
         }
         span_id = telemetry_records.hex_id(f"{execution.trace_id}:panel:{key}", 16)
         execution.panels[key] = telemetry_records.OpenSpan(
@@ -534,7 +534,7 @@ class TelemetryFold:
             "agent6.source": str(event.get("source", "")) or None,
         }
         resolution = event.get("resolution")
-        if kind == _FINDING_ACTIONS[0] and isinstance(resolution, dict):
+        if kind == _FINDING_ACTIONS[0] and json_shape.is_object(resolution):
             fields["agent6.disposition"] = str(resolution.get("disposition", ""))
         if self.capture == "content":
             match = next((f for f in view.findings if f.finding_id == finding_id), None)
@@ -605,7 +605,7 @@ class TelemetryFold:
             self.meter.count("agent6_plan_observed_points_total", plan - self._plan_seen)
             self._plan_seen = plan
         account = event.get("account")
-        reading: Mapping[str, Any] = account if isinstance(account, dict) else {}
+        reading: Mapping[str, object] = account if json_shape.is_object(account) else {}
         used_raw = reading.get("used_percent")
         if used_raw is None:
             used_raw = event.get("plan_used_percent")  # the older flat key
@@ -659,7 +659,7 @@ class TelemetryFold:
 
     def _settings(self, step: telemetry_records.Step) -> None:
         rows = step.event.get("settings")
-        if isinstance(rows, list):
+        if json_shape.is_array(rows):
             step.logs.append(
                 step.execution.log(
                     step.now,

@@ -12,7 +12,7 @@ import dataclasses
 import pathlib
 import time
 
-from agent6 import child_records, llm_json
+from agent6 import child_records, json_shape, llm_json
 from agent6.sessions import child_dispatch, completion, layout, lineage, process
 from agent6.sessions import manifest as sessions_manifest
 from agent6.viewmodel import format, listing
@@ -288,9 +288,7 @@ def _session_child(
                 order = obj.get("order")
                 row = dataclasses.replace(
                     row,
-                    verdict_order=tuple(order)
-                    if isinstance(order, list) and all(isinstance(s, str) for s in order)
-                    else (),
+                    verdict_order=format.string_tuple(order) if json_shape.is_array(order) else (),
                     verdict_summary=str(obj.get("summary") or ""),
                 )
     return row

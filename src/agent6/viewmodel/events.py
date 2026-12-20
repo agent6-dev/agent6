@@ -157,8 +157,8 @@ def _text(raw: dict[str, Any], key: str) -> str:
     return str(raw.get(key, "") or "")
 
 
-def _strings(value: Any) -> tuple[str, ...]:
-    return tuple(str(x) for x in value) if isinstance(value, list) else ()
+def _strings(value: object) -> tuple[str, ...]:
+    return tuple(str(x) for x in value) if json_shape.is_array(value) else ()
 
 
 def _reviewer_index(raw: dict[str, Any]) -> int | None:
@@ -172,10 +172,10 @@ def network_lines(raw: Mapping[str, Any]) -> tuple[str, ...]:
     return _strings(raw.get("network"))
 
 
-def call_args(raw: Mapping[str, Any]) -> dict[str, Any]:
+def call_args(raw: Mapping[str, object]) -> dict[str, object]:
     """Return a tool.call row's argument preview; an older journal keys it `args`."""
     args = raw.get("args_preview", raw.get("args"))
-    return args if isinstance(args, dict) else {}
+    return args if json_shape.is_object(args) else {}
 
 
 _OUTCOME_KEYS = (
@@ -254,12 +254,12 @@ def _cap(value: object) -> float | None:
 def _account_reading(raw: dict[str, Any]) -> journal.AccountReading | None:
     """Return a budget row's account reading; a journal written before the record keys it flat."""
     nested = raw.get("account")
-    if isinstance(nested, dict):
+    if json_shape.is_object(nested):
         return journal.AccountReading.model_validate(nested)
     windows = [
         journal.AccountWindow.model_validate(w)
         for w in raw.get("plan_windows") or ()
-        if isinstance(w, dict)
+        if json_shape.is_object(w)
     ]
     used = float(raw.get("plan_used_percent") or 0.0)
     if not windows and used <= 0:
@@ -339,13 +339,13 @@ def _parse_known(raw: dict[str, Any]) -> Event:  # noqa: C901, PLR0911, PLR0912 
             )
         case "graph.update":
             nodes = raw.get("nodes", {}) or {}
-            if not isinstance(nodes, dict):
+            if not json_shape.is_object(nodes):
                 # An empty-dict fold would replace the task tree; RawEvent keeps the last one.
                 raise ValueError("graph.update nodes must be an object")
             cursor = raw.get("cursor")
             return journal.GraphUpdate(
                 # A node that is not an object is skipped, so the rest of the tree still shows.
-                nodes={nid: node for nid, node in nodes.items() if isinstance(node, dict)},
+                nodes={nid: node for nid, node in nodes.items() if json_shape.is_object(node)},
                 cursor=cursor if isinstance(cursor, str) else None,
             )
         case "diff.updated":
@@ -535,8 +535,8 @@ def _parse_known(raw: dict[str, Any]) -> Event:  # noqa: C901, PLR0911, PLR0912 
             questions = raw.get("questions", ()) or ()
             return journal.QuestionPrompt(
                 id=_text(raw, "id"),
-                questions=[q for q in questions if isinstance(q, dict)]
-                if isinstance(questions, list)
+                questions=[q for q in questions if json_shape.is_object(q)]
+                if json_shape.is_array(questions)
                 else (),
                 call_id=_call_id(raw),
                 wait=raw.get("wait") is not False,

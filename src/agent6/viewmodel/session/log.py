@@ -12,7 +12,7 @@ import pathlib
 from collections.abc import Iterator
 from typing import Any
 
-from agent6 import credit_usage, evidence, kinds, terminal
+from agent6 import credit_usage, evidence, json_shape, kinds, terminal
 from agent6.sessions import event_log, journal
 from agent6.viewmodel import cache_usage as vm_cache_usage
 from agent6.viewmodel import events, format
@@ -217,7 +217,7 @@ def events_backward(logs: pathlib.Path) -> Iterator[dict[str, Any]]:
                         ev = json.loads(line.decode("utf-8", errors="replace"))
                     except ValueError:
                         continue
-                    if isinstance(ev, dict):
+                    if json_shape.is_object(ev):
                         yield ev
                 end = start
     except OSError:
@@ -400,7 +400,7 @@ def scan_session_log(logs: pathlib.Path) -> LogScan:  # noqa: C901, PLR0912, PLR
                         freshness="unknown",
                     )
                     continue
-                if not isinstance(ev, dict):
+                if not json_shape.is_object(ev):
                     evidence_notes.append(f"journal line {line_number}: expected an event object")
                     continue
                 cache.observe(ev)
@@ -409,8 +409,8 @@ def scan_session_log(logs: pathlib.Path) -> LogScan:  # noqa: C901, PLR0912, PLR
                 try:
                     if etype == journal.ExecutionSettings.TYPE:
                         settings.append(
-                            journal.ExecutionSettings(
-                                execution_id=ev["execution_id"], settings=ev["settings"]
+                            journal.ExecutionSettings.model_validate(
+                                {"execution_id": ev["execution_id"], "settings": ev["settings"]}
                             )
                         )
                     observations.observe(ev)
@@ -420,7 +420,8 @@ def scan_session_log(logs: pathlib.Path) -> LogScan:  # noqa: C901, PLR0912, PLR
                     final_verify_id = None
                     child_verification = None
                 elif etype == "diff.updated":
-                    source_tip = ev.get("sha") or source_tip
+                    if isinstance(sha := ev.get("sha"), str) and sha:
+                        source_tip = sha
                 ep = events.event_epoch(ev.get("ts"))
                 if ep is not None:
                     last_ep = ep
@@ -473,7 +474,8 @@ def scan_session_log(logs: pathlib.Path) -> LogScan:  # noqa: C901, PLR0912, PLR
                         setup_output = terminal.scrub_terminal_controls(str(ev["summary"]))
                     end_tree = str(ev.get("tree") or "")
                     index_tree = str(ev.get("index_tree") or "")
-                    final_verify_id = ev.get("final_verify_id")
+                    verify_id = ev.get("final_verify_id")
+                    final_verify_id = verify_id if isinstance(verify_id, str) else None
                     child_verification = journal.ChildVerification.from_stop(ev)
                     end_ep = ep
                 elif etype == "session.resume":
@@ -508,7 +510,7 @@ def scan_session_log(logs: pathlib.Path) -> LogScan:  # noqa: C901, PLR0912, PLR
                 elif etype == "checkpoint.left_out":
                     for reason in ("ignored", "untracked"):
                         raw_paths = ev.get(reason)
-                        for p in raw_paths if isinstance(raw_paths, list) else []:
+                        for p in raw_paths if json_shape.is_array(raw_paths) else []:
                             left_out[str(p)] = reason
                 elif etype == "budget.update":
                     saw_budget = True

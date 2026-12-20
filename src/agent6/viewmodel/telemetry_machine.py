@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
 
 from agent6.viewmodel import telemetry_metrics, telemetry_records
 
@@ -29,7 +28,7 @@ class MachineFold:
         self._spend: dict[int, telemetry_metrics.Meter] = {}
         self._partial_ns: int | None = None  # the newest booked spend that was partly unpriced
 
-    def feed(self, event: Mapping[str, Any], now: int) -> telemetry_records.Emitted:
+    def feed(self, event: Mapping[str, object], now: int) -> telemetry_records.Emitted:
         """Return a completed state span and any wait record, recording applicable metrics."""
         kind = event.get("type")
         if kind == "machine.begin":
@@ -39,9 +38,10 @@ class MachineFold:
         seq = telemetry_records.as_int(event.get("seq", event.get("transitions")))
         if seq is None:
             return telemetry_records.Emitted()
-        fact = event.get("fact", {}) if kind == "step" else event
-        if not isinstance(fact, dict):
+        raw = event.get("fact", {}) if kind == "step" else event
+        if not isinstance(raw, dict):
             return telemetry_records.Emitted()
+        fact: Mapping[str, object] = raw
         if kind in ("step", "attempt.spend", "machine.end"):
             self._book(seq, fact, now)
         if kind not in ("step", "machine.end"):
@@ -103,7 +103,7 @@ class MachineFold:
         self._start_ns = now
         return telemetry_records.Emitted((span,), logs)
 
-    def _book(self, seq: int, fact: Mapping[str, Any], now: int) -> None:
+    def _book(self, seq: int, fact: Mapping[str, object], now: int) -> None:
         meter = self._spend.setdefault(seq, telemetry_metrics.Meter())
         for name, field, labels in (
             ("agent6_cost_usd_total", "usd_own_calls", dict[str, str]()),

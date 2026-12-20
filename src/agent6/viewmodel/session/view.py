@@ -68,7 +68,8 @@ def _wire_value(value: Any) -> Any:
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
         return dataclasses.asdict(value)
     if isinstance(value, tuple):
-        return tuple(_wire_value(item) for item in value)
+        items: tuple[object, ...] = value
+        return tuple(_wire_value(item) for item in items)
     return value
 
 

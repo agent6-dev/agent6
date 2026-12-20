@@ -15,7 +15,7 @@ import json
 import pathlib
 import threading
 
-from agent6 import paths
+from agent6 import json_shape, paths
 from agent6.sessions import ipc, layout, process
 from agent6.sessions import manifest as sessions_manifest
 from agent6.viewmodel import format, listing, tail
@@ -121,7 +121,9 @@ class _Journal:
                 event = json.loads(line)
             except ValueError:
                 continue
-            kind = event.get("type") if isinstance(event, dict) else None
+            if not json_shape.is_object(event):
+                continue
+            kind = event.get("type")
             if kind == "question.prompt":
                 self.asked[str(event.get("id"))] = None
             elif kind == "question.answer":
