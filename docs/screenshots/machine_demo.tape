@@ -51,10 +51,13 @@ Sleep 2.5s
 Escape
 Sleep 1.2s
 
-# Run it: confirm the dialog, which spawns the run and opens the live watch view.
+# Run it: the dialog opens on Cancel, so Left then Enter confirms; the run spawns
+# and the live watch view opens.
 Type "R"
 Sleep 2s
-Type "y"
+Left
+Sleep 400ms
+Enter
 
 # Watch the fix-loop execute: the agent state's reasoning streams in, the verify
 # tool runs, the branch routes, and the machine reaches success.
