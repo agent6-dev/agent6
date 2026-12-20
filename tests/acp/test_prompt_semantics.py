@@ -17,7 +17,7 @@ from agent6.ui.acp import rpc, runner, server, session
 from tests.acp import test_runner, test_session_lifecycle
 
 
-@pytest.mark.parametrize("command", ["/clear", "/compact keep the plan"])
+@pytest.mark.parametrize("command", ["/clear", "/compact keep the plan", "/task add tests"])
 @pytest.mark.parametrize("followup", [False, True])
 def test_composer_refusal_has_no_cli_remedy(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, followup: bool, command: str

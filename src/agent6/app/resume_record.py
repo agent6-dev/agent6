@@ -170,6 +170,7 @@ def find_resume(
     repo: pathlib.Path,
     session_id: str,
     *,
+    allow_task: bool = False,
     steer: str,
     model: str,
     budget_overrides: session_setup.BudgetOverrides | None,
@@ -180,6 +181,7 @@ def find_resume(
     Args:
         repo: The repository the resume was started in.
         session_id: The session's id or prefix.
+        allow_task: Whether this surface accepts `/task` on resume.
         steer: The `--steer` text.
         model: The `--model` value.
         budget_overrides: The budget flags.
@@ -197,6 +199,9 @@ def find_resume(
     record, state = session_prepare.record_dirs(
         repo, launch if launch is not None and launch.continuation else None, reporter=reporter
     )
+    if steer.strip() and (problem := directive.steer_problem(steer, resuming=allow_task)):
+        reporter.error(problem)
+        raise preflight.SessionRefusedError(2)
     # One resolver across buckets: a runs/-only fallback would pick a run over an ask.
     try:
         layout = id.resolve_session(record, session_id)
@@ -218,9 +223,8 @@ def find_resume(
         reporter.error(f"cannot resume {layout.session_id}: {exc}")
         raise preflight.SessionRefusedError(2) from exc
     # A parked run has not started yet. Only a run with an opening job can take a task.
-    resuming_run = mode == "run" and not manifest.parked_task
-    if steer.strip() and (problem := directive.steer_problem(steer, resuming=resuming_run)):
-        reporter.error(problem)
+    if allow_task and (mode != "run" or manifest.parked_task) and directive.parse_task(steer):
+        reporter.error("/task is a composer command, not an instruction")
         raise preflight.SessionRefusedError(2)
     owned_child = child_resume.authorized(launch, manifest, session_id=layout.session_id, root=repo)
     if launch is not None and launch.continuation and not owned_child:
@@ -365,13 +369,18 @@ def reset_bridge(
 
 
 def queue_resume_steer(
-    layout: sessions_layout.SessionLayout, steer: str, *, reporter: app_reporter.Reporter
+    layout: sessions_layout.SessionLayout,
+    steer: str,
+    *,
+    allow_task: bool,
+    reporter: app_reporter.Reporter,
 ) -> None:
     """Queue the operator's follow-up once the resume passes its preflight.
 
     Args:
         layout: The session's directory layout.
         steer: The `--steer` text.
+        allow_task: Whether this surface accepts `/task` on resume.
         reporter: Receives the refusal.
 
     Raises:
@@ -379,7 +388,7 @@ def queue_resume_steer(
     """
     # The steer as a front-end recorded it before it launched the resume: its images and its id.
     launch = ipc.take_launch_input(layout.session_dir, steer, follow_up=True)
-    if task := directive.parse_task(steer):
+    if allow_task and (task := directive.parse_task(steer)):
         try:
             ipc.queue_request(layout.session_dir, "task", task)
         except OSError as exc:

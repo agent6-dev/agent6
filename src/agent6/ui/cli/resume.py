@@ -62,6 +62,7 @@ def _cmd_resume(
         budget_overrides=budget_overrides,
         sandbox_overrides=sandbox_overrides,
         preset=preset,
+        allow_task=True,
         steer=steer,
         interactive=interactive,
         model=model,

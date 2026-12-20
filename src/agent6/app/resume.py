@@ -189,6 +189,7 @@ def resume_task(
     budget_overrides: session_setup.BudgetOverrides | None = None,
     sandbox_overrides: session_setup.SandboxOverrides | None = None,
     preset: str = "",
+    allow_task: bool = False,
     steer: str = "",
     interactive: bool = False,
     model: str = "",
@@ -217,6 +218,7 @@ def resume_task(
         budget_overrides: The budget flags the lifecycle re-reads.
         sandbox_overrides: The sandbox flags the lifecycle re-reads.
         preset: The `--preset` flag's value.
+        allow_task: Whether this surface accepts `/task` on resume.
         steer: An operator follow-up queued for the loop's first boundary.
         interactive: Whether the ask REPL drives the session.
         model: The `--model` value for this execution.
@@ -235,6 +237,7 @@ def resume_task(
         target = resume_record.find_resume(
             repo,
             session_id,
+            allow_task=allow_task,
             steer=steer,
             model=model,
             budget_overrides=budget_overrides,
@@ -316,7 +319,9 @@ def resume_task(
             merged_in = resume_setup.merge_in(
                 target, base_sha, start.identity, merge_from=merge_from, reporter=reporter
             )
-            resume_record.queue_resume_steer(layout, steer, reporter=reporter)
+            resume_record.queue_resume_steer(
+                layout, steer, allow_task=allow_task, reporter=reporter
+            )
             resume_setup.stamp_resume(
                 target,
                 start,
