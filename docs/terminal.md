@@ -62,7 +62,8 @@ When the manifest cannot be read, **Run > Fork this session** is dimmed too, as 
 
 `Ctrl+D` toggles the dashboard: task graph beside live reasoning, tool calls with results, event log and latest commit diff side by side.
 At full height the panes have border labels: `run: <id>`, `children: N` (when present), `tasks: done/total`, `<actor> output`, `tools: N`, `log` and `diff`.
-Below 28 rows the run summary has no border; `Tab` unfolds the row containing the focused pane.
+Below 28 rows the run summary has no border and the task graph keeps two lines beside the output.
+`Tab` expands the row containing the focused pane.
 The run pane shows the status, usage, budget and plan on its first line and the latest [model call actor](usage.md#model-call-actors), its model and the task on its second.
 Before the first call it shows the driving role instead.
 It adds a line for where commands run only when that is not the local host, and the branch, fork lineage, pins, serving ports and a child's comparison when the run has them.

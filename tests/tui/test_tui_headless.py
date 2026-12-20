@@ -2270,6 +2270,51 @@ def test_the_dashboard_header_leads_with_the_status_and_never_wraps(tmp_path: pa
     asyncio.run(scenario())
 
 
+def test_a_short_dashboard_keeps_the_opening_job_above_the_log(tmp_path: pathlib.Path) -> None:
+    """The message box folded the task list into a count, even for a lone job."""
+
+    async def scenario() -> None:
+        app = tui_app.Agent6TUI(tmp_path)
+        async with app.run_test(size=(80, 24)) as pilot:
+            await _show_dashboard(pilot)
+            dash = app._dash
+            bar = dash.query_one("#dash-input", composer.SteerInput)
+            bar.focus()
+            await _settle_focus(pilot, bar)
+            tree = dash.query_one("#plan", widgets.Tree)
+            nodes: dict[str, object] = {}
+            for i, title in enumerate(("Open the index", "Check links"), 1):
+                nodes[str(i)] = {
+                    "title": title,
+                    "status": "in_progress" if i == 1 else "pending",
+                    "children": [],
+                    "parent_id": None,
+                }
+                app._handle_event(_ev(type="graph.update", cursor="1", nodes=nodes))
+                app._tick()
+                await pilot.pause()
+                assert app.focused is bar
+                lines = dash._compositor.render_strips()
+                assert "Open the index" in lines[tree.region.y + 1].text
+                assert title in lines[tree.region.y + i].text
+                assert tree.region.height == 4
+                assert dash.query_one("#log").region.height > 3
+            tree.focus()
+            await _settle_focus(pilot, tree)
+            await pilot.press("end", "enter")
+            assert dash._selected_task_id == "2"
+            dash.query_one("#tools").focus()
+            await waits.wait_for(pilot, lambda: dash.query_one("#tools").region.height > 3, "tools")
+            assert tree.region.height == 4
+            bar.focus()
+            await _settle_focus(pilot, bar)
+            await pilot.press("x")
+            assert bar.text == "x"
+            assert dash._selected_task_id == "2"
+
+    asyncio.run(scenario())
+
+
 def test_a_short_terminal_dashboard_shows_one_pane_row_at_a_time(tmp_path: pathlib.Path) -> None:
     """At 80x24 every pane got a line or two.
 

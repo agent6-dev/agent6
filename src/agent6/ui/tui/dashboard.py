@@ -56,7 +56,7 @@ if TYPE_CHECKING:
 # The tool calls the inline table shows; the RowSelected handler maps rows through the same window.
 _TOOL_TABLE_ROWS = 20
 
-# Below this terminal height the dashboard is compact: one pane row at a time.
+# Below this terminal height the dashboard is compact.
 _COMPACT_ROWS = 28
 _PANE_ROWS = ("head", "tools", "body")
 
@@ -74,14 +74,13 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
     #top { height: auto; max-height: 8; padding: 0 1; border: round $primary; }
     /* A short terminal keeps the run's lines and drops their frame. */
     DashboardScreen.-compact #top { border: none; max-height: 3; }
-    /* Compact (a short terminal): one pane row at a time, the one holding focus
-       (the log and diff otherwise), with a summary line for what is folded. A
-       folded row keeps zero height, not display: none, so Tab still reaches its
-       panes and unfolds them. */
+    /* A folded row keeps zero height so Tab can reach it and unfold it. */
     #summary { display: none; height: 1; padding: 0 1; color: $text-muted; }
     DashboardScreen.-compact #summary { display: block; }
     DashboardScreen.-compact #head, DashboardScreen.-compact #tools,
     DashboardScreen.-compact #body { height: 0; }
+    /* Keep two task lines and their frame when focus leaves the graph. */
+    DashboardScreen.-compact #head.-has-tasks { height: 4; }
     DashboardScreen.-compact #tools { border: none; scrollbar-size: 0 0; }
     DashboardScreen.-compact.-show-tools #tools, DashboardScreen.-compact #tools.-maximized {
         border: round $primary; scrollbar-size: 1 1;
@@ -553,9 +552,7 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
             s, ds, as_of, active=active
         )
         if self.has_class("-compact"):
-            done = sum(t.status in order.DONE_STATUSES for t in ds.tasks)
-            calls = f"tasks: {done}/{len(ds.tasks)} · " if ds.tasks else ""
-            calls += f"{s.tool_count} tool call{'' if s.tool_count == 1 else 's'}"
+            calls = f"{s.tool_count} tool call{'' if s.tool_count == 1 else 's'}"
             if s.tool_calls:
                 last = s.tool_calls[-1]
                 ok = "…" if last.ok is None else ("✓" if last.ok else "✗")
@@ -647,6 +644,7 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
             filt = f" · task: {markup.escape(terminal.scrub_terminal_controls(sel_title)[:28])}"
 
         ds, as_of = self._details_state(s)
+        self.query_one("#head").set_class(bool(ds.tasks), "-has-tasks")
         self.query_one(dashboard_tasks.TaskTree).show_tasks(ds.tasks, sel, as_of)
         self.refresh_bindings()
 
