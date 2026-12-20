@@ -15,7 +15,7 @@ from urllib import parse
 
 import pydantic
 
-from agent6 import errors, paths
+from agent6 import errors, json_shape, paths
 from agent6.ui.web import files_edit, form_fill, git_model, markdown
 from agent6.viewmodel import listing
 
@@ -460,7 +460,7 @@ def _dropped(saved: str | None, answers: dict[str, Any]) -> list[str]:
         held = json.loads(saved) if saved is not None else {}
     except (ValueError, RecursionError):  # not JSON, or nested past the parser's depth
         return []
-    return [name for name in held if name not in answers] if isinstance(held, dict) else []
+    return [name for name in held if name not in answers] if json_shape.is_object(held) else []
 
 
 READ_ERRORS = (PreviewError, git_model.GitRequestError, errors.GitError)

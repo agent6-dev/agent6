@@ -568,6 +568,7 @@ depends_on = [
   "agent6.errors",
   "agent6.grammar",
   "agent6.json_input",
+  "agent6.json_shape",
   "agent6.kinds",  # the modes an operator starts, for the composer's routes
   "agent6.machine.journal",
   "agent6.machine.schema",
