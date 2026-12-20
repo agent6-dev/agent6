@@ -26,14 +26,14 @@ CLAUDE_CODE_PERSIST_BYTES = 50_000
 
 
 MCP_SERVER = "agent6"
-# The model sees `mcp__<server>__<tool>`; `tools/call` carries the bare name.
-TOOL_PREFIX = f"mcp__{MCP_SERVER}__"
 _MCP_CONFIG = json.dumps(
     {"mcpServers": {MCP_SERVER: {"type": "sdk", "name": MCP_SERVER}}}, separators=(",", ":")
 )
 
 # Every capability beyond the model is off; the child dials only the API and its login refresh.
 CLAUDE_CODE_ENV: dict[str, str] = {
+    # The model sees each tool under the name agent6's prompts use, not `mcp__agent6__<name>`.
+    "CLAUDE_AGENT_SDK_MCP_NO_PREFIX": "1",
     "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
     "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
     "DISABLE_AUTO_COMPACT": "1",
@@ -113,11 +113,6 @@ def child_env() -> dict[str, str]:
     return agent6_child_env.curated_env(
         passthrough=_PASSTHROUGH, extra=CLAUDE_CODE_ENV, desktop=False
     )
-
-
-def bare_tool_name(name: str) -> str:
-    """Return the agent6-side tool name behind Claude Code's `mcp__agent6__` prefix."""
-    return name[len(TOOL_PREFIX) :] if name.startswith(TOOL_PREFIX) else name
 
 
 def _window_minutes(name: str) -> int:

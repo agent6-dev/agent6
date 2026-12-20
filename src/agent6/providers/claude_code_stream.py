@@ -10,7 +10,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from agent6 import kinds
-from agent6.providers import claude_code_session, claude_code_wire
+from agent6.providers import claude_code_session
 
 EMAIL_PLACEHOLDER = "<operator-email>"
 
@@ -128,8 +128,8 @@ def block(s: claude_code_session.Session, raw: Mapping[str, Any]) -> dict[str, A
         raw: A content block of the CLI's `assistant` line.
 
     Returns:
-        The block with tool names bare, the login's email scrubbed from text and
-        thinking, and the CLI's `caller` dropped.
+        The block with the login's email scrubbed from text and thinking, and the
+        CLI's `caller` dropped.
     """
     kind = raw.get("type")
     if kind == "text":
@@ -146,7 +146,7 @@ def block(s: claude_code_session.Session, raw: Mapping[str, Any]) -> dict[str, A
         return {
             "type": "tool_use",
             "id": str(raw.get("id", "")),
-            "name": claude_code_wire.bare_tool_name(str(raw.get("name", ""))),
+            "name": str(raw.get("name", "")),
             "input": raw.get("input"),
         }
     return dict(raw)

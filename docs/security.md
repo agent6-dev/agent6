@@ -1657,7 +1657,7 @@ A fixed set of modules also shells out directly with `subprocess.run` / `Popen`,
   A role or child selector chooses a fixed `--effort` argument from `low`, `medium`, `high`, `xhigh` and `max`.
   `auto` omits the flag and `off` refuses the call.
   Prompts, tool results, and notices travel on stdin, so model- or repo-derived text never becomes an argv element.
-  Curated environment, `--tools ""`, `--allowedTools mcp__agent6`, `--setting-sources ""`, `--strict-mcp-config`, `--disable-slash-commands`, `--no-session-persistence`; CLAUDE.md, auto-memory, and auto-compaction off by environment; `system/init` is audited so a tool outside `mcp__agent6__*` or an API-key source refuses the run.
+  Curated environment, `--tools ""`, `--allowedTools mcp__agent6`, `--setting-sources ""`, `--strict-mcp-config`, `--disable-slash-commands`, `--no-session-persistence`; CLAUDE.md, auto-memory, and auto-compaction off by environment; `system/init` is audited so a tool agent6 did not offer or an API-key source refuses the run.
   Unjailed: it needs the operator's login under `$HOME` and its own egress, at the agent process's trust tier.
   Above 34,000 bytes the loop keeps both ends of the [tool output](usage.md#compaction) and saves the full text, reserving 16,000 bytes for the turn's notices.
   Claude Code's persistence threshold applies to the combined text: agent6 refuses a result over 50,000 bytes including notices.

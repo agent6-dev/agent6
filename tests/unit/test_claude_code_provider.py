@@ -359,7 +359,7 @@ def test_a_cut_process_round_keeps_the_model_from_message_start(tmp_path: pathli
 def test_system_init_audit_refuses_a_foreign_tool_or_an_api_key(tmp_path: pathlib.Path) -> None:
     binary, cap = _install(
         tmp_path,
-        {"init": {"tools": ["mcp__agent6__read_file", "mcp__agent6__finish_session", "Bash"]}},
+        {"init": {"tools": ["read_file", "finish_session", "Bash"]}},
     )
     provider = _provider(binary)
     with pytest.raises(provider_types.ProviderError, match="extra: Bash") as exc:
@@ -370,6 +370,59 @@ def test_system_init_audit_refuses_a_foreign_tool_or_an_api_key(tmp_path: pathli
     with pytest.raises(provider_types.ProviderError, match="API key source") as exc:
         provider.call(system="s", messages=USER0, tools=TOOLS)
     assert exc.value.fatal
+
+
+def test_a_cli_that_lists_prefixed_names_is_told_to_update(tmp_path: pathlib.Path) -> None:
+    """A CLI that ignores `CLAUDE_AGENT_SDK_MCP_NO_PREFIX` stops the run with the remedy."""
+    binary, _ = _install(
+        tmp_path,
+        {"init": {"tools": ["mcp__agent6__read_file", "mcp__agent6__finish_session"]}},
+    )
+    with pytest.raises(provider_types.ProviderError) as exc:
+        _provider(binary).call(system="s", messages=USER0, tools=TOOLS)
+    assert str(exc.value) == (
+        "The installed Claude Code lists agent6's tools under prefixed names, so it does not"
+        " honour `CLAUDE_AGENT_SDK_MCP_NO_PREFIX`. Update Claude Code."
+    )
+    assert exc.value.fatal
+
+
+def test_a_tool_called_by_the_name_agent6s_prompts_use_reaches_agent6(
+    tmp_path: pathlib.Path, request: pytest.FixtureRequest
+) -> None:
+    """A tool called by the name agent6's prompts use reaches agent6 as a `tools/call`.
+
+    Without `CLAUDE_AGENT_SDK_MCP_NO_PREFIX` the CLI lists `mcp__agent6__read_file`, and a
+    model that follows the prompt's `read_file` gets "No such tool available" instead.
+    """
+    binary, cap = _install(
+        tmp_path,
+        {
+            "turns": [
+                [
+                    _round(tool_uses=[{"id": "toolu_1", "name": "read_file", "input": {}}]),
+                    _round(text="done"),
+                ]
+            ]
+        },
+    )
+    provider = _provider(binary)
+    request.addfinalizer(provider.close)
+    first = provider.call(system="s", messages=USER0, tools=TOOLS)
+    assert first.refused == {}
+    provider.call(
+        system="s",
+        messages=[
+            *USER0,
+            {"role": "assistant", "content": first.raw["content"]},
+            {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_1", "content": "R1"}],
+            },
+        ],
+        tools=TOOLS,
+    )
+    assert _tool_answers(cap) == [[{"type": "text", "text": "R1"}]]
 
 
 def test_tool_round_returns_at_message_stop_with_bare_names_and_plan_metered_budget(
@@ -790,7 +843,7 @@ def test_a_call_the_cli_refused_before_any_answer_is_the_loops_to_record(
     a `tools/call`; the continuation owes the CLI nothing.
     """
     refusal = (
-        "<tool_use_error>InputValidationError: mcp__agent6__run_command was called with"
+        "<tool_use_error>InputValidationError: run_command was called with"
         " input that could not be parsed as JSON.\nYou sent (first 27 of 27 bytes): x"
     )
     binary, _ = _install(
@@ -818,7 +871,7 @@ def test_a_call_the_cli_refused_before_any_answer_is_the_loops_to_record(
     first = provider.call(system="s", messages=USER0, tools=TOOLS)
     assert first.refused == {
         "toolu_1": (
-            "InputValidationError: mcp__agent6__run_command was called with input that"
+            "InputValidationError: run_command was called with input that"
             " could not be parsed as JSON."
         )
     }

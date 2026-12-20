@@ -30,8 +30,14 @@ def audit_init(s: claude_code_session.Session, line: Mapping[str, Any]) -> None:
         ProviderError: The child exposed another tool set, or resolved an API key
             instead of the login (fatal).
     """
-    offered = {claude_code_wire.TOOL_PREFIX + td.name for td in s.tools}
+    offered = {td.name for td in s.tools}
     exposed = {str(t) for t in (line.get("tools") or ())}
+    if offered and exposed == {f"mcp__{claude_code_wire.MCP_SERVER}__{n}" for n in offered}:
+        raise provider_types.ProviderError(
+            "The installed Claude Code lists agent6's tools under prefixed names, so it does not"
+            " honour `CLAUDE_AGENT_SDK_MCP_NO_PREFIX`. Update Claude Code.",
+            fatal=True,
+        )
     if exposed != offered:
         extra = ", ".join(sorted(exposed - offered)) or "none"
         missing = ", ".join(sorted(offered - exposed)) or "none"

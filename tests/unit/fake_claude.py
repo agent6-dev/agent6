@@ -7,6 +7,10 @@ included. Driven by `FAKE_CLAUDE_SCENARIO` (a JSON file); everything it sees goe
 `FAKE_CLAUDE_CAPTURE` as JSON lines: argv, env, cwd, the system-prompt file's
 content and mode, and every stdin line (`{"stdin": ...}`).
 
+Its model calls each tool by the scenario's name, the name agent6's prompts use. Like the CLI, it
+lists agent6's tools as `mcp__agent6__<name>` unless `CLAUDE_AGENT_SDK_MCP_NO_PREFIX` is set, and
+refuses a call to a name it does not list with "No such tool available".
+
 Scenario keys (all optional):
 
 - `auth`: `{"loggedIn": bool, "rc": int}` for `auth status --json`; the body
@@ -98,6 +102,7 @@ class _Fake:
         self.rpc_id = 0
         self.round_no = 0
         self.tools_listed: list[dict[str, Any]] = []
+        self.init_tools: set[str] = set()
         self.rate_limit_sent = False
 
     def read_line(self, *, hold_on_eof: bool = False) -> dict[str, Any]:
@@ -215,7 +220,9 @@ class _Fake:
         init = self.scenario.get("init", {})
         tools = init.get("tools")
         if tools is None:
-            tools = [f"mcp__agent6__{t['name']}" for t in self.tools_listed]
+            prefix = "" if os.environ.get("CLAUDE_AGENT_SDK_MCP_NO_PREFIX") else "mcp__agent6__"
+            tools = [prefix + t["name"] for t in self.tools_listed]
+        self.init_tools = set(tools)
         _emit(
             {
                 "type": "system",
@@ -285,7 +292,7 @@ class _Fake:
                     "request_id": rid,
                     "request": {
                         "subtype": "can_use_tool",
-                        "tool_name": f"mcp__agent6__{tool_use['name']}",
+                        "tool_name": tool_use["name"],
                         "input": tool_use.get("input", {}),
                         "tool_use_id": tool_use_id,
                     },
@@ -440,7 +447,7 @@ class _Fake:
             block = {
                 "type": "tool_use",
                 "id": tool_use_id,
-                "name": f"mcp__agent6__{tool_use['name']}",
+                "name": tool_use["name"],
                 "input": tool_use.get("input", {}),
                 "caller": {"type": "direct"},
             }
@@ -466,8 +473,8 @@ class _Fake:
             self.assistant_line(message_id, shown, start_usage, deep=deep)
             self.stream({"type": "content_block_stop", "index": index})
             index += 1
-            if tool_use.get("refused"):
-                self.refuse(tool_use_id, tool_use["refused"])
+            if refusal := self.early_refusal(tool_use):
+                self.refuse(tool_use_id, refusal)
                 continue
             pending.append((tool_use_id, tool_use))
             if len(pending) == 1 and not tool_use.get("refused_late"):
@@ -525,6 +532,14 @@ class _Fake:
                 }
             )
         return pending
+
+    def early_refusal(self, tool_use: dict[str, Any]) -> str | None:
+        """The CLI's own error for a call it refuses at once: scripted, or a name not listed."""
+        if tool_use.get("refused") or tool_use.get("refused_late"):
+            return tool_use.get("refused")
+        if tool_use["name"] in self.init_tools:
+            return None
+        return f"<tool_use_error>Error: No such tool available: {tool_use['name']}</tool_use_error>"
 
     def refuse(self, tool_use_id: str, text: str) -> None:
         """The CLI's own error result for a call it did not forward."""

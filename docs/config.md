@@ -795,6 +795,7 @@ agent6 model default claude/claude-sonnet-4-5
 
 - agent6's own loop, tools, jail, verify gate, and approvals drive the run; the binary supplies the model.
   agent6 disables Claude Code's built-in tools, skips user and project settings, and supplies its own tools over MCP.
+  It sets `CLAUDE_AGENT_SDK_MCP_NO_PREFIX=1`, so its tools keep their own names (`run_command`, not `mcp__agent6__run_command`).
   Managed settings still apply.
   A managed hook or a managed MCP server that offers no tools can pass the startup audit.
 - agent6 never reads the login under `~/.claude`; a `CLAUDE_CONFIG_DIR` in the environment selects a relocated one.
