@@ -8,6 +8,7 @@ A red finish returns `harness.verify.retries` times; both ground on VerifyGate.t
 from __future__ import annotations
 
 import pathlib
+from collections.abc import Callable
 from typing import Any, Literal
 from unittest import mock
 
@@ -26,6 +27,7 @@ from agent6.harness import (
 from agent6.harness.verify import verdict as verify_verdict
 from agent6.prompts import loop as prompts_loop
 from agent6.sessions import journal
+from agent6.tools import command_tools, dispatch
 from agent6.viewmodel.session import status as session_status
 
 
@@ -801,21 +803,35 @@ def test_a_gate_that_cannot_take_appended_paths_stays_a_plain_timeout(
     assert _notices(turn) == ["[harness verify] finish: verify_command exit 124 (1s)."]
 
 
-def test_a_timeout_with_no_nearby_tests_stands(tmp_path: pathlib.Path, monkeypatch: Any) -> None:
-    """With nothing near the change to run, the timeout is the verdict and scoping never arms."""
-
-    def no_tests_diff(_self: loop.Harness) -> str:
-        return "diff --git a/docs/page.md b/docs/page.md\n"
-
-    monkeypatch.setattr(run_chain.RunChain, "diff_since_base", no_tests_diff)
-    wf, dispatcher = _scoped_wf(tmp_path, ["python", "-m", "pytest", "-q"])
-    dispatcher.run_verify.return_value = _exec(124, timed_out=True)
+def test_a_timeout_with_no_nearby_tests_stands(
+    tmp_path: pathlib.Path, build_dispatcher: Callable[..., dispatch.ToolDispatcher]
+) -> None:
+    """With nothing near the change to run, a timeout leaves no verdict and scoping stays off."""
+    head = _git_seed(tmp_path)
+    (tmp_path / "a.txt").write_text("changed\n", encoding="utf-8")
+    cfg = config_model.Config.model_validate(
+        {
+            "harness": {"verify": {"command": ["pytest"], "when": "finish"}},
+            "sandbox": {"run_commands": "allow"},
+        }
+    )
+    wf = loop.Harness(
+        chain=run_chain.RunChain(tmp_path, base_sha=head),
+        config=cfg,
+        provider=mock.MagicMock(),
+        dispatcher=build_dispatcher(root=tmp_path, config=cfg),
+        logger=lambda _: None,
+    )
     state = loop_state.LoopState(original_task="t", tool_calls=0)
     turn = _turn(finishing=True)
-    wf.gate.harness_verify(state, turn)
-    dispatcher.run_verify.assert_called_once_with(extra_argv=())
+    with mock.patch.object(
+        command_tools, "run_argv_in_jail", return_value=_exec(124, timed_out=True)
+    ) as run:
+        wf.gate.harness_verify(state, turn)
+    run.assert_called_once()
     assert state.verify.scoped is False
-    assert turn.verify_just_failed is True
+    assert not turn.verify_just_failed
+    assert wf.gate.verification(state.verify) == "unverified"
 
 
 def test_a_models_own_timed_out_gate_gets_the_scoped_followup(

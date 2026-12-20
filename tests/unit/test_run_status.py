@@ -1503,10 +1503,14 @@ def test_show_says_whether_the_final_tree_was_verified(
     assert json.loads(capsys.readouterr().out)["verification"] == verification
 
 
+@pytest.mark.parametrize("verification", ["unverified", "failed"], ids=["current", "legacy"])
 def test_show_says_a_timed_out_gate_timed_out(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    verification: str,
 ) -> None:
-    """The `verify:` line reads "timed out" under a "gate timed out" headline."""
+    """Both journal versions show the timeout and keep the saved verification in JSON."""
     _make_run(
         tmp_path,
         monkeypatch,
@@ -1523,7 +1527,7 @@ def test_show_says_a_timed_out_gate_timed_out(
                 "ts": _ts(3),
                 "type": "session.stop",
                 "reason": "finish_session",
-                "verification": "failed",
+                "verification": verification,
             },
         ],
     )
@@ -1532,7 +1536,7 @@ def test_show_says_a_timed_out_gate_timed_out(
     assert "status:     finished · gate timed out" in out
     assert "verify:     timed out on the final tree" in out
     assert sessions_show._cmd_status("winsome-dawn-YWH5ZS", as_json=True) == 0
-    assert json.loads(capsys.readouterr().out)["verification"] == "failed"
+    assert json.loads(capsys.readouterr().out)["verification"] == verification
 
 
 def test_show_says_why_a_stale_run_with_no_snapshot_cannot_be_resumed(

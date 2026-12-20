@@ -161,6 +161,16 @@ def display_end(reason: str, summary: str, error: str) -> str:
     return ": ".join(filter(None, (summary, detail)))
 
 
+def gate_word(verification: kinds.Verification | None, *, timed_out: bool) -> str:
+    """Return the gate's word for display.
+
+    A timeout leaves the tree unverified. Older journals can pair it with `failed`.
+    """
+    if timed_out and verification in ("unverified", "failed"):
+        return "timed_out"
+    return verification or ""
+
+
 def status_word(
     *,
     finished: bool,
@@ -195,11 +205,8 @@ def status_word(
     """
     if not finished:
         return "running", ""
-    not_green = (
-        ("gate timed out" if gate_timed_out else "gate red")
-        if verification == "failed"
-        else "unverified"
-    )
+    gate = gate_word(verification, timed_out=gate_timed_out)
+    not_green = {"timed_out": "gate timed out", "failed": "gate red"}.get(gate, "unverified")
     if stop_reason in OPERATOR_STOPS:
         return "stopped", ""
     # An end with its own word, never "passed" and never "failed", whatever the gate said.

@@ -220,7 +220,7 @@ def test_a_timed_out_gate_names_the_timeout_key_not_the_base_commit_check(
                 "outcome": "timed_out",
                 "timeout_s": 300.0,
             },
-            {"type": "session.stop", "reason": "finish_session", "verification": "failed"},
+            {"type": "session.stop", "reason": "finish_session", "verification": "unverified"},
         ],
     )
     manifest = {
@@ -238,7 +238,7 @@ def test_a_timed_out_gate_names_the_timeout_key_not_the_base_commit_check(
         summary="",
         turns=1,
         tool_calls=1,
-        verification="failed",
+        verification="unverified",
     )
     _finalize.print_session_end(
         result,
@@ -253,6 +253,7 @@ def test_a_timed_out_gate_names_the_timeout_key_not_the_base_commit_check(
     assert "the verify gate ran out its 300s limit (harness.verify.timeout_s)" in out
     assert "agent6 config set --repo harness.verify.timeout_s <seconds>" in out
     assert "check out the base commit" not in out
+    assert "no verify ran" not in out
     assert _finalize.session_exit_code(result, harness_gate=True) == 4
 
 

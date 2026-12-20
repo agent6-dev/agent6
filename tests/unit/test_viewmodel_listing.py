@@ -1648,11 +1648,11 @@ def test_summary_keeps_the_unanswered_count_beside_another_reason(tmp_path: path
 
 
 def test_a_timed_out_gate_reads_gate_timed_out_beside_gate_red_and_unverified() -> None:
-    """A finish over a gate that ran out its timeout read "finished · gate red"."""
+    """A finish names the timeout even though the gate gave no verdict."""
     for reason in ("finish_session", "silent_finish", "settled"):
         assert session_status.status_word(
             finished=True,
-            verification="failed",
+            verification="unverified",
             stop_reason=reason,
             gate_red=True,
             gate_timed_out=True,

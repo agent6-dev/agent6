@@ -306,7 +306,9 @@ def test_both_folds_tell_a_timed_out_gate_from_a_red_one(tmp_path: pathlib.Path)
     """A verify killed at `harness.verify.timeout_s` read "gate red", as if the suite had failed."""
     from agent6.viewmodel import transcript
 
-    timed_out = [_START, _verify_end(124, timeout_s=300.0, outcome="timed_out"), _END_RED]
+    timeout = _verify_end(124, timeout_s=300.0, outcome="timed_out")
+    unverified = {**_END_RED, "verification": "unverified"}
+    timed_out = [_START, timeout, unverified]
     listing, viewer, core = _shared_facts(timed_out, tmp_path)
     assert listing == viewer == core
     assert listing["gate_timed_out"] is True and listing["gate_red"] is True
@@ -317,11 +319,17 @@ def test_both_folds_tell_a_timed_out_gate_from_a_red_one(tmp_path: pathlib.Path)
         listing, viewer, core = _shared_facts([_START, red, _END_RED], tmp_path)
         assert listing == viewer == core
         assert listing["gate_timed_out"] is False and listing["gate_red"] is True
-    # A later verdict, or a new execution, replaces the timeout.
-    for later in (_verify_end(1, timeout_s=300.0), {**_START, "type": "session.resume"}):
-        events = [_START, _verify_end(124, timeout_s=300.0, outcome="timed_out"), later, _END_RED]
+    # A later gate or a new execution clears the timeout.
+    for later, stop, detail in (
+        (_verify_end(1, timeout_s=300.0), _END_RED, "gate red"),
+        ({"type": "verify.start", "command": ["pytest"]}, unverified, "unverified"),
+        ({**_START, "type": "session.resume"}, unverified, "unverified"),
+    ):
+        events = [_START, timeout, later, stop]
         listing, viewer, core = _shared_facts(events, tmp_path)
-        assert listing == viewer and listing["gate_timed_out"] is False
+        assert listing == viewer == core and listing["gate_timed_out"] is False
+        done = next(it for it in transcript.fold_transcript(events) if it.kind == "done")
+        assert done.name == f"finished · {detail}"
 
 
 def test_the_folds_agree_that_a_queued_question_blocks_nothing(tmp_path: pathlib.Path) -> None:

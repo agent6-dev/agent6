@@ -155,6 +155,8 @@ class TranscriptFold:
             if isinstance(row, journal.BudgetUpdate):
                 self._budget = row
             return True
+        if etype == "verify.start":
+            self._gate = None
         if etype == "verify.end":
             self._gate = (
                 event.get("exit_code") == 0,

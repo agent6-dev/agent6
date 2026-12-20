@@ -153,16 +153,8 @@ class LogScan:
     environment: state_types.EnvironmentView | None = None
 
     def gate_word(self) -> str:
-        """Return `verification`, with `timed_out` for a red that is the gate running out its limit.
-
-        Returns:
-            The gate's word for the final tree.
-        """
-        return (
-            "timed_out"
-            if self.verification == "failed" and self.verify_timeout_s
-            else self.verification or ""
-        )
+        """Return the gate's word for the final tree."""
+        return session_status.gate_word(self.verification, timed_out=self.verify_timeout_s > 0)
 
     @property
     def usage_cell(self) -> str:

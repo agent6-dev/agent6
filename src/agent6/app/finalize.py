@@ -49,8 +49,8 @@ def session_exit_code(
     A non-zero exit says something went wrong. A red gate is wrong; an unverified finish is
     wrong only under a harness gate (`harness.verify.when` other than `never`), where the
     harness promised a verdict it could not give; with the harness gate off, the model's own
-    verification is its business and an unverified finish exits 0, still labelled
-    `unverified`. A red gate outranks stranded edits. An operator stop exits 130 whatever
+    verification is its business and an unverified finish exits 0, even after a timeout.
+    A red gate outranks stranded edits. An operator stop exits 130 whatever
     the gate said, so a script tells it from a crash.
 
     Args:
@@ -196,33 +196,20 @@ def _print_next_session(
 
 
 def _print_red_gate(
-    result: loop_snapshot.SessionResult,
+    scan: session_log.LogScan,
     *,
     layout: sessions_layout.SessionLayout,
     reporter: app_reporter.Reporter,
 ) -> None:
     """Explain a red gate from the session's recorded baseline.
 
-    A gate that ran out its limit gave no verdict, so the block names the limit to raise.
     Only an unknown baseline needs the recipe for checking the base.
 
     Args:
-        result: The session's result.
+        scan: The session's journal fold.
         layout: The session's layout.
         reporter: Receives the lines.
     """
-    if result.verification != "failed" or result.reason == "gate_red_at_base":
-        return
-    scan = session_log.scan_session_log(layout.logs_path)
-    if limit := scan.verify_timeout_s:
-        reporter.out(
-            f"\nthe verify gate ran out its {limit:.0f}s limit (harness.verify.timeout_s),"
-            " so it gave no verdict on the final tree."
-        )
-        reporter.out(
-            "  raise the limit:  agent6 config set --repo harness.verify.timeout_s <seconds>"
-        )
-        return
     gate = ()
     base = ""
     with contextlib.suppress(sessions_manifest.ManifestError):
@@ -306,8 +293,6 @@ def _print_unverified(
         reporter: Receives the lines.
         hidden: The run's hidden paths inside the repository.
     """
-    if result.verification != "unverified":
-        return
     manifest = None
     with contextlib.suppress(sessions_manifest.ManifestError):
         manifest = sessions_manifest.read_manifest(layout.session_dir)
@@ -449,12 +434,24 @@ def print_session_end(
         reporter.out("    - run with --disable-sandbox")
     print_child_config_notes(layout.session_dir, reporter=reporter)
     _print_next_session(layout, completed=result.completed, reporter=reporter)
-    _print_red_gate(result, layout=layout, reporter=reporter)
-    _print_unverified(result, layout=layout, cwd=cwd, reporter=reporter, hidden=hidden)
+    scan = session_log.scan_session_log(layout.logs_path)
+    limit = scan.verify_timeout_s
+    gate = session_status.gate_word(result.verification, timed_out=limit > 0)
+    if gate == "timed_out":
+        reporter.out(
+            f"\nthe verify gate ran out its {limit:g}s limit (harness.verify.timeout_s),"
+            " so it gave no verdict on the final tree."
+        )
+        reporter.out(
+            "  raise the limit:  agent6 config set --repo harness.verify.timeout_s <seconds>"
+        )
+    elif gate == "failed" and result.reason != "gate_red_at_base":
+        _print_red_gate(scan, layout=layout, reporter=reporter)
+    elif gate == "unverified":
+        _print_unverified(result, layout=layout, cwd=cwd, reporter=reporter, hidden=hidden)
     _print_stale_gate(result, reporter=reporter)
     reporter.out("")
     reporter.cost(budget.format_summary(include_stop_reason=result.reason != "budget_exhausted"))
-    scan = session_log.scan_session_log(layout.logs_path)
     print_session_usage(scan, emit=reporter.cost)
     for panel in reversed(scan.review.panels):
         if panel.execution_id != scan.execution_id or panel.result is None:

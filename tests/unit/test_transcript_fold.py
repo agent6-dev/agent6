@@ -1279,7 +1279,7 @@ def test_the_end_label_reads_the_gate_the_model_ran_and_a_stranded_finish() -> N
                 "duration_s": 60.0,
             },
             {"type": "tool.result", "name": "run_verify_command", "ok": False, "call_id": 1},
-            {"type": "session.stop", "reason": "finish_session", "verification": "failed"},
+            {"type": "session.stop", "reason": "finish_session", "verification": "unverified"},
         ]
     )
     assert [i.name for i in items if i.kind == "done"] == ["finished · gate timed out"]

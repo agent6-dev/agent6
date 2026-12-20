@@ -231,13 +231,13 @@ def test_parked_detail_is_not_a_stop_code(tmp_path: pathlib.Path, detail: str) -
     [("silent_finish", "no finish call"), ("metric_plateau", "metric plateau")],
 )
 @pytest.mark.parametrize(
-    ("verification", "verify_exit", "gate_detail"),
+    ("verification", "verify_exit", "outcome", "gate_detail"),
     [
-        ("passed", 0, ""),
-        ("not_applicable", None, ""),
-        ("failed", 1, "gate red"),
-        ("failed", 124, "gate timed out"),
-        ("unverified", 0, "unverified"),
+        ("passed", 0, "passed", ""),
+        ("not_applicable", None, None, ""),
+        ("failed", 1, "failed", "gate red"),
+        ("unverified", 124, "timed_out", "gate timed out"),
+        ("unverified", 0, "passed", "unverified"),
     ],
     ids=["green", "no-gate", "red", "timed-out", "stale-green"],
 )
@@ -248,6 +248,7 @@ def test_harness_end_labels_agree_across_the_scan_and_both_folds(
     detail: str,
     verification: kinds.Verification | None,
     verify_exit: int | None,
+    outcome: str | None,
     gate_detail: str,
     scoped: bool,
 ) -> None:
@@ -260,7 +261,7 @@ def test_harness_end_labels_agree_across_the_scan_and_both_folds(
                 "command": ["pytest"],
                 "exit_code": verify_exit,
                 "timeout_s": 300.0,
-                "timed_out": gate_detail == "gate timed out",
+                "outcome": outcome,
             }
         )
     events.append(

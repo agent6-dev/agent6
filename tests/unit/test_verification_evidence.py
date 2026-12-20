@@ -9,11 +9,13 @@ from unittest import mock
 
 import pytest
 
-from agent6 import kinds
+from agent6 import budget, kinds
+from agent6.app import finalize, reporter
 from agent6.config import model as config_model
 from agent6.harness import loop, loop_resume, loop_snapshot, loop_state, run_chain
 from agent6.sandbox import jail_session
 from agent6.sessions import event_log
+from agent6.sessions import layout as sessions_layout
 from agent6.tools import (
     command_tools,
     dispatch,
@@ -23,6 +25,12 @@ from agent6.tools import (
     tool_errors,
 )
 from agent6.vcs.git import read as git_read
+from agent6.viewmodel import format, listing, transcript
+from agent6.viewmodel.session import log as session_log
+from agent6.viewmodel.session import state as session_state
+from agent6.viewmodel.session import status as session_status
+from agent6.viewmodel.session import view as session_view
+from tests.unit import test_loop_parent
 from tests.unit import test_verify_finish_gate as gate_tests
 
 
@@ -51,6 +59,90 @@ def _dispatcher(
 
 def _events(journal: pathlib.Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in journal.read_text().splitlines()]
+
+
+@pytest.mark.parametrize(
+    ("when", "outcome", "exit_code"),
+    [
+        ("finish", "timed_out", 4),
+        ("turn", "timed_out", 4),
+        ("never", "timed_out", 0),
+        ("finish", "failed", 4),
+        ("never", "failed", 4),
+    ],
+)
+def test_finish_distinguishes_a_gate_timeout_from_a_red_gate(
+    tmp_path: pathlib.Path,
+    build_dispatcher: Callable[..., dispatch.ToolDispatcher],
+    when: str,
+    outcome: str,
+    exit_code: int,
+) -> None:
+    """A timeout leaves no verdict, but the end still names the limit the gate hit."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    head = gate_tests._git_seed(repo)
+    layout = sessions_layout.SessionLayout(tmp_path / "state", "run-slow")
+    layout.session_dir.mkdir(parents=True)
+    events = event_log.EventSink(layout.logs_path)
+    timeout = outcome == "timed_out"
+    gate = {"command": ["sleep", "3"], "timeout_s": 0.05} if timeout else {"command": ["false"]}
+    cfg = config_model.Config.model_validate(
+        {
+            "harness": {"verify": {**gate, "when": when, "retries": 0}},
+            "sandbox": {"run_commands": "allow"},
+        }
+    ).with_decompose("off")
+    provider = mock.MagicMock()
+    replies = [test_loop_parent._resp_tool("finish_session", {"summary": "done"}, "finish")]
+    if when == "never":
+        replies.insert(0, test_loop_parent._resp_tool("run_verify_command", {}, "verify"))
+    provider.call.side_effect = replies
+    harness = loop.Harness(
+        chain=run_chain.RunChain(repo, ref="refs/agent6/check", fallback_parent=head),
+        config=cfg,
+        provider=provider,
+        dispatcher=build_dispatcher(root=repo, config=cfg, events=events),
+        events=events,
+        logger=lambda _: None,
+    )
+    result = harness.run("Check the tree.")
+    rows = _events(layout.logs_path)
+    assert [r["outcome"] for r in rows if r["type"] == "verify.end"] == [outcome]
+    assert [r["verification"] for r in rows if r["type"] == "session.stop"] == [
+        "unverified" if timeout else "failed"
+    ]
+    assert result.reason == "finish_session"
+    assert finalize.session_exit_code(result, harness_gate=when != "never") == exit_code
+
+    label = "finished · gate timed out" if timeout else "finished · gate red"
+    summary = listing.summarize_session_dir(layout.session_dir)
+    assert format.status_label(summary.status, summary.detail) == label
+    facts = session_view.status_facts(session_state.fold_session(rows))
+    status = session_status.status_for_session_dir(layout.session_dir, facts)
+    assert format.status_label(*status) == label
+    assert [i.name for i in transcript.fold_transcript(rows) if i.kind == "done"] == [label]
+    assert session_log.scan_session_log(layout.logs_path).gate_word() == outcome
+
+    lines: list[str] = []
+    finalize.print_session_end(
+        result,
+        layout=layout,
+        cwd=repo,
+        budget=budget.BudgetTracker(max_usd=-1, max_tokens_fallback=-1, max_plan_points=-1),
+        console_stream=False,
+        reporter=reporter.Reporter(out=lines.append, err=lines.append),
+    )
+    assert f"\n{label}" in lines
+    if timeout:
+        assert (
+            "\nthe verify gate ran out its 0.05s limit (harness.verify.timeout_s),"
+            " so it gave no verdict on the final tree."
+        ) in lines
+        assert (
+            "  raise the limit:  agent6 config set --repo harness.verify.timeout_s <seconds>"
+        ) in lines
+        assert "nothing verified" not in "\n".join(lines)
 
 
 @pytest.mark.parametrize(
