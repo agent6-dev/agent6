@@ -536,9 +536,9 @@ class Sessions:
                 end = exc
             except Exception as exc:  # a run that dies must still end the execution
                 end = rpc.RpcError(rpc.INTERNAL_ERROR, f"{type(exc).__name__}: {exc}")
-            answer = "cancelled" if session.cancelled else end
             # One step against `close`: it marks a live execution or finds it over.
             with self._ending:
+                answer = "cancelled" if session.cancelled else end
                 session.execution_live = False
                 session.require_resume = False
                 session.images = ()

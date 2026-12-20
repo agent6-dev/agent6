@@ -178,6 +178,10 @@ A session is one conversation in one directory.
   Invalid prompt parameters answer `-32602`.
   A failed execution, including a startup refusal such as `/compact` on an idle session, answers `-32603`; the reason arrives first as a message.
 - `session/close` ends a conversation; a prompt in flight is cancelled first and answers `cancelled`.
+- `$/cancel_request` names one unanswered prompt by `requestId`.
+  When two requests share a prompt, cancelling one answers it with `-32800` and leaves the other running.
+  Cancelling the last request cancels the prompt.
+  After v2 answers with `messageId`, use `session/cancel` to stop the run.
 - `session/cancel` cuts a model call in flight and ends a running foreground command at once, without waiting for or signalling the worker (the ACP server itself).
   The prompt answers `cancelled` (ACP's word) and the run's record reads `stopped`, as every operator stop does; what it had not yet committed stays in the tree for the next prompt, which resumes it.
   A prompt still queued answers `cancelled` at once.

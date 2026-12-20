@@ -103,8 +103,9 @@ def test_a_prompt_that_cannot_start_answers_with_its_error_and_reports_idle(
         wire.close()
 
 
+@pytest.mark.parametrize("by_id", [False, True])
 def test_a_prompt_cancelled_before_its_message_is_added_answers_request_cancelled(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, by_id: bool
 ) -> None:
     """A prompt held behind another session's run is dropped by its cancel with -32800."""
     started, release = threading.Event(), threading.Event()
@@ -123,8 +124,12 @@ def test_a_prompt_cancelled_before_its_message_is_added_answers_request_cancelle
         wire.prompt(first, "the long one", req_id=3)
         assert started.wait(timeout=5.0)
         wire.prompt(second, "the held one", req_id=4)
-        wire.send(method="session/cancel", params={"sessionId": second})
+        if by_id:
+            wire.send(method="$/cancel_request", params={"requestId": 4})
+        else:
+            wire.send(method="session/cancel", params={"sessionId": second})
         frames = wire.collect(lambda f: f.get("id") == 4)
+        assert [f["id"] for f in frames if "id" in f] == [4]
         assert frames[-1]["error"]["code"] == -32800
         assert not schema_check.v2_errors("Error", frames[-1]["error"])
         assert _states(frames, second) == [("running", None), ("idle", "cancelled")]
@@ -284,6 +289,7 @@ def test_a_prompt_during_a_run_joins_the_steer_queue_and_is_answered_at_once(
         wire.prompt(session, "the long one", req_id=3)
         wire.collect(lambda f: f.get("id") == 3)
         assert started.wait(timeout=5.0)
+        wire.send(method="$/cancel_request", params={"requestId": 3})
         wire.prompt(session, "also this", req_id=4)
         during = wire.collect(lambda f: f.get("id") == 4)
         message_id = during[-1]["result"]["messageId"]
@@ -309,6 +315,43 @@ def test_a_prompt_during_a_run_joins_the_steer_queue_and_is_answered_at_once(
         assert texts == ["the long one", "also this", "Task: abort"], "the journal's echo was sent"
         assert said[1][0] == message_id
         assert _states(during, session) == [("idle", "end_turn")]
+    finally:
+        release.set()
+        wire.close()
+
+
+def test_cancelling_one_retry_leaves_the_other_request_live(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cwd = test_runner._repo(tmp_path)
+    started, release = threading.Event(), threading.Event()
+
+    def held(*_a: object, **_kw: object) -> int:
+        started.set()
+        release.wait(timeout=10)
+        return 0
+
+    monkeypatch.setattr(run, "run_task", held)
+    wire = _Wire()
+    try:
+        session = wire.new_session(cwd)
+        params = {
+            "sessionId": session,
+            "prompt": [{"type": "text", "text": "go"}],
+            "idempotencyKey": "k",
+        }
+        wire.send(id=3, method="session/prompt", params=params)
+        assert started.wait(timeout=5)
+        wire.send(id="retry", method="session/prompt", params=params)
+        wire.send(method="$/cancel_request", params={"requestId": "retry"})
+        wire.send(id=4, method="session/list", params={})
+        frames = wire.collect(lambda f: f.get("id") == 4)
+        assert [f["id"] for f in frames if "id" in f] == ["retry", 4]
+        assert frames[-2]["error"]["code"] == -32800
+        release.set()
+        rest = wire.collect(lambda f: f.get("id") == 3)
+        assert [f["id"] for f in rest if "id" in f] == [3]
+        assert "messageId" in rest[-1]["result"]
     finally:
         release.set()
         wire.close()

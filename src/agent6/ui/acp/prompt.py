@@ -118,9 +118,10 @@ class Answer:
 
     def inserted(self) -> None:
         """Record the prompt's message as in the conversation, and answer a v2 prompt."""
-        self.session.messages.add(self.message_id)
         if self.version >= 2:
             self._once(result={"messageId": self.message_id})
+        else:
+            self.session.messages.add(self.message_id)
 
     def ended(self, end: acp_session.TurnEnd) -> None:
         """Answer a v1 prompt for its turn's end, or a v2 prompt whose message never got in."""
@@ -148,12 +149,34 @@ class Answer:
                 self.request_ids.append(request_id)
             return not self._answered
 
+    def cancel_request(self, request_id: object) -> bool:
+        """Withdraw one request, leaving shared work running for the other requests.
+
+        Args:
+            request_id: The editor's request id.
+
+        Returns:
+            True only for the sole remaining request. Its turn still owes the reply.
+        """
+        with self._lock:
+            if self._answered or request_id not in self.request_ids:
+                return False
+            if len(self.request_ids) == 1:
+                # Claim cancellation before insertion can answer. Only the reader starts turns.
+                self.session.cancelled = True
+                return True
+            self.request_ids.remove(request_id)
+        self.reply(request_id, error=rpc.RpcError(rpc.REQUEST_CANCELLED, "request cancelled"))
+        return False
+
     def _once(
         self, *, result: dict[str, Any] | None = None, error: rpc.RpcError | None = None
     ) -> None:
         with self._lock:
             if self._answered:
                 return
+            if self.version >= 2 and result is not None:
+                self.session.messages.add(self.message_id)
             self._answered = True
         self.answered()
         for request_id in self.request_ids:

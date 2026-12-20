@@ -97,6 +97,7 @@ class ACPServer:
     def __post_init__(self) -> None:
         self._handlers = {
             "initialize": self._initialize,
+            "$/cancel_request": self._cancel_request,
             "session/new": self._session_new,
             "session/options": self._session_options,
             "session/list": self._session_list,
@@ -524,6 +525,33 @@ class ACPServer:
             self.unanswered.pop((session.acp_id, message_id), None)
             raise
         return DEFERRED
+
+    def _cancel_request(self, params: dict[str, Any], req_id: object) -> dict[str, Any]:
+        """Cancel only an unanswered prompt request from this editor.
+
+        Args:
+            params: The requestId to cancel.
+            req_id: Absent on a notification.
+
+        Returns:
+            An empty result, never sent.
+
+        Raises:
+            RpcError: The editor sent a request instead of a notification.
+        """
+        if req_id is not None:
+            raise rpc.RpcError(rpc.INVALID_REQUEST, "$/cancel_request is a notification")
+        target = params.get("requestId")
+        if target is None and "requestId" in params and self.protocol_version == 1:
+            target = _NULL_ID
+        elif not isinstance(target, str | int) or isinstance(target, bool):
+            return {}
+        # The worker removes answers while the reader dispatches notifications.
+        for answer in self.unanswered.copy().values():
+            if answer.cancel_request(target):
+                self._sessions().cancel(answer.session)
+                break
+        return {}
 
     def _session_cancel(self, params: dict[str, Any], _req_id: object) -> dict[str, Any]:
         """Serve `session/cancel`, a notification.

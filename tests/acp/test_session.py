@@ -221,6 +221,54 @@ def test_an_execution_cancelled_while_it_runs_reports_itself_as_cancelled() -> N
     assert seen == ["cancelled"]
 
 
+def test_request_cancel_targets_one_unanswered_prompt_and_has_no_reply() -> None:
+    release = threading.Event()
+
+    def slow(_session: acp_session.Session, _text: str) -> str:
+        release.wait(timeout=5)
+        return "end_turn"
+
+    sessions = _sessions(slow)
+    current = acp_session.Session(acp_id="s", cwd=pathlib.Path("/repo"))
+    sessions._by_id["s"] = current
+    out = io.BytesIO()
+    server = acp_server.ACPServer(stdin=io.BytesIO(), stdout=out, sessions=sessions)
+
+    def cancel(target: object) -> None:
+        frame = {"jsonrpc": "2.0", "method": "$/cancel_request", "params": {"requestId": target}}
+        server._handle(json.dumps(frame).encode())
+
+    def send(req: int) -> None:
+        server._handle(
+            _msg(req, "session/prompt", sessionId="s", prompt=[{"type": "text", "text": "go"}])
+        )
+
+    send(1)
+    try:
+        for other in (True, 1.0, "1", 2, {"id": 1}, None):
+            cancel(other)
+            assert not current.cancelled
+        cancel(1)
+        assert current.cancelled
+    finally:
+        release.set()
+        assert current.thread is not None
+        current.thread.join(timeout=5)
+    release.clear()
+    send(2)
+    try:
+        cancel(1)
+        assert not current.cancelled
+    finally:
+        release.set()
+        current.thread.join(timeout=5)
+    frames = [json.loads(line) for line in out.getvalue().splitlines()]
+    assert [(f["id"], f["result"]) for f in frames] == [
+        (1, {"stopReason": "cancelled"}),
+        (2, {"stopReason": "end_turn"}),
+    ]
+
+
 def test_a_stale_cancel_does_not_kill_the_next_execution() -> None:
     """The flag belongs to the execution it cancelled.
 
