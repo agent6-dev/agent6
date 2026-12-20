@@ -361,15 +361,13 @@ def ends_with_question(text: str) -> bool:
 
 
 def standing_fruitless_nudge(reason: str, task_id: str, title: str, streak: int) -> str:
-    """Return the re-entry notice for a round that landed nothing."""
+    """Return the re-entry notice with the count of consecutive fruitless rounds."""
     return notices.render(
         notices.Topic.STANDING,
-        f"The run would have ended here ({reason}), and nothing has"
-        f" landed since the last re-entry (fruitless round {streak}). The"
-        f" standing task ({task_id}: {title}) continues: dig deeper or try a"
-        " different approach -- a different angle, tool, or part of the repo;"
-        " do not repeat the previous round. The run ends on its budget or an"
-        " operator stop.",
+        f"The standing task ({task_id}: {title}) continues instead of ending the run ({reason}). "
+        f"Consecutive rounds without a completed tool call: {streak}. "
+        "Finish calls and tool errors do not count. "
+        "The budget, turn cap and operator stop still apply.",
     )
 
 
@@ -377,12 +375,9 @@ def standing_resume_nudge(reason: str, task_id: str, title: str) -> str:
     """Return the notice that re-enters the standing goal in place of a soft end."""
     return notices.render(
         notices.Topic.STANDING,
-        f"The run would have ended here ({reason}), but the standing"
-        f" task ({task_id}: {title}) continues. Re-enter it now: pick the next"
-        " piece of that goal, insert any new work you discover with add_task"
-        " (ordinary tasks always run first), and write decisions down rather"
-        " than asking questions. The run ends on its budget or an operator"
-        " stop.",
+        f"The standing task ({task_id}: {title}) continues instead of ending the run ({reason}). "
+        "Ready ordinary tasks take priority. "
+        "The budget, turn cap and operator stop still apply.",
     )
 
 

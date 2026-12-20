@@ -54,9 +54,9 @@ class Standing:
     def absorb(self, state: loop_state.LoopState, *, reason: str, turn: int) -> str | None:
         """Convert a soft end into re-entry of the standing task.
 
-        A re-entry with no executed tool call since the last one is fruitless; past `patience`
-        of them the end is honoured. At the default (-1) the nudge escalates instead and the run
-        ends on its budget, its turn cap or an operator stop.
+        The notice counts consecutive re-entries without a completed tool call.
+        Finish calls and tool errors do not reset the count. Past `patience` the soft end stands.
+        The default (-1) allows any number of fruitless re-entries.
 
         Args:
             state: The execution's state.

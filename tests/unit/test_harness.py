@@ -7805,48 +7805,50 @@ def _standing_nodes() -> Any:
     return _typed(
         {
             "a": {"children": ("b",)},
-            "b": {"parent_id": "a", "standing": True},
+            "b": {"parent_id": "a", "title": "keep hunting bugs", "standing": True},
         }
     )
 
 
-def test_standing_default_never_self_quits_and_escalates() -> None:
-    """At standing_patience -1 a fruitless quiet round never ends the run by itself.
-
-    Fruitless re-entries carry the escalating dig-deeper nudge; a refused tool call is not work, an
-    executed one resets the streak.
-    """
+def test_standing_default_continues_and_counts_consecutive_fruitless_rounds() -> None:
+    """A refused call leaves the streak intact. A completed tool call resets it."""
     curator = mock.MagicMock()
     curator.nodes.return_value = _standing_nodes()
     curator.cursor.return_value = None
     wf = _wf(mode="run", curator=curator, budget=None)
     conv = loop_conversation.Conversation()
     state = _state(ever_edited=True, verify=verify_verdict.VerifyVerdict(ever_passed=True))
-    first = quiet_turns.handle_silent_finish(
-        wf, "Done.", conv, state, _turn(number=3), _ctx(wf, _state())
-    )
-    assert first is None
-    assert "standing task" in conv.to_wire()[-1]["content"][0]["text"]
-    # Quiet again with no executed call: still absorbed, nudge escalates.
-    state.tool_calls += 1  # a REFUSED call is not work
-    second = quiet_turns.handle_silent_finish(
-        wf, "Done.", conv, state, _turn(number=4), _ctx(wf, _state())
-    )
-    assert second is None
-    text = conv.to_wire()[-1]["content"][0]["text"]
-    assert "different approach" in text and "fruitless round 1" in text
-    third = quiet_turns.handle_silent_finish(
-        wf, "Done.", conv, state, _turn(number=5), _ctx(wf, _state())
-    )
-    assert third is None
-    assert "fruitless round 2" in conv.to_wire()[-1]["content"][0]["text"]
-    # Work landing resets the streak: the next absorb is the plain nudge.
+
+    def quiet(number: int) -> None:
+        result = quiet_turns.handle_silent_finish(
+            wf, "Done.", conv, state, _turn(number=number), _ctx(wf, state, number)
+        )
+        assert result is None
+
+    quiet(3)
+    quiet(4)
+    state.tool_calls += 1  # Refused, so only the attempt count moves.
+    quiet(6)
+    state.tool_calls += 1
     state.ok_tool_calls += 1
-    fourth = quiet_turns.handle_silent_finish(
-        wf, "Done.", conv, state, _turn(number=6), _ctx(wf, _state())
+    quiet(8)
+
+    goal = (
+        '<harness topic="standing">The standing task (b: keep hunting bugs) '
+        "continues instead of ending the run (silent_finish)."
     )
-    assert fourth is None
-    assert "fruitless" not in conv.to_wire()[-1]["content"][0]["text"]
+    limits = "The budget, turn cap and operator stop still apply.</harness>"
+    ordinary = f"{goal} Ready ordinary tasks take priority. {limits}"
+    fruitless = (
+        f"{goal} Consecutive rounds without a completed tool call: {{streak}}. "
+        f"Finish calls and tool errors do not count. {limits}"
+    )
+    assert [m["content"][0]["text"] for m in conv.to_wire()] == [
+        ordinary,
+        fruitless.format(streak=1),
+        fruitless.format(streak=2),
+        ordinary,
+    ]
     assert state.standing.fruitless == 0
 
 
@@ -7903,7 +7905,11 @@ def test_standing_task_gates_finish_session_and_soft_stops() -> None:
     wf.standing.absorb_soft_stop(state, turn2, conv)
     assert turn2.stops == []
     assert state.settled.idle == 0
-    assert "standing task" in conv.to_wire()[-1]["content"][0]["text"]
+    assert conv.to_wire()[-1]["content"][0]["text"] == (
+        '<harness topic="standing">The standing task (b: keep hunting bugs) '
+        "continues instead of ending the run (metric_plateau). Ready ordinary tasks take priority. "
+        "The budget, turn cap and operator stop still apply.</harness>"
+    )
 
 
 def test_standing_absorb_refuses_without_a_ready_standing_task() -> None:
