@@ -1151,4 +1151,206 @@ mod invariants {
             );
         }
     }
+
+    const RW: MsFlags = MsFlags::MS_NOSUID.union(MsFlags::MS_NODEV);
+    const RO: MsFlags = RW.union(MsFlags::MS_RDONLY);
+
+    fn grant_binds(
+        policy: &Policy,
+        pass: paths::GrantPass,
+        exists: impl FnMut(&Path) -> bool,
+    ) -> Vec<(&Path, PathBuf, MsFlags)> {
+        pass.grants(policy, exists)
+            .map(|result| {
+                let grant = result.unwrap_or_else(|e| panic!("{policy:?}: {e}"));
+                let target = grant
+                    .target(Path::new("/stage/root"))
+                    .unwrap_or_else(|e| panic!("{policy:?}: {e}"));
+                (grant.source, target, grant.floor())
+            })
+            .collect()
+    }
+
+    fn check_adapter(source: &str, guards: &[&str]) {
+        let code = adapter_code(source);
+        for guard in guards {
+            assert!(code.contains(guard), "missing adapter guard: {guard}");
+        }
+    }
+
+    mod floors {
+        use super::*;
+
+        /// docs/security.md, Devices and processes, Mount flags: "ordinary binds and their submounts".
+        #[test]
+        fn each_remount_keeps_its_floor_and_only_its_own_locked_flags() {
+            let mut facts = vec![(FsFlags::empty(), MsFlags::empty())];
+            for (observed, expected) in [
+                (FsFlags::ST_NOSUID, MsFlags::MS_NOSUID),
+                (FsFlags::ST_NODEV, MsFlags::MS_NODEV),
+                (FsFlags::ST_NOEXEC, MsFlags::MS_NOEXEC),
+                (FsFlags::ST_NOATIME, MsFlags::MS_NOATIME),
+                (FsFlags::ST_NODIRATIME, MsFlags::MS_NODIRATIME),
+                (FsFlags::from_bits_retain(0x1000), MsFlags::MS_RELATIME),
+                (
+                    FsFlags::ST_RDONLY | FsFlags::ST_SYNCHRONOUS,
+                    MsFlags::empty(),
+                ),
+            ] {
+                for i in 0..facts.len() {
+                    let (source, flags) = facts[i];
+                    facts.push((source | observed, flags | expected));
+                }
+            }
+            // A bare remount exposes missing carries that the ordinary floor would supply.
+            for floor in [MsFlags::empty(), RW, RO, RO | MsFlags::MS_NOEXEC] {
+                let base = MsFlags::MS_BIND | MsFlags::MS_REMOUNT | floor;
+                assert_eq!(
+                    remount_flags(floor, None),
+                    base,
+                    "floor={floor:?} statvfs failed"
+                );
+                for &(observed, carry) in &facts {
+                    assert_eq!(
+                        remount_flags(floor, Some(observed)),
+                        base | carry,
+                        "floor={floor:?} observed={observed:?}"
+                    );
+                }
+            }
+        }
+
+        /// docs/security.md, Devices and processes, Mount flags: "`nosuid` and `nodev` to the private root".
+        /// "Private devpts uses `nosuid` and `noexec`; `/proc` also has `noexec`."
+        #[test]
+        fn only_the_workspace_tree_is_writable_and_remounts_from_null() {
+            let policy = &parsed(json!({"tool_paths": ["/tmp/bin", "/opt/tool"]})).policy;
+            let stage = Path::new("/stage");
+            let root = Path::new("/stage/root");
+            let mut trees = Vec::new();
+            let mut mounts = Vec::new();
+            for step in root_steps(policy, stage, root) {
+                match step {
+                    RootStep::Tree(bind, source, floor, _) => {
+                        assert_eq!(
+                            bind.flags,
+                            MsFlags::MS_BIND | MsFlags::MS_REC,
+                            "{policy:?} {bind:?}"
+                        );
+                        trees.push((bind.source, source, floor));
+                    }
+                    RootStep::Mount(m) => mounts.push((m.target, m.fs_type, m.flags)),
+                    _ => {}
+                }
+            }
+            let read = |name| (Path::new(name), Some(""), RO);
+            assert_eq!(
+                trees,
+                [
+                    read("/usr"),
+                    read("/bin"),
+                    read("/sbin"),
+                    read("/lib"),
+                    read("/lib64"),
+                    read("/etc/alternatives"),
+                    read("/tmp/bin"),
+                    read("/opt/tool"),
+                    (Path::new("/ws"), None, RW)
+                ],
+                "{policy:?}"
+            );
+            assert_eq!(
+                mounts,
+                [
+                    (stage.into(), "tmpfs", RW),
+                    (stage.into(), "", MsFlags::MS_UNBINDABLE),
+                    (root.into(), "tmpfs", RW),
+                    (root.join("tmp"), "tmpfs", RW),
+                    (root.join("dev/shm"), "tmpfs", RW),
+                    (
+                        root.join("dev/pts"),
+                        "devpts",
+                        MsFlags::MS_NOSUID | MsFlags::MS_NOEXEC
+                    ),
+                ],
+                "{policy:?}"
+            );
+            let pivot = after_pivot(&policy.cwd);
+            assert!(
+                matches!(&pivot[1], AfterPivot::ProcOrEmpty(m) if m.flags == RW | MsFlags::MS_NOEXEC),
+                "{policy:?} {pivot:?}"
+            );
+        }
+
+        /// docs/security.md, Devices and processes, Mount flags: "indexes grant sources once"
+        /// and "at every destination, including grants reopened through a mask".
+        #[test]
+        fn aliases_reuse_one_snapshot_but_not_each_others_floor() {
+            let root = Path::new("/stage/root");
+            let r = || (Path::new("/real"), root.join("masked/r"), RO);
+            let w = || (Path::new("/real"), root.join("masked/w"), RW);
+            for (reads, writes, snapshot, expected) in [
+                (vec![], vec![], vec![], vec![]),
+                (vec!["/masked/r"], vec![], vec![0], vec![r(), r()]),
+                (vec![], vec!["/masked/w"], vec![0], vec![w(), w()]),
+                (
+                    vec!["/masked/r"],
+                    vec!["/masked/w"],
+                    vec![0],
+                    vec![r(), w(), w(), r()],
+                ),
+            ] {
+                let policy = &parsed(json!({
+                    "extra_ro_paths": reads, "extra_rw_paths": writes, "hide_paths": ["/masked"],
+                    "grant_sources": [["/masked/r", "/real"], ["/masked/w", "/real"]]
+                }))
+                .policy;
+                let mut snapshots = Vec::new();
+                let mut binds = Vec::new();
+                let steps = root_steps(policy, Path::new("/stage"), root);
+                for (i, step) in steps.into_iter().enumerate() {
+                    match step {
+                        RootStep::SnapshotGrants => snapshots.push(i),
+                        RootStep::Grants(pass) => binds.extend(grant_binds(policy, pass, |_| true)),
+                        _ => {}
+                    }
+                }
+                assert_eq!(snapshots, snapshot, "{policy:?}");
+                assert_eq!(binds, expected, "{policy:?} sources present");
+            }
+        }
+
+        /// docs/security.md, Devices and processes, Mount flags: "reapplies each grant's flags to its nested mounts".
+        #[test]
+        fn nested_mounts_take_the_top_floor_and_probe_their_own_destination() {
+            check_adapter(
+                include_str!("filesystem.rs"),
+                &[
+                    "remount_bind(remount_source, dst, floor) .map_err(io_err) \
+                 .and_then(|()| floor_submounts(dst, floor))",
+                    "floor_submounts(target, floor)?;",
+                    "SnapshotGrants => sources = read_mounts()?",
+                    "bind_grant(grant.map_err(io::Error::other)?, new_root, &sources)?;",
+                ],
+            );
+            check_adapter(
+                include_str!("filesystem/grants.rs"),
+                &[
+                    "let source = grant .source .canonicalize()",
+                    "let bind = paths::recursive_bind(&source, dst);",
+                    "let floor = grant.floor(); remount_bind(Some(\"\"), &bind.target, floor)",
+                    "remount_submounts(&target, floor, submounts(sources, &source, &target))",
+                ],
+            );
+            check_adapter(
+                include_str!("filesystem/mounts.rs"),
+                &[
+                    "remount_submounts(dst, flags, submounts(&read_mounts()?, &dir, &dir))",
+                    "for mp in paths { remount_bind(Some(\"\"), &mp, flags)",
+                    "let observed = statvfs(dst).ok().map(|stat| stat.flags());",
+                    "mount( source, dst, Some(\"\"), plan::remount_flags(floor, observed),",
+                ],
+            );
+        }
+    }
 }
