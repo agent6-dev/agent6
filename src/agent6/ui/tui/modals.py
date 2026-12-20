@@ -46,6 +46,7 @@ class ConfirmModal(screen.ModalScreen[bool]):
         background: transparent; color: $accent;
     }
     #confirm-buttons Button:focus { background: $primary; color: $text; text-style: bold; }
+    #confirm-buttons Button.danger, #confirm-buttons Button.danger:focus { color: $error; }
     """
 
     BINDINGS: ClassVar = [
@@ -60,12 +61,15 @@ class ConfirmModal(screen.ModalScreen[bool]):
         ),  # the footer under a modal reads "Esc/q Back"
     ]
 
-    def __init__(self, title: str, body: str, *, confirm_label: str = "Confirm") -> None:
+    def __init__(
+        self, title: str, body: str, *, confirm_label: str = "Confirm", danger: bool = False
+    ) -> None:
         """Create the dialog with its title, body and the confirm button's label."""
         super().__init__()
         self._title = title
         self._body = body
         self._confirm_label = confirm_label
+        self._danger = danger
 
     @override
     def compose(self) -> app.ComposeResult:
@@ -80,7 +84,12 @@ class ConfirmModal(screen.ModalScreen[bool]):
             text.append(self._body)  # never parsed as markup
             yield widgets.Static(text)
             with containers.Horizontal(id="confirm-buttons"):
-                yield widgets.Button(f"{self._confirm_label} (y)", id="yes", variant="success")
+                yield widgets.Button(
+                    f"{self._confirm_label} (y)",
+                    id="yes",
+                    variant="success",
+                    classes="danger" if self._danger else None,
+                )
                 yield widgets.Button("Cancel (n)", id="no", variant="error")
 
     def on_mount(self) -> None:
@@ -623,6 +632,7 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
                 if many
                 else "The agent gets an empty answer. agent6 cannot take it back.",
                 confirm_label="Skip",
+                danger=True,
             ),
             skip,
         )

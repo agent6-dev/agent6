@@ -142,7 +142,7 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
             "Run",
             (
                 menubar.MenuItem("Message child…", "message_child"),
-                menubar.MenuItem("Stop child…", "stop_child"),
+                menubar.MenuItem("Stop child…", "stop_child", danger=True),
                 menubar.MenuItem("Retire task…", "retire_task"),
                 *composer.RUN_MENU.items,
             ),
@@ -496,6 +496,7 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
                 f"Retire task {task.short_id}: {title}?",
                 "This marks the task obsolete at the next step. It does not stop a worker.",
                 confirm_label="Retire task",
+                danger=True,
             ),
             submit,
         )

@@ -191,8 +191,8 @@ class ConfigScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
                     for a in CONFIG_ACTIONS
                     if a.id.startswith("add_")
                 ),
-                menubar.MenuItem("Remove entry…", "remove_entry"),
-                menubar.MenuItem("Remove preset…", "remove_preset"),
+                menubar.MenuItem("Remove entry…", "remove_entry", danger=True),
+                menubar.MenuItem("Remove preset…", "remove_preset", danger=True),
                 menubar.MenuItem("Unset override…", "reset"),
             ),
         ),
@@ -648,6 +648,7 @@ class ConfigScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
                 f"Remove [presets.{name}] and every value under it from the global and repo"
                 " config, and reset preset to none.",
                 confirm_label="Remove",
+                danger=True,
             ),
             remove,
         )
@@ -809,6 +810,7 @@ class ConfigScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
                 f"Remove {key} and all its values from {source} config.\n"
                 "Values from lower layers may become visible.",
                 confirm_label="Remove",
+                danger=True,
             ),
             remove,
         )

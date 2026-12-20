@@ -137,10 +137,12 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
                 menubar.MenuItem("Open selected", "open_selected"),
                 menubar.MenuItem("Merge selected run…", "merge_selected"),
                 menubar.MenuItem("Review selected run's branch…", "review_selected"),
-                menubar.MenuItem("Delete selected run…", "delete_selected"),
-                menubar.MenuItem("Prune merged runs…", "prune"),
-                menubar.MenuItem("Prune merged runs, squash-merged too…", "prune_squashed"),
-                menubar.MenuItem("Clear saved asks…", "clear_asks"),
+                menubar.MenuItem("Delete selected run…", "delete_selected", danger=True),
+                menubar.MenuItem("Prune merged runs…", "prune", danger=True),
+                menubar.MenuItem(
+                    "Prune merged runs, squash-merged too…", "prune_squashed", danger=True
+                ),
+                menubar.MenuItem("Clear saved asks…", "clear_asks", danger=True),
                 menubar.MenuItem("Refresh", "refresh"),
                 menubar.MenuItem("Quit", "quit"),
             ),
@@ -533,6 +535,7 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
                 "Runs `agent6 sessions remove`: removes its transcripts, events and manifest from"
                 " the state dir. The run branch and its commits are kept.",
                 confirm_label="Delete",
+                danger=True,
             ),
             self._on_delete_confirm(session_id),
         )
@@ -601,7 +604,7 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
         """Run `agent6 sessions prune` after a confirm; the dialog names what it removes."""
         title, body, action = keymap.PRUNE_MERGED_CONFIRM
         self.app.push_screen(
-            modals.ConfirmModal(title, body, confirm_label=action),
+            modals.ConfirmModal(title, body, confirm_label=action, danger=True),
             self._on_prune_confirm(delete_squashed=False),
         )
 
@@ -614,6 +617,7 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
                 " and chain refs the manifest confirms were squash-merged into a base that"
                 " still holds the merged work. Each deletion prints its undelete command.",
                 confirm_label="Prune",
+                danger=True,
             ),
             self._on_prune_confirm(delete_squashed=True),
         )
@@ -648,6 +652,7 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
                 "Runs `agent6 sessions remove --asks`: removes every saved `agent6 ask` transcript"
                 " for this directory. Asks run elsewhere are untouched.",
                 confirm_label="Clear",
+                danger=True,
             ),
             cb,
         )

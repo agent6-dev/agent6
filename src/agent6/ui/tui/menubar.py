@@ -41,11 +41,13 @@ class MenuItem:
         label: The row's text.
         action: Dispatched as `action_<action>` on the host screen, else the app.
         priority: The binding fires before the focused widget, such as a composer.
+        danger: The label uses the theme's error colour when enabled.
     """
 
     label: str
     action: str
     priority: bool = False
+    danger: bool = False
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -217,13 +219,20 @@ def _menu_options(
     label_w = max((len(it.label) for it in items), default=0)
     key_w = max((len(k) for k in labels), default=0)
     width = label_w + 2 + key_w
+    error = (
+        screen.app.get_css_variables()["error"]
+        if isinstance(screen, textual_screen.Screen)
+        else None
+    )
     opts: list[Option] = []
     for it, key in zip(items, labels, strict=True):
+        disabled = checker is not None and not checker(it.action, ())
         t = text.Text(it.label)
+        if it.danger and not disabled and error:
+            t.stylize(error)
         if key:
             t.pad_right(width - len(it.label) - len(key))
             t.append(key, style="dim")
-        disabled = checker is not None and not checker(it.action, ())
         opts.append(Option(t, id=it.action, disabled=disabled))
     return opts
 

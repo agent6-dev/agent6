@@ -1255,6 +1255,65 @@ def test_delete_is_greyed_out_for_a_live_run(tmp_path: pathlib.Path) -> None:
     asyncio.run(scenario())
 
 
+def test_file_menu_marks_delete_prune_and_clear(tmp_path: pathlib.Path) -> None:
+    """Maintenance actions use the theme's error colour; Refresh does not."""
+    from rich import console, text
+    from textual import widgets
+
+    from agent6.ui.tui import home, theme
+
+    a6 = tmp_path / ".agent6"
+    _write_run(a6, "runs", "r1", [{"type": "session.start", "mode": "run", "user_task": "x"}])
+
+    async def scenario() -> None:
+        app = home.Agent6HomeApp(a6, tmp_path)
+        async with app.run_test(size=(100, 28)) as pilot:
+            app.theme = theme.AGENT6_DARK.name
+            await pilot.press("f10")
+            await pilot.pause()
+            menu = app.screen.query_one(widgets.OptionList)
+            if directory := os.environ.get("TUI_CAPTURES"):
+                app.save_screenshot("danger-menu-100x28.svg", path=directory)
+            error = rich_color.Color.parse(app.get_css_variables()["error"])
+            terminal = console.Console()
+            marked = set()
+            for index in range(menu.option_count):
+                option = menu.get_option_at_index(index)
+                assert isinstance(option.prompt, text.Text)
+                if option.prompt.get_style_at_offset(terminal, 0).color == error:
+                    marked.add(option.id)
+            assert marked == {"delete_selected", "prune", "prune_squashed", "clear_asks"}
+
+    asyncio.run(scenario())
+
+
+def test_prune_confirmation_marks_prune_not_cancel(tmp_path: pathlib.Path) -> None:
+    """The consequential button uses the error colour, while Cancel keeps focus."""
+    from textual import color, widgets
+
+    from agent6.ui.tui import home, modals
+
+    async def scenario() -> None:
+        app = home.Agent6HomeApp(tmp_path / ".agent6", tmp_path)
+        async with app.run_test() as pilot:
+            await pilot.press("f10")
+            menu = app.screen.query_one(widgets.OptionList)
+            menu.highlighted = menu.get_option_index("prune")
+            await pilot.press("enter")
+            assert isinstance(app.screen, modals.ConfirmModal)
+            error = color.Color.parse(app.get_css_variables()["error"])
+            yes = app.screen.query_one("#yes", widgets.Button)
+            cancel = app.screen.query_one("#no", widgets.Button)
+            assert yes.styles.color == error
+            assert cancel.styles.color != error
+            assert app.screen.focused is cancel
+            await pilot.press("left")
+            assert app.screen.focused is yes
+            assert yes.styles.color == error
+
+    asyncio.run(scenario())
+
+
 def test_delete_is_on_the_hubs_file_menu_like_its_sibling_verbs() -> None:
     """The File menu offers Delete, so the one destructive verb is not footer-only."""
     from agent6.ui.tui import home as tui_home

@@ -108,7 +108,7 @@ class MachineWatchScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
                 menubar.MenuItem("Steer the running state…", "steer"),
                 menubar.MenuItem("Message a waiting machine…", "poke"),
                 menubar.MenuItem(keymap.ANSWER_QUESTION, "answer_question"),
-                menubar.MenuItem("Stop at the next transition…", "stop"),
+                menubar.MenuItem("Stop at the next transition…", "stop", danger=True),
             ),
         ),
         menubar.Menu(
@@ -310,6 +310,7 @@ class MachineWatchScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
                 f"Stop {name}?",
                 f"It parks at its next transition, and `agent6 machine run {name}` resumes it.",
                 confirm_label="Stop",
+                danger=True,
             ),
             self._on_stop_confirm,
         )
@@ -850,6 +851,7 @@ class MachinesScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
                 f"{label} machine {row.name}?",
                 note + "Opens the live watch view. The run keeps going if you close the view.",
                 confirm_label=label,
+                danger=restart,
             ),
             self._on_run_confirm(path, restart=restart),
         )

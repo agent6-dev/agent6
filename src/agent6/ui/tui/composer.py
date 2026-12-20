@@ -285,12 +285,12 @@ RUN_MENU = menubar.Menu(
         menubar.MenuItem("Compact context now", "compact"),
         menubar.MenuItem("Clear context", "clear"),
         menubar.MenuItem("Stop after this turn…", "stop_turn"),
-        menubar.MenuItem("Stop now…", "stop_now"),
+        menubar.MenuItem("Stop now…", "stop_now", danger=True),
         menubar.MenuItem("Resume this session", "resume"),
         menubar.MenuItem("Run this plan…", "run_plan"),
         menubar.MenuItem("Fork this session", "fork"),
         menubar.MenuItem("Review this run…", "review_run"),
-        menubar.MenuItem("Delete this session…", "delete_session"),
+        menubar.MenuItem("Delete this session…", "delete_session", danger=True),
     ),
 )
 
@@ -730,9 +730,9 @@ class ApprovalRow(containers.Vertical):
     ApprovalRow _AnswerLabel { width: auto; padding: 0 2 0 0; }
     ApprovalRow .answer-yes { color: ansi_green; text-style: bold; }
     ApprovalRow .answer-session { color: ansi_green; }
-    ApprovalRow .answer-no { color: ansi_red; text-style: bold; }
-    ApprovalRow .answer-session-deny { color: ansi_red; }
-    ApprovalRow .answer-deny-unlisted { color: ansi_red; }
+    ApprovalRow .answer-no { color: $error; text-style: bold; }
+    ApprovalRow .answer-session-deny { color: $error; }
+    ApprovalRow .answer-deny-unlisted { color: $error; }
     ApprovalRow _AnswerLabel:focus { background: $primary; color: $text; text-style: bold; }
     ApprovalRow _AnswerLabel:hover { background: $primary 30%; }
     """

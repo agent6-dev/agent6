@@ -157,7 +157,9 @@ class EditModal(FormModal[tuple[str, str, bool] | None]):
                     yield forms.ActionItem("Unset override", "unset")
                 if self._entry_label:
                     yield forms.ActionItem(f"Add {self._entry_label}…", "add_entry")
-                    yield forms.ActionItem(f"Remove {self._entry_label}", "remove_entry")
+                    yield forms.ActionItem(
+                        f"Remove {self._entry_label}", "remove_entry", danger=True
+                    )
                 yield forms.ActionItem("Cancel", "cancel")
             yield textual_widgets.Static(
                 text.Text("↑↓ highlight · Space select · Tab field · Esc cancel", style="dim"),
@@ -342,7 +344,7 @@ class RemoveReviewerModal(FormModal[None]):
             yield textual_widgets.Static("Remove reviewer")
             yield forms.ChoiceField(self._positions, self._positions[0], id="reviewer-position")
             with containers.Horizontal(classes="reviewer-actions"):
-                yield forms.ActionItem("Remove…", "remove")
+                yield forms.ActionItem("Remove…", "remove", danger=True)
                 yield forms.ActionItem("Cancel", "cancel")
 
     def action_remove(self) -> None:
@@ -379,6 +381,7 @@ class RemoveReviewerModal(FormModal[None]):
                 f"Remove {self._positions[index]} from {source} config.\n"
                 "The remaining list is saved, including an empty list after the last reviewer.",
                 confirm_label="Remove",
+                danger=True,
             ),
             remove,
         )

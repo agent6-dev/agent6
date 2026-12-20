@@ -544,9 +544,9 @@ class ActionItem(widgets.Static):
             self.action = action
             super().__init__()
 
-    def __init__(self, label: str, action: str) -> None:
+    def __init__(self, label: str, action: str, *, danger: bool = False) -> None:
         """Create the label for an action."""
-        super().__init__(label, classes="action")
+        super().__init__(label, classes="action danger" if danger else "action")
         self._action = action
 
     def on_click(self) -> None:
@@ -646,4 +646,5 @@ ChoiceField { padding: 0 1; }
 }
 .action:focus { background: $primary; color: $text; text-style: bold; }
 .action:hover { background: $primary 30%; }
+.action.danger, .action.danger:focus { color: $error; }
 """

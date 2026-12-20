@@ -660,6 +660,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
                 "A worker still live after 5s (30s for a group) is killed with its commands. "
                 "A run `agent6 resume` accepts stays resumable.",
                 confirm_label="Stop now",
+                danger=True,
             ),
             _confirmed,
         )
@@ -676,7 +677,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
 
         title, body, action = keymap.STOP_TURN_CONFIRM
         self.push_screen(
-            modals.ConfirmModal(title, body, confirm_label=action),
+            modals.ConfirmModal(title, body, confirm_label=action, danger=True),
             _confirmed,
         )
 
@@ -729,6 +730,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
                 "Removes its transcripts, events and manifest from the state dir. "
                 f"The run branch and its commits are kept.{goes}",
                 confirm_label="Delete",
+                danger=True,
             ),
             _confirmed,
         )

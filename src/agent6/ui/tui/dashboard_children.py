@@ -232,6 +232,7 @@ class ChildTable(widgets.DataTable[text.Text]):
                     f"Stop child {child.session_id}?",
                     "Request an immediate stop for this child.",
                     confirm_label="Stop child",
+                    danger=True,
                 ),
                 submit,
             )
