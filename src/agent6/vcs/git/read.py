@@ -1437,19 +1437,25 @@ def revision_diff(path: pathlib.Path, revisions: str) -> str:
 
 
 @backend.routed
-def commit_diff(path: pathlib.Path, sha: str, *, max_chars: int = 16384) -> str:
+def commit_diff(
+    path: pathlib.Path, sha: str, *, max_chars: int = 16384, check: bool = False
+) -> str:
     """Return the patch one commit introduced, without its message.
 
     Args:
         path: The repository.
         sha: The commit.
         max_chars: The maximum number of decoded characters to return.
+        check: Raise on a non-zero exit so the checkpoint can record the reason.
 
     Returns:
-        The patch text; "" when git fails.
+        The patch text, or "" on an unchecked non-zero exit.
+
+    Raises:
+        GitError: The checked command failed, or git could not run or timed out.
     """
     res = git_command.run(
-        path, "show", "--format=", "--no-color", "--end-of-options", sha, "--", ".", check=False
+        path, "show", "--format=", "--no-color", "--end-of-options", sha, "--", ".", check=check
     )
     if not res.ok:
         return ""

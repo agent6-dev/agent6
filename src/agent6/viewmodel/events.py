@@ -354,6 +354,7 @@ def _parse_known(raw: dict[str, Any]) -> Event:  # noqa: C901, PLR0911, PLR0912 
                 patch=_text(raw, "patch"),
                 sha=_text(raw, "sha"),
                 truncated=cut if isinstance(cut, bool) else None,
+                error=_text(raw, "error"),
             )
         case "checkpoint.committed":
             return journal.CheckpointCommitted(

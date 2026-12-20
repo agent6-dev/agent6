@@ -32,11 +32,14 @@ def diff_event(repo: pathlib.Path, sha: str) -> journal.DiffUpdated:
         sha: The checkpoint commit.
 
     Returns:
-        The bounded patch and whether it was cut.
+        The bounded patch and whether it was cut, or the reason the read failed.
     """
     cap = journal.DiffUpdated.MAX_CHARS
-    patch = git_read.commit_diff(repo, sha, max_chars=cap + 1)
-    return journal.DiffUpdated(sha=sha, patch=patch[:cap], truncated=len(patch) > cap)
+    try:
+        patch = git_read.commit_diff(repo, sha, max_chars=cap + 1, check=True)
+    except (errors.GitError, OSError) as exc:
+        return journal.DiffUpdated(sha=sha, patch="", truncated=False, error=str(exc)[:2000])
+    return journal.DiffUpdated(sha=sha, patch=patch[:cap], truncated=len(patch) > cap, error="")
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

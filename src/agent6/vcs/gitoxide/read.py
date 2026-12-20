@@ -655,10 +655,18 @@ def revision_diff(path: pathlib.Path, revisions: str) -> str:
     return _patch_text(patch)
 
 
-def commit_diff(path: pathlib.Path, sha: str, *, max_chars: int = 16384) -> str:
-    """Return the patch one commit introduced, without its message."""
+def commit_diff(
+    path: pathlib.Path, sha: str, *, max_chars: int = 16384, check: bool = False
+) -> str:
+    """Return the patch one commit introduced, without its message.
+
+    Raises:
+        GitError: The helper failed and `check` is set.
+    """
     try:
         patch = helper.run(path, "commit_diff", _BYTES, rev=os.fsencode(sha))
     except errors.GitError:
+        if check:
+            raise
         return ""
     return _patch_text(patch)[:max_chars]

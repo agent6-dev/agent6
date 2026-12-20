@@ -410,12 +410,13 @@ Shared fields: `error` (optional).
 
 ### diff.updated
 
-The chain gained a commit and its patch.
+The chain gained a commit. Its patch is empty if git could not read it.
 
 Shared fields: `sha`.
 
 - `patch` (`str`): The commit's patch, capped at 8000 characters.
 - `truncated` (`bool, optional`): Whether the patch was cut. Older records omit this field.
+- `error` (`str, optional`): Why git could not read the patch, empty on success or in older records.
 
 ### environment.acquired
 

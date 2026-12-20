@@ -13,11 +13,12 @@ from unittest import mock
 import pytest
 
 from agent6.config import model as config_model
-from agent6.harness import loop, loop_state, run_chain
-from agent6.sessions import event_log
+from agent6.harness import loop, loop_state, run_chain, run_checkpoint
+from agent6.sessions import event_log, journal
 from agent6.tools import dispatch
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
+from agent6.viewmodel import events
 
 
 def _wf(
@@ -146,6 +147,26 @@ def test_the_checkpoint_records_whether_the_decoded_patch_was_cut(
     assert committed["sha"] == diff["sha"] == sha
     assert diff["patch"] == full[:8000]
     assert diff["truncated"] is (length > 8000)
+    assert diff["error"] == ""
+
+
+def test_checkpoint_diff_keeps_the_missing_objects_reason(tmp_path: pathlib.Path) -> None:
+    """A failed git show records the diagnostic instead of claiming an empty patch."""
+    git_ops.init_repo(tmp_path)
+    sha = "f" * 40
+    logs = tmp_path / "logs.jsonl"
+    event_log.EventSink(logs).emit(run_checkpoint.diff_event(tmp_path, sha))
+    row = json.loads(logs.read_text())
+    assert row["sha"] == sha and row["patch"] == "" and row["truncated"] is False
+    assert f"bad object {sha}" in row["error"]
+    event = events.parse_event(row)
+    assert isinstance(event, journal.DiffUpdated) and event.error == row["error"]
+
+
+def test_older_checkpoint_diff_has_no_error() -> None:
+    """An empty patch from an older journal implies no recorded failure."""
+    event = events.parse_event({"type": "diff.updated", "sha": "abc", "patch": ""})
+    assert isinstance(event, journal.DiffUpdated) and event.error == ""
 
 
 @pytest.mark.parametrize("name", ["with\ttab.py", "with\nnewline.py"])

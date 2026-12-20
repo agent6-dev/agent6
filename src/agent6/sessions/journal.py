@@ -487,7 +487,7 @@ class DecisionUnrecorded(Event):
 
 
 class DiffUpdated(Event):
-    """The chain gained a commit and its patch."""
+    """The chain gained a commit. Its patch is empty if git could not read it."""
 
     TYPE: ClassVar[str] = "diff.updated"
     MAX_CHARS: ClassVar[int] = 8000
@@ -495,6 +495,10 @@ class DiffUpdated(Event):
     patch: str = pydantic.Field(description="The commit's patch, capped at 8000 characters.")
     truncated: bool | None = pydantic.Field(
         default=None, description="Whether the patch was cut. Older records omit this field."
+    )
+    error: str = pydantic.Field(
+        default="",
+        description="Why git could not read the patch, empty on success or in older records.",
     )
 
 
