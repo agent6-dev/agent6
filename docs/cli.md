@@ -210,6 +210,7 @@ agent6 steer ID "focus on X"  # queue an instruction; --now interrupts the call 
 agent6 steer ID /compact      # restart with a summary
 agent6 steer ID /clear        # restart without a summary before the next model call
 agent6 answer ID "yes"        # answer a pending question or approval
+agent6 answer ID "allow all"  # allow the offered scope for this session
 agent6 stop ID                # stop this execution now; signal only a dedicated worker; --all
 agent6 stop ID --after-turn   # request a stop at the turn boundary
 agent6 ps                     # live sessions of every repository on the machine; --children, --json

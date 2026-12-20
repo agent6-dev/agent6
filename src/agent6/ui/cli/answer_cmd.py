@@ -187,28 +187,32 @@ def _answer_approval(
     Args:
         layout: The run.
         prompt: The open approval.
-        answers: The operator's option word, or empty to list it.
+        answers: One value or label, or empty to list the options.
 
     Returns:
         The exit code: 0 when answered or printed, 2 on a refusal.
     """
-    options = tuple(
-        entry.answer
-        for entry in sorted(keymap.offered(prompt.answers), key=lambda entry: entry.standing)
-    )
-    words = ", ".join(options)
+    choices = keymap.offered(prompt.answers, host=ipc.is_host_scope(prompt.scope))
+    ordered = sorted(choices, key=lambda entry: entry.standing)
+    options = ", ".join(f"{entry.answer} ({entry.display_label})" for entry in ordered)
     if not answers:
         print(f"{layout.session_id} {prompt.id} (approval): {prompt.prompt}")
-        print(f"  options: {words}")
+        print(f"  options: {options}")
         print(f"  answer with: agent6 answer {layout.session_id} OPTION")
         return 0
-    if len(answers) != 1 or answers[0] not in options:
-        common.refuse(f"{prompt.id}: give one option: {words}.")
+    values = {
+        word: entry.answer
+        for entry in choices
+        for word in (entry.answer, entry.label, entry.display_label)
+    }
+    value = values.get(" ".join(answers).strip().lower())
+    if value is None or any(not part.strip() for part in answers):
+        common.refuse(f"{prompt.id}: give one option: {options}.")
         return 2
-    if not ipc.write_answer(layout.session_dir, prompt.id, answers[0]):
+    if not ipc.write_answer(layout.session_dir, prompt.id, value):
         common.refuse(f"{layout.session_id}: {ipc.ANSWERED_ELSEWHERE}.")
         return 2
-    print(f"answered {layout.session_id} {prompt.id}: {answers[0]}")
+    print(f"answered {layout.session_id} {prompt.id}: {value}")
     return 0
 
 

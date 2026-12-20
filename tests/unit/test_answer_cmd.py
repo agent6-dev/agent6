@@ -14,6 +14,7 @@ import pytest
 from agent6 import paths
 from agent6.sessions import ipc, process
 from agent6.sessions import layout as sessions_layout
+from agent6.tools import host_gate
 from agent6.ui.cli import answer_cmd as cli_answer_cmd
 
 
@@ -433,7 +434,17 @@ def test_answer_reaches_a_detached_resumes_start_gate(
     assert cli_answer_cmd._cmd_answer("curious-fox", ("stash",)) != 0
 
 
-@pytest.mark.parametrize("option", ["yes", "no", "session", "session-deny"])
+_COMMAND_OPTIONS = (
+    "yes (allow), no (deny), session (allow all for this session), "
+    "session-deny (deny all for this session)"
+)
+_HOST_OPTIONS = (
+    "no (deny), session (allow host for this session), session-deny (deny host for this session), "
+    "deny-unlisted (deny unlisted for this session)"
+)
+
+
+@pytest.mark.parametrize("option", [*ipc.SCOPE_ANSWERS, "allow all"])
 def test_answer_releases_a_headless_approval(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -473,50 +484,17 @@ def test_answer_releases_a_headless_approval(
             assert cli_answer_cmd._cmd_answer("curious-fox", ()) == 0
             out = capsys.readouterr().out
             assert "fetch https://github.com" in out
-            for word in ("yes", "no", "session", "session-deny"):
-                assert word in out
+            assert f"  options: {_COMMAND_OPTIONS}" in out.splitlines()
             assert cli_answer_cmd._cmd_answer("curious-fox", (option,)) == 0
-            assert waiting.result(timeout=5).approved is (option in ("yes", "session"))
+            assert waiting.result(timeout=5).approved is (option in ("yes", "session", "allow all"))
         finally:
             ipc.submit_steer(layout.session_dir, "abort")
 
 
-@pytest.mark.parametrize("answers", [("maybe",), ("yes", "no")])
-def test_answer_refuses_invalid_approval_options(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    answers: tuple[str, ...],
-) -> None:
-    """An invalid approval answer names the four words and writes nothing."""
-    layout = _run_with_events(
-        tmp_path,
-        monkeypatch,
-        [
-            {"type": "session.start", "mode": "ask"},
-            {
-                "type": "approval.prompt",
-                "id": "approval-1",
-                "prompt": "Fetch?",
-                "answers": ["yes", "session", "no", "session-deny"],
-            },
-        ],
-    )
-    assert cli_answer_cmd._cmd_answer("curious-fox", answers) == 2
-    err = capsys.readouterr().err
-    assert "yes, no, session, session-deny" in err
-    assert not (layout.session_dir / "approvals" / "approval-1.answer").exists()
-
-
-@pytest.mark.parametrize("typed", ["y", "yes"])
-def test_answer_refuses_yes_on_a_commands_host_ask(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    typed: str,
-) -> None:
-    """A command's host ask offers no one-call allow, so `yes` is not one of its words."""
-    layout = _run_with_events(
+def _run_with_approval(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *, host: bool
+) -> sessions_layout.SessionLayout:
+    return _run_with_events(
         tmp_path,
         monkeypatch,
         [
@@ -524,16 +502,99 @@ def test_answer_refuses_yes_on_a_commands_host_ask(
             {
                 "type": "approval.prompt",
                 "id": "approval-1",
-                "prompt": "Allow host: pypi.org, wanted inside this run's sandbox",
-                "answers": ["session", "no", "session-deny", "deny-unlisted"],
-                "scope": "host.pypi.org",
+                "prompt": "Allow host: pypi.org" if host else "Allow run_command: pwd",
+                "answers": host_gate.COMMAND_ANSWERS if host else ipc.SCOPE_ANSWERS,
+                "scope": "host.pypi.org" if host else ipc.COMMAND_SCOPE,
             },
         ],
     )
+
+
+@pytest.mark.parametrize(
+    ("host", "answers", "value"),
+    [
+        (False, (" Allow ",), "yes"),
+        (False, ("deny",), "no"),
+        (False, ("allow", "all"), "session"),
+        (False, (" Allow All FOR this session ",), "session"),
+        (False, ("deny all",), "session-deny"),
+        (False, ("deny all for this session",), "session-deny"),
+        (True, ("allow host",), "session"),
+        (True, ("allow", "host", "for", "this", "session"), "session"),
+        (True, ("deny", "host"), "session-deny"),
+        (True, ("deny host for this session",), "session-deny"),
+        (True, ("deny unlisted",), "deny-unlisted"),
+        (True, ("deny unlisted for this session",), "deny-unlisted"),
+        (True, ("deny-unlisted",), "deny-unlisted"),
+    ],
+)
+def test_answer_writes_and_confirms_the_offered_value(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    host: bool,
+    answers: tuple[str, ...],
+    value: str,
+) -> None:
+    layout = _run_with_approval(tmp_path, monkeypatch, host=host)
+    assert cli_answer_cmd._cmd_answer("curious-fox", answers) == 0
+    assert capsys.readouterr().out == f"answered {layout.session_id} approval-1: {value}\n"
+    assert ipc.read_answer(layout.session_dir, "approval-1", timeout_s=0) == value
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        ("maybe",),
+        ("yes", "no"),
+        ("",),
+        ("allow  all",),
+        ("allow host",),
+        ("deny unlisted",),
+        ("deny host for this session",),
+        ("a",),
+        ("never",),
+        ("allow", ""),
+    ],
+)
+def test_answer_refuses_invalid_approval_options(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    answers: tuple[str, ...],
+) -> None:
+    """An invalid option must not write stdin's default denial."""
+    layout = _run_with_approval(tmp_path, monkeypatch, host=False)
+    assert cli_answer_cmd._cmd_answer("curious-fox", answers) == 2
+    err = capsys.readouterr().err
+    assert f"approval-1: give one option: {_COMMAND_OPTIONS}." in err
+    assert not ipc.answer_written(layout.session_dir, "approval-1")
+
+
+@pytest.mark.parametrize("typed", ["y", "yes", "allow", "allow all", "deny all for this session"])
+def test_answer_refuses_unoffered_labels_on_a_commands_host_ask(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    typed: str,
+) -> None:
+    layout = _run_with_approval(tmp_path, monkeypatch, host=True)
+    assert cli_answer_cmd._cmd_answer("curious-fox", ()) == 0
+    assert f"  options: {_HOST_OPTIONS}" in capsys.readouterr().out.splitlines()
     assert cli_answer_cmd._cmd_answer("curious-fox", (typed,)) == 2
     err = capsys.readouterr().err
-    assert "approval-1: give one option: no, session, session-deny, deny-unlisted." in err
-    assert not (layout.session_dir / "approvals" / "approval-1.answer").exists()
+    assert f"approval-1: give one option: {_HOST_OPTIONS}." in err
+    assert not ipc.answer_written(layout.session_dir, "approval-1")
+
+
+def test_a_label_cannot_replace_another_surfaces_approval_answer(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    layout = _run_with_approval(tmp_path, monkeypatch, host=False)
+    assert ipc.write_answer(layout.session_dir, "approval-1", "no")
+    assert cli_answer_cmd._cmd_answer("curious-fox", ("allow all",)) == 2
+    assert ipc.ANSWERED_ELSEWHERE in capsys.readouterr().err
+    assert ipc.read_answer(layout.session_dir, "approval-1", timeout_s=0) == "no"
 
 
 def test_answer_completes_a_live_approval(
@@ -566,9 +627,13 @@ def test_question_beside_an_approval_prints_an_explicit_selector(
         )
     assert cli_answer_cmd._cmd_answer("curious-fox", ()) == 0
     assert "--question question-1 TEXT" in capsys.readouterr().out
-    assert cli_answer_cmd._cmd_answer("curious-fox", ("8080",), "question-1") == 0
-    assert ipc.read_question_answers(layout.session_dir, "question-1", timeout_s=1) == ("8080",)
-    assert not (layout.session_dir / "approvals" / "approval-1.answer").exists()
+    assert cli_answer_cmd._cmd_answer("curious-fox", ("allow all",)) == 2
+    assert not ipc.question_answers_written(layout.session_dir, "question-1")
+    assert cli_answer_cmd._cmd_answer("curious-fox", ("allow",)) == 0
+    assert ipc.read_answer(layout.session_dir, "approval-1", timeout_s=0) == "yes"
+    assert cli_answer_cmd._cmd_answer("curious-fox", ("allow",), "question-1") == 0
+    assert ipc.read_question_answers(layout.session_dir, "question-1", timeout_s=1) == ("allow",)
+    assert not ipc.answer_written(layout.session_dir, "approval-1")
 
 
 def _second_run(repo: pathlib.Path, session_id: str, *, live: bool) -> pathlib.Path:

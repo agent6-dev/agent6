@@ -215,6 +215,7 @@ def _add_stop_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -
 
 def _add_answer_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     """Add `answer`."""
+    approval = 'An approval takes one listed value or its label, such as "allow all".'
     answer_p = common._sub(
         sub,
         "answer",
@@ -224,9 +225,9 @@ def _add_answer_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser])
             " the repository; on a terminal, pick one and answer its questions one by one. With"
             " no TEXT, list what is pending with its options and any saved draft; else give one"
             " TEXT per question, in order: they are sent as the answer and replace the draft."
-            " An approval takes one of the options it lists (yes, no, session, session-deny,"
-            " deny-unlisted), and is answered first unless --question is given. A queued"
-            " question's answer reaches the run at its next turn; an ended run's at its resume."
+            f" {approval} The command answers the approval first unless you give --question."
+            " A queued question's answer reaches the run at its next turn; an ended run's at"
+            " its resume."
         ),
     )
     answer_target = answer_p.add_argument(
@@ -246,10 +247,7 @@ def _add_answer_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser])
         "answers",
         nargs="*",
         metavar="TEXT",
-        help=(
-            "One TEXT per question, or an approval option: yes, no, session, session-deny,"
-            " deny-unlisted."
-        ),
+        help=f"One TEXT per question. {approval}",
     )
 
 
