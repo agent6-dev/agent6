@@ -138,7 +138,7 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
                 menubar.MenuItem("Open selected", "open_selected"),
                 menubar.MenuItem("Merge selected run…", "merge_selected"),
                 menubar.MenuItem("Review selected run's branch…", "review_selected"),
-                menubar.MenuItem("Delete selected run…", "delete_selected", danger=True),
+                menubar.MenuItem("Delete selected session…", "delete_selected", danger=True),
                 menubar.MenuItem("Prune merged runs…", "prune", danger=True),
                 menubar.MenuItem(
                     "Prune merged runs, squash-merged too…", "prune_squashed", danger=True
@@ -175,7 +175,7 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
         ("open_selected", "Open"),
         ("toggle_children", "Children"),
         ("merge_selected", "Merge run"),
-        ("delete_selected", "Delete run"),
+        ("delete_selected", "Delete session"),
         ("open_config", "Config"),
         ("open_machines", "State machines"),
         ("open_files", "Files"),
@@ -534,7 +534,7 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
         session_id = session_dir.name
         self.app.push_screen(
             modals.ConfirmModal(
-                f"Delete run {session_id}'s history?",
+                f"Delete session {session_id}'s history?",
                 "Runs `agent6 sessions remove`: removes its transcripts, events and manifest from"
                 " the state dir. The run branch and its commits are kept.",
                 confirm_label="Delete",

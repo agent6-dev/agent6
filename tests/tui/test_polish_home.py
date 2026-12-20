@@ -11,7 +11,7 @@ from agent6 import paths
 from agent6.models import choices
 from agent6.sessions import layout
 from agent6.ui import spawn
-from agent6.ui.tui import home, new_work
+from agent6.ui.tui import home, modals, new_work
 from tests.tui import waits
 
 
@@ -85,5 +85,38 @@ def test_new_work_cap_is_only_a_placeholder(
             await pilot.press("x", "enter")
             await waits.wait_for(pilot, lambda: bool(started), "new session submission")
             assert started[0].max_usd == (float(typed) if typed else None)
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("mode", ["plan", "ask", "run"])
+def test_delete_names_the_session_and_cancel_keeps_it(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    """Delete targets the selected session's history in every mode and defaults to Cancel."""
+    saved = _session(tmp_path, mode)
+
+    def unexpected_delete(*args: object, **kwargs: object) -> None:
+        pytest.fail("Cancel called sessions remove")
+
+    monkeypatch.setattr(home, "_run_delete_cli", unexpected_delete)
+
+    async def scenario() -> None:
+        app = home.Agent6HomeApp(saved.state_dir, tmp_path)
+        async with app.run_test(size=(80, 24)) as pilot:
+            await waits.mounted(pilot, home.HomeScreen)
+            await pilot.press("f10")
+            await pilot.pause()
+            menu = [row.text for row in app.screen._compositor.render_strips()]
+            await pilot.press("escape", "d")
+            dialog = await waits.mounted(pilot, modals.ConfirmModal)
+            await pilot.pause()
+            lines = [row.text for row in dialog._compositor.render_strips()]
+            await pilot.press("enter")
+            await waits.mounted(pilot, home.HomeScreen)
+            assert saved.logs_path.exists()
+            assert any(f"Delete session {saved.session_id}'s history?" in row for row in lines)
+            assert any("Delete selected session…" in row for row in menu)
+            assert any("d Delete session" in row for row in menu)
 
     asyncio.run(scenario())
