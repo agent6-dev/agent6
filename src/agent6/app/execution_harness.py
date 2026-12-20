@@ -29,7 +29,7 @@ from agent6.harness.review import gate as review_gate
 from agent6.sessions import event_log, ipc, journal, journal_context, journal_types
 from agent6.sessions import layout as sessions_layout
 from agent6.vcs import commit_message
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import ref_read
 from agent6.viewmodel import execution_settings, policy, transcript_text
 
 if TYPE_CHECKING:
@@ -176,7 +176,7 @@ def build_harness(
         chain=run_chain.RunChain(
             cwd,
             # `git.control = "model"` suspends the chain: the model's commits are the record.
-            ref=git_read.chain_ref_for(inputs.session_id)
+            ref=ref_read.chain_ref_for(inputs.session_id)
             if mode == "run" and cfg.git.control != "model"
             else None,
             branch=inputs.chain_branch,

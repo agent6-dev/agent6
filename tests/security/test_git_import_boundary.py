@@ -27,8 +27,7 @@ import pytest
 import agent6
 from agent6.config import model as config_model
 from agent6.harness.parallel import repo as child_repo
-from agent6.vcs.git import read as git_read
-from agent6.vcs.git import worktree_ops
+from agent6.vcs.git import ref_read, worktree_ops
 from tests import jail_cases
 
 _SESSION = "kid1"
@@ -148,7 +147,7 @@ def test_a_rigged_clone_imports_nothing_of_another_repository(
     theirs = _git(other, "rev-list", "--objects", "--all").split("\n")
     theirs = [line.split(" ", 1)[0] for line in theirs]
     _rig(rigging, child, other)
-    chain = git_read.chain_ref_for(_SESSION)
+    chain = ref_read.chain_ref_for(_SESSION)
     spec = f"HEAD:{chain}" if control == "model" else f"{_BRANCH}:{_BRANCH}"
 
     # The rigging is live: the same fetch with the clone's side on the host sends the commit.
@@ -172,8 +171,8 @@ def test_a_rigged_clone_imports_nothing_of_another_repository(
     arrived = [sha for sha in theirs if _has(origin, sha)]
     assert not arrived, f"the import brought another repository's objects: {arrived}"
     assert refused, "the import of a rigged clone reported success"
-    assert not git_read.branch_exists(origin, _BRANCH)
-    assert git_read.chain_tip(origin, chain) is None
+    assert not ref_read.branch_exists(origin, _BRANCH)
+    assert ref_read.chain_tip(origin, chain) is None
 
 
 @pytest.mark.parametrize("weaker", ["config", "environment"])
@@ -205,7 +204,7 @@ def test_an_import_refuses_a_weaker_level_than_the_child_ran_under(
         child_repo.import_run(origin, child, _BRANCH, session, config)
 
     assert not _has(origin, theirs), "the import brought another repository's commit"
-    assert not git_read.branch_exists(origin, _BRANCH)
+    assert not ref_read.branch_exists(origin, _BRANCH)
 
 
 @pytest.mark.parametrize("isolation", jail_cases.CONFINED)
@@ -226,7 +225,7 @@ def test_a_clean_clone_still_imports_under_its_jail(
         model_control=control == "model",
     )
 
-    ref = git_read.chain_ref_for(_SESSION) if control == "model" else _BRANCH
+    ref = ref_read.chain_ref_for(_SESSION) if control == "model" else _BRANCH
     assert (imported.ref, imported.tip) == (ref, tip)
     assert _git(origin, "rev-parse", ref) == tip
     assert _git(origin, "show", f"{tip}:child.txt") == "child work"

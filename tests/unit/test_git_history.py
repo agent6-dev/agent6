@@ -17,8 +17,7 @@ from agent6.vcs.git import command as git_command
 from agent6.vcs.git import files as git_files
 from agent6.vcs.git import history as git_history
 from agent6.vcs.git import policy as git_policy
-from agent6.vcs.git import read as git_read
-from agent6.vcs.git import status_read, tree_read
+from agent6.vcs.git import ref_read, status_read, tree_read
 from agent6.vcs.gitoxide import helper
 
 _CLOCK = {"n": 0}
@@ -572,7 +571,7 @@ def test_a_sha256_repository_diffs_against_its_own_empty_tree(tmp_path: pathlib.
     )
     _git(tmp_path, "config", "user.email", "x@y.z")
     _git(tmp_path, "config", "user.name", "x")
-    ref = git_read.chain_ref_for("s")
+    ref = ref_read.chain_ref_for("s")
     assert not tree_read.chain_dirty(tmp_path, ref, None)
     (tmp_path / "a.txt").write_text("a\n", encoding="utf-8")
     assert tree_read.chain_dirty_paths(tmp_path, ref, None, 10) == ["a.txt"]

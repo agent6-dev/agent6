@@ -23,7 +23,7 @@ from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import worktree_ops
+from agent6.vcs.git import ref_read, worktree_ops
 
 
 def child_worktree_root(cfg: config_model.Config, origin: pathlib.Path, group: str) -> pathlib.Path:
@@ -208,12 +208,12 @@ def adopt_orphan_child(
     if (
         not manifest.run_branch
         or manifest.parallel is None
-        or git_read.branch_exists(origin, manifest.run_branch)
+        or ref_read.branch_exists(origin, manifest.run_branch)
     ):
         return None
     lineage = manifest.parallel
     clone = child_worktree_root(cfg, origin, lineage.group) / f"child-{lineage.number}"
-    if not (clone / ".git").exists() or not git_read.branch_exists(clone, manifest.run_branch):
+    if not (clone / ".git").exists() or not ref_read.branch_exists(clone, manifest.run_branch):
         return None
     child_repo.import_run(origin, clone, manifest.run_branch, layout.session_dir, cfg)
     return f"imported orphaned child branch {manifest.run_branch} from {clone}"
@@ -304,8 +304,8 @@ def _clone_keep_reason(
     if session is None:
         group = clone.path.parent.name
         # rev-parse alone can resolve a branch named like the missing chain.
-        tip = dict(git_read.list_chain_refs(checkout)).get(group)
-        if not tip or git_read.chain_tip(checkout, git_read.chain_ref_for(group)) != tip:
+        tip = dict(ref_read.list_chain_refs(checkout)).get(group)
+        if not tip or ref_read.chain_tip(checkout, ref_read.chain_ref_for(group)) != tip:
             return "no machine chain ref; review this clone before removing it"
     else:
         held.check()

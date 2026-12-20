@@ -13,7 +13,7 @@ import pydantic
 from agent6 import budget_usage, errors, evidence, terminal, token_usage
 from agent6.sessions import journal, manifest
 from agent6.vcs import commit_graph
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import ref_read
 from agent6.viewmodel import cache_usage as vm_cache_usage
 from agent6.viewmodel import children as vm_children
 from agent6.viewmodel import review as review_view
@@ -94,7 +94,7 @@ def revert_plan(root: pathlib.Path, stamp: manifest.MergeStamp | None) -> Revert
                 parents.index(stamp.target_before) + 1,
                 "Keep the verified target parent when reverting the merge commit.",
             )
-        elif stamp.method in ("tasks", "ff_only") and git_read.is_ancestor(
+        elif stamp.method in ("tasks", "ff_only") and ref_read.is_ancestor(
             root, stamp.target_before, stamp.sha
         ):
             # Both add a straight line of single-parent commits on the target.

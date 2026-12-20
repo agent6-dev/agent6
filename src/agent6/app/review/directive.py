@@ -10,8 +10,7 @@ from agent6 import errors, review_records
 from agent6.harness.prompt import repo_context
 from agent6.prompts import review_directive as review_prompt
 from agent6.vcs import review
-from agent6.vcs.git import read as git_read
-from agent6.vcs.git import status_read
+from agent6.vcs.git import ref_read, status_read
 
 PATCH_MAX_BYTES = 64 * 1024
 NO_CHANGES = "no uncommitted changes to review"
@@ -69,7 +68,7 @@ def build(root: pathlib.Path, target: str, *, hide: tuple[str, ...] = ()) -> Rev
         base_name, head_name = "HEAD", target or "working tree"
     # Each name is read once, so the comparison and the refs a clone sets agree.
     sides = (base_name, head_name) if target else ()
-    named = {side: git_read.named_ref(root, side) for side in sides}
+    named = {side: ref_read.named_ref(root, side) for side in sides}
     pinned = {side: f"{n.oid}{n.suffix}" if n else side for side, n in named.items()}
     dots = ".." if ".." in target and "..." not in target else "..."
     try:
@@ -153,7 +152,7 @@ def _head_branch(
     """Return the local branch the reviewed head is, or "" for a commit or a tag."""
     if resolved.head_commit is None or resolved.head_commit == status.head_sha:
         return status.branch
-    return name if git_read.branch_exists(root, name) else ""
+    return name if ref_read.branch_exists(root, name) else ""
 
 
 def live(target: str, *, root: pathlib.Path, hide: tuple[str, ...] = ()) -> tuple[bool, str]:

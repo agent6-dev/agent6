@@ -46,8 +46,7 @@ from agent6.tools import operator_prompts
 from agent6.ui import parallel_preview
 from agent6.ui.cli import child_agent, entry, interact
 from agent6.ui.cli import parallel as parallel_cmd
-from agent6.vcs.git import merge_ops, status_read, worktree_ops
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import merge_ops, ref_read, status_read, worktree_ops
 from agent6.viewmodel import children as vm_children
 from agent6.viewmodel import listing, transcript
 from tests import child_env
@@ -1162,7 +1161,7 @@ def test_a_child_with_no_commit_does_not_claim_a_branch_was_imported(
     )
     assert not result.end.has_result
     shown = parallel_merge.end_notice(result)
-    assert not git_read.branch_exists(origin, f"agent6/{spec.session_id}")
+    assert not ref_read.branch_exists(origin, f"agent6/{spec.session_id}")
     assert (state / "sessions" / "runs" / spec.session_id / "logs.jsonl").exists()
     assert "ended without a result (failed · setup command failed)" in shown
     assert "branch imported as" not in shown
@@ -1260,7 +1259,7 @@ def test_await_waits_for_worker_pid_to_clear(
 
     assert result.end.has_result
     assert polls["n"] >= 2  # the gate really held through the live-pid poll
-    assert git_read.branch_exists(origin, "agent6/fan-l1")
+    assert ref_read.branch_exists(origin, "agent6/fan-l1")
     imported = origin_state / "sessions" / "runs" / "fan-l1"
     assert imported.is_dir() and not imported.is_symlink()
 
@@ -1293,7 +1292,7 @@ def test_cleanup_preserves_unimported_child(
     assert results[0].import_error and not results[1].import_error
     # Child 1 kept: its clone with its branch, and its record.
     assert children[0].worktree.is_dir()
-    assert git_read.branch_exists(children[0].worktree, "agent6/fan-l1")
+    assert ref_read.branch_exists(children[0].worktree, "agent6/fan-l1")
     assert (origin_state / "sessions" / "runs" / "fan-l1").is_dir()
     # Child 2 imported and cleaned: its record stays, its clone is gone.
     assert (origin_state / "sessions" / "runs" / "fan-l2").is_dir()
@@ -1360,7 +1359,7 @@ def test_run_child_to_completion_imports_and_stamps(
 
     assert res.end.has_result
     assert seen["record_during_life"] is True  # a hub could see + answer the child
-    assert git_read.branch_exists(origin, "agent6/co-p1-l1")
+    assert ref_read.branch_exists(origin, "agent6/co-p1-l1")
     # The child's memory came back before its state dir went (the parent
     # path cleaned up with no carry at all).
     assert "The flaky test is test_clock." in memory.show(origin_state, "child-fact")
@@ -1409,14 +1408,14 @@ def test_run_child_to_completion_records_what_the_import_retained(
     assert res.end.has_result
     branch = "agent6/co-p1-l1"
     if shape == "committed":
-        tip = git_read.branch_tip_sha(origin, branch)
+        tip = ref_read.branch_tip_sha(origin, branch)
         assert tip and tip != base
         assert (res.end.ref, res.imported_tip, res.end.commits) == (branch, tip, 1)
     elif shape == "record_only":
-        assert not git_read.branch_exists(origin, branch)
+        assert not ref_read.branch_exists(origin, branch)
         assert (res.end.ref, res.imported_tip, res.end.commits) == ("", "", 0)
     else:
-        assert git_read.branch_tip_sha(origin, branch) == base
+        assert ref_read.branch_tip_sha(origin, branch) == base
         assert (res.end.ref, res.imported_tip, res.end.commits) == (branch, base, 0)
 
 
@@ -1448,7 +1447,7 @@ def test_run_child_to_completion_failed_spawn_imports_nothing(
     )
 
     assert (res.end.status, res.end.error) == ("never_started", "boom")
-    assert not git_read.branch_exists(origin, "agent6/co-p1-l1")
+    assert not ref_read.branch_exists(origin, "agent6/co-p1-l1")
 
 
 def test_a_failed_child_never_merges_into_the_parent(
@@ -1492,7 +1491,7 @@ def test_a_failed_child_never_merges_into_the_parent(
     # The work is not lost: the branch was imported before the verdict.
     assert "agent6/co-pf-l1 holds 1 commit" in parallel_merge.end_notice(res)
     assert (res.end.ref, res.end.commits) == ("agent6/co-pf-l1", 1)
-    assert git_read.branch_exists(origin, "agent6/co-pf-l1")
+    assert ref_read.branch_exists(origin, "agent6/co-pf-l1")
 
 
 def test_a_crashed_child_never_merges_into_the_parent(
@@ -1532,7 +1531,7 @@ def test_a_crashed_child_never_merges_into_the_parent(
     assert res.end.status == "failed"
     shown = parallel_merge.end_notice(res)
     assert "dead" in shown and "agent6/co-ps-l1" in shown
-    assert git_read.branch_exists(origin, "agent6/co-ps-l1")
+    assert ref_read.branch_exists(origin, "agent6/co-ps-l1")
 
 
 def test_build_child_spawner_over_cap_refused(
@@ -2726,8 +2725,8 @@ def test_model_parallel_import_keeps_child_commits(
     out = capsys.readouterr().out
     assert len(tips) == 2
     for name, tip in tips.items():
-        chain = git_read.chain_ref_for(name)
-        assert git_read.chain_tip(origin, chain) == tip
+        chain = ref_read.chain_ref_for(name)
+        assert ref_read.chain_tip(origin, chain) == tip
         m = sessions_manifest.read_manifest(paths.state_dir(origin) / "sessions" / "runs" / name)
         expected = name if head_kind == "branch" else chain
         assert wire.commits_ref(m, origin) == expected
@@ -2738,12 +2737,12 @@ def test_model_parallel_import_keeps_child_commits(
         assert f"work is on {expected}" in shown
         assert "merge with:" not in shown
         if head_kind == "taken":
-            assert git_read.branch_tip_sha(origin, name) == base
+            assert ref_read.branch_tip_sha(origin, name) == base
     group = next(iter(tips)).rsplit("-l", 1)[0]
     assert entry.cli_main(["--config", str(config), "sessions", "compare", group]) == 0
     compared = capsys.readouterr().out
     for name in tips:
-        expected = name if head_kind == "branch" else git_read.chain_ref_for(name)
+        expected = name if head_kind == "branch" else ref_read.chain_ref_for(name)
         assert f"work is on {expected}" in compared
     assert "merge with:" not in compared
     assert all(not clone.exists() for clone in clones)
@@ -2947,7 +2946,7 @@ def test_a_parent_stop_during_import_preserves_the_childs_finish(
     )
     assert (result.end.status, result.end.stopped_by) == ("finished", "")
     assert not spec.worktree.exists()
-    assert git_read.branch_exists(origin, result.branch)
+    assert ref_read.branch_exists(origin, result.branch)
 
 
 def test_a_child_that_failed_under_a_pending_stop_loses_its_clone(
@@ -2979,7 +2978,7 @@ def test_a_child_that_failed_under_a_pending_stop_loses_its_clone(
     )
     assert (result.end.status, result.end.stopped_by) == ("failed", "")
     assert not spec.worktree.exists()
-    assert git_read.branch_exists(origin, result.branch)
+    assert ref_read.branch_exists(origin, result.branch)
 
 
 @pytest.mark.parametrize("control", ["agent6", "model"])
@@ -2996,7 +2995,7 @@ def test_parent_reads_commits_beyond_start_while_the_child_runs(
     parent.mkdir(parents=True)
     sid = "parent-p1-l1"
     spec = child_records.ChildSpec(1, sid, tmp_path / "clone", None)
-    base = git_read.chain_tip(origin, "HEAD")
+    base = ref_read.chain_tip(origin, "HEAD")
     assert base
 
     def spawn(spec: child_records.ChildSpec, task: str) -> child_records.Launched:
@@ -3041,7 +3040,7 @@ def test_parent_reads_commits_beyond_start_while_the_child_runs(
             else:
                 (spec.worktree / "work").write_text(str(len(seen)))
                 merge_ops.chain_commit(
-                    spec.worktree, "work", ref=git_read.chain_ref_for(sid), fallback_parent=base
+                    spec.worktree, "work", ref=ref_read.chain_ref_for(sid), fallback_parent=base
                 )
         else:
             (runs / sid / "worker.pid").unlink()

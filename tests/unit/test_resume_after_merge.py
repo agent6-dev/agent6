@@ -20,7 +20,7 @@ from agent6.app.session import runtime as session_runtime
 from agent6.providers import provider_types
 from agent6.sessions import manifest as sessions_manifest
 from agent6.ui.cli import entry
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import ref_read
 
 _CONFIG = """
 [sandbox]
@@ -172,7 +172,7 @@ def test_a_resume_after_a_squash_merge_continues_from_head(
 
     assert "holds changes no commit has" not in capfd.readouterr().err
     base = _manifest(repo, "merge-SQUASH").base_sha
-    chain = git_read.chain_ref_for("merge-SQUASH")
+    chain = ref_read.chain_ref_for("merge-SQUASH")
     assert _git(repo, "rev-parse", f"{base}^{{tree}}") == _git(
         repo, "rev-parse", f"{head}^{{tree}}"
     )
@@ -198,7 +198,7 @@ def test_resume_reports_a_clean_merge_without_requesting_a_check(
     rc, prov = _play_recording(monkeypatch, resume, [_finish()])
 
     assert rc == 0
-    sha = _git(repo, "rev-parse", git_read.chain_ref_for("merge-CLEAN1"))
+    sha = _git(repo, "rev-parse", ref_read.chain_ref_for("merge-CLEAN1"))
     assert (
         '<harness topic="resume">main was merged into this run\'s work before this execution'
         f" (commit {sha[:12]}). No conflicts.</harness>"
@@ -230,7 +230,7 @@ def test_a_resume_resolves_a_conflict_by_merging_the_target_branch_in(
     assert rc == 0
     out = capfd.readouterr().err
     assert "merged main into the run's work" in out and "conflicts left in a.py" in out
-    chain = git_read.chain_ref_for("merge-MERGEIN")
+    chain = ref_read.chain_ref_for("merge-MERGEIN")
     log = _git(repo, "rev-list", "--parents", chain).splitlines()
     merge_commit = next(line for line in log if len(line.split()) == 3)
     assert main_tip in merge_commit.split()[1:]
@@ -259,7 +259,7 @@ def test_a_resumed_run_merges_cleanly_after_prune_delete_squashed(
     assert entry.cli_main(["sessions", "merge", "merge-PRUNED"]) == 0
     _commit_on_main(repo, "r.md")
     assert entry.cli_main(["sessions", "prune", "--delete-squashed"]) == 0
-    assert git_read.chain_tip(repo, git_read.chain_ref_for("merge-PRUNED")) is None
+    assert ref_read.chain_tip(repo, ref_read.chain_ref_for("merge-PRUNED")) is None
     head = _git(repo, "rev-parse", "HEAD")
 
     resume = ["resume", "merge-PRUNED", "--steer", "more"]
@@ -282,20 +282,20 @@ def test_a_resume_keeps_its_chain_when_the_checkout_lacks_the_merge_commit(
     run = ["run", "--session-id", "merge-OTHER1", "t"]
     assert _play(monkeypatch, run, [_edit("z.txt", "1\n"), _finish()]) == 0
     base = _manifest(repo, "merge-OTHER1").base_sha
-    tip = git_read.chain_tip(repo, git_read.chain_ref_for("merge-OTHER1"))
+    tip = ref_read.chain_tip(repo, ref_read.chain_ref_for("merge-OTHER1"))
     assert entry.cli_main(["sessions", "merge", "merge-OTHER1", "--into", "other"]) == 0
 
     resume = ["resume", "merge-OTHER1", "--steer", "more"]
     assert _play(monkeypatch, resume, [_edit("y.txt", "1\n"), _finish()]) == 0
 
     assert _manifest(repo, "merge-OTHER1").base_sha == base
-    chain = git_read.chain_ref_for("merge-OTHER1")
+    chain = ref_read.chain_ref_for("merge-OTHER1")
     assert _git(repo, "rev-parse", f"{chain}~1") == tip
 
 
 def _commit_on_the_run_branch(repo: pathlib.Path, session_id: str) -> str:
     """Add a commit to `agent6/<id>` the way an operator in another worktree would."""
-    branch = f"refs/heads/{git_read.run_branch_for(session_id)}"
+    branch = f"refs/heads/{ref_read.run_branch_for(session_id)}"
     tree = _git(repo, "rev-parse", f"{branch}^{{tree}}")
     sha = _git(repo, "commit-tree", tree, "-p", branch, "-m", "operator note")
     _git(repo, "update-ref", branch, sha)
@@ -313,8 +313,8 @@ def test_resume_refuses_when_the_run_branch_holds_a_commit_the_chain_lacks(
     repo = _setup(tmp_path, monkeypatch)
     run = ["run", "--session-id", "merge-BRANCH", "t"]
     assert _play(monkeypatch, run, [_edit("z.txt", "1\n"), _finish()]) == 0
-    chain = git_read.chain_ref_for("merge-BRANCH")
-    tip = git_read.chain_tip(repo, chain)
+    chain = ref_read.chain_ref_for("merge-BRANCH")
+    tip = ref_read.chain_tip(repo, chain)
     theirs = _commit_on_the_run_branch(repo, "merge-BRANCH")
     capsys.readouterr()
 
@@ -324,13 +324,13 @@ def test_resume_refuses_when_the_run_branch_holds_a_commit_the_chain_lacks(
     err = capsys.readouterr().err
     assert "agent6/merge-BRANCH" in err and theirs[:12] in err
     assert "agent6 sessions merge merge-BRANCH" in err and "--force" in err
-    assert git_read.chain_tip(repo, chain) == tip
-    assert git_read.branch_tip_sha(repo, "agent6/merge-BRANCH") == theirs
+    assert ref_read.chain_tip(repo, chain) == tip
+    assert ref_read.branch_tip_sha(repo, "agent6/merge-BRANCH") == theirs
 
     forced = [*resume, "--force"]
     assert _play(monkeypatch, forced, [_edit("y.txt", "1\n"), _finish()]) == 0
     assert "agent6/merge-BRANCH stays at" in capsys.readouterr().err
-    assert git_read.branch_tip_sha(repo, "agent6/merge-BRANCH") == theirs
+    assert ref_read.branch_tip_sha(repo, "agent6/merge-BRANCH") == theirs
     assert _git(repo, "rev-parse", f"{chain}~1") == tip
 
 
@@ -348,9 +348,9 @@ def test_a_resume_after_merging_an_operator_commit_on_the_run_branch_continues_f
     resume = ["resume", "merge-BOTH01", "--steer", "more"]
     assert _play(monkeypatch, resume, [_edit("y.txt", "1\n"), _finish()]) == 0
 
-    chain = git_read.chain_ref_for("merge-BOTH01")
+    chain = ref_read.chain_ref_for("merge-BOTH01")
     assert _changed(repo, _manifest(repo, "merge-BOTH01").base_sha, chain) == ["y.txt"]
-    assert git_read.branch_tip_sha(repo, "agent6/merge-BOTH01") == git_read.chain_tip(repo, chain)
+    assert ref_read.branch_tip_sha(repo, "agent6/merge-BOTH01") == ref_read.chain_tip(repo, chain)
     assert entry.cli_main(["sessions", "merge", "merge-BOTH01"]) == 0
     assert _changed(repo, head, "main") == ["y.txt"]
 
@@ -428,11 +428,11 @@ def test_a_run_merged_into_another_branch_continues_there_once_it_is_checked_out
 
     manifest = _manifest(repo, "merge-INTO01")
     assert manifest.base_branch == "other"
-    assert _changed(repo, manifest.base_sha, git_read.chain_ref_for("merge-INTO01")) == ["y.txt"]
+    assert _changed(repo, manifest.base_sha, ref_read.chain_ref_for("merge-INTO01")) == ["y.txt"]
 
     assert entry.cli_main(["sessions", "merge", "merge-INTO01"]) == 0
     _git(repo, "switch", "-q", "-c", "side")
     assert _play(monkeypatch, resume, [_edit("x.txt", "1\n"), _finish()]) == 0
     manifest = _manifest(repo, "merge-INTO01")
     assert manifest.base_branch == "other"
-    assert _changed(repo, manifest.base_sha, git_read.chain_ref_for("merge-INTO01")) == ["x.txt"]
+    assert _changed(repo, manifest.base_sha, ref_read.chain_ref_for("merge-INTO01")) == ["x.txt"]

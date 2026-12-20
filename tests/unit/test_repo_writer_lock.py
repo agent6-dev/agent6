@@ -30,8 +30,7 @@ from agent6.config import model as config_model
 from agent6.models import validate
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import lock, manifest
-from agent6.vcs.git import merge_ops, status_read
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import merge_ops, ref_read, status_read
 
 
 def test_repo_writer_second_acquire_refused_and_holder_named(tmp_path: pathlib.Path) -> None:
@@ -1132,7 +1131,7 @@ def test_resume_treats_a_file_that_arrived_between_executions_as_the_operators(
     (repo / "built.txt").write_text("a build output\n", encoding="utf-8")
     (repo / "réponse.txt").write_text("git quotes this name in ls-tree\n", encoding="utf-8")
     assert merge_ops.chain_commit(
-        repo, "turn 1", ref=git_read.chain_ref_for("run-U"), fallback_parent=None
+        repo, "turn 1", ref=ref_read.chain_ref_for("run-U"), fallback_parent=None
     )
     (repo / "note.md").write_text("the operator's\n", encoding="utf-8")
     seen: list[frozenset[str]] = []

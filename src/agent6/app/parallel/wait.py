@@ -20,8 +20,7 @@ from agent6 import child_records, errors, kinds
 from agent6.app import stop
 from agent6.sandbox import jail_sweep
 from agent6.sessions import child_dispatch, layout, manifest, process
-from agent6.vcs.git import read as git_read
-from agent6.vcs.git import tree_read
+from agent6.vcs.git import ref_read, tree_read
 from agent6.viewmodel import listing
 
 # How often the await loop polls child liveness.
@@ -43,7 +42,7 @@ def observe_commits(res: child_records.Launched) -> None:
         tip = (
             "HEAD"
             if saved.git_control == "model"
-            else (git_read.chain_tip(tree, git_read.chain_ref_for(res.spec.session_id)) or "HEAD")
+            else (ref_read.chain_tip(tree, ref_read.chain_ref_for(res.spec.session_id)) or "HEAD")
         )
         count = tree_read.commit_count(tree, saved.base_sha, tip)
         if count is not None:

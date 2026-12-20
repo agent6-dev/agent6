@@ -17,8 +17,7 @@ from agent6.app import finalize as _finalize
 from agent6.app import reporter
 from agent6.harness import advice, loop_snapshot
 from agent6.sessions import layout as sessions_layout
-from agent6.vcs.git import read as git_read
-from agent6.vcs.git import status_read, worktree_ops
+from agent6.vcs.git import ref_read, status_read, worktree_ops
 
 
 def _layout(
@@ -351,7 +350,7 @@ def test_the_red_gate_errand_is_only_printed_over_a_real_red(
     import subprocess
 
     repo = _seeded_repo(tmp_path)
-    chain = git_read.chain_ref_for("r-unv")
+    chain = ref_read.chain_ref_for("r-unv")
     subprocess.run(["git", "update-ref", chain, "HEAD"], cwd=repo, check=True)
     out = _end_output(
         tmp_path, "r-unv", unverified, capsys, {**manifest, "session_id": "r-unv"}, cwd=repo
@@ -588,7 +587,7 @@ def test_end_banner_of_a_branchless_run_names_its_chain_ref(
     repo = _seeded_repo(tmp_path)
     monkeypatch.chdir(repo)
     (repo / "work.txt").write_text("agent work\n", encoding="utf-8")
-    chain = git_read.chain_ref_for("nobranch")
+    chain = ref_read.chain_ref_for("nobranch")
     subprocess.run(["git", "update-ref", chain, "HEAD"], cwd=repo, check=True)
     manifest: dict[str, object] = {
         "session_id": "nobranch",
@@ -614,7 +613,7 @@ def test_end_banner_of_a_merged_branchless_run_says_merged(
 
     repo = _seeded_repo(tmp_path)
     monkeypatch.chdir(repo)
-    chain = git_read.chain_ref_for("nbmerged")
+    chain = ref_read.chain_ref_for("nbmerged")
     subprocess.run(["git", "update-ref", chain, "HEAD"], cwd=repo, check=True)
     tip = subprocess.run(
         ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
@@ -681,7 +680,7 @@ def test_end_banner_of_a_run_cut_from_a_detached_head_names_the_into_form(
     subprocess.run(["git", "checkout", "-q", "--detach"], cwd=repo, check=True)
     monkeypatch.chdir(repo)
     subprocess.run(
-        ["git", "update-ref", git_read.chain_ref_for("det"), "HEAD"], cwd=repo, check=True
+        ["git", "update-ref", ref_read.chain_ref_for("det"), "HEAD"], cwd=repo, check=True
     )
     manifest: dict[str, object] = {
         "session_id": "det",
@@ -790,7 +789,7 @@ def test_a_run_that_stopped_with_nothing_committed_gets_no_verify_errand(
         )
         if session_id == "r-401-committed":
             subprocess.run(
-                ["git", "update-ref", git_read.chain_ref_for(session_id), "HEAD"],
+                ["git", "update-ref", ref_read.chain_ref_for(session_id), "HEAD"],
                 cwd=repo,
                 check=True,
             )

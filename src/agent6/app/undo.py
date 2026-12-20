@@ -27,7 +27,7 @@ from agent6.harness import loop_snapshot
 from agent6.sessions import event_log, journal, lock, process
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
-from agent6.vcs.git import index_ops, merge_ops, status_read, tree_read
+from agent6.vcs.git import index_ops, merge_ops, ref_read, status_read, tree_read
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
@@ -343,7 +343,7 @@ def undo_fork(  # noqa: PLR0911 - each refusal names its own reason
         cleanup.callback(lock.release_single_writer, lock_fd)
         # A live source's own loop journals its undone end; a finished one gets it here.
         offline = process.read_worker_pid(undone.session_dir) != os.getpid()
-        ref = git_read.chain_ref_for(undone.session_id)
+        ref = ref_read.chain_ref_for(undone.session_id)
         where = manifest.run_branch or ref
         exclude = sessions_layout.read_untracked_at_start(undone.session_dir)
         left_alone = exclude | status_read.hidden_in_repo(checkout, cfg.sandbox.hide_paths)
@@ -389,7 +389,7 @@ def undo_fork(  # noqa: PLR0911 - each refusal names its own reason
         try:
             rewound = _rewind_checkout(
                 checkout,
-                tip=git_read.chain_tip(checkout, ref) or sha,
+                tip=ref_read.chain_tip(checkout, ref) or sha,
                 sha=sha,
                 end_tree=session_log.scan_session_log(undone.logs_path).end_tree,
                 exclude=left_alone,

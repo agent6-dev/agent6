@@ -24,7 +24,7 @@ from agent6.tools import skill_folders, skill_tools, target_policy
 from agent6.ui import notify, spawn
 from agent6.ui.cli import check_render, common, connect_oauth, history_cmds
 from agent6.vcs.git import policy as git_policy
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import ref_read
 from agent6.vcs.gitoxide import helper as gitoxide_helper
 
 _FILE_TOOLS = "read_file, list_dir, apply_edit, apply_patch"
@@ -49,7 +49,7 @@ def _fork_git_grant(
     if selected == "none":
         return None
     try:
-        repo = git_read.git_common_dir(ws.root).parent
+        repo = ref_read.git_common_dir(ws.root).parent
     except errors.GitError:
         return None
     for worktree, sessions in fork_worktrees.worktree_owners(agent6_paths.state_dir(repo)).items():

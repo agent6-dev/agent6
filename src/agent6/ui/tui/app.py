@@ -42,7 +42,7 @@ from agent6.sessions import ipc, journal_types, layout, process, shells
 from agent6.sessions import manifest as sessions_manifest
 from agent6.ui import directive_actions, keymap, spawn
 from agent6.ui.tui import composer, conversation, dashboard, modals, new_work, prompts, theme
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import ref_read
 from agent6.viewmodel import format, listing, merges, policy, tail, transcript, transcript_items
 from agent6.viewmodel.session import records as state_types
 from agent6.viewmodel.session import state
@@ -432,7 +432,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
                         self.session_dir,
                         manifest,
                         status[0],
-                        git_read.run_ref_tips(repo),
+                        ref_read.run_ref_tips(repo),
                         repo,
                     )
         seen = (self.dir_status, self._merge, self.unreadable, self.manifest_resume_blocker)

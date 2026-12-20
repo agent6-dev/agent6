@@ -36,7 +36,7 @@ from agent6.sessions import ipc, layout, lock, process
 from agent6.tools import git_jail, result_format, target_policy
 from agent6.tools import policy as tools_policy
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import status_read, worktree_ops
+from agent6.vcs.git import ref_read, status_read, worktree_ops
 from agent6.viewmodel.machine import logs as machine_logs
 from agent6.viewmodel.machine import state as machine_state
 
@@ -164,7 +164,7 @@ def machine_tool_runner(
             agent.clone_at_machine_chain(
                 cwd,
                 dest,
-                git_read.machine_chain_ref_for(machine_id),
+                ref_read.machine_chain_ref_for(machine_id),
                 copy_objects=child_repo.copies_objects(resolved.config, resolved.isolation),
             )
         except (child_repo.ChildRepoError, errors.GitError) as exc:
@@ -357,10 +357,10 @@ def _unmerged_chain(cwd: pathlib.Path, machine_id: str) -> str | None:
         The sentence naming the branch, the merge and the discard, or None when HEAD holds
         both tips.
     """
-    ref = git_read.machine_chain_ref_for(machine_id)
-    branch = git_read.machine_branch_for(machine_id)
-    tips = (git_read.chain_tip(cwd, ref), git_read.chain_tip(cwd, branch))
-    if all(tip is None or git_read.is_ancestor(cwd, tip, "HEAD") for tip in tips):
+    ref = ref_read.machine_chain_ref_for(machine_id)
+    branch = ref_read.machine_branch_for(machine_id)
+    tips = (ref_read.chain_tip(cwd, ref), ref_read.chain_tip(cwd, branch))
+    if all(tip is None or ref_read.is_ancestor(cwd, tip, "HEAD") for tip in tips):
         return None
     return (
         f"its chain branch {branch!r} exists with a previous instance's work."
@@ -759,12 +759,12 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
                 if unmerged is not None:
                     reporter.refuse(f"no journal for {spec.machine!r}, but {unmerged}")
                     return 2
-                ref = git_read.machine_chain_ref_for(spec.machine)
-                if has_run_agent and git_read.chain_tip(cwd, ref) is not None:
+                ref = ref_read.machine_chain_ref_for(spec.machine)
+                if has_run_agent and ref_read.chain_tip(cwd, ref) is not None:
                     worktree_ops.delete_ref(cwd, ref)
                     reporter.note(
                         "the previous instance's work on"
-                        f" {git_read.machine_branch_for(spec.machine)!r} is in HEAD;"
+                        f" {ref_read.machine_branch_for(spec.machine)!r} is in HEAD;"
                         " this instance starts from HEAD"
                     )
                 machine_journal.write_bundle(root, path)
@@ -907,11 +907,11 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
             f" {spend_line}"
         )
     # A machine with run states commits to its own branch: the ending names it, as a run's does.
-    branch = git_read.machine_branch_for(spec.machine)
+    branch = ref_read.machine_branch_for(spec.machine)
     if (
         has_run_agent
-        and git_read.branch_exists(cwd, branch)
-        and not git_read.is_ancestor(cwd, branch, "HEAD")
+        and ref_read.branch_exists(cwd, branch)
+        and not ref_read.is_ancestor(cwd, branch, "HEAD")
     ):
         reporter.out(f"\nchanges are on {branch}")
         reporter.out(f"  merge with:  git merge {branch}")

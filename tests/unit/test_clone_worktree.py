@@ -19,8 +19,7 @@ from agent6.app import fork_worktrees, role_providers
 from agent6.providers import provider_types
 from agent6.sessions import manifest as sessions_manifest
 from agent6.ui.cli import entry
-from agent6.vcs.git import read as git_read
-from agent6.vcs.git import tree_read
+from agent6.vcs.git import ref_read, tree_read
 
 _CONFIG = """
 [sandbox]
@@ -149,12 +148,12 @@ def test_a_run_in_a_clone_copies_its_commits_into_the_repository(
     manifest = _manifest(repo, "cl-AAAA01")
     assert fork_worktrees.is_clone(worktree) and manifest.worktree_git_dir is None
     assert (worktree / "new.txt").read_text(encoding="utf-8") == "made by the run\n"
-    tip = git_read.chain_tip(repo, git_read.chain_ref_for("cl-AAAA01"))
-    assert tip is not None and tip == git_read.chain_tip(
-        worktree, git_read.chain_ref_for("cl-AAAA01")
+    tip = ref_read.chain_tip(repo, ref_read.chain_ref_for("cl-AAAA01"))
+    assert tip is not None and tip == ref_read.chain_tip(
+        worktree, ref_read.chain_ref_for("cl-AAAA01")
     )
     assert tree_read.tree_diff_paths(repo, manifest.base_sha, tip) == ["new.txt"]
-    assert git_read.branch_tip_sha(repo, "agent6/cl-AAAA01") == tip
+    assert ref_read.branch_tip_sha(repo, "agent6/cl-AAAA01") == tip
     assert (_git(repo, "status", "--porcelain"), _git(repo, "rev-parse", "HEAD")) == before
     assert len(_git(repo, "worktree", "list", "--porcelain").split("worktree ")) == 2  # itself
     assert paths.state_dir(worktree) == paths.state_dir(repo)
@@ -179,12 +178,12 @@ def test_resume_from_the_checkout_continues_in_the_clone(
     """The second execution's commit reaches the repository too."""
     repo = _repo(tmp_path, monkeypatch)
     worktree = _run(repo, monkeypatch, "cl-RESU01")
-    first = git_read.chain_tip(repo, git_read.chain_ref_for("cl-RESU01"))
+    first = ref_read.chain_tip(repo, ref_read.chain_ref_for("cl-RESU01"))
 
     _script(monkeypatch, _edit("more.txt", "from the resume\n"))
     assert entry.cli_main(["resume", "cl-RESU01", "--steer", "add more.txt"]) == 0
 
-    tip = git_read.chain_tip(repo, git_read.chain_ref_for("cl-RESU01"))
+    tip = ref_read.chain_tip(repo, ref_read.chain_ref_for("cl-RESU01"))
     assert tip is not None and tip != first
     assert (worktree / "more.txt").exists() and not (repo / "more.txt").exists()
     assert "more.txt" in tree_read.tree_paths(repo, tip)
@@ -254,7 +253,7 @@ def test_remove_deletes_the_clone_with_the_record(
     assert entry.cli_main(["sessions", "remove", "cl-REMO01", "--yes"]) == 0
 
     assert not worktree.exists()
-    assert git_read.chain_tip(repo, git_read.chain_ref_for("cl-REMO01")) is None
+    assert ref_read.chain_tip(repo, ref_read.chain_ref_for("cl-REMO01")) is None
 
 
 def test_auto_merge_targets_the_repositorys_branch_not_the_clones(
@@ -285,7 +284,7 @@ def test_a_fork_gets_a_clone_at_the_turn_it_forks_from(
 
     worktree = _manifest(repo, "cl-FORK01").worktree
     assert worktree is not None and fork_worktrees.is_clone(worktree)
-    tip = git_read.chain_tip(repo, git_read.chain_ref_for("cl-FORK01"))
+    tip = ref_read.chain_tip(repo, ref_read.chain_ref_for("cl-FORK01"))
     assert tip is not None
     assert {"new.txt", "fork.txt"} <= tree_read.tree_paths(repo, tip)
 
@@ -299,7 +298,7 @@ def test_a_model_that_commits_itself_has_its_head_copied_as_the_chain(
     worktree = _run(repo, monkeypatch, "cl-MODL01")
 
     head = _git(worktree, "rev-parse", "HEAD").strip()
-    assert git_read.chain_tip(repo, git_read.chain_ref_for("cl-MODL01")) == head
+    assert ref_read.chain_tip(repo, ref_read.chain_ref_for("cl-MODL01")) == head
 
 
 def test_a_marker_the_repository_does_not_confirm_names_no_repository(

@@ -16,7 +16,7 @@ from agent6.config import model
 from agent6.harness import loop_snapshot
 from agent6.harness.parallel import repo as child_repo
 from agent6.ui.cli import parallel
-from agent6.vcs.git import fetch, read, worktree_ops
+from agent6.vcs.git import fetch, ref_read, worktree_ops
 from agent6.vcs.gitoxide import helper
 from tests import child_env
 from tests.unit import test_children_background as background
@@ -97,7 +97,7 @@ def test_fresh_continuation_fetch(
         verify_command=(),
     )
     (directory / "loop_state.json").write_text(snapshot.model_dump_json())
-    background._git(repo, "checkout", "-qb", read.run_branch_for(sid))
+    background._git(repo, "checkout", "-qb", ref_read.run_branch_for(sid))
     background._git(repo, "commit", "-qm", "child", "--allow-empty")
     tip = background._git(repo, "rev-parse", "HEAD")
     background._git(repo, "checkout", "-q", "-")
@@ -116,7 +116,9 @@ def test_fresh_continuation_fetch(
     def bootstrap() -> list[str]:
         root = worktrees.child_worktree_root(cfg, repo, "co-p1") / "child-1"
         captured.append(
-            background._git(root, "reflog", "-1", "--format=%H %gn <%ge>", read.chain_ref_for(sid))
+            background._git(
+                root, "reflog", "-1", "--format=%H %gn <%ge>", ref_read.chain_ref_for(sid)
+            )
         )
         return [str(tmp_path / "missing")]
 
@@ -152,7 +154,7 @@ def test_child_import_ref_identity(
     clone = tmp_path / "child"
     child_repo.clone_worktree(repo, clone)
     directory = child_env.create_record(repo, "co-p1-l1", parent="co")
-    branch = read.run_branch_for(directory.name)
+    branch = ref_read.run_branch_for(directory.name)
     background._git(clone, "checkout", "-qb", branch)
     background._git(clone, "commit", "-qm", "child", "--allow-empty")
     tip = background._git(clone, "rev-parse", "HEAD")

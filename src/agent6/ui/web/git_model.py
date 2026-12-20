@@ -22,7 +22,7 @@ from agent6.vcs.git import fetch as git_fetch
 from agent6.vcs.git import files as git_files
 from agent6.vcs.git import grep as git_grep
 from agent6.vcs.git import history as git_history
-from agent6.vcs.git import index_ops, status_read, tree_read, worktree_ops
+from agent6.vcs.git import index_ops, ref_read, status_read, tree_read, worktree_ops
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel import format, listing
 
@@ -610,7 +610,7 @@ def create_branch(repo: pathlib.Path, name: str, start_point: str = "") -> str:
         GitError: Git cannot read the repository.
     """
     _branch_name(name)
-    if git_read.branch_exists(repo, name):
+    if ref_read.branch_exists(repo, name):
         raise GitRequestError(f"branch {name!r} exists; switch to it instead")
     start = _resolve(repo, start_point) if start_point else None
     return _git_write(
@@ -637,7 +637,7 @@ def switch(repo: pathlib.Path, name: str) -> str:
         GitError: Git cannot read the repository.
     """
     _branch_name(name)
-    if not git_read.branch_exists(repo, name):
+    if not ref_read.branch_exists(repo, name):
         raise GitRequestError(f"no branch {name!r}")
     return _git_write(
         repo, lambda: (worktree_ops.switch_branch(repo, name), f"on branch {name}")[1]
@@ -676,7 +676,7 @@ def _branch_name(name: str) -> None:
     Raises:
         GitRequestError: The name is empty, flag-shaped or fails `check-ref-format`.
     """
-    if not name or name.startswith("-") or not git_read.valid_branch_name(name):
+    if not name or name.startswith("-") or not ref_read.valid_branch_name(name):
         raise GitRequestError(f"not a branch name: {name!r}")
 
 

@@ -34,7 +34,7 @@ from agent6.sessions import event_log
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import command_tools, dispatch
 from agent6.tools import policy as tools_policy
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import ref_read
 from tests import jail_cases
 from tests.unit import test_harness
 from tests.unit import test_verify_finish_gate as gate_tests
@@ -207,7 +207,7 @@ def _run(
     provider = mock.MagicMock()
     harness = loop.Harness(
         chain=run_chain.RunChain(
-            repo, ref=git_read.chain_ref_for(layout.session_id), fallback_parent=head, base_sha=head
+            repo, ref=ref_read.chain_ref_for(layout.session_id), fallback_parent=head, base_sha=head
         ),
         config=cfg,
         provider=provider,

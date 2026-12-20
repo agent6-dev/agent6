@@ -172,12 +172,12 @@ def test_a_phones_crumb_shows_a_sessions_state_and_id_whole(
     from playwright.sync_api import expect
 
     from agent6.sessions import manifest
-    from agent6.vcs.git import read as git_read
+    from agent6.vcs.git import ref_read
 
     sid = "merry-fountain-B7XAJS"
     root = test_git_history._git(tmp_path, "rev-parse", "v1^{commit}")
     merge = test_git_history._git(tmp_path, "rev-parse", "v2")
-    test_git_history._git(tmp_path, "update-ref", git_read.chain_ref_for(sid), merge)
+    test_git_history._git(tmp_path, "update-ref", ref_read.chain_ref_for(sid), merge)
     stop = {"type": "session.stop", "reason": "finish_session", "verification": "passed"}
     session = session_logs.write_run(tmp_path, sid, [stop])
     record = manifest.SessionManifest(session_id=sid, mode="run", base_sha=root)

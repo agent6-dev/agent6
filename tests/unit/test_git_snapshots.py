@@ -6,8 +6,8 @@ import pytest
 
 from agent6 import errors
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import ref_read, tree_read, worktree_ops
 from agent6.vcs.git import snapshots as git_snapshots
-from agent6.vcs.git import tree_read, worktree_ops
 from tests import review_helpers
 
 
@@ -21,19 +21,19 @@ def test_snapshot_is_idempotent_cloneable_and_not_a_run_tip(tmp_path: pathlib.Pa
     git(repo, "add", ".")
     git(repo, "commit", "-qm", "base")
     base = git(repo, "rev-parse", "HEAD").strip()
-    chain = git_read.chain_ref_for("test")
+    chain = ref_read.chain_ref_for("test")
     worktree_ops.set_ref(repo, chain, base)
     (repo / "a").write_text("reviewed\n")
     tree = git_read.worktree_tree(repo, base, ())
-    ref = git_read.review_snapshot_ref_for("test", tree_read.tree_sha(repo, base), tree)
-    before = git_read.run_ref_tips(repo)
+    ref = ref_read.review_snapshot_ref_for("test", tree_read.tree_sha(repo, base), tree)
+    before = ref_read.run_ref_tips(repo)
     index = (repo / ".git/index").read_bytes()
     (repo / "a").write_text("later\n")
     sha = git_snapshots.snapshot_commit(repo, tree, parents=(base,), ref=ref)
     assert git_snapshots.snapshot_commit(repo, tree, parents=(base,), ref=ref) == sha
-    assert git_read.run_ref_tips(repo) == before
-    assert git_read.list_chain_refs(repo) == (("test", base),)
-    assert git_read.session_refs(repo, "test") == (chain, ref)
+    assert ref_read.run_ref_tips(repo) == before
+    assert ref_read.list_chain_refs(repo) == (("test", base),)
+    assert ref_read.session_refs(repo, "test") == (chain, ref)
     assert (repo / ".git/index").read_bytes() == index
     assert git(repo, "rev-parse", "HEAD").strip() == base
     assert (repo / "a").read_text() == "later\n"
@@ -46,7 +46,7 @@ def test_snapshot_is_idempotent_cloneable_and_not_a_run_tip(tmp_path: pathlib.Pa
         git_snapshots.snapshot_commit(
             repo, tree_read.tree_sha(repo, base), parents=(base,), ref=ref
         )
-    assert git_read.chain_tip(repo, ref) == sha
+    assert ref_read.chain_tip(repo, ref) == sha
 
 
 @pytest.mark.parametrize("side", ["base", "head"])
@@ -65,7 +65,7 @@ def test_snapshot_refuses_unreadable_descendants(
     base_tree = tree_read.tree_sha(tmp_path, base)
     (tmp_path / "file").write_text("head\n")
     tree = git_read.worktree_tree(tmp_path, base, ())
-    ref = git_read.review_snapshot_ref_for("test", base_tree, tree)
+    ref = ref_read.review_snapshot_ref_for("test", base_tree, tree)
     before = (
         git_snapshots.snapshot_commit(tmp_path, tree, parents=(base,), ref=ref) if reuse else None
     )
@@ -80,4 +80,4 @@ def test_snapshot_refuses_unreadable_descendants(
     assert tree_read.tree_sha(tmp_path, tree) == tree
     with pytest.raises(errors.GitError):
         git_snapshots.snapshot_commit(tmp_path, tree, parents=(base,), ref=ref)
-    assert git_read.chain_tip(tmp_path, ref) == before
+    assert ref_read.chain_tip(tmp_path, ref) == before

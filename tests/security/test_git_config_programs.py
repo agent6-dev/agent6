@@ -23,8 +23,7 @@ import pytest
 from agent6 import errors
 from agent6.vcs import commit_graph
 from agent6.vcs.git import history as git_history
-from agent6.vcs.git import index_ops, tree_read, worktree_ops
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import index_ops, ref_read, tree_read, worktree_ops
 from tests import jail_env
 
 
@@ -113,7 +112,7 @@ def test_a_log_never_verifies_a_signature(tmp_path: pathlib.Path) -> None:
     assert commit_graph.parents(root, signed) == (base,)
     assert "signed" in tree_read.recent_log(root)
     assert [row.sha for row in tree_read.list_run_commits(root, base, "main")] == [signed]
-    assert git_read.chain_task_ranges(root, base, signed) == [("", signed)]
+    assert ref_read.chain_task_ranges(root, base, signed) == [("", signed)]
     assert not marker.exists(), "the repository's gpg.program ran on the host"
 
 
@@ -173,8 +172,8 @@ def test_a_local_fetch_runs_no_program_the_receiving_config_names(
     worktree_ops.fetch_branch(root, source, f"{ref}:refs/agent6/s2/head", sender=sender)
     assert not marker.exists(), f"the {route} program of the receiving config ran on the host"
     tip = _git(clone, "rev-parse", ref)
-    assert git_read.chain_tip(root, ref) == tip
-    assert git_read.chain_tip(root, "refs/agent6/s2/head") == tip
+    assert ref_read.chain_tip(root, ref) == tip
+    assert ref_read.chain_tip(root, "refs/agent6/s2/head") == tip
 
 
 def test_a_local_fetch_follows_no_url_rewrite_to_another_repository(
@@ -194,9 +193,9 @@ def test_a_local_fetch_follows_no_url_rewrite_to_another_repository(
     sender = jail_env.clone_jail(clone)
     worktree_ops.mirror_session(root, clone, ref, None, sender=sender, head=True)
     worktree_ops.fetch_branch(root, clone, "HEAD:refs/agent6/s2/head", sender=sender)
-    assert git_read.chain_tip(root, ref) == _git(clone, "rev-parse", "HEAD")
-    assert git_read.chain_tip(root, "refs/agent6/s2/head") == _git(clone, "rev-parse", "HEAD")
-    assert not git_read.object_exists(root, secret), "another repository's commit was imported"
+    assert ref_read.chain_tip(root, ref) == _git(clone, "rev-parse", "HEAD")
+    assert ref_read.chain_tip(root, "refs/agent6/s2/head") == _git(clone, "rev-parse", "HEAD")
+    assert not ref_read.object_exists(root, secret), "another repository's commit was imported"
 
 
 @pytest.mark.parametrize("name", ["..", ".git"])
@@ -215,8 +214,8 @@ def test_a_local_fetch_refuses_a_tree_git_would_not_check_out(
 
     with pytest.raises(errors.GitError, match=r"fetch from .* failed"):
         worktree_ops.mirror_session(root, clone, ref, None, sender=jail_env.clone_jail(clone))
-    assert git_read.chain_tip(root, ref) is None
-    assert not git_read.object_exists(root, bad)
+    assert ref_read.chain_tip(root, ref) is None
+    assert not ref_read.object_exists(root, bad)
 
 
 def test_a_local_fetch_downloads_no_bundle(tmp_path: pathlib.Path) -> None:
@@ -247,7 +246,7 @@ def test_a_local_fetch_downloads_no_bundle(tmp_path: pathlib.Path) -> None:
     finally:
         server.shutdown()
         server.server_close()
-    assert git_read.chain_tip(root, ref) is not None
+    assert ref_read.chain_tip(root, ref) is not None
     assert requests == [], "the fetch requested the repository's bundle URI"
     assert not marker.exists(), "the repository's credential.helper ran on the host"
 
@@ -273,7 +272,7 @@ def test_a_local_fetch_enters_no_submodule(tmp_path: pathlib.Path) -> None:
     _git(root / "sub-source", "config", "protocol.ext.allow", "always")
 
     worktree_ops.mirror_session(root, clone, ref, None, sender=jail_env.clone_jail(clone))
-    assert git_read.chain_tip(root, ref) is not None
+    assert ref_read.chain_tip(root, ref) is not None
     assert not marker.exists(), "the submodule's remote program ran on the host"
 
 
@@ -286,8 +285,8 @@ def test_a_missing_object_is_never_fetched_from_a_promisor_remote(tmp_path: path
     _git(root, "config", "core.sshCommand", program)
     absent = "1234567890" * 4
 
-    assert git_read.object_exists(root, absent) is False
+    assert ref_read.object_exists(root, absent) is False
     assert git_history.resolve_commit(root, absent) == ""
-    assert git_read.is_ancestor(root, absent, "HEAD") is False
+    assert ref_read.is_ancestor(root, absent, "HEAD") is False
     assert tree_read.commit_diff(root, absent) == ""
     assert not marker.exists(), "the repository's core.sshCommand ran on the host"

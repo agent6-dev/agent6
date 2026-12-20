@@ -16,7 +16,7 @@ from agent6.graph import models as graph_models
 from agent6.harness.tasks import focus as dag_focus
 from agent6.prompts import notices
 from agent6.sessions import child_dispatch
-from agent6.vcs.git import merge_ops
+from agent6.vcs.git import merge_ops, ref_read
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel import format
 
@@ -60,7 +60,7 @@ def merge_ref(
         return child_records.ChildMerge("failed", error=str(exc))
     if sha is None:
         try:
-            tip = git_read.chain_tip(root, ref) or fallback_parent
+            tip = ref_read.chain_tip(root, ref) or fallback_parent
             paths = merge_ops.merge_conflicts(root, tip, work) if tip else ()
         except (errors.GitError, OSError):
             paths = ()  # the conflict stands, its files unnamed
@@ -142,7 +142,7 @@ def merge_words(child: child_records.ReturnedChild, rank: str = "") -> str:
         return stopped_words(end) if end.status == "stopped" else _unfinished(end)
     if status == "retained":
         # Under model-owned git the model may have merged its chain ref itself.
-        unknown = "; merge unknown" if end.ref == git_read.chain_ref_for(child.session_id) else ""
+        unknown = "; merge unknown" if end.ref == ref_read.chain_ref_for(child.session_id) else ""
         count = f" ({_commits(end.commits)})" if end.commits is not None else ""
         return f"{prefix}retained on {end.ref}{count}{unknown}"
     return f"{prefix}no changes" if status == "no_changes" else "ended, task pending"

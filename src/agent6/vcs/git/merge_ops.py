@@ -10,7 +10,7 @@ from collections.abc import Collection
 from agent6 import errors
 from agent6.vcs import backend
 from agent6.vcs.git import command as git_command
-from agent6.vcs.git import commit_data, tree_read
+from agent6.vcs.git import commit_data, ref_read, tree_read
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
@@ -50,7 +50,7 @@ def chain_commit(
     Returns:
         The new sha, or None when the tree equals the parent's.
     """
-    parent = git_read.chain_tip(path, ref) or fallback_parent
+    parent = ref_read.chain_tip(path, ref) or fallback_parent
     tree = git_read.worktree_tree(path, parent, exclude)
     parent_args: list[str] = []
     if parent is not None:
@@ -212,9 +212,9 @@ def chain_continue_from(
     Returns:
         The commit the chain continues from; the tip itself when it already holds the head.
     """
-    if git_read.is_ancestor(path, head, tip):
+    if ref_read.is_ancestor(path, head, tip):
         sha = tip
-    elif git_read.is_ancestor(path, tip, head):
+    elif ref_read.is_ancestor(path, tip, head):
         sha = head
     else:
         sha = git_command.run(
@@ -299,10 +299,10 @@ def plumb_merge(
     theirs = git_command.run(
         path, "rev-parse", "--verify", f"{merge_rev}^{{commit}}"
     ).stdout.strip()
-    if git_read.is_ancestor(path, theirs, ours):
+    if ref_read.is_ancestor(path, theirs, ours):
         return commit_data.MergeResult(ours, False, ())
     if method == "ff_only":
-        if not git_read.is_ancestor(path, ours, theirs):
+        if not ref_read.is_ancestor(path, ours, theirs):
             raise errors.GitError(
                 f"{target!r} has moved; a fast-forward to {merge_rev!r} is impossible"
             )

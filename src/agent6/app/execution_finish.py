@@ -23,7 +23,7 @@ from agent6.sandbox import detect, jail_launcher
 from agent6.sessions import event_log, ipc, journal, process
 from agent6.sessions import layout as sessions_layout
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import worktree_ops
+from agent6.vcs.git import ref_read, worktree_ops
 
 if TYPE_CHECKING:
     from agent6.app import execution
@@ -154,7 +154,7 @@ def tree_left_before_the_loop(
     if inputs.mode != "run":
         return ""
     try:
-        chain_tip = git_read.chain_tip(cwd, git_read.chain_ref_for(inputs.session_id))
+        chain_tip = ref_read.chain_tip(cwd, ref_read.chain_ref_for(inputs.session_id))
         return git_read.worktree_tree(
             cwd, chain_tip or inputs.base_sha or None, inputs.untracked_at_start | hidden
         )
@@ -223,7 +223,7 @@ def finish_chain(
                 worktree_ops.mirror_session(
                     mirror.repository,
                     cwd,
-                    git_read.chain_ref_for(inputs.session_id),
+                    ref_read.chain_ref_for(inputs.session_id),
                     None,
                     sender=mirror.sender,
                     head=True,

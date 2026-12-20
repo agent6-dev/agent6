@@ -20,7 +20,7 @@ from agent6.app import merge, preflight, stamps
 from agent6.app import reporter as app_reporter
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
-from agent6.vcs.git import commit_data, merge_ops, status_read
+from agent6.vcs.git import commit_data, merge_ops, ref_read, status_read
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel import wire
 
@@ -66,11 +66,11 @@ def merged_start(
     status = status_read.status(cwd)
     if not target_tip or not status.head_sha:
         return None
-    if not git_read.is_ancestor(cwd, target_tip, status.head_sha):
+    if not ref_read.is_ancestor(cwd, target_tip, status.head_sha):
         return None
     # Check the ref a merge would use: the run branch while it covers the chain, else the chain.
     ref = wire.commits_ref(manifest, cwd)
-    tip = git_read.chain_tip(cwd, ref) if ref else None
+    tip = ref_read.chain_tip(cwd, ref) if ref else None
     if tip is not None and tip != stamp.tip:
         return None
     branch = stamp.into if status.branch == stamp.into else manifest.base_branch
@@ -104,7 +104,7 @@ def continue_from_head(
         cwd,
         merged.head,
         f"agent6: continue from {merged.into} after the merge",
-        ref=git_read.chain_ref_for(manifest.session_id),
+        ref=ref_read.chain_ref_for(manifest.session_id),
         tip=merged.tip,
         identity=identity,
         also_branch=wire.existing_run_branch(manifest, cwd) or None,
@@ -130,18 +130,18 @@ def unmerged_base(
         The commit, or None when the base the manifest records already says so.
     """
     ref = wire.commits_ref(manifest, cwd)
-    tip = git_read.chain_tip(cwd, ref) if ref else None
+    tip = ref_read.chain_tip(cwd, ref) if ref else None
     if tip is None or not manifest.base_sha or manifest.git_control != "agent6":
         return None
     stamp, target = manifest.merged, manifest.base_branch
     own = stamp is not None and stamp.into == target and stamp.tip
-    if stamp is not None and own and git_read.is_ancestor(cwd, stamp.tip, tip):
+    if stamp is not None and own and ref_read.is_ancestor(cwd, stamp.tip, tip):
         base = stamp.tip
     else:
         base = merge.merged_base(cwd, layout, manifest, target, tip)
     if not base or base == manifest.base_sha:
         return None
-    return base if git_read.is_ancestor(cwd, manifest.base_sha, base) else None
+    return base if ref_read.is_ancestor(cwd, manifest.base_sha, base) else None
 
 
 def move_base(
@@ -213,11 +213,11 @@ def branch_off_the_chain(
         includes the whole branch); None when the branch is at the tip or either is missing.
     """
     branch = wire.existing_run_branch(manifest, cwd)
-    chain = git_read.chain_tip(cwd, git_read.chain_ref_for(manifest.session_id))
-    tip = git_read.branch_tip_sha(cwd, branch) if branch else None
+    chain = ref_read.chain_tip(cwd, ref_read.chain_ref_for(manifest.session_id))
+    tip = ref_read.branch_tip_sha(cwd, branch) if branch else None
     if not branch or chain is None or tip is None or tip == chain:
         return None
-    return branch, tip, git_read.is_ancestor(cwd, chain, tip)
+    return branch, tip, ref_read.is_ancestor(cwd, chain, tip)
 
 
 def merged_in_line(merged: commit_data.ChainMerge) -> str:

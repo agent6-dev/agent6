@@ -47,7 +47,7 @@ from agent6.ui.tui import (
     screen_chrome,
     theme,
 )
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import ref_read
 from agent6.viewmodel import comparison, format
 from agent6.viewmodel import listing as viewmodel_listing
 from agent6.viewmodel.session import status as session_status
@@ -283,7 +283,7 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
         # both, or every cursor-indexed action past the gap maps to the wrong session.
         survivors: list[pathlib.Path] = []
         rows: dict[str, viewmodel_listing.SessionSummary] = {}
-        tips = git_read.run_ref_tips(self.repo_cwd)
+        tips = ref_read.run_ref_tips(self.repo_cwd)
         dirs = {
             rd.name: rd for rd in viewmodel_listing.session_dirs(self.agent6_dir) if rd.is_dir()
         }

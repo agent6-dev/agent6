@@ -20,7 +20,7 @@ from agent6 import paths, portable
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import process
 from agent6.ui.cli import entry, sessions_cmds, steer_tty
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import ref_read
 
 pytestmark = pytest.mark.usefixtures("linked_worktrees")
 
@@ -43,7 +43,7 @@ def _ended_unmerged_run(repo: pathlib.Path) -> sessions_layout.SessionLayout:
     _git(repo, "commit", "-q", "-m", "init")
     base = _git(repo, "rev-parse", "HEAD")
     work = _git(repo, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "the run's work")
-    _git(repo, "update-ref", git_read.chain_ref_for(_ID), work)
+    _git(repo, "update-ref", ref_read.chain_ref_for(_ID), work)
     layout = sessions_layout.SessionLayout(state_dir=paths.state_dir(repo), session_id=_ID)
     layout.ensure()
     layout.manifest_path.write_text(
@@ -145,7 +145,7 @@ def test_a_bare_remove_on_a_terminal_names_the_session_and_asks(
     finally:
         os.close(master)
     assert layout.session_dir.exists() is not deleted
-    assert bool(git_read.chain_tip(tmp_path, git_read.chain_ref_for(_ID))) is not deleted
+    assert bool(ref_read.chain_tip(tmp_path, ref_read.chain_ref_for(_ID))) is not deleted
     assert (f"removed {_ID}" in after) is deleted
     assert ("nothing was deleted" in after) is not deleted
 
@@ -220,7 +220,7 @@ def test_remove_without_a_terminal_refuses_without_an_id(
     """A bare `sessions remove` without a terminal must not delete an unnamed session."""
     monkeypatch.chdir(tmp_path)
     layout = _ended_unmerged_run(tmp_path)
-    chain_tip = git_read.chain_tip(tmp_path, git_read.chain_ref_for(_ID))
+    chain_tip = ref_read.chain_tip(tmp_path, ref_read.chain_ref_for(_ID))
     monkeypatch.setattr(portable, "has_controlling_tty", lambda: False)
 
     def never(*_args: object, **_kwargs: object) -> str | None:
@@ -234,7 +234,7 @@ def test_remove_without_a_terminal_refuses_without_an_id(
     assert "--yes" in out.err
     assert "removed" not in out.out
     assert layout.session_dir.exists()
-    assert git_read.chain_tip(tmp_path, git_read.chain_ref_for(_ID)) == chain_tip
+    assert ref_read.chain_tip(tmp_path, ref_read.chain_ref_for(_ID)) == chain_tip
 
 
 def test_remove_with_an_id_without_a_terminal_deletes_without_asking(
@@ -252,7 +252,7 @@ def test_remove_with_an_id_without_a_terminal_deletes_without_asking(
     assert entry.main(["sessions", "remove", _ID]) == 0
     assert f"removed {_ID}" in capsys.readouterr().out
     assert not layout.session_dir.exists()
-    assert git_read.chain_tip(tmp_path, git_read.chain_ref_for(_ID)) is None
+    assert ref_read.chain_tip(tmp_path, ref_read.chain_ref_for(_ID)) is None
 
 
 @pytest.mark.parametrize("flag", ["--yes", "-y"])
@@ -274,7 +274,7 @@ def test_remove_yes_without_a_terminal_deletes_without_asking(
     assert entry.main(["sessions", "remove", flag]) == 0
     assert f"removed {_ID}" in capsys.readouterr().out
     assert not layout.session_dir.exists()
-    assert git_read.chain_tip(tmp_path, git_read.chain_ref_for(_ID)) is None
+    assert ref_read.chain_tip(tmp_path, ref_read.chain_ref_for(_ID)) is None
 
 
 def test_remove_asks_without_a_terminal_refuses_without_yes(
@@ -340,8 +340,8 @@ def test_remove_owns_review_refs_only_after_the_record_goes(
         monkeypatch.setattr(sessions_cmds.shutil, "rmtree", refuse)
     assert entry.main(["sessions", "remove", _ID]) == int(failure)
     assert saved.session_dir.exists() is failure
-    assert bool(git_read.chain_tip(tmp_path, ref)) is failure
-    assert git_read.chain_tip(tmp_path, other)
+    assert bool(ref_read.chain_tip(tmp_path, ref)) is failure
+    assert ref_read.chain_tip(tmp_path, other)
     if not failure:
         assert "1 review snapshot" in capsys.readouterr().out
 
@@ -358,8 +358,8 @@ def test_remove_asks_removes_their_review_refs(
     _git(tmp_path, "update-ref", ref, "HEAD")
     assert entry.main(["sessions", "remove", "--asks", "--yes"]) == 0
     assert not asks.exists()
-    assert git_read.chain_tip(tmp_path, ref) is None
-    assert git_read.chain_tip(tmp_path, git_read.chain_ref_for(_ID))
+    assert ref_read.chain_tip(tmp_path, ref) is None
+    assert ref_read.chain_tip(tmp_path, ref_read.chain_ref_for(_ID))
 
 
 def _reviewer(state: pathlib.Path, reviewer_id: str, parent: str) -> pathlib.Path:
@@ -396,7 +396,7 @@ def test_remove_takes_the_review_reviewer_records_no_listing_shows(
     _git(tmp_path, "update-ref", ref, "HEAD")
     assert entry.main(["sessions", "remove", _ID]) == 0
     assert not mine.exists() and theirs.exists()
-    assert git_read.chain_tip(tmp_path, ref) is None
+    assert ref_read.chain_tip(tmp_path, ref) is None
     assert "1 reviewer record" in capsys.readouterr().out
 
 
@@ -452,16 +452,16 @@ def test_remove_takes_the_runs_children_with_it(
     child = _child(state, f"{_ID}-p1-l1", _ID)
     child_reviewer = _reviewer(state, f"{child.name}-rpanel-l1", child.name)
     other = _child(state, "other-p1-l1", "other")
-    chain = git_read.chain_ref_for(child.name)
+    chain = ref_read.chain_ref_for(child.name)
     _git(tmp_path, "update-ref", chain, "HEAD")
     _git(tmp_path, "branch", f"agent6/{child.name}", "HEAD")
 
     assert entry.main(["sessions", "remove", _ID]) == 0
 
     assert not child.exists() and not child_reviewer.exists() and other.exists()
-    assert git_read.chain_tip(tmp_path, chain) is None
+    assert ref_read.chain_tip(tmp_path, chain) is None
     # A child's branch is git's, as a run's is: prune is the branch verb.
-    assert git_read.branch_exists(tmp_path, f"agent6/{child.name}")
+    assert ref_read.branch_exists(tmp_path, f"agent6/{child.name}")
     out = capsys.readouterr().out
     assert "1 child" in out and "1 reviewer record" in out
 

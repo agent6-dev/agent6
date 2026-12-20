@@ -10,6 +10,7 @@ from collections.abc import Collection
 from agent6.vcs import backend, commit_message
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import ref_read
 
 
 @backend.routed
@@ -76,7 +77,7 @@ def chain_dirty(
     Raises:
         GitError: git could not read the worktree, or the path is not a repository.
     """
-    base = git_read.chain_tip(path, ref) or fallback_parent
+    base = ref_read.chain_tip(path, ref) or fallback_parent
     base_tree = tree_sha(path, base) if base else empty_tree(path)
     return base_tree != git_read.worktree_tree(path, base, exclude)
 
@@ -101,7 +102,7 @@ def chain_dirty_paths(
     Returns:
         The differing paths, at most the limit.
     """
-    base = git_read.chain_tip(path, ref) or fallback_parent
+    base = ref_read.chain_tip(path, ref) or fallback_parent
     base_tree = tree_sha(path, base) if base else empty_tree(path)
     return tree_diff_paths(path, base_tree, git_read.worktree_tree(path, base, exclude))[:limit]
 

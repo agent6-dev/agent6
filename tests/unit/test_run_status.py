@@ -18,8 +18,7 @@ from agent6 import portable
 from agent6.sessions import ipc as sessions_ipc
 from agent6.sessions import journal, process
 from agent6.ui.cli import common, entry, sessions_cmds, sessions_show
-from agent6.vcs.git import read as git_read
-from agent6.vcs.git import status_read
+from agent6.vcs.git import ref_read, status_read
 from tests import child_env
 
 
@@ -1306,7 +1305,7 @@ def test_status_reports_a_checkout_merge_only_while_it_covers_the_hidden_chain(
     _stamp_manifest(
         run, session_id=run.name, base_branch="main", base_sha=git(repo, "rev-parse", "main")
     )
-    chain = git_read.chain_ref_for(run.name)
+    chain = ref_read.chain_ref_for(run.name)
     git(repo, "switch", "--detach", "main")
     (repo / "answer").write_text("done\n")
     git(repo, "add", "answer")

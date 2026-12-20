@@ -30,7 +30,7 @@ from agent6.sandbox import tool_paths
 from agent6.sessions import event_log, ipc, journal_gates, manifest
 from agent6.tools import schema, target_policy, verify_infer
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import status_read, tree_read
+from agent6.vcs.git import ref_read, status_read, tree_read
 from agent6.viewmodel import format, listing
 
 
@@ -334,7 +334,7 @@ def unmerged_run_holding_the_tree(
         with contextlib.suppress(manifest.ManifestError):
             if manifest.read_manifest(d).merged is not None:
                 continue
-        tip = git_read.chain_tip(cwd, git_read.chain_ref_for(d.name))
+        tip = ref_read.chain_tip(cwd, ref_read.chain_ref_for(d.name))
         if tip is None:
             continue
         try:
@@ -363,7 +363,7 @@ def included_run(
         The run and its chain tip, or None.
     """
     try:
-        tip = git_read.chain_tip(cwd, git_read.chain_ref_for(session_id))
+        tip = ref_read.chain_tip(cwd, ref_read.chain_ref_for(session_id))
         if tip is None:
             return None
         start = git_read.worktree_tree(cwd, base_sha or None, exclude)
@@ -380,7 +380,7 @@ def _dirty_tree_listing(paths: Sequence[str], *, cap: int = 10, unmerged_run: st
     head = f"{n} tracked {'file has' if n == 1 else 'files have'} uncommitted changes"
     head += (
         f" (they match the unmerged work of run {unmerged_run},"
-        f" on {git_read.run_branch_for(unmerged_run)}):"
+        f" on {ref_read.run_branch_for(unmerged_run)}):"
         if unmerged_run
         else ":"
     )

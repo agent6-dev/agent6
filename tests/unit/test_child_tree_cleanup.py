@@ -15,7 +15,7 @@ from agent6.app.parallel import launch, trees
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.sessions import child_dispatch
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import ref_read
 from agent6.vcs.gitoxide import helper
 from tests.unit import test_children_background as background
 from tests.unit import test_children_cli as cli
@@ -67,10 +67,10 @@ def test_object_exists_by_tree_pin_and_id(inside: tuple[pathlib.Path, config_mod
     ref = trees.pin("child", tree)
     cli._git(repo, "update-ref", ref, tree)
 
-    assert git_read.object_exists(repo, tree)
-    assert not git_read.object_exists(repo, "1" * len(tree))
-    assert not git_read.object_exists(repo, trees.pin("other", tree))
-    assert git_read.object_exists(repo, ref)
+    assert ref_read.object_exists(repo, tree)
+    assert not ref_read.object_exists(repo, "1" * len(tree))
+    assert not ref_read.object_exists(repo, trees.pin("other", tree))
+    assert ref_read.object_exists(repo, ref)
     trees.verify_pin(repo, "child", "end", tree)
     with pytest.raises(
         errors.GitError, match="recorded end tree is missing from refs/agent6/other/"
@@ -85,9 +85,9 @@ def test_commit_is_reachable_by_ref_and_id(
     repo, _ = inside
     tip = cli._git(repo, "rev-parse", "HEAD")
     ref = cli._git(repo, "symbolic-ref", "HEAD")
-    assert git_read.commit_is_reachable(repo, tip)
-    assert not git_read.commit_is_reachable(repo, git_read.chain_ref_for("missing"))
-    assert git_read.commit_is_reachable(repo, ref)
+    assert ref_read.commit_is_reachable(repo, tip)
+    assert not ref_read.commit_is_reachable(repo, ref_read.chain_ref_for("missing"))
+    assert ref_read.commit_is_reachable(repo, ref)
 
 
 def _child(
@@ -129,7 +129,7 @@ def test_cleanup_refuses_a_swap_after_the_last_reachability_check(
         "launch": "child-1.json",
         "config": "",
     }.get(target, "sentinel")
-    reachable = git_read.commit_is_reachable
+    reachable = ref_read.commit_is_reachable
 
     def swap(path: pathlib.Path, sha: str) -> bool:
         assert reachable(path, sha)
@@ -140,7 +140,7 @@ def test_cleanup_refuses_a_swap_after_the_last_reachability_check(
             original.symlink_to(replacement)
         return True
 
-    monkeypatch.setattr(git_read, "commit_is_reachable", swap)
+    monkeypatch.setattr(ref_read, "commit_is_reachable", swap)
     kept: list[str] = []
     worktrees.cleanup(
         spec,
@@ -264,7 +264,7 @@ def test_cleanup_cannot_prove_a_child_commit_safe_in_another_repository(
     (clone / "only-here").write_text("keep me")
     cli._git(clone, "add", "only-here")
     cli._git(clone, "commit", "-qm", "work")
-    tips = git_read.commit_tips
+    tips = ref_read.commit_tips
 
     def temporary(path: pathlib.Path) -> tuple[str, ...]:
         moved = clone.rename(clone.with_name("moved"))
@@ -276,7 +276,7 @@ def test_cleanup_cannot_prove_a_child_commit_safe_in_another_repository(
             moved.rename(clone)
 
     if swap == "temporary":
-        monkeypatch.setattr(git_read, "commit_tips", temporary)
+        monkeypatch.setattr(ref_read, "commit_tips", temporary)
     elif swap == "head-moved":
         (clone / ".git/HEAD").rename(clone / ".git/saved")
     else:

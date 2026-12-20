@@ -25,7 +25,7 @@ from agent6.sessions import manifest as sessions_manifest
 from agent6.ui.cli import common, steer_tty
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import status_read, tree_read, worktree_ops
+from agent6.vcs.git import ref_read, status_read, tree_read, worktree_ops
 from agent6.viewmodel import format, listing
 from agent6.viewmodel.session import patches
 
@@ -251,7 +251,7 @@ def _committed_nothing(cwd: pathlib.Path, session_id: str) -> bool:
         True when the chain ref it commits to was never created, so its branch was never
         cut either.
     """
-    return git_read.chain_tip(cwd, git_read.chain_ref_for(session_id)) is None
+    return ref_read.chain_tip(cwd, ref_read.chain_ref_for(session_id)) is None
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -318,7 +318,7 @@ def _pruned_branch_note(
         (the chain ref keeps the commits), a child with no local refs,
         and a run that committed nothing.
     """
-    if git_read.branch_exists(cwd, run_branch):
+    if ref_read.branch_exists(cwd, run_branch):
         return None
     stamp = resume_record.covering_stamp(cwd, manifest)
     if stamp is not None:
@@ -330,7 +330,7 @@ def _pruned_branch_note(
         return _AbsentBranch(f"[agent6] {note}.", child=True)
     if _committed_nothing(cwd, manifest.session_id):
         return _AbsentBranch(f"[agent6] this run committed nothing, so {run_branch} was never cut.")
-    chain = git_read.chain_ref_for(manifest.session_id)
+    chain = ref_read.chain_ref_for(manifest.session_id)
     if manifest.merged is not None:
         return _AbsentBranch(
             f"[agent6] run branch {run_branch} is gone; its commits survive at {chain},"
@@ -453,7 +453,7 @@ def _remove_asks(cwd: pathlib.Path, session_id: str, *, yes: bool) -> int:
     try:
         if git_read.is_git_repo(cwd):
             for session in (*sessions, *reviewers):
-                for ref in git_read.session_refs(cwd, session.name):
+                for ref in ref_read.session_refs(cwd, session.name):
                     worktree_ops.delete_ref(cwd, ref)
     except errors.GitError as exc:
         common.error(f"removed asks, but could not remove their refs: {exc.safe_message}")
@@ -502,7 +502,7 @@ def _remove_preview(cwd: pathlib.Path, layout: sessions_layout.SessionLayout) ->
         The id, task and state lines, its child count, then for unmerged commits whether a
         branch keeps them.
     """
-    tips = git_read.run_ref_tips(cwd)
+    tips = ref_read.run_ref_tips(cwd)
     summary = listing.summarize_session_dir(layout.session_dir, branch_tips=tips, repo=cwd)
     task = summary.task_label.line(100).replace("\n", "\n" + " " * 11)
     lines = [
@@ -520,7 +520,7 @@ def _remove_preview(cwd: pathlib.Path, layout: sessions_layout.SessionLayout) ->
     if summary.retained_ref:
         lines.append(f"  commits: retained ref {summary.retained_ref} goes with the record")
     elif summary.unmerged:
-        branch = git_read.run_branch_for(layout.session_id)
+        branch = ref_read.run_branch_for(layout.session_id)
         kept = f"branch {branch} keeps them" if branch in tips else "they go with it"
         lines.append(f"  commits: not merged; {kept}")
     return "\n".join(lines)
@@ -581,7 +581,7 @@ def _cmd_sessions_remove(*, session_id: str, asks: bool, yes: bool) -> int:
         if worktree is not None
         else []
     )
-    chain_tip = git_read.chain_tip(cwd, git_read.chain_ref_for(layout.session_id)) or ""
+    chain_tip = ref_read.chain_tip(cwd, ref_read.chain_ref_for(layout.session_id)) or ""
     tips = (chain_tip,) if chain_tip else ()
     reason = _remove_refusal(layout, worktree if not sharing else None, tips)
     if not reason and not yes:
@@ -643,11 +643,11 @@ def _remove_session(
             went.append("its worktree")
         elif why:
             stays = f"; its worktree stays: it {why} ({worktree})"
-    chain = git_read.chain_ref_for(layout.session_id)
+    chain = ref_read.chain_ref_for(layout.session_id)
     try:
-        if (chain_head := git_read.chain_tip(cwd, chain)) is not None:
-            branch = git_read.run_branch_for(layout.session_id)
-            branch_kept = git_read.branch_exists(cwd, branch)
+        if (chain_head := ref_read.chain_tip(cwd, chain)) is not None:
+            branch = ref_read.run_branch_for(layout.session_id)
+            branch_kept = ref_read.branch_exists(cwd, branch)
             worktree_ops.delete_ref(cwd, chain)
             # A chain ref has no reflog: the sha on the deleting line is the only way back.
             went.append(
@@ -659,10 +659,10 @@ def _remove_session(
                     f" git branch <name> {chain_head[:12]})"
                 )
             )
-        snapshots = git_read.session_refs(cwd, layout.session_id)
+        snapshots = ref_read.session_refs(cwd, layout.session_id)
         for ref in (
             *snapshots,
-            *(r for child in children for r in git_read.session_refs(cwd, child.name)),
+            *(r for child in children for r in ref_read.session_refs(cwd, child.name)),
         ):
             worktree_ops.delete_ref(cwd, ref)
         if snapshots:

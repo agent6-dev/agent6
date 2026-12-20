@@ -32,7 +32,7 @@ from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.ui import steer
 from agent6.ui.acp import frontend as acp_frontend
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import ref_read
 from agent6.viewmodel import listing
 
 # The preflight accepts this snapshot and Conversation.from_wire rejects it: a result with no call.
@@ -715,7 +715,7 @@ def test_auto_merge_leaves_harness_ends_on_the_run_branch_and_says_why(
     (repo / "a.txt").write_text("run work\n", encoding="utf-8")
     git("commit", "-qam", "step")
     tip = git("rev-parse", branch)
-    git("update-ref", git_read.chain_ref_for(layout.session_id), tip)
+    git("update-ref", ref_read.chain_ref_for(layout.session_id), tip)
     git("checkout", "-q", "main")
     (repo / "a.txt").write_text("run work\n", encoding="utf-8")
     layout.manifest_path.write_text(

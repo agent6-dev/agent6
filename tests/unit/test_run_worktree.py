@@ -46,8 +46,7 @@ from agent6.tools import dispatch
 from agent6.ui.cli import entry as cli_entry
 from agent6.ui.cli import parallel as parallel_cmd
 from agent6.ui.cli import run as cli_run
-from agent6.vcs.git import read as git_read
-from agent6.vcs.git import tree_read, worktree_ops
+from agent6.vcs.git import ref_read, tree_read, worktree_ops
 from agent6.viewmodel import listing
 from tests import child_env, launch_env
 
@@ -257,7 +256,7 @@ def test_the_run_works_in_its_own_worktree_and_the_checkout_stays_as_it_was(
     assert (worktree / "new.txt").read_text(encoding="utf-8") == "made by the run\n"
     assert (worktree / "a.py").read_text(encoding="utf-8") == "x = 1\n"
     assert not (worktree / "notes.md").exists()
-    tip = git_read.chain_tip(repo, git_read.chain_ref_for("wt-AAAA01"))
+    tip = ref_read.chain_tip(repo, ref_read.chain_ref_for("wt-AAAA01"))
     assert tip is not None
     assert tree_read.tree_diff_paths(repo, manifest.base_sha, tip) == ["new.txt"]
 
@@ -291,7 +290,7 @@ def test_resume_from_the_checkout_continues_in_the_worktree(
     assert (worktree / "more.txt").read_text(encoding="utf-8") == "two\n"
     assert not (repo / "more.txt").exists()
     assert _checkout_facts(repo) == before
-    tip = git_read.chain_tip(repo, git_read.chain_ref_for("wt-RESU01"))
+    tip = ref_read.chain_tip(repo, ref_read.chain_ref_for("wt-RESU01"))
     assert tip is not None
     assert tree_read.tree_diff_paths(repo, before[0].strip(), tip) == ["more.txt", "new.txt"]
 
@@ -333,7 +332,7 @@ def test_resume_stash_restore_command_targets_the_sessions_worktree(
     assert cli_entry.cli_main(["resume", session_id, "--steer", "add more.txt"]) == 0
 
     err = capsys.readouterr().err
-    entry = git_read.find_stash(repo, worktree_ops.auto_stash_message(session_id))
+    entry = ref_read.find_stash(repo, worktree_ops.auto_stash_message(session_id))
     assert entry is not None
     restore = next(
         line.partition("restore them with: ")[2]
@@ -378,7 +377,7 @@ def test_resume_auto_stash_pop_keeps_the_run_branch_checked_out_in_its_worktree(
     assert (worktree / "more.txt").read_text(encoding="utf-8") == "two\n"
     assert _git(worktree, "branch", "--show-current").strip() == "agent6/wt-STAS02"
     assert _checkout_facts(repo)[:3] == before
-    assert git_read.find_stash(repo, worktree_ops.auto_stash_message(session_id)) is None
+    assert ref_read.find_stash(repo, worktree_ops.auto_stash_message(session_id)) is None
     assert f"restored your pre-run changes in the worktree {worktree}" in capsys.readouterr().err
 
 
@@ -427,8 +426,8 @@ def test_a_worktree_run_resumed_after_its_merge_shows_only_its_unmerged_work(
     assert (
         cli_entry.cli_main(["run", "--worktree", "--session-id", "wt-RESUME", "add one.txt"]) == 0
     )
-    chain = git_read.chain_ref_for("wt-RESUME")
-    first_tip = git_read.chain_tip(repo, chain)
+    chain = ref_read.chain_ref_for("wt-RESUME")
+    first_tip = ref_read.chain_tip(repo, chain)
     assert first_tip is not None
     assert cli_entry.cli_main(["sessions", "merge", "wt-RESUME"]) == 0
     merged_tip = _git(repo, "rev-parse", "main").strip()
@@ -518,7 +517,7 @@ def test_remove_typed_in_the_worktree_removes_the_chain_ref_too(
     out, err = capsys.readouterr()
     assert "removed wt-SELF01, its worktree and its chain ref" in out
     assert f"this shell's directory is gone; cd {repo}" in err
-    assert git_read.chain_tip(repo, git_read.chain_ref_for("wt-SELF01")) is None
+    assert ref_read.chain_tip(repo, ref_read.chain_ref_for("wt-SELF01")) is None
     assert _nothing_was_created(repo, "wt-SELF01")
 
 
@@ -631,7 +630,7 @@ def test_a_worktree_run_starts_while_another_run_drives_the_checkout(
     finally:
         lock.release_single_writer(held)
     assert "PARKED" not in capsys.readouterr().err
-    assert git_read.chain_tip(repo, git_read.chain_ref_for("wt-BUSY01")) is not None
+    assert ref_read.chain_tip(repo, ref_read.chain_ref_for("wt-BUSY01")) is not None
 
 
 def test_a_repository_with_no_commit_refuses(
@@ -867,7 +866,7 @@ def test_prune_removes_the_worktree_of_a_run_that_committed_nothing(
     assert (
         cli_entry.cli_main(["run", "--worktree", "--session-id", "wt-NOOP01", "look around"]) == 0
     )
-    assert git_read.chain_tip(repo, git_read.chain_ref_for("wt-NOOP01")) is None
+    assert ref_read.chain_tip(repo, ref_read.chain_ref_for("wt-NOOP01")) is None
     assert len(_worktrees(repo)) == 2
     capsys.readouterr()
 
@@ -926,7 +925,7 @@ def test_prune_worktree_uses_head_and_counts_worktrees(
     (worktree / "model.txt").write_text("committed by the model\n")
     _git(worktree, "add", "model.txt")
     _git(worktree, "commit", "-m", "model work")
-    assert git_read.chain_tip(repo, git_read.chain_ref_for(sid)) is None
+    assert ref_read.chain_tip(repo, ref_read.chain_ref_for(sid)) is None
     capsys.readouterr()
 
     assert cli_entry.cli_main(["sessions", "prune"]) == 0
@@ -1107,7 +1106,7 @@ def test_the_setup_command_runs_in_the_new_worktree_before_the_first_turn(
     assert "setup command: sh -c 'echo ready > .setup-ran && echo synced'" in err
     assert "synced" in err
     manifest = sessions_manifest.read_manifest(_run_dir(repo, "wt-SETU01"))
-    tip = git_read.chain_tip(repo, git_read.chain_ref_for("wt-SETU01"))
+    tip = ref_read.chain_tip(repo, ref_read.chain_ref_for("wt-SETU01"))
     assert tip is not None
     assert tree_read.tree_diff_paths(repo, manifest.base_sha, tip) == ["new.txt"]
 
@@ -1608,7 +1607,7 @@ def test_a_setup_on_resume_leaves_the_runs_own_files_in_its_commits(
     assert cli_entry.cli_main(["resume", "wt-SETU10", "--steer", "rewrite new.txt"]) == 0
     assert "setup command: sh -c" in capsys.readouterr().err
 
-    tip = git_read.chain_tip(repo, git_read.chain_ref_for("wt-SETU10"))
+    tip = ref_read.chain_tip(repo, ref_read.chain_ref_for("wt-SETU10"))
     assert tip is not None
     assert _git(repo, "show", f"{tip}:new.txt") == "two\n"
     assert ".setup-ran" not in _git(repo, "ls-tree", "--name-only", tip)

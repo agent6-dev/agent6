@@ -36,7 +36,7 @@ from agent6.sessions import (
     process,
 )
 from agent6.ui.cli import parallel
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import ref_read
 
 
 def _noop(*_args: object, **_kwargs: object) -> None:
@@ -238,7 +238,7 @@ def dispatcher(
     return parallel_dispatch.ParallelDispatcher(
         chain=run_chain.RunChain(
             repo,
-            ref=git_read.chain_ref_for(session_dir.name),
+            ref=ref_read.chain_ref_for(session_dir.name),
             fallback_parent=git(repo, "rev-parse", "HEAD"),
         ),
         curator=None,

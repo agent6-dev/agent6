@@ -9,7 +9,7 @@ import pathlib
 from collections.abc import Mapping
 
 from agent6.sessions import child_dispatch, layout, manifest
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import ref_read
 from agent6.viewmodel import format
 
 
@@ -58,12 +58,12 @@ def read_merge_state(
     refs = branch_tips or {}
     tips = {
         refs[ref]
-        for ref in (git_read.chain_ref_for(record.session_id), record.run_branch or "")
+        for ref in (ref_read.chain_ref_for(record.session_id), record.run_branch or "")
         if refs.get(ref)
     }
     stamp = record.merged
     work = tips - {record.base_sha}
-    checkout = stamp.into if stamp and git_read.stamp_covers_tips(stamp.tip, tips) else None
+    checkout = stamp.into if stamp and ref_read.stamp_covers_tips(stamp.tip, tips) else None
     unmerged = bool(work) and not checkout
     lineage = record.parallel
     if lineage and all(layout.is_safe_session_id(s) for s in (lineage.parent, lineage.group)):
@@ -81,7 +81,7 @@ def read_merge_state(
                     and repo is not None
                     and bool(merge.sha)
                     and any(
-                        tip != merge.sha and not git_read.is_ancestor(repo, tip, merge.sha)
+                        tip != merge.sha and not ref_read.is_ancestor(repo, tip, merge.sha)
                         for tip in work
                     )
                 )

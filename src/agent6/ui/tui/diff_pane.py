@@ -22,8 +22,7 @@ from agent6.sessions import manifest
 from agent6.ui import keymap
 from agent6.ui.tui import forms
 from agent6.vcs.git import history as git_history
-from agent6.vcs.git import read as git_read
-from agent6.vcs.git import tree_read
+from agent6.vcs.git import ref_read, tree_read
 from agent6.viewmodel import format
 from agent6.viewmodel.session import patches
 from agent6.viewmodel.session import records as state_types
@@ -204,7 +203,7 @@ class DiffPane(forms.ScrollPane):
         if target is None:
             body.append(keymap.REVIEW_TEXT["missing"])
         elif not all(
-            git_read.object_exists(cwd, tree) for tree in (target.base_tree, target.head_tree)
+            ref_read.object_exists(cwd, tree) for tree in (target.base_tree, target.head_tree)
         ):
             body.append(keymap.REVIEW_TEXT["trees_missing"])
         else:

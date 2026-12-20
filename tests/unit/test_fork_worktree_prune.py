@@ -11,8 +11,7 @@ from agent6.harness import loop_snapshot
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.ui.cli import entry
-from agent6.vcs.git import merge_ops
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import merge_ops, ref_read
 
 pytestmark = pytest.mark.usefixtures("linked_worktrees")
 
@@ -39,7 +38,7 @@ def merged_fork(
     _git(tmp_path, "add", ".")
     _git(tmp_path, "commit", "-qm", "source work")
     source_tip = _git(tmp_path, "rev-parse", "HEAD")
-    _git(tmp_path, "update-ref", git_read.chain_ref_for("source"), source_tip)
+    _git(tmp_path, "update-ref", ref_read.chain_ref_for("source"), source_tip)
     _git(tmp_path, "checkout", "-q", "main")
     source = sessions_layout.SessionLayout(paths.state_dir(tmp_path), "source")
     source.ensure()
@@ -86,10 +85,10 @@ def merged_fork(
     tip = merge_ops.chain_commit(
         worktree,
         "fork work",
-        ref=git_read.chain_ref_for("fork"),
+        ref=ref_read.chain_ref_for("fork"),
         fallback_parent=source_tip,
         also_branch=manifest.run_branch,
-        trailers={git_read.TASK_TRAILER: "child-task"},
+        trailers={ref_read.TASK_TRAILER: "child-task"},
     )
     assert tip and _git(worktree, "rev-parse", "HEAD") == source_tip
     method: str = request.param
@@ -101,7 +100,7 @@ def merged_fork(
     assert _git(tmp_path, "rev-list", "--count", f"{base}..main") == (
         "1" if method == "squash" else "2"
     )
-    assert not git_read.is_ancestor(tmp_path, source_tip, "main")
+    assert not ref_read.is_ancestor(tmp_path, source_tip, "main")
     return worktree, child
 
 
@@ -126,8 +125,8 @@ def test_prune_removes_a_fork_covered_by_its_merge_stamp(
     assert str(worktree) not in _git(tmp_path, "worktree", "list", "--porcelain")
     assert "removed fork's worktree (merged)" in out
     assert "worktrees: removed 1, kept 0" in out
-    assert bool(git_read.branch_tip_sha(tmp_path, "agent6/fork")) is not delete_squashed
-    assert bool(git_read.chain_tip(tmp_path, git_read.chain_ref_for("fork"))) is not delete_squashed
+    assert bool(ref_read.branch_tip_sha(tmp_path, "agent6/fork")) is not delete_squashed
+    assert bool(ref_read.chain_tip(tmp_path, ref_read.chain_ref_for("fork"))) is not delete_squashed
 
 
 def test_prune_keeps_and_names_work_no_commit_has_after_a_merge(
@@ -170,7 +169,7 @@ def test_prune_keeps_work_committed_after_the_merge(
         assert merge_ops.chain_commit(
             worktree,
             "post-merge work",
-            ref=git_read.chain_ref_for("fork"),
+            ref=ref_read.chain_ref_for("fork"),
             fallback_parent=manifest.base_sha,
             also_branch=manifest.run_branch,
         )

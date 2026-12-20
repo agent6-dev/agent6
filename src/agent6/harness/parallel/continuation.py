@@ -9,7 +9,7 @@ from agent6.harness.parallel import merge_request as child_merge
 from agent6.harness.parallel import tasks as child_tasks
 from agent6.sessions import child_dispatch
 from agent6.tools import tool_errors
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import ref_read
 
 
 def start(  # noqa: PLR0912  # each refusal precedes the durable state change
@@ -125,5 +125,5 @@ def already_merged(
     if merge.status == "merged":
         return True
     ref = child.end.ref if child.end is not None else ""
-    tip = git_read.chain_tip(chain.root, ref) if ref else None
-    return bool(tip and tip != record.base and git_read.is_ancestor(chain.root, tip, chain.ref))
+    tip = ref_read.chain_tip(chain.root, ref) if ref else None
+    return bool(tip and tip != record.base and ref_read.is_ancestor(chain.root, tip, chain.ref))

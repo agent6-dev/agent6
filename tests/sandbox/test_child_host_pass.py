@@ -20,7 +20,7 @@ from agent6.harness import loop_snapshot
 from agent6.sandbox import jail
 from agent6.tools import policy as tools_policy
 from agent6.ui.cli import parallel
-from agent6.vcs.git import read, worktree_ops
+from agent6.vcs.git import ref_read, worktree_ops
 from tests import child_env, jail_cases
 from tests.unit import test_child_reservations as reservations
 from tests.unit import test_child_start as child_start
@@ -137,7 +137,7 @@ def _start(cfg: config_model.Config, repo: pathlib.Path, parent: str, phase: str
             verify_command=(),
         )
         (directory / "loop_state.json").write_text(snapshot.model_dump_json())
-        background._git(repo, "checkout", "-qb", read.run_branch_for(sid))
+        background._git(repo, "checkout", "-qb", ref_read.run_branch_for(sid))
         background._git(repo, "commit", "-qm", "child", "--allow-empty")
         background._git(repo, "checkout", "-q", "-")
         continuation = child_records.ChildContinuation(1, "finish", fresh=True, commits=1)

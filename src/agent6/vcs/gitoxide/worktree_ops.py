@@ -11,7 +11,7 @@ from collections.abc import Collection
 from agent6 import errors, kinds
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import policy as git_policy
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import ref_read as git_ref_read
 from agent6.vcs.gitoxide import helper, ref_read, tree_read
 from agent6.vcs.gitoxide import ops as gitoxide_ops
 from agent6.vcs.gitoxide import read as gitoxide_read
@@ -33,7 +33,7 @@ def stash_tracked_changes(path: pathlib.Path, message: str, paths: Collection[st
     )
 
 
-def restore_stash(path: pathlib.Path, stash: git_read.StashEntry) -> bool:
+def restore_stash(path: pathlib.Path, stash: git_ref_read.StashEntry) -> bool:
     """Return whether the stash applied cleanly by sha; a clean apply drops it."""
     if not helper.run(path, "stash_apply", gitoxide_ops._FLAG, sha=stash.sha):
         return False

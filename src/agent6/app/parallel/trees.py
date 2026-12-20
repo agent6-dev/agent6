@@ -14,7 +14,7 @@ from agent6.sessions import child_dispatch
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import status_read, tree_read, worktree_ops
+from agent6.vcs.git import ref_read, status_read, tree_read, worktree_ops
 from agent6.viewmodel.session import log as session_log
 
 
@@ -49,7 +49,7 @@ def verify_pin(repo: pathlib.Path, session_id: str, kind: str, tree: str) -> Non
         GitError: The parent does not have the recorded tree on its session ref.
     """
     ref = pin(session_id, tree)
-    if not git_read.object_exists(repo, ref) or tree_read.tree_sha(repo, ref) != tree:
+    if not ref_read.object_exists(repo, ref) or tree_read.tree_sha(repo, ref) != tree:
         raise errors.GitError(f"the child's recorded {kind} tree is missing from {ref}")
 
 
@@ -68,7 +68,7 @@ def recorded_merged(origin: pathlib.Path, clone: pathlib.Path, tip: str) -> bool
         Whether a merge stamp covers it.
     """
     state = paths.state_dir(origin)
-    for branch in git_read.list_run_branches(clone):
+    for branch in ref_read.list_run_branches(clone):
         layout = sessions_layout.session_layout(state, branch.removeprefix("agent6/"))
         if layout is None:
             continue
@@ -76,7 +76,7 @@ def recorded_merged(origin: pathlib.Path, clone: pathlib.Path, tip: str) -> bool
             merged = sessions_manifest.read_manifest(layout.session_dir).merged
         except sessions_manifest.ManifestError:
             continue
-        if merged is not None and merged.tip == tip and git_read.branch_exists(origin, merged.into):
+        if merged is not None and merged.tip == tip and ref_read.branch_exists(origin, merged.into):
             return True
     return False
 
@@ -97,8 +97,8 @@ def tips_preserved(origin: pathlib.Path, clone: pathlib.Path) -> bool:
         GitError: Git could not check the commits.
     """
     return all(
-        git_read.commit_is_reachable(origin, tip) or recorded_merged(origin, clone, tip)
-        for tip in git_read.commit_tips(clone)
+        ref_read.commit_is_reachable(origin, tip) or recorded_merged(origin, clone, tip)
+        for tip in ref_read.commit_tips(clone)
     )
 
 
@@ -159,7 +159,7 @@ def preserve(
             return "uncommitted staged files outside the recorded index tree"
         seed = (
             scan.index_tree
-            or git_read.chain_tip(clone, git_read.chain_ref_for(record.name))
+            or ref_read.chain_tip(clone, ref_read.chain_ref_for(record.name))
             or index
         )
         excluded = (

@@ -17,8 +17,7 @@ from typing import NotRequired, TypedDict
 from agent6 import errors, kinds, paths
 from agent6.sessions import child_dispatch, ipc, layout, process
 from agent6.sessions import manifest as sessions_manifest
-from agent6.vcs.git import read as git_read
-from agent6.vcs.git import tree_read
+from agent6.vcs.git import ref_read, tree_read
 from agent6.viewmodel import comparison, events, format, merges, review
 from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import status as session_status
@@ -316,7 +315,7 @@ def same_path_runs(
             return frozenset()
 
     mine = changed(base, tip)
-    tips = git_read.run_ref_tips(cwd)
+    tips = ref_read.run_ref_tips(cwd)
     left_out = {session_dir.name}
     unreadable: list[str] = []
     for path in sorted(child_dispatch.records_dir(session_dir).glob("*.json")):
@@ -358,7 +357,7 @@ def rows_for(
     Returns:
         The nested rows in that order, and the ids of the compare winners.
     """
-    tips = git_read.run_ref_tips(cwd)
+    tips = ref_read.run_ref_tips(cwd)
     dirs = session_dirs(paths.state_dir(cwd), buckets)
     winners = {d.name for d in dirs if comparison.is_winner(d)}
     rows = nested_rows(summarize_session_dir(d, branch_tips=tips, repo=cwd) for d in dirs)
@@ -748,7 +747,7 @@ def existing_branch(
 
     Args:
         manifest: The run's manifest, or None when unreadable.
-        branch_tips: The caller's `git_read.run_ref_tips` snapshot, or None without one.
+        branch_tips: The caller's `ref_read.run_ref_tips` snapshot, or None without one.
 
     Returns:
         The branch name, or "" without a manifest, a snapshot, a branch or a commit on it.
@@ -772,7 +771,7 @@ def summarize_session_dir(
     Args:
         session_dir: The session's state dir.
         repo: The repository for checking a parent merge against current child refs.
-        branch_tips: The caller's `git_read.run_ref_tips` snapshot; with it the row says
+        branch_tips: The caller's `ref_read.run_ref_tips` snapshot; with it the row says
             whether the chain or branch still holds commits no merge stamped, without
             it `unmerged` stays False (no mark, never a wrong one).
 
@@ -797,7 +796,7 @@ def summarize_session_dir(
     missing = sessions_manifest.worktree_blocker(manifest.worktree) if manifest else ""
     # Prune removes a merged session's worktree: nothing is missing then.
     pruned = bool(missing) and manifest is not None and manifest.merged is not None
-    held = git_read.chain_ref_for(session_dir.name)
+    held = ref_read.chain_ref_for(session_dir.name)
     waiting: list[child_dispatch.ChildRecord] = []
     for path in child_dispatch.records_dir(session_dir).glob("*.json"):
         with contextlib.suppress(child_dispatch.DispatchRecordError):

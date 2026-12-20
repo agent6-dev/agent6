@@ -24,8 +24,7 @@ from agent6.tools import (
     results,
     tool_errors,
 )
-from agent6.vcs.git import read as git_read
-from agent6.vcs.git import tree_read
+from agent6.vcs.git import ref_read, tree_read
 from agent6.viewmodel import format, listing, transcript
 from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import state as session_state
@@ -79,7 +78,7 @@ def _gate_harness(
         {"harness": {"verify": gate}, "sandbox": {"run_commands": "allow"}}
     ).with_decompose("off")
     chain = run_chain.RunChain(
-        repo, ref=git_read.chain_ref_for(layout.session_id), fallback_parent=head, base_sha=head
+        repo, ref=ref_read.chain_ref_for(layout.session_id), fallback_parent=head, base_sha=head
     )
     harness = loop.Harness(
         chain=chain,

@@ -33,8 +33,7 @@ from agent6.sessions import child_dispatch, ipc, journal
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import results as tools_results
 from agent6.ui.cli import parallel as cli_parallel
-from agent6.vcs.git import merge_ops
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import merge_ops, ref_read
 from agent6.viewmodel import transcript as viewmodel_transcript
 from tests import child_env
 
@@ -1281,7 +1280,7 @@ def test_an_opening_whose_children_all_fail_ends_with_no_child_result(
 
     assert provider.call.call_count == 0
     assert (result.reason, result.completed) == ("no_child_result", False)
-    assert git_read.chain_tip(repo, "refs/agent6/parent") is None
+    assert ref_read.chain_tip(repo, "refs/agent6/parent") is None
 
 
 def test_each_opening_task_needs_a_result(tmp_path: pathlib.Path) -> None:
@@ -1336,7 +1335,7 @@ def test_a_stop_asked_while_the_opening_ran_ends_the_run_as_a_stop(
     assert (result.reason, result.completed) == ("steer_abort", False)
     assert [stop["reason"] for stop in events.of("session.stop")] == ["steer_abort"]
     # Nothing is ranked and nothing merges after the stop: a resume ranks from the record.
-    assert git_read.chain_tip(repo, "refs/agent6/parent") is None
+    assert ref_read.chain_tip(repo, "refs/agent6/parent") is None
     (record,) = child_dispatch.read_records(tmp_path / "session")
     assert (record.state, record.ranking, record.delivered) == ("settling", None, False)
 
@@ -1355,6 +1354,6 @@ def test_an_opening_whose_ranking_crowns_no_child_ends_no_child_passed(
 
     assert provider.call.call_count == 0
     assert (result.reason, result.completed) == ("no_child_passed", False)
-    assert git_read.chain_tip(repo, "refs/agent6/parent") is None
+    assert ref_read.chain_tip(repo, "refs/agent6/parent") is None
     (merged,) = events.of("parallel.returned")
     assert _merged(merged) == ["retained", "retained", "retained"]

@@ -8,7 +8,7 @@ from agent6 import errors
 from agent6.vcs import backend
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import tree_read
+from agent6.vcs.git import ref_read, tree_read
 
 
 @backend.routed
@@ -35,11 +35,11 @@ def snapshot_commit(
     Raises:
         GitError: A tree is unreadable, the ref differs, or retention fails.
     """
-    if not ref.startswith(f"{git_read.CHAIN_NS}/") or "/review/" not in ref:
+    if not ref.startswith(f"{ref_read.CHAIN_NS}/") or "/review/" not in ref:
         raise errors.GitError("snapshot requires a hidden review ref")
     if tree_read.tree_sha(path, tree) != tree:
         raise errors.GitError("snapshot requires an exact tree id")
-    existing = git_read.chain_tip(path, ref)
+    existing = ref_read.chain_tip(path, ref)
     if existing and tree_read.tree_sha(path, existing) != tree:
         raise errors.GitError("snapshot ref already retains a different tree")
     parents = tuple(dict.fromkeys(parents))
@@ -64,7 +64,7 @@ def snapshot_commit(
             for parent in parents
             if tree_read.tree_sha(path, parent) == tree
             and all(
-                other == parent or git_read.is_ancestor(path, other, parent) for other in parents
+                other == parent or ref_read.is_ancestor(path, other, parent) for other in parents
             )
         ),
         "",
@@ -91,7 +91,7 @@ def snapshot_commit(
     # A competing preparation may win creation; it must never replace an existing anchor.
     created = git_command.run(path, "update-ref", ref, sha, "0" * len(sha), check=False)
     if not created.ok:
-        existing = git_read.chain_tip(path, ref)
+        existing = ref_read.chain_tip(path, ref)
         if existing and tree_read.tree_sha(path, existing) == tree:
             return existing
         raise errors.GitError("could not retain review snapshot ref")

@@ -25,8 +25,7 @@ from agent6.harness import loop_snapshot
 from agent6.sessions import child_dispatch, id, ipc
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
-from agent6.vcs.git import read as git_read
-from agent6.vcs.git import worktree_ops
+from agent6.vcs.git import ref_read, worktree_ops
 from agent6.viewmodel import listing
 from agent6.viewmodel.session import log as session_log
 
@@ -64,7 +63,7 @@ def covering_stamp(
     stamp = manifest.merged
     if stamp is None or not stamp.into:
         return None
-    holds = git_read.merge_stamp_holds(
+    holds = ref_read.merge_stamp_holds(
         repo, manifest.session_id, manifest.run_branch or "", stamp.tip
     )
     return stamp if holds else None
@@ -81,13 +80,13 @@ def commits_note(repo: pathlib.Path, manifest: sessions_manifest.SessionManifest
         The run branch, the merge that included them, the chain ref, or "it recorded
         no commits".
     """
-    if manifest.run_branch and git_read.branch_exists(repo, manifest.run_branch):
+    if manifest.run_branch and ref_read.branch_exists(repo, manifest.run_branch):
         return f"its commits are on {manifest.run_branch}"
     stamp = covering_stamp(repo, manifest)
     if stamp is not None:
         return f"its commits are {stamp.description()}"
-    chain = git_read.chain_ref_for(manifest.session_id)
-    if git_read.chain_tip(repo, chain) is not None:
+    chain = ref_read.chain_ref_for(manifest.session_id)
+    if ref_read.chain_tip(repo, chain) is not None:
         return f"its commits are on {chain}"
     return "it recorded no commits"
 
@@ -119,12 +118,12 @@ def snapshot_head_mismatch(
     if not snap_head:
         return None
     try:
-        current_head = git_read.chain_tip(repo_root, chain_ref)
+        current_head = ref_read.chain_tip(repo_root, chain_ref)
     except errors.GitError:
         return None
     if current_head is None or current_head == snap_head:
         return None
-    if git_read.is_ancestor(repo_root, snap_head, current_head):
+    if ref_read.is_ancestor(repo_root, snap_head, current_head):
         # The tip moved forward on the same line: the run's own commits.
         return None
     return (snap_head, current_head)
@@ -311,7 +310,7 @@ def reopen_record(
             worktree_ops.mirror_session(
                 target.cwd,
                 target.repo,
-                git_read.chain_ref_for(session_id),
+                ref_read.chain_ref_for(session_id),
                 manifest.run_branch or None,
                 sender=None,
             )
@@ -477,7 +476,7 @@ def check_chain(
     # A rewritten chain ref would leave the model reasoning about a changed record.
     mismatch = (
         snapshot_head_mismatch(
-            target.snapshot_path, cwd, chain_ref=git_read.chain_ref_for(session_id)
+            target.snapshot_path, cwd, chain_ref=ref_read.chain_ref_for(session_id)
         )
         if target.mode != "ask"
         else None

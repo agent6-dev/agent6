@@ -18,7 +18,7 @@ from collections.abc import Sequence
 from agent6 import errors, kinds, terminal
 from agent6.vcs import backend
 from agent6.vcs.git import command as git_command
-from agent6.vcs.git import commit_data, tree_read
+from agent6.vcs.git import commit_data, ref_read, tree_read
 from agent6.vcs.git import fetch as git_fetch
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
@@ -157,7 +157,7 @@ def _advance_run_branch(
     if not branch:
         return
     ref = f"refs/heads/{branch}"
-    current = git_read.chain_tip(path, ref)
+    current = ref_read.chain_tip(path, ref)
     if current is None:
         git_command.run(path, "update-ref", ref, sha)  # the run's first commit creates it
         return
@@ -195,16 +195,16 @@ def _chain_merge(
     Raises:
         GitError: The ref does not exist and no fallback parent was given.
     """
-    ours = git_read.chain_tip(path, ref) or fallback_parent
+    ours = ref_read.chain_tip(path, ref) or fallback_parent
     if ours is None:
         raise errors.GitError(f"chain ref {ref} does not exist and no fallback parent was given")
     theirs = git_command.run(
         path, "rev-parse", "--verify", f"{merge_rev}^{{commit}}"
     ).stdout.strip()
-    if git_read.is_ancestor(path, theirs, ours):
+    if ref_read.is_ancestor(path, theirs, ours):
         return commit_data.ChainMerge(merge_rev, ours, merged=False)
     merged = commit_data.MergedTree("", False)
-    if git_read.is_ancestor(path, ours, theirs):
+    if ref_read.is_ancestor(path, ours, theirs):
         sha = theirs
     else:
         merged = _merge_tree(path, ours, theirs, merge_base=None)
@@ -299,12 +299,12 @@ def _fetch_local(
             continue
         branch = ref.removeprefix("refs/heads/")
         if branch != ref:
-            checkout = None if update_head_ok else git_read.worktree_of_branch(path, branch)
+            checkout = None if update_head_ok else ref_read.worktree_of_branch(path, branch)
             if checkout is not None:
                 raise errors.GitError(
                     f"refusing to fetch into branch {branch!r}, checked out at {checkout}"
                 )
-        if old and not forced and not git_read.is_ancestor(path, old, sha):
+        if old and not forced and not ref_read.is_ancestor(path, old, sha):
             raise errors.GitError(
                 f"{ref} is at {old[:12]}, which {sha[:12]} from {source} does not contain;"
                 " refusing to move it"
@@ -368,7 +368,7 @@ def _merged_tree(
     path: pathlib.Path, ours: str, theirs: str, merge_base: str | None
 ) -> commit_data.MergedTree:
     """Return the tree for merging theirs into ours; a fast-forward takes their tree."""
-    if git_read.is_ancestor(path, ours, theirs):
+    if ref_read.is_ancestor(path, ours, theirs):
         return commit_data.MergedTree(tree_read.tree_sha(path, theirs), False)
     return _merge_tree(path, ours, theirs, merge_base)
 
@@ -393,7 +393,7 @@ def _bring_index_forward(
         The paths the checkout keeps a third version of, which the move did not reach;
         empty when no live checkout has the branch.
     """
-    checkout = git_read.worktree_of_branch(path, target)
+    checkout = ref_read.worktree_of_branch(path, target)
     if checkout is None or not checkout.is_dir():
         return ()
     path = checkout

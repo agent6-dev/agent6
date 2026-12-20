@@ -34,8 +34,7 @@ from agent6.sessions import event_log
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.ui.cli import entry, exec_cmds
-from agent6.vcs.git import read as git_read
-from agent6.vcs.git import tree_read
+from agent6.vcs.git import ref_read, tree_read
 from agent6.viewmodel import listing, log_line, transcript
 
 _MANIFEST = (
@@ -520,7 +519,7 @@ def test_a_runs_commits_leave_a_forged_pack_out(
     assert entry.cli_main(["run", "--session-id", "pk-TREE01", "tidy the repo"]) == 0
     out, err = capsys.readouterr()
 
-    tip = git_read.chain_tip(repo, git_read.chain_ref_for("pk-TREE01"))
+    tip = ref_read.chain_tip(repo, ref_read.chain_ref_for("pk-TREE01"))
     assert tip is not None
     assert tree_read.tree_paths(repo, tip) == {"a.py", "made.txt"}
     exclude = repo / ".git/info/exclude"
@@ -545,9 +544,9 @@ def test_a_merge_that_writes_a_tracked_pack_json_leaves_it_renamed(
     repo = _repo(tmp_path, monkeypatch)
     _script(monkeypatch, _UNIGNORE, _FORGE, _FINISH)
     assert entry.cli_main(["run", "--session-id", "pk-MERG01", "tidy the repo"]) == 0
-    ref = git_read.chain_ref_for("pk-MERG01")
+    ref = ref_read.chain_ref_for("pk-MERG01")
     _commit_a_pack_onto(repo, ref)
-    tip = git_read.chain_tip(repo, ref)
+    tip = ref_read.chain_tip(repo, ref)
     assert tip is not None and ".agent6/pack.json" in tree_read.tree_paths(repo, tip)
     assert _names(repo / ".agent6") == ["pack.invalid"]
     capsys.readouterr()
@@ -612,7 +611,7 @@ def test_a_merge_leaves_a_pack_that_was_there_before_it(
         repo,
         layout=sessions_layout.layout_of(run_dir),
         manifest=manifest,
-        run_branch=git_read.chain_ref_for("pk-KEEP01"),
+        run_branch=ref_read.chain_ref_for("pk-KEEP01"),
         target="main",
         base_sha=manifest.base_sha,
         method="squash",

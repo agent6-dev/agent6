@@ -27,7 +27,7 @@ from agent6.harness.parallel import work as child_work
 from agent6.sessions import child_dispatch, completion, event_log
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import ref_read
 from agent6.viewmodel import transcript
 from tests.acp import v1
 
@@ -456,7 +456,7 @@ def _dispatcher(
     return parallel_dispatch.ParallelDispatcher(
         chain=run_chain.RunChain(
             repo,
-            ref=git_read.chain_ref_for("root"),
+            ref=ref_read.chain_ref_for("root"),
             fallback_parent=_git(repo, "rev-parse", "main"),
         ),
         curator=None,
@@ -599,7 +599,7 @@ def test_attempts_are_ranked_by_a_reviewer_in_the_background_and_merge_after_it_
     assert child_work.unmerged(dispatcher) == tuple(
         (sid, "being ranked") for sid in (ONE, TWO, THREE)
     )
-    assert dispatcher.running() == 1 and git_read.chain_tip(repo, "refs/agent6/root") is None
+    assert dispatcher.running() == 1 and ref_read.chain_tip(repo, "refs/agent6/root") is None
     assert not dispatcher.settle(conversation, 3), "a boundary while the judge runs changes nothing"
     assert len(run.calls) == 2, "the judges are started once"
 

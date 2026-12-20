@@ -15,7 +15,7 @@ from agent6.app.parallel import directories, launch
 from agent6.context import memory
 from agent6.harness.parallel import repo as child_repo
 from agent6.sessions import journal_model, journal_types, layout
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import ref_read
 
 
 @dataclasses.dataclass(slots=True)
@@ -226,7 +226,7 @@ class Attempt:
         self._finished = True
         status: child_records.EndStatus = "never_started"
         with self._handles:
-            branch = git_read.run_branch_for(self.spec.session_id)
+            branch = ref_read.run_branch_for(self.spec.session_id)
             try:
                 if directory is None and pid and self._started(pid):
                     directory = self.session

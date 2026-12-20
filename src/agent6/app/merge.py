@@ -29,7 +29,7 @@ from agent6.sessions import event_log, lock, process
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs import commit_message
-from agent6.vcs.git import commit_data, merge_ops, tree_read
+from agent6.vcs.git import commit_data, merge_ops, ref_read, tree_read
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel import tail, transcript
@@ -294,8 +294,8 @@ def merge_tasks(
     Raises:
         GitError: The target moved while the squashes were made.
     """
-    ranges = git_read.chain_task_ranges(cwd, base_sha, tip) or [("", tip)]
-    squash_tip = git_read.branch_tip_sha(cwd, target) or ""
+    ranges = ref_read.chain_task_ranges(cwd, base_sha, tip) or [("", tip)]
+    squash_tip = ref_read.branch_tip_sha(cwd, target) or ""
     start, previous = squash_tip, base_sha
     for task_id, range_tip in ranges:
         node = tasks.get(task_id) if task_id else None
@@ -351,11 +351,11 @@ def merged_base(
     for _ in range(64):  # a lineage deeper than this is not a fork chain
         stamp = node.merged
         if stamp is not None and stamp.into == target and stamp.tip:
-            if git_read.is_ancestor(cwd, stamp.tip, target):
+            if ref_read.is_ancestor(cwd, stamp.tip, target):
                 break  # a real merge: git relates the two histories itself
-            if git_read.is_ancestor(cwd, stamp.tip, tip):
+            if ref_read.is_ancestor(cwd, stamp.tip, tip):
                 return stamp.tip
-            if fork_point and git_read.is_ancestor(cwd, fork_point, stamp.tip):
+            if fork_point and ref_read.is_ancestor(cwd, fork_point, stamp.tip):
                 return fork_point
             break
         fork_point = node.forked_from_sha
@@ -395,8 +395,8 @@ def record_if_merged(
             return None
         manifest = sessions_manifest.read_manifest(layout.session_dir)
         base = manifest.base_branch
-        target = base if base and git_read.branch_exists(cwd, base) else fallback
-        target_tip = git_read.branch_tip_sha(cwd, target) if target else None
+        target = base if base and ref_read.branch_exists(cwd, base) else fallback
+        target_tip = ref_read.branch_tip_sha(cwd, target) if target else None
         held = (
             manifest.merged is None
             and tip != manifest.base_sha
@@ -478,7 +478,7 @@ def execute_merge(
                         "error", error="session writer is busy; wait for it to finish"
                     )
             # A mutable ref must never reach the message builder, merge plumbing or stamp.
-            tip = git_read.chain_tip(cwd, run_branch)
+            tip = ref_read.chain_tip(cwd, run_branch)
             guard = session_log.scan_session_log(layout.logs_path).review.merge_guard
             refusal = (
                 f"cannot read review evidence: {guard.read_failure}"
@@ -490,7 +490,7 @@ def execute_merge(
                 else NO_BASE_SHA
                 if not base_sha
                 else f"target branch {target!r} does not exist"
-                if not git_read.branch_exists(cwd, target)
+                if not ref_read.branch_exists(cwd, target)
                 else f"source ref {run_branch!r} does not exist"
                 if tip is None
                 else ""
@@ -503,8 +503,8 @@ def execute_merge(
                 warn(f'{count} open block {noun}; review.block_on = "none" permits the merge.')
             if (
                 method == "ff_only"
-                and not git_read.is_ancestor(cwd, target, tip)
-                and not git_read.is_ancestor(cwd, tip, target)
+                and not ref_read.is_ancestor(cwd, target, tip)
+                and not ref_read.is_ancestor(cwd, tip, target)
             ):
                 return MergeOutcome(
                     "error",
@@ -514,7 +514,7 @@ def execute_merge(
                         " squash instead"
                     ),
                 )
-            target_tip_before = git_read.branch_tip_sha(cwd, target) or ""
+            target_tip_before = ref_read.branch_tip_sha(cwd, target) or ""
             merge_base = merged_base(cwd, layout, manifest, target, tip)
             # A merge holds no workspace lease: a pack there before it may be `agent6 pack`'s.
             root = paths.project_root(cwd, allow_pack=True)
@@ -599,7 +599,7 @@ def _stamp_included_run(
             return
     except sessions_manifest.ManifestError:
         return
-    if git_read.chain_tip(cwd, git_read.chain_ref_for(included.session_id)) != included.tip:
+    if ref_read.chain_tip(cwd, ref_read.chain_ref_for(included.session_id)) != included.tip:
         return
     record_merge_in_manifest(
         theirs,

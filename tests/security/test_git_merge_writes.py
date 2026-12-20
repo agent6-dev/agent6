@@ -15,8 +15,7 @@ import subprocess
 
 import pytest
 
-from agent6.vcs.git import merge_ops, status_read
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import merge_ops, ref_read, status_read
 
 
 def _git(root: pathlib.Path, *args: str, stdin: str | None = None) -> str:
@@ -75,7 +74,7 @@ def test_a_merge_follows_no_link_out_of_the_checkout(tmp_path: pathlib.Path, pla
 
     merged = merge_ops.plumb_merge(root, "main", "feature", method="merge")
 
-    assert merged.merged_sha == git_read.branch_tip_sha(root, "main")
+    assert merged.merged_sha == ref_read.branch_tip_sha(root, "main")
     assert {p.name: p.read_text(encoding="utf-8") for p in outside.iterdir()} == {
         "f.txt": "old\n"
     }, "the merge wrote or deleted through a link, outside the checkout"

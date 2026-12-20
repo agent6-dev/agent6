@@ -361,8 +361,7 @@ def test_runs_list_marks_a_branchless_chain_unmerged(
     """A branch_per_run-off run's hidden chain carries the unmerged mark like a visible branch."""
     import subprocess
 
-    from agent6.vcs.git import merge_ops
-    from agent6.vcs.git import read as git_read
+    from agent6.vcs.git import merge_ops, ref_read
 
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     repo = tmp_path / "repo"
@@ -386,7 +385,7 @@ def test_runs_list_marks_a_branchless_chain_unmerged(
     merge_ops.chain_commit(
         repo,
         "agent6 turn 1: work",
-        ref=git_read.chain_ref_for(session_id),
+        ref=ref_read.chain_ref_for(session_id),
         fallback_parent=base,
     )
 
@@ -416,8 +415,7 @@ def test_a_merge_names_the_unmerged_runs_that_changed_the_same_paths(
 
     A listing flagged every such pair on every read, at one tree diff per unmerged run.
     """
-    from agent6.vcs.git import merge_ops
-    from agent6.vcs.git import read as git_read
+    from agent6.vcs.git import merge_ops, ref_read
     from tests import review_helpers
 
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
@@ -445,7 +443,7 @@ def test_a_merge_names_the_unmerged_runs_that_changed_the_same_paths(
         sha = merge_ops.chain_commit(
             repo,
             f"agent6 turn 1: {session_id}",
-            ref=git_read.chain_ref_for(session_id),
+            ref=ref_read.chain_ref_for(session_id),
             fallback_parent=base,
             also_branch=branch,
         )
@@ -514,8 +512,7 @@ def test_a_merge_note_leaves_out_the_runs_own_ranked_out_attempt(
     """
     from agent6 import child_records
     from agent6.sessions import child_dispatch
-    from agent6.vcs.git import merge_ops
-    from agent6.vcs.git import read as git_read
+    from agent6.vcs.git import merge_ops, ref_read
     from tests import review_helpers
 
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
@@ -568,7 +565,7 @@ def test_a_merge_note_leaves_out_the_runs_own_ranked_out_attempt(
         tip = merge_ops.chain_commit(
             repo,
             f"agent6 turn 1: {session_id}",
-            ref=git_read.chain_ref_for(session_id),
+            ref=ref_read.chain_ref_for(session_id),
             fallback_parent=base,
             also_branch=f"agent6/{session_id}",
         )
@@ -613,7 +610,7 @@ def test_a_merge_note_leaves_out_the_runs_own_ranked_out_attempt(
     conflicted = child(2, 1, "conflict")
     # The run's chain holds the first-ranked attempt's commit, as a fast-forward merge leaves it.
     assert first.merge is not None
-    git("update-ref", git_read.chain_ref_for(parent), first.merge.sha)
+    git("update-ref", ref_read.chain_ref_for(parent), first.merge.sha)
     git("branch", f"agent6/{parent}", first.merge.sha)
     run = session(parent, first.merge.sha, None)
     dispatch(run, 1, "rank", first, ranked_out, winner=first.session_id)
@@ -643,8 +640,7 @@ def test_a_merge_stamped_on_a_diverged_branch_reads_merged_everywhere(
     """
     import subprocess
 
-    from agent6.vcs.git import merge_ops
-    from agent6.vcs.git import read as git_read
+    from agent6.vcs.git import merge_ops, ref_read
     from agent6.viewmodel import listing
 
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
@@ -670,7 +666,7 @@ def test_a_merge_stamped_on_a_diverged_branch_reads_merged_everywhere(
     chain = merge_ops.chain_commit(
         repo,
         "agent6 turn 1: work",
-        ref=git_read.chain_ref_for(session_id),
+        ref=ref_read.chain_ref_for(session_id),
         fallback_parent=base,
         also_branch=branch,
     )
@@ -688,13 +684,13 @@ def test_a_merge_stamped_on_a_diverged_branch_reads_merged_everywhere(
     }
     (session_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     assert (
-        listing.summarize_session_dir(session_dir, branch_tips=git_read.run_ref_tips(repo)).unmerged
+        listing.summarize_session_dir(session_dir, branch_tips=ref_read.run_ref_tips(repo)).unmerged
         is True
     )
     manifest["merged"] = {"into": "main", "sha": own, "tip": own}
     (session_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     assert (
-        listing.summarize_session_dir(session_dir, branch_tips=git_read.run_ref_tips(repo)).unmerged
+        listing.summarize_session_dir(session_dir, branch_tips=ref_read.run_ref_tips(repo)).unmerged
         is False
     )
 

@@ -23,7 +23,7 @@ from agent6 import errors, kinds, path_safety
 from agent6.vcs import review_submodules
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import history as git_history
-from agent6.vcs.git import index_ops, merge_ops, status_read, tree_read, worktree_ops
+from agent6.vcs.git import index_ops, merge_ops, ref_read, status_read, tree_read, worktree_ops
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
@@ -149,7 +149,7 @@ def test_restoring_a_stash_runs_no_git_inside_a_nested_repository(tmp_path: path
     nested = _record_nested(root)
     (root / "f.txt").write_text("v2\n", encoding="utf-8")
     worktree_ops.stash_tracked_changes(root, "kept")
-    entry = git_read.find_stash(root, "kept")
+    entry = ref_read.find_stash(root, "kept")
     assert entry is not None
     _arm(nested, program)
     (nested / "f.txt").write_text("edited\n", encoding="utf-8")
@@ -620,7 +620,7 @@ def test_the_auto_stash_runs_no_git_inside_a_nested_repository(
     (root / "f.txt").write_text("v2\n", encoding="utf-8")
 
     worktree_ops.stash_tracked_changes(root, "kept", paths)
-    entry = git_read.find_stash(root, "kept")
+    entry = ref_read.find_stash(root, "kept")
     assert entry is not None
     assert tree_read.tree_diff_paths(root, "HEAD", entry.sha) == ["f.txt"]
     assert (root / "f.txt").read_text(encoding="utf-8") == "v1\n"
@@ -630,7 +630,7 @@ def test_the_auto_stash_runs_no_git_inside_a_nested_repository(
     at = _move(nested, "v2\n")
     (root / "f.txt").write_text("v3\n", encoding="utf-8")
     worktree_ops.stash_tracked_changes(root, "later", paths)
-    entry = git_read.find_stash(root, "later")
+    entry = ref_read.find_stash(root, "later")
     assert entry is not None
     assert tree_read.tree_diff_paths(root, "HEAD", entry.sha) == ["f.txt"]
     assert _git(nested, "rev-parse", "HEAD") == at

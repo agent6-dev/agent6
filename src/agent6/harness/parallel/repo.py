@@ -17,8 +17,7 @@ from agent6.sessions import lineage, process
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import policy as tools_policy
 from agent6.tools import target_policy
-from agent6.vcs.git import read as git_read
-from agent6.vcs.git import status_read, worktree_ops
+from agent6.vcs.git import ref_read, status_read, worktree_ops
 
 
 class ChildRepoError(Exception):
@@ -143,7 +142,7 @@ def import_run(
             running, the clone's jail cannot be built or would be weaker than the child's own,
             or a fetch fails.
     """
-    if not model_control and not continuing and git_read.branch_exists(origin, branch):
+    if not model_control and not continuing and ref_read.branch_exists(origin, branch):
         raise ChildRepoError(f"branch {branch!r} already exists in {origin}")
     try:
         sender = sender_jail(child_worktree, child_session_dir, config)
@@ -154,19 +153,19 @@ def import_run(
     if model_control:
         try:
             head_sha, branch_name = status_read.head_commit(child_worktree)
-            chain = git_read.chain_ref_for(child_session_dir.name)
+            chain = ref_read.chain_ref_for(child_session_dir.name)
             worktree_ops.fetch_branch(origin, child_worktree, f"HEAD:{chain}", sender=sender)
-            if branch_name and not git_read.branch_exists(origin, branch_name):
+            if branch_name and not ref_read.branch_exists(origin, branch_name):
                 worktree_ops.create_branch_at(origin, branch_name, head_sha)
         except errors.GitError as exc:
             raise ChildRepoError(f"import HEAD from {child_worktree} failed: {exc}") from exc
         ref, tip = chain, head_sha
-    elif git_read.branch_exists(child_worktree, branch):
+    elif ref_read.branch_exists(child_worktree, branch):
         try:
             worktree_ops.fetch_branch(origin, child_worktree, f"{branch}:{branch}", sender=sender)
         except errors.GitError as exc:
             raise ChildRepoError(f"fetch {branch!r} from {child_worktree} failed: {exc}") from exc
-        ref, tip = branch, git_read.branch_tip_sha(origin, branch) or ""
+        ref, tip = branch, ref_read.branch_tip_sha(origin, branch) or ""
     return child_records.Imported(child_session_dir, ref, tip)
 
 

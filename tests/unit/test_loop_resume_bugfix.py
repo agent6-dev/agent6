@@ -1290,8 +1290,7 @@ def test_a_green_verdict_survives_a_resume_after_the_run_committed(tmp_path: pat
     """The snapshot's `head_sha` is the run's chain tip; the carry asks for dirt relative to it."""
     import subprocess
 
-    from agent6.vcs.git import merge_ops, status_read
-    from agent6.vcs.git import read as git_read
+    from agent6.vcs.git import merge_ops, ref_read, status_read
 
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -1337,7 +1336,7 @@ def test_a_green_verdict_survives_a_resume_after_the_run_committed(tmp_path: pat
             "head_sha": wf.chain.checkpoint_head_sha(),
         }
     )
-    assert snap.head_sha == git_read.chain_tip(repo, chain) != status_read.status(repo).head_sha
+    assert snap.head_sha == ref_read.chain_tip(repo, chain) != status_read.status(repo).head_sha
 
     state = loop_state.LoopState(original_task="t", tool_calls=0)
     loop_resume.carry_verify_verdict(wf, state, snap)

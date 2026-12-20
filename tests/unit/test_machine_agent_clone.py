@@ -26,11 +26,10 @@ from agent6.machine import contracts
 from agent6.providers import provider_types
 from agent6.sandbox import jail as sandbox_jail
 from agent6.sandbox import jail_launcher
-from agent6.vcs.git import read as git_read
-from agent6.vcs.git import worktree_ops
+from agent6.vcs.git import ref_read, worktree_ops
 
 BRANCH = "agent6/machine-m1"
-CHAIN = git_read.chain_ref_for("machine-m1")
+CHAIN = ref_read.chain_ref_for("machine-m1")
 
 
 def _git(repo: pathlib.Path, *args: str) -> str:
@@ -164,7 +163,7 @@ def test_run_states_continue_the_machine_branch_and_never_touch_the_checkout(
     # State 1 built on state 0's tree, and the visible branch tracks the chain's tip.
     files = _git(origin, "ls-tree", "--name-only", BRANCH)
     assert "work0.txt" in files and "work1.txt" in files
-    assert git_read.chain_tip(origin, CHAIN) == git_read.chain_tip(origin, BRANCH)
+    assert ref_read.chain_tip(origin, CHAIN) == ref_read.chain_tip(origin, BRANCH)
     # The operator's checkout never moved and holds neither file.
     assert _git(origin, "branch", "--show-current") == "main"
     assert not (origin / "work0.txt").exists()
@@ -202,12 +201,12 @@ def test_read_only_states_see_the_machine_tree_and_merge_nothing(
     _FakeChild.seen_files = []
     runner = _runner(origin, tmp_path)
     assert runner(_req(0), None).reason == "finish_session"
-    tip_after_run = git_read.chain_tip(origin, BRANCH)
+    tip_after_run = ref_read.chain_tip(origin, BRANCH)
     assert runner(_req(1, mode="read_only"), None).reason == "finish_session"
     judge_dir = _FakeChild.worktrees[-1]
     assert judge_dir != origin
     assert "work0.txt" in _FakeChild.seen_files[-1]  # the run state's committed work
-    assert git_read.chain_tip(origin, BRANCH) == tip_after_run  # nothing merged
+    assert ref_read.chain_tip(origin, BRANCH) == tip_after_run  # nothing merged
     assert not any((tmp_path / "clones").glob("state-*"))  # cleaned up
 
 
@@ -700,7 +699,7 @@ def test_prune_handles_a_machine_clone_after_failed_import(
     assert result.payload is None
     clone = group / "state-0000"
     assert clone.is_dir()
-    assert git_read.chain_tip(origin, CHAIN) is None
+    assert ref_read.chain_tip(origin, CHAIN) is None
     if proof != "absent":
         _git(origin, "fetch", str(clone), CHAIN if proof == "loose" else f"{CHAIN}:{CHAIN}")
     if proof == "live":

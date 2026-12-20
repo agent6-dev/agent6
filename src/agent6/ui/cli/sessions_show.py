@@ -20,7 +20,7 @@ from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.sessions import process
 from agent6.ui.cli import common, sessions_children
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import ref_read
 from agent6.viewmodel import (
     comparison,
     execution_settings,
@@ -402,7 +402,7 @@ def _cmd_status(session_id: str, *, as_json: bool = False) -> int:
     model_from_flag = manifest.models.driver_from_flag
     changes = _changes(target, manifest, undone=scan.finished and scan.stop_reason == "undone")
     repo = pathlib.Path.cwd()
-    tips = git_read.run_ref_tips(repo)
+    tips = ref_read.run_ref_tips(repo)
     summary = listing.summarize_session_dir(target, branch_tips=tips, repo=repo)
     children = sessions_children.read_children(target, tips=tips)
     status, status_cell, status_detail = _status_state(summary, scan, last_age=last_age)
@@ -599,10 +599,10 @@ def _changes(
         return _Changes(line or stamp.description(), stamp.into)
     if not run_branch:
         return _Changes("", "")
-    chain = git_read.chain_ref_for(session_id)
-    branch_kept = git_read.branch_exists(cwd, run_branch)
+    chain = ref_read.chain_ref_for(session_id)
+    branch_kept = ref_read.branch_exists(cwd, run_branch)
     tip = (
-        git_read.branch_tip_sha(cwd, run_branch) if branch_kept else git_read.chain_tip(cwd, chain)
+        ref_read.branch_tip_sha(cwd, run_branch) if branch_kept else ref_read.chain_tip(cwd, chain)
     )
     if tip is None or tip == manifest.base_sha:
         # A fork cut before its source's first commit sits on the base with no commit of its own.

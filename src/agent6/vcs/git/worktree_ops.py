@@ -19,7 +19,7 @@ from agent6.vcs.git import fetch as git_fetch
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import tree_read, upload_pack
+from agent6.vcs.git import ref_read, tree_read, upload_pack
 
 
 @backend.routed
@@ -62,7 +62,7 @@ def auto_stash_message(session_id: str) -> str:
 
 
 @backend.routed
-def restore_stash(path: pathlib.Path, stash: git_read.StashEntry) -> bool:
+def restore_stash(path: pathlib.Path, stash: ref_read.StashEntry) -> bool:
     """Apply the stash back onto the working tree by sha, dropping it on a clean apply.
 
     A conflicted apply leaves the markers and the stash in place: nothing undoes it.
@@ -312,7 +312,7 @@ def create_branch_at(path: pathlib.Path, name: str, sha: str) -> None:
     Raises:
         GitError: The branch exists pointing elsewhere; a branch is never moved.
     """
-    existing = git_read.branch_tip_sha(path, name)
+    existing = ref_read.branch_tip_sha(path, name)
     if existing:
         if existing == sha:
             return
@@ -441,7 +441,7 @@ def _clone_by_transfer(
     into = dest.resolve() if paths.recorded_checkout(dest) else dest
     hidden = ["+refs/agent6/*:refs/agent6/*"]
     git_fetch.scratch_fetch(into, url, hidden, protocols="file", source=url, sender=sender)
-    if holding is not None and not git_read.object_exists(into, holding):
+    if holding is not None and not ref_read.object_exists(into, holding):
         git_fetch.scratch_fetch(into, url, [holding], protocols="file", source=url, sender=sender)
 
 
@@ -475,7 +475,7 @@ def switch_branch(path: pathlib.Path, name: str) -> None:
         path: The repository.
         name: The branch, validated by the caller.
     """
-    base = git_read.chain_tip(path, "HEAD") or tree_read.empty_tree(path)
+    base = ref_read.chain_tip(path, "HEAD") or tree_read.empty_tree(path)
     target = f"refs/heads/{name}"
     git_ops._check_required_filters(
         path, tree_read.tree_diff_paths(path, base, target), target=target
@@ -508,7 +508,7 @@ def mirror_session(
     """
     space = ref.rsplit("/", 1)[0]
     specs = [f"+HEAD:{ref}"] if head else [f"+{space}/*:{space}/*"]
-    if branch and git_read.branch_exists(clone, branch):
+    if branch and ref_read.branch_exists(clone, branch):
         specs.append(f"+refs/heads/{branch}:refs/heads/{branch}")
     git_ops._fetch_local(path, clone, specs, sender=sender, update_head_ok=True)
 
@@ -525,7 +525,7 @@ def fetch_session_refs(
         session_id: The owner of the retained refs.
         sender: The clone's command policy.
     """
-    refs = git_read.session_refs(clone, session_id)
+    refs = ref_read.session_refs(clone, session_id)
     if refs:
         git_ops._fetch_local(path, clone, [f"{ref}:{ref}" for ref in refs], sender=sender)
 

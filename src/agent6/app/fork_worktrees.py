@@ -19,8 +19,7 @@ from agent6 import errors, paths, terminal
 from agent6.sessions import lock, process
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import git_jail
-from agent6.vcs.git import read as git_read
-from agent6.vcs.git import status_read, tree_read, worktree_ops
+from agent6.vcs.git import ref_read, status_read, tree_read, worktree_ops
 from agent6.viewmodel import listing
 
 
@@ -95,7 +94,7 @@ def add_session_worktree(
     recorded = paths.recorded_checkout(repo)
     held = None if recorded is None else paths.git_exposure(recorded)
     if recorded is None or held is None:
-        checkout = Checkout(path, git_read.git_common_dir(repo))
+        checkout = Checkout(path, ref_read.git_common_dir(repo))
         worktree_ops.add_worktree(repo, path, sha)
         return checkout
     git_dir = held.git_dir or recorded / ".git"
@@ -162,8 +161,8 @@ def remove_fork_worktree(
     if (
         head
         and head not in tips
-        and not any(git_read.is_ancestor(repo, head, tip) for tip in tips)
-        and not git_read.commit_is_reachable(repo, head)
+        and not any(ref_read.is_ancestor(repo, head, tip) for tip in tips)
+        and not ref_read.commit_is_reachable(repo, head)
     ):
         return False, "holds a commit no branch or chain has"
     dirt = uncommitted_in_worktree(worktree, tips)
@@ -288,11 +287,11 @@ def _still_needs_worktree(
     if process.worker_is_alive(session_dir):
         return "live"
     stamp = manifest.merged
-    merged = stamp is not None and git_read.merge_stamp_holds(
+    merged = stamp is not None and ref_read.merge_stamp_holds(
         repo, session_dir.name, manifest.run_branch or "", stamp.tip
     )
     head_sha, branch = head
-    base = git_read.branch_tip_sha(repo, manifest.base_branch) or manifest.base_sha
+    base = ref_read.branch_tip_sha(repo, manifest.base_branch) or manifest.base_sha
     if base and head_sha:
         count = len(tree_read.list_run_commits(repo, base, head_sha))
         # Squash and task merges cover the fork point without making it reachable from the base.
@@ -300,12 +299,12 @@ def _still_needs_worktree(
             merged
             and stamp is not None
             and stamp.tip
-            and git_read.is_ancestor(repo, head_sha, stamp.tip)
+            and ref_read.is_ancestor(repo, head_sha, stamp.tip)
         ):
             name = terminal.printable_name(branch or "detached HEAD")
             return f"{count} unmerged commit{'s' if count != 1 else ''} on {name}"
-    chain = git_read.chain_ref_for(session_dir.name)
-    if stamp is None and git_read.chain_tip(repo, chain) is None:
+    chain = ref_read.chain_ref_for(session_dir.name)
+    if stamp is None and ref_read.chain_tip(repo, chain) is None:
         return ""
     return "" if merged else "unmerged"
 
@@ -328,7 +327,7 @@ def _worktree_tips(
     """
     tips: list[str] = []
     for d, m in sessions:
-        chain_tip = git_read.chain_tip(repo, git_read.chain_ref_for(d.name)) or (
+        chain_tip = ref_read.chain_tip(repo, ref_read.chain_ref_for(d.name)) or (
             m.merged.tip if m.merged else ""
         )
         tips += [tip for tip in (chain_tip, m.base_sha, m.forked_from_sha or "") if tip]

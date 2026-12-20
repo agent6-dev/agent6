@@ -10,7 +10,7 @@ import pytest
 from agent6 import errors
 from agent6.harness import run_chain
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import tree_read
+from agent6.vcs.git import ref_read, tree_read
 
 
 def _git(repo: pathlib.Path, *args: str) -> str:
@@ -82,7 +82,7 @@ def test_unborn_uncommitted_review_has_an_exact_tree(tmp_path: pathlib.Path) -> 
     """Disabling per-turn commits must not remove the first review target in an unborn repo."""
     _git(tmp_path, "init", "-q")
     (tmp_path / "new.py").write_text("first work\n")
-    chain = run_chain.RunChain(tmp_path, ref=git_read.chain_ref_for("new"), per_turn=False)
+    chain = run_chain.RunChain(tmp_path, ref=ref_read.chain_ref_for("new"), per_turn=False)
     target = chain.review_target()
     assert target is not None
     assert target.base_tree == tree_read.empty_tree(tmp_path) and target.head_commit is None

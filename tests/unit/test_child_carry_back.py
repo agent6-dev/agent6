@@ -12,7 +12,7 @@ from agent6.app import reporter, worktrees
 from agent6.app.parallel import child_results, child_runtime, launch, results
 from agent6.config import model as config_model
 from agent6.context import memory
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import ref_read
 from tests import child_env
 
 
@@ -45,7 +45,7 @@ def test_finish_import_after_git_moves(
     record = child_env.create_record(repo, worker.session_id, parent="parent")
     _end(record, stopped=stopped)
     spec = child_records.ChildSpec(1, record.name, clone, None)
-    res = child_records.Launched(spec, record, git_read.run_branch_for(record.name))
+    res = child_records.Launched(spec, record, ref_read.run_branch_for(record.name))
     shared = memory.add(own, "shared", "base")
     memory.record_use(own, session="parent", wrote=(), read={"shared": 2})
     memory.seed_store(own, child)
@@ -162,7 +162,7 @@ def test_recovery_needs_one_matching_launch(
     own, child = paths.state_dir(repo), worker.clone.state
     record = child_env.create_record(repo, worker.session_id, parent="parent")
     _end(record)
-    branch = git_read.run_branch_for(record.name)
+    branch = ref_read.run_branch_for(record.name)
     child_env.git(clone, "checkout", "-b", branch)
     memory.add(child, "new", "child")
     memory.record_decision(child, question="Which time?", answer="9", session=record.name)

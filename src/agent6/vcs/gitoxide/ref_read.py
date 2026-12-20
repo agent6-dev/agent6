@@ -11,7 +11,7 @@ import re
 import pydantic
 
 from agent6 import errors
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import ref_read as git_ref_read
 from agent6.vcs.gitoxide import helper
 from agent6.vcs.gitoxide import read as gitoxide_read
 
@@ -38,11 +38,11 @@ def trailer(message: str, key: str) -> str:
     return ""
 
 
-def stash_subjects(path: pathlib.Path) -> tuple[tuple[git_read.StashEntry, str], ...]:
+def stash_subjects(path: pathlib.Path) -> tuple[tuple[git_ref_read.StashEntry, str], ...]:
     """Return every stash, newest first, with its subject."""
     entries = helper.run(path, "stash_list", STASHES)
     return tuple(
-        (git_read.StashEntry(ref=e.ref, sha=e.sha), e.subject.decode(errors="replace"))
+        (git_ref_read.StashEntry(ref=e.ref, sha=e.sha), e.subject.decode(errors="replace"))
         for e in entries
     )
 
@@ -52,7 +52,7 @@ def branch_exists(path: pathlib.Path, name: str) -> bool:
     return gitoxide_read._resolves(path, f"refs/heads/{name}") is not None
 
 
-def named_ref(path: pathlib.Path, rev: str) -> git_read.NamedRev | None:
+def named_ref(path: pathlib.Path, rev: str) -> git_ref_read.NamedRev | None:
     """Return the ref a revision starts from, read once, as git's DWIM names it."""
     name = re.split(r"[~^:]|@\{", rev, maxsplit=1)[0]
     suffix = rev[len(name) :]
@@ -81,7 +81,7 @@ def named_ref(path: pathlib.Path, rev: str) -> git_read.NamedRev | None:
     row = rows.get(ref or "")
     if ref is None or row is None or row.oid is None:
         return None
-    return git_read.NamedRev(ref, row.oid, suffix)
+    return git_ref_read.NamedRev(ref, row.oid, suffix)
 
 
 def valid_branch_name(name: str) -> bool:
@@ -92,21 +92,21 @@ def valid_branch_name(name: str) -> bool:
 def list_run_branches(path: pathlib.Path) -> tuple[str, ...]:
     """Return the local branches under `agent6/`, sorted."""
     try:
-        rows = refs(path, f"refs/heads/{git_read.BRANCH_PREFIX}")
+        rows = refs(path, f"refs/heads/{git_ref_read.BRANCH_PREFIX}")
     except errors.GitError:
         return ()
     return tuple(sorted(os.fsdecode(r.name).removeprefix("refs/heads/") for r in rows))
 
 
-CHAIN_HEAD = re.compile(rf"{re.escape(git_read.CHAIN_NS)}/[^/]+/{git_read.CHAIN_KIND}")
+CHAIN_HEAD = re.compile(rf"{re.escape(git_ref_read.CHAIN_NS)}/[^/]+/{git_ref_read.CHAIN_KIND}")
 
 
 def run_ref_tips(path: pathlib.Path) -> dict[str, str]:
     """Return the tip sha of every run branch and chain ref."""
     try:
         rows = [
-            *refs(path, f"refs/heads/{git_read.BRANCH_PREFIX}"),
-            *refs(path, f"{git_read.CHAIN_NS}/"),
+            *refs(path, f"refs/heads/{git_ref_read.BRANCH_PREFIX}"),
+            *refs(path, f"{git_ref_read.CHAIN_NS}/"),
         ]
     except errors.GitError:
         return {}
@@ -154,18 +154,18 @@ def branch_tip_sha(path: pathlib.Path, branch: str) -> str | None:
 def list_chain_refs(path: pathlib.Path) -> tuple[tuple[str, str], ...]:
     """Return the session id and sha of every chain ref, sorted by id."""
     rows: list[tuple[str, str]] = []
-    for row in refs(path, f"{git_read.CHAIN_NS}/"):
+    for row in refs(path, f"{git_ref_read.CHAIN_NS}/"):
         ref = os.fsdecode(row.name)
         if row.oid and CHAIN_HEAD.fullmatch(ref):
             rows.append(
-                (ref[len(git_read.CHAIN_NS) + 1 : -(len(git_read.CHAIN_KIND) + 1)], row.oid)
+                (ref[len(git_ref_read.CHAIN_NS) + 1 : -(len(git_ref_read.CHAIN_KIND) + 1)], row.oid)
             )
     return tuple(sorted(rows))
 
 
 def session_refs(path: pathlib.Path, session_id: str) -> tuple[str, ...]:
     """Return every hidden ref owned by this session, for record cleanup."""
-    prefix = f"{git_read.CHAIN_NS}/{session_id}/"
+    prefix = f"{git_ref_read.CHAIN_NS}/{session_id}/"
     return tuple(sorted(os.fsdecode(r.name) for r in refs(path, prefix)))
 
 
@@ -187,7 +187,7 @@ def chain_task_ranges(path: pathlib.Path, base: str | None, tip: str) -> list[tu
     """Return the chain's commits grouped into consecutive runs of one task, oldest first."""
     ranges: list[tuple[str, str]] = []
     for commit in reversed(gitoxide_read._log(path, [tip], [base] if base else [])):
-        task = trailer(commit.message.decode(errors="replace"), git_read.TASK_TRAILER)
+        task = trailer(commit.message.decode(errors="replace"), git_ref_read.TASK_TRAILER)
         task = task.split()[0] if task.split() else ""
         if ranges and ranges[-1][0] == task:
             ranges[-1] = (task, commit.sha)

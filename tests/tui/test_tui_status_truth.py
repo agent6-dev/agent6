@@ -125,7 +125,7 @@ def test_end_hold_title_uses_the_listing_label(
 ) -> None:
     """A finished TUI title includes the unmerged mark its hub row shows."""
     from agent6.sessions import manifest
-    from agent6.vcs.git import read as git_read
+    from agent6.vcs.git import ref_read
 
     monkeypatch.chdir(tmp_path)
     subprocess.run(["git", "init", "-q"], check=True)
@@ -142,7 +142,7 @@ def test_end_hold_title_uses_the_listing_label(
         manifest.SessionManifest(session_id=d.name, mode="run", base_sha=base).model_dump_json(),
         encoding="utf-8",
     )
-    subprocess.run(["git", "update-ref", git_read.chain_ref_for(d.name), tip], check=True)
+    subprocess.run(["git", "update-ref", ref_read.chain_ref_for(d.name), tip], check=True)
     (d / "logs.jsonl").write_text(
         json.dumps({"type": "session.start", "user_task": "work"})
         + "\n"

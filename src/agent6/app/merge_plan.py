@@ -22,7 +22,7 @@ from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.sessions import process
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import status_read, tree_read
+from agent6.vcs.git import ref_read, status_read, tree_read
 from agent6.viewmodel import listing, wire
 from agent6.viewmodel.session import log as session_log
 
@@ -91,7 +91,7 @@ def commits_ref(cwd: pathlib.Path, manifest: sessions_manifest.SessionManifest) 
         return CommitsRef(head_ref=ref, reason="")
     if (
         manifest.run_branch
-        and git_read.chain_tip(cwd, git_read.chain_ref_for(manifest.session_id)) is None
+        and ref_read.chain_tip(cwd, ref_read.chain_ref_for(manifest.session_id)) is None
     ):
         return CommitsRef(head_ref=manifest.run_branch, reason="")
     if manifest.parked_task:
@@ -180,7 +180,7 @@ def plan_merge(  # noqa: PLR0911
         return 2
     ref = commits_ref(cwd, manifest)
     if (stamp := resume_record.covering_stamp(cwd, manifest)) is not None and (
-        not ref.head_ref or git_read.chain_tip(cwd, ref.head_ref) is None
+        not ref.head_ref or ref_read.chain_tip(cwd, ref.head_ref) is None
     ):
         already = "already " if stamp.commit else ""
         reporter.out(f"[agent6] {already}{stamp.description()} (run refs were pruned).")
@@ -219,17 +219,17 @@ def plan_merge(  # noqa: PLR0911
     if adopted is not None:
         reporter.out(f"[agent6] {adopted}")
     # chain_tip resolves both shapes of head_ref: a branch name and the hidden chain ref.
-    if git_read.chain_tip(cwd, run_branch) is None:
-        if git_read.chain_tip(cwd, git_read.chain_ref_for(manifest.session_id)) is None:
+    if ref_read.chain_tip(cwd, run_branch) is None:
+        if ref_read.chain_tip(cwd, ref_read.chain_ref_for(manifest.session_id)) is None:
             # Not a failure: there is no work to merge.
             reporter.out("[agent6] nothing to merge: this run committed nothing.")
             return 0
         reporter.error(
             f"run ref {run_branch!r} no longer exists; its commits survive at"
-            f" {git_read.chain_ref_for(manifest.session_id)}."
+            f" {ref_read.chain_ref_for(manifest.session_id)}."
         )
         return 2
-    if not git_read.branch_exists(cwd, target):
+    if not ref_read.branch_exists(cwd, target):
         reporter.refuse(f"target branch {target!r} does not exist; pass --into <existing-branch>.")
         return 2
     identity = merge.commit_identity(cfg, layout.session_dir, manifest)

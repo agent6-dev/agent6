@@ -16,6 +16,7 @@ from agent6.config import model as config_model
 from agent6.sessions import process
 from agent6.ui.cli import entry
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import ref_read
 from tests import child_env
 from tests.unit import test_child_start as child_start
 from tests.unit import test_child_tree_cleanup as cleanup
@@ -62,13 +63,13 @@ def test_prune_stops_at_the_first_link(
         level
     ]
     link.symlink_to(link.rename(tmp_path / "outside"))
-    branches = git_read.list_run_branches
+    branches = ref_read.list_run_branches
 
     def probe(path: pathlib.Path) -> tuple[str, ...]:
         assert path == repo, f"prune reached Git through {link}"
         return branches(path)
 
-    monkeypatch.setattr(git_read, "list_run_branches", probe)
+    monkeypatch.setattr(ref_read, "list_run_branches", probe)
     assert entry.main(["--config", str(config), "sessions", "prune"]) == 0
     out, err = capsys.readouterr()
     if level in {"base", "repo"}:
@@ -113,7 +114,7 @@ def test_prune_cannot_prove_work_safe_in_a_temporary_replacement(
     clone = _clone(repo, worktrees.place(cfg, repo, "machine-m1"), machine=True)
     background._git(clone, "commit", "--allow-empty", "-qm", "only here")
     original, target = (clone / ".git", repo / ".git") if replace_git else (clone, repo)
-    tips = git_read.commit_tips
+    tips = ref_read.commit_tips
 
     def swap(path: pathlib.Path) -> tuple[str, ...]:
         moved = original.rename(original.with_name("moved"))
@@ -124,7 +125,7 @@ def test_prune_cannot_prove_work_safe_in_a_temporary_replacement(
             original.unlink()
             moved.rename(original)
 
-    monkeypatch.setattr(git_read, "commit_tips", swap)
+    monkeypatch.setattr(ref_read, "commit_tips", swap)
     assert worktrees.sweep_group_clones(repo, cfg) == (0, 1)
     assert (clone / ".git/HEAD").exists()
 
@@ -170,7 +171,7 @@ def test_prune_rechecks_before_removal(
         "homes": home.parent,
         "home": home,
     }[target]
-    reachable = git_read.commit_is_reachable
+    reachable = ref_read.commit_is_reachable
 
     def swap(path: pathlib.Path, sha: str) -> bool:
         assert reachable(path, sha)
@@ -182,7 +183,7 @@ def test_prune_rechecks_before_removal(
             node.symlink_to(moved)
         return True
 
-    monkeypatch.setattr(git_read, "commit_is_reachable", swap)
+    monkeypatch.setattr(ref_read, "commit_is_reachable", swap)
     assert worktrees.sweep_group_clones(repo, cfg) == (0, 1)
     if target in ("home", "group"):
         assert (node / "sentinel").read_text() == "replacement"
@@ -372,14 +373,14 @@ def test_prune_rechecks_idle_workers_after_checking_commits(
     home.mkdir(parents=True)
     session = paths.state_dir(repo) / ("machines/m1" if machine else "sessions/runs/parent-p1-l1")
     session.mkdir(parents=True, exist_ok=True)
-    reachable = git_read.commit_is_reachable
+    reachable = ref_read.commit_is_reachable
 
     def resume(path: pathlib.Path, sha: str) -> bool:
         assert reachable(path, sha)
         process.write_worker_pid(session, os.getpid())
         return True
 
-    monkeypatch.setattr(git_read, "commit_is_reachable", resume)
+    monkeypatch.setattr(ref_read, "commit_is_reachable", resume)
     kept: list[str] = []
     assert worktrees.sweep_group_clones(
         repo, cfg, note_keep=lambda _path, why: kept.append(why)

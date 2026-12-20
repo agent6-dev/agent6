@@ -11,7 +11,7 @@ from collections.abc import Iterator
 from typing import Any
 
 from agent6.sessions import child_dispatch, journal_tools, layout, manifest
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import ref_read
 from agent6.viewmodel import events, tail
 
 _SHA = re.compile(r"[0-9a-f]{7,64}")
@@ -41,9 +41,9 @@ def child_commit_note(
     """
     if run.parallel is None or not run.parallel.parent:
         return ""
-    if run.run_branch and git_read.branch_exists(repo, run.run_branch):
+    if run.run_branch and ref_read.branch_exists(repo, run.run_branch):
         return ""
-    if git_read.chain_tip(repo, git_read.chain_ref_for(run.session_id)) is not None:
+    if ref_read.chain_tip(repo, ref_read.chain_ref_for(run.session_id)) is not None:
         return ""
     count = child_dispatch.read_commit_count(session_dir)
     measure = "commit count unknown"
@@ -128,7 +128,7 @@ def child_patch(
     for row in tail.tail_events(session_dir / layout.LOGS_NAME, follow=False):
         match row:
             case {"type": "checkpoint.committed", "sha": str(commit)} if commit.startswith(sha):
-                tip = git_read.chain_tip(repo, sha)
+                tip = ref_read.chain_tip(repo, sha)
                 if tip is not None and tip.startswith(commit):
                     return None
                 if cumulative:

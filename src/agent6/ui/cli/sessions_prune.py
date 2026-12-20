@@ -18,7 +18,7 @@ from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.sessions import process
 from agent6.ui.cli import common
-from agent6.vcs.git import merge_ops, status_read, worktree_ops
+from agent6.vcs.git import merge_ops, ref_read, status_read, worktree_ops
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel.session import log as session_log
@@ -113,7 +113,7 @@ def _squash_unconfirmed(cwd: pathlib.Path, stamp: sessions_manifest.MergeStamp) 
         named, lost = stamp.into_tip, f"{stamp.into} no longer holds its content"
     else:
         named, lost = stamp.sha, f"{stamp.into} no longer holds the merge commit"
-    if git_read.is_ancestor(cwd, named, stamp.into):
+    if ref_read.is_ancestor(cwd, named, stamp.into):
         return ""
     with contextlib.suppress(errors.GitError):
         if merge_ops.holds_content(cwd, stamp.into, stamp.tip):
@@ -153,9 +153,9 @@ def prune_state(
     Returns:
         The verdict, with the keep reason when it is `keep`.
     """
-    if not git_read.branch_exists(cwd, stamp.into):
+    if not ref_read.branch_exists(cwd, stamp.into):
         return PruneState("keep", _base_gone(stamp.into))
-    if tip is not None and git_read.is_ancestor(cwd, tip, stamp.into):
+    if tip is not None and ref_read.is_ancestor(cwd, tip, stamp.into):
         return PruneState("merged")
     if tip is not None and stamp.tip and stamp.tip != tip:
         # A resumed run committed on after the merge: those commits are in no other ref.
@@ -207,7 +207,7 @@ def _prune_branch(
     if state.verdict == "keep":
         print(_keep_branch_line(br, stamp, state.why))
         return False
-    sha = git_read.branch_tip_sha(cwd, br)
+    sha = ref_read.branch_tip_sha(cwd, br)
     if sha is not None and git_ops.force_delete_squash_merged_branch(cwd, br):
         print(f"[agent6] deleted {br} (squash-merged into {stamp.into})")
         print(common.sgr(f"          undelete: git branch {br} {sha[:12]}", "2"))
@@ -239,7 +239,7 @@ def cmd_prune(*, delete_squashed: bool = False, config_paths: tuple[pathlib.Path
     if not git_read.is_git_repo(cwd):
         common.error("not a git repository")
         return 2
-    branches = git_read.list_run_branches(cwd)
+    branches = ref_read.list_run_branches(cwd)
     try:
         current = status_read.head_commit(cwd)[1]
     except errors.GitError as exc:
@@ -252,13 +252,13 @@ def cmd_prune(*, delete_squashed: bool = False, config_paths: tuple[pathlib.Path
         if br == current:
             print(f"[agent6] skipped {br} (checked out)", file=sys.stderr)
             continue
-        layout = sessions_layout.session_layout(repo_state, br.removeprefix(git_read.BRANCH_PREFIX))
+        layout = sessions_layout.session_layout(repo_state, br.removeprefix(ref_read.BRANCH_PREFIX))
         if layout is not None and process.worker_is_alive(layout.session_dir):
             # The run is still committing to it, whatever git makes of its tip.
             live_kept += 1
             print(f"[agent6] kept {br} (live)")
             continue
-        stamp, why = _stamp_or_record(cwd, layout, br, git_read.branch_tip_sha(cwd, br), current)
+        stamp, why = _stamp_or_record(cwd, layout, br, ref_read.branch_tip_sha(cwd, br), current)
         if why != _UNSTARTED_FORK and worktree_ops.delete_branch_if_merged(cwd, br):
             deleted += 1
             print(f"[agent6] deleted {br} (merged)")
@@ -269,7 +269,7 @@ def cmd_prune(*, delete_squashed: bool = False, config_paths: tuple[pathlib.Path
             print(f"[agent6] kept {br} ({label}; review, then: git branch -D {br})")
             continue
         state = prune_state(
-            cwd, stamp, git_read.branch_tip_sha(cwd, br), delete_squashed=delete_squashed
+            cwd, stamp, ref_read.branch_tip_sha(cwd, br), delete_squashed=delete_squashed
         )
         if _prune_branch(cwd, br, stamp, state, current):
             squashed_deleted += 1
@@ -373,7 +373,7 @@ def _prune_chain_refs(
     """
     refs_deleted = 0
     kept: collections.Counter[str] = collections.Counter()
-    for sid, sha in git_read.list_chain_refs(cwd):
+    for sid, sha in ref_read.list_chain_refs(cwd):
         layout = sessions_layout.session_layout(repo_state, sid)
         if layout is None:
             # A machine's chain (`machine_chain_ref_for`) has no session record.
@@ -382,7 +382,7 @@ def _prune_chain_refs(
         if process.worker_is_alive(layout.session_dir):
             kept["live"] += 1
             continue
-        stamp, why = _stamp_or_record(cwd, layout, git_read.chain_ref_for(sid), sha, current)
+        stamp, why = _stamp_or_record(cwd, layout, ref_read.chain_ref_for(sid), sha, current)
         if why:
             kept[why] += 1
             continue
@@ -393,7 +393,7 @@ def _prune_chain_refs(
         if state.verdict == "keep":
             kept[state.why] += 1
             continue
-        ref = git_read.chain_ref_for(sid)
+        ref = ref_read.chain_ref_for(sid)
         worktree_ops.delete_ref(cwd, ref)
         refs_deleted += 1
         how = "merged" if state.verdict == "merged" else "squash-merged"

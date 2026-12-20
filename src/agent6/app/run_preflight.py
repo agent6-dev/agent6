@@ -27,7 +27,7 @@ from agent6.harness.parallel import repo as child_repo
 from agent6.sessions import id
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import ref_read
 from agent6.viewmodel import listing
 
 
@@ -74,7 +74,7 @@ class RunStart:
         """The branch the run's first chain commit advances; nothing is cut or checked out."""
         cfg = self.cfg
         if cfg.git.branch_per_run and self.mode == "run" and cfg.git.control != "model":
-            return git_read.run_branch_for(self.layout.session_id)
+            return ref_read.run_branch_for(self.layout.session_id)
         return None
 
 

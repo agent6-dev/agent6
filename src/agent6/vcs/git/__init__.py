@@ -10,7 +10,7 @@ There, agent6 opens no file by name in the checkout, its `.git` or the jail's te
 fixed `/bin/sh` scripts do that work in the jail (`command.file_command`).
 Both backends return the merge results defined in `commit_data`.
 Main modules: `command`, `policy`, `ops`, `index_ops`, `merge_ops`, `worktree_ops`, `read`,
-`history`, `files`, `fetch`, `snapshots`.
+`ref_read`, `status_read`, `tree_read`, `history`, `files`, `fetch`, `snapshots`.
 """
 
 from __future__ import annotations

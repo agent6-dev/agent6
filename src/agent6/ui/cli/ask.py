@@ -18,8 +18,7 @@ from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import media_files, tool_errors
 from agent6.ui.cli import common, steer_tty
-from agent6.vcs.git import read as git_read
-from agent6.vcs.git import tree_read
+from agent6.vcs.git import ref_read, tree_read
 from agent6.viewmodel import events, listing
 from agent6.viewmodel.session import log as session_log
 
@@ -113,7 +112,7 @@ def _diff_via_merge_stamp(
     merged = manifest.merged
     if merged is None or not run_branch or not merged.sha:
         return None
-    gone = git_read.branch_tip_sha(cwd, run_branch) is None
+    gone = ref_read.branch_tip_sha(cwd, run_branch) is None
     why = "run branch pruned" if gone else "base unreachable"
     if merged.sha == sessions_manifest.NO_MERGE_COMMIT:
         # A merge that added nothing names no commit; the run's work is its stamped tip's.
@@ -195,7 +194,7 @@ def build_session_seed(cwd: pathlib.Path, session_id: str, *, latest: bool) -> S
                 diff_label, read, diff, err = fallback
         if (
             not read
-            and not git_read.branch_exists(cwd, run_branch)
+            and not ref_read.branch_exists(cwd, run_branch)
             and not session_log.scan_session_log(layout.logs_path).finished
         ):
             # The branch is cut by the first commit; before it there is nothing to diff.

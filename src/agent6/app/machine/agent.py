@@ -50,7 +50,7 @@ from agent6.tools import dispatch, git_jail, operator_prompts
 from agent6.tools import policy as tools_policy
 from agent6.vcs import commit_message
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import status_read, worktree_ops
+from agent6.vcs.git import ref_read, status_read, worktree_ops
 from agent6.viewmodel import execution_settings
 from agent6.viewmodel.machine import logs as machine_logs
 
@@ -602,7 +602,7 @@ def _drive_state(
         # A run-mode state commits on its own chain, named by the instance dir.
         chain=run_chain.RunChain(
             req.root,
-            ref=git_read.machine_chain_ref_for(req.transcript_dir.parent.name)
+            ref=ref_read.machine_chain_ref_for(req.transcript_dir.parent.name)
             if not read_only
             else None,
             fallback_parent=_machine_head_sha(req.root) if not read_only else None,
@@ -764,7 +764,7 @@ def build_machine_agent_runner(
         if resolved is None:
             return salvaged(f"error: no config was resolved for state {request.state_name!r}")
         clone: pathlib.Path | None = None
-        chain = git_read.machine_chain_ref_for(machine_id) if machine_id is not None else None
+        chain = ref_read.machine_chain_ref_for(machine_id) if machine_id is not None else None
         if chain is not None and clone_root is not None:
             clone = clone_root / f"state-{request.step_seq:04d}"
             copy = child_repo.copies_objects(
@@ -842,7 +842,7 @@ def build_machine_agent_runner(
                 cwd,
                 clone,
                 chain,
-                git_read.machine_branch_for(machine_id),
+                ref_read.machine_branch_for(machine_id),
                 result,
                 resolved,
                 shared_writes,
@@ -876,7 +876,7 @@ def clone_at_machine_chain(
         shutil.rmtree(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
     child_repo.clone_worktree(origin, dest, copy_objects=copy_objects)
-    tip = git_read.chain_tip(origin, chain_ref)
+    tip = ref_read.chain_tip(origin, chain_ref)
     if tip is not None:
         # No sender: the checkout's `.git` access record decides where its side runs.
         worktree_ops.fetch_branch(dest, origin, f"{chain_ref}:{chain_ref}", sender=None)
@@ -910,8 +910,8 @@ def _import_machine_clone(
     Returns:
         The result, or a failed one when the import failed.
     """
-    advanced = git_read.chain_tip(clone, chain_ref)
-    if advanced is None or advanced == git_read.chain_tip(origin, chain_ref):
+    advanced = ref_read.chain_tip(clone, chain_ref)
+    if advanced is None or advanced == ref_read.chain_tip(origin, chain_ref):
         drop_clone(clone)
         return result
     try:

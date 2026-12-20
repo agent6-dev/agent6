@@ -12,7 +12,7 @@ from agent6.harness.review import gate as review_gate
 from agent6.sessions import event_log, layout
 from agent6.vcs import review
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import tree_read, worktree_ops
+from agent6.vcs.git import ref_read, tree_read, worktree_ops
 from tests import review_env, review_helpers
 from tests.unit import test_review_gate
 
@@ -211,7 +211,7 @@ def test_session_panel_retains_cloneable_bytes_without_checkpointing(
     (repo / "hidden/deleted").unlink()
     chain = run_chain.RunChain(
         repo,
-        ref=git_read.chain_ref_for("snapshot"),
+        ref=ref_read.chain_ref_for("snapshot"),
         fallback_parent=base,
         base_sha=base,
         per_turn=checkpoint != "none",
@@ -257,7 +257,7 @@ def test_session_panel_retains_cloneable_bytes_without_checkpointing(
     target = panel.target
     assert target.snapshot_commit
     assert target.snapshot_ref.startswith("refs/agent6/snapshot/review/")
-    assert git_read.chain_tip(repo, target.snapshot_ref) == target.snapshot_commit
+    assert ref_read.chain_tip(repo, target.snapshot_ref) == target.snapshot_commit
     assert target.hidden_paths == ("hidden",)
     assert (target.head_commit is not None) is (checkpoint == "current")
     if checkpoint == "earlier":
@@ -294,7 +294,7 @@ def test_session_panel_retains_cloneable_bytes_without_checkpointing(
     (repo / "foo.py").write_text("reviewed\n")
     assert gate.critique(state, trigger="periodic", turn=2) is not None
     assert len(state.review_panels) == 1
-    assert git_read.session_refs(repo, "snapshot") == (
+    assert ref_read.session_refs(repo, "snapshot") == (
         ((chain.ref,) if checkpoint != "none" else ()) + (target.snapshot_ref,)
     )
 

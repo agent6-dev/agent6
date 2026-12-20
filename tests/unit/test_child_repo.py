@@ -11,8 +11,7 @@ import pytest
 
 from agent6.config import model as config_model
 from agent6.harness.parallel import repo as child_repo
-from agent6.vcs.git import read as git_read
-from agent6.vcs.git import status_read, worktree_ops
+from agent6.vcs.git import ref_read, status_read, worktree_ops
 
 
 def _git(repo: pathlib.Path, *args: str) -> None:
@@ -82,9 +81,9 @@ def test_import_run_fetches_the_branch_and_leaves_the_record_in_place(
 
     assert result.session_dir == child_session_dir
     assert result.ref == branch
-    assert result.tip == git_read.branch_tip_sha(origin, branch)
+    assert result.tip == ref_read.branch_tip_sha(origin, branch)
     assert (child_session_dir / "manifest.json").read_text(encoding="utf-8") == "{}\n"
-    assert git_read.branch_exists(origin, branch)
+    assert ref_read.branch_exists(origin, branch)
 
 
 def test_import_run_accepts_a_child_that_never_committed(tmp_path: pathlib.Path) -> None:
@@ -107,7 +106,7 @@ def test_import_run_accepts_a_child_that_never_committed(tmp_path: pathlib.Path)
 
     assert (result.session_dir / "manifest.json").is_file()
     assert (result.ref, result.tip) == ("", "")
-    assert not git_read.branch_exists(origin, "agent6/child-1")
+    assert not ref_read.branch_exists(origin, "agent6/child-1")
 
 
 def test_import_run_under_model_control_writes_the_hidden_chain_ref(
@@ -135,13 +134,13 @@ def test_import_run_under_model_control_writes_the_hidden_chain_ref(
         origin, child_worktree, "", child_session_dir, config_model.Config(), model_control=True
     )
 
-    chain = git_read.chain_ref_for("01MC")
+    chain = ref_read.chain_ref_for("01MC")
     assert (result.ref, result.tip) == (chain, head)
     imported = subprocess.run(
         ["git", "-C", str(origin), "rev-parse", chain], capture_output=True, text=True, check=True
     )
     assert imported.stdout.strip() == head
-    assert git_read.branch_tip_sha(origin, "feature") == head
+    assert ref_read.branch_tip_sha(origin, "feature") == head
 
 
 def test_import_run_refuses_existing_branch(tmp_path: pathlib.Path) -> None:

@@ -11,6 +11,7 @@ import pydantic
 
 from agent6 import errors
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import ref_read as git_ref_read
 from agent6.vcs.gitoxide import helper, ref_read, tree_read
 
 _SHA = pydantic.TypeAdapter(helper.Sha)
@@ -41,7 +42,7 @@ def snapshot_commit(
         GitError: The ref is not a hidden review ref, the tree is not exact, the ref retains
             another tree, an object fails verification, or the ref could not be written.
     """
-    if not ref.startswith(f"{git_read.CHAIN_NS}/") or "/review/" not in ref:
+    if not ref.startswith(f"{git_ref_read.CHAIN_NS}/") or "/review/" not in ref:
         raise errors.GitError("snapshot requires a hidden review ref")
     if tree_read.tree_sha(path, tree) != tree:
         raise errors.GitError("snapshot requires an exact tree id")

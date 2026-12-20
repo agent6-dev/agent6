@@ -17,8 +17,7 @@ from agent6.config import model as config_model
 from agent6.context import memory
 from agent6.harness.parallel import repo as child_repo
 from agent6.sessions import manifest as sessions_manifest
-from agent6.vcs.git import read as git_read
-from agent6.vcs.git import status_read
+from agent6.vcs.git import ref_read, status_read
 
 
 def stamp(session_dir: pathlib.Path, **updates: object) -> str | None:
@@ -166,7 +165,7 @@ def import_child(
         manifest = sessions_manifest.read_manifest(res.session_dir)
         model_control = manifest.git_control == "model"
         branch = status_read.head_commit(res.spec.worktree)[1] if model_control else ""
-        free_branch = branch and branch != "HEAD" and not git_read.branch_exists(origin, branch)
+        free_branch = branch and branch != "HEAD" and not ref_read.branch_exists(origin, branch)
         imported = child_repo.import_run(
             origin,
             res.spec.worktree,

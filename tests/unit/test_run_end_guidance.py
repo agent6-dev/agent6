@@ -13,8 +13,7 @@ from agent6.harness import loop_snapshot
 from agent6.providers import provider_types
 from agent6.sessions import layout as sessions_layout
 from agent6.ui.cli import entry
-from agent6.vcs.git import read as git_read
-from agent6.vcs.git import status_read
+from agent6.vcs.git import ref_read, status_read
 
 
 def _git(repo: pathlib.Path, *args: str) -> str:
@@ -164,7 +163,7 @@ def test_committed_work_keeps_verification_guidance(
     (repo / "seed.txt").write_text("committed work\n", encoding="utf-8")
     _git(repo, "commit", "-qam", "work")
     if policy != "model":
-        _git(repo, "update-ref", git_read.chain_ref_for(layout.session_id), "HEAD")
+        _git(repo, "update-ref", ref_read.chain_ref_for(layout.session_id), "HEAD")
         _git(repo, "checkout", "--detach", "HEAD~")
     out = _end(repo, layout, policy=policy)
     assert "nothing verified the final tree" in out and '--steer "verify"' in out
@@ -244,7 +243,7 @@ def test_cli_records_unverified_work_and_prints_its_guidance(
 ) -> None:
     """Commands must be allowed for an unrun configured gate to record unverified, not N/A."""
     if policy == "failed_commit":
-        ref_lock = repo / ".git" / (git_read.chain_ref_for("guidance") + ".lock")
+        ref_lock = repo / ".git" / (ref_read.chain_ref_for("guidance") + ".lock")
         ref_lock.parent.mkdir(parents=True)
         ref_lock.touch()
     cfg = tmp_path / "config" / "agent6"
@@ -285,7 +284,7 @@ def test_cli_records_unverified_work_and_prints_its_guidance(
     )
     if policy == "failed_commit":
         assert "commit failed" in out
-        assert git_read.chain_tip(repo, git_read.chain_ref_for("guidance")) is None
+        assert ref_read.chain_tip(repo, ref_read.chain_ref_for("guidance")) is None
     assert ("not committed" if policy == "failed_commit" else "finished · unverified") in out
     assert "nothing verified the final tree" in out and '--steer "verify"' in out
     assert "changes merged" not in out

@@ -18,7 +18,7 @@ import pytest
 from agent6 import errors, kinds
 from agent6.vcs import commit_message, review
 from agent6.vcs.git import command as git_command
-from agent6.vcs.git import index_ops, merge_ops, status_read, tree_read, worktree_ops
+from agent6.vcs.git import index_ops, merge_ops, ref_read, status_read, tree_read, worktree_ops
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
@@ -100,7 +100,7 @@ def test_path_limited_stash_keeps_staged_deletions_and_renames(
     assert not (tmp_path / destination).exists()
     assert (tmp_path / "run [work].py").read_text(encoding="utf-8") == "x = 5\n"
     assert (tmp_path / "notes.txt").read_text(encoding="utf-8") == "operator notes\n"
-    entry = git_read.find_stash(tmp_path, "selected edits")
+    entry = ref_read.find_stash(tmp_path, "selected edits")
     assert entry is not None
     saved_run = subprocess.run(
         ["git", "show", f"{entry.sha}:run [work].py"],
@@ -367,7 +367,7 @@ def test_a_probe_outside_a_repository_answers(tmp_path: pathlib.Path) -> None:
     assert git_read.toplevel(tmp_path) is None
     assert git_read.tracked_files(tmp_path) == ()
     assert status_read.untracked_paths(tmp_path) == frozenset()
-    assert git_read.branch_exists(tmp_path, "main") is False
+    assert ref_read.branch_exists(tmp_path, "main") is False
 
 
 def test_a_probe_of_a_missing_directory_answers_and_a_command_there_refuses(
@@ -643,7 +643,7 @@ def test_restore_stash_clean_apply_restores_and_drops(tmp_path: pathlib.Path) ->
     _init_repo(tmp_path)
     _stash_change(tmp_path, "wip.txt", "work in progress\n", "agent6 auto-stash")
     assert (tmp_path / "wip.txt").read_text(encoding="utf-8") == ""  # stashed away, tree clean
-    entry = git_read.find_stash(tmp_path, "agent6 auto-stash")
+    entry = ref_read.find_stash(tmp_path, "agent6 auto-stash")
     assert entry is not None
     assert worktree_ops.restore_stash(tmp_path, entry) is True
     assert (tmp_path / "wip.txt").read_text(encoding="utf-8") == "work in progress\n"
@@ -663,7 +663,7 @@ def test_restore_stash_conflict_keeps_stash(tmp_path: pathlib.Path) -> None:
     subprocess.run(
         ["git", "-C", str(tmp_path), "commit", "-q", "-m", "conflicting commit"], check=True
     )
-    entry = git_read.find_stash(tmp_path, "agent6 auto-stash")
+    entry = ref_read.find_stash(tmp_path, "agent6 auto-stash")
     assert entry is not None
     assert worktree_ops.restore_stash(tmp_path, entry) is False
     listing = subprocess.run(
@@ -681,7 +681,7 @@ def test_find_stash_targets_the_run_stash_not_the_latest(tmp_path: pathlib.Path)
     _stash_change(
         tmp_path, "mid.txt", "mid-run stash by someone else\n", "user work stashed mid-run"
     )
-    entry = git_read.find_stash(tmp_path, worktree_ops.auto_stash_message("sunny-otter-AAA111"))
+    entry = ref_read.find_stash(tmp_path, worktree_ops.auto_stash_message("sunny-otter-AAA111"))
     assert entry is not None
     assert entry.ref == "stash@{1}"
     assert worktree_ops.restore_stash(tmp_path, entry) is True
@@ -706,7 +706,7 @@ def test_restore_stash_raced_drop_puts_the_bystander_back(
     _stash_change(
         tmp_path, "pre.txt", "pre-run work\n", worktree_ops.auto_stash_message("sunny-otter-AAA111")
     )
-    entry = git_read.find_stash(tmp_path, worktree_ops.auto_stash_message("sunny-otter-AAA111"))
+    entry = ref_read.find_stash(tmp_path, worktree_ops.auto_stash_message("sunny-otter-AAA111"))
     assert entry is not None
 
     real_run = git_command.run
@@ -768,7 +768,7 @@ def test_find_stash_does_not_prefix_match_another_runs_stash(tmp_path: pathlib.P
     _stash_change(
         tmp_path, "ten.txt", "child l10 work\n", worktree_ops.auto_stash_message("group-l10")
     )
-    entry = git_read.find_stash(tmp_path, worktree_ops.auto_stash_message("group-l1"))
+    entry = ref_read.find_stash(tmp_path, worktree_ops.auto_stash_message("group-l1"))
     assert entry is not None
     assert entry.ref == "stash@{1}"  # the l1 stash, not the newer l10 one
 
@@ -785,7 +785,7 @@ def test_raced_drop_failed_putback_raises_with_recovery(
     _stash_change(
         tmp_path, "pre.txt", "pre-run work\n", worktree_ops.auto_stash_message("sunny-otter-AAA111")
     )
-    entry = git_read.find_stash(tmp_path, worktree_ops.auto_stash_message("sunny-otter-AAA111"))
+    entry = ref_read.find_stash(tmp_path, worktree_ops.auto_stash_message("sunny-otter-AAA111"))
     assert entry is not None
 
     real_run = git_command.run
@@ -1005,7 +1005,7 @@ def test_stuck_lock_cleanup_gets_only_the_term_grace(tmp_path: pathlib.Path) -> 
 
 def test_find_stash_missing_returns_none(tmp_path: pathlib.Path) -> None:
     _init_repo(tmp_path)
-    assert git_read.find_stash(tmp_path, worktree_ops.auto_stash_message("nope")) is None
+    assert ref_read.find_stash(tmp_path, worktree_ops.auto_stash_message("nope")) is None
 
 
 def test_restore_stash_survives_index_shift_after_lookup(tmp_path: pathlib.Path) -> None:
@@ -1017,7 +1017,7 @@ def test_restore_stash_survives_index_shift_after_lookup(tmp_path: pathlib.Path)
     _stash_change(
         tmp_path, "pre.txt", "pre-run work\n", worktree_ops.auto_stash_message("sunny-otter-AAA111")
     )
-    entry = git_read.find_stash(tmp_path, worktree_ops.auto_stash_message("sunny-otter-AAA111"))
+    entry = ref_read.find_stash(tmp_path, worktree_ops.auto_stash_message("sunny-otter-AAA111"))
     assert entry is not None and entry.ref == "stash@{0}"
     # A stash pushed after the lookup makes the recorded position point at someone else's work.
     _stash_change(tmp_path, "mid.txt", "mid work\n", "pushed after lookup")
@@ -1085,21 +1085,21 @@ def test_a_merge_stamp_stops_holding_once_the_run_commits_past_it(tmp_path: path
     base = status_read.status(tmp_path).head_sha
     tip = _child_commit(tmp_path, base, "a.txt", "one\n")
     subprocess.run(
-        ["git", "-C", str(tmp_path), "update-ref", git_read.chain_ref_for("branchless1"), tip],
+        ["git", "-C", str(tmp_path), "update-ref", ref_read.chain_ref_for("branchless1"), tip],
         check=True,
     )
 
-    assert git_read.merge_stamp_holds(tmp_path, "branchless1", "", tip)
+    assert ref_read.merge_stamp_holds(tmp_path, "branchless1", "", tip)
 
     later = _child_commit(tmp_path, tip, "b.txt", "two\n")
     subprocess.run(
-        ["git", "-C", str(tmp_path), "update-ref", git_read.chain_ref_for("branchless1"), later],
+        ["git", "-C", str(tmp_path), "update-ref", ref_read.chain_ref_for("branchless1"), later],
         check=True,
     )
 
-    assert not git_read.merge_stamp_holds(tmp_path, "branchless1", "", tip)
+    assert not ref_read.merge_stamp_holds(tmp_path, "branchless1", "", tip)
     # No chain and no branch (auto_prune took both): the claim stands.
-    assert git_read.merge_stamp_holds(tmp_path, "gone-run111", "", tip)
+    assert ref_read.merge_stamp_holds(tmp_path, "gone-run111", "", tip)
 
 
 def test_a_merge_stamp_on_the_chain_holds_through_an_operator_commit_on_the_branch(
@@ -1110,7 +1110,7 @@ def test_a_merge_stamp_on_the_chain_holds_through_an_operator_commit_on_the_bran
     base = status_read.status(tmp_path).head_sha
     chain = _child_commit(tmp_path, base, "a.txt", "one\n")
     subprocess.run(
-        ["git", "-C", str(tmp_path), "update-ref", git_read.chain_ref_for("stamped1"), chain],
+        ["git", "-C", str(tmp_path), "update-ref", ref_read.chain_ref_for("stamped1"), chain],
         check=True,
     )
     own = _child_commit(tmp_path, chain, "b.txt", "two\n")
@@ -1118,9 +1118,9 @@ def test_a_merge_stamp_on_the_chain_holds_through_an_operator_commit_on_the_bran
         ["git", "-C", str(tmp_path), "update-ref", "refs/heads/agent6/stamped1", own], check=True
     )
 
-    assert git_read.merge_stamp_holds(tmp_path, "stamped1", "agent6/stamped1", chain)
-    assert git_read.merge_stamp_holds(tmp_path, "stamped1", "agent6/stamped1", own)
-    assert not git_read.merge_stamp_holds(tmp_path, "stamped1", "agent6/stamped1", base)
+    assert ref_read.merge_stamp_holds(tmp_path, "stamped1", "agent6/stamped1", chain)
+    assert ref_read.merge_stamp_holds(tmp_path, "stamped1", "agent6/stamped1", own)
+    assert not ref_read.merge_stamp_holds(tmp_path, "stamped1", "agent6/stamped1", base)
 
 
 def test_plumb_merge_names_the_files_the_checkout_kept_its_own_version_of(
@@ -1180,7 +1180,7 @@ def test_add_worktree_is_detached_shares_refs_and_is_removed_alone(tmp_path: pat
     assert (wt / ".git").is_file()
     assert _rev(wt, "HEAD") == base
     assert (wt / "README.md").read_text(encoding="utf-8") == "hi\n"
-    assert git_read.git_common_dir(wt) == (repo / ".git").resolve()
+    assert ref_read.git_common_dir(wt) == (repo / ".git").resolve()
     (wt / "new.txt").write_text("n\n", encoding="utf-8")
     sha = merge_ops.chain_commit(wt, "step", ref="refs/agent6/w/head", fallback_parent=base)
     assert sha is not None and _rev(repo, "refs/agent6/w/head") == sha
@@ -2407,7 +2407,7 @@ def test_a_chain_commit_never_rewinds_the_run_branch(tmp_path: pathlib.Path) -> 
     )
 
     assert second is not None
-    assert git_read.chain_tip(tmp_path, "refs/agent6/t2") == second  # the chain still advances
+    assert ref_read.chain_tip(tmp_path, "refs/agent6/t2") == second  # the chain still advances
     # By full ref name: `agent6/t2` alone resolves to the CHAIN ref first.
     assert _rev(tmp_path, "refs/heads/agent6/t2") == theirs, "the operator's commit was rewound"
 
@@ -2762,7 +2762,7 @@ def test_a_checkpoint_message_reaches_git_on_stdin(tmp_path: pathlib.Path) -> No
         sha = merge_ops.chain_commit(
             tmp_path,
             f"{subject}\n\nbody line",
-            ref=git_read.chain_ref_for("argv1"),
+            ref=ref_read.chain_ref_for("argv1"),
             fallback_parent=base,
             trailers={"Agent6-Session": "argv1"},
         )

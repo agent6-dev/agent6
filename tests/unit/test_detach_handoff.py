@@ -151,8 +151,7 @@ def test_a_resume_names_what_the_tree_holds_that_no_commit_does(tmp_path: pathli
     """
     import subprocess
 
-    from agent6.vcs.git import merge_ops, tree_read
-    from agent6.vcs.git import read as git_read
+    from agent6.vcs.git import merge_ops, ref_read, tree_read
 
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -167,7 +166,7 @@ def test_a_resume_names_what_the_tree_holds_that_no_commit_does(tmp_path: pathli
     base = subprocess.run(
         ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
     ).stdout.strip()
-    ref = git_read.chain_ref_for("resume-run-A1")
+    ref = ref_read.chain_ref_for("resume-run-A1")
     (repo / "a.py").write_text("x = 2\n", encoding="utf-8")  # the run's own execution-1 work
     merge_ops.chain_commit(repo, "turn 1", ref=ref, fallback_parent=base)
 

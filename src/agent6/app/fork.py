@@ -35,8 +35,7 @@ from agent6.sandbox import detect
 from agent6.sessions import attachments, event_log, id, journal_gates, layout, outputs, retention
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs.git import policy as git_policy
-from agent6.vcs.git import read as git_read
-from agent6.vcs.git import status_read, worktree_ops
+from agent6.vcs.git import ref_read, status_read, worktree_ops
 from agent6.viewmodel import listing
 from agent6.viewmodel.session import log as session_log
 
@@ -340,7 +339,7 @@ def _plan_fork(
             _refuse_explicit_id(state, new_session_id, reporter=reporter)
         # If the source resumed after a merge, its base may be newer than the fork turn.
         # Check ancestry: a second merge updates the stamp before a resume moves the base.
-        moved = sm.merged is not None and not git_read.is_ancestor(
+        moved = sm.merged is not None and not ref_read.is_ancestor(
             cwd, sm.base_sha, forked_from_sha
         )
     return _ForkPlan(
@@ -602,7 +601,7 @@ def _materialize_fork(
     layout.write_untracked_at_start(dst.session_dir, excluded)
 
     run_branch = (
-        git_read.run_branch_for(dst.session_id)
+        ref_read.run_branch_for(dst.session_id)
         if plan.mode == "run" and plan.cfg.git.branch_per_run
         else None
     )
@@ -638,7 +637,7 @@ def _materialize_fork(
         if run_branch is not None:
             worktree_ops.create_branch_at(cwd, run_branch, plan.forked_from_sha)
         if plan.mode == "run":
-            worktree_ops.set_ref(cwd, git_read.chain_ref_for(dst.session_id), plan.forked_from_sha)
+            worktree_ops.set_ref(cwd, ref_read.chain_ref_for(dst.session_id), plan.forked_from_sha)
     except errors.GitError as exc:
         reporter.error(f"could not cut fork refs at {plan.forked_from_sha[:12]}: {exc}")
         # A fork exists only with its refs; a chain ref under this id predates the fork.
@@ -658,7 +657,7 @@ def _materialize_fork(
     at = (
         f"(branch {run_branch} "
         if run_branch
-        else f"({git_read.chain_ref_for(dst.session_id)} "
+        else f"({ref_read.chain_ref_for(dst.session_id)} "
         if plan.mode == "run"
         else "("
     )

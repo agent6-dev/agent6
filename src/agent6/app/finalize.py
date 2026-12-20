@@ -25,7 +25,7 @@ from agent6.sessions import budget_events, event_log
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import status_read, tree_read, worktree_ops
+from agent6.vcs.git import ref_read, status_read, tree_read, worktree_ops
 from agent6.viewmodel import format, listing, wire
 from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import status as session_status
@@ -109,7 +109,7 @@ def stranded_edits(
         return False
     if not manifest.policy.commit_per_turn:
         return False
-    merged = manifest.merged is not None and git_read.merge_stamp_holds(
+    merged = manifest.merged is not None and ref_read.merge_stamp_holds(
         cwd, manifest.session_id, manifest.run_branch or "", manifest.merged.tip
     )
     if merged or wire.commits_ref(manifest, cwd):
@@ -502,7 +502,7 @@ def _print_run_branch_footer(
         manifest = sessions_manifest.read_manifest(layout.session_dir)
         run_branch = manifest.run_branch or ""
         base_branch = manifest.base_branch
-        if manifest.merged is not None and git_read.merge_stamp_holds(
+        if manifest.merged is not None and ref_read.merge_stamp_holds(
             cwd, manifest.session_id, run_branch, manifest.merged.tip
         ):
             merged_into = manifest.merged.into or base_branch
@@ -757,8 +757,8 @@ def finalize_auto_merge(
         return
     base_branch = manifest.base_branch
     # The visible branch, else the chain ref; an unborn ref has nothing to merge.
-    run_branch = manifest.run_branch or git_read.chain_ref_for(manifest.session_id)
-    if not base_branch or git_read.chain_tip(cwd, run_branch) is None:
+    run_branch = manifest.run_branch or ref_read.chain_ref_for(manifest.session_id)
+    if not base_branch or ref_read.chain_tip(cwd, run_branch) is None:
         return
     identity = merge.commit_identity(cfg, layout.session_dir, manifest)
     try:
@@ -855,7 +855,7 @@ def stash_recovery_hint(
     Returns:
         The command, or None when the run pushed no stash.
     """
-    entry = git_read.find_stash(cwd, worktree_ops.auto_stash_message(session_id))
+    entry = ref_read.find_stash(cwd, worktree_ops.auto_stash_message(session_id))
     if entry is None:
         return None
     return _stash_apply_cmd(cwd, entry.sha, base_branch, in_worktree=in_worktree)
@@ -888,7 +888,7 @@ def finalize_auto_stash(
         reporter: Receives the notes.
     """
     message = worktree_ops.auto_stash_message(session_id)
-    entry = git_read.find_stash(cwd, message)
+    entry = ref_read.find_stash(cwd, message)
     if entry is None:
         reporter.note("pre-run auto-stash not found (already restored?); nothing to pop")
         return
@@ -904,7 +904,7 @@ def finalize_auto_stash(
         reporter.note(f"could not read the worktree ({exc}); restore with: {recover}")
         return
     if not in_worktree and run_branch and st.branch == run_branch:
-        if not git_read.branch_exists(cwd, base_branch):
+        if not ref_read.branch_exists(cwd, base_branch):
             reporter.note(
                 f"base branch {base_branch} no longer exists; pre-run changes left "
                 f"stashed (recover with: {apply})"

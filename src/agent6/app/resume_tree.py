@@ -30,7 +30,7 @@ from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import schema
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import status_read, tree_read, worktree_ops
+from agent6.vcs.git import ref_read, status_read, tree_read, worktree_ops
 from agent6.viewmodel.session import log as session_log
 
 _LISTED = 10
@@ -134,7 +134,7 @@ def _shared_refusal(
     source = end_tree
     if (
         run_branch
-        and git_read.branch_exists(cwd, run_branch)
+        and ref_read.branch_exists(cwd, run_branch)
         and not tree_read.tree_diff_paths(cwd, run_branch, end_tree)
     ):
         source = run_branch
@@ -304,14 +304,14 @@ def _record(
         )
     except ValueError:
         flight = None  # the loop names and drops it when it resumes
-    chain_ref = git_read.chain_ref_for(layout.session_id)
+    chain_ref = ref_read.chain_ref_for(layout.session_id)
     end_tree = scan.end_tree
     model_end = manifest.git_control == "model" and bool(end_tree)
     record_ref = (scan.index_tree or snapshot.head_sha or end_tree) if model_end else chain_ref
     seed = (
         record_ref
         if model_end
-        else git_read.chain_tip(cwd, chain_ref)
+        else ref_read.chain_tip(cwd, chain_ref)
         or snapshot.head_sha  # the model's git keeps no chain
         or manifest.base_sha
         or None

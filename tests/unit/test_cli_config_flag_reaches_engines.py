@@ -21,7 +21,7 @@ from agent6.config import layer, validation
 from agent6.sandbox import jail_sweep
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import process
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import ref_read
 
 
 def test_merge_planner_passes_the_explicit_config_path(
@@ -58,7 +58,7 @@ def test_merge_planner_passes_the_explicit_config_path(
     def _exists(cwd: pathlib.Path, b: str) -> bool:
         return True
 
-    monkeypatch.setattr(git_read, "branch_exists", _exists)
+    monkeypatch.setattr(ref_read, "branch_exists", _exists)
     explicit = tmp_path / "special.toml"
     said: list[str] = []
     # The stand-ins carry only what the planner reads before the load.

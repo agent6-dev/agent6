@@ -30,7 +30,7 @@ from agent6.config import model as config_model
 from agent6.harness import loop_snapshot
 from agent6.sessions import ipc, journal, lock
 from agent6.sessions import manifest as sessions_manifest
-from agent6.vcs.git import commit_data, merge_ops, tree_read, worktree_ops
+from agent6.vcs.git import commit_data, merge_ops, ref_read, tree_read, worktree_ops
 from agent6.vcs.git import read as git_read
 
 
@@ -412,7 +412,7 @@ def merge_in(
             cwd,
             merge_from,
             f"agent6: merge {merge_from} into the run's work",
-            ref=git_read.chain_ref_for(session_id),
+            ref=ref_read.chain_ref_for(session_id),
             fallback_parent=base_sha,
             identity=identity,
             also_branch=target.manifest.run_branch or None,
@@ -500,7 +500,7 @@ def note_uncommitted_changes(
     with contextlib.suppress(errors.GitError, OSError):
         dirty = tree_read.chain_dirty_paths(
             target.cwd,
-            git_read.chain_ref_for(target.layout.session_id),
+            ref_read.chain_ref_for(target.layout.session_id),
             base_sha,
             5,
             exclude=tree.untracked_at_start | tree.hidden,

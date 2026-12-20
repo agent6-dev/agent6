@@ -23,7 +23,7 @@ from agent6.harness import loop_snapshot
 from agent6.harness.parallel import repo as child_repo
 from agent6.sessions import lock
 from agent6.ui.cli import parallel
-from agent6.vcs.git import index_ops, read, worktree_ops
+from agent6.vcs.git import index_ops, ref_read, worktree_ops
 from agent6.vcs.gitoxide import helper
 from tests import child_env
 from tests.unit import test_children_background as background
@@ -255,7 +255,7 @@ def test_swapped_continuation(
         verify_command=(),
     )
     (directory / "loop_state.json").write_text(snapshot.model_dump_json())
-    background._git(repo, "checkout", "-qb", read.run_branch_for(sid))
+    background._git(repo, "checkout", "-qb", ref_read.run_branch_for(sid))
     background._git(repo, "commit", "-qm", "child", "--allow-empty")
     background._git(repo, "checkout", "-q", "-")
     if backend == "git":

@@ -37,7 +37,7 @@ from agent6.harness.parallel import merge as parallel_merge
 from agent6.harness.parallel import merge_request as child_merge
 from agent6.harness.parallel import rank as parallel_rank
 from agent6.sessions import budget_events, child_dispatch, journal_operator, journal_tools
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import ref_read
 
 if TYPE_CHECKING:
     from agent6.harness import loop_conversation, loop_state
@@ -552,7 +552,7 @@ class ParallelDispatcher:
                     record.child(child.session_id).number, child.session_id, pathlib.Path(), None
                 ),
                 pathlib.Path(),
-                git_read.run_branch_for(child.session_id),
+                ref_read.run_branch_for(child.session_id),
                 child_records.ChildEnd("failed", error=f"its watch failed: {exc}"),
             )
 
@@ -876,12 +876,12 @@ class ParallelDispatcher:
             The merge; `failed` when the ref is gone.
         """
         root, ref = self.chain.root, self.chain.ref or ""
-        tip = git_read.chain_tip(root, work)
+        tip = ref_read.chain_tip(root, work)
         if not tip:
             return child_records.ChildMerge("failed", error="the work ref is missing")
-        if ref and git_read.is_ancestor(root, tip, ref):
+        if ref and ref_read.is_ancestor(root, tip, ref):
             # Merged before the record advanced: recorded now, never merged twice.
-            sha = git_read.merge_commit_for(root, ref, tip)
+            sha = ref_read.merge_commit_for(root, ref, tip)
             return child_records.ChildMerge("merged", sha=sha or (self.chain.tip() or ""))
         return parallel_merge.merge_ref(
             root,

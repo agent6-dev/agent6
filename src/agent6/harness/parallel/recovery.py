@@ -19,7 +19,7 @@ from agent6.harness.parallel import merge as parallel_merge
 from agent6.harness.parallel import merge_request as child_merge
 from agent6.prompts import notices
 from agent6.sessions import child_dispatch, journal_model
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import ref_read
 from agent6.viewmodel import events, tail
 from agent6.viewmodel.session import log as session_log
 
@@ -50,7 +50,7 @@ def reopened(
             or child_records.ChildResult(
                 child_records.ChildSpec(child.number, child.session_id, pathlib.Path(), None),
                 pathlib.Path(),
-                git_read.run_branch_for(child.session_id),
+                ref_read.run_branch_for(child.session_id),
                 end,
             )
         )

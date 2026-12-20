@@ -20,8 +20,7 @@ from agent6.sessions import journal
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.ui.cli import entry
-from agent6.vcs.git import merge_ops
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import merge_ops, ref_read
 
 
 def _git(repo: pathlib.Path, *args: str) -> str:
@@ -49,7 +48,7 @@ def _checkpoint(repo: pathlib.Path, ref: str, base: str, name: str, task: str | 
         f"agent6 turn: {name}",
         ref=ref,
         fallback_parent=base,
-        trailers={git_read.TASK_TRAILER: task} if task else None,
+        trailers={ref_read.TASK_TRAILER: task} if task else None,
     )
     assert sha
     return sha
@@ -67,7 +66,7 @@ def _session(tmp_path: pathlib.Path, session_id: str, base: str) -> sessions_lay
                 "session_id": session_id,
                 "base_sha": base,
                 "base_branch": "main",
-                "run_branch": git_read.chain_ref_for(session_id),
+                "run_branch": ref_read.chain_ref_for(session_id),
                 "user_task": "two tasks",
             }
         )
@@ -111,8 +110,8 @@ def test_chain_task_ranges_group_consecutive_checkpoints_of_one_task(
     a2 = _checkpoint(tmp_path, ref, base, "a2.txt", "A")
     none = _checkpoint(tmp_path, ref, base, "n.txt", None)
     b = _checkpoint(tmp_path, ref, base, "b.txt", "B")
-    assert git_read.chain_task_ranges(tmp_path, base, b) == [("A", a2), ("", none), ("B", b)]
-    assert git_read.chain_task_ranges(tmp_path, b, b) == []
+    assert ref_read.chain_task_ranges(tmp_path, base, b) == [("A", a2), ("", none), ("B", b)]
+    assert ref_read.chain_task_ranges(tmp_path, b, b) == []
 
 
 def test_a_checkpoint_names_its_task_in_a_trailer_and_its_event(tmp_path: pathlib.Path) -> None:
@@ -134,7 +133,7 @@ def test_a_checkpoint_names_its_task_in_a_trailer_and_its_event(tmp_path: pathli
     (tmp_path / "e.txt").write_text("e\n", encoding="utf-8")
     sha = points.commit("agent6 turn 1: edit", turn=1, task_id="task-7")
     body = _git(tmp_path, "log", "-1", "--format=%B", sha)
-    assert f"{git_read.TASK_TRAILER}: task-7" in body
+    assert f"{ref_read.TASK_TRAILER}: task-7" in body
     assert next(e for e in events if e["type"] == "checkpoint.committed")["task_id"] == "task-7"
 
 
@@ -146,7 +145,7 @@ def test_tasks_merge_creates_one_commit_per_task_range_under_its_title(
     base = _repo(tmp_path)
     layout = _session(tmp_path, "run-TASK01", base)
     first, second = _subtasks(layout, "Add the parser", "Wire the parser into the CLI")
-    ref = git_read.chain_ref_for("run-TASK01")
+    ref = ref_read.chain_ref_for("run-TASK01")
     _checkpoint(tmp_path, ref, base, "parser.py", first.id)
     _checkpoint(tmp_path, ref, base, "parser_test.py", first.id)
     tip = _checkpoint(tmp_path, ref, base, "cli.py", second.id)
@@ -185,7 +184,7 @@ def test_tasks_merge_under_the_model_style_takes_the_models_message_with_the_tas
     base = _repo(tmp_path)
     layout = _session(tmp_path, "run-TASK05", base)
     first, second = _subtasks(layout, "Add the parser", "Wire the parser into the CLI")
-    ref = git_read.chain_ref_for("run-TASK05")
+    ref = ref_read.chain_ref_for("run-TASK05")
     _checkpoint(tmp_path, ref, base, "parser.py", first.id)
     _checkpoint(tmp_path, ref, base, "cli.py", second.id)
     asked: list[str] = []
@@ -220,7 +219,7 @@ def test_tasks_merge_of_an_undecomposed_run_creates_one_commit(
     monkeypatch.chdir(tmp_path)
     base = _repo(tmp_path)
     _session(tmp_path, "run-TASK02", base)
-    ref = git_read.chain_ref_for("run-TASK02")
+    ref = ref_read.chain_ref_for("run-TASK02")
     _checkpoint(tmp_path, ref, base, "a.txt", None)
     _checkpoint(tmp_path, ref, base, "b.txt", None)
 
@@ -237,7 +236,7 @@ def test_tasks_merge_with_an_operator_message_creates_one_commit(
     base = _repo(tmp_path)
     layout = _session(tmp_path, "run-TASK03", base)
     first, second = _subtasks(layout, "One", "Two")
-    ref = git_read.chain_ref_for("run-TASK03")
+    ref = ref_read.chain_ref_for("run-TASK03")
     _checkpoint(tmp_path, ref, base, "one.txt", first.id)
     _checkpoint(tmp_path, ref, base, "two.txt", second.id)
 
@@ -254,12 +253,12 @@ def test_a_conflict_in_a_later_task_range_leaves_the_target_unchanged(
     base = _repo(tmp_path)
     layout = _session(tmp_path, "run-TASK04", base)
     first, second = _subtasks(layout, "Add a file", "Rewrite the README")
-    ref = git_read.chain_ref_for("run-TASK04")
+    ref = ref_read.chain_ref_for("run-TASK04")
     _checkpoint(tmp_path, ref, base, "added.txt", first.id)
     (tmp_path / "README.md").write_text("the run's README\n", encoding="utf-8")
     sha = merge_ops.chain_commit(
         tmp_path, "agent6 turn: readme", ref=ref, fallback_parent=base,
-        trailers={git_read.TASK_TRAILER: second.id},
+        trailers={ref_read.TASK_TRAILER: second.id},
     )  # fmt: skip
     assert sha
     # main moves under the run, on the file the second range rewrites.

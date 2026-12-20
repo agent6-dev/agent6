@@ -17,8 +17,7 @@ from agent6.config import layer
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.ui.cli import common, compare_ranking, sessions_cmds
-from agent6.vcs.git import read as git_read
-from agent6.vcs.git import tree_read
+from agent6.vcs.git import ref_read, tree_read
 from agent6.viewmodel import comparison, format, listing, wire
 from agent6.viewmodel.session import status as session_status
 
@@ -127,7 +126,7 @@ def _screen_candidates(
             )
         rows[layout.session_id] = summary
         named = manifest.run_branch or ""
-        branch = named if named and git_read.branch_exists(cwd, named) else ""
+        branch = named if named and ref_read.branch_exists(cwd, named) else ""
         candidates.append(
             child_records.CandidateBrief(
                 session_id=layout.session_id,
@@ -136,7 +135,7 @@ def _screen_candidates(
                 verification=summary.verification,
                 cost=child_records.Cost.of(child_results.child_usage(layout.session_dir)),
                 ref=branch,
-                tip=(git_read.branch_tip_sha(cwd, branch) or "") if branch else "",
+                tip=(ref_read.branch_tip_sha(cwd, branch) or "") if branch else "",
                 diff_error=error,
             )
         )
@@ -265,7 +264,7 @@ def _cmd_compare(
     }
     # A branch-per-run run's branch appears at its first commit; a chain run's is unknown here.
     committed = {
-        layout.session_id: git_read.branch_exists(cwd, manifest.run_branch)
+        layout.session_id: ref_read.branch_exists(cwd, manifest.run_branch)
         for layout, manifest in resolved
         if manifest.run_branch
     }

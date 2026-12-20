@@ -53,7 +53,7 @@ from agent6.sessions import manifest as session_manifest
 from agent6.tools import dispatch, tool_errors
 from agent6.ui.cli import parallel
 from agent6.vcs.git import fetch as git_fetch
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import ref_read
 from agent6.viewmodel import listing, receipt
 from tests import child_env, jail_env, launch_env, review_traces
 
@@ -148,7 +148,7 @@ def test_worker_panel_uses_shared_executor_with_inherited_limits_and_one_charge(
         assert "Children: in=3 out=9" in budget_summary.format_summary(parent)
         spec = child_records.ChildSpec(1, worker_dir.name, clone, None)
         imported = parallel_results.import_child(
-            child_records.Launched(spec, worker_dir, git_read.run_branch_for(worker_dir.name)),
+            child_records.Launched(spec, worker_dir, ref_read.run_branch_for(worker_dir.name)),
             repo,
             None,
             cfg,
@@ -460,18 +460,18 @@ def test_retained_refs_share_one_jailed_fetch_per_session(short_repo: pathlib.Pa
     session = child_env.create_record(origin, "worker")
     child_repo.clone_worktree(origin, clone)
     sender = jail_env.clone_jail(clone)
-    space = git_read.chain_ref_for(session.name).rsplit("/", 1)[0]
+    space = ref_read.chain_ref_for(session.name).rsplit("/", 1)[0]
     for index in range(3):
         child_env.git(clone, "update-ref", f"{space}/target-{index}", "HEAD")
-    child_env.git(clone, "update-ref", git_read.chain_ref_for("other"), "HEAD")
+    child_env.git(clone, "update-ref", ref_read.chain_ref_for("other"), "HEAD")
 
     with mock.patch.object(git_fetch, "scratch_fetch", wraps=git_fetch.scratch_fetch) as fetch:
         child_repo.fetch_retained_refs(origin, clone, session, sender)
 
     fetch.assert_called_once()
     assert fetch.call_args.kwargs["sender"] is sender
-    assert git_read.session_refs(origin, session.name) == git_read.session_refs(clone, session.name)
-    assert not git_read.session_refs(origin, "other")
+    assert ref_read.session_refs(origin, session.name) == ref_read.session_refs(clone, session.name)
+    assert not ref_read.session_refs(origin, "other")
 
 
 def test_import_retains_descendant_records_receipts_and_target_objects(
@@ -496,7 +496,7 @@ def test_import_retains_descendant_records_receipts_and_target_objects(
     (leaf / "objects" / "evidence.json").write_text('{"evidence": "retained"}')
     chain = run_chain.RunChain(
         clone,
-        ref=git_read.chain_ref_for(worker.name),
+        ref=ref_read.chain_ref_for(worker.name),
         fallback_parent=child_env.git(clone, "rev-parse", "HEAD"),
     )
     (clone / "README.md").write_text("reviewed dirty tree\n")
@@ -515,7 +515,7 @@ def test_import_retains_descendant_records_receipts_and_target_objects(
     res = child_records.Launched(
         child_records.ChildSpec(1, worker.name, clone, None),
         worker,
-        git_read.run_branch_for(worker.name),
+        ref_read.run_branch_for(worker.name),
     )
     imported = parallel_results.import_child(res, repo, None, child_env.config())
     shutil.rmtree(clone)

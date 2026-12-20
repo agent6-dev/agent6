@@ -1566,7 +1566,7 @@ def test_fresh_instance_refuses_unmerged_visible_branch(
 ) -> None:
     """An absent or merged chain cannot hide unmerged work on the visible branch."""
     from agent6.machine import journal as machine_journal
-    from agent6.vcs.git import read as git_read
+    from agent6.vcs.git import ref_read
 
     cfg_home = tmp_path.parent / (tmp_path.name + "-cfg")  # outside the workspace
     monkeypatch.setenv("XDG_CONFIG_HOME", str(cfg_home))
@@ -1606,9 +1606,9 @@ def test_fresh_instance_refuses_unmerged_visible_branch(
     ref = "refs/agent6/machine-wait-then-run/head"
     if merged_chain:
         subprocess.run(["git", "update-ref", ref, "HEAD"], cwd=tmp_path, check=True)
-    tip = git_read.chain_tip(tmp_path, ref)
+    tip = ref_read.chain_tip(tmp_path, ref)
     branch = "agent6/machine-wait-then-run"
-    branch_tip = git_read.chain_tip(tmp_path, branch)
+    branch_tip = ref_read.chain_tip(tmp_path, branch)
 
     assert entry.main(["machine", "run", str(f), "--exit-on-wait", "--auto-approve"]) == 2
     captured = capsys.readouterr()
@@ -1616,8 +1616,8 @@ def test_fresh_instance_refuses_unmerged_visible_branch(
     assert f"git merge {branch}" in captured.err
     assert f"git branch -D {branch}" in captured.err
     assert f"git update-ref -d {ref}" in captured.err
-    assert git_read.chain_tip(tmp_path, ref) == tip
-    assert git_read.chain_tip(tmp_path, branch) == branch_tip
+    assert ref_read.chain_tip(tmp_path, ref) == tip
+    assert ref_read.chain_tip(tmp_path, branch) == branch_tip
     root = paths.state_dir(tmp_path) / "machines" / "wait-then-run"
     assert not machine_journal.MachineJournal(root).exists()
     assert process.read_worker_pid(root) is None

@@ -29,8 +29,7 @@ from agent6.sessions import (
 )
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
-from agent6.vcs.git import read as git_read
-from agent6.vcs.git import tree_read
+from agent6.vcs.git import ref_read, tree_read
 from agent6.viewmodel import events, format, listing, tail, wire
 from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import state as session_state
@@ -284,7 +283,7 @@ def recover_children(
         spec = child_records.ChildSpec(
             child, session_id, worktree_root / f"child-{child}", None, mode=mode
         )
-        branch = git_read.run_branch_for(session_id)
+        branch = ref_read.run_branch_for(session_id)
         if child_dir and listing.session_is_live(child_dir):
             outcome = stop.stop_session(child_dir, by_parent=True, wait_s=child_wait.STOP_GRACE_S)
             reporter.note(f"child {child} [{session_id}]: {outcome.message}")
@@ -337,8 +336,8 @@ def recover_children(
                 unimported(child_records.Launched(spec, child_dir, branch), origin, str(exc))
             )
             continue
-        ref = git_read.chain_ref_for(session_id) if manifest.git_control == "model" else branch
-        tip = git_read.chain_tip(origin, ref) or ""
+        ref = ref_read.chain_ref_for(session_id) if manifest.git_control == "model" else branch
+        tip = ref_read.chain_tip(origin, ref) or ""
         ref = ref if tip else ""
         imported = child_records.Imported(child_dir, ref, tip)
         results.append(recorded_result(spec, branch, child_dir, imported, origin=origin))

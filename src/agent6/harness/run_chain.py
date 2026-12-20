@@ -12,7 +12,7 @@ import pathlib
 
 from agent6 import errors, kinds, review_records
 from agent6.config import git_config
-from agent6.vcs.git import merge_ops, status_read, tree_read, worktree_ops
+from agent6.vcs.git import merge_ops, ref_read, status_read, tree_read, worktree_ops
 from agent6.vcs.git import read as git_read
 from agent6.vcs.git import snapshots as git_snapshots
 
@@ -125,7 +125,7 @@ class RunChain:
             subject,
             ref=self.ref,
             fallback_parent=self.fallback_parent,
-            trailers={git_read.TASK_TRAILER: task_id} if task_id else None,
+            trailers={ref_read.TASK_TRAILER: task_id} if task_id else None,
             identity=self.identity,
             also_branch=self.branch,
             exclude=self.excluded,
@@ -176,14 +176,14 @@ class RunChain:
         if self.ref is None:
             return ""
         try:
-            return git_read.chain_tip(self.root, self.ref) or self.fallback_parent or ""
+            return ref_read.chain_tip(self.root, self.ref) or self.fallback_parent or ""
         except (errors.GitError, OSError):
             return ""
 
     def head_sha(self) -> str:
         """Return the checkout's HEAD commit, or "" when it has none."""
         try:
-            return git_read.chain_tip(self.root, "HEAD") or ""
+            return ref_read.chain_tip(self.root, "HEAD") or ""
         except (errors.GitError, OSError):
             return ""
 
@@ -288,7 +288,7 @@ class RunChain:
         """
         if self.ref is None:
             return ()
-        parent = git_read.chain_tip(self.root, self.ref) or self.fallback_parent
+        parent = ref_read.chain_tip(self.root, self.ref) or self.fallback_parent
         old_tree = (
             tree_read.tree_sha(self.root, parent) if parent else tree_read.empty_tree(self.root)
         )
@@ -329,9 +329,9 @@ class RunChain:
             OSError: The repository cannot be read.
         """
         tip = (
-            git_read.chain_tip(self.root, self.ref) or self.fallback_parent
+            ref_read.chain_tip(self.root, self.ref) or self.fallback_parent
             if self.ref is not None
-            else git_read.chain_tip(self.root, "HEAD")
+            else ref_read.chain_tip(self.root, "HEAD")
         )
         committed = tree_read.tree_sha(self.root, tip) if tip else tree_read.empty_tree(self.root)
         worktree = git_read.worktree_tree(self.root, tip, self.excluded)
@@ -382,13 +382,13 @@ class RunChain:
                 self.root,
                 target.base_tree,
                 parents=(),
-                ref=git_read.review_snapshot_ref_for(
+                ref=ref_read.review_snapshot_ref_for(
                     session_id, target.base_tree, target.base_tree
                 ),
                 identity=self.identity,
             )
         parent = target.head_commit or self.checkpoint_head_sha()
-        ref = git_read.review_snapshot_ref_for(session_id, target.base_tree, target.head_tree)
+        ref = ref_read.review_snapshot_ref_for(session_id, target.base_tree, target.head_tree)
         snapshot = git_snapshots.snapshot_commit(
             self.root,
             target.head_tree,

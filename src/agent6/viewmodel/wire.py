@@ -16,7 +16,7 @@ from agent6.machine import journal as machine_journal
 from agent6.machine import semantics
 from agent6.sessions import layout, process
 from agent6.sessions import manifest as sessions_manifest
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import ref_read
 from agent6.viewmodel import children, comparison, format, listing, merges, tail
 from agent6.viewmodel.machine import logs as machine_logs
 from agent6.viewmodel.machine import state as machine_state
@@ -42,7 +42,7 @@ def existing_run_branch(
         The branch name, or "" when the manifest names none or the repo lacks it.
     """
     name = manifest.run_branch or ""
-    if not name or (repo is not None and not git_read.branch_exists(repo, name)):
+    if not name or (repo is not None and not ref_read.branch_exists(repo, name)):
         return ""
     return name
 
@@ -62,10 +62,10 @@ def commits_ref(manifest: sessions_manifest.SessionManifest, repo: pathlib.Path)
         The run branch while it exists and still covers the chain, else the chain ref
         while it has a tip, else "" (the run recorded nothing).
     """
-    chain = git_read.chain_ref_for(manifest.session_id)
-    head = git_read.chain_tip(repo, chain)
+    chain = ref_read.chain_ref_for(manifest.session_id)
+    head = ref_read.chain_tip(repo, chain)
     branch = existing_run_branch(manifest, repo)
-    if branch and (head is None or git_read.is_ancestor(repo, head, branch)):
+    if branch and (head is None or ref_read.is_ancestor(repo, head, branch)):
         return branch
     return chain if head is not None else ""
 
@@ -128,7 +128,7 @@ def branch_facts(
     stamp = manifest.merged
     merged_into_checkout = ""
     if stamp and stamp.into:
-        holds = repo is None or git_read.merge_stamp_holds(
+        holds = repo is None or ref_read.merge_stamp_holds(
             repo, manifest.session_id, manifest.run_branch or "", stamp.tip
         )
         merged_into_checkout = stamp.into if holds else ""
@@ -193,7 +193,7 @@ def manifest_header(
         scan = session_log.scan_session_log(session_dir / layout.LOGS_NAME)
         status, _reason = session_status.status_for_session_dir(session_dir, scan.status_facts())
     merge = merges.read_merge_state(
-        session_dir, m, status, git_read.run_ref_tips(repo) if repo else None, repo
+        session_dir, m, status, ref_read.run_ref_tips(repo) if repo else None, repo
     )
     if repo is not None:
         header["unmerged"] = merge.unmerged

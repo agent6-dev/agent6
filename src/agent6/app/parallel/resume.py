@@ -20,8 +20,7 @@ from agent6.harness.parallel import repo as child_repo
 from agent6.sessions import child_dispatch, manifest, process
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import git_jail
-from agent6.vcs.git import index_ops, tree_read, worktree_ops
-from agent6.vcs.git import read as git_read
+from agent6.vcs.git import index_ops, ref_read, tree_read, worktree_ops
 from agent6.viewmodel.session import log as session_log
 
 
@@ -187,15 +186,15 @@ def inspect(  # noqa: PLR0912  # each refusal names the missing evidence
     scan = session_log.scan_session_log(logs)
     if not scan.saw_start:
         raise child_launch.LaunchError(f"child journal missing or unreadable: {logs}")
-    chain = git_read.chain_ref_for(spec.session_id)
+    chain = ref_read.chain_ref_for(spec.session_id)
     model = record.git_control == "model"
-    ref = chain if model else git_read.run_branch_for(spec.session_id)
-    tip = git_read.chain_tip(origin, ref)
+    ref = chain if model else ref_read.run_branch_for(spec.session_id)
+    tip = ref_read.chain_tip(origin, ref)
     if not tip and (
         model or continuation.commits or snapshot.head_sha not in ("", record.base_sha)
     ):
         raise child_launch.LaunchError(f"child work ref or commit missing: {ref}")
-    if not record.base_sha or not git_read.chain_tip(origin, record.base_sha):
+    if not record.base_sha or not ref_read.chain_tip(origin, record.base_sha):
         raise child_launch.LaunchError(f"child base commit missing: {record.base_sha}")
     head = tip or record.base_sha
     if (
@@ -203,7 +202,7 @@ def inspect(  # noqa: PLR0912  # each refusal names the missing evidence
         and tree_read.commit_count(origin, record.base_sha, head) != continuation.commits
     ):
         raise child_launch.LaunchError(f"{ref} no longer holds the child's recorded commits")
-    if snapshot.head_sha and not git_read.is_ancestor(origin, snapshot.head_sha, head):
+    if snapshot.head_sha and not ref_read.is_ancestor(origin, snapshot.head_sha, head):
         raise child_launch.LaunchError(
             f"{ref} does not hold the child's saved commit {snapshot.head_sha}"
         )
@@ -350,8 +349,8 @@ def prepare(
             worktree_ops.checkout_detached(attempt.checkout(), end.tip)
             if end.record.git_control != "model" and end.tip != end.record.base_sha:
                 tip = end.tip
-                chain = git_read.chain_ref_for(spec.session_id)
-                ref = git_read.run_branch_for(spec.session_id)
+                chain = ref_read.chain_ref_for(spec.session_id)
+                ref = ref_read.run_branch_for(spec.session_id)
                 # No sender: the origin's `.git` access record decides where its side runs.
                 worktree_ops.fetch_branch(attempt.checkout(), origin, f"{tip}:{chain}", sender=None)
                 worktree_ops.create_branch_at(attempt.checkout(), ref, tip)
