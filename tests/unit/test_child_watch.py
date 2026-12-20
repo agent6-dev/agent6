@@ -125,6 +125,24 @@ def test_a_prompt_before_the_start_report_reaches_the_parent(tmp_path: pathlib.P
     assert _answer(child) == "no"
 
 
+def test_preflight_waits_for_a_complete_prompt_row(tmp_path: pathlib.Path) -> None:
+    """A torn prompt survives a poll. Missing and malformed rows supply no prompt."""
+    child = _child(tmp_path)
+    log = child / "logs.jsonl"
+    log.unlink()
+    parent = _Parent(tmp_path, "no")
+    watch = parent.watch()
+    startup = child_watch.ChildStartup(os.getpid(), 0)
+    watch(child, "child", startup)
+    log.write_text("broken\n[]\n" + json.dumps(_prompt()))
+    watch(child, "child", startup)
+    assert not parent.asked
+    with log.open("a") as fh:
+        fh.write("\n")
+    watch(child, "child", startup)
+    assert _answer(child) == "no"
+
+
 def test_preflight_does_not_rewind_into_a_stopped_executions_prompt(tmp_path: pathlib.Path) -> None:
     """A short journal cannot supply a prompt from before the launch offset."""
     child = _child(tmp_path, _prompt())

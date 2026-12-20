@@ -16,7 +16,7 @@ import shlex
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from typing import Any
 
-from agent6 import kinds, net_safety
+from agent6 import json_shape, kinds, net_safety
 from agent6.app import confine
 from agent6.config import io, layer, layer_data, sandbox_config, validation
 from agent6.config import model as config_model
@@ -426,11 +426,12 @@ def resolve_configs(
             states[name] = machine
             continue
         where = f"[states.{name}.config]"
-        states[name], wide = one(dict(state.config), where)
+        overlay: dict[str, object] = dict(state.config)
+        states[name], wide = one(overlay, where)
         own = {
             f"{table}.{leaf}"
-            for table, values in state.config.items()
-            if isinstance(values, dict)
+            for table, values in overlay.items()
+            if json_shape.is_object(values)
             for leaf in values
         }
         # A key the state's table leaves alone carries the machine's value, reported there.

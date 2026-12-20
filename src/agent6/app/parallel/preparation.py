@@ -10,7 +10,7 @@ import pathlib
 import secrets
 from collections.abc import Generator
 
-from agent6 import child_records, journal_tail, paths
+from agent6 import child_records, journal_tail, json_shape, paths
 from agent6.app.parallel import directories, launch
 from agent6.context import memory
 from agent6.harness.parallel import repo as child_repo
@@ -197,8 +197,8 @@ class Attempt:
             end = journal_tail.complete_end(log)
             log.seek(self.start_at)
             while log.tell() < end:
-                row = json.loads(log.readline())
-                if not isinstance(row, dict):
+                row: object = json.loads(log.readline())
+                if not json_shape.is_object(row):
                     continue
                 if row.get("type") in journal.SESSION_START_EVENTS:
                     if row.get("worker_pid") == pid:

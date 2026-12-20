@@ -21,9 +21,8 @@ import json
 import pathlib
 import shutil
 from collections.abc import Callable
-from typing import Any
 
-from agent6 import errors, kinds, paths, portable
+from agent6 import errors, json_shape, kinds, paths, portable
 from agent6.app import fork_worktrees, resume_record, stamps, worktree_setup, worktrees
 from agent6.app import reporter as app_reporter
 from agent6.app.session import setup as session_setup
@@ -112,7 +111,7 @@ def _copy_dag(src: layout.SessionLayout, dst: layout.SessionLayout, *, graph_ver
     )
 
 
-def _read_journal(src: layout.SessionLayout) -> list[dict[str, Any]]:
+def _read_journal(src: layout.SessionLayout) -> list[dict[str, object]]:
     """Read the source's graph journal, skipping torn and non-object lines.
 
     Args:
@@ -121,7 +120,7 @@ def _read_journal(src: layout.SessionLayout) -> list[dict[str, Any]]:
     Returns:
         The journal entries in order; empty when the file is unreadable.
     """
-    out: list[dict[str, Any]] = []
+    out: list[dict[str, object]] = []
     try:
         text = src.journal_path.read_text(encoding="utf-8")
     except OSError:
@@ -130,10 +129,10 @@ def _read_journal(src: layout.SessionLayout) -> list[dict[str, Any]]:
         if not line.strip():
             continue
         try:
-            entry = json.loads(line)
+            entry: object = json.loads(line)
         except ValueError:
             continue
-        if isinstance(entry, dict):
+        if json_shape.is_object(entry):
             out.append(entry)
     return out
 

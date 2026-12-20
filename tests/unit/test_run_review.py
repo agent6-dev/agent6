@@ -651,6 +651,59 @@ def test_the_verb_refuses_a_session_that_never_started(
     assert "never started" in capsys.readouterr().err
 
 
+def test_verify_runs_keep_recorded_fields_and_historical_defaults(repo: pathlib.Path) -> None:
+    """A numeric string supplies a display code but does not prove a verification outcome."""
+    from agent6.sessions import event_log
+
+    layout = _write_session(
+        repo,
+        events=[
+            {"type": "verify.end"},
+            {"type": "verify.end", "exit_code": "1", "duration_s": "2.5"},
+        ],
+    )
+    event_log.EventSink(layout.logs_path).emit(
+        journal.VerifyEnd(
+            verify_id="gate",
+            execution_id="second",
+            target_id="target",
+            command=("pytest", "-k", "a or b", "-v", "-v"),
+            tree_before="before",
+            tree_after="after",
+            scoped=True,
+            selected_paths=("a.py",),
+            outcome="timed_out",
+            exit_code=124,
+            duration_s=30.1,
+            timeout_s=30,
+            stdout_tail="progress",
+            stderr_tail="timeout\n",
+            stdout_truncated=True,
+            stderr_truncated=False,
+            baseline=False,
+            reason="time limit",
+        )
+    )
+    assert review_recap.run_digest(layout).verify_runs == (
+        review_recap.VerifyRun(exit_code=None, duration_s=0.0, tail="", outcome="unavailable"),
+        review_recap.VerifyRun(exit_code=1, duration_s=2.5, tail="", outcome="unavailable"),
+        review_recap.VerifyRun(
+            exit_code=124,
+            duration_s=30.1,
+            tail="timeout",
+            verify_id="gate",
+            tree_before="before",
+            tree_after="after",
+            stdout_truncated=True,
+            stderr_truncated=False,
+            command=("pytest", "-k", "a or b", "-v", "-v"),
+            scoped=True,
+            outcome="timed_out",
+            reason="time limit",
+        ),
+    )
+
+
 @pytest.mark.parametrize(
     ("field", "value"),
     [

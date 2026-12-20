@@ -23,6 +23,7 @@ import time
 from collections.abc import Callable
 
 from agent6 import budget as agent6_budget
+from agent6 import json_shape
 from agent6.sessions import budget_events, ipc, journal, layout, process
 from agent6.tools import operator_prompts, schema
 from agent6.viewmodel.session import log as session_log
@@ -71,10 +72,10 @@ class _PromptJournal:
                         break
                     self.position += len(line)
                     try:
-                        event = json.loads(line.decode("utf-8"))
+                        event: object = json.loads(line.decode("utf-8"))
                     except (UnicodeDecodeError, json.JSONDecodeError):
                         continue
-                    if isinstance(event, dict):
+                    if json_shape.is_object(event):
                         self.state = session_fold.apply_event(self.state, event)
         except OSError:
             return None

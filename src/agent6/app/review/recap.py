@@ -19,7 +19,7 @@ import pathlib
 import shlex
 import time
 from collections.abc import Callable, Sized
-from typing import Any, Literal
+from typing import Literal
 
 from agent6 import budget as agent6_budget
 from agent6 import evidence, json_shape, paths
@@ -218,7 +218,7 @@ def _shown(shown: Sized, total: int) -> str:
 
 
 def _unseen_questions(
-    event: dict[str, Any], prompts: dict[str, tuple[str, ...]]
+    event: dict[str, object], prompts: dict[str, tuple[str, ...]]
 ) -> tuple[str, ...]:
     """Pair an unseen answer with its prompt; consumed ids may be reused on resume.
 
@@ -269,7 +269,7 @@ def _verify_run(event: dict[str, object]) -> VerifyRun:
     stdout_truncated = event.get("stdout_truncated")
     stderr_truncated = event.get("stderr_truncated")
     return VerifyRun(
-        exit_code=_int(code) if code is not None else None,
+        exit_code=viewmodel_events.as_int(code) if code is not None else None,
         duration_s=duration_s,
         tail=_clip_tail(tail.strip(), _VERIFY_TAIL_CHARS),
         verify_id=verify_id if isinstance(verify_id, str) else None,
@@ -318,10 +318,10 @@ def run_digest(  # noqa: PLR0912, PLR0915 (linear fold, like scan_session_log)
     execution_id = ""
     for line in raw.splitlines():
         try:
-            event = json.loads(line)
+            event: object = json.loads(line)
         except ValueError:
             continue
-        if not isinstance(event, dict):
+        if not json_shape.is_object(event):
             continue
         unanswered.extend(_clip(q, _QUESTION_CHARS) for q in _unseen_questions(event, prompts))
         etype = str(event.get("type", ""))
@@ -357,7 +357,7 @@ def run_digest(  # noqa: PLR0912, PLR0915 (linear fold, like scan_session_log)
             notices[etype] += 1
         elif etype == "session.stop":
             stop_reason = str(event.get("reason", ""))
-            turns = _int(event.get("turns")) if "turns" in event else turns
+            turns = viewmodel_events.as_int(event["turns"]) if "turns" in event else turns
     verify: VerifyWord = (
         "not gated"
         if summary.verification == "not_applicable"
@@ -451,14 +451,6 @@ def _clip_tail(text: str, limit: int) -> str:
     if text[start - 1] != "\n" and (boundary := text.find("\n", start)) >= 0:
         start = boundary + 1
     return "…\n" + text[start:]
-
-
-def _int(value: object) -> int:
-    """Return the value as an int, 0 when it is not one."""
-    try:
-        return int(value)  # pyrefly: ignore[bad-argument-type]
-    except (TypeError, ValueError):
-        return 0
 
 
 def save_review(reviews_dir: pathlib.Path, *, label: str, body: str) -> pathlib.Path:

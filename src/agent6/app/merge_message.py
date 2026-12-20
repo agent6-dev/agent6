@@ -221,7 +221,7 @@ def _closing_statements(session_dir: pathlib.Path, taken: set[str]) -> tuple[str
     summaries: list[str] = []
     for event in tail.tail_events(session_dir / sessions_layout.LOGS_NAME, follow=False):
         state = session_state.apply_event(state, event)
-        kind = event.get("type")
+        kind: object = event.get("type")
         if kind in _CHILD_RETURNS:
             # A requested merge reports its status at the top level; a return, per child.
             children = event.get("children")
@@ -232,11 +232,13 @@ def _closing_statements(session_dir: pathlib.Path, taken: set[str]) -> tuple[str
             elif not json_shape.is_array(children):
                 continue
             for child in children:
-                sid = child.get("session_id") if isinstance(child, dict) else None
-                merge = child.get("merge") if isinstance(child, dict) else None
+                if not json_shape.is_object(child):
+                    continue
+                sid = child.get("session_id")
+                merge = child.get("merge")
                 if (
                     isinstance(sid, str)
-                    and isinstance(merge, dict)
+                    and json_shape.is_object(merge)
                     and merge.get("status") == "merged"
                     and sid not in taken
                     and sessions_layout.is_safe_session_id(sid)

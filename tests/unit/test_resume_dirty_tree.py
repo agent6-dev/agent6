@@ -220,6 +220,19 @@ def _chain_file(repo: pathlib.Path, session_id: str, path: str) -> str:
     return _git(repo, "show", f"{git_read.chain_ref_for(session_id)}:{path}")
 
 
+def test_resume_counts_only_paths_in_tool_result_arrays(tmp_path: pathlib.Path) -> None:
+    """Missing or torn rows contribute nothing. Each path in an array contributes its text."""
+    log = tmp_path / "logs.jsonl"
+    assert not resume_tree.paths_the_run_wrote(log)
+    log.write_text(
+        'null\n{"type":"tool.call","paths":["not written"]}\n'
+        '{"type":"tool.result","paths":"not a list"}\n'
+        '{"type":"tool.result","paths":["a",12,"a"]}\n'
+        '{"type":"tool.result","paths":'
+    )
+    assert resume_tree.paths_the_run_wrote(log) == {"a", "12"}
+
+
 def test_session_end_records_the_tree_the_run_left(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -9,7 +9,7 @@ import dataclasses
 import json
 import pathlib
 
-from agent6 import directive, errors, kinds
+from agent6 import directive, errors, json_shape, kinds
 from agent6.app import (
     fork_worktrees,
     preflight,
@@ -112,8 +112,8 @@ def snapshot_head_mismatch(
     """
     snap_head = ""
     with contextlib.suppress(OSError, ValueError):
-        loaded = json.loads(snapshot_path.read_text(encoding="utf-8"))
-        if isinstance(loaded, dict):
+        loaded: object = json.loads(snapshot_path.read_text(encoding="utf-8"))
+        if json_shape.is_object(loaded):
             # A raw peek that must not raise; the key is `SessionSnapshot.head_sha`.
             snap_head = str(loaded.get("head_sha") or "")
     if not snap_head:

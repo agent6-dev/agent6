@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import json
 import pathlib
 from typing import Any
 from unittest import mock
@@ -404,6 +405,17 @@ def test_a_call_outside_a_conversation_keeps_its_model_and_body_facts() -> None:
     rendered = hs.render(request_headers.call_facts("m", (False, False), partial).attempt())
     assert set(rendered) == {"x-id", "x-model", "x-tools", "x-init"}
     assert rendered["x-init"] == "user"
+
+
+def test_resume_converts_the_route_id_and_completed_count(tmp_path: pathlib.Path) -> None:
+    """A numeric id and a count stored as text still identify a continuing conversation."""
+    path = tmp_path / conversation_state.FILE_NAME
+    path.write_text('{"routes": {"worker@work": {"id": 17, "completed": "2"}, "other": []}}')
+    resumed = conversation_state.Conversations(path=path)
+    ctx = resumed.context("worker", "work", initiator="agent")
+    assert ctx.conversation_id == "17" and not ctx.is_first_turn
+    resumed.completed("worker", "work")
+    assert json.loads(path.read_text()) == {"routes": {"worker@work": {"id": "17", "completed": 3}}}
 
 
 @pytest.mark.parametrize("count", ['"x"', "null", "1e400"])

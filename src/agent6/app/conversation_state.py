@@ -16,9 +16,8 @@ import pathlib
 import threading
 import uuid
 from collections.abc import Callable
-from typing import Any
 
-from agent6 import kinds, portable
+from agent6 import json_shape, kinds, portable
 from agent6.providers import request_headers
 
 FILE_NAME = "conversations.json"
@@ -62,15 +61,21 @@ class Conversations:
         if self.path is None or not self.path.is_file():
             return
         try:
-            data: Any = json.loads(self.path.read_text(encoding="utf-8"))
-            routes = data.get("routes") if isinstance(data, dict) else None
-            if isinstance(routes, dict):
-                self._routes = {
-                    str(k): _Route(str(v["id"]), int(v.get("completed", 0)))
-                    for k, v in routes.items()
-                    if isinstance(v, dict) and v.get("id")
-                }
-        except (OSError, ValueError, TypeError, OverflowError):
+            data: object = json.loads(self.path.read_text(encoding="utf-8"))
+            routes = data.get("routes") if json_shape.is_object(data) else None
+            if not json_shape.is_object(routes):
+                return
+            loaded: dict[str, _Route] = {}
+            for key, route in routes.items():
+                if not json_shape.is_object(route) or not (route_id := route.get("id")):
+                    continue
+                completed = route.get("completed", 0)
+                if not isinstance(completed, (int, float, str)):
+                    self._routes = {}
+                    return
+                loaded[key] = _Route(str(route_id), int(completed))
+            self._routes = loaded
+        except (OSError, ValueError, OverflowError):
             self._routes = {}
 
     def context(

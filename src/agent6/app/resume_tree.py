@@ -20,7 +20,7 @@ import pathlib
 import shlex
 from collections.abc import Callable, Collection, Sequence
 
-from agent6 import errors, kinds, terminal
+from agent6 import errors, json_shape, kinds, terminal
 from agent6.app import preflight, resume_chain
 from agent6.app import reporter as app_reporter
 from agent6.config import model as config_model
@@ -223,13 +223,13 @@ def paths_the_run_wrote(logs_path: pathlib.Path) -> frozenset[str]:
 def _written_by(line: str) -> list[str]:
     """Return the paths one journal line names as written; none unless it is a `tool.result`."""
     try:
-        event = json.loads(line)
+        event: object = json.loads(line)
     except ValueError:
         return []
-    if not isinstance(event, dict) or event.get("type") != "tool.result":
+    if not json_shape.is_object(event) or event.get("type") != "tool.result":
         return []
-    named = event.get("paths", ())
-    return [str(p) for p in named] if isinstance(named, list) else []
+    named = event.get("paths")
+    return [str(p) for p in named] if json_shape.is_array(named) else []
 
 
 def first_four(paths: Collection[str]) -> str:
