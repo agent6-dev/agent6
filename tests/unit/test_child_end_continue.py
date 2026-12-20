@@ -9,6 +9,7 @@ import pathlib
 import signal
 import subprocess
 import sys
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -32,10 +33,15 @@ def _run_parent(args: list[str], *, child_budget: bool) -> None:
         return
     write = child_launch.write
 
-    def write_launch(directory: pathlib.Path, launch: child_launch.ChildLaunch) -> pathlib.Path:
+    def write_launch(
+        directory: pathlib.Path,
+        launch: child_launch.ChildLaunch,
+        *,
+        publish: Callable[[pathlib.Path, str], None],
+    ) -> pathlib.Path:
         assert launch.allowance is not None
         allowance = dataclasses.replace(launch.allowance, tokens=2)
-        return write(directory, launch.model_copy(update={"allowance": allowance}))
+        return write(directory, launch.model_copy(update={"allowance": allowance}), publish=publish)
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(child_launch, "write", write_launch)

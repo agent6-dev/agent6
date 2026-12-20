@@ -379,6 +379,7 @@ def write_child_config(
     *,
     explicit_leaves: frozenset[str],
     into: pathlib.Path,
+    publish: Callable[[pathlib.Path, str], None] = child_launch.write_private,
 ) -> ChildConfig:
     """Write the origin's explicit settings and non-default child values to `--config`.
 
@@ -389,6 +390,7 @@ def write_child_config(
         spec: The child.
         explicit_leaves: The dotted leaves the origin's config layers set.
         into: The child's private launch dir, created private when missing.
+        publish: Write the file under the launcher's ownership.
 
     Returns:
         The config file's path and serialization loss notes.
@@ -413,10 +415,9 @@ def write_child_config(
     child_cfg = child_cfg.model_copy(
         update={"git": child_cfg.git.model_copy(update={"branch_per_run": True})}
     )
-    child_launch.private_dir(into)
     config_path = into / f"child-{spec.number}-config.toml"
     snapshot = child_snapshot.build(child_cfg, explicit_leaves=explicit_leaves)
-    child_launch.write_private(config_path, snapshot.text)
+    publish(config_path, snapshot.text)
     return ChildConfig(config_path, snapshot.notes)
 
 

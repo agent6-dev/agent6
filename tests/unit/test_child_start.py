@@ -2,16 +2,25 @@
 
 from __future__ import annotations
 
+import json
 import pathlib
+import sys
+import tempfile
 
 import pytest
 
 from agent6 import child_records, paths
-from agent6.app.parallel import children
+from agent6.app import worktrees
+from agent6.app.parallel import children, launch, wait
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
+from agent6.context import memory
+from agent6.harness import loop_snapshot
+from agent6.sessions import child_dispatch
 from agent6.ui.cli import parallel
+from agent6.vcs.git import ops as git_ops
 from agent6.vcs.gitoxide import helper
+from tests import child_env
 from tests.unit import test_children_background as background
 
 
@@ -31,17 +40,44 @@ def cfg(request: pytest.FixtureRequest, tmp_path: pathlib.Path) -> config_model.
     return config
 
 
-def _dispatch(cfg: config_model.Config, repo: pathlib.Path) -> child_records.ChildResult:
+def _dispatch(
+    cfg: config_model.Config, repo: pathlib.Path, *, prepared: bool = False
+) -> child_records.ChildResult:
+    directory = wait.child_dir(paths.state_dir(repo), "co", mode="run")
+    directory.mkdir(parents=True, exist_ok=True)
+    wf = background._harness(
+        repo, directory, background._Script(), background._Children(repo, "co"), max_turns=2
+    )
     group = children.build_child_spawner(
         cfg,
         repo,
         paths.state_dir(repo),
-        explicit_leaves=frozenset(),
+        explicit_leaves=frozenset({"git.backend", "git.commit.name", "git.commit.email"}),
         parent_session_id="co",
         runtime=parallel.child_runtime(),
     )
     try:
-        (child,) = group([child_records.ChildTask(task="work", model=None)], "p1", at="HEAD")
+        wf.parallel.child_spawner = group
+        if prepared:
+            # An uncheckoutable tree can also fail the parent's dirty check.
+            record = child_dispatch.DispatchRecord(
+                identity="co-p1",
+                source="operator",
+                owner="exec-1",
+                turn=1,
+                base=background._git(repo, "rev-parse", "HEAD"),
+                children=(
+                    child_dispatch.ChildRecord(
+                        session_id="co-p1-l1", number=1, task="work", model=None
+                    ),
+                ),
+            )
+            wf.parallel.write(record)
+            started = wf.parallel.launch(record, [child_records.ChildTask("work", None)])
+        else:
+            started = background._start(wf.parallel, ("", "work"))
+        assert started.children == ("co-p1-l1",), started.message
+        (child,) = wf.parallel.open["co-p1"].children
         return child.result.result(timeout=15)
     finally:
         group.close()
@@ -63,3 +99,287 @@ def test_missing_identity_does_not_suggest_configuring_a_disposable_clone(
     assert "user.name" in reason and "user.email" in reason
     assert "git -C" not in reason
     assert "[git.commit]" in reason
+    assert not result.spec.worktree.exists()
+
+
+def test_partial_clone_is_removed(cfg: config_model.Config, tmp_path: pathlib.Path) -> None:
+    """Git leaves a clone behind when the tree cannot be checked out."""
+    repo = tmp_path / "repo"
+    # The tree fits in the object store but not on disk.
+    parent = worktrees.child_worktree_root(cfg, repo, "co-p1").parent
+    parent.mkdir(parents=True)
+    (parent / "older").write_text("keep")
+    blob = background._git(repo, "rev-parse", "HEAD:README.md")
+    background._git(repo, "update-index", "--add", "--cacheinfo", "100644", blob, "x" * 256)
+    background._git(repo, "commit", "-qm", "long path")
+    result = _dispatch(cfg, repo, prepared=True)
+    assert result.end.status == "never_started" and "clone" in result.end.error
+    assert not result.spec.worktree.exists()
+    assert not result.spec.worktree.parent.exists()
+    assert (parent / "older").read_text() == "keep"
+
+
+@pytest.mark.parametrize(
+    ("failure", "reason"),
+    [
+        ("checkout", ""),
+        ("receipt", "not an independent child clone"),
+        ("config", "a symlink"),
+        ("launch", "child-1.json"),
+        ("memory", "cannot seed memory"),
+        ("log", "logs.jsonl"),
+        ("stderr", "missing-capture"),
+        ("spawn", "failed to start agent6"),
+        ("exit", "exited 2"),
+    ],
+)
+def test_failed_start_removes_the_fresh_clone(
+    cfg: config_model.Config,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: str,
+    reason: str,
+) -> None:
+    """The spawner removes its checkout and private files even without a child record."""
+    repo = tmp_path / "repo"
+    state = paths.state_dir(repo)
+    memory.ensure_decisions_file(state)
+    private = launch.launch_dir(state, "co-p1")
+    clone = worktrees.child_worktree_root(cfg, repo, "co-p1") / "child-1"
+    state_path = paths.state_base() / paths.repo_id(clone)
+    old = [paths.jail_cache_home(repo)]
+    if failure != "memory":
+        old.append(state_path)
+    for directory in old:
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        (directory / "older").write_text("keep")
+    if failure == "checkout":
+        checkout = git_ops.checkout_detached
+
+        def missing(root: pathlib.Path, rev: str) -> None:
+            checkout(root, "1" * 40)
+
+        monkeypatch.setattr(git_ops, "checkout_detached", missing)
+    elif failure == "receipt":
+
+        def refuse(root: pathlib.Path) -> None:
+            assert (root / ".git").is_dir()
+            raise launch.LaunchError("not an independent child clone")
+
+        monkeypatch.setattr(launch.CloneReceipt, "capture", refuse)
+    elif failure == "config":
+        private.parent.mkdir(parents=True)
+        private.symlink_to(repo, target_is_directory=True)
+    elif failure == "launch":
+        launch.private_dir(private)
+        (private / "child-1.json").mkdir()
+    elif failure == "memory":
+
+        def fail_seed(src: pathlib.Path, dst: pathlib.Path) -> int:
+            raise OSError("cannot seed memory")
+
+        monkeypatch.setattr(memory, "seed_store", fail_seed)
+    elif failure == "log":
+        (wait.child_dir(state, "co-p1-l1", mode="run") / "logs.jsonl").mkdir(parents=True)
+    elif failure == "stderr":
+        monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "missing-capture"))
+    elif failure == "spawn":
+        monkeypatch.setattr(launch, "bootstrap_argv", lambda: [str(tmp_path / "missing")])
+    else:
+        monkeypatch.setattr(
+            launch,
+            "bootstrap_argv",
+            lambda: [sys.executable, "-c", "open('setup', 'w').close(); raise SystemExit(2)"],
+        )
+
+    result = _dispatch(cfg, repo)
+    assert result.end.status == "never_started" and result.end.error
+    assert reason in result.end.error
+    assert (result.pid > 0) == (failure == "exit")
+    assert not result.spec.worktree.exists()
+    assert not (private / "child-1-config.toml").exists()
+    assert not (private / "child-1.json").is_file()
+    assert not list(private.glob("*.tmp"))
+    for directory in old:
+        assert (directory / "older").read_text() == "keep"
+    assert state_path.exists() == (failure != "memory")
+    reached_state = failure in {"stderr", "spawn", "exit", "log"}
+    assert (f"kept {state_path}: it already existed" in result.end.error) == reached_state
+    assert result.spec.worktree == clone
+    assert memory.decisions_path(state).is_file()
+
+
+@pytest.mark.parametrize(
+    "name", ["child-1-config.toml", "child-1.json", "child-1.json.tmp", "clone"]
+)
+def test_existing_destination_is_not_claimed(
+    cfg: config_model.Config, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    """An empty checkout or a private file can belong to an earlier launch."""
+    repo = tmp_path / "repo"
+    private = launch.launch_dir(paths.state_dir(repo), "co-p1")
+    launch.private_dir(private)
+    target = private / name
+    if name == "clone":
+        target = worktrees.child_worktree_root(cfg, repo, "co-p1") / "child-1"
+        target.mkdir(parents=True)
+    else:
+        target.write_text("older")
+    monkeypatch.setattr(launch, "bootstrap_argv", lambda: [str(tmp_path / "missing")])
+    result = _dispatch(cfg, repo)
+    assert result.end.status == "never_started"
+    if name == "clone":
+        assert not list(target.iterdir())
+    else:
+        assert target.read_text() == "older"
+        assert not result.spec.worktree.exists()
+    if not name.endswith(".tmp"):
+        assert f"kept {target}" in result.end.error
+
+
+def test_sibling_replaces_the_group(
+    cfg: config_model.Config, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A sibling with the shared mount can rename a group and plant a replacement."""
+    repo = tmp_path / "repo"
+    group = worktrees.child_worktree_root(cfg, repo, "co-p1")
+    other = tmp_path / "other"
+    (other / "child-1").mkdir(parents=True)
+    marker = other / "child-1" / "older"
+    marker.write_text("keep")
+    script = """from pathlib import Path
+import sys
+group = Path.cwd().parent
+group.rename(group.with_name('moved'))
+group.symlink_to(sys.argv[1])
+"""
+    monkeypatch.setattr(
+        launch, "bootstrap_argv", lambda: [sys.executable, "-c", script, str(other)]
+    )
+    result = _dispatch(cfg, repo)
+    assert result.end.status == "never_started"
+    assert marker.read_text() == "keep"
+    assert not (group.with_name("moved") / "child-1").exists()
+    assert f"kept {group}" in result.end.error
+
+
+def test_sibling_replaces_the_checkout(
+    cfg: config_model.Config, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A different directory under the same open parent must not be walked."""
+    repo = tmp_path / "repo"
+    script = """from pathlib import Path
+clone = Path.cwd()
+clone.rename(clone.with_name('moved'))
+clone.mkdir()
+(clone / 'older').write_text('keep')
+"""
+    monkeypatch.setattr(launch, "bootstrap_argv", lambda: [sys.executable, "-c", script])
+    result = _dispatch(cfg, repo)
+    clone = result.spec.worktree
+    assert result.end.status == "never_started"
+    assert (clone / "older").read_text() == "keep"
+    assert not list(clone.with_name("moved").iterdir())
+    assert f"kept {clone}: the entry was replaced" in result.end.error
+    assert not (paths.state_base() / paths.repo_id(clone)).exists()
+
+
+def test_model_call_survives_a_lost_start(
+    cfg: config_model.Config, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A worker can leave a model call but no matching start report."""
+    repo = tmp_path / "repo"
+    directory = wait.child_dir(paths.state_dir(repo), "co-p1-l1", mode="run")
+    script = r"""import sys
+from pathlib import Path
+directory = Path(sys.argv[1]); directory.mkdir()
+(directory / 'logs.jsonl').write_text('{"type":"model.call"}\n')
+Path('work').write_text('keep')
+"""
+    monkeypatch.setattr(
+        launch, "bootstrap_argv", lambda: [sys.executable, "-c", script, str(directory)]
+    )
+    result = _dispatch(cfg, repo)
+    assert result.end.status == "failed" and result.import_error
+    assert (result.spec.worktree / "work").read_text() == "keep"
+
+
+@pytest.mark.parametrize("fresh", [True, False])
+def test_continuation_start_failure(
+    cfg: config_model.Config, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, fresh: bool
+) -> None:
+    """A restored checkout is disposable, unlike the earlier execution and its files."""
+    repo = tmp_path / "repo"
+    state = paths.state_dir(repo)
+    sid = "co-p1-l1"
+    directory = child_env.create_record(repo, sid, parent="co")
+    manifest = directory / "manifest.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                **json.loads(manifest.read_text()),
+                "base_sha": background._git(repo, "rev-parse", "HEAD"),
+            }
+        )
+    )
+    snapshot = loop_snapshot.SessionSnapshot(
+        system="",
+        messages=[],
+        tool_calls=0,
+        next_turn=1,
+        root_task_id=None,
+        original_task="work",
+        verify_command=(),
+    )
+    (directory / "loop_state.json").write_text(snapshot.model_dump_json())
+    with (directory / "logs.jsonl").open("a") as log:
+        log.write('{"type":"model.call"}\n')
+    clone = worktrees.child_worktree_root(cfg, repo, "co-p1") / "child-1"
+    git_ops.clone_repo(repo, clone)
+    (clone / "draft").write_text("uncommitted")
+    receipt = launch.CloneReceipt.capture(clone)
+    receipt.state.mkdir(parents=True)
+    (receipt.state / "older").write_text("keep")
+    private = launch.launch_dir(state, "co-p1")
+    config = private / "child-1-config.toml"
+    path = launch.write(
+        private,
+        launch.ChildLaunch(
+            worktree=clone,
+            clone=receipt,
+            record_state=state,
+            session_id=sid,
+            task="work",
+            standing_dir=None,
+            config=config,
+            parent="co",
+            group="co-p1",
+            number=1,
+        ),
+    )
+    config.write_text("older")
+    before = path.read_bytes()
+    monkeypatch.setattr(
+        launch, "bootstrap_argv", lambda: [sys.executable, "-c", "raise SystemExit(2)"]
+    )
+    group = children.build_child_spawner(
+        cfg,
+        repo,
+        state,
+        explicit_leaves=frozenset(),
+        parent_session_id="co",
+        runtime=parallel.child_runtime(),
+    )
+    continuation = child_records.ChildContinuation(1, "finish", fresh=fresh)
+    try:
+        (child,) = group([child_records.ChildTask("work", None, continuation=continuation)], "p1")
+        result = child.result.result(timeout=15)
+    finally:
+        group.close()
+    assert result.end.status == "never_started" and "exited 2" in result.end.error
+    assert clone.exists() is not fresh
+    (kept,) = clone.parent.parent.glob("kept-*/*") if fresh else [clone]
+    assert (kept / "draft").read_text() == "uncommitted"
+    assert (receipt.state / "older").read_text() == "keep"
+    assert config.read_text() == "older" and path.read_bytes() == before
+    assert f"kept {kept}" in result.end.error

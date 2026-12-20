@@ -690,7 +690,7 @@ The call dispatches its children and returns their session ids without waiting f
 Each new child gets a fresh clone of the committed tree and shares the run's remaining budget.
 With `git.control = "model"`, the model must commit its changes before calling `parallel`; agent6 does not checkpoint a dirty tree for it.
 Each child is an ordinary run with the same tools as the parent and may edit its clone.
-After import the clone goes, unless the child stopped or the clone holds work the parent cannot preserve.
+After import, agent6 tries to remove the clone unless the child stopped, a worker is still live or agent6 cannot confirm the work is safe to remove.
 Before cleanup or prune, the parent pins the child's recorded working and staged trees under `refs/agent6/<child>/trees/` and checks both pins.
 Both operations keep a clone if its `HEAD`, index or working tree records a gitlink the child's base commit does not, or if a gitlink's path holds a nested checkout.
 A gitlink names a commit, not the files in the nested checkout.
@@ -698,7 +698,9 @@ Its finished work follows the [parallel merge policy](#parallel-directive).
 A child runs under the parent's own config and the run's remaining budget, with no turn cap or deadline of its own.
 `read_background` with a child's id returns its id, attempt, state, task preview, `running`, `mergeable` and commit count beside its transcript tail.
 `mergeable` marks stopped work or a continued child whose commits await an explicit merge.
-A child whose launch was refused reads `never started`.
+`never started` gives the reason the launch failed.
+The launcher tries to remove the fresh clone, including setup output, and the state and private files it created.
+It leaves earlier checkouts and session records in place or names the archive of an earlier checkout.
 A merge can still be refused, for example if another attempt already merged.
 With a command's `background_id` it returns the command preview, state, `returncode`, `duration_s` and `still_running` beside the output tail.
 The duration runs from launch to the present while the command runs, and to its end when a `read_background` wait or a stop saw it end.

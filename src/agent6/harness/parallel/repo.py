@@ -68,7 +68,7 @@ def clone_worktree(origin: pathlib.Path, dest: pathlib.Path, *, copy_objects: bo
 
     Args:
         origin: The repo to clone.
-        dest: The worktree's path, which must not exist.
+        dest: The worktree's path, absent or an empty directory reserved by the caller.
         copy_objects: Copy the object files; False shares them by hard link (`copies_objects`).
 
     Raises:

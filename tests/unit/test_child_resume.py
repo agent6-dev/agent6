@@ -357,35 +357,6 @@ def test_parent_does_not_rebind_a_continuation_to_a_replaced_clone(
     assert private.read_bytes() == before
 
 
-@pytest.mark.parametrize("fresh", [True, False], ids=["fresh", "kept"])
-def test_a_continuation_that_never_starts_removes_only_a_fresh_clone(
-    tmp_path: pathlib.Path, retained_child: child_records.ChildSpec, fresh: bool
-) -> None:
-    """A continuation stopped before its start left the clone made for it."""
-    repo = tmp_path / "repo"
-    receipt = child_launch.CloneReceipt.capture(retained_child.worktree)
-
-    def never_reports(*_args: object, **_kwargs: object) -> tuple[None, int, str]:
-        return None, 4242, "stopped by its parent before reporting its start; its process stopped"
-
-    result = app_children.run_child_to_completion(
-        retained_child,
-        "work",
-        cfg=config_model.Config(),
-        explicit_leaves=frozenset(),
-        origin=repo,
-        record_state=paths.state_dir(repo),
-        group="root-p1",
-        parent="root",
-        runtime=app_children.ChildRuntime(spawn=never_reports),
-        continuation="finish",
-        workspace=child_resume.Workspace(receipt, "a clone", fresh=fresh),
-    )
-    assert result.end.status == "never_started"
-    assert "before reporting its start" in result.end.error
-    assert retained_child.worktree.exists() is not fresh
-
-
 def test_a_continuation_skips_complete_history_with_bounded_reads(
     tmp_path: pathlib.Path, retained_child: child_records.ChildSpec
 ) -> None:
@@ -555,6 +526,10 @@ def test_only_the_current_workers_preflight_can_receive_an_answer(
         runtime=app_children.ChildRuntime(spawn=spawn),
         watch=child_watch.ChildWatch(prompts, parent),
     )
-    assert (result.end.status, result.end.error) == ("never_started", "exited before start")
+    assert (result.end.status, result.end.error) == (
+        "never_started",
+        f"exited before start; kept {retained_child.worktree}: earlier checkout;"
+        f" kept {directory}: child session record",
+    )
     assert ipc.answer_written(directory, "approval-1") is (owner == "ours")
     assert asked == ([] if owner == "other" else ["[attempt 1 root-p1-l1] Current setup?"])

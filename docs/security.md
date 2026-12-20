@@ -1112,6 +1112,9 @@ These two commands are the only place agent6 discovers a host: a run never signs
     - the watch relays only preflight prompts appended since launch by the matching live worker; it checks the prompt and worker again before writing an answer
     - cancelling a relayed preflight prompt gives the child no approval and leaves the watch free to stop it
     - on a stop before the start report, or if a running child ignores its stop request, the watch sends TERM to the child's process group, escalates to KILL after the grace and reaps it
+    - for a child that never starts, the launcher removes files and directories it created through open directory descriptors
+    - a sibling can rename a group in a [shared container](#container-transport-boundary) or on host `/tmp` under `partial`
+    - cleanup descends from the open checkout or state directory, not from a replacement at its path
     - a reviewer also enforces its deadline inside its own process
     - a work child runs while its parent takes turns and ends with the parent's execution at the latest: the execution's end stops it and charges what it used; a child's commits merge automatically only when its first execution ended by itself and its parent, or its parent's resume, merges its task, and a stopped child's commits stay on its branch
 - A child whose launch file carries a conversation contract is a `reviewer` session: the same bootstrap and jail over its own clone of the reviewed snapshot, with the tool surface cut at both boundaries

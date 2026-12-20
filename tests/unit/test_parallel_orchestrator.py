@@ -2263,7 +2263,7 @@ def test_prune_names_a_failed_start_clones_missing_record_and_removal(
     runtime: app_children.ChildRuntime,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Prune names a failed spawn's missing child record and manual cleanup, not a live child."""
+    """Only the launcher knows a missing record means the worker never started."""
     monkeypatch.chdir(origin)
     cfg = config_model.Config()
     children = [
@@ -2321,6 +2321,9 @@ def test_prune_names_a_failed_start_clones_missing_record_and_removal(
     assert "child refused before creating a session" in result.end.error
     capsys.readouterr()
     child = children[0].worktree
+    assert not child.exists()
+    # A parent lost during startup leaves no owner to report failure or remove the clone.
+    child_repo.clone_worktree(origin, child)
     assert child.is_dir()
     assert not listing.session_dirs(paths.state_dir(child))
     for _ in range(2):

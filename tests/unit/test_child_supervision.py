@@ -394,10 +394,13 @@ def test_a_child_can_be_stopped_before_its_start_report(
     cfg = config_model.Config.model_validate(
         {"git": {"worktree": {"base_dir": str(tmp_path / "clones")}}}
     )
+    private = child_launch.launch_dir(paths.state_dir(repo), "co-p1")
+    child_launch.private_dir(private)
+    (private / "older").write_text("keep")
     monkeypatch.setattr(
         child_launch,
         "bootstrap_argv",
-        lambda: [sys.executable, "-c", "import time; time.sleep(15)"],
+        lambda: [sys.executable, "-c", "import signal; signal.pause()"],
     )
     waiting, spent = threading.Event(), threading.Event()
 
@@ -441,7 +444,10 @@ def test_a_child_can_be_stopped_before_its_start_report(
     reason = {"deadline": "deadline", "budget": "budget"}.get(end, "stopped by its parent")
     assert res.end.status == "never_started" and reason in res.end.error
     assert res.pid > 0 and not process.pid_alive(res.pid) and _reaped(res.pid)
-    assert not res.session_dir.exists() and res.spec.worktree.is_dir()
+    assert not res.session_dir.exists() and not res.spec.worktree.exists()
+    assert not (paths.state_base() / paths.repo_id(res.spec.worktree)).exists()
+    assert list(private.iterdir()) == [private / "older"]
+    assert (private / "older").read_text() == "keep"
 
 
 def test_stop_does_not_wait_for_a_preflight_approval(
@@ -498,6 +504,7 @@ time.sleep(60)
         assert "stopped by its parent" in result.end.error
         assert not process.pid_alive(result.pid) and _reaped(result.pid)
         assert not ipc.answer_written(directory, "approval-1")
+        assert not result.spec.worktree.exists()
     finally:
         if not child.result.done():
             ipc.write_answer(parent, "approval-1", "no")

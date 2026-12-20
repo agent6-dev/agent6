@@ -10,25 +10,24 @@ import dataclasses
 import functools
 import os
 import pathlib
-import shutil
 import threading
 import time
 from collections.abc import Callable, Generator, Sequence
 from typing import Any, Protocol
 
 from agent6 import budget as agent6_budget
-from agent6 import child_records, errors, journal_tail, kinds, paths, task_text
+from agent6 import child_records, errors, kinds, paths, task_text
 from agent6.app import compare as app_compare
 from agent6.app import reporter as app_reporter
 from agent6.app import stop, worktrees
 from agent6.app.parallel import launch as child_launch
+from agent6.app.parallel import preparation
 from agent6.app.parallel import relay as child_watch
 from agent6.app.parallel import results as parallel_results
 from agent6.app.parallel import resume as child_resume
 from agent6.app.parallel import wait as child_wait
 from agent6.config import model as config_model
 from agent6.config import validation
-from agent6.context import memory
 from agent6.harness.parallel import repo as child_repo
 from agent6.models import validate
 from agent6.sessions import child_dispatch, event_log, ipc, journal, lineage, process
@@ -234,10 +233,19 @@ def bridge_spawner(
         The launched child once its session dir is located, the run still going; the result
         of a child that never started when the clone or spawn failed.
     """
-    branch = git_read.run_branch_for(spec.session_id)
+    attempt = (
+        workspace.attempt
+        if workspace
+        else preparation.Attempt(
+            spec, child_wait.child_dir(record_state, spec.session_id, mode=spec.mode)
+        )
+    )
+    child_dir = attempt.session
     private = child_launch.launch_dir(paths.state_dir(origin), group_id)
     try:
         if continuation:
+            if workspace is None:
+                attempt.keep(spec.worktree, "earlier checkout")
             clone = (
                 workspace.checked(spec.worktree)
                 if workspace
@@ -246,20 +254,16 @@ def bridge_spawner(
                 )
             )
         else:
-            child_repo.clone_worktree(
-                origin, spec.worktree, copy_objects=child_repo.copies_objects(cfg)
-            )
+            attempt.clone(origin, copy_objects=child_repo.copies_objects(cfg))
             if at is not None:
                 # A local clone takes the whole odb, so the chain's commits are present.
                 git_ops.checkout_detached(spec.worktree, at)
             clone = child_launch.CloneReceipt.capture(spec.worktree)
-    except (child_launch.LaunchError, child_repo.ChildRepoError, errors.GitError) as exc:
-        return _never_started(spec, spec.worktree, branch, str(exc))
-    # The child's own manifest records its lineage, so a parent death orphans nothing; the
-    # gate's origin was resolved in the origin, where the repo signals are.
-    try:
+        attempt.prepare_private(
+            private, reuse=bool(continuation) and (workspace is None or workspace.reuse)
+        )
         config = worktrees.write_child_config(
-            cfg, spec, explicit_leaves=explicit_leaves, into=private
+            cfg, spec, explicit_leaves=explicit_leaves, into=private, publish=attempt.write
         )
         launch_path = child_launch.write(
             private,
@@ -288,21 +292,13 @@ def bridge_spawner(
                 contract=contract,
                 continuation=continuation,
             ),
+            publish=attempt.write,
         )
-    except (child_launch.LaunchError, OSError) as exc:
-        return _never_started(spec, spec.worktree, branch, str(exc))
-    # The clone's state dir is empty; the origin's memory and rulings are seeded into it.
-    if cfg.harness.memory != "off":
-        memory.seed_store(paths.state_dir(origin), clone.state)
-    # The child's record lives in the origin's state from its first event.
-    child_dir = child_wait.child_dir(record_state, spec.session_id, mode=spec.mode)
-    log = child_dir / sessions_layout.LOGS_NAME
-    reader = tail.LogTail(log)
-    try:
-        with log.open("rb") as fh:
-            start_at = journal_tail.complete_end(fh)
-    except FileNotFoundError:
-        start_at = 0
+        attempt.prepare_state(origin, clone.state, seed=cfg.harness.memory != "off")
+    except (child_launch.LaunchError, child_repo.ChildRepoError, errors.GitError, OSError) as exc:
+        return attempt.finish(None, 0, str(exc))
+    reader = tail.LogTail(child_dir / sessions_layout.LOGS_NAME)
+    start_at = attempt.start_at
     report = journal.SessionResume.TYPE if continuation else journal.SessionStart.TYPE
 
     def ready(pid: int) -> pathlib.Path | None:
@@ -328,21 +324,7 @@ def bridge_spawner(
         stop_reason=lambda pid: stop_reason(child_watch.ChildStartup(pid, start_at)),
         env={**os.environ, **markers},
     )
-    if session_dir is None:
-        return _never_started(spec, child_dir, branch, err, pid)
-    return child_records.Launched(spec, session_dir, branch, pid)
-
-
-def _never_started(
-    spec: child_records.ChildSpec,
-    session_dir: pathlib.Path,
-    branch: str,
-    error: str,
-    pid: int = 0,
-) -> child_records.ChildResult:
-    """Return the result of a child whose worker never reported its start."""
-    end = child_records.ChildEnd("never_started", error=error)
-    return child_records.ChildResult(spec, session_dir, branch, end, pid=pid)
+    return attempt.finish(session_dir, pid, err)
 
 
 def run_child_to_completion(
@@ -483,9 +465,6 @@ def run_child_to_completion(
         )
     res = spawner(spec, task)
     if isinstance(res, child_records.ChildResult):
-        if workspace is not None and workspace.fresh:
-            # No worker started in the clone made for this continuation.
-            shutil.rmtree(spec.worktree, ignore_errors=True)
         return dataclasses.replace(
             res, end=dataclasses.replace(res.end, stopped_by=startup_stop or res.end.stopped_by)
         )
@@ -549,7 +528,7 @@ def run_child_to_completion(
         imported = parallel_results.import_child(
             res, origin, import_lock, cfg, continuing=bool(continuation)
         )
-    except child_repo.ChildRepoError as exc:
+    except (child_repo.ChildRepoError, sessions_manifest.ManifestError) as exc:
         # The clone holds the only copy of the child's work: say where it is.
         error = f"{exc}; its work is kept in {res.spec.worktree}"
         return _unimported(res, origin, error)
@@ -1212,6 +1191,13 @@ def build_child_spawner(
             )
             for i in (child.continuation.number if child.continuation is not None else position,)
         ]
+        paths.mkdir_for_real_user(sessions_layout.bucket_dir(record_state, "runs"))
+        parent_dir = (
+            sessions_layout.bucket_dir(record_state, kinds.session_bucket(parent_mode))
+            / parent_session_id
+        )
+        specs = _specs_with_siblings(parent_dir, specs, children)
+
         workspaces: dict[int, child_resume.Workspace] = {}
         try:
             for spec, child in zip(specs, children, strict=True):
@@ -1232,13 +1218,6 @@ def build_child_spawner(
             OSError,
         ) as exc:
             raise ParallelError(str(exc)) from exc
-        paths.mkdir_for_real_user(sessions_layout.bucket_dir(record_state, "runs"))
-        parent_dir = (
-            sessions_layout.bucket_dir(record_state, kinds.session_bucket(parent_mode))
-            / parent_session_id
-        )
-        specs = _specs_with_siblings(parent_dir, specs, children)
-
         # The parent's manifest pins the gate the children's config carries.
         gate_source = ""
         if cfg.harness.verify.argv:

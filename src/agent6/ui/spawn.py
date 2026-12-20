@@ -511,7 +511,8 @@ def spawn_and_confirm(
 def _stderr_tail(err: IO[str], limit: int = 2000) -> str:
     """Return the end of a spawn's captured stderr, cut at a line start."""
     err.flush()
-    text = pathlib.Path(err.name).read_text(encoding="utf-8", errors="replace")
+    size = os.fstat(err.fileno()).st_size
+    text = os.pread(err.fileno(), size, 0).decode("utf-8", errors="replace")
     if len(text) <= limit:
         return text
     tail = text[-limit:]
@@ -614,7 +615,7 @@ def spawn_child(
     )
 
 
-def _spawn_and_wait[T](
+def _spawn_and_wait[T](  # noqa: PLR0911  # each exit identifies whether a process started
     argv: list[str],
     cwd: pathlib.Path,
     *,
@@ -646,10 +647,11 @@ def _spawn_and_wait[T](
         at the timeout.
     """
     label = subcommand_label(argv)
-    err = tempfile.NamedTemporaryFile(  # noqa: SIM115  # closed in finally
-        mode="w+", suffix=".agent6-launch.err", delete=False
-    )
     try:
+        capture = tempfile.TemporaryFile(mode="w+", encoding="utf-8")  # noqa: SIM115
+    except OSError as exc:
+        return None, 0, f"failed to capture stderr for agent6 {label}: {exc}"
+    with capture as err:
         try:
             proc = subprocess.Popen(
                 argv,
@@ -661,7 +663,7 @@ def _spawn_and_wait[T](
                 env=env,
                 preexec_fn=preexec,  # noqa: PLW1509  # async-signal-minimal: one prctl
             )
-        except OSError as exc:
+        except (OSError, subprocess.SubprocessError) as exc:
             return None, 0, f"failed to start agent6 {label}: {exc}"
         jail.keep_out_of_the_sweep(proc.pid)
         started = time.monotonic()
@@ -690,7 +692,3 @@ def _spawn_and_wait[T](
                 break
             time.sleep(0.2)
         return None, proc.pid, error
-    finally:
-        # The child keeps the unlinked inode as its stderr; its real output is its own log.
-        err.close()
-        pathlib.Path(err.name).unlink(missing_ok=True)

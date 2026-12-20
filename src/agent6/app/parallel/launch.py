@@ -15,10 +15,11 @@ import os
 import pathlib
 import stat
 import sys
+from collections.abc import Callable
 
 import pydantic
 
-from agent6 import budget, child_records, kinds, paths
+from agent6 import budget, child_records, kinds, paths, portable
 from agent6.config import model as config_model
 from agent6.config import validation
 from agent6.sessions import ipc, manifest
@@ -246,15 +247,19 @@ def launch_dir(origin_state: pathlib.Path, group: str) -> pathlib.Path:
     return origin_state / "launch" / group
 
 
-def private_dir(path: pathlib.Path) -> None:
+def private_dir(path: pathlib.Path, *, fd: int | None = None) -> None:
     """Create the dir `0700`, or accept one this user owns that nobody else can write.
 
     Args:
         path: The dir; missing parents are created with the process's umask.
+        fd: Check this open directory instead of creating it.
 
     Raises:
         LaunchError: The path is a symlink, not a dir, foreign-owned or writable by others.
     """
+    if fd is not None:
+        _check_stat(path, os.fstat(fd), directory=True, exposed=0o022)
+        return
     path.parent.mkdir(parents=True, exist_ok=True)
     with contextlib.suppress(FileExistsError):
         path.mkdir(mode=_DIR_MODE)
@@ -271,20 +276,22 @@ def write_private(path: pathlib.Path, text: str) -> None:
         path: The file.
         text: Its content.
     """
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.unlink(missing_ok=True)
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, _FILE_MODE)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        fh.write(text)
-    pathlib.Path(tmp).replace(path)
+    private_dir(path.parent)
+    portable.atomic_write(path, text, mode=_FILE_MODE)
 
 
-def write(directory: pathlib.Path, launch: ChildLaunch) -> pathlib.Path:
+def write(
+    directory: pathlib.Path,
+    launch: ChildLaunch,
+    *,
+    publish: Callable[[pathlib.Path, str], None] = write_private,
+) -> pathlib.Path:
     """Write the launch file `AGENT6_LAUNCH` names, as `child-<n>.json` under a private dir.
 
     Args:
         directory: The group's launch dir (`launch_dir`), created private when missing.
         launch: The child's facts.
+        publish: Write the file under the launcher's ownership.
 
     Returns:
         The file's path.
@@ -292,9 +299,8 @@ def write(directory: pathlib.Path, launch: ChildLaunch) -> pathlib.Path:
     Raises:
         LaunchError: The dir cannot be private.
     """
-    private_dir(directory)
     path = directory / f"child-{launch.number}.json"
-    write_private(path, launch.model_dump_json(indent=2) + "\n")
+    publish(path, launch.model_dump_json(indent=2) + "\n")
     return path
 
 

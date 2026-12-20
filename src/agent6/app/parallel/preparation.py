@@ -1,0 +1,229 @@
+"""Own one child's files until the worker starts or is reaped."""
+
+from __future__ import annotations
+
+import contextlib
+import dataclasses
+import json
+import os
+import pathlib
+import secrets
+import shutil
+import sys
+from typing import Literal
+
+from agent6 import child_records, journal_tail, paths
+from agent6.app.parallel import launch
+from agent6.context import memory
+from agent6.harness.parallel import repo as child_repo
+from agent6.sessions import journal, layout
+from agent6.vcs.git import read as git_read
+
+_DIR = os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _Entry:
+    path: pathlib.Path
+    parent: int
+    fd: int
+    kind: Literal["tree", "parent", "file"]
+
+    def remove(self) -> None:
+        # Descend only from the open tree. A sibling can rename the group or the clone.
+        if self.kind == "tree":
+            with os.scandir(self.fd) as entries:
+                for entry in entries:
+                    if entry.is_dir(follow_symlinks=False):
+                        shutil.rmtree(entry.name, dir_fd=self.fd)
+                    else:
+                        os.unlink(entry.name, dir_fd=self.fd)
+        current = os.stat(self.path.name, dir_fd=self.parent, follow_symlinks=False)
+        if not os.path.samestat(current, os.fstat(self.fd)):
+            raise launch.LaunchError("the entry was replaced")
+        if self.kind == "file":
+            os.unlink(self.path.name, dir_fd=self.parent)
+        else:
+            os.rmdir(self.path.name, dir_fd=self.parent)
+
+
+@dataclasses.dataclass(slots=True)
+class Attempt:
+    """Record exclusive creations, including a continuation's restored checkout."""
+
+    spec: child_records.ChildSpec
+    session: pathlib.Path
+    start_at: int = 0
+    _handles: contextlib.ExitStack = dataclasses.field(default_factory=contextlib.ExitStack)
+    _dirs: dict[pathlib.Path, int] = dataclasses.field(default_factory=dict)
+    _created: list[_Entry] = dataclasses.field(default_factory=list)
+    _kept: list[str] = dataclasses.field(default_factory=list)
+    _previous: list[tuple[int, pathlib.Path, str]] = dataclasses.field(default_factory=list)
+
+    def _hold(self, fd: int) -> int:
+        self._handles.callback(os.close, fd)
+        return fd
+
+    def _directory(self, path: pathlib.Path, *, tree: bool = False) -> int:
+        parent = self._dirs.get(path.parent)
+        if parent is None:
+            try:
+                parent = self._hold(os.open(path.parent, _DIR))
+            except FileNotFoundError:
+                parent = self._directory(path.parent)
+        try:
+            os.mkdir(path.name, 0o700, dir_fd=parent)
+        except FileExistsError as exc:
+            if tree:
+                self.keep(path, "it already existed")
+                raise launch.LaunchError(f"cannot create {path}") from exc
+            try:
+                fd = self._hold(os.open(path.name, _DIR, dir_fd=parent))
+            except NotADirectoryError as bad:
+                self.keep(path, "a symlink or not a directory")
+                raise launch.LaunchError("cannot open the launch directory") from bad
+        else:
+            fd = self._hold(os.open(path.name, _DIR, dir_fd=parent))
+            self._created.append(_Entry(path, parent, fd, "tree" if tree else "parent"))
+        self._dirs[path] = fd
+        return fd
+
+    def keep(self, path: pathlib.Path, why: str) -> None:
+        """Name a path this attempt does not own in a failure notice."""
+        self._kept.append(f"kept {path}: {why}")
+
+    def clone(self, origin: pathlib.Path, *, copy_objects: bool) -> None:
+        """Reserve the checkout before either backend can populate or clear it."""
+        root = self.spec.worktree
+        self._directory(root.parent.parent)
+        self._directory(root.parent)
+        fd = self._directory(root, tree=True)
+        # Linux procfs keeps even the helper's cleanup on the reserved tree.
+        dest = pathlib.Path(f"/proc/{os.getpid()}/fd/{fd}") if sys.platform == "linux" else root
+        child_repo.clone_worktree(origin, dest, copy_objects=copy_objects)
+
+    def prepare_private(self, directory: pathlib.Path, *, reuse: bool) -> None:
+        """Save a validated continuation's old launch pair until the next start."""
+        self._directory(directory.parent)
+        fd = self._directory(directory)
+        launch.private_dir(directory, fd=fd)
+        if reuse:
+            for suffix in (".json", "-config.toml"):
+                path = directory / f"child-{self.spec.number}{suffix}"
+                backup = f"{path.name}.{secrets.token_hex(12)}"
+                try:
+                    os.link(path.name, backup, src_dir_fd=fd, dst_dir_fd=fd, follow_symlinks=False)
+                except FileNotFoundError:
+                    continue
+                self._previous.append((fd, path, backup))
+                os.unlink(path.name, dir_fd=fd)
+
+    def write(self, path: pathlib.Path, text: str) -> None:
+        """Record the private file before writing the first byte.
+
+        Raises:
+            LaunchError: The name is taken.
+        """
+        parent = self._dirs[path.parent]
+        try:
+            fd = self._hold(
+                os.open(path.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=parent)
+            )
+        except FileExistsError as exc:
+            self.keep(path, "it already existed")
+            raise launch.LaunchError(f"cannot publish {path}") from exc
+        self._created.append(_Entry(path, parent, fd, "file"))
+        with os.fdopen(fd, "w", encoding="utf-8", closefd=False) as stream:
+            stream.write(text)
+
+    def prepare_state(self, origin: pathlib.Path, state: pathlib.Path, *, seed: bool) -> None:
+        """Seed only a new store and mark the execution's journal boundary.
+
+        Raises:
+            LaunchError: A prior state path is not a plain directory.
+        """
+        try:
+            self._directory(state, tree=True)
+        except launch.LaunchError:
+            if not state.is_dir() or state.is_symlink():
+                raise
+        else:
+            if seed:
+                memory.seed_store(paths.state_dir(origin), state)
+        with (
+            contextlib.suppress(FileNotFoundError),
+            (self.session / layout.LOGS_NAME).open("rb") as log,
+        ):
+            self.start_at = journal_tail.complete_end(log)
+
+    def _started(self, pid: int) -> bool:
+        # A poll may have consumed the report, or a stop may have cut it off.
+        with (
+            contextlib.suppress(FileNotFoundError),
+            (self.session / layout.LOGS_NAME).open("rb") as log,
+        ):
+            end = journal_tail.complete_end(log)
+            log.seek(self.start_at)
+            while log.tell() < end:
+                row = json.loads(log.readline())
+                if isinstance(row, dict) and (
+                    row.get("type") == journal.ModelCall.TYPE
+                    or (
+                        row.get("type") in journal.SESSION_START_EVENTS
+                        and row.get("worker_pid") == pid
+                    )
+                ):
+                    return True
+        return False
+
+    def finish(
+        self, directory: pathlib.Path | None, pid: int, error: str
+    ) -> child_records.Launched | child_records.ChildResult:
+        """Hand a started child to the watch, or undo this attempt after reap or spawn failure.
+
+        Returns:
+            The worker to follow or the failure with any paths kept.
+        """
+        branch = git_read.run_branch_for(self.spec.session_id)
+        with self._handles:
+            try:
+                if directory is None and pid and self._started(pid):
+                    directory = self.session
+            except (OSError, ValueError) as exc:
+                self.keep(self.spec.worktree, f"could not read the child journal: {exc}")
+                return child_records.ChildResult(
+                    self.spec,
+                    self.session,
+                    branch,
+                    child_records.ChildEnd("failed", error="; ".join([error, *self._kept])),
+                    pid=pid,
+                )
+            if directory is None:
+                if self.session.exists():
+                    self.keep(self.session, "child session record")
+                for entry in reversed(self._created):
+                    try:
+                        entry.remove()
+                    except FileNotFoundError:
+                        continue
+                    except (OSError, launch.LaunchError) as exc:
+                        self.keep(entry.path, str(exc))
+            for fd, path, backup in reversed(self._previous):
+                try:
+                    if directory is None:
+                        os.link(
+                            backup, path.name, src_dir_fd=fd, dst_dir_fd=fd, follow_symlinks=False
+                        )
+                    os.unlink(backup, dir_fd=fd)
+                except OSError as exc:
+                    self.keep(path.with_name(backup), str(exc))
+            if directory is not None:
+                return child_records.Launched(self.spec, directory, branch, pid)
+            why = "; ".join([error or "no start report", *self._kept])
+            return child_records.ChildResult(
+                self.spec,
+                self.session,
+                branch,
+                child_records.ChildEnd("never_started", error=why),
+                pid=pid,
+            )

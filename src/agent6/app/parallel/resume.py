@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import dataclasses
 import pathlib
-import shutil
 import tempfile
 
 from agent6 import child_records, errors, paths
 from agent6.app import stamps, worktrees
 from agent6.app.parallel import launch as child_launch
+from agent6.app.parallel import preparation
 from agent6.app.parallel import trees as child_trees
 from agent6.app.parallel import wait as child_wait
 from agent6.config import model as config_model
@@ -103,12 +103,14 @@ class Workspace:
     Attributes:
         clone: The receipt for the prepared checkout.
         notice: The workspace as the parent's answer names it.
-        fresh: Whether `prepare` made the clone for this continuation.
+        attempt: The owner of any new checkout.
+        reuse: The previous launch belongs to the checked workspace.
     """
 
     clone: child_launch.CloneReceipt
     notice: str
-    fresh: bool
+    attempt: preparation.Attempt
+    reuse: bool
 
     def checked(self, root: pathlib.Path) -> child_launch.CloneReceipt:
         """Return the receipt for the prepared clone.
@@ -302,11 +304,15 @@ def prepare(
         parent=parent,
         record_state=record_state,
     )
+    directory = child_wait.child_dir(record_state, spec.session_id, mode=spec.mode)
+    attempt = preparation.Attempt(spec, directory)
     if not continuation.fresh:
+        attempt.keep(spec.worktree, "earlier checkout")
         return Workspace(
             check_workspace(spec, private, parent=parent, record_state=record_state),
             "its kept clone",
-            fresh=False,
+            attempt,
+            reuse=True,
         )
     note = (
         "a fresh clone restored to its end tree"
@@ -316,7 +322,8 @@ def prepare(
             " uncommitted files could not be restored"
         )
     )
-    if spec.worktree.exists() or spec.worktree.is_symlink():
+    reuse = spec.worktree.exists() or spec.worktree.is_symlink()
+    if reuse:
         # Keep an unmeasured checkout that holds the only copy, outside the group sweep.
         check_workspace(spec, private, parent=parent, record_state=record_state)
         archive = (
@@ -325,8 +332,9 @@ def prepare(
         )
         spec.worktree.rename(archive)
         note += f"; earlier clone kept at {archive}"
-    child_repo.clone_worktree(origin, spec.worktree, copy_objects=copy_objects)
+        attempt.keep(archive, "earlier checkout")
     try:
+        attempt.clone(origin, copy_objects=copy_objects)
         git_ops.checkout_detached(spec.worktree, end.tip)
         if end.record.git_control != "model" and end.tip != end.record.base_sha:
             tip = end.tip
@@ -338,13 +346,12 @@ def prepare(
         if end.end_tree:
             git_ops.restore_child_trees(spec.worktree, end.end_tree, end.index_tree)
         clone = child_launch.CloneReceipt.capture(spec.worktree)
-        directory = child_wait.child_dir(record_state, spec.session_id, mode=spec.mode)
         stamps.write_manifest(
             directory / manifest.MANIFEST_NAME,
             end.record.model_copy(update={"worktree_set_up": False}),
         )
-    except (OSError, errors.GitError, child_launch.LaunchError):
-        # No worker ran in this new clone. Every source object remains in the origin.
-        shutil.rmtree(spec.worktree, ignore_errors=True)
-        raise
-    return Workspace(clone, note, fresh=True)
+    except (OSError, errors.GitError, child_launch.LaunchError, child_repo.ChildRepoError) as exc:
+        result = attempt.finish(None, 0, str(exc))
+        assert isinstance(result, child_records.ChildResult)
+        raise child_launch.LaunchError(result.end.error) from exc
+    return Workspace(clone, note, attempt, reuse=reuse)
