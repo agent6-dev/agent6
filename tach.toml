@@ -523,6 +523,7 @@ depends_on = [
   "agent6.sessions.journal",
   "agent6.sessions.layout",
   "agent6.sessions.process",
+  "agent6.token_usage",
   # The approver and questioner the seam takes are
   # `tools.operator_prompts` protocols; building them names their values.
   "agent6.tools",

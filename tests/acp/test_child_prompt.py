@@ -34,7 +34,9 @@ def test_parallel_prompt_streams_the_child_before_its_permission_is_answered(
 ) -> None:
     """A child blocked on a command shows its tool and takes the editor's denial."""
     with launch_env.scripted_provider(
-        [("run_command", {"argv": ["touch", "not-approved"]}), launch_env.FINISH]
+        [("run_command", {"argv": ["touch", "not-approved"]}), launch_env.FINISH],
+        cost_usd=0.25,
+        usage={"prompt_tokens": 31, "completion_tokens": 7, "total_tokens": 38},
     ) as (url, calls):
         repo = _repo(tmp_path, url, tool=True)
         wire = test_runner._Wire()
@@ -56,6 +58,7 @@ def test_parallel_prompt_streams_the_child_before_its_permission_is_answered(
                     content = params["update"].get("content")
                     if isinstance(content, dict):
                         texts.append(content["text"])
+            before_answer = texts.copy()
             deny = next(o for o in permission["params"]["options"] if o["kind"] == "reject_once")
             wire.send(
                 id=permission["id"],
@@ -69,6 +72,9 @@ def test_parallel_prompt_streams_the_child_before_its_permission_is_answered(
                     texts.append(content["text"])
             assert message["result"]["stopReason"] == "end_turn", texts  # pyrefly: ignore[unbound-name]
             assert any(f"attempt 1 {child}: calling" in t for t in texts), texts
+            label = f"attempt 1 {child}: execution total: tokens"
+            assert any(f"{label} in=31 out=7" in t and "$0.25" in t for t in before_answer), texts
+            assert any(f"{label} in=62 out=14" in t and "$0.50" in t for t in texts), texts
             assert sum(child in t and "Local child completed." in t for t in texts) == 1, texts
             assert len(calls) == 2
             tools = {t["function"]["name"] for t in calls[0]["tools"]}
@@ -97,6 +103,10 @@ def test_a_first_prompt_dispatches_each_task_in_the_same_session(tmp_path: pathl
                 json.dumps(next(m for m in b["messages"] if m["role"] == "user")) for b in calls
             ]
             assert len(tasks) == 2
+            texts = [c["text"] for u in seen if isinstance(c := u.get("content"), dict)]
+            for group in (1, 2):
+                label = f"{parent}-p{group}-l1: execution total: tokens in=1 out=1"
+                assert any(label in t and "$?" in t for t in texts), texts
             assert all(
                 sum(word in t for t in tasks) == 1 for word in ("FIRST_SUBTASK", "SECOND_SUBTASK")
             )

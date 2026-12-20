@@ -8,13 +8,14 @@ import pathlib
 from collections.abc import Callable
 from typing import Any
 
-from agent6 import child_records
+from agent6 import child_records, token_usage
 from agent6.app import reporter
 from agent6.app.parallel import children, relay
 from agent6.config import model as config_model
-from agent6.sessions import event_log
+from agent6.sessions import event_log, journal
 from agent6.ui import spawn
-from agent6.viewmodel import transcript
+from agent6.viewmodel import events, transcript
+from agent6.viewmodel.session import status as session_status
 
 
 def parent_spawner(
@@ -58,6 +59,17 @@ def parent_spawner(
             kind = row.get("type")
             if kind == "model.call":
                 say(f"{label}: calling {row.get('provider')}/{row.get('model')}")
+            elif kind == "budget.update":
+                usage = events.parse_event(row)
+                if isinstance(usage, journal.BudgetUpdate):
+                    tokens = token_usage.TokenCounts(usage.input_total, usage.output_total)
+                    spend = session_status.usage_cell(
+                        usage.usd_total,
+                        partial=bool(usage.usd_partial),
+                        plan_observed_points=usage.plan_observed_points or 0.0,
+                        plan_used_percent=usage.account.used_percent if usage.account else 0.0,
+                    )
+                    say(f"{label}: execution total: tokens {tokens.label()} · {spend}")
             for item in fold.feed(row):
                 # The parent's own activity reports each steer and end.
                 if kind in ("session.stop", "steer.injected", "steer.parent"):

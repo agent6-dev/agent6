@@ -98,6 +98,7 @@ A first prompt can dispatch these tasks without a parent model call.
 The model can dispatch work only when `[harness.parallel].tool` is on.
 
 Child steps appear as labelled messages in the parent conversation while the children run.
+Each child budget update shows fresh input tokens, output tokens and spend since the child's execution began.
 The parent relays a child's approval request with the child id in the title.
 The children run in their own clones under the run's budget and sandbox settings.
 They get no editor filesystem, terminal or connection.
