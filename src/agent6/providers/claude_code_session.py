@@ -354,8 +354,13 @@ class Watch:
         self.last_at = time.monotonic()
 
     def mark(self) -> None:
-        """Mark a meaningful line."""
+        """Poll for a stop even when the queue never empties."""
         self.last_at = time.monotonic()
+        self._check_stop()
+
+    def _check_stop(self) -> None:
+        if stream_lifecycle.safe_poll(self._abort):
+            raise provider_types.ProviderAborted("run stopped by operator")
 
     def tick(self) -> None:
         """Run the per-tick checks.
@@ -365,8 +370,7 @@ class Watch:
             ProviderInterrupted: The operator asked to steer.
             ProviderError: The idle budget ran out.
         """
-        if stream_lifecycle.safe_poll(self._abort):
-            raise provider_types.ProviderAborted("run stopped by operator")
+        self._check_stop()
         if stream_lifecycle.safe_poll(self._interrupt):
             raise provider_types.ProviderInterrupted("steer requested mid-turn")
         if time.monotonic() - self.last_at > self.limit:

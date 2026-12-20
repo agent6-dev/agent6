@@ -5,18 +5,21 @@ from __future__ import annotations
 import pathlib
 from collections.abc import Callable
 from typing import Any
+from unittest import mock
 
 import pytest
 
 from agent6 import paths, portable
-from agent6.app import stop
+from agent6.app import role_providers, stop
 from agent6.config import layer
 from agent6.config import model as config_model
+from agent6.providers import provider_types
 from agent6.sessions import ipc
 from agent6.tools import dispatch, results
 from agent6.ui.cli import entry
 from tests import launch_env
 from tests.unit import test_children_background as background
+from tests.unit import test_claude_code_provider as claude
 from tests.unit import test_parent_stop as parent_stop
 
 
@@ -105,3 +108,30 @@ def test_stop_preempts_tools_and_finish(
     assert not pathlib.Path("late").exists()
     assert parent_stop._end(parent)["reason"] == "steer_abort"
     assert code == 130
+
+
+def test_stop_cuts_a_busy_stream(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A stream with no quiet interval never polled for an operator stop."""
+    parent = prepare(tmp_path, monkeypatch)
+    binary, capture = claude._install(
+        tmp_path, {"turns": [[{"text": "streaming"}]], "rate_limit": {"when": "before_round"}}
+    )
+    provider = claude._provider(binary)
+    outcomes: list[stop.StopOutcome] = []
+
+    def stop_on_text(_text: str) -> None:
+        outcomes.append(stop.stop_session(parent, request_only=True))
+
+    class Worker:
+        def call(self, **kwargs: Any) -> provider_types.ProviderResponse:
+            kwargs["text_delta_callback"] = stop_on_text
+            return provider.call(**kwargs)
+
+    monkeypatch.setattr(role_providers, "build_role_provider", mock.Mock(return_value=Worker()))
+    try:
+        assert run(parent, lambda _: "unused") == 130
+        assert outcomes and outcomes[0].ok
+        assert "model call was cut short" in parent_stop._end(parent)["summary"]
+        assert not claude._alive(claude._spawns(capture)[0]["pid"])
+    finally:
+        provider.close()
