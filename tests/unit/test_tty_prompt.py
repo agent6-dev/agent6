@@ -678,3 +678,40 @@ def test_detach_away_mode_asks_on_the_terminal_with_stdin_redirected(
         return 0
 
     assert _drive_pty(child, b"While away", b"a\n") == 0
+
+
+@pytest.mark.needs_pty
+@pytest.mark.parametrize("question", [False, True])
+def test_ctrl_c_stops_at_a_run_prompt(tmp_path: pathlib.Path, question: bool) -> None:
+    """The run's SIGINT ladder hid the prompt and left the terminal read blocked."""
+    pid, master = pty.fork()
+    if pid == 0:  # pragma: no cover - child process
+        steer_tty.TTY_PATH = os.ttyname(0)
+        events = event_log.EventSink(tmp_path / "logs.jsonl")
+        steer_tty.install_steer_sigint(events, tmp_path)
+        try:
+            if question:
+                interact.default_stdin_questioner(
+                    (schema.UserQuestion(question="port?"),), until=lambda: False
+                )
+            else:
+                from agent6.ui import keymap
+
+                interact.default_stdin_approver(
+                    "Allow run_command: ls", keymap.YES_NO, until=lambda: False
+                )
+        except KeyboardInterrupt:
+            os._exit(0)
+        os._exit(13)
+    deadline = time.monotonic() + 15
+    try:
+        marker = b"port?" if question else b"[y/N]"
+        buf = _read_until(master, marker, b"", deadline)
+        assert marker in buf, buf
+        os.write(master, b"\x03")
+        buf = _read_until(master, b"pausing after", buf, deadline)
+        assert b"pausing after" not in buf, buf
+    finally:
+        code = _reap(pid, deadline)
+        os.close(master)
+    assert code == 0, buf

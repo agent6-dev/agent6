@@ -11,6 +11,7 @@ import pathlib
 import signal
 import sys
 import termios
+import threading
 from collections.abc import Callable, Generator
 from typing import Any
 
@@ -41,7 +42,7 @@ def idle_prompt_sigint() -> Generator[None]:
 
 
 # The controlling terminal, which the writers below reach past a TUI's stream redirect.
-TTY_PATH = "/dev/tty"
+TTY_PATH: str = "/dev/tty"
 
 
 def tty_message(text: str) -> None:
@@ -123,7 +124,14 @@ def tty_prompt(
         except (EOFError, KeyboardInterrupt, OSError, ValueError):
             return None
     try:
-        with tty:
+        with (
+            tty,
+            (
+                idle_prompt_sigint()
+                if threading.current_thread() is threading.main_thread()
+                else contextlib.nullcontext()
+            ),
+        ):
             tty.write(terminal.scrub_terminal_output(text))
             line = menu_input.read_line_until(fd, until)
             if line is None and until is not None:
