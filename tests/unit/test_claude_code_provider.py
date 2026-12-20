@@ -718,7 +718,7 @@ def test_a_repeated_plan_reading_does_not_mask_an_idle_child(
 
 
 def test_a_call_the_cli_refused_before_any_answer_is_the_loops_to_record(
-    tmp_path: pathlib.Path,
+    tmp_path: pathlib.Path, request: pytest.FixtureRequest
 ) -> None:
     """A call the CLI refused before any answer reaches the loop as the call's result.
 
@@ -750,6 +750,7 @@ def test_a_call_the_cli_refused_before_any_answer_is_the_loops_to_record(
         },
     )
     provider = _provider(binary)
+    request.addfinalizer(provider.close)
     first = provider.call(system="s", messages=USER0, tools=TOOLS)
     assert first.refused == {
         "toolu_1": (
@@ -1418,9 +1419,13 @@ def test_a_result_with_an_api_error_status_carries_it(tmp_path: pathlib.Path) ->
     assert exc.value.status_code == 404 and not exc.value.fatal
 
 
-def test_an_mcp_ping_is_answered_with_an_empty_result(tmp_path: pathlib.Path) -> None:
+def test_an_mcp_ping_is_answered_with_an_empty_result(
+    tmp_path: pathlib.Path, request: pytest.FixtureRequest
+) -> None:
     binary, cap = _install(tmp_path, {"ping": True, "turns": [[_round(text="x")]]})
-    _provider(binary).call(system="s", messages=USER0, tools=TOOLS)
+    provider = _provider(binary)
+    request.addfinalizer(provider.close)
+    provider.call(system="s", messages=USER0, tools=TOOLS)
     answers = [
         rpc
         for line in _stdin(cap)
@@ -1557,7 +1562,9 @@ def test_the_result_cap_follows_the_role_that_drives_the_session() -> None:
     )
 
 
-def test_the_turns_notices_survive_a_turn_the_cli_refused_whole(tmp_path: pathlib.Path) -> None:
+def test_the_turns_notices_survive_a_turn_the_cli_refused_whole(
+    tmp_path: pathlib.Path, request: pytest.FixtureRequest
+) -> None:
     """The turn's notices ride the last answered call.
 
     With every call refused the CLI's next round already runs; the notices go in as the user line
@@ -1580,6 +1587,7 @@ def test_the_turns_notices_survive_a_turn_the_cli_refused_whole(tmp_path: pathli
         },
     )
     provider = _provider(binary)
+    request.addfinalizer(provider.close)
     first = provider.call(system="s", messages=USER0, tools=TOOLS)
     assert first.refused
     steer = "OPERATOR STEERING: stop and write the failing test first"
