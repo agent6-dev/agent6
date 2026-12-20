@@ -458,8 +458,8 @@ class RunMetricInput(_ToolInput):
 
     TOOL_NAME: ClassVar[str] = "run_metric_command"
     TOOL_DESCRIPTION: ClassVar[str] = (
-        "Run the configured metric command. Returns the parsed score. The"
-        " harness also runs it automatically after each verify-passing edit."
+        "Run the configured metric command. Returns the parsed score."
+        " The harness also runs it after each committed edit."
     )
 
 

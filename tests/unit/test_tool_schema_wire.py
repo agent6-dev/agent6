@@ -119,6 +119,12 @@ def test_run_command_does_not_claim_full_isolation_gives_the_run_its_own_network
     assert "run's own" not in tools_schema.RunCommandInput.TOOL_DESCRIPTION
 
 
+def test_metric_description_includes_checkpoint_edits() -> None:
+    assert tools_schema.RunMetricInput.TOOL_DESCRIPTION.endswith(
+        "The harness also runs it after each committed edit."
+    )
+
+
 def test_status_pattern_bytes_are_pinned() -> None:
     # The update_task/list_tasks status pattern is DERIVED from the NodeStatus
     # Literal (one owner); this pins the emitted LLM-facing bytes, so growing
