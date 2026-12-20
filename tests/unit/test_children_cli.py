@@ -405,7 +405,7 @@ def test_a_parent_steers_its_running_child_and_the_child_reads_it_as_its_parents
     capsys: pytest.CaptureFixture[str],
     control: str,
 ) -> None:
-    """`steer_child` reaches a real child at its next boundary, marked as from its parent."""
+    """By default a run can start a child, send a parent steer and read the child's result."""
     repo = tmp_path / "repo"
     repo.mkdir()
     _git(repo, "init", "-q", "-b", "main")
@@ -426,7 +426,7 @@ def test_a_parent_steers_its_running_child_and_the_child_reads_it_as_its_parents
             seen.append((who, turn, body))
         if who == "PARENT":
             (child, *_rest) = (*_started(body), "")
-            if turn == 1:
+            if turn == 1 and child:
                 # The child has a session dir once it has asked for its first turn.
                 assert child_started.wait(120)
             if turn == 2:
@@ -435,7 +435,10 @@ def test_a_parent_steers_its_running_child_and_the_child_reads_it_as_its_parents
                 [("parallel", {"task": "CHILD: write a.txt"})],
                 [("steer_child", {"id": child, "text": "also write c.txt"})],
                 [("read_background", {"id": child, "wait_s": 120})],
-                [("finish_session", {"summary": "the child wrote both"})],
+                [
+                    ("update_task", {"id": "0002", "status": "passed"}),
+                    ("finish_session", {"summary": "the child wrote both"}),
+                ],
             ][min(turn, 3)]
         if turn == 0:
             child_started.set()
@@ -454,7 +457,7 @@ def test_a_parent_steers_its_running_child_and_the_child_reads_it_as_its_parents
                 "models": {"default": {"model": "p/m"}},
                 "git": {"control": control, "worktree": {"base_dir": str(tmp_path / "clones")}},
                 "sandbox": {"isolation": "none", "run_commands": "allow"},
-                "harness": {"parallel": {"tool": True}, "verify": {"command": []}},
+                "harness": {"verify": {"command": []}},
                 "review": {"when": "never"},
             }
         )
@@ -471,6 +474,9 @@ def test_a_parent_steers_its_running_child_and_the_child_reads_it_as_its_parents
     (session_dir,) = [d for d in runs.iterdir() if not _CHILD_ID.search(d.name)]
     child = f"{session_dir.name}-p1-l1"
     parent = [body for who, _turn_no, body in seen if who == "PARENT"]
+    assert {"parallel", "steer_child"} <= {t["function"]["name"] for t in parent[0]["tools"]}
+    assert _started(parent[1]) == [child]
+    assert f"child {child} started: CHILD: write a.txt" in out.out + out.err
     # The steer answered at once, while the child was still in its first turn.
     answer = json.loads(
         _text(next(m for m in reversed(parent[2]["messages"]) if m["role"] == "tool"))
@@ -479,6 +485,10 @@ def test_a_parent_steers_its_running_child_and_the_child_reads_it_as_its_parents
         "steered": child,
         "message": f"[parallel] child {child}: steer queued for another turn, if any.",
     }
+    read = json.loads(
+        _text(next(m for m in reversed(parent[3]["messages"]) if m["role"] == "tool"))
+    )
+    assert read["id"] == child and read["running"] is False
     # The child's second request carries the steer under its parent's heading, once.
     second = next(body for who, turn, body in seen if (who, turn) == ("CHILD", 1))
     told = [_text(m) for m in second["messages"] if m["role"] == "user"]

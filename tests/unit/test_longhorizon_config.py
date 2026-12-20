@@ -16,6 +16,7 @@ def test_each_condition_pins_the_test_model(tmp_path: pathlib.Path, condition: s
         encoding="utf-8",
     )
     cfg = config_model.load_config(path)
+    assert cfg.harness.parallel.tool is False
     for route in (cfg.models.default, cfg.models.worker, cfg.models.planner, cfg.models.reviewer):
         assert route is not None
         assert (route.provider, route.model) == ("openrouter", "vendor/model")

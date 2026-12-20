@@ -92,7 +92,8 @@ Session updates:
 `/parallel [SPEC --] TASK` starts child attempts on the [same terms as a run](usage.md#parallel-directive).
 Repeat `/parallel` in the prompt to start another task.
 A first prompt can dispatch these tasks without a parent model call.
-The model can dispatch work only when `[harness.parallel].tool` is on.
+By default, a run's model can [start and steer children](usage.md#the-parallel-tool) without `/parallel`.
+Set `harness.parallel.tool = false` to withhold `parallel` and `steer_child` without disabling the directive.
 
 Child steps appear as labelled messages in the parent conversation while the children run.
 Each child budget update shows fresh input tokens, output tokens and spend since the child's execution began.

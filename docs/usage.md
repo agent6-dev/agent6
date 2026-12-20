@@ -719,7 +719,10 @@ Under agent6-owned git, `agent6 sessions merge <child> --into <branch>` merges a
 
 ### The parallel tool
 
-With `harness.parallel.tool = true` ([parallel](config.md#harnessparallel)), a run's model can call `parallel` with `task` text or a ready `task_id` from `list_tasks`.
+By default, a top-level run's model can start children without an operator directive.
+Set [`harness.parallel.tool = false`](config.md#harnessparallel) to withhold `parallel` and `steer_child`.
+
+The model calls `parallel` with `task` text or a ready `task_id` from `list_tasks`.
 `spec` has the same grammar as `--parallel`, empty for one default child.
 With `{"task_id":"0002"}`, the child gets task `0002`'s title, rationale and acceptance.
 The child holds that task from acceptance until its result returns, including time in the queue.
@@ -750,7 +753,7 @@ Only `git.backend = "git"` can import commits from a [jailed sender](security.md
 With `git.backend = "gitoxide"`, agent6 refuses to start or continue a work child when the sender's `sandbox.isolation` resolves to `full` or `partial`.
 For `sandbox.isolation = "container"`, the sender uses the level `auto` resolves to on the host.
 With `git.control = "model"`, the model must commit its changes before calling `parallel`; agent6 does not checkpoint a dirty tree for it.
-Each child is an ordinary run with the same tools as the parent and may edit its clone.
+Each work child can edit its clone but cannot start, steer or merge work children.
 After import, agent6 tries to remove the clone unless the child stopped, a worker is still live or agent6 cannot confirm the work is safe to remove.
 Before cleanup or prune, the parent pins the child's recorded working and staged trees under `refs/agent6/<child>/trees/` and checks both pins.
 Both operations keep a clone if its `HEAD`, index or working tree records a gitlink the child's base commit does not, or if a gitlink's path holds a nested checkout.

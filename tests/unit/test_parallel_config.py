@@ -31,6 +31,7 @@ def repo(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Pat
 
 def test_parallel_and_workspace_defaults() -> None:
     cfg = config_model.Config()
+    assert cfg.harness.parallel.tool is True
     assert cfg.harness.parallel.max_children == 4
     assert cfg.git.worktree.base_dir == "auto"
 

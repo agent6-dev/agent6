@@ -1289,13 +1289,23 @@ These two commands are the only place agent6 discovers a host: a run never signs
 - Import retains descendant session directories, dispatch records, objects, lineage and hidden target refs before worker-clone cleanup; stop follows live links across state directories and session buckets, including through a dead worker.
     - ancestor settlement keeps the allowance held until cumulative `budget.update` rows confirm every panel child's charge through `settled_children`; importing descendant records does not charge that inclusive spend again
     - child evidence binds only the child's retained review target, never the top-level checkout after a merge or later edit
-- The model's `parallel` tool is off by default (`[harness.parallel].tool`) and gated twice: the tool list offers it only under the knob, in run mode, outside a child and with the loop's children installed, and the dispatcher refuses a call that slips past the list on the same grounds; the knob neither authorizes nor disables `run --parallel`, the `/parallel` steer or the review panel
-    - a child the model starts is an ordinary run that may edit its clone, under its parent's config and the parent's remaining budget, which its children share, with no turn cap or deadline of its own; at most `harness.parallel.max_children` run at once, and agent6 merges its finished commits only under `git.control = "agent6"`
+- By default, a top-level run's model can start and steer children without an operator directive.
+    - The tool list and the dispatcher both require run mode, a top-level session, a child dispatcher and `harness.parallel.tool = true` for `parallel` and `steer_child`.
+    - `harness.parallel.tool = false` withholds both tools without disabling `run --parallel`, the `/parallel` steer or the review panel.
+    - The parent can select a different configured provider and name the child's model.
+      [`sandbox.network`](#5-network) does not restrict the task or code the child sends to that provider.
+    - A work child can edit its clone under the parent's config.
+      It shares the parent's remaining budget without a separate turn cap or deadline.
+      `harness.parallel.max_children` limits concurrent children per run.
+      agent6 merges finished commits only under `git.control = "agent6"`.
     - `read_background` and `stop_background` reach only children named in the run's own dispatch records.
       A session without `run_command` keeps these tools if it can start a child or already has children.
       It can stop only its children.
     - `merge_child` accepts only stopped or continued work from the parent's own dispatch records, never a supplied git ref; it is offered only under `git.control = "agent6"`, records the request before answering, and merges at a clean turn boundary with the ordinary chain merge; model-owned git never runs this merge
-    - `steer_child` rides the same knob and the same two gates, and reaches only a child the run's dispatch records name that runs or has unmerged work; the text enters that child's conversation as one notice headed as its parent's and is never read as a stop (`abort`), a steer verb (`exit`, `/undo`, `detach`), a directive (`/parallel`, `/pin`, `/review`, a skill) or an answer to a question, so it grants the child nothing its config does not; the child journals it as `steer.parent`, and a child is offered neither tool, so depth stays 1
+    - `steer_child` requires a child in the run's dispatch records.
+      The child must be running or have unmerged work.
+      If the child takes another turn, it reads one notice marked as its parent's and journals it as `steer.parent`.
+      The text never acts as a stop (`abort`), a steer verb (`exit`, `/undo`, `detach`), a directive (`/parallel`, `/pin`, `/review`, a skill) or an answer to a question.
     - only the parent can continue an unmerged child, under its remaining allowance and approval policy
     - the private launch binds the child, parent and group to the kept or restored clone, its git directory and its state
     - a child clone must have its own Git common directory; a `commondir` pointer is refused without following it

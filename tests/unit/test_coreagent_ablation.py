@@ -25,6 +25,7 @@ def test_every_condition_loads_with_a_default_route(tmp_path: pathlib.Path, cond
     assert cfg.models.default.effort == "high"
     assert cfg.models.worker is None
     assert cfg.models.helper is None
+    assert cfg.harness.parallel.tool is False
     assert cfg.harness.verify.command == ("bash", "verify.sh")
     assert cfg.harness.verify.when == ("finish" if condition == "verify_finish" else "never")
 

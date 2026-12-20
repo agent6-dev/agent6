@@ -180,7 +180,7 @@ def _provider_block(provider: str, model: str, verify: list[str], effort: str = 
     # second [harness] header would be invalid TOML (cannot declare twice).
     return (
         f'{route}\n[sandbox]\nrun_commands = "allow"\n\n'
-        f"[harness]\nverify.command = {verify_toml}\n"
+        f"[harness]\nparallel.tool = false\nverify.command = {verify_toml}\n"
         f"verify.timeout_s = 60.0\n"
     )
 

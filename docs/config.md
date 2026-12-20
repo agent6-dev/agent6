@@ -286,13 +286,14 @@ Under agent6-owned git, `git.auto_merge = true` merges the parent's work into th
 With `git.auto_merge = false`, `agent6 sessions merge <run id>` makes that merge.
 `--max-usd` caps the children and the judges together; `--auto-approve` forwards to every child.
 A live run dispatches children the same way via `/parallel [SPEC --] TASK` ([grammar and examples](usage.md#parallel-directive)).
-`harness.parallel.tool = true` offers a run's model the `parallel` tool, which starts a task's children in the background through the same path, and `steer_child`, which sends a running child an instruction ([the parallel tool](usage.md#the-parallel-tool)); it changes nothing for `run --parallel`, the steer or the review panel.
+By default, a top-level run's model can [start children](usage.md#the-parallel-tool) without an operator directive.
+Set `harness.parallel.tool = false` to withhold `parallel` and `steer_child`.
 See [Parallel children](security.md#10-parallel-children) for dispatch permissions and the reviewer exception.
 Headless surfaces without a dispatcher answer "not available".
 
 | Field | Default | Meaning |
 |---|---|---|
-| `tool` | `false` | Offer a run's model the `parallel` tool, which runs one task in isolated children, and `steer_child`; `run --parallel`, the `/parallel` steer and the review panel work either way |
+| `tool` | `true` | Let a top-level run's model start children with `parallel` and steer or continue them with `steer_child`; `run --parallel`, the `/parallel` steer and the review panel work either way |
 | `max_children` | `4` | The most children a run executes at once, `1` to `1024`; additional children wait in order; at most 1024 children per request |
 | `judges` | `["reviewer"]` | Who ranks attempts at one task and the candidates of `sessions compare`: per entry a role, a `provider/model` or a reviewer count such as `"2"`; `[]`: a passed gate first, then the lower known cost |
 

@@ -160,11 +160,11 @@ class ParallelConfig(pydantic.BaseModel):
     model_config = validation.MODEL_CONFIG
 
     tool: bool = pydantic.Field(
-        default=False,
+        default=True,
         description=(
-            "Offer a run's model the `parallel` tool, which runs one task in isolated children, "
-            "and `steer_child`; `run --parallel`, the `/parallel` steer and the review panel work "
-            "either way"
+            "Let a top-level run's model start children with `parallel` and steer or continue "
+            "them with `steer_child`; `run --parallel`, the `/parallel` steer and the review "
+            "panel work either way"
         ),
     )
 

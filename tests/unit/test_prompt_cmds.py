@@ -84,22 +84,26 @@ def test_prompt_show_plan_mode_differs(
     assert rc == 0 and "PLAN mode" in out
 
 
-@pytest.mark.parametrize("parallel", [False, True])
+@pytest.mark.parametrize(
+    ("setting", "offered"),
+    [("", True), ("harness.parallel.tool = false", False), ("harness.parallel.tool = true", True)],
+)
 def test_prompt_show_matches_a_fresh_runs_child_offers_with_commands_denied(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    parallel: bool,
+    setting: str,
+    offered: bool,
 ) -> None:
     """The preview shows the child tools the first request carries, without any command tools."""
     _isolate(tmp_path, monkeypatch, _git_repo(tmp_path))
     with launch_env.scripted_provider() as (url, calls):
         config = tmp_path / "config.toml"
         config.write_text(
+            f"{setting}\n"
             f'[providers.p]\nbackend = "openai"\nbase_url = "{url}"\n'
             '[models.default]\nmodel = "p/test"\n'
             '[sandbox]\nisolation = "none"\nrun_commands = "deny"\n'
-            f"[harness.parallel]\ntool = {str(parallel).lower()}\n"
             '[harness.verify]\ncommand = []\n[review]\nwhen = "never"\n',
             encoding="utf-8",
         )
@@ -111,11 +115,16 @@ def test_prompt_show_matches_a_fresh_runs_child_offers_with_commands_denied(
     actual = {t["function"]["name"]: t["function"] for t in calls[0]["tools"]}
     children = {"parallel", "steer_child", "read_background", "stop_background"}
     relevant = children | {"run_command", "run_verify_command", "run_metric_command", "merge_child"}
-    assert actual.keys() & relevant == (children if parallel else set())
+    assert actual.keys() & relevant == (children if offered else set())
     assert preview.keys() & relevant == actual.keys() & relevant
     for name in actual.keys() & children:
         assert preview[name]["description"] == actual[name]["description"]
         assert preview[name]["input_schema"] == actual[name]["parameters"]
+    start = capsys.readouterr()
+    if offered:
+        assert "harness.parallel.tool=" not in start.out + start.err
+    else:
+        assert "harness.parallel.tool=False" in start.out + start.err
 
 
 def test_prompt_show_includes_recorded_memories(

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""The opt-in `parallel` tool: two gates, a resolved description, the dispatcher's own path."""
+"""The `parallel` tool: two gates, a resolved description, the dispatcher's own path."""
 
 from __future__ import annotations
 
@@ -135,8 +135,8 @@ def _description(d: dispatch.ToolDispatcher, name: str) -> str:
     return definition.description
 
 
-def test_the_tool_is_off_by_default_for_exposure_and_execution(tmp_path: pathlib.Path) -> None:
-    """`harness.parallel.tool = false` offers nothing; a hallucinated call refuses, naming it."""
+def test_disabling_parallel_withholds_the_tool_and_refuses_calls(tmp_path: pathlib.Path) -> None:
+    """With `harness.parallel.tool = false`, a direct `parallel` call names the setting."""
     d = _dispatcher(tmp_path, _config(tool=False), work=_Work())
     assert "parallel" not in _names(d)
     with pytest.raises(tool_errors.ToolError, match=r"parallel\.tool"):
@@ -218,8 +218,8 @@ def test_parallel_accepts_task_text_or_a_listed_id_but_not_both(tmp_path: pathli
     assert schema.ParallelInput.model_validate({"task": "text", "task_id": ""}).task == "text"
 
 
-def test_a_default_run_reads_the_background_tools_text_unchanged(tmp_path: pathlib.Path) -> None:
-    """The two background tools mention children only in a run that has the `parallel` tool."""
+def test_disabling_parallel_keeps_command_only_background_tools(tmp_path: pathlib.Path) -> None:
+    """Without the tool or existing children, the background tools describe only commands."""
     plain = _dispatcher(tmp_path, _config(tool=False), work=_Work())
     assert "`harness.command_checkin_s` (900s)" in _description(plain, "read_background")
     assert "child" not in _description(plain, "read_background")
