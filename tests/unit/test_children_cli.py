@@ -340,7 +340,7 @@ def test_a_parent_reads_each_result_and_marks_both_tasks(
         "",
         r"[tool] apply_edit path=b.txt old_string= new_string=CHILD-B\n",
         "",
-        "[tool] apply_edit result: applied=['create'] path=b.txt",
+        "[tool] apply_edit result: create applied",
     ]
     if control == "model":
         command, _, result = transcript[6:9]

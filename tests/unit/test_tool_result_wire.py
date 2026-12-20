@@ -170,12 +170,26 @@ def test_wire_list_dir(tmp_path: pathlib.Path) -> None:
 
 
 def test_wire_apply_edit_applied(tmp_path: pathlib.Path) -> None:
+    """The model still gets the path and list, even when the summary omits the path."""
     d = dispatch.ToolDispatcher(root=tmp_path, config=_config(tmp_path))
     out = d.dispatch(
         "apply_edit",
         {"path": "new.txt", "edits": [{"kind": "create", "new_string": "x\n"}]},
     )
     assert _dumps(out) == '{"applied": ["create"], "path": "new.txt"}'
+    changed = d.dispatch(
+        "apply_edit",
+        {
+            "path": "new.txt",
+            "edits": [
+                {"old_string": "x", "new_string": "y"},
+                {"old_string": "y", "new_string": "z"},
+            ],
+        },
+    )
+    assert _dumps(changed) == '{"applied": ["replace", "replace"], "path": "new.txt"}'
+    assert out.summary() == "create applied"
+    assert changed.summary() == "2 edits: replace, replace"
 
 
 def test_wire_apply_edit_preview_carries_would_apply(tmp_path: pathlib.Path) -> None:

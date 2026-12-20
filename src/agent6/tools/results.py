@@ -301,7 +301,13 @@ class EditResult(ToolResult):
     @override
     def summary(self) -> str:
         """Return the one-line summary."""
-        return f"applied={list(self.applied)} path={self.path}{_diff_note(self.diff_omitted)}"
+        count = len(self.applied)
+        outcome = (
+            f"{self.applied[0]} applied"
+            if count == 1
+            else f"{count} edits: {', '.join(self.applied)}"
+        )
+        return outcome + _diff_note(self.diff_omitted)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

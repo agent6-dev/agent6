@@ -106,12 +106,24 @@ CASES: list[tuple[str, results_mod.ToolResult, str]] = [
     (
         "apply_edit",
         results_mod.EditResult(applied=("create",), path="new.txt"),
-        "applied=['create'] path=new.txt",
+        "create applied",
+    ),
+    (
+        "apply_edit_indent",
+        results_mod.EditResult(applied=("replace~indent",), path="src/m.py", diff_omitted=True),
+        "replace~indent applied (diff omitted for size)",
     ),
     (
         "apply_edit_multi",
         results_mod.EditResult(applied=("replace", "replace~indent"), path="src/m.py"),
-        "applied=['replace', 'replace~indent'] path=src/m.py",
+        "2 edits: replace, replace~indent",
+    ),
+    (
+        "apply_edit_repeated",
+        results_mod.EditResult(
+            applied=("replace", "replace~indent", "replace"), path="src/m.py", diff_omitted=True
+        ),
+        "3 edits: replace, replace~indent, replace (diff omitted for size)",
     ),
     (
         "apply_patch",
