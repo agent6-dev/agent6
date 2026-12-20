@@ -16,7 +16,8 @@ Run `agent6 check sandbox` before approving commands.
 Linux can fall back to `partial` or `none`.
 [macOS defaults to `none`](installation.md#platforms).
 At either level, commands share your network.
-With `isolation: partial`, `[SKIP] jail_blocks_network` means the [network test](security.md#5-network) didn't run.
+Read `isolation:` and `network:` in your `agent6 check sandbox` output.
+`[SKIP] jail_blocks_network` means the [network test](security.md#5-network) did not run.
 
 **Git.** By default, agent6 edits your working tree but commits on a separate branch.
 For the fix below, `git status` showed an unstaged change to `parser.py` and `agent6 sessions show` reported `passed · unmerged`.
