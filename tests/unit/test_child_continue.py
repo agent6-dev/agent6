@@ -146,7 +146,7 @@ def test_a_second_attempt_keeps_its_number_on_continuation(
     ) -> list[child_records.StartedChild]:
         assert children[0].continuation == child_records.ChildContinuation(2, "continue", commits=1)
         assert background._config().child_settings(children[0].model) == kinds.ModelSettings(
-            kinds.ModelRoute("p", "other"), "medium", 0.0
+            kinds.ModelRoute("p", "other"), "medium", None
         )
         return [child_records.StartedChild(second, future)]
 

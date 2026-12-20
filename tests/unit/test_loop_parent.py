@@ -558,8 +558,8 @@ def test_a_model_list_starts_one_attempt_per_model_and_merges_the_first_ranked(
         }
     )
     assert [cfg.child_settings(child.model) for child in children] == [
-        kinds.ModelSettings(kinds.ModelRoute("a", "b"), "low", 0.0),
-        kinds.ModelSettings(kinds.ModelRoute("a", "base"), "max", 0.0),
+        kinds.ModelSettings(kinds.ModelRoute("a", "b"), "low", None),
+        kinds.ModelSettings(kinds.ModelRoute("a", "base"), "max", None),
     ]
     # One DAG node for the task, open with a merge sha, its note naming both children.
     steering = [n for n in graph.entries.values() if n.created_by == "steering"]
