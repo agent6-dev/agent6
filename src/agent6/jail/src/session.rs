@@ -2,9 +2,6 @@
 // Copyright 2026 Eric Lesiuta
 //! Versioned, request-correlated supervisor protocol over standard streams.
 
-use crate::{fdpass, jobs, wait};
-use nix::sys::wait::{waitpid, WaitPidFlag, WaitStatus};
-use nix::unistd::Pid;
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::io::{self, BufRead, Write};
@@ -14,7 +11,8 @@ use std::path::Path;
 
 use serde::Deserialize;
 
-use crate::{default_timeout, ChildSpec};
+use crate::system::{self, wait};
+use crate::{default_timeout, jobs, ChildSpec};
 
 pub const PROTOCOL_VERSION: u32 = 5;
 pub const FRAME_LIMIT: usize = 1024 * 1024;
@@ -186,7 +184,7 @@ impl Active<'_> {
 
     pub fn poll(&mut self) -> Control {
         let mut control = Control::Continue;
-        // A stream of stale cancellations must not starve waitid or the timeout.
+        // A stream of stale cancellations must not starve the exit check or the timeout.
         for _ in 0..64 {
             match self.input.next() {
                 Ok(Some(Request::Cancel { id })) => {
@@ -227,7 +225,7 @@ pub fn write_answer(answer: &serde_json::Value) -> io::Result<()> {
 /// The spawn socket and the workers started from its messages.
 struct Spawns {
     socket: OwnedFd,
-    workers: Vec<(Pid, wait::Pidfd)>,
+    workers: Vec<wait::Watch>,
 }
 
 impl Spawns {
@@ -235,19 +233,14 @@ impl Spawns {
     fn wait(
         &mut self,
         jobs: &HashMap<String, jobs::Job>,
-        restrict: &dyn Fn() -> io::Result<()>,
+        session: &system::Session,
     ) -> io::Result<()> {
         let mut fds = vec![0, self.socket.as_raw_fd()];
-        fds.extend(self.workers.iter().map(|(_, ended)| ended.as_raw_fd()));
+        fds.extend(self.workers.iter().map(AsRawFd::as_raw_fd));
         let ready = wait::until(&fds, None)?;
-        self.workers.retain(|(pid, _)| {
-            matches!(
-                waitpid(*pid, Some(WaitPidFlag::WNOHANG)),
-                Ok(WaitStatus::StillAlive)
-            )
-        });
+        self.workers.retain(|worker| !worker.reap_if_done());
         if ready[1] {
-            self.take(jobs, restrict)?;
+            self.take(jobs, session)?;
         }
         Ok(())
     }
@@ -256,50 +249,38 @@ impl Spawns {
     fn take(
         &mut self,
         jobs: &HashMap<String, jobs::Job>,
-        restrict: &dyn Fn() -> io::Result<()>,
+        session: &system::Session,
     ) -> io::Result<()> {
-        while let Some(fds) = fdpass::receive(self.socket.as_raw_fd(), 4)? {
-            let Ok(fds) = <[OwnedFd; 4]>::try_from(fds) else {
-                continue;
-            };
-            // A directory or a file handed into a `full` jail could reach outside its root.
-            if !fds.iter().all(pipe_or_socket) {
-                continue;
-            }
+        while let Some(fds) = system::fdpass::receive_spawn(self.socket.as_raw_fd())? {
             let mut inherited: Vec<_> = jobs.values().filter_map(jobs::Job::fd).collect();
             inherited.push(self.socket.as_raw_fd());
-            let worker = jobs::start_spawned(fds, restrict, &inherited)?;
+            let worker = jobs::start_spawned(fds, session, &inherited)?;
             self.workers.push(worker);
         }
         Ok(())
     }
 }
 
-fn pipe_or_socket(fd: &OwnedFd) -> bool {
-    let mut stat: libc::stat = unsafe { std::mem::zeroed() };
-    let known = unsafe { libc::fstat(fd.as_raw_fd(), &mut stat) } == 0;
-    known && matches!(stat.st_mode & libc::S_IFMT, libc::S_IFIFO | libc::S_IFSOCK)
-}
-
 /// Only this loop writes answers; command capture never writes the protocol fd.
 ///
 /// With `spawn`, the loop also starts a command per message on that socket. It parses nothing of
 /// a message, writes nothing on stdout for it, and its worker answers on the passed channel.
-pub fn serve(cwd: &Path, restrict: &dyn Fn() -> io::Result<()>, spawn: Option<OwnedFd>) -> ! {
-    let mut children = jobs::Children::own().unwrap_or_else(|e| crate::die(e.to_string()));
+pub fn serve(cwd: &Path, session: &system::Session, spawn: Option<OwnedFd>) -> ! {
+    let mut children = system::Children::own().unwrap_or_else(|e| crate::die(e.to_string()));
     let mut jobs = HashMap::new();
     let mut spawns = spawn.map(|socket| Spawns {
         socket,
         workers: Vec::new(),
     });
-    let outcome = jobs::validate(restrict)
-        .and_then(|_| serve_requests(cwd, restrict, &mut jobs, spawns.as_mut()));
+    let outcome = session
+        .validate()
+        .and_then(|_| serve_requests(cwd, session, &mut jobs, spawns.as_mut()));
     for job in jobs.values_mut() {
         job.stop();
     }
     drop(jobs);
     let cleanup = children.stop();
-    crate::probe::cleanup_installation();
+    system::probe::cleanup_installation();
     if let Err(e) = outcome {
         crate::die(format!("serve: {e}"));
     }
@@ -311,7 +292,7 @@ pub fn serve(cwd: &Path, restrict: &dyn Fn() -> io::Result<()>, spawn: Option<Ow
 
 fn serve_requests(
     cwd: &Path,
-    restrict: &dyn Fn() -> io::Result<()>,
+    session: &system::Session,
     jobs: &mut HashMap<String, jobs::Job>,
     mut spawns: Option<&mut Spawns>,
 ) -> io::Result<()> {
@@ -328,7 +309,7 @@ fn serve_requests(
         closed: false,
         error: None,
     };
-    let instance = crate::probe::random_hex(16)?;
+    let instance = system::random_hex(16)?;
     write_answer(&serde_json::json!({
         "ready": true,
         "protocol": PROTOCOL_VERSION,
@@ -343,7 +324,7 @@ fn serve_requests(
             }
             // A pending frame leaves the reader's buffer empty, so poll(2) sees what is next.
             match spawns.as_deref_mut() {
-                Some(spawns) => spawns.wait(jobs, restrict)?,
+                Some(spawns) => spawns.wait(jobs, session)?,
                 None => {
                     wait::until(&[0], None)?;
                 }
@@ -364,7 +345,7 @@ fn serve_requests(
                 let mut fds: Vec<_> = jobs.values().filter_map(jobs::Job::fd).collect();
                 fds.extend(spawns.as_deref().map(|spawns| spawns.socket.as_raw_fd()));
                 let mut job =
-                    jobs::Job::spawn(&child.child_spec(), cwd, background, restrict, &fds)?;
+                    jobs::Job::spawn(&child.child_spec(), cwd, background, session, &fds)?;
                 let mut active = Active {
                     input: &mut input,
                     id,
@@ -400,8 +381,8 @@ fn serve_requests(
                 Some(job) => job.stop(),
                 None => serde_json::json!({"stopped": false, "error": "unknown job handle"}),
             },
-            Request::Probe { .. } => serde_json::json!({"probe": crate::probe::facts()?}),
-            Request::Mapping { name, nonce, .. } => match crate::probe::mapping(cwd, &name, &nonce)
+            Request::Probe { .. } => serde_json::json!({"probe": system::probe::facts()?}),
+            Request::Mapping { name, nonce, .. } => match system::probe::mapping(cwd, &name, &nonce)
             {
                 Ok(nonce) => serde_json::json!({"nonce": nonce}),
                 Err(e) => serde_json::json!({"error": e.to_string()}),
@@ -423,7 +404,6 @@ fn serve_requests(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::fd::FromRawFd;
 
     #[test]
     fn run_requests_carry_an_id() {
@@ -431,21 +411,6 @@ mod tests {
             r#"{"kind":"run","id":1,"argv":["true"],"memory_limit_mib":0}"#
         )
         .is_ok());
-    }
-
-    #[test]
-    fn only_a_pipe_or_a_socket_is_a_spawn_stream() {
-        let open = |path: &str| OwnedFd::from(std::fs::File::open(path).unwrap());
-        let (socket, _) = std::os::unix::net::UnixStream::pair().unwrap();
-        let mut pipe = [0; 2];
-        assert_eq!(unsafe { libc::pipe(pipe.as_mut_ptr()) }, 0);
-        let [read, write] = pipe.map(|fd| unsafe { OwnedFd::from_raw_fd(fd) });
-        assert!(pipe_or_socket(&read) && pipe_or_socket(&write));
-        assert!(pipe_or_socket(&socket.into()));
-        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
-        for refused in [open("/"), open(file), open("/dev/null")] {
-            assert!(!pipe_or_socket(&refused));
-        }
     }
 
     #[test]

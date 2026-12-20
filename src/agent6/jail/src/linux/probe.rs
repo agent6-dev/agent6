@@ -59,15 +59,6 @@ pub fn open_directory(path: &Path) -> io::Result<File> {
     Ok(dir)
 }
 
-pub fn random_hex(bytes: usize) -> io::Result<String> {
-    let mut nonce = vec![0u8; bytes];
-    if unsafe { libc::getrandom(nonce.as_mut_ptr().cast(), nonce.len(), 0) } != nonce.len() as isize
-    {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(nonce.iter().map(|b| format!("{b:02x}")).collect())
-}
-
 /// The installed executable is unlinked before any command can run.
 pub fn installed() -> io::Result<()> {
     let path = std::env::current_dir()?;
@@ -110,7 +101,7 @@ pub fn installed() -> io::Result<()> {
 }
 
 /// Capture storage belongs to the installation, or /tmp for a local launcher.
-pub fn temp_dir() -> &'static Path {
+pub(super) fn temp_dir() -> &'static Path {
     INSTALLATION
         .get()
         .map_or(Path::new("/tmp"), |installation| {
@@ -207,7 +198,7 @@ pub fn mapping(cwd: &Path, name: &str, nonce: &str) -> io::Result<String> {
         OsStr::new("target"),
         libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL,
     )?;
-    let answer = random_hex(32)?;
+    let answer = super::random_hex(32)?;
     target.write_all(answer.as_bytes())?;
     if unsafe { libc::fchmod(target.as_raw_fd(), 0o644) } != 0 {
         return Err(io::Error::last_os_error());

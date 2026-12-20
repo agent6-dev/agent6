@@ -3,9 +3,11 @@
 
 use std::io;
 use std::os::unix::process::CommandExt;
-use std::process::Command;
+use std::process::{Child, Command, ExitStatus};
 
-pub fn tie_to_parent(cmd: &mut Command) {
+use super::{wait, Owner};
+
+fn tie_to_parent(cmd: &mut Command) {
     // Between our fork and the prctl the parent can die, leaving the child
     // re-parented and the signal never delivered: re-check the parent and
     // refuse to exec a command nobody owns. getppid/prctl are async-signal
@@ -76,7 +78,7 @@ pub fn hide_from_children() -> io::Result<()> {
 ///
 /// # Safety
 /// Called inside `pre_exec`, so it must not allocate or take locks.
-pub unsafe fn drop_capabilities() -> io::Result<()> {
+unsafe fn drop_capabilities() -> io::Result<()> {
     // The bounding set first: what leaves it cannot be regained, file
     // capabilities included. EINVAL means we walked past this kernel's last.
     // EPERM means no CAP_SETPCAP; the bounding set stays, but the capset
@@ -112,4 +114,57 @@ pub unsafe fn drop_capabilities() -> io::Result<()> {
         return Err(io::Error::last_os_error());
     }
     Ok(())
+}
+
+impl Owner<'_> {
+    pub fn prepare_child(&self, cmd: &mut Command, memory_limit_mib: u64) {
+        // One-shot teardown and interactive terminal control use the child's process group.
+        cmd.process_group(0);
+        tie_to_parent(cmd);
+        let mem_bytes: libc::rlim_t = if memory_limit_mib > 0 {
+            (memory_limit_mib as libc::rlim_t).saturating_mul(1024 * 1024)
+        } else {
+            0
+        };
+        unsafe {
+            cmd.pre_exec(move || {
+                drop_capabilities()?;
+                if mem_bytes == 0 {
+                    return Ok(());
+                }
+                // Clamp to the inherited hard limit: lowering is always
+                // permitted, and if the operator's shell already set a
+                // stricter hard cap the stricter value wins (never EPERM).
+                let mut cur = libc::rlimit {
+                    rlim_cur: 0,
+                    rlim_max: 0,
+                };
+                if libc::getrlimit(libc::RLIMIT_DATA, &mut cur) != 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                let cap = mem_bytes.min(cur.rlim_max);
+                let lim = libc::rlimit {
+                    rlim_cur: cap,
+                    rlim_max: cap,
+                };
+                if libc::setrlimit(libc::RLIMIT_DATA, &lim) != 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+    }
+
+    /// Reap the command before sweeping its descendants so its status remains available.
+    pub fn finish(&mut self, mut child: Child) -> io::Result<(ExitStatus, Vec<i32>)> {
+        let pid = child.id() as i32;
+        if let Some(children) = &mut self.0 {
+            // A sibling job can join the group, so target only the held child.
+            wait::kill(pid);
+            Ok((child.wait()?, children.stop()?))
+        } else {
+            unsafe { libc::killpg(pid, libc::SIGKILL) };
+            Ok((child.wait()?, Vec::new()))
+        }
+    }
 }

@@ -10,7 +10,8 @@ use nix::mount::{mount, MsFlags};
 use nix::sched::{setns, unshare, CloneFlags};
 use nix::unistd::{getgid, getuid};
 
-use crate::{die, fd_arg, fdpass, io_err};
+use super::fdpass;
+use crate::{die, fd_arg, io_err};
 
 /// `--hold-netns`: create the run's session network and hold it open until
 /// stdin closes. It runs no child and confines nothing -- the run opens

@@ -3,13 +3,39 @@
 //! Pass descriptors over a Unix socket (`SCM_RIGHTS`).
 
 use std::io;
-use std::os::fd::{FromRawFd, OwnedFd, RawFd};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+
+pub fn spawn_socket(fd: RawFd) -> OwnedFd {
+    if unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) } != 0 {
+        crate::die(format!("--spawn-fd {fd}: {}", io::Error::last_os_error()));
+    }
+    unsafe { OwnedFd::from_raw_fd(fd) }
+}
+
+/// A directory or file handed into a `full` jail could reach outside its root.
+pub fn receive_spawn(socket: RawFd) -> io::Result<Option<[OwnedFd; 4]>> {
+    while let Some(fds) = receive(socket, 4)? {
+        let Ok(fds) = <[OwnedFd; 4]>::try_from(fds) else {
+            continue;
+        };
+        if fds.iter().all(pipe_or_socket) {
+            return Ok(Some(fds));
+        }
+    }
+    Ok(None)
+}
+
+fn pipe_or_socket(fd: &OwnedFd) -> bool {
+    let mut stat: libc::stat = unsafe { std::mem::zeroed() };
+    let known = unsafe { libc::fstat(fd.as_raw_fd(), &mut stat) } == 0;
+    known && matches!(stat.st_mode & libc::S_IFMT, libc::S_IFIFO | libc::S_IFSOCK)
+}
 
 /// Receive one message without waiting, and return the descriptors it carried, close-on-exec.
 ///
 /// `None` means no message waits. The payload is read and dropped. A message with more than
 /// `max` descriptors returns none: the kernel closes those past `max`, and dropping closes the rest.
-pub fn receive(socket: RawFd, max: usize) -> io::Result<Option<Vec<OwnedFd>>> {
+fn receive(socket: RawFd, max: usize) -> io::Result<Option<Vec<OwnedFd>>> {
     let space = unsafe { libc::CMSG_SPACE((max * size_of::<RawFd>()) as u32) } as usize;
     // u64 cells keep the buffer aligned for cmsghdr.
     let mut control = vec![0u64; space.div_ceil(size_of::<u64>())];
@@ -85,7 +111,21 @@ pub fn send(socket: RawFd, fds: &[RawFd]) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::fd::AsRawFd;
+
+    #[test]
+    fn only_a_pipe_or_a_socket_is_a_spawn_stream() {
+        let open = |path: &str| OwnedFd::from(std::fs::File::open(path).unwrap());
+        let (socket, _) = std::os::unix::net::UnixStream::pair().unwrap();
+        let mut pipe = [0; 2];
+        assert_eq!(unsafe { libc::pipe(pipe.as_mut_ptr()) }, 0);
+        let [read, write] = pipe.map(|fd| unsafe { OwnedFd::from_raw_fd(fd) });
+        assert!(pipe_or_socket(&read) && pipe_or_socket(&write));
+        assert!(pipe_or_socket(&socket.into()));
+        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
+        for refused in [open("/"), open(file), open("/dev/null")] {
+            assert!(!pipe_or_socket(&refused));
+        }
+    }
 
     fn datagram_pair() -> (OwnedFd, OwnedFd) {
         let mut pair = [0; 2];

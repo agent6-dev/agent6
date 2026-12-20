@@ -1,85 +1,27 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Eric Lesiuta
-//! Private per-job subreapers. Only unreaped children are signal targets.
+//! Private job channels carry command results, independent of the worker exit status.
 
 use std::ffi::OsStr;
 use std::fs::File;
-use std::io::{self, BufRead, Read, Seek, SeekFrom, Write};
+use std::io::{self, BufRead, Read, Write};
 use std::os::fd::{AsRawFd, OwnedFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{FileExt, OpenOptionsExt};
+use std::os::unix::fs::FileExt;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use nix::sys::wait::{waitid, waitpid, Id, WaitPidFlag, WaitStatus};
-use nix::unistd::{fork, ForkResult, Pid};
+use nix::sys::wait::WaitStatus;
+use nix::unistd::{fork, ForkResult};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::{capture, session, wait, ChildSpec};
-
-pub struct Children(File);
-
-impl Children {
-    /// Open before Landlock; this descriptor names only this thread's children.
-    pub fn own() -> io::Result<Self> {
-        if unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) } != 0 {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(Self(File::open("/proc/thread-self/children")?))
-    }
-
-    fn pids(&mut self) -> io::Result<Vec<i32>> {
-        self.0.seek(SeekFrom::Start(0))?;
-        let mut text = String::new();
-        self.0.read_to_string(&mut text)?;
-        text.split_whitespace()
-            .map(|pid| pid.parse().map_err(crate::io_err))
-            .collect()
-    }
-
-    pub fn stop(&mut self) -> io::Result<Vec<i32>> {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        loop {
-            let pids = self.pids()?;
-            if pids.is_empty() || Instant::now() >= deadline {
-                return Ok(pids);
-            }
-            for pid in pids {
-                let pid = Pid::from_raw(pid);
-                let held = WaitPidFlag::WEXITED | WaitPidFlag::WNOHANG | WaitPidFlag::WNOWAIT;
-                // Holding the child unreaped prevents PID reuse between this check and kill.
-                if waitid(Id::Pid(pid), held).is_ok() {
-                    unsafe { libc::kill(pid.as_raw(), libc::SIGKILL) };
-                    let _ = waitpid(pid, Some(WaitPidFlag::WNOHANG));
-                }
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-    }
-}
-
-/// Check enforcement before readiness, without restricting the job-spawning supervisor.
-pub fn validate(restrict: &dyn Fn() -> io::Result<()>) -> io::Result<()> {
-    match unsafe { fork() }.map_err(crate::io_err)? {
-        ForkResult::Child => {
-            let result = restrict();
-            if let Err(e) = &result {
-                eprintln!("agent6-jail: landlock: {e}");
-            }
-            std::process::exit(if result.is_ok() { 0 } else { 1 });
-        }
-        ForkResult::Parent { child } => match waitpid(child, None).map_err(crate::io_err)? {
-            WaitStatus::Exited(_, 0) => Ok(()),
-            _ => Err(io::Error::other("Landlock enforcement failed")),
-        },
-    }
-}
+use crate::system::{self, wait};
+use crate::{capture, session, ChildSpec};
 
 struct Process {
-    pid: Pid,
-    ended: wait::Pidfd,
+    ended: wait::Watch,
     channel: io::BufReader<UnixStream>,
 }
 
@@ -111,16 +53,10 @@ impl Job {
         spec: &ChildSpec<'_>,
         cwd: &Path,
         background: bool,
-        restrict: &dyn Fn() -> io::Result<()>,
+        session: &system::Session,
         sibling_fds: &[RawFd],
     ) -> io::Result<Self> {
-        // Anonymous and CLOEXEC: no command-writable path ever selects the capture inode.
-        let log = File::options()
-            .read(true)
-            .write(true)
-            .custom_flags(libc::O_TMPFILE | libc::O_CLOEXEC)
-            .mode(0o600)
-            .open(crate::probe::temp_dir())?;
+        let log = system::open_capture()?;
         let (parent, child) = UnixStream::pair()?;
         match unsafe { fork() }.map_err(crate::io_err)? {
             ForkResult::Parent { child: pid } => {
@@ -128,8 +64,7 @@ impl Job {
                 parent.set_read_timeout(Some(Duration::from_secs(7)))?;
                 Ok(Self {
                     process: Some(Process {
-                        pid,
-                        ended: wait::Pidfd::open(pid.as_raw())?,
+                        ended: wait::Watch::open(pid.as_raw())?,
                         channel: io::BufReader::new(parent),
                     }),
                     stopped: None,
@@ -142,7 +77,7 @@ impl Job {
             ForkResult::Child => {
                 drop(parent);
                 leave_supervisor(sibling_fds);
-                let result = worker(child, spec, cwd, background, restrict, log);
+                let result = worker(child, spec, cwd, background, session, log);
                 if let Err(e) = result {
                     eprintln!("agent6-jail: job supervisor: {e}");
                 }
@@ -306,10 +241,7 @@ impl Drop for Process {
         // EOF tells the private subreaper to clean up, even after the session supervisor dies.
         let _ = self.channel.get_mut().shutdown(std::net::Shutdown::Both);
         let deadline = Instant::now() + Duration::from_secs(1);
-        while matches!(
-            waitpid(self.pid, Some(WaitPidFlag::WNOHANG)),
-            Ok(WaitStatus::StillAlive)
-        ) {
+        while !self.ended.reap_if_done() {
             if Instant::now() >= deadline
                 || wait::until(&[self.ended.as_raw_fd()], Some(deadline)).is_err()
             {
@@ -335,22 +267,80 @@ pub fn control(channel: &mut UnixStream) -> session::Control {
     }
 }
 
+/// Reap once. The worker retains the terminal answer for every later request.
+fn status_result(pid: i32) -> Value {
+    let running = json!({"running": true, "returncode": null});
+    match wait::reap(pid) {
+        Ok(WaitStatus::StillAlive) => running,
+        Ok(status) => match crate::wait_code(status) {
+            Some(code) => json!({"running": false, "returncode": code}),
+            None => running,
+        },
+        Err(e) => json!({"running": false, "returncode": null, "error": e.to_string()}),
+    }
+}
+
+/// Signal only a held child and bound the wait for its exit.
+fn stop_result(pid: i32) -> Value {
+    // An unreaped child cannot recycle its pid before the signal.
+    match wait::observe(pid) {
+        Ok(_) => {}
+        // ECHILD: a status request already reaped it, which is the state
+        // stop is asking for. Its code went out with that answer.
+        Err(nix::errno::Errno::ECHILD) => {
+            return json!({"stopped": true, "returncode": null});
+        }
+        Err(e) => return json!({"stopped": false, "error": e.to_string()}),
+    }
+    wait::kill(pid);
+    let deadline = Instant::now() + crate::STOP_TIMEOUT;
+    loop {
+        match wait::reap(pid) {
+            Ok(WaitStatus::StillAlive) => {}
+            Ok(status) => {
+                return json!({"stopped": true, "returncode": crate::wait_code(status)});
+            }
+            Err(e) => return json!({"stopped": false, "error": e.to_string()}),
+        }
+        if Instant::now() >= deadline {
+            return json!({
+                "stopped": false,
+                "error": format!("pid {pid} did not exit within 5s of SIGKILL"),
+            });
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 fn worker(
     mut channel: UnixStream,
     spec: &ChildSpec<'_>,
     cwd: &Path,
     background: bool,
-    restrict: &dyn Fn() -> io::Result<()>,
+    session: &system::Session,
     log: File,
 ) -> io::Result<()> {
-    let mut children = Children::own()?;
+    let mut children = system::Children::own()?;
     let result = (|| {
-        restrict()?;
+        let mut owner = session.job_owner(&mut children)?;
         channel.set_nonblocking(true)?;
         let captured = capture::Capture::new(Some(log));
-        let mut answer = crate::run_child(spec, cwd, Some(&mut channel),
-            Some(&mut children), crate::Streams::Captured(&captured), background)
-            .unwrap_or_else(|e| json!({"returncode": 127, "stdout": "", "stderr": format!("child execution failed: {e}"), "exec_failed": true}));
+        let mut answer = crate::run_child(
+            spec,
+            cwd,
+            Some(&mut channel),
+            &mut owner,
+            crate::Streams::Captured(&captured),
+            background,
+        )
+        .unwrap_or_else(|e| {
+            json!({
+                "returncode": 127,
+                "stdout": "",
+                "stderr": format!("child execution failed: {e}"),
+                "exec_failed": true,
+            })
+        });
         channel.set_nonblocking(false)?;
         let Some(pid) = answer.get("pid").and_then(Value::as_i64) else {
             answer["survivors"] = children.stop()?.into();
@@ -369,7 +359,7 @@ fn worker(
                 continue;
             }
             if final_status.is_none() {
-                let status = crate::status_result(pid as i32);
+                let status = status_result(pid as i32);
                 if status["running"] == false {
                     // A status asked at the exit would beat the capture of the last output.
                     captured.wait_for_end();
@@ -377,7 +367,7 @@ fn worker(
                 }
             }
             if command[0] == b's' {
-                let status = final_status.unwrap_or_else(|| crate::stop_result(pid as i32));
+                let status = final_status.unwrap_or_else(|| stop_result(pid as i32));
                 let survivors = children.stop()?;
                 captured.finish();
                 send(
@@ -454,14 +444,14 @@ impl Bytes {
 /// Fork the worker of one spawned command; the caller's copies of `fds` close on return.
 pub fn start_spawned(
     fds: [OwnedFd; 4],
-    restrict: &dyn Fn() -> io::Result<()>,
+    session: &system::Session,
     inherited: &[RawFd],
-) -> io::Result<(Pid, wait::Pidfd)> {
+) -> io::Result<wait::Watch> {
     match unsafe { fork() }.map_err(crate::io_err)? {
-        ForkResult::Parent { child } => Ok((child, wait::Pidfd::open(child.as_raw())?)),
+        ForkResult::Parent { child } => wait::Watch::open(child.as_raw()),
         ForkResult::Child => {
             leave_supervisor(inherited);
-            if let Err(e) = spawned(fds, restrict) {
+            if let Err(e) = spawned(fds, session) {
                 eprintln!("agent6-jail: spawn worker: {e}");
             }
             std::process::exit(0);
@@ -472,12 +462,12 @@ pub fn start_spawned(
 /// Run one command on its caller's stdin, stdout and stderr, and send its end on the channel.
 ///
 /// The channel is close-on-exec: the command never holds it.
-fn spawned(fds: [OwnedFd; 4], restrict: &dyn Fn() -> io::Result<()>) -> io::Result<()> {
+fn spawned(fds: [OwnedFd; 4], session: &system::Session) -> io::Result<()> {
     let [stdin, stdout, stderr, channel] = fds;
     let mut channel = UnixStream::from(channel);
-    let mut children = Children::own()?;
+    let mut children = system::Children::own()?;
     let outcome = (|| {
-        restrict()?;
+        let mut owner = session.job_owner(&mut children)?;
         channel.set_nonblocking(false)?;
         let request: SpawnRequest =
             serde_json::from_slice(&read_request(&channel)?).map_err(crate::io_err)?;
@@ -494,14 +484,7 @@ fn spawned(fds: [OwnedFd; 4], restrict: &dyn Fn() -> io::Result<()>) -> io::Resu
         };
         channel.set_nonblocking(true)?;
         let given = crate::Streams::Given([stdin, stdout, stderr]);
-        crate::run_child(
-            &spec,
-            cwd,
-            Some(&mut channel),
-            Some(&mut children),
-            given,
-            false,
-        )
+        crate::run_child(&spec, cwd, Some(&mut channel), &mut owner, given, false)
     })();
     let end = outcome.unwrap_or_else(|e| match children.stop() {
         Ok(survivors) => json!({"error": e.to_string(), "survivors": survivors}),

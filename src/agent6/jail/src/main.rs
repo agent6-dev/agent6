@@ -4,7 +4,7 @@
 //! Setup failures exit with status 2 and a diagnostic on stderr.
 
 use std::ffi::OsStr;
-use std::io::{self, BufRead, Read, Write};
+use std::io::{self, BufRead, Read};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
@@ -12,18 +12,20 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use nix::sys::wait::{waitid, waitpid, Id, WaitPidFlag, WaitStatus};
-use nix::unistd::Pid;
+use nix::sys::wait::WaitStatus;
 use serde::Deserialize;
 
+use system::wait;
+
 mod capture;
-mod fdpass;
 mod jobs;
-#[cfg(target_os = "linux")]
-mod linux;
-mod probe;
 mod session;
-mod wait;
+#[cfg(target_os = "linux")]
+#[path = "linux/mod.rs"]
+mod system;
+
+// Each stop has its own deadline, for the direct child and for the descendant sweep.
+const STOP_TIMEOUT: Duration = Duration::from_secs(5);
 
 // deny_unknown_fields: a policy field this binary does not know (version skew
 // between the Python side and a stale or pinned AGENT6_JAIL_BIN) could be a
@@ -130,7 +132,7 @@ fn default_timeout() -> f64 {
 
 fn die(msg: impl AsRef<str>) -> ! {
     eprintln!("agent6-jail: {}", msg.as_ref());
-    probe::cleanup_installation();
+    system::probe::cleanup_installation();
     std::process::exit(2);
 }
 
@@ -145,14 +147,7 @@ fn fd_arg(args: &[String], name: &str) -> Option<RawFd> {
 }
 
 fn main() {
-    // An inherited SIG_IGN would let the kernel reap every command before its exit is read.
-    unsafe { libc::signal(libc::SIGCHLD, libc::SIG_DFL) };
-    if let Err(e) = wait::Pidfd::open(std::process::id() as libc::pid_t) {
-        die(format!(
-            "pidfd_open is unavailable ({e}): the launcher waits for every command through it, \
-             which needs Linux 5.3 and a seccomp profile that allows the call"
-        ));
-    }
+    system::initialize();
     // `--policy-fd N` reads the policy from an inherited fd instead of stdin,
     // for exec mode where stdin belongs to the child (its JSON-RPC pipe).
     // Without it, the policy is the FIRST LINE of stdin -- not the whole
@@ -160,11 +155,11 @@ fn main() {
     let mut input = Vec::new();
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--installed") {
-        probe::installed().unwrap_or_else(|e| die(format!("installation: {e}")));
+        system::probe::installed().unwrap_or_else(|e| die(format!("installation: {e}")));
     }
     if args.iter().any(|a| a == "--hold-netns") {
         #[cfg(target_os = "linux")]
-        linux::namespaces::hold_netns(&args);
+        system::namespaces::hold_netns(&args);
         #[cfg(not(target_os = "linux"))]
         die("--hold-netns requires Linux");
     }
@@ -173,12 +168,7 @@ fn main() {
     let policy_fd = fd_arg(&args, "--policy-fd");
     // `--spawn-fd N`: one end of a datagram socket pair, on which a serving launcher receives
     // the descriptors of each command to start. Close-on-exec at once: no command inherits it.
-    let spawn = fd_arg(&args, "--spawn-fd").map(|fd| {
-        if unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) } != 0 {
-            die(format!("--spawn-fd {fd}: {}", io::Error::last_os_error()));
-        }
-        unsafe { OwnedFd::from_raw_fd(fd) }
-    });
+    let spawn = fd_arg(&args, "--spawn-fd").map(system::fdpass::spawn_socket);
     let read_ok = match policy_fd {
         // from_raw_fd owns the fd and closes it at end of scope, so the child
         // never inherits the policy channel.
@@ -212,7 +202,7 @@ fn main() {
     // symlinked name, a grant on its real parent shows the same tree without
     // the read-only protect binds.
     if args.iter().any(|a| a == "--installed") {
-        probe::open_directory(&policy.cwd)
+        system::probe::open_directory(&policy.cwd)
             .unwrap_or_else(|e| die(format!("workspace mapping directory: {e}")));
     }
     policy.cwd = match policy.cwd.canonicalize() {
@@ -268,16 +258,17 @@ fn main() {
     if join.is_some() {
         die("network = session requires Linux");
     }
-    match policy.isolation.as_str() {
+    let session = match policy.isolation.as_str() {
         #[cfg(target_os = "linux")]
-        "full" => linux::run_full(&policy, join, spawn),
+        "full" => system::full(&policy, join),
         #[cfg(target_os = "linux")]
-        "partial" => linux::run_partial(&policy, spawn),
+        "partial" => system::partial(&policy),
         #[cfg(not(target_os = "linux"))]
         "full" | "partial" => die(format!("isolation = {} requires Linux", policy.isolation)),
-        "none" => run_unconfined(&policy, spawn),
+        "none" => system::unconfined(),
         other => die(format!("unknown sandbox isolation: {other}")),
-    }
+    };
+    dispatch(&policy, spawn, session)
 }
 
 /// Refuse a jail whose workspace or a write grant is `/`: under `partial` every
@@ -298,49 +289,21 @@ fn refuse_whole_filesystem(policy: &Policy) {
     }
 }
 
-fn run_unconfined(policy: &Policy, spawn: Option<OwnedFd>) -> ! {
-    // `isolation = "none"`: the operator's explicit opt-out, or a host with no
-    // confinement mechanism at all. NOTHING here confines the child -- no
-    // namespaces, no Landlock, no seccomp -- so this branch must stay reachable
-    // ONLY for the literal string "none" (the match above is the whole gate).
-    //
-    // The launcher runs anyway so that output capture, the check-in and the
-    // background lifecycle have ONE implementation at every isolation level
-    // rather than one per level plus a Python copy. It costs the invariant that
-    // "the launcher ran" implied "confinement was applied", so the warning
-    // below is loud and the Python side surfaces it as `jail.degraded`.
-    // The memory rlimit is not confinement and is not disabled here: a
-    // configured memory_limit_mib still applies per request on every transport.
-    eprintln!(
-        "[agent6-jail] WARNING: running UNCONFINED (isolation = \"none\"): no namespaces, \
-         no Landlock, no seccomp. Commands run with this process's own access."
-    );
-    let _ = io::stderr().flush();
-    dispatch(policy, spawn, &|| Ok(()))
-}
-
-/// A session applies its filesystem restriction in each worker, never in the supervisor.
-fn dispatch(policy: &Policy, spawn: Option<OwnedFd>, restrict: &dyn Fn() -> io::Result<()>) -> ! {
-    #[cfg(target_os = "linux")]
-    if let Err(e) = linux::process::hide_from_children() {
-        die(format!("PR_SET_DUMPABLE failed: {e}"));
-    }
+fn dispatch(policy: &Policy, spawn: Option<OwnedFd>, session: system::Session) -> ! {
     if policy.mode == "serve" {
-        session::serve(&policy.cwd, restrict, spawn);
+        session::serve(&policy.cwd, &session, spawn);
     }
-    if let Err(e) = restrict() {
-        die(format!("landlock failed: {e}"));
-    }
+    let mut owner = session.once();
     // A one-shot launcher never hands a command back (its spec sets no
     // check-in), so there is no pid to carry out of here.
     let outcome = if policy.mode == "exec" {
-        run_child_exec(&policy.child_spec(), &policy.cwd)
+        run_child_exec(&policy.child_spec(), &policy.cwd, &owner)
     } else {
         run_child(
             &policy.child_spec(),
             &policy.cwd,
             None,
-            None,
+            &mut owner,
             Streams::Captured(&capture::Capture::new(None)),
             false,
         )
@@ -395,13 +358,8 @@ impl Policy {
     }
 }
 
-/// The child's argv, env, cwd and process group -- everything except how its
-/// stdio is wired. Shared so a served/one-shot command and an exec-mode
-/// long-lived server are launched identically; a second spelling here is how
-/// one of them would quietly stop getting a hardening.
-///
-/// On Linux PR_SET_PDEATHSIG(SIGKILL) ties the direct child to its owning launcher.
-fn build_command(spec: &ChildSpec<'_>, cwd: &Path) -> Command {
+/// Only a prepared owner can build the command, including in exec mode.
+fn build_command(spec: &ChildSpec<'_>, cwd: &Path, owner: &system::Owner<'_>) -> Command {
     let mut cmd = Command::new(spec.argv[0]);
     cmd.args(&spec.argv[1..]);
     cmd.env_clear();
@@ -420,48 +378,8 @@ fn build_command(spec: &ChildSpec<'_>, cwd: &Path) -> Command {
         cmd.env("HOME", "/home");
     }
     cmd.current_dir(cwd);
-    // One-shot teardown and interactive terminal control use the child's process group.
-    cmd.process_group(0);
-    #[cfg(target_os = "linux")]
-    linux::process::tie_to_parent(&mut cmd);
+    owner.prepare_child(&mut cmd, spec.memory_limit_mib);
     cmd
-}
-
-/// Drop Linux capabilities and apply the optional RLIMIT_DATA cap before exec.
-fn apply_child_limits(cmd: &mut Command, memory_limit_mib: u64) {
-    let mem_bytes: libc::rlim_t = if memory_limit_mib > 0 {
-        (memory_limit_mib as libc::rlim_t).saturating_mul(1024 * 1024)
-    } else {
-        0
-    };
-    unsafe {
-        cmd.pre_exec(move || {
-            #[cfg(target_os = "linux")]
-            linux::process::drop_capabilities()?;
-            if mem_bytes == 0 {
-                return Ok(());
-            }
-            // Clamp to the inherited hard limit: lowering is always
-            // permitted, and if the operator's shell already set a
-            // stricter hard cap the stricter value wins (never EPERM).
-            let mut cur = libc::rlimit {
-                rlim_cur: 0,
-                rlim_max: 0,
-            };
-            if libc::getrlimit(libc::RLIMIT_DATA, &mut cur) != 0 {
-                return Err(io::Error::last_os_error());
-            }
-            let cap = mem_bytes.min(cur.rlim_max);
-            let lim = libc::rlimit {
-                rlim_cur: cap,
-                rlim_max: cap,
-            };
-            if libc::setrlimit(libc::RLIMIT_DATA, &lim) != 0 {
-                return Err(io::Error::last_os_error());
-            }
-            Ok(())
-        });
-    }
 }
 
 /// `mode = "exec"`: run a LONG-LIVED child on our own stdio and exit with its
@@ -474,12 +392,11 @@ fn apply_child_limits(cmd: &mut Command, memory_limit_mib: u64) {
 /// namespace outlives no one.
 ///
 /// A command a signal ended exits 128 plus the signal, as a shell reports it.
-fn run_child_exec(spec: &ChildSpec<'_>, cwd: &Path) -> io::Result<()> {
+fn run_child_exec(spec: &ChildSpec<'_>, cwd: &Path, owner: &system::Owner<'_>) -> io::Result<()> {
     if spec.argv.is_empty() {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "empty argv"));
     }
-    let mut cmd = build_command(spec, cwd);
-    apply_child_limits(&mut cmd, spec.memory_limit_mib);
+    let mut cmd = build_command(spec, cwd, owner);
     // Inherited, not piped: these three fds are the caller's pipe to the
     // server. fork/exec does not touch the fd table, so the JSON-RPC stream
     // survives the namespaces, the pivoted root, Landlock and seccomp.
@@ -491,10 +408,9 @@ fn run_child_exec(spec: &ChildSpec<'_>, cwd: &Path) -> io::Result<()> {
         take_terminal_foreground(&mut cmd);
     }
     let child = cmd.spawn()?;
-    let pid = Pid::from_raw(child.id() as i32); // == pgid, since process_group(0)
-    let wait_flags = on_terminal.then_some(WaitPidFlag::WUNTRACED);
+    let pid = child.id() as i32;
     loop {
-        match waitpid(pid, wait_flags) {
+        match wait::wait_exec(pid, on_terminal) {
             // On a terminal only. The command's parent is this launcher, in
             // the same session, so the terminal's stop signals do stop it,
             // and a command run directly has no shell to resume it: undo the
@@ -508,9 +424,9 @@ fn run_child_exec(spec: &ChildSpec<'_>, cwd: &Path) -> io::Result<()> {
             // controlling terminal answers ENOTTY and is left alone.
             Ok(WaitStatus::Stopped(..)) => unsafe {
                 let old = libc::signal(libc::SIGTTOU, libc::SIG_IGN);
-                libc::tcsetpgrp(0, pid.as_raw());
+                libc::tcsetpgrp(0, pid);
                 libc::signal(libc::SIGTTOU, old);
-                libc::killpg(pid.as_raw(), libc::SIGCONT);
+                libc::killpg(pid, libc::SIGCONT);
             },
             Ok(status) => {
                 if let Some(code) = wait_code(status) {
@@ -571,7 +487,7 @@ fn run_child(
     spec: &ChildSpec<'_>,
     cwd: &Path,
     mut channel: Option<&mut UnixStream>,
-    children: Option<&mut jobs::Children>,
+    owner: &mut system::Owner<'_>,
     streams: Streams<'_>,
     background: bool,
 ) -> io::Result<serde_json::Value> {
@@ -581,8 +497,7 @@ fn run_child(
     let timeout = request_duration("timeout_s", spec.timeout_s)?;
     let checkin = request_duration("checkin_s", spec.checkin_s)?;
 
-    let mut cmd = build_command(spec, cwd);
-    apply_child_limits(&mut cmd, spec.memory_limit_mib);
+    let mut cmd = build_command(spec, cwd, owner);
     let captured = match streams {
         Streams::Captured(captured) => {
             cmd.stdin(Stdio::null());
@@ -620,22 +535,11 @@ fn run_child(
         }
     }
 
-    // Poll the direct child WITHOUT reaping it (WNOWAIT leaves the zombie), so
-    // child_pid (== pgid) cannot be recycled by the kernel before we tear the
-    // group down below. try_wait() would reap on exit, forcing the old
-    // two-path dance (killpg-before-wait on timeout, skip-killpg on normal
-    // exit) — and skipping the killpg on normal exit leaked backgrounded
-    // grandchildren that held the stdout/stderr pipe open, hanging the reader
-    // joins and turning a successful command into a false rc=124 timeout.
-    // waitid (not waitpid): WNOWAIT is a waitid(2) flag — glibc's waitpid
-    // rejects it with EINVAL. WEXITED selects exited children; WNOHANG polls.
-    let child_wait = Pid::from_raw(child_pid);
-    let wait_flags = WaitPidFlag::WEXITED | WaitPidFlag::WNOHANG | WaitPidFlag::WNOWAIT;
     let mut timed_out = false;
     // Readable once the child ends: between looks the loop sleeps on it, on the
     // control channel and on the next deadline. A failed open or wait leaves the
     // loop, and its error returns after the teardown below.
-    let (ended, mut failure) = match wait::Pidfd::open(child_pid) {
+    let (ended, mut failure) = match wait::Watch::open(child_pid) {
         Ok(ended) => (Some(ended), None),
         Err(e) => (None, Some(e)),
     };
@@ -643,18 +547,14 @@ fn run_child(
     let timeout_at = (spec.timeout_s > 0.0).then(|| start + timeout);
     let checkin_at = converts.then(|| start + checkin);
     let wake_at = timeout_at.into_iter().chain(checkin_at).min();
-    // Anything but StillAlive leaves the loop: Exited/Signaled (peeked, not
-    // reaped) or an unexpected wait error both proceed to the unified teardown
-    // + real reap below.
-    while let (Some(ended), Ok(WaitStatus::StillAlive)) =
-        (&ended, waitid(Id::Pid(child_wait), wait_flags))
-    {
+    // Observe without reaping so teardown can still signal the held child or group.
+    while let (Some(ended), Ok(WaitStatus::StillAlive)) = (&ended, wait::observe(child_pid)) {
         let control = channel
             .as_deref_mut()
             .map_or(session::Control::Continue, jobs::control);
         if control == session::Control::Terminate {
             // Held unreaped, so the pid still names this command.
-            unsafe { libc::kill(child_pid, libc::SIGTERM) };
+            wait::terminate(child_pid);
         }
         if control == session::Control::Closed || (control == session::Control::Cancel && !converts)
         {
@@ -681,21 +581,7 @@ fn run_child(
             break;
         }
     }
-    // A session job signals only its held child; another job can join its process group.
-    // The one-shot transport keeps its process-group teardown.
-    unsafe {
-        if children.is_some() {
-            libc::kill(child_pid, libc::SIGKILL);
-        } else {
-            libc::killpg(child_pid, libc::SIGKILL);
-        }
-    }
-    // Reap the direct child before descendant cleanup so its exit code stays available.
-    let status = child.wait()?;
-    let survivors = match children {
-        Some(children) => children.stop()?,
-        None => Vec::new(),
-    };
+    let (status, survivors) = owner.finish(child)?;
     if let Some(e) = failure {
         return Err(e);
     }
@@ -737,57 +623,6 @@ fn wait_code(status: WaitStatus) -> Option<i32> {
         WaitStatus::Exited(_, code) => Some(code),
         WaitStatus::Signaled(_, sig, _) => Some(128 + sig as i32),
         _ => None,
-    }
-}
-
-/// Whether a backgrounded command is still running, reaping it once it is not
-/// so its pid cannot be recycled under a later request.
-fn status_result(pid: i32) -> serde_json::Value {
-    let running = serde_json::json!({"running": true, "returncode": null});
-    match waitpid(Pid::from_raw(pid), Some(WaitPidFlag::WNOHANG)) {
-        Ok(WaitStatus::StillAlive) => running,
-        Ok(status) => match wait_code(status) {
-            Some(code) => serde_json::json!({"running": false, "returncode": code}),
-            None => running,
-        },
-        Err(e) => serde_json::json!({"running": false, "returncode": null, "error": e.to_string()}),
-    }
-}
-
-/// Kill a backgrounded command's group and reap it: the answer to a stop
-/// request, with the exit code when this call is the one that reaped it.
-/// Idempotent. Bounded: an unkillable process must not hold the run's only
-/// jail process.
-fn stop_result(pid: i32) -> serde_json::Value {
-    // An unreaped child cannot recycle its pid before the signal.
-    let held = WaitPidFlag::WEXITED | WaitPidFlag::WNOHANG | WaitPidFlag::WNOWAIT;
-    match waitid(Id::Pid(Pid::from_raw(pid)), held) {
-        Ok(_) => {}
-        // ECHILD: a status request already reaped it, which is the state
-        // stop is asking for. Its code went out with that answer.
-        Err(nix::errno::Errno::ECHILD) => {
-            return serde_json::json!({"stopped": true, "returncode": null});
-        }
-        Err(e) => return serde_json::json!({"stopped": false, "error": e.to_string()}),
-    }
-    // Descendants belong to the subreaper, not to a process group another job can join.
-    unsafe { libc::kill(pid, libc::SIGKILL) };
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    loop {
-        match waitpid(Pid::from_raw(pid), Some(WaitPidFlag::WNOHANG)) {
-            Ok(WaitStatus::StillAlive) => {}
-            Ok(status) => {
-                return serde_json::json!({"stopped": true, "returncode": wait_code(status)});
-            }
-            Err(e) => return serde_json::json!({"stopped": false, "error": e.to_string()}),
-        }
-        if std::time::Instant::now() >= deadline {
-            return serde_json::json!({
-                "stopped": false,
-                "error": format!("pid {pid} did not exit within 5s of SIGKILL"),
-            });
-        }
-        std::thread::sleep(Duration::from_millis(20));
     }
 }
 

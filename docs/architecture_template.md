@@ -221,8 +221,10 @@ Built-in tools: <!-- generated: tool-names -->.
 - `sandbox/jail_session.py` owns one serving launcher per run, over local and container process transports.
   Preparation failure stops execution with the launcher's error; no other runner takes over.
 - `jail/src/main.rs` reads the policy and dispatches commands at every isolation level.
-  Only `jail/src/linux/` implements `full` and `partial`.
-  At those levels the serving launcher checks Landlock enforcement in a child before readiness and applies the filesystem rules in each worker.
+  The build selects the `system` module for the target OS.
+- `jail/src/linux/` prepares the Linux session.
+  Under `full` and `partial` the serving launcher checks Landlock enforcement in a child before readiness and applies the filesystem rules in each worker.
+  `linux/probe.rs` handles container installation, inspection and workspace mapping.
 - `jail/src/session.rs` owns its newline-delimited JSON protocol on stdin and stdout.
   One nonblocking reader owns stdin even during a foreground command; only the serve loop writes responses to stdout.
   The launcher refuses unknown policy and request fields.
@@ -247,7 +249,7 @@ Built-in tools: <!-- generated: tool-names -->.
 A spawn starts one command on the caller's own descriptors.
 
 - Each message on the spawn socket carries exactly four descriptors, each a pipe or a socket: the command's stdin, stdout and stderr, then the call's channel.
-  `jail/src/fdpass.rs` receives them close-on-exec.
+  `jail/src/linux/fdpass.rs` receives them close-on-exec.
 - The supervisor drops any other message and closes its descriptors.
   It parses nothing of a message, writes nothing on stdout for it, and reaps the worker it forks.
 - The worker reads one request frame from the channel: `argv`, `env`, `cwd` (an absolute path), `timeout_s` in seconds and `memory_limit_mib` in MiB.
@@ -270,12 +272,18 @@ A spawn starts one command on the caller's own descriptors.
 
 ## Jail job ownership
 
-- `jail/src/session.rs` resolves opaque handles in its own job table.
+- `jail/src/session.rs` builds handles from a random instance nonce and the request id.
+  It resolves them in its own job table.
 - `status`, `read` and `stop` accept no command pid.
-- `jail/src/jobs.rs` owns each job's private subreaper, so jobs and launchers sharing a PID namespace cannot claim each other's children.
+- `jail/src/jobs.rs` starts a worker per job and records status and errors from its private channel.
+  On Linux each worker opens its own list of children as a subreaper before applying filesystem restrictions.
+  Only successful setup gives the worker an `Owner` to launch the command.
+- `linux/process.rs` ties each command to its parent, drops capabilities and applies the memory limit before exec.
 - A spawned command gets a private subreaper too, which kills what the command left before it writes the end frame.
   The worker receives the channel close-on-exec, so the command never holds it.
-- `jail/src/capture.rs` drains stdout and stderr into an anonymous launcher-owned file.
+- `run_child` in `jail/src/main.rs` handles capture, timeouts and check-in at every isolation level.
+  `linux/wait.rs` waits on pidfds and observes exit without reaping, so the pid stays reserved through teardown.
+- `jail/src/capture.rs` drains stdout and stderr into the anonymous file the system opens for each captured job.
 - A `read` request names a handle, a byte `offset` and a `limit` from 1 to 65,536 bytes.
 - `sandbox/jail_jobs.py` copies the capture into the host log and persists the last terminal response.
 - An exit code received in a status or stop response stays authoritative after a cleanup failure or transport loss.
