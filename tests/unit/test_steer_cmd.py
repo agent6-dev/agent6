@@ -116,6 +116,32 @@ def test_steer_refuses_a_finished_run_even_with_a_stale_live_pid(
     assert not ipc.steer_request_pending(d)
 
 
+def test_steer_clear_only_acts_on_a_live_parent(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    sid = "tiny-run-GGGG77"
+    session = _run_session(tmp_path, sid)
+    process.write_worker_pid(session, os.getpid())
+    assert entry.main(["steer", sid, "/clear focus"]) == 1
+    assert "takes no argument" in capsys.readouterr().err
+    assert not ipc.clear_requested(session)
+    assert entry.main(["steer", sid, "/clear"]) == 0
+    assert "clear requested; it applies before the next model call" in capsys.readouterr().out
+    assert ipc.take_clear_request(session)
+    child = _run_session(tmp_path, sid + "-p1-l1")
+    (child / "manifest.json").write_text('{"parallel":{"parent":"tiny-run-GGGG77"}}')
+    process.write_worker_pid(child, os.getpid())
+    assert entry.main(["steer", child.name, "/clear"]) == 1
+    assert "child" in capsys.readouterr().err
+    assert not ipc.clear_requested(child)
+    (session / "logs.jsonl").write_text('{"type":"session.stop","reason":"finish_session"}\n')
+    assert entry.main(["steer", sid, "/clear"]) == 2
+    assert "not running" in capsys.readouterr().err
+    assert not ipc.clear_requested(session)
+    assert not ipc.steer_request_pending(session)
+
+
 def test_steer_compact_writes_the_compaction_marker(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

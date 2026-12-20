@@ -1518,10 +1518,14 @@ def test_compact_now_drops_the_marker_for_a_live_run(tmp_path: pathlib.Path) -> 
             app.action_compact()
             await pilot.pause()
             assert ipc.read_compact_request(tmp_path) is not None  # marker dropped for the run
+            app.action_clear()
+            assert ipc.take_clear_request(tmp_path)
             # A finished run: the action refuses instead of dropping a marker.
             (tmp_path / "compact.request").unlink()
             app._handle_event(_ev(type="session.stop", reason="completed", verification="passed"))
             app.action_compact()
+            app.action_clear()
+            assert not ipc.clear_requested(tmp_path)
             await pilot.pause()
             assert ipc.read_compact_request(tmp_path) is None
 

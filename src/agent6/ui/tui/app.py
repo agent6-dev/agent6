@@ -636,6 +636,13 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             return
         self.submit_instruction("/compact")
 
+    def action_clear(self) -> None:
+        """Submit `/clear` to a live run."""
+        if not self.session_controllable():
+            self.notify("nothing to clear: the session is not live", severity="warning")
+            return
+        self.submit_instruction("/clear")
+
     def action_stop_now(self) -> None:
         """Confirm, then stop the run now through the one stop every surface uses."""
         if not self.session_controllable():

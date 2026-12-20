@@ -270,6 +270,18 @@ def test_pause_menu_prefixes_and_word_rule(
     assert "/detach" in capsys.readouterr().out
 
 
+def test_pause_menu_clear_prompts_again(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from agent6.sessions import ipc
+
+    (tmp_path / "logs.jsonl").write_text("")
+    assert steer_menu.pause_menu(tmp_path, input_fn=_feed(["/help", "/clear", "go"])) == "go"
+    out = capsys.readouterr().out
+    assert "/clear" in out and "clear requested" in out
+    assert ipc.take_clear_request(tmp_path)
+
+
 def test_pause_menu_compact_requests_compaction(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

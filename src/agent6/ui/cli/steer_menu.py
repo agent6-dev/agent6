@@ -6,7 +6,7 @@ Line input comes from `menu_input` where termios can own the line: editing,
 history recall seeded from the session journal, and a Tab preview of the slash
 commands; elsewhere the plain one-line prompt. A command fires only when it is
 the whole line, typed in full. A line with a space is answered here when its
-word is `/compact`, `/btw` or a skill; `/pin`, `/parallel` and `/review` travel with their
+word is `/compact`, `/clear`, `/btw` or a skill; `/pin`, `/parallel` and `/review` travel with their
 word lowercased; any other line goes to the run verbatim as the steering
 instruction, so no quoting is needed. Info commands print and re-prompt.
 """
@@ -391,7 +391,7 @@ def _answer_line(  # noqa: PLR0911, PLR0912
         return stripped
     if word == "/review":
         return word
-    if word == "/compact":
+    if word in ("/compact", "/clear"):
         # Complete on its own; the owner composers share acts on it.
         acted = directive_actions.act_on_directive(session_dir, stripped)
         assert acted is not None

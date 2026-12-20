@@ -767,6 +767,19 @@ The pending label clears when the worker consumes the last steer.
 
 ## Compaction
 
+**Clear a live conversation.** Use `/compact [focus]` to keep a summary or `/clear` to drop earlier turns and summaries without a model call.
+`/clear` takes no argument and applies before the next worker call, after the current turn's tools finish.
+It takes precedence over a pending `/compact`.
+
+- The system prompt, tools and original task stay.
+- The restart repeats pins, rulings, verification and the metric, with operator messages under `compaction.keep_operator_messages` and `compaction.keep_recent_chars`.
+- The worker keeps its unread tool exchange, steers, answers and pending questions.
+- The task graph, files, children, memory, budget, guards and journal stay intact.
+  Use `fork --at-turn` with an earlier turn to recover the conversation before a clear.
+
+Use `/clear` in the pause menu, the TUI, the web UI or `agent6 steer ID /clear`.
+It is unavailable in a child, in ACP or after a run ends.
+
 **Who compacts.** The threshold line at startup names `agent6` or `endpoint`.
 With [Anthropic server compaction](anthropic.md), the endpoint clears old tool output and writes a signed summary.
 The size settings, `/compact [focus]` and idle limits still apply.

@@ -232,7 +232,7 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
             if child is None:
                 return False
             return True if dashboard_children.takes_action(child) else None
-        if action in ("compact", "fork", "resume"):
+        if action in ("clear", "compact", "fork", "resume"):
             return cast("tui_app.Agent6TUI", self.app).check_action(action, parameters)
         return super().check_action(action, parameters)
 

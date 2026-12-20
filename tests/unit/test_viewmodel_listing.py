@@ -1949,7 +1949,9 @@ def test_a_review_reviewers_record_offers_no_action(
 
     actions = wire.manifest_header(tmp_path, repo=None)["session_actions"]
 
-    assert actions == dict.fromkeys(("compact", "fork", "merge", "resume", "review"), offered)
+    assert actions == dict.fromkeys(
+        ("clear", "compact", "fork", "merge", "resume", "review"), offered
+    )
 
 
 def ended_record(session_dir: pathlib.Path, *, child_of: str = "") -> None:

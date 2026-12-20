@@ -9,15 +9,17 @@ from unittest import mock
 
 import pytest
 
-from agent6 import directive, paths
+from agent6 import budget, directive, kinds, paths
 from agent6.app import conversation_state
 from agent6.config import model as config_model
+from agent6.context import memory
 from agent6.graph import curator, models
 from agent6.harness import loop_conversation, loop_snapshot, operator_bridge
 from agent6.harness.compaction import window
 from agent6.providers import anthropic, chatgpt, openai, provider_types, responses, transport
 from agent6.sessions import event_log, ipc, layout
 from agent6.tools import operator_prompts, results, schema
+from agent6.ui import directive_actions
 from agent6.ui.cli import fork
 from tests.unit import test_claude_code_provider as claude
 from tests.unit import test_context_compaction as drops
@@ -54,6 +56,10 @@ def _drive(
     )
     drops._reads(history, "Old evidence")
     snap = directory / "loop_state.json"
+    log = directory / "logs.jsonl"
+    ruling = memory.record_decision(
+        directory, question="Format?", answer="Keep tabs", session="one"
+    )
     verify = ("pytest",)
     snap.write_text(
         test_harness._resume_snapshot(
@@ -63,10 +69,24 @@ def _drive(
             head_sha=head,
             verify_command=verify,
             last_verify_ok=True,
+            memory_written=True,
+            review_rejections_total=1,
         ).model_dump_json()
     )
     calls: list[dict[str, Any]] = []
     steer: list[str] = []
+    ledger = budget.BudgetTracker(max_usd=-1, max_tokens_fallback=1000, max_plan_points=-1)
+    ledger.record(
+        route=kinds.ModelRoute("test", "unpriced"),
+        input_tokens=17,
+        output_tokens=3,
+        cache_read_tokens=0,
+        cache_write_tokens=0,
+    )
+    children = mock.MagicMock()
+    children.running.return_value = 1
+    children.settle.return_value = False
+    children.close.return_value = ((), ())
     helper = mock.Mock()
     config = config_model.Config().with_verify_command(verify)
     dispatcher = mock.MagicMock(
@@ -88,14 +108,29 @@ def _drive(
     )
     prompts = operator_prompts.OperatorPrompts(session_dir=directory, pending=pending)
 
+    prior_log: bytes = b""
+
     def worker(**kwargs: Any) -> provider_types.ProviderResponse:
+        nonlocal prior_log
         calls.append(kwargs)
         if len(calls) == 1:
-            assert ipc.request_clear(directory)
+            prior_log = log.read_bytes()
+            assert prior_log
+            assert directive_actions.submit_composer_line(directory, "/clear")[0]
             if compact:
-                assert ipc.request_compact(directory, "Keep this focus")
+                assert directive_actions.submit_composer_line(
+                    directory, "/compact Keep this focus"
+                )[0]
             assert ipc.write_question_answers(directory, "q1", ["Late answer"])
             steer.append("Unread instruction")
+        else:
+            assert log.read_bytes().startswith(prior_log)
+            assert ruling in memory.decisions_path(directory).read_text()
+            assert wf.tool_turn is not None
+            state = wf.tool_turn[1]
+            assert state.spiral.call_streak == 1 and state.gates.review_rejections == 1
+            assert state.memory.written
+            children.close.assert_not_called()
         if provider:
             return provider.call(**kwargs)
         if len(calls) == 1:
@@ -109,7 +144,8 @@ def _drive(
         config=config,
         provider=mock.Mock(call=worker),
         dispatcher=dispatcher,
-        events=event_log.EventSink(directory / "logs.jsonl"),
+        events=event_log.EventSink(log),
+        budget=ledger,
         resume_state_path=snap,
         state_dir=directory,
         prompts=prompts,
@@ -132,7 +168,8 @@ def _drive(
         ),
     )
     wf.metrics.change(directive.parse_metric_spec("maximize -- score"))
-    wf.resume(steer="Continue here.")
+    with mock.patch.object(wf, "parallel", children):
+        wf.resume(steer="Continue here.")
     helper.call.assert_not_called()
     assert len(calls) == 2
     assert not ipc.clear_requested(directory)
@@ -156,6 +193,7 @@ def test_clear_restarts_without_a_summary(tmp_path: pathlib.Path, endpoint: bool
         "Binding pin",
         "Newer instruction",
         "OPERATOR RULINGS",
+        "Keep tabs",
         "VERIFICATION",
         "maximize -- score",
         "Use list_tasks",
@@ -165,7 +203,8 @@ def test_clear_restarts_without_a_summary(tmp_path: pathlib.Path, endpoint: bool
         "QUESTIONS PENDING",
         "Outstanding?",
         "OPERATOR PRESENCE",
-        "[harness budget]",
+        "fallback tokens=20/1000",
+        "running children=1",
     ):
         assert kept in text, kept
     assert "Old " not in str(messages)

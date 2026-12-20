@@ -2120,6 +2120,23 @@ def test_config_suggest_endpoint_accepts_the_selected_provider(
     assert json.loads(body) == {"values": ["b/b-live"]}
 
 
+def test_clear_button_and_composer_share_the_live_marker(
+    server: tuple[web_server.WebServer, int], tmp_path: pathlib.Path
+) -> None:
+    _, port = server
+    session = paths.state_dir(tmp_path) / "sessions" / "runs" / "clear-run"
+    session.mkdir(parents=True)
+    (session / "logs.jsonl").write_text("")
+    (session / "worker.pid").write_text(str(os.getpid()))
+    requests: dict[str, dict[str, object]] = {"clear": {}, "steer": {"text": "/clear"}}
+    for verb, payload in requests.items():
+        status, body = _post(port, f"/api/session/clear-run/{verb}", payload)
+        assert status == 200 and body["ok"] is True
+        assert "clear requested" in str(body["message"])
+        (session / "clear.request").unlink()
+    assert not (session / "steer.request").exists()
+
+
 def test_steer_compact_directive_routes_to_compact_request(
     server: tuple[web_server.WebServer, int], tmp_path: pathlib.Path
 ) -> None:

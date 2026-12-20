@@ -207,7 +207,7 @@ def manifest_header(
         header["dispatches"] = [dataclasses.asdict(view) for view in dispatches]
     # A reviewer's record is read, never acted on.
     header["session_actions"] = dict.fromkeys(
-        ("compact", "fork", "merge", "resume", "review"), m.mode != "reviewer"
+        ("clear", "compact", "fork", "merge", "resume", "review"), m.mode != "reviewer"
     )
     if blocker := listing.manifest_resume_blocker(m, session_dir.name):
         header["manifest_resume_blocker"] = blocker

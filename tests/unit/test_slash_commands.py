@@ -19,6 +19,17 @@ def test_each_command_names_one_handler() -> None:
         assert inspect.isfunction(pkgutil.resolve_name(row.handler)), row.handler
 
 
+def test_clear_is_offered_where_compact_is() -> None:
+    commands = {row.name: row for row in directive.COMMANDS}
+    assert "/clear" in commands
+    clear = commands["/clear"]
+    assert clear.usage == "/clear"
+    assert clear.accepts == commands["/compact"].accepts == {"pause", "steer", "script"}
+    assert clear.refuses == commands["/compact"].refuses
+    assert {"acp", "child", "resume"} <= clear.refuses
+    assert directive.steer_problem("/clear") == "/clear is a composer command, not an instruction"
+
+
 def test_a_task_is_not_a_steer() -> None:
     assert {row.name for row in directive.commands_for("start")} == {"/parallel", "/review"}
     assert {row.name for row in directive.commands_for("plan/ask")} == {"/review"}

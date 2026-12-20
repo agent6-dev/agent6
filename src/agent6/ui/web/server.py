@@ -1148,6 +1148,9 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         elif verb == "compact":
             self._read_body()
             ok, msg = actions.compact_run(self.cwd, session_id)
+        elif verb == "clear":
+            self._read_body()
+            ok, msg = actions.steer(self.cwd, session_id, "/clear")
         elif verb == "rm":
             self._read_body()
             ok, msg = actions.remove_session(self.cwd, session_id, self.config_paths)

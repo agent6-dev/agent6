@@ -17,9 +17,10 @@ from agent6.ui.acp import rpc, runner, server, session
 from tests.acp import test_runner, test_session_lifecycle
 
 
+@pytest.mark.parametrize("command", ["/clear", "/compact keep the plan"])
 @pytest.mark.parametrize("followup", [False, True])
 def test_composer_refusal_has_no_cli_remedy(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, followup: bool
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, followup: bool, command: str
 ) -> None:
     """An editor gets the refusal, not a CLI flag or advice to use a nonexistent composer."""
     monkeypatch.chdir(tmp_path)
@@ -33,12 +34,13 @@ def test_composer_refusal_has_no_cli_remedy(
     wire = io.BytesIO()
     bridge = runner.RunBridge(server=server.ACPServer(io.BytesIO(), wire))
     with pytest.raises(rpc.RpcError):
-        bridge.run(current, "/compact keep the plan")
+        bridge.run(current, command)
     texts = [
         json.loads(line)["params"]["update"]["content"]["text"]
         for line in wire.getvalue().splitlines()
     ]
-    assert texts == ["[agent6] ERROR: /compact is a composer command, not an instruction\n"]
+    word = command.partition(" ")[0]
+    assert texts == [f"[agent6] ERROR: {word} is a composer command, not an instruction\n"]
 
 
 @pytest.mark.parametrize("text", ["Abort", "EXIT", "detach", "/UNDO", "  abort  "])

@@ -5,6 +5,7 @@
     /parallel [SPEC --] TASK [/parallel [SPEC --] TASK]...
     /pin <instruction that must survive context compaction>
     /compact [focus text for the summary]
+    /clear
     /review [REF | A..B | A...B]
 
 A message is a directive only when it starts with the exact token.
@@ -224,8 +225,15 @@ def parse_pin(text: str) -> str | None:
     return instruction
 
 
-# Parsed by the composers and the pause menu, never by the loop: a compact request is a marker.
+# The composers and the pause menu turn these commands into markers.
+_CLEAR_TOKEN = re.compile(r"\A\s*/clear(?=\s|\Z)", re.IGNORECASE)
 _COMPACT_TOKEN = re.compile(r"\A\s*/compact(?=\s|\Z)", re.IGNORECASE)
+
+
+def parse_clear(text: str) -> str | None:
+    """Return the suffix for the composer to refuse, empty for a bare clear, else None."""
+    match = _CLEAR_TOKEN.match(text)
+    return text[match.end() :].strip() if match else None
 
 
 def parse_compact(text: str) -> str | None:
@@ -536,6 +544,14 @@ COMMANDS: tuple[SlashCommand, ...] = (
         "controls the run",
         _LIVE,
         "agent6.ui.directive_actions._compact",
+        _LIVE_ONLY,
+    ),
+    SlashCommand(
+        "/clear",
+        "clear the context without a summary",
+        "controls the run",
+        _LIVE,
+        "agent6.ui.directive_actions._clear",
         _LIVE_ONLY,
     ),
     SlashCommand(

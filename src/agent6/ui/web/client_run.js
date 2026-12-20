@@ -68,6 +68,9 @@ async function renderRun(id, opts, gen) {
     const compactBtn = el('button', null, 'Compact context');
     cards._compact_btn = compactBtn;
     compactBtn.onclick = post('compact', 'compaction requested');
+    const clearBtn = el('button', null, 'Clear context');
+    cards._clear_btn = clearBtn;
+    clearBtn.onclick = post('clear', 'clear requested');
     const mergeBtn = el('button', null, 'Merge…'); // no glyph: U+2443 was tofu in common fonts
     mergeBtn.onclick = async () => {
       const r = { session_id: id };
@@ -131,7 +134,7 @@ async function renderRun(id, opts, gen) {
     const menu = el('div', 'run-more-items');
     sizeRunMenu(menu);
     more.popoverTargetElement = menu;
-    menu.append(turnBtn, compactBtn, planBtn, forkBtn, reviewBtn, mergeBtn, rmBtn);
+    menu.append(turnBtn, compactBtn, clearBtn, planBtn, forkBtn, reviewBtn, mergeBtn, rmBtn);
     menu.addEventListener('click', e => { if (e.target.closest('button') && menu.matches(':popover-open')) menu.hidePopover(); });
     actions.append(more, menu);
     cards._stop_btn = stopBtn; cards._turn_btn = turnBtn; // paintRun shows these only while the run is live
@@ -504,6 +507,7 @@ function paintRun(cards, s) {
   // An ended run hides its live controls; a reviewer's record offers no compact, fork, merge or review.
   const offered = (action) => s.session_actions?.[action] !== false;
   const shown = { stop: !isDead, turn: !isDead, compact: !isDead && offered('compact'),
+                  clear: !isDead && offered('clear'),
                   fork: offered('fork'), merge: offered('merge') && (!s.merged_into_parent || s.unmerged),
                   review: offered('review') };
   for (const name in shown) {

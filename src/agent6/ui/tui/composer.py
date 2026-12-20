@@ -56,7 +56,10 @@ def composer_labels(
         The border title, then the key hint.
     """
     if mode == "steer":
-        return ("steer this session (/pin, /compact [focus])", "Enter sends · Ctrl-J newline")
+        return (
+            "steer this session (/pin, /compact [focus], /clear)",
+            "Enter sends · Ctrl-J newline",
+        )
     if mode == "draft":
         return ("describe the machine", "Enter drafts it · Ctrl-J newline · Esc cancels")
     if mode == "resume":
@@ -274,6 +277,7 @@ RUN_MENU = menubar.Menu(
         menubar.MenuItem("Search past messages…", "history_search", priority=True),
         menubar.MenuItem(keymap.ANSWER_QUESTION, "answer_question"),
         menubar.MenuItem("Compact context now", "compact"),
+        menubar.MenuItem("Clear context", "clear"),
         menubar.MenuItem("Stop after this turn…", "stop_turn"),
         menubar.MenuItem("Stop now…", "stop_now"),
         menubar.MenuItem("Resume this session", "resume"),

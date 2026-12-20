@@ -2,8 +2,8 @@
 # Copyright 2026 Eric Lesiuta
 """Act on a composer line: a directive beside the run, or the steer it is.
 
-`/btw`, `/task`, `/standing`, `/metric`, `/retire` and `/compact` act beside a live run and
-never reach the model as a message; `/now` is a steer that interrupts the call
+`/btw`, `/task`, `/standing`, `/metric`, `/retire`, `/compact` and `/clear` act beside a live run.
+They never reach the model as a message. `/now` is a steer that interrupts the call
 in flight. Every entry point that takes a typed line routes it through here, so
 the same words do the same thing wherever they are typed. `/pin`, `/parallel`
 and `/review` are steers the loop parses itself.
@@ -18,7 +18,7 @@ from collections.abc import Callable, Sequence
 from agent6 import directive as agent6_directive
 from agent6 import task_text
 from agent6.graph import order, storage
-from agent6.sessions import ipc, layout
+from agent6.sessions import ipc, layout, manifest
 from agent6.ui import btw, operator_images
 from agent6.viewmodel import format
 from agent6.viewmodel.session import log as session_log
@@ -152,6 +152,23 @@ def _compact(
     return True, "compaction requested; it applies before the next model call"
 
 
+def _clear(
+    session_dir: pathlib.Path, arg: str, _config_paths: tuple[pathlib.Path, ...]
+) -> tuple[bool, str]:
+    """Return the result of a live run's context clear request."""
+    if arg:
+        return False, "/clear takes no argument"
+    if (session_dir / manifest.MANIFEST_NAME).is_file():
+        try:
+            if manifest.read_manifest(session_dir).parallel is not None:
+                return False, "/clear is not available in a child session"
+        except manifest.ManifestError as exc:
+            return False, f"cannot clear context: {exc}"
+    if not ipc.request_clear(session_dir):
+        return False, "could not write the clear request"
+    return True, "clear requested; it applies before the next model call"
+
+
 _DIRECTIVES: tuple[_Directive, ...] = (
     _Directive(agent6_directive.parse_btw, "/btw needs a question: /btw <question>", _btw),
     _Directive(agent6_directive.parse_metric, "", _metric),
@@ -167,6 +184,7 @@ _DIRECTIVES: tuple[_Directive, ...] = (
         _retire,
     ),
     _Directive(agent6_directive.parse_compact, "", _compact),
+    _Directive(agent6_directive.parse_clear, "", _clear),
 )
 
 

@@ -227,7 +227,7 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
 
     @override
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        """Use the run's policy for the shared Compact, Fork and Resume actions.
+        """Use the run's policy for the shared Clear, Compact, Fork and Resume actions.
 
         Args:
             action: The menu or binding action.
@@ -237,7 +237,7 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
             False to hide group-only exclusions, None for a disabled fork or a refused resume,
             else the default.
         """
-        if action in ("compact", "fork", "resume"):
+        if action in ("clear", "compact", "fork", "resume"):
             return cast("tui_app.Agent6TUI", self.app).check_action(action, parameters)
         return super().check_action(action, parameters)
 

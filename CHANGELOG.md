@@ -7,6 +7,10 @@ A renamed or removed config key stops the config from loading with a message tha
 
 ## [Unreleased]
 
+### Added
+
+- `/clear` drops earlier turns and summaries before a live run's next model call.
+
 ## [0.0.47] - 2026-12-08
 
 ### Added

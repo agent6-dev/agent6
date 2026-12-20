@@ -52,7 +52,9 @@ def test_compact_and_btw_are_live_only() -> None:
         "/shells",
     ]
     assert composer.complete_steer("/c", mode="resume") is None  # Tab keeps its focus-move meaning
-    assert composer.complete_steer("/c", mode="steer") == "/compact "
+    assert composer.complete_steer("/c", mode="steer") == "/c"
+    assert composer.complete_steer("/cl", mode="steer") == "/clear "
+    assert composer.complete_steer("/co", mode="steer") == "/compact "
 
 
 def test_a_start_offers_parallel_and_review() -> None:

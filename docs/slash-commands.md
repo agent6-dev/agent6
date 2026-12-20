@@ -29,6 +29,7 @@ Use the name of an enabled skill in place of `/<skill>`.
 | <code>/&lt;skill&gt; [args]</code> | use an enabled skill as the instruction | sets state | acp, next, pause, resume, script, steer | - |
 | <code>/answer &lt;question-id&gt; &lt;text&gt;...</code> | answer a question (pause menu: /answer lists questions, /answer ID asks one) | sets state | acp, pause | acp start |
 | <code>/btw &lt;question&gt;</code> | ask a question beside the run: /btw &lt;question&gt; (answers inline, later) | starts a session | pause, script, steer | acp, acp start, child, next, plan/ask, resume, start |
+| <code>/clear</code> | clear the context without a summary | controls the run | pause, script, steer | acp, acp start, child, next, plan/ask, resume, start |
 | <code>/compact [focus]</code> | compact the context now; /compact &lt;focus&gt; steers the summary | controls the run | pause, script, steer | acp, acp start, child, next, plan/ask, resume, start |
 | <code>/continue</code> | resume the run unchanged (same as Enter) | controls the run | pause, run -i | - |
 | <code>/cost</code> | print the token and cost summary | opens a view | ask -i, run -i | - |
