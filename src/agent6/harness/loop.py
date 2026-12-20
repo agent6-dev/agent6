@@ -77,7 +77,6 @@ from agent6.harness.tasks import operator_tasks as harness_operator_tasks
 from agent6.harness.tasks import standing as harness_standing_goal
 from agent6.harness.verify import child as child_verify
 from agent6.harness.verify import gate as verify_gate
-from agent6.harness.verify import verdict as verify_verdict
 from agent6.models import registry as models_registry
 from agent6.prompts import compaction as compaction_prompts
 from agent6.prompts import notices
@@ -340,13 +339,7 @@ class Harness:
         dag_hint = dag_focus.initial_dag_hint(
             root_id, self.mode, self.config.harness.prompt.decompose == "on"
         )
-        instructions = prompt_blocks.initial_instructions(
-            self.mode,
-            self.config.sandbox.run_commands,
-            has_gate=self.gate.present(
-                verify_verdict.VerifyVerdict()
-            ),  # the start: nothing adopted or denied
-        )
+        instructions = prompt_blocks.initial_instructions(self.mode)
         loaded, unshown = operator_bridge.stored_images(
             self.session_dir, images, self.steering.tell_operator
         )

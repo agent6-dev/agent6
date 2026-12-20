@@ -77,20 +77,8 @@ SKILLS_INDEX_MAX_CHARS = 44_000
 SKILL_ALWAYS_MAX_CHARS = 24000
 
 
-def initial_instructions(mode: str, run_commands: str, *, has_gate: bool) -> str:
-    """Return the operational header of the first user message.
-
-    Derived from the mode's real tool surface (tools/schema.py): ask has no edit or finish
-    tools and answers in prose; `run_verify_command` is named only where the tool exists.
-
-    Args:
-        mode: The run mode.
-        run_commands: The `[sandbox].run_commands` setting.
-        has_gate: Whether the run has a verify command.
-
-    Returns:
-        The header line.
-    """
+def initial_instructions(mode: kinds.LoopMode) -> str:
+    """Return the first task notice for the mode."""
     if mode == "plan":
         return notices.render(
             notices.Topic.TASK,
@@ -108,14 +96,8 @@ def initial_instructions(mode: str, run_commands: str, *, has_gate: bool) -> str
             "The question is above; a message with no tool call is the answer"
             " (`agent6_docs` covers agent6's own behaviour).",
         )
-    if run_commands == "deny" or not has_gate:
-        return notices.render(
-            notices.Topic.TASK, "The task is above; `finish_session` requests the run end."
-        )
     return notices.render(
-        notices.Topic.TASK,
-        "The task is above; `run_verify_command` checks the work and `finish_session`"
-        " requests the run end.",
+        notices.Topic.TASK, "The task is above; `finish_session` requests the run end."
     )
 
 
