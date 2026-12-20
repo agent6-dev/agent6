@@ -18,7 +18,7 @@ from agent6 import kinds, path_safety, paths
 from agent6.config import model as config_model
 from agent6.context import skills
 from agent6.machine import installed
-from agent6.tools import policy
+from agent6.tools import policy, skill_tools
 
 # A skill past either bound gets no grant: the walk and each bind cost the session its start.
 MAX_ENTRIES = 4096
@@ -297,7 +297,10 @@ def container_regions(
 
 
 def mount_warnings(
-    config: config_model.Config, root: pathlib.Path, writable: Sequence[str]
+    config: config_model.Config,
+    root: pathlib.Path,
+    writable: Sequence[str],
+    resolved: skills.ResolvedSkills | None = None,
 ) -> tuple[tuple[str, str], ...]:
     """Return the warnings a container's writable mounts add to those for the workspace alone.
 
@@ -308,12 +311,15 @@ def mount_warnings(
         config: The run's config.
         root: The checkout the commands run in, as the start warned for it.
         writable: The host folders the container mounts writable.
+        resolved: The skills used for the startup warning, if any.
 
     Returns:
         The added warnings, as `write_warnings` gives them.
     """
-    said = set(write_warnings(config, root, container_regions(root, None)))
-    known = write_warnings(config, root, container_regions(root, writable))
+    if resolved is None:
+        resolved = skill_tools.configured_skills(config)
+    said = set(write_warnings(config, root, container_regions(root, None), resolved))
+    known = write_warnings(config, root, container_regions(root, writable), resolved)
     return tuple(warning for warning in known if warning not in said)
 
 
@@ -321,6 +327,7 @@ def write_warnings(
     config: config_model.Config,
     root: pathlib.Path,
     regions: Mapping[pathlib.Path, tuple[str, str]],
+    resolved: skills.ResolvedSkills | None = None,
 ) -> tuple[tuple[str, str], ...]:
     """Return one warning per folder of operator-installed content a session's commands write.
 
@@ -334,6 +341,7 @@ def write_warnings(
         config: The run's config: `[skills]` and `sandbox.hide_paths`.
         root: The workspace root.
         regions: What the commands write (`jail_regions` or `container_regions`).
+        resolved: Skills already discovered for this execution, if any.
 
     Returns:
         Each warning with what its folder holds, `skills` or `machines`, in search order.
@@ -357,7 +365,9 @@ def write_warnings(
         folders.append((store, "skills", "a skill", "every later run loads it"))
     later_run = "every later run of it runs what the command wrote"
     folders.append((str(installed.root()), "machines", "an installed machine", later_run))
-    found = _discovered(config, denied)
+    discovered = skill_tools.configured_skills(config, resolved).discovered
+    found = [(s.dir, "SKILL.md", "skill") for s in discovered]
+    found += [(f.parent, f.name, "installed machine") for f in installed.machine_files()]
     out: list[tuple[str, str]] = []
     for spelled, noun, item, later in folders:
         folder = pathlib.Path(spelled).expanduser()
@@ -384,27 +394,6 @@ def write_warnings(
             )
         ]
     return tuple(out)
-
-
-def _discovered(
-    config: config_model.Config, denied: Sequence[pathlib.Path]
-) -> list[tuple[pathlib.Path, str, str]]:
-    """Return each skill and installed machine as discovery finds them, which lists one level.
-
-    Args:
-        config: The run's config: `[skills]`.
-        denied: The resolved trees hidden from the run; a skill that resolves under one is
-            not loaded.
-
-    Returns:
-        Each item's folder as discovery spells it, the file that marks it, and what it is.
-    """
-    found: list[tuple[pathlib.Path, str, str]] = []
-    if config.skills.enabled:
-        dirs = skills.skill_search_dirs(config.skills.extra_dirs, paths.data_dir() / "skills")
-        found += [(s.dir, "SKILL.md", "skill") for s in skills.discover_skills(dirs, denied)[0]]
-    found += [(f.parent, f.name, "installed machine") for f in installed.machine_files()]
-    return found
 
 
 def _item_warnings(

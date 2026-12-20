@@ -290,7 +290,7 @@ def check_run(
     worktree: bool,
     opening: directive.Segment | tuple[directive.Segment, ...] | None,
     reporter: app_reporter.Reporter,
-) -> tuple[RunStart, kinds.IsolationLevel | None]:
+) -> tuple[RunStart, session_prepare.WorkspaceSelection | None]:
     """Run every check a fresh session passes before anything is created.
 
     Args:
@@ -310,7 +310,7 @@ def check_run(
         reporter: Receives the refusal.
 
     Returns:
-        What the checks resolved, and the isolation selected on the repository: None for a
+        What the checks resolved, and the selection on the repository: None for a
         run in its own worktree, which selects there.
 
     Raises:
@@ -363,7 +363,7 @@ def check_run(
         raise preflight.SessionRefusedError(2)
     # Before the git preflight. A worktree run selects in `claim_checkout`, once the worktree
     # its commands run in exists.
-    isolation = (
+    selection = (
         None
         if worktree
         else session_prepare.hold_workspace_and_select_isolation(
@@ -400,7 +400,7 @@ def check_run(
         state=state,
         layout=layout,
     )
-    return start, isolation
+    return start, selection
 
 
 def add_worktree(
@@ -449,7 +449,7 @@ def add_worktree(
 
 def isolation_in_worktree(
     start: RunStart, *, frontend: app_frontend.SessionFrontend, reporter: app_reporter.Reporter
-) -> kinds.IsolationLevel:
+) -> session_prepare.WorkspaceSelection:
     """Select the isolation on the run's own worktree.
 
     Args:
@@ -458,13 +458,13 @@ def isolation_in_worktree(
         reporter: Receives the refusal.
 
     Returns:
-        The isolation level.
+        The worktree's isolation level and skills.
 
     Raises:
         preflight.SessionRefusedError: The level was refused, or the model's git could not
             commit in a linked worktree under it.
     """
-    isolation = session_prepare.hold_workspace_and_select_isolation(
+    selection = session_prepare.hold_workspace_and_select_isolation(
         start.cfg,
         start.cwd,
         frontend=frontend,
@@ -473,51 +473,51 @@ def isolation_in_worktree(
     )
     if (
         start.cfg.git.control == "model"
-        and isolation != "none"
+        and selection.isolation != "none"
         and start.worktree_git_dir is not None
     ):
         # The repository git dir lies outside the worktree: read-only to jailed commands.
         reporter.refuse(
             "--worktree runs in a linked worktree whose .git is read-only to commands"
-            f' under sandbox.isolation = {isolation!r}; under [git].control = "model"'
+            f' under sandbox.isolation = {selection.isolation!r}; under [git].control = "model"'
             ' the model could not commit there. Set [git].control = "agent6"'
             " (`agent6 config set --repo git.control agent6`), set git.worktree.kind ="
             ' "clone", or run without --worktree.'
         )
         raise preflight.SessionRefusedError(2)
-    return isolation
+    return selection
 
 
 def claim_checkout(
     start: RunStart,
-    isolation: kinds.IsolationLevel | None,
+    selection: session_prepare.WorkspaceSelection | None,
     held: session_prepare.Held,
     *,
     frontend: app_frontend.SessionFrontend,
     reporter: app_reporter.Reporter,
-) -> tuple[RunStart, kinds.IsolationLevel]:
+) -> tuple[RunStart, session_prepare.WorkspaceSelection]:
     """Claim the run's checkout and its session: the worktree, its isolation, the writer lock.
 
     Args:
         start: What the checks resolved.
-        isolation: The isolation selected on the repository; None for a worktree run.
+        selection: The repository's isolation and skills; None for a worktree run.
         held: The teardown record, which takes the worktree and the lock.
         frontend: The surface that confirms an unconfined autorun.
         reporter: Receives the refusal, the worktree's note and the parking note.
 
     Returns:
-        The start in its checkout, and the isolation its commands run under.
+        The start in its checkout, and the checkout's isolation and skills.
 
     Raises:
         preflight.SessionRefusedError: The worktree, its isolation or the writer lock refused.
     """
     if start.worktree:
         start = add_worktree(start, held, reporter=reporter)
-        isolation = isolation_in_worktree(start, frontend=frontend, reporter=reporter)
-    assert isolation is not None  # selected before the git preflight, or on the worktree
+        selection = isolation_in_worktree(start, frontend=frontend, reporter=reporter)
+    assert selection is not None  # selected before the git preflight, or on the worktree
     session_prepare.note_parking(
         start.cfg,
-        isolation,
+        selection.isolation,
         frontend,
         tui_enabled=start.tui_enabled,
         away=os.environ.get("AGENT6_DETACHED_AWAY", ""),
@@ -530,4 +530,4 @@ def claim_checkout(
             f"working in the worktree {start.cwd} (at {start.base_sha[:12]}); this checkout and"
             " its uncommitted changes stay as they are"
         )
-    return start, isolation
+    return start, selection

@@ -17,17 +17,20 @@ from typing import TYPE_CHECKING, Any
 from agent6 import path_safety, paths
 from agent6.config import model as config_model
 from agent6.context import skills
-from agent6.tools import results, schema, skill_folders, tool_errors
+from agent6.tools import results, schema, tool_errors
 
 if TYPE_CHECKING:
     from agent6.tools import dispatch
 
 
-def configured_skills(cfg: config_model.Config) -> skills.ResolvedSkills:
+def configured_skills(
+    cfg: config_model.Config, resolved: skills.ResolvedSkills | None = None
+) -> skills.ResolvedSkills:
     """Return the skills a session under this config has, hidden trees left out.
 
     Args:
         cfg: The effective config: `[skills]` and `sandbox.hide_paths`.
+        resolved: Skills already discovered for this execution, if any.
 
     Returns:
         The enabled and always-on skills; none when `[skills].enabled` is false.
@@ -38,14 +41,15 @@ def configured_skills(cfg: config_model.Config) -> skills.ResolvedSkills:
         cfg.skills.state,
         paths.data_dir() / "skills",
         hidden=paths.hidden_paths(pathlib.Path(p) for p in cfg.sandbox.hide_paths),
+        resolved=resolved,
     )
 
 
-def served_skills(cfg: config_model.Config, mode: str) -> tuple[skills.Skill, ...]:
+def served_skills(resolved: skills.ResolvedSkills, mode: str) -> tuple[skills.Skill, ...]:
     """Return the skills `use_skill` serves in a session of this mode.
 
     Args:
-        cfg: The effective config.
+        resolved: The execution's skills.
         mode: The session mode.
 
     Returns:
@@ -53,7 +57,6 @@ def served_skills(cfg: config_model.Config, mode: str) -> tuple[skills.Skill, ..
     """
     if schema.UseSkillInput.TOOL_NAME not in schema.mode_tools(mode).names:
         return ()
-    resolved = configured_skills(cfg)
     return (*resolved.enabled, *resolved.always)
 
 
@@ -123,11 +126,11 @@ def use_skill(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.SkillRe
     if len(data) > 262_144:
         raise tool_errors.ToolError(f"{name!r} exceeds the 256 KiB cap")
     # No command session, no folder to name: a bare dispatcher runs no command.
-    reach = skill_folders.Reach() if ctx.skill_reach is None else ctx.skill_reach.of(skill)
+    reach = ctx.skill_reach.of(skill) if ctx.skill_reach is not None else None
     return results.SkillResult(
         skill=skill.name,
         file=name,
         content=data.decode("utf-8", errors="replace"),
-        dir=str(reach.dir or ""),
-        note=reach.note,
+        dir=str(reach.dir or "") if reach else "",
+        note=reach.note if reach else "",
     )

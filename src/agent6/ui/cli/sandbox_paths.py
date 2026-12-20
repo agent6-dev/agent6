@@ -128,7 +128,7 @@ def _skill_rows(
     selected: kinds.IsolationLevel,
 ) -> list[Row]:
     """Return a row per path the jail grants for a run's skills, and per skill it leaves out."""
-    listed = skill_tools.served_skills(cfg, "run")
+    listed = skill_tools.served_skills(skill_tools.configured_skills(cfg), "run")
     reach = skill_folders.resolve(cfg, root, selected, grants, listed)
     rows: list[Row] = []
     for skill in listed:

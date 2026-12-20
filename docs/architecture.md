@@ -387,8 +387,12 @@ The graph is a side store: it never picks the next tool.
 - `<state-dir>/memory-use.json` records each fact's writes and reads, and `agent6 memory list` prints it.
 - `<state-dir>/decisions.md` holds the operator's rulings: the harness appends every `ask_user` answer and every steer that answered a question.
 - The model sees the rulings as a `<decisions>` block and never opens or writes the file.
-- Skills resolve at run start from `<data-dir>/skills/` plus `[skills].extra_dirs` (`context/skills.py`), in run mode only.
-- `always` skills inject their full text, and the rest get an index line and load through `use_skill`.
+- When skills are on, `context/skills.py` discovers them once at execution start.
+  It searches `[skills].extra_dirs` before `<data-dir>/skills/`.
+- Startup warnings check all discovered skills, including disabled ones.
+- Command preparation passes the same discovery result to the dispatcher for the prompt and `use_skill`.
+- A fresh run's prompt includes the text of `always` skills and an index of other enabled skills.
+  A resume keeps the session's original system prompt.
 - `tools/skill_folders.py` prepares [read-only skill grants](security.md#skills) when the jail starts.
 
 ## Tool dispatch

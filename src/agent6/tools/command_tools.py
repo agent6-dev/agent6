@@ -11,6 +11,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from agent6 import kinds
+from agent6.context import skills
 from agent6.sandbox import jail, jail_session
 from agent6.sessions import journal
 from agent6.tools import (
@@ -51,6 +52,7 @@ class JailAccess:
     skill_reach: skill_folders.SessionReach = dataclasses.field(
         default_factory=skill_folders.SessionReach
     )
+    resolved_skills: skills.ResolvedSkills | None = None
     # What the network's proxy refused, until the next `run_command` or metric result.
     noted: host_gate.Noted = dataclasses.field(default_factory=host_gate.Noted)
 

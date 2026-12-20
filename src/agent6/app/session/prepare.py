@@ -21,12 +21,13 @@ from agent6.app import reporter as app_reporter
 from agent6.app.parallel import launch as child_launch
 from agent6.app.session import runtime as session_runtime
 from agent6.config import model as config_model
+from agent6.context import skills
 from agent6.harness.prompt import repo_context
 from agent6.providers import provider_types
 from agent6.sessions import event_log, lock, process
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
-from agent6.tools import operator_prompts
+from agent6.tools import operator_prompts, skill_tools
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -209,6 +210,14 @@ def record_dirs(
     return launch.record_state, state
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class WorkspaceSelection:
+    """The isolation and skills selected under the checkout's hidden paths."""
+
+    isolation: kinds.IsolationLevel
+    resolved_skills: skills.ResolvedSkills
+
+
 def hold_workspace_and_select_isolation(
     cfg: config_model.Config,
     cwd: pathlib.Path,
@@ -216,7 +225,7 @@ def hold_workspace_and_select_isolation(
     frontend: app_frontend.SessionFrontend,
     reporter: app_reporter.Reporter,
     worktree_git_dir: pathlib.Path | None,
-) -> kinds.IsolationLevel:
+) -> WorkspaceSelection:
     """Take the workspace lease, then resolve the isolation its commands run under.
 
     The lease comes first, so no pack can be written under a live run.
@@ -229,7 +238,7 @@ def hold_workspace_and_select_isolation(
         worktree_git_dir: The repository git dir of a linked worktree, or None.
 
     Returns:
-        The resolved isolation level.
+        The isolation level and the skills its warnings checked.
 
     Raises:
         preflight.SessionRefusedError: The workspace is being packed, or the level was refused.
@@ -237,13 +246,16 @@ def hold_workspace_and_select_isolation(
     if not lock.hold_workspace(cwd):
         reporter.refuse(lock.WORKSPACE_PACKING.format(root=cwd))
         raise preflight.SessionRefusedError(2)
-    return session_runtime.select_isolation(
+    resolved = skill_tools.configured_skills(cfg)
+    isolation = session_runtime.select_isolation(
         cfg,
         cwd=cwd,
         confirm_unconfined=frontend.confirm_unconfined_autorun,
         reporter=reporter,
         worktree_git_dir=worktree_git_dir,
+        resolved_skills=resolved,
     )
+    return WorkspaceSelection(isolation, resolved)
 
 
 def take_single_writer(

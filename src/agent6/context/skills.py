@@ -58,6 +58,15 @@ class Skill:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
+class SkillSearch:
+    """The ordered inputs to discovery and state resolution for one execution."""
+
+    dirs: tuple[pathlib.Path, ...]
+    hidden: tuple[pathlib.Path, ...]
+    state: tuple[tuple[str, str], ...]
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
 class ResolvedSkills:
     """Discovery output after the operator's state map is applied.
 
@@ -65,11 +74,15 @@ class ResolvedSkills:
         enabled: The skills the system-prompt index offers on demand.
         always: The skills whose full text is injected instead.
         warnings: What discovery could not load or resolve.
+        discovered: All discovered skills, including disabled ones whose links can be writable.
+        search: The effective search, or None without discovery.
     """
 
     enabled: tuple[Skill, ...]
     always: tuple[Skill, ...]
     warnings: tuple[str, ...]
+    discovered: tuple[Skill, ...] = ()
+    search: SkillSearch | None = None
 
 
 def parse_frontmatter(text: str) -> dict[str, str]:
@@ -384,7 +397,9 @@ def resolve_states(skills: Sequence[Skill], state: Mapping[str, str]) -> Resolve
     ]
     enabled = tuple(s for s in skills if state.get(s.name, "enabled") == "enabled")
     always = tuple(s for s in skills if state.get(s.name) == "always")
-    return ResolvedSkills(enabled=enabled, always=always, warnings=tuple(warnings))
+    return ResolvedSkills(
+        enabled=enabled, always=always, warnings=tuple(warnings), discovered=tuple(skills)
+    )
 
 
 def operator_skills(
@@ -394,6 +409,7 @@ def operator_skills(
     installed_dir: pathlib.Path,
     *,
     hidden: Sequence[pathlib.Path] = (),
+    resolved: ResolvedSkills | None = None,
 ) -> ResolvedSkills:
     """Return the skills a run has, from `[skills]`.
 
@@ -405,19 +421,23 @@ def operator_skills(
         state: The `[skills.state]` map.
         installed_dir: Where `agent6 skills install` puts skills.
         hidden: The trees hidden from runs; a skill that resolves under one is left out.
+        resolved: This execution's discovery, reusable only for the same search and state.
 
     Returns:
         The resolved skills.
     """
     if not enabled:
         return ResolvedSkills(enabled=(), always=(), warnings=())
-    found, warns = discover_skills(skill_search_dirs(extra_dirs, installed_dir), hidden)
-    resolved = resolve_states(found, state)
-    return ResolvedSkills(
-        enabled=resolved.enabled,
-        always=resolved.always,
-        warnings=(*warns, *resolved.warnings),
+    search = SkillSearch(
+        skill_search_dirs(extra_dirs, installed_dir),
+        tuple(tree.resolve() for tree in hidden),
+        tuple(state.items()),
     )
+    if resolved is not None and resolved.search == search:
+        return resolved
+    found, warns = discover_skills(search.dirs, search.hidden)
+    result = resolve_states(found, state)
+    return dataclasses.replace(result, warnings=(*warns, *result.warnings), search=search)
 
 
 def skill_steer_instruction(name: str, args: str) -> str:

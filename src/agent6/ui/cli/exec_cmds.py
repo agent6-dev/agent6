@@ -161,7 +161,11 @@ def exec_policy(
     env_base = child_env.unjailed_env({}) if isolation == "none" else None
     grants = tools_policy.resolve_grants(cfg, cwd)
     skills = skill_folders.resolve(
-        cfg, cwd, isolation, grants, skill_tools.served_skills(cfg, "run")
+        cfg,
+        cwd,
+        isolation,
+        grants,
+        skill_tools.served_skills(skill_tools.configured_skills(cfg), "run"),
     )
     confine.check_skill_grants(cfg, isolation, cwd, worktree_git_dir, skills)
     with tools_policy.command_temp(isolation) or contextlib.nullcontext() as temp:

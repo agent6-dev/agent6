@@ -32,6 +32,7 @@ from agent6.app.review import actions as review_actions
 from agent6.app.session import setup as session_setup
 from agent6.config import harness_config, provider_config
 from agent6.config import model as config_model
+from agent6.context import skills
 from agent6.graph import curator as graph_curator
 from agent6.harness.compaction import elision as compaction_elision
 from agent6.harness.review import gate as review_gate
@@ -102,6 +103,7 @@ def select_isolation(
     confirm_unconfined: Callable[[kinds.IsolationLevel, config_model.Config], bool],
     reporter: app_reporter.Reporter,
     worktree_git_dir: pathlib.Path | None = None,
+    resolved_skills: skills.ResolvedSkills | None = None,
 ) -> kinds.IsolationLevel:
     """Pick the sandbox isolation and refuse what it cannot honor.
 
@@ -114,6 +116,7 @@ def select_isolation(
         confirm_unconfined: Confirms an unconfined autorun with the operator.
         reporter: Where the refusals go.
         worktree_git_dir: The linked worktree's git dir, when the run is in one.
+        resolved_skills: Skills discovered for this execution, if any.
 
     Returns:
         The isolation level.
@@ -145,7 +148,13 @@ def select_isolation(
         raise preflight.SessionRefusedError(2)
     try:
         confine.warn_sandbox_gaps(
-            selected, env, cfg, root=cwd, worktree_git_dir=worktree_git_dir, reporter=reporter
+            selected,
+            env,
+            cfg,
+            root=cwd,
+            worktree_git_dir=worktree_git_dir,
+            reporter=reporter,
+            resolved_skills=resolved_skills,
         )
     except jail.JailUnavailableError as exc:
         # The exposure scan builds the jail policy, which creates the jail's HOME.
@@ -406,6 +415,7 @@ def prepare_local_execution(
     extra_protect_paths: tuple[pathlib.Path, ...] = (),
     shared_writes: tuple[pathlib.Path, ...] = (),
     mode: kinds.SessionMode | None = None,
+    resolved_skills: skills.ResolvedSkills | None = None,
 ) -> command_tools.JailAccess:
     """Resolve local permissions and prepare a session before any workspace command.
 
@@ -427,13 +437,17 @@ def prepare_local_execution(
         shared_writes: Other machine states' writable regions for grant resolution.
         mode: The session's mode, which decides whether it offers `use_skill`; None grants
             no skill.
+        resolved_skills: Skills discovered for this execution, if any.
 
     Returns:
         The policy, prepared session and owned resources.
     """
     noted = host_gate.Noted() if noted is None else noted
     grants = tools_policy.resolve_grants(cfg, root, shared_writes=shared_writes)
-    served = skill_tools.served_skills(cfg, mode) if mode is not None else ()
+    served = ()
+    if mode is not None:
+        resolved_skills = skill_tools.configured_skills(cfg, resolved_skills)
+        served = skill_tools.served_skills(resolved_skills, mode)
     reach = skill_folders.resolve(cfg, root, isolation, grants, served, shared_writes=shared_writes)
     confine.check_skill_grants(cfg, isolation, root, worktree_git_dir, reach)
     temp = tools_policy.command_temp(isolation, name)
@@ -470,6 +484,7 @@ def prepare_local_execution(
         network=session_net,
         owns_network=own_net,
         skill_reach=reach,
+        resolved_skills=resolved_skills,
         noted=noted,
     )
 
@@ -602,6 +617,7 @@ def prepare_container_execution(
     reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER,
     emit: Callable[[journal.Event], None] | None = None,
     mode: kinds.SessionMode | None = None,
+    resolved_skills: skills.ResolvedSkills | None = None,
 ) -> command_tools.JailAccess:
     """Acquire the container, check the checkout and the hidden paths, and prepare the transport.
 
@@ -623,6 +639,7 @@ def prepare_container_execution(
         emit: Journals the start command as it begins and the lease the run holds; None
             journals nothing.
         mode: The session's mode, which decides whether it offers `use_skill`.
+        resolved_skills: Skills discovered for this execution, if any.
 
     Returns:
         The prepared access, whose lifecycle hook releases the lease at close.
@@ -640,6 +657,7 @@ def prepare_container_execution(
         if emit is not None:
             emit(journal.EnvironmentStarting(execution_id=execution_id, command=list(argv)))
 
+    resolved_skills = skill_tools.configured_skills(cfg, resolved_skills)
     acquired = environment_lease.acquire(
         state_dir,
         root,
@@ -667,9 +685,11 @@ def prepare_container_execution(
     if acquired.discovery.target.container_id is not None:
         # Inspected mounts: the start warned before it knew them, for the workspace alone.
         writable = [source for source, _destination, rw in acquired.discovery.mounts if rw]
-        for _noun, line in skill_folders.mount_warnings(cfg, checkout or root, writable):
+        for _noun, line in skill_folders.mount_warnings(
+            cfg, checkout or root, writable, resolved_skills
+        ):
             reporter.warn(line)
-    served = skill_tools.served_skills(cfg, mode) if mode is not None else ()
+    served = skill_tools.served_skills(resolved_skills, mode) if mode is not None else ()
     if served:
         reporter.note(
             "container: agent6 adds no mount to it, so commands reach a skill's folder only"
@@ -720,6 +740,7 @@ def prepare_container_execution(
         lifecycle=settle,
         environment_state=lambda: environment_lease.presence(root, options)[1],
         skill_reach=skill_folders.in_container(served),
+        resolved_skills=resolved_skills,
     )
 
 

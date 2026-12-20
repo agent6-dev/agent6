@@ -39,6 +39,7 @@ from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
 from agent6.config import layer_data
 from agent6.config import model as config_model
+from agent6.context import skills
 from agent6.harness import loop, loop_snapshot, run_chain
 from agent6.providers import provider_types
 from agent6.sandbox import jail
@@ -69,6 +70,7 @@ class ExecutionInputs:
         role: The role driving it.
         explicit_leaves: The dotted leaves the run's config layers set, inherited by children.
         isolation: The resolved isolation level.
+        resolved_skills: The checkout's discovery, or None to discover at command preparation.
         tui_enabled: Whether the TUI owns the terminal.
         interactive: Whether an operator is at the terminal.
         task: The task a fresh execution runs; None resumes the snapshot.
@@ -125,6 +127,7 @@ class ExecutionInputs:
     undo_forker: Callable[[], tuple[str, str] | None]
     prompts: operator_prompts.OperatorPrompts
     ask_transcript_task: str | None
+    resolved_skills: skills.ResolvedSkills | None = None
     operator_task: str | None = None
     effective: layer_data.EffectiveConfig | None = None
     budget_overrides: session_setup.BudgetOverrides | None = None
@@ -342,6 +345,7 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
                 reporter=reporter,
                 emit=events.emit,
                 mode=mode,
+                resolved_skills=inputs.resolved_skills,
             )
         else:
             access = session_runtime.prepare_local_execution(
@@ -353,6 +357,7 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
                 noted=noted,
                 worktree_git_dir=inputs.worktree_git_dir,
                 mode=mode,
+                resolved_skills=inputs.resolved_skills,
             )
         cfg = inputs.gate(cfg, budget, access.session.executable_available)
         if inputs.mirror_into is not None:

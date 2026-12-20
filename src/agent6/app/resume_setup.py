@@ -41,7 +41,7 @@ class ResumeStart:
     Attributes:
         effective: The loaded config with its origins.
         cfg: The execution's config: the setup command read, the worktree's hidden paths added.
-        isolation: The resolved isolation level.
+        selection: The checkout's isolation and skills.
         identity: The identity the run's commits carry.
         channels: The journal, the transcripts and the gate to the operator.
         tui_enabled: Whether the TUI owns the terminal.
@@ -49,7 +49,7 @@ class ResumeStart:
 
     effective: layer_data.EffectiveConfig
     cfg: config_model.Config
-    isolation: kinds.IsolationLevel
+    selection: session_prepare.WorkspaceSelection
     identity: git_read.CommitIdentity
     channels: session_prepare.Channels
     tui_enabled: bool
@@ -283,7 +283,7 @@ def resume_start(
         raise preflight.SessionRefusedError(2)
     if manifest.worktree is not None:
         cfg = cfg.with_hidden_in_checkout(repo, cwd)
-    isolation = session_prepare.hold_workspace_and_select_isolation(
+    selection = session_prepare.hold_workspace_and_select_isolation(
         cfg, cwd, frontend=frontend, reporter=reporter, worktree_git_dir=manifest.worktree_git_dir
     )
     identity = git_read.CommitIdentity(name=cfg.git.commit.name, email=cfg.git.commit.email)
@@ -310,7 +310,7 @@ def resume_start(
     )
     session_prepare.note_parking(
         cfg,
-        isolation,
+        selection.isolation,
         frontend,
         tui_enabled=tui_enabled,
         away=ipc.effective_away(layout.session_dir),
@@ -319,7 +319,7 @@ def resume_start(
     return ResumeStart(
         effective=effective,
         cfg=cfg,
-        isolation=isolation,
+        selection=selection,
         identity=identity,
         channels=channels,
         tui_enabled=tui_enabled,
@@ -475,7 +475,7 @@ def stamp_resume(
         layout.session_dir,
         cfg,
         mode,
-        start.isolation,
+        start.selection.isolation,
         # An effort this execution was started with reads as its own, not a layer's.
         config_sources={**start.effective.sources, **start.effective.applied_sources},
     )

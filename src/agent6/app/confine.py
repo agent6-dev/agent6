@@ -19,6 +19,7 @@ from agent6.app import role_providers, worktree_setup, worktrees
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.config import sandbox_config
+from agent6.context import skills
 from agent6.machine import installed
 from agent6.models import registry
 from agent6.sandbox import detect, jail, tool_paths
@@ -114,6 +115,7 @@ def warn_sandbox_gaps(
     *,
     root: pathlib.Path,
     worktree_git_dir: pathlib.Path | None = None,
+    resolved_skills: skills.ResolvedSkills | None = None,
     reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER,
 ) -> None:
     """Warn once per run about each way the isolation confines less than it promises.
@@ -131,6 +133,7 @@ def warn_sandbox_gaps(
         cfg: The resolved config.
         root: The workspace.
         worktree_git_dir: The linked worktree's git dir, when the run is in one.
+        resolved_skills: Skills discovered for this execution, if any.
         reporter: Where the warnings go.
     """
     if cfg.sandbox.isolation == "auto" and not detect.sandbox_disabled_by_env():
@@ -148,7 +151,9 @@ def warn_sandbox_gaps(
         reporter.warn(warning)
     if cfg.sandbox.isolation == "container":
         # The container is not known yet; its commands write the workspace it mounts.
-        _warn_folders(cfg, root, skill_folders.container_regions(root, None), reporter)
+        _warn_folders(
+            cfg, root, skill_folders.container_regions(root, None), reporter, resolved_skills
+        )
         # The rest describes the local jail; the start block's policy lines cover the container.
         return
     warn_unscoped(isolation, env, cfg, reporter=reporter)
@@ -186,7 +191,7 @@ def warn_sandbox_gaps(
             " confined. Upgrade the kernel to Linux 6.2+ for Landlock ABI 3, or set"
             " sandbox.isolation = 'full'."
         )
-    _warn_grants(cfg, root, isolation, reporter)
+    _warn_grants(cfg, root, isolation, reporter, resolved_skills)
     for hidden, region, source, writes in unmaskable_exposures(
         cfg, isolation, root, worktree_git_dir
     ):
@@ -285,6 +290,7 @@ def _warn_grants(
     root: pathlib.Path,
     isolation: kinds.IsolationLevel,
     reporter: app_reporter.Reporter,
+    resolved_skills: skills.ResolvedSkills | None,
 ) -> None:
     """Name each dropped grant, each home-directory grant and each skills folder commands write.
 
@@ -293,6 +299,7 @@ def _warn_grants(
         root: The workspace.
         isolation: The resolved isolation level.
         reporter: Where the warnings go.
+        resolved_skills: Skills discovered for this execution, if any.
     """
     grants = tools_policy.resolve_grants(cfg, root)
     for dropped in grants.dropped:
@@ -306,7 +313,9 @@ def _warn_grants(
     for line in home_grant_warnings(cfg):
         reporter.warn(line)
     writes = tools_policy.write_grants(cfg, root, grants)
-    _warn_folders(cfg, root, skill_folders.jail_regions(root, isolation, writes), reporter)
+    _warn_folders(
+        cfg, root, skill_folders.jail_regions(root, isolation, writes), reporter, resolved_skills
+    )
 
 
 def _warn_folders(
@@ -314,9 +323,10 @@ def _warn_folders(
     root: pathlib.Path,
     regions: Mapping[pathlib.Path, tuple[str, str]],
     reporter: app_reporter.Reporter,
+    resolved_skills: skills.ResolvedSkills | None,
 ) -> None:
     """Warn for each skills or machines folder the commands write, from their regions."""
-    for _noun, line in skill_folders.write_warnings(cfg, root, regions):
+    for _noun, line in skill_folders.write_warnings(cfg, root, regions, resolved_skills):
         reporter.warn(line)
 
 

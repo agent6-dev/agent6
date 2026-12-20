@@ -14,14 +14,16 @@ from unittest import mock
 import pytest
 
 from agent6 import installs, kinds, paths
-from agent6.app import confine
+from agent6.app import confine, role_providers
 from agent6.app.session import runtime as session_runtime
 from agent6.config import model as config_model
 from agent6.context import skills
-from agent6.sandbox import detect, jail_session
+from agent6.sandbox import container, detect, jail_session
 from agent6.tools import dispatch, skill_folders, skill_tools, tool_errors
 from agent6.tools import policy as tools_policy
-from agent6.ui.cli import exec_cmds, skills_cmds
+from agent6.ui.cli import entry, exec_cmds, skills_cmds
+from tests.unit import test_container as fake_runtime
+from tests.unit import test_queued_question_lifecycle as lifecycle
 
 
 def _skill(base: pathlib.Path, name: str = "demo") -> skills.Skill:
@@ -188,7 +190,7 @@ def test_exposure_regions_name_exactly_the_grants_for_a_served_skill(
                     reads = access.policy.extra_ro_paths
                 finally:
                     access.close()
-        served.assert_called_once_with(cfg, "run")
+        served.assert_called_once_with(skill_tools.configured_skills(cfg), "run")
     granted = [path for path in reads if path.is_relative_to(folder)]
     assert granted == [folder / "SKILL.md", folder / "scripts" / "x.py"]
     assert [r for r in regions if r[0].is_relative_to(folder)] == [
@@ -543,15 +545,149 @@ def test_no_jail_reaches_the_folder_whole(tmp_path: pathlib.Path, root: pathlib.
     assert _reach(skill, root, isolation="none") == skill_folders.Reach(dir=skill.dir)
 
 
+def _command_transport(
+    repo: pathlib.Path, isolation: str, mounted: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> mock.Mock:
+    """Stop at the launcher, after selection, mount inspection and grant preparation."""
+    session = mock.Mock(startup_stderr="")
+    session.close.return_value = ""
+    launch = mock.Mock(return_value=session)
+    if isolation == "container":
+        cli = fake_runtime.runtime(repo)
+        cli.path.parent.mkdir()
+        monkeypatch.setenv("PATH", str(cli.path.parent), prepend=os.pathsep)
+        mounts = [fake_runtime.mount(repo, "/work"), fake_runtime.mount(mounted, "/extra")]
+        fake_runtime.ready(cli, fake_runtime.inspect_row(repo, mounts=mounts))
+
+        def prepare(discovery: container.ContainerDiscovery, **_kwargs: Any) -> mock.Mock:
+            session.target = discovery.target
+            return session
+
+        launch.side_effect = prepare
+        monkeypatch.setattr(container, "prepare", launch)
+    else:
+        session.target = kinds.ExecutionTarget(
+            "local", repo, repo, None, None, kinds.ExecutionEnvironment(())
+        )
+        monkeypatch.setattr(jail_session.JailSession, "open", launch)
+    return launch
+
+
+@pytest.mark.parametrize("isolation", ["full", "container"])
+@pytest.mark.parametrize("enabled", [True, False])
+def test_one_discovery_per_execution(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    isolation: str,
+    enabled: bool,
+) -> None:
+    """Warnings, grants, prompt and lookup share discovery, including on a resumed run."""
+    select = session_runtime.select_isolation
+    repo = lifecycle._setup(tmp_path, monkeypatch)
+    monkeypatch.setattr(session_runtime, "select_isolation", select)
+    if isolation == "full":
+        monkeypatch.setattr(detect, "probed_environment", lambda: _ENV)
+    extra = tmp_path / "extra"
+    skill = _skill(extra)
+    mounted = tmp_path / "mounted"
+    for base, name in ((repo, "off"), (mounted, "other")):
+        (extra / name).symlink_to(_skill(base, name).dir)
+    (repo / ".git/info/exclude").write_text("off/\n", encoding="utf-8")
+    cfg = lifecycle._CONFIG.replace(
+        'isolation = "none"', f'isolation = "{isolation}"\nnetwork = "host"'
+    )
+    (paths.global_config_dir() / "config.toml").write_text(
+        cfg + '\n[container]\nruntime = ["docker"]\n'
+        f'[skills]\nenabled = {str(enabled).lower()}\nextra_dirs = ["{extra}"]\n'
+        '[skills.state]\noff = "disabled"\nother = "disabled"\n',
+        encoding="utf-8",
+    )
+    launch = _command_transport(repo, isolation, mounted, monkeypatch)
+    counts = []
+    for version, argv in enumerate(
+        (
+            ["run", "--session-id", "skill-START1", "task"],
+            ["resume", "skill-START1", "--steer", "continue"],
+            ["run", "--session-id", "skill-START2", "task"],
+        )
+    ):
+        if isolation == "container":
+            fake_runtime.runtime(repo).log.unlink(missing_ok=True)
+        body = f"version-{version}"
+        text = skill.text.replace("BODY", body).replace("testing demo", f"testing demo {version}")
+        (skill.dir / "SKILL.md").write_text(text, encoding="utf-8")
+        uses = tuple(
+            {
+                "type": "tool_use",
+                "id": f"{name}{version}",
+                "name": "use_skill",
+                "input": {"name": name},
+            }
+            for name in ("demo", "off")
+        )
+        provider = lifecycle._Scripted(
+            [("", uses), lifecycle._finish()] if enabled else [lifecycle._finish()]
+        )
+        monkeypatch.setattr(role_providers, "build_role_provider", lifecycle._use(provider))
+        with (
+            mock.patch.object(skills, "discover_skills", wraps=skills.discover_skills) as discover,
+            mock.patch.object(provider, "call", wraps=provider.call) as request,
+        ):
+            assert entry.cli_main(argv) == 0
+        counts.append(discover.call_count)
+        lines = capsys.readouterr().err
+        assert lines.count(f"commands can write the skill in {extra / 'off'},") == int(enabled)
+        assert lines.count(f"commands can write the skill in {extra / 'other'},") == int(
+            enabled and isolation == "container"
+        )
+        system = request.call_args_list[0].kwargs["system"]
+        assert "Use when testing off." not in system
+        if argv[0] == "run":
+            assert (f"Use when testing demo {version}." in system) == enabled
+        if isolation == "full":
+            reads = launch.call_args.args[0].extra_ro_paths
+            assert (skill.dir in reads) == enabled
+            assert repo / "off" not in reads and mounted / "other" not in reads
+        if enabled:
+            messages = lifecycle._dump(provider.seen[1])
+            assert body in messages and "unknown or disabled skill 'off'" in messages
+            assert ("commands run in a container" in messages) == (isolation == "container")
+    assert counts == [int(enabled)] * 3
+
+
+def test_discovery_belongs_to_the_effective_search_and_hidden_trees(tmp_path: pathlib.Path) -> None:
+    """A seed from another checkout must not bypass its hidden paths or skill settings."""
+    first = _skill(tmp_path / "first")
+    second = _skill(tmp_path / "second")
+    hidden = tmp_path / "hidden"
+    hidden.symlink_to(second.dir)
+    extra = (str(first.dir.parent), str(second.dir.parent))
+    store = tmp_path / "store"
+    seed = skills.operator_skills(True, extra, {}, store, hidden=(hidden,))
+    assert [s.dir for s in seed.discovered] == [first.dir]
+    hidden.unlink()
+    hidden.symlink_to(first.dir)
+    changed = skills.operator_skills(True, extra, {}, store, hidden=(hidden,), resolved=seed)
+    assert [s.dir for s in changed.enabled] == [second.dir]
+    both = skills.operator_skills(True, extra, {}, store, resolved=changed)
+    assert [s.dir for s in both.enabled] == [first.dir]
+    reversed_order = skills.operator_skills(True, extra[::-1], {}, store, resolved=both)
+    assert [s.dir for s in reversed_order.enabled] == [second.dir]
+    disabled = skills.operator_skills(True, extra, {"demo": "disabled"}, store, resolved=both)
+    assert not disabled.enabled and disabled.discovered == both.discovered
+
+
 def test_a_mode_without_use_skill_serves_no_skill(tmp_path: pathlib.Path) -> None:
     _skill(tmp_path / "skills")
     config = config_model.Config.model_validate(
         {"skills": {"extra_dirs": [str(tmp_path / "skills")]}}
     )
-    assert [s.name for s in skill_tools.served_skills(config, "run")] == ["demo"]
-    assert [s.name for s in skill_tools.served_skills(config, "reviewer")] == ["demo"]
+    resolved = skill_tools.configured_skills(config)
+    assert [s.name for s in skill_tools.served_skills(resolved, "run")] == ["demo"]
+    assert [s.name for s in skill_tools.served_skills(resolved, "reviewer")] == ["demo"]
     for mode in ("plan", "ask", "machine", "read_only"):
-        assert skill_tools.served_skills(config, mode) == ()
+        assert skill_tools.served_skills(resolved, mode) == ()
 
 
 def test_the_grants_cover_exactly_what_use_skill_serves(

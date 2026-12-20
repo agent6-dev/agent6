@@ -269,8 +269,11 @@ class ToolDispatcher:
         self._index: index.SymbolIndex | None = None
         # Concurrent reviewers must not double-build the index.
         self._index_lock = threading.Lock()
-        # Resolved once on first use, a disk scan of the configured skill dirs.
-        self._skills_cache: skills.ResolvedSkills | None = None
+        # A bare dispatcher has no command preparation and discovers on first use.
+        seed = command_access.resolved_skills if command_access is not None else None
+        self._skills_cache = (
+            skill_tools.configured_skills(config, seed) if seed is not None else None
+        )
         self._record_target(self.execution_target)
 
     @property

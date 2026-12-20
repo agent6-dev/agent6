@@ -87,7 +87,7 @@ def infer_gate(
 
 def run_inputs(
     start: run_preflight.RunStart,
-    isolation: kinds.IsolationLevel,
+    selection: session_prepare.WorkspaceSelection,
     held: session_prepare.Held,
     opened: run_open.Opened,
     *,
@@ -107,7 +107,7 @@ def run_inputs(
 
     Args:
         start: The start in its checkout.
-        isolation: The isolation its commands run under.
+        selection: The checkout's isolation and skills.
         held: The teardown record, for the operator's untracked files and the writer lock
             the auto-merge shares.
         opened: The session's channels and its gate's origin.
@@ -133,7 +133,8 @@ def run_inputs(
         role=kinds.session_kind(start.mode).role,
         explicit_leaves=explicit_leaves,
         effective=effective,
-        isolation=isolation,
+        isolation=selection.isolation,
+        resolved_skills=selection.resolved_skills,
         tui_enabled=start.tui_enabled,
         interactive=interactive,
         task=start.task,
@@ -263,7 +264,7 @@ def run_task(
     task, standing_goal = unicode_text.valid_unicode((task, standing_goal))
     operator_task = unicode_text.valid_unicode(task if operator_task is None else operator_task)
     try:
-        start, isolation = run_preflight.check_run(
+        start, selection = run_preflight.check_run(
             cfg,
             task,
             frontend=frontend,
@@ -280,13 +281,13 @@ def run_task(
             reporter=reporter,
         )
         with session_prepare.hold(start.layout, frontend=frontend, reporter=reporter) as held:
-            start, isolation = run_preflight.claim_checkout(
-                start, isolation, held, frontend=frontend, reporter=reporter
+            start, selection = run_preflight.claim_checkout(
+                start, selection, held, frontend=frontend, reporter=reporter
             )
             held.in_session = True
             opened = run_open.open_run(
                 start,
-                isolation,
+                selection.isolation,
                 frontend=frontend,
                 started_at=started_at,
                 source_session_id=source_session_id,
@@ -315,7 +316,7 @@ def run_task(
                 start.layout,
                 run_inputs(
                     start,
-                    isolation,
+                    selection,
                     held,
                     opened,
                     interactive=interactive,
