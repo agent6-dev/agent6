@@ -96,6 +96,7 @@ def _add_ask_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) ->
     # `query` is the default verb, so `ask "why ..."` and `ask query "why ..."` are the same.
     ask_sub = ask_p.add_subparsers(dest="ask_command", required=True, metavar="<subcommand>")
     ask_query = common._sub(ask_sub, "query", help="Ask a question.")
+    ask_query.description = ask_p.description
     ask_query.add_argument(
         "task",
         nargs="?",
@@ -104,6 +105,9 @@ def _add_ask_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) ->
             "Question, usually in quotes. On a foreground terminal, omit it to ask"
             ' interactively. Example: "why does the retry loop double the timeout?"'
         ),
+    )
+    ask_query.add_argument(
+        "--session-id", default="", help="Use this id for the new session. Default: generate one."
     )
     seed = ask_query.add_mutually_exclusive_group()
     ask_session = seed.add_argument(

@@ -370,7 +370,7 @@ def test_run_family_help_explains_actions_in_user_terms() -> None:
     ask = _find(parser, "ask")
     assert (ask.description or "").startswith("Ask for a prose answer")
     query = _find(ask, "query")
-    assert query.description == "Ask a question."
+    assert query.description == ask.description
     assert (_option(query, "--interactive").help or "").startswith(
         "Keep accepting follow-up questions with earlier answers as context"
     )

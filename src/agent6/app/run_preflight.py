@@ -202,9 +202,8 @@ def session_slot(
         session_id=session_id or id.unused_session_id(record, bucket),
         subdir=bucket,
     )
-    # An existing session under the id is a resume, not a fresh start; a parked run and an
-    # ask are the reusable dirs.
-    if not session_id or mode == "ask" or not layout.manifest_path.exists():
+    # Only a parked session can start anew under an id with a manifest.
+    if not session_id or not layout.manifest_path.exists():
         return layout
     try:
         parked = sessions_manifest.read_manifest(layout.session_dir).parked_task

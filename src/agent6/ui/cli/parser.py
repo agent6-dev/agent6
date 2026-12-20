@@ -170,8 +170,9 @@ def _inject_default_verb(argv: list[str]) -> list[str]:
         argv: The command line after the program name.
 
     Returns:
-        The argv with the verb after the command; an explicit verb, `-h`/`--help`, or a
-        non-option word after a group in `_BARE_DEFAULT_GROUPS` is left as is.
+        The argv with the verb after the command. An explicit verb, group help (except
+        `ask`, which shows the query flags), or a non-option word after a group in
+        `_BARE_DEFAULT_GROUPS` is left as is.
     """
     ci = _command_index(argv)
     if ci is None or argv[ci] not in _DEFAULT_VERBS:
@@ -179,7 +180,7 @@ def _inject_default_verb(argv: list[str]) -> list[str]:
     default_verb, verbs = _DEFAULT_VERBS[argv[ci]]
     rest = argv[ci + 1 :]
     # A bare `plan` or `ask` gets the verb too, so the no-task path still runs.
-    if rest and (rest[0] in verbs or rest[0] in ("-h", "--help")):
+    if rest and (rest[0] in verbs or (argv[ci] != "ask" and rest[0] in ("-h", "--help"))):
         return argv
     if rest and argv[ci] in _BARE_DEFAULT_GROUPS and not rest[0].startswith("-"):
         return argv

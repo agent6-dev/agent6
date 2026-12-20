@@ -519,6 +519,7 @@ def _dispatch_ask(args: argparse.Namespace) -> int:
         args.config,
         args.task,
         mode="ask",
+        session_id=args.session_id,
         context="\n\n".join(prefix),
         operator_task=args.task,
         interactive=repl,

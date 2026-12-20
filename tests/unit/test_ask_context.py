@@ -13,7 +13,7 @@ import threading
 import pytest
 
 from agent6 import paths
-from agent6.ui.cli import ask, entry
+from agent6.ui.cli import ask, entry, session_prompt
 from tests.unit import test_operator_images, test_run_from_session
 
 
@@ -193,6 +193,86 @@ def test_ask_checks_the_question_before_the_file_context(
 
     assert "/btw is a composer command" in capsys.readouterr().err
     assert provider.messages == []
+
+
+def test_ask_records_the_question_under_the_explicit_session_id(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, provider = test_run_from_session._setup(tmp_path, monkeypatch)
+    provider.answer_ask = True
+
+    assert entry.cli_main(["ask", "--session-id", "X", "q"]) == 0
+
+    session = paths.state_dir(repo) / "sessions" / "asks" / "X"
+    manifest = json.loads((session / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["session_id"] == "X"
+    assert manifest["user_task"] == "q"
+
+
+@pytest.mark.parametrize("flags", [["-i"], []], ids=["interactive", "bare"])
+def test_ask_keeps_both_questions_in_the_named_session(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, flags: list[str]
+) -> None:
+    repo, provider = test_run_from_session._setup(tmp_path, monkeypatch)
+    provider.answer_ask = True
+    monkeypatch.setattr(session_prompt, "prompting_is_possible", lambda: True)
+    inputs = iter(["first question", "second question", "/quit"])
+
+    def read_question(*_args: object) -> str:
+        return next(inputs)
+
+    monkeypatch.setattr("builtins.input", read_question)
+
+    assert entry.cli_main(["ask", *flags, "--session-id", "X"]) == 0
+
+    asks = paths.state_dir(repo) / "sessions" / "asks"
+    assert [p.name for p in asks.iterdir() if p.is_dir()] == ["X"]
+    transcript = (asks / "X" / "transcript.md").read_text(encoding="utf-8")
+    assert "## Q1\n\nfirst question" in transcript
+    assert "## Q2\n\nsecond question" in transcript
+
+
+@pytest.mark.parametrize(
+    ("session_id", "refusal"),
+    [
+        ("bad id", "invalid --session-id 'bad id'"),
+        ("taken", "--session-id 'taken' already names a session under plans/"),
+    ],
+)
+def test_ask_refuses_the_same_session_ids_as_run(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    session_id: str,
+    refusal: str,
+) -> None:
+    repo, provider = test_run_from_session._setup(tmp_path, monkeypatch)
+    test_run_from_session._seed_source(repo, "plans", "taken")
+    for command in ("run", "ask"):
+        assert entry.cli_main([command, "--session-id", session_id, "q"]) == 2
+        assert refusal in capsys.readouterr().err
+    assert not provider.messages
+
+
+def test_ask_does_not_overwrite_an_existing_ask_with_the_same_id(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, provider = test_run_from_session._setup(tmp_path, monkeypatch)
+    provider.answer_ask = True
+    test_run_from_session._seed_source(repo, "asks", "taken")
+
+    assert entry.cli_main(["ask", "--session-id", "taken", "q"]) == 2
+    assert "REFUSING: run 'taken' already exists." in capsys.readouterr().err
+    assert not provider.messages
+
+
+def test_ask_help_lists_the_new_session_id_flag(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exc:
+        entry.cli_main(["ask", "--help"])
+    assert exc.value.code == 0
+    help_text = " ".join(capsys.readouterr().out.split())
+    expected = "--session-id SESSION_ID Use this id for the new session. Default: generate one."
+    assert expected in help_text
 
 
 def test_ask_transcript_snippet_skips_digest_tags() -> None:
