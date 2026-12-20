@@ -137,8 +137,10 @@ def apply_event(  # noqa: C901, PLR0911, PLR0912, PLR0915  # one branch per even
             commit = state_types.RunCommit(turn=turn, sha=sha, subject=subject)
             return dataclasses.replace(state, commits=(*state.commits, commit))
 
-        case journal.DiffUpdated(patch=patch, sha=sha):
-            entry = state_types.DiffView(patch=patch, task_id=state.cursor_task_id, sha=sha)
+        case journal.DiffUpdated(patch=patch, sha=sha, error=error):
+            entry = state_types.DiffView(
+                patch=patch, task_id=state.cursor_task_id, sha=sha, error=error
+            )
             return dataclasses.replace(
                 state,
                 latest_diff=patch,

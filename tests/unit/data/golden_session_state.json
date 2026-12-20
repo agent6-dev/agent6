@@ -241,7 +241,8 @@
     {
       "patch": "diff --git a/src/x.py b/src/x.py\n@@ -1 +1,2 @@\n+added\n",
       "task_id": "n1",
-      "sha": "29251c4be62e06bd4de05693aeff4472db5c5626"
+      "sha": "29251c4be62e06bd4de05693aeff4472db5c5626",
+      "error": ""
     }
   ],
   "started": true,

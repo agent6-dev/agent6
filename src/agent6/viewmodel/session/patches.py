@@ -51,9 +51,13 @@ def child_commit_note(
     return f"no child branch or chain in this repository; {measure}"
 
 
-def _preview(row: dict[str, Any]) -> RecordedPatch:
+def _preview(row: dict[str, Any]) -> RecordedPatch | None:
     event = events.parse_event(row)
     assert isinstance(event, journal.DiffUpdated)
+    if event.error:
+        return RecordedPatch("", event.error)
+    if not event.patch:
+        return None
     note = ""
     if event.truncated:
         note = "Recorded patch truncated"
@@ -69,7 +73,7 @@ def recorded_patches(session_dir: pathlib.Path) -> Iterator[tuple[str, RecordedP
         session_dir: The child's session record.
 
     Yields:
-        The commit id and its recorded patch, with a note when the patch was cut.
+        The commit id and its patch, with a note on truncation or failure.
     """
     for row in tail.tail_events(session_dir / layout.LOGS_NAME, follow=False):
         sha = row.get("sha")
@@ -77,8 +81,21 @@ def recorded_patches(session_dir: pathlib.Path) -> Iterator[tuple[str, RecordedP
             row.get("type") == journal.DiffUpdated.TYPE
             and isinstance(sha, str)
             and _SHA.fullmatch(sha)
-        ) and (preview := _preview(row)).patch:
+            and (preview := _preview(row)) is not None
+        ):
             yield sha, preview
+
+
+def recorded_error(session_dir: pathlib.Path, sha: str) -> str:
+    """Look up a picked commit's read failure when git has no patch for it.
+
+    Returns:
+        The recorded reason, or an empty string if the journal has none.
+    """
+    for commit, preview in recorded_patches(session_dir):
+        if commit.startswith(sha):
+            return "" if preview.patch else preview.note
+    return ""
 
 
 def child_patch(
@@ -119,7 +136,7 @@ def child_patch(
                     )
                 selected = commit
             case {"type": "diff.updated", "sha": str(commit)} if selected and commit == selected:
-                if (preview := _preview(row)).patch:
+                if (preview := _preview(row)) is not None:
                     return preview
                 break
             case _:

@@ -1264,6 +1264,9 @@ def test_diff_prints_the_recorded_child_patches_without_a_local_ref(
                 {"type": "diff.updated", "sha": sha, "patch": patch, "truncated": cut},
             ]
         )
+    rows.append(
+        {"type": "diff.updated", "sha": "cc33333", "patch": "", "error": "bad object\x1b[2J"}
+    )
     d = _make_run(tmp_path, monkeypatch, rows)
     subprocess.run(["git", "init", "-q", "-b", "main"], check=True)
     _stamp_manifest(
@@ -1278,6 +1281,7 @@ def test_diff_prints_the_recorded_child_patches_without_a_local_ref(
     assert output.out == "+one\n+two\n"
     assert first in output.err and last in output.err and "not cumulative" in output.err
     assert "Recorded patch truncated" in output.err
+    assert "cc33333" in output.err and "bad object" in output.err and "\x1b" not in output.err
     for stat, paths in ((True, ()), (False, ("other",))):
         assert sessions_cmds._cmd_diff(session_id=sid, stat=stat, paths=paths) == 2
         output = capsys.readouterr()

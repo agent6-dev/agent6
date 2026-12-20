@@ -643,6 +643,24 @@ def test_a_later_executions_grant_leaves_an_earlier_denial_denied() -> None:
     assert (date.answered, date.approved) == (True, False)
 
 
+def test_failed_diff_log_shows_the_reason() -> None:
+    """An unreadable patch has no line count."""
+    row = {"type": "diff.updated", "sha": "abc", "patch": "", "error": "bad object"}
+    assert log_line.format_log_line(row).endswith("bad object")
+
+
+def test_failed_diff_keeps_the_error_separate_from_patch_text() -> None:
+    """The next patch clears the error, including on replay of an older journal."""
+    rows = [
+        {"type": "diff.updated", "sha": "abc", "patch": "", "error": "bad object"},
+        {"type": "diff.updated", "sha": "def", "patch": "+ok"},
+    ]
+    state = viewmodel_state.fold_session(rows)
+    first, last = state_view.session_state_as_dict(state)["recent_diffs"]
+    assert first["error"] == "bad object" and first["patch"] == ""
+    assert last["error"] == "" and state.latest_diff == "+ok"
+
+
 def test_diff_updated_stores_latest_patch() -> None:
     s = viewmodel_state.apply_event(
         viewmodel_state.initial_state(),

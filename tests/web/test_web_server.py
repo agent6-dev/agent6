@@ -2416,6 +2416,11 @@ def test_commit_diff_serves_one_commit_or_the_cumulative_chain(
     assert status == 200 and "two" in patch and "three" in patch
     status, _raw, _ = _get(port, "/api/session/commits-run/diff?sha=deadbeef")
     assert status == 422
+    (session_dir / "logs.jsonl").write_text(
+        '{"type":"diff.updated","sha":"deadbeef","patch":"","error":"bad object"}\n'
+    )
+    status, raw, _ = _get(port, "/api/session/commits-run/diff?sha=deadbeef")
+    assert status == 422 and json.loads(raw)["error"] == "bad object"
     (session_dir / "manifest.json").write_text(
         json.dumps({"version": 0, "mode": "run", "base_sha": base, "git_control": "model"}),
         encoding="utf-8",
@@ -2459,6 +2464,8 @@ def test_child_diff_reads_the_record_until_import(
     for turn, note in ((2, "Recorded patch possibly truncated"), (3, ""), (4, "")):
         status, raw, _ = _get(port, route + f"{turn:040x}")
         assert status == 200 and json.loads(raw)["note"] == note
+    status, raw, _ = _get(port, route + f"{5:040x}")
+    assert status == 422 and json.loads(raw)["error"] == f"bad object {5:040x}"
     for missing in (f"{32:040x}", child.base):
         status, raw, _ = _get(port, route + missing)
         assert status == 422 and json.loads(raw)["error"] == f"No patch recorded for {missing}"

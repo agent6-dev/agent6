@@ -59,6 +59,8 @@ def recorded_child(repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> Child
                 }
                 if turn in (2, 3):
                     row["patch"] = "é" * journal.DiffUpdated.MAX_CHARS
+                if turn in (5, 31):
+                    row.update(patch="", error=f"bad object {commit}")
                 if turn not in (2, 4):
                     row["truncated"] = turn == 1
                 log.write(json.dumps(row) + "\n")

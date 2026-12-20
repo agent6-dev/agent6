@@ -17,7 +17,7 @@ from typing import override
 from rich import text
 from textual import app, message, widgets
 
-from agent6 import errors, evidence, review_records
+from agent6 import errors, evidence, review_records, terminal
 from agent6.sessions import manifest
 from agent6.ui import keymap
 from agent6.ui.tui import forms
@@ -117,7 +117,7 @@ class DiffPane(forms.ScrollPane):
                 self._rendered = None
                 append_colored_diff(body, preview.patch)
                 if preview.note:
-                    body.append(preview.note + "\n", style="dim")
+                    body.append(terminal.scrub_terminal_controls(preview.note) + "\n", style="dim")
                 return body
             base = run.base_sha
         try:
@@ -128,6 +128,13 @@ class DiffPane(forms.ScrollPane):
             )
         except errors.GitError as exc:
             body.append(f"git could not read the diff: {exc}")
+            return body
+        if (
+            not patch
+            and not (self.cumulative and base)
+            and (error := patches.recorded_error(self._session_dir, sha))
+        ):
+            body.append(terminal.scrub_terminal_controls(error))
             return body
         append_colored_diff(body, patch or "(no diff)", cap=4000)
         return body
@@ -253,14 +260,7 @@ class DiffPane(forms.ScrollPane):
                 dt.append(self._commit_patch(commit.sha))
                 return dt
         if sel is not None:
-            task_diffs = [d for d in s.recent_diffs if d.task_id == sel]
-            if task_diffs:
-                n = len(task_diffs)
-                dt.append(f"selected task · {n} commit{'s' if n != 1 else ''}\n", style="bold")
-                append_colored_diff(dt, task_diffs[-1].patch, cap=2000)
-            else:
-                dt.append("(no commits during the selected task yet)", style="dim")
-            return dt
+            return _task_diff([d for d in s.recent_diffs if d.task_id == sel])
         # A running or failed verify outranks the diff, so a failure never hides behind a stale one.
         if verify is not None and verify.outcome is None and verify.exit_code is None:
             dt.append("verify running: ", style="bold")
@@ -280,6 +280,8 @@ class DiffPane(forms.ScrollPane):
             dt.append(out[:2000] or "(no output)")
             if len(out) > 2000:
                 dt.append("\n… (truncated)", style="dim")
+        elif s.recent_diffs and s.recent_diffs[-1].error:
+            dt.append(terminal.scrub_terminal_controls(s.recent_diffs[-1].error))
         elif s.latest_diff:
             append_colored_diff(dt, s.latest_diff, cap=2000)
         elif verify is not None:
@@ -287,6 +289,20 @@ class DiffPane(forms.ScrollPane):
         else:
             dt.append("(no diffs yet)", style="dim")
         return dt
+
+
+def _task_diff(diffs: list[state_types.DiffView]) -> text.Text:
+    if not diffs:
+        return text.Text("(no commits during the selected task yet)", style="dim")
+    n = len(diffs)
+    dt = text.Text()
+    dt.append(f"selected task · {n} commit{'s' if n != 1 else ''}\n", style="bold")
+    latest = diffs[-1]
+    if latest.error:
+        dt.append(terminal.scrub_terminal_controls(latest.error))
+    else:
+        append_colored_diff(dt, latest.patch, cap=2000)
+    return dt
 
 
 def append_colored_diff(dt: text.Text, patch: str, *, cap: int = 0) -> None:

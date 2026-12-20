@@ -284,6 +284,9 @@ class _AbsentBranch:
                 print(f"{self.note} Recorded checkpoint patches (not cumulative):", file=sys.stderr)
                 shown = True
             print(f"[agent6] {sha}", file=sys.stderr)
+            if not preview.patch:
+                print(terminal.scrub_terminal_controls(preview.note), file=sys.stderr)
+                continue
             patch = terminal.scrub_terminal_controls(preview.patch)
             print(patch, end="" if patch.endswith("\n") else "\n", flush=True)
             if preview.note:

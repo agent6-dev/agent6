@@ -181,6 +181,13 @@ def _cut(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "\u2026"
 
 
+def diff_summary(event: dict[str, Any]) -> str:
+    """Return the recorded failure or patch size for the log and transcript."""
+    if error := event.get("error"):
+        return terminal.scrub_terminal_controls(str(error))
+    return f"{len(str(event.get('patch', '')).splitlines())} lines"
+
+
 def format_log_line(event: dict[str, Any]) -> str:  # noqa: C901, PLR0912, PLR0915  # one branch per event type
     """Render one event as a log row: timestamp, type, then the salient field.
 
@@ -203,7 +210,7 @@ def format_log_line(event: dict[str, Any]) -> str:  # noqa: C901, PLR0912, PLR09
             nodes = event.get("nodes", {})
             salient = f"{len(nodes)} tasks" if isinstance(nodes, dict) else ""
         case "diff.updated":
-            salient = f"{len(str(event.get('patch', '')).splitlines())} lines"
+            salient = diff_summary(event)
         case "task.queued" | "task.retired" | "standing.set":
             salient = str(event.get("title", ""))
         case "task.request_refused":

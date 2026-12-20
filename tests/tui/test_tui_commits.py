@@ -152,6 +152,23 @@ def test_the_diff_pane_keeps_saying_the_model_owns_git(
     asyncio.run(scenario())
 
 
+def test_latest_failed_diff_shows_the_reason(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unreadable latest patch does not mean there are no diffs yet."""
+    monkeypatch.chdir(tmp_path)
+    child = child_patch_env.recorded_child(tmp_path, monkeypatch)
+
+    async def scenario() -> None:
+        app = tui_app.Agent6TUI(child.directory)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await pilot.pause()
+            body = app._dash.diff.query_one("#diff-body", widgets.Static)
+            assert f"bad object {31:040x}" in str(body.render())
+
+    asyncio.run(scenario())
+
+
 def test_the_picker_reads_the_child_record_until_import(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -170,6 +187,9 @@ def test_the_picker_reads_the_child_record_until_import(
             assert "+preview 1\n" in str(body.render()) and "Recorded patch truncated" in str(
                 body.render()
             )
+            pane.commit_sel = f"{5:040x}"
+            app._dash.render_state()
+            assert f"bad object {pane.commit_sel}" in str(body.render())
             pane.commit_sel = f"{32:040x}"
             app._dash.render_state()
             assert f"No patch recorded for {pane.commit_sel}" in str(body.render())

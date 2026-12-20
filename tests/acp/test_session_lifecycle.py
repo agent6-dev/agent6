@@ -215,7 +215,10 @@ def test_resume_refuses_a_run_whose_worker_is_alive(tmp_path: pathlib.Path) -> N
     assert "is running; `agent6 attach busy-run-AAAAAA`" in reply["error"]["message"]
 
 
-def test_load_replays_the_recorded_conversation_before_answering(tmp_path: pathlib.Path) -> None:
+@pytest.mark.parametrize(("error", "detail"), [("", "1 lines"), ("bad object", "bad object")])
+def test_load_replays_the_recorded_conversation_before_answering(
+    tmp_path: pathlib.Path, error: str, detail: str
+) -> None:
     """Loading keeps full prompts, tool outcomes and findings in journal order."""
     cwd = _repo(tmp_path)
     reviewed = review_helpers.reviewed_session(cwd)
@@ -248,7 +251,12 @@ def test_load_replays_the_recorded_conversation_before_answering(tmp_path: pathl
             "paths": ["parser.py"],
         },
         panel,
-        {"type": "diff.updated", "sha": "abc1234", "patch": "+guard"},
+        {
+            "type": "diff.updated",
+            "sha": "abc1234",
+            "patch": "" if error else "+guard",
+            "error": error,
+        },
         {"type": "session.stop", "reason": "finish_session", "verification": "passed"},
     ]
     journal = "".join(json.dumps(row) + "\n" for row in rows)
@@ -294,7 +302,7 @@ def test_load_replays_the_recorded_conversation_before_answering(tmp_path: pathl
         "[agent6] Finding f1 · block · correctness · parser.py:3-4\nDefect f1\n"
         "Reproduce with an empty input.\n"
     )
-    assert updates[7]["content"]["text"] == "[agent6] committed abc1234 · 1 lines\n"
+    assert updates[7]["content"]["text"] == f"[agent6] committed abc1234 · {detail}\n"
     assert (
         updates[8]["content"]["text"]
         == "[agent6] Session passed - 0pt + $0 · 1 tool call · 1 commit\n"

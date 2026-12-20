@@ -110,11 +110,13 @@ class DiffView:
         patch: The auto-commit's unified patch.
         task_id: The task in focus when the commit was made, or null.
         sha: The auto-commit identifier.
+        error: Why the patch could not be read, or empty on success.
     """
 
     patch: str
     task_id: str | None = None
     sha: str = ""
+    error: str = ""
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

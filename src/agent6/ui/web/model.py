@@ -143,7 +143,13 @@ def draft_commit_diff_payload(
 
 
 def _diff_payload(
-    repo: pathlib.Path, sha: str, *, base: str, cumulative: bool, miss: str
+    repo: pathlib.Path,
+    sha: str,
+    *,
+    base: str,
+    cumulative: bool,
+    miss: str,
+    session_dir: pathlib.Path | None = None,
 ) -> tuple[dict[str, Any] | None, str]:
     """Return one commit's patch, or the chain `base..sha` when cumulative and a base is known.
 
@@ -162,6 +168,7 @@ def _diff_payload(
         base: The chain's base; "" when unknown.
         cumulative: The chain instead of the one commit.
         miss: The reason to give when the sha has no diff.
+        session_dir: Where to look for a recorded failure, absent for a draft.
 
     Returns:
         The payload (saying which it holds) and "", or None and the reason.
@@ -175,6 +182,8 @@ def _diff_payload(
     except errors.GitError as exc:
         return None, f"git could not read the diff of {sha[:12]}: {exc}"
     if not patch:
+        if not whole and session_dir and (error := patches.recorded_error(session_dir, sha)):
+            return None, error
         return None, f"no diff for {sha[:12]} ({miss})"
     if not whole:
         parents = git_history.commit_info(repo, sha).parents
@@ -719,4 +728,5 @@ def commit_diff_payload(
         base=m.base_sha,
         cumulative=cumulative,
         miss="pruned, or not a commit of this run",
+        session_dir=session_dir,
     )

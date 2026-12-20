@@ -19,7 +19,7 @@ from typing import Any
 from agent6 import budget, evidence, kinds
 from agent6.sessions import journal
 from agent6.viewmodel import events as viewmodel_events
-from agent6.viewmodel import format, review, transcript_items, transcript_text
+from agent6.viewmodel import format, log_line, review, transcript_items, transcript_text
 from agent6.viewmodel.session import status as session_status
 
 # Text characters, not graphics, so every terminal font renders them.
@@ -274,12 +274,12 @@ class TranscriptFold:
             return self._calls.complete_tool(event)
         if etype == "diff.updated":
             self._commits += 1
-            n = len(str(event.get("patch", "")).splitlines())
+            summary = log_line.diff_summary(event)
             sha = str(event.get("sha", ""))
             return [
                 transcript_items.TranscriptItem(
                     "commit",
-                    detail=f"{sha[:12]} · {n} lines" if sha else f"{n} lines",
+                    detail=f"{sha[:12]} · {summary}" if sha else summary,
                     # An older journal may hold the hash abbreviated: then nothing copies it.
                     sha=sha if re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", sha) else "",
                 )

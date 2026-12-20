@@ -1711,6 +1711,9 @@ def test_task_filter_scopes_tools_log_and_diff(tmp_path: pathlib.Path) -> None:
             assert [tc.name for tc in dash._visible_tools] == ["apply_edit"]
             assert "apply_edit" in log_text() and "read_file" not in log_text()
             assert "+two" in diff_text() and "+one" not in diff_text()
+            app._handle_event(_ev(type="diff.updated", sha="ccc", patch="", error="bad object"))
+            dash.render_state()
+            assert "bad object" in diff_text() and "+two" not in diff_text()
 
     asyncio.run(scenario())
 

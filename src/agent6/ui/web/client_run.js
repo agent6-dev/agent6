@@ -715,7 +715,8 @@ function paintLog(cards, s) {
 // The latest commit's diff and a commit picker, which hides when the model owns git or none exist.
 function paintCommits(cards, s) {
   cards._frame = s; // "latest commit" paints the newest frame's details
-  if (!cardChanged(cards, 'diff', [s.mode, s.git_control, s.commits_ref, s.commits, s.latest_diff])) return;
+  const preview = s.recent_diffs?.at(-1);
+  if (!cardChanged(cards, 'diff', [s.mode, s.git_control, s.commits_ref, s.commits, s.latest_diff, preview?.error])) return;
   cards.diff.innerHTML = '';
   cards._diffGeneration = (cards._diffGeneration || 0) + 1;
   cards._diffCache ||= new Map();
@@ -767,7 +768,12 @@ function paintCommits(cards, s) {
       if (cards._commitState?.as_of?.sha !== selected) {
         cards._commitState = null; paintDetails(cards, cards._frame, null);
       }
-      const latest = !selected && s.recent_diffs?.at(-1)?.sha === sha && s.latest_diff;
+      const recorded = !selected && preview?.sha === sha;
+      if (recorded && preview.error) {
+        body.appendChild(el('div', 'muted', preview.error));
+        return;
+      }
+      const latest = recorded && s.latest_diff;
       if (latest) body.appendChild(renderDiff({patch: latest}));
       else body.appendChild(loading);
       const url = cards._base + '/diff?sha=' + encodeURIComponent(sha) + '&cumulative=' + (cum.checked ? '1' : '0');

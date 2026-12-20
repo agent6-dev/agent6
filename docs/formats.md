@@ -3450,6 +3450,7 @@ Source: `viewmodel.session.records.DiffView`.
 - `patch` (`str`): The auto-commit's unified patch.
 - `task_id` (`str | None`): The task in focus when the commit was made, or null.
 - `sha` (`str`): The auto-commit identifier.
+- `error` (`str`): Why the patch could not be read, or empty on success.
 
 ### RunCommit
 

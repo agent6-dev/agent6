@@ -25,6 +25,18 @@ def _render(events: list[dict[str, object]]) -> str:
     return buf.getvalue()
 
 
+def test_commit_shows_the_recorded_error_instead_of_a_line_count() -> None:
+    """A checkpoint with an unreadable patch still counts as a commit."""
+    row: dict[str, object] = {
+        "type": "diff.updated",
+        "sha": "abc1234",
+        "patch": "",
+        "error": "bad object\x1b[2J",
+    }
+    output = _render([row])
+    assert "abc1234 · bad object" in output and "0 lines" not in output and "\x1b" not in output
+
+
 def _now_iso(offset_s: float = 0.0) -> str:
     return datetime.datetime.fromtimestamp(time.time() - offset_s, datetime.UTC).isoformat()
 
