@@ -14,7 +14,7 @@ import pytest
 from agent6 import budget
 from agent6.app import conversation_state, role_providers
 from agent6.config import provider_config, secret_store
-from agent6.harness import loop_snapshot, loop_state
+from agent6.harness import loop_advice, loop_snapshot, loop_state
 from agent6.harness.compaction import driver
 from agent6.providers import (
     anthropic,
@@ -53,7 +53,7 @@ def test_summary_signals_end_the_harness_without_another_call(
         [],
         state,
         turn=2,
-        ctx=wf._turn_context(state, turn=2, execution_start=1),
+        ctx=loop_advice.turn_context(wf, state, turn=2, execution_start=1),
     )
     assert isinstance(result, loop_snapshot.SessionResult)
     assert result.reason == reason

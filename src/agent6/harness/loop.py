@@ -5,7 +5,7 @@
 The harness bounds the loop (jail, budget, verify timeout, turn cap) and records it (events,
 the task graph, per-turn commits of every tree a verify certified). The heuristics that nudge or
 end a run are advisor functions (`guards`, `metric_rules`, `quiet_turns`) and finish gates
-(`finish_gates`), run in a declared order; the loop applies their answers. The review panel
+(`finish_gates`), run in a declared order; `loop_advice` applies their answers. The review panel
 gates checkpoints and never steers.
 """
 
@@ -37,8 +37,8 @@ from agent6.graph import models
 from agent6.harness import (
     advice,
     agents_md,
-    finish_gates,
     guards,
+    loop_advice,
     loop_conversation,
     loop_finish,
     loop_opening,
@@ -479,7 +479,7 @@ class Harness:
             loop_steer.take_requests(self, state, conversation)
             # Rebuilt per turn: a gate adopted or a policy denied mid-run changes the tool list.
             tools = toolset.tool_definitions(self.dispatcher, mode=self.mode)
-            ctx = self._turn_context(state, turn=turn, execution_start=start_turn)
+            ctx = loop_advice.turn_context(self, state, turn=turn, execution_start=start_turn)
             got = self._turn_provider_call(
                 system,
                 conversation,
@@ -615,8 +615,8 @@ class Harness:
         if result is not None or self.contract is not None:
             return result
         self.review_gate.triggers(state, turn)
-        self._turn_finish_gates(state, turn, ctx)
-        return self._turn_advisors(state, turn, ctx)
+        loop_advice.turn_finish_gates(self, state, turn, ctx)
+        return loop_advice.turn_advisors(self, state, turn, ctx)
 
     def _clear_context(
         self, state: loop_state.LoopState, context: strategy.Context, starting_task: str = ""
@@ -888,7 +888,7 @@ class Harness:
             conversation, state, first=ctx.turn == ctx.execution_start
         )
         for advisor in guards.BEFORE_CALL:
-            self.tell(conversation, advisor(state, ctx))
+            loop_advice.tell(self, conversation, advisor(state, ctx))
         return starting_task
 
     def _maybe_surface_current_task(
@@ -941,7 +941,9 @@ class Harness:
         node = nodes[current_id]
         if not replay:
             interval = self.config.harness.task_stuck_notice_after_turns
-            self.tell(conversation, guards.stuck_on_task(state, current_id, node, nodes, interval))
+            loop_advice.tell(
+                self, conversation, guards.stuck_on_task(state, current_id, node, nodes, interval)
+            )
             if current_id == state.focus.surfaced_task_id:
                 return ""
         banner = dag_focus.current_task_banner(
@@ -1272,14 +1274,14 @@ class Harness:
                 # A finish call is not work: counting it would reset the standing fruitless streak.
                 if name not in ("finish_session", "finish_planning"):
                     state.ok_tool_calls += 1
-                self._take(
-                    state, turn, ctx, guards.unreachable_tool(state, name, tool_input, result)
+                loop_advice.take(
+                    self, state, turn, ctx, guards.unreachable_tool(state, name, tool_input, result)
                 )
                 # Only a dispatched finish counts; a refused one is an error result.
                 tool_effects.capture_finish(self, state, turn, name, tool_input)
             except tool_errors.ToolError as exc:
                 content = tool_effects.note_tool_error(self, state, name, tool_input, exc)
-                self._take(state, turn, ctx, guards.tool_error_ladder(turn, state, ctx))
+                loop_advice.take(self, state, turn, ctx, guards.tool_error_ladder(turn, state, ctx))
             except tool_errors.OperatorCommandUnexecutableError as exc:
                 return loop_finish.unexecutable_abort(self, exc, turn=turn.number, state=state)
             # The AGENTS.md files this call's touch gives ride after its bounded answer.
@@ -1411,234 +1413,6 @@ class Harness:
             return loop_finish.unexecutable_abort(self, exc, turn=turn.number, state=state)
         turn.metric_plateau_finish = self.metrics.plateau_finish(state.metric.history)
         return None
-
-    def _turn_notices(self, state: loop_state.LoopState, turn: loop_state.TurnState) -> None:
-        """Append the turn's review findings and metric feedback ahead of the advisors' notices.
-
-        Args:
-            state: The execution's state.
-            turn: This turn's state.
-        """
-        if notice := harness_review_gate.take_notice(turn):
-            turn.tool_results.append(loop_conversation.Notice(notice))
-        if turn.metric_feedback:
-            turn.tool_results.append(loop_conversation.Notice(turn.metric_feedback))
-
-    # ---- finish gates --------------------------------------------------------
-
-    def _turn_finish_gates(
-        self, state: loop_state.LoopState, turn: loop_state.TurnState, ctx: advice.TurnContext
-    ) -> None:
-        """Run a finish_session through the finish gates; the first refusal revokes it.
-
-        Args:
-            state: The execution's state.
-            turn: This turn's state.
-            ctx: This turn's context.
-        """
-        if turn.finish is None or turn.finish.kind != "finish_session":
-            return
-        turn.ending = "finish_session"
-        for gate in finish_gates.FINISH_GATES:
-            if self._refuse(state, turn, gate(turn, state, ctx)):
-                return
-
-    def _refuse(
-        self,
-        state: loop_state.LoopState,
-        turn: loop_state.TurnState,
-        refusal: advice.Refusal | None,
-    ) -> bool:
-        """Apply a gate's refusal of the turn's end.
-
-        The finish is revoked, the model gets the refusal's text, and the settle streak
-        starts over.
-
-        Args:
-            state: The execution's state.
-            turn: This turn's state.
-            refusal: The gate's answer; None when it let the end through.
-
-        Returns:
-            True when the end was refused.
-        """
-        if refusal is None:
-            return False
-        turn.finish = None
-        turn.end_returned = True
-        if refusal.text:
-            turn.tool_results.append(loop_conversation.Notice(refusal.text))
-        self._record(refusal)
-        state.settled.restart()
-        return True
-
-    def end_gates(
-        self,
-        state: loop_state.LoopState,
-        turn: loop_state.TurnState,
-        ctx: advice.TurnContext,
-        *,
-        ending: str,
-        gates: tuple[advice.Gate, ...],
-    ) -> loop_snapshot.SessionResult | None:
-        """Run an end declared without finish_session through the given gates.
-
-        The harness gate runs first on the ending turn; the first refusal hands the end
-        back with its reason.
-
-        Args:
-            state: The execution's state.
-            turn: This turn's state.
-            ctx: This turn's context.
-            ending: The end declared, `metric_plateau` or `silent_finish`.
-            gates: The gates the end must pass.
-
-        Returns:
-            The end when the operator's command cannot execute, else None.
-        """
-        try:
-            self.gate.harness_verify(state, turn, ending=True)
-        except tool_errors.OperatorCommandUnexecutableError as exc:
-            return loop_finish.unexecutable_abort(self, exc, turn=turn.number, state=state)
-        turn.ending = ending
-        for gate in gates:
-            if self._refuse(state, turn, gate(turn, state, ctx)):
-                break
-        if notice := harness_review_gate.take_notice(turn):
-            # The turn's notices went out before these gates, so the panel's findings go here.
-            turn.tool_results.append(loop_conversation.Notice(notice))
-        return None
-
-    # ---- the advisors --------------------------------------------------------
-
-    def _turn_context(
-        self, state: loop_state.LoopState, *, turn: int, execution_start: int
-    ) -> advice.TurnContext:
-        """Build the facts the advisors read this turn.
-
-        Args:
-            state: The execution's state.
-            turn: The current turn.
-            execution_start: The first turn of this execution.
-
-        Returns:
-            This turn's context.
-        """
-        return advice.TurnContext(
-            mode=self.mode,
-            turn=turn,
-            execution_start=execution_start,
-            went_quiet_max_nudges=self.config.harness.went_quiet_max_nudges,
-            loop_guard_kill_threshold=self.config.harness.loop_guard_kill_threshold,
-            stagnation_notice_after_s=self.config.harness.stagnation_notice_after_s,
-            task_finish_retries=self.config.harness.task_finish_retries,
-            settled_notice_after_turns=self.config.harness.settled_notice_after_turns,
-            verify_when=self.gate.when,
-            verify_retries=self.gate.retries,
-            finish_validator=self.finish_validator,
-            metric=self.dispatcher.metric if self.metrics.active else None,
-            end_rejected=lambda turn, ending: self.review_gate.end_rejected(
-                state, turn, ending=ending
-            ),
-            standing_absorb=lambda reason, turn: self.standing.absorb(
-                state, reason=reason, turn=turn
-            ),
-            gate_present=lambda: self.gate.present(state.verify),
-            tree_sha=self.chain.tree_sha,
-            head_sha=self.chain.head_sha,
-            tree_green=lambda: self.gate.tree_green(state.verify),
-            budget_remaining=functools.partial(loop_opening.budget_fraction_remaining, self),
-            operator_wait_s=lambda: self.dispatcher.operator_wait_s,
-            open_subtasks=lambda: self.operator_tasks.at_finish(state.root_task_id).blocking,
-            unmerged_children=lambda: (
-                child_work.unmerged(self.children) if self.children is not None else ()
-            ),
-        )
-
-    def _turn_advisors(
-        self, state: loop_state.LoopState, turn: loop_state.TurnState, ctx: advice.TurnContext
-    ) -> loop_snapshot.SessionResult | None:
-        """Post the turn's notices, then apply each after-tools advisor's answer.
-
-        Args:
-            state: The execution's state.
-            turn: This turn's state.
-            ctx: This turn's context.
-
-        Returns:
-            The end when a gate's verify could not run, else None.
-        """
-        self._turn_notices(state, turn)
-        for advisor in guards.AFTER_TOOLS:
-            aborted = self._take(state, turn, ctx, advisor(turn, state, ctx))
-            if aborted is not None:
-                return aborted
-        return None
-
-    def _take(
-        self,
-        state: loop_state.LoopState,
-        turn: loop_state.TurnState,
-        ctx: advice.TurnContext,
-        outcome: advice.Nudge | advice.Stop | None,
-    ) -> loop_snapshot.SessionResult | None:
-        """Apply one after-tools advisor's answer.
-
-        A nudge joins the turn's results; a stop joins the stop checks, after the end
-        gates when it declares an ending.
-
-        Args:
-            state: The execution's state.
-            turn: This turn's state.
-            ctx: This turn's context.
-            outcome: The advisor's answer; None when it had none.
-
-        Returns:
-            The end when the gates' verify could not run, else None.
-        """
-        if outcome is None:
-            return None
-        if isinstance(outcome, advice.Nudge):
-            turn.tool_results.append(loop_conversation.Notice(outcome.text))
-            self._record(outcome)
-            return None
-        if outcome.event is not None:
-            self.emit(outcome.event)
-        if outcome.declared and turn.finish is None:
-            aborted = self.end_gates(
-                state, turn, ctx, ending=outcome.declared, gates=finish_gates.END_GATES
-            )
-            if aborted is not None:
-                return aborted
-            if turn.end_returned:
-                return None
-        turn.stops.append(outcome)
-        return None
-
-    def tell(
-        self, conversation: loop_conversation.Conversation, nudge: advice.Nudge | None
-    ) -> None:
-        """Apply a before-call advisor's answer: the notice joins the conversation.
-
-        Args:
-            conversation: The conversation the notice enters.
-            nudge: The advisor's answer; None when it had none.
-        """
-        if nudge is None:
-            return
-        conversation.notice(nudge.text)
-        self._record(nudge)
-
-    def _record(self, answer: advice.Nudge) -> None:
-        """Emit an answer's event and log its line, each when present.
-
-        Args:
-            answer: The advisor's or gate's answer.
-        """
-        if answer.event is not None:
-            self.emit(answer.event)
-        if answer.log:
-            self.log(answer.log)
 
     # ---- the run's helpers ---------------------------------------------------
 

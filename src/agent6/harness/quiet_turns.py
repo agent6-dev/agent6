@@ -16,6 +16,7 @@ from agent6 import task_text
 from agent6.harness import (
     advice,
     finish_gates,
+    loop_advice,
     loop_conversation,
     loop_finish,
     loop_snapshot,
@@ -194,10 +195,10 @@ def handle_silent_finish(
         The silent-finish end, or None when a gate sent the worker back to work.
     """
     if (stall := silent_no_work(state, ctx)) is not None:
-        wf.tell(conversation, stall)
+        loop_advice.tell(wf, conversation, stall)
         return None
-    aborted = wf.end_gates(
-        state, turn, ctx, ending="silent_finish", gates=finish_gates.SILENT_END_GATES
+    aborted = loop_advice.end_gates(
+        wf, state, turn, ctx, ending="silent_finish", gates=finish_gates.SILENT_END_GATES
     )
     # A prose turn has no tool results, so the gates' notices go to the conversation.
     for item in turn.tool_results:
@@ -206,7 +207,7 @@ def handle_silent_finish(
     if aborted is not None or turn.end_returned:
         return aborted
     if (asked := question_in_prose(state, ctx, text)) is not None:
-        wf.tell(conversation, asked)
+        loop_advice.tell(wf, conversation, asked)
         return None
     summary = text if wf.mode == "ask" else task_text.clip_title(text, 1000)
     if loop_finish.handover(wf, state, turn, conversation, summary):
@@ -293,7 +294,7 @@ def handle_went_quiet(
     # Every path below calls again or snapshots, and a provider rejects the empty turn.
     conversation.pop_quiet_assistant()
     if (nudge := went_quiet(state, ctx, resp)) is not None:
-        wf.tell(conversation, nudge)
+        loop_advice.tell(wf, conversation, nudge)
         return None
     cont = loop_steer.quiet_continuation(wf, conversation, state, turn=turn, reason="went_quiet")
     if cont is not None:

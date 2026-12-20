@@ -18,6 +18,7 @@ from agent6.config import model as config_model
 from agent6.harness import (
     finish_gates,
     loop,
+    loop_advice,
     loop_finish,
     loop_resume,
     loop_snapshot,
@@ -433,8 +434,8 @@ def _turn(*, finishing: bool = False, edited: bool = False) -> Any:
 
 def _verify_gate(wf: loop.Harness, state: loop_state.LoopState, turn: Any) -> None:
     """The verify gate's answer over *turn*, applied through the loop."""
-    ctx = wf._turn_context(state, turn=turn.number, execution_start=1)
-    wf._refuse(state, turn, finish_gates.verify_finish(turn, state, ctx))
+    ctx = loop_advice.turn_context(wf, state, turn=turn.number, execution_start=1)
+    loop_advice.refuse(wf, state, turn, finish_gates.verify_finish(turn, state, ctx))
 
 
 def _notices(turn: Any) -> list[str]:
@@ -971,10 +972,11 @@ def test_a_silent_finish_over_a_standing_red_is_handed_back() -> None:
     state.verify.note_fail("sig")
     turn = loop_state.TurnState(number=4, resp=mock.MagicMock(), assistant=mock.MagicMock())
 
-    wf.end_gates(
+    loop_advice.end_gates(
+        wf,
         state,
         turn,
-        wf._turn_context(state, turn=turn.number, execution_start=1),
+        loop_advice.turn_context(wf, state, turn=turn.number, execution_start=1),
         ending="silent_finish",
         gates=finish_gates.SILENT_END_GATES,
     )
@@ -1017,10 +1019,11 @@ def test_a_silent_end_is_not_handed_back_over_a_gate_the_model_cannot_run(
     state.verify.note_edit()
     turn = loop_state.TurnState(number=7, resp=mock.MagicMock(), assistant=mock.MagicMock())
 
-    wf.end_gates(
+    loop_advice.end_gates(
+        wf,
         state,
         turn,
-        wf._turn_context(state, turn=turn.number, execution_start=1),
+        loop_advice.turn_context(wf, state, turn=turn.number, execution_start=1),
         ending="silent_finish",
         gates=finish_gates.SILENT_END_GATES,
     )

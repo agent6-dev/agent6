@@ -17,7 +17,7 @@ import pytest
 
 from agent6.app.machine import agent
 from agent6.config import model as config_model
-from agent6.harness import finish_gates, loop, loop_conversation, loop_state, run_chain
+from agent6.harness import finish_gates, loop, loop_advice, loop_conversation, loop_state, run_chain
 from agent6.machine import contracts
 from agent6.machine import schema as machine_schema
 from agent6.sessions import journal
@@ -81,12 +81,12 @@ def test_a_nonconforming_finish_is_refused_with_the_problems() -> None:
     wf = _wf(validator)
     state = loop_state.LoopState(original_task="t", tool_calls=0)
     turn = _finishing_turn(None)
-    ctx = wf._turn_context(state, turn=3, execution_start=1)
+    ctx = loop_advice.turn_context(wf, state, turn=3, execution_start=1)
     refusal = finish_gates.finish_contract(turn, state, ctx)
     assert refusal is not None
     assert isinstance(refusal.event, journal.FinishRefusedContract)
     assert refusal.event.turn == 3 and refusal.event.problems
-    wf._turn_finish_gates(state, turn, ctx)
+    loop_advice.turn_finish_gates(wf, state, turn, ctx)
     assert turn.finish is None
     notices = [r.text for r in turn.tool_results if isinstance(r, loop_conversation.Notice)]
     assert any("finish_session refused" in n and "verdict" in n for n in notices)

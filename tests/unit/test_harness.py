@@ -29,6 +29,7 @@ from agent6.harness import (
     finish_gates,
     guards,
     loop,
+    loop_advice,
     loop_conversation,
     loop_finish,
     loop_opening,
@@ -411,7 +412,7 @@ def _turn(**kw: Any) -> Any:
 
 
 def _ctx(wf: loop.Harness, state: Any, turn: int = 1) -> Any:
-    return wf._turn_context(state, turn=turn, execution_start=1)
+    return loop_advice.turn_context(wf, state, turn=turn, execution_start=1)
 
 
 def _plateau_stop() -> advice.Stop:
@@ -3920,7 +3921,8 @@ def test_a_plans_tasks_neither_gate_nor_decorate_its_finish() -> None:
     turn = _turn()
     state = _state()
     assert (
-        wf.end_gates(
+        loop_advice.end_gates(
+            wf,
             state,
             turn,
             _ctx(wf, state),
@@ -3958,7 +3960,7 @@ def test_metric_plateau_end_is_refused_while_a_subtask_is_open() -> None:
     turn = _turn(metric_plateau_finish="score reached its ceiling")
 
     ctx = _ctx(wf, state)
-    result = wf._take(state, turn, ctx, metric_rules.metric_plateau(turn, state, ctx))
+    result = loop_advice.take(wf, state, turn, ctx, metric_rules.metric_plateau(turn, state, ctx))
 
     assert result is None
     assert turn.stops == []
@@ -7804,7 +7806,7 @@ def test_standing_task_gates_finish_session_and_soft_stops() -> None:
     state = _state()
     turn = _turn(number=2)
     turn.finish = finish_gates.FinishCall("finish_session", "all done")
-    wf._turn_finish_gates(state, turn, _ctx(wf, state, 2))
+    loop_advice.turn_finish_gates(wf, state, turn, _ctx(wf, state, 2))
     assert turn.finish is None  # revoked: the goal continues
     assert any("standing task" in getattr(n, "text", "") for n in turn.tool_results)
     # Soft stop: the plateau absorbs and the settled streak clears.
@@ -9728,7 +9730,12 @@ def test_media_recovery_updates_canonical_history_snapshot_and_execution_fact(
     state = _state()
     state.system = "s"
     response = wf._turn_provider_call(
-        "s", conv, [], state, turn=1, ctx=wf._turn_context(state, turn=1, execution_start=1)
+        "s",
+        conv,
+        [],
+        state,
+        turn=1,
+        ctx=loop_advice.turn_context(wf, state, turn=1, execution_start=1),
     )
     assert isinstance(response, provider_types.ProviderResponse) and response.text == "seen"
     assert provider.call.call_count == 2
@@ -9741,7 +9748,12 @@ def test_media_recovery_updates_canonical_history_snapshot_and_execution_fact(
     )
     add_media("t2")
     wf._turn_provider_call(
-        "s", conv, [], state, turn=2, ctx=wf._turn_context(state, turn=2, execution_start=1)
+        "s",
+        conv,
+        [],
+        state,
+        turn=2,
+        ctx=loop_advice.turn_context(wf, state, turn=2, execution_start=1),
     )
     assert provider.call.call_count == 3
     assert (

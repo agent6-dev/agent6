@@ -16,6 +16,7 @@ from agent6.app import reporter
 from agent6.config import model as config_model
 from agent6.harness import (
     loop,
+    loop_advice,
     loop_conversation,
     loop_finish,
     loop_snapshot,
@@ -276,8 +277,8 @@ def _finish_call(
         number=3, resp=mock.MagicMock(), assistant=loop_conversation.AssistantMessage((), ())
     )
     tool_effects.capture_finish(wf, state, turn, "finish_session", tool_input)
-    ctx = wf._turn_context(state, turn=turn.number, execution_start=1)
-    wf._turn_finish_gates(state, turn, ctx)
+    ctx = loop_advice.turn_context(wf, state, turn=turn.number, execution_start=1)
+    loop_advice.turn_finish_gates(wf, state, turn, ctx)
     return turn
 
 

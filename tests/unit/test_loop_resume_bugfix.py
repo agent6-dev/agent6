@@ -22,6 +22,7 @@ from agent6 import directive
 from agent6.config import model as config_model
 from agent6.harness import (
     loop,
+    loop_advice,
     loop_conversation,
     loop_resume,
     loop_snapshot,
@@ -376,7 +377,7 @@ def test_resume_judges_the_saved_best_against_only_the_journal_target(
         wf, state, loop_conversation.Conversation(), loop_snapshot.load_session_snapshot(path)
     )
     ctx = dataclasses.replace(
-        wf._turn_context(state, turn=3, execution_start=3), budget_remaining=lambda: 0.9
+        loop_advice.turn_context(wf, state, turn=3, execution_start=3), budget_remaining=lambda: 0.9
     )
     turn = loop_state.TurnState(
         number=3, resp=mock.MagicMock(), assistant=loop_conversation.AssistantMessage((), ())

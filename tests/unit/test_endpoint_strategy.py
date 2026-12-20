@@ -12,7 +12,14 @@ import pytest
 from agent6.app import role_providers
 from agent6.config import harness_config
 from agent6.config import model as config_model
-from agent6.harness import loop_conversation, loop_opening, loop_resume, loop_snapshot, loop_state
+from agent6.harness import (
+    loop_advice,
+    loop_conversation,
+    loop_opening,
+    loop_resume,
+    loop_snapshot,
+    loop_state,
+)
 from agent6.harness.compaction import driver, window
 from agent6.providers import anthropic_parse, provider_types
 from tests.unit import test_anthropic_compaction as captured
@@ -147,7 +154,7 @@ def test_a_route_without_the_endpoint_reads_an_adopted_summary_as_text() -> None
     wire = wf._turn_pre_call(
         conversation=conv,
         state=state,
-        ctx=wf._turn_context(state, turn=2, execution_start=1),
+        ctx=loop_advice.turn_context(wf, state, turn=2, execution_start=1),
         tools=[],
     )
     assert isinstance(wire, list) and wire[0]["role"] == "user"
@@ -259,7 +266,12 @@ def test_size_repeats_the_successful_worker_request_before_adopting_its_reply() 
     wf = test_harness._wf(provider=worker, compaction=settings)
     state = loop_state.LoopState("original task", 1, system="sys")
     got = wf._turn_provider_call(
-        "sys", conv, [], state, turn=2, ctx=wf._turn_context(state, turn=2, execution_start=1)
+        "sys",
+        conv,
+        [],
+        state,
+        turn=2,
+        ctx=loop_advice.turn_context(wf, state, turn=2, execution_start=1),
     )
     assert isinstance(got, provider_types.ProviderResponse)
     assert len(calls) == 2

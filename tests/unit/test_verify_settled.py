@@ -21,6 +21,7 @@ from agent6.harness import (
     finish_gates,
     guards,
     loop,
+    loop_advice,
     loop_conversation,
     loop_state,
     operator_bridge,
@@ -135,7 +136,7 @@ def test_a_turn_that_ran_a_command_restarts_the_settled_streak(
     state = _green_state()
     state.settled = guards.SettledGuard(tree="tree", idle=2, nudged=True)
     ctx = dataclasses.replace(
-        wf._turn_context(state, turn=1, execution_start=1), tree_sha=lambda: "tree"
+        loop_advice.turn_context(wf, state, turn=1, execution_start=1), tree_sha=lambda: "tree"
     )
     outcome = results.ExecResult(
         returncode=returncode,
@@ -369,7 +370,7 @@ def test_only_command_free_turns_in_a_row_reach_the_settled_nudge(
     state = _green_state()
     state.settled = guards.SettledGuard(tree="tree")
     ctx = dataclasses.replace(
-        wf._turn_context(state, turn=1, execution_start=1), tree_sha=lambda: "tree"
+        loop_advice.turn_context(wf, state, turn=1, execution_start=1), tree_sha=lambda: "tree"
     )
     ran = results.ExecResult(returncode=0, stdout="", stderr="", duration_s=0.0, exec_failed=False)
     decisions: list[advice.Nudge | None] = []

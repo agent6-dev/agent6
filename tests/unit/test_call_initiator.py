@@ -12,7 +12,7 @@ from unittest import mock
 import pytest
 
 from agent6 import kinds
-from agent6.harness import loop_conversation, loop_snapshot, provider_call
+from agent6.harness import loop_advice, loop_conversation, loop_snapshot, provider_call
 from agent6.providers import openai, provider_types, request_headers
 from agent6.sessions import journal
 from tests import launch_env
@@ -80,7 +80,7 @@ def test_checkpoint_preserves_notice_authors_but_the_provider_gets_plain_text(
     wire = harness._turn_pre_call(
         conversation=conv,
         state=state,
-        ctx=harness._turn_context(state, turn=1, execution_start=1),
+        ctx=loop_advice.turn_context(harness, state, turn=1, execution_start=1),
         tools=[],
     )
     assert isinstance(wire, list) and wire == conv.to_wire()

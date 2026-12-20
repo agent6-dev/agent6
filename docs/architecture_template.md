@@ -54,7 +54,8 @@ An `ask` REPL keeps one budget tracker across its questions, so its cap covers t
 - Multi-step work is the next tool call in the same conversation: no planner-to-worker handoff, no separate reviewer by default.
 - `harness/loop_opening.py` builds the opening conversation and seeds the task graph.
 - `harness/loop.py` drives the turn: the request, the model call, the tool dispatch and what the tools did.
-- The advisors (`guards`, `metric_rules`, `quiet_turns`) and the finish gates (`finish_gates`) run in a declared order, and the loop applies each answer.
+- The advisors (`guards`, `metric_rules`, `quiet_turns`) and the finish gates (`finish_gates`) run in a declared order.
+- `harness/loop_advice.py` builds the turn context and applies the advisors' answers and gate refusals.
 - A run ends through `finish_session` in run mode and `finish_planning` in plan mode.
 - The harness writes `plan.md` only after `finish_planning` passes the final stop check.
 - Ask mode has neither and ends on its final prose.

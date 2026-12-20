@@ -25,6 +25,7 @@ import pytest
 from agent6 import review_records
 from agent6.harness import (
     loop,
+    loop_advice,
     loop_conversation,
     loop_state,
     provider_call,
@@ -531,8 +532,8 @@ def _plateau(wf: loop.Harness, state: Any, turn: Any) -> Any:
 
     end = loop_snapshot.End("metric_plateau", "score plateaued", completed=True)
     stop = advice.Stop(lambda: end, soft="metric_plateau", declared="metric_plateau")
-    ctx = wf._turn_context(state, turn=turn.number, execution_start=1)
-    return wf._take(state, turn, ctx, stop)
+    ctx = loop_advice.turn_context(wf, state, turn=turn.number, execution_start=1)
+    return loop_advice.take(wf, state, turn, ctx, stop)
 
 
 def test_a_periodic_finding_on_an_ending_turn_is_delivered_once() -> None:
@@ -554,7 +555,7 @@ def test_a_periodic_finding_on_an_ending_turn_is_delivered_once() -> None:
     turn = _idle_turn()
     with mock.patch.object(review_gate.ReviewGate, "critique", panel):
         wf.review_gate.triggers(state, turn)
-        wf._turn_notices(state, turn)
+        loop_advice.turn_notices(wf, state, turn)
         _plateau(wf, state, turn)
     delivered = [
         item
@@ -641,7 +642,7 @@ def test_a_silent_finish_is_certified_and_reviewed_like_a_finish() -> None:
     conv = loop_conversation.Conversation()
     with mock.patch.object(review_gate.ReviewGate, "critique", panel):
         turn = loop_state.TurnState(number=5, resp=_resp("Done."), assistant=mock.MagicMock())
-        ctx = wf._turn_context(state, turn=5, execution_start=1)
+        ctx = loop_advice.turn_context(wf, state, turn=5, execution_start=1)
         assert quiet_turns.handle_silent_finish(wf, "Done.", conv, state, turn, ctx) is None
         texts = [b["text"] for m in conv.to_wire() for b in m["content"] if b.get("type") == "text"]
         assert any('<harness topic="verify">finish: verify_command exit 1' in t for t in texts)
