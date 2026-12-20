@@ -79,6 +79,29 @@ def test_the_last_answer_for_a_scope_replaces_the_other(tmp_path: pathlib.Path) 
     assert [p.name for p in ipc.approvals_path(tmp_path).iterdir()] == ["session.deny.command"]
 
 
+def test_replacing_editor_servers_drops_every_editor_answer_only(tmp_path: pathlib.Path) -> None:
+    """An omitted server can come back with a different endpoint under the same name."""
+    child = tmp_path / "child"
+    child.mkdir()
+    ipc.share_standing_answers(child, tmp_path)
+    ipc.clear_editor_mcp_answers(child)
+    keep = {
+        "command": "session",
+        "host.example.org": "session-deny",
+        "mcp.editor": "session",
+        "mcp.gone": "session-deny",
+        "mcp.editor2": "session",
+    }
+    for scope, answer in keep.items():
+        ipc.record_answer(tmp_path, answer, scope, ipc.SCOPE_ANSWERS)
+    ipc.set_session_allow(tmp_path, "mcp.editor.gone")
+    ipc.set_session_deny(tmp_path, "mcp.editor.other")
+    ipc.clear_editor_mcp_answers(child)
+    assert ipc.standing_answer(tmp_path, "mcp.editor.gone") == ""
+    assert ipc.standing_answer(tmp_path, "mcp.editor.other") == ""
+    assert {scope: ipc.standing_answer(tmp_path, scope) for scope in keep} == keep
+
+
 def _deny_then_approve_all_on_detach(
     session: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

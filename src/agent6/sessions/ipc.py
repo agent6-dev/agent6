@@ -760,6 +760,24 @@ def clear_away_mode(session_dir: pathlib.Path) -> None:
         (approvals_path(session_dir) / AWAY_MODE_FILE).unlink()
 
 
+def clear_editor_mcp_answers(session_dir: pathlib.Path) -> None:
+    """Drop all editor MCP allows and denies, even for names absent from a replacement list.
+
+    Args:
+        session_dir: The session whose editor servers are being replaced.
+    """
+    approvals = approvals_path(standing_dir(session_dir))
+    prefixes = tuple(
+        f"{stem}.{EDITOR_MCP_SCOPE_PREFIX}" for stem in (SESSION_ALLOW_FILE, SESSION_DENY_FILE)
+    )
+    try:
+        for marker in approvals.iterdir():
+            if marker.name.startswith(prefixes):
+                marker.unlink(missing_ok=True)
+    except FileNotFoundError:
+        pass  # No approvals directory yet.
+
+
 def clear_session_grants(session_dir: pathlib.Path) -> None:
     """Drop every per-scope allow marker; they expire with the away mode. `--auto-approve` stays.
 
