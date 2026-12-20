@@ -831,6 +831,31 @@ def test_leaf_removed_during_cleanup(
     assert not result.spec.worktree.exists()
 
 
+def test_recorded_clone_is_checked_out_by_name(
+    cfg: config_model.Config, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Git in a recorded checkout's jail cannot enter the launcher's procfs."""
+    clone = child_repo.clone_worktree
+    seen: list[pathlib.Path] = []
+
+    def record(origin: pathlib.Path, dest: pathlib.Path, *, copy_objects: bool) -> None:
+        clone(origin, dest, copy_objects=copy_objects)
+        paths.write_git_exposure(dest, paths.GitExposure("partial", None))
+
+    def observe(path: pathlib.Path, rev: str) -> None:
+        seen.append(path)
+        raise OSError("observed")
+
+    monkeypatch.setattr(child_repo, "clone_worktree", record)
+    monkeypatch.setattr(git_ops, "checkout_detached", observe)
+    result = _dispatch(cfg, tmp_path / "repo")
+    assert "observed" in result.end.error
+    if cfg.git.backend == "git":
+        assert seen == [result.spec.worktree]
+    else:
+        assert seen[0].parent == pathlib.Path(f"/proc/{os.getpid()}/fd")
+
+
 def test_reserved_clone_runs_on_host(
     cfg: config_model.Config, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

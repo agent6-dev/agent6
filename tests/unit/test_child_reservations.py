@@ -6,6 +6,7 @@ import contextlib
 import json
 import os
 import pathlib
+import re
 import sys
 import threading
 from typing import Literal
@@ -26,6 +27,9 @@ from agent6.vcs.git import ops, read
 from agent6.vcs.gitoxide import helper
 from tests import child_env
 from tests.unit import test_children_background as background
+
+# The receipt refuses a link before it compares identities.
+_REFUSED = "reserved checkout was replaced|not an independent child clone"
 
 
 @pytest.mark.parametrize("pause", [False, True])
@@ -139,7 +143,7 @@ def test_another_dispatch_can_use_the_repo_directory(
             os.close(fd)
 
 
-@pytest.mark.parametrize("when", ["checkout", "receipt"])
+@pytest.mark.parametrize("when", ["checkout", "during", "receipt"])
 def test_swapped_reservation(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, when: str
 ) -> None:
@@ -163,6 +167,9 @@ def test_swapped_reservation(
             swap()
 
     def after_checkout(path: pathlib.Path, rev: str) -> None:
+        if when == "during":
+            root.rename(tmp_path / "moved")
+            root.symlink_to(other)
         checkout(path, rev)
         if when == "receipt":
             swap()
@@ -184,9 +191,15 @@ def test_swapped_reservation(
     finally:
         group.close()
     assert background._git(root, "branch", "--show-current")
-    assert "reserved checkout was replaced" in result.end.error
+    assert re.search(_REFUSED, result.end.error), result.end.error
 
 
+def _repository_state(path: pathlib.Path) -> tuple[str, str]:
+    refs = background._git(path, "for-each-ref", "--format=%(refname) %(objectname)")
+    return refs, background._git(path, "status", "--porcelain", "--branch")
+
+
+@pytest.mark.parametrize("link", [False, True])
 @pytest.mark.parametrize(
     ("backend", "after", "before"),
     [
@@ -202,9 +215,14 @@ def test_swapped_reservation(
     ],
 )
 def test_swapped_continuation(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, backend: str, after: str, before: str
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    backend: str,
+    after: str,
+    before: str,
+    link: bool,
 ) -> None:
-    """Every restore step must reject a different but valid checkout before writing to it."""
+    """No restore step writes a checkout swapped in after the check or during the step."""
     if backend == "gitoxide" and not helper.HELPER.is_file():
         pytest.skip("the agent6-gitoxide helper is not built")
     repo = tmp_path / "repo"
@@ -233,7 +251,12 @@ def test_swapped_continuation(
     background._git(repo, "checkout", "-q", "-")
     if backend == "git":
         # Gitoxide cannot verify a pin by ref. A killed child can lack its end tree.
-        tree = background._git(repo, "rev-parse", "HEAD^{tree}")
+        # The end tree holds a file no commit has, so restoring it writes the checkout.
+        (repo / "draft").write_text("restored\n")
+        background._git(repo, "add", "draft")
+        tree = background._git(repo, "write-tree")
+        background._git(repo, "rm", "-q", "--cached", "draft")
+        (repo / "draft").unlink()
         background._git(repo, "update-ref", trees.pin(sid, tree), tree)
         with (directory / "logs.jsonl").open("a") as log:
             log.write(json.dumps({"type": "session.stop", "tree": tree}) + "\n")
@@ -241,13 +264,19 @@ def test_swapped_continuation(
     root = worktrees.child_worktree_root(cfg, repo, "co-p1") / "child-1"
     other = tmp_path / "other"
     ops.clone_repo(repo, other)
+    held = _repository_state(other)
     source = child_repo if after == "clone_worktree" else ops
     operation = getattr(source, after)
 
     def swap(*args: object, **kwargs: object) -> None:
+        if link:
+            # The step got its directory before the link appeared.
+            root.rename(tmp_path / "moved")
+            root.symlink_to(other)
         operation(*args, **kwargs)
-        root.rename(tmp_path / "moved")
-        other.rename(root)
+        if not link:
+            root.rename(tmp_path / "moved")
+            other.rename(root)
 
     monkeypatch.setattr(source, after, swap)
     monkeypatch.setattr(launch, "bootstrap_argv", lambda: [str(tmp_path / "missing")])
@@ -265,7 +294,7 @@ def test_swapped_continuation(
             mock.patch.object(ops, before, wraps=getattr(ops, before))
             if before != "capture"
             else contextlib.nullcontext() as write,
-            pytest.raises(children.ParallelError, match="reserved checkout was replaced"),
+            pytest.raises(children.ParallelError, match=_REFUSED),
         ):
             group([child_records.ChildTask("work", None, continuation=continuation)], "p1")
         if write is not None:
@@ -273,6 +302,7 @@ def test_swapped_continuation(
     finally:
         group.close()
     assert (root / "README.md").is_file()
+    assert _repository_state(root) == held
     assert not list((tmp_path / "moved").iterdir())
 
 

@@ -1123,13 +1123,14 @@ These two commands are the only place agent6 discovers a host: a run never signs
     - a sibling can rename a group in a [shared container](#container-transport-boundary) or under `partial` when the worktree base lies under host `/tmp` or a write grant
     - a base inside the repository exposes the group to the parent's own commands at every isolation level
     - both clone backends run on the host and use its procfs on Linux to reach the reserved directory
+    - the checkout, fetch, branch and `read-tree` steps after the clone reach it the same way
+    - under the `git` backend, where a `.git` access record covers the clone, those steps run in the recorded checkout's jail by the checked name: that jail cannot enter the launcher's procfs, and a link there reaches only what the jail can write
     - `mkdir` returns no descriptor, so the launcher checks that a new checkout or state directory is empty on open but can accept an empty replacement
     - for a child that never starts, cleanup descends from the open checkout or state directory, not from a replacement at its path
     - after all launches settle, the dispatcher tries to remove the empty groups it created, leaving shared repo directories in place
     - a fresh continuation moves the earlier clone between open directories, so a link in place of the group cannot redirect the move
     - if a sibling swaps the last name after the check, `rmdir` can remove an empty replacement and `rename` can move a replacement, but neither follows a link
-    - the launcher checks the checkout identity before Git operations and against the worker receipt
-    - after the check, a sibling can replace the checkout with a link and redirect a host Git checkout, fetch or `read-tree` to another repository before the receipt check fails
+    - the launcher checks the checkout name before each Git step and against the worker receipt, so a replacement fails the launch before the worker starts
     - a reviewer also enforces its deadline inside its own process
     - a work child runs while its parent takes turns and ends with the parent's execution at the latest: the execution's end stops it and charges what it used; a child's commits merge automatically only when its first execution ended by itself and its parent, or its parent's resume, merges its task, and a stopped child's commits stay on its branch
 - A child whose launch file carries a conversation contract is a `reviewer` session: the same bootstrap and jail over its own clone of the reviewed snapshot, with the tool surface cut at both boundaries

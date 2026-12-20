@@ -15,6 +15,7 @@ from agent6.app.parallel import directories, launch
 from agent6.context import memory
 from agent6.harness.parallel import repo as child_repo
 from agent6.sessions import journal, layout
+from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
 
 
@@ -85,10 +86,11 @@ class Attempt:
             raise child_repo.ChildRepoError(str(exc).replace(str(dest), str(root))) from exc
 
     def checkout(self) -> pathlib.Path:
-        """Check the checkout name before passing it to Git.
+        """Return the held checkout for the next Git step, once its name still matches.
 
         Returns:
-            The reserved worktree path.
+            The held directory where Git runs on the host; the checked name where git runs in
+            the jail of a recorded checkout above it.
 
         Raises:
             LaunchError: A sibling replaced the checkout.
@@ -97,7 +99,10 @@ class Attempt:
         self.group.check()
         if not self._clone.current():
             raise launch.LaunchError(f"reserved checkout was replaced: {root}")
-        return root
+        # A jailed git cannot enter the launcher's procfs; the jail bounds where a link leads.
+        if git_policy.current_policy().backend == "git" and paths.recorded_checkout(root):
+            return root
+        return self._clone.destination()
 
     def receipt(self) -> launch.CloneReceipt:
         """Bind the worker's receipt to the reservation.
