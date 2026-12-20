@@ -18,7 +18,7 @@ from typing import Any
 from agent6 import errors, paths
 from agent6.app import confine, merge_plan, worktrees
 from agent6.app.machine import listing as machine_listing
-from agent6.config import io, layer, layer_data, layer_presets, validation, write
+from agent6.config import io, layer, layer_data, layer_presets, validation, write, write_entries
 from agent6.models import choices
 from agent6.sessions import layout, manifest, process
 from agent6.ui import path_completion
@@ -596,13 +596,13 @@ def config_payload(
     entry_sources: dict[tuple[str, str], str] = {}
     for source in eff.layers:
         for key in layer_data.flatten_leaves(source.data):
-            if entry := write.entry_of(key):
+            if entry := write_entries.entry_of(key):
                 table, name = entry
                 entry_sources[table.path, name] = source.source
     for key, setting in payload.items():
         if key == "agent6.preset" and (preset := write.selected_preset(eff)):
             setting["remove_layer"] = write.preset_remove_layer(cwd, preset)
-        if entry := write.entry_of(key):
+        if entry := write_entries.entry_of(key):
             table, name = entry
             setting["entry"] = {
                 "table": table.path,

@@ -7,7 +7,7 @@ import pathlib
 import pytest
 
 from agent6 import paths
-from agent6.config import io, layer, layer_data, notices, validation, write
+from agent6.config import io, layer, layer_data, notices, validation, write, write_entries
 from agent6.ui.cli import completers, entry
 from agent6.viewmodel import config_view
 
@@ -127,12 +127,12 @@ def test_unquoted_skill_path_never_matches_a_literal_entry(
 
 def test_quoted_entry_add_lookup_remove(tmp_path: pathlib.Path) -> None:
     """Entry forms use the plain name while the file and key use TOML quoting."""
-    table = next(t for t in write.ENTRY_TABLES if t.path == "skills.state")
-    assert write.add_entry(tmp_path, table, "org.some.skill", {"state": "always"}) is None
+    table = next(t for t in write_entries.ENTRY_TABLES if t.path == "skills.state")
+    assert write_entries.add_entry(tmp_path, table, "org.some.skill", {"state": "always"}) is None
     key = 'skills.state."org.some.skill"'
-    assert write.entry_of(key) == (table, "org.some.skill")
+    assert write_entries.entry_of(key) == (table, "org.some.skill")
     assert layer.effective_leaf(layer.load_effective(tmp_path), key) is not None
-    assert write.remove_entry(tmp_path, table, "org.some.skill") == write.UnsetResult(True)
+    assert write_entries.remove_entry(tmp_path, table, "org.some.skill") == write.UnsetResult(True)
     assert "org.some.skill" not in paths.global_config_path().read_text()
 
 

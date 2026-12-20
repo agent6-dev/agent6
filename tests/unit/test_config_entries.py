@@ -8,7 +8,7 @@ from collections.abc import Callable
 import pytest
 
 from agent6 import paths, portable
-from agent6.config import io, layer, write
+from agent6.config import io, layer, write, write_entries
 
 
 def _interleave_edits(
@@ -51,13 +51,13 @@ def test_reviewer_edits_read_the_roster_under_the_lock(
 
     def waiting_edit() -> str | None:
         if remove:
-            return write.remove_reviewer(tmp_path, 0, to_repo=to_repo)
-        return write.add_reviewer(tmp_path, {"focus": "queued"}, to_repo=to_repo)
+            return write_entries.remove_reviewer(tmp_path, 0, to_repo=to_repo)
+        return write_entries.add_reviewer(tmp_path, {"focus": "queued"}, to_repo=to_repo)
 
     assert _interleave_edits(
         target,
         waiting_edit,
-        lambda: write.add_reviewer(tmp_path, {"focus": "holder"}, to_repo=to_repo),
+        lambda: write_entries.add_reviewer(tmp_path, {"focus": "holder"}, to_repo=to_repo),
         monkeypatch,
     ) == (None, None)
     expected = ["holder"] if remove else ["first", "holder", "queued"]
@@ -70,19 +70,26 @@ def test_entry_edits_preserve_a_concurrent_sibling(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *, to_repo: bool, remove: bool
 ) -> None:
     """An entry update or removal cannot erase a sibling added while it waits for the lock."""
-    table = next(t for t in write.ENTRY_TABLES if t.path == "mcp.servers")
-    assert write.add_entry(tmp_path, table, "first", {"command": "server"}, to_repo=to_repo) is None
+    table = next(t for t in write_entries.ENTRY_TABLES if t.path == "mcp.servers")
+    assert (
+        write_entries.add_entry(tmp_path, table, "first", {"command": "server"}, to_repo=to_repo)
+        is None
+    )
     target = paths.repo_config_path(tmp_path) if to_repo else paths.global_config_path()
 
     def waiting_edit() -> str | write.UnsetResult | None:
         if remove:
-            return write.remove_entry(tmp_path, table, "first", to_repo=to_repo)
-        return write.add_entry(tmp_path, table, "first", {"approve": "allow"}, to_repo=to_repo)
+            return write_entries.remove_entry(tmp_path, table, "first", to_repo=to_repo)
+        return write_entries.add_entry(
+            tmp_path, table, "first", {"approve": "allow"}, to_repo=to_repo
+        )
 
     assert _interleave_edits(
         target,
         waiting_edit,
-        lambda: write.add_entry(tmp_path, table, "sibling", {"command": "other"}, to_repo=to_repo),
+        lambda: write_entries.add_entry(
+            tmp_path, table, "sibling", {"command": "other"}, to_repo=to_repo
+        ),
         monkeypatch,
     ) == (write.UnsetResult(True) if remove else None, None)
     servers = layer.load_effective(tmp_path).config.mcp.servers
@@ -124,47 +131,54 @@ def test_add_and_remove_entry(
     to_repo: bool,
 ) -> None:
     """Entries land in the chosen layer and disappear whole, leaving siblings intact."""
-    table = next(t for t in write.ENTRY_TABLES if t.path == table_path)
+    table = next(t for t in write_entries.ENTRY_TABLES if t.path == table_path)
     repo = tmp_path / "repo"
     repo.mkdir()
     target = paths.repo_config_path(repo) if to_repo else paths.global_config_path()
-    assert write.add_entry(repo, table, " sibling ", fields, to_repo=to_repo) is None
-    assert write.add_entry(repo, table, " example ", fields, to_repo=to_repo) is None
+    assert write_entries.add_entry(repo, table, " sibling ", fields, to_repo=to_repo) is None
+    assert write_entries.add_entry(repo, table, " example ", fields, to_repo=to_repo) is None
     doc = io.read_toml_file(target)
     for part in table_path.split("."):
         doc = doc[part]
     assert doc == {"sibling": expected, "example": expected}
 
-    assert write.remove_entry(repo, table, "example", to_repo=to_repo) == write.UnsetResult(True)
+    assert write_entries.remove_entry(repo, table, "example", to_repo=to_repo) == write.UnsetResult(
+        True
+    )
     doc = io.read_toml_file(target)
     for part in table_path.split("."):
         doc = doc[part]
     assert doc == {"sibling": expected}
-    assert write.remove_entry(repo, table, "example", to_repo=to_repo) == write.UnsetResult(False)
+    assert write_entries.remove_entry(repo, table, "example", to_repo=to_repo) == write.UnsetResult(
+        False
+    )
     layer.load_effective(repo)
 
 
 def test_the_mcp_form_sets_a_hand_registered_client_beside_the_url(tmp_path: pathlib.Path) -> None:
     """The MCP server form offers `oauth_client_id`, and what it writes reads back."""
-    table = next(t for t in write.ENTRY_TABLES if t.path == "mcp.servers")
+    table = next(t for t in write_entries.ENTRY_TABLES if t.path == "mcp.servers")
     assert table.fields.index("oauth_client_id") == table.fields.index("token_env") + 1
     fields = {"url": "https://mcp.example.com/mcp", "oauth_client_id": "Iv1.hand"}
-    assert write.add_entry(tmp_path, table, "tracker", fields) is None
+    assert write_entries.add_entry(tmp_path, table, "tracker", fields) is None
     server = layer.load_effective(tmp_path).config.mcp.servers["tracker"]
     assert (server.url, server.oauth_client_id) == ("https://mcp.example.com/mcp", "Iv1.hand")
 
 
 def test_mcp_entry_keeps_blank_fields_and_removes_subtables(tmp_path: pathlib.Path) -> None:
     """An MCP update preserves omitted leaves; removal includes its sandbox grants."""
-    table = next(t for t in write.ENTRY_TABLES if t.path == "mcp.servers")
-    assert write.add_entry(tmp_path, table, "local", {"command": "server --stdio"}) is None
+    table = next(t for t in write_entries.ENTRY_TABLES if t.path == "mcp.servers")
+    assert write_entries.add_entry(tmp_path, table, "local", {"command": "server --stdio"}) is None
     assert write.set_config_value(tmp_path, "mcp.servers.local.sandbox.network", "none") is None
-    assert write.add_entry(tmp_path, table, "local", {"command": " ", "approve": "allow"}) is None
+    assert (
+        write_entries.add_entry(tmp_path, table, "local", {"command": " ", "approve": "allow"})
+        is None
+    )
     server = layer.load_effective(tmp_path).config.mcp.servers["local"]
     assert server.command == ("server", "--stdio")
     assert server.approve == "allow"
     assert server.sandbox is not None
-    assert write.remove_entry(tmp_path, table, "local") == write.UnsetResult(True)
+    assert write_entries.remove_entry(tmp_path, table, "local") == write.UnsetResult(True)
     assert not layer.load_effective(tmp_path).config.mcp.servers
     assert "local" not in paths.global_config_path().read_text()
 
@@ -183,7 +197,7 @@ def test_add_reviewer_uses_target_resolution(tmp_path: pathlib.Path, *, to_repo:
         is None
     )
     assert (
-        write.add_reviewer(
+        write_entries.add_reviewer(
             tmp_path,
             {
                 "focus": " tests ",
@@ -213,10 +227,10 @@ def test_a_roster_written_as_an_array_of_tables_takes_an_edit(tmp_path: pathlib.
     cfg.parent.mkdir(parents=True, exist_ok=True)
     cfg.write_text('[[review.reviewers]]\nfocus = "security"\n', encoding="utf-8")
 
-    assert write.add_reviewer(tmp_path, {"focus": "tests"}) is None
+    assert write_entries.add_reviewer(tmp_path, {"focus": "tests"}) is None
     roster = layer.load_global_only().config.review.reviewers
     assert [r.focus for r in roster] == ["security", "tests"]
-    assert write.remove_reviewer(tmp_path, 0) is None
+    assert write_entries.remove_reviewer(tmp_path, 0) is None
     assert [r.focus for r in layer.load_global_only().config.review.reviewers] == ["tests"]
 
 
@@ -233,12 +247,12 @@ def test_remove_reviewer_by_position_and_keep_empty_override(
         )
         is None
     )
-    assert write.remove_reviewer(tmp_path, 0, to_repo=to_repo) is None
+    assert write_entries.remove_reviewer(tmp_path, 0, to_repo=to_repo) is None
     target = paths.repo_config_path(tmp_path) if to_repo else paths.global_config_path()
     assert io.read_toml_file(target)["review"]["reviewers"] == [
         {"focus": "tests", "temperature": 0.5}
     ]
-    assert write.remove_reviewer(tmp_path, 0, to_repo=to_repo) is None
+    assert write_entries.remove_reviewer(tmp_path, 0, to_repo=to_repo) is None
     assert io.read_toml_file(target)["review"]["reviewers"] == []
     assert layer.load_effective(tmp_path).config.review.reviewers == ()
     if to_repo:
@@ -262,7 +276,7 @@ def test_invalid_reviewer_keeps_roster(tmp_path: pathlib.Path, fields: dict[str,
     assert write.set_config_value(tmp_path, "review.reviewers", '[{ focus = "security" }]') is None
     target = paths.global_config_path()
     before = target.read_text()
-    assert write.add_reviewer(tmp_path, fields)
+    assert write_entries.add_reviewer(tmp_path, fields)
     assert target.read_text() == before
 
 
@@ -272,23 +286,23 @@ def test_remove_reviewer_refuses_out_of_range(tmp_path: pathlib.Path, index: int
     assert write.set_config_value(tmp_path, "review.reviewers", '[{ focus = "security" }]') is None
     target = paths.global_config_path()
     before = target.read_text()
-    assert write.remove_reviewer(tmp_path, index)
+    assert write_entries.remove_reviewer(tmp_path, index)
     assert target.read_text() == before
 
 
 def test_reviewer_effort_choices() -> None:
     """The optional effort field offers its schema choices to both forms."""
-    assert write.reviewer_choices() == {
+    assert write_entries.reviewer_choices() == {
         "effort": ["auto", "off", "low", "medium", "high", "xhigh", "max"]
     }
 
 
 def test_bad_entry_input_leaves_config_untouched(tmp_path: pathlib.Path) -> None:
     """A missing name or malformed command is refused before any write."""
-    table = next(t for t in write.ENTRY_TABLES if t.path == "mcp.servers")
-    error = write.add_entry(tmp_path, table, " ", {"command": "server"})
+    table = next(t for t in write_entries.ENTRY_TABLES if t.path == "mcp.servers")
+    error = write_entries.add_entry(tmp_path, table, " ", {"command": "server"})
     assert error and "name is required" in error
-    error = write.add_entry(tmp_path, table, "local", {"command": 'server "unclosed'})
+    error = write_entries.add_entry(tmp_path, table, "local", {"command": 'server "unclosed'})
     assert error and "command" in error and "quotation" in error
     assert not paths.global_config_path().exists()
 
@@ -319,9 +333,9 @@ def test_entry_form_schema(
     table_path: str, choices: dict[str, list[str]], field: str, description_part: str
 ) -> None:
     """Forms expose literal and boolean choices and the schema's field descriptions."""
-    table = next(t for t in write.ENTRY_TABLES if t.path == table_path)
-    assert write.entry_choices(table) == choices
-    assert description_part in write.entry_field_description(table, field)
+    table = next(t for t in write_entries.ENTRY_TABLES if t.path == table_path)
+    assert write_entries.entry_choices(table) == choices
+    assert description_part in write_entries.entry_field_description(table, field)
 
 
 @pytest.mark.parametrize(
@@ -340,7 +354,7 @@ def test_entry_form_schema(
 )
 def test_entry_of(key: str, expected: tuple[str, str] | None) -> None:
     """Only entry leaves resolve to a named entry, including nested MCP grants."""
-    found = write.entry_of(key)
+    found = write_entries.entry_of(key)
     assert (None if found is None else (found[0].path, found[1])) == expected
 
 
@@ -392,19 +406,19 @@ def test_add_preset_creates_a_table_and_selects_it(
 def test_entries_and_reviewers_land_under_the_selected_preset(tmp_path: pathlib.Path) -> None:
     """An entry or a reviewer added under a preset writes its table, and is removed from it."""
     assert write.add_preset(tmp_path, "fast") is None
-    provider = next(t for t in write.ENTRY_TABLES if t.path == "providers")
+    provider = next(t for t in write_entries.ENTRY_TABLES if t.path == "providers")
     fields = {"backend": "openai", "base_url": "https://acme.example/v1", "api_key_env": "ACME"}
-    assert write.add_entry(tmp_path, provider, "acme", fields, preset="fast") is None
+    assert write_entries.add_entry(tmp_path, provider, "acme", fields, preset="fast") is None
     target = paths.global_config_path()
     assert io.read_toml_file(target)["presets"]["fast"]["providers"]["acme"]["backend"] == "openai"
     assert "providers" not in io.read_toml_file(target)
-    assert write.add_reviewer(tmp_path, {"focus": "tests"}, preset="fast") is None
+    assert write_entries.add_reviewer(tmp_path, {"focus": "tests"}, preset="fast") is None
     assert io.read_toml_file(target)["presets"]["fast"]["review"]["reviewers"] == [
         {"focus": "tests"}
     ]
-    assert write.remove_reviewer(tmp_path, 0, preset="fast") is None
+    assert write_entries.remove_reviewer(tmp_path, 0, preset="fast") is None
     assert io.read_toml_file(target)["presets"]["fast"]["review"]["reviewers"] == []
-    assert write.remove_entry(tmp_path, provider, "acme", preset="fast").removed is True
+    assert write_entries.remove_entry(tmp_path, provider, "acme", preset="fast").removed is True
     assert "providers" not in io.read_toml_file(target)["presets"]["fast"]
 
 

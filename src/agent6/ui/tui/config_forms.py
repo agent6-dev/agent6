@@ -15,7 +15,7 @@ from textual import screen as textual_screen
 from textual import widgets as textual_widgets
 
 from agent6 import errors
-from agent6.config import io, notices, provider_templates, validation, write
+from agent6.config import io, notices, provider_templates, validation, write, write_entries
 from agent6.ui.tui import forms, modals
 from agent6.viewmodel import config_view
 
@@ -251,14 +251,14 @@ class ReviewerModal(FormModal[None]):
     @override
     def compose(self) -> app.ComposeResult:
         """Yield the reviewer fields and the save target."""
-        choices = write.reviewer_choices()
+        choices = write_entries.reviewer_choices()
         with containers.VerticalScroll(classes="reviewer-box"):
             yield textual_widgets.Static("Add reviewer")
             yield textual_widgets.Static(
                 "Focus is required. Set model to provider/model, or leave it blank.\n"
                 "Blank optional fields inherit the route's settings."
             )
-            for field in write.REVIEWER_FIELDS:
+            for field in write_entries.REVIEWER_FIELDS:
                 yield textual_widgets.Static(field, classes="edit-label")
                 if field in choices:
                     options = ("blank = inherit", *choices[field])
@@ -284,9 +284,9 @@ class ReviewerModal(FormModal[None]):
 
     def action_add(self) -> None:
         """Append the reviewer, keeping an invalid form open."""
-        choices = write.reviewer_choices()
+        choices = write_entries.reviewer_choices()
         fields: dict[str, str] = {}
-        for field in write.REVIEWER_FIELDS:
+        for field in write_entries.REVIEWER_FIELDS:
             control = self.query_one(f"#reviewer-{field}")
             if isinstance(control, forms.ChoiceField):
                 fields[field] = control.value if control.value in choices[field] else ""
@@ -294,7 +294,9 @@ class ReviewerModal(FormModal[None]):
                 fields[field] = control.value
         to_repo = self.query_one("#reviewer-target", forms.ChoiceField).index == 1
         try:
-            err = write.add_reviewer(self._repo, fields, to_repo=to_repo, preset=self._preset)
+            err = write_entries.add_reviewer(
+                self._repo, fields, to_repo=to_repo, preset=self._preset
+            )
         except errors.OperatorError as exc:
             err = str(exc)
         if err:
@@ -357,7 +359,7 @@ class RemoveReviewerModal(FormModal[None]):
             if not confirmed:
                 return
             try:
-                err = write.remove_reviewer(
+                err = write_entries.remove_reviewer(
                     self._repo, index, to_repo=self._to_repo, preset=self._preset
                 )
             except errors.OperatorError as exc:
@@ -421,7 +423,7 @@ class EntryModal(FormModal[None]):
     def __init__(
         self,
         repo_root: pathlib.Path,
-        table: write.EntryTable,
+        table: write_entries.EntryTable,
         config_paths: tuple[pathlib.Path, ...] = (),
         *,
         preset: str = "",
@@ -440,7 +442,7 @@ class EntryModal(FormModal[None]):
     @override
     def compose(self) -> app.ComposeResult:
         """Yield the title, the fields, the target and the actions."""
-        choices = write.entry_choices(self._table)
+        choices = write_entries.entry_choices(self._table)
         with containers.VerticalScroll(id="entry-box"):
             yield textual_widgets.Static(f"Add {self._table.label}", id="entry-title")
             yield textual_widgets.Static(
@@ -456,7 +458,7 @@ class EntryModal(FormModal[None]):
             for field in self._table.fields:
                 yield textual_widgets.Static(field, classes="edit-label")
                 description = config_view.plain_description(
-                    write.entry_field_description(self._table, field)
+                    write_entries.entry_field_description(self._table, field)
                 )
                 if field in choices:
                     options = tuple(choices[field])
@@ -517,7 +519,7 @@ class EntryModal(FormModal[None]):
         """Write and validate the entry; an error stays in the form."""
         name = self.query_one("#entry-name", textual_widgets.Input).value.strip()
         fields: dict[str, str] = {}
-        choices = write.entry_choices(self._table)
+        choices = write_entries.entry_choices(self._table)
         for field in self._table.fields:
             control = self.query_one(f"#entry-{field}")
             if isinstance(control, forms.ChoiceField):
@@ -526,7 +528,7 @@ class EntryModal(FormModal[None]):
                 fields[field] = control.value
         to_repo = self.query_one("#entry-target", forms.ChoiceField).index == 1
         try:
-            err = write.add_entry(
+            err = write_entries.add_entry(
                 self._repo, self._table, name, fields, to_repo=to_repo, preset=self._preset
             )
         except errors.OperatorError as exc:

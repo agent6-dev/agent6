@@ -876,15 +876,15 @@ def build_markdown() -> str:
         "Git blob responses carry bytes rather than JSON."
     )
     sections.extend(p.render() for p in WEB)
-    write = importlib.import_module("agent6.config.write")
+    write_entries = importlib.import_module("agent6.config.write_entries")
     reviewer = importlib.import_module("agent6.config.harness_config").ReviewerConfig
     sections.append(
         "### Reviewer choices\n\n"
         "`/api/config/reviewer_choices` returns the enum choices from "
-        "`config.write.reviewer_choices`, keyed by reviewer field.\n\n"
+        "`config.write_entries.reviewer_choices`, keyed by reviewer field.\n\n"
         + _list(
             Field(name, "list[str]", reviewer.model_fields[name].description or "")
-            for name in write.reviewer_choices()
+            for name in write_entries.reviewer_choices()
         )
     )
     sections.append("## Typed records\n\n**Support: public**, unless a record says otherwise.")

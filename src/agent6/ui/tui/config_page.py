@@ -2,7 +2,7 @@
 # Copyright 2026 Eric Lesiuta
 """The config page: a renderer over the shared config view and the shared edit path.
 
-The config logic lives in `viewmodel.config_view` and `config.write`.
+The config logic lives in `viewmodel.config_view`, `config.write` and `config.write_entries`.
 One registry, `CONFIG_ACTIONS`, feeds the footer labels and the palette descriptions;
 the keys are the keymap's.
 """
@@ -24,7 +24,7 @@ from textual.widget import Widget
 from agent6 import errors
 from agent6.app import confine
 from agent6.app.session import setup as session_setup
-from agent6.config import io, layer, layer_data, notices, validation, write
+from agent6.config import io, layer, layer_data, notices, validation, write, write_entries
 from agent6.ui.tui import config_forms, config_model, menubar, modals, screen_chrome
 from agent6.viewmodel import config_view
 
@@ -48,7 +48,7 @@ def _entry_label(key: str) -> str:
     """Return the entry table a setting belongs to, as the edit popup names it, or ""."""
     if key == "review.reviewers":
         return "reviewer"
-    entry = write.entry_of(key)
+    entry = write_entries.entry_of(key)
     return entry[0].label if entry is not None else ""
 
 
@@ -63,7 +63,7 @@ CONFIG_ACTIONS: tuple[Action, ...] = (
             f"Add {table.label}…",
             f"Add a {table.path}.<name> entry via a form",
         )
-        for table in write.ENTRY_TABLES
+        for table in write_entries.ENTRY_TABLES
     ),
     Action("add_reviewer", "Add reviewer…", "Append a reviewer to the ordered panel roster"),
     Action("add_preset", "Add preset…", "Create an empty [presets.<name>] table and select it"),
@@ -686,12 +686,12 @@ class ConfigScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
         """Open the add form of the table the setting belongs to."""
         if setting.key == "review.reviewers":
             self.action_add_reviewer()
-        elif (entry := write.entry_of(setting.key)) is not None:
+        elif (entry := write_entries.entry_of(setting.key)) is not None:
             self._add_entry(entry[0].path)
 
     def _add_entry(self, path: str) -> None:
         """Open the entry form and reload after it."""
-        table = next(t for t in write.ENTRY_TABLES if t.path == path)
+        table = next(t for t in write_entries.ENTRY_TABLES if t.path == path)
         self.app.push_screen(
             config_forms.EntryModal(
                 self.repo_root, table, self.config_paths, preset=self._selected_preset
@@ -752,7 +752,7 @@ class ConfigScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
         if setting is not None and setting.key == "review.reviewers":
             self._remove_reviewer(setting)
             return
-        entry = write.entry_of(setting.key) if setting is not None else None
+        entry = write_entries.entry_of(setting.key) if setting is not None else None
         if entry is None:
             self.notify(
                 "Select a row of a provider, MCP server, skill or the reviewer roster first.",
@@ -778,7 +778,7 @@ class ConfigScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
             if not confirmed:
                 return
             try:
-                result = write.remove_entry(
+                result = write_entries.remove_entry(
                     self.repo_root, table, name, to_repo=source == "repo", preset=selected
                 )
             except errors.OperatorError as exc:

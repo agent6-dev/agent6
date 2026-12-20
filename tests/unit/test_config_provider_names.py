@@ -6,7 +6,7 @@ import pydantic
 import pytest
 
 from agent6 import paths
-from agent6.config import io, validation, write
+from agent6.config import io, validation, write, write_entries
 from agent6.config import model as config_model
 from agent6.ui.cli import entry
 
@@ -36,8 +36,8 @@ def test_bare_provider_names_roundtrip_through_the_editor(
     tmp_path: pathlib.Path, name: str
 ) -> None:
     """Bare-key names remain valid, including leading digits and double underscores."""
-    table = next(t for t in write.ENTRY_TABLES if t.path == "providers")
-    assert write.add_entry(tmp_path, table, name, {"backend": "openai"}) is None
+    table = next(t for t in write_entries.ENTRY_TABLES if t.path == "providers")
+    assert write_entries.add_entry(tmp_path, table, name, {"backend": "openai"}) is None
     assert (
         write.set_config_value(tmp_path, f"providers.{name}.base_url", "https://p.test/v1") is None
     )
@@ -53,13 +53,13 @@ def test_provider_writers_use_the_schema_name_refusal(tmp_path: pathlib.Path, ed
         "provider name 'bad name' is not a valid TOML bare key"
         " (use only ASCII letters, digits, '-', '_')."
     )
-    table = next(t for t in write.ENTRY_TABLES if t.path == "providers")
+    table = next(t for t in write_entries.ENTRY_TABLES if t.path == "providers")
     try:
         match editor:
             case "add":
-                error = write.add_entry(tmp_path, table, name, {"backend": "openai"})
+                error = write_entries.add_entry(tmp_path, table, name, {"backend": "openai"})
             case "remove":
-                error = write.remove_entry(tmp_path, table, name).error
+                error = write_entries.remove_entry(tmp_path, table, name).error
             case "leaf":
                 error = write.set_config_value(
                     tmp_path, f"providers.{io.toml_key(name)}.backend", "openai"

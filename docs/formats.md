@@ -2467,7 +2467,7 @@ Source: `viewmodel.receipt.as_dict`.
 
 ### Reviewer choices
 
-`/api/config/reviewer_choices` returns the enum choices from `config.write.reviewer_choices`, keyed by reviewer field.
+`/api/config/reviewer_choices` returns the enum choices from `config.write_entries.reviewer_choices`, keyed by reviewer field.
 
 - `effort` (`list[str]`): reasoning effort; route's value when unset; `effort = "off"` an explicit override
 
@@ -3675,7 +3675,7 @@ Source: `review_records.FindingResolution`.
 
 The reviewer roster confirmed for removal.
 
-Source: `config.write.ReviewerSnapshot`.
+Source: `config.write_entries.ReviewerSnapshot`.
 
 - `roster` (`tuple[ReviewerConfig, ...]`): The ordered entries in the roster to edit.
 - `source` (`str`): The config source shown when confirming.

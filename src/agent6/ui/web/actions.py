@@ -20,7 +20,7 @@ from agent6 import paths as agent6_paths
 from agent6.app import fork, merge_plan, stop, undo
 from agent6.app import reporter as app_reporter
 from agent6.app.machine import listing as machine_listing
-from agent6.config import io, notices, validation, write
+from agent6.config import io, notices, validation, write, write_entries
 from agent6.machine import journal as machine_journal
 from agent6.machine import schema, semantics
 from agent6.sessions import ipc, layout
@@ -858,14 +858,14 @@ def add_entry(
     Returns:
         Whether the write landed, and the note or the refusal.
     """
-    entry_table = next((t for t in write.ENTRY_TABLES if t.path == table), None)
+    entry_table = next((t for t in write_entries.ENTRY_TABLES if t.path == table), None)
     if entry_table is None:
         return False, f"unknown entry table: {table}"
     if unknown := fields.keys() - set(entry_table.fields):
         return False, f"unknown fields for {table}: {', '.join(sorted(unknown))}"
     preset = model.selected_preset(cwd, config_paths)
     try:
-        err = write.add_entry(cwd, entry_table, name, fields, to_repo=repo, preset=preset)
+        err = write_entries.add_entry(cwd, entry_table, name, fields, to_repo=repo, preset=preset)
     except (validation.ConfigError, errors.OperatorError) as exc:
         return False, str(exc)
     if err:
@@ -907,7 +907,7 @@ def remove_entry(
     Returns:
         Whether the write succeeded, and the note or the refusal.
     """
-    entry_table = next((t for t in write.ENTRY_TABLES if t.path == table), None)
+    entry_table = next((t for t in write_entries.ENTRY_TABLES if t.path == table), None)
     if entry_table is None:
         return False, f"unknown entry table: {table}"
     name = name.strip()
@@ -919,7 +919,7 @@ def remove_entry(
             preset and write.preset_remove_layer(cwd, preset) != source
         ):
             return False, "The preset or config layer changed. Nothing was removed."
-        result = write.remove_entry(cwd, entry_table, name, to_repo=repo, preset=preset)
+        result = write_entries.remove_entry(cwd, entry_table, name, to_repo=repo, preset=preset)
     except (validation.ConfigError, errors.OperatorError) as exc:
         return False, str(exc)
     if result.error:
@@ -953,7 +953,7 @@ def add_reviewer(
     """
     preset = model.selected_preset(cwd, config_paths)
     try:
-        err = write.add_reviewer(cwd, fields, to_repo=repo, preset=preset)
+        err = write_entries.add_reviewer(cwd, fields, to_repo=repo, preset=preset)
     except errors.OperatorError as exc:
         return False, str(exc)
     if err:
@@ -973,7 +973,7 @@ def remove_reviewer(
     *,
     repo: bool,
     preset: str,
-    expected: write.ReviewerSnapshot,
+    expected: write_entries.ReviewerSnapshot,
     config_paths: tuple[pathlib.Path, ...] = (),
 ) -> tuple[bool, str]:
     """Remove a zero-based reviewer position; a selected preset's roster when one is selected.
@@ -990,7 +990,7 @@ def remove_reviewer(
         Whether the write landed, and the confirmation or validation error.
     """
     try:
-        err = write.remove_reviewer(
+        err = write_entries.remove_reviewer(
             cwd, index, to_repo=repo, preset=preset, expected=expected, config_paths=config_paths
         )
     except (validation.ConfigError, errors.OperatorError) as exc:

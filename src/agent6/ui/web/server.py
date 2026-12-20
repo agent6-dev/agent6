@@ -29,7 +29,7 @@ import pydantic
 
 from agent6 import __version__, errors, grammar, json_input, json_shape, kinds, pack
 from agent6.app.session import setup as session_setup
-from agent6.config import layer, provider_templates, surface_config, validation, write
+from agent6.config import layer, provider_templates, surface_config, validation, write_entries
 from agent6.machine import schema
 from agent6.sessions import process
 from agent6.ui import directive_completion, operator_images, parallel_preview, spawn
@@ -361,7 +361,7 @@ class RemoveReviewerBody(_Body):
     index: int = pydantic.Field(strict=True, ge=0)
     repo: bool
     preset: str
-    expected: write.ReviewerSnapshot
+    expected: write_entries.ReviewerSnapshot
 
 
 class LoginBody(_Body):
@@ -1398,8 +1398,10 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                             "fields": [
                                 {
                                     "name": field,
-                                    "choices": write.entry_choices(table).get(field, []),
-                                    "description": write.entry_field_description(table, field),
+                                    "choices": write_entries.entry_choices(table).get(field, []),
+                                    "description": write_entries.entry_field_description(
+                                        table, field
+                                    ),
                                 }
                                 for field in table.fields
                             ],
@@ -1409,13 +1411,13 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                                 else {}
                             ),
                         }
-                        for table in write.ENTRY_TABLES
+                        for table in write_entries.ENTRY_TABLES
                     ]
                 }
             )
             return
         if path == "/api/config/reviewer_choices":
-            self._send_json(write.reviewer_choices())
+            self._send_json(write_entries.reviewer_choices())
             return
         if path.startswith("/api/directive/completion/"):
             kind = path.removeprefix("/api/directive/completion/")
