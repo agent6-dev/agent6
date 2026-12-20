@@ -316,6 +316,13 @@ def git_writable_in_sandbox(controls: tuple[kinds.EffectiveControl, ...]) -> boo
 
     There a checkout's object files are its own: a hard link would carry a confined command's
     write into another repository. Under `none` that command writes the other repository itself.
+
+    Args:
+        controls: The effective controls the commands run under.
+
+    Returns:
+        True where the controls name a `sandbox.isolation` other than `none` and
+        `git_writable` holds.
     """
     isolation = next((c.effective for c in controls if c.leaf == "sandbox.isolation"), "none")
     return isolation != "none" and git_writable(controls)
