@@ -179,7 +179,7 @@ def test_three_listed_tasks_two_children_and_no_refill(
         )
 
     one, two = _started(parent_calls[-1])
-    assert all(s[0] == ("0001", "pending", []) for s in stages)
+    assert all(s[0] == ("0001", "in_progress", []) for s in stages)
     assert [s[1:] for s in stages] == [
         [("0002", "in_progress", []), ("0003", "pending", []), ("0004", "pending", [])],
         [("0002", "in_progress", [one]), ("0003", "in_progress", []), ("0004", "pending", [])],
