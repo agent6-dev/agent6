@@ -863,4 +863,45 @@ mod invariants {
             "if required && status.ruleset == landlock::RulesetStatus::NotEnforced { return Err("
         ));
     }
+
+    /// docs/security.md, Effective controls, Modes: "one uid, the operator's own".
+    #[test]
+    fn each_id_maps_to_itself_in_one_entry_even_for_root() {
+        let cases = [
+            (0, "0 0 1\n"),
+            (1000, "1000 1000 1\n"),
+            (1001, "1001 1001 1\n"),
+            (65534, "65534 65534 1\n"),
+        ];
+        for (uid, user) in cases {
+            for (gid, group) in cases {
+                let maps = [id_map(uid), id_map(gid)];
+                assert_eq!(maps, [user, group], "uid={uid} gid={gid}");
+            }
+        }
+    }
+
+    /// docs/security.md, Network: "a joiner enters that user namespace too."
+    #[test]
+    fn only_the_holder_and_fresh_user_namespaces_write_id_maps() {
+        let code = adapter_code(include_str!("namespaces.rs"));
+        let (holder, setup) = code.split_once("pub fn setup_namespaces").unwrap();
+        assert!(holder.contains("let (uid, gid) = (getuid().as_raw(), getgid().as_raw());"));
+        assert!(setup.contains("let uid = getuid().as_raw(); let gid = getgid().as_raw();"));
+        let (_, fresh) = setup
+            .split_once("if !matches!(network, Network::Session(_)) {")
+            .expect("session join must skip id maps");
+        let (writes, _) = fresh.split_once(" } ").expect("end of id map guard");
+        for id in ["uid", "gid"] {
+            let path = format!("/proc/self/{id}_map");
+            let write = format!(r#"fs::write("{path}", plan::id_map({id}))"#);
+            assert!(holder.contains(&write), "holder: {write}");
+            assert!(writes.contains(&write), "fresh user namespace: {write}");
+            assert_eq!(
+                setup.matches(&path).count(),
+                1,
+                "{path} outside fresh setup"
+            );
+        }
+    }
 }
