@@ -173,7 +173,7 @@ def test_parent_resumes_then_steers_its_ended_child(
                 },
             )
             return [start, ("read_background", {"wait_s": 120})] if ending == "budget" else start
-        complete = "[parallel] group" in json.dumps(body["messages"])
+        complete = '<harness topic=\\"parallel\\">group' in json.dumps(body["messages"])
         after_end = launch_env.FINISH
         if ending == "budget":
             # The parent spends its last two tokens only after the child's result arrives.
@@ -285,7 +285,8 @@ def test_parent_resumes_then_steers_its_ended_child(
     resumed_notice = "\n".join(
         cli._text(m)
         for m in parent_calls[0]["messages"]
-        if m["role"] == "user" and "[parallel] children this run can continue" in cli._text(m)
+        if m["role"] == "user"
+        and '<harness topic="parallel">children this run can continue' in cli._text(m)
     )
     if ending in ("merged", "rewound ref") or ending.startswith("missing"):
         assert not child_calls

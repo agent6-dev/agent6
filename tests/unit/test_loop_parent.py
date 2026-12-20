@@ -444,7 +444,7 @@ def test_parallel_lookalike_steer_flows_through_as_plain_steer(tmp_path: pathlib
     assert spawner.calls == []  # never parsed as a directive
     texts = _user_texts(_final_messages(provider))
     assert any("OPERATOR STEERING" in t and "/parallelfoo do x" in t for t in texts)
-    assert not any(t.startswith("[parallel]") for t in texts)
+    assert not any(t.startswith('<harness topic="parallel">') for t in texts)
 
 
 def _merged(row: dict[str, Any]) -> list[str]:
@@ -454,7 +454,8 @@ def _merged(row: dict[str, Any]) -> list[str]:
 
 def _merges(provider: mock.MagicMock) -> list[str]:
     """Return the merge notices the last model call read, in the order they arrived."""
-    return [t for t in _user_texts(_final_messages(provider)) if t.startswith("[parallel] group")]
+    texts = _user_texts(_final_messages(provider))
+    return [t for t in texts if t.startswith('<harness topic="parallel">group')]
 
 
 def test_two_tasks_merge_in_the_order_written_and_record_their_commits(
@@ -506,20 +507,20 @@ def test_two_tasks_merge_in_the_order_written_and_record_their_commits(
     assert not events.of("parallel.failed")
     texts = _user_texts(_final_messages(provider))
     # The steer's answer names the dispatch; each child's end and each task's merge follow.
-    (started,) = [t for t in texts if t.startswith("[parallel] dispatched")]
+    (started,) = [t for t in texts if t.startswith('<harness topic="parallel">dispatched')]
     assert started.splitlines() == [
-        parallel_merge.started_text(["run-abc-p1-l1"], states=["finished"]),
-        parallel_merge.started_text(["run-abc-p2-l1"], states=["finished"]),
+        parallel_merge.delivery(parallel_merge.started_text([sid], states=["finished"]))
+        for sid in ("run-abc-p1-l1", "run-abc-p2-l1")
     ]
-    ends = [t for t in texts if t.startswith("[parallel] child")]
+    ends = [t for t in texts if t.startswith('<harness topic="parallel">child')]
     assert ends == [
-        "[parallel] child run-abc-p1-l1 finished. agent6/run-abc-p1-l1 holds 1 commit.",
-        "[parallel] child run-abc-p2-l1 finished. agent6/run-abc-p2-l1 holds 1 commit.",
+        f'<harness topic="parallel">child {sid} finished. agent6/{sid} holds 1 commit.</harness>'
+        for sid in ("run-abc-p1-l1", "run-abc-p2-l1")
     ]
     merges = _merges(provider)
     assert [t.splitlines()[0] for t in merges] == [
-        "[parallel] group run-abc-p1 complete (1 child(ren)):",
-        "[parallel] group run-abc-p2 complete (1 child(ren)):",
+        '<harness topic="parallel">group run-abc-p1 complete (1 child(ren)):',
+        '<harness topic="parallel">group run-abc-p2 complete (1 child(ren)):',
     ]
     assert all("merged into parent chain at" in t for t in merges)
 
@@ -615,7 +616,7 @@ def test_a_count_above_one_ranks_its_children_and_merges_one(tmp_path: pathlib.P
     assert "run-cnt-p1-l1: rank 3 of 3; retained on agent6/run-cnt-p1-l1 (1 commit)." in merge
     (started,) = [t for t in _user_texts(_final_messages(provider)) if "dispatched" in t]
     assert started.startswith(
-        "[parallel] dispatched 3 attempts at one task: run-cnt-p1-l1 (finished), "
+        '<harness topic="parallel">dispatched 3 attempts at one task: run-cnt-p1-l1 (finished), '
     )
 
 
@@ -733,16 +734,17 @@ def test_tasks_whose_children_change_nothing_stay_open_without_merging(
     assert all("FAILED" not in t and "CONFLICT" not in t for t in merges)
     # Each child's finish summary reaches the conversation once, in the notice of its end.
     texts = _user_texts(_final_messages(provider))
-    assert [t for t in texts if t.startswith("[parallel] child")] == [
-        "[parallel] child run-nc-p1-l1 finished.\nsummary: child 1 found nothing to change",
-        "[parallel] child run-nc-p2-l1 finished.\nsummary: child 2 found nothing to change",
+    assert [t for t in texts if t.startswith('<harness topic="parallel">child')] == [
+        f'<harness topic="parallel">child run-nc-p{i}-l1 finished.\n'
+        f"summary: child {i} found nothing to change</harness>"
+        for i in (1, 2)
     ]
     records = child_dispatch.read_records(tmp_path / parent_id)
     assert [(child.report, child.reported) for record in records for child in record.children] == [
         ("child 1 found nothing to change", True),
         ("child 2 found nothing to change", True),
     ]
-    assert [record.message for record in records] == merges
+    assert [parallel_merge.delivery(record.message) for record in records] == merges
     assert all(record.delivered for record in records)
 
 
@@ -886,8 +888,8 @@ def test_failed_child_is_reported_truthfully(tmp_path: pathlib.Path) -> None:
     assert any(item.kind == "marker" and "child boom" in item.body for item in transcript)
     texts = _user_texts(_final_messages(provider))
     assert (
-        "[parallel] child run-fl-p1-l1 ended without a result (child boom);"
-        " no branch (the run made no commit)" in texts
+        '<harness topic="parallel">child run-fl-p1-l1 ended without a result (child boom);'
+        " no branch (the run made no commit)</harness>" in texts
     )
     assert "FAILED -- no result (child boom); nothing merged." in _merges(provider)[0]
 

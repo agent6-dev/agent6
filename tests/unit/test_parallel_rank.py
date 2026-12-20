@@ -832,7 +832,8 @@ def test_the_executions_end_stops_its_judges_and_a_resume_ranks_from_what_they_l
     assert (records["root-p1"].state, records["root-rp1"].state) == ("complete", "complete")
     assert (repo / "a.txt").read_text(encoding="utf-8") == "child 2\n"
     said = json.dumps(conversation.to_wire())
-    assert "[parallel] group root-p1 complete" in said and "root-rp1" not in said
+    assert '<harness topic=\\"parallel\\">group root-p1 complete' in said
+    assert "root-rp1" not in said
 
 
 def test_a_task_with_one_child_merges_without_a_ranking(

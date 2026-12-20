@@ -527,7 +527,7 @@ def test_the_model_starts_attempts_and_the_call_returns_their_ids_at_once(
     }
     # The fake's children had ended, so the first boundary told their ends and merged the task.
     wire = json.dumps(messages)
-    assert wire.count("[parallel] child run-abc-p1-l") == 2
+    assert wire.count('<harness topic=\\"parallel\\">child run-abc-p1-l') == 2
     assert "run-abc-p1-l1 (agent6/run-abc-p1-l1): merged into parent chain at" in wire
     assert "run-abc-p1-l2: rank 2 of 2; retained on agent6/run-abc-p1-l2 (1 commit)." in wire
     assert [cfg.child_settings(child.model) for child in seen] == [
