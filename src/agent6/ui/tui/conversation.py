@@ -26,7 +26,15 @@ from textual.css import query
 
 from agent6.sessions import journal
 from agent6.ui import parallel_preview, path_completion
-from agent6.ui.tui import clipboard, composer, logview, menubar, screen_chrome, settings
+from agent6.ui.tui import (
+    clipboard,
+    composer,
+    conversation_find,
+    logview,
+    menubar,
+    screen_chrome,
+    settings,
+)
 from agent6.ui.tui import prompts as tui_prompts
 from agent6.viewmodel import format, policy, transcript, transcript_items, transcript_style
 from agent6.viewmodel import tail as viewmodel_tail
@@ -170,6 +178,7 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
 
     # The composer owns plain letters and Enter, so these are modified keys, Esc, and priority.
     _VIEW_ITEMS: ClassVar = (
+        menubar.MenuItem("Find in conversation", "find", priority=True),
         menubar.MenuItem("Detail: hidden / collapsed / expanded", "cycle_detail", priority=True),
         *menubar.SCROLL_ITEMS,
         menubar.MenuItem("Reload the log", "reload"),
@@ -261,6 +270,7 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         """
         super().__init__()
         self._logs_path = logs_path
+        self._find = conversation_find.FindBar(containers.VerticalScroll(id="conv-scroll"))
         self._prompts = prompts
         self._title = title
         self._presets = presets if presets is not None else []
@@ -295,10 +305,12 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         """Yield the menu bar, the transcript with its live pane, the composer and the footer."""
         yield menubar.MenuBar(self.MENUS)
         with containers.Vertical(id="conv-main"):
-            with containers.VerticalScroll(id="conv-scroll"):
+            with self._find.scroll:
                 # Sealed chunks mount above this tail as the log grows; only the tail re-renders.
                 yield widgets.Static(id="conv-tail", classes="conv-chunk")
+                yield self._find.live
             yield _ChromeStatic("", id="conv-live")
+        yield self._find
         yield widgets.Static(id="conv-approval", classes="conv-chunk")  # the open approval, inline
         yield composer.SteerSuggest(id="conv-suggest")  # command hints while typing `/…`
         yield composer.ResumeOptions(
@@ -369,7 +381,7 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
             self._pending.pop(item.call_id, None)
         self._item_starts.append(self._content_lines)
         wrote = False
-        lines = _item_renderables(item, detail=self._detail)
+        lines = _item_renderables(item, detail="expanded" if self._find.display else self._detail)
         if item.kind == "task":
             policy_line = policy.session_policy(self._logs_path.parent).line()
             if policy_line and lines:
@@ -491,6 +503,9 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         """Repaint the live pane: the approval, the calls in flight, or the streaming turn."""
         self._render_approval()
         live = self.query_one("#conv-live", widgets.Static)
+        if self._find.display:
+            live.display = False
+            return
         if not self._host_live():
             # A killed worker's deltas sit in the buffers forever; the pane would say thinking.
             live.display = False
@@ -537,6 +552,20 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
             body.append(_tail(text, _LIVE_TAIL))
         live.display = True
         live.update(body)
+
+    def _find_live(self) -> None:
+        """Put the full in-progress turn inside the searchable scrollback, outside the dock."""
+        body = rich_text.Text()
+        for item in self._pending.values():
+            for line in _item_renderables(item, detail="expanded"):
+                body.append_text(line).append("\n")
+        body.append("".join(self._live_think), style=_STYLE_RICH["thinking"])
+        if self._live_think and self._live_text:
+            body.append("\n")
+        body.append("".join(self._live_text))
+        self._find.live.update(body)
+        self._find.live.display = bool(body)
+        self.call_after_refresh(self._find.locate)
 
     def _settle_dead(self) -> None:
         """Settle the calls a dead worker left in flight into the scrollback."""
@@ -589,8 +618,12 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         self._settle_dead()
         self._render_live()
         self._sync_input()
-        self._scroll().scroll_end(animate=False)
-        self._focus_default()
+        if self._find.display:
+            self._find_live()
+            self._find.field.focus()
+        else:
+            self._scroll().scroll_end(animate=False)
+            self._focus_default()
 
     def _at_bottom(self, scroll: containers.VerticalScroll) -> bool:
         """Return whether the view follows the log: at the bottom within a one-line nudge."""
@@ -608,7 +641,7 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
             self._sync_input()
             # The spinner is the only sign of life between events; a repaint can resize the
             # viewport, so the follow is re-pinned as on the data path.
-            if self._host_live():
+            if self._host_live() and not self._find.display:
                 scroll = self._scroll()
                 following = self._at_bottom(scroll)
                 self._render_live()
@@ -628,7 +661,9 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         self._render_live()
         self._sync_input()
         # Re-pin after the live pane and the bar resized: growing them nudges off the bottom.
-        if following:
+        if self._find.display:
+            self._find_live()
+        elif following:
             scroll.scroll_end(animate=False)
         self._sync_jump()
 
@@ -848,8 +883,23 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         """Scroll one page down."""
         self._scroll().scroll_page_down(animate=False)
 
+    def action_find(self) -> None:
+        """Find literal text without using the draft as the search field."""
+        bar = self._find
+        if not bar.display:
+            bar.previous = self.focused
+            self._reload_keeping_place(lambda: setattr(bar, "display", True))
+        bar.field.focus()
+
     def action_close(self) -> None:
         """Close an open list, else leave the run view through the host."""
+        bar = self._find
+        if bar.display:
+            bar.field.value = ""
+            bar.live.display = False
+            self._reload_keeping_place(lambda: setattr(bar, "display", False))
+            self.call_after_refresh(self.set_focus, bar.previous)
+            return
         if self.close_open_list():
             return
         self._host.action_to_hub()

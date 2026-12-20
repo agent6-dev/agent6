@@ -43,6 +43,10 @@ The footer and `?` help list these keys.
 ## Conversation
 
 Opening a run lands on its conversation: the task, the model's reasoning and every tool call, following live.
+`Ctrl+F` finds literal text in this conversation, ignoring case and expanding hidden detail while you search.
+`Enter` or `Down` moves to the next match, `Up` or `Shift+Enter` to the previous one.
+Use `Up` if your terminal sends `Shift+Enter` as `Enter`.
+`Esc` closes find and returns to the previous control without changing your draft.
 `Esc` or `Ctrl+K` returns to the hub if you opened the run there; otherwise it closes the view.
 The composer takes [slash commands](slash-commands.md).
 Tab accepts a [path completion](usage.md#path-completion) in the session and new-session composers.

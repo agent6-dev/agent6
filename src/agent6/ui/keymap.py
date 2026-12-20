@@ -219,6 +219,7 @@ SCREEN_KEYS: dict[str, dict[str, str]] = {
         "quit_hub": "ctrl+q",
         "history_search": "ctrl+r",
         "cycle_detail": "ctrl+t",
+        "find": "ctrl+f",
         "page_up": "pageup",
         "page_down": "pagedown",
         "scroll_top": "ctrl+home",

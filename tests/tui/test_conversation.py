@@ -790,3 +790,98 @@ def test_follow_survives_a_stop_dialog(tmp_path: pathlib.Path) -> None:
             assert _following(scroll), (scroll.scroll_y, scroll.max_scroll_y)
 
     asyncio.run(scenario())
+
+
+def test_find_in_the_conversation_keeps_the_draft(tmp_path: pathlib.Path) -> None:
+    """History search could not find a literal in an earlier answer."""
+
+    async def scenario() -> None:
+        reply = dict(
+            _EVENTS[3], text="First A.b then a.B not axb\n" + "filler\n" * 250 + "Last A.B"
+        )
+        app = _hosted(tmp_path, [*_EVENTS[:3], reply, *_EVENTS[4:]])
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.pause()
+            draft = app.screen.query_one("#conv-input", composer.SteerInput)
+            draft.load_text("still writing")
+            draft.focus()
+            await pilot.press("ctrl+f")
+            field = app.screen.query_one("#find-text", widgets.Input)
+            assert app.focused is field
+            await pilot.press("a", "full_stop", "b")
+            count = app.screen.query_one("#find-count", widgets.Static)
+            assert str(count.content) == "1 of 3"
+            assert any("First A.b" in row.text for row in app.screen._compositor.render_strips())
+            for key, number in (
+                ("enter", 2),
+                ("down", 3),
+                ("shift+enter", 2),
+                ("up", 1),
+                ("up", 3),
+            ):
+                await pilot.press(key)
+                assert str(count.content) == f"{number} of 3"
+            assert any("Last A.B" in row.text for row in app.screen._compositor.render_strips())
+            await pilot.press("x")
+            assert str(count.content) == "No matches"
+            await pilot.press("escape")
+            assert app.focused is draft and draft.text == "still writing"
+            scroll = app.screen.query_one("#conv-scroll", containers.VerticalScroll)
+            scroll.focus()
+            await pilot.pause()
+            await pilot.press("ctrl+f", "escape")
+            assert app.focused is scroll
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("detail", ["hidden", "collapsed"])
+def test_find_opens_the_matching_line_and_keeps_it_on_append(
+    tmp_path: pathlib.Path, detail: str
+) -> None:
+    """A match can be many screens below the top of a folded item or above the live tail."""
+    filler = "some words " * 600 + "\n"
+    start: dict[str, object] = {"type": "verify.start", "verify_id": "v1", "command": ["pytest"]}
+    events: list[dict[str, object]] = [
+        dict(_EVENTS[0], user_task=filler + "task target"),
+        _EVENTS[1],
+        dict(_EVENTS[2], text=filler + "thought target"),
+        _EVENTS[4],
+        dict(_EVENTS[5], args_preview={"path": "a", "extra": filler + "argument target"}),
+        _EVENTS[6],
+        start,
+        {
+            **start,
+            "type": "verify.end",
+            "exit_code": 1,
+            "stderr_tail": filler + "verify target",
+        },
+        _EVENTS[1],
+        dict(_EVENTS[3], text="live target\n" + filler),
+    ]
+
+    async def scenario() -> None:
+        app = _hosted(tmp_path, events, live=True)
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.pause()
+            screen = app._conv
+            if detail == "hidden":
+                await pilot.press("ctrl+t", "ctrl+t")
+            await pilot.press("ctrl+f", *"target")
+
+            def shown() -> str:
+                return "\n".join(line.text for line in screen._compositor.render_strips())
+
+            assert "1 of 5" in shown()
+            for label in ("task", "thought", "argument", "verify", "live"):
+                await waits.wait_for(pilot, lambda label=label: f"{label} target" in shown(), label)
+                await pilot.press("down")
+            await pilot.press("up")
+            with (tmp_path / "logs.jsonl").open("a") as log:
+                log.write(json.dumps(dict(_EVENTS[3], text=filler + "new target")) + "\n")
+            await waits.wait_for(pilot, lambda: "5 of 6" in shown(), "appended match")
+            assert "live target" in shown()
+            await pilot.press("escape")
+            assert screen._detail == detail
+
+    asyncio.run(scenario())
