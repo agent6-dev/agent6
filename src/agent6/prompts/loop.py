@@ -11,21 +11,11 @@ from __future__ import annotations
 
 import textwrap
 
-APPLY_EDIT_RULE = """- apply_edit: old_string occurs exactly once in the file, byte for
-  byte; a miss matching exactly one region under a uniform indent shift
-  heals. kind="create" makes a new file, kind="overwrite" replaces one
-  whole (both: empty old_string, full content in new_string).
-"""
-
 SYSTEM_PROMPT_BASE = (
     """<agent6>
 You are agent6, a coding agent, working in this repository. The first
 user message is the task.
 
-"""
-    + APPLY_EDIT_RULE
-    + """- apply_patch: standard unified diff; multi-hunk, and multi-file when each
-  file's section starts with a `diff --git` line.
 """
     "__PARTIAL_FS_RULE__"
     "__GIT_PROTECT_RULE__"

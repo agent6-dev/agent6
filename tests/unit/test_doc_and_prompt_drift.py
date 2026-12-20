@@ -69,7 +69,6 @@ _PROMPT_CONSTANTS = (
     prompts.PARTIAL_FS_RULE,
     prompts.DAG_RULES_OPTIONAL,
     prompts.DAG_RULES_DECOMPOSE,
-    prompts.APPLY_EDIT_RULE,
     prompts.PLAN_VERIFY_RULE,
     prompts.READONLY_COMMAND_RULE,
     prompts.AUTO_COMMIT_RULE,
@@ -92,10 +91,6 @@ _NON_TOOL_SPANS = {
     "stale_gate",
     "title",
     "toml",
-    "old_string",
-    "new_string",
-    "kind",
-    "preview",
     "in_progress",
     "passed",
     "standing",
@@ -215,19 +210,24 @@ def test_prompt_templates_remain_an_engine_independent_leaf() -> None:
     assert not imports, "\n".join(imports)
 
 
-def test_apply_edit_prompt_contract_mentions_its_indent_heal() -> None:
-    """The system prompt does not claim byte-exact matching is apply_edit's only accepted shape."""
-    assert "indent" in prompts.SYSTEM_PROMPT_BASE
-    assert "heal" in prompts.SYSTEM_PROMPT_BASE
+def test_only_the_offered_edit_tools_describe_their_contracts(tmp_path: pathlib.Path) -> None:
+    """A second copy in the run prompt can disagree with the tool descriptions."""
+    from agent6.config import model as config_model
+    from agent6.harness.prompt import preview
 
-
-def test_apply_patch_prompt_contract_mentions_multi_file_patches() -> None:
+    exchange = preview.model_exchange_for(config_model.Config(), tmp_path)
+    descriptions = {tool.name: tool.description for tool in exchange.tools}
+    assert "uniform indent shift" in descriptions["apply_edit"]
+    assert "healed and reported as `replace~indent`" in descriptions["apply_edit"]
     patch = (
         "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1 @@\n-a\n+A\n"
         "diff --git a/b b/b\n--- a/b\n+++ b/b\n@@ -1 +1 @@\n-b\n+B\n"
     )
     assert len(patch_apply.split_patch_files(patch)) == 2
-    assert "multi-file" in prompts.SYSTEM_PROMPT_BASE
+    assert "Multi-file patches" in descriptions["apply_patch"]
+    assert "`diff --git` separators between files" in descriptions["apply_patch"]
+    assert "- apply_edit:" not in exchange.system
+    assert "- apply_patch:" not in exchange.system
 
 
 def test_every_tool_mention_in_the_prompts_is_a_registered_tool() -> None:
