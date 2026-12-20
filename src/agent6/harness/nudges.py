@@ -286,10 +286,9 @@ def budget_line(
         return ""
     if context is not None:
         about = "about " if context.estimated else ""
-        source = "" if context.estimated else ", last input"
         meters.append(
             f"context tokens={about}{context.tokens}/{context.window}"
-            f" ({context.tokens / context.window:.0%}{source})"
+            f" ({context.tokens / context.window:.0%})"
         )
     return BUDGET_LINE_PREFIX + "; ".join(meters)
 

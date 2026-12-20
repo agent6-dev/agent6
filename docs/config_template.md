@@ -557,7 +557,7 @@ When a skill must apply, use `always`, `/name`, or `--skill`.
 Hard stops; on hit the run ends (exit 3) and is resumable with a fresh budget.
 Every call is bounded in exactly one currency: priceable calls (reported cost, else cached price × tokens) count against `max_usd`; a call carrying a plan-usage reading counts percentage points against `max_plan_points`; the rest count input+output tokens against `max_tokens_fallback`.
 All three: `-1` unlimited, `0` refuse that ledger up front, `> 0` the cap.
-Before each model call, the worker reads what the execution has used of each cap above `0`, when a figure changed: `[harness budget] this execution: plan moved=8/95pt; metered=$0.42/$10.00; fallback tokens=600/2000000; turn=3/20; context tokens=112000/272000 (41%, last input)`.
+Before each model call, the worker reads what the execution has used of each cap above `0`, when a figure changed: `[harness budget] this execution: plan moved=8/95pt; metered=$0.42/$10.00; fallback tokens=600/2000000; turn=3/20; context tokens=112000/272000 (41%)`.
 `turn` counts against `harness.max_turns`.
 When the model's window is known, `context tokens` shows how much of it the last worker request used, including cache reads and writes.
 Without a count or after a history rewrite, `about` marks an estimate from the system prompt, tools and conversation at four characters per token.

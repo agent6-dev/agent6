@@ -241,7 +241,7 @@ def test_context_counts_the_last_whole_input_only_for_a_known_window(
     for turn in (2, 3):
         base = f"[harness budget] this execution: turn={turn}/7"
         assert unknown.lines[turn - 1][-1] == base
-        assert known.lines[turn - 1][-1] == base + "; context tokens=82000/200000 (41%, last input)"
+        assert known.lines[turn - 1][-1] == base + "; context tokens=82000/200000 (41%)"
     assert known.systems == unknown.systems
     assert known.marked == unknown.marked
     assert known.requests[0][:-1] == unknown.requests[0][:-1]
@@ -318,7 +318,7 @@ def test_context_after_a_restart_counts_the_new_history(tmp_path: pathlib.Path) 
     after = worker.lines[2][-1]
     assert re.fullmatch(re.escape(base) + r"about \d+/200000 \(\d+%\)", after)
     assert after != worker.lines[0][-1]
-    assert worker.lines[3][-1] == worker.lines[1][-1] == base + "82000/200000 (41%, last input)"
+    assert worker.lines[3][-1] == worker.lines[1][-1] == base + "82000/200000 (41%)"
 
 
 def test_context_after_clearing_uses_the_rewritten_history_or_the_endpoints_count(
@@ -350,10 +350,10 @@ def test_context_after_clearing_uses_the_rewritten_history_or_the_endpoints_coun
         )
 
     local = run(endpoint=False)
-    assert local.lines[2][-1].endswith("context tokens=82000/1000000 (8%, last input)")
+    assert local.lines[2][-1].endswith("context tokens=82000/1000000 (8%)")
     assert "; context tokens=about " in local.lines[3][-1]
     remote = run(endpoint=True)
-    assert remote.lines[4][-1].endswith("context tokens=40000/1000000 (4%, last input)")
+    assert remote.lines[4][-1].endswith("context tokens=40000/1000000 (4%)")
 
 
 def test_an_execution_with_no_cap_reads_no_budget_line(tmp_path: pathlib.Path) -> None:
