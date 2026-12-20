@@ -98,12 +98,7 @@ def test_a_turn_without_a_tie_is_quiet() -> None:
     )
 
 
-def test_the_auto_metric_says_it_runs_after_each_committed_edit() -> None:
-    """The log line, the docstring and the config text said "after a green verify".
-
-    The harness samples after every step that commits, verified or a checkpoint: under
-    `harness.verify.when = "finish"` no per-turn verify exists to wait for.
-    """
+def test_the_auto_metric_does_not_claim_a_commit_or_a_verify_pass() -> None:
     from unittest import mock
 
     from agent6.harness import metric_sampler
@@ -123,11 +118,11 @@ def test_the_auto_metric_says_it_runs_after_each_committed_edit() -> None:
     )
     state = loop_state.LoopState(original_task="t", tool_calls=0)
     sampler.auto_feedback(state, turn=3, sha="")
-    assert lines == ["LOOP: auto metric after the committed edit at turn 3"]
+    assert lines == ["LOOP: auto metric at turn 3"]
     told = [
         metric_sampler.__doc__ or "",
         metric_sampler.MetricSampler.auto_feedback.__doc__ or "",
     ]
     for text in told:
-        assert "committed edit" in text, text
+        assert "committed edit" not in text, text
         assert "green verify" not in text and "verify-pass" not in text, text

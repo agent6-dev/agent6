@@ -2,9 +2,8 @@
 # Copyright 2026 Eric Lesiuta
 """Take the metric readings of a run with an operator-set metric.
 
-A `run_metric_command` result, the model's own call or the harness's after each committed edit,
-becomes a sample with its event and the feedback block the model reads. The pure rules live
-in `metric_rules`; the loop decides when to measure.
+Each `run_metric_command` result from the model or the harness becomes a sample with an event
+and feedback for the model. The pure rules live in `metric_rules`; the loop decides when to measure.
 """
 
 from __future__ import annotations
@@ -124,7 +123,7 @@ class MetricSampler:
         return metric_rules.format_metric_feedback(history, goal=goal)
 
     def auto_feedback(self, state: loop_state.LoopState, *, turn: int, sha: str) -> str | None:
-        """Take the harness's own reading after a committed edit, verified or a checkpoint.
+        """Take an automatic reading with or without a commit.
 
         A failed reading is a sample with its error; a denied one also withholds the automatic
         metric for the rest of the run. An unexecutable operator command raises through, as the
@@ -142,7 +141,7 @@ class MetricSampler:
         if not self.active or goal is None:
             return None
         history = state.metric.history
-        self.log(f"LOOP: auto metric after the committed edit at turn {turn}")
+        self.log(f"LOOP: auto metric at turn {turn}")
         self.emit(journal.MetricAutoCall(turn=turn, sha=sha[:12]))
         try:
             result = self.dispatcher.dispatch("run_metric_command", {})
