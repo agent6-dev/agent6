@@ -120,16 +120,7 @@ def verify_git_identity(path: pathlib.Path, identity: git_read.CommitIdentity) -
             value = os.fsdecode(values[-1]).strip() if values else ""
         found.append(value)
     name, email = found
-    missing = [key for key, value in (("user.name", name), ("user.email", email)) if not value]
-    if missing:
-        raise errors.GitError(
-            f"Git identity not configured: {' and '.join(missing)} is empty."
-            ' Under git.backend = "gitoxide" agent6 reads no global git config: set'
-            " [git.commit].name / [git.commit].email in your agent6 config, or run\n"
-            f"    git -C {path} config user.name 'Your Name'\n"
-            f"    git -C {path} config user.email 'you@example.com'"
-        )
-    return name, email
+    return git_read.checked_identity(name, email, gitoxide=True)
 
 
 def request_identity(

@@ -85,18 +85,34 @@ def verify_git_identity(path: pathlib.Path, identity: CommitIdentity) -> tuple[s
         or os.environ.get("GIT_COMMITTER_EMAIL", "").strip()
         or git_command.run(path, "config", "user.email", check=False).stdout.strip()
     )
-    missing: list[str] = []
-    if not name:
-        missing.append("user.name")
-    if not email:
-        missing.append("user.email")
+    return checked_identity(name, email)
+
+
+def checked_identity(name: str, email: str, *, gitoxide: bool = False) -> tuple[str, str]:
+    """Refuse missing fields with advice that also works for a fresh clone.
+
+    Args:
+        name: The resolved name.
+        email: The resolved email.
+        gitoxide: The helper reads no global git config.
+
+    Returns:
+        The name and email.
+
+    Raises:
+        GitError: Either field is empty.
+    """
+    missing = [key for key, value in (("user.name", name), ("user.email", email)) if not value]
     if missing:
-        joined = " and ".join(missing)
+        note = (
+            ' Under git.backend = "gitoxide" agent6 reads no global git config.'
+            " Set GIT_COMMITTER_NAME and GIT_COMMITTER_EMAIL before starting agent6."
+            if gitoxide
+            else ""
+        )
         raise errors.GitError(
-            f"Git identity not configured: {joined} is empty. Either run\n"
-            f"    git -C {path} config user.name 'Your Name'\n"
-            f"    git -C {path} config user.email 'you@example.com'\n"
-            f"or set [git.commit].name / [git.commit].email in your agent6 config."
+            f"Git identity not configured: missing {' and '.join(missing)}.{note}"
+            " For commits, set name and email under [git.commit] in your agent6 config."
         )
     return name, email
 
