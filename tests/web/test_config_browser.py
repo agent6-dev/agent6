@@ -227,18 +227,17 @@ def test_an_unset_effort_opens_its_editor_on_the_value_its_row_shows(
 ) -> None:
     """An effort no layer sets matched none of its choices, so its editor opened on a blank select.
 
-    The row read the worked-out `off` meanwhile.
+    The row read the worked-out `low` meanwhile.
     """
     _global_config(
-        '[providers.anthropic]\nbackend = "anthropic"\n\n'
-        '[models.worker]\nmodel = "anthropic/claude-sonnet-4-6"\n'
+        '[providers.o]\nbackend = "openai"\n\n[models.worker]\nmodel = "o/deepseek/deepseek-r1"\n'
     )
     page, errors = open_page(port)
     _config(page, port)
     row = page.locator('[data-key="models.worker.effort"]')
-    assert " ".join(row.locator(".val").inner_text().split()) == '"auto" (off)'
+    assert " ".join(row.locator(".val").inner_text().split()) == '"auto" (low)'
     row.click()
-    assert page.get_by_role("dialog").locator(".cfg-meta").inner_text().endswith(" · uses: off")
+    assert page.get_by_role("dialog").locator(".cfg-meta").inner_text().endswith(" · uses: low")
     assert page.get_by_role("dialog").locator("select.field").input_value() == "auto"
     assert not errors
 

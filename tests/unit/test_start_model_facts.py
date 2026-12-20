@@ -221,7 +221,7 @@ def test_resume_records_inheritance_and_each_review_verdict(
     [
         ("openai", "deepseek/deepseek-r1", "low from backend default"),
         ("openai", "plain-model", "provider default"),
-        ("anthropic", "claude-sonnet-5", "off from backend default"),
+        ("anthropic", "claude-sonnet-5", "provider default"),
         ("responses", "gpt-6-astra", "provider default"),
         ("claude_code", "claude-sonnet-5", "provider default"),
     ],
