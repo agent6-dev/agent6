@@ -149,8 +149,10 @@ def _array_violation(value: Any, schema: dict[str, Any], where: str) -> str | No
     """Return the first way the value fails an array schema, or None."""
     if not isinstance(value, list):
         return f"{where} must be an array"
-    if len(value) < schema.get("minItems", 0):
-        return f"{where} must have at least {schema['minItems']} item(s)"
+    minimum = schema.get("minItems", 0)
+    if len(value) < minimum:
+        noun = "item" if minimum == 1 else "items"
+        return f"{where} must have at least {minimum} {noun}"
     item_schema = schema.get("items")
     if isinstance(item_schema, dict):
         for i, item in enumerate(value):
@@ -163,8 +165,10 @@ def _string_violation(value: Any, schema: dict[str, Any], where: str) -> str | N
     """Return the first way the value fails a string schema, or None."""
     if not isinstance(value, str):
         return f"{where} must be a string"
-    if len(value) < schema.get("minLength", 0):
-        return f"{where} must be at least {schema['minLength']} character(s)"
+    minimum = schema.get("minLength", 0)
+    if len(value) < minimum:
+        noun = "character" if minimum == 1 else "characters"
+        return f"{where} must be at least {minimum} {noun}"
     return None
 
 

@@ -718,7 +718,7 @@ def test_run_in_sandbox_validates_argv(
         ],
     )
     assert resps[0]["result"]["isError"] is True
-    assert "argv" in resps[0]["result"]["content"][0]["text"]
+    assert resps[0]["result"]["content"][0]["text"] == "arguments.argv must have at least 1 item"
     assert resps[1]["result"]["structuredContent"]["stdout"] == "ok"
 
 
@@ -794,6 +794,15 @@ def test_tool_arguments_are_checked_against_the_published_schema(
                 "jsonrpc": "2.0",
                 "id": 5,
                 "method": "tools/call",
+                "params": {
+                    "name": "apply_patch_in_sandbox",
+                    "arguments": {"path": "f", "patch": ""},
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 6,
+                "method": "tools/call",
                 "params": {"name": "get_task_graph", "arguments": ["s"]},
             },
         ],
@@ -802,6 +811,9 @@ def test_tool_arguments_are_checked_against_the_published_schema(
     for r in schema_failures:
         assert r["result"]["isError"] is True, r
     assert "unknown field" in resps[0]["result"]["content"][0]["text"]
+    assert schema_failures[-1]["result"]["content"][0]["text"] == (
+        "arguments.patch must be at least 1 character"
+    )
     # Arguments that are no object fail the CallToolRequest schema itself: a protocol error.
     assert not_an_object["error"]["code"] == -32602
 
