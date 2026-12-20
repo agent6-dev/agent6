@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import pathlib
 import sys
+from collections.abc import Callable
 from unittest import mock
 
 from bench import compaction_arms
@@ -52,7 +53,9 @@ def resume(mode: str, config: str, model: str, steer: str, route: str) -> int:
         full_jail()
     request = iter([""])
 
-    def once(_: pathlib.Path) -> str | None:
+    def once(
+        session_dir: pathlib.Path, *, refuse: Callable[[str], None] | None = None
+    ) -> str | None:
         return next(request, None)
 
     with contextlib.ExitStack() as stack:

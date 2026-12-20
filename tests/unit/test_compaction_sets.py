@@ -13,7 +13,30 @@ from bench import compaction_arms, compaction_slot, compaction_small, compaction
 from bench import compaction_bench as bench
 
 from agent6.config import model as config_model
-from agent6.ui.cli import exec_cmds
+from agent6.harness import operator_bridge
+from agent6.sessions import ipc
+from agent6.ui.cli import entry, exec_cmds
+
+
+@pytest.mark.parametrize("mode", ["keep", "pointers"])
+def test_worker_requests_one_plain_compact_through_the_bridge(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    """The worker's one-shot reader rejected the bridge's refusal callback."""
+
+    def poll(_argv: list[str]) -> int:
+        refused: list[str] = []
+        bridge = operator_bridge.OperatorBridge(
+            compact_requested=lambda: ipc.read_compact_request(tmp_path, refuse=refused.append)
+        )
+        assert bridge.compact_requested() == ""
+        assert bridge.compact_requested() is None
+        assert ipc.read_compact_request(tmp_path) is None
+        assert not refused
+        return 0
+
+    monkeypatch.setattr(entry, "cli_main", poll)
+    assert compaction_worker.resume(mode, "config.toml", "test", "continue", "scripted") == 0
 
 
 def test_live_worker_requires_full_in_its_own_config() -> None:
