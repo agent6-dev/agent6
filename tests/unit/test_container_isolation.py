@@ -8,6 +8,7 @@ import dataclasses
 import json
 import pathlib
 import subprocess
+import tomllib
 
 import pydantic
 import pytest
@@ -54,6 +55,29 @@ reason = "done"
 
 def _cfg(**sandbox: object) -> config_model.Config:
     return config_model.Config.model_validate({"sandbox": {"isolation": "container", **sandbox}})
+
+
+def test_opensandbox_recipe_selects_the_running_container_without_discovery(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The published prefix targets the named Podman container and its mounted checkout."""
+    page = (pathlib.Path(__file__).resolve().parents[2] / "docs/cli.md").read_text()
+    recipe = page.partition("### OpenSandbox")[2].partition("\n### ")[0]
+    example = recipe.partition("```toml\n")[2].partition("```")[0]
+    assert "sandbox-<id>" in example
+    name = "sandbox-1234"
+    cfg = config_model.Config.model_validate(tomllib.loads(example.replace("sandbox-<id>", name)))
+    assert cfg.sandbox.isolation == "container"
+
+    def forbidden(*args: object, **kwargs: object) -> None:
+        pytest.fail("a manual exec prefix must bypass runtime discovery")
+
+    monkeypatch.setattr(container.shutil, "which", forbidden)
+    monkeypatch.setattr(container.subprocess, "Popen", forbidden)
+    selected = container.discover(tmp_path, session_runtime.container_options(cfg))
+    assert selected.exec == ("podman", "exec", "-i", name)
+    assert selected.target.command_root == pathlib.Path("/work")
+    assert selected.runtime == ()
 
 
 def test_the_container_table_validates_its_argv_and_workspace() -> None:

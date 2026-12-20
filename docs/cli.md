@@ -84,6 +84,27 @@ To skip discovery, set `container.exec` to a prefix such as one of these:
 agent6 resolves the executable, keeps your arguments and appends the launcher setup command.
 The launcher needs stdin without a tty, so agent6 refuses `-t`.
 
+### OpenSandbox with Podman
+
+Use a running OpenSandbox sandbox backed by Podman that your host's Podman client can reach.
+When provisioning the sandbox, mount a disposable host checkout read-write at `/work`.
+Run `podman ps` on the host and replace `sandbox-<id>` below with the running container's name.
+
+```toml
+[sandbox]
+isolation = "container"
+
+[container]
+exec = ["podman", "exec", "-i", "sandbox-<id>"]
+workspace = "/work"
+```
+
+Run agent6 from that checkout with this config and a [static launcher](#static-launcher).
+Keep stdin open (`-i`) without a tty.
+`workspace` sets the command directory and creates no mount.
+OpenSandbox supplies the command boundary and network policy; agent6's file tools, credentials and session records stay on the host.
+You start and stop the sandbox.
+
 ### Static launcher
 
 Container transfer requires a static Linux launcher matching the container's architecture, x86-64 or aarch64.
