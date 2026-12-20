@@ -390,8 +390,53 @@ def test_launch_exception(
     assert list(private.iterdir()) == [marker] and marker.read_text() == "keep"
 
 
+def _swap_archive_group(
+    tmp_path: pathlib.Path,
+    clone: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    after_check: bool,
+) -> pathlib.Path:
+    other = tmp_path / "other"
+    (other / clone.name).mkdir(parents=True)
+    marker = other / clone.name / "draft"
+    marker.write_text("keep")
+    check = resume.check_workspace
+
+    def checked(
+        spec: child_records.ChildSpec,
+        private: pathlib.Path,
+        *,
+        parent: str,
+        record_state: pathlib.Path,
+    ) -> launch.CloneReceipt:
+        checked = check(spec, private, parent=parent, record_state=record_state)
+        swap()
+        return checked
+
+    rename = os.rename
+
+    def swap() -> None:
+        rename(clone.parent, tmp_path / "moved")
+        clone.parent.symlink_to(other)
+
+    def before_move(
+        src: str, dst: str, *, src_dir_fd: int | None = None, dst_dir_fd: int | None = None
+    ) -> None:
+        if pathlib.Path(src).name == clone.name:
+            swap()
+        rename(src, dst, src_dir_fd=src_dir_fd, dst_dir_fd=dst_dir_fd)
+
+    if after_check:
+        monkeypatch.setattr(resume, "check_workspace", checked)
+    else:
+        monkeypatch.setattr(os, "rename", before_move)
+    return marker
+
+
 @pytest.mark.parametrize(
-    "case", ["kept", "fresh", "restore", "removed", "abandoned", "corrupt", "cache"]
+    "case",
+    ["kept", "fresh", "restore", "removed", "abandoned", "corrupt", "cache", "archive", "move"],
 )
 def test_continuation_start_failure(
     cfg: config_model.Config, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, case: str
@@ -486,6 +531,18 @@ def test_continuation_start_failure(
     continuation = child_records.ChildContinuation(1, "finish", fresh=fresh)
     tasks = [child_records.ChildTask("work", None, continuation=continuation)]
     try:
+        if case in {"archive", "move"}:
+            marker = _swap_archive_group(
+                tmp_path, clone, monkeypatch, after_check=case == "archive"
+            )
+            with pytest.raises(children.ParallelError):
+                group(tasks, "p1")
+            assert marker.read_text() == "keep"
+            kept = tmp_path / "moved" / clone.name
+            if case == "move":
+                (kept,) = clone.parent.parent.glob("kept-*/*")
+            assert (kept / "draft").read_text() == "uncommitted"
+            return
         if case == "corrupt":
             script = "import sys; open(sys.argv[1], 'a').write('broken\\n')"
             monkeypatch.setattr(

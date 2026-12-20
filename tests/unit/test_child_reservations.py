@@ -43,7 +43,7 @@ def test_failed_siblings_release_the_group(
         parent: int,
         path: pathlib.Path,
         *,
-        reserve: Literal["clone", "state"] | None = None,
+        reserve: Literal["exclusive", "state"] | None = None,
     ) -> tuple[directories.Entry, bool]:
         if path == root / "child-2":
             assert reserved.wait(10)

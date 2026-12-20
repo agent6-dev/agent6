@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
+import os
 import pathlib
-import tempfile
+import secrets
 
 from agent6 import child_records, errors, paths
 from agent6.app import stamps, worktrees
+from agent6.app.parallel import directories, preparation
 from agent6.app.parallel import launch as child_launch
-from agent6.app.parallel import preparation
 from agent6.app.parallel import trees as child_trees
 from agent6.app.parallel import wait as child_wait
 from agent6.config import model as config_model
@@ -321,14 +323,25 @@ def prepare(
                 " uncommitted files could not be restored"
             )
         )
-        if spec.worktree.exists() or spec.worktree.is_symlink():
-            # Keep an unmeasured checkout that holds the only copy, outside the group sweep.
-            check_workspace(spec, private, parent=parent, record_state=record_state)
-            archive = (
-                pathlib.Path(tempfile.mkdtemp(prefix="kept-", dir=spec.worktree.parent.parent))
-                / spec.session_id
-            )
-            spec.worktree.rename(archive)
+        group = attempt.group.worktrees
+        try:
+            os.stat(spec.worktree.name, dir_fd=group.fd, follow_symlinks=False)
+        except FileNotFoundError:
+            pass
+        else:
+            # Keep an unmeasured checkout outside the group sweep.
+            previous = check_workspace(spec, private, parent=parent, record_state=record_state)
+            attempt.group.check()
+            current = os.stat(spec.worktree.name, dir_fd=group.fd, follow_symlinks=False)
+            if (current.st_dev, current.st_ino) != previous.directory:
+                raise child_launch.LaunchError(f"earlier checkout was replaced: {spec.worktree}")
+            folder = group.path.parent / f"kept-{secrets.token_hex(12)}"
+            with contextlib.ExitStack() as handles:
+                kept, _ = directories.directory(handles, group.parent, folder, reserve="exclusive")
+                os.rename(
+                    spec.worktree.name, spec.session_id, src_dir_fd=group.fd, dst_dir_fd=kept.fd
+                )
+            archive = folder / spec.session_id
             note += f"; earlier clone kept at {archive}"
             attempt.keep(archive, "earlier checkout")
         try:

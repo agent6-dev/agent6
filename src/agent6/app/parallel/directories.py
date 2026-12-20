@@ -124,7 +124,7 @@ def directory(
     parent: int,
     path: pathlib.Path,
     *,
-    reserve: Literal["clone", "state"] | None = None,
+    reserve: Literal["exclusive", "state"] | None = None,
 ) -> tuple[Entry, bool]:
     """Create or open one plain directory relative to its parent.
 
@@ -138,7 +138,7 @@ def directory(
     try:
         os.mkdir(path.name, 0o700, dir_fd=parent)
     except FileExistsError as exc:
-        if reserve == "clone":
+        if reserve == "exclusive":
             raise launch.LaunchError(f"kept {path}: it already existed") from exc
         created = False
     try:

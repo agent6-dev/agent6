@@ -74,7 +74,7 @@ class Attempt:
         root = self.spec.worktree
         self.group.check()
         self._clone, _ = directories.directory(
-            self._handles, self.group.worktrees.fd, root, reserve="clone"
+            self._handles, self.group.worktrees.fd, root, reserve="exclusive"
         )
         self._created.append(self._clone)
         # Both clones run on the host: only its procfs exposes the launcher's descriptor.
