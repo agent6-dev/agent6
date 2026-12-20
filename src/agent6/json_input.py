@@ -16,7 +16,7 @@ import json
 import re
 import sys
 from collections.abc import Callable, Generator, Iterable
-from typing import Any, NoReturn, cast
+from typing import Any, NoReturn
 
 # pydantic reads a journal record 200 levels deep and `copy.deepcopy` overflows near 500.
 MAX_DEPTH = 100
@@ -45,7 +45,16 @@ class JSONDepthError(JSONLimitError):
         self.problem = problem
 
 
-def nesting_problem(value: Any) -> str | None:
+def _children(value: object) -> Iterable[object] | None:
+    """Return the children of a container, or None for a scalar."""
+    if isinstance(value, dict):
+        return value.values()
+    if isinstance(value, list):
+        return value
+    return None
+
+
+def nesting_problem(value: object) -> str | None:
     """Return why a parsed JSON value nests deeper than `MAX_DEPTH`.
 
     Args:
@@ -55,15 +64,11 @@ def nesting_problem(value: Any) -> str | None:
         The problem, naming the depth and the limit; None when the value fits.
     """
     deepest = 0
-    pending: list[tuple[Any, int]] = [(value, 0)]
+    pending: list[tuple[object, int]] = [(value, 0)]
     while pending:  # a loop, not recursion: the values it refuses outrun Python's recursion limit
         item, depth = pending.pop()
-        children: Iterable[Any]
-        if isinstance(item, dict):
-            children = cast("dict[str, Any]", item).values()
-        elif isinstance(item, list):
-            children = cast("list[Any]", item)
-        else:
+        children = _children(item)
+        if children is None:
             continue
         deepest = max(deepest, depth + 1)
         pending.extend((child, depth + 1) for child in children)
