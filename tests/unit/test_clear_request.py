@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import dataclasses
+import itertools
 import json
 import pathlib
 from typing import Any
@@ -111,3 +112,26 @@ def test_clear_keeps_current_request(
         assert text.count(request) == 1
         if request != opening._OPENING:
             assert opening._OPENING not in bodies[index]
+
+
+def test_queued_request_size(tmp_path: pathlib.Path) -> None:
+    """Finished tasks must not accumulate in the first request for the next job."""
+    sizes: dict[str, list[int]] = {}
+    for policy in ("off", "queued"):
+        path = tmp_path / policy
+        path.mkdir()
+        run = start._run(path, policy)
+        tasks = [f"Inspect item {i:02}" for i in range(1, 51)]
+        for task in tasks:
+            assert directive_actions.submit_composer_line(run.session.session_dir, f"/task {task}")[
+                0
+            ]
+        replies = [opening._read(1), opening._finish(2)]
+        replies.extend(opening._pass(f"{i:04}") for i in range(2, 52))
+        requests = _requests(run, replies)[2:]
+        for i, (body, task) in enumerate(zip(requests, tasks, strict=True), start=2):
+            assert f"Current task ({i:04}): {task}" in body
+        sizes[policy] = list(map(len, requests))
+    assert all(b > a for a, b in itertools.pairwise(sizes["off"]))
+    # The first handover lists the queue. Only the turn counter grows after it (9 to 10).
+    assert max(sizes["queued"][1:]) <= sizes["queued"][1] + 1
