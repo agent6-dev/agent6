@@ -237,7 +237,7 @@ impl Spawns {
     ) -> io::Result<()> {
         let mut fds = vec![0, self.socket.as_raw_fd()];
         fds.extend(self.workers.iter().map(AsRawFd::as_raw_fd));
-        let ready = wait::until(&fds, None)?;
+        let ready = crate::poll::until(&fds, None)?;
         self.workers.retain(|worker| !worker.reap_if_done());
         if ready[1] {
             self.take(jobs, session)?;
@@ -266,6 +266,7 @@ impl Spawns {
 /// With `spawn`, the loop also starts a command per message on that socket. It parses nothing of
 /// a message, writes nothing on stdout for it, and its worker answers on the passed channel.
 pub fn serve(cwd: &Path, session: &system::Session, spawn: Option<OwnedFd>) -> ! {
+    #[cfg(target_os = "linux")]
     let mut children = system::Children::own().unwrap_or_else(|e| crate::die(e.to_string()));
     let mut jobs = HashMap::new();
     let mut spawns = spawn.map(|socket| Spawns {
@@ -275,15 +276,23 @@ pub fn serve(cwd: &Path, session: &system::Session, spawn: Option<OwnedFd>) -> !
     let outcome = session
         .validate()
         .and_then(|_| serve_requests(cwd, session, &mut jobs, spawns.as_mut()));
+    let mut confirmed = true;
     for job in jobs.values_mut() {
-        job.stop();
+        confirmed &= job.stop()["stopped"] == true;
     }
     drop(jobs);
+    #[cfg(target_os = "linux")]
     let cleanup = children.stop();
     system::probe::cleanup_installation();
     if let Err(e) = outcome {
         crate::die(format!("serve: {e}"));
     }
+    if cfg!(target_os = "macos") && !confirmed {
+        crate::die("job cleanup unconfirmed");
+    }
+    #[cfg(target_os = "macos")]
+    std::process::exit(0);
+    #[cfg(target_os = "linux")]
     match cleanup {
         Ok(left) if left.is_empty() => std::process::exit(0),
         other => crate::die(format!("owned-process cleanup failed: {other:?}")),
@@ -326,7 +335,7 @@ fn serve_requests(
             match spawns.as_deref_mut() {
                 Some(spawns) => spawns.wait(jobs, session)?,
                 None => {
-                    wait::until(&[0], None)?;
+                    crate::poll::until(&[0], None)?;
                 }
             }
             continue;
@@ -344,13 +353,13 @@ fn serve_requests(
                 let background = matches!(request, Request::Background(_));
                 let mut fds: Vec<_> = jobs.values().filter_map(jobs::Job::fd).collect();
                 fds.extend(spawns.as_deref().map(|spawns| spawns.socket.as_raw_fd()));
-                let mut job =
-                    jobs::Job::spawn(&child.child_spec(), cwd, background, session, &fds)?;
+                let spec = child.child_spec();
+                let mut job = jobs::Job::spawn(&spec, cwd, background, session, &fds)?;
                 let mut active = Active {
                     input: &mut input,
                     id,
                 };
-                let mut answer = job.initial(&mut active)?;
+                let mut answer = job.initial(&mut active, &spec, background)?;
                 if (background && answer.get("returncode").is_none())
                     || answer.get("backgrounded").and_then(|v| v.as_bool()) == Some(true)
                 {

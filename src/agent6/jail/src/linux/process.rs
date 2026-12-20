@@ -3,9 +3,14 @@
 
 use std::io;
 use std::os::unix::process::CommandExt;
-use std::process::{Child, Command, ExitStatus};
+use std::process::{Child, Command};
+use std::time::{Duration, Instant};
+
+use nix::sys::wait::WaitStatus;
+use serde_json::{json, Value};
 
 use super::{wait, Owner};
+use crate::owner::{CommandOwner, Completion};
 
 fn tie_to_parent(cmd: &mut Command) {
     // Between our fork and the prctl the parent can die, leaving the child
@@ -116,8 +121,10 @@ unsafe fn drop_capabilities() -> io::Result<()> {
     Ok(())
 }
 
-impl Owner<'_> {
-    pub fn prepare_child(&self, cmd: &mut Command, memory_limit_mib: u64) {
+impl CommandOwner for Owner<'_> {
+    type Watch = wait::Watch;
+
+    fn prepare_child(&self, cmd: &mut Command, memory_limit_mib: u64) {
         // One-shot teardown and interactive terminal control use the child's process group.
         cmd.process_group(0);
         tie_to_parent(cmd);
@@ -155,16 +162,83 @@ impl Owner<'_> {
         }
     }
 
+    fn running(&mut self, pid: i32) -> bool {
+        matches!(wait::observe(pid), Ok(WaitStatus::StillAlive))
+    }
+
     /// Reap the command before sweeping its descendants so its status remains available.
-    pub fn finish(&mut self, mut child: Child) -> io::Result<(ExitStatus, Vec<i32>)> {
+    fn finish(&mut self, mut child: Child) -> io::Result<Completion> {
         let pid = child.id() as i32;
-        if let Some(children) = &mut self.0 {
+        if self.0.is_some() {
             // A sibling job can join the group, so target only the held child.
             wait::kill(pid);
-            Ok((child.wait()?, children.stop()?))
         } else {
             unsafe { libc::killpg(pid, libc::SIGKILL) };
-            Ok((child.wait()?, Vec::new()))
         }
+        Ok(Completion {
+            status: Some(child.wait()?),
+            survivors: self.cleanup()?,
+            error: None,
+        })
+    }
+
+    fn background_status(&mut self, pid: i32, stop: bool) -> Value {
+        if stop {
+            stop_result(pid)
+        } else {
+            status_result(pid)
+        }
+    }
+
+    fn cleanup(&mut self) -> io::Result<Vec<i32>> {
+        match &mut self.0 {
+            Some(children) => children.stop(),
+            None => Ok(Vec::new()),
+        }
+    }
+}
+
+/// Reap once. The worker retains the terminal answer for every later request.
+fn status_result(pid: i32) -> Value {
+    let running = json!({"running": true, "returncode": null});
+    match wait::reap(pid) {
+        Ok(WaitStatus::StillAlive) => running,
+        Ok(status) => match crate::wait_code(status) {
+            Some(code) => json!({"running": false, "returncode": code}),
+            None => running,
+        },
+        Err(e) => json!({"running": false, "returncode": null, "error": e.to_string()}),
+    }
+}
+
+/// Signal only a held child and bound the wait for its exit.
+fn stop_result(pid: i32) -> Value {
+    // An unreaped child cannot recycle its pid before the signal.
+    match wait::observe(pid) {
+        Ok(_) => {}
+        // ECHILD: a status request already reaped it, which is the state
+        // stop is asking for. Its code went out with that answer.
+        Err(nix::errno::Errno::ECHILD) => {
+            return json!({"stopped": true, "returncode": null});
+        }
+        Err(e) => return json!({"stopped": false, "error": e.to_string()}),
+    }
+    wait::kill(pid);
+    let deadline = Instant::now() + crate::STOP_TIMEOUT;
+    loop {
+        match wait::reap(pid) {
+            Ok(WaitStatus::StillAlive) => {}
+            Ok(status) => {
+                return json!({"stopped": true, "returncode": crate::wait_code(status)});
+            }
+            Err(e) => return json!({"stopped": false, "error": e.to_string()}),
+        }
+        if Instant::now() >= deadline {
+            return json!({
+                "stopped": false,
+                "error": format!("pid {pid} did not exit within 5s of SIGKILL"),
+            });
+        }
+        std::thread::sleep(Duration::from_millis(20));
     }
 }

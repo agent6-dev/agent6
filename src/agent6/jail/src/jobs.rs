@@ -12,13 +12,16 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use nix::sys::wait::WaitStatus;
 use nix::unistd::{fork, ForkResult};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::owner::{CommandOwner, ExitWatch};
 use crate::system::{self, wait};
 use crate::{capture, session, ChildSpec};
+
+// Allow five seconds for group teardown, two for capture and one for the reply.
+const WORKER_GRACE: Duration = Duration::from_secs(8);
 
 struct Process {
     ended: wait::Watch,
@@ -61,18 +64,7 @@ impl Job {
         match unsafe { fork() }.map_err(crate::io_err)? {
             ForkResult::Parent { child: pid } => {
                 drop(child);
-                parent.set_read_timeout(Some(Duration::from_secs(7)))?;
-                Ok(Self {
-                    process: Some(Process {
-                        ended: wait::Watch::open(pid.as_raw())?,
-                        channel: io::BufReader::new(parent),
-                    }),
-                    stopped: None,
-                    observed: None,
-                    capture_error: String::new(),
-                    lost: None,
-                    log,
-                })
+                Self::from_worker(pid.as_raw(), parent, log)
             }
             ForkResult::Child => {
                 drop(parent);
@@ -86,6 +78,27 @@ impl Job {
         }
     }
 
+    pub fn from_worker(pid: i32, channel: UnixStream, log: File) -> io::Result<Self> {
+        #[cfg(target_os = "linux")]
+        channel.set_read_timeout(Some(Duration::from_secs(7)))?;
+        #[cfg(target_os = "macos")]
+        {
+            channel.set_read_timeout(Some(WORKER_GRACE))?;
+            channel.set_write_timeout(Some(WORKER_GRACE))?;
+        }
+        Ok(Self {
+            process: Some(Process {
+                ended: wait::Watch::open(pid)?,
+                channel: io::BufReader::new(channel),
+            }),
+            stopped: None,
+            observed: None,
+            capture_error: String::new(),
+            lost: None,
+            log,
+        })
+    }
+
     pub fn receive(&mut self) -> io::Result<Value> {
         let mut line = Vec::new();
         self.channel()?
@@ -97,8 +110,10 @@ impl Job {
                 "job outcome unknown: supervisor channel ended or exceeded its frame limit",
             ));
         }
-        let answer: Value = serde_json::from_slice(&line)?;
-        if let Some(code) = answer.get("returncode").and_then(Value::as_i64) {
+        let mut answer: Value = serde_json::from_slice(&line)?;
+        if let Some(code) = self.observed {
+            answer["returncode"] = code.into();
+        } else if let Some(code) = answer.get("returncode").and_then(Value::as_i64) {
             self.observed = Some(code as i32);
         }
         if let Some(error) = answer.get("capture_error").and_then(Value::as_str) {
@@ -109,10 +124,27 @@ impl Job {
         Ok(answer)
     }
 
-    pub fn initial(&mut self, active: &mut session::Active<'_>) -> io::Result<Value> {
+    pub fn initial(
+        &mut self,
+        active: &mut session::Active<'_>,
+        spec: &ChildSpec<'_>,
+        background: bool,
+    ) -> io::Result<Value> {
         let channel_fd = self
             .fd()
             .ok_or_else(|| io::Error::other("job supervisor is closed"))?;
+        let mut deadline = None;
+        if cfg!(target_os = "macos") {
+            let first = [spec.timeout_s, spec.checkin_s]
+                .into_iter()
+                .filter(|seconds| *seconds > 0.0)
+                .min_by(f64::total_cmp);
+            let seconds = if background { Some(0.0) } else { first };
+            deadline = seconds
+                .and_then(|s| Duration::try_from_secs_f64(s).ok())
+                .and_then(|d| Instant::now().checked_add(d))
+                .and_then(|at| at.checked_add(WORKER_GRACE));
+        }
         loop {
             let control = active.poll();
             match control {
@@ -120,14 +152,34 @@ impl Job {
                 session::Control::Cancel => self.channel()?.get_mut().write_all(b"c")?,
                 session::Control::Closed => self.channel()?.get_mut().write_all(b"s")?,
             }
+            if cfg!(target_os = "macos")
+                && matches!(control, session::Control::Closed | session::Control::Cancel)
+            {
+                let stop = Instant::now() + WORKER_GRACE;
+                deadline = Some(deadline.map_or(stop, |at| at.min(stop)));
+            }
             // A closed stdin reads as ready for good, so the wait leaves it out. Frames
             // past the ones a poll reads stay in its buffer, unseen by poll(2): no wait then.
             let (stdin, wake_at) = match control {
-                session::Control::Closed => (-1, None),
-                _ => (0, active.buffered().then(Instant::now)),
+                session::Control::Closed => (-1, deadline),
+                _ => (0, active.buffered().then(Instant::now).or(deadline)),
             };
-            if wait::until(&[channel_fd, stdin], wake_at)?[0] {
-                return self.receive();
+            if crate::poll::until(&[channel_fd, stdin], wake_at)?[0] {
+                let mut answer = self.receive()?;
+                if cfg!(target_os = "macos") && answer.get("returncode").is_some() {
+                    self.close(&mut answer);
+                    if let Some(error) = answer["error"].as_str() {
+                        if answer["returncode"].is_null() || control == session::Control::Closed {
+                            return Err(io::Error::other(error.to_owned()));
+                        }
+                    }
+                }
+                return Ok(answer);
+            }
+            if deadline.is_some_and(|at| Instant::now() >= at) {
+                return Err(io::Error::other(
+                    "job outcome and cleanup unconfirmed: worker missed its response deadline",
+                ));
             }
         }
     }
@@ -146,13 +198,30 @@ impl Job {
         if let Some(answer) = &self.stopped {
             return answer.clone();
         }
-        let answer = match self.exchange(b"s") {
+        let mut answer = match self.exchange(b"s") {
             Ok(answer) => answer,
             Err(error) => self.lost(error),
         };
+        self.close(&mut answer);
         self.stopped = Some(answer.clone());
-        self.process.take();
         answer
+    }
+
+    fn close(&mut self, answer: &mut Value) {
+        let Some(process) = self.process.take() else {
+            return;
+        };
+        if process.shutdown() || cfg!(target_os = "linux") {
+            return;
+        }
+        answer["stopped"] = false.into();
+        if answer["error"].as_str().is_none_or(str::is_empty) {
+            let error = "job cleanup unconfirmed: could not reap worker";
+            answer["error"] = error.into();
+            if let Some(stderr) = answer["stderr"].as_str() {
+                answer["stderr"] = format!("{stderr}\n[agent6-jail] {error}").into();
+            }
+        }
     }
 
     pub fn read(&mut self, offset: u64, limit: usize) -> io::Result<Value> {
@@ -236,18 +305,25 @@ mod tests {
     }
 }
 
-impl Drop for Process {
+impl Drop for Job {
     fn drop(&mut self) {
-        // EOF tells the private subreaper to clean up, even after the session supervisor dies.
+        if let Some(process) = self.process.take() {
+            process.shutdown();
+        }
+    }
+}
+
+impl Process {
+    fn shutdown(mut self) -> bool {
+        // EOF tells the worker to clean up, even after the session supervisor dies.
         let _ = self.channel.get_mut().shutdown(std::net::Shutdown::Both);
         let deadline = Instant::now() + Duration::from_secs(1);
         while !self.ended.reap_if_done() {
-            if Instant::now() >= deadline
-                || wait::until(&[self.ended.as_raw_fd()], Some(deadline)).is_err()
-            {
-                break;
+            if Instant::now() >= deadline || self.ended.wait(-1, Some(deadline)).is_err() {
+                return false;
             }
         }
+        true
     }
 }
 
@@ -267,53 +343,9 @@ pub fn control(channel: &mut UnixStream) -> session::Control {
     }
 }
 
-/// Reap once. The worker retains the terminal answer for every later request.
-fn status_result(pid: i32) -> Value {
-    let running = json!({"running": true, "returncode": null});
-    match wait::reap(pid) {
-        Ok(WaitStatus::StillAlive) => running,
-        Ok(status) => match crate::wait_code(status) {
-            Some(code) => json!({"running": false, "returncode": code}),
-            None => running,
-        },
-        Err(e) => json!({"running": false, "returncode": null, "error": e.to_string()}),
-    }
-}
-
-/// Signal only a held child and bound the wait for its exit.
-fn stop_result(pid: i32) -> Value {
-    // An unreaped child cannot recycle its pid before the signal.
-    match wait::observe(pid) {
-        Ok(_) => {}
-        // ECHILD: a status request already reaped it, which is the state
-        // stop is asking for. Its code went out with that answer.
-        Err(nix::errno::Errno::ECHILD) => {
-            return json!({"stopped": true, "returncode": null});
-        }
-        Err(e) => return json!({"stopped": false, "error": e.to_string()}),
-    }
-    wait::kill(pid);
-    let deadline = Instant::now() + crate::STOP_TIMEOUT;
-    loop {
-        match wait::reap(pid) {
-            Ok(WaitStatus::StillAlive) => {}
-            Ok(status) => {
-                return json!({"stopped": true, "returncode": crate::wait_code(status)});
-            }
-            Err(e) => return json!({"stopped": false, "error": e.to_string()}),
-        }
-        if Instant::now() >= deadline {
-            return json!({
-                "stopped": false,
-                "error": format!("pid {pid} did not exit within 5s of SIGKILL"),
-            });
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
+#[cfg(target_os = "linux")]
 fn worker(
-    mut channel: UnixStream,
+    channel: UnixStream,
     spec: &ChildSpec<'_>,
     cwd: &Path,
     background: bool,
@@ -323,65 +355,7 @@ fn worker(
     let mut children = system::Children::own()?;
     let result = (|| {
         let mut owner = session.job_owner(&mut children)?;
-        channel.set_nonblocking(true)?;
-        let captured = capture::Capture::new(Some(log));
-        let mut answer = crate::run_child(
-            spec,
-            cwd,
-            Some(&mut channel),
-            &mut owner,
-            crate::Streams::Captured(&captured),
-            background,
-        )
-        .unwrap_or_else(|e| {
-            json!({
-                "returncode": 127,
-                "stdout": "",
-                "stderr": format!("child execution failed: {e}"),
-                "exec_failed": true,
-            })
-        });
-        channel.set_nonblocking(false)?;
-        let Some(pid) = answer.get("pid").and_then(Value::as_i64) else {
-            answer["survivors"] = children.stop()?.into();
-            send(&mut channel, &answer)?;
-            return Ok(());
-        };
-        answer.as_object_mut().unwrap().remove("pid");
-        send(&mut channel, &answer)?;
-        let mut final_status = None;
-        loop {
-            let mut command = [0];
-            if channel.read(&mut command)? == 0 {
-                return Ok(());
-            }
-            if command[0] == b'c' {
-                continue;
-            }
-            if final_status.is_none() {
-                let status = status_result(pid as i32);
-                if status["running"] == false {
-                    // A status asked at the exit would beat the capture of the last output.
-                    captured.wait_for_end();
-                    final_status = Some(status);
-                }
-            }
-            if command[0] == b's' {
-                let status = final_status.unwrap_or_else(|| stop_result(pid as i32));
-                let survivors = children.stop()?;
-                captured.finish();
-                send(
-                    &mut channel,
-                    &json!({"stopped": survivors.is_empty(), "returncode": status["returncode"], "survivors": survivors, "capture_error": captured.error()}),
-                )?;
-                return Ok(());
-            }
-            let mut status = final_status
-                .clone()
-                .unwrap_or_else(|| json!({"running": true, "returncode": null}));
-            status["capture_error"] = captured.error().into();
-            send(&mut channel, &status)?;
-        }
+        captured_worker(channel, spec, cwd, background, &mut owner, log)
     })();
     let cleanup = children.stop();
     if let Ok(survivors) = &cleanup {
@@ -390,6 +364,119 @@ fn worker(
         }
     }
     result.and(cleanup.map(|_| ()))
+}
+
+#[cfg(target_os = "macos")]
+fn worker(
+    channel: UnixStream,
+    spec: &ChildSpec<'_>,
+    cwd: &Path,
+    background: bool,
+    _session: &system::Session,
+    log: File,
+) -> io::Result<()> {
+    let mut owner = system::Owner::new()?;
+    captured_worker(channel, spec, cwd, background, &mut owner, log)
+}
+
+pub fn captured_worker(
+    mut channel: UnixStream,
+    spec: &ChildSpec<'_>,
+    cwd: &Path,
+    background: bool,
+    owner: &mut impl CommandOwner,
+    log: File,
+) -> io::Result<()> {
+    #[cfg(target_os = "macos")]
+    channel.set_write_timeout(Some(WORKER_GRACE))?;
+    channel.set_nonblocking(true)?;
+    let captured = capture::Capture::new(Some(log));
+    let mut answer = crate::run_child(
+        spec,
+        cwd,
+        Some(&mut channel),
+        owner,
+        crate::Streams::Captured(&captured),
+        background,
+    )
+    .unwrap_or_else(|e| {
+        json!({
+            "returncode": 127,
+            "stdout": "",
+            "stderr": format!("child execution failed: {e}"),
+            "exec_failed": true,
+        })
+    });
+    channel.set_nonblocking(false)?;
+    let Some(pid) = answer.get("pid").and_then(Value::as_i64) else {
+        answer["survivors"] = owner.cleanup()?.into();
+        send(&mut channel, &answer)?;
+        return Ok(());
+    };
+    answer.as_object_mut().unwrap().remove("pid");
+    send(&mut channel, &answer)?;
+    monitor(channel, pid as i32, owner, &captured)
+}
+
+fn monitor<O: CommandOwner>(
+    mut channel: UnixStream,
+    pid: i32,
+    owner: &mut O,
+    captured: &capture::Capture,
+) -> io::Result<()> {
+    let mut final_status = None;
+    loop {
+        // A group owner must notice exit even when nobody asks for status.
+        let requested = !O::STOP_ON_EXIT
+            || final_status.is_some()
+            || crate::poll::until(&[channel.as_raw_fd()], Some(crate::poll::next_check()))?[0];
+        let mut command = [0];
+        if requested && channel.read(&mut command)? == 0 {
+            return Ok(());
+        }
+        if command[0] == b'c' {
+            continue;
+        }
+        if final_status.is_none() {
+            let status = owner.background_status(pid, false);
+            if status["running"] == false {
+                // The last output can still be in a pipe when the leader exits.
+                if O::STOP_ON_EXIT {
+                    captured.finish();
+                } else {
+                    captured.wait_for_end();
+                }
+                final_status = Some(status);
+            }
+        }
+        if !requested {
+            continue;
+        }
+        if command[0] == b's' {
+            let drained = final_status.is_some() && O::STOP_ON_EXIT;
+            let status = final_status.unwrap_or_else(|| owner.background_status(pid, true));
+            let survivors = owner.cleanup()?;
+            if !drained {
+                captured.finish();
+            }
+            let mut answer = json!({
+                "stopped": survivors.is_empty(),
+                "returncode": status["returncode"],
+                "survivors": survivors,
+                "capture_error": captured.error(),
+            });
+            if O::STOP_ON_EXIT && status["error"].as_str().is_some_and(|s| !s.is_empty()) {
+                answer["stopped"] = false.into();
+                answer["error"] = status["error"].clone();
+            }
+            return send(&mut channel, &answer);
+        }
+        let mut status = final_status
+            .clone()
+            .unwrap_or_else(|| json!({"running": true, "returncode": null}));
+        status["capture_error"] = captured.error().into();
+        send(&mut channel, &status)?;
+    }
 }
 
 /// In a forked worker: drop the supervisor's descriptors a worker must not hold.

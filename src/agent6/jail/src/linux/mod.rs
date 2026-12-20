@@ -12,6 +12,7 @@ use ::landlock::{RulesetCreated, Scope};
 use nix::sys::wait::{waitpid, WaitStatus};
 use nix::unistd::{fork, ForkResult};
 
+use crate::owner::ExitWatch;
 use crate::{die, Policy};
 
 pub mod fdpass;

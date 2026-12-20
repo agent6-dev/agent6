@@ -491,13 +491,17 @@ A spawn starts one command on the caller's own descriptors.
   It resolves them in its own job table.
 - `status`, `read` and `stop` accept no command pid.
 - `jail/src/jobs.rs` starts a worker per job and records status and errors from its private channel.
-  On Linux each worker opens its own list of children as a subreaper before applying filesystem restrictions.
-  Only successful setup gives the worker an `Owner` to launch the command.
-- `linux/process.rs` ties each command to its parent, drops capabilities and applies the memory limit before exec.
-- A spawned command gets a private subreaper too, which kills what the command left before it writes the end frame.
+  Only successful setup gives the worker a `CommandOwner` (`jail/src/owner.rs`) to launch the command.
+- `run_child` in `jail/src/main.rs` handles capture, timeouts and check-in.
+  The owner observes exit without reaping and uses `jail/src/poll.rs` to wait for control messages or a deadline.
+- On Linux each worker opens its own list of children as a subreaper before applying filesystem restrictions.
+  `linux/process.rs` ties each command to its parent, drops capabilities and applies the memory limit before exec.
+  `linux/wait.rs` uses pidfds to wake the worker on exit.
+- A Linux spawn gets a private subreaper too, which kills what the command left before it writes the end frame.
   The worker receives the channel close-on-exec, so the command never holds it.
-- `run_child` in `jail/src/main.rs` handles capture, timeouts and check-in at every isolation level.
-  `linux/wait.rs` waits on pidfds and observes exit without reaping, so the pid stays reserved through teardown.
+- The macOS owner (`jail/src/macos/`) starts a private session and puts the command in its own process group.
+  `macos/wait.rs` checks for exit between waits of at most 20 ms, even for background jobs with no pending request.
+  Only tests can use this owner on Linux.
 - `jail/src/capture.rs` drains stdout and stderr into the anonymous file the system opens for each captured job.
 - A `read` request names a handle, a byte `offset` and a `limit` from 1 to 65,536 bytes.
 - `sandbox/jail_jobs.py` copies the capture into the host log and persists the last terminal response.

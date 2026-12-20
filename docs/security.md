@@ -363,7 +363,7 @@ The per-response bound does not limit total log storage; capture and host persis
 ### Owned-process cleanup
 
 The serving launcher owns a table of instance-scoped job handles, not client-supplied pids.
-Each job has a private subreaper process, so `setsid` and double-fork descendants stay with that job even when another job starts later.
+On Linux each job has a private subreaper process, so `setsid` and double-fork descendants stay with that job even when another job starts later.
 The session supervisor also sets `PR_SET_CHILD_SUBREAPER`, including outside a private PID namespace.
 No cleanup assumes PID 1 or sweeps unrelated processes in a shared namespace.
 
@@ -388,6 +388,15 @@ Under `partial` on Landlock ABI 6 (Linux 6.12) a command can signal only the pro
 Below ABI 6, and under `none`, it can signal any process of the same user; `none` also provides no filesystem or privilege boundary.
 A lost transport leaves cleanup unconfirmed even if the remaining subreaper succeeds.
 Under `full`, destruction of the namespace's init additionally makes the kernel kill its remaining processes.
+
+The macOS job owner provides **no sandbox**, subreaper or parent-death signal.
+Each worker starts a private session so a sibling job cannot join the command's process group.
+On command exit, timeout, stop or channel loss, the worker sends SIGKILL to that group before reaping its leader.
+`waitid` with `WNOWAIT` keeps the leader's pid reserved through the signal.
+The worker waits up to five seconds to reap the leader and up to two seconds for capture pipes to close.
+If the worker cannot signal an existing group or reap the leader, cleanup is unconfirmed even with a known command exit.
+The worker does not search the host for descendants.
+A process that leaves the group survives the group kill, and killing the worker can leave the whole group running.
 
 **Verify**
 

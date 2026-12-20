@@ -15,10 +15,15 @@ use std::time::Duration;
 use nix::sys::wait::WaitStatus;
 use serde::Deserialize;
 
+use owner::{CommandOwner, ExitWatch};
 use system::wait;
 
 mod capture;
 mod jobs;
+#[cfg(all(test, target_os = "linux"))]
+mod macos;
+mod owner;
+mod poll;
 mod session;
 #[cfg(target_os = "linux")]
 #[path = "linux/mod.rs"]
@@ -359,7 +364,7 @@ impl Policy {
 }
 
 /// Only a prepared owner can build the command, including in exec mode.
-fn build_command(spec: &ChildSpec<'_>, cwd: &Path, owner: &system::Owner<'_>) -> Command {
+fn build_command(spec: &ChildSpec<'_>, cwd: &Path, owner: &impl CommandOwner) -> Command {
     let mut cmd = Command::new(spec.argv[0]);
     cmd.args(&spec.argv[1..]);
     cmd.env_clear();
@@ -483,11 +488,11 @@ enum Streams<'a> {
     Given([OwnedFd; 3]),
 }
 
-fn run_child(
+fn run_child<O: CommandOwner>(
     spec: &ChildSpec<'_>,
     cwd: &Path,
     mut channel: Option<&mut UnixStream>,
-    owner: &mut system::Owner<'_>,
+    owner: &mut O,
     streams: Streams<'_>,
     background: bool,
 ) -> io::Result<serde_json::Value> {
@@ -517,6 +522,7 @@ fn run_child(
     // `Command` keeps given descriptors open; with no copy left here, a pipe ends with the command.
     drop(cmd);
     let child_pid = child.id() as i32; // == pgid, since process_group(0)
+    owner.started(child_pid);
     let converts = spec.checkin_s > 0.0;
     let start = std::time::Instant::now();
 
@@ -536,10 +542,8 @@ fn run_child(
     }
 
     let mut timed_out = false;
-    // Readable once the child ends: between looks the loop sleeps on it, on the
-    // control channel and on the next deadline. A failed open or wait leaves the
-    // loop, and its error returns after the teardown below.
-    let (ended, mut failure) = match wait::Watch::open(child_pid) {
+    // A failed open or wait returns its error after teardown.
+    let (ended, mut failure) = match O::Watch::open(child_pid) {
         Ok(ended) => (Some(ended), None),
         Err(e) => (None, Some(e)),
     };
@@ -548,13 +552,13 @@ fn run_child(
     let checkin_at = converts.then(|| start + checkin);
     let wake_at = timeout_at.into_iter().chain(checkin_at).min();
     // Observe without reaping so teardown can still signal the held child or group.
-    while let (Some(ended), Ok(WaitStatus::StillAlive)) = (&ended, wait::observe(child_pid)) {
+    while let Some(ended) = ended.as_ref().filter(|_| owner.running(child_pid)) {
         let control = channel
             .as_deref_mut()
             .map_or(session::Control::Continue, jobs::control);
         if control == session::Control::Terminate {
             // Held unreaped, so the pid still names this command.
-            wait::terminate(child_pid);
+            unsafe { libc::kill(child_pid, libc::SIGTERM) };
         }
         if control == session::Control::Closed || (control == session::Control::Cancel && !converts)
         {
@@ -576,30 +580,34 @@ fn run_child(
             captured.detach();
             return Ok(answer);
         }
-        if let Err(e) = wait::until(&[ended.as_raw_fd(), control_fd], wake_at) {
+        if let Err(e) = ended.wait(control_fd, wake_at) {
             failure = Some(e);
             break;
         }
     }
-    let (status, survivors) = owner.finish(child)?;
+    let completion = owner.finish(child)?;
     if let Some(e) = failure {
         return Err(e);
     }
-    let returncode: i32 = if timed_out {
-        124
+    let returncode = if timed_out {
+        Some(124)
     } else {
-        status
-            .code()
-            .unwrap_or_else(|| status.signal().map(|s| 128 + s).unwrap_or(-1))
+        completion.status.map(exit_code)
     };
     let mut result = serde_json::json!({
         "returncode": returncode,
         "timed_out": timed_out,
-        "survivors": survivors,
+        "survivors": completion.survivors,
     });
+    if let Some(error) = &completion.error {
+        result["error"] = error.clone().into();
+    }
     if let Some(captured) = captured {
         captured.finish();
         let mut stderr = captured.render(capture::Stream::Err);
+        if let Some(error) = completion.error {
+            stderr.push_str(&format!("\n[agent6-jail] {error}"));
+        }
         let capture_error = captured.error();
         if !capture_error.is_empty() {
             stderr.push_str(&format!("\n[agent6-jail] {capture_error}"));
@@ -611,9 +619,15 @@ fn run_child(
         result["stderr"] = stderr.into();
     } else {
         // A spawn's caller tells a signal from an exit code that equals 128 plus it.
-        result["signal"] = serde_json::json!(status.signal());
+        result["signal"] = serde_json::json!(completion.status.and_then(|s| s.signal()));
     }
     Ok(result)
+}
+
+fn exit_code(status: std::process::ExitStatus) -> i32 {
+    status
+        .code()
+        .unwrap_or_else(|| status.signal().map(|s| 128 + s).unwrap_or(-1))
 }
 
 /// The exit code a wait status carries, in the shape run_child reports it.
