@@ -16,7 +16,7 @@ from tests import browser_env
 from tests.web import signin, test_hub_browser, test_web_browser
 
 if TYPE_CHECKING:
-    from playwright.sync_api import Browser, BrowserContext, Page, Playwright
+    from playwright.sync_api import Browser, BrowserContext, Locator, Page, Playwright
 
 pytestmark = pytest.mark.browser
 open_page = test_web_browser.open_page
@@ -321,6 +321,29 @@ def test_a_failed_refresh_keeps_the_rows_and_says_since_when(
     assert [e for e in errors if not e.startswith("Failed to load resource")] == []
 
 
+def _open_run_stream(page: Page, port: int) -> Locator:
+    """Let the test drop the first event connection without closing the run or its retries."""
+    from playwright.sync_api import expect
+
+    page.add_init_script("""{
+      const fetch = window.fetch;
+      window.fetch = (url, init) => {
+        if (!url.endsWith('/events')) return fetch(url, init);
+        window.fetch = fetch;
+        const drop = new AbortController();
+        window.dropStream = () => drop.abort();
+        const signal = AbortSignal.any([init.signal, drop.signal]);
+        return fetch(url, {...init, signal});
+      };
+    }""")
+    with page.expect_response("**/events") as stream:
+        page.goto(f"http://127.0.0.1:{port}/#/session/alpha-AAAAAA")
+    assert stream.value.ok
+    stale = page.locator("#view > .stale")
+    expect(stale).to_have_text("")
+    return stale
+
+
 def test_a_dropped_stream_keeps_the_run_and_says_since_when(
     open_page: Callable[[int], tuple[Page, list[str]]], port: int, tmp_path: pathlib.Path
 ) -> None:
@@ -329,15 +352,13 @@ def test_a_dropped_stream_keeps_the_run_and_says_since_when(
 
     test_hub_browser._run(tmp_path, "alpha-AAAAAA", "Alpha task")
     page, errors = open_page(port)
-    page.goto(f"http://127.0.0.1:{port}/#/session/alpha-AAAAAA")
-    stale = page.locator("#view > .stale")
-    expect(stale).to_have_text("")
+    stale = _open_run_stream(page, port)
 
     def refuse(route: Route) -> None:
         route.abort("connectionrefused")
 
     page.route("**/events", refuse)
-    page.evaluate("live.ctrl.abort()")  # the open connection drops
+    page.evaluate("dropStream()")
     expect(stale).to_contain_text("· retrying every 1.5s")
     page.unroute("**/events", refuse)
     expect(stale).to_have_text("", timeout=5000)
@@ -355,11 +376,9 @@ def test_a_stream_refused_with_no_reason_phrase_names_its_status_code(
 
     test_hub_browser._run(tmp_path, "alpha-AAAAAA", "Alpha task")
     page, errors = open_page(port)
-    page.goto(f"http://127.0.0.1:{port}/#/session/alpha-AAAAAA")
-    stale = page.locator("#view > .stale")
-    expect(stale).to_have_text("")
+    stale = _open_run_stream(page, port)
     page.route("**/events", lambda route: route.continue_(url=no_phrase))
-    page.evaluate("live.ctrl.abort()")
+    page.evaluate("dropStream()")
     expect(stale).to_have_text(
         re.compile(r"^HTTP 502 · not updated since \d\d:\d\d · retrying every 1\.5s$")
     )
