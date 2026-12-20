@@ -772,6 +772,18 @@ class MCPConfig(pydantic.BaseModel):
             "whatever `[mcp.servers]` lists."
         ),
     )
+    acp_stdio_servers: bool = pydantic.Field(
+        default=False,
+        description=(
+            "Allow stdio MCP servers from the ACP client only while `mcp.enabled` is `true`."
+        ),
+    )
+    acp_http_servers: bool = pydantic.Field(
+        default=False,
+        description=(
+            "Allow HTTP MCP servers from the ACP client only while `mcp.enabled` is `true`."
+        ),
+    )
     servers: dict[str, MCPServerEntry] = pydantic.Field(
         default_factory=dict,
         description=(

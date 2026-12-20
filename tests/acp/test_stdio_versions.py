@@ -475,14 +475,18 @@ def test_a_stopped_command_reads_cancelled_live_and_on_replay(
         assert call[-1]["status"] == "cancelled", call[-1]
 
 
+_ACP_MCP_OPT_IN = "acp_stdio_servers = true\nacp_http_servers = true\n"
+
+
+@pytest.mark.parametrize("switches", ["", _ACP_MCP_OPT_IN], ids=["default", "opt-in"])
 def test_v1_editor_mcp_servers_get_one_live_notice_and_never_run(
-    scripted: tuple[_Provider, Callable[[int], _Editor]], tmp_path: pathlib.Path
+    scripted: tuple[_Provider, Callable[[int], _Editor]], tmp_path: pathlib.Path, switches: str
 ) -> None:
     """The setup notice belongs to the editor, not the recorded run or its replay."""
     provider, connect = scripted
     repo = tmp_path / "repo"
     with (tmp_path / "config.toml").open("a") as config:
-        config.write("[mcp]\nenabled = true\n")
+        config.write("[mcp]\nenabled = true\n" + switches)
     command = tmp_path / "editor-command"
     command.write_text('#!/bin/sh\ntouch "$1"\n')
     command.chmod(0o700)
@@ -551,11 +555,15 @@ def test_v1_editor_mcp_servers_get_one_live_notice_and_never_run(
         assert value not in record + json.dumps(editor.frames) + editor.stderr.read_text()
 
 
+@pytest.mark.parametrize("switches", ["", _ACP_MCP_OPT_IN], ids=["default", "opt-in"])
 def test_v2_refuses_editor_mcp_transports_before_replay(
-    scripted: tuple[_Provider, Callable[[int], _Editor]], tmp_path: pathlib.Path
+    scripted: tuple[_Provider, Callable[[int], _Editor]], tmp_path: pathlib.Path, switches: str
 ) -> None:
     """v2 rejects each unsupported transport by name without opening a conversation."""
     _provider, connect = scripted
+    if switches:
+        with (tmp_path / "config.toml").open("a") as config:
+            config.write("[mcp]\nenabled = true\n" + switches)
     editor = connect(2)
     repo = tmp_path / "repo"
     session = _open(editor, repo)

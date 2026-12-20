@@ -218,6 +218,26 @@ def test_auto_prune_requires_auto_merge(tmp_path: pathlib.Path) -> None:
         config_model.load_config(_write(tmp_path, body))
 
 
+@pytest.mark.parametrize(
+    ("key", "stdio", "http"),
+    [("acp_stdio_servers", True, False), ("acp_http_servers", False, True)],
+)
+def test_acp_mcp_switches_are_independent(
+    tmp_path: pathlib.Path, key: str, stdio: bool, http: bool
+) -> None:
+    """Opting into one transport turns on neither the other nor MCP itself."""
+    mcp = config_model.load_config(_write(tmp_path, f"[mcp]\n{key} = true\n")).mcp
+    assert (mcp.acp_stdio_servers, mcp.acp_http_servers) == (stdio, http)
+    assert not mcp.enabled
+
+
+@pytest.mark.parametrize("key", ["acp_stdio_servers", "acp_http_servers"])
+@pytest.mark.parametrize("value", ['"true"', "1", "[]"])
+def test_acp_mcp_switches_require_booleans(tmp_path: pathlib.Path, key: str, value: str) -> None:
+    with pytest.raises(validation.ConfigError, match=rf"mcp\.{key}.*valid boolean"):
+        config_model.load_config(_write(tmp_path, f"[mcp]\n{key} = {value}\n"))
+
+
 def test_mcp_server_name_rejects_double_underscore(tmp_path: pathlib.Path) -> None:
     # `__` separates server from tool in mcp__<server>__<tool>, so a name containing it is rejected.
     body = _VALID_TOML + ('\n[mcp.servers.bad__name]\ncommand = ["true"]\n')

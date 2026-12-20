@@ -244,6 +244,20 @@ def test_config_show_completion_offers_accepted_section_prefixes(
     assert any(key.startswith(section + ".") for key in offered)
 
 
+def test_config_set_completes_acp_mcp_switches(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import argparse
+
+    monkeypatch.chdir(tmp_path)
+    args = argparse.Namespace(config_command="set", config=None, machine_file=None)
+    offered = completers._complete_config_keys("mcp.acp_", parsed_args=args, action=object())
+    for key in ("mcp.acp_stdio_servers", "mcp.acp_http_servers"):
+        assert key in offered
+        args.key = key
+        assert set(completers._complete_config_values("", args)) == {"true", "false"}
+
+
 def test_machine_overlay_key_completion_omits_operator_only_leaves(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

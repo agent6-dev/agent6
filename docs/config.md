@@ -403,6 +403,8 @@ Anything else that reaches an unconfined process is still a way out, so name the
 | Field | Default | Meaning |
 |---|---|---|
 | `enabled` | `false` | Master switch for MCP servers: `false` means no `mcp__*` tools reach the model, whatever `[mcp.servers]` lists. |
+| `acp_stdio_servers` | `false` | Allow stdio MCP servers from the ACP client only while `mcp.enabled` is `true`. |
+| `acp_http_servers` | `false` | Allow HTTP MCP servers from the ACP client only while `mcp.enabled` is `true`. |
 | `servers` | `{}` | MCP servers by name (`[mcp.servers.<name>]`); their tools reach the model as `mcp__<name>__<tool>` in run mode when `enabled` is on. |
 | `servers.<name>.command` | `[]` | argv of a spawned stdio MCP server; jailed like a command, plus `sandbox` grants; exactly one of `command` or `url` required |
 | `servers.<name>.url` | `""` | operator-run http(s) MCP endpoint; connection only, environment and confinement outside agent6's control; exactly one of `command` or `url` required |

@@ -8,12 +8,13 @@ A field the renderer does not walk into cannot be seen or audited.
 from __future__ import annotations
 
 import json
+import pathlib
 from typing import Any
 
 import pydantic
 import pytest
 
-from agent6.config import layer_data
+from agent6.config import layer, layer_data
 from agent6.config import model as config_model
 from agent6.viewmodel import config_view
 
@@ -92,6 +93,8 @@ def test_the_new_mcp_network_knob_is_among_them() -> None:
         ("sandbox.isolation", "auto"),
         ("sandbox.protect_git", "auto"),
         ("mcp.enabled", False),
+        ("mcp.acp_stdio_servers", False),
+        ("mcp.acp_http_servers", False),
     ],
 )
 def test_security_sensitive_defaults_are_the_safe_value(path: str, safe: object) -> None:
@@ -100,6 +103,18 @@ def test_security_sensitive_defaults_are_the_safe_value(path: str, safe: object)
     for part in path.split("."):
         node = getattr(node, part)
     assert node == safe
+
+
+def test_config_show_distinguishes_the_two_acp_mcp_permissions(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "config.toml"
+    path.write_text("[mcp]\nacp_http_servers = true\n", encoding="utf-8")
+    eff = layer.load_effective(tmp_path, (path,))
+    view = json.loads(config_view.render_show(eff, as_json=True))
+    assert view["mcp.acp_stdio_servers"]["value"] is False
+    assert view["mcp.acp_http_servers"]["value"] is True
+    for key in ("mcp.acp_stdio_servers", "mcp.acp_http_servers"):
+        assert view[key]["default"] is False
+        assert "mcp.enabled" in view[key]["description"]
 
 
 def test_every_rendered_leaf_carries_its_meaning() -> None:
