@@ -11,7 +11,6 @@ import select
 import subprocess
 import time
 from collections.abc import Callable
-from typing import cast
 
 import pydantic
 
@@ -126,6 +125,11 @@ class Stopped:
     survivors: frozenset[int]
     error: str = ""
     capture_error: str = ""
+
+
+def _listed_survivors(answer: dict[str, object]) -> list[object]:
+    listed = answer.get("survivors")
+    return listed if isinstance(listed, list) else []
 
 
 def _abandon_launcher(proc: subprocess.Popen[bytes], stderr: jail_protocol.Stderr | None) -> None:
@@ -554,11 +558,9 @@ class JailSession:
         """
         answer = self._request({"kind": "stop", "handle": handle})
         code = answer.get("returncode")
-        listed = answer.get("survivors")
-        survivors = cast(list[object], listed) if isinstance(listed, list) else []
         return Stopped(
             returncode=code if isinstance(code, int) else None,
-            survivors=frozenset(p for p in survivors if isinstance(p, int)),
+            survivors=frozenset(p for p in _listed_survivors(answer) if isinstance(p, int)),
             error=str(answer.get("error", ""))
             if answer.get("stopped")
             else f"jail session could not stop {handle}: {answer}",
