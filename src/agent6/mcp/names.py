@@ -1,0 +1,21 @@
+"""MCP server names must work as table keys and tool prefixes."""
+
+from __future__ import annotations
+
+import re
+
+
+def server_name_problem(name: str) -> str:
+    """Return the broken naming rule without quoting the submitted name, or "".
+
+    Routing splits `mcp__<server>__<tool>` at the first `__` after the prefix.
+    A leading `_` works, but `a_` makes `mcp__a___t`, which splits as `a`.
+    """
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
+        return "[mcp.servers.<name>] keys must be [A-Za-z0-9_-]+"
+    if "__" in name or name.endswith("_"):
+        return (
+            "[mcp] server name must not contain '__' or end in '_' (the model's tool name"
+            " mcp__<server>__<tool> splits at the first '__')"
+        )
+    return ""

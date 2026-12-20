@@ -8,7 +8,6 @@ They bound what a jailed child, and a spawned MCP server on top of one, may reac
 from __future__ import annotations
 
 import pathlib
-import re
 from typing import Literal
 from urllib import parse
 
@@ -16,7 +15,7 @@ import pydantic
 
 from agent6 import net_safety, paths
 from agent6.config import surface_config, validation
-from agent6.mcp import protocol
+from agent6.mcp import names, protocol
 
 # RFC 6749 sets no length; 255 holds a real client id and refuses a paste of something else.
 _CLIENT_ID_MAX = 255
@@ -732,11 +731,8 @@ def is_loopback_url(url: str) -> bool:
 def mcp_server_name_refusal(name: str) -> str:
     """Return why the name cannot be an MCP server key, or "".
 
-    Routing splits `mcp__<name>__<tool>` on the first `__` after the prefix, so the key is
-    identifier-shaped, `__`-free and does not end in `_` (`a_` makes `mcp__a___t`, which splits
-    as `a`). A leading `_` is fine: the prefix is cut first. `agent6 mcp add` refuses on this
-    before it writes: the name becomes a TOML table header, and one carrying `]` and a newline
-    could open a table of its own choosing.
+    `agent6 mcp add` checks before it writes: a key carrying `]` and a newline could open
+    a TOML table of its own choosing.
 
     Args:
         name: The proposed key.
@@ -744,15 +740,8 @@ def mcp_server_name_refusal(name: str) -> str:
     Returns:
         The refusal, or "" when the name is valid.
     """
-    if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
-        # An ASCII fullmatch: no Unicode look-alikes, no trailing newline.
-        return f"[mcp.servers.<name>] keys must be [A-Za-z0-9_-]+: {name!r}"
-    if "__" in name or name.endswith("_"):
-        return (
-            "[mcp] server name must not contain '__' or end in '_' (the model's tool name"
-            f" mcp__<server>__<tool> splits at the first '__'): {name!r}"
-        )
-    return ""
+    problem = names.server_name_problem(name)
+    return f"{problem}: {name!r}" if problem else ""
 
 
 class MCPConfig(pydantic.BaseModel):

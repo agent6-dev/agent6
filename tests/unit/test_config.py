@@ -261,6 +261,16 @@ def test_mcp_server_name_is_ascii_only() -> None:
     assert sandbox_config.mcp_server_name_refusal("")  # empty stays refused
 
 
+@pytest.mark.parametrize("name", ["private name", "private__name", "private_"])
+def test_only_the_config_diagnostic_quotes_the_refused_mcp_name(name: str) -> None:
+    from agent6.config import sandbox_config
+    from agent6.mcp import names
+
+    problem = names.server_name_problem(name)
+    assert problem and "private" not in problem
+    assert sandbox_config.mcp_server_name_refusal(name) == f"{problem}: {name!r}"
+
+
 def test_extra_read_paths_accepts_clean_absolute(tmp_path: pathlib.Path) -> None:
     body = _VALID_TOML.replace(
         'protect_git = "on"',
