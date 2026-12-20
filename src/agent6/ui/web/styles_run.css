@@ -23,6 +23,7 @@
 .calls summary { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 0.25rem; align-items: center; cursor: pointer; }
 .calls summary > * { grid-column: 2; }
 .calls .call-full { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-s); }
+.calls .call-line + .call-full { margin-block-start: 0.25rem; }
 .calls .call-head { display: flex; align-items: center; gap: 0.5rem; }
 .calls .name { font-family: var(--mono); }
 .calls .call-head .more-note { margin-left: auto; }

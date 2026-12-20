@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from tests.unit import test_git_history
-from tests.web import captures, session_logs, test_files_preview_browser, test_web_browser
+from tests.web import captures, geometry, session_logs, test_files_preview_browser, test_web_browser
 
 if TYPE_CHECKING:
     from playwright.sync_api import Page
@@ -132,4 +132,38 @@ def test_file_header_centres_button_labels(open_page: OpenPage, git_port: int, w
     assert offsets == pytest.approx({"Refresh": 0, "Edit…": 0}, abs=1)
     back.click()
     expect(page.locator(".files-tree")).to_be_visible()
+    assert not errors
+
+
+@pytest.mark.parametrize("width", [320, 390])
+def test_tool_detail_clears_the_command_underline(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path, width: int
+) -> None:
+    """The opened command's dotted underline ran against its recorded arguments."""
+    from playwright.sync_api import expect
+
+    session_logs.write_run(
+        tmp_path,
+        "tools",
+        [
+            {"type": "tool.call", "name": "run_command", "args_preview": {"argv": ["ls", "src"]}},
+            {"type": "tool.result", "name": "run_command", "ok": True, "summary": "one\ntwo"},
+        ],
+    )
+    page, errors = open_page(port)
+    page.set_viewport_size({"width": width, "height": 844})
+    page.goto(f"http://127.0.0.1:{port}/#/session/tools")
+    page.get_by_role("button", name="Widgets").click()
+    page.get_by_role("button", name="Tool calls").click()
+    page.locator(".calls summary").click()
+    line = page.locator(".call-line")
+    command = line.get_by_role("button", name="ls src")
+    command.hover()
+    expect(command).to_have_css("text-decoration-style", "dotted")
+    detail = page.locator(".call-full")
+    expect(detail).to_contain_text("one\ntwo")
+    assert page.context.browser
+    captures.save(page, "tools-" + page.context.browser.browser_type.name)
+    above, below = geometry.boxes(line, detail)
+    assert below["y"] > above["y"] + above["height"]
     assert not errors
