@@ -193,7 +193,6 @@ CONTRACTS: tuple[Contract, ...] = (
             "tools/edit_diag.py",
             "tools/fetch.py",
             "tools/fs_tools.py",
-            "tools/nav_tools.py",
             "tools/sessions.py",
             "tools/skill_tools.py",
         ),

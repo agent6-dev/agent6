@@ -489,8 +489,8 @@ def test_elision_placeholder_for_an_unknown_call() -> None:
 
 
 def test_elision_placeholder_names_the_call_without_inventing_a_range() -> None:
-    assert compaction_elision.elision_placeholder("find_definition", {"symbol": "foo"}) == (
-        "<elided by context compaction: the result of find_definition foo was replaced "
+    assert compaction_elision.elision_placeholder("use_skill", {"name": "foo"}) == (
+        "<elided by context compaction: the result of use_skill foo was replaced "
         "with a short marker to limit cumulative input.>"
     )
 
@@ -582,7 +582,7 @@ def test_compact_placeholder_carries_tool_identity() -> None:
     _add_exchange(conv, ("read_file", {"path": "src/lib.py"}, "X" * 1000))
     _add_exchange(conv, ("grep", {"pattern": "q"}, "Y" * 1000))
     _add_exchange(conv, ("list_dir", {"path": "."}, "Z" * 1000))
-    _add_exchange(conv, ("outline", {"path": "a.py"}, "W" * 1000))
+    _add_exchange(conv, ("read_file", {"path": "a.py"}, "W" * 1000))
     n = compaction_rules.compact_old_tool_results(conv, max_total_bytes=3000, keep_recent=2)
     assert len(n.elided_calls) >= 1
     elided = _result_contents(conv)[0]
@@ -625,7 +625,8 @@ def test_call_label_identities() -> None:
     # Nothing identifying: the bare name, not an invented hint.
     assert compaction_elision.call_label("finish_session", {"summary": "done"}) == "finish_session"
     assert (
-        compaction_elision.call_label("find_definition", {"symbol": "Foo"}) == "find_definition Foo"
+        compaction_elision.call_label("mcp__code__lookup", {"symbol": "Foo"})
+        == "mcp__code__lookup Foo"
     )
     assert compaction_elision.call_label("frobnicate", {"x": 1}) == "frobnicate"
     assert compaction_elision.call_label("frobnicate", None) == "frobnicate"

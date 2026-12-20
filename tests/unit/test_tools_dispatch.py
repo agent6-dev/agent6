@@ -1236,35 +1236,6 @@ def test_jail_env_disables_python_bytecode(
     assert captured["PYTHONDONTWRITEBYTECODE"] == "1"
 
 
-@pytest.mark.needs_grammar(language="python")
-def test_outline_returns_symbols(tmp_path: pathlib.Path) -> None:
-    cfg = _config(tmp_path)
-    (tmp_path / "a.py").write_text("def foo():\n    pass\nclass Bar:\n    pass\n", encoding="utf-8")
-    d = dispatch.ToolDispatcher(root=tmp_path, config=cfg)
-    out = d.dispatch("outline", {"path": "a.py"}).to_wire()
-    names = {(s["name"], s["kind"]) for s in out["symbols"]}
-    assert ("foo", "function") in names
-    assert ("Bar", "class") in names
-    assert out["truncated"] is False
-
-
-@pytest.mark.needs_grammar(language="python")
-def test_nav_tools_report_one_based_lines(tmp_path: pathlib.Path) -> None:
-    """outline, find_definition and find_references share the LSP twins' 1-based line and col."""
-    cfg = _config(tmp_path)
-    src = "def foo():\n    pass\nclass Bar:\n    pass\nfoo()\n"
-    (tmp_path / "a.py").write_text(src, encoding="utf-8")
-    d = dispatch.ToolDispatcher(root=tmp_path, config=cfg)
-    outline = {s["name"]: s for s in d.dispatch("outline", {"path": "a.py"}).to_wire()["symbols"]}
-    assert outline["Bar"]["line"] == 3
-    assert outline["foo"]["line"] == 1
-    assert outline["foo"]["col"] == 5  # "foo" starts at the 5th character of "def foo():"
-    defs = d.dispatch("find_definition", {"symbol": "Bar"}).to_wire()["definitions"]
-    assert [x["line"] for x in defs] == [3]
-    refs = d.dispatch("find_references", {"symbol": "foo"}).to_wire()["references"]
-    assert sorted(r["line"] for r in refs) == [1, 5]  # definition + call
-
-
 @pytest.mark.parametrize(
     ("tool", "path", "error"),
     [
@@ -1273,8 +1244,6 @@ def test_nav_tools_report_one_based_lines(tmp_path: pathlib.Path) -> None:
         ("read_file", "folder", "Not a file: folder"),
         ("list_dir", "missing", "No such directory: missing"),
         ("list_dir", "source.py", "Not a directory: source.py"),
-        ("outline", "missing", "No such file: missing"),
-        ("outline", "folder", "Not a file: folder"),
     ],
 )
 def test_read_tools_distinguish_missing_paths_from_wrong_kind(
@@ -1324,66 +1293,13 @@ def test_missing_path_error_does_not_stat_the_full_path(
     assert all(call.args[0] not in (target, str(target)) for call in calls.call_args_list)
 
 
-def test_outline_rejects_escape(tmp_path: pathlib.Path) -> None:
-    cfg = _config(tmp_path)
-    d = dispatch.ToolDispatcher(root=tmp_path, config=cfg)
-    with pytest.raises(tool_errors.ToolError, match="Absolute"):
-        d.dispatch("outline", {"path": "/etc/hosts"})
-
-
-@pytest.mark.needs_grammar(language="python")
-def test_find_definition_returns_relative_paths(tmp_path: pathlib.Path) -> None:
-    cfg = _config(tmp_path)
-    (tmp_path / "a.py").write_text("def target():\n    pass\n", encoding="utf-8")
-    d = dispatch.ToolDispatcher(root=tmp_path, config=cfg)
-    out = d.dispatch("find_definition", {"symbol": "target"}).to_wire()
-    assert len(out["definitions"]) == 1
-    assert out["definitions"][0]["path"] == "a.py"
-    assert out["definitions"][0]["kind"] == "function"
-
-
-@pytest.mark.needs_grammar(language="python")
-def test_find_references_returns_relative_paths(tmp_path: pathlib.Path) -> None:
-    cfg = _config(tmp_path)
-    (tmp_path / "a.py").write_text("def foo():\n    pass\nfoo()\n", encoding="utf-8")
-    d = dispatch.ToolDispatcher(root=tmp_path, config=cfg)
-    out = d.dispatch("find_references", {"symbol": "foo"}).to_wire()
-    # Definition + call
-    assert len(out["references"]) == 2
-    assert all(r["path"] == "a.py" for r in out["references"])
-
-
-@pytest.mark.needs_grammar(language="python")
-def test_apply_edit_invalidates_index(tmp_path: pathlib.Path) -> None:
-    cfg = _config(tmp_path)
-    (tmp_path / "a.py").write_text("def foo():\n    pass\n", encoding="utf-8")
-    d = dispatch.ToolDispatcher(root=tmp_path, config=cfg)
-    # Prime the index
-    assert d.dispatch("find_definition", {"symbol": "foo"}).to_wire()["definitions"]
-    assert d.dispatch("find_definition", {"symbol": "bar"}).to_wire()["definitions"] == []
-    # Edit the file via the tool layer.
-    d.dispatch(
-        "apply_edit",
-        {
-            "path": "a.py",
-            "edits": [
-                {
-                    "kind": "replace",
-                    "old_string": "def foo():\n    pass\n",
-                    "new_string": "def bar():\n    pass\n",
-                }
-            ],
-        },
-    )
-    assert d.dispatch("find_definition", {"symbol": "bar"}).to_wire()["definitions"]
-    assert d.dispatch("find_definition", {"symbol": "foo"}).to_wire()["definitions"] == []
-
-
-def test_new_index_tools_listed_in_available(tmp_path: pathlib.Path) -> None:
-    cfg = _config(tmp_path)
-    d = dispatch.ToolDispatcher(root=tmp_path, config=cfg)
-    names = set(d.available_tool_names())
-    assert {"outline", "find_definition", "find_references"} <= names
+@pytest.mark.parametrize("name", ["outline", "find_definition", "find_references"])
+def test_removed_tools_are_unknown(tmp_path: pathlib.Path, name: str) -> None:
+    """A stale tool call gets the unknown-tool refusal, not a policy or argument error."""
+    d = dispatch.ToolDispatcher(root=tmp_path, config=_config(tmp_path))
+    with pytest.raises(tool_errors.ToolError, match=rf"^Unknown tool: {name}$"):
+        d.dispatch(name, {})
+    assert name not in d.available_tool_names()
 
 
 @pytest.mark.parametrize("name", ["run_verify_command", "run_metric_command"])

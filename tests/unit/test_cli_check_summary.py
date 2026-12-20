@@ -419,16 +419,7 @@ def test_sandbox_alone_prints_its_summary(
     out = capsys.readouterr().out
     assert "== sandbox ==" in out
     file_tools = out.split("in-process file tools (", 1)[1].splitlines()[0]
-    for name in (
-        "read_file",
-        "list_dir",
-        "outline",
-        "find_definition",
-        "find_references",
-        "apply_edit",
-        "apply_patch",
-    ):
-        assert name in file_tools
+    assert file_tools.split(";", 1)[0] == "read_file, list_dir, apply_edit, apply_patch"
     summary = out.split("== summary ==", 1)[1]
     assert "[PASS] sandbox.isolation: selected 'full'" in summary
     assert "[PASS] sandbox.refusal: every explicit setting works on 'full'" in summary

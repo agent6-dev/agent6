@@ -140,4 +140,4 @@ Arms: the structural `<repo-priors>` block (symbol outline, hot symbols, co-chan
 
 Mechanism: the block needed the tree-sitter index of the whole tree before the first call, 20 s on django and 40 s on sympy in the container and minutes on larger trees, and added up to 8k characters to every call's system prompt, which the plan wire does not cache.
 
-State: the structural block is removed. `<repo-priors>` keeps the repo map, AGENTS.md and the recent commits; the nav tools (`outline`, `find_definition`, `find_references`) build the index on their first call.
+State: the structural block is removed. `<repo-priors>` keeps the repo map, AGENTS.md and the recent commits.

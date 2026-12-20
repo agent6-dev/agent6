@@ -16,7 +16,7 @@ from agent6.harness.review import gate as review_gate
 from agent6.harness.review import panel as review_panel
 
 # The tools the measured reviewer is handed: the ones the recorded repo reviewers had.
-READING_TOOLS = ("find_definition", "find_references", "list_dir", "outline", "read_file")
+READING_TOOLS = ("list_dir", "read_file")
 
 
 def main() -> None:

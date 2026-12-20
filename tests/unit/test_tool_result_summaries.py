@@ -28,8 +28,6 @@ from agent6.tools import background
 from agent6.tools import results as results_mod
 
 _HIT: dict[str, Any] = {"path": "a.py", "line": 1, "text": "x"}
-_SYM: dict[str, Any] = {"name": "f", "kind": "function", "line": 1, "col": 0}
-_LOC: dict[str, Any] = {"path": "a.py", "line": 1, "col": 0}
 _TASK: dict[str, Any] = {"id": "01A", "title": "t", "status": "pending"}
 _LONG_TITLE = "audit the provider transport layer for retry storms and dedupe them all"
 
@@ -75,33 +73,6 @@ CASES: list[tuple[str, results_mod.ToolResult, str]] = [
         "2 bytes",
     ),
     ("list_dir", results_mod.ListDirResult(entries=("a.txt", "b/")), "2 entries"),
-    # search / navigation
-    (
-        "outline",
-        results_mod.OutlineResult(symbols=(_SYM, _SYM, _SYM), truncated=False),
-        "3 symbols",
-    ),
-    (
-        "outline_truncated",
-        results_mod.OutlineResult(symbols=(_SYM,), truncated=True),
-        "1 symbols (truncated)",
-    ),
-    (
-        "definitions",
-        results_mod.DefinitionsResult(definitions=(_LOC,), truncated=False),
-        "1 definitions",
-    ),
-    (
-        "definitions_truncated",
-        results_mod.DefinitionsResult(definitions=(_LOC,), truncated=True),
-        "1 definitions (truncated)",
-    ),
-    ("references", results_mod.ReferencesResult(references=(), truncated=False), "0 references"),
-    (
-        "references_truncated",
-        results_mod.ReferencesResult(references=(_LOC,), truncated=True),
-        "1 references (truncated)",
-    ),
     # filesystem writes
     (
         "apply_edit",

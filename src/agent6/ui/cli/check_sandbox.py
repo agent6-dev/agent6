@@ -28,9 +28,7 @@ from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
 from agent6.vcs.gitoxide import helper as gitoxide_helper
 
-_FILE_TOOLS = (
-    "read_file, list_dir, outline, find_definition, find_references, apply_edit, apply_patch"
-)
+_FILE_TOOLS = "read_file, list_dir, apply_edit, apply_patch"
 
 
 def _fork_git_grant(

@@ -84,15 +84,6 @@ def test_fetch_withheld_because_commands_have_the_network_is_refused(
     _assert_withheld_are_refused(d, {"fetch"})
 
 
-def test_tools_withheld_by_a_bench_switch_are_refused(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A measurement the model can contaminate measures nothing."""
-    monkeypatch.setenv("AGENT6_SYMBOL_TOOLS", "none")
-    d = dispatch.ToolDispatcher(root=tmp_path, config=config_model.Config(), isolation="none")
-    _assert_withheld_are_refused(d, {"outline", "find_definition", "find_references"})
-
-
 def test_tools_withheld_by_the_mode_are_refused(tmp_path: pathlib.Path) -> None:
     """`agent6 ask` edits nothing: true of the dispatcher, not only of the list it advertises.
 

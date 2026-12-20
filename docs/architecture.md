@@ -426,11 +426,11 @@ graph TD
     n_dispatch_inner --> n_approve_mcp_call
     n_dispatch_inner --> n_run_handler
     n_dispatch --> n_dispatch_inner
-    n_table["handler table: 26 tools"]
+    n_table["handler table: 23 tools"]
     n_run_handler -.->|by name| n_table
 ```
 
-Built-in tools: `agent6_docs`, `read_file`, `list_dir`, `outline`, `find_definition`, `find_references`, `apply_edit`, `apply_patch`, `run_verify_command`, `run_command`, `read_session`, `fetch`, `read_background`, `stop_background`, `run_metric_command`, `finish_session`, `finish_planning`, `ask_user`, `list_findings`, `parallel`, `steer_child`, `merge_child`, `add_task`, `update_task`, `list_tasks`, `use_skill`.
+Built-in tools: `agent6_docs`, `read_file`, `list_dir`, `apply_edit`, `apply_patch`, `run_verify_command`, `run_command`, `read_session`, `fetch`, `read_background`, `stop_background`, `run_metric_command`, `finish_session`, `finish_planning`, `ask_user`, `list_findings`, `parallel`, `steer_child`, `merge_child`, `add_task`, `update_task`, `list_tasks`, `use_skill`.
 
 ## Execution targets
 
@@ -697,7 +697,6 @@ A fork clones a source run's state as of a checkpoint into a new session dir wit
 
 ## Bench and development switches
 
-- `AGENT6_SYMBOL_TOOLS`: selects a symbol-tool arm that hides part of the navigation surface, and a call to a hidden tool says so.
 - `AGENT6_FORCE_STREAM=1`: streams the run's reasoning to stderr with no TTY, for a bench or CI log.
 - `AGENT6_DEBUG=1`: re-raises an unexpected error with its traceback instead of writing a crash-report file, and prints the notices a run would keep to its log.
 

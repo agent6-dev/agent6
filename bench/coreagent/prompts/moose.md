@@ -23,9 +23,6 @@ the loop will halt if you exceed it.
 </edit-rules>
 
 <tool-use-rules>
-- Anchor reads: prefer `outline` to see file shape before `read_file`.
-- For symbol queries prefer `find_definition` / `find_references` over
-  plain `grep` (those exclude strings/comments).
 - After every meaningful edit run `run_verify_command` to check
   correctness. Don't chain many edits without a verify pass; each
   uncommitted-but-broken edit cost compounds.

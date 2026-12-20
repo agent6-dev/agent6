@@ -65,7 +65,7 @@ All three switches default to false.
 Discovery starts programs and contacts endpoints before the first call asks for approval, even if the model calls no tool.
 
 - structured edits: `apply_edit`, `apply_patch`
-- read-only navigation: `read_file`, `list_dir`, `outline`, `find_definition`, `find_references`
+- read-only navigation: `read_file`, `list_dir`
 - `read_session` and `list_findings` (the run's own review findings)
 - fixed-argv commands: `run_verify_command`, `run_metric_command`
 - `finish_session` (`finish_planning` in plan mode) and `ask_user`
@@ -450,7 +450,7 @@ The jail check fails when `auto` resolves to `none` and warns for explicit `none
 
 Jailed commands in a linked worktree also receive the recorded [git-directory bind](#2-sandbox), but that grant adds no path to the file tools' boundary.
 
-`read_file`, `list_dir`, `outline`, `find_definition`, `find_references`, `apply_edit`, and `apply_patch` run in the agent process and ask no approval.
+`read_file`, `list_dir`, `apply_edit`, and `apply_patch` run in the agent process and ask no approval.
 Every path they take resolves through `Workspace`:
 
     workspace root
@@ -471,7 +471,6 @@ Every path they take resolves through `Workspace`:
 - A denied path is refused with the reason
     - `list_dir` drops the entry and reports `hidden: N`
     - under `full` `sandbox.isolation`, the jail masks the path instead (empty dir, empty file; [Sandbox](#2-sandbox))
-- The symbol index skips a hidden file (an indexed one leaks symbol names and line numbers through `find_definition`)
 - While `sandbox.protect_git` is on (`auto`, the default, is on except where `git.control = "model"` needs a writable `.git`) the edit tools refuse a write into the project's own `.git`, raw or symlink-resolved, at every isolation level
     - the name matches case-folded on every platform (macOS and Windows open `.GIT/config` as `.git/config`; macOS runs unsandboxed)
     - a `pyvenv.cfg` dir, a `site-packages` ancestor, and an operator protect path (a machine bundle's `.asm.toml` and `scripts/`) refuse the same way, whatever `protect_git` says

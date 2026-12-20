@@ -301,43 +301,6 @@ def test_a_directory_swapped_after_the_check_is_not_listed(
     assert (root / "sub").is_symlink(), "the swap never happened; the test proves nothing"
 
 
-@pytest.mark.needs_grammar(language="python")
-def test_a_file_swapped_after_the_check_is_not_parsed_into_the_index(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A leaf swapped after `SymbolIndex._reparse`'s check does not index a host file.
-
-    Checking the path and then `read_bytes()` by full path would put a host file's symbol
-    names into the index under an in-repo path, and `find_definition` would report them as
-    the workspace's own (`{'name': 'host_only_symbol', 'path': 'mod.py', ...}`). The swap is
-    injected into the window it needs: between the containment check and the read.
-    """
-    from agent6.tools import index
-
-    root = tmp_path / "ws"
-    root.mkdir()
-    (root / "mod.py").write_text("def in_repo():\n    pass\n", encoding="utf-8")
-    outside = tmp_path / "outside.py"
-    outside.write_text("def host_only_symbol():\n    pass\n", encoding="utf-8")
-
-    real_parser_for = index.SymbolIndex._parser_for
-
-    def swap_after_the_check(self: index.SymbolIndex, lang_name: str) -> object:
-        bits = real_parser_for(self, lang_name)
-        link = root / "mod.py"
-        if not link.is_symlink():
-            link.unlink()
-            link.symlink_to(outside)
-        return bits
-
-    monkeypatch.setattr(index.SymbolIndex, "_parser_for", swap_after_the_check)
-
-    d = _dispatcher(root)
-    with pytest.raises(tool_errors.ToolError, match="became a symlink"):
-        d.dispatch("find_definition", {"symbol": "host_only_symbol"})
-    assert (root / "mod.py").is_symlink(), "the swap never happened; the test proves nothing"
-
-
 def test_an_in_repo_symlinked_directory_is_listed_but_never_descended(
     tmp_path: pathlib.Path,
 ) -> None:

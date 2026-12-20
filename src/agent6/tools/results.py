@@ -42,10 +42,6 @@ class ToolResult(abc.ABC):
         return "ok"
 
 
-def _trunc(truncated: bool) -> str:
-    return " (truncated)" if truncated else ""
-
-
 # The most UTF-8 a call's recorded diff holds: both sides of all its files together.
 DIFF_BUDGET_BYTES = 64 * 1024
 
@@ -223,57 +219,6 @@ class ListDirResult(ToolResult):
         extra = f", {self.hidden} hidden" if self.hidden else ""
         cut = " (truncated)" if self.truncated else ""
         return f"{len(self.entries)} entries{extra}{cut}"
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class OutlineResult(ToolResult):
-    """outline's symbol rows, each {name, kind, line, col}."""
-
-    symbols: tuple[dict[str, Any], ...]
-    truncated: bool
-
-    def to_wire(self) -> dict[str, Any]:
-        """Return the wire dict."""
-        return {"symbols": list(self.symbols), "truncated": self.truncated}
-
-    @override
-    def summary(self) -> str:
-        """Return the one-line summary."""
-        return f"{len(self.symbols)} symbols{_trunc(self.truncated)}"
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class DefinitionsResult(ToolResult):
-    """find_definition's rows, each {name, kind, path, line, col}."""
-
-    definitions: tuple[dict[str, Any], ...]
-    truncated: bool
-
-    def to_wire(self) -> dict[str, Any]:
-        """Return the wire dict."""
-        return {"definitions": list(self.definitions), "truncated": self.truncated}
-
-    @override
-    def summary(self) -> str:
-        """Return the one-line summary."""
-        return f"{len(self.definitions)} definitions{_trunc(self.truncated)}"
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class ReferencesResult(ToolResult):
-    """find_references's rows, each {name, path, line, col}."""
-
-    references: tuple[dict[str, Any], ...]
-    truncated: bool
-
-    def to_wire(self) -> dict[str, Any]:
-        """Return the wire dict."""
-        return {"references": list(self.references), "truncated": self.truncated}
-
-    @override
-    def summary(self) -> str:
-        """Return the one-line summary."""
-        return f"{len(self.references)} references{_trunc(self.truncated)}"
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

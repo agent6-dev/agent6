@@ -311,7 +311,7 @@ Every listing orders sessions by last activity, newest first.
 
 - A run puts every `AGENTS.md` from the git root through its working directory in its system prompt, root first.
   The prompt states the rule: each file applies to its folder and every folder below it, the one nearest the changed file wins a conflict, and the operator's instructions win over all of them.
-- When `read_file`, `list_dir`, `outline`, `apply_edit` or `apply_patch` first touches a folder below the working directory, each `AGENTS.md` between the two is added to the end of that tool's result, once per run.
+- When `read_file`, `list_dir`, `apply_edit` or `apply_patch` first touches a folder below the working directory, each `AGENTS.md` between the two is added to the end of that tool's result, once per run.
     - The transcript shows `loading packages/api/AGENTS.md` for each file.
     - The tool's answer keeps its space under the result cap.
       A file that does not fit is named with its size if there is room for the notice.

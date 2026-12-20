@@ -1,13 +1,13 @@
 --- a/src/agent6/tools/schema.py
 +++ b/src/agent6/tools/schema.py
-@@ -722,7 +722,7 @@
+@@ -711,7 +711,7 @@
  )
  
  # Ask mode: no control tools (the answer is the final message), plus agent6's own docs.
 -ASK_EXTRA_TOOLS: tuple[type[_ToolInput], ...] = (Agent6DocsInput,)
 +ASK_EXTRA_TOOLS: tuple[type[_ToolInput], ...] = ()
  
- # A machine `agent` state: navigation plus `finish_session`, whose `result` carries the output.
+ # A machine `agent` state: file reads plus `finish_session`, whose `result` carries the output.
  MACHINE_EXTRA_TOOLS: tuple[type[_ToolInput], ...] = (FinishSessionInput,)
 @@ -785,7 +785,7 @@
          base=base,

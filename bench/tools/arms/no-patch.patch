@@ -1,8 +1,8 @@
 --- a/src/agent6/tools/schema.py
 +++ b/src/agent6/tools/schema.py
-@@ -687,7 +687,6 @@
-     FindDefinitionInput,
-     FindReferencesInput,
+@@ -676,7 +676,6 @@
+     ReadFileInput,
+     ListDirInput,
      ApplyEditInput,
 -    ApplyPatchInput,
      RunVerifyInput,

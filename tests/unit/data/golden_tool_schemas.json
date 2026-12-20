@@ -18,33 +18,6 @@
     }
   },
   {
-    "name": "outline",
-    "required": [
-      "path"
-    ],
-    "properties": {
-      "path": "string"
-    }
-  },
-  {
-    "name": "find_definition",
-    "required": [
-      "symbol"
-    ],
-    "properties": {
-      "symbol": "string"
-    }
-  },
-  {
-    "name": "find_references",
-    "required": [
-      "symbol"
-    ],
-    "properties": {
-      "symbol": "string"
-    }
-  },
-  {
     "name": "apply_edit",
     "required": [
       "path"

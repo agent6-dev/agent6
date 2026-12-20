@@ -38,9 +38,7 @@ from agent6.tools import (
     dag_tools,
     fetch,
     fs_tools,
-    index,
     mcp_client,
-    nav_tools,
     operator_prompts,
     result_format,
     results,
@@ -83,18 +81,6 @@ _BACKGROUND_TOOLS = frozenset(
 # The tools that start and steer children: offered and refused on the same grounds.
 _CHILD_TOOLS = frozenset({schema.ParallelInput.TOOL_NAME, schema.SteerChildInput.TOOL_NAME})
 
-# Bench arms keyed by AGENT6_SYMBOL_TOOLS: "none" hides the symbol tools; unset or unknown hides
-# nothing, and the bench harness validates the arm name.
-_SYMBOL_TOOL_ARMS: dict[str, frozenset[str]] = {
-    "none": frozenset(
-        {
-            schema.OutlineInput.TOOL_NAME,
-            schema.FindDefinitionInput.TOOL_NAME,
-            schema.FindReferencesInput.TOOL_NAME,
-        }
-    ),
-}
-
 
 def _in_container(target: kinds.ExecutionTarget | None) -> bool:
     """Return whether commands run inside a container, unconfined there by design."""
@@ -108,8 +94,6 @@ class ToolContext:
     workspace: path_safety.Workspace
     config: config_model.Config
     extra_protect_paths: tuple[pathlib.Path, ...]
-    built_index: index.SymbolIndex | None
-    symbol_index: Callable[[], index.SymbolIndex]
     resolved_skills: Callable[[], skills.ResolvedSkills]
     skill_reach: skill_folders.SessionReach | None
     curator: graph_curator.GraphCurator | None
@@ -138,9 +122,6 @@ _HANDLERS: dict[str, Callable[[ToolContext, dict[str, Any]], results.ToolResult]
     schema.Agent6DocsInput.TOOL_NAME: fs_tools.agent6_docs,
     schema.ReadFileInput.TOOL_NAME: fs_tools.read_file,
     schema.ListDirInput.TOOL_NAME: fs_tools.list_dir,
-    schema.OutlineInput.TOOL_NAME: nav_tools.outline,
-    schema.FindDefinitionInput.TOOL_NAME: nav_tools.find_definition,
-    schema.FindReferencesInput.TOOL_NAME: nav_tools.find_references,
     schema.ApplyEditInput.TOOL_NAME: fs_tools.apply_edit,
     schema.ApplyPatchInput.TOOL_NAME: fs_tools.apply_patch,
     schema.RunVerifyInput.TOOL_NAME: command_tools.run_verify_command,
@@ -184,7 +165,7 @@ class ToolDispatcher:
             effective command policy; None leaves them unwired.
         findings: The session's findings reader behind `list_findings`; None refuses the tool.
         command_access: The prepared command session this dispatcher owns; None runs no
-            command (file and navigation tools only).
+            command.
         execution_id: The lifecycle's identity, or None to allocate one before setup.
     """
 
@@ -266,9 +247,6 @@ class ToolDispatcher:
             and not _in_container(command_access.session.target)
         ):
             self._emit(journal.JailDegraded(detail=command_access.session.startup_stderr))
-        self._index: index.SymbolIndex | None = None
-        # Concurrent reviewers must not double-build the index.
-        self._index_lock = threading.Lock()
         # A bare dispatcher has no command preparation and discovers on first use.
         seed = command_access.resolved_skills if command_access is not None else None
         self._skills_cache = (
@@ -409,8 +387,6 @@ class ToolDispatcher:
             why := target_policy.fetch_refusal(self._config, self.isolation)
         ):
             return why
-        if name in _SYMBOL_TOOL_ARMS.get(os.environ.get("AGENT6_SYMBOL_TOOLS", ""), frozenset()):
-            return "not available (AGENT6_SYMBOL_TOOLS)"
         return None
 
     def available_tool_names(self) -> tuple[str, ...]:
@@ -563,15 +539,13 @@ class ToolDispatcher:
         """Bind a tool call to the current run state.
 
         Returns:
-            The handler's context. Index and skill lookups stay lazy.
+            The handler's context. Skill lookups stay lazy.
         """
         access = self._command_access
         return ToolContext(
             workspace=self._ws,
             config=self._config,
             extra_protect_paths=self.extra_protect_paths,
-            built_index=self._index,
-            symbol_index=self.symbol_index,
             resolved_skills=self.resolved_skills,
             skill_reach=access.skill_reach if access is not None else None,
             curator=self._curator,
@@ -651,14 +625,6 @@ class ToolDispatcher:
     def _gating_call_id(self) -> int | None:
         """Return the call this thread is dispatching, or None outside a dispatch."""
         return getattr(self._gating, "call_id", None)
-
-    def symbol_index(self) -> index.SymbolIndex:
-        """Return the dispatcher's shared symbol index, built once."""
-        if self._index is None:
-            with self._index_lock:
-                if self._index is None:
-                    self._index = index.SymbolIndex(self._ws)
-        return self._index
 
     def settle_background(self) -> None:
         """Write down the ending of any background command that has finished.

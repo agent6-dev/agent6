@@ -382,7 +382,7 @@ def apply_edit(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.ToolRe
     """Apply string replacements or a whole-file write to one file.
 
     Args:
-        ctx: The workspace, write policy and optional symbol index.
+        ctx: The workspace and write policy.
         raw: The tool call's arguments.
 
     Returns:
@@ -445,8 +445,6 @@ def apply_edit(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.ToolRe
     if args.preview:
         return _preview(sp, args.path, existing, new_content, applied=applied)
     path_safety.write_contained(sp, new_content)
-    if ctx.built_index is not None:
-        ctx.built_index.mark_changed(sp.abs_path)
     changes = (results.FileChange(_change_path(ctx.workspace, sp), existing, new_content),)
     fits = results.within_diff_budget(changes)
     return results.EditResult(
@@ -531,7 +529,7 @@ def apply_patch(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.ToolR
     Nothing is written until every section applied cleanly in memory.
 
     Args:
-        ctx: The workspace, write policy and optional symbol index.
+        ctx: The workspace and write policy.
         raw: The tool call's arguments.
 
     Returns:
@@ -602,12 +600,8 @@ def apply_patch(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.ToolR
         try:
             if change.after is None:
                 path_safety.unlink_contained(sp)
-                if ctx.built_index is not None:
-                    ctx.built_index.mark_deleted(sp.abs_path)
             else:
                 written[change.path] = path_safety.write_contained(sp, change.after)
-                if ctx.built_index is not None:
-                    ctx.built_index.mark_changed(sp.abs_path)
         except (OSError, path_safety.ContainmentError) as exc:
             detail = (exc.strerror or str(exc)) if isinstance(exc, OSError) else str(exc)
             changed = f"; already changed: {', '.join(landed)}" if landed else ""

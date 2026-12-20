@@ -4,7 +4,7 @@
 
 Every tool that reads or writes a path outside `agent6.sandbox.jail.run_in_jail` resolves it
 here first: an absolute path or a `..` component is refused, and the resolved path must stay
-under its base. The fs handlers, the navigation handlers and the symbol index share it.
+under its base.
 """
 
 from __future__ import annotations
@@ -447,9 +447,6 @@ def read_workspace_text(root: pathlib.Path, name: str, hide: Iterable[str] = ())
 
 def read_bytes_contained(sp: SafePath, *, limit_bytes: int | None = None) -> bytes:
     """Return the file's bytes, read through a descriptor walked from its base.
-
-    For a reader that indexes by byte offset (tree-sitter), which a text read's newline
-    translation would shift.
 
     Args:
         sp: The contained path.

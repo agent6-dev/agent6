@@ -497,7 +497,7 @@ def test_reviewer_returns_a_verdict_on_the_sixth_call(monkeypatch: pytest.Monkey
     """Five tool rounds leave the sixth call for a verdict, however long they took."""
     clock = itertools.count(0, 100.0)
     monkeypatch.setattr(time, "monotonic", lambda: next(clock))
-    tu = {"name": "find_references", "id": "t1", "input": {"symbol": "read_doc"}}
+    tu = {"name": "read_file", "id": "t1", "input": {"path": "caller.py"}}
     provider = _ReviewerProvider(
         [
             _ReviewerResp(tool_uses=(tu,), raw={"content": [{"type": "tool_use", **tu}]})
@@ -509,7 +509,7 @@ def test_reviewer_returns_a_verdict_on_the_sixth_call(monkeypatch: pytest.Monkey
 
     def dispatch(name: str, inp: dict[str, Any], *, origin: object = None) -> results.ToolResult:
         dispatched.append(name)
-        return results.RawResult({"matches": ["caller.py:9: read_doc(x)"]})
+        return results.RawResult({"content": "read_doc(x)"})
 
     v = review_env.single_verdict(
         cast(provider_calls.Provider, provider),
@@ -522,7 +522,7 @@ def test_reviewer_returns_a_verdict_on_the_sixth_call(monkeypatch: pytest.Monkey
     )
     assert v.error is None and v.verdict == "block" and v.findings[0].category == "security"
     assert provider.calls == 6
-    assert dispatched == ["find_references"] * 5
+    assert dispatched == ["read_file"] * 5
 
 
 def test_reviewer_abstains_after_six_calls_without_a_verdict() -> None:
@@ -551,7 +551,7 @@ def test_reviewer_skips_dispatch_on_final_turn() -> None:
     # The last allowed model call returns tool_uses and no verdict: the reviewer is
     # about to abstain, and no model call follows to consume the results, so the
     # final round's tools must not be executed (pure waste).
-    tu = {"name": "find_references", "id": "t1", "input": {"symbol": "x"}}
+    tu = {"name": "read_file", "id": "t1", "input": {"path": "x.py"}}
     provider = _ReviewerProvider(
         [
             _ReviewerResp(tool_uses=(tu,), raw={"content": [{"type": "tool_use", **tu}]})
@@ -575,11 +575,11 @@ def test_reviewer_skips_dispatch_on_final_turn() -> None:
     )
     assert v.error == "no verdict within 3 turns"
     assert provider.calls == 3  # every model call still happens
-    assert dispatched == ["find_references", "find_references"]  # rounds 1-2; final skipped
+    assert dispatched == ["read_file", "read_file"]  # rounds 1-2; final skipped
 
 
 def test_run_panel_runs_a_reviewer_through_its_tool_loop() -> None:
-    tu = {"name": "find_references", "id": "t1", "input": {"symbol": "x"}}
+    tu = {"name": "read_file", "id": "t1", "input": {"path": "x.py"}}
     prov = _ReviewerProvider(
         [
             _ReviewerResp(tool_uses=(tu,), raw={"content": [{"type": "tool_use", **tu}]}),
@@ -646,7 +646,7 @@ def test_extract_json_ignores_braces_inside_strings() -> None:
 
 def test_a_verdict_alongside_a_tool_call_on_the_last_turn_abstains() -> None:
     """Even valid findings beside an unexecuted tool call cannot block a run."""
-    tu = {"name": "find_references", "id": "t1", "input": {"symbol": "x"}}
+    tu = {"name": "read_file", "id": "t1", "input": {"path": "x.py"}}
     provider = _ReviewerProvider(
         [_ReviewerResp(text=_BLOCK_JSON, tool_uses=(tu,), raw={"content": []})]
     )

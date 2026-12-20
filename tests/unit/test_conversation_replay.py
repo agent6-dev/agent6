@@ -5,16 +5,82 @@ from __future__ import annotations
 
 import json
 import pathlib
+import shutil
+from unittest import mock
 
 import httpx2
 import pytest
 
 from agent6 import kinds
-from agent6.harness import finish_gates, loop_conversation, loop_snapshot, operator_bridge
+from agent6.config import model as config_model
+from agent6.harness import (
+    finish_gates,
+    loop,
+    loop_conversation,
+    loop_snapshot,
+    operator_bridge,
+    run_chain,
+)
 from agent6.harness.compaction import elision, retention, writers
 from agent6.providers import anthropic, transport
-from agent6.sessions import attachments
-from tests.unit import test_operator_images
+from agent6.sessions import attachments, event_log
+from agent6.tools import dispatch
+from agent6.ui.acp import model as acp_model
+from agent6.ui.acp import updates
+from agent6.viewmodel import tail, transcript
+from tests import child_env
+from tests.unit import test_harness, test_operator_images
+
+
+def test_removed_calls_survive_replay_and_resume(tmp_path: pathlib.Path) -> None:
+    """Old calls stay in the transcript and provider history, not in the resumed tool list."""
+    data = pathlib.Path(__file__).with_name("data")
+    session = tmp_path / "sessions" / "runs" / "read-AB12CD"
+    session.mkdir(parents=True)
+    repo = tmp_path / "repo"
+    child_env.init_repo(repo)
+    log = shutil.copyfile(data / "removed_tools.jsonl", session / "logs.jsonl")
+    snapshot = shutil.copyfile(data / "removed_tools.json", session / "loop_state.json")
+    rows = list(tail.tail_events(log, follow=False))
+    names = ["outline", "find_definition", "find_references"]
+    rendered = transcript.restate(rows)
+    for name in names:
+        assert f"[ok] {name}" in rendered
+    notices: list[acp_model.Update] = []
+    updates.replay(
+        rows,
+        session_id=session.name,
+        cwd=repo,
+        objects_dir=session / "objects",
+        notify=notices.append,
+    )
+    calls = [u for u in notices if isinstance(u, acp_model.ToolCallUpdate) and u.name]
+    assert [u.name for u in calls] == names
+    assert all(u.kind == "other" for u in calls)
+
+    config = config_model.Config()
+    provider = mock.MagicMock()
+    provider.call.return_value = test_harness._resp("all done")
+    harness = loop.Harness(
+        chain=run_chain.RunChain(repo),
+        config=config,
+        provider=provider,
+        dispatcher=dispatch.ToolDispatcher(root=repo, config=config, session_dir=session),
+        resume_state_path=snapshot,
+        events=event_log.EventSink(log),
+    )
+    assert harness.resume().completed
+    request = provider.call.call_args.kwargs
+    blocks = [block for message in request["messages"] for block in message["content"]]
+    assert [b["name"] for b in blocks if b["type"] == "tool_use"] == names
+    assert [b["tool_use_id"] for b in blocks if b["type"] == "tool_result"] == [
+        "call-1",
+        "call-2",
+        "call-3",
+    ]
+    offered = {t.name for t in request["tools"]}
+    assert "read_file" in offered
+    assert offered.isdisjoint(names)
 
 
 def test_resume_with_calls_pending_sends_the_same_request_and_helper_transcript(

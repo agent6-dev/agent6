@@ -21,7 +21,7 @@ from tests import child_env
 
 _run_panel = review_gate.run_panel
 # What a parent whose command policy is `deny` hands a reviewer.
-READING_TOOLS = ("find_definition", "find_references", "list_dir", "outline", "read_file")
+READING_TOOLS = ("list_dir", "read_file")
 _providers: dict[int, Any] = {}
 
 

@@ -98,17 +98,6 @@ def test_a_normal_path_is_untouched(tmp_path: pathlib.Path) -> None:
     assert out["content"] == "x = 1\n"
 
 
-def test_a_hidden_file_never_reaches_the_symbol_index(tmp_path: pathlib.Path) -> None:
-    """find_definition does not leak the symbol names and line numbers of an unreadable file."""
-    (tmp_path / "secrets.py").write_text("def leaked_symbol():\n    pass\n", encoding="utf-8")
-    (tmp_path / "main.py").write_text("def public_symbol():\n    pass\n", encoding="utf-8")
-    cfg = _hiding(tmp_path, "secrets.py")
-    defs = _dispatch(tmp_path, cfg, "find_definition", {"symbol": "leaked_symbol"})
-    assert defs["definitions"] == []
-    ok = _dispatch(tmp_path, cfg, "find_definition", {"symbol": "public_symbol"})
-    assert [d["path"] for d in ok["definitions"]] == ["main.py"]
-
-
 @pytest.mark.parametrize("isolation", ["full", "partial", "none"])
 def test_the_boundary_holds_at_every_isolation_level(
     tmp_path: pathlib.Path, isolation: kinds.IsolationLevel

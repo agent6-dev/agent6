@@ -184,7 +184,7 @@ def test_a_subfolder_start_gives_its_chain_then_loads_below_it(tmp_path: pathlib
     provider, events = _drive(
         repo / "packages",
         tmp_path / "session",
-        [[("outline", {"path": "api/src/server.py"})]],
+        [[("read_file", {"path": "api/src/server.py"})]],
     )
 
     system = provider.call.call_args_list[-1].kwargs["system"]

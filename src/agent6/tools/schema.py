@@ -605,42 +605,6 @@ class UseSkillInput(_ToolInput):
     file: str | None = pydantic.Field(default=None, min_length=1, max_length=300)
 
 
-class OutlineInput(_ToolInput):
-    """The `outline` tool's arguments."""
-
-    TOOL_NAME: ClassVar[str] = "outline"
-    TOOL_DESCRIPTION: ClassVar[str] = (
-        "Structural outline of a source file: top-level and nested defs,"
-        " classes, and their line numbers, without the content."
-    )
-
-    path: str = pydantic.Field(min_length=1)
-
-
-class FindDefinitionInput(_ToolInput):
-    """The `find_definition` tool's arguments."""
-
-    TOOL_NAME: ClassVar[str] = "find_definition"
-    TOOL_DESCRIPTION: ClassVar[str] = (
-        "Find where a symbol is defined (tree-sitter; excludes strings and"
-        " comments). Returns name, kind, and file:line rows."
-    )
-
-    symbol: str = pydantic.Field(min_length=1)
-
-
-class FindReferencesInput(_ToolInput):
-    """The `find_references` tool's arguments."""
-
-    TOOL_NAME: ClassVar[str] = "find_references"
-    TOOL_DESCRIPTION: ClassVar[str] = (
-        "List references to a symbol across the repo (tree-sitter; excludes"
-        " strings and comments). Returns file:line rows."
-    )
-
-    symbol: str = pydantic.Field(min_length=1)
-
-
 QUESTION_MAX_CHARS = 2_000
 
 
@@ -711,9 +675,6 @@ ApplyEditInput.model_rebuild()
 ALL_TOOLS: tuple[type[_ToolInput], ...] = (
     ReadFileInput,
     ListDirInput,
-    OutlineInput,
-    FindDefinitionInput,
-    FindReferencesInput,
     ApplyEditInput,
     ApplyPatchInput,
     RunVerifyInput,
@@ -752,7 +713,7 @@ PLAN_EXTRA_TOOLS: tuple[type[_ToolInput], ...] = (
 # Ask mode: no control tools (the answer is the final message), plus agent6's own docs.
 ASK_EXTRA_TOOLS: tuple[type[_ToolInput], ...] = (Agent6DocsInput,)
 
-# A machine `agent` state: navigation plus `finish_session`, whose `result` carries the output.
+# A machine `agent` state: file reads plus `finish_session`, whose `result` carries the output.
 MACHINE_EXTRA_TOOLS: tuple[type[_ToolInput], ...] = (FinishSessionInput,)
 
 # A reviewer answers with its verdict: no control tool, and a skill it may read.

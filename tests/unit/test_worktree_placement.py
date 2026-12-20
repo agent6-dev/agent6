@@ -10,13 +10,12 @@ import subprocess
 import pydantic
 import pytest
 
-from agent6 import errors, path_safety, paths
+from agent6 import errors, paths
 from agent6.app import worktrees
 from agent6.app.parallel import directories
 from agent6.app.parallel import launch as child_launch
 from agent6.config import container_config
 from agent6.config import model as config_model
-from agent6.tools import index
 from agent6.ui.cli import entry
 from tests.unit import test_child_start as child_start
 
@@ -130,16 +129,3 @@ def test_the_container_base_must_stay_under_the_project_root(value: str) -> None
     with pytest.raises(pydantic.ValidationError, match=r"container\.worktree_base_dir"):
         container_config.ContainerConfig(worktree_base_dir=value)
     assert container_config.ContainerConfig().worktree_base_dir == ".agent6/worktrees"
-
-
-@pytest.mark.needs_grammar(language="python")
-def test_the_symbol_index_skips_the_directory_as_it_skips_git(tmp_path: pathlib.Path) -> None:
-    """A parent's index read every child's copy of the repository."""
-    (tmp_path / "mod.py").write_text("def kept():\n    pass\n", encoding="utf-8")
-    copy = tmp_path / ".agent6/worktrees/repo-1/run-p1/child-1"
-    copy.mkdir(parents=True)
-    (copy / "mod.py").write_text("def kept():\n    pass\n", encoding="utf-8")
-    symbols = index.SymbolIndex(path_safety.Workspace(tmp_path))
-    assert [d.path for d in symbols.find_definition("kept")] == [tmp_path / "mod.py"]
-    inside = index.SymbolIndex(path_safety.Workspace(copy))
-    assert [d.path for d in inside.find_definition("kept")] == [copy / "mod.py"]

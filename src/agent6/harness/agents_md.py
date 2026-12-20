@@ -34,7 +34,6 @@ PATH_TOOLS = frozenset(
         schema.ApplyEditInput.TOOL_NAME,
         schema.ApplyPatchInput.TOOL_NAME,
         schema.ListDirInput.TOOL_NAME,
-        schema.OutlineInput.TOOL_NAME,
         schema.ReadFileInput.TOOL_NAME,
     }
 )
