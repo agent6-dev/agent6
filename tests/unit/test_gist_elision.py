@@ -63,16 +63,19 @@ def test_large_read_decays_to_gist_placeholder() -> None:
     _add_read(conv, "rules/r01.md", doc)
     _add_read(conv, "b.py", "x" * 500)
     _add_read(conv, "c.py", "y" * 500)
-    gister = _SpyGister({"rules/r01.md": "R01: headers <80 chars; END: lines exempt (R10)"})
+    gist = "R01: headers <80 chars; END: lines exempt (R10)"
+    gister = _SpyGister({"rules/r01.md": gist})
     stats = compaction_rules.compact_old_tool_results(
         conv, max_total_bytes=1500, keep_recent=2, gister=gister
     )
-    assert len(stats.elided_calls) == 1
-    assert len(stats.gist_paths) == 1
-    got = _contents(conv)[0]
-    assert got.startswith(compaction_elision.ELISION_GIST_PREFIX)
-    assert "rules/r01.md" in got
-    assert "gist: R01: headers <80 chars; END: lines exempt (R10)" in got
+    assert stats.elided_calls == ("read_file rules/r01.md",)
+    assert stats.gist_paths == ("rules/r01.md",)
+    # The kept tail alone exceeds the target, but demoting this short gist would grow the result.
+    assert stats.demoted_paths == ()
+    assert _contents(conv)[0] == (
+        "<elided by context compaction (distilled): the result of read_file rules/r01.md "
+        f"was replaced by this distilled gist.\ngist: {gist}>"
+    )
     # The distiller saw the unwrapped file text, not the JSON envelope.
     assert gister.calls[0][0].content.startswith("R01 requires headers")
 
@@ -207,20 +210,22 @@ def test_a_short_gist_frees_headroom_for_an_older_gist() -> None:
     _add_read(conv, "tail1.py", "a" * 300)
     _add_read(conv, "tail2.py", "b" * 300)
     before = _contents(conv)
-    budget = (
+    target = (
         len(compaction_elision.elision_placeholder("read_file", {"path": "old.py"}))
         + len(compaction_elision.elision_placeholder("read_file", {"path": "new.py"}))
         + len(before[2])
         + len(before[3])
     )
-    gister = _SpyGister({"old.py": "o" * 100, "new.py": "n"})
+    # The newer gist saves 48 characters, exactly what the older gist costs over its bare marker.
+    gister = _SpyGister({"old.py": "o" * 97, "new.py": "n"})
 
     stats = compaction_rules.compact_old_tool_results(
-        conv, max_total_bytes=budget, keep_recent=2, gister=gister
+        conv, max_total_bytes=2 * target, keep_recent=2, gister=gister
     )
 
     assert stats.gist_paths == ("old.py", "new.py")
-    assert sum(map(len, _contents(conv))) <= budget
+    assert stats.demoted_paths == ()
+    assert sum(map(len, _contents(conv))) == target
 
 
 def test_a_gist_the_budget_cannot_hold_is_never_reported_as_kept() -> None:
@@ -314,25 +319,24 @@ def test_gist_placeholder_identity_matches_bare_for_long_paths() -> None:
     )
 
 
-def test_gist_placeholder_identity_matches_bare_for_a_ranged_read() -> None:
-    """A gisted read with offset and limit carries the same identity as its bare marker."""
-    import re
-
+def test_gist_demotion_preserves_the_read_range() -> None:
     conv = loop_conversation.Conversation()
     _add_call(conv, "read_file", {"path": "a.py", "start_line": 100, "limit": 500}, "z" * 4000)
     _add_read(conv, "b.py", "y" * 500)
     _add_read(conv, "c.py", "y" * 500)
+    label = "read_file a.py (start_line=100, limit=500)"
+    gist = "The parser accepts an optional header before the first record."
     compaction_rules.compact_old_tool_results(
-        conv, max_total_bytes=3600, keep_recent=2, gister=_SpyGister({"a.py": "the gist " * 10})
+        conv, max_total_bytes=3600, keep_recent=2, gister=_SpyGister({"a.py": gist})
+    )
+    assert _contents(conv)[0] == (
+        f"<elided by context compaction (distilled): the result of {label} was replaced "
+        f"by this distilled gist.\ngist: {gist}>"
     )
 
-    text = str(conv.messages[1].items[0].content)  # pyrefly: ignore[missing-attribute]
-    assert text.startswith(compaction_elision.ELISION_GIST_PREFIX)
-    ident = re.compile(r": the result of (.+?) was replaced")
-    got = ident.search(text)
-    full_input = {"path": "a.py", "start_line": 100, "limit": 500}
-    bare = ident.search(compaction_elision.elision_placeholder("read_file", full_input))
-    assert got is not None and bare is not None
-    assert got.group(1) == bare.group(1)  # gist and bare marker share ONE identity
-    assert got.group(1) == compaction_elision.call_label("read_file", full_input)
-    assert "start_line=100" in got.group(1)  # the range is part of the identity
+    stats = compaction_rules.compact_old_tool_results(conv, max_total_bytes=1100, keep_recent=2)
+    assert stats.demoted_paths == ("a.py",)
+    assert _contents(conv)[0] == (
+        f"<elided by context compaction: the result of {label} was replaced with a short marker "
+        "to limit cumulative input. For text, start_line and limit select lines.>"
+    )

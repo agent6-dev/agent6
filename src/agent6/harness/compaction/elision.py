@@ -20,9 +20,8 @@ ELISION_PREFIX = "<elided by context compaction"
 
 
 ELISION_PLACEHOLDER = (
-    "<elided by context compaction: this tool_result has been replaced "
-    "with this short marker to keep the loop's cumulative input bounded. "
-    "Do not re-issue the identical call.>"
+    f"{ELISION_PREFIX}: this tool_result was replaced with a short marker "
+    "to limit cumulative input.>"
 )
 
 
@@ -39,7 +38,7 @@ ELISION_HINT_MAX_CHARS = 120
 IDENTIFYING_KEYS: Final = ("path", "argv", "symbol", "name", "id", "url", "query")
 
 
-# The tools whose `start_line` and `limit` select lines, so a label and a retry can name a range.
+# For these tools, `start_line` and `limit` select lines of text.
 LINE_RANGE_TOOLS: Final = ("agent6_docs", "read_file")
 
 
@@ -94,15 +93,12 @@ def elision_placeholder(tool_name: str, tool_input: object) -> str:
     if not tool_name or not json_shape.is_object(tool_input):
         return ELISION_PLACEHOLDER
     described = call_label(tool_name, tool_input)
-    retry = (
-        f"re-read only the part you need ({tool_name} with a targeted start_line/limit)"
-        if tool_name in LINE_RANGE_TOOLS
-        else "re-run it with a narrower scope"
+    range_fact = (
+        " For text, start_line and limit select lines." if tool_name in LINE_RANGE_TOOLS else ""
     )
     return (
-        f"{ELISION_PREFIX}: the result of {described} was replaced with this "
-        f"short marker to keep the loop's cumulative input bounded. If you "
-        f"still need it, {retry}; do not re-issue the identical call.>"
+        f"{ELISION_PREFIX}: the result of {described} was replaced with a short marker "
+        f"to limit cumulative input.{range_fact}>"
     )
 
 
@@ -157,8 +153,7 @@ def elision_gist_placeholder(described: str, gist: str) -> str:
     """
     return (
         f"{ELISION_GIST_PREFIX}: the result of {described} was replaced "
-        f"by this distilled gist; if the gist is not enough, re-read only "
-        f"the part you need (read_file with a targeted start_line/limit).\ngist: {gist}>"
+        f"by this distilled gist.\ngist: {gist}>"
     )
 
 

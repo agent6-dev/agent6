@@ -333,7 +333,6 @@ def _undelivered_result_message(
     return last_result
 
 
-# Below this a duplicate's placeholder is barely smaller than the content it replaces.
 _DEDUP_MIN_CHARS = 200
 
 
@@ -392,8 +391,7 @@ def _dedupe_identical_results(
             label = compaction_elision.call_label(item.for_call.name, item.for_call.input)
             marker = (
                 f"{compaction_elision.ELISION_PREFIX} (duplicate): {label} returned byte-identical"
-                " content again later in this conversation. If you still need it,"
-                " re-read only the part you need; do not re-issue the identical call.>"
+                " content again later in this conversation.>"
             )
             if len(marker) >= len(item.content):
                 # A long path can make the marker bigger than the result it replaces.

@@ -127,21 +127,20 @@ def test_context_chars_counts_text_tool_use_and_tool_results() -> None:
     assert total > 6
 
 
-def test_compact_skips_tool_result_smaller_than_placeholder() -> None:
-    # Eliding a result smaller than the placeholder would grow the size; such blocks stay intact.
-
-    tiny = "x" * 50  # smaller than the placeholder, so eliding it would grow the context
-    big = "y" * 5000
-    # keep_recent=2 and the exempt final message leave the first message eligible.
+def test_compact_only_replaces_results_larger_than_the_marker() -> None:
+    marker = (
+        "<elided by context compaction: the result of read_file x.py was replaced with a short "
+        "marker to limit cumulative input. For text, start_line and limit select lines.>"
+    )
+    smaller = "x" * (len(marker) - 1)
+    equal = "y" * len(marker)
+    larger = "z" * (len(marker) + 1)
     conv = loop_conversation.Conversation()
-    _add_exchange(conv, ("grep", {}, tiny), ("grep", {}, big))
-    _add_exchange(conv, ("grep", {}, big), ("grep", {}, big))
-    compaction_rules.compact_old_tool_results(conv, max_total_bytes=100, keep_recent=2)
-    contents = _result_contents(conv)
-    # The oldest (tiny) block is skipped, not ballooned; its eligible sibling is elided.
-    assert contents[0] == tiny
-    assert "elided" in contents[1]
-    assert len(tiny) < len(compaction_elision.ELISION_PLACEHOLDER)  # the premise the skip guards
+    _reads(conv, smaller, equal, larger, "tail")
+
+    compaction_rules.compact_old_tool_results(conv, max_total_bytes=100, keep_recent=1)
+
+    assert _result_contents(conv) == [smaller, equal, marker, "tail"]
 
 
 def test_an_operator_answer_is_never_elided() -> None:
@@ -477,44 +476,50 @@ def test_restart_notice_omits_dag_recovery_without_a_curator() -> None:
     assert "the task continues from it" in notice
 
 
-def test_elision_placeholder_names_the_call() -> None:
-    p = compaction_elision.elision_placeholder(
-        "read_file", {"path": "src/x.py", "start_line": 10, "limit": 50}
+def test_elision_placeholder_for_an_unknown_call() -> None:
+    marker = (
+        "<elided by context compaction: this tool_result was replaced with a short marker "
+        "to limit cumulative input.>"
     )
-    assert p.startswith(compaction_elision.ELISION_PREFIX)
-    assert "read_file src/x.py (start_line=10, limit=50)" in p
-    g = compaction_elision.elision_placeholder("find_definition", {"symbol": "foo"})
-    assert "find_definition foo" in g
-    # Unknown pairing (orphan result) falls back to the generic marker.
+    assert compaction_elision.elision_placeholder("", None) == marker
+    assert compaction_elision.elision_placeholder("", {}) == marker
+    assert compaction_elision.elision_placeholder("read_file", "not-a-dict") == marker
 
-    assert (
-        compaction_elision.elision_placeholder("", None) == compaction_elision.ELISION_PLACEHOLDER
+
+def test_elision_placeholder_names_the_call_without_inventing_a_range() -> None:
+    assert compaction_elision.elision_placeholder("find_definition", {"symbol": "foo"}) == (
+        "<elided by context compaction: the result of find_definition foo was replaced "
+        "with a short marker to limit cumulative input.>"
     )
-    assert "read_file" not in compaction_elision.ELISION_PLACEHOLDER
-    assert (
-        compaction_elision.elision_placeholder("read_file", "not-a-dict")
-        == compaction_elision.ELISION_PLACEHOLDER
-    )
-    # A pathological arg is clipped, keeping the placeholder short.
-    long = compaction_elision.elision_placeholder("read_file", {"path": "x" * 5000})
-    assert len(long) < 500
 
 
 @pytest.mark.parametrize(
-    ("args", "label"),
+    ("tool", "args", "label"),
     [
-        ({"name": "CONFIG", "limit": 10}, "limit=10"),
-        ({"name": "CONFIG", "start_line": 382}, "start_line=382"),
-        ({"name": "CONFIG", "limit": None}, "limit=null"),
+        ("agent6_docs", {"name": "CONFIG", "limit": 10}, "agent6_docs CONFIG (limit=10)"),
+        (
+            "agent6_docs",
+            {"name": "CONFIG", "start_line": 382},
+            "agent6_docs CONFIG (start_line=382)",
+        ),
+        ("agent6_docs", {"name": "CONFIG", "limit": None}, "agent6_docs CONFIG (limit=null)"),
+        pytest.param(
+            "read_file", {"path": "x" * 5000}, f"read_file {'x' * 120}...", id="clipped-path"
+        ),
+        (
+            "read_file",
+            {"path": "src/x.py", "start_line": 10, "limit": 50},
+            "read_file src/x.py (start_line=10, limit=50)",
+        ),
     ],
 )
-def test_elision_placeholder_names_an_agent6_docs_page_and_a_range_retry(
-    args: dict[str, Any], label: str
+def test_elision_placeholder_names_only_the_supplied_range_arguments(
+    tool: str, args: dict[str, Any], label: str
 ) -> None:
-    """An elided docs page names only the range arguments sent and suggests a retry by range."""
-    p = compaction_elision.elision_placeholder("agent6_docs", args)
-    assert f"agent6_docs CONFIG ({label})" in p
-    assert "(agent6_docs with a targeted start_line/limit)" in p
+    assert compaction_elision.elision_placeholder(tool, args) == (
+        f"<elided by context compaction: the result of {label} was replaced with a short marker "
+        "to limit cumulative input. For text, start_line and limit select lines.>"
+    )
 
 
 def test_recently_edited_paths_extraction() -> None:
@@ -630,20 +635,6 @@ def test_call_label_identities() -> None:
     )
 
 
-def test_elision_placeholder_unchanged_by_label_refactor() -> None:
-    """The elision placeholder's exact bytes are pinned.
-
-    The idempotency walk and the model key on them.
-    """
-    assert compaction_elision.elision_placeholder("read_file", {"path": "src/foo.py"}) == (
-        "<elided by context compaction: the result of read_file src/foo.py was"
-        " replaced with this short marker to keep the loop's cumulative input"
-        " bounded. If you still need it, re-read only the part you need"
-        " (read_file with a targeted start_line/limit); do not re-issue the"
-        " identical call.>"
-    )
-
-
 def test_stats_carry_elided_identities() -> None:
     big = "x" * 1000
     conv = loop_conversation.Conversation()
@@ -705,19 +696,11 @@ def test_tier1_dedupes_identical_results_keeping_the_newest() -> None:
     payload = "x" * 1_000
     conv = _conv_with_repeated_reads(payload)
     stats = compaction_rules.compact_old_tool_results(conv, max_total_bytes=1_500, keep_recent=1)
-    # Both older copies dedupe; only the newest (t3) keeps the bytes.
-    assert len(stats.deduped_calls) == 2
-    result_messages = [
-        t for t in conv.messages if isinstance(t, loop_conversation.UserMessage) and t.items
-    ]
-    contents = [
-        item.content
-        for t in result_messages
-        for item in t.items
-        if isinstance(item, loop_conversation.ToolResultItem)
-    ]
-    assert sum(c == payload for c in contents) == 1  # only the newest copy keeps the bytes
-    assert any(c.startswith(f"{compaction_elision.ELISION_PREFIX} (duplicate)") for c in contents)
+    marker = (
+        "<elided by context compaction (duplicate): read_file a.py returned byte-identical "
+        "content again later in this conversation.>"
+    )
+    assert _result_contents(conv) == [marker, marker, payload]
     assert stats.deduped_calls == ("read_file a.py", "read_file a.py")
 
 
@@ -757,42 +740,22 @@ def test_a_duplicate_marker_claims_no_copy_the_same_pass_elides() -> None:
 
 
 def test_a_duplicate_marker_never_grows_the_result_it_replaces() -> None:
-    """A duplicate marker never grows the result it replaces."""
-    payload = "z" * 210  # over _DEDUP_MIN_CHARS, under the marker's own length
+    """Only the short label makes the duplicate marker smaller than the result."""
+    payload = "z" * 210
     conv = loop_conversation.Conversation()
-    conv.notice("task")
-    for tid in ("t1", "t2", "t3"):
-        conv.assistant(
-            [{"type": "tool_use", "id": tid, "name": "read_file", "input": {"path": "a.py"}}]
+    for _ in range(2):
+        _add_exchange(
+            conv,
+            ("read_file", {"path": "a.py"}, payload),
+            ("read_file", {"path": "x" * 100 + ".py"}, payload),
         )
-        last = conv.messages[-1]
-        assert isinstance(last, loop_conversation.AssistantMessage)
-        conv.results(
-            [
-                loop_conversation.ToolResultItem(
-                    tool_use_id=tid, content=payload, for_call=last.tool_uses[0]
-                )
-            ]
-        )
-    before = sum(
-        len(item.content)
-        for message in conv.messages
-        if isinstance(message, loop_conversation.UserMessage)
-        for item in message.items
-        if isinstance(item, loop_conversation.ToolResultItem)
-    )
 
-    stats = compaction_rules.compact_old_tool_results(conv, max_total_bytes=100, keep_recent=1)
+    stats = compaction_rules.compact_old_tool_results(conv, max_total_bytes=100, keep_recent=2)
 
-    after = sum(
-        len(item.content)
-        for message in conv.messages
-        if isinstance(message, loop_conversation.UserMessage)
-        for item in message.items
-        if isinstance(item, loop_conversation.ToolResultItem)
-    )
-    assert after <= before, f"compaction grew the conversation: {before} -> {after}"
-    assert len(stats.deduped_calls) == 0
+    assert stats.deduped_calls == ("read_file a.py",)
+    marker, *kept = _result_contents(conv)
+    assert len(marker) < len(payload)
+    assert kept == [payload] * 3
 
 
 def test_tier1_dedup_alone_can_satisfy_the_budget() -> None:
