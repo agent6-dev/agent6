@@ -547,6 +547,7 @@ def mcp_server_policy(
     isolation: kinds.IsolationLevel,
     srv: sandbox_config.MCPServerEntry,
     *,
+    env: tuple[tuple[str, str], ...] = (),
     readonly: bool = False,
 ) -> kinds.JailPolicy | None:
     """Return the sandbox for one spawned server, or None when agent6 does not jail it.
@@ -559,6 +560,7 @@ def mcp_server_policy(
         root: The workspace.
         isolation: The isolation level.
         srv: The server's config block.
+        env: The editor's literal values for this process.
         readonly: Bind the workspace read-only, for a probe that must not write it.
 
     Returns:
@@ -572,6 +574,8 @@ def mcp_server_policy(
     # A server on the run's network finds the door there, as a command does.
     if network == "session" and target_policy.resolve_network(cfg, isolation) == "listed":
         network = "listed"
+    # The policy sets these two with setdefault. The editor cannot override either default.
+    extra = {k: v for k, v in env if k not in ("PYTHONDONTWRITEBYTECODE", "UV_NO_SYNC")}
     return policy.jail_policy(
         root,
         cfg,
@@ -581,7 +585,7 @@ def mcp_server_policy(
         grants=mcp_server_grants(cfg, root, srv),
         extra_protect_paths=(root,) if readonly else (),
         network=network,
-        env_base=child_env.curated_env(passthrough=srv.pass_env, desktop=False),
+        env_base=child_env.curated_env(passthrough=srv.pass_env, extra=extra, desktop=False),
     )
 
 
@@ -593,6 +597,7 @@ def mcp_server_spec(
     srv: sandbox_config.MCPServerEntry,
     *,
     origin: mcp_client.MCPOrigin = "config",
+    env: tuple[tuple[str, str], ...] = (),
     readonly: bool = False,
 ) -> mcp_client.MCPServerSpec:
     """Return what starting the server takes; every surface spawns it the same way.
@@ -604,6 +609,7 @@ def mcp_server_spec(
         name: The server's name.
         srv: The server's config block.
         origin: Only a configured server can use the operator's sign-in.
+        env: The editor's literal values for this process.
         readonly: Bind the workspace read-only, for the `check mcp` and `mcp add` probes.
 
     Returns:
@@ -626,7 +632,7 @@ def mcp_server_spec(
         startup_timeout_s=srv.startup_timeout_s,
         call_timeout_s=srv.call_timeout_s,
         pass_env=srv.pass_env,
-        policy=mcp_server_policy(cfg, root, isolation, srv, readonly=readonly),
+        policy=mcp_server_policy(cfg, root, isolation, srv, env=env, readonly=readonly),
         http=(
             mcp_http.HttpTransport(
                 name=name,
@@ -688,7 +694,7 @@ def start_mcp_manager_if_enabled(
     if not roster.starts:
         return None
     configs = [
-        mcp_server_spec(cfg, root, isolation, s.name, s.entry, origin=s.origin)
+        mcp_server_spec(cfg, root, isolation, s.name, s.entry, origin=s.origin, env=s.env)
         for s in roster.starts
     ]
     _warn_servers_that_keep_the_network(roster, isolation, reporter=reporter)

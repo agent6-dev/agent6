@@ -26,7 +26,7 @@ _KEEP = (
 # The operator's desktop session. A confined child must not have these: the session bus reaches
 # `systemd --user`, which is unconfined and runs commands on the caller's behalf, and Landlock
 # does not gate `connect()` to a unix socket.
-_DESKTOP = (
+DESKTOP = (
     "DISPLAY",
     "WAYLAND_DISPLAY",
     "DBUS_SESSION_BUS_ADDRESS",
@@ -102,7 +102,7 @@ def curated_env(
     Returns:
         The environment.
     """
-    keep = (*_KEEP, *_DESKTOP) if desktop else _KEEP
+    keep = (*_KEEP, *DESKTOP) if desktop else _KEEP
     env = {k: v for k in keep if (v := os.environ.get(k)) is not None}
     env.update({k: v for k in passthrough if (v := os.environ.get(k)) is not None})
     env.update(extra or {})

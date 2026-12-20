@@ -1187,6 +1187,10 @@ The [workspace transfer flow](usage.md#carry-your-state-with-the-workspace) expl
     - unconfined paths (`sandbox.isolation = "none"`, git subprocesses, MCP servers, token commands) drop every configured `api_key_env` name
     - a command with no jail (`sandbox.isolation = "none"`, `agent6 exec` included) inherits agent6's environment minus those names, the `agent6 web` secret and git's repository-location variables (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`, `GIT_ALTERNATE_OBJECT_DIRECTORIES`, `GIT_COMMON_DIR`, `GIT_PREFIX`, `GIT_IMPLICIT_WORK_TREE`, `GIT_GRAFT_FILE`, `GIT_SHALLOW_FILE`, `GIT_NAMESPACE`), so a git hook that started agent6 cannot point the command's git at another repository; git's config variables (`GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>`, `GIT_CONFIG_PARAMETERS`) stay
     - config load refuses `[mcp.servers.*].pass_env` or `[machine].pass_env` naming a provider's `api_key_env` or `AGENT6_WEB_SECRET`
+    - the execution roster takes an editor stdio server's `env` values literally, without looking up those names on the host
+      Only that server's policy carries the values, including on restart.
+      The roster refuses desktop addresses, empty names, `=` in names and NUL in either field.
+      The jail sets `HOME`, `PATH`, `PYTHONDONTWRITEBYTECODE`, `UV_NO_SYNC` and any configured git identity.
 - `agent6 connect` prompts locally (key input masked on a terminal) and writes config and secrets
     - before writing a template's `token_command`, it shows the command that runs on the host outside the sandbox and the host that receives the token
     - only `y` or `yes` approves the write; otherwise it writes nothing and exits 2

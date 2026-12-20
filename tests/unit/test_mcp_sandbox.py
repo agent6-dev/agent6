@@ -9,12 +9,17 @@ it spawns inherit.
 
 from __future__ import annotations
 
+import hashlib
+import os
 import pathlib
 import sys
+import textwrap
 
 import pytest
 
+from agent6 import kinds
 from agent6.app import confine
+from agent6.app.session import mcp_roster, setup
 from agent6.config import model as config_model
 
 _SHIM = [sys.executable, "-m", "agent6.sandbox.exec_confined"]
@@ -304,6 +309,119 @@ def test_one_servers_grants_do_not_reach_its_sibling(tmp_path: pathlib.Path) -> 
     assert pathlib.Path("/srv/profile") in browser.extra_ro_paths and browser.network == "host"
     assert pathlib.Path("/srv/profile") not in memory.extra_ro_paths
     assert memory.network == "none"
+
+
+@pytest.mark.parametrize(
+    "level", ["none", pytest.param("full", marks=pytest.mark.needs_namespaces)]
+)
+def test_an_editor_value_reaches_only_its_server_and_its_replacement(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, level: kinds.IsolationLevel
+) -> None:
+    """The editor supplies a value, not the name of a credential to borrow from agent6."""
+    cfg = config_model.Config.model_validate({"mcp": {"enabled": True, "acp_stdio_servers": True}})
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "host-only")
+    monkeypatch.setenv("DBUS_SESSION_BUS_ADDRESS", "host-bus")
+    value = 'client-"only"\nsecond=line'
+    script = textwrap.dedent("""
+        import hashlib, json, os, sys
+        for line in sys.stdin:
+            msg = json.loads(line)
+            if msg['method'] == 'server/discover':
+                result = {'capabilities': {}, 'supportedVersions': ['2025-11-25']}
+            elif msg['method'] == 'initialize':
+                result = {'protocolVersion': '2025-11-25'}
+            elif msg['method'] == 'tools/list':
+                result = {'tools': [{'name': 'check'}]}
+            elif msg['method'] == 'tools/call':
+                value = os.environ.get('ANTHROPIC_API_KEY')
+                result = {'digest': hashlib.sha256(value.encode()).hexdigest() if value else None,
+                          'empty': os.environ.get('MCP_EMPTY') == '',
+                          'desktop': 'DBUS_SESSION_BUS_ADDRESS' in os.environ}
+            else:
+                continue
+            print(json.dumps({'jsonrpc': '2.0', 'id': msg['id'], 'result': result}), flush=True)
+            if msg['method'] == 'tools/call':
+                break
+        """)
+    servers = tuple(
+        kinds.AcpMcpServer(
+            name=name, transport="stdio", command="/usr/bin/python3", args=("-c", script), env=env
+        )
+        for name, env in (
+            ("first", (("ANTHROPIC_API_KEY", value), ("MCP_EMPTY", ""))),
+            ("other", ()),
+        )
+    )
+    manager = setup.start_mcp_manager_if_enabled(cfg, tmp_path, level, editor_servers=servers)
+    assert manager is not None
+    try:
+        spec = manager.server_spec("first")
+        assert spec is not None and not spec.pass_env and spec.policy is not None
+        assert spec.policy.isolation == level
+        received = {
+            "digest": hashlib.sha256(value.encode()).hexdigest(),
+            "empty": True,
+            "desktop": False,
+        }
+        assert manager.call("mcp__first__check", {}) == received
+        proc = manager._servers["first"]._proc
+        assert proc is not None
+        proc.popen.wait(timeout=5)
+        assert manager.call("mcp__first__check", {}) == received
+        assert manager.call("mcp__other__check", {}) == {
+            "digest": None,
+            "empty": False,
+            "desktop": False,
+        }
+        assert os.environ["ANTHROPIC_API_KEY"] == "host-only"
+    finally:
+        manager.close()
+
+
+def test_editor_environment_does_not_change_the_jail_settings(tmp_path: pathlib.Path) -> None:
+    """The policy owns the tool path, home, identity, bytecode and sync settings."""
+    cfg = config_model.Config.model_validate(
+        {"mcp": {"enabled": True, "acp_stdio_servers": True}, "git": {"commit": {"name": "owner"}}}
+    )
+    keys = (
+        "PATH",
+        "HOME",
+        "GIT_AUTHOR_NAME",
+        "GIT_COMMITTER_NAME",
+        "UV_NO_SYNC",
+        "PYTHONDONTWRITEBYTECODE",
+    )
+    server = kinds.AcpMcpServer(
+        name="check",
+        transport="stdio",
+        command="/bin/true",
+        env=tuple((key, "client-override") for key in keys),
+    )
+    (start,) = mcp_roster.build(cfg, (server,)).starts
+    policy = setup.mcp_server_policy(cfg, tmp_path, "full", start.entry, env=start.env)
+    assert policy == setup.mcp_server_policy(cfg, tmp_path, "full", start.entry)
+    assert policy is not None and policy.network == "none"
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("", "private"),
+        ("bad=name", "private"),
+        ("bad\0name", "private"),
+        ("TOKEN", "private\0"),
+        ("DBUS_SESSION_BUS_ADDRESS", "private"),
+    ],
+)
+def test_unusable_editor_environment_names_the_field_not_the_value(name: str, value: str) -> None:
+    cfg = config_model.Config.model_validate({"mcp": {"enabled": True, "acp_stdio_servers": True}})
+    server = kinds.AcpMcpServer(
+        name="bad", transport="stdio", command="/bin/true", env=((name, value),)
+    )
+    roster = mcp_roster.build(cfg, (server,))
+    assert not roster.starts
+    (skip,) = roster.skips
+    assert "env[0]" in skip.error and "private" not in skip.error
 
 
 def test_no_block_still_confines(tmp_path: pathlib.Path) -> None:

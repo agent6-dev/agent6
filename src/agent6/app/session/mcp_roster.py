@@ -8,7 +8,7 @@ import pathlib
 
 import pydantic
 
-from agent6 import kinds
+from agent6 import child_env, kinds
 from agent6.config import model as config_model
 from agent6.config import sandbox_config
 from agent6.sessions import journal
@@ -21,7 +21,8 @@ class Server:
 
     name: str
     origin: mcp_client.MCPOrigin
-    entry: sandbox_config.MCPServerEntry
+    entry: sandbox_config.MCPServerEntry = dataclasses.field(repr=False)
+    env: tuple[tuple[str, str], ...] = dataclasses.field(default=(), repr=False)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -78,7 +79,7 @@ def build(cfg: config_model.Config, editor_servers: tuple[kinds.AcpMcpServer, ..
             label = f"mcpServers[{index}]"
             skips.append(mcp_client.MCPStartFailure(label, f"Editor MCP server {label}: {entry}"))
         else:
-            starts.append(Server(name, "editor", entry))
+            starts.append(Server(name, "editor", entry, server.env))
     return Roster(tuple(starts), tuple(skips))
 
 
@@ -86,9 +87,11 @@ def _editor_entry(
     cfg: config_model.Config, server: kinds.AcpMcpServer
 ) -> sandbox_config.MCPServerEntry | str:
     """Return a server with default grants and approval, or a refusal safe to journal."""
-    if server.env or server.headers:
-        return "editor environment variables and HTTP headers are unsupported"
+    if server.headers:
+        return "editor HTTP headers are unsupported"
     if server.transport == "http":
+        if server.env:
+            return "only a stdio server accepts env"
         try:
             return sandbox_config.MCPServerEntry(url=server.url)
         except pydantic.ValidationError:
@@ -107,8 +110,22 @@ def _stdio_entry(
     argv = (server.command, *server.args)
     if any("\0" in arg for arg in argv):
         return "the command or an argument contains a NUL character"
+    if problem := _env_problem(server.env):
+        return problem
     try:
         return sandbox_config.MCPServerEntry(command=argv)
     except pydantic.ValidationError:
         # Validation errors quote the input, which can include credentials.
         return "invalid command arguments"
+
+
+def _env_problem(env: tuple[tuple[str, str], ...]) -> str:
+    """Return the first unusable field without quoting the editor's input."""
+    for index, (name, value) in enumerate(env):
+        if not name or "=" in name or "\0" in name:
+            return f"env[{index}].name must be nonempty and contain neither '=' nor NUL"
+        if name in child_env.DESKTOP:
+            return f"env[{index}].name identifies a desktop address the jail excludes"
+        if "\0" in value:
+            return f"env[{index}].value contains a NUL character"
+    return ""
