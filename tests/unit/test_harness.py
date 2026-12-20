@@ -422,19 +422,62 @@ def _plateau_stop() -> advice.Stop:
     return advice.Stop(lambda: end, soft="metric_plateau", declared="metric_plateau")
 
 
+def _plan(
+    path: pathlib.Path, markdown: str, *, summary: str = "s", task: str = "t", stop: bool = False
+) -> list[dict[str, Any]]:
+    provider = mock.MagicMock()
+    provider.call.return_value = _tool_resp(
+        "finish_planning", {"summary": summary, "plan_markdown": markdown}
+    )
+    dispatcher = mock.MagicMock(
+        last_verification=None, execution_id="execution", verify_withheld=False
+    )
+    dispatcher.dispatch.return_value = tools_results.FinishPlanningResult(
+        summary_text=summary, plan_bytes=len(markdown.encode())
+    )
+    events = _EventCapture()
+    request = ipc.StopRequest(execution="execution", now=True) if stop else None
+    wf = _wf(
+        root=path.parent,
+        mode="plan",
+        plan_output_path=path,
+        provider=provider,
+        dispatcher=dispatcher,
+        events=events,
+        bridge=operator_bridge.OperatorBridge(
+            stop=lambda: request if dispatcher.dispatch.called else None
+        ),
+    )
+    result = wf.run(task)
+    dispatcher.dispatch.assert_called_once()
+    assert result.reason == ("steer_abort" if stop else "finish_planning")
+    assert result.completed is not stop
+    return [e for e in events.events if e["type"] in {"plan.written", "plan.write_failed"}]
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_stop_after_finish_planning_dispatch_leaves_the_plan_alone(
+    tmp_path: pathlib.Path, existing: bool
+) -> None:
+    """A stop before acceptance neither publishes a plan nor replaces the operator's edits."""
+    path = tmp_path / "plan.md"
+    if existing:
+        path.write_text("operator edit", encoding="utf-8")
+    writes = _plan(path, "# Plan\nnew plan", stop=True)
+    if existing:
+        assert path.read_text(encoding="utf-8") == "operator edit"
+    else:
+        assert not path.exists()
+    assert writes == []
+
+
 def test_finish_planning_salvages_a_title_only_plan(tmp_path: pathlib.Path) -> None:
     # Weak models put the plan in `summary`; the fold must produce a plan.md with real content.
     plan_path = tmp_path / "plan.md"
-    wf = _wf(mode="plan", plan_output_path=plan_path)
-    tool_effects.capture_finish(
-        wf,
-        _state(),
-        _turn(),
-        "finish_planning",
-        {
-            "summary": "1. Add the --count flag. 2. Update the parser help. 3. Add a test.",
-            "plan_markdown": "# Plan: Add --count flag",
-        },
+    _plan(
+        plan_path,
+        "# Plan: Add --count flag",
+        summary="1. Add the --count flag. 2. Update the parser help. 3. Add a test.",
     )
     text = plan_path.read_text(encoding="utf-8")
     assert "# Plan: Add --count flag" in text  # the title is kept
@@ -448,45 +491,30 @@ def test_the_plans_original_task_is_the_operators_text(tmp_path: pathlib.Path) -
     end instruction. The section holds the operator's task, whatever the model wrote there.
     """
     plan_path = tmp_path / "plan.md"
-    wf = _wf(mode="plan", plan_output_path=plan_path)
-    state = _state()
-    state.original_task = "Add a --count flag.\nKeep the help short."
     quoted = (
         "# Plan: X\n\n## Original task\n> TASK:\n> Add a --count flag.\n>\n"
         "> The task is above; `finish_planning` ends the pass with the plan markdown.\n\n"
         "## Tasks\n1. real step\n"
     )
-    tool_effects.capture_finish(
-        wf, state, _turn(), "finish_planning", {"summary": "s", "plan_markdown": quoted}
-    )
+    _plan(plan_path, quoted, task="Add a --count flag.\nKeep the help short.")
     text = plan_path.read_text(encoding="utf-8")
     section = "## Original task\nAdd a --count flag.\nKeep the help short.\n\n## Tasks\n1. real"
     assert section in text
     assert "finish_planning" not in text and "TASK:" not in text
     # A plan without the section is written as it came.
-    tool_effects.capture_finish(
-        wf,
-        state,
-        _turn(),
-        "finish_planning",
-        {"summary": "s", "plan_markdown": "# Plan: Y\n\n1. a"},
-    )
+    _plan(plan_path, "# Plan: Y\n\n1. a")
     assert plan_path.read_text(encoding="utf-8") == "# Plan: Y\n\n1. a"
 
 
 def test_finish_planning_keeps_a_real_plan_markdown(tmp_path: pathlib.Path) -> None:
-    # A proper plan_markdown is written verbatim; the summary is NOT appended.
+    """An accepted plan is published once, without the summary."""
     plan_path = tmp_path / "plan.md"
-    wf = _wf(mode="plan", plan_output_path=plan_path)
-    tool_effects.capture_finish(
-        wf,
-        _state(),
-        _turn(),
-        "finish_planning",
-        {"summary": "short blurb", "plan_markdown": "# Plan: X\n\n1. real step\n2. another"},
-    )
-    text = plan_path.read_text(encoding="utf-8")
-    assert "real step" in text and "short blurb" not in text
+    markdown = "# Plan: X\n\n1. real step\n2. café"
+    writes = _plan(plan_path, markdown, summary="short blurb")
+    assert plan_path.read_text(encoding="utf-8") == markdown
+    assert writes == [
+        {"type": "plan.written", "path": str(plan_path), "bytes": len(markdown.encode())}
+    ]
 
 
 def _resp(text: str = "ok") -> provider_types.ProviderResponse:
@@ -9438,16 +9466,11 @@ def test_the_original_task_section_ends_at_the_skeletons_next_heading(
 ) -> None:
     """A `## ` line inside the model's quote of the task does not end the section early."""
     plan_path = tmp_path / "plan.md"
-    wf = _wf(mode="plan", plan_output_path=plan_path)
-    state = _state()
-    state.original_task = "Add a --count flag.\n\n## Background\nThe CLI counts words."
     quoted = (
         "# Plan: X\n\n## Original task\n> Add a --count flag.\n>\n> ## Background\n"
         "> The CLI counts words.\n\n## Tasks\n1. real step\n"
     )
-    tool_effects.capture_finish(
-        wf, state, _turn(), "finish_planning", {"summary": "s", "plan_markdown": quoted}
-    )
+    _plan(plan_path, quoted, task="Add a --count flag.\n\n## Background\nThe CLI counts words.")
     text = plan_path.read_text(encoding="utf-8")
     section = (
         "## Original task\nAdd a --count flag.\n\n## Background\nThe CLI counts words.\n\n"

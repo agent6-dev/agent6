@@ -139,6 +139,7 @@ class End:
         scoped: Whether a scoped gate certified the tree, for a `passed` verdict.
         list_open_tasks: Include every open subtask in the receipt, not just those awaiting a mark.
         finish_payload: The finish tool's payload, when any.
+        plan_markdown: The plan to publish if the finish is accepted.
         fields: Extra fields on the event.
     """
 
@@ -152,6 +153,7 @@ class End:
     list_open_tasks: bool = False
     scoped: bool = False
     finish_payload: dict[str, Any] | None = None
+    plan_markdown: str = ""
     fields: Mapping[str, Any] = dataclasses.field(default_factory=dict)
 
 

@@ -262,6 +262,7 @@ graph TD
 - `harness/loop.py` holds the turn: the request, the model call, the tool dispatch, what the tools did, and the ends.
 - The advisors (`guards`, `metric_rules`, `quiet_turns`) and the finish gates (`finish_gates`) run in a declared order, and the loop applies each answer.
 - A run ends through `finish_session` in run mode and `finish_planning` in plan mode.
+- The harness writes `plan.md` only after `finish_planning` passes the final stop check.
 - Ask mode has neither and ends on its final prose.
 - An accepted finish can hand work to the [operator's queue](#the-curator-and-its-locks) in the same conversation by default.
 - The end of the run emits `session.stop` and returns control to the front-end.

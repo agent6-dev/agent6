@@ -1859,6 +1859,7 @@ class Harness:
                     verdict="grounded" if finish.kind == "finish_session" else "passed",
                     checkpoint=False,
                     finish_payload=finish.payload,
+                    plan_markdown=finish.plan_markdown,
                 ),
                 turn=turn.number,
             )
@@ -1911,6 +1912,7 @@ class Harness:
         # Verification and checkpointing can outlive the call that asked to finish.
         if end.completed and self.bridge.stop_now():
             return loop_steer.finish_stop(self, turn, state)
+        tool_effects.write_plan(self, state, end)
         # Children end with the execution that started them; a stopped child never merges.
         stopped, ended = self.children.close(turn) if self.children is not None else ((), ())
         stop = stop or ipc.StopRequest(execution=self.execution_id)

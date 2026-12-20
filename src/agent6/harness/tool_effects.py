@@ -20,7 +20,7 @@ from agent6.sessions import journal
 from agent6.tools import mcp_client, results, tool_errors
 
 if TYPE_CHECKING:
-    from agent6.harness import loop
+    from agent6.harness import loop, loop_snapshot
 
 
 def bounded_result(
@@ -270,7 +270,7 @@ def capture_finish(
     name: str,
     tool_input: Any,
 ) -> None:
-    """Record a dispatched finish on the turn; a finish_planning also writes its plan.
+    """Record a dispatched finish on the turn.
 
     The finish gates may still revoke it; a gate proposal it carried stays for the end.
 
@@ -287,14 +287,24 @@ def capture_finish(
     turn.finish = finish
     if finish.stale_gate:
         state.gates.stale_gate = finish.stale_gate
-    if finish.kind != "finish_planning":
-        return
     if finish.plan_salvaged:
         wf.log("  plan salvaged: folded summary into a title-only plan_markdown")
-    if wf.plan_output_path is None or not finish.plan_markdown:
+
+
+def write_plan(wf: loop.Harness, state: loop_state.LoopState, end: loop_snapshot.End) -> None:
+    """Write a plan only on an accepted planning finish.
+
+    Args:
+        wf: The harness driving the execution.
+        state: The execution's state.
+        end: The end after the final stop check.
+    """
+    if not end.completed or end.reason != "finish_planning":
+        return
+    if wf.plan_output_path is None or not end.plan_markdown:
         return
     plan_md = finish_gates.with_original_task(
-        finish.plan_markdown,
+        end.plan_markdown,
         state.operator_task or task_text.operator_task_text(state.original_task),
     )
     try:
