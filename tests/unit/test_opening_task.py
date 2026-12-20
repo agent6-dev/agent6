@@ -1,0 +1,219 @@
+# SPDX-License-Identifier: Apache-2.0
+"""The opening job owns the run until a finish releases the operator's queue."""
+
+from __future__ import annotations
+
+import json
+import pathlib
+from typing import Any
+from unittest import mock
+
+import pytest
+
+from agent6.config import model as config_model
+from agent6.graph import curator
+from agent6.harness import loop, operator_bridge, provider_call, run_chain
+from agent6.providers import provider_types
+from agent6.sessions import event_log, ipc, layout
+from agent6.tools import dispatch, results
+from tests.unit import test_operator_bridges_in_a_turn as bridges
+
+_OPENING = "Implement parse_csv_row in csvrow.py: split one CSV line on commas."
+_QUEUED = "Add a --json flag to the stats report"
+_SUMMARY = "parse_csv_row is implemented in csvrow.py. The task is done."
+
+
+def _read(n: int) -> provider_types.ProviderResponse:
+    return bridges._tool_call("read_file", {"path": "README.md"}, f"read-{n}")
+
+
+def _pass(task: str) -> provider_types.ProviderResponse:
+    return bridges._tool_call("update_task", {"id": task, "status": "passed"}, f"pass-{task}")
+
+
+def _finish(n: int) -> provider_types.ProviderResponse:
+    return bridges._tool_call("finish_session", {"summary": _SUMMARY}, f"finish-{n}")
+
+
+def _prose() -> provider_types.ProviderResponse:
+    return provider_types.ProviderResponse(
+        text=_SUMMARY,
+        tool_uses=(),
+        stop_reason="end_turn",
+        input_tokens=1,
+        output_tokens=1,
+        cache_read_tokens=0,
+        cache_write_tokens=0,
+        raw={"content": [{"type": "text", "text": _SUMMARY}]},
+    )
+
+
+class _Run:
+    """Drive the real dispatcher and capture the notices on each provider request."""
+
+    def __init__(self, tmp_path: pathlib.Path) -> None:
+        repo = tmp_path / "repo"
+        head = bridges._repo(repo)
+        self.session = layout.SessionLayout(tmp_path / "state", "opening-job")
+        self.graph = curator.GraphCurator(self.session)
+        self.calls: list[str] = []
+        self.provider = mock.MagicMock()
+        events = event_log.EventSink(self.session.logs_path)
+        config = config_model.Config.model_validate(
+            {"sandbox": {"isolation": "none"}, "harness": {"prompt": {"decompose": "off"}}}
+        )
+        self.worker = loop.Harness(
+            chain=run_chain.RunChain(repo, ref="refs/agent6/run", fallback_parent=head),
+            config=config,
+            provider=self.provider,
+            dispatcher=dispatch.ToolDispatcher(
+                root=repo, config=config, curator=self.graph, events=events, isolation="none"
+            ),
+            logger=lambda _msg: None,
+            events=events,
+            curator=self.graph,
+            call=provider_call.CallSettings(retry_count=0),
+            bridge=operator_bridge.OperatorBridge(
+                take_requests=lambda: ipc.drain_requests(self.session.session_dir)
+            ),
+        )
+
+    def play(self, *replies: provider_types.ProviderResponse, queue_at: int = -1) -> str:
+        """Queue before the first call (0) or during a turn's dispatch (1 onward)."""
+        self.worker.max_turns = len(replies)
+        if queue_at == 0:
+            ipc.queue_request(self.session.session_dir, "task", _QUEUED)
+
+        def respond(
+            *, messages: list[dict[str, Any]], **_kw: Any
+        ) -> provider_types.ProviderResponse:
+            self.calls.append(
+                "\n".join(
+                    block["text"]
+                    for message in messages
+                    if message["role"] == "user"
+                    for block in message["content"]
+                    if block["type"] == "text"
+                )
+            )
+            return replies[len(self.calls) - 1]
+
+        self.provider.call.side_effect = respond
+        execute = self.worker.dispatcher.dispatch
+
+        def during_dispatch(*args: Any, **kwargs: Any) -> results.ToolResult:
+            if len(self.calls) == queue_at:
+                ipc.queue_request(self.session.session_dir, "task", _QUEUED)
+            return execute(*args, **kwargs)
+
+        with mock.patch.object(self.worker.dispatcher, "dispatch", during_dispatch):
+            return self.worker.run(_OPENING).reason
+
+    def events(self, kind: str) -> list[dict[str, Any]]:
+        rows = map(json.loads, self.session.logs_path.read_text().splitlines())
+        return [row for row in rows if row["type"] == kind]
+
+
+@pytest.mark.parametrize("queue_at", [1, 0], ids=["during-dispatch", "before-first-call"])
+def test_queued_work_waits_even_without_model_subtasks(
+    tmp_path: pathlib.Path, queue_at: int
+) -> None:
+    run = _Run(tmp_path)
+    assert run.play(*(_read(i) for i in range(4)), queue_at=queue_at) == "max_turns"
+    assert not run.events("task.surfaced")
+    assert all(_QUEUED not in call for call in run.calls)
+    assert "queued tasks=1" in run.calls[queue_at]
+    assert run.graph.cursor() == "0001"
+    assert run.graph.get("0001").status == "in_progress"
+    assert run.graph.get("0002").status == "pending"
+    assert run.graph.get("0002").depends_on == ("0001",)
+
+
+def test_passing_the_last_model_subtask_does_not_release_the_queue(tmp_path: pathlib.Path) -> None:
+    run = _Run(tmp_path)
+    add = bridges._tool_call(
+        "add_task",
+        {"title": "Write parse_csv_row", "acceptance": "parse_csv_row('a,b') == ['a', 'b']"},
+        "add",
+    )
+    run.play(add, _read(2), _read(3), _read(4), _pass("0002"), _finish(6), _read(7), queue_at=2)
+    assert "Current task (0002)" in run.calls[1]
+    assert "queued tasks=1" in run.calls[2]
+    assert run.graph.get("0002").status == "passed"
+    assert _QUEUED not in run.calls[5]
+    assert "Current task (0003)" in run.calls[6]
+    assert run.graph.get("0001").notes == _SUMMARY
+    assert not run.events("finish.refused.tasks")
+
+
+def test_a_prose_finish_hands_over_without_refusing(tmp_path: pathlib.Path) -> None:
+    run = _Run(tmp_path)
+    reason = run.play(_read(1), _read(2), _read(3), _prose(), _pass("0002"), _finish(6), queue_at=1)
+    assert not run.events("finish.refused.tasks")
+    assert reason == "finish_session"
+    assert _QUEUED not in run.calls[3]
+    notice = f"[harness] 0001 passed. 1 task queued by the operator is pending:\n- 0002: {_QUEUED}"
+    assert run.calls[4].index(notice) < run.calls[4].index("Current task (0002)")
+    assert run.graph.get("0001").notes == _SUMMARY
+    assert run.graph.get("0002").status == "passed"
+
+
+def test_a_task_waking_a_park_does_not_wait_for_another_finish(tmp_path: pathlib.Path) -> None:
+    run = _Run(tmp_path)
+    run.worker.interactive = True
+
+    def take_requests() -> list[ipc.OperatorRequest]:
+        if run.events("loop.parked") and not run.events("loop.parked.resumed"):
+            ipc.queue_request(run.session.session_dir, "task", _QUEUED)
+        return ipc.drain_requests(run.session.session_dir)
+
+    run.worker.bridge = operator_bridge.OperatorBridge(take_requests=take_requests)
+    run.play(_read(1), _read(2), _read(3), _prose(), _read(5))
+    assert run.events("loop.parked.resumed")
+    assert "Current task (0002)" in run.calls[4]
+    assert run.graph.get("0001").status == "passed"
+
+
+def test_handover_on_the_last_turn_reaches_the_resumed_call(tmp_path: pathlib.Path) -> None:
+    run = _Run(tmp_path)
+    run.worker.resume_state_path = run.session.session_dir / "resume.json"
+    assert run.play(_finish(1), queue_at=0) == "max_turns"
+    run.provider.call.side_effect = [_read(2)]
+    run.worker.resume(steer="Keep going")
+    messages = str(run.provider.call.call_args.kwargs["messages"])
+    assert "Current task (0002)" in messages
+    assert "[harness] 0001 passed." in messages
+
+
+def test_handover_keeps_the_full_finish_patience_for_the_queue(tmp_path: pathlib.Path) -> None:
+    run = _Run(tmp_path)
+    ipc.queue_request(run.session.session_dir, "task", "Write tests")
+    reason = run.play(*(_finish(n) for n in range(5)), queue_at=0)
+    assert [row["turn"] for row in run.events("finish.refused.tasks")] == [2, 3, 4]
+    assert reason == "finish_session"
+    assert len(run.calls) == 5
+    assert (
+        "0001 passed. 2 tasks queued by the operator are pending:\n"
+        f"- 0002: Write tests\n- 0003: {_QUEUED}"
+    ) in run.calls[1]
+
+
+def test_standing_starts_after_the_opening_then_reenters(tmp_path: pathlib.Path) -> None:
+    run = _Run(tmp_path)
+    run.worker.standing_goal = "Keep testing"
+    run.play(_finish(1), _finish(2), _read(3))
+    assert "Keep testing" not in run.calls[0]
+    assert "Current task (0002): Keep testing" in run.calls[1]
+    assert run.graph.get("0002").depends_on == ("0001",)
+    assert run.graph.get("0001").status == "passed"
+    assert [row["turn"] for row in run.events("standing.resumed")] == [2]
+
+
+def test_a_model_task_blocks_handover_until_it_passes(tmp_path: pathlib.Path) -> None:
+    run = _Run(tmp_path)
+    add = bridges._tool_call("add_task", {"title": "Write parse_csv_row"}, "add")
+    run.play(add, _finish(2), _pass("0003"), _finish(4), _read(5), queue_at=0)
+    assert "Current task (0003)" in run.calls[1]
+    assert [row["turn"] for row in run.events("finish.refused.tasks")] == [2]
+    assert _QUEUED not in run.calls[3]
+    assert "Current task (0002)" in run.calls[4]

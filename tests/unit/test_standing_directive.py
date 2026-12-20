@@ -140,4 +140,7 @@ def test_a_long_goal_in_the_re_entry_marks_its_cut(tmp_path: pathlib.Path) -> No
         emit=events.append,
     )
     found = reader.task()
+    assert found is None
+    curator.update_status(models.UpdateStatusIntent(id=root, new_status="passed"))
+    found = reader.task()
     assert found is not None and found[1] == goal.strip()[:119] + "…"

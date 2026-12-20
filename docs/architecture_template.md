@@ -60,7 +60,8 @@ An `ask` REPL keeps one budget tracker across its questions, so its cap covers t
 - The advisors (`guards`, `metric_rules`, `quiet_turns`) and the finish gates (`finish_gates`) run in a declared order, and the loop applies each answer.
 - A run ends through `finish_session` in run mode and `finish_planning` in plan mode.
 - Ask mode has neither and ends on its final prose.
-- An accepted finish emits `session.stop` and returns control to the front-end.
+- An accepted finish can hand work to the [operator's queue](#the-curator-and-its-locks) in the same conversation.
+- The end of the run emits `session.stop` and returns control to the front-end.
 
 Drawn by hand against `Harness._drive_loop`, the turn with its decisions:
 
@@ -72,9 +73,11 @@ flowchart TD
     hgate --> commit["auto-commit + metric"]
     commit --> review["review triggers"]
     review --> gates{"finish<br/>requested?"}
-    gates -->|verify green| done(["finished"])
-    gates -->|gate red, retries left| notices["notices + stop checks"]
-    gates -->|gate red, retries spent| done
+    gates -->|accepted| queue{"only work waiting<br/>on the opening job?"}
+    queue -->|yes| pass["pass opening job + name queued work"]
+    pass --> pre
+    queue -->|no| done(["finished"])
+    gates -->|deferred| notices["notices + stop checks"]
     gates -->|no| notices
     notices -->|budget, no progress, abort| stopped(["stopped, resumable"])
     notices -->|continue| pre
@@ -137,7 +140,13 @@ The graph is a side store: it never picks the next tool.
 - `add_task` and `update_task` write it, with cycle-checked `depends_on` edges, and `list_tasks` reads it back.
 - A run starts with the opening job, the root task, `in_progress`.
 - Only a subtask gets a focus banner (`harness/tasks/focus.py`), since the first message already names the opening job.
-- `finish_session` refuses while the worker's own subtasks are open, under a cap.
+- `/task`, `/standing` and `run --standing` add children that depend on the root.
+- Open subtasks hold a finish up to three times, except for standing goals and operator tasks waiting on the opening job.
+- When only that queue remains, an accepted finish passes the root with the summary as its note.
+    - The harness lists the waiting tasks before the next focus banner, without spending a refusal.
+    - `review.when = "finish"` applies both at this handover and at the end.
+    - A resume keeps the root passed, so queued work need not wait for the resume's steer to finish.
+- An accepted prose finish with no work left also passes the root before an interactive run parks.
 - A standing goal (`run --standing "<goal>"`, `/standing`) is the never-passing fallback: the soft endings re-enter it, and only the operator retires it.
 - `[harness].standing_patience` bounds the re-entry rounds that run no tool (default `-1`: no bound).
 

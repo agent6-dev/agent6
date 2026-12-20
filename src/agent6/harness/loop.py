@@ -1569,7 +1569,7 @@ class Harness:
             tree_green=lambda: self.gate.tree_green(state.verify),
             budget_remaining=self._budget_fraction_remaining,
             operator_wait_s=lambda: self.dispatcher.operator_wait_s,
-            open_subtasks=self.open_subtasks,
+            open_subtasks=lambda: self.operator_tasks.at_finish(state.root_task_id).blocking,
             unmerged_children=lambda: (
                 child_work.unmerged(self.children) if self.children is not None else ()
             ),
@@ -1668,6 +1668,41 @@ class Harness:
 
     # ---- stop checks, silent finish, went-quiet ------------------------------
 
+    def handover(
+        self,
+        state: loop_state.LoopState,
+        turn: loop_state.TurnState,
+        conversation: loop_conversation.Conversation,
+        summary: str,
+    ) -> bool:
+        """Continue an accepted finish with the operator's waiting work.
+
+        Args:
+            state: The execution's state.
+            turn: The turn that finished the opening job.
+            conversation: The conversation the notice enters.
+            summary: The finish summary to leave on the opening job.
+
+        Returns:
+            True when the queue needs another turn.
+        """
+        if self.mode != "run":
+            return False
+        silent = turn.ending == "silent_finish"
+        notice = self.operator_tasks.handover(
+            state.root_task_id, summary, parking=silent and self.interactive
+        )
+        if notice is None:
+            return False
+        state.settled.restart()
+        conversation.notice(notice)
+        # A tool turn has already snapshotted. Its next call may be on resume.
+        if not silent and self.resume_state_path is not None:
+            loop_resume.save_resume_snapshot(
+                self, state, conversation.to_wire(snapshot=True), next_turn=turn.number + 1
+            )
+        return True
+
     def _turn_stop_checks(
         self,
         state: loop_state.LoopState,
@@ -1688,9 +1723,12 @@ class Harness:
         """
         self.standing.absorb_soft_stop(state, turn, conversation)
         for stop in turn.stops:
+            end = stop.end()
+            if stop.declared and self.handover(state, turn, conversation, end.summary):
+                return None
             if stop.log:
                 self.log(stop.log)
-            return self.finish(state, stop.end(), turn=turn.number)
+            return self.finish(state, end, turn=turn.number)
         finish = turn.finish
         if finish is not None:
             if finish.kind == "finish_session" and loop_steer.operator_state(
@@ -1702,6 +1740,10 @@ class Harness:
                     "[harness] finish_session deferred: an operator answer arrived."
                     " Read it before finishing."
                 )
+                return None
+            if finish.kind == "finish_session" and self.handover(
+                state, turn, conversation, finish.summary
+            ):
                 return None
             self.log(f"LOOP: {finish.kind} called at turn {turn.number}")
             self.checkpoints.final(turn=turn.number, task_id=state.focus.surfaced_task_id)

@@ -420,7 +420,7 @@ class GraphCurator:
                 and node.parent_id is not None
                 and (unresolved := order.unresolved_children(self._nodes, node))
             ):
-                # The root is exempt: nothing depends on it.
+                # The opening job can pass over children that wait on it.
                 raise CuratorError(
                     f"{intent.id} has unresolved children ({', '.join(unresolved)}), so it is"
                     " not finished; mark them passed, skipped or obsolete first"

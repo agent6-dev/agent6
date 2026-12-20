@@ -3,8 +3,7 @@
 """Write the tasks the operator gives a run to its task graph.
 
 The root task a fresh run starts on, the standing goal (`run --standing`, `/standing`) and
-what `/task` and `/retire` queue. Nothing enters the conversation: the turn in flight never
-sees a queued request, and the next turn's focus banner names the work.
+what `/task` and `/retire` queue. The turn in flight never sees a queued request.
 """
 
 from __future__ import annotations
@@ -17,7 +16,23 @@ import pydantic
 from agent6 import task_text
 from agent6.graph import curator as graph_curator
 from agent6.graph import models, order
+from agent6.harness import advice
 from agent6.sessions import ipc, journal
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class FinishTasks:
+    """The work left at a finish.
+
+    Attributes:
+        opening: The opening job, if still open.
+        blocking: The subtasks that count against finish patience.
+        waiting: The operator's tasks waiting on the opening job, in queue order.
+    """
+
+    opening: models.TaskNode | None
+    blocking: list[tuple[str, str]]
+    waiting: list[models.TaskNode]
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -120,6 +135,7 @@ class OperatorTasks:
                 draft=models.TaskNodeDraft(
                     title=title,
                     rationale=text if text.strip() != title else "",
+                    depends_on=(root_id,),
                     created_by="user",
                 ),
             )
@@ -166,11 +182,74 @@ class OperatorTasks:
         node = curator.add_subtask(
             models.AddSubtaskIntent(
                 parent_id=root_id,
-                draft=models.TaskNodeDraft(title=goal, standing=True, created_by="steering"),
+                draft=models.TaskNodeDraft(
+                    title=goal, standing=True, depends_on=(root_id,), created_by="steering"
+                ),
             )
         )
         self.log(f"LOOP: standing goal set: {node.id}")
         self.emit(journal.StandingSet(task_id=node.id, title=goal))
+
+    def at_finish(self, root_id: str | None) -> FinishTasks:
+        """Separate tasks that hold a finish from those the finish would release.
+
+        Args:
+            root_id: The run's root, if any.
+
+        Returns:
+            The two sets of tasks and the opening job they concern.
+        """
+        nodes = self.curator.nodes() if self.curator is not None else {}
+        root = nodes.get(root_id) if root_id else None
+        if root is None or root.status not in order.OPEN_STATUSES:
+            return FinishTasks(None, advice.open_subtasks(nodes), [])
+        waiting: list[models.TaskNode] = []
+        for child_id in root.children:
+            child = nodes.get(child_id)
+            if (
+                child is not None
+                and child.status in order.OPEN_STATUSES
+                and root.id in child.depends_on
+                and (child.standing or models.queued_by_operator(child))
+            ):
+                waiting.append(child)
+                del nodes[child_id]
+        return FinishTasks(root, advice.open_subtasks(nodes), waiting)
+
+    def handover(self, root_id: str | None, summary: str, *, parking: bool) -> str | None:
+        """Pass the opening job before continuing the run.
+
+        Args:
+            root_id: The run's root, if any.
+            summary: The accepted finish's summary.
+            parking: An interactive run can receive more work while parked.
+
+        Returns:
+            A notice when the opening job released queued work, otherwise None.
+        """
+        tasks = self.at_finish(root_id)
+        if tasks.opening is None or tasks.blocking or not (tasks.waiting or parking):
+            return None
+        try:
+            self._graph.update_status(
+                models.UpdateStatusIntent(id=tasks.opening.id, new_status="passed", note=summary)
+            )
+        except (graph_curator.CuratorError, OSError, pydantic.ValidationError) as exc:
+            self.log(f"LOOP: handover from {root_id} failed: {exc}")
+            return None
+        self.emit_graph_snapshot()
+        if not tasks.waiting:
+            return None
+        count = len(tasks.waiting)
+        noun, verb = ("task", "is") if count == 1 else ("tasks", "are")
+        listing = "\n".join(
+            f"- {n.id}: {task_text.clip_title(' '.join(n.title.splitlines()), 120)}"
+            for n in tasks.waiting
+        )
+        return (
+            f"[harness] {root_id} passed. {count} {noun} queued by the operator {verb} pending:"
+            f"\n{listing}"
+        )
 
     @property
     def _graph(self) -> graph_curator.GraphCurator:

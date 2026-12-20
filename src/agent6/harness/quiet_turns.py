@@ -209,6 +209,9 @@ def handle_silent_finish(
     if (asked := question_in_prose(state, ctx, text)) is not None:
         wf.tell(conversation, asked)
         return None
+    summary = text if wf.mode == "ask" else task_text.clip_title(text, 1000)
+    if wf.handover(state, turn, conversation, summary):
+        return None
     # A standing goal re-enters, else an interactive run parks for a steer; ask mode ends.
     cont = loop_steer.quiet_continuation(
         wf, conversation, state, turn=turn.number, reason="silent_finish"
@@ -226,7 +229,7 @@ def handle_silent_finish(
         state,
         loop_snapshot.End(
             reason,
-            text if wf.mode == "ask" else task_text.clip_title(text, 1000),
+            summary,
             list_open_tasks=True,
             completed=True,
             verdict="grounded" if reason == "silent_finish" else "passed",
