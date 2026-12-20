@@ -2699,3 +2699,29 @@ def test_status_leaves_out_everything_under_an_excluded_directory(
     assert git_read.excluded("secrets/deep/key.txt", {"secrets"})
     assert git_read.excluded("secrets/", {"secrets"})
     assert not git_read.excluded("secrets.txt", {"secrets"})
+
+
+def test_a_checkpoint_message_reaches_git_on_stdin(tmp_path: pathlib.Path) -> None:
+    """The checkpoint subject holds model text, which stays out of git's argument list."""
+    _init_repo(tmp_path)
+    base = git_command.run(tmp_path, "rev-parse", "HEAD").stdout.strip()
+    (tmp_path / "README.md").write_text("changed\n", encoding="utf-8")
+    subject = "Fix zebra parser --quartz"
+    with mock.patch.object(git_command, "run", wraps=git_command.run) as run:
+        sha = git_ops.chain_commit(
+            tmp_path,
+            f"{subject}\n\nbody line",
+            ref=git_read.chain_ref_for("argv1"),
+            fallback_parent=base,
+            trailers={"Agent6-Session": "argv1"},
+        )
+    assert sha is not None
+    argv = [arg for call in run.call_args_list for arg in call.args[1:]]
+    assert [arg for arg in argv if any(word in arg for word in subject.split())] == []
+    raw = subprocess.run(
+        ["git", "-C", str(tmp_path), "cat-file", "commit", sha],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    assert raw.split("\n\n", 1)[1] == f"{subject}\n\nbody line\n\nAgent6-Session: argv1\n"

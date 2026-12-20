@@ -669,14 +669,19 @@ def chain_commit(
         if git_read.tree_sha(path, parent) == tree:
             return None
         parent_args = ["-p", parent]
+    full_message = _full_message(message, trailers, identity)
+    # The message holds model text, so it goes on stdin; `-F` keeps the bytes `-m` would complete.
+    if full_message and not full_message.endswith("\n"):
+        full_message += "\n"
     sha = git_command.run(
         path,
         "commit-tree",
         tree,
         *parent_args,
-        "-m",
-        _full_message(message, trailers, identity),
+        "-F",
+        "-",
         env_extra=git_policy.identity_env(identity),
+        stdin_text=full_message,
     ).stdout.strip()
     git_command.run(path, "update-ref", ref, sha)
     _advance_run_branch(path, also_branch, sha, expected=parent)
