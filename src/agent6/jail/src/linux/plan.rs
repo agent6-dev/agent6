@@ -699,13 +699,16 @@ pub const MKNOD_SYSCALLS: [(i64, u8); 2] = [(libc::SYS_mknod, 1), (libc::SYS_mkn
 mod tests;
 
 #[cfg(test)]
+mod exhaustive_tests;
+
+#[cfg(test)]
 mod invariants {
     use super::*;
     use serde::Deserialize;
     use serde_json::{json, Value};
     use SetupStep::*;
 
-    fn parsed(mut policy: Value) -> Plan {
+    pub(super) fn parsed(mut policy: Value) -> Plan {
         policy["cwd"] = json!("/ws");
         policy["argv"] = json!(["true"]);
         policy["memory_limit_mib"] = json!(0);

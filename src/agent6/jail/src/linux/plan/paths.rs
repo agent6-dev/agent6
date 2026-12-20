@@ -324,3 +324,6 @@ pub fn seal_mask(target: PathBuf) -> MountSpec<'static> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod exhaustive_tests;
