@@ -1369,11 +1369,8 @@ class Harness:
                     served = json.dumps(
                         {
                             "repeated": (
-                                f"Identical to your previous {name} call --"
-                                f" result unchanged ({len(content.encode())} bytes elided)."
-                                " Do not re-issue the same call; if you need"
-                                " different data, change the arguments, otherwise"
-                                " act on what you already have."
+                                f"The previous identical {name} call returned the same result "
+                                f"({len(content.encode())} bytes elided)."
                             )
                         }
                     )

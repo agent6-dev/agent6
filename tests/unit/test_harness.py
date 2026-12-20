@@ -6277,7 +6277,7 @@ def test_drive_loop_no_progress_defers_to_metric_runs(tmp_path: pathlib.Path) ->
 def test_drive_loop_leaves_result_deduplication_to_its_compactor(
     tmp_path: pathlib.Path, endpoint: bool
 ) -> None:
-    """Keep repeated results whole when the endpoint owns clearing."""
+    """Only local clearing stubs unchanged reads, never changed results or polls."""
     from agent6.providers import provider_types
 
     class ProviderStub:
@@ -6286,18 +6286,26 @@ def test_drive_loop_leaves_result_deduplication_to_its_compactor(
 
         def call(self, **kwargs: Any) -> provider_types.ProviderResponse:
             self.calls += 1
-            if self.calls <= 3:
+            if self.calls <= 4:
                 return _tool_resp("read_file", {"path": "big.py"}, tool_id=f"r{self.calls}")
+            if self.calls <= 6:
+                return _tool_resp("read_background", {"id": "bg-1"}, tool_id=f"p{self.calls}")
             return _tool_resp("finish_session", {"summary": "done"}, tool_id="f")
 
     big = "界" * 4000
+    original = {"content": big, "size": len(big)}
+    changed = {"content": "文" * 4000, "size": len(big)}
+    reads = iter((original, original, original, changed))
+    poll = {"output": big}
 
     class DispatcherStub(_StubDispatcher):
         def dispatch(
             self, name: str, raw_input: dict[str, Any], *, origin: object = None
         ) -> tools_results.ToolResult:
             if name == "read_file":
-                return tools_results.RawResult({"content": big, "size": len(big)})
+                return tools_results.RawResult(next(reads))
+            if name == "read_background":
+                return tools_results.RawResult(poll)
             return tools_results.RawResult({"ok": True})
 
     provider = ProviderStub()
@@ -6341,21 +6349,23 @@ def test_drive_loop_leaves_result_deduplication_to_its_compactor(
             root_task_id=None,
             original_task="t",
         )
-    # collect the served tool_result contents for read_file
-    served = []
-    for m in conversation.to_wire():
-        if m.get("role") == "user" and isinstance(m.get("content"), list):
-            for b in m["content"]:
-                if isinstance(b, dict) and b.get("type") == "tool_result":
-                    served.append(b["content"])
-    full = [c for c in served if big[:200] in c]
-    stubs = [c for c in served if "identical" in c.lower() and big[:200] not in c]
-    if endpoint:
-        assert len(full) == 3 and not stubs
-        return
-    assert len(full) == 1, f"expected exactly one full payload, got {len(full)}"
-    assert len(stubs) >= 1, f"expected the repeats deduped to a stub, got {stubs}"
-    assert f"{len(full[0].encode())} bytes elided" in stubs[0]
+    served = {
+        block["tool_use_id"]: block["content"]
+        for message in conversation.to_wire()
+        if message["role"] == "user"
+        for block in message["content"]
+        if block["type"] == "tool_result"
+    }
+    assert json.loads(served["r1"]) == original
+    assert json.loads(served["r4"]) == changed
+    assert json.loads(served["p5"]) == json.loads(served["p6"]) == poll
+    stub = {
+        "repeated": (
+            "The previous identical read_file call returned the same result "
+            f"({len(served['r1'].encode())} bytes elided)."
+        )
+    }
+    assert json.loads(served["r2"]) == json.loads(served["r3"]) == (original if endpoint else stub)
 
 
 def test_drive_loop_tool_error_ladder_nudges_then_stops(tmp_path: pathlib.Path) -> None:
