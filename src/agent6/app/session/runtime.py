@@ -16,7 +16,7 @@ from collections.abc import Callable
 
 import agent6
 from agent6 import budget as agent6_budget
-from agent6 import evidence, kinds, paths
+from agent6 import errors, evidence, kinds, paths
 from agent6.app import (
     confine,
     conversation_state,
@@ -51,6 +51,7 @@ from agent6.tools import (
     target_policy,
 )
 from agent6.tools import policy as tools_policy
+from agent6.vcs.git import ops as git_ops
 from agent6.viewmodel.session import status as session_status
 
 
@@ -343,7 +344,10 @@ class SessionTools:
 
 
 def record_git_exposure(
-    checkout: pathlib.Path, controls: tuple[kinds.EffectiveControl, ...]
+    checkout: pathlib.Path,
+    controls: tuple[kinds.EffectiveControl, ...],
+    *,
+    reporter: app_reporter.Reporter,
 ) -> None:
     """Record that commands in a checkout could write its `.git`, before they get the access.
 
@@ -353,12 +357,19 @@ def record_git_exposure(
     record first takes one and kept from then on: commands could have rewritten that file.
     A later config that protects `.git` leaves the record as it is.
 
+    Under a sandbox (`evidence.git_writable_in_sandbox`), each such start then copies every
+    object file of the checkout that has another hard link, so a command's write to it stays in
+    the checkout. A clone under the same config holds copies from the start
+    (`harness.parallel.repo.copies_objects`).
+
     Args:
         checkout: The workspace the commands run in.
         controls: The effective controls the commands run under.
+        reporter: Receives the line that states what the start copied, when it copied a file.
 
     Raises:
-        JailUnavailableError: `git_file_refusal` refuses the checkout.
+        JailUnavailableError: `git_file_refusal` refuses the checkout, or the copy failed. A
+            failed copy leaves the record, and the next start copies again.
     """
     if not evidence.git_writable(controls):
         return
@@ -368,6 +379,21 @@ def record_git_exposure(
         raise jail.JailUnavailableError(refusal)
     level = str({c.leaf: c.effective for c in controls}["sandbox.isolation"])
     paths.write_git_exposure(checkout, paths.GitExposure(level, git_dir))
+    if not evidence.git_writable_in_sandbox(controls):
+        return
+    root = checkout.resolve()
+    try:
+        copied = git_ops.copy_shared_objects(root, (git_dir or root / ".git") / "objects")
+    except (OSError, errors.GitError, errors.GitJailMissingError) as exc:
+        raise jail.JailUnavailableError(
+            f"{root}: cannot copy the object files that have another hard link: {exc}"
+        ) from exc
+    if copied.files:
+        noun = "object file" if copied.files == 1 else "object files"
+        reporter.note(
+            f"{root}: copied {copied.files} {noun} that had another hard link"
+            f" ({copied.size:,} bytes); the model's commands can now write this checkout's .git"
+        )
 
 
 def git_file_refusal(
@@ -416,6 +442,7 @@ def prepare_local_execution(
     shared_writes: tuple[pathlib.Path, ...] = (),
     mode: kinds.SessionMode | None = None,
     resolved_skills: skills.ResolvedSkills | None = None,
+    reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER,
 ) -> command_tools.JailAccess:
     """Resolve local permissions and prepare a session before any workspace command.
 
@@ -438,6 +465,7 @@ def prepare_local_execution(
         mode: The session's mode, which decides whether it offers `use_skill`; None grants
             no skill.
         resolved_skills: Skills discovered for this execution, if any.
+        reporter: Receives the line that states what the start copied.
 
     Returns:
         The policy, prepared session and owned resources.
@@ -468,7 +496,7 @@ def prepare_local_execution(
             session_net = session_setup.open_session_network(cfg, isolation, noted, session_dir)
             own_net = True
         controls = target_policy.effective_controls(cfg, isolation)
-        record_git_exposure(root, controls)
+        record_git_exposure(root, controls, reporter=reporter)
         session = jail_session.JailSession.open(policy, session_net=session_net, controls=controls)
     except BaseException:
         if temp is not None:
@@ -635,7 +663,8 @@ def prepare_container_execution(
         checkout: The checkout commands run in; None means the workspace itself.
         worktree_git_dir: The checkout's repository git dir, when it is a linked worktree.
         controls: Effective controls the caller resolved.
-        reporter: Receives the ownership line and what the container exposes.
+        reporter: Receives the ownership line, what the container exposes and what the start
+            copied.
         emit: Journals the start command as it begins and the lease the run holds; None
             journals nothing.
         mode: The session's mode, which decides whether it offers `use_skill`.
@@ -706,7 +735,7 @@ def prepare_container_execution(
     try:
         # The container mounts the workspace: a clone's commands can write its `.git` as well.
         for exposed in dict.fromkeys((root, checkout or root)):
-            record_git_exposure(exposed, controls)
+            record_git_exposure(exposed, controls, reporter=reporter)
         container.check_checkout(acquired.discovery, checkout or root, worktree_git_dir)
         container.check_hidden_paths(acquired.discovery, cfg.sandbox.hide_paths)
         # Commands run in the session's own checkout, at its path under the mounted workspace.

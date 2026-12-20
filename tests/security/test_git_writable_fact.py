@@ -17,6 +17,7 @@ from agent6.app import reporter as app_reporter
 from agent6.app.machine import run as machine_run
 from agent6.app.machine import state_configs
 from agent6.app.session import runtime as session_runtime
+from agent6.app.session import setup as session_setup
 from agent6.config import harness_config
 from agent6.config import model as config_model
 from agent6.harness import run_chain
@@ -27,6 +28,8 @@ from agent6.tools import policy as tools_policy
 from agent6.tools import target_policy
 from agent6.ui.cli import check_sandbox
 from tests.unit import test_environment_lease as lease
+
+_QUIET = app_reporter.Reporter(out=lambda _line: None, err=lambda _line: None)
 
 
 def _controls(raw: dict[str, object], isolation: str) -> tuple[kinds.EffectiveControl, ...]:
@@ -79,14 +82,15 @@ def test_the_checkout_keeps_the_record_under_a_later_config(
     (checkout / ".git").mkdir(parents=True)
     monkeypatch.chdir(checkout)
     protected = _controls({}, "full")
-    session_runtime.record_git_exposure(checkout, protected)
+    session_runtime.record_git_exposure(checkout, protected, reporter=_QUIET)
     assert not paths.git_exposure_record(checkout).exists()
     check_sandbox._git_exposure(protected)
     assert evidence.GIT_WRITABLE not in capsys.readouterr().out
 
-    session_runtime.record_git_exposure(checkout, _controls({"git": {"control": "model"}}, "full"))
+    model = _controls({"git": {"control": "model"}}, "full")
+    session_runtime.record_git_exposure(checkout, model, reporter=_QUIET)
     first = paths.git_exposure_record(checkout).read_text(encoding="utf-8")
-    session_runtime.record_git_exposure(checkout, protected)
+    session_runtime.record_git_exposure(checkout, protected, reporter=_QUIET)
     assert paths.git_exposure_record(checkout).read_text(encoding="utf-8") == first
     check_sandbox._git_exposure(protected)
     assert evidence.GIT_WRITABLE in capsys.readouterr().out
@@ -147,7 +151,7 @@ def _recorded_when_a_clones_container_is_prepared(
         execution_id="e1",
         checkout=clone,
         controls=_controls({"sandbox": {"isolation": "container"}}, "container"),
-        reporter=app_reporter.Reporter(out=lambda _line: None, err=lambda _line: None),
+        reporter=_QUIET,
     )
     return recorded
 
@@ -184,16 +188,17 @@ def test_each_start_records_the_level_its_commands_run_under(tmp_path: pathlib.P
     checkout = tmp_path / "repo"
     (checkout / ".git").mkdir(parents=True)
 
-    session_runtime.record_git_exposure(checkout, _controls({}, "partial"))
+    session_runtime.record_git_exposure(checkout, _controls({}, "partial"), reporter=_QUIET)
     assert _record(checkout) == "partial\n"
-    session_runtime.record_git_exposure(checkout, _controls({}, "none"))
+    session_runtime.record_git_exposure(checkout, _controls({}, "none"), reporter=_QUIET)
     assert _record(checkout) == "none\n"
-    session_runtime.record_git_exposure(checkout, _controls({"git": {"control": "model"}}, "full"))
+    model = _controls({"git": {"control": "model"}}, "full")
+    session_runtime.record_git_exposure(checkout, model, reporter=_QUIET)
     assert _record(checkout) == "full\n"
-    session_runtime.record_git_exposure(checkout, _controls({}, "full"))
+    session_runtime.record_git_exposure(checkout, _controls({}, "full"), reporter=_QUIET)
     assert _record(checkout) == "full\n"
     container_run = _controls({"sandbox": {"isolation": "container"}}, "container")
-    session_runtime.record_git_exposure(checkout, container_run)
+    session_runtime.record_git_exposure(checkout, container_run, reporter=_QUIET)
     assert _record(checkout) == "container\n"
 
 
@@ -335,6 +340,8 @@ def test_a_machines_in_place_tool_records_a_linked_worktrees_git_dir(
     git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
     subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "init"], check=True)
     subprocess.run([*git, "worktree", "add", "-q", "-b", "side", str(worktree)], check=True)
+    # `cli_main` sets the git policy, and the start copy runs in the worktree's git jail.
+    session_setup.apply_git_ops_policy(config_model.Config())
     build = machine_run.machine_tool_policy_factory(
         {"": state_configs.StateConfig(config_model.Config(), "partial")},
         worktree,
@@ -369,8 +376,8 @@ def test_a_start_refuses_a_git_file_that_is_no_linked_worktrees(tmp_path: pathli
     )
     assert session_runtime.git_file_refusal(checkout, _controls({}, "full"), None) is None
     with pytest.raises(jail.JailUnavailableError, match="names no linked worktree"):
-        session_runtime.record_git_exposure(checkout, writable)
+        session_runtime.record_git_exposure(checkout, writable, reporter=_QUIET)
     assert not paths.git_exposure_record(checkout).exists()
     # At `none` no git runs in a jail: the record is the level alone.
-    session_runtime.record_git_exposure(checkout, _controls({}, "none"))
+    session_runtime.record_git_exposure(checkout, _controls({}, "none"), reporter=_QUIET)
     assert paths.git_exposure(checkout) == paths.GitExposure("none", None)

@@ -176,7 +176,9 @@ def machine_tool_runner(
             # the tool's policy with none of its pass_env, and the state's timeout_s.
             setup_policy = tool_policy(state, policy.argv, policy.timeout_s, ())
             session_runtime.record_git_exposure(
-                dest, target_policy.effective_controls(resolved.config, resolved.isolation)
+                dest,
+                target_policy.effective_controls(resolved.config, resolved.isolation),
+                reporter=reporter,
             )
             failed = workspace.tool_setup_failure(
                 resolved.config, _in_clone(setup_policy, dest, cwd), events_log, reporter
@@ -199,6 +201,7 @@ def machine_tool_policy_factory(
     bundle_dir: pathlib.Path | None = None,
     in_place: bool = True,
     shared_writes: tuple[pathlib.Path, ...],
+    reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER,
 ) -> live_world.ToolPolicyFactory:
     """Return the per-call tool-jail policy builder for a machine.
 
@@ -217,6 +220,7 @@ def machine_tool_policy_factory(
         in_place: Whether commands run in the repository rather than a per-call clone.
         shared_writes: The regions any state of the machine may write; a state's grant inside
             one is dropped as inside its own.
+        reporter: Receives the line that states what an in-place call's start copied.
 
     Returns:
         The builder.
@@ -277,7 +281,7 @@ def machine_tool_policy_factory(
         )
         if in_place:
             session_runtime.record_git_exposure(
-                cwd, target_policy.effective_controls(cfg, isolation)
+                cwd, target_policy.effective_controls(cfg, isolation), reporter=reporter
             )
         return policy
 
@@ -816,6 +820,7 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
                 bundle_dir=path.parent,
                 in_place=not has_run_agent,
                 shared_writes=shared_writes,
+                reporter=reporter,
             )
             world = live_world.LiveWorld(
                 cwd=cwd,

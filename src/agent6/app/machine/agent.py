@@ -495,6 +495,7 @@ def run_one(
         extra_protect_paths=protect,
         shared_writes=req.shared_writes,
         mode="machine" if read_only else "run",
+        reporter=reporter,
     )
     try:
         dispatcher = dispatch.ToolDispatcher(

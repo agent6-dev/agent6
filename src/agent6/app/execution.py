@@ -358,6 +358,7 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
                 worktree_git_dir=inputs.worktree_git_dir,
                 mode=mode,
                 resolved_skills=inputs.resolved_skills,
+                reporter=reporter,
             )
         cfg = inputs.gate(cfg, budget, access.session.executable_available)
         if inputs.mirror_into is not None:

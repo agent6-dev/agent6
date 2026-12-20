@@ -995,7 +995,7 @@ Agent6 does not screen its argv.
         - when agent6 removes or moves a checkout, it stops reusing that checkout's git jails and closes each as soon as it has no holds
         - above eight open git jails, the process closes the least recently used jail without a hold
         - if every jail has a hold, all stay open until a hold ends
-    - agent6's Python opens no file by name in that checkout, its `.git` or the jail's temp folder: fixed `/bin/sh` scripts in the jail copy the index, remove a lock left by a git agent6 ended, edit `.git/info/exclude`, read `.git/shallow` and add fetched packs, and blame's work tree is in the jail's config folder, which the jail only reads
+    - agent6's Python opens no file by name in that checkout, its `.git` or the jail's temp folder: fixed `/bin/sh` scripts in the jail copy the index, copy each object file that has another hard link, remove a lock left by a git agent6 ended, edit `.git/info/exclude`, read `.git/shallow` and add fetched packs, and blame's work tree is in the jail's config folder, which the jail only reads
     - the host still reads by name a session clone's `.git/agent6-origin`, and a linked worktree's `.git` file and `commondir` until its record holds a git dir
         - it reads the `worktrees/*/gitdir` files of that git dir, which the main checkout's commands can write where it has a record too, from a descriptor: no link followed, a regular file only, 4,097 characters at most
         - under `git.backend = "gitoxide"` the helper opens the repository on the host
@@ -1057,9 +1057,13 @@ Every other clone keeps the hard links.
   Where the edit tools can write the clone's `.git` (`protect_git = "off"` or `git.control = "model"`), they can write the repository's object files through the links too.
 - Under `container` the repository's object files can sit outside what the container mounts: a linked worktree keeps them in its main repository.
   A copy keeps the container's commands away from them.
-- agent6 decides when it makes the clone.
-  A clone made with hard links keeps them when a later session there can write its `.git`.
+- Each start that lets a jailed command or a container's command write a checkout's `.git` copies every object file of that checkout that has another hard link, before the commands start.
+  The copy covers every such file, whatever made the link: a clone made under `none`, a clone made by hand, a link made after an earlier start.
+    - a fixed `/bin/sh` script in the checkout's git jail copies each such file to a temporary name in its folder and renames the copy over it
+    - when it copies a file, the start prints one line: `[agent6] /work/repo: copied 7 object files that had another hard link (1,894 bytes); the model's commands can now write this checkout's .git`
+    - a copy that fails, or runs past 120 s, fails the start with its reason; the `.git` access record stays, and the next start copies the files still shared
 - Measured on a 144 MB `.git`: a clone takes 0.42 to 0.48 s with hard links and 0.67 to 0.79 s copied, and a copied clone holds 134 MB more.
+- Measured once at `partial`, on a `.git` of 4,862 object files (88 MB) on a shared 4-core machine: the copy adds 0.11 s to a start that finds no shared file, the opening of the checkout's git jail included, and 18.8 s to one that copies every file.
 
 **Repo-controlled host code in a poisoned `.git/config`**
 
@@ -1560,7 +1564,7 @@ A fixed set of modules also shells out directly with `subprocess.run` / `Popen`,
   On the host, git starts in a session of its own, so neither git nor ssh can ask a question on the operator's terminal:
     - the runner's commands (`vcs/git/command.py`)
     - the checkpoint commit (`chain_commit` in `vcs/git/ops.py`), whose message holds model text and reaches `git commit-tree` on stdin (`-F -`), never in argv
-    - the runner's fixed `/bin/sh` scripts on a repository's own files (`file_command` in `vcs/git/command.py`): the index copy, the removal of `.git/index.lock` after it kills git, the `.git/info/exclude` edit, the `.git/shallow` read and the copy of fetched packs
+    - the runner's fixed `/bin/sh` scripts on a repository's own files (`file_command` in `vcs/git/command.py`): the index copy, a start's copy of each object file that has another hard link, the removal of `.git/index.lock` after it kills git, the `.git/info/exclude` edit, the `.git/shallow` read and the copy of fetched packs
     - the fixed git queries that enumerate repo content drivers and `core.worktree`, and find the checkout a call names
     - signed-in Files content searches (`vcs/git/grep.py`), with the same hardened argv and environment.
       A fixed-string `git grep` reads the operator's pattern after `-e` without text conversion.
