@@ -107,11 +107,9 @@ class MachineConfig(pydantic.BaseModel):
     pass_env: validation.PassEnv = pydantic.Field(
         default=(),
         description=(
-            "operator environment variable names allowed in a machine `tool` state's own "
-            "`pass_env`; startup refused for a state naming an unlisted variable; global/repo "
-            "config or a `--config FILE` layer; machine `[config]` overlay refused; "
-            "provider `api_key_env` variables and `AGENT6_WEB_SECRET` "
-            "never allowed"
+            "Environment variables a machine `tool` state may pass in through its own `pass_env`; "
+            "a state naming any other refuses to start; provider `api_key_env` variables and "
+            "`AGENT6_WEB_SECRET` are never allowed"
         ),
     )
 
@@ -382,10 +380,8 @@ class NotifyConfig(pydantic.BaseModel):
     on_event: validation.Argv = pydantic.Field(
         default=(),
         description=(
-            "argv command on every notification (a session's wait for an answer and its end, a "
-            "machine's notify and end), "
-            "no shell; the event in `AGENT6_NOTIFY_EVENT/MESSAGE/LEVEL`, the subject in "
-            "`AGENT6_SESSION_*` or `AGENT6_MACHINE_*`; no hook when empty"
+            "Command (argv, no shell) run on every notification: a session waiting for an answer "
+            "or ending, a machine's notify or end; empty: no hook"
         ),
     )
     timeout_s: float = pydantic.Field(

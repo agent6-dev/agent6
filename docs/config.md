@@ -699,7 +699,7 @@ At startup, a missing or mismatched binding triggers a listing refresh even if t
 |---|---|---|
 | `keep_snapshots` | `5` | blackboard snapshots kept per machine instance; latest read by `machine status`, journal folded for recovery and `machine replay`; `machine.keep_snapshots = -1`: all snapshots |
 | `keep_state_logs` | `50` | per-state log dirs kept under `<instance>/states/`, watchable logs of each state's execution; full transition history in the journal regardless; `machine.keep_state_logs = -1`: all logs |
-| `pass_env` | `[]` | operator environment variable names allowed in a machine `tool` state's own `pass_env`; startup refused for a state naming an unlisted variable; global/repo config or a `--config FILE` layer; machine `[config]` overlay refused; provider `api_key_env` variables and `AGENT6_WEB_SECRET` never allowed |
+| `pass_env` | `[]` | Environment variables a machine `tool` state may pass in through its own `pass_env`; a state naming any other refuses to start; provider `api_key_env` variables and `AGENT6_WEB_SECRET` are never allowed |
 
 ## `[notify]` (optional)
 
@@ -712,7 +712,7 @@ Fan out to ntfy/Pushover/email/Telegram yourself.
 
 | Field | Default | Meaning |
 |---|---|---|
-| `on_event` | `[]` | argv command on every notification (a session's wait for an answer and its end, a machine's notify and end), no shell; the event in `AGENT6_NOTIFY_EVENT/MESSAGE/LEVEL`, the subject in `AGENT6_SESSION_*` or `AGENT6_MACHINE_*`; no hook when empty |
+| `on_event` | `[]` | Command (argv, no shell) run on every notification: a session waiting for an answer or ending, a machine's notify or end; empty: no hook |
 | `timeout_s` | `30.0` | Seconds the hook may run before it is killed. |
 
 ## `[web]`
@@ -813,24 +813,24 @@ Anything else that reaches an unconfined process is still a way out, so name the
 | `servers` | `{}` | MCP servers by name (`[mcp.servers.<name>]`); their tools reach the model as `mcp__<name>__<tool>` in run mode when `enabled` is on. |
 | `servers.<name>.command` | `[]` | argv of a spawned stdio MCP server; jailed like a command, plus `sandbox` grants; exactly one of `command` or `url` required |
 | `servers.<name>.url` | `""` | operator-run http(s) MCP endpoint; connection only, environment and confinement outside agent6's control; exactly one of `command` or `url` required |
-| `servers.<name>.token_env` | `""` | bearer-token environment variable for a `url` server, named rather than inlined, never logged; token readable on the wire over plaintext `http://` to a non-loopback host; approval in `mcp add`, warning on every run starting it |
+| `servers.<name>.token_env` | `""` | The environment variable holding a `url` server's bearer token, never logged; over plain `http://` off this machine the token is readable, so `mcp add` asks and each run warns |
 | `servers.<name>.oauth_client_id` | `""` | client id registered by hand at a `url` server's sign-in service; `oauth_client_id = ""`: agent6 registers its own client |
 | `servers.<name>.enabled` | `true` | `false` withholds this server's tools from the model without deleting the entry. |
 | `servers.<name>.pass_env` | `[]` | Environment variables a spawned server needs, by name; everything else is agent6's curated base environment; provider `api_key_env` names and `AGENT6_WEB_SECRET` are refused. |
 | `servers.<name>.sandbox` | none | extra grants for a spawned server beyond a jailed command's sandbox; unset: exactly that sandbox; `url` server: operator's process, confinement at its launch site |
-| `servers.<name>.approve` | `"ask"` | Approval policy for this server's tools; prompts show the model's arguments; session answer "allow all": this server only for the run, not command tools or sibling servers; "deny all": tools withdrawn from the next turn; `--auto-approve`: `approve = "allow"` for the run; no deny mode, tools withheld with `enabled = false`<ul><li><code>ask</code>: Prompt before each server tool call</li><li><code>allow</code>: Call server tools without prompting</li></ul> |
+| `servers.<name>.approve` | `"ask"` | Whether this server's tool calls ask first; `--auto-approve` makes it `allow` for the run; to withhold the tools, set `enabled = false`<ul><li><code>ask</code>: Prompt before each server tool call</li><li><code>allow</code>: Call server tools without prompting</li></ul> |
 | `servers.<name>.protocol_version` | `"auto"` | MCP revision: probe in auto, or require this revision without probing.<ul><li><code>auto</code>: Probe for the newest shared revision</li><li><code>2026-07-28</code>: Use stateless requests</li><li><code>2025-11-25</code>: Require this handshake revision</li><li><code>2025-06-18</code>: Require this handshake revision</li><li><code>2025-03-26</code>: Require this handshake revision</li><li><code>2024-11-05</code>: Require this handshake revision</li></ul> |
 | `servers.<name>.startup_timeout_s` | `10.0` | Seconds to wait for discovery, the handshake or a page of tools; a stdio server gets at most 10 seconds to answer discovery. |
 | `servers.<name>.call_timeout_s` | `60.0` | Seconds one `tools/call` may take before it fails; a spawned server is restarted after a timeout; a call starts at most one replacement; if the server exited or its replacement timed out, the next call restarts it. |
-| `servers.<name>.http_trust_env` | `false` | ambient `HTTP(S)_PROXY`, `.netrc` and `SSL_CERT_FILE` for a `url` server and the sign-in metadata under its origin; `http_trust_env = false`: no proxy routing of a local server's bearer token; opt-in for a server reachable only through the environment's proxy; a sign-in dials the sign-in service directly, so a network that reaches it only through a proxy cannot sign in |
+| `servers.<name>.http_trust_env` | `false` | Let a `url` server and sign-in metadata on its origin use the environment's `HTTP(S)_PROXY`, `.netrc` and `SSL_CERT_FILE`; `false` keeps a local server's token off any proxy |
 
 ### `[mcp.servers.<name>.sandbox]`
 
 | Field | Default | Meaning |
 |---|---|---|
-| `extra_read_paths` | `[]` | read and execute paths for this server beyond the run's sandbox (absolute or `~`); workspace, system dirs, tool dirs and writable `HOME` included without extra grants; only the server's own data needed here |
+| `extra_read_paths` | `[]` | Paths this server may read and run beyond the run's sandbox (absolute or `~`); the workspace, system and tool directories and a writable HOME need no grant |
 | `extra_write_paths` | `[]` | Paths this server may write beyond the run's sandbox (absolute or `~`). |
-| `network` | `"auto"` | Server network; automatic mode warns when private networking is unsupported; explicit disconnected networking refuses rather than falling back; session networking permits access to the run's background dev servers.<ul><li><code>auto</code>: Private network where supported, otherwise host with warning</li><li><code>none</code>: Require private disconnected network</li><li><code>session</code>: Join run network without outside access</li><li><code>host</code>: Use the machine network</li></ul> |
+| `network` | `"auto"` | The network this server joins<ul><li><code>auto</code>: Private network where supported, otherwise host with warning</li><li><code>none</code>: Require private disconnected network</li><li><code>session</code>: Join run network without outside access</li><li><code>host</code>: Use the machine network</li></ul> |
 | `unconfined` | `false` | no sandbox for a server needing arbitrary host access; refused alongside any other field in this block, no partial application |
 
 ---

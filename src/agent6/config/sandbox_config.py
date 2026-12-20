@@ -394,9 +394,8 @@ class MCPSandbox(pydantic.BaseModel):
     extra_read_paths: validation.StrTuple = pydantic.Field(
         default=(),
         description=(
-            "read and execute paths for this server beyond the run's sandbox (absolute or `~`); "
-            "workspace, system dirs, tool dirs and writable `HOME` included without extra "
-            "grants; only the server's own data needed here"
+            "Paths this server may read and run beyond the run's sandbox (absolute or `~`); the "
+            "workspace, system and tool directories and a writable HOME need no grant"
         ),
     )
     extra_write_paths: validation.StrTuple = pydantic.Field(
@@ -414,11 +413,7 @@ class MCPSandbox(pydantic.BaseModel):
             }
         },
         default="auto",
-        description=(
-            "Server network; automatic mode warns when private networking is unsupported; "
-            "explicit disconnected networking refuses rather than falling back; session "
-            "networking permits access to the run's background dev servers."
-        ),
+        description=("The network this server joins"),
     )
     unconfined: bool = pydantic.Field(
         default=False,
@@ -497,9 +492,9 @@ class MCPServerEntry(pydantic.BaseModel):
     token_env: str = pydantic.Field(
         default="",
         description=(
-            "bearer-token environment variable for a `url` server, named rather than inlined, "
-            "never logged; token readable on the wire over plaintext `http://` to a "
-            "non-loopback host; approval in `mcp add`, warning on every run starting it"
+            "The environment variable holding a `url` server's bearer token, never logged; over "
+            "plain `http://` off this machine the token is readable, so `mcp add` asks and each "
+            "run warns"
         ),
     )
     oauth_client_id: str = pydantic.Field(
@@ -541,11 +536,8 @@ class MCPServerEntry(pydantic.BaseModel):
         },
         default="ask",
         description=(
-            "Approval policy for this server's tools; prompts show the model's arguments; "
-            'session answer "allow all": this server only for the run, not command tools '
-            "or sibling servers; "
-            '"deny all": tools withdrawn from the next turn; `--auto-approve`: `approve = '
-            '"allow"` for the run; no deny mode, tools withheld with `enabled = false`'
+            "Whether this server's tool calls ask first; `--auto-approve` makes it `allow` for the "
+            "run; to withhold the tools, set `enabled = false`"
         ),
     )
     protocol_version: protocol.VersionSetting = pydantic.Field(
@@ -585,12 +577,9 @@ class MCPServerEntry(pydantic.BaseModel):
     http_trust_env: bool = pydantic.Field(
         default=False,
         description=(
-            "ambient `HTTP(S)_PROXY`, `.netrc` and `SSL_CERT_FILE` for a `url` server and the "
-            "sign-in metadata under its origin; "
-            "`http_trust_env = false`: no proxy routing of a local server's bearer token; "
-            "opt-in for a server reachable only through the environment's proxy; "
-            "a sign-in dials the sign-in service directly, so a network that reaches it only "
-            "through a proxy cannot sign in"
+            "Let a `url` server and sign-in metadata on its origin use the environment's "
+            "`HTTP(S)_PROXY`, `.netrc` and `SSL_CERT_FILE`; `false` keeps a local server's token "
+            "off any proxy"
         ),
     )
 

@@ -737,6 +737,7 @@ Limits:
 - `[sandbox].run_commands` (`ask` default, `allow`, `deny`) gates every command tool; an `ask` prompt shows the argv
 - Each `mcp__<server>__<tool>` call prompts with its arguments (`[mcp.servers.<name>].approve`, default `ask`).
 - An "allow all" answer covers that server for the run, never the command tools or another server
+- A "deny all" answer to an MCP prompt withdraws that server's tools from the next turn.
 - A tool name matching no tool advertised by a configured server is refused before approval.
 - A prompt lists the answers it offers, and the gate takes no other: an answer it did not offer denies.
 - A scope holds one standing answer: the latest replaces the other, and an ask that waited behind another takes the answer given meanwhile for its scope.
@@ -1054,6 +1055,8 @@ These two commands are the only place agent6 discovers a host: a run never signs
     - one `initialize` without a token to the configured `url`, and the server's metadata on that `url`'s origin, both dialled as a run dials the server (`http_trust_env` applies)
     - after the operator answers `y` to `Continue? [y/N]`: the sign-in service's metadata, its registration endpoint (when agent6 registers itself) and its token endpoint
     - the operator's browser opens the authorization address; agent6 does not dial it
+- **Proxy:** set `http_trust_env = true` if the server needs the environment's proxy.
+  Sign-in fails if the sign-in service itself needs that proxy.
 - **The question:** above `Continue?` agent6 prints the server's `url`, the sign-in service the server names and the scopes asked.
   A declined or unanswered question sends the sign-in service nothing.
   It is asked when no sign-in with that service is stored for the server.

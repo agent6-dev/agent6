@@ -37,14 +37,17 @@ def test_authoring_guide_examples_read_and_type_only_what_the_guide_declares() -
 
 
 def test_pass_env_text_names_explicit_config_layers(tmp_path: pathlib.Path) -> None:
-    """The allowlist's description, refusal and docstring all name --config FILE."""
+    """The allowlist names forbidden secrets; the refusal and docstring name --config FILE."""
     state = machine_schema.ToolState.model_validate(
         {"kind": "tool", "command": ["true"], "timeout_s": 1, "pass_env": ["TOKEN"], "on": {}}
     )
     refusal = host_preflight.machine_pass_env_refusal(config_model.Config(), {"fetch": state})
     assert refusal is not None
     description = surface_config.MachineConfig.model_fields["pass_env"].description or ""
-    for text in (description, refusal, host_preflight.machine_pass_env_refusal.__doc__ or ""):
+    assert (
+        "provider `api_key_env` variables and `AGENT6_WEB_SECRET` are never allowed" in description
+    )
+    for text in (refusal, host_preflight.machine_pass_env_refusal.__doc__ or ""):
         assert "--config FILE" in text
     config = tmp_path / "operator.toml"
     config.write_text('[machine]\npass_env = ["TOKEN"]\n', encoding="utf-8")
