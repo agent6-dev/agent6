@@ -131,10 +131,13 @@ def test_closing_one_unconfined_server_spares_a_later_sibling(tmp_path: pathlib.
     assert b.popen.poll() is not None
 
 
+@pytest.mark.parametrize(
+    "reason", ["No such file or directory (os error 2)", "Argument list too long (os error 7)"]
+)
 def test_child_exec_failure_is_command_error_not_jail_unavailable(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, reason: str
 ) -> None:
-    """A bad argv path is a shell-style 127, not "jail unavailable": the jail worked."""
+    """A failed spawn reports the OS error, not a guess about the executable."""
     import subprocess
 
     from agent6.sandbox import jail as jail_mod
@@ -148,10 +151,7 @@ def test_child_exec_failure_is_command_error_not_jail_unavailable(
             self.returncode = 2
 
         def communicate(self, input: object = None, timeout: object = None) -> tuple[str, str]:
-            return (
-                "",
-                "agent6-jail: child execution failed: No such file or directory (os error 2)",
-            )
+            return "", f"agent6-jail: child execution failed: {reason}"
 
         def poll(self) -> int:
             return self.returncode  # already exited, so the escapee sweep leaves it alone
@@ -160,5 +160,17 @@ def test_child_exec_failure_is_command_error_not_jail_unavailable(
     res = jail.run_in_jail(
         kinds.JailPolicy(cwd=tmp_path, argv=("/usr/local/go/bin/go", "test"), isolation="partial")
     )
-    assert res.returncode == 127
-    assert "not found or not executable" in res.stderr
+    assert (res.returncode, res.exec_failed) == (127, True)
+    assert res.stderr == f"/usr/local/go/bin/go: execution failed: {reason}"
+
+
+def test_session_exec_failure_reports_the_spawn_error() -> None:
+    """The session's 127 can mean a resource limit rather than a missing program."""
+    reason = "Resource temporarily unavailable (os error 11)"
+    res = jail.result_from_json(
+        {"returncode": 127, "exec_failed": True, "stderr": f"child execution failed: {reason}"},
+        ("sh",),
+        0.1,
+    )
+    assert (res.returncode, res.exec_failed) == (127, True)
+    assert res.stderr == f"sh: execution failed: {reason}"

@@ -1029,6 +1029,20 @@ def survivors_message(pids: frozenset[int]) -> str:
     )
 
 
+def _exec_error(program: str, diagnostic: str) -> str:
+    """Format a spawn failure from either launcher path.
+
+    Args:
+        program: The command's first argument.
+        diagnostic: The launcher's error text.
+
+    Returns:
+        The program name and the reported cause.
+    """
+    reason = diagnostic.removeprefix("agent6-jail: ").removeprefix("child execution failed: ")
+    return f"{program}: execution failed: {reason}"
+
+
 def _launcher_result(
     launcher: subprocess.Popen[bytes],
     policy: kinds.JailPolicy,
@@ -1088,7 +1102,7 @@ def _launcher_result(
                 argv=tuple(policy.argv),
                 returncode=127,
                 stdout="",
-                stderr=f"{policy.argv[0]}: command not found or not executable ({stderr})",
+                stderr=_exec_error(policy.argv[0], stderr),
                 duration_s=duration,
                 exec_failed=True,
             )
@@ -1144,9 +1158,7 @@ def result_from_json(
         argv=argv,
         returncode=int(str(result_json["returncode"])),
         stdout=str(result_json.get("stdout", "")),
-        stderr=(
-            f"{argv[0]}: command not found or not executable ({stderr})" if failed_exec else stderr
-        ),
+        stderr=_exec_error(argv[0], stderr) if failed_exec else stderr,
         duration_s=duration,
         exec_failed=failed_exec,
         timed_out=result_json.get("timed_out") is True,

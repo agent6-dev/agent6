@@ -115,7 +115,7 @@ def test_verify_command_unexecutable_raises_loud(
         argv=("true",),
         returncode=127,
         stdout="",
-        stderr="true: command not found or not executable (agent6-jail: child execution failed)",
+        stderr="true: execution failed: No such file or directory (os error 2)",
         duration_s=0.0,
         exec_failed=True,
     )

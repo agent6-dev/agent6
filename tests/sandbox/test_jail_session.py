@@ -174,7 +174,7 @@ def test_a_command_that_cannot_be_executed_does_not_end_the_session(tmp_path: pa
         bad = _run(session, ("definitely-not-a-real-binary", "-q"))
         assert bad.returncode == 127, bad
         assert bad.exec_failed is True, bad
-        assert "not found" in bad.stderr, bad.stderr
+        assert bad.stderr.startswith("definitely-not-a-real-binary: execution failed: ")
         after = _run(session, ("echo", "alive"))
         assert after.returncode == 0, after.stderr
         assert "alive" in after.stdout, "the session died with the bad command"

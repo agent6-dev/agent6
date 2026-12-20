@@ -6504,7 +6504,7 @@ def test_drive_loop_denial_streak_gets_policy_nudge_not_malformed(tmp_path: path
                 return tools_results.ExecResult(
                     returncode=127,
                     stdout="",
-                    stderr="git: command not found or not executable",
+                    stderr="git: execution failed: No such file or directory (os error 2)",
                     duration_s=0.0,
                     exec_failed=True,
                 )
@@ -7220,7 +7220,7 @@ def test_reachability_note_fires_on_repeated_jail_exec_failure(tmp_path: pathlib
                 return tools_results.ExecResult(
                     returncode=127,
                     stdout="",
-                    stderr="sh: command not found or not executable",
+                    stderr="sh: execution failed: No such file or directory (os error 2)",
                     duration_s=0.0,
                     exec_failed=True,
                 )
