@@ -1237,8 +1237,8 @@ def test_config_unset_on_an_unknown_key_matches_show_and_get(
 
     assert rc == 2
     assert capsys.readouterr().err == (
-        "ERROR: unknown config key 'mcp.servers.nope'. Did you mean 'mcp.servers'?"
-        " (see `agent6 config show`)\n"
+        "ERROR: unknown config key 'mcp.servers.nope'. Did you mean 'mcp.servers'"
+        " or 'mcp.acp_http_servers'? (see `agent6 config show`)\n"
     )
 
 
