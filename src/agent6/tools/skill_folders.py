@@ -461,9 +461,8 @@ def _written(
 ) -> tuple[bool, str] | None:
     """Return whether commands write a folder whole, and why; None when they write none of it.
 
-    A folder is written whole by the test `_reach` puts to a skill's folder: inside a region
-    commands write, or behind a link in one. Else it is written in part where such a region
-    lies inside it, as `_granted` finds the regions it leaves out.
+    A folder is written whole inside a writable region or behind a link in one. It is written
+    in part where such a region lies inside it.
 
     Args:
         folder: The folder as configured, `~` expanded.
@@ -475,12 +474,13 @@ def _written(
         True with the reason for a folder written whole, False with it for one written in part.
     """
     reals = tuple(regions)
-    drop = policy.dropped_by(folder, False, reals, root)
-    if drop is not None and drop.via_link:
-        return True, f"a link on its way sits inside {drop.region}"
-    if drop is not None:
+    # Spelling a sibling as workspace/../skills can rule out a grant without making it writable.
+    real = folder.resolve()
+    if (drop := policy.dropped_by(real, False, reals, root)) is not None:
         return True, regions[drop.region][0]
-    held = _inside(folder.resolve(), reals)
+    if folder != real and (linked := policy.link_region(folder, reals)) is not None:
+        return True, f"a link on its way sits inside {linked}"
+    held = _inside(real, reals)
     return (False, regions[held[0]][1]) if held else None
 
 

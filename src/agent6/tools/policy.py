@@ -286,8 +286,16 @@ def write_grants(
     return tuple(out)
 
 
-def _link_dirs(path: pathlib.Path) -> tuple[pathlib.Path, ...]:
-    """Return the resolved directory of every symlink a resolution of the path passes through."""
+def link_region(path: pathlib.Path, regions: tuple[pathlib.Path, ...]) -> pathlib.Path | None:
+    """Return the first writable region holding a link on the way to a path.
+
+    Args:
+        path: The configured path, `~` expanded.
+        regions: The resolved writable regions.
+
+    Returns:
+        The region, or None if commands cannot redirect a link.
+    """
     dirs: list[pathlib.Path] = []
     current = pathlib.Path(path.anchor)
     pending = list(path.parts[1:])
@@ -306,7 +314,7 @@ def _link_dirs(path: pathlib.Path) -> tuple[pathlib.Path, ...]:
         if target.is_absolute():
             current = pathlib.Path(target.anchor)
         pending = [*(target.parts[1:] if target.is_absolute() else target.parts), *pending]
-    return tuple(dirs)
+    return next((w for w in regions if any(path_safety.path_within(d, w) for d in dirs)), None)
 
 
 def _resolved_isolation(requested: str) -> str:
@@ -413,8 +421,7 @@ def dropped_by(
         w for w in regions if not (w == real and w != regions[0] and (writes or w in shared))
     )
     region = next((w for w in others if any(path_safety.path_within(p, w) for p in inside)), None)
-    links = () if region is not None else _link_dirs(path)
-    linked = next((w for w in regions if any(path_safety.path_within(d, w) for d in links)), None)
+    linked = None if region is not None else link_region(path, regions)
     if region is None and linked is None:
         return None
     hit = region or linked or root

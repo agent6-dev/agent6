@@ -346,6 +346,23 @@ def test_a_skill_linked_into_the_workspace_warns(
     ]
 
 
+def test_leaving_the_workspace_by_dotdot_does_not_make_a_skill_writable(
+    root: pathlib.Path,
+) -> None:
+    """A sibling was reported writable just because its spelling passed through the workspace."""
+    folder = root / ".." / "skills"
+    skill = _skill(folder)
+    assert _warnings(root, "full", folder) == []
+    assert _reach(skill, root).grants == ()
+
+    (root / "route").symlink_to(folder.resolve())
+    warnings = _warnings(root, "full", root / "route")
+    assert len(warnings) == 1 and f"a link on its way sits inside {root}" in warnings[0]
+    (folder / "inside").symlink_to(_skill(root, "inside").dir)
+    warnings = _warnings(root, "full", folder)
+    assert len(warnings) == 1 and f"the skill in {folder / 'inside'}" in warnings[0]
+
+
 def test_a_skill_whose_skill_md_is_linked_into_the_workspace_warns(
     tmp_path: pathlib.Path, root: pathlib.Path
 ) -> None:
