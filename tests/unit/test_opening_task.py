@@ -13,7 +13,7 @@ import pytest
 
 from agent6.config import model as config_model
 from agent6.graph import curator
-from agent6.harness import loop, operator_bridge, provider_call, run_chain
+from agent6.harness import loop, loop_snapshot, operator_bridge, provider_call, run_chain
 from agent6.providers import provider_types
 from agent6.sessions import event_log, ipc, layout
 from agent6.tools import dispatch, results
@@ -34,6 +34,16 @@ def _pass(task: str) -> provider_types.ProviderResponse:
 
 def _finish(n: int) -> provider_types.ProviderResponse:
     return bridges._tool_call("finish_session", {"summary": _SUMMARY}, f"finish-{n}")
+
+
+def _two_calls(
+    first: provider_types.ProviderResponse, second: provider_types.ProviderResponse
+) -> provider_types.ProviderResponse:
+    return dataclasses.replace(
+        first,
+        tool_uses=first.tool_uses + second.tool_uses,
+        raw={"content": first.raw["content"] + second.raw["content"]},
+    )
 
 
 def _prose() -> provider_types.ProviderResponse:
@@ -58,6 +68,7 @@ class _Run:
         self.session = layout.SessionLayout(tmp_path / "state", "opening-job")
         self.graph = curator.GraphCurator(self.session)
         self.calls: list[str] = []
+        self.result: loop_snapshot.SessionResult | None = None
         self.provider = mock.MagicMock()
         events = event_log.EventSink(self.session.logs_path)
         config = config_model.Config.model_validate(
@@ -111,7 +122,8 @@ class _Run:
             return execute(*args, **kwargs)
 
         with mock.patch.object(self.worker.dispatcher, "dispatch", during_dispatch):
-            return self.worker.run(_OPENING).reason
+            self.result = self.worker.run(_OPENING)
+            return self.result.reason
 
     def events(self, kind: str) -> list[dict[str, Any]]:
         rows = map(json.loads, self.session.logs_path.read_text().splitlines())
@@ -205,16 +217,23 @@ def test_stop_between_tools_publishes_the_added_task(tmp_path: pathlib.Path) -> 
     run = _Run(tmp_path)
     run.stop_after_first_tool(now=True)
     add = bridges._tool_call("add_task", {"title": "Write parse_csv_row"}, "add")
-    read = _read(1)
-    reply = dataclasses.replace(
-        add,
-        tool_uses=add.tool_uses + read.tool_uses,
-        raw={"content": add.raw["content"] + read.raw["content"]},
-    )
-    assert run.play(reply) == "steer_abort"
+    assert run.play(_two_calls(add, _read(1))) == "steer_abort"
     assert [event["name"] for event in run.events("tool.call")] == ["add_task"]
     assert run.graph.get("0002").title == "Write parse_csv_row"
     assert run.events("graph.update")[-1]["nodes"]["0002"]["title"] == "Write parse_csv_row"
+
+
+def test_stop_between_tools_counts_only_the_dispatched_call(tmp_path: pathlib.Path) -> None:
+    """The result and resume snapshot exclude the tool that the stop prevented."""
+    run = _Run(tmp_path)
+    run.stop_after_first_tool(now=True)
+    snapshot = run.session.session_dir / "loop_state.json"
+    run.worker.resume_state_path = snapshot
+    assert run.play(_two_calls(_read(1), _read(2))) == "steer_abort"
+    assert len(run.events("tool.result")) == 1
+    saved = loop_snapshot.load_session_snapshot(snapshot)
+    assert run.result is not None
+    assert (run.result.tool_calls, saved.tool_calls) == (1, 1)
 
 
 def test_handover_takes_a_task_queued_during_finish_dispatch(tmp_path: pathlib.Path) -> None:

@@ -57,6 +57,17 @@ def turn_after_tools(
     return loop_advice.turn_advisors(harness, state, turn, ctx)
 
 
+def _note_call(state: loop_state.LoopState, call: loop_conversation.ToolUse) -> None:
+    """Count a dispatched call or a provider refusal that returns an error result."""
+    state.tool_calls += 1
+    # Stable JSON keeps key order out of the spiral guard's signature.
+    try:
+        sig = f"{call.name}:{json.dumps(call.input, sort_keys=True, ensure_ascii=False)}"
+    except (TypeError, ValueError):
+        sig = f"{call.name}:<unhashable>"
+    state.spiral.note_call(sig, polling=call.name == schema.ReadBackgroundInput.TOOL_NAME)
+
+
 def turn_dispatch_tools(
     harness: loop.Harness,
     state: loop_state.LoopState,
@@ -98,22 +109,17 @@ def turn_dispatch_tools(
             )
             loop_resume.mark_turn(harness, turn)
             continue
-        state.tool_calls += 1
-        # The call's signature for the spiral guard; stable JSON so key order cannot differ.
-        try:
-            sig = f"{name}:{json.dumps(tool_input, sort_keys=True, ensure_ascii=False)}"
-        except (TypeError, ValueError):
-            sig = f"{name}:<unhashable>"
-        state.spiral.note_call(sig, polling=name == schema.ReadBackgroundInput.TOOL_NAME)
         served = None
         result = attachment = None
         try:
             if (refusal := turn.resp.refused.get(tu.id)) is not None:
                 # The provider's front-end refused the input; the same error is the result.
+                _note_call(state, tu)
                 raise tool_errors.ToolError(refusal)
             tree_before = tool_effects.tree_before_command(harness, name)
             if harness.bridge.stop_now():
                 raise tool_errors.DispatchStoppedError
+            _note_call(state, tu)
             result = harness.dispatcher.dispatch(
                 name,
                 tool_input,
