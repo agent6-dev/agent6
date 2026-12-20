@@ -6,10 +6,14 @@ from __future__ import annotations
 
 import json
 import pathlib
+import sys
 
 import pytest
 
 from agent6 import evidence, kinds
+from agent6.app import execution_harness
+from agent6.config import model as config_model
+from agent6.tools import target_policy
 from agent6.viewmodel import policy
 from agent6.viewmodel.session import log as session_log
 
@@ -96,17 +100,25 @@ def test_a_configured_word_is_not_a_network(tmp_path: pathlib.Path) -> None:
     assert policy.session_policy(tmp_path).short() == "isolation full · run_commands ask"
 
 
-def _target_event(target_id: str, execution_id: str, home: str = "/home/op") -> dict[str, object]:
+def _target_event(
+    target_id: str,
+    execution_id: str,
+    home: str = "/home/op",
+    *,
+    transport: str = "local",
+    controls: tuple[kinds.EffectiveControl, ...] = (),
+) -> dict[str, object]:
     stamp = evidence.ExecutionTargetEvidence(
         target_id=target_id,
         execution_id=execution_id,
         target=kinds.ExecutionTargetStamp(
-            transport="local",
+            transport=transport,
             host_root=pathlib.Path("/work"),
             command_root=pathlib.Path("/work"),
             user="1000",
             home=home,
             environment=kinds.ExecutionEnvironmentPolicy(inherit=False, variable_names=()),
+            controls=controls,
         ),
     )
     return {
@@ -120,6 +132,36 @@ def _journal(session_dir: pathlib.Path, *rows: dict[str, object]) -> None:
     with (session_dir / "logs.jsonl").open("a", encoding="utf-8") as fh:
         for row in rows:
             fh.write(json.dumps(row) + "\n")
+
+
+@pytest.mark.parametrize("level", ["none", "container"])
+@pytest.mark.parametrize(("host", "viewer"), [("darwin", "linux"), ("linux", "darwin")])
+def test_git_location_comes_from_the_recorded_controls_not_the_viewer(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, level: str, host: str, viewer: str
+) -> None:
+    """The run's opening and replay keep host git distinct from model writes to .git."""
+    monkeypatch.setattr(sys, "platform", host)
+    cfg = config_model.Config.model_validate({"sandbox": {"isolation": level}})
+    controls = (
+        target_policy.container_controls(cfg)
+        if level == "container"
+        else target_policy.effective_controls(cfg, "none")
+    )
+    transport = "container" if level == "container" else "local"
+    _manifest(tmp_path, policy={"isolation": level})
+    start: dict[str, object] = {"type": "session.start", "execution_id": "e1"}
+    _journal(tmp_path, _target_event("t1", "e1", transport=transport, controls=controls), start)
+
+    monkeypatch.setattr(sys, "platform", viewer)
+    lines: list[str] = []
+    execution_harness.start_header(
+        start, session_dir=tmp_path, settings=(), mode="run", log=lines.append
+    )
+    for text in (lines[0], policy.session_policy(tmp_path).line()):
+        assert evidence.GIT_WRITABLE in text
+        assert ("agent6's own git runs on the macOS host, outside any jail." in text) == (
+            host == "darwin"
+        )
 
 
 def test_the_environment_comes_from_the_journal_tail_not_a_replay(

@@ -84,6 +84,17 @@ def fetch_refusal(config: config_model.Config, isolation: kinds.IsolationLevel) 
     return None
 
 
+def host_git_warning() -> str:
+    """Describe where agent6 runs git, independently of the command target.
+
+    Returns:
+        The warning on macOS, empty elsewhere.
+    """
+    if sys.platform == "darwin":
+        return "agent6's own git runs on the macOS host, outside any jail."
+    return ""
+
+
 def effective_controls(
     config: config_model.Config, isolation: kinds.IsolationLevel
 ) -> tuple[kinds.EffectiveControl, ...]:
@@ -133,6 +144,7 @@ def effective_controls(
             else "no command confinement",
         }[isolation],
         "agent6" if confined else "unsupported",
+        reason="" if confined else host_git_warning(),
     )
     row(
         "network",
@@ -259,7 +271,13 @@ def container_controls(config: config_model.Config) -> tuple[kinds.EffectiveCont
             )
         )
 
-    row("isolation", "container", "commands run inside the selected container", "container")
+    row(
+        "isolation",
+        "container",
+        "commands run inside the selected container",
+        "container",
+        reason=host_git_warning(),
+    )
     row(
         "network",
         "container",

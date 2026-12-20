@@ -339,7 +339,12 @@ def target_lines(target_id: str, target: kinds.ExecutionTargetStamp) -> tuple[st
         )
     for control in target.controls:
         if control.reason or control.owner != "agent6" or control.leaf == "sandbox.isolation":
-            reason = f"; {control.reason}" if control.reason else ""
+            if control.leaf == "sandbox.isolation" and control.reason:
+                # The headless opening takes only the first environment line and the .git warning.
+                lines[0] += f". {control.reason}"
+                reason = ""
+            else:
+                reason = f"; {control.reason}" if control.reason else ""
             lines.append(
                 f"{control.leaf}: {control.behaviour} ({control.owner}, {control.probe}){reason}"
             )

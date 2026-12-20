@@ -143,6 +143,7 @@ def _header(
     )
     if selected == "none" and jail.macos_supervisor() is not None:
         check_render.line("  ", f"{detect.MACOS_NO_SANDBOX}. {detect.MACOS_ACCESS}", warning=True)
+        check_render.line("  ", target_policy.host_git_warning(), warning=True)
     else:
         if selected == "none":
             check_render.line("  ", session_setup.no_jail_cause(cfg, env), warning=True)

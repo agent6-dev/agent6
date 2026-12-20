@@ -142,7 +142,9 @@ def warn_sandbox_gaps(
                 f" because {reason}."
             )
     host = (host_path.skipped_warning(), host_path.install_warning(root))
-    for warning in filter(None, (_confinement_warning(isolation, env, cfg), *host)):
+    for warning in filter(
+        None, (_confinement_warning(isolation, env, cfg), target_policy.host_git_warning(), *host)
+    ):
         reporter.warn(warning)
     if cfg.sandbox.isolation == "container":
         # The container is not known yet; its commands write the workspace it mounts.

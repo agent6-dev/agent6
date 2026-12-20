@@ -10,7 +10,7 @@ from unittest import mock
 
 import pytest
 
-from agent6 import kinds, paths
+from agent6 import evidence, kinds, paths
 from agent6.app import confine, preflight, reporter
 from agent6.app.session import runtime
 from agent6.config import model as config_model
@@ -301,6 +301,31 @@ def test_supervision_does_not_promise_descendant_cleanup(
         assert "no local sandbox" in text and "command supervisor" in text
         assert "leave the command's process group" in text
         assert "worker" in text and "whole group running" in text
+
+
+@pytest.mark.parametrize("level", ["auto", "none", "container"])
+def test_check_and_startup_distinguish_host_git_from_commands(
+    darwin: pathlib.Path,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    level: str,
+) -> None:
+    """Selecting a container moves commands, not agent6's own git, off the Mac."""
+    monkeypatch.chdir(tmp_path)
+    cfg = config_model.Config.model_validate(
+        {"sandbox": {"isolation": level}, "container": {"exec": ["/usr/bin/env", "-i"]}}
+    )
+    check_sandbox.check_sandbox_section(cfg)
+    runtime.select_isolation(
+        cfg, cwd=tmp_path, confirm_unconfined=lambda *_: True, reporter=reporter.STDIO_REPORTER
+    )
+    output = capsys.readouterr()
+    assert evidence.GIT_WRITABLE in output.out
+    for text in (output.out, output.err):
+        if level == "container":
+            assert "commands run inside the selected container" in text
+        assert "agent6's own git runs on the macOS host, outside any jail." in text
 
 
 def test_startup_does_not_promise_a_local_memory_cap(
