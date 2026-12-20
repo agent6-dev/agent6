@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""The twins of `agent6.vcs.git.read`: status, refs, trees and diffs through the helper.
+"""The twins of `agent6.vcs.git.read` and the shared readers for the gitoxide helper.
 
-Each function has the name and signature of the git module's routed function and answers as it
+Each twin has the name and signature of the git module's routed function and answers as it
 does. A name git prints is decoded with surrogateescape, so it goes back to the helper byte for
 byte.
 """
@@ -166,19 +166,6 @@ def toplevel(path: pathlib.Path) -> pathlib.Path | None:
     return pathlib.Path(os.fsdecode(root))
 
 
-def is_shallow(path: pathlib.Path) -> bool:
-    """Return whether the repository's history is cut short, as a shallow clone's is."""
-    return helper.run(path, "is_shallow", _FLAG)
-
-
-def paths_dirty(path: pathlib.Path, rel_paths: tuple[str, ...]) -> bool:
-    """Return whether a path-limited commit of these paths would record something."""
-    if not rel_paths:
-        return False
-    named = {p.rstrip("/") for p in rel_paths}
-    return any(git_read.excluded(code_path, named) for _, code_path in porcelain_entries(path))
-
-
 def porcelain_entries(path: pathlib.Path, *, ignored: bool = False) -> list[tuple[str, str]]:
     """Return the status code and repo-relative path of every changed or untracked file."""
     try:
@@ -186,13 +173,6 @@ def porcelain_entries(path: pathlib.Path, *, ignored: bool = False) -> list[tupl
     except helper.NotARepository:
         return []
     return [(row.index + row.worktree, os.fsdecode(row.path)) for row in rows]
-
-
-def head_commit(path: pathlib.Path) -> tuple[str, str]:
-    """Return HEAD's sha and branch, reading no file of the worktree."""
-    head = helper.run(path, "head", _HEAD)
-    referent = os.fsdecode(head.referent) if head.referent is not None else ""
-    return head.sha or "", referent.removeprefix("refs/heads/")
 
 
 def stash_subjects(path: pathlib.Path) -> tuple[tuple[git_read.StashEntry, str], ...]:
