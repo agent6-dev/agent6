@@ -365,6 +365,7 @@ def build_system_prompt(
 
     verify_argv = list(config.harness.verify.argv) if has_gate else []
     if verify_argv:
+        retries = config.harness.verify.retries
         parts.append(
             loop.V2_VERIFY_BLOCK_TEMPLATE.format(
                 argv=json.dumps(verify_argv),
@@ -372,7 +373,7 @@ def build_system_prompt(
                 # The harness runs the gate in run mode only.
                 when=loop.V2_VERIFY_WHEN[
                     config.harness.verify.when if mode == "run" else "never"
-                ].format(retries=config.harness.verify.retries),
+                ].format(retries=retries, plural="" if retries == 1 else "s"),
                 stale=loop.V2_STALE_GATE if mode == "run" else "",
             )
         )

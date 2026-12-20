@@ -648,22 +648,24 @@ def test_the_prompt_states_when_the_harness_runs_the_gate() -> None:
         recent_log="",
     )
 
-    def block(when: str, mode: Literal["run", "plan", "ask"] = "run") -> str:
+    def block(when: str, mode: Literal["run", "plan", "ask"] = "run", *, retries: int = 1) -> str:
         cfg = config_model.Config.model_validate(
             {
                 "harness": {
-                    "verify": {"command": ["true"], "when": when, "retries": 1},
+                    "verify": {"command": ["true"], "when": when, "retries": retries},
                 }
             }
         )
         return prompt_blocks.build_system_prompt(config=cfg, repo=repo, mode=mode, skills=None)
 
     assert "The harness runs it when finish_session is called" in block("finish")
-    assert "returns to you 1 time(s)" in block("finish")
     assert "after every turn that edits the tree" in block("turn")
     never = "The harness does not run it after a turn or when the run ends."
     assert never in block("never")
     for when in ("finish", "turn"):
+        assert "returns to you 1 time with its output" in block(when)
+        assert "returns to you 0 times with its output" in block(when, retries=0)
+        assert "returns to you 2 times with its output" in block(when, retries=2)
         assert (
             "a gate the harness saw red on the untouched base is not returned until it has"
             " passed once." in block(when)

@@ -258,14 +258,14 @@ V2_VERIFY_WHEN = {
     "finish": (
         "The harness runs it when finish_session is called over a tree no"
         " verify verdict covers. A red result attributable to this run returns"
-        " to you {retries} time(s) with its output, then the run ends red; a"
+        " to you {retries} time{plural} with its output, then the run ends red; a"
         " gate the harness saw red on the untouched base is not returned until"
         " it has passed once."
     ),
     "turn": (
         "The harness runs it after every turn that edits the tree, and when"
         " finish_session is called over a tree no verdict covers. A red finish"
-        " attributable to this run returns to you {retries} time(s) with its"
+        " attributable to this run returns to you {retries} time{plural} with its"
         " output, then the run ends red; a gate the harness saw red on the"
         " untouched base is not returned until it has passed once."
     ),
