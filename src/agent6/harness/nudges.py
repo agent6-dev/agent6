@@ -54,15 +54,10 @@ LOOP_GUARD_NOTICE_AFTER = 3
 
 def loop_guard_words(tool: str, streak: int, threshold: int) -> str:
     """Return the notice after a streak of identical calls of one tool."""
-    limit = f"; the run ends at {threshold}" if threshold > 0 else ""
+    limit = f" The run ends at {threshold} consecutive identical calls." if threshold > 0 else ""
     return notices.render(
         notices.Topic.LOOP,
-        f"You have called `{tool}` with"
-        f" identical arguments {streak} times in a row{limit}."
-        " Re-issuing the same call will not move the run forward. Change"
-        " your approach: try different arguments, a different"
-        " tool, commit to an edit, or call `finish_session` if"
-        " you have already done what the task requires.",
+        f"You have called `{tool}` with identical arguments {streak} times in a row.{limit}",
     )
 
 

@@ -342,10 +342,7 @@ def loop_guard_notice(
     return advice.Nudge(
         nudges.loop_guard_words(tool, spiral.call_streak, ctx.loop_guard_kill_threshold),
         event=journal.NudgeLoopGuard(turn=turn.number, tool=tool, streak=spiral.call_streak),
-        log=(
-            f"  loop guard: {tool} called {spiral.call_streak}x in a row;"
-            " the model is told to change course"
-        ),
+        log=f"  loop guard: {tool} called {spiral.call_streak}x in a row",
     )
 
 
@@ -354,7 +351,7 @@ def loop_guard_kill(
 ) -> advice.Stop | None:
     """End the run on the same (tool, args) call `loop_guard_kill_threshold` times in a row.
 
-    A threshold of 0 leaves the notice alone. Observed last, so a turn's other
+    A threshold of -1 leaves the notice alone. Observed last, so a turn's other
     stops outrank it.
 
     Args:

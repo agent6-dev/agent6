@@ -1,10 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""The degenerate-loop guard in Harness._drive_loop.
-
-The same (tool_name, args) called back-to-back three times draws a one-shot loop-guard block telling
-the worker the result has not changed.
-"""
+"""The loop guard counts consecutive calls with the same tool and arguments, not results."""
 
 from __future__ import annotations
 
@@ -137,18 +133,17 @@ def test_loop_guard_fires_on_three_identical_calls(tmp_path: pathlib.Path) -> No
     dispatcher.dispatch.return_value = results.RawResult({"content": "hi\n"})
 
     wf = _build_wf(repo, provider, dispatcher)
+    logged: list[str] = []
+    wf.logger = logged.append
     result = wf.run("read the file")
 
     assert result.completed is True
     assert provider.call.call_count == 4
 
-    # The last call's messages arg holds the full conversation.
-    last_args = provider.call.call_args_list[-1]
-    final_messages: list[dict[str, Any]] = last_args.kwargs.get("messages") or last_args.args[1]
-    notices = _loop_guard_blocks(final_messages)
-    assert len(notices) == 1, f"expected exactly one notice, got {len(notices)}: {notices}"
-    assert "read_file" in notices[0]
-    assert "3 times" in notices[0]
+    assert len(_loop_guard_blocks(_final_messages(provider))) == 1
+    assert [line for line in logged if "loop guard:" in line] == [
+        "[agent6]   loop guard: read_file called 3x in a row"
+    ]
 
 
 def test_polling_a_growing_result_is_not_a_spiral(tmp_path: pathlib.Path) -> None:
@@ -179,6 +174,7 @@ def test_polling_a_growing_result_is_not_a_spiral(tmp_path: pathlib.Path) -> Non
     dispatcher.dispatch.side_effect = _growing_tail
 
     wf = _build_wf(repo, provider, dispatcher)
+    wf.config = _knobs(wf.config, loop_guard_kill_threshold=5)
     result = wf.run("watch the build")
 
     assert result.completed is True, result.reason
@@ -237,8 +233,13 @@ def test_loop_guard_does_not_fire_when_args_change(tmp_path: pathlib.Path) -> No
     assert _loop_guard_blocks(final_messages) == []
 
 
-def test_loop_guard_does_not_re_fire_back_to_back(tmp_path: pathlib.Path) -> None:
-    """Once notice is emitted at turn N, do not emit again at turn N+1 even if streak continues."""
+@pytest.mark.parametrize(
+    ("threshold", "limit"), [(7, " The run ends at 7 consecutive identical calls."), (-1, "")]
+)
+def test_loop_notice_names_only_a_configured_limit(
+    tmp_path: pathlib.Path, threshold: int, limit: str
+) -> None:
+    """The third and fifth calls draw notices, even with the stop disabled."""
     repo = tmp_path / "repo"
     _init_repo(repo)
 
@@ -256,13 +257,13 @@ def test_loop_guard_does_not_re_fire_back_to_back(tmp_path: pathlib.Path) -> Non
     dispatcher.dispatch.return_value = results.RawResult({"content": "hi\n"})
 
     wf = _build_wf(repo, provider, dispatcher)
-    wf.run("loop")
-
-    last_args = provider.call.call_args_list[-1]
-    final_messages: list[dict[str, Any]] = last_args.kwargs.get("messages") or last_args.args[1]
-    notices = _loop_guard_blocks(final_messages)
-    # Fires at streak 3, suppressed at turn 4, re-emitted at turn 5: two notices, not one per turn.
-    assert 1 <= len(notices) <= 2, f"expected 1-2 notices, got {len(notices)}"
+    wf.config = _knobs(wf.config, loop_guard_kill_threshold=threshold)
+    assert wf.run("loop").completed
+    assert _loop_guard_blocks(_final_messages(provider)) == [
+        '<harness topic="loop">You have called `read_file` with identical arguments '
+        f"{streak} times in a row.{limit}</harness>"
+        for streak in (3, 5)
+    ]
 
 
 def test_loop_guard_kills_run_when_streak_passes_threshold(tmp_path: pathlib.Path) -> None:
@@ -312,7 +313,7 @@ def test_loop_guard_kills_run_when_streak_passes_threshold(tmp_path: pathlib.Pat
     assert "5x" in result.summary or "5 " in result.summary
 
 
-def test_loop_guard_kill_disabled_when_threshold_zero(tmp_path: pathlib.Path) -> None:
+def test_loop_guard_kill_disabled_when_threshold_is_minus_one(tmp_path: pathlib.Path) -> None:
     """`loop_guard_kill_threshold = -1` restores notice-only behaviour."""
     repo = tmp_path / "repo"
     _init_repo(repo)
@@ -950,29 +951,10 @@ def test_the_notice_fires_at_three_and_re_arms_after_a_quiet_turn() -> None:
     assert again is not None and "5 times" in again.text
 
 
-@pytest.mark.parametrize(("threshold", "ending"), [(7, "; the run ends at 7."), (-1, ".")])
-def test_loop_notice_names_only_a_configured_limit(threshold: int, ending: str) -> None:
-    from agent6.harness import loop_conversation, loop_state
-    from tests.unit.turn_context import turn_context
-
-    state = loop_state.LoopState(original_task="t", tool_calls=0)
-    for _ in range(3):
-        state.spiral.note_call('read_file:{"path": "x.txt"}')
-    turn = loop_state.TurnState(
-        number=3, resp=_resp_text(), assistant=loop_conversation.AssistantMessage((), ())
-    )
-    nudge = guards.loop_guard_notice(turn, state, turn_context(loop_guard_kill_threshold=threshold))
-    assert nudge is not None
-    assert nudge.text.startswith(
-        '<harness topic="loop">You have called `read_file` with identical'
-        " arguments 3 times in a row" + ending
-    )
-
-
-def test_the_kill_is_a_hard_stop_at_the_threshold_and_off_at_zero() -> None:
+def test_the_kill_is_a_hard_stop_at_the_threshold_and_off_at_minus_one() -> None:
     """At the threshold the stop names the tool and the streak everywhere; below it, nothing.
 
-    In the summary, the event fields and the log line; the knob at 0 disables it.
+    In the summary, the event fields and the log line; the knob at -1 disables it.
     """
     from agent6.harness import guards, loop_conversation, loop_state
     from tests.unit.turn_context import turn_context
