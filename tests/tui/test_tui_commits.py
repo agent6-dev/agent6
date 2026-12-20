@@ -220,3 +220,19 @@ def test_a_clipped_diff_pane_marks_the_cut() -> None:
     whole = text.Text()
     diff_pane.append_colored_diff(whole, "+small\n", cap=2000)
     assert "truncated" not in whole.plain  # a patch under the cap is unmarked
+
+
+def test_failed_pick_prefers_recorded_reason(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A local failure must not replace the writer's diagnostic for the picked commit."""
+    from agent6.vcs.git import command
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "logs.jsonl").write_text(
+        '{"type":"diff.updated","sha":"deadbeef","patch":"","error":"bad object"}\n'
+    )
+    monkeypatch.setattr(command, "GIT_TIMEOUT_S", 0)
+    pane = diff_pane.DiffPane(tmp_path, id="diff")
+    assert pane._commit_patch("deadbeef").plain == "bad object"
+    assert "timed out" in pane._commit_patch("deadface").plain

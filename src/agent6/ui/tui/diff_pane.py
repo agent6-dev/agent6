@@ -120,23 +120,21 @@ class DiffPane(forms.ScrollPane):
                     body.append(terminal.scrub_terminal_controls(preview.note) + "\n", style="dim")
                 return body
             base = run.base_sha
+        whole = self.cumulative and bool(base)
+        failure = ""
         try:
             patch = (
-                git_read.diff_range(repo, base, sha)
-                if self.cumulative and base
-                else git_read.commit_diff(repo, sha)
+                git_read.diff_range(repo, base, sha) if whole else git_read.commit_diff(repo, sha)
             )
-        except errors.GitError as exc:
-            body.append(f"git could not read the diff: {exc}")
-            return body
-        if (
-            not patch
-            and not (self.cumulative and base)
-            and (error := patches.recorded_error(self._session_dir, sha))
-        ):
-            body.append(terminal.scrub_terminal_controls(error))
-            return body
-        append_colored_diff(body, patch or "(no diff)", cap=4000)
+        except (errors.GitError, OSError) as exc:
+            patch = ""
+            failure = f"git could not read the diff: {exc}"
+        if not patch and not whole:
+            failure = patches.recorded_error(self._session_dir, sha) or failure
+        if failure:
+            body.append(terminal.scrub_terminal_controls(failure))
+        else:
+            append_colored_diff(body, patch or "(no diff)", cap=4000)
         return body
 
     def on_select_changed(self, event: widgets.Select.Changed) -> None:

@@ -177,14 +177,16 @@ def _diff_payload(
     if not re.fullmatch(r"[0-9a-f]{7,64}", sha):
         return None, f"not a commit sha: {sha!r}"
     whole = cumulative and bool(base)
+    failure = ""
     try:
         patch = git_read.diff_range(repo, base, sha) if whole else git_read.commit_diff(repo, sha)
-    except errors.GitError as exc:
-        return None, f"git could not read the diff of {sha[:12]}: {exc}"
+    except (errors.GitError, OSError) as exc:
+        patch = ""
+        failure = f"git could not read the diff of {sha[:12]}: {exc}"
     if not patch:
         if not whole and session_dir and (error := patches.recorded_error(session_dir, sha)):
             return None, error
-        return None, f"no diff for {sha[:12]} ({miss})"
+        return None, failure or f"no diff for {sha[:12]} ({miss})"
     if not whole:
         parents = git_history.commit_info(repo, sha).parents
         base = parents[0] if parents else git_read.empty_tree(repo)

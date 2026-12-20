@@ -3611,3 +3611,24 @@ def test_review_answers_with_the_cli_review_of_a_finished_run(
     assert status == 422 and data["error"] == "run-r is live; its record is not complete."
     status, _data = _post(port, "/api/session/run-nope/review", {})
     assert status == 404
+
+
+def test_failed_pick_prefers_recorded_reason(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A new timeout explains only a pick with no recorded failure, or a cumulative read."""
+    from agent6.ui.web import model
+    from agent6.vcs.git import command
+
+    base, _, sha = _git_chain(tmp_path)
+    (tmp_path / "manifest.json").write_text(
+        json.dumps({"version": 0, "mode": "run", "base_sha": base})
+    )
+    row = {"type": "diff.updated", "sha": sha, "patch": "", "error": "bad object"}
+    (tmp_path / "logs.jsonl").write_text(json.dumps(row) + "\n")
+    monkeypatch.setattr(command, "GIT_TIMEOUT_S", 0)
+    assert model.commit_diff_payload(tmp_path, tmp_path, sha, cumulative=False) == (
+        None,
+        "bad object",
+    )
+    assert "timed out" in model.commit_diff_payload(tmp_path, tmp_path, sha, cumulative=True)[1]
