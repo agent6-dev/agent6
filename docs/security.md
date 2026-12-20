@@ -196,7 +196,12 @@ A write grant includes both.
 | Other processes | Commands share the run's PID namespace and, unless on the host network, its network namespace | Host processes and network, subject to [signal limits](#owned-process-cleanup) |
 
 `none` adds no command boundary; under `container` the [runtime and its mounts](#container-transport-boundary) decide access.
-The native macOS supervisor requires explicit `isolation = "none"` and `mode = "serve"` on the wire.
+On macOS, agent6 trusts `AGENT6_JAIL_BIN` or, without an override, the [installed native supervisor](installation.md#platforms).
+Local sessions start that executable with no arguments and an empty environment, without searching `PATH` or trying a Linux launcher.
+The supervisor requires explicit `isolation = "none"` and `mode = "serve"` on the wire.
+The supervisor provides no sandbox, and a failed handshake stops the run.
+One-shot commands and long-lived spawns under `none` run directly.
+Agent6's git runs on the host when its isolation resolves to `none`.
 Neither `network = "none"` nor `network = "host"` restricts network access under `none`.
 The supervisor cannot verify memory cap enforcement on macOS, so it requires `memory_limit_mib = 0` in the policy and each command request.
 If the selected launcher cannot start, execution fails ([supervisor protocol](architecture.md#jail-supervisor-protocol)).

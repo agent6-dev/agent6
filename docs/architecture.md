@@ -434,6 +434,7 @@ Built-in tools: `agent6_docs`, `read_file`, `list_dir`, `outline`, `find_definit
 ## Jail supervisor protocol
 
 - `sandbox/jail_session.py` owns one serving launcher per run, over local and container process transports.
+  Local macOS sessions use the [native supervisor](installation.md#platforms) through the same `spawn_launcher` and `JailSession.connect` handshake as local Linux sessions.
   Preparation failure stops execution with the launcher's error; no other runner takes over.
 - `jail/src/main.rs` reads the policy and dispatches commands.
   The build selects the `system` module for the target OS.

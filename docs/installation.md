@@ -70,7 +70,9 @@ For rustup's `cargo`, follow the [Rust toolchain setup](security.md#rust-toolcha
 - **Debian**: unprivileged user namespaces are on by default.
 - **Kernels without user namespaces**: `sandbox.isolation = "auto"` falls back to `partial` with Landlock, or `none` without it.
 - **macOS**: Apple silicon only.
-  `sandbox.isolation = "auto"` resolves to `none`: commands run as ordinary subprocesses after a startup warning, and an explicit `full` or `partial` refuses.
+  `sandbox.isolation = "auto"` resolves to `none`: commands run without a sandbox after a startup warning, and an explicit `full` or `partial` refuses.
+  Local runs need the native command supervisor at `agent6/sandbox/_bin/agent6-launcher` in the installed package.
+  `agent6 check sandbox` checks the supervisor handshake without running a command.
   Use [`sandbox.isolation = "container"`](cli.md#commands-inside-a-dev-container) to run commands in a Linux dev container.
 - **Windows**: use WSL.
 - **Other architectures**: `auto`, `full` and `partial` behave as on macOS.
@@ -92,4 +94,6 @@ uv sync
 uv run agent6 --help
 ```
 
-`AGENT6_JAIL_BIN=/path/to/agent6-jail` overrides the bundled jail binary.
+`AGENT6_JAIL_BIN` overrides the launcher path.
+For a local macOS run without the bundled supervisor, run `cargo build --release --locked --manifest-path src/agent6/jail/Cargo.toml` on the Mac and set `AGENT6_JAIL_BIN` to the absolute path of `src/agent6/jail/target/release/agent6-jail`.
+Unset the override for [container commands](cli.md#commands-inside-a-dev-container), which need a static Linux executable.

@@ -209,7 +209,8 @@ class JailSession:
             jail.JailUnavailableError: The launcher died during setup.
             JailBinaryError: The launcher is missing or cannot be executed.
         """
-        binary = jail.require_jail_binary()
+        native = jail.macos_supervisor() if policy.isolation == "none" else None
+        binary = native or jail.require_jail_binary()
         join_args, join_fds = jail.network_join_args(policy, session_net)
         if spawn_fd is not None:
             join_args = [*join_args, "--spawn-fd", str(spawn_fd)]
@@ -232,7 +233,14 @@ class JailSession:
             environment=kinds.ExecutionEnvironment(policy.env),
             controls=controls,
         )
-        return cls.connect(proc, policy, target=target)
+        try:
+            return cls.connect(proc, policy, target=target)
+        except jail.JailUnavailableError as exc:
+            if native is None:
+                raise
+            raise jail.JailUnavailableError(
+                jail.macos_supervisor_failure(native, str(exc))
+            ) from exc
 
     @classmethod
     def connect(

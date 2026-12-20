@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""Launch the `agent6-jail` binary and read the child's result back.
+"""Launch the Linux jail or the unconfined macOS supervisor.
 
 A `JailPolicy` goes to the launcher as JSON; the child's stdout, stderr and exit
 code come back in its output. A missing launcher raises `JailUnavailableError`;
@@ -126,8 +126,26 @@ def lossy_text(v: object) -> str:
 _ENV_VAR = "AGENT6_JAIL_BIN"
 
 
+def macos_supervisor() -> pathlib.Path | None:
+    """Return the local command supervisor's path on macOS, None on other hosts."""
+    if sys.platform != "darwin":
+        return None
+    if override := os.environ.get(_ENV_VAR):
+        # A bare filename is a path too. Never search PATH for a supervisor.
+        return pathlib.Path(override).absolute()
+    return pathlib.Path(__file__).resolve().parent / "_bin" / "agent6-launcher"
+
+
+def macos_supervisor_failure(binary: pathlib.Path, reason: str) -> str:
+    """Return the selected executable and the remedy for a failed start or handshake."""
+    return (
+        f"macOS command supervisor at {binary}: {reason}."
+        f" Install the native agent6-launcher or set {_ENV_VAR} to a macOS build."
+    )
+
+
 def locate_jail_binary() -> pathlib.Path | None:
-    """Return the launcher binary: the override, else the bundled one, else PATH.
+    """Return the Linux jail binary: the override, else the bundled one, else PATH.
 
     No source-tree fallback: the build hook compiles the crate into `sandbox/_bin/`
     on every install, editable ones included. Point `AGENT6_JAIL_BIN` at a
@@ -652,6 +670,11 @@ def spawn_launcher(
             )
             live_launchers.add(proc.pid)
     except OSError as exc:
+        # Popen names the executable on exec failure, not on fork or pipe failure.
+        if sys.platform == "darwin" and exc.filename is not None:
+            raise JailBinaryError(
+                macos_supervisor_failure(binary, exc.strerror or str(exc))
+            ) from exc
         _raise_for_exec_failure(binary, exc)
     return proc
 

@@ -19,7 +19,7 @@ from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.context import memory
-from agent6.sandbox import container, detect, jail, landlock
+from agent6.sandbox import container, detect, jail, jail_session, landlock
 from agent6.tools import policy as tools_policy
 from agent6.tools import skill_folders, target_policy
 from agent6.ui import notify, spawn
@@ -199,13 +199,17 @@ def _host_programs(cfg: config_model.Config, runtime: str | None = None) -> None
         ("agent6-gitoxide", gitoxide_helper.helper_path(), 'git.backend = "gitoxide"')
         if cfg.git.backend == "gitoxide"
         else ("git", git_policy.git_path(), ""),
-        ("agent6-jail", jail.locate_jail_binary(), "sandbox launcher"),
         ("agent6", spawn.agent6_path(), "child sessions"),
         ("ruff", scriptcheck.resolve_tool("ruff"), "machine script checks"),
         ("pyrefly", scriptcheck.resolve_tool("pyrefly"), "machine script checks"),
         ("rg", history_cmds.rg_path(), "history search"),
         ("notify-send", notify.notify_send_path(), "desktop notifications"),
     ]
+    native = jail.macos_supervisor()
+    if native is None:
+        programs.insert(1, ("agent6-jail", jail.locate_jail_binary(), "sandbox launcher"))
+    elif cfg.sandbox.isolation != "container":
+        programs.insert(1, ("agent6-launcher", native, "macOS command supervisor, no sandbox"))
     if runtime is not None:
         programs.append(
             (pathlib.Path(runtime).name, container.runtime_path(runtime), "container runtime")
@@ -530,6 +534,20 @@ def _container_section(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
     return out
 
 
+def _local_refusal(
+    cfg: config_model.Config, selected: kinds.IsolationLevel, root: pathlib.Path
+) -> str | None:
+    """Return the startup refusal, testing the Mac handshake without running a command."""
+    refusal = confine.startup_refusal(cfg, selected, root)
+    if refusal is not None or selected != "none" or jail.macos_supervisor() is None:
+        return refusal
+    policy = kinds.JailPolicy(cwd=root, argv=(), isolation="none", network="host")
+    try:
+        return jail_session.JailSession.open(policy).close() or None
+    except jail.JailUnavailableError as exc:
+        return str(exc)
+
+
 def check_sandbox_section(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
     """Print what the file tools, jailed commands and MCP servers can reach, then probe the jail.
 
@@ -563,7 +581,7 @@ def check_sandbox_section(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
         cfg, root, memory_dir=memory.memory_dir(agent6_paths.state_dir(root)), grants=grants
     )
     # The same ladder every run applies: an explicit knob this host cannot honour refuses.
-    if (refusal := confine.startup_refusal(cfg, selected, ws.root)) is not None:
+    if (refusal := _local_refusal(cfg, selected, ws.root)) is not None:
         detail = f"a run would refuse: {refusal}"
         check_render.result("FAIL", "a run would refuse", refusal)
         out.append(kinds.DoctorCheck(name="sandbox.refusal", status="FAIL", detail=detail))
