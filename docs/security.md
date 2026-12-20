@@ -1489,7 +1489,8 @@ agent6 looks for the programs it starts by name on its own PATH without the entr
 
 - At its start, and when a front-end takes a workspace, agent6 drops from its process environment each PATH entry whose path passes through the checkout: an entry inside it, a link into it, a link inside it that points out.
 - An empty or relative entry counts from the directory agent6 started in.
-- A lookup, a program started by name (the pager, the editor, `tmux`, a token command) and every child process search what is left; so does a program `git` starts.
+- A program started by name (the pager, the editor, `tmux`, a token command) and every child process search what is left; so does a program `git` starts.
+- After two consecutive sandbox exec failures for the same command name, the harness also checks dropped entries for an executable without running it or restoring PATH.
 - A run's start and `agent6 check sandbox` name the dropped entries.
 - **Not covered:** a PATH entry in another place a jailed command can write (`/tmp` under `partial` `sandbox.isolation`, a write grant, another checkout a run worked in), the workspace under a second name (a bind mount, another letter case on a case-insensitive disk), and the operator's own shell, which still searches every entry.
 

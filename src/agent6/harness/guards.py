@@ -14,10 +14,10 @@ window. The completion-relevant subset persists (`restore_completion_state`).
 from __future__ import annotations
 
 import dataclasses
-import shutil
 import time
 from typing import TYPE_CHECKING, Any, Literal
 
+from agent6 import host_path
 from agent6.graph import models, order
 from agent6.harness import advice, finish_gates, loop_snapshot, metric_rules, nudges
 from agent6.harness.tasks import focus as dag_focus
@@ -533,7 +533,7 @@ def unreachable_tool(
     """Note a binary present on the host but broken in the jail, after each call.
 
     The signal is a run_command the jail failed to exec (a nonzero exit is the
-    command's own result) for a binary `shutil.which` finds on the host: the
+    command's own result) for a binary on the host, even on a dropped PATH entry. The
     second consecutive failure tells the model once and emits the event the
     session's finalize reads for its operator warning.
 
@@ -552,7 +552,7 @@ def unreachable_tool(
     binary = str(argv[0]) if isinstance(argv, list) and argv else ""
     if not state.reach.note(binary, exec_failed=result.exec_failed):
         return None
-    if shutil.which(binary) is None:
+    if not host_path.executable_exists(binary):
         return None
     state.reach.warned = True
     return advice.Nudge(

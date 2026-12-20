@@ -170,7 +170,7 @@ Public fields: [Formats](formats.md#stoprequest).
 
 - **Written by:** sessions/ipc
 - **Read by:** app/{execution_finish, execution_harness, frontend, preflight, resume_record, resume_setup, resume_tree, run_open, stop}, app/machine/{agent, run}, app/parallel/{children, launch, relay}, app/review/actions, harness/{loop, loop_steer, operator_bridge}, harness/parallel/work, harness/tasks/operator_tasks, tools/{dispatch, fetch, host_gate, operator_prompts}, ui/{directive_actions, spawn, steer}, ui/acp/{frontend, prompt, review, runner}, ui/cli/{answer_cmd, child_agent, interact, plan_watch, repl, run, steer_menu, steer_tty}, ui/tui/{app, composer, dashboard_children, machines, modals, prompts, questions}, ui/web/{actions, page, question_sets}, viewmodel/{events, listing, questions}, viewmodel/session/{records, status, view}
-- **Guarded by:** [test_execution_stop.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_execution_stop.py) (106 test files exercise it)
+- **Guarded by:** [test_execution_stop.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_execution_stop.py) (107 test files exercise it)
 
 ## SessionSnapshot
 
@@ -219,7 +219,7 @@ Hold a session's end and the snapshot a resume re-enters.
 | `base_sha` | `str` | `''` |
 
 - **Written by:** harness/loop
-- **Read by:** app/{execution, execution_finish, finalize, fork, frontend, resume, resume_record, resume_setup, resume_tree, undo}, app/parallel/resume, harness/{advice, finish_gates, guards, loop_resume, loop_state, loop_steer, metric_rules, quiet_turns}, ui/acp/frontend, ui/cli/ask
+- **Read by:** app/{execution, execution_finish, finalize, fork, frontend, resume, resume_record, resume_setup, resume_tree, undo}, app/parallel/resume, harness/{advice, finish_gates, guards, loop_resume, loop_state, loop_steer, metric_rules, quiet_turns, tool_effects}, ui/acp/frontend, ui/cli/ask
 - **Guarded by:** [golden_loop_wire.json](https://github.com/agent6-dev/agent6/blob/master/tests/unit/data/golden_loop_wire.json) (50 test files exercise it)
 
 ## ToolResult family

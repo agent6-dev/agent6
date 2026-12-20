@@ -3,8 +3,8 @@
 """Keep a run's workspace apart from what agent6 itself runs on the host.
 
 A jailed command writes the workspace, so a program found there could be one the model wrote.
-agent6 drops those entries from its own environment: `shutil.which`, a program started by name
-and every child process search what is left. A command's own PATH is the one its policy sets.
+agent6 drops those entries from its own PATH before starting programs by name.
+A command's own PATH is the one its policy sets.
 An agent6 installed there is named here, and a run's startup checks refuse it.
 """
 
@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import pathlib
+import shutil
 import sys
 
 from agent6 import paths
@@ -137,6 +138,21 @@ def drop_workspace(directory: pathlib.Path) -> None:
 def skipped_entries() -> list[str]:
     """Return the PATH entries this process and the ones before it dropped."""
     return [entry for entry in os.environ.get(SKIPPED_ENV, "").split(os.pathsep) if entry]
+
+
+def executable_exists(binary: str) -> bool:
+    """Check for an executable on the host, including dropped PATH entries.
+
+    Args:
+        binary: The command's argv[0].
+
+    Returns:
+        Whether the file exists, never a path to launch.
+    """
+    if shutil.which(binary) is not None:
+        return True
+    skipped = skipped_entries()
+    return bool(skipped) and shutil.which(binary, path=os.pathsep.join(skipped)) is not None
 
 
 def skipped_warning() -> str | None:
