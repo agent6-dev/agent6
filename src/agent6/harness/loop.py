@@ -16,7 +16,6 @@ import functools
 import itertools
 import json
 import pathlib
-import uuid
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any
 
@@ -38,7 +37,6 @@ from agent6 import (
 )
 from agent6.config import model as config_model
 from agent6.context import memory as agent6_memory
-from agent6.context import skills
 from agent6.graph import curator as graph_curator
 from agent6.graph import models, order
 from agent6.harness import (
@@ -47,6 +45,7 @@ from agent6.harness import (
     finish_gates,
     guards,
     loop_conversation,
+    loop_opening,
     loop_resume,
     loop_snapshot,
     loop_state,
@@ -68,8 +67,6 @@ from agent6.harness.compaction import window as compaction_window
 from agent6.harness.parallel import dispatch as parallel_dispatch
 from agent6.harness.parallel import rank as parallel_rank
 from agent6.harness.parallel import work as child_work
-from agent6.harness.prompt import blocks as prompt_blocks
-from agent6.harness.prompt import repo_context
 from agent6.harness.review import gate as harness_review_gate
 from agent6.harness.review import history as review_history
 from agent6.harness.tasks import focus as dag_focus
@@ -82,7 +79,7 @@ from agent6.prompts import compaction as compaction_prompts
 from agent6.prompts import notices
 from agent6.prompts import review as review_prompts
 from agent6.providers import provider_calls, provider_types
-from agent6.sessions import budget_events, completion, ipc, journal, process
+from agent6.sessions import budget_events, completion, ipc, journal
 from agent6.tools import dispatch, operator_prompts, schema, tool_errors, waits
 from agent6.vcs.git import ops as git_ops
 
@@ -212,7 +209,7 @@ class Harness:
     _contract_response: provider_types.ProviderResponse | None = dataclasses.field(
         default=None, init=False
     )
-    _execution_started: bool = dataclasses.field(default=False, init=False)
+    execution_started: bool = dataclasses.field(default=False, init=False)
     # The turn whose tools are running, for the `parallel` tool's dispatch.
     tool_turn: tuple[loop_conversation.Conversation, loop_state.LoopState, int] | None = (
         dataclasses.field(default=None, init=False)
@@ -267,13 +264,13 @@ class Harness:
         if launch.message_id:
             # The row names a message id only when the front-end gave one.
             start = start.model_copy(update={"message_id": launch.message_id})
-        self._emit_start(start)
+        loop_opening.emit_start(self, start)
         if self.mode == "run" and self.events is not None:
             self.metrics.restore(self.events.path)
         system, conversation, root_id, given = (
-            self._open_task(user_task, images)
+            loop_opening.open_task(self, user_task, images)
             if self.contract is None
-            else self._open_contract(self.contract)
+            else loop_opening.open_contract(self, self.contract)
         )
         return self._drive_loop(
             system=system,
@@ -285,111 +282,6 @@ class Harness:
             operator_task=operator_task,
             agents_md_files=given,
         )
-
-    def _open_task(
-        self, user_task: str, images: tuple[operator_input.ImageRef, ...] = ()
-    ) -> tuple[str, loop_conversation.Conversation, str | None, tuple[str, ...]]:
-        """Open a worker's execution: the assembled system prompt, the task block, the root task.
-
-        Args:
-            user_task: The task, with any seed digest or skill block prepended.
-            images: The images the operator sent with the task.
-
-        Returns:
-            The system prompt, the conversation holding the task block, the root task's
-            id (None without a curator), and the AGENTS.md files the system prompt holds.
-        """
-        self.log("LOOP: LOAD_CONTEXT")
-        self._prepare_rulings_file()
-        repo = repo_context.load_repo_summary(self.chain.root, self.config.sandbox.hide_paths)
-        if self.base_rules is not None:
-            # The checkout is the reviewed head: its rules are evidence, the base's bind.
-            repo = dataclasses.replace(repo, agents_md=self.base_rules, agents_md_files=())
-        system = prompt_blocks.build_system_prompt(
-            config=self.config,
-            repo=repo,
-            mode=self.mode,
-            memory_index=self._load_memory_index(),
-            memory_dir_path=str(agent6_memory.memory_dir(self.state_dir))
-            if self.state_dir is not None
-            else "",
-            decisions=self._load_decisions(),
-            skills=self._load_skills(),
-            isolation=self.dispatcher.isolation,
-            metric=self.dispatcher.metric,
-            commands_allowed=self.dispatcher.command_policy() != "deny",
-            protected_paths=bool(self.dispatcher.extra_protect_paths),
-            dag_available=self.dispatcher.dag_available,
-            container_roots=self._container_roots(),
-            web_search=self.web_search,
-        )
-
-        # The root task is what `add_task` with `parent_id=None` attaches under.
-        root_id = self.operator_tasks.seed_root(user_task)
-        if root_id is not None:
-            self.dispatcher.set_run_root_node_id(root_id)
-            self.log(f"LOOP: DAG root task seeded: {root_id}")
-            if self.mode == "run":
-                self._mark_in_progress(root_id)
-            self.operator_tasks.seed_standing(root_id, self.standing_goal)
-            self._emit_graph_snapshot()  # show the root in the live task view
-
-        self.log(f"LOOP: mode={self.mode} system={len(system)} chars, task={len(user_task)} chars")
-
-        dag_hint = dag_focus.initial_dag_hint(
-            root_id, self.mode, self.config.harness.prompt.decompose == "on"
-        )
-        instructions = prompt_blocks.initial_instructions(self.mode)
-        loaded, unshown = operator_bridge.stored_images(
-            self.session_dir, images, self.steering.tell_operator
-        )
-        initial_user = f"TASK:\n{user_task}{unshown}\n\n{instructions}{dag_hint}"
-        conversation = loop_conversation.Conversation()
-        conversation.notice(
-            initial_user, origin=self.task_source, operator_words=(user_task,), images=loaded
-        )
-        return system, conversation, root_id, repo.agents_md_files
-
-    def _open_contract(
-        self, contract: kinds.ConversationContract
-    ) -> tuple[str, loop_conversation.Conversation, None, tuple[str, ...]]:
-        """Open a bounded conversation: the contract's system prompt and opening, no task block.
-
-        Args:
-            contract: The contract.
-
-        Returns:
-            The system prompt, the conversation holding the opening, no root task, and no
-            AGENTS.md.
-        """
-        self.dispatcher.allowed_tools = contract.allowed_tools
-        self.log(
-            f"LOOP: contract max_turns={contract.max_turns}"
-            f" tools={','.join(contract.allowed_tools) or 'none'}"
-        )
-        conversation = loop_conversation.Conversation()
-        conversation.notice(contract.opening, origin="contract")
-        return contract.system + "\n\n" + notices.SYSTEM_LINE, conversation, None, ()
-
-    def _container_roots(self) -> tuple[str, str] | None:
-        """Return the command and host roots when the commands run in a container, else None."""
-        target = self.dispatcher.execution_target
-        if target is None or target.transport != "container":
-            return None
-        return str(target.command_root), str(target.host_root)
-
-    def _prepare_rulings_file(self) -> None:
-        """Move a store's legacy rulings file out of the model's reach and ensure the new one.
-
-        Every execution does this before its first turn: a resumed pre-upgrade session would
-        otherwise leave `memory/DECISIONS.md` writable, and the next start would read what the
-        model wrote there as the operator's rulings.
-        """
-        if self.state_dir is None:
-            return
-        if note := agent6_memory.migrate_legacy_decisions(self.state_dir):
-            self.log(f"LOOP: {note}")
-        agent6_memory.ensure_decisions_file(self.state_dir)
 
     def resume(self, *, steer: str = "") -> loop_snapshot.SessionResult:
         """Resume a session from its snapshot and drive the new execution to its end.
@@ -410,7 +302,7 @@ class Harness:
         self.bridge.steer_reset()  # an execution starts with no armed Ctrl-C
         if self.resume_state_path is None:
             raise loop_snapshot.ResumeError("resume() called but resume_state_path is None")
-        self._prepare_rulings_file()
+        loop_opening.prepare_rulings_file(self)
         unshown: list[str] = []  # told to the operator once the execution's log has opened
 
         def reload(ref: operator_input.ImageRef) -> kinds.MediaAttachment | str:
@@ -433,7 +325,8 @@ class Harness:
 
         # The execution's log opens with this event, so it identifies itself like session.start.
         self.task_source = snapshot.task_source
-        self._emit_start(
+        loop_opening.emit_start(
+            self,
             journal.SessionResume(
                 session_id=self.session_id,
                 user_task=snapshot.operator_task
@@ -443,7 +336,7 @@ class Harness:
                 turn=snapshot.next_turn,
                 messages=len(snapshot.messages),
                 execution_id=self.execution_id,
-            )
+            ),
         )
         for line in unshown:
             self.steering.tell_operator(line)
@@ -648,7 +541,7 @@ class Harness:
                 return result
             # One graph snapshot per turn, however many mutations the turn made.
             if turn_state.dag_mutated:
-                self._emit_graph_snapshot()
+                loop_opening.emit_graph_snapshot(self)
             if (result := self._turn_after_tools(state, turn_state, ctx)) is not None:
                 return result
             conversation.results(turn_state.tool_results)
@@ -1047,7 +940,7 @@ class Harness:
             state.focus.clear()
             return ""  # nothing decomposed yet, or the frontier is empty
         if cursor != current_id:
-            self._move_cursor(current_id)
+            loop_opening.move_cursor(self, current_id)
         node = nodes[current_id]
         if not replay:
             interval = self.config.harness.task_stuck_notice_after_turns
@@ -1062,13 +955,13 @@ class Harness:
                 conversation.notice(banner)
             return ""
         if node.status == "pending":
-            self._mark_in_progress(current_id)
+            loop_opening.mark_in_progress(self, current_id)
         conversation.notice(banner)
         state.focus.surfaced_task_id = current_id
         self.log(f"LOOP: surfaced current task {current_id}")
         self.emit(journal.TaskSurfaced(task_id=current_id))
         # The cursor and status writes above bypass dispatch, which emits graph.update.
-        self._emit_graph_snapshot()
+        loop_opening.emit_graph_snapshot(self)
         return current_id if clear else ""
 
     def _turn_provider_call(  # noqa: PLR0911
@@ -1652,19 +1545,13 @@ class Harness:
             tree_sha=self.chain.tree_sha,
             head_sha=self.chain.head_sha,
             tree_green=lambda: self.gate.tree_green(state.verify),
-            budget_remaining=self._budget_fraction_remaining,
+            budget_remaining=functools.partial(loop_opening.budget_fraction_remaining, self),
             operator_wait_s=lambda: self.dispatcher.operator_wait_s,
             open_subtasks=lambda: self.operator_tasks.at_finish(state.root_task_id).blocking,
             unmerged_children=lambda: (
                 child_work.unmerged(self.children) if self.children is not None else ()
             ),
         )
-
-    def _budget_fraction_remaining(self) -> float | None:
-        """Return the fraction of the token budget left, or None without a tracker."""
-        if self.budget is None:
-            return None
-        return self.budget.fraction_remaining()
 
     def _turn_advisors(
         self, state: loop_state.LoopState, turn: loop_state.TurnState, ctx: advice.TurnContext
@@ -1923,7 +1810,7 @@ class Harness:
                 summary=f"{end.summary}; {len(ended)} child(ren) ended, their dispatches complete"
                 " when the run resumes",
             )
-        open_tasks = self.open_subtasks(awaiting_mark_only=not end.list_open_tasks)
+        open_tasks = loop_opening.open_subtasks(self, awaiting_mark_only=not end.list_open_tasks)
         end = dataclasses.replace(end, summary=advice.with_open_tasks(end.summary, open_tasks))
         if end.checkpoint:
             self.checkpoints.final(turn=turn, task_id=state.focus.surfaced_task_id)
@@ -2034,7 +1921,7 @@ class Harness:
                     self.log(f"LOOP: auto-pass root {nid} failed: {exc}")
                     break  # a curator write failure fails for every remaining node too
         if changed:
-            self._emit_graph_snapshot()
+            loop_opening.emit_graph_snapshot(self)
 
     def _record_memory_use(self, state: loop_state.LoopState) -> None:
         """Persist the memory facts this execution wrote and read; a write fault logs.
@@ -2087,139 +1974,6 @@ class Harness:
         """Return the summary suffix naming an uncommitted worktree, or "" outside run mode."""
         return self.chain.dirty_note() if self.mode == "run" else ""
 
-    def verify_fact(self, state: loop_state.LoopState) -> str:
-        """Return the verify fact the worker reads at a resume or a restart.
-
-        Args:
-            state: The execution's state.
-
-        Returns:
-            `VerifyVerdict.fact`, or "" when no gate can judge the run and none has.
-        """
-        verdict = state.verify
-        if not (self.gate.present(verdict) or verdict.verify_tree or verdict.last_ok is not None):
-            return ""
-        return verdict.fact()
-
-    # ---- the task graph ------------------------------------------------------
-
-    def _mark_in_progress(self, task_id: str) -> None:
-        """Claim the opening job or a newly focused subtask in the graph."""
-        assert self.curator is not None
-        try:
-            self.curator.update_status(
-                models.UpdateStatusIntent(id=task_id, new_status="in_progress")
-            )
-        except (graph_curator.CuratorError, OSError, pydantic.ValidationError) as exc:
-            self.log(f"LOOP: mark in_progress skipped: {exc}")
-
-    def _move_cursor(self, task_id: str | None) -> None:
-        """Move the focus or log why the cursor stayed in place."""
-        assert self.curator is not None
-        try:
-            self.curator.set_cursor(models.SetCursorIntent(id=task_id))
-        except (graph_curator.CuratorError, OSError, pydantic.ValidationError) as exc:
-            self.log(f"LOOP: cursor advance skipped: {exc}")
-
-    def _emit_graph_snapshot(self) -> None:
-        """Release focus on held work and emit the task graph for the live viewers.
-
-        Each node projects to the fields the viewers render; a full dump would carry
-        unbounded model text into the event log.
-        """
-        if self.curator is None:
-            return
-        graph = self.curator.nodes()
-        cursor = self.curator.cursor()
-        if cursor and (node := graph.get(cursor)) and node.held_by:
-            self._move_cursor(dag_focus.current_task_id(graph, cursor))
-            cursor = self.curator.cursor()
-        if self.tool_turn:
-            focus = self.tool_turn[1].focus
-            if (surfaced := graph.get(focus.surfaced_task_id or "")) and surfaced.held_by:
-                focus.surfaced_task_id = None
-        # A frozen wire shape, pinned by test_graph_update_snapshot_payload_is_wire_stable.
-        nodes = {
-            nid: {
-                "title": n.title,
-                "status": n.status,
-                "parent_id": n.parent_id,
-                "children": list(n.children),
-                "created_by": n.created_by,
-                "standing": n.standing,
-                **({"held_by": list(n.held_by)} if n.held_by else {}),
-                **({"queued": list(n.queued)} if n.queued else {}),
-                **({"notes": n.notes} if n.notes else {}),
-                **({"awaiting_mark": True} if n.awaiting_mark else {}),
-            }
-            for nid, n in graph.items()
-        }
-        self.emit(journal.GraphUpdate(nodes=nodes, cursor=cursor))
-
-    def open_subtasks(self, *, awaiting_mark_only: bool = False) -> list[tuple[str, str]]:
-        """List the worker's open subtasks as (id, title) pairs, in run mode.
-
-        A plan's tasks are its deliverable, open by design.
-
-        Args:
-            awaiting_mark_only: Include only tasks whose children returned for a verdict.
-
-        Returns:
-            The open subtasks; empty without a curator or outside run mode.
-        """
-        if self.curator is None or self.mode != "run":
-            return []
-        nodes = self.curator.nodes()
-        if awaiting_mark_only:
-            nodes = {nid: node for nid, node in nodes.items() if node.awaiting_mark}
-        return advice.open_subtasks(nodes)
-
-    def checkpoint_graph_version(self) -> int:
-        """Return the graph version for the per-turn checkpoint, 0 without a curator."""
-        if self.curator is None:
-            return 0
-        return self.curator.graph_version
-
-    # ---- the state dir: memory, decisions, skills ----------------------------
-
-    def _load_memory_index(self) -> str:
-        """Return the repo memory index for the system prompt.
-
-        Returns:
-            The index text; "" without a state dir, in read_only mode, or when unreadable.
-        """
-        if self.state_dir is None or self.mode == "read_only":
-            return ""
-        return agent6_memory.index_text(
-            self.state_dir, session_id=self.session_id, execution_id=self.execution_id
-        )
-
-    def _load_decisions(self) -> str:
-        """Return the operator's recorded rulings for the prompt, "" without a state dir."""
-        return agent6_memory.decisions_text(self.state_dir) if self.state_dir is not None else ""
-
-    def record_decision(self, state: loop_state.LoopState, question: str, answer: str) -> None:
-        """Append an operator's answer to the repo's decisions.md as a ruling.
-
-        Args:
-            state: The execution's state; remembers the entry for the finish-time check.
-            question: The question asked.
-            answer: The operator's answer.
-        """
-        if self.state_dir is None or not answer.strip():
-            return
-        try:
-            entry = agent6_memory.record_decision(
-                self.state_dir, question=question, answer=answer, session=self.session_id
-            )
-        except OSError as exc:
-            self.log(f"LOOP: decision not recorded: {exc}")
-            self.emit(journal.DecisionUnrecorded(error=str(exc)))
-            return
-        state.decisions_recorded.append(entry)
-        self.log(f"LOOP: decision recorded ({len(answer)} chars)")
-        self.emit(journal.DecisionRecorded(question=question[:200], answer=answer[:200]))
-
     def _check_decisions_recorded(self, state: loop_state.LoopState) -> None:
         """Report a recorded ruling missing from decisions.md at the finish; never a block.
 
@@ -2237,28 +1991,6 @@ class Harness:
             count = grammar.plural(len(missing), "recorded decision")
             self.log(f"LOOP: {count} missing from decisions.md")
             self.emit(journal.DecisionUnrecorded(missing=len(missing)))
-
-    def _load_skills(self) -> skills.ResolvedSkills | None:
-        """Return the installed skills for the system prompt, in run mode.
-
-        The dispatcher's resolution is reused, so the index and what use_skill serves
-        cannot diverge.
-
-        Returns:
-            The resolved skills, or None when nothing renders.
-        """
-        if self.mode != "run":
-            return None
-        resolved = self.dispatcher.resolved_skills()
-        for w in resolved.warnings:
-            self.log(f"LOOP: skills: WARNING: {w}")
-            self.emit(journal.SkillsWarning(warning=w))
-        if resolved.enabled or resolved.always:
-            self.log(
-                f"LOOP: skills: {len(resolved.enabled)} indexed, {len(resolved.always)} always-on"
-            )
-            return resolved
-        return None
 
     # ---- the run's helpers ---------------------------------------------------
 
@@ -2357,9 +2089,9 @@ class Harness:
                 if any(t.name == schema.ReadSessionInput.TOOL_NAME for t in tools)
                 else "",
                 pins=state.pins,
-                decisions=self._load_decisions(),
+                decisions=loop_opening.load_decisions(self),
                 dag_available=self.dispatcher.dag_available,
-                verification=unstated(self.verify_fact(state)),
+                verification=unstated(loop_opening.verify_fact(self, state)),
                 metric=unstated(self.metrics.notice() if self.metrics.revision else ""),
             )
 
@@ -2388,7 +2120,7 @@ class Harness:
             root_task_id=state.root_task_id,
             log=self.log,
             emit=self.emit,
-            emit_graph_snapshot=self._emit_graph_snapshot,
+            emit_graph_snapshot=functools.partial(loop_opening.emit_graph_snapshot, self),
         )
 
     @functools.cached_property
@@ -2397,7 +2129,7 @@ class Harness:
         return harness_standing_goal.Standing(
             curator=self.curator,
             patience=self.config.harness.standing_patience,
-            budget_remaining=self._budget_fraction_remaining,
+            budget_remaining=functools.partial(loop_opening.budget_fraction_remaining, self),
             log=self.log,
             emit=self.emit,
         )
@@ -2419,7 +2151,7 @@ class Harness:
             curator=self.curator,
             log=self.log,
             emit=self.emit,
-            emit_graph_snapshot=self._emit_graph_snapshot,
+            emit_graph_snapshot=functools.partial(loop_opening.emit_graph_snapshot, self),
         )
 
     @property
@@ -2443,7 +2175,7 @@ class Harness:
             save_snapshot=save_snapshot,
             log=self.log,
             emit=self.emit,
-            emit_graph_snapshot=self._emit_graph_snapshot,
+            emit_graph_snapshot=functools.partial(loop_opening.emit_graph_snapshot, self),
             session_id=self.session_id,
             execution_id=self.execution_id,
             budget=self.budget,
@@ -2470,7 +2202,7 @@ class Harness:
             bridge=self.bridge,
             parallel=lambda: self.parallel,
             dispatcher=self.dispatcher,
-            record_decision=self.record_decision,
+            record_decision=functools.partial(loop_opening.record_decision, self),
             log=self.log,
             emit=self.emit,
             session_dir=self.session_dir,
@@ -2492,7 +2224,7 @@ class Harness:
             tools=lambda: tuple(
                 d.name for d in toolset.tool_definitions(self.dispatcher, mode=self.mode)
             ),
-            budget_remaining=self._budget_fraction_remaining,
+            budget_remaining=functools.partial(loop_opening.budget_fraction_remaining, self),
             log=self.log,
             emit=self.emit,
         )
@@ -2542,19 +2274,6 @@ class Harness:
         """Emit one record when a log is wired."""
         if self.events is not None:
             self.events.emit(event)
-
-    def _emit_start(self, event: journal.SessionStart | journal.SessionResume) -> None:
-        """Emit a start-family record through the emitter that stamps the worker pid."""
-        if self._execution_started:
-            self.dispatcher.execution_id = uuid.uuid4().hex
-        self._execution_started = True
-        self.dispatcher.verify_tree = self.chain.tree_sha
-        if self.events is not None:
-            # The id is read after the rotation above, so a second start names its own execution.
-            event = event.model_copy(update={"execution_id": self.execution_id})
-            process.emit_session_start(
-                self.events, self.events.path.parent, event, settings=self.settings
-            )
 
     def _emit_budget(self, turn: int) -> None:
         """Emit the per-turn usage heartbeat that tells a long model call from a stall.

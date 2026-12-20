@@ -30,6 +30,7 @@ from agent6.harness import (
     guards,
     loop,
     loop_conversation,
+    loop_opening,
     loop_resume,
     loop_snapshot,
     loop_state,
@@ -2469,7 +2470,9 @@ def test_drive_loop_plateau_nudges_before_stopping(tmp_path: pathlib.Path) -> No
     assert result.reason == "finish_session"
 
 
-def test_drive_loop_plateau_final_nudge_fires_in_final_budget_slice(tmp_path: pathlib.Path) -> None:
+def test_drive_loop_plateau_final_nudge_fires_in_final_budget_slice(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Ties while budget is high do not exhaust the plateau patience.
 
     The final-slice nudge still fires once the budget crosses the threshold.
@@ -2544,8 +2547,12 @@ def test_drive_loop_plateau_final_nudge_fires_in_final_budget_slice(tmp_path: pa
         dispatcher=dispatcher,
         max_turns=20,
     )
-    # The budget fraction follows the measurement count: samples 5-8 see 80% left, 9+ see 10%.
-    wf._budget_fraction_remaining = lambda: 0.8 if dispatcher.metric_count <= 8 else 0.1  # pyrefly: ignore[method-assign]
+
+    def _remaining(_harness: loop.Harness) -> float:
+        # The budget fraction follows the measurement count: samples 5-8 see 80% left, 9+ see 10%.
+        return 0.8 if dispatcher.metric_count <= 8 else 0.1
+
+    monkeypatch.setattr(loop_opening, "budget_fraction_remaining", _remaining)
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\noptimize"}]}]
 
     with mock.patch(
@@ -2617,12 +2624,11 @@ def test_drive_loop_plan_finish_nudge_fires_on_low_budget(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The finish nudge also fires early when a budget cap is close."""
-    from agent6.harness import loop as loopmod
 
-    def _low_budget(_self: object) -> float:
+    def _low_budget(_harness: object) -> float:
         return 0.2
 
-    monkeypatch.setattr(loopmod.Harness, "_budget_fraction_remaining", _low_budget)
+    monkeypatch.setattr(loop_opening, "budget_fraction_remaining", _low_budget)
 
     class ProviderStub:
         def __init__(self) -> None:
@@ -3882,7 +3888,9 @@ def test_task_finish_gate_nudges_open_subtasks_then_caps() -> None:
         finish_gates.task_finish_nudge(wf.operator_tasks.at_finish(None).blocking, st.gates, 3)
         is None
     )
-    assert "1 open task: audit providers" in advice.with_open_tasks("done", wf.open_subtasks())
+    assert "1 open task: audit providers" in advice.with_open_tasks(
+        "done", loop_opening.open_subtasks(wf)
+    )
 
 
 def test_the_finish_notice_and_receipt_count_both_open_tasks() -> None:
@@ -3906,8 +3914,8 @@ def test_a_plans_tasks_neither_gate_nor_decorate_its_finish() -> None:
     }
     wf = _wf(curator=_FakeGraph(nodes))
     wf.mode = "plan"
-    assert not wf.open_subtasks()
-    assert advice.with_open_tasks("planned", wf.open_subtasks()) == "planned"
+    assert not loop_opening.open_subtasks(wf)
+    assert advice.with_open_tasks("planned", loop_opening.open_subtasks(wf)) == "planned"
     turn = _turn()
     state = _state()
     assert (
@@ -4096,7 +4104,7 @@ def test_graph_update_snapshot_payload_is_wire_stable(tmp_path: pathlib.Path) ->
             captured.append((event.TYPE, event.model_dump(mode="json", exclude_unset=True)))
 
     wf = _wf(curator=cur, events=_Events())
-    wf._emit_graph_snapshot()
+    loop_opening.emit_graph_snapshot(wf)
 
     assert len(captured) == 1
     etype, fields = captured[0]

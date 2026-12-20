@@ -13,7 +13,14 @@ import pathlib
 from typing import TYPE_CHECKING, Any
 
 from agent6 import errors, kinds, paths, task_text
-from agent6.harness import finish_gates, loop_conversation, loop_state, memory_touch, nudges
+from agent6.harness import (
+    finish_gates,
+    loop_conversation,
+    loop_opening,
+    loop_state,
+    memory_touch,
+    nudges,
+)
 from agent6.harness.compaction import elision
 from agent6.harness.tasks import focus as dag_focus
 from agent6.sessions import journal
@@ -175,7 +182,7 @@ def note(
     ):
         # The result carries the questions the dispatcher accepted; the input is not reparsed.
         for question, answer in zip(result.asked, result.answers, strict=False):
-            wf.record_decision(state, question, answer)
+            loop_opening.record_decision(wf, state, question, answer)
     state.command_cut = state.command_cut or (
         isinstance(result, results.ExecResult) and result.stopped_by_operator
     )

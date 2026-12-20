@@ -15,7 +15,7 @@ import pytest
 from agent6 import directive
 from agent6.context import skills
 from agent6.harness import loop_conversation as history
-from agent6.harness import loop_resume, loop_snapshot, tool_effects
+from agent6.harness import loop_opening, loop_resume, loop_snapshot, tool_effects
 from agent6.harness.compaction import driver, window
 from agent6.prompts import compaction
 from agent6.providers import (
@@ -95,7 +95,7 @@ _STATED = f"TASK (the goal, verbatim):\n{_TASK}"
 
 def _opened(source: history.TaskSource = "operator") -> history.Conversation:
     """Open a run of `_TASK`, a plan under its typed first line, then take one steer."""
-    conv = test_harness._wf(task_source=source)._open_task(_TASK)[1]
+    conv = loop_opening.open_task(test_harness._wf(task_source=source), _TASK)[1]
     _reply(conv, "A")
     conv.notice("steer", origin="operator")
     _reply(conv, "B")
@@ -188,7 +188,7 @@ def test_a_pinned_steer_is_stated_once_by_the_pinned_block() -> None:
 
     # A pinned task is the pinned block's too, not a second statement under the task label.
     state = test_harness._state(original_task="Never touch vendor/.")
-    conv = wf._open_task("Never touch vendor/.")[1]
+    conv = loop_opening.open_task(wf, "Never touch vendor/.")[1]
     wf.steering.operator_steer(
         conv, 1, state, "/pin Never touch vendor/.", heading="OPERATOR STEERING:"
     )
@@ -220,7 +220,7 @@ def test_a_fact_a_kept_notice_states_is_not_repeated_by_the_restart() -> None:
     wf, state = test_harness._wf(), test_harness._state(original_task="")
     state.verify.last_ok = False
     wf.metrics.change(directive.parse_metric_spec("minimize -- old"))
-    facts = [wf.verify_fact(state), wf.metrics.notice()]
+    facts = [loop_opening.verify_fact(wf, state), wf.metrics.notice()]
     conv = history.Conversation()
     conv.notice("steer", origin="operator")
     _reply(conv, "ok")

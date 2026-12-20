@@ -12,7 +12,7 @@ import pytest
 from agent6.app import role_providers
 from agent6.config import harness_config
 from agent6.config import model as config_model
-from agent6.harness import loop_conversation, loop_resume, loop_snapshot, loop_state
+from agent6.harness import loop_conversation, loop_opening, loop_resume, loop_snapshot, loop_state
 from agent6.harness.compaction import driver, window
 from agent6.providers import anthropic_parse, provider_types
 from tests.unit import test_anthropic_compaction as captured
@@ -360,7 +360,7 @@ def test_restored_signed_summary_does_not_change_the_task_author(
         task_source=source,
         resume_state_path=snap,
     )
-    system, conv, _, _ = wf._open_task(original)
+    system, conv, _, _ = loop_opening.open_task(wf, original)
     state = loop_state.LoopState(original, 0, system=system, operator_task=words)
     ctx = wf.compaction_context(conv, state, [])
     assert driver.Endpoint().summarize_and_restart(ctx)

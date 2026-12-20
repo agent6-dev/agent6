@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 from agent6 import budget, errors, kinds, portable
 from agent6.harness import (
     loop_conversation,
+    loop_opening,
     loop_snapshot,
     loop_state,
     metric_rules,
@@ -119,7 +120,7 @@ def seed_carryover(
         if resume_from.verify_withheld and harness.dispatcher.command_policy() == "deny":
             # The correction waits for an execution with the gate: keep it pending.
             harness.dispatcher.verify_withheld = True
-        if fact := harness.verify_fact(state):
+        if fact := loop_opening.verify_fact(harness, state):
             conversation.notice(notices.render(notices.Topic.VERIFY, fact))
         harness.emit(journal.PinRestored(pins=list(state.pins), count=len(state.pins)))
         elided, gists = compaction_rules.count_elisions(conversation)
@@ -307,7 +308,7 @@ def save_resume_snapshot(
         standing_fruitless=state.standing.fruitless,
         ok_tool_calls=state.ok_tool_calls,
         head_sha=harness.chain.checkpoint_head_sha(),
-        graph_version=harness.checkpoint_graph_version(),
+        graph_version=loop_opening.checkpoint_graph_version(harness),
     )
     blob = snapshot.model_dump_json()
     # Recovery state, not run output: an unwritable state dir warns once and never aborts.

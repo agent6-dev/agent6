@@ -9,7 +9,7 @@ import pathlib
 from agent6 import kinds
 from agent6.config import model as config_model
 from agent6.context import skills
-from agent6.harness import run_chain
+from agent6.harness import loop_opening, run_chain
 from agent6.harness.prompt import blocks as prompt_blocks
 
 _VALID_TOML = """
@@ -389,7 +389,7 @@ class TestWorkflowLoadSkills:
             dispatcher=d,
             logger=lambda _: None,
         )
-        resolved = wf._load_skills()
+        resolved = loop_opening.load_skills(wf)
         assert resolved is not None
         assert [s.name for s in resolved.enabled] == ["tidy"]
 
@@ -410,4 +410,4 @@ class TestWorkflowLoadSkills:
             mode="plan",
             plan_output_path=tmp_path / "plan.md",
         )
-        assert wf._load_skills() is None
+        assert loop_opening.load_skills(wf) is None

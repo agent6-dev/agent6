@@ -217,6 +217,7 @@ depends_on = [
 ]
 
 [[modules]]
+# loop, loop_resume and tool_effects use loop_opening for task and execution state.
 # review.gate uses parallel.dispatch and parallel.panel; toolset has no reviewer coupling.
 # review.verdict parses bound completion artifacts with review.panel and llm_json.
 # review.gate and loop use review.history to restore durable panel evidence.

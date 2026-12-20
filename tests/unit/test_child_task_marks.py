@@ -7,7 +7,7 @@ import pathlib
 import pytest
 
 from agent6.graph import models, order
-from agent6.harness import loop_snapshot
+from agent6.harness import loop_opening, loop_snapshot
 from agent6.harness.parallel import work as child_work
 from agent6.tools import tool_errors
 from tests.unit import test_children_background as background
@@ -58,7 +58,7 @@ def test_parent_marks_the_returned_task(tmp_path: pathlib.Path, status: str) -> 
         work.steer(sid, "Try reading again")
         assert graph.nodes()["0002"].held_by == (sid,)
     else:
-        assert not any(nid == "0002" for nid, _ in wf.open_subtasks())
+        assert not any(nid == "0002" for nid, _ in loop_opening.open_subtasks(wf))
         assert node.commit_sha == wf.parallel.chain.tip() and node.commit_sha[:12] in node.notes
 
 

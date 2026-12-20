@@ -256,6 +256,7 @@ graph TD
 - The harness dispatches the tools, snapshots the state and meters the budget.
 - Text enters the conversation and the session as valid Unicode (`unicode_text.py`): a split surrogate pair joins into its character, and a lone surrogate becomes U+FFFD.
 - Multi-step work is the next tool call in the same conversation: no planner-to-worker handoff, no separate reviewer by default.
+- `harness/loop_opening.py` builds the opening conversation and seeds the task graph.
 - `harness/loop.py` holds the turn: the request, the model call, the tool dispatch, what the tools did, and the ends.
 - The advisors (`guards`, `metric_rules`, `quiet_turns`) and the finish gates (`finish_gates`) run in a declared order, and the loop applies each answer.
 - A run ends through `finish_session` in run mode and `finish_planning` in plan mode.
@@ -383,7 +384,7 @@ The graph is a side store: it never picks the next tool.
 - The worker writes through the ordinary edit tools under a narrow grant, in-process only.
 - The jail never mounts the store.
 - Run mode writes, and plan and ask read.
-- A machine's `read_only` state gets no index (`Harness._load_memory_index`).
+- A machine's `read_only` state gets no index (`loop_opening.load_memory_index`).
 - `<state-dir>/memory-use.json` records each fact's writes and reads, and `agent6 memory list` prints it.
 - `<state-dir>/decisions.md` holds the operator's rulings: the harness appends every `ask_user` answer and every steer that answered a question.
 - The model sees the rulings as a `<decisions>` block and never opens or writes the file.

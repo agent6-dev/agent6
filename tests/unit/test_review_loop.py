@@ -17,7 +17,7 @@ from unittest import mock
 import pytest
 
 from agent6 import review_records
-from agent6.harness import loop, loop_conversation, run_chain
+from agent6.harness import loop, loop_conversation, loop_opening, run_chain
 from agent6.harness.prompt import repo_context
 from agent6.harness.review import gate as review_gate
 from agent6.harness.review import panel as review_panel
@@ -113,7 +113,9 @@ def _begin() -> list[dict[str, Any]]:
 
 
 def _drive(wf: loop.Harness, messages: list[dict[str, Any]]) -> Any:
-    wf._emit_start(journal.SessionStart(user_task="t", mode="run", execution_id=wf.execution_id))
+    loop_opening.emit_start(
+        wf, journal.SessionStart(user_task="t", mode="run", execution_id=wf.execution_id)
+    )
     conversation = loop_conversation.Conversation.from_wire(messages)
     result = wf._drive_loop(
         system="S",
@@ -462,7 +464,7 @@ def test_panel_skipped_when_budget_fraction_low() -> None:
         ),
         base_sha="b",
     )  # min_remaining_budget_fraction defaults to 0.25
-    with mock.patch.object(loop.Harness, "_budget_fraction_remaining", return_value=0.10):
+    with mock.patch.object(loop_opening, "budget_fraction_remaining", return_value=0.10):
         result = _drive(wf, _begin())
     assert reviewer_provider.call.call_count == 0  # panel skipped, not run
     assert result.reason == "finish_session" and result.turns == 1

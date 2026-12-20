@@ -12,7 +12,7 @@ import pytest
 from agent6 import paths
 from agent6.config import model as config_model
 from agent6.context import memory
-from agent6.harness import loop_state
+from agent6.harness import loop_opening, loop_state
 from agent6.harness.prompt import preview
 from agent6.tools import dispatch, tool_errors
 from tests.unit import test_harness
@@ -76,12 +76,12 @@ def test_run_prompt_and_rulings(tmp_path: pathlib.Path, value: str) -> None:
     assert ("<memory>" in preview.system_prompt_for(cfg, tmp_path, state_dir=state)) == (
         value == "write"
     )
-    wf.record_decision(run, "Which?", "This one.")
+    loop_opening.record_decision(wf, run, "Which?", "This one.")
     if value == "off":
         events.emit.assert_not_called()
         assert not run.decisions_recorded
     memory.add(state, "fact", "First line.")
-    prompt, *_ = wf._open_task("task")
+    prompt, *_ = loop_opening.open_task(wf, "task")
     for text in (prompt, preview.system_prompt_for(cfg, tmp_path, state_dir=state)):
         assert ("<memory>" in text) == (value != "off")
         assert ("- fact: First line." in text) == (value != "off")

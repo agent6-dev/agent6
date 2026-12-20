@@ -140,7 +140,7 @@ The loop-owned conversation: typed messages over the provider wire.
 **`Conversation`:** The history as frozen messages plus the rolling cache-mark pair.
 
 - **Written by:** harness/loop
-- **Other importers:** app/fork, harness/{agents_md, loop_resume, loop_snapshot, loop_state, loop_steer, operator_bridge, provider_call, quiet_turns, tool_effects}, harness/compaction/{calls, driver, retention, rules, strategy, window, writers}, harness/parallel/{dispatch, merge_request, recovery}, harness/tasks/standing, harness/verify/gate
+- **Other importers:** app/fork, harness/{agents_md, loop_opening, loop_resume, loop_snapshot, loop_state, loop_steer, operator_bridge, provider_call, quiet_turns, tool_effects}, harness/compaction/{calls, driver, retention, rules, strategy, window, writers}, harness/parallel/{dispatch, merge_request, recovery}, harness/tasks/standing, harness/verify/gate
 - **Guarded by:** [golden_loop_wire.json](https://github.com/agent6-dev/agent6/blob/master/tests/unit/data/golden_loop_wire.json)
 
 ## SessionManifest
@@ -313,7 +313,7 @@ The task-graph nodes and the intents that mutate them.
 | `awaiting_mark` | `bool` | `False` |
 
 - **Written by:** graph/{curator, storage}
-- **Other importers:** app/merge, graph/{order, replay}, harness/{advice, guards, loop}, harness/compaction/driver, harness/parallel/{merge, tasks}, harness/tasks/{focus, operator_tasks}, sessions/journal, tools/{dag_tools, schema}, viewmodel/session/state
+- **Other importers:** app/merge, graph/{order, replay}, harness/{advice, guards, loop, loop_opening}, harness/compaction/driver, harness/parallel/{merge, tasks}, harness/tasks/{focus, operator_tasks}, sessions/journal, tools/{dag_tools, schema}, viewmodel/session/state
 - **Guarded by:** [test_graph_storage.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_graph_storage.py)
 
 ## Run/machine wire snapshot
