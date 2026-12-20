@@ -28,12 +28,7 @@ _EFFORT_MEANINGS: dict[str, pydantic.JsonValue] = {
 
 
 class RoleModel(pydantic.BaseModel):
-    """One role's provider and model.
-
-    `temperature` defaults to 0.0: high-temperature sampling degenerates on some open-weights
-    models (an observed 15997 literal newline escapes in one `old_string`), and OpenRouter's
-    per-model defaults vary, so pinning is what makes a bench reproducible.
-    """
+    """One role's provider, model and sampling settings."""
 
     model_config = validation.MODEL_CONFIG
 
@@ -52,7 +47,7 @@ class RoleModel(pydantic.BaseModel):
         ),
     )
     temperature: float | None = pydantic.Field(
-        default=0.0,
+        default=None,
         ge=0.0,
         le=2.0,
         description=(
@@ -146,7 +141,7 @@ class ReviewerConfig(pydantic.BaseModel):
             route = RoleModel(
                 provider=pinned.provider,
                 model=pinned.model,
-                temperature=reviewer.temperature if reviewer is not None else 0.0,
+                temperature=reviewer.temperature if reviewer is not None else None,
                 effort=reviewer.effort if reviewer is not None else None,
             )
         if route is None:

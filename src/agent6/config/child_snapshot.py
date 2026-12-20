@@ -12,7 +12,7 @@ from agent6.config import model as config_model
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class Snapshot:
-    """The child's TOML and the sampling values it cannot represent."""
+    """The child's TOML and launch notes."""
 
     text: str
     notes: tuple[str, ...]
@@ -26,10 +26,9 @@ def build(cfg: config_model.Config, *, explicit_leaves: frozenset[str]) -> Snaps
         explicit_leaves: The parent's explicit settings, including resets to defaults.
 
     Returns:
-        The selective config serialization and immutable loss notes.
+        The materialized snapshot.
     """
     roles: dict[str, harness_config.RoleModel] = {}
-    notes: list[str] = []
     for role in kinds.MODEL_ROLES:
         resolved = cfg.models.resolve(role)
         if resolved is None:
@@ -40,12 +39,8 @@ def build(cfg: config_model.Config, *, explicit_leaves: frozenset[str]) -> Snaps
         roles[role] = resolved.model_copy(
             update={"effort": resolved.effort, "temperature": resolved.temperature}
         )
-        if resolved.temperature is None:
-            notes.append(
-                f"models.{role}.temperature: selected None; TOML key omitted; reload uses 0.0."
-            )
     snapshot = cfg.model_copy(update={"models": cfg.models.model_copy(update=roles)})
-    return Snapshot(layer.materialize(snapshot, explicit_leaves=explicit_leaves), tuple(notes))
+    return Snapshot(layer.materialize(snapshot, explicit_leaves=explicit_leaves), ())
 
 
 def marked_path(config_paths: tuple[pathlib.Path, ...], snapshot: pathlib.Path) -> pathlib.Path:

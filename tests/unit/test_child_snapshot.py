@@ -125,7 +125,7 @@ def test_snapshot_reloads_resolved_sampling(
     worker = effective.config.models.resolve("worker")
     assert worker is not None
     assert worker.effort == "auto"  # the selected None reloads as the word for it
-    assert worker.temperature == 0.0  # TOML cannot preserve the selected None.
+    assert worker.temperature is None
     assert worker.model == "child"
     for role in ("planner", "reviewer", "helper"):
         assert effective.config.models.resolve(role) == cfg.models.resolve(role)
@@ -180,7 +180,7 @@ def test_only_internal_snapshot_discards_global_model_contributions(
     worker = effective.config.models.resolve("worker")
     assert worker is not None
     assert worker.effort == ("auto" if internal else "max")
-    assert worker.temperature == (0.0 if internal else 0.7)
+    assert worker.temperature == (None if internal else 0.7)
     assert effective.sources["models.worker.effort"] == ("default" if internal else "global")
     assert effective.config.sandbox.isolation == "partial"
     assert effective.sources["sandbox.isolation"] == "global"
@@ -192,7 +192,7 @@ def test_only_internal_snapshot_discards_global_model_contributions(
 
 
 @pytest.mark.parametrize("temperature", [None, 0.0, 0.6])
-def test_snapshot_notes_only_unrepresentable_temperatures(
+def test_snapshot_preserves_the_selected_temperature(
     child: child_records.ChildSpec, temperature: float | None
 ) -> None:
     cfg = resolved_config()
@@ -213,11 +213,9 @@ def test_snapshot_notes_only_unrepresentable_temperatures(
     written = worktrees.write_child_config(
         cfg, routed, explicit_leaves=frozenset(), into=routed.worktree.parent / "launch"
     )
-    assert written.notes == (
-        ("models.worker.temperature: selected None; TOML key omitted; reload uses 0.0.",)
-        if temperature is None
-        else ()
-    )
+    assert written.notes == ()
+    worker = tomllib.loads(written.path.read_text())["models"]["worker"]
+    assert worker.get("temperature") == temperature
 
 
 def test_snapshot_discards_preset_models_but_keeps_other_preset_values(

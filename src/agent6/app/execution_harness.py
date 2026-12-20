@@ -282,6 +282,7 @@ def build_harness(
             summary_max_tokens=cfg.compaction.summary_max_tokens,
             summarizer=cfg.compaction.summarizer,
             helper=session.summarizer_provider,
+            helper_temperature=role_providers.role_temperature(cfg, "helper"),
             helper_context_tokens=role_providers.helper_context_window(cfg),
             endpoint=role_providers.endpoint_compaction(cfg, session.rm_role),
             idle=role_providers.idle_compaction(cfg, session.rm_role),

@@ -205,6 +205,7 @@ class CompactionSettings:
         summary_max_tokens: The summarizer's output cap.
         summarizer: The writer selected for tier 2.
         helper: The helper role's provider; the worker's when None.
+        helper_temperature: The helper role's resolved sampling temperature.
         helper_context_tokens: The helper's known window; None refuses a helper summary.
         endpoint: The history operations of the driving route.
         idle: The driving provider's idle settings, or None without an HTTP provider.
@@ -221,6 +222,7 @@ class CompactionSettings:
     summary_max_tokens: int = 2048
     summarizer: Literal["worker", "helper"] = "worker"
     helper: provider_calls.Provider | None = None
+    helper_temperature: float | None = None
     helper_context_tokens: int | None = None
     endpoint: provider_types.EndpointCompaction = dataclasses.field(
         default_factory=provider_types.EndpointCompaction

@@ -952,17 +952,12 @@ def test_call_with_retry_backoff_skips_sleep_on_permanent_status() -> None:
 # --- temperature wiring (Amp 2) -----------------------------------
 
 
-def test_call_with_retry_pins_default_temperature_to_zero() -> None:
-    """Default Harness.temperature is 0.0 and every provider.call receives it.
-
-    A None temperature lets a router pick the model's often high default, with observable
-    degeneration.
-    """
+def test_call_with_retry_leaves_temperature_unset_by_default() -> None:
     provider = mock.MagicMock()
     provider.call.return_value = _resp("ok")
     wf = _wf(provider=provider)
     wf.caller.call(system="s", messages=[], tools=[], max_tokens=16384)
-    assert provider.call.call_args.kwargs["temperature"] == 0.0
+    assert provider.call.call_args.kwargs["temperature"] is None
 
 
 def test_call_with_retry_honours_overridden_temperature() -> None:

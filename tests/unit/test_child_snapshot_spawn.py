@@ -31,7 +31,7 @@ def local_provider() -> Iterator[tuple[str, list[dict[str, Any]]]]:
         yield served
 
 
-def test_detached_child_loads_snapshot_and_records_notes(
+def test_detached_child_leaves_snapshot_temperature_unset(
     short_repo: pathlib.Path,
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -108,12 +108,10 @@ def test_detached_child_loads_snapshot_and_records_notes(
         assert record.models.driver.effort == "low"
         assert record.models.driver.effort_source == "backend default"
         assert record.parallel is not None
-        assert record.parallel.config_notes == (
-            "models.worker.temperature: selected None; TOML key omitted; reload uses 0.0.",
-        )
+        assert record.parallel.config_notes == ()
         assert calls and all(
             call["model"] == "local-reasoning"
-            and call["temperature"] == 0.0
+            and "temperature" not in call
             and call["reasoning"] == {"effort": "low"}
             for call in calls
         )

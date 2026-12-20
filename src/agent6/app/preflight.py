@@ -785,7 +785,7 @@ def infer_verify_if_unset(
             messages=[{"role": "user", "content": context}],
             tools=[],
             max_tokens=512,
-            temperature=0.0,
+            temperature=rm.temperature if rm is not None else None,
         )
         return resp.text or ""
 

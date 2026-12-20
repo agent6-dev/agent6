@@ -32,7 +32,7 @@ def _launch(tmp_path: pathlib.Path, **over: Any) -> child_launch.ChildLaunch:
         "away": "deny",
         "standing_dir": tmp_path / "state" / "sessions" / "runs" / "co",
         "config": tmp_path / "launch" / "child-1-config.toml",
-        "notes": ("models.worker.temperature: selected None; TOML key omitted; reload uses 0.0.",),
+        "notes": ("snapshot note",),
         "parent": "co",
         "group": "fan",
         "number": 1,

@@ -496,16 +496,13 @@ class Config(pydantic.BaseModel):
         return kinds.ModelSettings(
             self.model_route(text),
             effort=worker.level if worker is not None else None,
-            temperature=worker.temperature if worker is not None else 0.0,
+            temperature=worker.temperature if worker is not None else None,
         )
 
     def with_model_settings(
         self, role: kinds.RoleName, settings: kinds.ModelSettings | None
     ) -> Config:
         """Return a copy whose role runs the settings as selected, inheriting nothing.
-
-        The entry is replaced in memory, so a selected None stays None until the child
-        snapshot writes it (and notes what TOML cannot spell).
 
         Args:
             role: The role.

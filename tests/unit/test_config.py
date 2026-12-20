@@ -422,13 +422,12 @@ def test_openai_base_url_rejects_hostless(tmp_path: pathlib.Path) -> None:
         config_model.load_config(_write(tmp_path, body))
 
 
-def test_role_temperature_defaults_to_zero(tmp_path: pathlib.Path) -> None:
-    # The tool-use loop is a feedback loop; the default temperature is pinned to 0.0.
+def test_role_temperature_defaults_to_unset(tmp_path: pathlib.Path) -> None:
     cfg = config_model.load_config(_write(tmp_path, _VALID_TOML))
     assert cfg.models.worker is not None
     assert cfg.models.reviewer is not None
-    assert cfg.models.worker.temperature == 0.0
-    assert cfg.models.reviewer.temperature == 0.0
+    assert cfg.models.worker.temperature is None
+    assert cfg.models.reviewer.temperature is None
 
 
 def test_role_temperature_override(tmp_path: pathlib.Path) -> None:
@@ -440,7 +439,7 @@ def test_role_temperature_override(tmp_path: pathlib.Path) -> None:
     assert cfg.models.worker is not None
     assert cfg.models.reviewer is not None
     assert cfg.models.worker.temperature == 0.7
-    assert cfg.models.reviewer.temperature == 0.0  # unchanged
+    assert cfg.models.reviewer.temperature is None  # unchanged
 
 
 def test_role_temperature_nan_rejected(tmp_path: pathlib.Path) -> None:

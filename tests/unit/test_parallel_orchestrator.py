@@ -2154,14 +2154,14 @@ def test_child_is_self_describing_from_birth(
     assert sessions_manifest.read_manifest(layout2.session_dir).parallel is None
 
 
-def test_child_sampling_notes_survive_import_and_reach_both_reports(
+def test_unset_child_temperature_survives_import_without_a_loss_note(
     origin: pathlib.Path,
     tmp_path: pathlib.Path,
     runtime: app_children.ChildRuntime,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The production spawn passes a models-only snapshot and durable loss notes to its child."""
+    """An unset temperature stays unset in the child even beside a parent default."""
     from agent6.app import finalize
     from agent6.app.session import setup as session_setup
     from agent6.config import harness_config
@@ -2181,7 +2181,6 @@ def test_child_sampling_notes_survive_import_and_reach_both_reports(
             )
         }
     )
-    note = "models.worker.temperature: selected None; TOML key omitted; reload uses 0.0."
     spec = child_records.ChildSpec(
         number=1,
         session_id="notes-l1",
@@ -2198,7 +2197,7 @@ def test_child_sampling_notes_survive_import_and_reach_both_reports(
                 patch.setenv(name, value)
             effective = session_setup.load_session_config(cwd, (config_path,), mode="run")
             worker = effective.config.models.resolve("worker")
-            assert worker is not None and worker.effort == "auto" and worker.temperature == 0.0
+            assert worker is not None and worker.effort == "auto" and worker.temperature is None
             layout = sessions_layout.SessionLayout(
                 state_dir=_launch_of(env).record_state, session_id=spec.session_id
             )
@@ -2212,9 +2211,12 @@ def test_child_sampling_notes_survive_import_and_reach_both_reports(
                 run_branch=f"agent6/{spec.session_id}",
                 cfg=effective.config,
             )
-            assert sessions_manifest.read_manifest(layout.session_dir).model_dump()["parallel"][
-                "config_notes"
-            ] == (note,)
+            assert (
+                sessions_manifest.read_manifest(layout.session_dir).model_dump()["parallel"][
+                    "config_notes"
+                ]
+                == ()
+            )
             stamps.stamp_execution(layout.session_dir, effective.config, "run", "none")
         git_ops.create_branch(cwd, f"agent6/{spec.session_id}")
         layout.logs_path.write_text(
@@ -2230,7 +2232,7 @@ def test_child_sampling_notes_survive_import_and_reach_both_reports(
             console_stream=False,
             reporter=reporter.STDIO_REPORTER,
         )
-        assert note in capsys.readouterr().out
+        assert "models.worker.temperature" not in capsys.readouterr().out
         return layout.session_dir, 1, ""
 
     result = app_children.bridge_spawner(
@@ -2258,10 +2260,10 @@ def test_child_sampling_notes_survive_import_and_reach_both_reports(
         reporter=reporter.STDIO_REPORTER,
     )
     assert completed.end.has_result, completed.end.error
-    assert note in "".join(capsys.readouterr())
+    assert "models.worker.temperature" not in "".join(capsys.readouterr())
     imported = paths.state_dir(origin) / "sessions" / "runs" / spec.session_id
     record = sessions_manifest.read_manifest(imported)
-    assert record.model_dump()["parallel"]["config_notes"] == (note,)
+    assert record.model_dump()["parallel"]["config_notes"] == ()
     assert not (spec.worktree.parent / "child-1-config.toml").exists()
 
 

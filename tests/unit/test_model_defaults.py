@@ -234,7 +234,7 @@ def test_helper_jobs_do_not_use_the_reviewer_route(
             "providers": {"p": {"backend": "openai"}},
             "models": {
                 "default": {"model": "p/base"},
-                "helper": {"model": "p/help"},
+                "helper": {"model": "p/help", "temperature": 0.4},
                 "reviewer": {"model": "p/review"},
             },
             "review": {"when": "never"},
@@ -269,7 +269,10 @@ def test_helper_jobs_do_not_use_the_reviewer_route(
     harness = test_harness._wf(
         provider=session.provider,
         compaction=compaction_window.CompactionSettings(
-            summarizer="helper", helper_context_tokens=200000, helper=session.summarizer_provider
+            summarizer="helper",
+            helper_context_tokens=200000,
+            helper=session.summarizer_provider,
+            helper_temperature=role_providers.role_temperature(cfg, "helper"),
         ),
     )
     ctx = harness.compaction_context(
@@ -279,10 +282,12 @@ def test_helper_jobs_do_not_use_the_reviewer_route(
         ctx, (compaction_elision.GistRequest(path="a.py", content="print(1)"),)
     )
     assert provider.call.call_count == 1
+    assert provider.call.call_args.kwargs["temperature"] == 0.4
     (tmp_path / "AGENTS.md").write_text("Tests use the project's custom runner.\n")
     preflight.infer_verify_if_unset(
         cfg, tmp_path, mode="run", events=events, transcript_sink=sink, budget=budget
     )
+    assert provider.call.call_args.kwargs["temperature"] == 0.4
     assert built == [("worker", "base"), ("helper", "help"), ("helper", "help")]
     rows = [json.loads(line) for line in events.path.read_text().splitlines()]
     assert [row["actor"] for row in rows if row["type"] == "model.call"] == [

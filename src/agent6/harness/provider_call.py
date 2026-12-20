@@ -351,7 +351,7 @@ class CallSettings:
     retry_count: int = 30
     retry_delay_s: float = 2.0
     retry_max_delay_s: float = 30.0
-    temperature: float | None = 0.0
+    temperature: float | None = None
     per_call_max_tokens: int = 16384
     metric_task_max_tokens: int = 65536
 

@@ -112,7 +112,7 @@ class Calls:
             messages=[{"role": "user", "content": prompt}],
             tools=[],
             max_tokens=self.settings.summary_max_tokens,
-            temperature=0.0,
+            temperature=self.settings.helper_temperature,
             should_abort=self.should_abort,
             should_interrupt=self.should_interrupt,
             context=request_headers.RequestContext.initiated_by(
