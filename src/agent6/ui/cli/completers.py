@@ -14,7 +14,15 @@ from typing import Any
 from agent6 import kinds, paths
 from agent6.app import resume_record
 from agent6.app.review import actions as review_actions
-from agent6.config import io, layer, layer_data, layer_presets, validation, write
+from agent6.config import (
+    io,
+    layer,
+    layer_data,
+    layer_presets,
+    provider_templates,
+    validation,
+    write,
+)
 from agent6.config import model as config_model
 from agent6.machine import installed
 from agent6.models import choices as models_choices
@@ -92,8 +100,8 @@ def _never_raises(fn: Callable[..., list[str]]) -> Callable[..., list[str]]:
 
 @_never_raises
 def _complete_providers(prefix: str, **kw: object) -> list[str]:
-    """Return the configured providers, the known presets and `mcp.<name>` per `url` server."""
-    names = set(write.PROVIDER_DEFAULTS)
+    """Return the configured providers, the provider templates and `mcp.<name>` per `url` server."""
+    names = set(provider_templates.PROVIDER_TEMPLATES)
     with contextlib.suppress(validation.ConfigError):
         cfg = layer.load_effective(pathlib.Path.cwd(), _explicit_config(kw)).config
         names |= set(cfg.providers) | {f"mcp.{n}" for n, srv in cfg.mcp.servers.items() if srv.url}

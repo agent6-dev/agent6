@@ -26,7 +26,7 @@ from typing import Any, cast
 import pydantic
 import pydantic_core
 
-from agent6.config import io, layer_presets
+from agent6.config import io, layer_presets, provider_templates
 from agent6.config import model as config_model
 
 _ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -36,6 +36,7 @@ REGEN_CMD = "uv run python docs/gen_config.py"
 
 _MARKER = re.compile(r"^<!-- config-table:\s*(.+?)\s*-->$")
 _PRESETS_MARKER = "<!-- presets-table -->"
+_PROVIDER_TEMPLATES_MARKER = "<!-- provider-templates-table -->"
 
 # Fields whose default is resolved at runtime, so only the page can say what it becomes.
 _RUNTIME_DEFAULTS = {
@@ -154,7 +155,7 @@ def render_table(sections: list[str], all_leaves: dict[str, tuple[str, str]]) ->
 
 
 def _flatten(prefix: str, node: dict[str, Any]) -> list[str]:
-    """Return a preset's overrides as `path = value` code spans."""
+    """Return the settings as `path = value` code spans."""
     out: list[str] = []
     for key, value in node.items():
         path = f"{prefix}.{key}" if prefix else key
@@ -184,6 +185,11 @@ def render(template: str) -> str:
     for line in template.splitlines():
         if line.strip() == _PRESETS_MARKER:
             out.extend(render_presets_table())
+            continue
+        if line.strip() == _PROVIDER_TEMPLATES_MARKER:
+            out.extend(["| Name | Settings |", "|---|---|"])
+            for name, fields in provider_templates.PROVIDER_TEMPLATES.items():
+                out.append(f"| `{name}` | {', '.join(_flatten('', fields))} |")
             continue
         marker = _MARKER.match(line)
         if marker is None:

@@ -29,7 +29,7 @@ import pydantic
 
 from agent6 import __version__, errors, grammar, json_input, kinds, pack
 from agent6.app.session import setup as session_setup
-from agent6.config import layer, surface_config, validation, write
+from agent6.config import layer, provider_templates, surface_config, validation, write
 from agent6.machine import schema
 from agent6.sessions import process
 from agent6.ui import operator_images, parallel_preview, spawn
@@ -1309,7 +1309,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             tables[].fields[].name: The field name accepted by the config writer.
             tables[].fields[].choices: Suggested values for the field.
             tables[].fields[].description: The config model's field meaning.
-            tables[].defaults: Known provider defaults, only on the providers table.
+            tables[].templates: Provider templates, only on the providers table.
             values: Suggestions for the requested config key.
 
         Args:
@@ -1381,7 +1381,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                                 for field in table.fields
                             ],
                             **(
-                                {"defaults": write.PROVIDER_DEFAULTS}
+                                {"templates": provider_templates.PROVIDER_TEMPLATES}
                                 if table.path == "providers"
                                 else {}
                             ),

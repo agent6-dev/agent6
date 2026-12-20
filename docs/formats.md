@@ -1815,7 +1815,7 @@ Source: `ui.web.server._Handler._route`.
 - `tables[].fields[].name` (`JSON`): The field name accepted by the config writer.
 - `tables[].fields[].choices` (`JSON`): Suggested values for the field.
 - `tables[].fields[].description` (`JSON`): The config model's field meaning.
-- `tables[].defaults` (`JSON`): Known provider defaults, only on the providers table.
+- `tables[].templates` (`JSON`): Provider templates, only on the providers table.
 
 ### `/api/config/suggest/<key>` payload
 

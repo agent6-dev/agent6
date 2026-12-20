@@ -286,14 +286,14 @@ function addEntry(table, refresh) {
     const format = fields.backend, baseUrl = fields.base_url;
     let autofilled = '';
     name.oninput = () => {
-      const preset = Object.hasOwn(table.defaults, name.value.trim()) ? table.defaults[name.value.trim()] : null;
-      if (!preset) {
+      const template = Object.hasOwn(table.templates, name.value.trim()) ? table.templates[name.value.trim()] : null;
+      if (!template) {
         if (autofilled && baseUrl.value === autofilled) baseUrl.value = '';
         autofilled = '';
         return;
       }
-      format.value = preset.backend;
-      if (baseUrl.value === '' || baseUrl.value === autofilled) { autofilled = preset.base_url || ''; baseUrl.value = autofilled; }
+      format.value = template.backend;
+      if (baseUrl.value === '' || baseUrl.value === autofilled) { autofilled = template.base_url || ''; baseUrl.value = autofilled; }
     };
   }
   const repoRow = el('label', 'row cfg-check');

@@ -13,10 +13,10 @@ This page holds the patterns every surface shares; the commands and flags are on
 
 ## Connect a provider
 
-Use [Anthropic or an OpenAI-compatible endpoint](config.md#providersname), or a [Responses API endpoint](config.md#responses-api-endpoint-backend-responses).
+Pick a [provider template](config.md#provider-templates) or name your own [endpoint](config.md#providersname).
 
 ```sh
-agent6 connect                       # pick a provider, paste an API key
+agent6 connect                       # pick a name and set up credentials
 agent6 check                         # check the configuration and the provider credentials
 agent6 model                         # the role assignments
 ```

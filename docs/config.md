@@ -155,6 +155,36 @@ A minimal block is just `backend` (plus `base_url` for a non-default host).
 | `<name>.service_tier` | per endpoint | Processing tier for Chat Completions and Responses; default: `standard` for direct calls to `api.openai.com`, unset elsewhere<ul><li><code>standard</code>: Use standard processing</li><li><code>fast</code>: Request priority processing</li><li><code>flex</code>: Request flex processing</li><li><code>auto</code>: Let the OpenAI project&#x27;s setting decide</li></ul> |
 | `<name>.binary` | `"claude"` | executable for `backend = "claude_code"` only; a name on PATH or an absolute path |
 
+### Provider templates
+
+`agent6 connect <name>` copies the template's settings into `[providers.<name>]`.
+Existing settings take precedence.
+
+| Name | Settings |
+|---|---|
+| `ant` | `backend = "anthropic"`, `auth_style = "bearer"`, `token_command = ["ant", "auth", "print-credentials", "--access-token"]` |
+| `anthropic` | `backend = "anthropic"` |
+| `chatgpt` | `backend = "chatgpt"` |
+| `claude` | `backend = "claude_code"` |
+| `ollama` | `backend = "openai"`, `base_url = "http://localhost:11434/v1"` |
+| `openai` | `backend = "responses"`, `base_url = "https://api.openai.com/v1"` |
+| `openrouter` | `backend = "openai"`, `base_url = "https://openrouter.ai/api/v1"` |
+
+For a Console token, run `ant auth login` first.
+`agent6 connect ant` shows the command and the host that will receive the token.
+Answer `y` to write:
+
+```toml
+[providers.ant]
+backend = "anthropic"
+auth_style = "bearer"
+token_command = ["ant", "auth", "print-credentials", "--access-token"]
+```
+
+Pick a model at the prompt or run `agent6 model default ant/<model>`.
+This is Console API billing, not Claude Code subscription access.
+This setup has not been tested against a live account.
+
 ### Request headers
 
 `[providers.<name>.extra_headers]` is the one place extra HTTP headers come from.
@@ -443,6 +473,7 @@ Watch `cache_r` in the cost summary to confirm caching engages.
 
 For endpoints authenticated by a refreshed bearer rather than a static key (Vertex OAuth, OIDC/STS gateways): point `token_command` at anything that prints a current token, e.g. `["gcloud", "auth", "print-access-token"]` or `["az", "account", "get-access-token", "--query", "accessToken", "-o", "tsv"]`.
 It runs outside the jail with your environment minus registered provider-key variables and `AGENT6_WEB_SECRET` (operator-only).
+`connect` skips the key prompt when the entry has a `token_command`.
 Non-zero exit, timeout, or empty output surfaces as a provider error.
 
 ## `[models.<role>]`

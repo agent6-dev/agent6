@@ -125,6 +125,28 @@ A minimal block is just `backend` (plus `base_url` for a non-default host).
 
 <!-- config-table: providers providers.<name> -->
 
+### Provider templates
+
+`agent6 connect <name>` copies the template's settings into `[providers.<name>]`.
+Existing settings take precedence.
+
+<!-- provider-templates-table -->
+
+For a Console token, run `ant auth login` first.
+`agent6 connect ant` shows the command and the host that will receive the token.
+Answer `y` to write:
+
+```toml
+[providers.ant]
+backend = "anthropic"
+auth_style = "bearer"
+token_command = ["ant", "auth", "print-credentials", "--access-token"]
+```
+
+Pick a model at the prompt or run `agent6 model default ant/<model>`.
+This is Console API billing, not Claude Code subscription access.
+This setup has not been tested against a live account.
+
 ### Request headers
 
 `[providers.<name>.extra_headers]` is the one place extra HTTP headers come from.
@@ -389,6 +411,7 @@ Watch `cache_r` in the cost summary to confirm caching engages.
 
 For endpoints authenticated by a refreshed bearer rather than a static key (Vertex OAuth, OIDC/STS gateways): point `token_command` at anything that prints a current token, e.g. `["gcloud", "auth", "print-access-token"]` or `["az", "account", "get-access-token", "--query", "accessToken", "-o", "tsv"]`.
 It runs outside the jail with your environment minus registered provider-key variables and `AGENT6_WEB_SECRET` (operator-only).
+`connect` skips the key prompt when the entry has a `token_command`.
 Non-zero exit, timeout, or empty output surfaces as a provider error.
 
 ## `[models.<role>]`

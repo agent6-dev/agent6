@@ -6,8 +6,10 @@ from __future__ import annotations
 
 import dataclasses
 import pathlib
+import shlex
 import sys
 import time
+from urllib import parse
 
 from agent6 import paths
 from agent6.config import (
@@ -15,6 +17,7 @@ from agent6.config import (
     layer,
     layer_data,
     provider_config,
+    provider_templates,
     sandbox_config,
     secret_store,
     validation,
@@ -66,15 +69,17 @@ def _current_entry(name: str) -> provider_config.ProviderEntry | None:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class _Leaves:
-    """The two leaves connect writes, as one file or the merged config holds them.
+    """The connection settings in one file or the merged config.
 
     Attributes:
         backend: The backend; "" when absent.
         base_url: The base URL; "" when absent.
+        explicit: The keys supplied by the operator rather than backend defaults.
     """
 
     backend: str
     base_url: str
+    explicit: frozenset[str] = frozenset()
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -109,7 +114,7 @@ def _target_leaves(name: str, target: pathlib.Path) -> _Leaves:
     block = providers.get(name) if isinstance(providers, dict) else None
     if not isinstance(block, dict):
         return _Leaves("", "")
-    return _Leaves(str(block.get("backend", "")), str(block.get("base_url", "")))
+    return _Leaves(str(block.get("backend", "")), str(block.get("base_url", "")), frozenset(block))
 
 
 def _current(name: str, target: pathlib.Path, to_repo: bool) -> _Current:
@@ -133,13 +138,17 @@ def _current(name: str, target: pathlib.Path, to_repo: bool) -> _Current:
     except validation.ConfigError:
         return _Current(held, held, {})
     entry = eff.config.providers.get(name)
+    explicit = {
+        key
+        for key in ("auth_style", "base_url", "token_command")
+        if eff.origin(f"providers.{name}.{key}") is not None
+    }
+    if getattr(entry, "oauth", None) is not None:
+        explicit.add("oauth")
     effective = _Leaves(
         entry.backend if entry is not None else "",
-        entry.base_url
-        if isinstance(
-            entry, (provider_config.OpenAIProviderEntry, provider_config.ResponsesProviderEntry)
-        )
-        else "",
+        getattr(entry, "base_url", ""),
+        frozenset(explicit),
     )
     target_layer = "repo" if to_repo else "global"
     shadowed = {
@@ -178,7 +187,7 @@ def _prompt_base_url(offered: str) -> str:
     error.
 
     Args:
-        offered: The URL Enter keeps: the one a run reads, else the preset's or the default.
+        offered: The URL Enter keeps: the one a run reads, else the template's or the default.
 
     Returns:
         The URL typed, or `offered`.
@@ -233,8 +242,8 @@ def _resolve_provider_name(provider: str) -> str | None:
     name = provider.strip()
     if not name:
         print(
-            "Known presets: "
-            + ", ".join(sorted(write.PROVIDER_DEFAULTS))
+            "Templates: "
+            + ", ".join(sorted(provider_templates.PROVIDER_TEMPLATES))
             + " (or any custom name)."
         )
         try:
@@ -389,22 +398,22 @@ def _claude_code_check(name: str) -> None:
     common.warn(f"{err}\n  [providers.{name}] is written but not usable yet.")
 
 
-def _prompt_backend(name: str, preset_format: str, current_format: str) -> str | None:
-    """Return the backend for the provider: the block's, the preset's, or the answer.
+def _prompt_backend(name: str, template_format: str, current_format: str) -> str | None:
+    """Return the backend for the provider: the block's, the template's, or the answer.
 
-    An existing block's format wins over a preset's; the prompt appears when the two differ
-    or there is no preset, and Enter keeps the block's.
+    An existing block's format wins over a template's; the prompt appears when the two differ
+    or there is no template, and Enter keeps the block's.
 
     Args:
         name: The provider name, for the prompt.
-        preset_format: The preset's format; "" for a custom name.
+        template_format: The template's format; "" for a custom name.
         current_format: The existing block's format; "" for a new block.
 
     Returns:
         The format, or None (after printing why) on no input or an unknown value.
     """
-    default = current_format or preset_format or "anthropic"
-    backend = default if default == preset_format else ""
+    default = current_format or template_format or "anthropic"
+    backend = default if default == template_format else ""
     if not backend:
         try:
             backend = (
@@ -515,7 +524,7 @@ def _write_shown_values(
     name: str,
     backend: str,
     current: _Current,
-    preset_url: str,
+    template: dict[str, str | list[str]],
     target: pathlib.Path,
     to_repo: bool,
 ) -> int:
@@ -527,7 +536,7 @@ def _write_shown_values(
         name: The provider name.
         backend: The format the prompt settled.
         current: The provider's current state.
-        preset_url: The preset's URL; "" for a custom name.
+        template: The connection settings for the name, empty for a custom name.
         target: The config file connect edits.
         to_repo: Write the per-repo config instead of the global one.
 
@@ -537,22 +546,37 @@ def _write_shown_values(
     fields: dict[str, io.ConfigLeafValue] = {
         "backend": backend if backend != current.target.backend else None
     }
+    held = current.effective.base_url if current.effective.backend == backend else ""
+    default = provider_config._default_base_url(backend, "direct") or ""
+    url = held or str(template.get("base_url", "")) or default
     if backend in ("openai", "responses"):
-        # A loaded block always carries a URL; the target's own leaves may not.
-        held = current.effective.base_url if current.effective.backend == backend else ""
-        vendor = (
-            provider_config.OpenAIProviderEntry(backend="openai").base_url
-            if backend == "openai"
-            else ""
-        )
-        offered = held or preset_url or vendor  # a Responses endpoint has no vendor default
         try:
-            url = _prompt_base_url(offered)
+            url = _prompt_base_url(url)
         except ValueError as exc:
             common.error(f"{exc}")
             return 2
         _shadow_notice(current, "base_url", to_repo, url)
         fields["base_url"] = url if url != current.target.base_url else None
+    command = template.get("token_command")
+    explicit = current.effective.explicit | current.target.explicit
+    if (
+        isinstance(command, list)
+        and template.get("backend") == backend
+        and not {"token_command", "oauth"}.intersection(explicit)
+    ):
+        destination = (
+            current.effective.base_url if "base_url" in current.effective.explicit else url
+        )
+        host = parse.urlsplit(destination).hostname
+        print(
+            f"[providers.{name}] runs this command on this machine, outside the sandbox,"
+            f" and sends the token it prints to {host}:\n  {shlex.join(command)}"
+        )
+        if (common.safe_input("Write it? [y/N]: ") or "").lower() not in ("y", "yes"):
+            return 2
+        fields["token_command"] = command
+        if "auth_style" not in explicit:
+            fields["auth_style"] = template.get("auth_style")
     if all(value is None for value in fields.values()):
         print(f"[providers.{name}] in {target} already holds these values.")
         return 0
@@ -578,8 +602,13 @@ def _credential_step(name: str, backend: str, flow: str, verify: bool) -> int:
     entry = _current_entry(name)
     if backend == "claude_code":
         _claude_code_check(name)
-        return 0
-    if isinstance(entry, provider_config.ChatGPTProviderEntry) or (
+    elif (
+        entry is not None
+        and not isinstance(entry, provider_config.ClaudeCodeProviderEntry)
+        and entry.token_command
+    ):
+        print(f"[providers.{name}] gets its token from its token_command; no key is stored.")
+    elif isinstance(entry, provider_config.ChatGPTProviderEntry) or (
         isinstance(
             entry,
             (
@@ -591,9 +620,17 @@ def _credential_step(name: str, backend: str, flow: str, verify: bool) -> int:
         and entry.oauth is not None
     ):
         return _sign_in(name, entry, flow, verify)
-    if backend == "chatgpt":
+    elif backend == "chatgpt":
         common.error("the provider config does not load; run `agent6 check config`.")
         return 2
+    else:
+        return _store_key(name, backend, entry, verify)
+    return 0
+
+
+def _store_key(
+    name: str, backend: str, entry: provider_config.ProviderEntry | None, verify: bool
+) -> int:
     try:
         secrets = secret_store.load_secrets()
     except secret_store.SecretsError as exc:
@@ -663,7 +700,7 @@ def _cmd_connect(  # noqa: PLR0911
     provider supports the check.
 
     Args:
-        provider: The provider name or preset; `mcp.<name>` signs in to a `url` MCP server.
+        provider: The provider name or template; `mcp.<name>` signs in to a `url` MCP server.
         to_repo: Write the block to the repo config instead of the global one.
         verify: Use the key or configured-issuer grant once after storing it; None defaults to on.
         logout: Remove the credentials instead.
@@ -702,8 +739,8 @@ def _cmd_connect(  # noqa: PLR0911
     name = _resolve_provider_name(provider)
     if name is None:
         return 2
-    preset = write.PROVIDER_DEFAULTS.get(name)
-    preset_format = preset["backend"] if preset else ""
+    template = provider_templates.PROVIDER_TEMPLATES.get(name, {})
+    template_format = str(template.get("backend", ""))
     target = paths.repo_config_path(pathlib.Path.cwd()) if to_repo else paths.global_config_path()
     try:
         current = _current(name, target, to_repo)
@@ -713,14 +750,13 @@ def _cmd_connect(  # noqa: PLR0911
             return 2
         current = _Current(_Leaves("", ""), _Leaves("", ""), {})
     if logout:
-        return _cmd_logout(name, _current_entry(name), current.effective.backend or preset_format)
+        return _cmd_logout(name, _current_entry(name), current.effective.backend or template_format)
     print("agent6 connect: set up a model provider.")
-    backend = _prompt_backend(name, preset_format, current.effective.backend)
+    backend = _prompt_backend(name, template_format, current.effective.backend)
     if backend is None:
         return 2
     _shadow_notice(current, "backend", to_repo, backend)
-    preset_url = (preset or {}).get("base_url", "")
-    rc = _write_shown_values(name, backend, current, preset_url, target, to_repo)
+    rc = _write_shown_values(name, backend, current, template, target, to_repo)
     if rc == 0:
         rc = _credential_step(name, backend, flow or "auto", verify is not False)
     if rc == 0:

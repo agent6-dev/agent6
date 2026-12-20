@@ -3142,7 +3142,8 @@ def test_the_config_entry_tables_serve_the_form_schema(
             name: field["choices"] for name, field in fields.items() if field["choices"]
         } == choices
         assert description in fields[described_field]["description"]
-    assert tables["providers"]["defaults"]["openrouter"] == {
+    assert "defaults" not in tables["providers"]
+    assert tables["providers"]["templates"]["openrouter"] == {
         "backend": "openai",
         "base_url": "https://openrouter.ai/api/v1",
     }

@@ -1,0 +1,144 @@
+"""The provider names, config entries and consent displayed by connect."""
+
+from __future__ import annotations
+
+import os
+import pathlib
+import pty
+import subprocess
+import sys
+import tomllib
+from unittest import mock
+
+import pytest
+
+from agent6.config import model, provider_templates
+from agent6.ui.cli import completers, connect
+from agent6.ui.cli import entry as cli_entry
+from tests.unit import test_sessions_remove_confirm as terminal
+
+
+@pytest.fixture
+def config(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    for key in ("CONFIG", "CACHE", "STATE", "DATA"):
+        monkeypatch.setenv(f"XDG_{key}_HOME", str(tmp_path / key.lower()))
+    path = tmp_path / "config/agent6/config.toml"
+    path.parent.mkdir(parents=True)
+    return path
+
+
+def test_templates_load_and_hold_only_connection_settings() -> None:
+    templates = provider_templates.PROVIDER_TEMPLATES
+    assert sorted(templates) == [
+        "ant",
+        "anthropic",
+        "chatgpt",
+        "claude",
+        "ollama",
+        "openai",
+        "openrouter",
+    ]
+    for name, fields in templates.items():
+        assert fields.keys() <= {"backend", "base_url", "auth_style", "token_command"}
+        cfg = model.Config.model_validate({"providers": {name: dict(fields)}})
+        assert cfg.providers[name].backend == fields["backend"]
+
+
+def test_connect_lists_and_completes_the_templates(
+    config: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("builtins.input", mock.Mock(return_value="ant"))
+    assert connect._resolve_provider_name("") == "ant"
+    assert capsys.readouterr().out.strip() == (
+        "Templates: ant, anthropic, chatgpt, claude, ollama, openai, openrouter "
+        "(or any custom name)."
+    )
+    assert "ant" in completers._complete_providers("an")
+
+
+@pytest.mark.parametrize("answer", ["n", "y"])
+def test_ant_consent_on_a_terminal(config: pathlib.Path, answer: str) -> None:
+    config.write_text("# keep\n")
+    master, slave = pty.openpty()
+    proc = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            "from agent6.ui.cli import entry; raise SystemExit(entry.main())",
+            "connect",
+            "ant",
+        ],
+        stdin=slave,
+        stdout=slave,
+        stderr=slave,
+    )
+    os.close(slave)
+    try:
+        shown = terminal.read_pty(master, b"]: ")
+        assert "api.anthropic.com" in shown and "outside the sandbox" in shown
+        assert "ant auth print-credentials --access-token" in shown
+        assert "Write it? [y/N]:" in shown
+        assert config.read_text() == "# keep\n"
+        os.write(master, f"{answer}\n".encode())
+        if answer == "y":
+            after = terminal.read_pty(master, b"Model: ")
+            assert "gets its token from its token_command" in after
+            assert "API key for" not in after and "No default model yet; pick one for ant" in after
+            os.write(master, b"\n")
+        code = proc.wait(timeout=20)
+    finally:
+        os.close(master)
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+    if answer == "n":
+        assert code == 2 and config.read_text() == "# keep\n"
+    else:
+        assert code == 0
+        assert tomllib.loads(config.read_text())["providers"]["ant"] == {
+            "backend": "anthropic",
+            "auth_style": "bearer",
+            "token_command": ["ant", "auth", "print-credentials", "--access-token"],
+        }
+    assert not config.with_name("secrets.toml").exists()
+
+
+def test_approval_names_the_effective_host_and_preserves_existing_values(
+    config: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config.write_text(
+        '[providers.ant]\nbackend = "anthropic"\n'
+        'base_url = "https://models.example/v1"\nauth_style = "x_api_key"\n'
+    )
+    monkeypatch.setattr("builtins.input", mock.Mock(return_value="yes"))
+    assert cli_entry.main(["connect", "ant"]) == 0
+    assert "sends the token it prints to models.example:" in capsys.readouterr().out
+    assert tomllib.loads(config.read_text())["providers"]["ant"]["auth_style"] == "x_api_key"
+
+
+def test_existing_command_needs_no_new_consent_or_key(
+    config: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = '[providers.ant]\nbackend = "anthropic"\ntoken_command = ["other"]\n'
+    config.write_text(original)
+    monkeypatch.setattr("builtins.input", pytest.fail)
+    assert cli_entry.main(["connect", "ant"]) == 0
+    assert config.read_text() == original
+
+
+def test_repo_connect_keeps_a_global_sign_in(
+    config: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config.write_text(
+        '[providers.ant]\nbackend = "anthropic"\nauth_style = "bearer"\n'
+        '[providers.ant.oauth]\nissuer = "https://login.example"\nclient_id = "abc"\n'
+        'token_endpoint = "https://login.example/token"\n'
+        'authorization_endpoint = "https://login.example/auth"\n'
+    )
+    sign_in = mock.Mock(return_value=0)
+    monkeypatch.setattr(connect, "_sign_in", sign_in)
+    monkeypatch.setattr("builtins.input", pytest.fail)
+    assert cli_entry.main(["connect", "ant", "--repo"]) == 0
+    sign_in.assert_called_once()

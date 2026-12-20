@@ -14,16 +14,16 @@ from textual import screen as textual_screen
 from textual import widgets as textual_widgets
 
 from agent6 import errors
-from agent6.config import io, notices, validation, write
+from agent6.config import io, notices, provider_templates, validation, write
 from agent6.ui.tui import forms, modals
 from agent6.viewmodel import config_view
 
 
-def _provider_preset_base_url(key: str) -> str:
-    """Return the preset base_url for a known provider's `base_url` setting, else ""."""
+def _provider_template_base_url(key: str) -> str:
+    """Return the template base_url for a known provider's `base_url` setting, else ""."""
     parts = io.split_key(key)
     if len(parts) == 3 and parts[0] == "providers" and parts[2] == "base_url":
-        return write.PROVIDER_DEFAULTS.get(parts[1], {}).get("base_url", "")
+        return str(provider_templates.PROVIDER_TEMPLATES.get(parts[1], {}).get("base_url", ""))
     return ""
 
 
@@ -137,9 +137,9 @@ class EditModal(FormModal[tuple[str, str, bool] | None]):
                 )
             else:
                 initial = "" if s.value is None else current
-                # A known provider still on the generic default gets its preset host offered.
-                if not s.modified and (preset_url := _provider_preset_base_url(s.key)):
-                    initial = preset_url
+                # A provider still on the generic default gets its template host offered.
+                if not s.modified and (template_url := _provider_template_base_url(s.key)):
+                    initial = template_url
                 yield textual_widgets.Input(
                     value=initial,
                     placeholder=config_view.format_value(s.default),
@@ -483,7 +483,7 @@ class EntryModal(FormModal[None]):
         forms.focus_neighbor(event.input, 1)
 
     @textual.on(textual_widgets.Input.Changed, "#entry-name")
-    def _prefill_from_preset(self, event: textual_widgets.Input.Changed) -> None:
+    def _prefill_from_template(self, event: textual_widgets.Input.Changed) -> None:
         """Prefill a known provider's backend and base_url, as `agent6 connect` does.
 
         Only a blank or autofilled base_url is overwritten, never a typed one.
@@ -493,16 +493,16 @@ class EntryModal(FormModal[None]):
         """
         if self._table.path != "providers":
             return
-        preset = write.PROVIDER_DEFAULTS.get(event.value.strip())
+        template = provider_templates.PROVIDER_TEMPLATES.get(event.value.strip())
         baseurl = self.query_one("#entry-base_url", textual_widgets.Input)
-        if preset is None:
+        if template is None:
             if self._autofilled_baseurl and baseurl.value == self._autofilled_baseurl:
                 baseurl.value = ""
             self._autofilled_baseurl = ""
             return
-        self.query_one("#entry-backend", forms.ChoiceField).select_value(preset["backend"])
+        self.query_one("#entry-backend", forms.ChoiceField).select_value(str(template["backend"]))
         if baseurl.value in ("", self._autofilled_baseurl):
-            self._autofilled_baseurl = preset.get("base_url", "")
+            self._autofilled_baseurl = str(template.get("base_url", ""))
             baseurl.value = self._autofilled_baseurl
 
     def action_add(self) -> None:

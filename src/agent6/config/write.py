@@ -1168,18 +1168,6 @@ def entry_of(key: str) -> tuple[EntryTable, str] | None:
     return None
 
 
-# The well-known names `agent6 connect` and the add-provider form land on the right host;
-# `_default_base_url` knows only api.openai.com for the `openai` format.
-PROVIDER_DEFAULTS: dict[str, dict[str, str]] = {
-    "anthropic": {"backend": "anthropic"},
-    "chatgpt": {"backend": "chatgpt"},
-    "claude": {"backend": "claude_code"},
-    "openai": {"backend": "responses", "base_url": "https://api.openai.com/v1"},
-    "openrouter": {"backend": "openai", "base_url": "https://openrouter.ai/api/v1"},
-    "ollama": {"backend": "openai", "base_url": "http://localhost:11434/v1"},
-}
-
-
 def set_config_leaves(
     repo_root: pathlib.Path,
     table: str,
