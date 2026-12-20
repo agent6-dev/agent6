@@ -92,6 +92,7 @@ class ACPServer:
     _asks: int = 0  # under `_pending_lock`; numbers the calls v1 makes up for a bare prompt
     _used: bool = False  # a request other than `initialize` arrived
     _plan_updates: bool = False
+    _terminal_auth: bool = False
     _gone: bool = False  # the client's end of the pipe is closed
 
     def __post_init__(self) -> None:
@@ -623,9 +624,13 @@ class ACPServer:
             )
         self.protocol_version = served[-1]
         raw = params.get("clientCapabilities" if self.protocol_version == 1 else "capabilities")
-        self._plan_updates = json_shape.is_object(raw) and json_shape.is_object(raw.get("plan"))
-        self.client_capabilities = capabilities_from(raw if json_shape.is_object(raw) else {})
-        return wire.initialize_result(self.protocol_version, __version__)
+        client = raw if json_shape.is_object(raw) else {}
+        self._plan_updates = json_shape.is_object(client.get("plan"))
+        self._terminal_auth = wire.terminal_auth(self.protocol_version, client)
+        self.client_capabilities = capabilities_from(client)
+        return wire.initialize_result(
+            self.protocol_version, __version__, terminal=self._terminal_auth
+        )
 
     def reply(
         self,

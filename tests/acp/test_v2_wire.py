@@ -284,6 +284,23 @@ def test_initialize_can_repeat_before_any_other_request() -> None:
     assert [r["result"]["protocolVersion"] for r in replies] == [2, 1]
 
 
+def test_v2_offers_connect_only_for_an_object_capability() -> None:
+    """Neither a v1 flag nor a previous handshake opts a v2 client into sign-in."""
+    opted = _initialize()
+    opted["params"]["capabilities"] = {"auth": {"terminal": {}}}
+    flags = _initialize()
+    flags["params"]["capabilities"] = {"auth": {"terminal": True}, "_meta": {"terminal-auth": True}}
+    bare, offered, withdrawn, v1 = _exchange(_initialize(), opted, flags, _initialize(1))
+    for reply in (bare, withdrawn, v1):
+        assert reply["result"]["authMethods"] == []
+    result = offered["result"]
+    assert not schema_check.v2_errors("InitializeResponse", result)
+    (method,) = result["authMethods"]
+    assert method["type"] == "terminal" and method["name"]
+    assert method["methodId"] == "connect" and "id" not in method
+    assert method["args"] == ["connect"]
+
+
 def _sessions() -> acp_session.Sessions:
     return acp_session.Sessions(run=lambda _s, _t: "end_turn", state_dir_for=paths.state_dir)
 

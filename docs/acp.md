@@ -32,6 +32,13 @@ v1 accepts a null request id; v2 refuses one, including on `initialize`.
 
 The message names and examples use v1 unless [v2](#what-v2-changes) is specified.
 
+## Sign-in
+
+`initialize` offers one terminal method, `connect`, only when the editor opts in:
+
+- v1: `clientCapabilities.auth.terminal: true` or `clientCapabilities._meta["terminal-auth"]: true`
+- v2: `capabilities.auth.terminal: {}`
+
 ## What the editor sees
 
 ACP sends the editor updates from the same journal as `agent6 attach`: reasoning, each tool call and its outcome, automatic commits and how the run ended.

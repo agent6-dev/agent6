@@ -355,12 +355,25 @@ def error(version: int, error: rpc.RpcError, *, method: str = "") -> dict[str, A
     return body
 
 
-def initialize_result(version: int, agent_version: str) -> dict[str, Any]:
+def terminal_auth(version: int, client: dict[str, Any]) -> bool:
+    """Return whether the editor can repeat its launch command in an interactive terminal."""
+    auth = client.get("auth")
+    terminal = auth.get("terminal") if json_shape.is_object(auth) else None
+    if version == 1:
+        meta = client.get("_meta")
+        return terminal is True or (
+            json_shape.is_object(meta) and meta.get("terminal-auth") is True
+        )
+    return json_shape.is_object(terminal)
+
+
+def initialize_result(version: int, agent_version: str, *, terminal: bool) -> dict[str, Any]:
     """Return the `initialize` result in the selected version's shape.
 
     Args:
         version: The protocol version selected for the connection.
         agent_version: agent6's version.
+        terminal: The editor opted into terminal authentication.
 
     Returns:
         The version, agent6's name and what it serves: image blocks in a prompt, and
@@ -368,6 +381,16 @@ def initialize_result(version: int, agent_version: str) -> dict[str, Any]:
         advertised, so an editor sends no server of its own.
     """
     info = {"name": "agent6", "version": agent_version}
+    methods = []
+    if terminal:
+        methods.append(
+            {
+                "type": "terminal",
+                "id" if version == 1 else "methodId": "connect",
+                "name": "Connect a provider",
+                "args": ["connect"],
+            }
+        )
     if version == 1:
         return {
             "protocolVersion": 1,
@@ -386,13 +409,13 @@ def initialize_result(version: int, agent_version: str) -> dict[str, Any]:
                 },
             },
             "agentInfo": info,
-            "authMethods": [],
+            "authMethods": methods,
         }
     return {
         "protocolVersion": version,
         "info": info,
         "capabilities": {"session": {"prompt": {"image": {}}, "options": {}, "title": {}}},
-        "authMethods": [],
+        "authMethods": methods,
     }
 
 

@@ -12,6 +12,7 @@ import pytest
 
 from agent6.ui.acp import rpc
 from agent6.ui.acp import server as acp_server
+from tests.acp import schema_check
 
 
 def _exchange(*messages: object, raw: bytes = b"") -> list[dict[str, Any]]:
@@ -43,6 +44,25 @@ def test_session_load_is_advertised() -> None:
     """An editor can request history when it reopens a recorded conversation."""
     (reply,) = _exchange(_init())
     assert reply["result"]["agentCapabilities"]["loadSession"] is True
+
+
+@pytest.mark.parametrize(
+    "opt_in", [{"auth": {"terminal": True}}, {"_meta": {"terminal-auth": True}}]
+)
+def test_v1_offers_connect_only_for_terminal_auth(opt_in: dict[str, Any]) -> None:
+    """Running commands in a terminal does not opt an editor into terminal sign-in."""
+    bare, offered, withdrawn = _exchange(
+        _init(),
+        _init(**opt_in),
+        _init(terminal=True, auth={"terminal": 1}, _meta={"terminal-auth": False}),
+    )
+    assert bare["result"]["authMethods"] == withdrawn["result"]["authMethods"] == []
+    result = offered["result"]
+    assert not schema_check.errors("InitializeResponse", result)
+    (method,) = result["authMethods"]
+    assert method["type"] == "terminal" and method["name"]
+    assert method["id"] == "connect" and "methodId" not in method
+    assert method["args"] == ["connect"]
 
 
 def test_the_clients_capabilities_become_the_frontend_seam() -> None:
