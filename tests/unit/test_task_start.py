@@ -344,7 +344,7 @@ def test_delegated(tmp_path: pathlib.Path) -> None:
     settings = harness_config.CompactionConfig.model_validate({"clear_at_task_start": "all"})
     worker.config = worker.config.model_copy(update={"compaction": settings})
     worker.run("Inventory")
-    assert "Read the child's report" in script.seen[5]
+    assert "A child returned. This task awaits a status from its parent." in script.seen[5]
     assert "Current task (0003)" in script.seen[-1]
     (clear,) = background._events(session.session_dir, "compact.cleared")
     assert clear["task_id"] == "0003"

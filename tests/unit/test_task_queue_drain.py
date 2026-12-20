@@ -7,11 +7,12 @@ The next model call sees the queue count even before the opening job ends.
 
 from __future__ import annotations
 
-import datetime
 import json
 import pathlib
 from typing import Any
 from unittest import mock
+
+import pytest
 
 from agent6.graph import curator as graph_curator
 from agent6.graph import models
@@ -27,7 +28,6 @@ from agent6.harness.tasks import focus as dag_focus
 from agent6.sessions import event_log, ipc
 from agent6.sessions import layout as sessions_layout
 
-_NOW = datetime.datetime(2026, 9, 16, tzinfo=datetime.UTC)
 SPEC = "Add a --json flag\n\nSame fields as the table, keyed by name."
 
 
@@ -132,36 +132,41 @@ def test_an_empty_queue_journals_nothing(tmp_path: pathlib.Path) -> None:
     assert _events(sink) == []
 
 
-def _node(**kw: Any) -> models.TaskNode:
-    base: dict[str, Any] = {
-        "id": "01M2M10ABAH7YRMW5YXKY4MDEX",
-        "parent_id": "01M2M10AB8RER75QYT5QYHQ2JK",
-        "title": "Add a --json flag",
-        "created_by": "worker",
-        "created_at": _NOW,
-        "updated_at": _NOW,
-    }
-    return models.TaskNode(**(base | kw))
+@pytest.mark.parametrize(
+    ("request_text", "extra"), [("Add a --json flag", ""), (SPEC, SPEC + "\n")]
+)
+def test_the_banner_gives_an_operator_task_its_full_text(
+    tmp_path: pathlib.Path, request_text: str, extra: str
+) -> None:
+    """The operator's words stay outside both notices, with a one-line request shown once."""
+    curator, sink, root = _run_dir(tmp_path)
+    ipc.queue_request(sink.path.parent, "task", request_text)
+    wf = _workflow(curator, sink)
+    _take_requests(wf, root)
+    curator.update_status(models.UpdateStatusIntent(id=root, new_status="passed"))
+    conversation = loop_conversation.Conversation()
+    wf._maybe_surface_current_task(conversation, _state(root))
 
-
-def test_the_banner_gives_an_operator_task_its_full_text(tmp_path: pathlib.Path) -> None:
-    del tmp_path
-    banner = dag_focus.current_task_banner(
-        "01M2M10ABAH7YRMW5YXKY4MDEX", _node(created_by="user", rationale=SPEC)
+    assert conversation.to_wire()[0]["content"][0]["text"] == (
+        '<harness topic="focus">Current task (0002):</harness> Add a --json flag\n'
+        f'{extra}<harness topic="focus">The operator queued this task. '
+        "Only the operator can mark it skipped or obsolete.</harness>"
     )
-
-    assert "Same fields as the table, keyed by name." in banner
-    assert "The operator queued this task" in banner
 
 
 def test_the_banner_leaves_the_models_own_tasks_alone(tmp_path: pathlib.Path) -> None:
-    del tmp_path
-    banner = dag_focus.current_task_banner(
-        "01M2M10ABAH7YRMW5YXKY4MDEX", _node(rationale="my own note")
+    curator, _, root = _run_dir(tmp_path)
+    node = curator.add_subtask(
+        models.AddSubtaskIntent(
+            parent_id=root,
+            draft=models.TaskNodeDraft(
+                title="Add a --json flag", rationale="my own note", created_by="worker"
+            ),
+        )
     )
-
-    assert "The operator queued this task" not in banner
-    assert "my own note" not in banner
+    assert dag_focus.current_task_banner(node.id, node) == (
+        f'<harness topic="focus">Current task ({node.id}): Add a --json flag</harness>'
+    )
 
 
 def test_a_parked_run_takes_a_queued_task_and_continues(tmp_path: pathlib.Path) -> None:

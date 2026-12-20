@@ -4093,28 +4093,30 @@ def test_first_ready_subtask_surfaces_a_parent_over_a_failed_child() -> None:
     assert dag_focus.first_ready_subtask(_typed(nodes)) == "a"
 
 
-def test_current_task_banner_carries_title_acceptance_paths() -> None:
+def test_current_task_banner_awaits_the_parent_instead_of_decomposing() -> None:
+    """A returned child leaves the task open for its parent, even with decomposition on."""
     from agent6.harness.tasks import focus as dag_focus
 
-    banner = dag_focus.current_task_banner(
-        "01TASK",
-        _tn("01TASK", title="audit providers", acceptance="no bugs left", relevant_paths=("a.py",)),
+    node = _tn("0002", parent_id="0001", title="Count pears", awaiting_mark=True)
+    assert dag_focus.current_task_banner(node.id, node, decompose=True) == (
+        '<harness topic="focus">Current task (0002): Count pears\n'
+        "A child returned. This task awaits a status from its parent.</harness>"
     )
-    assert "Current task (01TASK): audit providers" in banner
-    assert "Acceptance: no bugs left" in banner
-    assert "Relevant paths: a.py" in banner
-    assert "ONE task to completion" in banner
-    # Absent acceptance/paths are simply omitted, not rendered empty.
-    bare = dag_focus.current_task_banner("01X", _tn("01X", title="t"))
-    assert "Acceptance:" not in bare and "Relevant paths:" not in bare
-    # Decompose invites a finer plan for a large childless task; off by default.
-    assert "child subtasks" not in bare
+
+
+def test_current_task_banner_only_decomposes_a_childless_task() -> None:
+    from agent6.harness.tasks import focus as dag_focus
+
     rec = dag_focus.current_task_banner("01X", _tn("01X", title="t"), decompose=True)
-    assert "child subtasks under it (parent_id=01X)" in rec
+    assert rec == (
+        '<harness topic="focus">Current task (01X): t\n'
+        "If this task is itself large or multi-step, add child subtasks under it "
+        "(parent_id=01X) breaking it into finer steps, then do those.</harness>"
+    )
     has_kids = dag_focus.current_task_banner(
         "01X", _tn("01X", title="t", children=("01Y",)), decompose=True
     )
-    assert "child subtasks" not in has_kids
+    assert has_kids == '<harness topic="focus">Current task (01X): t</harness>'
 
 
 def test_graph_update_snapshot_payload_is_wire_stable(tmp_path: pathlib.Path) -> None:
@@ -4226,7 +4228,13 @@ def test_surface_current_task_surfaces_advances_then_quiets() -> None:
     """The first call surfaces the focus banner and marks the task in_progress; a repeat is mute."""
     nodes = {
         "root": {"parent_id": None, "status": "in_progress", "title": "review repo"},
-        "a": {"parent_id": "root", "status": "pending", "title": "audit providers"},
+        "a": {
+            "parent_id": "root",
+            "status": "pending",
+            "title": "audit providers",
+            "acceptance": "both providers pass",
+            "relevant_paths": ("a.py", "b.py"),
+        },
         "b": {"parent_id": "root", "status": "pending", "title": "audit sandbox"},
     }
     cur = _FakeCurator(nodes)
@@ -4236,7 +4244,10 @@ def test_surface_current_task_surfaces_advances_then_quiets() -> None:
 
     _surface(wf, st, messages)
     assert len(messages) == 1
-    assert "audit providers" in messages[0]["content"][0]["text"]
+    assert messages[0]["content"][0]["text"] == (
+        '<harness topic="focus">Current task (a): audit providers\n'
+        "Acceptance: both providers pass\nRelevant paths: a.py, b.py</harness>"
+    )
     assert cur.cursor_sets == ["a"]  # cursor advanced onto the focus task
     assert cur.status_sets == [("a", "in_progress")]  # reflected as being worked
     assert st.focus.surfaced_task_id == "a"
@@ -4251,7 +4262,9 @@ def test_surface_current_task_surfaces_advances_then_quiets() -> None:
     nodes["a"]["status"] = "passed"
     _surface(wf, st, messages)
     assert len(messages) == 2
-    assert "audit sandbox" in messages[1]["content"][0]["text"]
+    assert messages[1]["content"][0]["text"] == (
+        '<harness topic="focus">Current task (b): audit sandbox</harness>'
+    )
     assert cur.cursor_sets == ["a", "b"]
     assert cur.status_sets == [("a", "in_progress"), ("b", "in_progress")]
     assert st.focus.surfaced_task_id == "b"
@@ -9177,10 +9190,12 @@ def test_the_focus_surface_fits_a_standing_task(tmp_path: pathlib.Path) -> None:
         if isinstance(item, loop_conversation.Notice)
     ]
     banner = next(t for t in texts if t.startswith('<harness topic="focus">'))
-    assert standing.id in banner and "standing task" in banner
-    assert "mark it passed with update_task" not in banner
-    assert "only the operator retires it" in banner
-    assert f"A {tools_schema.FinishSessionInput.TOOL_NAME} while it is ready can return" in banner
+    assert banner == (
+        f'<harness topic="focus">Current task ({standing.id}): keep the fleet green\n'
+        "This is a standing task. It never passes; only the operator retires it. "
+        f"A {tools_schema.FinishSessionInput.TOOL_NAME} while it is ready can return the run to it."
+        "</harness>"
+    )
     assert not any(t.startswith('<harness topic="task">You have spent') for t in texts)
 
 

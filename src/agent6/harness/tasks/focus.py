@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""The DAG focus frontier and its directives.
+"""The DAG focus frontier and its notices.
 
 Pure helpers over the curator's nodes dict. The loop keeps the worker on one
 task at a time: each turn it computes the current task (the curator cursor
@@ -160,7 +160,7 @@ def clear_request(nodes: dict[str, models.TaskNode], current_id: str) -> str | N
 
 
 def current_task_banner(task_id: str, node: models.TaskNode, *, decompose: bool = False) -> str:
-    """Return the focus directive naming the current task and its acceptance.
+    """Return the focus banner naming the current task and its acceptance.
 
     Args:
         task_id: The current task's id.
@@ -172,17 +172,16 @@ def current_task_banner(task_id: str, node: models.TaskNode, *, decompose: bool 
     """
     title = node.title.strip() or "(untitled)"
     heading = f"Current task ({task_id}):"
-    lines = [f"{heading} {title}"]
     prefix = ""
     if models.queued_by_operator(node):
         prefix = notices.render(notices.Topic.FOCUS, heading) + " " + title + "\n"
         if (queued := _operator_request(node)) != title:
             prefix += queued + "\n"
-        lines.clear()
-        lines.append(
-            "The operator queued this task while the run was going. Their wording is the"
-            " spec: work it as written, and add_task child subtasks under it if it is large."
-        )
+        lines = [
+            "The operator queued this task. Only the operator can mark it skipped or obsolete."
+        ]
+    else:
+        lines = [f"{heading} {title}"]
     acceptance = node.acceptance.strip()
     if acceptance:
         lines.append(f"Acceptance: {acceptance}")
@@ -190,23 +189,12 @@ def current_task_banner(task_id: str, node: models.TaskNode, *, decompose: bool 
     if paths:
         lines.append("Relevant paths: " + ", ".join(paths[:8]))
     if node.awaiting_mark:
-        lines.append(
-            "Read the child's report and mark this task passed or failed with update_task."
-        )
+        lines.append("A child returned. This task awaits a status from its parent.")
     elif node.standing:
         # The curator refuses `passed`; `update_task` refuses `skipped` and `obsolete`.
         lines.append(
-            "This is a standing task: it never passes, so do not mark it passed;"
-            " only the operator retires it. Work a round on it now, add_task each"
-            " follow-up you find so it is worked in turn. A finish_session while"
-            " it is ready can return the run to it."
-        )
-    else:
-        lines.append(
-            "Work this ONE task to completion before anything else. When its"
-            " acceptance is met, mark it passed with update_task -- you will then be"
-            " moved to the next task. If you find unrelated work, add_task it"
-            " instead of switching to it now."
+            "This is a standing task. It never passes; only the operator retires it."
+            " A finish_session while it is ready can return the run to it."
         )
     # Decompose runs plan recursively: a task that turns out large gets a finer plan.
     if decompose and not node.children and not node.awaiting_mark:
