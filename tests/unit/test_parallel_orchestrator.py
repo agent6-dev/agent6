@@ -219,6 +219,24 @@ class _FakeSpawner:
                 spec, spec.worktree, branch, child_records.ChildEnd("never_started", error="boom")
             )
         child_repo.clone_worktree(self.origin, spec.worktree)
+        # Cleanup removes the state this receipt names, as after a real launch.
+        group = self.group_id or spec.session_id.rsplit("-l", 1)[0]
+        private = child_launch.launch_dir(self.origin_state, group)
+        child_launch.write(
+            private,
+            child_launch.ChildLaunch(
+                worktree=spec.worktree,
+                clone=child_launch.CloneReceipt.capture(spec.worktree),
+                record_state=self.origin_state,
+                session_id=spec.session_id,
+                task=task,
+                standing_dir=None,
+                config=private / f"child-{spec.number}-config.toml",
+                parent="parent",
+                group=group,
+                number=spec.number,
+            ),
+        )
         if spec.number in self.branch_at_base:
             git_ops.create_branch(spec.worktree, branch)
         elif spec.number not in self.no_commit:
@@ -1581,7 +1599,7 @@ def test_run_child_to_completion_cleans_up_imported_clone(
     """
     origin_state = paths.state_dir(origin)
     cfg = config_model.Config()
-    spawner = _FakeSpawner(origin, origin_state, tmp_path / "child-state")
+    spawner = _FakeSpawner(origin, origin_state, tmp_path / "child-state", group_id="p9")
     per_repo = worktrees.worktree_base(cfg, origin)
     spec = child_records.ChildSpec(
         number=1,

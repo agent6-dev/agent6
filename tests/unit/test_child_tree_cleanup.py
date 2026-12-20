@@ -10,9 +10,62 @@ import pytest
 
 from agent6 import child_records, paths
 from agent6.app import worktrees
+from agent6.app.parallel import launch
 from agent6.config import model as config_model
 from tests.unit import test_children_background as background
 from tests.unit import test_children_cli as cli
+
+
+def _launch(state: pathlib.Path, clone: pathlib.Path, sid: str) -> pathlib.Path:
+    """Write the launch file whose receipt names the clone's state, as a launch does."""
+    private = launch.launch_dir(state, clone.parent.name)
+    launch.write(
+        private,
+        launch.ChildLaunch(
+            worktree=clone,
+            clone=launch.CloneReceipt.capture(clone),
+            record_state=state,
+            session_id=sid,
+            task="work",
+            standing_dir=None,
+            config=private / "child-1-config.toml",
+            parent="parent",
+            group=clone.parent.name,
+            number=1,
+        ),
+    )
+    return private
+
+
+def test_cleanup_removes_the_state_its_receipt_names(tmp_path: pathlib.Path) -> None:
+    """A clone whose `.git` was renamed resolved by name to the origin's state."""
+    repo = tmp_path / "repo"
+    background._init_repo(repo)
+    cfg = config_model.Config.model_validate(
+        {"git": {"worktree": {"base_dir": str(repo / "inside")}}}
+    )
+    group = worktrees.place(cfg, repo, "parent-p1")
+    clone = group / "child-1"
+    sid = "parent-p1-l1"
+    cli._git(repo, "clone", str(repo), str(clone))
+    state = paths.state_dir(repo)
+    private = _launch(state, clone, sid)
+    own = launch.read_file(private / "child-1.json").clone
+    assert own is not None
+    own.state.mkdir(parents=True)
+    (state / "journal").write_text("parent")
+    (clone / ".git").rename(clone / "moved")
+    worktrees.cleanup(
+        [child_records.ChildSpec(1, sid, clone, None)],
+        origin=repo,
+        record_state=state,
+        worktree_root=group,
+        base=group.parent,
+        launch_dir=private,
+        cfg=cfg,
+    )
+    assert (state / "journal").read_text() == "parent"
+    assert not own.state.exists() and not clone.exists()
 
 
 @pytest.mark.parametrize("sweep", [False, True], ids=["cleanup", "prune"])
@@ -66,7 +119,7 @@ def test_cleanup_requires_both_dirty_trees(
             record_state=state,
             worktree_root=group,
             base=group.parent,
-            launch_dir=tmp_path / "launch",
+            launch_dir=_launch(state, clone, sid),
             cfg=cfg,
         )
     if nested:
@@ -162,7 +215,7 @@ def test_cleanup_keeps_a_clone_for_nested_work_only(
             record_state=state,
             worktree_root=group,
             base=group.parent,
-            launch_dir=tmp_path / "launch",
+            launch_dir=_launch(state, clone, sid),
             cfg=cfg,
         )
     assert clone.exists() is (nested != "unchanged")
@@ -203,7 +256,7 @@ def test_cleanup_removes_a_reviewer_clone_that_holds_a_command_artifact(
             record_state=state,
             worktree_root=group,
             base=group.parent,
-            launch_dir=tmp_path / "launch",
+            launch_dir=_launch(state, clone, sid),
             cfg=cfg,
         )
     assert not clone.exists()

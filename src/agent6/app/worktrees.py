@@ -464,7 +464,7 @@ def cleanup(
     cfg: config_model.Config,
     note_keep: Callable[[pathlib.Path, str], None] = lambda _path, _why: None,
 ) -> None:
-    """Tear down the clone, its own state dir, jail home and launch files of each imported child.
+    """Tear down each imported child's clone, launch files, and the state its receipt names.
 
     Best-effort. Every level from the group dir up to the per-repo base is removed once
     empty, never the dir above it; the group's launch dir goes the same way.
@@ -511,8 +511,17 @@ def cleanup(
         except errors.GitError as exc:
             note_keep(spec.worktree, f"git could not check its commits: {exc}")
             continue
-        shutil.rmtree(paths.state_dir(spec.worktree), ignore_errors=True)
-        shutil.rmtree(paths.jail_cache_home(spec.worktree), ignore_errors=True)
+        # By name, a clone without its own `.git` resolves to the state of a checkout above it.
+        try:
+            receipt = child_launch.read_file(launch_dir / f"child-{spec.number}.json").clone
+        except child_launch.LaunchError as exc:
+            note_keep(spec.worktree, f"no launch receipt names its state: {exc}")
+            continue
+        if receipt is None:
+            note_keep(spec.worktree, "its launch file names no state")
+            continue
+        shutil.rmtree(receipt.state, ignore_errors=True)
+        shutil.rmtree(paths.jail_cache_home_of(receipt.state.name), ignore_errors=True)
         shutil.rmtree(spec.worktree, ignore_errors=True)
         (launch_dir / f"child-{spec.number}-config.toml").unlink(missing_ok=True)
         (launch_dir / f"child-{spec.number}.json").unlink(missing_ok=True)
