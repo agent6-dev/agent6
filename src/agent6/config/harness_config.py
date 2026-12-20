@@ -445,8 +445,8 @@ class HarnessConfig(pydantic.BaseModel):
         default=True,
         description=(
             'With `harness.memory = "write"`, one notice per run at the first red-to-green verify '
-            "with no memory write, asking the model to save a lasting fact; costs about two turns "
-            "per short fix; `false`: no notice"
+            "with no memory write, asking the model to save a lasting repository fact; costs "
+            "about two turns per short fix; `false`: no notice"
         ),
     )
 

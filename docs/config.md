@@ -482,7 +482,7 @@ The default is `clone`.
 |---|---|---|
 | `base_dir` | `"auto"` | base directory for the worktrees agent6 makes, grouped by repository: child and machine-state clones, fork and `run --worktree` worktrees; `auto`: `<cache_dir>/worktrees`; child clone removed after work import; fork and `run --worktree` worktrees removed by `sessions prune` once merged or holding no work |
 | `kind` | `"clone"` | The worktree a fork or a `run --worktree` run works in; `linked` saves space for a large repository when `git.worktree.base_dir` is on another filesystem<ul><li><code>clone</code>: Clone of the repository with its own git data</li><li><code>linked</code>: Linked git worktree sharing the repository&#x27;s git data</li></ul> |
-| `setup_command` | `"auto"` | Command (argv, no shell) run once per new worktree before turn one in the run's sandbox; `auto`: the AGENTS.md `## Setup command` block; `[]`: skip; a nonzero exit or a 600 s timeout ends the session<ul><li><code>auto</code>: Nearest AGENTS.md setup block, else nothing run</li></ul> |
+| `setup_command` | `"auto"` | Command (argv, no shell) run once in each new worktree before the first turn, in the run's sandbox; `auto`: the AGENTS.md `## Setup command` block; `[]`: skip; a nonzero exit or a 600 s timeout ends the session<ul><li><code>auto</code>: Nearest AGENTS.md setup block, else nothing run</li></ul> |
 
 ## `[harness]`
 
@@ -493,7 +493,7 @@ The default is `clone`.
 | `loop_guard_kill_threshold` | `10` | This many identical tool calls (same tool, same arguments) in a row end the run as `loop_guard_killed`; a notice comes every other turn from three on; `-1`: the notice only |
 | `stagnation_notice_after_s` | `300.0` | Seconds from the first turn after the start gate with no edit or verify before the model gets one notice against a recall spiral (few calls, long reasoning); `0`: off; operator wait does not count |
 | `memory` | `"write"` | `harness.memory = "write"`: every mode reads facts, a run writes; `harness.memory = "read"`: every mode reads facts, no mode writes; both read and record operator rulings; `harness.memory = "off"`: neither facts nor rulings are read or written; `read_session` reads only this session and its children<ul><li><code>write</code>: Read facts and let a run write</li><li><code>read</code>: Read facts without writing</li><li><code>off</code>: Skip facts and operator rulings</li></ul> |
-| `memory_advisory` | `true` | With `harness.memory = "write"`, one notice per run at the first red-to-green verify with no memory write, asking the model to save a lasting fact; costs about two turns per short fix; `false`: no notice |
+| `memory_advisory` | `true` | With `harness.memory = "write"`, one notice per run at the first red-to-green verify with no memory write, asking the model to save a lasting repository fact; costs about two turns per short fix; `false`: no notice |
 | `command_checkin_s` | `900.0` | Seconds before the model's `run_command` comes back as a still-running background job; also caps each `read_background` wait; `0`: no hand-back, and a foreground command dies at 600 s |
 | `standing_patience` | `-1` | Fruitless standing-goal re-entries in a row (no tool call ran) before a soft end stands; `-1`: never, so only the budget, turn cap or operator ends the run; `0`: the first one ends it |
 
@@ -822,7 +822,7 @@ Anything else that reaches an unconfined process is still a way out, so name the
 | `servers.<name>.protocol_version` | `"auto"` | MCP revision: probe in auto, or require this revision without probing.<ul><li><code>auto</code>: Probe for the newest shared revision</li><li><code>2026-07-28</code>: Use stateless requests</li><li><code>2025-11-25</code>: Require this handshake revision</li><li><code>2025-06-18</code>: Require this handshake revision</li><li><code>2025-03-26</code>: Require this handshake revision</li><li><code>2024-11-05</code>: Require this handshake revision</li></ul> |
 | `servers.<name>.startup_timeout_s` | `10.0` | Seconds to wait for discovery, the handshake or a page of tools; a stdio server gets at most 10 seconds to answer discovery. |
 | `servers.<name>.call_timeout_s` | `60.0` | Seconds one `tools/call` may take before it fails; a spawned server is restarted after a timeout; a call starts at most one replacement; if the server exited or its replacement timed out, the next call restarts it. |
-| `servers.<name>.http_trust_env` | `false` | Let a `url` server and sign-in metadata on its origin use the environment's `HTTP(S)_PROXY`, `.netrc` and `SSL_CERT_FILE`; `false` keeps a local server's token off any proxy |
+| `servers.<name>.http_trust_env` | `false` | Let a `url` server's connection and the sign-in metadata on its origin use the environment's `HTTP(S)_PROXY`, `.netrc` and `SSL_CERT_FILE`; `false` keeps a local server's token off any proxy |
 
 ### `[mcp.servers.<name>.sandbox]`
 

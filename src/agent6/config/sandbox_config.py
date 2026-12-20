@@ -577,9 +577,9 @@ class MCPServerEntry(pydantic.BaseModel):
     http_trust_env: bool = pydantic.Field(
         default=False,
         description=(
-            "Let a `url` server and sign-in metadata on its origin use the environment's "
-            "`HTTP(S)_PROXY`, `.netrc` and `SSL_CERT_FILE`; `false` keeps a local server's token "
-            "off any proxy"
+            "Let a `url` server's connection and the sign-in metadata on its origin use the "
+            "environment's `HTTP(S)_PROXY`, `.netrc` and `SSL_CERT_FILE`; `false` keeps a local "
+            "server's token off any proxy"
         ),
     )
 

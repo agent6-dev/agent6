@@ -149,9 +149,9 @@ class GitWorktreeConfig(pydantic.BaseModel):
         },
         default="auto",
         description=(
-            "Command (argv, no shell) run once per new worktree before turn one in the run's "
-            "sandbox; `auto`: the AGENTS.md `## Setup command` block; `[]`: skip; a nonzero "
-            "exit or a 600 s timeout ends the session"
+            "Command (argv, no shell) run once in each new worktree before the first turn, in "
+            "the run's sandbox; `auto`: the AGENTS.md `## Setup command` block; `[]`: skip; a "
+            "nonzero exit or a 600 s timeout ends the session"
         ),
     )
 
