@@ -325,8 +325,9 @@ def _python(repo_root: pathlib.Path, hide: tuple[str, ...]) -> str:
 
 
 Signal = tuple[tuple[str, ...], str]
+_PYTHON_MANIFESTS = ("pyproject.toml", "pytest.ini", "tox.ini", "setup.cfg", "setup.py")
 # The sources that each name one ecosystem's own test runner.
-_ECOSYSTEM_SOURCES = frozenset({"Cargo.toml", "go.mod", "package.json", "pyproject"})
+_ECOSYSTEM_SOURCES = frozenset({"Cargo.toml", "go.mod", "package.json", *_PYTHON_MANIFESTS})
 # What sh would expand or parse in a word: operators, substitutions, globs, `~`, a comment.
 _SHELL_SYNTAX = frozenset("&|;<>()$`\\*?[]~#{}")
 
@@ -408,9 +409,9 @@ def _makefile(repo_root: pathlib.Path, hide: tuple[str, ...]) -> Signal | None:
 
 def _python_manifest(repo_root: pathlib.Path, hide: tuple[str, ...]) -> Signal | None:
     """Return a pytest run when a Python manifest exists, or None."""
-    manifests = ("pyproject.toml", "pytest.ini", "tox.ini", "setup.cfg", "setup.py")
-    if any(_present(repo_root, f, hide) for f in manifests):
-        return ((_python(repo_root, hide), "-m", "pytest", "-q"), "pyproject")
+    for manifest in _PYTHON_MANIFESTS:
+        if _present(repo_root, manifest, hide):
+            return ((_python(repo_root, hide), "-m", "pytest", "-q"), manifest)
     return None
 
 

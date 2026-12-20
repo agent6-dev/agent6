@@ -254,7 +254,7 @@ def test_repo_signal_pyproject(tmp_path: pathlib.Path) -> None:
     (tmp_path / "pyproject.toml").write_text("[project]\nname='x'\n", encoding="utf-8")
     assert next(verify_infer.repo_signals(tmp_path, available=tool_paths.jail_resolves)) == (
         ("python3", "-m", "pytest", "-q"),
-        "pyproject",
+        "pyproject.toml",
     )
 
 
@@ -266,7 +266,7 @@ def test_repo_signal_pyproject_prefers_existing_venv(tmp_path: pathlib.Path) -> 
     venv_py.write_text("", encoding="utf-8")
     assert next(verify_infer.repo_signals(tmp_path, available=tool_paths.jail_resolves)) == (
         (".venv/bin/python", "-m", "pytest", "-q"),
-        "pyproject",
+        "pyproject.toml",
     )
 
 
@@ -375,7 +375,7 @@ def test_a_hidden_link_target_or_parent_reads_as_absent(tmp_path: pathlib.Path) 
     (tmp_path / ".venv" / "bin" / "python").symlink_to(sys.executable)
     hide = (str(tmp_path / "ci"), str(tmp_path / ".venv"))
     assert list(verify_infer.repo_signals(tmp_path, hide, available=tool_paths.jail_resolves)) == [
-        (("python3", "-m", "pytest", "-q"), "pyproject")
+        (("python3", "-m", "pytest", "-q"), "pyproject.toml")
     ]
 
 
@@ -670,7 +670,7 @@ def test_one_ecosystem_or_a_repo_entry_point_names_no_other_manifest(
     (tmp_path / "pyproject.toml").write_text("[project]\nname='x'\n", encoding="utf-8")
     (tmp_path / "test_calc.py").write_text("def test_x():\n    pass\n", encoding="utf-8")
     got = verify_infer.infer_verify_command(tmp_path, (), available=tool_paths.jail_resolves)
-    assert (got.source, got.passed_over) == ("pyproject", ())
+    assert (got.source, got.passed_over) == ("pyproject.toml", ())
     (tmp_path / "Cargo.toml").write_text("[package]\n", encoding="utf-8")
     (tmp_path / "verify.sh").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     got = verify_infer.infer_verify_command(tmp_path, (), available=tool_paths.jail_resolves)
@@ -793,3 +793,11 @@ def test_an_inline_verify_line_drops_its_comment_before_the_unquote() -> None:
         "make",
         "test",
     )
+
+
+@pytest.mark.parametrize("manifest", ["pytest.ini", "setup.cfg", "setup.py", "tox.ini"])
+def test_python_gate_names_the_manifest_it_found(tmp_path: pathlib.Path, manifest: str) -> None:
+    """A lone pytest.ini was attributed to a nonexistent pyproject."""
+    (tmp_path / manifest).touch()
+    got = verify_infer.infer_verify_command(tmp_path, (), available=tool_paths.jail_resolves)
+    assert got.source == manifest

@@ -130,7 +130,8 @@ def test_manifest_linked_out_of_the_repo_stays_out_of_the_inference_context(
     assert _MARKER not in context and "module inside" in context
     # The `test:` target is the outside file's, so the Makefile signal does not match.
     assert (
-        next(verify_infer.repo_signals(repo, available=tool_paths.jail_resolves))[1] == "pyproject"
+        next(verify_infer.repo_signals(repo, available=tool_paths.jail_resolves))[1]
+        == "pyproject.toml"
     )
 
 

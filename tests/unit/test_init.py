@@ -293,7 +293,9 @@ def test_the_starter_agents_md_quotes_the_inferred_command(
     repo = _repo(tmp_path)
 
     def _inferred(*_a: object, **_k: object) -> verify_infer.InferredVerify:
-        return verify_infer.InferredVerify(("sh", "-c", "pytest -q && ruff check"), "pyproject", ())
+        return verify_infer.InferredVerify(
+            ("sh", "-c", "pytest -q && ruff check"), "pyproject.toml", ()
+        )
 
     monkeypatch.setattr(verify_infer, "infer_verify_command", _inferred)
     init_wizard._setup_agents_md(repo, ecosystem="python", ask=lambda _p, _d: True)
