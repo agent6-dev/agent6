@@ -5,26 +5,19 @@
 # repo shallowly at the pinned commit, sets up a per-task venv, applies the
 # breakage, then runs `agent6 run` and records cost / wall / verify-pass.
 #
-# Toolset comparison: set AGENT6_REALWORLD_TOOLSET to "index" (default: the
-# symbol-tool surface) or "baseline" (no symbol tools at all — the
-# rg-via-run_command floor) and run once per arm; the results filename
-# includes the toolset. The arms map onto the AGENT6_SYMBOL_TOOLS switch the
-# dispatcher reads.
-#
 # Usage:
 #   bash bench/realworld/run_realworld.sh
 #   AGENT6_REALWORLD_MODEL=provider/model bash bench/realworld/run_realworld.sh
 #
 # The worker is the operator's configured one unless AGENT6_REALWORLD_MODEL names another.
 #
-# Outputs: $BENCH_ROOT/results_<toolset>.md
-#          $BENCH_ROOT/_logs/<task>_<toolset>/result.json
+# Outputs: $BENCH_ROOT/results_agent6.md
+#          $BENCH_ROOT/_logs/<task>_agent6/result.json
 
 set -euo pipefail
 
 REPO="${AGENT6_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 BENCH_ROOT=${BENCH_ROOT:-/tmp/agent6-realworld}
-TOOLSET=${AGENT6_REALWORLD_TOOLSET:-index}
 PER_TASK_BUDGET_USD=${PER_TASK_BUDGET_USD:-1.00}
 # Plan points one task may use; unset keeps the operator's [budget].max_plan_points.
 PER_TASK_MAX_PLAN_POINTS=${PER_TASK_MAX_PLAN_POINTS:-}
@@ -190,21 +183,6 @@ print('' if v is None else v)" "$1" "$2" 2>/dev/null || true
 
 # ----- main loop --------------------------------------------------------------
 
-case "$TOOLSET" in
-  index)
-    unset AGENT6_SYMBOL_TOOLS
-    echo "Toolset: INDEX (symbol tools on)"
-    ;;
-  baseline)
-    export AGENT6_SYMBOL_TOOLS=none
-    echo "Toolset: BASELINE (no symbol tools)"
-    ;;
-  *)
-    echo "unknown AGENT6_REALWORLD_TOOLSET: $TOOLSET (index|baseline)" >&2
-    exit 2
-    ;;
-esac
-
 total_cost=0
 total_wall=0
 total_in=0
@@ -213,7 +191,7 @@ pass=0
 total=0
 unscored_n=0
 run_model=""
-results_file="$BENCH_ROOT/results_${TOOLSET}.md"
+results_file="$BENCH_ROOT/results_agent6.md"
 
 for task_json in "$REPO"/bench/realworld/tasks/*.json; do
   name=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['name'])" "$task_json")
@@ -243,11 +221,13 @@ PYTHON
   metric_cmd_json=$(python3 -c "import json,sys; t=json.load(open(sys.argv[1])); m=t.get('metric'); print(json.dumps(m['command']) if m else '')" "$task_json")
   metric_pattern=$(python3 -c "import json,sys; t=json.load(open(sys.argv[1])); m=t.get('metric'); print(m['pattern'] if m else '')" "$task_json")
   metric_goal=$(python3 -c "import json,sys; t=json.load(open(sys.argv[1])); m=t.get('metric'); print(m['goal'] if m else '')" "$task_json")
-  dir="$BENCH_ROOT/${name}_${TOOLSET}"
+  dir="$BENCH_ROOT/${name}_agent6"
+  # Keep logs outside the task's git worktree.
+  logdir="$BENCH_ROOT/_logs/${name}_agent6"
 
   echo
   echo "================================================================"
-  echo "TASK: $name [$TOOLSET]"
+  echo "TASK: $name"
   echo "  $desc"
   echo "================================================================"
 
@@ -258,12 +238,10 @@ PYTHON
   set -e
   if [ "$setup_exit" -ne 0 ]; then
     echo "  SETUP FAILED (exit $setup_exit), skipping $name" >&2
-    logdir="$BENCH_ROOT/_logs/${name}_${TOOLSET}"
     mkdir -p "$logdir"
     cat > "$logdir/result.json" <<EOF
 {
   "task": "$name",
-  "toolset": "$TOOLSET",
   "unscored": "setup failed (exit $setup_exit)",
   "agent_exit": null,
   "wall_seconds": 0,
@@ -291,9 +269,6 @@ EOF
     [ "$(tail -c1 "$dir/.gitignore" | wc -l)" = "0" ] && echo "" >> "$dir/.gitignore"
   echo "agent6.toml" >> "$dir/.gitignore"
   ( cd "$dir" && git add .gitignore && git commit -q -m "bench: ignore agent6.toml" )
-  # Harness side-channel files (stdout/stderr/result.json) live OUTSIDE the
-  # task dir so they don't pollute the agent's git worktree.
-  logdir="$BENCH_ROOT/_logs/${name}_${TOOLSET}"
   mkdir -p "$logdir"
 
   task_text=$(cat "$dir/TASK.md")
@@ -387,7 +362,6 @@ PY
   cat > "$logdir/result.json" <<EOF
 {
   "task": "$name",
-  "toolset": "$TOOLSET",
   "agent_exit": $ag_exit,
   "session_id": "$sid",
   "model": "$model_ran",
@@ -420,13 +394,13 @@ EOF
 done
 
 {
-  echo "# agent6 real-world benchmark — toolset: $TOOLSET"
+  echo "# agent6 real-world benchmark"
   echo
   echo "Model: ${run_model:-${MODEL:-operator config}}. Per-task caps: \$$PER_TASK_BUDGET_USD metered, ${PER_TASK_MAX_PLAN_POINTS:-operator config} plan points, ${TASK_TIMEOUT_S}s wall."
   echo
   printf "| Task | verify | wall | cost | plan pts | in toks | out toks |\n"
   printf "|------|--------|------|------|----------|---------|----------|\n"
-  for d in "$BENCH_ROOT"/_logs/*_"${TOOLSET}"/; do
+  for d in "$BENCH_ROOT"/_logs/*_agent6/; do
     [ -f "$d/result.json" ] || continue
     python3 -c "
 import json

@@ -40,6 +40,7 @@ bench/realworld/
 bash bench/realworld/run_realworld.sh
 ```
 
+The harness uses the tools shipped with agent6.
 The worker is the one your agent6 config names (`agent6 config show models.worker`).
 The harness writes each task's `agent6.toml` and passes it as `--config`, layering over your global and per-repository config.
 It writes no provider or model tables; an enabled reviewer also comes from your config.
@@ -51,7 +52,6 @@ It writes no provider or model tables; an enabled reviewer also comes from your 
 | `PER_TASK_MAX_PLAN_POINTS` | `[budget] max_plan_points` for each task (subscription providers) | your config |
 | `AGENT6_REALWORLD_TASK_TIMEOUT_S` | wall-clock bound on one task's `agent6 run`, in seconds | `3600` |
 | `AGENT6_REALWORLD_TASK_FILTER` | comma-separated substrings of task names | all tasks |
-| `AGENT6_REALWORLD_TOOLSET` | `index` (symbol tools on) or `baseline` (off) | `index` |
 | `BENCH_ROOT` | where checkouts, logs and results land | `/tmp/agent6-realworld` |
 
 Metered runs use the dollar cap; subscription runs use the plan-points cap ([budget reference](../../docs/config.md#budget)).
@@ -87,17 +87,17 @@ Exits 0, 3, 4 and 5 are scored; exit 1 is scored unless the session reports a pr
 Other exits are unscored.
 The harness does not exit nonzero merely because a row is FAIL or UNSCORED.
 
-Each task's `result.json` and logs are under `$BENCH_ROOT/_logs/<task>_<toolset>/`.
+Each task's `result.json` and logs are under `$BENCH_ROOT/_logs/<task>_agent6/`.
 The record keeps the observed `verify_pass` separate from the `unscored` reason, along with the session id, model, end reason, dollar cost, plan points and tokens.
 `agent6 sessions show <id> --json` supplies the end reason, model and plan points; the printed budget summary supplies dollar cost and tokens.
 The results header names the last model reported by a session, or the requested model or operator config when none was reported.
 
-Use a fresh `BENCH_ROOT` per run: `results_<toolset>.md` includes stored rows from earlier runs, but its totals count only the current run.
+Use a fresh `BENCH_ROOT` per run: `results_agent6.md` includes stored agent6 rows from earlier runs, but its totals count only the current run.
 
 ### Aggregating results
 
 ```bash
-# Print a side-by-side Markdown table for multiple BENCH_ROOTs.
+# Compare worker models by giving the root for each run.
 bench/realworld/summarize.py /tmp/rw-config-a /tmp/rw-config-b
 ```
 

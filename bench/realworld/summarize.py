@@ -6,10 +6,9 @@
 Usage:
   bench/realworld/summarize.py BENCH_ROOT [BENCH_ROOT ...]
 
-Reads ``<root>/_logs/<task>_<toolset>/result.json`` for each task that
-ran in each root and emits a markdown table to stdout. Multiple roots
-make it easy to compare configurations side-by-side (e.g. one root per
-toolset arm or worker model).
+Reads ``<root>/_logs/<task>_<runner>/result.json`` for each task that
+ran in each root and emits a markdown table to stdout. Use one root per
+worker model or runner (agent6 or claude).
 """
 
 from __future__ import annotations

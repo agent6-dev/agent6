@@ -184,8 +184,7 @@ def run_job(job: Job, gitconfig: Path, timeout_s: float, keep: bool) -> Job:
         timed_out = True
     wall = time.monotonic() - t0
 
-    # run_realworld.sh writes to $BENCH_ROOT/_logs/<task>_<toolset>/result.json;
-    # glob is robust to the toolset label and the single-task filter.
+    # Each job gives run_realworld.sh its own root and a single-task filter.
     found = sorted((job.bench_root / "_logs").glob("*/result.json"))
     result_json = found[0] if found else job.bench_root / "_missing_"
     sample: dict[str, Any] = {

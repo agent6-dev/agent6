@@ -117,9 +117,20 @@ def _run_bench(repo: pathlib.Path) -> BenchResult:
     )
     assert process.returncode == 0, process.stdout + process.stderr
     root = repo / "results"
-    row = json.loads((root / "_logs" / "fixture_index" / "result.json").read_text())
-    markdown = (root / "results_index.md").read_text()
+    row = json.loads((root / "_logs" / "fixture_agent6" / "result.json").read_text())
+    assert "toolset" not in row
+    markdown = (root / "results_agent6.md").read_text()
     return BenchResult(row, process.stdout, markdown)
+
+
+def test_results_include_only_agent6_rows(bench_repo: pathlib.Path) -> None:
+    """A second runner's logs must not enter the agent6 table."""
+    other = bench_repo / "results" / "_logs" / "other_claude"
+    other.mkdir(parents=True)
+    (other / "result.json").write_text(json.dumps({"task": "other", "verify_pass": True}))
+    result = _run_bench(bench_repo)
+    assert "| fixture | FAIL |" in result.markdown
+    assert "| other |" not in result.markdown
 
 
 @pytest.mark.parametrize("sign", ["=", "~"])
@@ -251,7 +262,7 @@ def test_worker_and_caps_use_operator_config_and_explicit_overrides(
         monkeypatch.setenv("PER_TASK_MAX_PLAN_POINTS", "2")
         monkeypatch.setenv("AGENT6_DETACHED_AWAY", "wait")
     result = _run_bench(bench_repo)
-    config = tomllib.loads((bench_repo / "results" / "fixture_index" / "agent6.toml").read_text())
+    config = tomllib.loads((bench_repo / "results" / "fixture_agent6" / "agent6.toml").read_text())
     assert config["budget"]["max_usd"] == (2.5 if override else 1.0)
     assert "providers" not in config
     assert "models" not in config
@@ -291,7 +302,7 @@ def test_summarizer_excludes_unscored_rows_even_when_verify_passed(tmp_path: pat
         ("provider", True, "provider error"),
         ("setup", False, "setup failed (exit 1)"),
     ]:
-        task_dir = logs / f"{name}_index"
+        task_dir = logs / f"{name}_agent6"
         task_dir.mkdir(parents=True)
         (task_dir / "result.json").write_text(
             json.dumps({"task": name, "verify_pass": passed, "unscored": unscored, "cost_usd": 0.1})
