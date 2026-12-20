@@ -1153,10 +1153,12 @@ class Harness:
                 return loop_steer.finish_stop(self, turn, state, call="discarded")
             tokens = (
                 response.input_tokens + response.cache_read_tokens + response.cache_write_tokens
+                if self.context_window
+                else 0
             )
             state.last_prompt = (
                 compaction_window.MeasuredPrompt(tokens, conversation.messages)
-                if self.context_window and tokens > 0
+                if tokens > 0
                 else None
             )
             # A signed summary covers the request that produced this reply, not a future request.
