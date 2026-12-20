@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Linux namespace choices, identity maps and seccomp rules, without kernel calls.
+//! Linux namespaces, identity maps, Landlock scopes and seccomp rules, without kernel calls.
 
 use std::os::fd::RawFd;
 
+use landlock::{BitFlags, Scope};
 use nix::sched::CloneFlags;
 
 pub const HOLDER_FLAGS: CloneFlags = CloneFlags::CLONE_NEWUSER.union(CloneFlags::CLONE_NEWNET);
@@ -40,6 +41,19 @@ impl Network {
             Self::Session(_) => private,
         }
     }
+
+    // The PID namespace already keeps signals inside the jail.
+    pub fn full_scopes(&self) -> Option<BitFlags<Scope>> {
+        match self {
+            Self::Host => Some(Scope::AbstractUnixSocket.into()),
+            Self::Private | Self::Session(_) => None,
+        }
+    }
+}
+
+// Partial shares both the host's network and its PID namespace.
+pub fn partial_scopes() -> BitFlags<Scope> {
+    Scope::AbstractUnixSocket | Scope::Signal
 }
 
 // Mapping the caller to root would change how tools such as tar restore ownership.
@@ -254,6 +268,17 @@ mod tests {
         assert_eq!(host.unshare_flags(), private | CloneFlags::CLONE_NEWUSER);
         let isolated = network("none", Some(7), Some(5)).unwrap();
         assert_eq!(isolated.unshare_flags(), private | HOLDER_FLAGS);
+    }
+
+    #[test]
+    fn only_host_networks_need_socket_scope_and_only_partial_needs_signal_scope() {
+        let host = network("host", None, None).unwrap();
+        let private = network("none", None, None).unwrap();
+        let session = network("session", Some(7), Some(5)).unwrap();
+        assert_eq!(host.full_scopes(), Some(Scope::AbstractUnixSocket.into()));
+        assert_eq!(private.full_scopes(), None);
+        assert_eq!(session.full_scopes(), None);
+        assert_eq!(partial_scopes(), Scope::AbstractUnixSocket | Scope::Signal);
     }
 
     #[test]

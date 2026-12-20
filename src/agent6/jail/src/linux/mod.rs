@@ -7,7 +7,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use ::landlock::{RulesetCreated, Scope};
+use ::landlock::RulesetCreated;
 use nix::sys::wait::{waitpid, WaitStatus};
 use nix::unistd::{fork, ForkResult};
 
@@ -113,6 +113,7 @@ impl Session {
 pub struct Owner<'a>(Option<&'a mut Children>);
 
 pub fn full(policy: &Policy, network: plan::Network) -> Session {
+    let scopes = network.full_scopes();
     if let Err(e) = namespaces::setup_namespaces(network) {
         die(format!("namespace setup failed: {e}"));
     }
@@ -156,9 +157,8 @@ pub fn full(policy: &Policy, network: plan::Network) -> Session {
                 Ok(ruleset) => ruleset,
                 Err(e) => die(format!("landlock failed: {e}")),
             };
-            // The PID namespace hides every outside process, so signals need no scope.
-            if policy.network == "host" {
-                if let Err(e) = landlock::scope_to_jail(Scope::AbstractUnixSocket.into()) {
+            if let Some(scopes) = scopes {
+                if let Err(e) = landlock::scope_to_jail(scopes) {
                     die(format!("landlock scope failed: {e}"));
                 }
             }
@@ -181,8 +181,7 @@ pub fn partial(policy: &Policy) -> Session {
         Ok(ruleset) => ruleset,
         Err(e) => die(format!("landlock failed: {e}")),
     };
-    // No PID namespace: one scope, before the first thread, keeps every job's signals in the jail.
-    if let Err(e) = landlock::scope_to_jail(Scope::AbstractUnixSocket | Scope::Signal) {
+    if let Err(e) = landlock::scope_to_jail(plan::partial_scopes()) {
         die(format!("landlock scope failed: {e}"));
     }
     if let Err(e) = seccomp::apply_seccomp() {

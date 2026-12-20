@@ -393,7 +393,12 @@ No cleanup assumes PID 1 or sweeps unrelated processes in a shared namespace.
 - Each subreaper opens its own `/proc/thread-self/children` before filesystem Landlock enforcement.
   The descriptor is close-on-exec and grants no command extra `/proc` access.
 - The session supervisor prepares and validates the filesystem ruleset; each job subreaper applies it before spawning the command.
-  The trusted session supervisor retains filesystem access needed to create later subreapers, while seccomp and the Landlock scope (abstract sockets; signals under `partial`) remain shared across the session.
+  The trusted session supervisor retains filesystem access needed to create later subreapers.
+- Under `full` and `partial`, the session shares its seccomp filter and any Landlock scopes the kernel enforces.
+  The launcher requests scopes before installing seccomp.
+  `partial` requests abstract Unix sockets and signals together.
+  `full` requests abstract Unix sockets alone on the host network and no scopes on other networks.
+  `none` uses neither Landlock nor seccomp.
 - Cleanup signals only children held unreaped by that owner, then repeats as descendants reparent to it.
   Each cleanup pass is bounded by five seconds and reports survivors rather than claiming success.
   Process-group membership grants no cleanup authority: another job can join the same group.
