@@ -124,6 +124,341 @@ reviewers = [
 
 The first write under a built-in's name (`agent6 config set presets.review.sandbox.network host`, or a page edit with `agent6.preset = "review"`) copies the built-in's values into the table first, so the rest of it stays.
 
+## `[budget]`
+
+Hard stops; on hit the run ends (exit 3) and is resumable with a fresh budget.
+Every call is bounded in exactly one currency: priceable calls (reported cost, else cached price × tokens) count against `max_usd`; a call carrying a plan-usage reading counts percentage points against `max_plan_points`; the rest count input+output tokens against `max_tokens_fallback`.
+All three: `-1` unlimited, `0` refuse that ledger up front, `> 0` the cap.
+Before each model call, the worker reads what the execution has used of each cap above `0`, when a figure changed: `<harness topic="budget">this execution: plan moved=8/95pt; metered=$0.42/$10.00; fallback tokens=600/2000000; turn=3/20; context tokens=112000/272000 (41%)</harness>`.
+`turn` counts against `harness.max_turns`.
+When the model's window is known, `context tokens` shows how much of it the last worker request used, including cache reads and writes.
+Without a count or after a history rewrite, `about` marks an estimate from the system prompt, tools and conversation at four characters per token.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `max_usd` | `10.0` | Cap on one execution's metered spend: the reported cost, else tokens at the route's rates, cache tokens included, plus observed credit declines; at the cap the run ends, resumable |
+| `max_tokens_fallback` | `2000000` | Input plus output token cap for calls agent6 cannot price, such as local models and models without price data |
+| `max_plan_points` | `-1.0` | Cap on the plan percentage points one execution moves the account's usage windows, summed across window resets; other users of the account count too |
+| `allow_plan_overage` | `false` | Let a `chatgpt` or `claude_code` plan draw on purchased credits or extra usage past its included window; `false` stops the run at the next boundary, a circuit breaker and not a guarantee |
+
+`--max-usd` / `--max-tokens-fallback` / `--max-plan-points` override per run.
+A flag's value is recorded with the run: a resume without that flag runs under it again, and a flag on the resume replaces it for later resumes too.
+
+`max_plan_points` counts the largest movement among the account's windows.
+When a window's reported reset time advances by more than a minute, the new reading counts in full, so a cap above 100 can apply.
+A lower reading in the same window adds nothing.
+With whole-percent readings each tick counts a full point, so the run can stop early; a call in flight still completes.
+At the end agent6 requests one last reading for each metered plan it can query.
+
+Priced calls and observed credit declines share the USD ceiling.
+The cap counts each call once, including calls made by children.
+Within one parent execution, parent and child readings of the same credit balance form one series in observation order.
+A fingerprint of the account ID identifies the account, or the provider entry if the backend gives no ID.
+The meter converts a balance in credit units to dollars at 25 credits per dollar before recording it.
+A top-up raises the balance for the next reading.
+The declines include other users of the account; they are not attributed to calls.
+On resume, settling an interrupted child charges only the declines it adds to the account series its launching execution used.
+The first live reading starts a fresh series, even for the same account.
+Rates come from the route's own model listing; a model it does not price takes its rate from the list at `providers.<name>.price_list_fallback`.
+Listing refreshes do not run `token_command` or substitute a static key for it.
+For `api.anthropic.com` and `api.openai.com` on a direct deployment, the default list is OpenRouter's public one, `https://openrouter.ai/api/v1/models`; elsewhere the default is empty.
+A start fetches that list without a key; set `price_list_fallback = ""` to stop the fetch and leave those models unpriced.
+A reference listing matches the exact model id first, then its vendor-prefixed id.
+For an `anthropic` entry it also accepts the catalog spelling, such as `anthropic/claude-haiku-4.5` for `claude-haiku-4-5-20251001`, if neither literal id matches.
+A gateway model without a known vendor needs an unambiguous match among all listed ids, including those without rates.
+A missing reference or price leaves the route unpriced.
+Provider-reported dollars take precedence, including a reported zero.
+The `standard` tier (`default` on the wire) is priced from the listing's rows that name no tier, unless a row names that tier.
+To price `flex` or `fast`, a `/models` row must name the wire tier beside `pricing`, for example `{"id":"m","service_tier":"priority","pricing":{"prompt":"0.000002","completion":"0.000008"}}`.
+A listing can publish one row per tier for the same model id.
+Preflight checks the requested tier. With `auto` it has no tier to price.
+After the call the estimate uses the tier the endpoint reports.
+A reply that reports no tier is priced only when the request was `standard` or sent no tier.
+A `flex` or `fast` tier without listed rates counts against `max_tokens_fallback`.
+A cached price under `$XDG_CACHE_HOME/agent6/models/` must match the current provider entry.
+At startup, a missing or mismatched binding triggers a listing refresh even if the file is recent.
+
+## `[compaction]`
+
+Both writers use the size thresholds (about four characters per token).
+Only local compaction uses `summarizer`, `elision_gists` and the `keep_` settings.
+The [usage guide](usage.md#compaction) explains which messages survive a summary restart.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `clear_at_task_start` | `"off"` | Which task starts trigger `/clear` after the opening job passes<ul><li><code>off</code>: Continue the conversation across tasks</li><li><code>queued</code>: Only tasks you queue with `/task`</li><li><code>top_level</code>: All top-level tasks, including the model&#x27;s own</li><li><code>all</code>: Every task, including nested steps</li></ul> |
+| `cold_start` | `"drop"` | local history on resume when the route changes or the provider's idle limit is reached (not used when the endpoint writes summaries)<ul><li><code>resend</code>: Send history without a cold-start rewrite</li><li><code>drop</code>: Replace all eligible old tool results</li><li><code>summarize</code>: Restart with a helper summary and the selected history</li><li><code>truncate</code>: Restart with the selected history and no summary</li></ul> |
+| `summarizer` | `"worker"` | Who writes a local summary; `worker` falls back once to `helper` when refused or unusable, and `claude_code` always uses `helper`, since its live session cannot roll back<ul><li><code>worker</code>: Worker continues its own request</li><li><code>helper</code>: Replaced history with operator answers, without other tool output</li></ul> |
+| `drop_at_chars` | `"auto"` | Total characters of tool output before the endpoint clears old results or agent6 replaces them with short notes; a number here requires a number in `compaction.summarize_at_chars`<ul><li><code>auto</code>: About 45% of the model&#x27;s context window</li></ul> |
+| `summarize_at_chars` | `"auto"` | Total context size in characters above which agent6 or the endpoint can summarize the conversation; a number must exceed `compaction.drop_at_chars` and `compaction.keep_recent_chars`<ul><li><code>auto</code>: Model&#x27;s window minus a 16k-token reserve</li></ul> |
+| `keep_operator_messages` | `-1` | At a local restart, keep the newest N messages the run was given (steers, answers and the task) word for word; `-1`: no limit; `0`: none outside kept turns |
+| `keep_recent_turns` | `-1` | Local restart: keep up to N consecutive replies with their inputs and paired results, newest first; -1: no count limit; 0: keep no optional turns |
+| `keep_recent_chars` | `80000` | At a local restart, the character cap shared by kept messages and recent turns; the newest turn stays whole even past the cap; `0`: keep nothing optional |
+| `keep_thinking_turns` | `-1` | Newest assistant turns that keep their thinking when local compaction rewrites results or restarts; `-1`: all; else at least `1`, which keeps signed thinking with an in-flight tool call |
+| `summary_max_tokens` | `2048` | Output-token cap for either summary writer and for gist distillation; smaller caps overridden by a reasoning model's per-call floor for reasoning tokens; no cap accepted by the chatgpt backend |
+| `elision_gists` | `true` | Replace a large `read_file` result with a model-written gist before a bare placeholder; gists go too under continued pressure; `false`: placeholders at once |
+
+## `[container]`
+
+The container `sandbox.isolation = "container"` runs every command in; the runtime is the boundary and agent6 adds no confinement there.
+With `exec = "auto"`, agent6 finds this workspace's running Docker or Podman dev container by its labels ([Commands inside a dev container](cli.md#commands-inside-a-dev-container)).
+Filling this table alone changes nothing.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `exec` | `"auto"` | Command prefix (argv, no shell) to run the launcher in a container you choose instead of discovering one; keep stdin open without a tty, as in `["podman", "exec", "-i", "NAME"]`<ul><li><code>auto</code>: Find this workspace&#x27;s running dev container by labels</li></ul> |
+| `runtime` | `"auto"` | Command prefix for finding the container and building its `exec` command; an explicit prefix selects only that runtime and the run refuses if agent6 cannot query it<ul><li><code>auto</code>: Docker, then Podman, found on PATH</li></ul> |
+| `workspace` | `"auto"` | workspace path inside the container; `auto`: the discovered bind mount's path, or the host path under `container.exec`; set: that path, which creates no mount |
+| `worktree_base_dir` | `".agent6/worktrees"` | Where agent6 makes worktrees while commands run in the container, in place of `git.worktree.base_dir`: a relative path under the project root, which the container mounts |
+| `start` | `[]` | Command (argv, no shell) that starts the dev container when discovery finds none, before agent6 looks again; with `container.exec` set, it runs at every run start; empty: a run refuses when none runs |
+| `stop` | `[]` | Command (argv, no shell) that stops a container this run's `container.start` started, once every run using it has ended; empty: the container keeps running |
+
+## `[git]`
+
+| Field | Default | Meaning |
+|---|---|---|
+| `dirty_tree` | `"ask"` | What a run does with uncommitted changes to tracked files at its start, and a resume with the changes made since its last execution; `ask` needs someone to answer<ul><li><code>ask</code>: Ask whether to stash, include or cancel</li><li><code>stash</code>: Stash tracked changes for the run</li><li><code>include</code>: Include tracked changes in first commit</li></ul> |
+| `auto_stash_pop` | `false` | At run or resume end, apply the pre-run stash back over the working tree, even over the run's uncommitted work; requires `git.dirty_tree = "stash"` |
+| `control` | `"agent6"` | Who owns git during a run; under `model`, agent6 keeps no per-turn chain or run branch, and refuses `sessions diff`, `sessions merge`, `/undo`, `fork` and `sandbox.protect_git = "on"`<ul><li><code>agent6</code>: Harness owns per-turn commits and run branch</li><li><code>model</code>: Model owns commits and branches</li></ul> |
+| `branch_per_run` | `true` | Keep a visible `agent6/<run-id>` branch at the run's chain tip; `false`: only the hidden `refs/agent6/<run-id>/head` ref; `--parallel` children always get one, since their work is imported by branch |
+| `commit_per_turn` | `true` | Commit each editing turn to the run's own chain without moving HEAD; `false`: no agent6 commits, so resume from git, `sessions diff` and `sessions merge` degrade |
+| `merge_method` | `"tasks"` | How `agent6 sessions merge` merges a run into its base; the run's per-turn commits stay on its chain either way; `sessions merge -m` makes one commit with that message<ul><li><code>tasks</code>: Squash consecutive checkpoints by task</li><li><code>squash</code>: Merge as one commit</li><li><code>merge</code>: Merge while preserving per-turn history</li><li><code>ff_only</code>: Require a fast-forward merge</li></ul> |
+| `auto_merge` | `false` | Merge the run into its base branch when it ends by `finish_session`, or by `children_ranked` after merging its first-ranked child, with its gate passed or absent |
+| `auto_prune` | `false` | After an auto-merge, delete the run's branch where `git branch -d` allows it (`merge` and `ff_only`); after a squash, print the `-D` command instead; requires `git.auto_merge` |
+| `run_repo_hooks` | `false` | Run the repository's `.git/hooks/*` during agent6's own git operations; `false` skips them, so repository code does not run on the host |
+| `run_repo_drivers` | `false` | Run the repository's filter and merge drivers during agent6's own git operations; `false` switches each off by name, so repository code does not run on the host; repo-local Git LFS needs `true` |
+| `backend` | `"git"` | The program agent6 uses for its own git operations; `gitoxide` requires the `agent6-gitoxide` helper and never falls back to git; the model's `git` in the jail is unchanged<ul><li><code>git</code>: Run the installed git program</li><li><code>gitoxide</code>: Run the agent6-gitoxide helper (experimental)</li></ul> |
+
+`agent6 sessions merge --method <method>` overrides `git.merge_method` for that merge.
+
+See [Git](security.md#7-git) for where `sandbox.protect_git` enforces `git.control = "agent6"` and which settings warn.
+
+### `[git.commit]`
+
+A run refuses to start if `[git.commit]`, `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL`, then the repository's `git config` leave either name or email missing.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `name` | none | Author and committer name for agent6's commits, also given to jailed commands as `GIT_AUTHOR_NAME` and `GIT_COMMITTER_NAME`; unset: `GIT_COMMITTER_NAME`, then the repository's `user.name` |
+| `email` | none | Author and committer email for agent6's commits, also given to jailed commands as `GIT_AUTHOR_EMAIL` and `GIT_COMMITTER_EMAIL`; unset: `GIT_COMMITTER_EMAIL`, then the repository's `user.email` |
+| `trailer` | `""` | A trailer line (`Key: value`) on every agent6 commit, such as `"Assisted-by: agent6:{model}"`; `{model}` is the model that wrote the code, several joined with `, `; empty: no trailer |
+| `checkpoint_message` | `"agent6"` | Per-turn commit message style: `agent6 turn N: <summary>`, `type(scope): subject`, or one the model writes from git facts, falling back to `agent6` with a warning<ul><li><code>agent6</code>: Generate turn number and summary message</li><li><code>conventional</code>: Derive conventional subject from diff without model</li><li><code>model</code>: Ask model to write commit message</li></ul> |
+| `squash_message` | `"agent6"` | Squash commit message style; `model` writes from the run's diff, task and closing statements, and falls back to `agent6` with a warning<ul><li><code>agent6</code>: Generate message from task and run summary</li><li><code>conventional</code>: Derive conventional subject from diff without model</li><li><code>combine</code>: Concatenate the git commit log</li><li><code>model</code>: Ask model to write commit message</li></ul> |
+
+### `[git.worktree]`
+
+Children and machine states use clones.
+For workspaces created by `fork` and `run --worktree`, `git.worktree.kind` selects a clone or a linked worktree.
+The default is `clone`.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `base_dir` | `"auto"` | Directory for worktrees and clones, grouped by repository; `auto`: `<cache_dir>/worktrees`; container runs use `container.worktree_base_dir` instead |
+| `kind` | `"clone"` | The worktree a fork or a `run --worktree` run works in; `linked` saves space for a large repository when `git.worktree.base_dir` is on another filesystem<ul><li><code>clone</code>: Clone of the repository with its own git data</li><li><code>linked</code>: Linked git worktree sharing the repository&#x27;s git data</li></ul> |
+| `setup_command` | `"auto"` | Command (argv, no shell) run once in each new worktree before the first turn, in the run's sandbox; `auto`: the AGENTS.md `## Setup command` block; `[]`: skip; a nonzero exit or a 600 s timeout ends the session<ul><li><code>auto</code>: Nearest AGENTS.md setup block, else nothing run</li></ul> |
+
+## `[harness]`
+
+| Field | Default | Meaning |
+|---|---|---|
+| `max_turns` | `-1` | loop turns per execution before stop reason `max_turns`; `harness.max_turns = -1`: unlimited; fresh allowance on resume |
+| `went_quiet_max_nudges` | `4` | Empty turns (no text, no tool call) re-asked per streak, reasoning-starvation bursts included; 0 ends the run on the first. |
+| `loop_guard_kill_threshold` | `10` | This many identical tool calls (same tool, same arguments) in a row end the run as `loop_guard_killed`; a notice comes every other turn from three on; `-1`: the notice only |
+| `stagnation_notice_after_s` | `300.0` | Seconds from the first turn after the start gate with no edit or verify before the model gets one notice against a recall spiral (few calls, long reasoning); `0`: off; operator wait does not count |
+| `memory` | `"write"` | Access to repository memory; agent6 reads and records operator rulings even when facts are read-only; `off` limits `read_session` to this session and its direct children<ul><li><code>write</code>: Read facts and let a run write</li><li><code>read</code>: Read facts without writing</li><li><code>off</code>: Skip facts and operator rulings</li></ul> |
+| `command_checkin_s` | `900.0` | Seconds before the model's `run_command` comes back as a still-running background job; also caps each `read_background` wait; `0`: no hand-back, no wait cap, and a foreground command dies at 600 s |
+| `standing_patience` | `-1` | Fruitless standing-goal re-entries in a row (no tool call ran) before a soft end stands; `-1`: never, so only the budget, turn cap or operator ends the run; `0`: the first one ends it |
+
+For a continuous score beside the pass/fail gate, [give the run a metric](usage.md#measure-a-run).
+
+### `[harness.parallel]`
+
+`max_children` limits simultaneous work, continuations, judges and review panel members together in one run.
+`run --parallel SPEC`, a `/parallel` message and a `parallel` call each accept up to 1024 children.
+Additional requests join the same line.
+Each child works in a disposable clone.
+Under agent6-owned git, the parent merges one child's work into its chain; with several attempts, it merges only the winner.
+Under model-owned git, completed work stays on the imported refs.
+`harness.parallel.judges` names who ranks them: each judge is a reviewer child that reads and runs the attempts and answers with an order, and the lowest sum of ranks wins.
+A roster holds at most 1024 judges.
+`sessions compare` runs them in batches of at most `harness.parallel.max_children`.
+A role without a model route judges nothing.
+A judge takes at most `review.max_turns` replies; ties and the absence of a usable order go to a passing gate first, then the cheaper of the known costs.
+Under agent6-owned git, `git.auto_merge = true` merges the parent's work into the checkout branch.
+With `git.auto_merge = false`, `agent6 sessions merge <run id>` makes that merge.
+`--max-usd` caps the children and the judges together; `--auto-approve` forwards to every child.
+A live run dispatches children the same way via `/parallel [SPEC --] TASK` ([grammar and examples](usage.md#parallel-directive)).
+`harness.parallel.tool = true` offers a run's model the `parallel` tool, which starts a task's children in the background through the same path, and `steer_child`, which sends a running child an instruction ([the parallel tool](usage.md#the-parallel-tool)); it changes nothing for `run --parallel`, the steer or the review panel.
+A child's model or steer cannot dispatch work; its configured harness panel may still run its reviewers.
+Headless surfaces without a dispatcher answer "not available".
+
+| Field | Default | Meaning |
+|---|---|---|
+| `tool` | `false` | Offer a run's model the `parallel` tool, which runs one task in isolated children, and `steer_child`; `run --parallel`, the `/parallel` steer and the review panel work either way |
+| `max_children` | `4` | The most children a run executes at once, `1` to `1024`; additional children wait in order; at most 1024 children per request |
+| `judges` | `["reviewer"]` | Who ranks attempts at one task and the candidates of `sessions compare`: per entry a role, a `provider/model` or a reviewer count such as `"2"`; `[]`: a passed gate first, then the lower known cost |
+
+### `[harness.prompt]`
+
+| Field | Default | Meaning |
+|---|---|---|
+| `system_prompt_file` | `""` | A file that replaces run mode's built-in base system prompt, tool contracts included; agent6 still appends its dynamic blocks and warns at start when a core tool goes unnamed |
+| `decompose` | `"off"` | `on` replaces `<dag-rules>` with `<decompose-first>` in the run prompt, with planning hints in the first message and the focus banner; `bench/coreagent` measured a gain on `mistral-small-3.2`<ul><li><code>off</code>: Add nothing</li><li><code>on</code>: Ask the model to plan subtasks before editing</li></ul> |
+
+### `[harness.verify]`
+
+[Verification](usage.md#verification) covers how a run finds the command, retries a failure and handles a timeout.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `command` | `"auto"` | Command (argv, no shell) that checks whether a step passed; `auto` on resume reuses the recorded gate; `[]`: no gate on a run or resume, none inferred or adopted<ul><li><code>auto</code>: Inferred and printed per run, else gateless</li></ul> |
+| `timeout_s` | `600.0` | Seconds before agent6 stops a verify or metric command, leaving no verdict; pytest may retry fewer tests (harness call or model's `run_verify_command`); `run_command` uses `harness.command_checkin_s` |
+| `when` | `"never"` | When the harness runs the gate; the model can still call `run_verify_command`; if the last gate times out, agent6 records `unverified` for the uncovered final tree but can show `gate timed out`<ul><li><code>finish</code>: Verify uncovered final tree at finish</li><li><code>turn</code>: Also verify uncovered trees after editing turns</li><li><code>never</code>: Model calls only, plus scoped retries</li></ul> |
+| `at_start` | `false` | Run the gate once before the first turn of a fresh run to check for existing failures; needs `harness.verify.when = "finish"` or `"turn"` and `sandbox.run_commands` other than `"deny"` |
+| `retries` | `2` | How many times the harness returns a failed gate at finish to the model; `0`: end on the first failure; a gate that failed at the start gets no retries unless it passed during the run |
+
+## `[machine]`
+
+| Field | Default | Meaning |
+|---|---|---|
+| `keep_snapshots` | `5` | blackboard snapshots kept per machine instance; latest read by `machine status`, journal folded for recovery and `machine replay`; `machine.keep_snapshots = -1`: all snapshots |
+| `keep_state_logs` | `50` | per-state log dirs kept under `<instance>/states/`, watchable logs of each state's execution; full transition history in the journal regardless; `machine.keep_state_logs = -1`: all logs |
+| `pass_env` | `[]` | Environment variables a machine `tool` state may pass in through its own `pass_env`; a state naming any other refuses to start; provider `api_key_env` variables and `AGENT6_WEB_SECRET` are never allowed |
+
+## `[mcp]` and `[mcp.servers.<name>]` (optional)
+
+agent6 as an MCP client; for the other direction (`agent6 mcp serve`, agent6 as a server) see [Editor integration](acp.md#as-an-mcp-server).
+
+MCP servers, spawned (`command`) or connected (`url`); tools appear as `mcp__<name>__<tool>` in run mode only (plan, ask, machine and reviewer sessions never offer them: agent6 cannot classify an external tool as read-only).
+A server name is ASCII letters, digits, `-` and `_`, without `__` and not ending in `_`, since that tool name splits at the first `__`.
+A spawned server runs as a jailed child by default (its own `[mcp.servers.<name>.sandbox]` policy; `unconfined = true` opts out) with a curated env (never your provider keys; `pass_env` adds named vars); a `url` server is a process you run and confine yourself.
+The model chooses the arguments, so each call is approved like a command (`approve`); audit each server like a `run_command` allow-list.
+
+`agent6 mcp add` saves a spawned server unprobed with a warning when `sandbox.isolation` resolves to `none` or a run would refuse the config; otherwise it requires a successful probe before writing the entry.
+agent6 first sends `server/discover` at revision 2026-07-28.
+At that revision each request carries the client's revision and capabilities instead of a session id.
+Older servers get an `initialize` handshake at 2025-11-25, 2025-06-18, 2025-03-26 or 2024-11-05.
+The start line and `agent6 check mcp` show the agreed revision.
+`protocol_version = "auto"` waits up to `startup_timeout_s`, at most 10 seconds, for a stdio server to answer discovery before trying the handshake.
+If that wait runs out and the server answers `initialize` with an error, agent6 sends `server/discover` once more.
+To skip discovery, set a revision, for example `agent6 config set mcp.servers.files.protocol_version '"2025-11-25"'`.
+If the server refuses that revision, agent6 reports the pin and what the server supports instead of changing revisions.
+On stateless HTTP, `Mcp-Method` names the method and `Mcp-Name` names the called tool.
+A tool can mark string, integer and boolean arguments with `x-mcp-header` to copy them into `Mcp-Param-*` headers visible to intermediaries.
+Unsafe text travels as Base64, not encryption.
+Invalid marks skip the tool; a header mismatch refreshes the listing and retries the call once.
+If a tool returns `input_required` with only `requestState`, agent6 echoes the state with a new request id, at most four times within `call_timeout_s`.
+A request for elicitation, sampling or roots fails: agent6 supplies none of these inputs.
+On timeout, agent6 cancels the stdio request (except `initialize`) or closes its HTTP stream.
+If a replacement stdio server times out on the same call, agent6 waits until the next call to start another.
+After a handshake agent6 answers a server's `ping`, refuses the server's other requests (`-32601`, method not found), and drops its notifications, log messages included.
+A server's request gets no answer when its id is neither an integer nor a string of at most 256 characters, or when 64 messages already wait for a stdio server that stopped reading.
+Under `2025-03-26`, a stdio server's batch of requests gets its answers as one array, or none past 64 answers.
+During a run, a server that does not start is skipped with an `mcp.server_unavailable` journal event, never fatal.
+A dot in a tool name, which no provider accepts, reaches the model as `_`: `admin.tools.list` appears as `mcp__<name>__admin_tools_list`.
+A tool is skipped when its name has a character outside `A-Z a-z 0-9 _ - .`, its model name is longer than 64 characters, or an earlier tool of the server has the same model name.
+Its input schema must fit in 64 KiB of compact JSON, nest at most 64 levels deep and, if it declares a `type`, use `object`.
+A server that lists more than 1,000 tool entries, counting entries agent6 would skip, fails to start.
+A run journals one `mcp.tools_skipped` event per server; every surface names the first 20 skipped tools of a server with the reason and counts the rest.
+`agent6 check mcp` probes under the run's sandbox with the repository bound read-only and skips a server it cannot hold that way ([the rule](security.md#2-sandbox)).
+
+```
+agent6 mcp add files -- npx -y @modelcontextprotocol/server-filesystem .
+agent6 mcp add browser --url http://127.0.0.1:8931/mcp --token-env PW_TOKEN
+agent6 mcp list
+agent6 mcp remove files
+```
+
+A `url` server without `token_env` that answers `401` takes a sign-in: `agent6 connect mcp.<name>`, or `agent6 mcp add` as it adds the server ([Sign in to an MCP server](usage.md#sign-in-to-an-mcp-server)).
+`oauth_client_id` names a client registered by hand at the sign-in service the server names; left empty, agent6 uses its client metadata document or registers itself there.
+
+`agent6 mcp remove <name>` signs out of the server, then drops the entry from the global config (`--repo` for the per-repo one): `config unset` cannot, and dropping its `command`/`url` is refused.
+
+A spawned server's `[sandbox]` block names what it needs on top of the sandbox a `run_command` gets.
+
+```toml
+[mcp.servers.notes]
+command = ["npx", "-y", "@modelcontextprotocol/server-filesystem", "/home/you/notes"]
+
+[mcp.servers.notes.sandbox]
+extra_write_paths = ["~/notes"]   # additive; includes read access
+```
+
+A confined spawn also loses the desktop-session addresses (`DBUS_SESSION_BUS_ADDRESS`, `XDG_RUNTIME_DIR`, `DISPLAY`, `WAYLAND_DISPLAY`): Landlock does not gate unix-socket `connect()`, and an unconfined session daemon would act on the server's behalf.
+Anything else that reaches an unconfined process is still a way out, so name the narrowest paths that work.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `enabled` | `false` | Master switch for MCP servers: `false` means no `mcp__*` tools reach the model, whatever `[mcp.servers]` lists. |
+| `servers` | `{}` | MCP servers by name (`[mcp.servers.<name>]`); their tools reach the model as `mcp__<name>__<tool>` in run mode when `enabled` is on. |
+| `servers.<name>.command` | `[]` | argv of a spawned stdio MCP server; jailed like a command, plus `sandbox` grants; exactly one of `command` or `url` required |
+| `servers.<name>.url` | `""` | operator-run http(s) MCP endpoint; connection only, environment and confinement outside agent6's control; exactly one of `command` or `url` required |
+| `servers.<name>.token_env` | `""` | The environment variable holding a `url` server's bearer token, never logged; over plain `http://` off this machine the token is readable, so `mcp add` asks and each run warns |
+| `servers.<name>.oauth_client_id` | `""` | client id registered by hand at a `url` server's sign-in service; `oauth_client_id = ""`: agent6 registers its own client |
+| `servers.<name>.enabled` | `true` | `false` withholds this server's tools from the model without deleting the entry. |
+| `servers.<name>.pass_env` | `[]` | Environment variables a spawned server needs, by name; everything else is agent6's curated base environment; provider `api_key_env` names and `AGENT6_WEB_SECRET` are refused. |
+| `servers.<name>.sandbox` | none | extra grants for a spawned server beyond a jailed command's sandbox; unset: exactly that sandbox; `url` server: operator's process, confinement at its launch site |
+| `servers.<name>.approve` | `"ask"` | Whether this server's tool calls ask first; `--auto-approve` makes it `allow` for the run; to withhold the tools, set `enabled = false`<ul><li><code>ask</code>: Prompt before each server tool call</li><li><code>allow</code>: Call server tools without prompting</li></ul> |
+| `servers.<name>.protocol_version` | `"auto"` | MCP revision: probe in auto, or require this revision without probing.<ul><li><code>auto</code>: Probe for the newest shared revision</li><li><code>2026-07-28</code>: Use stateless requests</li><li><code>2025-11-25</code>: Require this handshake revision</li><li><code>2025-06-18</code>: Require this handshake revision</li><li><code>2025-03-26</code>: Require this handshake revision</li><li><code>2024-11-05</code>: Require this handshake revision</li></ul> |
+| `servers.<name>.startup_timeout_s` | `10.0` | Seconds to wait for discovery, the handshake or a page of tools; a stdio server gets at most 10 seconds to answer discovery. |
+| `servers.<name>.call_timeout_s` | `60.0` | Seconds before a `tools/call` fails; each call can restart a spawned server once, after a timeout or if it finds the server has exited |
+| `servers.<name>.http_trust_env` | `false` | Let a `url` server's connection and the sign-in metadata on its origin use the environment's `HTTP(S)_PROXY`, `.netrc` and `SSL_CERT_FILE`; `false` keeps a local server's token off any proxy |
+
+### `[mcp.servers.<name>.sandbox]`
+
+| Field | Default | Meaning |
+|---|---|---|
+| `extra_read_paths` | `[]` | Paths this server may read and run beyond the run's sandbox (absolute or `~`); the workspace, system and tool directories and a writable HOME need no grant |
+| `extra_write_paths` | `[]` | Paths this server may write beyond the run's sandbox (absolute or `~`). |
+| `network` | `"auto"` | The network this server joins<ul><li><code>auto</code>: Private network where supported, otherwise host with warning</li><li><code>none</code>: Require private disconnected network</li><li><code>session</code>: Join run network without outside access</li><li><code>host</code>: Use the machine network</li></ul> |
+| `unconfined` | `false` | no sandbox for a server needing arbitrary host access; refused alongside any other field in this block, no partial application |
+
+---
+
+## `[models.<role>]`
+
+Role routing:
+
+| Field | Default | Meaning |
+|---|---|---|
+| `default` | none | required route for every model call; set with `agent6 model default PROVIDER/MODEL`; the only fallback for each role's unset model, effort and temperature |
+| `helper` | none | model for helper summaries (`compaction.summarizer`), gisting (`compaction.elision_gists`), and verify-command inference; unset fields take `models.default` |
+| `worker` | none | model for `agent6 run`, `agent6 ask`, their resumes, machine agent states and the model-written squash message; unset fields take `models.default` |
+| `reviewer` | none | model for in-loop reviewers without a route, the `sessions compare` and `--parallel` judge, and `sessions review`; unset fields take `models.default` |
+| `planner` | none | model for `agent6 plan` and plan resumes; unset fields take `models.default` |
+
+Every model call requires a `models.default.model` route.
+When no default is set, submitting a model in the terminal or web new-session form saves it as the global default.
+The `--model` flag never writes config.
+Unset fields in `worker`, `planner`, `reviewer` and `helper` inherit directly from `models.default`.
+A role never inherits from another role.
+For example, `[models.planner]` with only `effort = "max"` keeps the default route and temperature.
+`agent6 config show` attributes inherited leaves to the layer that supplied the default.
+A worker-only config refuses with a remedy; rename `[models.worker]` to `[models.default]` to migrate.
+A persisted `model` is fully qualified: `model = "openrouter/openai/gpt-4.1-mini"`.
+The first segment names a `[providers.*]` entry; everything after the first slash is the model id verbatim.
+`effort` and `temperature` are sibling keys.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `model` | `""` | The `provider/model` route: a `[providers.<name>]` entry, a slash, then the model id as written; required in `models.default`, inherited by the other roles |
+| `temperature` | none | Sampling temperature, `0.0` to `2.0`; unset sends none; refused at load on `chatgpt` and `claude_code` |
+| `effort` | `"auto"` | Reasoning effort; an unsupported explicit level refuses the call; `auto`: `low` on openai-compatible reasoning models, the model's own default elsewhere<ul><li><code>auto</code>: Use the backend&#x27;s level for the model</li><li><code>off</code>: Disable reasoning effort</li><li><code>low</code>: Use low reasoning effort</li><li><code>medium</code>: Use medium reasoning effort</li><li><code>high</code>: Use high reasoning effort</li><li><code>xhigh</code>: Use extra-high reasoning effort where supported</li><li><code>max</code>: Use maximum reasoning effort where supported</li></ul> |
+
+## `[notify]` (optional)
+
+`on_event` is one operator argv on the host for every notification, with a minimal env (PATH/HOME/locale/desktop-bus), never your full environment.
+`AGENT6_NOTIFY_EVENT` names the event (`session.waiting` as a prompt opens, `session.stop`, `machine.notify`, `machine.end`), `AGENT6_NOTIFY_MESSAGE` carries the prompt's first line, the end reason or the machine's message, and `AGENT6_NOTIFY_LEVEL` reads `info` for a wait, `ok` or `failed` for an end and `info`, `warn` or `error` for a machine notify.
+A session adds `AGENT6_SESSION_ID/DIR/OK/VERIFIED/REASON`: `OK=1` means the agent stopped deliberately; `VERIFIED` is what the gate said; a hook that wants "green" reads the second.
+A machine adds `AGENT6_MACHINE_ID/DIR/STATE`.
+Global/repo config only (a machine `[config]` overlay setting `on_event` is rejected).
+Fan out to ntfy/Pushover/email/Telegram yourself.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `on_event` | `[]` | Command (argv, no shell) run on every notification: a session waiting for an answer or ending, a machine's notify or end; empty: no hook |
+| `timeout_s` | `30.0` | Seconds the hook may run before it is killed. |
+
 ## `[providers.<name>]`
 
 One backend per block; `<name>` is referenced from `[models.<role>]`.
@@ -487,177 +822,6 @@ It runs outside the jail with your environment minus registered provider-key var
 `connect` skips the key prompt when the entry has a `token_command`.
 Non-zero exit, timeout, or empty output surfaces as a provider error.
 
-## `[models.<role>]`
-
-Role routing:
-
-| Field | Default | Meaning |
-|---|---|---|
-| `default` | none | required route for every model call; set with `agent6 model default PROVIDER/MODEL`; the only fallback for each role's unset model, effort and temperature |
-| `helper` | none | model for helper summaries (`compaction.summarizer`), gisting (`compaction.elision_gists`), and verify-command inference; unset fields take `models.default` |
-| `worker` | none | model for `agent6 run`, `agent6 ask`, their resumes, machine agent states and the model-written squash message; unset fields take `models.default` |
-| `reviewer` | none | model for in-loop reviewers without a route, the `sessions compare` and `--parallel` judge, and `sessions review`; unset fields take `models.default` |
-| `planner` | none | model for `agent6 plan` and plan resumes; unset fields take `models.default` |
-
-Every model call requires a `models.default.model` route.
-When no default is set, submitting a model in the terminal or web new-session form saves it as the global default.
-The `--model` flag never writes config.
-Unset fields in `worker`, `planner`, `reviewer` and `helper` inherit directly from `models.default`.
-A role never inherits from another role.
-For example, `[models.planner]` with only `effort = "max"` keeps the default route and temperature.
-`agent6 config show` attributes inherited leaves to the layer that supplied the default.
-A worker-only config refuses with a remedy; rename `[models.worker]` to `[models.default]` to migrate.
-A persisted `model` is fully qualified: `model = "openrouter/openai/gpt-4.1-mini"`.
-The first segment names a `[providers.*]` entry; everything after the first slash is the model id verbatim.
-`effort` and `temperature` are sibling keys.
-
-| Field | Default | Meaning |
-|---|---|---|
-| `model` | `""` | The `provider/model` route: a `[providers.<name>]` entry, a slash, then the model id as written; required in `models.default`, inherited by the other roles |
-| `temperature` | none | Sampling temperature, `0.0` to `2.0`; unset sends none; refused at load on `chatgpt` and `claude_code` |
-| `effort` | `"auto"` | Reasoning effort; an unsupported explicit level refuses the call; `auto`: `low` on openai-compatible reasoning models, the model's own default elsewhere<ul><li><code>auto</code>: Use the backend&#x27;s level for the model</li><li><code>off</code>: Disable reasoning effort</li><li><code>low</code>: Use low reasoning effort</li><li><code>medium</code>: Use medium reasoning effort</li><li><code>high</code>: Use high reasoning effort</li><li><code>xhigh</code>: Use extra-high reasoning effort where supported</li><li><code>max</code>: Use maximum reasoning effort where supported</li></ul> |
-
-## `[sandbox]`
-
-The field summary; the security model is in security.md: [Sandbox](security.md#2-sandbox) and [Network](security.md#5-network).
-For Go's compiled-package cache, see [Go build cache](cli.md#go-build-cache).
-
-`extra_read_paths`, `extra_write_paths` and `hide_paths` take absolute paths with no `..` segment, and `extra_device_paths` only paths under `/dev`; anything else refuses at config load.
-
-| Field | Default | Meaning |
-|---|---|---|
-| `isolation` | `"auto"` | How jailed commands are confined; an explicit `full` or `partial` refuses a host that cannot provide it<ul><li><code>auto</code>: Strongest supported isolation, warning below full</li><li><code>full</code>: User and mount namespaces, seccomp and supported Landlock</li><li><code>partial</code>: Landlock and seccomp without namespaces</li><li><code>none</code>: Run commands without confinement</li><li><code>container</code>: Run commands inside the selected container</li></ul> |
-| `network` | `"auto"` | The network jailed commands join; `session` and `listed` need `full` isolation and refuse otherwise<ul><li><code>auto</code>: Session under full isolation, otherwise host with warning</li><li><code>session</code>: Run-private network without outside access</li><li><code>listed</code>: Run-private network plus https to sandbox.hosts</li><li><code>host</code>: Use the machine network</li></ul> |
-| `run_commands` | `"ask"` | Permission for `run_command`, `run_verify_command` and `run_metric_command`; `allow` acts as `ask` in `ask` and `plan` modes<ul><li><code>allow</code>: Allow command tools and verification</li><li><code>deny</code>: Withhold command tools and verification</li><li><code>ask</code>: Ask permission before each call</li></ul> |
-| `hosts` | `[]` | Hosts `fetch` may read without asking and jailed commands may reach over https with `sandbox.network = "listed"`; `pypi.org`: one host; `.pypi.org`: also its subdomains; `*`: any public host |
-| `hosts_unlisted` | `"ask"` | Access to hosts outside `sandbox.hosts` for `fetch` and jailed commands with `sandbox.network = "listed"`; `ask` needs an answer even in away mode `approve`; `deny` with an empty list hides `fetch`<ul><li><code>ask</code>: Ask the operator, who may answer for the session</li><li><code>deny</code>: Refuse without asking</li></ul> |
-| `protect_git` | `"auto"` | Keep `.git` read-only to jailed commands, so none can plant a filter that agent6's own commit then runs on the host; `on` needs `full` isolation and refuses `git.control = "model"`<ul><li><code>auto</code>: Protect under full isolation unless git is model-owned</li><li><code>on</code>: Require read-only git directory bind-remount</li><li><code>off</code>: Leave git directory writable</li></ul> |
-| `home` | `"auto"` | HOME for jailed commands; `tmp` needs `full` isolation and `host` refuses under a jail; a `cache` home persists, so a file one run leaves there reaches later jailed runs in this repository<ul><li><code>auto</code>: Each level&#x27;s own: tmp, cache or host</li><li><code>tmp</code>: Private temporary home removed with the run</li><li><code>cache</code>: Persistent private home for this repository</li><li><code>host</code>: The operator&#x27;s own HOME, no isolation only</li></ul> |
-| `memory_limit_mib` | `-1` | Per-process data-segment cap (`RLIMIT_DATA`) in MiB for jailed commands and their children; `-1`: no cap; going over it is an ordinary command error |
-| `extra_read_paths` | `[]` | Paths outside the repository that jailed commands and the file tools may read and run, at their real locations, such as toolchains and shared data; grant only what the build needs |
-| `extra_write_paths` | `[]` | Paths outside the repository that jailed commands and the file tools may read and write, at their real locations, such as build caches and sibling checkouts; grant only what the task writes |
-| `extra_device_paths` | `[]` | Device nodes under `/dev` that jailed commands may read and write directly, such as `/dev/nvidiactl`, `/dev/nvidia0` and `/dev/nvidia-uvm` for GPU compute; each must exist as a character or block device, or the run refuses |
-| `hide_paths` | `[]` | Paths the run can never read or write, even inside a wider grant; an entry inside the repository also stays out of every tree agent6 commits or compares |
-
-## `[container]`
-
-The container `sandbox.isolation = "container"` runs every command in; the runtime is the boundary and agent6 adds no confinement there.
-With `exec = "auto"`, agent6 finds this workspace's running Docker or Podman dev container by its labels ([Commands inside a dev container](cli.md#commands-inside-a-dev-container)).
-Filling this table alone changes nothing.
-
-| Field | Default | Meaning |
-|---|---|---|
-| `exec` | `"auto"` | Command prefix (argv, no shell) to run the launcher in a container you choose instead of discovering one; keep stdin open without a tty, as in `["podman", "exec", "-i", "NAME"]`<ul><li><code>auto</code>: Find this workspace&#x27;s running dev container by labels</li></ul> |
-| `runtime` | `"auto"` | Command prefix for finding the container and building its `exec` command; an explicit prefix selects only that runtime and the run refuses if agent6 cannot query it<ul><li><code>auto</code>: Docker, then Podman, found on PATH</li></ul> |
-| `workspace` | `"auto"` | workspace path inside the container; `auto`: the discovered bind mount's path, or the host path under `container.exec`; set: that path, which creates no mount |
-| `worktree_base_dir` | `".agent6/worktrees"` | Where agent6 makes worktrees while commands run in the container, in place of `git.worktree.base_dir`: a relative path under the project root, which the container mounts |
-| `start` | `[]` | Command (argv, no shell) that starts the dev container when discovery finds none, before agent6 looks again; with `container.exec` set, it runs at every run start; empty: a run refuses when none runs |
-| `stop` | `[]` | Command (argv, no shell) that stops a container this run's `container.start` started, once every run using it has ended; empty: the container keeps running |
-
-## `[git]`
-
-| Field | Default | Meaning |
-|---|---|---|
-| `dirty_tree` | `"ask"` | What a run does with uncommitted changes to tracked files at its start, and a resume with the changes made since its last execution; `ask` needs someone to answer<ul><li><code>ask</code>: Ask whether to stash, include or cancel</li><li><code>stash</code>: Stash tracked changes for the run</li><li><code>include</code>: Include tracked changes in first commit</li></ul> |
-| `auto_stash_pop` | `false` | At run or resume end, apply the pre-run stash back over the working tree, even over the run's uncommitted work; requires `git.dirty_tree = "stash"` |
-| `control` | `"agent6"` | Who owns git during a run; under `model`, agent6 keeps no per-turn chain or run branch, and refuses `sessions diff`, `sessions merge`, `/undo`, `fork` and `sandbox.protect_git = "on"`<ul><li><code>agent6</code>: Harness owns per-turn commits and run branch</li><li><code>model</code>: Model owns commits and branches</li></ul> |
-| `branch_per_run` | `true` | Keep a visible `agent6/<run-id>` branch at the run's chain tip; `false`: only the hidden `refs/agent6/<run-id>/head` ref; `--parallel` children always get one, since their work is imported by branch |
-| `commit_per_turn` | `true` | Commit each editing turn to the run's own chain without moving HEAD; `false`: no agent6 commits, so resume from git, `sessions diff` and `sessions merge` degrade |
-| `merge_method` | `"tasks"` | How `agent6 sessions merge` merges a run into its base; the run's per-turn commits stay on its chain either way; `sessions merge -m` makes one commit with that message<ul><li><code>tasks</code>: Squash consecutive checkpoints by task</li><li><code>squash</code>: Merge as one commit</li><li><code>merge</code>: Merge while preserving per-turn history</li><li><code>ff_only</code>: Require a fast-forward merge</li></ul> |
-| `auto_merge` | `false` | Merge the run into its base branch when it ends by `finish_session`, or by `children_ranked` after merging its first-ranked child, with its gate passed or absent |
-| `auto_prune` | `false` | After an auto-merge, delete the run's branch where `git branch -d` allows it (`merge` and `ff_only`); after a squash, print the `-D` command instead; requires `git.auto_merge` |
-| `run_repo_hooks` | `false` | Run the repository's `.git/hooks/*` during agent6's own git operations; `false` skips them, so repository code does not run on the host |
-| `run_repo_drivers` | `false` | Run the repository's filter and merge drivers during agent6's own git operations; `false` switches each off by name, so repository code does not run on the host; repo-local Git LFS needs `true` |
-| `backend` | `"git"` | The program agent6 uses for its own git operations; `gitoxide` requires the `agent6-gitoxide` helper and never falls back to git; the model's `git` in the jail is unchanged<ul><li><code>git</code>: Run the installed git program</li><li><code>gitoxide</code>: Run the agent6-gitoxide helper (experimental)</li></ul> |
-
-`agent6 sessions merge --method <method>` overrides `git.merge_method` for that merge.
-
-See [Git](security.md#7-git) for where `sandbox.protect_git` enforces `git.control = "agent6"` and which settings warn.
-
-### `[git.commit]`
-
-A run refuses to start if `[git.commit]`, `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL`, then the repository's `git config` leave either name or email missing.
-
-| Field | Default | Meaning |
-|---|---|---|
-| `name` | none | Author and committer name for agent6's commits, also given to jailed commands as `GIT_AUTHOR_NAME` and `GIT_COMMITTER_NAME`; unset: `GIT_COMMITTER_NAME`, then the repository's `user.name` |
-| `email` | none | Author and committer email for agent6's commits, also given to jailed commands as `GIT_AUTHOR_EMAIL` and `GIT_COMMITTER_EMAIL`; unset: `GIT_COMMITTER_EMAIL`, then the repository's `user.email` |
-| `trailer` | `""` | A trailer line (`Key: value`) on every agent6 commit, such as `"Assisted-by: agent6:{model}"`; `{model}` is the model that wrote the code, several joined with `, `; empty: no trailer |
-| `checkpoint_message` | `"agent6"` | Per-turn commit message style: `agent6 turn N: <summary>`, `type(scope): subject`, or one the model writes from git facts, falling back to `agent6` with a warning<ul><li><code>agent6</code>: Generate turn number and summary message</li><li><code>conventional</code>: Derive conventional subject from diff without model</li><li><code>model</code>: Ask model to write commit message</li></ul> |
-| `squash_message` | `"agent6"` | Squash commit message style; `model` writes from the run's diff, task and closing statements, and falls back to `agent6` with a warning<ul><li><code>agent6</code>: Generate message from task and run summary</li><li><code>conventional</code>: Derive conventional subject from diff without model</li><li><code>combine</code>: Concatenate the git commit log</li><li><code>model</code>: Ask model to write commit message</li></ul> |
-
-### `[git.worktree]`
-
-Children and machine states use clones.
-For workspaces created by `fork` and `run --worktree`, `git.worktree.kind` selects a clone or a linked worktree.
-The default is `clone`.
-
-| Field | Default | Meaning |
-|---|---|---|
-| `base_dir` | `"auto"` | Directory for worktrees and clones, grouped by repository; `auto`: `<cache_dir>/worktrees`; container runs use `container.worktree_base_dir` instead |
-| `kind` | `"clone"` | The worktree a fork or a `run --worktree` run works in; `linked` saves space for a large repository when `git.worktree.base_dir` is on another filesystem<ul><li><code>clone</code>: Clone of the repository with its own git data</li><li><code>linked</code>: Linked git worktree sharing the repository&#x27;s git data</li></ul> |
-| `setup_command` | `"auto"` | Command (argv, no shell) run once in each new worktree before the first turn, in the run's sandbox; `auto`: the AGENTS.md `## Setup command` block; `[]`: skip; a nonzero exit or a 600 s timeout ends the session<ul><li><code>auto</code>: Nearest AGENTS.md setup block, else nothing run</li></ul> |
-
-## `[harness]`
-
-| Field | Default | Meaning |
-|---|---|---|
-| `max_turns` | `-1` | loop turns per execution before stop reason `max_turns`; `harness.max_turns = -1`: unlimited; fresh allowance on resume |
-| `went_quiet_max_nudges` | `4` | Empty turns (no text, no tool call) re-asked per streak, reasoning-starvation bursts included; 0 ends the run on the first. |
-| `loop_guard_kill_threshold` | `10` | This many identical tool calls (same tool, same arguments) in a row end the run as `loop_guard_killed`; a notice comes every other turn from three on; `-1`: the notice only |
-| `stagnation_notice_after_s` | `300.0` | Seconds from the first turn after the start gate with no edit or verify before the model gets one notice against a recall spiral (few calls, long reasoning); `0`: off; operator wait does not count |
-| `memory` | `"write"` | Access to repository memory; agent6 reads and records operator rulings even when facts are read-only; `off` limits `read_session` to this session and its direct children<ul><li><code>write</code>: Read facts and let a run write</li><li><code>read</code>: Read facts without writing</li><li><code>off</code>: Skip facts and operator rulings</li></ul> |
-| `command_checkin_s` | `900.0` | Seconds before the model's `run_command` comes back as a still-running background job; also caps each `read_background` wait; `0`: no hand-back, no wait cap, and a foreground command dies at 600 s |
-| `standing_patience` | `-1` | Fruitless standing-goal re-entries in a row (no tool call ran) before a soft end stands; `-1`: never, so only the budget, turn cap or operator ends the run; `0`: the first one ends it |
-
-For a continuous score beside the pass/fail gate, [give the run a metric](usage.md#measure-a-run).
-
-### `[harness.parallel]`
-
-`max_children` limits simultaneous work, continuations, judges and review panel members together in one run.
-`run --parallel SPEC`, a `/parallel` message and a `parallel` call each accept up to 1024 children.
-Additional requests join the same line.
-Each child works in a disposable clone.
-Under agent6-owned git, the parent merges one child's work into its chain; with several attempts, it merges only the winner.
-Under model-owned git, completed work stays on the imported refs.
-`harness.parallel.judges` names who ranks them: each judge is a reviewer child that reads and runs the attempts and answers with an order, and the lowest sum of ranks wins.
-A roster holds at most 1024 judges.
-`sessions compare` runs them in batches of at most `harness.parallel.max_children`.
-A role without a model route judges nothing.
-A judge takes at most `review.max_turns` replies; ties and the absence of a usable order go to a passing gate first, then the cheaper of the known costs.
-Under agent6-owned git, `git.auto_merge = true` merges the parent's work into the checkout branch.
-With `git.auto_merge = false`, `agent6 sessions merge <run id>` makes that merge.
-`--max-usd` caps the children and the judges together; `--auto-approve` forwards to every child.
-A live run dispatches children the same way via `/parallel [SPEC --] TASK` ([grammar and examples](usage.md#parallel-directive)).
-`harness.parallel.tool = true` offers a run's model the `parallel` tool, which starts a task's children in the background through the same path, and `steer_child`, which sends a running child an instruction ([the parallel tool](usage.md#the-parallel-tool)); it changes nothing for `run --parallel`, the steer or the review panel.
-A child's model or steer cannot dispatch work; its configured harness panel may still run its reviewers.
-Headless surfaces without a dispatcher answer "not available".
-
-| Field | Default | Meaning |
-|---|---|---|
-| `tool` | `false` | Offer a run's model the `parallel` tool, which runs one task in isolated children, and `steer_child`; `run --parallel`, the `/parallel` steer and the review panel work either way |
-| `max_children` | `4` | The most children a run executes at once, `1` to `1024`; additional children wait in order; at most 1024 children per request |
-| `judges` | `["reviewer"]` | Who ranks attempts at one task and the candidates of `sessions compare`: per entry a role, a `provider/model` or a reviewer count such as `"2"`; `[]`: a passed gate first, then the lower known cost |
-
-### `[harness.prompt]`
-
-| Field | Default | Meaning |
-|---|---|---|
-| `system_prompt_file` | `""` | A file that replaces run mode's built-in base system prompt, tool contracts included; agent6 still appends its dynamic blocks and warns at start when a core tool goes unnamed |
-| `decompose` | `"off"` | `on` replaces `<dag-rules>` with `<decompose-first>` in the run prompt, with planning hints in the first message and the focus banner; `bench/coreagent` measured a gain on `mistral-small-3.2`<ul><li><code>off</code>: Add nothing</li><li><code>on</code>: Ask the model to plan subtasks before editing</li></ul> |
-
-### `[harness.verify]`
-
-[Verification](usage.md#verification) covers how a run finds the command, retries a failure and handles a timeout.
-
-| Field | Default | Meaning |
-|---|---|---|
-| `command` | `"auto"` | Command (argv, no shell) that checks whether a step passed; `auto` on resume reuses the recorded gate; `[]`: no gate on a run or resume, none inferred or adopted<ul><li><code>auto</code>: Inferred and printed per run, else gateless</li></ul> |
-| `timeout_s` | `600.0` | Seconds before agent6 stops a verify or metric command, leaving no verdict; pytest may retry fewer tests (harness call or model's `run_verify_command`); `run_command` uses `harness.command_checkin_s` |
-| `when` | `"never"` | When the harness runs the gate; the model can still call `run_verify_command`; if the last gate times out, agent6 records `unverified` for the uncovered final tree but can show `gate timed out`<ul><li><code>finish</code>: Verify uncovered final tree at finish</li><li><code>turn</code>: Also verify uncovered trees after editing turns</li><li><code>never</code>: Model calls only, plus scoped retries</li></ul> |
-| `at_start` | `false` | Run the gate once before the first turn of a fresh run to check for existing failures; needs `harness.verify.when = "finish"` or `"turn"` and `sandbox.run_commands` other than `"deny"` |
-| `retries` | `2` | How many times the harness returns a failed gate at finish to the model; `0`: end on the first failure; a gate that failed at the start gets no retries unless it passed during the run |
-
 ## `[review]`
 
 | Field | Default | Meaning |
@@ -711,25 +875,27 @@ The reviewer's category is a label, not a gate.
 `warn` and `nit` findings never reject finish or stop a merge.
 Findings injected in an earlier round or execution neither repeat nor count toward a later panel's gate while the blob they cite is unchanged.
 
-## `[compaction]`
+## `[sandbox]`
 
-Both writers use the size thresholds (about four characters per token).
-Only local compaction uses `summarizer`, `elision_gists` and the `keep_` settings.
-The [usage guide](usage.md#compaction) explains which messages survive a summary restart.
+The field summary; the security model is in security.md: [Sandbox](security.md#2-sandbox) and [Network](security.md#5-network).
+For Go's compiled-package cache, see [Go build cache](cli.md#go-build-cache).
+
+`extra_read_paths`, `extra_write_paths` and `hide_paths` take absolute paths with no `..` segment, and `extra_device_paths` only paths under `/dev`; anything else refuses at config load.
 
 | Field | Default | Meaning |
 |---|---|---|
-| `clear_at_task_start` | `"off"` | Which task starts trigger `/clear` after the opening job passes<ul><li><code>off</code>: Continue the conversation across tasks</li><li><code>queued</code>: Only tasks you queue with `/task`</li><li><code>top_level</code>: All top-level tasks, including the model&#x27;s own</li><li><code>all</code>: Every task, including nested steps</li></ul> |
-| `cold_start` | `"drop"` | local history on resume when the route changes or the provider's idle limit is reached (not used when the endpoint writes summaries)<ul><li><code>resend</code>: Send history without a cold-start rewrite</li><li><code>drop</code>: Replace all eligible old tool results</li><li><code>summarize</code>: Restart with a helper summary and the selected history</li><li><code>truncate</code>: Restart with the selected history and no summary</li></ul> |
-| `summarizer` | `"worker"` | Who writes a local summary; `worker` falls back once to `helper` when refused or unusable, and `claude_code` always uses `helper`, since its live session cannot roll back<ul><li><code>worker</code>: Worker continues its own request</li><li><code>helper</code>: Replaced history with operator answers, without other tool output</li></ul> |
-| `drop_at_chars` | `"auto"` | Total characters of tool output before the endpoint clears old results or agent6 replaces them with short notes; a number here requires a number in `compaction.summarize_at_chars`<ul><li><code>auto</code>: About 45% of the model&#x27;s context window</li></ul> |
-| `summarize_at_chars` | `"auto"` | Total context size in characters above which agent6 or the endpoint can summarize the conversation; a number must exceed `compaction.drop_at_chars` and `compaction.keep_recent_chars`<ul><li><code>auto</code>: Model&#x27;s window minus a 16k-token reserve</li></ul> |
-| `keep_operator_messages` | `-1` | At a local restart, keep the newest N messages the run was given (steers, answers and the task) word for word; `-1`: no limit; `0`: none outside kept turns |
-| `keep_recent_turns` | `-1` | Local restart: keep up to N consecutive replies with their inputs and paired results, newest first; -1: no count limit; 0: keep no optional turns |
-| `keep_recent_chars` | `80000` | At a local restart, the character cap shared by kept messages and recent turns; the newest turn stays whole even past the cap; `0`: keep nothing optional |
-| `keep_thinking_turns` | `-1` | Newest assistant turns that keep their thinking when local compaction rewrites results or restarts; `-1`: all; else at least `1`, which keeps signed thinking with an in-flight tool call |
-| `summary_max_tokens` | `2048` | Output-token cap for either summary writer and for gist distillation; smaller caps overridden by a reasoning model's per-call floor for reasoning tokens; no cap accepted by the chatgpt backend |
-| `elision_gists` | `true` | Replace a large `read_file` result with a model-written gist before a bare placeholder; gists go too under continued pressure; `false`: placeholders at once |
+| `isolation` | `"auto"` | How jailed commands are confined; an explicit `full` or `partial` refuses a host that cannot provide it<ul><li><code>auto</code>: Strongest supported isolation, warning below full</li><li><code>full</code>: User and mount namespaces, seccomp and supported Landlock</li><li><code>partial</code>: Landlock and seccomp without namespaces</li><li><code>none</code>: Run commands without confinement</li><li><code>container</code>: Run commands inside the selected container</li></ul> |
+| `network` | `"auto"` | The network jailed commands join; `session` and `listed` need `full` isolation and refuse otherwise<ul><li><code>auto</code>: Session under full isolation, otherwise host with warning</li><li><code>session</code>: Run-private network without outside access</li><li><code>listed</code>: Run-private network plus https to sandbox.hosts</li><li><code>host</code>: Use the machine network</li></ul> |
+| `run_commands` | `"ask"` | Permission for `run_command`, `run_verify_command` and `run_metric_command`; `allow` acts as `ask` in `ask` and `plan` modes<ul><li><code>allow</code>: Allow command tools and verification</li><li><code>deny</code>: Withhold command tools and verification</li><li><code>ask</code>: Ask permission before each call</li></ul> |
+| `hosts` | `[]` | Hosts `fetch` may read without asking and jailed commands may reach over https with `sandbox.network = "listed"`; `pypi.org`: one host; `.pypi.org`: also its subdomains; `*`: any public host |
+| `hosts_unlisted` | `"ask"` | Access to hosts outside `sandbox.hosts` for `fetch` and jailed commands with `sandbox.network = "listed"`; `ask` needs an answer even in away mode `approve`; `deny` with an empty list hides `fetch`<ul><li><code>ask</code>: Ask the operator, who may answer for the session</li><li><code>deny</code>: Refuse without asking</li></ul> |
+| `protect_git` | `"auto"` | Keep `.git` read-only to jailed commands, so none can plant a filter that agent6's own commit then runs on the host; `on` needs `full` isolation and refuses `git.control = "model"`<ul><li><code>auto</code>: Protect under full isolation unless git is model-owned</li><li><code>on</code>: Require read-only git directory bind-remount</li><li><code>off</code>: Leave git directory writable</li></ul> |
+| `home` | `"auto"` | HOME for jailed commands; `tmp` needs `full` isolation and `host` refuses under a jail; a `cache` home persists, so a file one run leaves there reaches later jailed runs in this repository<ul><li><code>auto</code>: Each level&#x27;s own: tmp, cache or host</li><li><code>tmp</code>: Private temporary home removed with the run</li><li><code>cache</code>: Persistent private home for this repository</li><li><code>host</code>: The operator&#x27;s own HOME, no isolation only</li></ul> |
+| `memory_limit_mib` | `-1` | Per-process data-segment cap (`RLIMIT_DATA`) in MiB for jailed commands and their children; `-1`: no cap; going over it is an ordinary command error |
+| `extra_read_paths` | `[]` | Paths outside the repository that jailed commands and the file tools may read and run, at their real locations, such as toolchains and shared data; grant only what the build needs |
+| `extra_write_paths` | `[]` | Paths outside the repository that jailed commands and the file tools may read and write, at their real locations, such as build caches and sibling checkouts; grant only what the task writes |
+| `extra_device_paths` | `[]` | Device nodes under `/dev` that jailed commands may read and write directly, such as `/dev/nvidiactl`, `/dev/nvidia0` and `/dev/nvidia-uvm` for GPU compute; each must exist as a character or block device, or the run refuses |
+| `hide_paths` | `[]` | Paths the run can never read or write, even inside a wider grant; an entry inside the repository also stays out of every tree agent6 commits or compares |
 
 ## `[skills]`
 
@@ -760,95 +926,6 @@ Discovery skips a skill that breaks this rule with a warning.
 
 When a skill must apply, use `always`, `/name`, or `--skill`.
 
-## `[budget]`
-
-Hard stops; on hit the run ends (exit 3) and is resumable with a fresh budget.
-Every call is bounded in exactly one currency: priceable calls (reported cost, else cached price × tokens) count against `max_usd`; a call carrying a plan-usage reading counts percentage points against `max_plan_points`; the rest count input+output tokens against `max_tokens_fallback`.
-All three: `-1` unlimited, `0` refuse that ledger up front, `> 0` the cap.
-Before each model call, the worker reads what the execution has used of each cap above `0`, when a figure changed: `<harness topic="budget">this execution: plan moved=8/95pt; metered=$0.42/$10.00; fallback tokens=600/2000000; turn=3/20; context tokens=112000/272000 (41%)</harness>`.
-`turn` counts against `harness.max_turns`.
-When the model's window is known, `context tokens` shows how much of it the last worker request used, including cache reads and writes.
-Without a count or after a history rewrite, `about` marks an estimate from the system prompt, tools and conversation at four characters per token.
-
-| Field | Default | Meaning |
-|---|---|---|
-| `max_usd` | `10.0` | Cap on one execution's metered spend: the reported cost, else tokens at the route's rates, cache tokens included, plus observed credit declines; at the cap the run ends, resumable |
-| `max_tokens_fallback` | `2000000` | Input plus output token cap for calls agent6 cannot price, such as local models and models without price data |
-| `max_plan_points` | `-1.0` | Cap on the plan percentage points one execution moves the account's usage windows, summed across window resets; other users of the account count too |
-| `allow_plan_overage` | `false` | Let a `chatgpt` or `claude_code` plan draw on purchased credits or extra usage past its included window; `false` stops the run at the next boundary, a circuit breaker and not a guarantee |
-
-`--max-usd` / `--max-tokens-fallback` / `--max-plan-points` override per run.
-A flag's value is recorded with the run: a resume without that flag runs under it again, and a flag on the resume replaces it for later resumes too.
-
-`max_plan_points` counts the largest movement among the account's windows.
-When a window's reported reset time advances by more than a minute, the new reading counts in full, so a cap above 100 can apply.
-A lower reading in the same window adds nothing.
-With whole-percent readings each tick counts a full point, so the run can stop early; a call in flight still completes.
-At the end agent6 requests one last reading for each metered plan it can query.
-
-Priced calls and observed credit declines share the USD ceiling.
-The cap counts each call once, including calls made by children.
-Within one parent execution, parent and child readings of the same credit balance form one series in observation order.
-A fingerprint of the account ID identifies the account, or the provider entry if the backend gives no ID.
-The meter converts a balance in credit units to dollars at 25 credits per dollar before recording it.
-A top-up raises the balance for the next reading.
-The declines include other users of the account; they are not attributed to calls.
-On resume, settling an interrupted child charges only the declines it adds to the account series its launching execution used.
-The first live reading starts a fresh series, even for the same account.
-Rates come from the route's own model listing; a model it does not price takes its rate from the list at `providers.<name>.price_list_fallback`.
-Listing refreshes do not run `token_command` or substitute a static key for it.
-For `api.anthropic.com` and `api.openai.com` on a direct deployment, the default list is OpenRouter's public one, `https://openrouter.ai/api/v1/models`; elsewhere the default is empty.
-A start fetches that list without a key; set `price_list_fallback = ""` to stop the fetch and leave those models unpriced.
-A reference listing matches the exact model id first, then its vendor-prefixed id.
-For an `anthropic` entry it also accepts the catalog spelling, such as `anthropic/claude-haiku-4.5` for `claude-haiku-4-5-20251001`, if neither literal id matches.
-A gateway model without a known vendor needs an unambiguous match among all listed ids, including those without rates.
-A missing reference or price leaves the route unpriced.
-Provider-reported dollars take precedence, including a reported zero.
-The `standard` tier (`default` on the wire) is priced from the listing's rows that name no tier, unless a row names that tier.
-To price `flex` or `fast`, a `/models` row must name the wire tier beside `pricing`, for example `{"id":"m","service_tier":"priority","pricing":{"prompt":"0.000002","completion":"0.000008"}}`.
-A listing can publish one row per tier for the same model id.
-Preflight checks the requested tier. With `auto` it has no tier to price.
-After the call the estimate uses the tier the endpoint reports.
-A reply that reports no tier is priced only when the request was `standard` or sent no tier.
-A `flex` or `fast` tier without listed rates counts against `max_tokens_fallback`.
-A cached price under `$XDG_CACHE_HOME/agent6/models/` must match the current provider entry.
-At startup, a missing or mismatched binding triggers a listing refresh even if the file is recent.
-
-## `[machine]`
-
-| Field | Default | Meaning |
-|---|---|---|
-| `keep_snapshots` | `5` | blackboard snapshots kept per machine instance; latest read by `machine status`, journal folded for recovery and `machine replay`; `machine.keep_snapshots = -1`: all snapshots |
-| `keep_state_logs` | `50` | per-state log dirs kept under `<instance>/states/`, watchable logs of each state's execution; full transition history in the journal regardless; `machine.keep_state_logs = -1`: all logs |
-| `pass_env` | `[]` | Environment variables a machine `tool` state may pass in through its own `pass_env`; a state naming any other refuses to start; provider `api_key_env` variables and `AGENT6_WEB_SECRET` are never allowed |
-
-## `[notify]` (optional)
-
-`on_event` is one operator argv on the host for every notification, with a minimal env (PATH/HOME/locale/desktop-bus), never your full environment.
-`AGENT6_NOTIFY_EVENT` names the event (`session.waiting` as a prompt opens, `session.stop`, `machine.notify`, `machine.end`), `AGENT6_NOTIFY_MESSAGE` carries the prompt's first line, the end reason or the machine's message, and `AGENT6_NOTIFY_LEVEL` reads `info` for a wait, `ok` or `failed` for an end and `info`, `warn` or `error` for a machine notify.
-A session adds `AGENT6_SESSION_ID/DIR/OK/VERIFIED/REASON`: `OK=1` means the agent stopped deliberately; `VERIFIED` is what the gate said; a hook that wants "green" reads the second.
-A machine adds `AGENT6_MACHINE_ID/DIR/STATE`.
-Global/repo config only (a machine `[config]` overlay setting `on_event` is rejected).
-Fan out to ntfy/Pushover/email/Telegram yourself.
-
-| Field | Default | Meaning |
-|---|---|---|
-| `on_event` | `[]` | Command (argv, no shell) run on every notification: a session waiting for an answer or ending, a machine's notify or end; empty: no hook |
-| `timeout_s` | `30.0` | Seconds the hook may run before it is killed. |
-
-## `[web]`
-
-Bind and optional metrics route for `agent6 web` ([the web UI](web.md)).
-Loopback only by default; remote access is expected behind `tailscale serve`.
-Every browser [signs in](web.md#sign-in) with the server's secret.
-
-| Field | Default | Meaning |
-|---|---|---|
-| `host` | `"127.0.0.1"` | Address `agent6 web` binds; a non-loopback address also needs `allow_non_loopback = true`. |
-| `port` | `7658` | Port `agent6 web` listens on. |
-| `allow_non_loopback` | `false` | Allow `host` to be a non-loopback address, so a typo can never silently expose the write surface (approvals, steers, config writes) beyond this machine. |
-| `metrics_route` | `false` | Serve `/metrics` on the web listener; scrapes require the web secret as `Authorization: Bearer <secret>`, never a cookie or browser sign-in token. |
-
 ## `[telemetry]`
 
 What `agent6 telemetry export` sends, and where ([Telemetry export](cli.md#telemetry-export)).
@@ -867,95 +944,18 @@ The [`--secret` target](#creating-and-inspecting) writes and removes them; `[tel
 | `capture` | `"metadata"` | Export detail; content excerpts cover the task, steers, tool arguments, gate command, reviewer actor, model errors, finding titles and degradation details.<ul><li><code>metadata</code>: Export outcomes, counts, timings and identifiers</li><li><code>content</code>: Also export capped content excerpts</li></ul> |
 | `prometheus_file` | `""` | The absolute path `metrics = "prometheus"` writes atomically, in a directory node_exporter's textfile collector reads. |
 
-## `[mcp]` and `[mcp.servers.<name>]` (optional)
+## `[web]`
 
-agent6 as an MCP client; for the other direction (`agent6 mcp serve`, agent6 as a server) see [Editor integration](acp.md#as-an-mcp-server).
-
-MCP servers, spawned (`command`) or connected (`url`); tools appear as `mcp__<name>__<tool>` in run mode only (plan, ask, machine and reviewer sessions never offer them: agent6 cannot classify an external tool as read-only).
-A server name is ASCII letters, digits, `-` and `_`, without `__` and not ending in `_`, since that tool name splits at the first `__`.
-A spawned server runs as a jailed child by default (its own `[mcp.servers.<name>.sandbox]` policy; `unconfined = true` opts out) with a curated env (never your provider keys; `pass_env` adds named vars); a `url` server is a process you run and confine yourself.
-The model chooses the arguments, so each call is approved like a command (`approve`); audit each server like a `run_command` allow-list.
-
-`agent6 mcp add` saves a spawned server unprobed with a warning when `sandbox.isolation` resolves to `none` or a run would refuse the config; otherwise it requires a successful probe before writing the entry.
-agent6 first sends `server/discover` at revision 2026-07-28.
-At that revision each request carries the client's revision and capabilities instead of a session id.
-Older servers get an `initialize` handshake at 2025-11-25, 2025-06-18, 2025-03-26 or 2024-11-05.
-The start line and `agent6 check mcp` show the agreed revision.
-`protocol_version = "auto"` waits up to `startup_timeout_s`, at most 10 seconds, for a stdio server to answer discovery before trying the handshake.
-If that wait runs out and the server answers `initialize` with an error, agent6 sends `server/discover` once more.
-To skip discovery, set a revision, for example `agent6 config set mcp.servers.files.protocol_version '"2025-11-25"'`.
-If the server refuses that revision, agent6 reports the pin and what the server supports instead of changing revisions.
-On stateless HTTP, `Mcp-Method` names the method and `Mcp-Name` names the called tool.
-A tool can mark string, integer and boolean arguments with `x-mcp-header` to copy them into `Mcp-Param-*` headers visible to intermediaries.
-Unsafe text travels as Base64, not encryption.
-Invalid marks skip the tool; a header mismatch refreshes the listing and retries the call once.
-If a tool returns `input_required` with only `requestState`, agent6 echoes the state with a new request id, at most four times within `call_timeout_s`.
-A request for elicitation, sampling or roots fails: agent6 supplies none of these inputs.
-On timeout, agent6 cancels the stdio request (except `initialize`) or closes its HTTP stream.
-If a replacement stdio server times out on the same call, agent6 waits until the next call to start another.
-After a handshake agent6 answers a server's `ping`, refuses the server's other requests (`-32601`, method not found), and drops its notifications, log messages included.
-A server's request gets no answer when its id is neither an integer nor a string of at most 256 characters, or when 64 messages already wait for a stdio server that stopped reading.
-Under `2025-03-26`, a stdio server's batch of requests gets its answers as one array, or none past 64 answers.
-During a run, a server that does not start is skipped with an `mcp.server_unavailable` journal event, never fatal.
-A dot in a tool name, which no provider accepts, reaches the model as `_`: `admin.tools.list` appears as `mcp__<name>__admin_tools_list`.
-A tool is skipped when its name has a character outside `A-Z a-z 0-9 _ - .`, its model name is longer than 64 characters, or an earlier tool of the server has the same model name.
-Its input schema must fit in 64 KiB of compact JSON, nest at most 64 levels deep and, if it declares a `type`, use `object`.
-A server that lists more than 1,000 tool entries, counting entries agent6 would skip, fails to start.
-A run journals one `mcp.tools_skipped` event per server; every surface names the first 20 skipped tools of a server with the reason and counts the rest.
-`agent6 check mcp` probes under the run's sandbox with the repository bound read-only and skips a server it cannot hold that way ([the rule](security.md#2-sandbox)).
-
-```
-agent6 mcp add files -- npx -y @modelcontextprotocol/server-filesystem .
-agent6 mcp add browser --url http://127.0.0.1:8931/mcp --token-env PW_TOKEN
-agent6 mcp list
-agent6 mcp remove files
-```
-
-A `url` server without `token_env` that answers `401` takes a sign-in: `agent6 connect mcp.<name>`, or `agent6 mcp add` as it adds the server ([Sign in to an MCP server](usage.md#sign-in-to-an-mcp-server)).
-`oauth_client_id` names a client registered by hand at the sign-in service the server names; left empty, agent6 uses its client metadata document or registers itself there.
-
-`agent6 mcp remove <name>` signs out of the server, then drops the entry from the global config (`--repo` for the per-repo one): `config unset` cannot, and dropping its `command`/`url` is refused.
-
-A spawned server's `[sandbox]` block names what it needs on top of the sandbox a `run_command` gets.
-
-```toml
-[mcp.servers.notes]
-command = ["npx", "-y", "@modelcontextprotocol/server-filesystem", "/home/you/notes"]
-
-[mcp.servers.notes.sandbox]
-extra_write_paths = ["~/notes"]   # additive; includes read access
-```
-
-A confined spawn also loses the desktop-session addresses (`DBUS_SESSION_BUS_ADDRESS`, `XDG_RUNTIME_DIR`, `DISPLAY`, `WAYLAND_DISPLAY`): Landlock does not gate unix-socket `connect()`, and an unconfined session daemon would act on the server's behalf.
-Anything else that reaches an unconfined process is still a way out, so name the narrowest paths that work.
+Bind and optional metrics route for `agent6 web` ([the web UI](web.md)).
+Loopback only by default; remote access is expected behind `tailscale serve`.
+Every browser [signs in](web.md#sign-in) with the server's secret.
 
 | Field | Default | Meaning |
 |---|---|---|
-| `enabled` | `false` | Master switch for MCP servers: `false` means no `mcp__*` tools reach the model, whatever `[mcp.servers]` lists. |
-| `servers` | `{}` | MCP servers by name (`[mcp.servers.<name>]`); their tools reach the model as `mcp__<name>__<tool>` in run mode when `enabled` is on. |
-| `servers.<name>.command` | `[]` | argv of a spawned stdio MCP server; jailed like a command, plus `sandbox` grants; exactly one of `command` or `url` required |
-| `servers.<name>.url` | `""` | operator-run http(s) MCP endpoint; connection only, environment and confinement outside agent6's control; exactly one of `command` or `url` required |
-| `servers.<name>.token_env` | `""` | The environment variable holding a `url` server's bearer token, never logged; over plain `http://` off this machine the token is readable, so `mcp add` asks and each run warns |
-| `servers.<name>.oauth_client_id` | `""` | client id registered by hand at a `url` server's sign-in service; `oauth_client_id = ""`: agent6 registers its own client |
-| `servers.<name>.enabled` | `true` | `false` withholds this server's tools from the model without deleting the entry. |
-| `servers.<name>.pass_env` | `[]` | Environment variables a spawned server needs, by name; everything else is agent6's curated base environment; provider `api_key_env` names and `AGENT6_WEB_SECRET` are refused. |
-| `servers.<name>.sandbox` | none | extra grants for a spawned server beyond a jailed command's sandbox; unset: exactly that sandbox; `url` server: operator's process, confinement at its launch site |
-| `servers.<name>.approve` | `"ask"` | Whether this server's tool calls ask first; `--auto-approve` makes it `allow` for the run; to withhold the tools, set `enabled = false`<ul><li><code>ask</code>: Prompt before each server tool call</li><li><code>allow</code>: Call server tools without prompting</li></ul> |
-| `servers.<name>.protocol_version` | `"auto"` | MCP revision: probe in auto, or require this revision without probing.<ul><li><code>auto</code>: Probe for the newest shared revision</li><li><code>2026-07-28</code>: Use stateless requests</li><li><code>2025-11-25</code>: Require this handshake revision</li><li><code>2025-06-18</code>: Require this handshake revision</li><li><code>2025-03-26</code>: Require this handshake revision</li><li><code>2024-11-05</code>: Require this handshake revision</li></ul> |
-| `servers.<name>.startup_timeout_s` | `10.0` | Seconds to wait for discovery, the handshake or a page of tools; a stdio server gets at most 10 seconds to answer discovery. |
-| `servers.<name>.call_timeout_s` | `60.0` | Seconds before a `tools/call` fails; each call can restart a spawned server once, after a timeout or if it finds the server has exited |
-| `servers.<name>.http_trust_env` | `false` | Let a `url` server's connection and the sign-in metadata on its origin use the environment's `HTTP(S)_PROXY`, `.netrc` and `SSL_CERT_FILE`; `false` keeps a local server's token off any proxy |
-
-### `[mcp.servers.<name>.sandbox]`
-
-| Field | Default | Meaning |
-|---|---|---|
-| `extra_read_paths` | `[]` | Paths this server may read and run beyond the run's sandbox (absolute or `~`); the workspace, system and tool directories and a writable HOME need no grant |
-| `extra_write_paths` | `[]` | Paths this server may write beyond the run's sandbox (absolute or `~`). |
-| `network` | `"auto"` | The network this server joins<ul><li><code>auto</code>: Private network where supported, otherwise host with warning</li><li><code>none</code>: Require private disconnected network</li><li><code>session</code>: Join run network without outside access</li><li><code>host</code>: Use the machine network</li></ul> |
-| `unconfined` | `false` | no sandbox for a server needing arbitrary host access; refused alongside any other field in this block, no partial application |
-
----
+| `host` | `"127.0.0.1"` | Address `agent6 web` binds; a non-loopback address also needs `allow_non_loopback = true`. |
+| `port` | `7658` | Port `agent6 web` listens on. |
+| `allow_non_loopback` | `false` | Allow `host` to be a non-loopback address, so a typo can never silently expose the write surface (approvals, steers, config writes) beyond this machine. |
+| `metrics_route` | `false` | Serve `/metrics` on the web listener; scrapes require the web secret as `Authorization: Bearer <secret>`, never a cookie or browser sign-in token. |
 
 ## Reaching a run's network
 

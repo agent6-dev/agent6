@@ -1107,7 +1107,7 @@ def test_modified_filter_moves_focus_out_of_a_hidden_section(repo: pathlib.Path)
             await pilot.pause()
             screen.action_toggle_modified()
             await pilot.pause()
-            assert screen.focused is screen.query_one("#tbl-providers", widgets.DataTable)
+            assert screen.focused is screen.query_one("#tbl-models", widgets.DataTable)
 
     asyncio.run(scenario())
 

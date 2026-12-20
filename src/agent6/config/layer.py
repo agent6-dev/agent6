@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import dataclasses
 import pathlib
-from collections.abc import Iterable
 from typing import Any
 
 import pydantic
@@ -22,23 +21,6 @@ import pydantic
 from agent6 import paths
 from agent6.config import io, layer_data, layer_presets, provider_config, validation
 from agent6.config import model as config_model
-
-# The display order every surface shares (`config show`, `config fill`, the TUI and the web):
-# `agent6`, `providers` and `models`, then the rest by name. Leaves inside a section sort by name.
-FIRST_SECTIONS = ("agent6", "providers", "models")
-
-
-def section_order(sections: Iterable[str]) -> list[str]:
-    """Return the config sections in the shared display order.
-
-    Args:
-        sections: The top-level tables.
-
-    Returns:
-        The first sections, then the rest by name.
-    """
-    present = set(sections)
-    return [*(s for s in FIRST_SECTIONS if s in present), *sorted(present - set(FIRST_SECTIONS))]
 
 
 def load_effective(
@@ -652,7 +634,7 @@ def materialize(
         "# Every value below is explicit; edit freely.",
         "",
     ]
-    for section in section_order(data):
+    for section in sorted(data):
         value = data[section]
         if isinstance(value, dict):
             if not value:

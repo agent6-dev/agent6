@@ -11,13 +11,14 @@ from __future__ import annotations
 
 import importlib.util
 import pathlib
+import re
 import sys
 import types
 
 import pydantic
 import pytest
 
-from agent6.config import layer
+from agent6.config import layer, model
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 
@@ -41,10 +42,23 @@ def test_config_page_is_not_stale() -> None:
     )
 
 
+def test_config_template_lists_tables_by_name() -> None:
+    """Only the table sections sort by name, between the introduction and the reference."""
+    template = (_ROOT / "docs" / "config_template.md").read_text(encoding="utf-8")
+    headings = re.findall(r"^## (.+)$", template, re.MULTILINE)
+    assert headings[:3] == ["Rules", "Where config lives", "Creating and inspecting"]
+    assert headings[-2:] == ["Reaching a run's network", "Environment variables"]
+    tables = []
+    for heading in headings[3:-2]:
+        match = re.match(r"`\[(\w+)", heading)
+        assert match, heading
+        tables.append(match[1])
+    assert tables == sorted(model.Config.model_fields)
+
+
 @pytest.mark.parametrize("key", ["sandbox.isolation", "git.control", "review.block_on"])
 def test_choices_render_as_a_list_below_the_description(key: str) -> None:
     """The generated page keeps each short meaning in its own list item."""
-    from agent6.config import model
     from agent6.viewmodel import config_view
 
     schema = config_view.field_schema(model.Config, key.split("."))

@@ -623,7 +623,6 @@ depends_on = [
   "agent6.budget",
   "agent6.child_records",
   "agent6.config.io",
-  "agent6.config.layer",
   "agent6.config.layer_data",
   "agent6.config.layer_presets",
   "agent6.config.model",

@@ -648,27 +648,42 @@ def test_the_view_marks_the_model_picker_for_every_role(tmp_path: pathlib.Path) 
     )
 
 
-def test_the_shared_order_puts_the_first_tables_then_the_rest_by_name() -> None:
-    """`config show`, `config fill`, the TUI and the web read one order from `section_order`."""
-    order = layer.section_order(["web", "agent6", "models", "providers", "budget"])
-    assert order == ["agent6", "providers", "models", "budget", "web"]
+def test_config_fill_writes_tables_by_name(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The filled file groups subtables under their top-level table in name order."""
+    monkeypatch.chdir(tmp_path)
+    path = paths.global_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('[providers.demo]\nbackend = "openai"\n[models.worker]\nmodel = "demo/m"\n')
+    assert cli_entry.main(["config", "fill", "--force"]) == 0
+    filled = tomllib.loads(path.read_text(encoding="utf-8"))
+    assert list(filled) == sorted(config_model.Config.model_fields)
 
 
-def test_the_view_orders_sections_and_leaves_by_the_shared_rule(tmp_path: pathlib.Path) -> None:
-    """The web sorted dotted keys by itself and the TUI followed the model's field order."""
+def test_the_view_orders_sections_and_leaves_by_name(tmp_path: pathlib.Path) -> None:
+    """The TUI and `config show` list tables by name regardless of model field order."""
     eff = _effort_config(
         tmp_path,
         '[providers.openrouter]\nbackend = "openai"\nbase_url = "https://openrouter.ai/api/v1"\n'
         '[models.worker]\nmodel = "openrouter/moonshotai/kimi-k2.6"\n',
     )
     view = config_view.build_config_view(eff)
-    assert view.sections[:3] == ("agent6", "providers", "models")
-    rest = list(view.sections[3:])
-    assert rest == sorted(rest)
+    assert list(view.sections) == sorted(config_model.Config.model_fields)
     models = [s.key for s in view.settings if s.section == "models"]
     assert models == sorted(models) and models[0] == "models.default"
     payload = json.loads(config_view.render_show(eff, as_json=True))
     assert list(payload) == [s.key for s in view.settings]
+
+
+def test_web_config_payload_orders_keys_by_table_name(tmp_path: pathlib.Path) -> None:
+    """The web client starts a section whenever the table changes in payload order."""
+    path = tmp_path / "config.toml"
+    path.write_text('[providers.demo]\nbackend = "openai"\n[models.worker]\nmodel = "demo/m"\n')
+    payload = model.config_payload(tmp_path, (path,))
+    tables = [key.partition(".")[0] for key in payload]
+    assert set(tables) == set(config_model.Config.model_fields)
+    assert tables == sorted(tables)
 
 
 def test_a_description_renders_one_point_per_line_everywhere(tmp_path: pathlib.Path) -> None:

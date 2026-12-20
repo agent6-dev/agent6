@@ -116,6 +116,237 @@ reviewers = [
 
 The first write under a built-in's name (`agent6 config set presets.review.sandbox.network host`, or a page edit with `agent6.preset = "review"`) copies the built-in's values into the table first, so the rest of it stays.
 
+## `[budget]`
+
+Hard stops; on hit the run ends (exit 3) and is resumable with a fresh budget.
+Every call is bounded in exactly one currency: priceable calls (reported cost, else cached price × tokens) count against `max_usd`; a call carrying a plan-usage reading counts percentage points against `max_plan_points`; the rest count input+output tokens against `max_tokens_fallback`.
+All three: `-1` unlimited, `0` refuse that ledger up front, `> 0` the cap.
+Before each model call, the worker reads what the execution has used of each cap above `0`, when a figure changed: `<harness topic="budget">this execution: plan moved=8/95pt; metered=$0.42/$10.00; fallback tokens=600/2000000; turn=3/20; context tokens=112000/272000 (41%)</harness>`.
+`turn` counts against `harness.max_turns`.
+When the model's window is known, `context tokens` shows how much of it the last worker request used, including cache reads and writes.
+Without a count or after a history rewrite, `about` marks an estimate from the system prompt, tools and conversation at four characters per token.
+
+<!-- config-table: budget -->
+
+`--max-usd` / `--max-tokens-fallback` / `--max-plan-points` override per run.
+A flag's value is recorded with the run: a resume without that flag runs under it again, and a flag on the resume replaces it for later resumes too.
+
+`max_plan_points` counts the largest movement among the account's windows.
+When a window's reported reset time advances by more than a minute, the new reading counts in full, so a cap above 100 can apply.
+A lower reading in the same window adds nothing.
+With whole-percent readings each tick counts a full point, so the run can stop early; a call in flight still completes.
+At the end agent6 requests one last reading for each metered plan it can query.
+
+Priced calls and observed credit declines share the USD ceiling.
+The cap counts each call once, including calls made by children.
+Within one parent execution, parent and child readings of the same credit balance form one series in observation order.
+A fingerprint of the account ID identifies the account, or the provider entry if the backend gives no ID.
+The meter converts a balance in credit units to dollars at 25 credits per dollar before recording it.
+A top-up raises the balance for the next reading.
+The declines include other users of the account; they are not attributed to calls.
+On resume, settling an interrupted child charges only the declines it adds to the account series its launching execution used.
+The first live reading starts a fresh series, even for the same account.
+Rates come from the route's own model listing; a model it does not price takes its rate from the list at `providers.<name>.price_list_fallback`.
+Listing refreshes do not run `token_command` or substitute a static key for it.
+For `api.anthropic.com` and `api.openai.com` on a direct deployment, the default list is OpenRouter's public one, `https://openrouter.ai/api/v1/models`; elsewhere the default is empty.
+A start fetches that list without a key; set `price_list_fallback = ""` to stop the fetch and leave those models unpriced.
+A reference listing matches the exact model id first, then its vendor-prefixed id.
+For an `anthropic` entry it also accepts the catalog spelling, such as `anthropic/claude-haiku-4.5` for `claude-haiku-4-5-20251001`, if neither literal id matches.
+A gateway model without a known vendor needs an unambiguous match among all listed ids, including those without rates.
+A missing reference or price leaves the route unpriced.
+Provider-reported dollars take precedence, including a reported zero.
+The `standard` tier (`default` on the wire) is priced from the listing's rows that name no tier, unless a row names that tier.
+To price `flex` or `fast`, a `/models` row must name the wire tier beside `pricing`, for example `{"id":"m","service_tier":"priority","pricing":{"prompt":"0.000002","completion":"0.000008"}}`.
+A listing can publish one row per tier for the same model id.
+Preflight checks the requested tier. With `auto` it has no tier to price.
+After the call the estimate uses the tier the endpoint reports.
+A reply that reports no tier is priced only when the request was `standard` or sent no tier.
+A `flex` or `fast` tier without listed rates counts against `max_tokens_fallback`.
+A cached price under `$XDG_CACHE_HOME/agent6/models/` must match the current provider entry.
+At startup, a missing or mismatched binding triggers a listing refresh even if the file is recent.
+
+## `[compaction]`
+
+Both writers use the size thresholds (about four characters per token).
+Only local compaction uses `summarizer`, `elision_gists` and the `keep_` settings.
+The [usage guide](usage.md#compaction) explains which messages survive a summary restart.
+
+<!-- config-table: compaction -->
+
+## `[container]`
+
+The container `sandbox.isolation = "container"` runs every command in; the runtime is the boundary and agent6 adds no confinement there.
+With `exec = "auto"`, agent6 finds this workspace's running Docker or Podman dev container by its labels ([Commands inside a dev container](cli.md#commands-inside-a-dev-container)).
+Filling this table alone changes nothing.
+
+<!-- config-table: container -->
+
+## `[git]`
+
+<!-- config-table: git -->
+
+`agent6 sessions merge --method <method>` overrides `git.merge_method` for that merge.
+
+See [Git](security.md#7-git) for where `sandbox.protect_git` enforces `git.control = "agent6"` and which settings warn.
+
+### `[git.commit]`
+
+A run refuses to start if `[git.commit]`, `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL`, then the repository's `git config` leave either name or email missing.
+
+<!-- config-table: git.commit -->
+
+### `[git.worktree]`
+
+Children and machine states use clones.
+For workspaces created by `fork` and `run --worktree`, `git.worktree.kind` selects a clone or a linked worktree.
+The default is `clone`.
+
+<!-- config-table: git.worktree -->
+
+## `[harness]`
+
+<!-- config-table: harness -->
+
+For a continuous score beside the pass/fail gate, [give the run a metric](usage.md#measure-a-run).
+
+### `[harness.parallel]`
+
+`max_children` limits simultaneous work, continuations, judges and review panel members together in one run.
+`run --parallel SPEC`, a `/parallel` message and a `parallel` call each accept up to 1024 children.
+Additional requests join the same line.
+Each child works in a disposable clone.
+Under agent6-owned git, the parent merges one child's work into its chain; with several attempts, it merges only the winner.
+Under model-owned git, completed work stays on the imported refs.
+`harness.parallel.judges` names who ranks them: each judge is a reviewer child that reads and runs the attempts and answers with an order, and the lowest sum of ranks wins.
+A roster holds at most 1024 judges.
+`sessions compare` runs them in batches of at most `harness.parallel.max_children`.
+A role without a model route judges nothing.
+A judge takes at most `review.max_turns` replies; ties and the absence of a usable order go to a passing gate first, then the cheaper of the known costs.
+Under agent6-owned git, `git.auto_merge = true` merges the parent's work into the checkout branch.
+With `git.auto_merge = false`, `agent6 sessions merge <run id>` makes that merge.
+`--max-usd` caps the children and the judges together; `--auto-approve` forwards to every child.
+A live run dispatches children the same way via `/parallel [SPEC --] TASK` ([grammar and examples](usage.md#parallel-directive)).
+`harness.parallel.tool = true` offers a run's model the `parallel` tool, which starts a task's children in the background through the same path, and `steer_child`, which sends a running child an instruction ([the parallel tool](usage.md#the-parallel-tool)); it changes nothing for `run --parallel`, the steer or the review panel.
+A child's model or steer cannot dispatch work; its configured harness panel may still run its reviewers.
+Headless surfaces without a dispatcher answer "not available".
+
+<!-- config-table: harness.parallel -->
+
+### `[harness.prompt]`
+
+<!-- config-table: harness.prompt -->
+
+### `[harness.verify]`
+
+[Verification](usage.md#verification) covers how a run finds the command, retries a failure and handles a timeout.
+
+<!-- config-table: harness.verify -->
+
+## `[machine]`
+
+<!-- config-table: machine -->
+
+## `[mcp]` and `[mcp.servers.<name>]` (optional)
+
+agent6 as an MCP client; for the other direction (`agent6 mcp serve`, agent6 as a server) see [Editor integration](acp.md#as-an-mcp-server).
+
+MCP servers, spawned (`command`) or connected (`url`); tools appear as `mcp__<name>__<tool>` in run mode only (plan, ask, machine and reviewer sessions never offer them: agent6 cannot classify an external tool as read-only).
+A server name is ASCII letters, digits, `-` and `_`, without `__` and not ending in `_`, since that tool name splits at the first `__`.
+A spawned server runs as a jailed child by default (its own `[mcp.servers.<name>.sandbox]` policy; `unconfined = true` opts out) with a curated env (never your provider keys; `pass_env` adds named vars); a `url` server is a process you run and confine yourself.
+The model chooses the arguments, so each call is approved like a command (`approve`); audit each server like a `run_command` allow-list.
+
+`agent6 mcp add` saves a spawned server unprobed with a warning when `sandbox.isolation` resolves to `none` or a run would refuse the config; otherwise it requires a successful probe before writing the entry.
+agent6 first sends `server/discover` at revision 2026-07-28.
+At that revision each request carries the client's revision and capabilities instead of a session id.
+Older servers get an `initialize` handshake at 2025-11-25, 2025-06-18, 2025-03-26 or 2024-11-05.
+The start line and `agent6 check mcp` show the agreed revision.
+`protocol_version = "auto"` waits up to `startup_timeout_s`, at most 10 seconds, for a stdio server to answer discovery before trying the handshake.
+If that wait runs out and the server answers `initialize` with an error, agent6 sends `server/discover` once more.
+To skip discovery, set a revision, for example `agent6 config set mcp.servers.files.protocol_version '"2025-11-25"'`.
+If the server refuses that revision, agent6 reports the pin and what the server supports instead of changing revisions.
+On stateless HTTP, `Mcp-Method` names the method and `Mcp-Name` names the called tool.
+A tool can mark string, integer and boolean arguments with `x-mcp-header` to copy them into `Mcp-Param-*` headers visible to intermediaries.
+Unsafe text travels as Base64, not encryption.
+Invalid marks skip the tool; a header mismatch refreshes the listing and retries the call once.
+If a tool returns `input_required` with only `requestState`, agent6 echoes the state with a new request id, at most four times within `call_timeout_s`.
+A request for elicitation, sampling or roots fails: agent6 supplies none of these inputs.
+On timeout, agent6 cancels the stdio request (except `initialize`) or closes its HTTP stream.
+If a replacement stdio server times out on the same call, agent6 waits until the next call to start another.
+After a handshake agent6 answers a server's `ping`, refuses the server's other requests (`-32601`, method not found), and drops its notifications, log messages included.
+A server's request gets no answer when its id is neither an integer nor a string of at most 256 characters, or when 64 messages already wait for a stdio server that stopped reading.
+Under `2025-03-26`, a stdio server's batch of requests gets its answers as one array, or none past 64 answers.
+During a run, a server that does not start is skipped with an `mcp.server_unavailable` journal event, never fatal.
+A dot in a tool name, which no provider accepts, reaches the model as `_`: `admin.tools.list` appears as `mcp__<name>__admin_tools_list`.
+A tool is skipped when its name has a character outside `A-Z a-z 0-9 _ - .`, its model name is longer than 64 characters, or an earlier tool of the server has the same model name.
+Its input schema must fit in 64 KiB of compact JSON, nest at most 64 levels deep and, if it declares a `type`, use `object`.
+A server that lists more than 1,000 tool entries, counting entries agent6 would skip, fails to start.
+A run journals one `mcp.tools_skipped` event per server; every surface names the first 20 skipped tools of a server with the reason and counts the rest.
+`agent6 check mcp` probes under the run's sandbox with the repository bound read-only and skips a server it cannot hold that way ([the rule](security.md#2-sandbox)).
+
+```
+agent6 mcp add files -- npx -y @modelcontextprotocol/server-filesystem .
+agent6 mcp add browser --url http://127.0.0.1:8931/mcp --token-env PW_TOKEN
+agent6 mcp list
+agent6 mcp remove files
+```
+
+A `url` server without `token_env` that answers `401` takes a sign-in: `agent6 connect mcp.<name>`, or `agent6 mcp add` as it adds the server ([Sign in to an MCP server](usage.md#sign-in-to-an-mcp-server)).
+`oauth_client_id` names a client registered by hand at the sign-in service the server names; left empty, agent6 uses its client metadata document or registers itself there.
+
+`agent6 mcp remove <name>` signs out of the server, then drops the entry from the global config (`--repo` for the per-repo one): `config unset` cannot, and dropping its `command`/`url` is refused.
+
+A spawned server's `[sandbox]` block names what it needs on top of the sandbox a `run_command` gets.
+
+```toml
+[mcp.servers.notes]
+command = ["npx", "-y", "@modelcontextprotocol/server-filesystem", "/home/you/notes"]
+
+[mcp.servers.notes.sandbox]
+extra_write_paths = ["~/notes"]   # additive; includes read access
+```
+
+A confined spawn also loses the desktop-session addresses (`DBUS_SESSION_BUS_ADDRESS`, `XDG_RUNTIME_DIR`, `DISPLAY`, `WAYLAND_DISPLAY`): Landlock does not gate unix-socket `connect()`, and an unconfined session daemon would act on the server's behalf.
+Anything else that reaches an unconfined process is still a way out, so name the narrowest paths that work.
+
+<!-- config-table: mcp mcp.servers.<name> -->
+
+### `[mcp.servers.<name>.sandbox]`
+
+<!-- config-table: mcp.servers.<name>.sandbox -->
+
+---
+
+## `[models.<role>]`
+
+Role routing:
+
+<!-- config-table: models -->
+
+Every model call requires a `models.default.model` route.
+When no default is set, submitting a model in the terminal or web new-session form saves it as the global default.
+The `--model` flag never writes config.
+Unset fields in `worker`, `planner`, `reviewer` and `helper` inherit directly from `models.default`.
+A role never inherits from another role.
+For example, `[models.planner]` with only `effort = "max"` keeps the default route and temperature.
+`agent6 config show` attributes inherited leaves to the layer that supplied the default.
+A worker-only config refuses with a remedy; rename `[models.worker]` to `[models.default]` to migrate.
+A persisted `model` is fully qualified: `model = "openrouter/openai/gpt-4.1-mini"`.
+The first segment names a `[providers.*]` entry; everything after the first slash is the model id verbatim.
+`effort` and `temperature` are sibling keys.
+
+<!-- config-table: models.default -->
+
+## `[notify]` (optional)
+
+`on_event` is one operator argv on the host for every notification, with a minimal env (PATH/HOME/locale/desktop-bus), never your full environment.
+`AGENT6_NOTIFY_EVENT` names the event (`session.waiting` as a prompt opens, `session.stop`, `machine.notify`, `machine.end`), `AGENT6_NOTIFY_MESSAGE` carries the prompt's first line, the end reason or the machine's message, and `AGENT6_NOTIFY_LEVEL` reads `info` for a wait, `ok` or `failed` for an end and `info`, `warn` or `error` for a machine notify.
+A session adds `AGENT6_SESSION_ID/DIR/OK/VERIFIED/REASON`: `OK=1` means the agent stopped deliberately; `VERIFIED` is what the gate said; a hook that wants "green" reads the second.
+A machine adds `AGENT6_MACHINE_ID/DIR/STATE`.
+Global/repo config only (a machine `[config]` overlay setting `on_event` is rejected).
+Fan out to ntfy/Pushover/email/Telegram yourself.
+
+<!-- config-table: notify -->
+
 ## `[providers.<name>]`
 
 One backend per block; `<name>` is referenced from `[models.<role>]`.
@@ -425,104 +656,6 @@ It runs outside the jail with your environment minus registered provider-key var
 `connect` skips the key prompt when the entry has a `token_command`.
 Non-zero exit, timeout, or empty output surfaces as a provider error.
 
-## `[models.<role>]`
-
-Role routing:
-
-<!-- config-table: models -->
-
-Every model call requires a `models.default.model` route.
-When no default is set, submitting a model in the terminal or web new-session form saves it as the global default.
-The `--model` flag never writes config.
-Unset fields in `worker`, `planner`, `reviewer` and `helper` inherit directly from `models.default`.
-A role never inherits from another role.
-For example, `[models.planner]` with only `effort = "max"` keeps the default route and temperature.
-`agent6 config show` attributes inherited leaves to the layer that supplied the default.
-A worker-only config refuses with a remedy; rename `[models.worker]` to `[models.default]` to migrate.
-A persisted `model` is fully qualified: `model = "openrouter/openai/gpt-4.1-mini"`.
-The first segment names a `[providers.*]` entry; everything after the first slash is the model id verbatim.
-`effort` and `temperature` are sibling keys.
-
-<!-- config-table: models.default -->
-
-## `[sandbox]`
-
-The field summary; the security model is in security.md: [Sandbox](security.md#2-sandbox) and [Network](security.md#5-network).
-For Go's compiled-package cache, see [Go build cache](cli.md#go-build-cache).
-
-`extra_read_paths`, `extra_write_paths` and `hide_paths` take absolute paths with no `..` segment, and `extra_device_paths` only paths under `/dev`; anything else refuses at config load.
-
-<!-- config-table: sandbox -->
-
-## `[container]`
-
-The container `sandbox.isolation = "container"` runs every command in; the runtime is the boundary and agent6 adds no confinement there.
-With `exec = "auto"`, agent6 finds this workspace's running Docker or Podman dev container by its labels ([Commands inside a dev container](cli.md#commands-inside-a-dev-container)).
-Filling this table alone changes nothing.
-
-<!-- config-table: container -->
-
-## `[git]`
-
-<!-- config-table: git -->
-
-`agent6 sessions merge --method <method>` overrides `git.merge_method` for that merge.
-
-See [Git](security.md#7-git) for where `sandbox.protect_git` enforces `git.control = "agent6"` and which settings warn.
-
-### `[git.commit]`
-
-A run refuses to start if `[git.commit]`, `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL`, then the repository's `git config` leave either name or email missing.
-
-<!-- config-table: git.commit -->
-
-### `[git.worktree]`
-
-Children and machine states use clones.
-For workspaces created by `fork` and `run --worktree`, `git.worktree.kind` selects a clone or a linked worktree.
-The default is `clone`.
-
-<!-- config-table: git.worktree -->
-
-## `[harness]`
-
-<!-- config-table: harness -->
-
-For a continuous score beside the pass/fail gate, [give the run a metric](usage.md#measure-a-run).
-
-### `[harness.parallel]`
-
-`max_children` limits simultaneous work, continuations, judges and review panel members together in one run.
-`run --parallel SPEC`, a `/parallel` message and a `parallel` call each accept up to 1024 children.
-Additional requests join the same line.
-Each child works in a disposable clone.
-Under agent6-owned git, the parent merges one child's work into its chain; with several attempts, it merges only the winner.
-Under model-owned git, completed work stays on the imported refs.
-`harness.parallel.judges` names who ranks them: each judge is a reviewer child that reads and runs the attempts and answers with an order, and the lowest sum of ranks wins.
-A roster holds at most 1024 judges.
-`sessions compare` runs them in batches of at most `harness.parallel.max_children`.
-A role without a model route judges nothing.
-A judge takes at most `review.max_turns` replies; ties and the absence of a usable order go to a passing gate first, then the cheaper of the known costs.
-Under agent6-owned git, `git.auto_merge = true` merges the parent's work into the checkout branch.
-With `git.auto_merge = false`, `agent6 sessions merge <run id>` makes that merge.
-`--max-usd` caps the children and the judges together; `--auto-approve` forwards to every child.
-A live run dispatches children the same way via `/parallel [SPEC --] TASK` ([grammar and examples](usage.md#parallel-directive)).
-`harness.parallel.tool = true` offers a run's model the `parallel` tool, which starts a task's children in the background through the same path, and `steer_child`, which sends a running child an instruction ([the parallel tool](usage.md#the-parallel-tool)); it changes nothing for `run --parallel`, the steer or the review panel.
-A child's model or steer cannot dispatch work; its configured harness panel may still run its reviewers.
-Headless surfaces without a dispatcher answer "not available".
-
-<!-- config-table: harness.parallel -->
-
-### `[harness.prompt]`
-
-<!-- config-table: harness.prompt -->
-
-### `[harness.verify]`
-
-[Verification](usage.md#verification) covers how a run finds the command, retries a failure and handles a timeout.
-
-<!-- config-table: harness.verify -->
-
 ## `[review]`
 
 <!-- config-table: review -->
@@ -560,13 +693,14 @@ The reviewer's category is a label, not a gate.
 `warn` and `nit` findings never reject finish or stop a merge.
 Findings injected in an earlier round or execution neither repeat nor count toward a later panel's gate while the blob they cite is unchanged.
 
-## `[compaction]`
+## `[sandbox]`
 
-Both writers use the size thresholds (about four characters per token).
-Only local compaction uses `summarizer`, `elision_gists` and the `keep_` settings.
-The [usage guide](usage.md#compaction) explains which messages survive a summary restart.
+The field summary; the security model is in security.md: [Sandbox](security.md#2-sandbox) and [Network](security.md#5-network).
+For Go's compiled-package cache, see [Go build cache](cli.md#go-build-cache).
 
-<!-- config-table: compaction -->
+`extra_read_paths`, `extra_write_paths` and `hide_paths` take absolute paths with no `..` segment, and `extra_device_paths` only paths under `/dev`; anything else refuses at config load.
+
+<!-- config-table: sandbox -->
 
 ## `[skills]`
 
@@ -593,78 +727,6 @@ Discovery skips a skill that breaks this rule with a warning.
 
 When a skill must apply, use `always`, `/name`, or `--skill`.
 
-## `[budget]`
-
-Hard stops; on hit the run ends (exit 3) and is resumable with a fresh budget.
-Every call is bounded in exactly one currency: priceable calls (reported cost, else cached price × tokens) count against `max_usd`; a call carrying a plan-usage reading counts percentage points against `max_plan_points`; the rest count input+output tokens against `max_tokens_fallback`.
-All three: `-1` unlimited, `0` refuse that ledger up front, `> 0` the cap.
-Before each model call, the worker reads what the execution has used of each cap above `0`, when a figure changed: `<harness topic="budget">this execution: plan moved=8/95pt; metered=$0.42/$10.00; fallback tokens=600/2000000; turn=3/20; context tokens=112000/272000 (41%)</harness>`.
-`turn` counts against `harness.max_turns`.
-When the model's window is known, `context tokens` shows how much of it the last worker request used, including cache reads and writes.
-Without a count or after a history rewrite, `about` marks an estimate from the system prompt, tools and conversation at four characters per token.
-
-<!-- config-table: budget -->
-
-`--max-usd` / `--max-tokens-fallback` / `--max-plan-points` override per run.
-A flag's value is recorded with the run: a resume without that flag runs under it again, and a flag on the resume replaces it for later resumes too.
-
-`max_plan_points` counts the largest movement among the account's windows.
-When a window's reported reset time advances by more than a minute, the new reading counts in full, so a cap above 100 can apply.
-A lower reading in the same window adds nothing.
-With whole-percent readings each tick counts a full point, so the run can stop early; a call in flight still completes.
-At the end agent6 requests one last reading for each metered plan it can query.
-
-Priced calls and observed credit declines share the USD ceiling.
-The cap counts each call once, including calls made by children.
-Within one parent execution, parent and child readings of the same credit balance form one series in observation order.
-A fingerprint of the account ID identifies the account, or the provider entry if the backend gives no ID.
-The meter converts a balance in credit units to dollars at 25 credits per dollar before recording it.
-A top-up raises the balance for the next reading.
-The declines include other users of the account; they are not attributed to calls.
-On resume, settling an interrupted child charges only the declines it adds to the account series its launching execution used.
-The first live reading starts a fresh series, even for the same account.
-Rates come from the route's own model listing; a model it does not price takes its rate from the list at `providers.<name>.price_list_fallback`.
-Listing refreshes do not run `token_command` or substitute a static key for it.
-For `api.anthropic.com` and `api.openai.com` on a direct deployment, the default list is OpenRouter's public one, `https://openrouter.ai/api/v1/models`; elsewhere the default is empty.
-A start fetches that list without a key; set `price_list_fallback = ""` to stop the fetch and leave those models unpriced.
-A reference listing matches the exact model id first, then its vendor-prefixed id.
-For an `anthropic` entry it also accepts the catalog spelling, such as `anthropic/claude-haiku-4.5` for `claude-haiku-4-5-20251001`, if neither literal id matches.
-A gateway model without a known vendor needs an unambiguous match among all listed ids, including those without rates.
-A missing reference or price leaves the route unpriced.
-Provider-reported dollars take precedence, including a reported zero.
-The `standard` tier (`default` on the wire) is priced from the listing's rows that name no tier, unless a row names that tier.
-To price `flex` or `fast`, a `/models` row must name the wire tier beside `pricing`, for example `{"id":"m","service_tier":"priority","pricing":{"prompt":"0.000002","completion":"0.000008"}}`.
-A listing can publish one row per tier for the same model id.
-Preflight checks the requested tier. With `auto` it has no tier to price.
-After the call the estimate uses the tier the endpoint reports.
-A reply that reports no tier is priced only when the request was `standard` or sent no tier.
-A `flex` or `fast` tier without listed rates counts against `max_tokens_fallback`.
-A cached price under `$XDG_CACHE_HOME/agent6/models/` must match the current provider entry.
-At startup, a missing or mismatched binding triggers a listing refresh even if the file is recent.
-
-## `[machine]`
-
-<!-- config-table: machine -->
-
-## `[notify]` (optional)
-
-`on_event` is one operator argv on the host for every notification, with a minimal env (PATH/HOME/locale/desktop-bus), never your full environment.
-`AGENT6_NOTIFY_EVENT` names the event (`session.waiting` as a prompt opens, `session.stop`, `machine.notify`, `machine.end`), `AGENT6_NOTIFY_MESSAGE` carries the prompt's first line, the end reason or the machine's message, and `AGENT6_NOTIFY_LEVEL` reads `info` for a wait, `ok` or `failed` for an end and `info`, `warn` or `error` for a machine notify.
-A session adds `AGENT6_SESSION_ID/DIR/OK/VERIFIED/REASON`: `OK=1` means the agent stopped deliberately; `VERIFIED` is what the gate said; a hook that wants "green" reads the second.
-A machine adds `AGENT6_MACHINE_ID/DIR/STATE`.
-Global/repo config only (a machine `[config]` overlay setting `on_event` is rejected).
-Fan out to ntfy/Pushover/email/Telegram yourself.
-
-<!-- config-table: notify -->
-
-## `[web]`
-
-Bind and optional metrics route for `agent6 web` ([the web UI](web.md)).
-Loopback only by default; remote access is expected behind `tailscale serve`.
-Every browser [signs in](web.md#sign-in) with the server's secret.
-
-<!-- config-table: web -->
-
 ## `[telemetry]`
 
 What `agent6 telemetry export` sends, and where ([Telemetry export](cli.md#telemetry-export)).
@@ -675,75 +737,13 @@ The [`--secret` target](#creating-and-inspecting) writes and removes them; `[tel
 
 <!-- config-table: telemetry -->
 
-## `[mcp]` and `[mcp.servers.<name>]` (optional)
+## `[web]`
 
-agent6 as an MCP client; for the other direction (`agent6 mcp serve`, agent6 as a server) see [Editor integration](acp.md#as-an-mcp-server).
+Bind and optional metrics route for `agent6 web` ([the web UI](web.md)).
+Loopback only by default; remote access is expected behind `tailscale serve`.
+Every browser [signs in](web.md#sign-in) with the server's secret.
 
-MCP servers, spawned (`command`) or connected (`url`); tools appear as `mcp__<name>__<tool>` in run mode only (plan, ask, machine and reviewer sessions never offer them: agent6 cannot classify an external tool as read-only).
-A server name is ASCII letters, digits, `-` and `_`, without `__` and not ending in `_`, since that tool name splits at the first `__`.
-A spawned server runs as a jailed child by default (its own `[mcp.servers.<name>.sandbox]` policy; `unconfined = true` opts out) with a curated env (never your provider keys; `pass_env` adds named vars); a `url` server is a process you run and confine yourself.
-The model chooses the arguments, so each call is approved like a command (`approve`); audit each server like a `run_command` allow-list.
-
-`agent6 mcp add` saves a spawned server unprobed with a warning when `sandbox.isolation` resolves to `none` or a run would refuse the config; otherwise it requires a successful probe before writing the entry.
-agent6 first sends `server/discover` at revision 2026-07-28.
-At that revision each request carries the client's revision and capabilities instead of a session id.
-Older servers get an `initialize` handshake at 2025-11-25, 2025-06-18, 2025-03-26 or 2024-11-05.
-The start line and `agent6 check mcp` show the agreed revision.
-`protocol_version = "auto"` waits up to `startup_timeout_s`, at most 10 seconds, for a stdio server to answer discovery before trying the handshake.
-If that wait runs out and the server answers `initialize` with an error, agent6 sends `server/discover` once more.
-To skip discovery, set a revision, for example `agent6 config set mcp.servers.files.protocol_version '"2025-11-25"'`.
-If the server refuses that revision, agent6 reports the pin and what the server supports instead of changing revisions.
-On stateless HTTP, `Mcp-Method` names the method and `Mcp-Name` names the called tool.
-A tool can mark string, integer and boolean arguments with `x-mcp-header` to copy them into `Mcp-Param-*` headers visible to intermediaries.
-Unsafe text travels as Base64, not encryption.
-Invalid marks skip the tool; a header mismatch refreshes the listing and retries the call once.
-If a tool returns `input_required` with only `requestState`, agent6 echoes the state with a new request id, at most four times within `call_timeout_s`.
-A request for elicitation, sampling or roots fails: agent6 supplies none of these inputs.
-On timeout, agent6 cancels the stdio request (except `initialize`) or closes its HTTP stream.
-If a replacement stdio server times out on the same call, agent6 waits until the next call to start another.
-After a handshake agent6 answers a server's `ping`, refuses the server's other requests (`-32601`, method not found), and drops its notifications, log messages included.
-A server's request gets no answer when its id is neither an integer nor a string of at most 256 characters, or when 64 messages already wait for a stdio server that stopped reading.
-Under `2025-03-26`, a stdio server's batch of requests gets its answers as one array, or none past 64 answers.
-During a run, a server that does not start is skipped with an `mcp.server_unavailable` journal event, never fatal.
-A dot in a tool name, which no provider accepts, reaches the model as `_`: `admin.tools.list` appears as `mcp__<name>__admin_tools_list`.
-A tool is skipped when its name has a character outside `A-Z a-z 0-9 _ - .`, its model name is longer than 64 characters, or an earlier tool of the server has the same model name.
-Its input schema must fit in 64 KiB of compact JSON, nest at most 64 levels deep and, if it declares a `type`, use `object`.
-A server that lists more than 1,000 tool entries, counting entries agent6 would skip, fails to start.
-A run journals one `mcp.tools_skipped` event per server; every surface names the first 20 skipped tools of a server with the reason and counts the rest.
-`agent6 check mcp` probes under the run's sandbox with the repository bound read-only and skips a server it cannot hold that way ([the rule](security.md#2-sandbox)).
-
-```
-agent6 mcp add files -- npx -y @modelcontextprotocol/server-filesystem .
-agent6 mcp add browser --url http://127.0.0.1:8931/mcp --token-env PW_TOKEN
-agent6 mcp list
-agent6 mcp remove files
-```
-
-A `url` server without `token_env` that answers `401` takes a sign-in: `agent6 connect mcp.<name>`, or `agent6 mcp add` as it adds the server ([Sign in to an MCP server](usage.md#sign-in-to-an-mcp-server)).
-`oauth_client_id` names a client registered by hand at the sign-in service the server names; left empty, agent6 uses its client metadata document or registers itself there.
-
-`agent6 mcp remove <name>` signs out of the server, then drops the entry from the global config (`--repo` for the per-repo one): `config unset` cannot, and dropping its `command`/`url` is refused.
-
-A spawned server's `[sandbox]` block names what it needs on top of the sandbox a `run_command` gets.
-
-```toml
-[mcp.servers.notes]
-command = ["npx", "-y", "@modelcontextprotocol/server-filesystem", "/home/you/notes"]
-
-[mcp.servers.notes.sandbox]
-extra_write_paths = ["~/notes"]   # additive; includes read access
-```
-
-A confined spawn also loses the desktop-session addresses (`DBUS_SESSION_BUS_ADDRESS`, `XDG_RUNTIME_DIR`, `DISPLAY`, `WAYLAND_DISPLAY`): Landlock does not gate unix-socket `connect()`, and an unconfined session daemon would act on the server's behalf.
-Anything else that reaches an unconfined process is still a way out, so name the narrowest paths that work.
-
-<!-- config-table: mcp mcp.servers.<name> -->
-
-### `[mcp.servers.<name>.sandbox]`
-
-<!-- config-table: mcp.servers.<name>.sandbox -->
-
----
+<!-- config-table: web -->
 
 ## Reaching a run's network
 

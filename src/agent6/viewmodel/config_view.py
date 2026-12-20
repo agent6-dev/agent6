@@ -19,7 +19,6 @@ import pydantic_core
 
 from agent6 import kinds
 from agent6.config import io, layer_data, layer_presets
-from agent6.config import layer as config_layer
 from agent6.config import model as config_model
 from agent6.models import choices as models_choices
 from agent6.models import registry
@@ -373,7 +372,7 @@ def build_config_view(
     by_section: dict[str, list[str]] = {}
     for leaf in leaves:
         by_section.setdefault(io.split_key(leaf)[0], []).append(leaf)
-    ordered = config_layer.section_order(by_section)
+    ordered = sorted(by_section)
 
     settings: list[ConfigSetting] = []
     for section in ordered:
