@@ -50,7 +50,7 @@ def handover(
     Returns:
         True when the queue needs another turn.
     """
-    if harness.mode != "run":
+    if harness.mode != "run" or harness.bridge.stop_now():
         return False
     silent = turn.ending == "silent_finish"
     notice = harness.operator_tasks.handover(

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import pathlib
 from typing import Any
@@ -178,6 +179,21 @@ def test_a_task_waking_a_park_does_not_wait_for_another_finish(tmp_path: pathlib
     assert run.events("loop.parked.resumed")
     assert "Current task (0002)" in run.calls[4]
     assert run.graph.get("0001").status == "passed"
+
+
+@pytest.mark.parametrize("now", [True, False], ids=["immediate", "after-turn"])
+def test_only_an_immediate_stop_preempts_handover(tmp_path: pathlib.Path, now: bool) -> None:
+    """A stop after finish_session dispatch can still leave the opening job for resume."""
+    run = _Run(tmp_path)
+    request = ipc.StopRequest(execution="turn", now=now)
+    run.worker.bridge = dataclasses.replace(
+        run.worker.bridge, stop=lambda: request if run.calls and run.events("tool.result") else None
+    )
+    assert run.play(_finish(1), queue_at=0) == "steer_abort"
+    root = run.graph.get("0001")
+    assert root.status == ("in_progress" if now else "passed")
+    assert root.notes == ("" if now else _SUMMARY)
+    assert run.graph.get("0002").status == "pending"
 
 
 def test_handover_on_the_last_turn_reaches_the_resumed_call(tmp_path: pathlib.Path) -> None:
