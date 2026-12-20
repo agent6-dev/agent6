@@ -18,6 +18,9 @@ from agent6.config import container_config
 from agent6.config import model as config_model
 from agent6.tools import index
 from agent6.ui.cli import entry
+from tests.unit import test_child_start as child_start
+
+operator_disk = child_start.operator_disk
 
 _CONTAINER = config_model.Config.model_validate({"sandbox": {"isolation": "container"}})
 
@@ -87,9 +90,11 @@ def test_the_mounted_workspace_is_the_checkout_above_every_base(tmp_path: pathli
 
 
 def test_a_nested_session_anchors_at_the_outer_checkout(
-    repo: pathlib.Path, tmp_path: pathlib.Path
+    operator_disk: pathlib.Path, tmp_path: pathlib.Path
 ) -> None:
     """A command writing the outer checkout linked a child's group to move its panel's anchor."""
+    # Host /tmp is itself an anchor, above any checkout under it.
+    repo = child_start._repo_on(operator_disk)
     group = worktrees.place(_CONTAINER, repo, "run-p1")
     child = group / "child-1"
     subprocess.run(["git", "init", "-q", str(child)], check=True)

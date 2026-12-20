@@ -63,11 +63,11 @@ def _jailed(
 
 @pytest.mark.needs_namespaces
 def test_a_parent_command_links_the_group_under_a_review_panel(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, operator_disk: pathlib.Path
 ) -> None:
     """A parent command moving a child's group cannot move the child's panel out of the checkout."""
-    repo = tmp_path / "repo"
-    background._init_repo(repo)
+    # Host /tmp is itself an anchor, above any checkout under it.
+    repo = child_start._repo_on(operator_disk)
     # A relative base follows each session's cwd, so the panel lies in the child's clone.
     cfg = config_model.Config.model_validate({"git": {"worktree": {"base_dir": "wt"}}})
     monkeypatch.chdir(repo)
