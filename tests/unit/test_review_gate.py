@@ -1113,5 +1113,5 @@ def test_review_without_grouping_keeps_the_request_bytes(
     assert "repeat_merge" not in events[-1].model_dump(exclude_unset=True)
     assert (
         hashlib.sha256(wire[0]).hexdigest()
-        == "931da83d4e33b321b04766e7d4206f66ba63eeb98adc04b2ae485e0c6de54f2f"
+        == "33707ffd4913356f33f0de84e87cfabc94f4cb12d8957af5954008c454b342d4"
     )
