@@ -114,8 +114,8 @@ def run_panel(
         def spawn(
             children: list[child_records.ChildTask], group: str, *, at: str | None = None
         ) -> list[child_records.ChildResult]:
-            def one(pair: tuple[int, child_records.ChildTask]) -> child_records.ChildResult:
-                index, request = pair
+            def one(request: child_records.ChildTask) -> child_records.ChildResult:
+                index = request.number
                 assert request.contract is not None and request.contract.review_binding is not None
                 provider, capabilities = _providers[
                     id(reviewers[request.contract.review_binding.reviewer_index])
@@ -170,7 +170,7 @@ def run_panel(
                 )
 
             with concurrent.futures.ThreadPoolExecutor(max_workers=len(children)) as pool:
-                return list(pool.map(one, enumerate(children, 1)))
+                return list(pool.map(one, children))
 
         executor = parallel_dispatch.ParallelDispatcher(
             chain=run_chain.RunChain(repo, ref=None, fallback_parent=None, per_turn=False),

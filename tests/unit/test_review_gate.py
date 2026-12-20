@@ -70,6 +70,7 @@ def _wf(
         "config": mock.MagicMock(
             git=_GIT_STUB,
             harness=mock.MagicMock(
+                parallel=mock.MagicMock(max_children=4),
                 standing_patience=-1,
                 went_quiet_max_nudges=4,
                 loop_guard_kill_threshold=10,

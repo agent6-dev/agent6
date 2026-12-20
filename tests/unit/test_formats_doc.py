@@ -133,7 +133,8 @@ def test_child_activity_lists_its_allowed_words() -> None:
         _generator()._journal().split("### parallel.child_activity\n", 1)[1].split("\n##", 1)[0]
     )
     assert (
-        "Literal['started', 'finished', 'failed', 'stopped', 'never_started', 'steered']" in section
+        "Literal['queued', 'started', 'finished', 'failed', 'stopped', 'never_started', 'steered']"
+        in section
     )
 
 
