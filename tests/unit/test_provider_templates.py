@@ -91,7 +91,7 @@ def _connect_on_terminal(
 def test_ant_consent_on_a_terminal(config: pathlib.Path, answer: str) -> None:
     config.write_text("# keep\n")
     with _connect_on_terminal("ant") as (master, proc):
-        shown = terminal.read_pty(master, b"]: ")
+        shown = terminal.read_pty(master, b"Write it? [y/N]: ")
         assert "api.anthropic.com" in shown and "outside the sandbox" in shown
         assert "ant auth print-credentials --access-token" in shown
         assert "Write it? [y/N]:" in shown
@@ -187,11 +187,14 @@ connect.model.offer_default_model = mock.Mock()
     with _connect_on_terminal("work", "--no-verify", setup=setup) as (master, proc):
 
         def reply(prompt: str, answer: str) -> None:
-            seen = terminal.read_pty(master, b": ")
+            seen = terminal.read_pty(master, prompt.encode())
             assert prompt in seen
             os.write(master, (answer + "\n").encode())
 
-        reply("Backend for 'work'", "anthropic")
+        reply(
+            "Backend for 'work' (anthropic/openai/chatgpt/responses/claude_code) [anthropic]: ",
+            "anthropic",
+        )
         reply("Base URL [https://api.anthropic.com/v1]: ", "https://models.example/v1")
         reply("Credential for work (key/oauth/none) [key]: ", "oauth")
         reply("issuer (blank for a key): ", issuer)
