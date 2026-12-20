@@ -278,11 +278,12 @@ class PendingItems:
         cmd = event.get("command")
         command = shlex.join(str(a) for a in cmd) if isinstance(cmd, list) else previous.arg
         command = terminal.scrub_terminal_controls(command)
-        detail = (
-            ("waiting for approval" if event.get("approval_required") else "")
-            if starting
-            else transcript_text.verify_result(event)
-        )
+        if starting:
+            detail = "waiting for approval" if event.get("approval_required") else ""
+        elif previous.detail == "waiting for approval" and event.get("outcome") == "interrupted":
+            detail = "approval interrupted, command did not run"
+        else:
+            detail = transcript_text.verify_result(event)
         item = dataclasses.replace(
             previous,
             kind="verify",

@@ -301,6 +301,29 @@ def test_denial_is_an_attempt_without_a_verdict(
     assert end["outcome"] == "denied" and end["exit_code"] is None
 
 
+def test_interrupted_approval_prints_no_command_result(
+    tmp_path: pathlib.Path,
+    build_dispatcher: Callable[..., dispatch.ToolDispatcher],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Ctrl-C at the prompt timed the wait as a failed verification."""
+    from agent6.ui.cli import console_render
+
+    def interrupt() -> str:
+        raise KeyboardInterrupt
+
+    journal = tmp_path / "logs.jsonl"
+    dispatcher = _dispatcher(build_dispatcher, tmp_path, journal, "ask", iter(interrupt, ""))
+    with pytest.raises(KeyboardInterrupt):
+        dispatcher.run_verify()
+    stream = console_render.ConsoleView(color=False)
+    for event in _events(journal):
+        stream(event)
+    assert capsys.readouterr().err.splitlines()[-1].strip() == (
+        "verify: approval interrupted, command did not run"
+    )
+
+
 @pytest.mark.parametrize(
     "exception,outcome",
     [
