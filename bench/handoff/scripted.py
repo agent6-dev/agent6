@@ -33,6 +33,8 @@ def parent_reply(opening: str, answers: list[dict[str, Any]]) -> launch_env.Repl
     if not lists:
         return "list_tasks", {}
     tasks = [r for r in lists[0] if r["title"] in job.TITLES]
+    if len(answers) == 1:
+        return "finish_session", {"summary": "\n".join(r["title"] for r in tasks)}
     started = [child for a in answers if a.get("dispatched") for child in a["children"]]
     ended = {a["id"] for a in answers if a.get("running") is False}
     outstanding = [child for child in started if child not in ended]
@@ -45,6 +47,13 @@ def parent_reply(opening: str, answers: list[dict[str, Any]]) -> launch_env.Repl
         ]
     if outstanding:
         return "read_background", {"id": outstanding[0], "wait_s": 60, "tail_lines": 3}
+    return _accept_reports(answers, lists)
+
+
+def _accept_reports(
+    answers: list[dict[str, Any]], lists: list[list[dict[str, Any]]]
+) -> launch_env.Reply:
+    """Check the original tasks after dispatch and finish with the six reports."""
     if len(lists) == 1:
         return "list_tasks", {}
     if answers[-1].get("tasks") and (

@@ -15,8 +15,9 @@ INSTRUCTION = {
 def prompt(arm: str) -> str:
     """Return the parent brief with only the dispatch instruction varied."""
     return (
-        "Collect the six file reports. List the queued tasks. Dispatch one child per task in "
-        f"list order using the default worker. {INSTRUCTION[arm]} "
+        "Collect the six file reports. For the opening job, list the queued tasks and call "
+        "finish_session with their titles. After the opening job passes, dispatch one child "
+        f"per task in list order using the default worker. {INSTRUCTION[arm]} "
         "Leave the files unchanged. Wait for each report. Mark its original task passed "
         "if it still needs acceptance. Finish with the six codes."
     )

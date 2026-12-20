@@ -47,9 +47,10 @@ def test_scripted_pair_uses_the_same_queue_and_real_child_journals(tmp_path: pat
         root = out / row["journal"]
         assert [q["title"] for q in _events(root, "task.queued")] == list(job.TITLES)
         assert _events(root, "pin.restored")[0]["pins"] == [job.PIN]
-        parallel = [
-            e["args_preview"] for e in _events(root, "tool.call") if e["name"] == "parallel"
-        ]
+        calls = _events(root, "tool.call")
+        # Even a text dispatch must wait for the opening job to release the queue.
+        assert [e["name"] for e in calls[:3]] == ["list_tasks", "finish_session", "parallel"]
+        parallel = [e["args_preview"] for e in calls if e["name"] == "parallel"]
         field = "task" if row["arm"] == "text" else "task_id"
         assert parallel == [
             {field: x} for x in (job.TITLES if field == "task" else row["starts_by_task"])
