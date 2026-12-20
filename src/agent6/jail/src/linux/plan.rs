@@ -2319,4 +2319,89 @@ mod invariants {
             ]);
         }
     }
+
+    /// docs/security.md, Grants and precedence: "At both levels the policy builder and launcher
+    /// refuse `/` as workspace or write grant."
+    #[test]
+    fn a_resolved_root_workspace_stops_confined_setup_before_any_grant_lookup() {
+        for level in ["full", "partial", "none"] {
+            let mut plan = parsed(json!({
+                "isolation": level, "extra_rw_paths": ["/alias"], "hide_paths": ["/hidden"]
+            }));
+            let facts = format!("{:?} workspace -> /", plan.policy);
+            let mut checked = Vec::new();
+            let result = plan.prepare_paths("/".into(), |p| {
+                checked.push(p.to_owned());
+                None
+            });
+            assert_eq!(plan.policy.cwd, Path::new("/"), "{facts}");
+            if level == "none" {
+                assert_eq!(result, Ok(()), "{facts}");
+                assert_eq!(checked, [Path::new("/hidden")], "{facts}");
+            } else {
+                assert!(
+                    result
+                        .as_ref()
+                        .is_err_and(|e| e.starts_with("workspace / ")),
+                    "{facts} {result:?}"
+                );
+                assert!(checked.is_empty(), "{facts} looked up {checked:?}");
+            }
+        }
+        // Unlike a grant, the workspace must resolve even under none.
+        check_adapter(
+            include_str!("../main.rs"),
+            &[
+                "fn workspace(&self) -> PathBuf { self.cwd.canonicalize().unwrap_or_else(|e| { \
+                 let path = self.cwd.display(); die(",
+                "plan.prepare_paths(plan.policy.workspace(), |path| path.canonicalize().ok()) \
+                 .unwrap_or_else(|e| die(e)); let session = system::Session::new(",
+            ],
+        );
+    }
+
+    /// docs/security.md, Grants and precedence: "refuse `/` as workspace or write grant."
+    /// Inside the jail: "`none` adds no command boundary".
+    #[test]
+    fn only_a_successful_root_write_lookup_refuses_the_named_grant() {
+        for level in ["full", "partial", "none"] {
+            for (name, source) in [("/", "/"), ("/alias", "/first"), ("/plain", "/plain")] {
+                for resolved in [None, Some("/safe"), Some("/")] {
+                    let mut plan = parsed(json!({
+                        "isolation": level, "extra_ro_paths": ["/read"],
+                        "extra_rw_paths": ["/missing", name, "/last"], "hide_paths": ["/hidden"],
+                        "grant_sources": [["/alias", "/first"], ["/alias", "/later"], ["/read", "/"]]
+                    }));
+                    let facts = format!("{:?} {source} -> {resolved:?}", plan.policy);
+                    let mut checked = Vec::new();
+                    let result = plan.prepare_paths("/ws".into(), |p| {
+                        checked.push(p.to_owned());
+                        if p == Path::new(source) {
+                            resolved.map(PathBuf::from)
+                        } else {
+                            None
+                        }
+                    });
+                    if level == "none" {
+                        assert_eq!(checked, [Path::new("/hidden")], "{facts}");
+                        assert_eq!(result, Ok(()), "{facts}");
+                    } else if resolved == Some("/") {
+                        assert_eq!(checked, ["/missing", source].map(PathBuf::from), "{facts}");
+                        let prefix = format!("write grant {name} is the whole filesystem;");
+                        assert!(
+                            result.as_ref().is_err_and(|e| e.starts_with(&prefix)),
+                            "{facts} {result:?}"
+                        );
+                    } else {
+                        assert_eq!(
+                            checked,
+                            ["/missing", source, "/last", "/hidden"].map(PathBuf::from),
+                            "{facts}"
+                        );
+                        assert_eq!(result, Ok(()), "{facts}");
+                    }
+                }
+            }
+        }
+    }
 }
