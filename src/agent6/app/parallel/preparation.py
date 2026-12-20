@@ -35,12 +35,15 @@ class _Entry:
         if self.kind == "tree":
             with os.scandir(self.fd) as entries:
                 for entry in entries:
-                    if entry.is_dir(follow_symlinks=False):
-                        shutil.rmtree(entry.name, dir_fd=self.fd)
-                    else:
-                        os.unlink(entry.name, dir_fd=self.fd)
+                    with contextlib.suppress(FileNotFoundError):
+                        if entry.is_dir(follow_symlinks=False):
+                            shutil.rmtree(entry.name, dir_fd=self.fd)
+                        else:
+                            os.unlink(entry.name, dir_fd=self.fd)
         current = os.stat(self.path.name, dir_fd=self.parent, follow_symlinks=False)
         if not os.path.samestat(current, os.fstat(self.fd)):
+            if self.kind == "tree":
+                raise launch.LaunchError("replacement left intact, removed the reserved files")
             raise launch.LaunchError("the entry was replaced")
         if self.kind == "file":
             os.unlink(self.path.name, dir_fd=self.parent)
@@ -103,12 +106,15 @@ class Attempt:
                 self.keep(path, "a symlink or not a directory")
                 raise launch.LaunchError("cannot open the launch directory") from bad
         else:
-            fd = self._hold(os.open(path.name, _DIR, dir_fd=parent))
-            if tree:
-                with os.scandir(fd) as entries:
-                    if next(entries, None) is not None:
-                        self.keep(path, "the directory was not empty")
-                        raise launch.LaunchError(f"cannot reserve {path}")
+            try:
+                fd = self._hold(os.open(path.name, _DIR, dir_fd=parent))
+                if tree:
+                    with os.scandir(fd) as entries:
+                        if next(entries, None) is not None:
+                            raise launch.LaunchError("the directory was not empty")
+            except (OSError, launch.LaunchError) as exc:
+                self.keep(path, str(exc))
+                raise launch.LaunchError(f"cannot reserve {path}") from exc
             self._created.append(_Entry(path, parent, fd, "tree" if tree else "parent"))
         self._dirs[path] = fd
         return fd
@@ -118,14 +124,21 @@ class Attempt:
         self._kept.append(f"kept {path}: {why}")
 
     def clone(self, origin: pathlib.Path, *, copy_objects: bool) -> None:
-        """Reserve the checkout before either backend can populate or clear it."""
+        """Reserve the checkout before either backend can populate or clear it.
+
+        Raises:
+            ChildRepoError: The clone failed.
+        """
         root = self.spec.worktree
         self._directory(root.parent.parent)
         self._directory(root.parent)
         fd = self._directory(root, tree=True)
         # Linux procfs keeps even the helper's cleanup on the reserved tree.
         dest = pathlib.Path(f"/proc/{os.getpid()}/fd/{fd}") if sys.platform == "linux" else root
-        child_repo.clone_worktree(origin, dest, copy_objects=copy_objects)
+        try:
+            child_repo.clone_worktree(origin, dest, copy_objects=copy_objects)
+        except child_repo.ChildRepoError as exc:
+            raise child_repo.ChildRepoError(str(exc).replace(str(dest), str(root))) from exc
 
     def prepare_private(self, directory: pathlib.Path, *, reuse: bool) -> None:
         """Save a validated continuation's old launch pair until the next start."""
@@ -205,6 +218,14 @@ class Attempt:
                     return True
         return False
 
+    def _unknown_start(self, exc: Exception) -> None:
+        self.keep(self.session, f"could not read the child journal: {exc}")
+        for entry in self._created:
+            if entry.kind != "parent":
+                self.keep(entry.path, "unknown start")
+        for _, path, backup in self._previous:
+            self.keep(path.with_name(backup), "earlier launch")
+
     def finish(
         self, directory: pathlib.Path | None, pid: int, error: str
     ) -> child_records.Launched | child_records.ChildResult:
@@ -220,7 +241,7 @@ class Attempt:
                 if directory is None and pid and self._started(pid):
                     directory = self.session
             except (OSError, ValueError) as exc:
-                self.keep(self.spec.worktree, f"could not read the child journal: {exc}")
+                self._unknown_start(exc)
                 return child_records.ChildResult(
                     self.spec,
                     self.session,

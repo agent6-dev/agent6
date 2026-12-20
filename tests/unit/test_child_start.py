@@ -150,6 +150,8 @@ def test_partial_clone_is_removed(cfg: config_model.Config, tmp_path: pathlib.Pa
     result = _dispatch(cfg, repo, prepared=True)
     assert result.end.status == "never_started" and "clone" in result.end.error
     assert not result.spec.worktree.exists()
+    assert f" -> {result.spec.worktree} failed" in result.end.error
+    assert "/proc/" not in result.end.error
     assert not result.spec.worktree.parent.exists()
     assert (parent / "older").read_text() == "keep"
 
@@ -315,7 +317,7 @@ clone.mkdir()
     assert result.end.status == "never_started"
     assert (clone / "older").read_text() == "keep"
     assert not list(clone.with_name("moved").iterdir())
-    assert f"kept {clone}: the entry was replaced" in result.end.error
+    assert f"kept {clone}: replacement left intact, removed the reserved files" in result.end.error
     assert not (paths.state_base() / paths.repo_id(clone)).exists()
 
 
@@ -382,7 +384,7 @@ def test_launch_exception(
     assert list(private.iterdir()) == [marker] and marker.read_text() == "keep"
 
 
-@pytest.mark.parametrize("case", ["kept", "fresh", "restore", "removed", "abandoned"])
+@pytest.mark.parametrize("case", ["kept", "fresh", "restore", "removed", "abandoned", "corrupt"])
 def test_continuation_start_failure(
     cfg: config_model.Config, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
@@ -452,6 +454,20 @@ def test_continuation_start_failure(
     continuation = child_records.ChildContinuation(1, "finish", fresh=fresh)
     tasks = [child_records.ChildTask("work", None, continuation=continuation)]
     try:
+        if case == "corrupt":
+            script = "import sys; open(sys.argv[1], 'a').write('broken\\n')"
+            monkeypatch.setattr(
+                launch,
+                "bootstrap_argv",
+                lambda: [sys.executable, "-c", script, str(directory / "logs.jsonl")],
+            )
+            (failed_child,) = group(tasks, "p1")
+            end = failed_child.result.result(timeout=15).end
+            assert end.status == "failed" and clone.exists()
+            for original in (path, config):
+                (backup,) = private.glob(f"{original.name}.*")
+                assert f"kept {backup}" in end.error
+            return
         if case == "abandoned":
             missing = child_records.ChildContinuation(2, "finish", fresh=True)
             before_fds = _fds()
@@ -526,7 +542,7 @@ def test_launch_links(
     assert path.is_symlink()
 
 
-@pytest.mark.parametrize("swap", [True])
+@pytest.mark.parametrize("swap", [True, False])
 def test_reservation_gap(
     cfg: config_model.Config, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, swap: bool
 ) -> None:
@@ -552,3 +568,23 @@ def test_reservation_gap(
     assert result.end.status == "never_started"
     assert (clone / "draft").read_text() == "keep"
     assert f"kept {clone}:" in result.end.error
+
+
+def test_leaf_removed_during_cleanup(
+    cfg: config_model.Config, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A disappearing leaf must not stop removal of the rest of the clone."""
+    unlink = os.unlink
+    removed = []
+
+    def disappear(name: str, *, dir_fd: int | None = None) -> None:
+        unlink(name, dir_fd=dir_fd)
+        if name == "README.md" and dir_fd is not None:
+            removed.append(name)
+            raise FileNotFoundError(name)
+
+    monkeypatch.setattr(os, "unlink", disappear)
+    monkeypatch.setattr(launch, "bootstrap_argv", lambda: [str(tmp_path / "missing")])
+    result = _dispatch(cfg, tmp_path / "repo")
+    assert removed and result.end.status == "never_started"
+    assert not result.spec.worktree.exists()
