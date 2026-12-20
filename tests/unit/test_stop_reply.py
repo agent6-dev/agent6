@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 from collections.abc import Callable
 from typing import Any
@@ -15,7 +16,7 @@ from agent6.app import role_providers, stop
 from agent6.config import layer
 from agent6.config import model as config_model
 from agent6.providers import provider_types
-from agent6.sessions import ipc
+from agent6.sessions import ipc, process
 from agent6.tools import dispatch, results
 from agent6.ui.cli import entry
 from tests import launch_env
@@ -38,6 +39,7 @@ def run(
     *flags: str,
     resume: bool = False,
     judges: tuple[str, ...] = (),
+    ask: bool = False,
 ) -> int:
     """Run or resume a parent against a hand-driven provider, with child dispatch enabled."""
     tmp_path = pathlib.Path.cwd().parent
@@ -47,7 +49,7 @@ def run(
                 "providers": {"p": {"backend": "openai", "base_url": url}},
                 "models": {"default": {"model": "p/m"}},
                 "git": {"worktree": {"base_dir": str(tmp_path / "clones")}},
-                "sandbox": {"isolation": "none", "run_commands": "allow"},
+                "sandbox": {"isolation": "none", "run_commands": "ask" if ask else "allow"},
                 "harness": {
                     "parallel": {"tool": True, "judges": judges},
                     "verify": {"command": []},
@@ -66,7 +68,6 @@ def run(
                 "--config",
                 str(config),
                 "run",
-                "--auto-approve",
                 *flags,
                 "--session-id",
                 parent.name,
@@ -145,6 +146,39 @@ def test_stop_preempts_tools_and_finish(
         assert json.loads(message["content"]) == {
             "error": f"{name} was interrupted before it returned and was not re-run"
         }
+
+
+@pytest.mark.parametrize("after_turn", [False, True])
+def test_stop_while_approving_a_command(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, after_turn: bool
+) -> None:
+    """A yes read alongside an immediate stop still started the command."""
+    parent = prepare(tmp_path, monkeypatch)
+    read_answer = ipc.read_answer
+    answers: list[str | None] = []
+
+    def approve(directory: pathlib.Path, prompt_id: str, **kwargs: Any) -> str | None:
+        assert stop.stop_session(parent, after_turn=after_turn, request_only=True).ok
+        assert ipc.write_answer(directory, prompt_id, "yes")
+        answers.append(read_answer(directory, prompt_id, **kwargs))
+        return answers[-1]
+
+    def reply(_body: dict[str, Any]) -> launch_env.Reply:
+        process.register_frontend(parent, os.getpid())
+        return "run_command", {"argv": ["touch", "approved"]}
+
+    monkeypatch.setenv("AGENT6_DETACHED_AWAY", "wait")
+    monkeypatch.setattr(ipc, "read_answer", approve)
+    try:
+        code = run(parent, reply, ask=True)
+    finally:
+        process.unregister_frontend(parent, os.getpid())
+    assert answers == ["yes"]
+    events = [json.loads(line) for line in (parent / "logs.jsonl").read_text().splitlines()]
+    (result,) = [event for event in events if event["type"] == "tool.result"]
+    assert result["ok"] is after_turn, result["summary"]
+    assert pathlib.Path("approved").exists() is after_turn
+    assert code == 130
 
 
 def test_stop_cuts_a_busy_stream(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -74,6 +74,7 @@ _CONFIG_DENY = 'sandbox.run_commands = "deny"'
 _DENY_ALL = 'the operator answered "deny all" for commands this session'
 _AWAY_DENY = "the away mode denies commands"
 _UNANSWERED = "nobody answered the approval within its time limit"
+_STOPPED_APPROVAL = "{name} not run: the run was asked to stop while awaiting approval"
 
 _BACKGROUND_TOOLS = frozenset(
     {schema.ReadBackgroundInput.TOOL_NAME, schema.StopBackgroundInput.TOOL_NAME}
@@ -125,6 +126,7 @@ class ToolContext:
     get_background: Callable[[], background.BackgroundShells]
     background_wait_interrupted: Callable[[], bool]
     operator_wants_out_now: Callable[[], bool]
+    check_approval_stop: Callable[[str], None]
     emit: Callable[[journal.Event], None]
     approve_command: Callable[[str, tuple[str, ...]], None]
     policy_refusal: Callable[[str], str | None]
@@ -574,6 +576,7 @@ class ToolDispatcher:
             get_background=self._background,
             background_wait_interrupted=self._background_wait_interrupted,
             operator_wants_out_now=self._operator_wants_out_now,
+            check_approval_stop=self._check_approval_stop,
             emit=self._emit,
             approve_command=self._approve_command,
             policy_refusal=self._policy_refusal,
@@ -770,6 +773,7 @@ class ToolDispatcher:
             call_id=self._gating_call_id(),
         )
         if answer.approved:
+            self._check_approval_stop(name)
             return
         if answer.standing or answer.source == "session":
             raise tool_errors.ToolDeniedError(
@@ -785,6 +789,18 @@ class ToolDispatcher:
         """Seconds this execution's prompts spent blocked on the operator."""
         return self._prompts.waited_s
 
+    def _check_approval_stop(self, name: str) -> None:
+        """Refuse an approved tool when the operator also asked for an immediate stop.
+
+        Args:
+            name: The tool awaiting approval.
+
+        Raises:
+            ToolDeniedError: A stop arrived while the prompt was open.
+        """
+        if self._operator_wants_out_now():
+            raise tool_errors.ToolDeniedError(_STOPPED_APPROVAL.format(name=name))
+
     def _not_approved(
         self, name: str, answer: journal.ApprovalAnswer
     ) -> tool_errors.ToolDeniedError:
@@ -798,9 +814,7 @@ class ToolDispatcher:
             The error to raise.
         """
         if self._session_dir is not None and ipc.stop_request_pending(self._session_dir):
-            return tool_errors.ToolDeniedError(
-                f"{name} not run: the run was asked to stop while awaiting approval"
-            )
+            return tool_errors.ToolDeniedError(_STOPPED_APPROVAL.format(name=name))
         causes = {
             "session": _DENY_ALL,
             "away-deny": _AWAY_DENY,
@@ -998,6 +1012,7 @@ class ToolDispatcher:
         )
         if not answer.approved:
             raise self._not_approved(name, answer)
+        self._check_approval_stop(name)
 
     def _background_wait_interrupted(self) -> bool:
         """Return whether a pending stop or steer should end a background wait.

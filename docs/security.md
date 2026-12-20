@@ -754,6 +754,7 @@ Limits:
   A host given as a literal IPv6 address carries the scope `host` with the one-call answers: it is asked about each time until "deny unlisted" refuses it.
 - A command's ask about a host its connection reached under `sandbox.network = "listed"` offers the same answers but the one-call allow, under the same scope: an answer given on a `fetch` covers a command, and the reverse.
 - The sandbox-off gate takes no standing answer; it says so, and no front-end shows the button
+- After approval, a pending immediate stop blocks the command, MCP call or fetch.
 - `sandbox.isolation = "none"` with auto-approved `run_command` adds a one-time gate: `Continue? [y/N]` interactively, a warning in CI and `machine run`.
 - A prompt with no operator to answer it: a headless run refuses to start under `ask` unless `AGENT6_DETACHED_AWAY` is `deny` (auto-deny), `wait` (park it for a front-end) or `approve` (grant the `command` and `mcp.<server>` scopes that hold no answer).
   Under `approve`, a fetch or a command's connection outside `sandbox.hosts` still waits for an answer when `sandbox.hosts_unlisted = "ask"`: `approve` grants `command` and `mcp.<server>`, never a host.

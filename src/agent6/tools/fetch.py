@@ -233,6 +233,7 @@ def fetch(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.FetchResult
         raise tool_errors.ToolDeniedError(
             f"fetch not approved for {checked.host} (add it to sandbox.hosts to allow it)"
         )
+    ctx.check_approval_stop("fetch")
     try:
         got = fetch_url(checked)
     except FetchRefusedError as exc:
