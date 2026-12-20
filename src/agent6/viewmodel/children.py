@@ -328,9 +328,6 @@ def _recorded_child(
     elif not row.launched:
         # The parent holds its end; the child's own record is gone.
         row = row.with_status("unreported")
-    elif end.status == "stopped" and row.status in ("finished", "passed"):
-        # Older dispatches counted an import in progress as a live child.
-        end = dataclasses.replace(end, status="finished", stopped_by="")
     label, error = _outcome(row, end, merge, parent, record.place(child.session_id))
     if interrupted and merge is None and end.status == "finished" and end.ref and end.commits != 0:
         label += " · not merged: parent stopped"
