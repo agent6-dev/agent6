@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from agent6.harness import advice, loop_snapshot
 from agent6.prompts import notices
-from agent6.sessions import journal, journal_context
+from agent6.sessions import journal_context, journal_gates
 
 if TYPE_CHECKING:
     from agent6 import directive
@@ -350,7 +350,7 @@ def metric_plateau(
             end,
             soft="metric_plateau",
             declared="metric_plateau",
-            event=journal.MetricCeilingReached(turn=turn.number),
+            event=journal_gates.MetricCeilingReached(turn=turn.number),
             log=log,
         )
     if in_final_slice and guard.plateau_nudges_used >= METRIC_PLATEAU_PATIENCE:
@@ -400,7 +400,7 @@ def metric_early_finish(
     trigger = turn.ending if turn.ending not in (None, "finish_session") else ""
     return advice.Refusal(
         METRIC_FINISH_NUDGE,
-        event=journal.FinishRefusedMetric(
+        event=journal_gates.FinishRefusedMetric(
             turn=turn.number,
             nudges_used=used,
             budget_remaining=remaining,

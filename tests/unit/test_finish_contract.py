@@ -20,7 +20,7 @@ from agent6.config import model as config_model
 from agent6.harness import finish_gates, loop, loop_advice, loop_conversation, loop_state, run_chain
 from agent6.machine import contracts
 from agent6.machine import schema as machine_schema
-from agent6.sessions import journal
+from agent6.sessions import journal_gates
 from tests.unit.turn_context import turn_context
 
 _SCHEMAS = {
@@ -84,7 +84,7 @@ def test_a_nonconforming_finish_is_refused_with_the_problems() -> None:
     ctx = loop_advice.turn_context(wf, state, turn=3, execution_start=1)
     refusal = finish_gates.finish_contract(turn, state, ctx)
     assert refusal is not None
-    assert isinstance(refusal.event, journal.FinishRefusedContract)
+    assert isinstance(refusal.event, journal_gates.FinishRefusedContract)
     assert refusal.event.turn == 3 and refusal.event.problems
     loop_advice.turn_finish_gates(wf, state, turn, ctx)
     assert turn.finish is None

@@ -13,7 +13,7 @@ from textual import widgets
 
 from agent6.app import merge_plan
 from agent6.app.review import actions as review_actions
-from agent6.sessions import event_log, ipc, journal, lock, process
+from agent6.sessions import event_log, ipc, journal_gates, lock, process
 from agent6.ui import spawn
 from agent6.ui.tui import app as tui_app
 from agent6.ui.tui import dashboard, home, modals, review
@@ -236,7 +236,7 @@ def test_selected_finding_shows_its_own_panels_rules(
     saved.logs_path.write_text("".join(json.dumps(row) + "\n" for row in rows))
     sink = event_log.EventSink(saved.logs_path)
     sink.emit(
-        journal.ReviewStart(
+        journal_gates.ReviewStart(
             panel_id="later",
             execution_id="execution",
             turn=2,
@@ -249,7 +249,7 @@ def test_selected_finding_shows_its_own_panels_rules(
         )
     )
     sink.emit(
-        journal.ReviewSkipped(
+        journal_gates.ReviewSkipped(
             panel_id="later",
             execution_id="execution",
             reason="Later rule set is hidden",

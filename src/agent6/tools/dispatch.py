@@ -28,7 +28,15 @@ from agent6.config import model as config_model
 from agent6.context import memory, skills
 from agent6.graph import curator as graph_curator
 from agent6.sandbox import tool_paths
-from agent6.sessions import event_log, ipc, journal, journal_operator, journal_tools, shells
+from agent6.sessions import (
+    event_log,
+    ipc,
+    journal,
+    journal_gates,
+    journal_operator,
+    journal_tools,
+    shells,
+)
 from agent6.tools import (
     arguments,
     background,
@@ -871,7 +879,7 @@ class ToolDispatcher:
             stderr_truncated=False,
         )
         self._emit(
-            journal.VerifyStart(
+            journal_gates.VerifyStart(
                 approval_required=self.command_policy() == "ask",
                 call_id=self._gating_call_id(),
                 verify_id=record.verify_id,
@@ -914,7 +922,7 @@ class ToolDispatcher:
                 stderr_truncated=False if outcome == "denied" else None,
             )
             self.last_verification = record
-            self._emit(journal.VerifyEnd(**dataclasses.asdict(record)))
+            self._emit(journal_gates.VerifyEnd(**dataclasses.asdict(record)))
             raise
         outcome = "passed" if res.returncode == 0 else "failed"
         if res.exec_failed:
@@ -941,7 +949,7 @@ class ToolDispatcher:
         )
         self.last_verification = record
         res = dataclasses.replace(res, command=argv, verification=record)
-        self._emit(journal.VerifyEnd(**dataclasses.asdict(record)))
+        self._emit(journal_gates.VerifyEnd(**dataclasses.asdict(record)))
         if res.exec_failed:
             raise tool_errors.OperatorCommandUnexecutableError(
                 f"verify_command {list(argv)} could not be executed in the sandbox: "

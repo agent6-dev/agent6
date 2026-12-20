@@ -12,7 +12,7 @@ from typing import Literal, Self
 import pydantic
 
 from agent6 import review_records
-from agent6.sessions import event_log, ipc, journal, layout, lock, process
+from agent6.sessions import event_log, ipc, journal, journal_gates, layout, lock, process
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import results, tool_errors
 from agent6.viewmodel import review
@@ -357,11 +357,11 @@ def _validate(
 
 # The finding-action records by the kind a request names.
 _ACTION_RECORDS: dict[str, Callable[..., journal.Event]] = {
-    "finding.resolved": journal.ReviewFindingResolved,
-    "finding.reopened": journal.ReviewFindingReopened,
-    "fix.requested": journal.ReviewFixRequested,
-    "fix.submitted": journal.ReviewFixSubmitted,
-    "fix.failed": journal.ReviewFixFailed,
+    "finding.resolved": journal_gates.ReviewFindingResolved,
+    "finding.reopened": journal_gates.ReviewFindingReopened,
+    "fix.requested": journal_gates.ReviewFixRequested,
+    "fix.submitted": journal_gates.ReviewFixSubmitted,
+    "fix.failed": journal_gates.ReviewFixFailed,
 }
 
 

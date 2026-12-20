@@ -24,7 +24,7 @@ from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.context import memory
 from agent6.providers import provider_types
-from agent6.sessions import journal, process
+from agent6.sessions import journal, journal_gates, process
 from agent6.sessions import layout as sessions_layout
 from agent6.ui.cli import entry
 from agent6.viewmodel.session import log as session_log
@@ -663,7 +663,7 @@ def test_verify_runs_keep_recorded_fields_and_historical_defaults(repo: pathlib.
         ],
     )
     event_log.EventSink(layout.logs_path).emit(
-        journal.VerifyEnd(
+        journal_gates.VerifyEnd(
             verify_id="gate",
             execution_id="second",
             target_id="target",

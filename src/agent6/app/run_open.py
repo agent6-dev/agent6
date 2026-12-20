@@ -21,7 +21,7 @@ from agent6.app import reporter as app_reporter
 from agent6.app.session import prepare as session_prepare
 from agent6.app.session import setup as session_setup
 from agent6.config import layer_data
-from agent6.sessions import ipc, journal, lock
+from agent6.sessions import ipc, journal_gates, lock
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import operator_prompts
@@ -232,7 +232,9 @@ def open_run(
     if metric is not None and mode == "run":
         previous = session_log.read_metric(layout.logs_path) if parked else None
         channels.events.emit(
-            journal.MetricSet(revision=previous.revision + 1 if previous else 1, spec=metric.text())
+            journal_gates.MetricSet(
+                revision=previous.revision + 1 if previous else 1, spec=metric.text()
+            )
         )
     if parked is not None:
         stamps.stamp_parked(

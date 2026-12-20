@@ -36,7 +36,7 @@ from agent6.harness import (
 )
 from agent6.harness.compaction import driver as compaction_driver
 from agent6.harness.compaction import elision as compaction_elision
-from agent6.sessions import event_log, journal
+from agent6.sessions import event_log, journal, journal_gates
 from agent6.tools import dispatch, results, tool_errors
 from tests.unit import turn_context
 
@@ -354,7 +354,7 @@ def test_resume_judges_the_saved_best_against_only_the_journal_target(
 ) -> None:
     """A stored ceiling flag cannot grant an early finish or hide a reached target."""
     events = event_log.EventSink(tmp_path / "logs.jsonl")
-    events.emit(journal.MetricSet(revision=1, spec=spec))
+    events.emit(journal_gates.MetricSet(revision=1, spec=spec))
     path = tmp_path / "loop_state.json"
     path.write_text(
         json.dumps(

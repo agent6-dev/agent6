@@ -59,7 +59,7 @@ from agent6.harness.verify import gate as verify_gate
 from agent6.models import registry as models_registry
 from agent6.prompts import notices
 from agent6.providers import provider_calls, provider_types
-from agent6.sessions import ipc, journal
+from agent6.sessions import ipc, journal, journal_gates
 from agent6.tools import dispatch, operator_prompts
 from agent6.vcs.git import ops as git_ops
 
@@ -352,7 +352,9 @@ class Harness:
                 )
             )
             self.log(f"LOOP: verify gate swapped on resume: {was} -> {now}")
-            self.emit(journal.VerifySwapped(was=list(snapshot.verify_command), now=list(gate)))
+            self.emit(
+                journal_gates.VerifySwapped(was=list(snapshot.verify_command), now=list(gate))
+            )
 
         if snapshot.verify_withheld and gate and self.dispatcher.command_policy() != "deny":
             # Denial resets per execution; its notice can survive even in a compacted summary.

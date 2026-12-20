@@ -22,7 +22,7 @@ from agent6.harness.review import repeats
 from agent6.harness.review import verdict as review_verdict
 from agent6.prompts import review
 from agent6.providers import provider_calls
-from agent6.sessions import completion, journal, layout
+from agent6.sessions import completion, journal_gates, layout
 from agent6.tools import schema as tools_schema
 from agent6.vcs.git import read as git_read
 
@@ -417,7 +417,7 @@ class ReviewGate:
         if not critique.satisfied:
             state.gates.review_rejections += 1
             self.log(f"  review rejected {ending} at turn {turn.number}")
-            self.emit(journal.FinishRefusedReview(turn=turn.number, ending=ending))
+            self.emit(journal_gates.FinishRefusedReview(turn=turn.number, ending=ending))
             turn.review_text = REVIEW_REJECTED[ending] + critique.text
             return True
         if critique.has_findings:
@@ -428,7 +428,7 @@ class ReviewGate:
                 f" ({self.settings.max_rejections}) is reached: the end stands"
             )
             self.emit(
-                journal.ReviewRejectionCapReached(
+                journal_gates.ReviewRejectionCapReached(
                     turn=turn.number,
                     rejections=state.gates.review_rejections,
                 )
@@ -466,11 +466,13 @@ class ReviewGate:
             )
         except (errors.GitError, OSError) as exc:
             error = exc.safe_message if isinstance(exc, errors.GitError) else str(exc)
-            self.emit(journal.ReviewSkipped(**identity, reason="target_unreadable", error=error))
+            self.emit(
+                journal_gates.ReviewSkipped(**identity, reason="target_unreadable", error=error)
+            )
             return None
         if target is None or not diff.strip():
             self.emit(
-                journal.ReviewSkipped(
+                journal_gates.ReviewSkipped(
                     **identity,
                     reason="no_target" if target is None else "no_diff",
                 )
@@ -492,7 +494,7 @@ class ReviewGate:
             A satisfied critique naming the panel whose findings stand.
         """
         self.emit(
-            journal.ReviewReused(
+            journal_gates.ReviewReused(
                 **identity,
                 reused_panel_id=prior.panel_id,
                 target=pydantic.TypeAdapter(review_records.ReviewTarget).dump_python(
@@ -570,7 +572,7 @@ class ReviewGate:
             panel_id=panel_id, execution_id=state.execution_id, turn=0, trigger="review_target"
         )
         if not diff.strip():
-            self.emit(journal.ReviewSkipped(**identity, reason="no_diff"))
+            self.emit(journal_gates.ReviewSkipped(**identity, reason="no_diff"))
             return None
         return self._sit(
             state, identity, target, diff, block_on="none", turn=0, trigger="review_target"
@@ -638,7 +640,7 @@ class ReviewGate:
         remaining = self.budget_remaining()
         if remaining is not None and remaining < self.settings.min_remaining_budget_fraction:
             self.emit(
-                journal.ReviewSkipped(
+                journal_gates.ReviewSkipped(
                     **identity,
                     reason="min_remaining_budget_fraction",
                     remaining=round(remaining, 3),
@@ -649,7 +651,7 @@ class ReviewGate:
             prepared = self.prepare(state, target, diff, panel_id=panel_id)
         except (errors.GitError, OSError) as exc:
             self.emit(
-                journal.ReviewSkipped(
+                journal_gates.ReviewSkipped(
                     **identity,
                     reason="target_unreadable",
                     error=exc.safe_message if isinstance(exc, errors.GitError) else str(exc),
@@ -658,7 +660,7 @@ class ReviewGate:
             return None
         target, ctx = prepared.target, prepared.context
         self.emit(
-            journal.ReviewStart(
+            journal_gates.ReviewStart(
                 **identity,
                 target=pydantic.TypeAdapter(review_records.ReviewTarget).dump_python(
                     target, mode="json"
@@ -672,7 +674,7 @@ class ReviewGate:
         if not ctx.rules.complete:
             self.log(terminal.printable_name(ctx.rules.reason or "review rules incomplete"))
             self.emit(
-                journal.ReviewSkipped(
+                journal_gates.ReviewSkipped(
                     **identity, reason=ctx.rules.reason or "review rules incomplete"
                 )
             )
@@ -692,11 +694,11 @@ class ReviewGate:
                 turn=turn,
             )
         except budget.BudgetExceededError:
-            self.emit(journal.ReviewSkipped(**identity, reason="budget"))
+            self.emit(journal_gates.ReviewSkipped(**identity, reason="budget"))
             return None
         for verdict in result.per_reviewer:
             self.emit(
-                journal.ReviewVerdict(
+                journal_gates.ReviewVerdict(
                     **identity,
                     **pydantic.TypeAdapter(review_records.ReviewVerdict).dump_python(
                         verdict, mode="json"
@@ -762,7 +764,7 @@ class ReviewGate:
         )
         # A full dump sets every nested field: the sink leaves unset fields out at any depth.
         self.emit(
-            journal.ReviewPanel(
+            journal_gates.ReviewPanel(
                 **record.model_dump(
                     mode="json", exclude={"repeat_merge"} if merged is None else set()
                 )

@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from agent6 import paths
-from agent6.sessions import event_log, journal, layout, process
+from agent6.sessions import event_log, journal_gates, layout, process
 from tests import review_helpers
 from tests.web import (
     captures,
@@ -387,7 +387,7 @@ def _record_failed_check(cwd: pathlib.Path) -> None:
     """Log a failed check on review-run: nothing on stdout, `1 failed` on stderr."""
     sink = event_log.EventSink(layout.SessionLayout(paths.state_dir(cwd), "review-run").logs_path)
     sink.emit(
-        journal.VerifyEnd(
+        journal_gates.VerifyEnd(
             command=["pytest"],
             exit_code=1,
             stdout_tail="",

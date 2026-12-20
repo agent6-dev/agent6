@@ -27,7 +27,7 @@ from agent6.harness.prompt import repo_context
 from agent6.models import pricing, validate
 from agent6.providers import provider_types
 from agent6.sandbox import tool_paths
-from agent6.sessions import event_log, ipc, journal, manifest
+from agent6.sessions import event_log, ipc, journal_gates, manifest
 from agent6.tools import schema, target_policy, verify_infer
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel import format, listing
@@ -752,7 +752,7 @@ def infer_verify_if_unset(
         return cfg
     if not cfg.harness.verify.auto:
         # Pinned gateless: mid-run adoption reads the same value and stays off too.
-        events.emit(journal.VerifyInferred(command=[], source="disabled"))
+        events.emit(journal_gates.VerifyInferred(command=[], source="disabled"))
         if mode == "run":
             reporter.note(
                 "harness.verify.command = []: running gateless"
@@ -792,7 +792,7 @@ def infer_verify_if_unset(
     inferred = verify_infer.infer_verify_command(
         cwd, agents_md, available=available, llm_call=_llm_call, hide=hide
     )
-    events.emit(journal.VerifyInferred(command=list(inferred.argv), source=inferred.source))
+    events.emit(journal_gates.VerifyInferred(command=list(inferred.argv), source=inferred.source))
     passed = verify_infer.passed_over_text(inferred)
     passed_line = f"\n         passed over: {passed}" if passed else ""
     if not inferred.argv:

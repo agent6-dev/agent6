@@ -10,7 +10,7 @@ import pydantic
 import pytest
 
 from agent6 import review_records
-from agent6.sessions import event_log, journal, journal_tools, journal_types
+from agent6.sessions import event_log, journal, journal_gates, journal_tools, journal_types
 from agent6.viewmodel import log_line, review, telemetry, transcript
 from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import state
@@ -282,9 +282,9 @@ def test_submitted_fixes_survive_completed_resume(tmp_path: pathlib.Path) -> Non
         selected_paths=[],
         timeout_s=60.0,
     )
-    sink.emit(journal.VerifyStart(**verify))
+    sink.emit(journal_gates.VerifyStart(**verify))
     sink.emit(
-        journal.VerifyEnd(
+        journal_gates.VerifyEnd(
             **verify,
             tree_after="fixed-tree",
             outcome="passed",
@@ -522,7 +522,7 @@ def test_start_and_reviewer_keep_the_roster_and_full_verdict() -> None:
 
 # The `review.start` record with its seats untyped.
 _LooseReviewStart = pydantic.create_model(
-    "ReviewStart", __base__=journal.ReviewStart, reviewers=(Sequence[Any], ...)
+    "ReviewStart", __base__=journal_gates.ReviewStart, reviewers=(Sequence[Any], ...)
 )
 
 
@@ -563,9 +563,9 @@ def test_a_start_whose_seats_carry_scope_reads_the_same_on_every_surface(
         ]
 
     with pytest.raises(pydantic.ValidationError, match="scope"):
-        journal.ReviewStart.model_validate(event_log.payload(start))
+        journal_gates.ReviewStart.model_validate(event_log.payload(start))
     typed = surfaces()
-    monkeypatch.setattr(journal, "ReviewStart", _LooseReviewStart)
+    monkeypatch.setattr(journal_gates, "ReviewStart", _LooseReviewStart)
     assert surfaces() == typed
     failure = state.fold_session(rows).review.read_failure
     assert failure and "scope" in failure

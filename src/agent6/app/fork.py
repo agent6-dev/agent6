@@ -32,7 +32,7 @@ from agent6.graph import replay, storage
 from agent6.harness import loop_conversation, loop_snapshot
 from agent6.harness.parallel import repo as child_repo
 from agent6.sandbox import detect
-from agent6.sessions import attachments, event_log, id, journal, layout, outputs, retention
+from agent6.sessions import attachments, event_log, id, journal_gates, layout, outputs, retention
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import policy as git_policy
@@ -222,7 +222,7 @@ class _ForkPlan:
     src: layout.SessionLayout
     dst: layout.SessionLayout
     checkpoint: loop_snapshot.SessionSnapshot
-    metric: journal.MetricSet | None
+    metric: journal_gates.MetricSet | None
     graph_version: int
     forked_from_turn: int
     from_seed: bool

@@ -14,7 +14,7 @@ from agent6 import paths, review_records
 from agent6.app import finalize, merge, reporter
 from agent6.app.review import actions as review_actions
 from agent6.config import model as config_model
-from agent6.sessions import event_log, journal, layout, lock, manifest
+from agent6.sessions import event_log, journal_gates, layout, lock, manifest
 from agent6.ui import spawn
 from agent6.ui.cli import entry
 from agent6.ui.tui import home
@@ -228,7 +228,7 @@ def test_merge_rechecks_dispositions_after_taking_the_writer_lock(
 
     def reopen_then_acquire(session_dir: pathlib.Path) -> int | None:
         event_log.EventSink(run.logs_path).emit(
-            journal.ReviewFindingReopened(
+            journal_gates.ReviewFindingReopened(
                 finding_id="f1",
                 request_id="reopen",
                 reason="Still reproducible",

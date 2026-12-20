@@ -9,7 +9,7 @@ from typing import Any
 import pydantic
 
 from agent6 import paths, review_records
-from agent6.sessions import event_log, journal, layout
+from agent6.sessions import event_log, journal, journal_gates, layout
 from agent6.vcs import review
 
 
@@ -66,7 +66,7 @@ def reviewed_session(cwd: pathlib.Path) -> layout.SessionLayout:
         completion="complete",
     )
     sink = event_log.EventSink(saved.logs_path)
-    sink.emit(journal.ReviewPanel(**panel.model_dump(mode="json")))
+    sink.emit(journal_gates.ReviewPanel(**panel.model_dump(mode="json")))
     return saved
 
 
@@ -144,7 +144,7 @@ def reviewed_repo(cwd: pathlib.Path) -> layout.SessionLayout:
         )
     )
     sink.emit(
-        journal.ReviewStart(
+        journal_gates.ReviewStart(
             panel_id="panel",
             execution_id="execution",
             turn=1,
@@ -163,7 +163,7 @@ def reviewed_repo(cwd: pathlib.Path) -> layout.SessionLayout:
         )
     )
     sink.emit(
-        journal.ReviewPanel(
+        journal_gates.ReviewPanel(
             panel_id="panel",
             execution_id="execution",
             turn=1,

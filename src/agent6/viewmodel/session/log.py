@@ -13,7 +13,7 @@ from collections.abc import Iterator
 from typing import Any
 
 from agent6 import credit_usage, evidence, json_shape, kinds, terminal
-from agent6.sessions import event_log, journal
+from agent6.sessions import event_log, journal, journal_gates
 from agent6.viewmodel import cache_usage as vm_cache_usage
 from agent6.viewmodel import events, format
 from agent6.viewmodel import review as viewmodel_review
@@ -224,7 +224,9 @@ def events_backward(logs: pathlib.Path) -> Iterator[dict[str, Any]]:
         return
 
 
-def read_metric(logs: pathlib.Path, *, revision: int | None = None) -> journal.MetricSet | None:
+def read_metric(
+    logs: pathlib.Path, *, revision: int | None = None
+) -> journal_gates.MetricSet | None:
     """Read the latest operator metric, or the precise revision saved in a checkpoint.
 
     Args:
@@ -240,10 +242,10 @@ def read_metric(logs: pathlib.Path, *, revision: int | None = None) -> journal.M
     if revision == 0:
         return None
     for row in events_backward(logs):
-        if row.get("type") == journal.MetricSet.TYPE and (
+        if row.get("type") == journal_gates.MetricSet.TYPE and (
             revision is None or row.get("revision") == revision
         ):
-            return journal.MetricSet.model_validate(event_log.payload(row))
+            return journal_gates.MetricSet.model_validate(event_log.payload(row))
     if revision is not None:
         raise ValueError(f"metric revision {revision} missing from {logs}")
     return None

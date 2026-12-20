@@ -10,7 +10,7 @@ import sys
 import pytest
 
 from agent6 import paths
-from agent6.sessions import event_log, journal, layout, process
+from agent6.sessions import event_log, journal_gates, layout, process
 from agent6.ui import spawn
 
 
@@ -342,7 +342,7 @@ def test_spawn_and_locate_skips_a_session_another_worker_owns(
             fork = base / "a-fork"
             fork.mkdir()
             event_log.EventSink(fork / layout.LOGS_NAME).emit(
-                journal.MetricSet(revision=1, spec="maximize -- score")
+                journal_gates.MetricSet(revision=1, spec="maximize -- score")
             )
             for name, pid in (("a-decoy", 1), ("b-mine", 424242)):
                 (base / name).mkdir()

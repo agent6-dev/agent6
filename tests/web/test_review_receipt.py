@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from agent6 import paths
-from agent6.sessions import event_log, journal, layout
+from agent6.sessions import event_log, journal, journal_gates, layout
 from tests.web import test_client_review, test_review_evidence, test_web_browser, test_web_git
 
 if TYPE_CHECKING:
@@ -37,7 +37,7 @@ def test_receipt_route_and_card_state_the_output_cap_once(
     sink = event_log.EventSink(saved.logs_path)
     for cut in (False, True):
         sink.emit(
-            journal.VerifyEnd(
+            journal_gates.VerifyEnd(
                 command=["pytest"],
                 exit_code=0,
                 stdout_tail="out",

@@ -21,7 +21,7 @@ from agent6.harness import advice, loop_snapshot, metric_rules
 from agent6.harness.verify import gate as verify_gate
 from agent6.harness.verify import verdict as verify_verdict
 from agent6.prompts import notices
-from agent6.sessions import journal
+from agent6.sessions import journal_gates
 from agent6.tools import schema
 
 if TYPE_CHECKING:
@@ -309,7 +309,7 @@ def finish_contract(
         return None
     return advice.Refusal(
         contract_refusal(problems),
-        event=journal.FinishRefusedContract(turn=turn.number, problems=problems),
+        event=journal_gates.FinishRefusedContract(turn=turn.number, problems=problems),
         log=f"  finish_session returned: result violates the contract at turn {turn.number}",
     )
 
@@ -345,7 +345,7 @@ def children_finish(
             " merge. Tasks complete at a turn boundary after their children end, and attempts"
             " once their judges have ranked them.",
         ),
-        event=journal.FinishRefusedChildren(
+        event=journal_gates.FinishRefusedChildren(
             turn=turn.number, children=[child for child, _standing in children], trigger=ending
         ),
         log=(
@@ -393,7 +393,7 @@ def open_tasks_finish(
     ending = turn.ending or "finish_session"
     return advice.Refusal(
         nudge,
-        event=journal.FinishRefusedTasks(
+        event=journal_gates.FinishRefusedTasks(
             turn=turn.number, nudges_used=state.gates.task_nudges_used, trigger=ending
         ),
         log=(
@@ -438,7 +438,7 @@ def verify_finish(
     ending = turn.ending or "finish_session"
     return advice.Refusal(
         verify_gate.finish_red_notice(used=used, retries=ctx.verify_retries),
-        event=journal.FinishRefusedVerify(turn=turn.number, nudges_used=used, trigger=ending),
+        event=journal_gates.FinishRefusedVerify(turn=turn.number, nudges_used=used, trigger=ending),
         log=(
             "  finish_session returned: verify not green"
             f" (return #{used} of {ctx.verify_retries}) at turn {turn.number}"

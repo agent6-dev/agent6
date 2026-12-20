@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Literal
 from agent6 import directive
 from agent6.harness import metric_rules
 from agent6.prompts import notices
-from agent6.sessions import journal
+from agent6.sessions import journal_gates
 from agent6.tools import dispatch, results, tool_errors
 from agent6.viewmodel.session import log as session_log
 
@@ -45,7 +45,7 @@ class MetricSampler:
     def change(self, spec: directive.MetricSpec | None) -> None:
         """Journal one operator change before using the new command."""
         revision = self.revision + 1
-        self.emit(journal.MetricSet(revision=revision, spec=spec.text() if spec else None))
+        self.emit(journal_gates.MetricSet(revision=revision, spec=spec.text() if spec else None))
         self.dispatcher.metric = spec
         self.revision = revision
 
@@ -116,7 +116,7 @@ class MetricSampler:
         )
         history.append(sample)
         self.emit(
-            journal.MetricSample(
+            journal_gates.MetricSample(
                 turn=turn,
                 label=label,
                 score=score,
@@ -146,7 +146,7 @@ class MetricSampler:
             return None
         history = state.metric.history
         self.log(f"LOOP: auto metric at turn {turn}")
-        self.emit(journal.MetricAutoCall(turn=turn, sha=sha[:12]))
+        self.emit(journal_gates.MetricAutoCall(turn=turn, sha=sha[:12]))
         try:
             result = self.dispatcher.dispatch("run_metric_command", {})
         except tool_errors.ToolError as exc:
@@ -163,7 +163,7 @@ class MetricSampler:
                     error=error,
                 )
             )
-            self.emit(journal.MetricAutoFailed(turn=turn, error=error[:200]))
+            self.emit(journal_gates.MetricAutoFailed(turn=turn, error=error[:200]))
             return metric_rules.format_metric_feedback(history, goal=goal)
         assert isinstance(result, results.MetricResult)  # run_metric_command's result type
         return self.record(history, result, turn=turn, label=f"auto turn {turn}", sha=sha)

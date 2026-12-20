@@ -14,7 +14,14 @@ from collections.abc import Mapping
 from typing import Any
 
 from agent6 import budget, credit_usage, kinds, token_usage
-from agent6.sessions import journal, journal_context, journal_model, journal_operator, journal_tools
+from agent6.sessions import (
+    journal,
+    journal_context,
+    journal_gates,
+    journal_model,
+    journal_operator,
+    journal_tools,
+)
 from agent6.viewmodel import events
 from agent6.viewmodel.session import records as state_types
 from agent6.viewmodel.session import status as session_status
@@ -105,12 +112,12 @@ def apply(  # noqa: PLR0911, PLR0912  # one branch per family
             return dataclasses.replace(
                 core, lifecycle=dataclasses.replace(life, finish_summary=summary)
             )
-        case journal.VerifyStart():
+        case journal_gates.VerifyStart():
             # The verdict before it described an older tree.
             return dataclasses.replace(
                 core, lifecycle=dataclasses.replace(life, last_verify_rc=None, verify_timeout_s=0.0)
             )
-        case journal.VerifyEnd(exit_code=code, outcome=outcome, timeout_s=limit):
+        case journal_gates.VerifyEnd(exit_code=code, outcome=outcome, timeout_s=limit):
             return dataclasses.replace(
                 core,
                 lifecycle=dataclasses.replace(

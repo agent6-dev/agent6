@@ -21,7 +21,7 @@ from agent6.harness.prompt import repo_context
 from agent6.harness.verify import scope as verify_scope
 from agent6.harness.verify import verdict as verify_verdict
 from agent6.prompts import notices
-from agent6.sessions import journal, journal_context
+from agent6.sessions import journal_context, journal_gates
 from agent6.tools import dispatch, results, tool_errors, verify_infer
 from agent6.vcs.git import read as git_read
 
@@ -259,7 +259,7 @@ class VerifyGate:
                 )
                 shown = " ".join(map(terminal.printable_name, paths))
                 self.log(f"  verify flipped green over test-only edits: {shown}")
-                self.emit(journal.VerifyTestOnlyGreen(turn=turn.number, paths=list(paths)))
+                self.emit(journal_gates.VerifyTestOnlyGreen(turn=turn.number, paths=list(paths)))
             turn.edit_since_verify_pass = False
         else:
             turn.verify_just_failed = True
@@ -277,7 +277,7 @@ class VerifyGate:
                 self.dispatcher.drop_verify_command()
                 self.log(f"LOOP: verify un-adopted ({why}): {cmd}")
                 self.emit(
-                    journal.VerifyInferred(
+                    journal_gates.VerifyInferred(
                         command=[],
                         source="unadopted",
                         adopted_at=turn.number,
@@ -302,7 +302,7 @@ class VerifyGate:
         if judged_base and verdict.baseline_ok is None:
             verdict.baseline_ok = rc == 0
             self.emit(
-                journal.VerifyBaseline(
+                journal_gates.VerifyBaseline(
                     ok=rc == 0, turn=turn.number, verify_id=verdict.final_verify_id
                 )
             )
@@ -373,7 +373,7 @@ class VerifyGate:
         cmd = " ".join(inferred.argv)
         self.log(f"LOOP: verify adopted from {inferred.source}: {cmd}")
         self.emit(
-            journal.VerifyInferred(
+            journal_gates.VerifyInferred(
                 command=list(inferred.argv),
                 source=inferred.source,
                 adopted_at=turn.number,
@@ -433,7 +433,7 @@ class VerifyGate:
         if not (runs and self.present(verdict)):
             return []
         self.log("LOOP: harness verify (start)")
-        self.emit(journal.VerifyRequested(reason="start", turn=0))
+        self.emit(journal_gates.VerifyRequested(reason="start", turn=0))
         try:
             result = self.dispatcher.run_verify()
         except tool_errors.ToolDeniedError as exc:
@@ -455,7 +455,9 @@ class VerifyGate:
         judged = self.judged_the_base_commit(verdict, result)
         if judged:
             verdict.note_baseline(ok=ok)
-            self.emit(journal.VerifyBaseline(ok=ok, turn=0, verify_id=verdict.final_verify_id))
+            self.emit(
+                journal_gates.VerifyBaseline(ok=ok, turn=0, verify_id=verdict.final_verify_id)
+            )
             self.log(f"LOOP: gate {word} before the run")
             verdict.last_tail = f"{result.stdout}\n{result.stderr}".strip()[-2000:]
             if not ok:
@@ -485,7 +487,7 @@ class VerifyGate:
         if not (self.mode == "run" and self.when != "never" and self.present(verdict)):
             return
         self.log("LOOP: harness verify (finish) on the merged tree")
-        self.emit(journal.VerifyRequested(reason="finish", turn=0))
+        self.emit(journal_gates.VerifyRequested(reason="finish", turn=0))
         try:
             result = self.dispatcher.run_verify()
         except tool_errors.ToolDeniedError:
@@ -520,7 +522,7 @@ class VerifyGate:
         if why is None:
             return
         self.log(f"LOOP: harness verify ({why}) at turn {turn.number}")
-        self.emit(journal.VerifyRequested(reason=why, turn=turn.number))
+        self.emit(journal_gates.VerifyRequested(reason=why, turn=turn.number))
         try:
             scope = self.scope_paths(state.verify) if state.verify.scoped else ()
             result = self.dispatcher.run_verify(extra_argv=scope)
@@ -591,7 +593,7 @@ class VerifyGate:
             return None
         state.verify.scoped = True
         self.log(f"LOOP: verify overran; gate scoped to {len(scope)} test files")
-        self.emit(journal.VerifyScoped(paths=list(scope), turn=turn.number))
+        self.emit(journal_gates.VerifyScoped(paths=list(scope), turn=turn.number))
         try:
             result = self.dispatcher.run_verify(extra_argv=scope)
             state.stagnation.harness_gate_s += result.duration_s

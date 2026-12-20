@@ -9,7 +9,7 @@ import pytest
 
 from agent6 import review_records
 from agent6.app.review import actions as review_actions
-from agent6.sessions import event_log, ipc, journal, lock, process
+from agent6.sessions import event_log, ipc, journal_gates, lock, process
 from agent6.ui.cli import entry as cli_entry
 from agent6.viewmodel.session import log as session_log
 from tests import review_helpers
@@ -605,7 +605,7 @@ def test_successful_launcher_preserves_recorded_failure(tmp_path: pathlib.Path) 
         assert fd is not None
         try:
             event_log.EventSink(saved.logs_path).emit(
-                journal.ReviewFixFailed(
+                journal_gates.ReviewFixFailed(
                     finding_id="f1",
                     request_id="resume",
                     source="cli",

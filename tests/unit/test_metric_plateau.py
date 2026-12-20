@@ -21,7 +21,7 @@ from agent6.harness import (
     loop_tools,
     metric_rules,
 )
-from agent6.sessions import journal, journal_context
+from agent6.sessions import journal_context, journal_gates
 from agent6.tools import results as tools_results
 from tests.unit import test_harness
 from tests.unit.turn_context import turn_context
@@ -161,7 +161,7 @@ def test_a_plateau_at_or_past_the_target_stops_without_waiting(spec: str) -> Non
         turn_context(metric=directive.parse_metric_spec(spec), budget_remaining=lambda: 0.9),
     )
     assert isinstance(stop, advice.Stop)
-    assert stop.event == journal.MetricCeilingReached(turn=4)
+    assert stop.event == journal_gates.MetricCeilingReached(turn=4)
     assert stop.end().reason == "metric_plateau"
 
 

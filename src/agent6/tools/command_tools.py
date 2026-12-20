@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 from agent6 import kinds, terminal
 from agent6.context import skills
 from agent6.sandbox import jail, jail_session
-from agent6.sessions import journal, journal_tools
+from agent6.sessions import journal_gates, journal_tools
 from agent6.tools import (
     background,
     child_tools,
@@ -387,7 +387,7 @@ def run_metric_command(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> result
         )
     argv = metric.command
     ctx.approve_command("run_metric_command", argv)
-    ctx.emit(journal.MetricStart(command=list(argv)))
+    ctx.emit(journal_gates.MetricStart(command=list(argv)))
     access = ctx.jail_access("metric_command")
     outcome, timeout_s = run_argv_raw(
         argv,
@@ -407,7 +407,7 @@ def run_metric_command(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> result
         network=_refused_connections(ctx, access),
     )
     ctx.emit(
-        journal.MetricEnd(
+        journal_gates.MetricEnd(
             command=list(argv),
             exit_code=res.returncode,
             duration_s=res.duration_s,

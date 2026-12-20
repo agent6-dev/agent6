@@ -18,6 +18,7 @@ from agent6.sessions import (
     event_log,
     journal,
     journal_context,
+    journal_gates,
     journal_model,
     journal_operator,
     journal_tools,
@@ -29,6 +30,7 @@ _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _RECORD_MODULES = {
     "journal": journal,
     "journal_context": journal_context,
+    "journal_gates": journal_gates,
     "journal_model": journal_model,
     "journal_operator": journal_operator,
     "journal_tools": journal_tools,
@@ -141,12 +143,12 @@ def test_a_saved_review_panel_row_round_trips_through_the_typed_record(
     saved = [json.loads(line) for line in golden.read_text(encoding="utf-8").splitlines()]
     sink = event_log.EventSink(tmp_path / "logs.jsonl")
     for row in saved:
-        sink.emit(journal.ReviewPanel.model_validate(event_log.payload(row)))
+        sink.emit(journal_gates.ReviewPanel.model_validate(event_log.payload(row)))
     rows = [json.loads(line) for line in sink.path.read_text().splitlines()]
     assert [event_log.payload(row) for row in rows] == [event_log.payload(row) for row in saved]
     malformed = {**event_log.payload(saved[0]), "findings": [{"finding_id": "f1"}]}
     with pytest.raises(pydantic.ValidationError, match="findings"):
-        journal.ReviewPanel.model_validate(malformed)
+        journal_gates.ReviewPanel.model_validate(malformed)
 
 
 def _writer_payloads() -> list[Any]:
@@ -199,19 +201,19 @@ def _writer_payloads() -> list[Any]:
     cases: list[tuple[type[journal.Event], dict[str, Any]]] = [
         (journal.ExecutionTarget, evidence.TARGET.dump_python(stamp, mode="json")),
         (
-            journal.ReviewFindingResolved,
+            journal_gates.ReviewFindingResolved,
             {**action, "resolution": resolution.model_dump(mode="json")},
         ),
         (
-            journal.ReviewFixRequested,
+            journal_gates.ReviewFixRequested,
             {**action, "target": dataclasses.asdict(target), "action": "resume"},
         ),
         (
-            journal.ReviewReused,
+            journal_gates.ReviewReused,
             {**panel, "reused_panel_id": "p0", "target": target_json, "findings": 1},
         ),
         (
-            journal.ReviewStart,
+            journal_gates.ReviewStart,
             {
                 **panel,
                 "target": target_json,
@@ -222,7 +224,7 @@ def _writer_payloads() -> list[Any]:
             },
         ),
         (
-            journal.ReviewVerdict,
+            journal_gates.ReviewVerdict,
             {
                 **panel,
                 **pydantic.TypeAdapter(review_records.ReviewVerdict).dump_python(
@@ -238,7 +240,7 @@ def _writer_payloads() -> list[Any]:
             journal_tools.ToolResult,
             {"name": "read_file", "ok": True, "summary": "image", "attachment": image.metadata()},
         ),
-        (journal.VerifyEnd, dataclasses.asdict(gate)),
+        (journal_gates.VerifyEnd, dataclasses.asdict(gate)),
         (
             journal.WorktreeSetup,
             {"execution_id": "exec-1", "target_id": "t1", **kinds.worktree_setup_fields(setup)},

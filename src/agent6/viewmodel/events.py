@@ -22,6 +22,7 @@ from agent6.sessions import (
     ipc,
     journal,
     journal_context,
+    journal_gates,
     journal_model,
     journal_operator,
     journal_tools,
@@ -445,14 +446,14 @@ def _parse_known(raw: dict[str, Any]) -> Event:  # noqa: C901, PLR0911, PLR0912 
                 **{key: raw[key] for key in _OUTCOME_KEYS if key in raw},
             )
         case "verify.start":
-            return journal.VerifyStart(
+            return journal_gates.VerifyStart(
                 command=_strings(raw.get("command", []) or []),
                 scoped=bool(raw.get("scoped", False)),
                 selected_paths=_strings(raw.get("selected_paths", []) or []),
                 timeout_s=float(raw.get("timeout_s", 0.0) or 0.0),
             )
         case "verify.end":
-            return journal.VerifyEnd(
+            return journal_gates.VerifyEnd(
                 command=_strings(raw.get("command", []) or []),
                 scoped=bool(raw.get("scoped", False)),
                 selected_paths=_strings(raw.get("selected_paths", []) or []),

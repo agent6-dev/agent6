@@ -10,7 +10,7 @@ import pytest
 from agent6 import evidence, paths
 from agent6.app import merge
 from agent6.config import model as config_model
-from agent6.sessions import journal, manifest
+from agent6.sessions import journal, journal_gates, manifest
 from agent6.sessions import layout as sessions_layout
 from agent6.vcs.git import read as git_read
 from tests.unit import test_cli_sessions_merge as merge_tests
@@ -498,7 +498,7 @@ def test_torn_live_journal_keeps_evidence_but_cannot_certify(tmp_path: pathlib.P
 
     sink = event_log.EventSink(tmp_path / "logs.jsonl")
     sink.emit(
-        journal.VerifyEnd(
+        journal_gates.VerifyEnd(
             verify_id="v",
             command=["true"],
             exit_code=0,

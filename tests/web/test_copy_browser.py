@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from agent6 import child_records, paths
-from agent6.sessions import child_dispatch, event_log, journal, layout
+from agent6.sessions import child_dispatch, event_log, journal_gates, layout
 from tests.web import (
     session_logs,
     test_children_browser,
@@ -607,7 +607,7 @@ def test_the_receipt_and_a_whole_check_output_copy_and_a_cut_one_has_no_button(
     sink = event_log.EventSink(saved.logs_path)
     for out, cut in (("whole output\n", False), ("cut output\n", True)):
         sink.emit(
-            journal.VerifyEnd(
+            journal_gates.VerifyEnd(
                 command=["pytest"],
                 exit_code=0,
                 stdout_tail=out,

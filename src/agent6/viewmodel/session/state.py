@@ -18,6 +18,7 @@ from agent6.graph import models, order
 from agent6.sessions import (
     journal,
     journal_context,
+    journal_gates,
     journal_model,
     journal_operator,
     journal_tools,
@@ -243,12 +244,12 @@ def apply_event(  # noqa: C901, PLR0911, PLR0912, PLR0915  # one branch per even
                 )
             return state
 
-        case journal.VerifyStart(command=cmd):
+        case journal_gates.VerifyStart(command=cmd):
             return dataclasses.replace(
                 state, last_verify=state_types.VerifyView(command=tuple(cmd))
             )
 
-        case journal.VerifyEnd(
+        case journal_gates.VerifyEnd(
             command=cmd,
             exit_code=code,
             duration_s=dur,
