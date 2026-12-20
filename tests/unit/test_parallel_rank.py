@@ -146,6 +146,11 @@ def test_a_judges_reply_is_an_order_of_every_attempt_with_its_reason() -> None:
         (_said('{"order": ["a"], "summary": "x"}'), "did not name every attempt"),
         (_said('{"order": ["a", "a"], "summary": "x"}'), "did not name every attempt"),
         (_said("still reading", asked_for_tools=True), "no verdict within 20 replies"),
+        (_said('{"order": ["a", "b"]}', asked_for_tools=True), "no verdict within 20 replies"),
+        (
+            _said('{"order": ["a", "b"]}').model_copy(update={"stop_reason": "max_turns"}),
+            "no verdict within 20 replies",
+        ),
         (_said("I prefer the second one."), "unparseable reviewer output"),
         # An integer past 4,300 digits raised ValueError out of the reply parse.
         (_said('{"order": ["a", "b"], "n": ' + "1" * 5000 + "}"), "unparseable reviewer output"),
@@ -642,7 +647,7 @@ def test_a_judge_with_no_usable_order_leaves_the_mechanical_order_and_the_notice
     dispatcher = _dispatcher(repo, run, [], judges=(_judge(),))
     conversation = _start(dispatcher)
     dispatcher.settle(conversation, 2)
-    run.judge_ends(JUDGE, "let me read one more file", asked_for_tools=True)
+    run.judge_ends(JUDGE, json.dumps({"order": [THREE, TWO, ONE]}), asked_for_tools=True)
 
     assert dispatcher.settle(conversation, 3)
 

@@ -469,7 +469,8 @@ Only the parent binds the panel ID, target, rules, prior findings and verificati
 Panel reviewers run as children, each its own process and session, not as calls through the parent's editing dispatcher.
 A reviewer's tools are the ones its parent hands down, never an edit, checked at both tool advertisement and dispatch; [Parallel children](#10-parallel-children) lists them.
 The parent validates the completion artifact's session, panel, reviewer and exact target before parsing or grounding a verdict.
-Failed, timed-out, missing, mismatched and unparseable evidence abstains with its diagnostic; a verdict in the last allowed turn still counts.
+Reviewers and judges count only `answered` replies without tool calls, including on the last allowed turn.
+Failed, timed-out, missing, mismatched and unparseable evidence abstains with its diagnostic.
 Neither child prose nor a successful process exit certifies the parent's tree.
 See [Usage](usage.md#plan-review-and-ask) for cleanup ownership.
 

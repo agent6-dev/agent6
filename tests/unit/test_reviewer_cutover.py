@@ -127,7 +127,8 @@ def test_real_panel_runs_bound_reviewer_sessions(short_repo: pathlib.Path) -> No
             max_turns=3,
             tools=("apply_edit", "finish_session", "parallel", "read_file", "run_command"),
         )
-    assert result.n_abstain == 0 and result.per_reviewer[0].verdict == "pass"
+    assert result.n_abstain == 1 and result.per_reviewer[0].verdict == "abstain"
+    assert result.per_reviewer[0].error == "no verdict within 3 turns"
     assert len(calls) == 3
     # A reviewer's reply has the output limit every session's has.
     assert {c["max_tokens"] for c in calls} == {16384}
@@ -139,6 +140,8 @@ def test_real_panel_runs_bound_reviewer_sessions(short_repo: pathlib.Path) -> No
     record = completion.read_completion(directory.parent.parent / "reviewers" / child.session_id)
     assert record is not None and record.review_binding is not None
     assert record.review_binding.panel_id == "test"
+    assert record.stop_reason == "max_turns" and record.asked_for_tools
+    assert record.text == review_traces.PASS
     assert result.per_reviewer[0].session_id == child.session_id
     assert (repo / "README.md").read_text() == "base\nchanged\n"
 
@@ -337,7 +340,7 @@ def test_a_reviewer_reads_the_retained_target_not_head_or_live_tree(
             max_turns=3,
             tools=review_env.READING_TOOLS,
         )
-    assert result.n_abstain == 0
+    assert result.per_reviewer[0].error == "no verdict within 3 turns"
     tool_results = [m["content"] for m in calls[1]["messages"] if m["role"] == "tool"]
     assert any("retained target bytes" in text for text in tool_results), tool_results
     assert all("later live bytes" not in text for text in tool_results)

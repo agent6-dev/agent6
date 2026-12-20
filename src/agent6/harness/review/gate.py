@@ -190,7 +190,7 @@ def run_panel(
                 )
             except completion.CompletionError as exc:
                 error = str(exc)
-        # Only the turn limit can leave usable evidence after an execution failure.
+        # A turn limit has its own abstention diagnostic unless the deadline stopped the child.
         if end is not None and not end.has_result:
             ceiling = artifact is not None and artifact.stop_reason == "max_turns"
             if not ceiling or end.stopped_by == "deadline":

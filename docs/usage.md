@@ -528,7 +528,8 @@ Results keep roster order even when reviewers finish in another order.
 A reviewer opens on the task, the rules, the verification and the diff, and investigates a clone of the retained snapshot with the tools its run has: the reading tools, and `run_command` with its background commands, `run_verify_command`, `fetch`, `read_session` and `use_skill` where the run's model is offered them.
 A reviewer edits nothing and dispatches nothing; `sandbox.run_commands = "deny"` withholds `run_command` and `run_verify_command` from a reviewer as it does from the run.
 A reviewer takes at most `review.max_turns` turns.
-Each turn tells it which reply it is (`reply 14 of 20`), and the last that it is the last: a tool call in that reply is not run, so the verdict is due then at the latest.
+Each turn tells the reviewer which reply it is (`reply 14 of 20`) and whether it is the last.
+A tool call in the last reply does not run and the reviewer abstains, even if the reply includes a verdict.
 Each reviewer has a session of its own, listed under its parent rather than as a top-level run.
 The findings card links to the reviewers on its panel.
 A reviewer still running 30 minutes after launch is stopped and abstains.

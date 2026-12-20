@@ -644,9 +644,8 @@ def test_extract_json_ignores_braces_inside_strings() -> None:
     assert obj is not None and obj["verdict"] == "block"
 
 
-def test_reviewer_honors_verdict_alongside_tool_use_on_last_turn() -> None:
-    # On the FINAL allowed turn the model emits a tool_use AND a verdict in
-    # the same turn; the verdict must be honored (not wasted into an abstain).
+def test_a_verdict_alongside_a_tool_call_on_the_last_turn_abstains() -> None:
+    """Even valid findings beside an unexecuted tool call cannot block a run."""
     tu = {"name": "find_references", "id": "t1", "input": {"symbol": "x"}}
     provider = _ReviewerProvider(
         [_ReviewerResp(text=_BLOCK_JSON, tool_uses=(tu,), raw={"content": []})]
@@ -660,7 +659,8 @@ def test_reviewer_honors_verdict_alongside_tool_use_on_last_turn() -> None:
         dispatch=lambda n, i, origin=None: results.RawResult({"ok": True}),
         max_turns=1,
     )
-    assert v.error is None and v.verdict == "block"
+    assert v.verdict == "abstain" and v.findings == ()
+    assert v.error == "no verdict within 1 turn"
 
 
 def test_run_panel_executor_crash_retains_diagnostics() -> None:

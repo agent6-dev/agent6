@@ -69,6 +69,23 @@ def coerce_findings(raw: object) -> tuple[review_records.Finding, ...]:
     return tuple(out)
 
 
+def completion_error(record: completion.CompletionRecord, *, limit_error: str) -> str | None:
+    """Return why a reviewer or judge did not finish an answer.
+
+    Args:
+        record: The child's completion record.
+        limit_error: The diagnostic for a reply cut off at the turn limit.
+
+    Returns:
+        None only for an answer without tool calls.
+    """
+    if record.stop_reason == "answered" and not record.asked_for_tools:
+        return None
+    if record.stop_reason in ("answered", "max_turns"):
+        return limit_error
+    return "; ".join(record.diagnostics) or record.text or record.stop_reason or "failed"
+
+
 def no_verdict_error(resp: completion.CompletionRecord) -> str:
     """Return why a reviewer produced no verdict JSON: the output cap, no content, or junk.
 
@@ -167,33 +184,18 @@ def verdict_from_completion(
             error = (
                 "completion binding does not match the parent panel, reviewer, target or session"
             )
-        elif record.stop_reason not in ("answered", "max_turns"):
-            error = "; ".join(record.diagnostics) or record.text or record.stop_reason
-    if error is not None:
-        return review_records.ReviewVerdict(
-            binding.reviewer_index,
-            focus,
-            model_route,
-            (),
-            error=error,
-            session_id=session_id,
-        )
-    assert record is not None
-    obj = llm_json.extract_json(record.text, prefer=("findings",))
-    if obj is None or (record.asked_for_tools and "findings" not in obj):
-        error = (
-            f"no verdict within {max_turns} turns"
-            if record.asked_for_tools
-            else no_verdict_error(record)
-        )
-        return review_records.ReviewVerdict(
-            binding.reviewer_index,
-            focus,
-            model_route,
-            (),
-            error=error,
-            session_id=session_id,
-        )
-    return dataclasses.replace(
-        verdict_from_obj(obj, binding.reviewer_index, focus, model_route), session_id=session_id
+        else:
+            unit = "turn" if max_turns == 1 else "turns"
+            error = completion_error(record, limit_error=f"no verdict within {max_turns} {unit}")
+    if error is None:
+        assert record is not None
+        obj = llm_json.extract_json(record.text, prefer=("findings",))
+        if obj is not None:
+            return dataclasses.replace(
+                verdict_from_obj(obj, binding.reviewer_index, focus, model_route),
+                session_id=session_id,
+            )
+        error = no_verdict_error(record)
+    return review_records.ReviewVerdict(
+        binding.reviewer_index, focus, model_route, (), error=error, session_id=session_id
     )

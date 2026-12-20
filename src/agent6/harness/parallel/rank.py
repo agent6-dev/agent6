@@ -251,8 +251,7 @@ def read_reply(
         session_dir: The judge's session dir, where its completion record is.
         ids: The attempts' session ids.
         max_turns: The judge's reply cap.
-        failed: Why its run failed, "" when it did not; a judge its reply limit ended
-            still leaves a usable verdict.
+        failed: Why its run failed, "" when it did not. A turn limit has its own diagnostic.
 
     Returns:
         The order with the judge's reason, or no order with why.
@@ -289,14 +288,14 @@ def reply_of(
     """
     if error or record is None:
         return JudgeReply(selector, None, error or "it left no verdict")
-    if record.stop_reason not in ("answered", "max_turns"):
-        why = "; ".join(record.diagnostics) or record.text or record.stop_reason
+    unit = "reply" if max_turns == 1 else "replies"
+    if why := review_verdict.completion_error(
+        record, limit_error=f"no verdict within {max_turns} {unit}"
+    ):
         return JudgeReply(selector, None, why.strip().splitlines()[0] if why.strip() else "failed")
     obj = llm_json.extract_json(record.text, prefer=("order",))
     raw = obj.get("order") if obj is not None else None
     if not isinstance(raw, list) or not all(isinstance(item, str) for item in raw):
-        if record.asked_for_tools:
-            return JudgeReply(selector, None, f"no verdict within {max_turns} replies")
         return JudgeReply(selector, None, review_verdict.no_verdict_error(record))
     order = tuple(str(item) for item in raw)
     if len(order) != len(ids) or set(order) != set(ids):
