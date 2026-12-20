@@ -7,6 +7,7 @@ import os
 import pathlib
 import select
 import shlex
+import shutil
 import signal
 import subprocess
 import time
@@ -24,9 +25,11 @@ from agent6.tools import background
 class Peer:
     """Drive the real launcher without Python's process cleanup."""
 
-    def __init__(self, cwd: pathlib.Path, isolation: str = "none") -> None:
+    def __init__(
+        self, cwd: pathlib.Path, isolation: str = "none", *, prefix: tuple[str, ...] = ()
+    ) -> None:
         self.proc = subprocess.Popen(
-            [str(jail.require_jail_binary())],
+            [*prefix, str(jail.require_jail_binary())],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -187,6 +190,51 @@ def test_repeated_stop_retains_the_stop_outcome(peer: Peer) -> None:
     first = peer.ask("stop", **job_field(job))
     assert first["returncode"] == 137
     assert peer.ask("stop", **job_field(job)) == first
+
+
+def test_losing_the_worker_channel_never_supplies_a_command_exit(peer: Peer) -> None:
+    """The worker's death is not the command's exit status."""
+    job = peer.ask("background", memory_limit_mib=0, argv=["/bin/sleep", "60"])
+    pid = peer.proc.pid
+    worker = int(pathlib.Path(f"/proc/{pid}/task/{pid}/children").read_text())
+    ended = os.pidfd_open(worker)
+    try:
+        os.kill(worker, signal.SIGKILL)
+        assert select.select([ended], [], [], 5)[0]
+    finally:
+        os.close(ended)
+    for kind in ("status", "stop", "status"):
+        answer = peer.ask(kind, **job_field(job))
+        assert answer["returncode"] is None
+        assert "unknown" in answer["error"]
+
+
+def test_failed_job_ownership_starts_no_command(tmp_path: pathlib.Path) -> None:
+    """Allow the supervisor's children file, but deny the worker's before it can spawn."""
+    tool = shutil.which("setpriv")
+    if tool is None or b"--landlock-rule" not in subprocess.check_output([tool, "--help"]):
+        pytest.skip("needs setpriv with Landlock support")
+    # The grant follows this process through exec, but a fork gets a different inode.
+    paths = ["/bin", "/dev", "/lib", "/lib64", "/proc/thread-self/children", "/tmp", "/usr"]
+    readable = [*map(pathlib.Path, paths), jail.require_jail_binary()]
+    prefix = (
+        tool,
+        "--no-new-privs",
+        "--landlock-access=fs:read-file",
+        *(f"--landlock-rule=path-beneath:read-file:{p}" for p in readable if p.exists()),
+    )
+    owner = Peer(tmp_path, prefix=prefix)
+    try:
+        owner.send({"kind": "run", "id": 1, "memory_limit_mib": 0, "argv": ["/bin/touch", "ran"]})
+        assert owner.proc.stdout is not None
+        assert select.select([owner.proc.stdout], [], [], 5)[0]
+        assert not (tmp_path / "ran").exists()
+        assert owner.proc.stdout.readline() == b""
+        assert owner.proc.wait(timeout=5) == 2
+        assert owner.proc.stderr is not None
+        assert b"job supervisor: Permission denied" in owner.proc.stderr.read()
+    finally:
+        owner.close()
 
 
 def test_status_then_repeated_stop_retains_the_observed_outcome(peer: Peer) -> None:
