@@ -115,7 +115,11 @@ def parse_frontmatter(text: str) -> dict[str, str]:
     }
 
 
-def _read_map(block: str) -> dict[str, object]:
+type _Collection = dict[str, _Value] | list[_Value]
+type _Value = str | _Collection
+
+
+def _read_map(block: str) -> dict[str, _Value]:
     """Build the block's map from PyYAML's parser events, refusing as they arrive.
 
     The base loader's parser constructs nothing; this pass builds text, lists and maps
@@ -130,8 +134,8 @@ def _read_map(block: str) -> dict[str, object]:
     Raises:
         FrontmatterError: The block is not YAML, or `_refusal` refuses one of its nodes.
     """
-    documents: list[object] = []
-    stack: list[dict[str, object] | list[object]] = [documents]  # the open collections
+    documents: list[_Value] = []
+    stack: list[_Collection] = [documents]  # the open collections
     keys: list[str | None] = [None]  # each open map's key that awaits its value
     try:
         for event in _events(block):
@@ -146,7 +150,7 @@ def _read_map(block: str) -> dict[str, object]:
             if isinstance(event, yaml.ScalarEvent) and isinstance(top, dict) and key is None:
                 keys[-1] = event.value
                 continue
-            value: str | dict[str, object] | list[object] = []
+            value: _Value = []
             if isinstance(event, yaml.ScalarEvent):
                 value = event.value
             elif isinstance(event, yaml.MappingStartEvent):
@@ -164,7 +168,7 @@ def _read_map(block: str) -> dict[str, object]:
     except yaml_reader.ReaderError as exc:
         line = block.count("\n", 0, exc.position) + 2
         raise FrontmatterError(f"frontmatter line {line}: not YAML: {exc.reason}") from exc
-    root = documents[0] if documents else dict[str, object]()
+    root = documents[0] if documents else dict[str, _Value]()
     assert isinstance(root, dict)  # _refusal admits one document, a map
     return root
 
@@ -200,9 +204,7 @@ def _is_utf8(value: str) -> bool:
     return True
 
 
-def _refusal(
-    event: yaml.NodeEvent, top: dict[str, object] | list[object], key: str | None, depth: int
-) -> str | None:
+def _refusal(event: yaml.NodeEvent, top: _Collection, key: str | None, depth: int) -> str | None:
     """Return why the reader refuses a node where it stands, or None.
 
     Args:

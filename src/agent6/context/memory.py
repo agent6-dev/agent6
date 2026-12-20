@@ -20,7 +20,7 @@ import pathlib
 import re
 import time
 from collections.abc import Collection, Generator, Mapping, Sequence
-from typing import Any, BinaryIO, Literal, cast
+from typing import BinaryIO, Literal
 
 from agent6 import errors, path_safety, paths, portable
 
@@ -46,6 +46,15 @@ def memory_dir(state_dir: pathlib.Path) -> pathlib.Path:
     return state_dir / MEMORY_DIR_NAME
 
 
+def _record(path: pathlib.Path) -> dict[str, object]:
+    """Return a JSON object's fields, or an empty record if unreadable."""
+    try:
+        raw: object = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return raw if isinstance(raw, dict) else {}
+
+
 def seed_digests(state_dir: pathlib.Path) -> dict[str, str]:
     """Return the seed manifest's name to sha256 map.
 
@@ -56,13 +65,7 @@ def seed_digests(state_dir: pathlib.Path) -> dict[str, str]:
         Each seeded fact's sha256 as copied, by name. A missing, unreadable or misshapen
         manifest reads as empty, so every file then reads as the child's own.
     """
-    try:
-        raw = json.loads(seed_path(state_dir).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    if not isinstance(raw, dict):
-        return {}
-    return {k: v for k, v in raw.items() if isinstance(k, str) and isinstance(v, str)}
+    return {k: v for k, v in _record(seed_path(state_dir)).items() if isinstance(v, str)}
 
 
 def seed_path(state_dir: pathlib.Path) -> pathlib.Path:
@@ -131,23 +134,17 @@ def read_use(state_dir: pathlib.Path) -> dict[str, MemoryUse]:
         reads as empty and a misshapen entry is dropped: the record is a surface, never a
         gate.
     """
-    try:
-        raw: Any = json.loads(use_path(state_dir).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    if not isinstance(raw, dict):
-        return {}
     out: dict[str, MemoryUse] = {}
-    for name, entry in cast("dict[Any, Any]", raw).items():
-        if not isinstance(name, str) or not isinstance(entry, dict):
+    for name, entry in _record(use_path(state_dir)).items():
+        if not isinstance(entry, dict):
             continue
-        use = _use_from_entry(cast("dict[Any, Any]", entry))
+        use = _use_from_entry(entry)
         if use is not None:
             out[name] = use
     return out
 
 
-def _touch(value: Any) -> Touch | None:
+def _touch(value: object) -> Touch | None:
     """Return a `{"session", "at"}` object as a Touch, or None when it is not one."""
     if not isinstance(value, dict):
         return None
@@ -157,16 +154,15 @@ def _touch(value: Any) -> Touch | None:
     return Touch(session, at)
 
 
-def _use_from_entry(entry: dict[Any, Any]) -> MemoryUse | None:
+def _use_from_entry(entry: Mapping[str, object]) -> MemoryUse | None:
     """Return one record entry as a MemoryUse, or None when misshapen."""
     reads, raw_writes = entry.get("reads", 0), entry.get("writes")
     if type(reads) is not int or not isinstance(raw_writes, list):
         return None
-    touches = [_touch(w) for w in cast("list[Any]", raw_writes)]
-    writes = tuple(t for t in touches if t is not None)
+    writes = tuple(t for t in map(_touch, raw_writes) if t is not None)
     raw_created, raw_last = entry.get("created"), entry.get("last_read")
     created, last_read = _touch(raw_created), _touch(raw_last)
-    if len(writes) < len(touches) or (raw_created is not None and created is None):
+    if len(writes) < len(raw_writes) or (raw_created is not None and created is None):
         return None
     if raw_last is not None and last_read is None:
         return None
