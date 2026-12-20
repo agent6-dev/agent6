@@ -130,8 +130,7 @@ Gate = Callable[["loop_state.TurnState", "loop_state.LoopState", TurnContext], R
 def open_subtasks(nodes: Mapping[str, models.TaskNode]) -> list[tuple[str, str]]:
     """Return the worker's own subtasks still open, as (id, title) pairs.
 
-    Only subtasks count: the root is pending until the run ends, so counting it
-    would deadlock every gate. A standing task gates the finish through its own
+    The finish itself closes the root. A standing task gates the finish through its own
     re-entry, never through the capped nudge. A task the operator queued says so
     in its title, since the receipt and the deferral are read as prose.
 

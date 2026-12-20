@@ -7,8 +7,8 @@ task at a time: each turn it computes the current task (the curator cursor
 while it points at a focusable subtask, else the first dependency-satisfied
 open subtask in creation order), advances the cursor to it, and injects a
 focus banner when the focus first appears, changes, or was wiped by a tier-2
-restart. The banner survives tier-1 elision. Only subtasks are focus
-candidates, as in the finish gate: the always-pending root is the whole job.
+restart. The banner survives tier-1 elision. Only subtasks get a banner:
+the first message already names the opening job.
 """
 
 from __future__ import annotations

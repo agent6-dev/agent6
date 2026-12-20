@@ -77,6 +77,8 @@ def test_a_running_turn_takes_the_task_the_retirement_and_the_goal(tmp_path: pat
     def _turn(*_args: Any, **_kwargs: Any) -> provider_types.ProviderResponse:
         """Between the turns the operator writes to all three bridges."""
         if provider.call.call_count == 1:
+            assert curator.get("0001").status == "in_progress"
+            assert curator.cursor() == "0001"
             ipc.queue_request(session_dir, "task", "Add a --json flag to the stats report")
             ipc.queue_request(session_dir, "standing", "keep the suite green")
         elif provider.call.call_count == 2:
@@ -116,6 +118,7 @@ def test_a_running_turn_takes_the_task_the_retirement_and_the_goal(tmp_path: pat
     nodes = curator.nodes()
     by_title = {n.title: n for n in nodes.values()}
     assert sorted(nodes) == ["0001", "0002", "0003"]
+    assert nodes["0001"].status == "in_progress"  # The turn cap is not a finish.
     # The queued task landed under the root and was retired a turn later.
     queued = by_title["Add a --json flag to the stats report"]
     assert queued.created_by == "user" and queued.status == "obsolete"

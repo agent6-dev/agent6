@@ -327,6 +327,8 @@ class Harness:
         if root_id is not None:
             self.dispatcher.set_run_root_node_id(root_id)
             self.log(f"LOOP: DAG root task seeded: {root_id}")
+            if self.mode == "run":
+                self._mark_in_progress(root_id)
             self.operator_tasks.seed_standing(root_id, self.standing_goal)
             self._emit_graph_snapshot()  # show the root in the live task view
 
@@ -987,13 +989,7 @@ class Harness:
                 conversation.notice(banner)
             return
         if node.status == "pending":
-            # Best-effort: the graph shows the task as worked.
-            try:
-                self.curator.update_status(
-                    models.UpdateStatusIntent(id=current_id, new_status="in_progress")
-                )
-            except (graph_curator.CuratorError, OSError, pydantic.ValidationError) as exc:
-                self.log(f"LOOP: mark in_progress skipped: {exc}")
+            self._mark_in_progress(current_id)
         conversation.notice(banner)
         state.focus.surfaced_task_id = current_id
         self.log(f"LOOP: surfaced current task {current_id}")
@@ -1975,6 +1971,16 @@ class Harness:
 
     # ---- the task graph ------------------------------------------------------
 
+    def _mark_in_progress(self, task_id: str) -> None:
+        """Claim the opening job or a newly focused subtask in the graph."""
+        assert self.curator is not None
+        try:
+            self.curator.update_status(
+                models.UpdateStatusIntent(id=task_id, new_status="in_progress")
+            )
+        except (graph_curator.CuratorError, OSError, pydantic.ValidationError) as exc:
+            self.log(f"LOOP: mark in_progress skipped: {exc}")
+
     def _move_cursor(self, task_id: str | None) -> None:
         """Move the focus or log why the cursor stayed in place."""
         assert self.curator is not None
@@ -2020,8 +2026,7 @@ class Harness:
     def open_subtasks(self, *, awaiting_mark_only: bool = False) -> list[tuple[str, str]]:
         """List the worker's open subtasks as (id, title) pairs, in run mode.
 
-        The root stays open until the end, so counting it would deadlock every gate; a
-        plan's tasks are its deliverable, open by design.
+        A plan's tasks are its deliverable, open by design.
 
         Args:
             awaiting_mark_only: Include only tasks whose children returned for a verdict.

@@ -3849,7 +3849,7 @@ def test_a_plans_tasks_neither_gate_nor_decorate_its_finish() -> None:
 
 
 def test_task_finish_gate_allows_finish_without_open_subtasks() -> None:
-    """Only subtasks gate: the always-pending root never blocks a finish; no curator, no gate."""
+    """Only subtasks gate: the root never blocks a finish; no curator, no gate."""
     root_only = _FakeGraph({"root": {"parent_id": None, "status": "pending", "title": "t"}})
     assert (
         finish_gates.task_finish_nudge(_wf(curator=root_only).open_subtasks(), _state().gates)
