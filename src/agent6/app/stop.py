@@ -103,8 +103,13 @@ def stop_session(
     worker = process.read_live_worker_identity(session_dir)
     # The session's own markers first: a parent reads its stop as its children end, and one
     # written after they ended is never read.
-    if by_parent:
-        written = ipc.request_stop(session_dir, now=not after_turn, by="parent")
+    if by_parent or children:
+        written = ipc.request_stop(
+            session_dir,
+            now=not after_turn,
+            by="parent" if by_parent else "",
+            live_children=tuple(child.name for child in children),
+        )
     elif after_turn:
         written = ipc.request_stop(session_dir)
     else:

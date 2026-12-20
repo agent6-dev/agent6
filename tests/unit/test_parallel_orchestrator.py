@@ -2507,7 +2507,7 @@ def test_a_plain_stop_escalates_to_now_when_the_operator_stops_again(
     )
     assert asked == [False, True]
     assert ipc.steer_answer_is_abort(child_dir)
-    assert ipc.stop_requested_by(child_dir) == "parent"
+    assert ipc.read_stop_request(child_dir).by == "parent"
     assert (res.end.status, res.end.stopped_by) == ("failed", "parent")
     assert ipc.stop_request_is_now(child_dir)
 

@@ -137,7 +137,12 @@ def operator_stop(
 
 
 def finish_stop(
-    harness: loop.Harness, turn: int, state: loop_state.LoopState, *, call_cut: bool
+    harness: loop.Harness,
+    turn: int,
+    state: loop_state.LoopState,
+    *,
+    call_cut: bool,
+    parked: bool = False,
 ) -> loop_snapshot.SessionResult:
     """Record what stopped the execution before consuming its requests.
 
@@ -146,12 +151,13 @@ def finish_stop(
         turn: The turn the stop arrived in or after.
         state: The execution's state.
         call_cut: The provider aborted or its reply arrived after an immediate stop.
+        parked: The execution was parked waiting for a steer.
 
     Returns:
         The stopped execution's result.
     """
     immediate = call_cut or harness.bridge.stop_is_now() or harness.bridge.should_abort()
-    by = ipc.stop_requested_by(harness.session_dir)
+    request = ipc.read_stop_request(harness.session_dir)
     harness.bridge.stop_clear()
     when = f"during turn {turn}" if immediate else f"after turn {turn}"
     cut = "; running command was cut short" if immediate and state.command_cut else ""
@@ -159,9 +165,11 @@ def finish_stop(
         cut = "; model call was cut short"
     if immediate:
         harness.bridge.steer_clear()
-    if by:
+    if by := request.by:
         summary = f"{child_records.STOP_WORDS[by]} {when}{cut}"
         harness.log(f"LOOP: {summary}")
+    elif parked:
+        summary = "operator stopped the parked run"
     else:
         summary = f"operator stopped the run {when}{cut}"
         boundary = f"{when}{cut}" if immediate else f"at the turn boundary (turn {turn})"
@@ -175,6 +183,7 @@ def finish_stop(
             fields={"stopped_by": by} if by else {},
         ),
         turn=turn,
+        live_children=request.live_children,
     )
 
 
@@ -482,16 +491,7 @@ def park_for_steer(
     harness.emit(journal.LoopParked(turn=turn, reason=reason))
     while True:
         if harness.bridge.stop_requested():
-            harness.bridge.stop_clear()
-            return harness.finish(
-                state,
-                loop_snapshot.End(
-                    "steer_abort",
-                    f"operator stopped the parked run{harness.dirty_tree_note()}",
-                    checkpoint=False,
-                ),
-                turn=turn,
-            )
+            return finish_stop(harness, turn, state, call_cut=False, parked=True)
         if harness.bridge.should_abort():
             return steer_outcome(harness, "abort", turn, state)
         if harness.bridge.steer_requested():
@@ -529,6 +529,10 @@ def steer_outcome(
     Returns:
         The end, or None when the execution goes on.
     """
+    if steer_result == "abort":
+        request = ipc.read_stop_request(harness.session_dir)
+        if request.by or request.live_children:
+            return finish_stop(harness, turn, state, call_cut=False)
     if steer_result in ("abort", "exit"):
         # "exit" is the same stop; its reason tells the CLI to skip the follow-up prompt.
         reason: loop_snapshot.SessionEndReason = (

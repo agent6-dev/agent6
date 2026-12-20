@@ -1041,8 +1041,9 @@ class Harness:
                     next_turn=turn,
                 ),
             )
-            # A child's reply can beat the stream watchdog's first poll, even with a stop on disk.
-            if self.bridge.stop_is_now() and ipc.stop_requested_by(self.session_dir):
+            # A reply can beat the stream watchdog's first poll, even with a stop on disk.
+            request = ipc.read_stop_request(self.session_dir)
+            if request.now and (request.by or request.live_children):
                 return loop_steer.finish_stop(self, turn, state, call_cut=True)
             # A signed summary covers the request that produced this reply, not a future request.
             if self.compaction.endpoint.writes_summary:
@@ -1710,7 +1711,12 @@ class Harness:
         )
 
     def finish(
-        self, state: loop_state.LoopState, end: loop_snapshot.End, *, turn: int
+        self,
+        state: loop_state.LoopState,
+        end: loop_snapshot.End,
+        *,
+        turn: int,
+        live_children: tuple[str, ...] | None = None,
     ) -> loop_snapshot.SessionResult:
         """Record the end and return the execution's result.
 
@@ -1720,18 +1726,21 @@ class Harness:
             state: The execution's state.
             end: The end declared.
             turn: The turn it ended on.
+            live_children: The descendants counted by the stop command, if any.
 
         Returns:
             The execution's result.
         """
         # Children end with the execution that started them; a stopped child never merges.
         stopped, ended = self.children.close(turn) if self.children is not None else ((), ())
-        if stopped:
-            self.log(f"LOOP: {len(stopped)} child(ren) stopped with the run: {', '.join(stopped)}")
-            end = dataclasses.replace(
-                end,
-                summary=f"{end.summary}; stopped with the run: {', '.join(stopped)}",
-            )
+        if live_children is not None:
+            ended = tuple(child for child in ended if child not in live_children)
+        counted = live_children if live_children is not None else stopped
+        if counted:
+            label = "live at stop" if live_children is not None else "stopped with the run"
+            notice = f"{label}: {', '.join(counted)}"
+            self.log(f"LOOP: {len(counted)} child(ren) {notice}")
+            end = dataclasses.replace(end, summary=f"{end.summary}; {notice}")
         if ended:
             self.log(f"LOOP: {len(ended)} child(ren) ended with pending tasks: {', '.join(ended)}")
             end = dataclasses.replace(

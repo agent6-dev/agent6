@@ -431,6 +431,7 @@ Every end has one reason (`stop_reason` in `agent6 sessions show --json` and `se
 
 When a parent stops a child, the child's `session.stop` records `stopped_by` (`parent`, `deadline` or `budget`) alongside the end reason.
 `sessions list --children` shows the child's own headline and [what the parent did with its work](usage.md#the-parallel-tool).
+The parent's `live at stop:` list names the children counted by `agent6 stop`.
 
 - `finish_session` reads `passed` over a green gate and a bare `finished` with no gate
 - `silent_finish` means the model stopped calling tools without calling `finish_session`, and the harness took its last answer as the end

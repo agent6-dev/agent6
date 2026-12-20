@@ -28,10 +28,14 @@ def _end(directory: pathlib.Path) -> dict[str, Any]:
     return next(event for event in reversed(events) if event["type"] == "session.stop")
 
 
+@pytest.mark.parametrize("after_turn", [False, True])
 def test_stop_during_child_call_and_sibling_import(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    after_turn: bool,
 ) -> None:
-    """A child could act on a reply sent after its parent stopped it."""
+    """A late reply counts only after a plain stop. Both stops count the same live child."""
     repo = tmp_path / "repo"
     background._init_repo(repo)
     monkeypatch.chdir(repo)
@@ -40,6 +44,7 @@ def test_stop_during_child_call_and_sibling_import(
     early = runs / f"{parent.name}-p1-l1"
     live = runs / f"{parent.name}-p2-l1"
     finished, calling, requested, closing = (threading.Event() for _ in range(4))
+    answered = threading.Event()
     import_child = parallel_results.import_child
     close = dispatch.ParallelDispatcher.close
     ended_within = stop._ended_within
@@ -50,6 +55,8 @@ def test_stop_during_child_call_and_sibling_import(
         if res.session_dir == early:
             finished.set()
             assert closing.wait(45)
+        if res.session_dir == live:
+            answered.set()
         return import_child(res, *args, **kwargs)
 
     def close_dispatch(
@@ -76,8 +83,13 @@ def test_stop_during_child_call_and_sibling_import(
             if not children_cli._turn(body):
                 return [("parallel", {"task": child}) for child in ("EARLY", "LIVE")]
             assert finished.wait(45) and calling.wait(45)
-            stops.append(pool.submit(stop.stop_session, parent))
-            assert requested.wait(45)
+            stops.append(pool.submit(stop.stop_session, parent, after_turn=after_turn))
+            if after_turn:
+                assert stops[0].result().ok
+                requested.set()
+                assert answered.wait(45)
+            else:
+                assert requested.wait(45)
             return "waiting"
         if "EARLY" in task:
             if not children_cli._turn(body):
@@ -111,19 +123,25 @@ def test_stop_during_child_call_and_sibling_import(
         assert code == 130, output.out + output.err
         message = stops[0].result().message
         assert "with its 1 live child" in message
+        assert _end(early)["reason"] == "finish_session"
+        if after_turn:
+            assert _end(live)["reason"] == "finish_session"
+            assert _end(live)["summary"] == "late answer"
+        summary = _end(parent)["summary"]
+        assert summary.partition("live at stop: ")[2].split(";")[0] == live.name, summary
+        assert f"live at stop: {live.name}" in output.out
+        if after_turn:
+            return
         assert _end(live)["reason"] == "steer_abort"
         assert _end(live)["stopped_by"] == "parent"
         assert "model call was cut short" in _end(live)["summary"]
         assert "late answer" not in (live / "logs.jsonl").read_text()
-        assert _end(early)["reason"] == "finish_session"
         assert not (repo / "early.txt").exists()
         assert entry.cli_main(["sessions", "list", "--children"]) == 0
         listing = capsys.readouterr().out
         assert "finished · not merged: parent stopped" in listing, listing
         assert f"child {early.name} finished: Local child completed." in output.out
         assert f"child {live.name} stopped by its parent" in output.out
-        assert f"stopped with the run: {live.name}" in _end(parent)["summary"]
-        assert f"stopped with the run: {early.name}" not in output.out
         first, second = child_dispatch.read_records(parent)
         done, cut = first.children[0], second.children[0]
         assert done.end and (done.end.status, done.end.stopped_by) == ("finished", "")

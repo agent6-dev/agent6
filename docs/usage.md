@@ -742,6 +742,7 @@ A `run --parallel` run made no model call: `agent6 resume <id> --steer "..."` co
 An immediate stop cuts each live child's model call and running commands.
 The child discards a reply that arrives after the stop.
 With `--after-turn` it finishes its current turn first.
+The stop message and the parent's `live at stop:` list count the same descendants, even if one finishes its turn before the parent ends.
 Worker import preserves descendant records and receipts in the original repository's state directory before clone cleanup.
 Their spend is included in the worker's total, not an extra charge, and their evidence certifies only the child's reviewed target, not the top-level tree.
 A child that needs an approval, or waits on an `ask_user`, asks on the run that dispatched it: the prompt names the child, and a standing answer given there covers the run's children.

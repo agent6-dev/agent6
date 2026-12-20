@@ -1637,8 +1637,26 @@ def clear_steer_request(session_dir: pathlib.Path) -> None:
 STOP_REQUEST_FILE = "stop.request"
 
 
+class StopRequest(pydantic.BaseModel, frozen=True, extra="forbid"):
+    """Carry one stop across the worker boundary.
+
+    Attributes:
+        now: Interrupt the turn instead of waiting for its end.
+        by: What stopped a child, empty for a direct stop.
+        live_children: The descendants counted by the stop command, None for a local stop.
+    """
+
+    now: bool = False
+    by: child_records.StoppedBy = ""
+    live_children: tuple[str, ...] | None = None
+
+
 def request_stop(
-    session_dir: pathlib.Path, *, now: bool = False, by: child_records.StoppedBy = ""
+    session_dir: pathlib.Path,
+    *,
+    now: bool = False,
+    by: child_records.StoppedBy = "",
+    live_children: tuple[str, ...] | None = None,
 ) -> bool:
     """Drop the "stop after this turn" marker the session honors at its next boundary.
 
@@ -1650,22 +1668,26 @@ def request_stop(
         session_dir: The session directory.
         now: Write the urgency into the marker, so a running foreground command is ended at once
             and the turn ends there. The model call in flight is cut by the steer `abort`.
-        by: For a child, who requested the stop. An immediate child stop also cuts the call.
+        by: For a child, who requested the stop. An immediate stop with a cause or a live
+            list sends the abort steer too, after publishing the marker.
+        live_children: The live descendants the stop message counts, if known.
 
     Returns:
         Whether the marker landed; a failed write neither raises into a front-end action nor
         reads as a stop nothing will honor.
     """
+    family_stop = bool(by) or live_children is not None
     try:
         paths.mkdir_for_real_user(session_dir)
         # A reader between a create and a write would take a `now` stop for a plain one.
-        urgency = "now" if now else ""
-        marker = f"{urgency}:{by}" if by else urgency
+        marker = "now" if now else ""
+        if family_stop:
+            marker = StopRequest(now=now, by=by, live_children=live_children).model_dump_json()
         portable.atomic_write(session_dir / STOP_REQUEST_FILE, marker)
     except OSError:
         return False
-    if by and now:
-        # Publish the cause before the watchdog can interrupt the call.
+    if now and family_stop:
+        # Publish the cause and live set before the watchdog can interrupt the call.
         return submit_steer(session_dir, "abort", now=True)
     return True
 
@@ -1682,24 +1704,24 @@ def stop_request_pending(session_dir: pathlib.Path) -> bool:
     return (session_dir / STOP_REQUEST_FILE).exists()
 
 
-def _stop_marker(session_dir: pathlib.Path) -> str:
-    try:
-        return (session_dir / STOP_REQUEST_FILE).read_text(encoding="utf-8").strip()
-    except (OSError, UnicodeError):
-        return ""
-
-
-def stop_requested_by(session_dir: pathlib.Path | None) -> child_records.StoppedBy:
-    """Return the cause on a child's stop marker, empty for a direct stop.
+def read_stop_request(session_dir: pathlib.Path | None) -> StopRequest:
+    """Read the stop marker, including plain `now` and after-turn markers.
 
     Args:
         session_dir: The run's directory, if it has one.
 
     Returns:
-        The cause recorded by the parent or the child's deadline timer.
+        The request, or no urgency, cause or count if none is readable.
     """
-    by = _stop_marker(session_dir).partition(":")[2] if session_dir is not None else ""
-    return by if by in ("parent", "deadline", "budget") else ""
+    if session_dir is None:
+        return StopRequest()
+    try:
+        marker = (session_dir / STOP_REQUEST_FILE).read_text(encoding="utf-8").strip()
+        if marker in ("", "now"):
+            return StopRequest(now=marker == "now")
+        return StopRequest.model_validate_json(marker)
+    except (OSError, UnicodeError, pydantic.ValidationError):
+        return StopRequest()
 
 
 def stop_request_is_now(session_dir: pathlib.Path) -> bool:
@@ -1711,7 +1733,7 @@ def stop_request_is_now(session_dir: pathlib.Path) -> bool:
     Returns:
         True when the marker reads `now`.
     """
-    return _stop_marker(session_dir).partition(":")[0] == "now"
+    return read_stop_request(session_dir).now
 
 
 def clear_stop_request(session_dir: pathlib.Path) -> None:

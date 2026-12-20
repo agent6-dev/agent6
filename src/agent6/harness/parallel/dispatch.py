@@ -619,12 +619,14 @@ class ParallelDispatcher:
             The children this stopped, then the ones that had ended and whose task had not
             merged.
         """
+        asked: set[str] = set()
         stopped: list[str] = []
         ended: list[str] = []
         for task in self.open.values():
             for child in task.children:
                 if child.result.done():
                     continue
+                asked.add(child.session_id)
                 child.stop()
             for judge in task.judging.children if task.judging is not None else ():
                 judge.stop()
@@ -632,9 +634,12 @@ class ParallelDispatcher:
             results = [self.result_of(task.record, child) for child in task.children]
             if self.restored(task, results):
                 continue
-            # The future includes import: it can still be pending after a finish, or have
-            # returned already because the stop reached the child before this loop.
-            stopped.extend(res.spec.session_id for res in results if res.end.stopped_by == "parent")
+            # A pending import can outlive a finish. A previous stop is not this close's.
+            stopped.extend(
+                res.spec.session_id
+                for res in results
+                if res.spec.session_id in asked and res.end.stopped_by == "parent"
+            )
             if task.record.node_id and all(res.end.status != "finished" for res in results):
                 # No work can merge. Release the listed task even if the parent never resumes.
                 self.complete(task.record, results, turn=turn)
