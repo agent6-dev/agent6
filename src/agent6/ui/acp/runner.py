@@ -132,7 +132,8 @@ def stop_reason(code: int, *, stop_reason: str = "") -> acp_session.StopReason:
 
     Returns:
         `cancelled` for an operator stop (exit 130) and `max_turn_requests` for a run that
-        hit its turn cap. A deliberate finish is `end_turn` even over a red gate or
+        hit its turn cap. Explicit `max_tokens` and `refusal` endings keep their names.
+        A deliberate finish is `end_turn` even over a red gate or
         stranded edits: those are already on the wire.
 
     Raises:
@@ -143,6 +144,8 @@ def stop_reason(code: int, *, stop_reason: str = "") -> acp_session.StopReason:
         return "cancelled"
     if stop_reason == "max_turns":
         return "max_turn_requests"
+    if stop_reason in ("max_tokens", "refusal"):
+        return stop_reason
     if code in (0, finalize.EXIT_VERIFY_FAILED, finalize.EXIT_NO_COMMIT):
         return "end_turn"
     why = f": {stop_reason}" if stop_reason else ""

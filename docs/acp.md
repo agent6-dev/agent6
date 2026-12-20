@@ -175,6 +175,8 @@ A session is one conversation in one directory.
   It also refuses a run this connection has open for another directory or with a prompt in flight.
 - `session/load` opens the recorded run like `session/resume`, replays its journal as ordered `session/update` notifications, then returns.
 - `session/prompt` answers `end_turn` when the run finishes, a red gate included, and `max_turn_requests` at the turn cap.
+  Both versions report `max_tokens` or `refusal` only for that explicit final `session.stop` reason.
+  The run loop emits neither reason: a provider error or an exhausted budget stays an error.
   Invalid prompt parameters answer `-32602`.
   A failed execution, including a startup refusal such as `/compact` on an idle session, answers `-32603`; the reason arrives first as a message.
 - `session/close` ends a conversation; a prompt in flight is cancelled first and answers `cancelled`.
@@ -221,7 +223,7 @@ An editor that requests `protocolVersion: 2` gets the same runs through v2's mes
   A later prompt is in once the resumed run has queued it as its steer.
 - a `user_message` update carries the same `messageId` and the prompt's text
 - `state_update` reports the session: `running` as work starts, `requires_action` while a permission request is open, `idle` as work ends
-- the `idle` that ends the work carries its `stopReason`: `end_turn`, `max_turn_requests`, `cancelled` or `error`
+- the `idle` that ends the work carries its `stopReason`: `end_turn`, `max_turn_requests`, `max_tokens`, `refusal`, `cancelled` or `error`
 - a run that fails after its message is in ends with `stopReason: "error"` and the JSON-RPC error object in `error`.
   A prompt that fails before that answers the request with the error.
 - a command agent6 answers itself (`/receipt`, `/findings`, `/answer`, `/resolve`, `/reopen`) is a turn of its own: its message, `running`, its answer, `idle` with `end_turn`.
@@ -260,7 +262,7 @@ An editor that requests `protocolVersion: 2` gets the same runs through v2's mes
 
 ### Sessions and requests
 
-- `session/new` and `session/resume` answer with `availableCommands` beside `configOptions`; an option's key is `configId`
+- `session/new`, `session/options` and `session/resume` answer with `availableCommands` beside `configOptions`; an option's key is `configId`
 - `session/resume` takes `replayFrom: {"type": "start"}` to replay the conversation, then sends `replay_complete`.
   Every resume sends `session_info_update` then an idle `state_update` before its reply.
   There is no `session/load`.
@@ -277,7 +279,7 @@ An editor that requests `protocolVersion: 2` gets the same runs through v2's mes
 
 ## Not implemented
 
-- In both versions: the requests `session/options`, `session/set_title` and `auth/status`, and the notification `auth/status_update`.
+- In both versions: the request `auth/status` and the notification `auth/status_update`.
 - `session/delete`: the operator removes a run's record (`agent6 sessions remove`).
 - Mid-run steering under v1: v1 has no message for a prompt while the previous prompt is running.
 - `fs/*` and `terminal/*` (v1): ACP lets the client own the filesystem and the terminal, and agent6 keeps both behind the jail the operator configured.

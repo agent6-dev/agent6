@@ -650,11 +650,61 @@ def test_the_stop_reason_is_one_acp_defines() -> None:
     assert runner.stop_reason(130) == "cancelled"
 
 
+@pytest.mark.parametrize("reason", ["max_tokens", "refusal"])
+@pytest.mark.parametrize("version", [1, 2])
+def test_an_explicit_session_stop_reaches_the_editor(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, reason: str, version: int
+) -> None:
+    """Only a final stop names a token limit or a model refusal."""
+    from agent6.sessions import event_log
+
+    monkeypatch.chdir(tmp_path)
+    cwd = _repo(tmp_path)
+
+    def ended(*_args: object, **kw: Any) -> int:
+        layout = sessions_layout.SessionLayout(paths.state_dir(cwd), kw["session_id"])
+        layout.ensure()
+        sink = event_log.EventSink(layout.logs_path)
+        execution_id = kw["execution_id"]
+        sink.emit(journal.SessionStart(mode="run", user_task="go", execution_id=execution_id))
+        sink.emit(journal.SessionStop(execution_id=execution_id, reason=reason, turns=1))
+        return 1
+
+    monkeypatch.setattr(run, "run_task", ended)
+    monkeypatch.setattr(session_setup, "load_session_config", _loaded)
+    wire = _Wire()
+    try:
+        wire.send(id=1, method="initialize", params={"protocolVersion": version})
+        assert wire.recv()["result"]["protocolVersion"] == version
+        wire.send(id=2, method="session/new", params={"cwd": str(cwd)})
+        wire.prompt(wire.recv()["result"]["sessionId"], "go")
+        while True:
+            frame = wire.recv()
+            if frame.get("id") == 3:
+                if version == 1:
+                    assert frame["result"] == {"stopReason": reason}
+                    break
+                assert "messageId" in frame["result"]
+            elif (body := frame["params"]["update"]).get("state") == "idle":
+                assert version == 2
+                assert body == {
+                    "sessionUpdate": "state_update",
+                    "state": "idle",
+                    "stopReason": reason,
+                }
+                break
+    finally:
+        wire.close()
+    assert runner.stop_reason(0, stop_reason=reason) == reason
+    assert runner.stop_reason(130, stop_reason=reason) == "cancelled"
+
+
 @pytest.mark.parametrize(
     ("code", "ended", "message"),
     [
         (1, "", "the run stopped (exit 1)"),
         (1, "provider_error", "the run stopped: provider_error (exit 1)"),
+        (3, "budget_exhausted", "the run stopped: budget_exhausted (exit 3)"),
         (2, "", "the run stopped (exit 2)"),
     ],
 )
