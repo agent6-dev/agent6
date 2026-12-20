@@ -57,7 +57,7 @@ def test_status_reports_the_launch_default_without_a_terminal_or_session(version
         wire.send(id=1, method="initialize", params={"protocolVersion": version})
         init = wire.recv()["result"]
         caps = init["agentCapabilities" if version == 1 else "capabilities"]
-        assert caps["auth"] == {"status": {}}
+        assert caps["auth"] == ({"logout": {}, "status": {}} if version == 1 else {"status": {}})
         assert init["authMethods"] == []
 
         def expect(state: str) -> None:

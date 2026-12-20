@@ -392,18 +392,22 @@ class ACPServer:
                 self.update(acp_session_id, model.ToolCallUpdate(call_id, closed))
         return chosen
 
-    def _launch_status(self) -> auth.Status:
-        paths = self.sessions.config_paths if self.sessions is not None else ()
-        return auth.status(self._launch_dir, paths)
+    def _launch_paths(self) -> tuple[pathlib.Path, ...]:
+        return self.sessions.config_paths if self.sessions is not None else ()
 
     def _auth_status(self, _params: dict[str, Any], _req_id: object) -> dict[str, Any]:
-        return {"state": self._launch_status().state}
+        return {"state": auth.status(self._launch_dir, self._launch_paths()).state}
 
     def _login(self, params: dict[str, Any], _req_id: object) -> dict[str, Any]:
         # Only the separate terminal signs in. A request can confirm the result.
         if not self._terminal_auth or params.get("methodId") != "connect":
             raise rpc.RpcError(rpc.INVALID_PARAMS, "methodId must name an offered auth method")
-        self._launch_status().require_ready()
+        auth.status(self._launch_dir, self._launch_paths()).require_ready()
+        return {}
+
+    def _logout(self, _params: dict[str, Any], req_id: object) -> dict[str, Any]:
+        if req_id is not None:
+            auth.sign_out(self._launch_dir, self._launch_paths())
         return {}
 
     def _session_new(self, params: dict[str, Any], _req_id: object) -> dict[str, Any]:
@@ -647,6 +651,14 @@ class ACPServer:
         self._plan_updates = json_shape.is_object(client.get("plan"))
         self._terminal_auth = wire.terminal_auth(self.protocol_version, client)
         self.client_capabilities = capabilities_from(client)
+        # Only a handshake with a reply can offer sign-out. A repeat replaces the offer.
+        self._handlers.pop("logout", None)
+        self._handlers.pop("auth/logout", None)
+        if req_id is not None:
+            if self.protocol_version == 1:
+                self._handlers["logout"] = self._logout
+            elif self._terminal_auth:
+                self._handlers["auth/logout"] = self._logout
         return wire.initialize_result(
             self.protocol_version, __version__, terminal=self._terminal_auth
         )

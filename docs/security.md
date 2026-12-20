@@ -1114,6 +1114,12 @@ A devcontainer that maps the user to another uid can leave a synced secrets file
 The [workspace transfer flow](usage.md#carry-your-state-with-the-workspace) explains import conflicts and startup refusals.
 
 - Provider keys live in `$XDG_CONFIG_HOME/agent6/secrets.toml`, `0600` and owner-only (refused if group- or other-accessible, or foreign-owned; opened without following a link and judged by the descriptor it opened; rewritten only under its sibling lock), or come from `[providers.<name>].api_key_env` (env wins).
+- An ACP editor can [sign out](acp.md#sign-out) the provider of the launch directory's default model without a confirmation prompt.
+    - The request can remove that provider's saved credentials.
+      It cannot read them, change settings or select another provider or endpoint.
+    - For a matching bound grant, agent6 first tries a `POST` to the configured `revocation_endpoint` if set, or to the fixed ChatGPT revocation endpoint for a ChatGPT grant.
+    - `agent6 acp` follows no redirect and executes nothing in the reply.
+      Revocation can succeed even if the local rewrite fails.
 - `config set --secret telemetry.headers.<name> <value>` and `config unset --secret telemetry.headers.<name>` use the same locked, atomic secrets writer for `[telemetry.headers]`.
   They accept no other keys or write targets and never print header values; `config show` lists only the configured names.
   **Command-line exposure:** a value passed to `config set --secret` can remain in shell history and the process list.

@@ -517,7 +517,7 @@ depends_on = [
   "agent6.models.choices",
   "agent6.paths",
   "agent6.portable",
-  "agent6.providers",  # check a stored OAuth grant's binding without refreshing it
+  "agent6.providers",  # check a bound grant without refreshing it, or sign out the launch default
   "agent6.review_records",
   "agent6.sessions.event_log",
   "agent6.sessions.id",

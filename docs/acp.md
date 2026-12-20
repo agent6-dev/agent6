@@ -39,7 +39,7 @@ The message names and examples use v1 unless [v2](#what-v2-changes) is specified
 - v1: `clientCapabilities.auth.terminal: true` or `clientCapabilities._meta["terminal-auth"]: true`
 - v2: `capabilities.auth.terminal: {}`
 
-The editor appends `connect` to the launch command and runs `agent6 acp connect` in a separate terminal.
+The editor appends `connect` to the launch command and runs `agent6 acp connect` in a separate terminal in the launch directory.
 This runs `agent6 connect`, which asks for the provider.
 Exit zero requires a default model with a locally configured credential or `auth_style = "none"` in the launch directory, including the editor's `--config` files.
 Skipping the default model keeps the saved credential but returns a nonzero exit code.
@@ -60,6 +60,23 @@ Each `auth/status` request rereads the launch directory's config and reports one
 `session/new`, `session/load` and `session/resume` check the default in the request's `cwd`, which can differ from the launch directory.
 If that default is missing or lacks a usable credential, agent6 answers `-32000` before opening a session or replaying history.
 After configuring the default or signing in, retry the request on the same connection.
+
+## Sign-out
+
+After `initialize`, send a request with `params: {}`:
+
+- v1: `logout` when `agentCapabilities.auth.logout` is `{}`, even without a terminal
+- v2: `auth/logout` only when `authMethods` is nonempty
+
+`agent6 acp` rereads the launch directory's default model, including the launch command's `--config` files.
+Sign-out removes that provider's entry from `secrets.toml` without changing settings.
+This affects every directory that uses the saved credential.
+The request cannot select a session, directory or provider.
+
+The reply is `{}` after local removal or if the entry was already absent, even if [issuer revocation](security.md#8-secrets-and-connect) failed.
+An unresolved default, a Claude Code login or a failed secrets rewrite returns `-32603`.
+Check `auth/status` again: a key from `api_key_env` stays in use.
+A new session checks its own directory's default.
 
 ## What the editor sees
 
@@ -323,7 +340,7 @@ v2 parts agent6 does not send or serve:
 - `notice`, `compaction_update`, `compaction_summary_chunk`, `terminal_update`, `terminal_output_chunk`, `subagent_update`, `session_message`, `session_message_chunk` and the `background` list: agent6's own lines are `[agent6]` agent messages, and child steps are labelled messages in the parent conversation
 - `tool_call_content_chunk`: a tool call's content arrives whole in a `tool_call_update`
 - `plan_removed`: the task list is the only plan, and it stays
-- `tool_call/cancel`, `terminal/cancel`, `elicitation/create`, `elicitation/complete`, `auth/logout` and `systemPrompt`
+- `tool_call/cancel`, `terminal/cancel`, `elicitation/create`, `elicitation/complete` and `systemPrompt`
 
 v2 rules agent6 does not meet:
 

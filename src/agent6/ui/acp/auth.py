@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Check the default model's credentials without using them."""
+"""Check local readiness or sign out the default model's provider."""
 
 from __future__ import annotations
 
@@ -10,8 +10,11 @@ from typing import Literal
 
 from agent6.config import layer, provider_config, secret_store, validation
 from agent6.config import model as config_model
-from agent6.providers import oauth
+from agent6.providers import logout, oauth
 from agent6.ui.acp import rpc
+
+_CONFIG_ERROR = "Cannot read the config. Run `agent6 check config`."
+_REMOVAL_ERROR = "Cannot remove the saved credentials from secrets.toml."
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -41,12 +44,12 @@ def status(cwd: pathlib.Path, config_paths: tuple[pathlib.Path, ...]) -> Status:
     try:
         cfg = layer.load_effective(cwd, config_paths).config
     except validation.ConfigError:
-        return Status("unknown", "Cannot read the config. Run `agent6 check config`.")
+        return Status("unknown", _CONFIG_ERROR)
     return for_config(cfg)
 
 
-def for_config(cfg: config_model.Config) -> Status:
-    """Return the default model's readiness for the config the request loaded."""
+def _default(cfg: config_model.Config) -> tuple[str, provider_config.ProviderEntry] | Status:
+    """Return the default provider or a refusal, without requiring a credential."""
     route = cfg.models.resolve("default")
     if route is None:
         return Status("unauthenticated", "No default model. Run `agent6 model default`.")
@@ -54,6 +57,43 @@ def for_config(cfg: config_model.Config) -> Status:
     entry = cfg.providers.get(name)
     if entry is None:
         return Status("unauthenticated", f"No provider {name!r}. Run `agent6 connect`.")
+    return name, entry
+
+
+def sign_out(cwd: pathlib.Path, config_paths: tuple[pathlib.Path, ...]) -> None:
+    """Sign out the launch default without sending store or issuer diagnostics to the editor.
+
+    Args:
+        cwd: The launch directory, not a session's working directory.
+        config_paths: Config overlays from the launch command.
+
+    Raises:
+        RpcError: The provider cannot be resolved or its credentials cannot be removed.
+    """
+    try:
+        target = _default(layer.load_effective(cwd, config_paths).config)
+    except validation.ConfigError as exc:
+        raise rpc.RpcError(rpc.INTERNAL_ERROR, _CONFIG_ERROR) from exc
+    if isinstance(target, Status):
+        raise rpc.RpcError(rpc.INTERNAL_ERROR, target.refusal)
+    try:
+        result = logout.provider(*target)
+    except (secret_store.SecretsError, OSError) as exc:
+        raise rpc.RpcError(rpc.INTERNAL_ERROR, _REMOVAL_ERROR) from exc
+    except Exception as exc:  # The RPC fallback quotes exceptions, which can contain secrets.
+        raise rpc.RpcError(rpc.INTERNAL_ERROR, "Provider sign-out failed.") from exc
+    if result.state == "external":
+        raise rpc.RpcError(rpc.INTERNAL_ERROR, result.error)
+    if result.state == "failed":
+        raise rpc.RpcError(rpc.INTERNAL_ERROR, _REMOVAL_ERROR)
+
+
+def for_config(cfg: config_model.Config) -> Status:
+    """Return the default model's readiness for the config the request loaded."""
+    target = _default(cfg)
+    if isinstance(target, Status):
+        return target
+    name, entry = target
     try:
         ready = _credential(name, entry)
     except secret_store.SecretsError:
