@@ -338,6 +338,7 @@ Work starts through `run --parallel`, a composer's `/parallel` directive, a live
   Compaction leaves tasks awaiting a mark alone.
 - Under agent6-owned git, only the sole child or the first-ranked attempt is eligible for an automatic merge into the parent chain.
 - Under `git.control = "model"` every child keeps its ref.
+- The child bootstrap sends the launch refusal to the parent on stdout, separate from startup messages on stderr.
 - After a worker exits without reporting its start, the launcher checks for a start or model call in this execution's journal entries before undoing the launch.
 - A refused import leaves the clone in place.
 - [Children](usage.md#children), [Parallel children](security.md#10-parallel-children) and [`[harness.parallel]`](config.md#harnessparallel) state the behaviour.

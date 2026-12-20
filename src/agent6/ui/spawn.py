@@ -407,9 +407,12 @@ def capture_message(*streams: str) -> str:
     return "\n".join(ln for ln in lines if ln)
 
 
-def _child_exit_message(label: str, rc: int | None, captured: str) -> str:
+def _child_exit_message(label: str, rc: int, capture: IO[str], *, owned: bool) -> str:
     """Return what a front-end shows for a child that ended before it began."""
-    said = capture_message(captured)
+    if owned:
+        capture.seek(0)
+        return capture.read().strip() or f"agent6 {label} exited {rc} without a start report"
+    said = capture_message(_stderr_tail(capture))
     return said or f"agent6 {label} exited {rc} without a word"
 
 
@@ -639,7 +642,7 @@ def _spawn_and_wait[T](  # noqa: PLR0911  # each exit identifies whether a proce
     clean_exit: T | None = None,
     preexec: Callable[[], None] | None = None,
 ) -> tuple[T | None, int, str]:
-    """Spawn the argv detached with a stderr capture and poll until the child reports ready.
+    """Spawn the argv detached and poll until the child reports ready.
 
     Non-TTY stdio and a new session, so the child never opens its own TUI.
 
@@ -656,29 +659,32 @@ def _spawn_and_wait[T](  # noqa: PLR0911  # each exit identifies whether a proce
 
     Returns:
         The answer, the child's pid and "", or None, the pid (0 when nothing started) and
-        the child's stderr tail, its exit code when it said nothing, or what it said so far
-        at the timeout.
+        the worker's refusal or the detached command's stderr tail. A silent exit gives
+        the exit code. A timeout gives what the command said so far.
     """
     label = subcommand_label(argv)
+    # The child bootstrap reserves stdout for the refusal. A detached CLI has only stderr.
+    owned = stop_reason is not None
     try:
-        capture = tempfile.TemporaryFile(mode="w+", encoding="utf-8")  # noqa: SIM115
+        capture = tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace")  # noqa: SIM115
     except OSError as exc:
-        return None, 0, f"failed to capture stderr for agent6 {label}: {exc}"
-    with capture as err:
+        channel = "stdout" if owned else "stderr"
+        return None, 0, f"failed to capture {channel} for agent6 {label}: {exc}"
+    with capture:
         try:
             proc = subprocess.Popen(
                 argv,
                 cwd=str(cwd),
                 stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=err,
+                stdout=capture if owned else subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL if owned else capture,
                 start_new_session=True,
                 env=env,
                 preexec_fn=preexec,  # noqa: PLW1509  # async-signal-minimal: one prctl
             )
         except (OSError, subprocess.SubprocessError) as exc:
             return None, 0, f"failed to start agent6 {label}: {exc}"
-        with _reap_on_error(proc) if stop_reason is not None else contextlib.nullcontext():
+        with _reap_on_error(proc) if owned else contextlib.nullcontext():
             jail.keep_out_of_the_sweep(proc.pid)
             started = time.monotonic()
             while True:
@@ -691,7 +697,7 @@ def _spawn_and_wait[T](  # noqa: PLR0911  # each exit identifies whether a proce
                         return found, proc.pid, ""
                     if rc == 0 and clean_exit is not None:
                         return clean_exit, proc.pid, ""
-                    error = _child_exit_message(label, rc, _stderr_tail(err))
+                    error = _child_exit_message(label, rc, capture, owned=owned)
                     break
                 if stop_reason is not None and (reason := stop_reason(proc.pid)):
                     if (found := ready(proc.pid)) is None:
@@ -702,7 +708,7 @@ def _spawn_and_wait[T](  # noqa: PLR0911  # each exit identifies whether a proce
                             break
                     return found, proc.pid, ""
                 if timeout_s is not None and time.monotonic() - started >= timeout_s:
-                    error = _not_started_message(label, timeout_s, _stderr_tail(err))
+                    error = _not_started_message(label, timeout_s, _stderr_tail(capture))
                     break
                 time.sleep(0.2)
             return None, proc.pid, error

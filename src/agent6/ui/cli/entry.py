@@ -22,6 +22,7 @@ from collections.abc import Callable
 import argcomplete
 
 from agent6 import errors, grammar, host_path, paths
+from agent6.app import reporter as app_reporter
 from agent6.sandbox import jail
 from agent6.sessions import event_log, process
 from agent6.ui.cli import common, terminal_guard
@@ -133,7 +134,9 @@ def cli_main(argv: list[str] | None = None) -> int:
     return run_guarded(lambda: main(argv))
 
 
-def run_guarded(body: Callable[[], int]) -> int:
+def run_guarded(
+    body: Callable[[], int], *, reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER
+) -> int:
     """Run an entry point, sorting failures by fault.
 
     An `OperatorError` or a jail that refuses, agent6's git's included, prints as a refusal at
@@ -143,6 +146,7 @@ def run_guarded(body: Callable[[], int]) -> int:
 
     Args:
         body: The entry point.
+        reporter: Receives the reason when the entry point raises.
 
     Returns:
         The exit code.
@@ -158,7 +162,7 @@ def run_guarded(body: Callable[[], int]) -> int:
                 # the handler's reach, not at the interpreter's exit (120 and a diagnostic).
                 sys.stdout.flush()
         except KeyboardInterrupt:
-            print("\nagent6: interrupted.", file=sys.stderr)
+            reporter.err("\nagent6: interrupted.")
             return 130
         except (
             errors.OperatorError,
@@ -166,7 +170,7 @@ def run_guarded(body: Callable[[], int]) -> int:
             errors.GitJailUnavailableError,
         ) as exc:
             # A sandbox or container that refuses names its own fix: no traceback, no report.
-            common.error(f"{exc}")
+            reporter.error(str(exc))
             return 2
         except BrokenPipeError:
             # The interpreter flushes both streams at exit, and a failed flush turns the exit
@@ -178,7 +182,7 @@ def run_guarded(body: Callable[[], int]) -> int:
         except Exception as exc:  # the last resort; re-raised under AGENT6_DEBUG
             if os.environ.get("AGENT6_DEBUG") == "1":
                 raise
-            common.error(f"unexpected {type(exc).__name__}: {exc}")
+            reporter.error(f"unexpected {type(exc).__name__}: {exc}")
             try:
                 fd, path = tempfile.mkstemp(
                     prefix="agent6-crash-", suffix=".log", dir=common.crash_session.get()
@@ -1080,7 +1084,6 @@ def _dispatch_mcp(args: argparse.Namespace) -> int:
 
 def _dispatch_machine(args: argparse.Namespace) -> int:  # noqa: PLR0911
     """Return the exit code of a `agent6 machine` verb."""  # noqa: DOC501  # the last raise is unreachable
-    from agent6.app import reporter as app_reporter
     from agent6.app.machine import create
     from agent6.app.machine import listing as machine_listing
     from agent6.app.machine import run as machine_run

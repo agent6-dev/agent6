@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 import pathlib
 import signal
+import stat
 import sys
 import threading
 import time
@@ -23,11 +24,13 @@ from collections.abc import Callable
 
 from agent6 import kinds, paths
 from agent6.app import preflight, resume, stop
+from agent6.app import reporter as app_reporter
 from agent6.app import run as app_run
 from agent6.app.parallel import launch as child_launch
 from agent6.app.session import setup as session_setup
 from agent6.config import validation
 from agent6.harness import operator_bridge
+from agent6.sandbox import container
 from agent6.sessions import ipc, process
 from agent6.sessions import layout as sessions_layout
 from agent6.ui.cli import common, entry, run
@@ -110,17 +113,23 @@ def trusted_launch() -> child_launch.ChildLaunch:
     return launch
 
 
-def main() -> int:
+def main(*, reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER) -> int:
     """Start the child `AGENT6_LAUNCH` describes.
 
+    Args:
+        reporter: Receives the launch diagnostics, including a preflight refusal.
+
     Returns:
-        The run's exit code; 2 when the launch file, the snapshot or the config refuses.
+        The run's exit code; 2 for a refused launch.
+
+    Raises:
+        ContainerError: Container setup failed outside the clone access check.
     """
     try:
         launch = trusted_launch()
         launch.checked_clone(launch.worktree)
     except validation.ConfigError as exc:
-        common.error(f"{exc}")
+        reporter.error(str(exc))
         return 2
     # The away mode is the operator's resolved policy; the run's prompts read the marker.
     os.environ["AGENT6_CHILD"] = "1"
@@ -128,7 +137,7 @@ def main() -> int:
     os.chdir(launch.worktree)
     # The clone is recorded when its commands could write its `.git`: git there needs its jail.
     session_setup.defer_git_ops_policy(launch.worktree, (launch.config,))
-    if not preflight.require_git_repo(launch.worktree):
+    if not preflight.require_git_repo(launch.worktree, reporter=reporter):
         return 2
     budget = (
         session_setup.BudgetOverrides(
@@ -151,7 +160,7 @@ def main() -> int:
             sandbox_overrides=sandbox,
         )
     except validation.ConfigError as exc:
-        common.error(f"{exc}")
+        reporter.error(str(exc))
         return 2
     cfg = child_launch.apply_limits(effective.config, launch.limits)
     bucket = sessions_layout.bucket_dir(launch.record_state, kinds.session_bucket(mode))
@@ -170,6 +179,7 @@ def main() -> int:
                 (launch.config,),
                 launch.session_id,
                 frontend=run.session_frontend((launch.config,)),
+                reporter=reporter,
                 cwd=launch.worktree,
                 force=False,
                 started_at=started_at,
@@ -182,6 +192,7 @@ def main() -> int:
             cfg,
             launch.task,
             frontend=run.session_frontend((launch.config,)),
+            reporter=reporter,
             cwd=launch.worktree,
             started_at=started_at,
             execution_id=execution,
@@ -196,11 +207,41 @@ def main() -> int:
             config_paths=(launch.config,),
             effective=effective,
         )
+    except container.ContainerError as exc:
+        if not str(exc).endswith(
+            "agent6-jail: workspace mapping directory: Permission denied (os error 13)"
+        ):
+            raise
+        # The launcher reports the path walk, not which component denied access.
+        mode_bits = stat.S_IMODE(pathlib.Path().stat().st_mode)
+        reporter.error(
+            "the container user could not enter the child clone: permission denied."
+            f" Host directory: {launch.worktree} (mode {mode_bits:04o})."
+            " Use a container user that can enter the clone or set harness.parallel.tool = false"
+        )
+        return 2
     finally:
         for timer in timers:
             timer.cancel()
             timer.join()
 
 
+def bootstrap() -> int:
+    """Return the exit code and send the terminal diagnostic to the parent on stdout."""
+    reason = ""
+
+    def report(message: str) -> None:
+        nonlocal reason
+        # A refusal is one reporter call, even when it spans several lines.
+        reason = message.removeprefix("ERROR: ").removeprefix("REFUSING: ")
+        app_reporter.STDIO_REPORTER.err(message)
+
+    reporter = app_reporter.Reporter(out=app_reporter.STDIO_REPORTER.err, err=report)
+    code = entry.run_guarded(lambda: main(reporter=reporter), reporter=reporter)
+    if code and reason and not sys.stdout.isatty():
+        print(reason)
+    return code
+
+
 if __name__ == "__main__":
-    sys.exit(entry.run_guarded(main))
+    sys.exit(bootstrap())

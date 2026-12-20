@@ -199,7 +199,7 @@ def test_partial_clone_is_removed(cfg: config_model.Config, tmp_path: pathlib.Pa
         ("launch", "child-1.json"),
         ("memory", "cannot seed memory"),
         ("log", "logs.jsonl"),
-        ("stderr", "missing-capture"),
+        ("capture", "missing-capture"),
         ("spawn", "failed to start agent6"),
         ("exit", "exited 2"),
     ],
@@ -252,7 +252,7 @@ def test_failed_start_removes_the_fresh_clone(
         monkeypatch.setattr(memory, "seed_store", fail_seed)
     elif failure == "log":
         (wait.child_dir(state, "co-p1-l1", mode="run") / "logs.jsonl").mkdir(parents=True)
-    elif failure == "stderr":
+    elif failure == "capture":
         monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "missing-capture"))
     elif failure == "spawn":
         monkeypatch.setattr(launch, "bootstrap_argv", lambda: [str(tmp_path / "missing")])
@@ -273,7 +273,7 @@ def test_failed_start_removes_the_fresh_clone(
     for directory in old:
         assert (directory / "older").read_text() == "keep"
     assert state_path.exists() == (failure != "memory")
-    reached_state = failure in {"stderr", "spawn", "exit", "log"}
+    reached_state = failure in {"capture", "spawn", "exit", "log"}
     assert (f"kept {state_path}: it already existed" in result.end.error) == reached_state
     assert result.spec.worktree == clone
     assert memory.decisions_path(state).is_file()
