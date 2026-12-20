@@ -6,6 +6,7 @@
    "protocolVersion": 1,
    "agentCapabilities": {
     "auth": {
+     "logout": {},
      "status": {}
     },
     "loadSession": true,
