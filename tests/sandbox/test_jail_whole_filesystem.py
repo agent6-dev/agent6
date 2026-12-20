@@ -9,7 +9,7 @@ import pathlib
 import pytest
 
 from agent6 import kinds
-from agent6.sandbox import jail
+from agent6.sandbox import jail, jail_launcher
 from tests import jail_cases
 
 
@@ -44,7 +44,7 @@ def test_the_launcher_refuses_a_workspace_or_write_grant_of_root(
         timeout_s=30.0,
         extra_rw_paths=grants,
     )
-    with pytest.raises(jail.JailUnavailableError) as refused:
+    with pytest.raises(jail_launcher.JailUnavailableError) as refused:
         jail.run_in_jail(built)
     assert f"{named} is the whole filesystem" in str(refused.value)
     assert not marker.exists()

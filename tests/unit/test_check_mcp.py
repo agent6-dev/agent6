@@ -12,7 +12,7 @@ import pathlib
 import pytest
 
 from agent6.config import model as config_model
-from agent6.sandbox import detect, jail
+from agent6.sandbox import detect, jail, jail_launcher
 from agent6.tools import mcp_catalog, mcp_client
 from agent6.ui.cli import check_cmds
 
@@ -127,7 +127,7 @@ def test_mcp_check_reports_a_session_network_refusal(
         return "full"
 
     def _refuse_network() -> jail.SessionNetwork:
-        raise jail.JailUnavailableError("the session network could not be created: denied")
+        raise jail_launcher.JailUnavailableError("the session network could not be created: denied")
 
     monkeypatch.setattr(detect, "probed_environment", object)
     monkeypatch.setattr(detect, "resolve_isolation", _full)

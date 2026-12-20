@@ -10,7 +10,7 @@ import time
 import pytest
 
 from agent6 import kinds
-from agent6.sandbox import jail, jail_session
+from agent6.sandbox import jail, jail_launcher, jail_session
 from tests import jail_cases
 
 
@@ -31,7 +31,8 @@ def test_a_launcher_started_with_sigchld_ignored_still_reads_the_exit(
     """
     wrapper = tmp_path / "launcher-sigchld-ignored"
     wrapper.write_text(
-        f'#!/bin/sh\nexec /usr/bin/env --ignore-signal=CHLD {jail.require_jail_binary()} "$@"\n'
+        "#!/bin/sh\n"
+        f'exec /usr/bin/env --ignore-signal=CHLD {jail_launcher.require_jail_binary()} "$@"\n'
     )
     wrapper.chmod(0o755)
     monkeypatch.setenv("AGENT6_JAIL_BIN", str(wrapper))

@@ -20,7 +20,7 @@ from agent6.app.session import runtime as session_runtime
 from agent6.config import harness_config
 from agent6.config import model as config_model
 from agent6.harness import loop, run_chain
-from agent6.sandbox import container, jail, jail_session
+from agent6.sandbox import container, jail_launcher, jail_session
 from agent6.sessions import event_log, layout, manifest
 from agent6.tools import command_tools, operator_prompts, policy
 from agent6.viewmodel import receipt
@@ -30,7 +30,7 @@ from tests.unit import test_harness
 @pytest.fixture
 def static_launcher(monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
     if not os.environ.get("AGENT6_JAIL_BIN"):
-        binary = jail.locate_jail_binary()
+        binary = jail_launcher.locate_jail_binary()
         if binary is None:
             pytest.skip("set AGENT6_JAIL_BIN to the rebuilt static musl launcher")
         # Classify an unprovisioned editable build independently of the validator under test.
@@ -43,7 +43,7 @@ def static_launcher(monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
                 pytest.skip(
                     "the default launcher is dynamic; set AGENT6_JAIL_BIN to a static build"
                 )
-    binary = jail.require_jail_binary().resolve()
+    binary = jail_launcher.require_jail_binary().resolve()
     monkeypatch.setenv("AGENT6_JAIL_BIN", str(binary))
     return binary
 

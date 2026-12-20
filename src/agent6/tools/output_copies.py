@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 from agent6 import kinds, path_safety, paths
-from agent6.sandbox import jail, jail_spawn
+from agent6.sandbox import jail_launcher, jail_spawn
 
 DIR_NAME = "agent6-outputs"
 # `$1` is the copy folder and `$2` the file name; the text arrives on stdin.
@@ -98,7 +98,7 @@ class OutputCopier:
                     proc.kill()
                     error = f"the copy writer did not end within {_WRITE_TIMEOUT_S:g} seconds"
                     raise CopyError(path, error) from None
-        except jail.JailUnavailableError as exc:
+        except jail_launcher.JailUnavailableError as exc:
             raise CopyError(path, str(exc)) from exc
         if proc.returncode:
             first = next(iter(err.decode(errors="replace").splitlines()), "")

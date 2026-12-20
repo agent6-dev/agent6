@@ -23,7 +23,7 @@ import tomllib
 
 from agent6 import kinds
 from agent6.app import reporter as app_reporter
-from agent6.sandbox import jail
+from agent6.sandbox import jail, jail_launcher
 
 __all__ = [
     "OfflineTestOutcome",
@@ -112,7 +112,7 @@ def _run_static(
     )
     try:
         res = jail.run_in_jail(policy)
-    except jail.JailUnavailableError as exc:
+    except jail_launcher.JailUnavailableError as exc:
         return f"{label} could not run in a jail ({exc})"
     if res.returncode == 0:
         return None
@@ -333,7 +333,7 @@ def _run_offline_tests_in(
             )
             try:
                 res = jail.run_in_jail(policy)
-            except jail.JailUnavailableError as exc:
+            except jail_launcher.JailUnavailableError as exc:
                 return OfflineTestOutcome(
                     ran=ran,
                     problems=(f"could not run offline tests in a jail ({exc})",),

@@ -15,7 +15,7 @@ from collections.abc import Callable
 import pydantic
 
 from agent6 import kinds
-from agent6.sandbox import jail, jail_protocol
+from agent6.sandbox import jail, jail_launcher, jail_protocol
 
 _PROTOCOL_VERSION = 5
 READ_LIMIT = 65536
@@ -206,13 +206,14 @@ class JailSession:
             The session, ready for its first request.
 
         Raises:
-            jail.JailUnavailableError: The memory cap is unsupported or the launcher failed setup.
+            jail_launcher.JailUnavailableError: The memory cap is unsupported or
+                the launcher failed setup.
             JailBinaryError: The launcher is missing or cannot be executed.
         """
-        if refusal := jail.local_memory_refusal(policy.memory_limit_mib):
-            raise jail.JailUnavailableError(refusal)
-        native = jail.macos_supervisor() if policy.isolation == "none" else None
-        binary = native or jail.require_jail_binary()
+        if refusal := jail_launcher.local_memory_refusal(policy.memory_limit_mib):
+            raise jail_launcher.JailUnavailableError(refusal)
+        native = jail_launcher.macos_supervisor() if policy.isolation == "none" else None
+        binary = native or jail_launcher.require_jail_binary()
         join_args, join_fds = jail.network_join_args(policy, session_net)
         if spawn_fd is not None:
             join_args = [*join_args, "--spawn-fd", str(spawn_fd)]
@@ -237,11 +238,11 @@ class JailSession:
         )
         try:
             return cls.connect(proc, policy, target=target)
-        except jail.JailUnavailableError as exc:
+        except jail_launcher.JailUnavailableError as exc:
             if native is None:
                 raise
-            raise jail.JailUnavailableError(
-                jail.macos_supervisor_failure(native, str(exc))
+            raise jail_launcher.JailUnavailableError(
+                jail_launcher.macos_supervisor_failure(native, str(exc))
             ) from exc
 
     @classmethod
@@ -268,13 +269,13 @@ class JailSession:
             The ready session, owning the transport.
 
         Raises:
-            jail.JailUnavailableError: The supervisor handshake failed.
+            jail_launcher.JailUnavailableError: The supervisor handshake failed.
         """
         assert proc.stdin is not None and proc.stdout is not None and proc.stderr is not None
         stderr = jail_protocol.Stderr(proc.stderr)
         stderr.start()
         try:
-            spec = jail.policy_spec(policy)
+            spec = jail_launcher.policy_spec(policy)
             spec["mode"] = "serve"
             deadline = time.monotonic() + 10
             if bootstrap:
@@ -282,17 +283,19 @@ class JailSession:
                 # Buffered installers must exit before any policy bytes enter their stdin.
                 installed = jail_protocol.read_frame(proc, _READY_LIMIT, deadline=deadline)
                 if installed != b'{"installed":true}\n':
-                    raise jail.JailUnavailableError("invalid launcher installation acknowledgment")
+                    raise jail_launcher.JailUnavailableError(
+                        "invalid launcher installation acknowledgment"
+                    )
             jail_protocol.write_startup(proc, jail_protocol.frame(spec), deadline)
             ready = _Ready.model_validate_json(
                 jail_protocol.read_frame(proc, _READY_LIMIT, deadline=deadline)
             )
             if not ready.ready or ready.protocol != _PROTOCOL_VERSION:
-                raise jail.JailUnavailableError(
+                raise jail_launcher.JailUnavailableError(
                     f"jail session handshake requires protocol {_PROTOCOL_VERSION}, got {ready}"
                 )
             startup_stderr = stderr.text()
-        except (EOFError, OSError, ValueError, jail.JailUnavailableError) as exc:
+        except (EOFError, OSError, ValueError, jail_launcher.JailUnavailableError) as exc:
             err = stderr.text()
             _abandon_launcher(proc, stderr)
             if isinstance(exc, (EOFError, OSError)):
@@ -301,7 +304,7 @@ class JailSession:
                 reason = f"jail session handshake failed: {str(exc)[:500]}"
                 if err:
                     reason += f": {err}"
-            raise jail.JailUnavailableError(reason) from exc
+            raise jail_launcher.JailUnavailableError(reason) from exc
         return cls(
             _proc=proc,
             _stderr=stderr,
@@ -328,13 +331,13 @@ class JailSession:
             The observed target facts, including potentially secret environment values.
 
         Raises:
-            jail.JailUnavailableError: The peer returned an invalid probe.
+            jail_launcher.JailUnavailableError: The peer returned an invalid probe.
         """
         answer = self._request({"kind": "probe"})
         try:
             return LauncherProbe.model_validate(answer.get("probe"))
         except ValueError:
-            raise jail.JailUnavailableError("invalid launcher probe") from None
+            raise jail_launcher.JailUnavailableError("invalid launcher probe") from None
 
     def prove_mapping(self, name: str, nonce: str) -> str:
         """Read the host nonce and write a target nonce through no-follow directory fds.
@@ -347,12 +350,12 @@ class JailSession:
             The independent target nonce written into the shared directory.
 
         Raises:
-            jail.JailUnavailableError: The mapping proof failed.
+            jail_launcher.JailUnavailableError: The mapping proof failed.
         """
         answer = self._request({"kind": "mapping", "name": name, "nonce": nonce})
         value = answer.get("nonce")
         if not isinstance(value, str) or len(value) != 64 or answer.get("error"):
-            raise jail.JailUnavailableError(
+            raise jail_launcher.JailUnavailableError(
                 f"workspace mapping proof failed: {answer.get('error')}"
             )
         return value
@@ -370,25 +373,25 @@ class JailSession:
             Whether the target can read and resolve the executable, or True for advisory paths.
 
         Raises:
-            jail.JailUnavailableError: The probe failed, timed out or could not determine
+            jail_launcher.JailUnavailableError: The probe failed, timed out or could not determine
                 target visibility.
         """
         if "/" in executable:
             return True
         if self.target is None:
-            raise jail.JailUnavailableError("command session has no prepared target")
+            raise jail_launcher.JailUnavailableError("command session has no prepared target")
         result = self.run(
             ("/bin/sh", "-c", _EXECUTABLE_LOOKUP, "agent6-lookup", executable),
             env=self.target.environment.variables,
             timeout_s=10,
         )
         if not isinstance(result, kinds.CommandResult) or result.exec_failed:
-            raise jail.JailUnavailableError("target executable lookup could not run")
+            raise jail_launcher.JailUnavailableError("target executable lookup could not run")
         if result.timed_out:
-            raise jail.JailUnavailableError("target executable lookup timed out")
+            raise jail_launcher.JailUnavailableError("target executable lookup timed out")
         if result.returncode not in (0, 1):
             detail = result.stderr.strip()[-400:]
-            raise jail.JailUnavailableError(
+            raise jail_launcher.JailUnavailableError(
                 f"target executable lookup failed (exit {result.returncode})"
                 + (f": {detail}" if detail else "")
             )
@@ -417,8 +420,8 @@ class JailSession:
             The result, or the handoff of a command still running.
 
         Raises:
-            jail.JailUnavailableError: The launcher is gone, answered without a handle, or a
-                process the command left behind could not be killed.
+            jail_launcher.JailUnavailableError: The launcher is gone, answered without
+                a handle, or a process the command left behind could not be killed.
         """
         start = time.monotonic()
         if self.target is not None and self.target.environment.inherit:
@@ -437,12 +440,16 @@ class JailSession:
         )
         listed = answer.get("survivors", [])
         if listed:
-            raise jail.JailUnavailableError(f"command cleanup failed; surviving pids: {listed}")
+            raise jail_launcher.JailUnavailableError(
+                f"command cleanup failed; surviving pids: {listed}"
+            )
         elapsed = time.monotonic() - start
         if answer.get("backgrounded"):
             handle = answer.get("handle")
             if not isinstance(handle, str) or not handle:
-                raise jail.JailUnavailableError(f"jail session handed back no handle: {answer}")
+                raise jail_launcher.JailUnavailableError(
+                    f"jail session handed back no handle: {answer}"
+                )
             return kinds.BackgroundHandoff(
                 argv=argv,
                 handle=handle,
@@ -465,7 +472,7 @@ class JailSession:
             Its launcher-instance-scoped handle.
 
         Raises:
-            jail.JailUnavailableError: The launcher started no command.
+            jail_launcher.JailUnavailableError: The launcher started no command.
         """
         if self.target is not None and self.target.environment.inherit:
             env = tuple((dict(self.target.environment.variables) | dict(env)).items())
@@ -480,7 +487,7 @@ class JailSession:
         )
         handle = answer.get("handle")
         if not isinstance(handle, str) or not handle:
-            raise jail.JailUnavailableError(f"jail session started no command: {answer}")
+            raise jail_launcher.JailUnavailableError(f"jail session started no command: {answer}")
         return handle
 
     def status_background(self, handle: str) -> BackgroundStatus:
@@ -493,7 +500,7 @@ class JailSession:
             The launcher's retained answer, including any observed exit code.
 
         Raises:
-            jail.JailUnavailableError: The launcher is gone.
+            jail_launcher.JailUnavailableError: The launcher is gone.
         """
         answer = self._request({"kind": "status", "handle": handle})
         code = answer.get("returncode")
@@ -518,23 +525,23 @@ class JailSession:
             Raw bytes, the next offset and the size observed before reading.
 
         Raises:
-            jail.JailUnavailableError: The handle, bounds or response is invalid.
+            jail_launcher.JailUnavailableError: The handle, bounds or response is invalid.
         """
         if offset < 0 or not 1 <= limit <= READ_LIMIT:
-            raise jail.JailUnavailableError("invalid background read bounds")
+            raise jail_launcher.JailUnavailableError("invalid background read bounds")
         answer = self._request(
             {"kind": "read", "handle": handle, "offset": offset, "limit": limit},
             answer_limit=READ_LIMIT * 6 + 4096,
         )
         if answer.get("error"):
-            raise jail.JailUnavailableError(f"background read failed: {answer['error']}")
+            raise jail_launcher.JailUnavailableError(f"background read failed: {answer['error']}")
         try:
             read = _ReadAnswer.model_validate(answer)
             data = bytes(read.data)
         except ValueError as exc:
             _abandon_launcher(self._proc, self._stderr)
             self._failure = f"invalid background read response: {exc}"
-            raise jail.JailUnavailableError(self._failure) from exc
+            raise jail_launcher.JailUnavailableError(self._failure) from exc
         if (
             read.offset != offset
             or read.next_offset != offset + len(data)
@@ -544,7 +551,7 @@ class JailSession:
         ):
             _abandon_launcher(self._proc, self._stderr)
             self._failure = "invalid background read offsets or size"
-            raise jail.JailUnavailableError(self._failure)
+            raise jail_launcher.JailUnavailableError(self._failure)
         return BackgroundRead(
             data=data,
             next_offset=read.next_offset,
@@ -564,7 +571,7 @@ class JailSession:
             The observed exit code and any cleanup failure, independently.
 
         Raises:
-            jail.JailUnavailableError: The launcher did not answer.
+            jail_launcher.JailUnavailableError: The launcher did not answer.
         """
         answer = self._request({"kind": "stop", "handle": handle})
         code = answer.get("returncode")
@@ -598,11 +605,11 @@ class JailSession:
             The answer object.
 
         Raises:
-            jail.JailUnavailableError: The launcher is gone or answered badly; never the
+            jail_launcher.JailUnavailableError: The launcher is gone or answered badly; never the
                 raw pipe error, which no handler in the run catches.
         """
         if self._failure:
-            raise jail.JailUnavailableError(f"jail session ended earlier: {self._failure}")
+            raise jail_launcher.JailUnavailableError(f"jail session ended earlier: {self._failure}")
         assert self._proc.stdin is not None and self._proc.stdout is not None
         self._request_id += 1
         data = jail_protocol.frame({**request, "id": self._request_id})
@@ -615,22 +622,22 @@ class JailSession:
             try:
                 answer = _Answer.model_validate_json(line)
             except pydantic.ValidationError as exc:
-                raise jail.JailUnavailableError(
+                raise jail_launcher.JailUnavailableError(
                     "jail session answered with an invalid request ID or JSON: "
                     + exc.errors(include_input=False, include_url=False)[0]["msg"]
                 ) from None
             if answer.id != self._request_id:
-                raise jail.JailUnavailableError(
+                raise jail_launcher.JailUnavailableError(
                     f"jail session answered request ID {answer.id}, expected {self._request_id}"
                 )
             if self.target is None or answer.instance != self.target.launcher_instance:
-                raise jail.JailUnavailableError("jail session launcher instance changed")
+                raise jail_launcher.JailUnavailableError("jail session launcher instance changed")
             return answer.model_dump(exclude={"instance"})
-        except (EOFError, OSError, ValueError, jail.JailUnavailableError) as exc:
+        except (EOFError, OSError, ValueError, jail_launcher.JailUnavailableError) as exc:
             err = self._stderr_since_startup()
             _abandon_launcher(self._proc, self._stderr)
             self._failure = f"{exc}" + (f": {err}" if err else "")
-            raise jail.JailUnavailableError(
+            raise jail_launcher.JailUnavailableError(
                 f"jail session protocol failed: {self._failure}"
             ) from exc
 

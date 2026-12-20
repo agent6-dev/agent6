@@ -140,9 +140,11 @@ def test_child_exec_failure_is_command_error_not_jail_unavailable(
     """A failed spawn reports the OS error, not a guess about the executable."""
     import subprocess
 
-    from agent6.sandbox import jail as jail_mod
+    from agent6.sandbox import jail_launcher
 
-    monkeypatch.setattr(jail_mod, "locate_jail_binary", lambda: pathlib.Path("/fake/agent6-jail"))
+    monkeypatch.setattr(
+        jail_launcher, "locate_jail_binary", lambda: pathlib.Path("/fake/agent6-jail")
+    )
 
     # A clean exec failure (launcher rc=2) maps to a command error 127, not JailUnavailableError.
     class FakePopen:

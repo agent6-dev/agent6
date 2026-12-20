@@ -8,7 +8,7 @@ from agent6 import errors, kinds, pack, path_safety, paths
 from agent6.app import confine
 from agent6.config import mcp_sign_in
 from agent6.config import model as config_model
-from agent6.sandbox import jail
+from agent6.sandbox import jail_launcher
 from agent6.sessions import lock
 from agent6.tools import dispatch
 
@@ -34,7 +34,9 @@ def test_the_directory_is_an_ordinary_one_to_the_file_tools(
     assert not path_safety.Workspace(tmp_path).is_denied(tree / "module.py")
     assert (
         str(tmp_path / ".agent6")
-        not in jail.policy_spec(kinds.JailPolicy(cwd=tmp_path, argv=("/bin/true",)))["hide_paths"]
+        not in jail_launcher.policy_spec(kinds.JailPolicy(cwd=tmp_path, argv=("/bin/true",)))[
+            "hide_paths"
+        ]
     )
 
 

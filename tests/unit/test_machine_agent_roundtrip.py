@@ -87,12 +87,12 @@ def test_machine_agent_child_dies_with_its_parent(tmp_path: pathlib.Path) -> Non
     parent_src = textwrap.dedent(
         """
         import os, subprocess, sys, time
-        from agent6.sandbox.jail import die_with_parent
+        from agent6.sandbox import jail_launcher
 
         child = subprocess.Popen(
             [sys.executable, "-c", "import time; time.sleep(60)"],
             start_new_session=True,
-            preexec_fn=die_with_parent(os.getpid()),
+            preexec_fn=jail_launcher.die_with_parent(os.getpid()),
         )
         print(child.pid, flush=True)
         time.sleep(60)

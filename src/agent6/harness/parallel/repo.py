@@ -12,7 +12,7 @@ import pathlib
 
 from agent6 import child_records, errors, evidence, kinds
 from agent6.config import model as config_model
-from agent6.sandbox import detect, jail
+from agent6.sandbox import detect, jail_launcher
 from agent6.sessions import lineage, process
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import policy as tools_policy
@@ -52,7 +52,7 @@ def copies_objects(
             isolation = detect.resolve_isolation(
                 config.sandbox.isolation, detect.probed_environment()
             )
-        except (detect.IsolationUnavailableError, jail.JailUnavailableError):
+        except (detect.IsolationUnavailableError, jail_launcher.JailUnavailableError):
             # The session refuses at its start; until then the clone is the safe kind.
             return True
     return evidence.git_writable_in_sandbox(target_policy.effective_controls(config, isolation))
@@ -147,7 +147,7 @@ def import_run(
         raise ChildRepoError(f"branch {branch!r} already exists in {origin}")
     try:
         sender = sender_jail(child_worktree, child_session_dir, config)
-    except (detect.IsolationUnavailableError, jail.JailUnavailableError) as exc:
+    except (detect.IsolationUnavailableError, jail_launcher.JailUnavailableError) as exc:
         raise ChildRepoError(f"no jail to read {child_worktree} in: {exc}") from exc
     fetch_retained_refs(origin, child_worktree, child_session_dir, sender)
     ref = tip = ""

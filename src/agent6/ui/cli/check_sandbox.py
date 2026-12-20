@@ -18,7 +18,7 @@ from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.context import memory, skills
-from agent6.sandbox import container, detect, jail, jail_session, landlock
+from agent6.sandbox import container, detect, jail, jail_launcher, jail_session, landlock
 from agent6.tools import policy as tools_policy
 from agent6.tools import skill_folders, skill_tools, target_policy
 from agent6.ui import notify, spawn
@@ -138,7 +138,7 @@ def _header(
         f" userns {'yes' if env.userns_supported else 'no'}, Landlock ABI {abi}{sockets},"
         f" kernel {env.kernel.raw})",
     )
-    if selected == "none" and jail.macos_supervisor() is not None:
+    if selected == "none" and jail_launcher.macos_supervisor() is not None:
         check_render.line("  ", f"{detect.MACOS_NO_SANDBOX}. {detect.MACOS_ACCESS}", warning=True)
         check_render.line("  ", target_policy.host_git_warning(), warning=True)
     else:
@@ -184,7 +184,7 @@ def _header(
             warning=True,
         )
     mem = cfg.sandbox.memory_limit_mib
-    if jail.local_memory_refusal(mem):
+    if jail_launcher.local_memory_refusal(mem):
         effective = "unsupported on macOS"
     else:
         effective = f"{mem}MiB per-process data-segment cap" if mem > 0 else "no cap"
@@ -209,9 +209,9 @@ def _host_programs(cfg: config_model.Config, runtime: str | None = None) -> None
         ("rg", history_cmds.rg_path(), "history search"),
         ("notify-send", notify.notify_send_path(), "desktop notifications"),
     ]
-    native = jail.macos_supervisor()
+    native = jail_launcher.macos_supervisor()
     if native is None:
-        programs.insert(1, ("agent6-jail", jail.locate_jail_binary(), "sandbox launcher"))
+        programs.insert(1, ("agent6-jail", jail_launcher.locate_jail_binary(), "sandbox launcher"))
     elif cfg.sandbox.isolation != "container":
         programs.insert(1, ("agent6-launcher", native, "macOS command supervisor, no sandbox"))
     if runtime is not None:
@@ -287,7 +287,7 @@ def _probe(
                 else "the launcher set up quietly",
             )
         )
-    except jail.JailUnavailableError as exc:
+    except jail_launcher.JailUnavailableError as exc:
         reports.append(kinds.SandboxReport(name="jail_true", status="FAIL", detail=str(exc)))
 
     # Only `full` gives commands a /proc; `partial` grants none.
@@ -308,7 +308,7 @@ def _probe(
                     ),
                 )
             )
-        except jail.JailUnavailableError as exc:
+        except jail_launcher.JailUnavailableError as exc:
             reports.append(kinds.SandboxReport(name="jail_proc", status="FAIL", detail=str(exc)))
     else:
         reports.append(
@@ -347,7 +347,7 @@ def _probe(
                     ),
                 )
             )
-        except jail.JailUnavailableError as exc:
+        except jail_launcher.JailUnavailableError as exc:
             reports.append(
                 kinds.SandboxReport(name="jail_blocks_network", status="FAIL", detail=str(exc))
             )
@@ -377,7 +377,7 @@ def _probe(
                 ),
             )
         )
-    except jail.JailUnavailableError as exc:
+    except jail_launcher.JailUnavailableError as exc:
         reports.append(
             kinds.SandboxReport(name="jail_blocks_etc_write", status="FAIL", detail=str(exc))
         )
@@ -495,7 +495,7 @@ def _container_section(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
     writable: tuple[str, ...] | None = None
     try:
         report = session_runtime.describe_container(cfg, root)
-    except jail.JailUnavailableError as exc:
+    except jail_launcher.JailUnavailableError as exc:
         runtime = None if cfg.container.runtime == "auto" else cfg.container.runtime[0]
         check_render.result("FAIL", "container.discovery", str(exc))
         out.append(kinds.DoctorCheck(name="container.discovery", status="FAIL", detail=str(exc)))
@@ -547,12 +547,12 @@ def _local_refusal(
 ) -> str | None:
     """Return the startup refusal, testing the Mac handshake without running a command."""
     refusal = confine.startup_refusal(cfg, selected, root)
-    if refusal is not None or selected != "none" or jail.macos_supervisor() is None:
+    if refusal is not None or selected != "none" or jail_launcher.macos_supervisor() is None:
         return refusal
     policy = kinds.JailPolicy(cwd=root, argv=(), isolation="none", network="host")
     try:
         return jail_session.JailSession.open(policy).close() or None
-    except jail.JailUnavailableError as exc:
+    except jail_launcher.JailUnavailableError as exc:
         return str(exc)
 
 
@@ -618,7 +618,7 @@ def check_sandbox_section(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
     try:
         env = detect.probed_environment()
         selected = detect.resolve_isolation(cfg.sandbox.isolation, env)
-    except (detect.IsolationUnavailableError, jail.JailUnavailableError) as exc:
+    except (detect.IsolationUnavailableError, jail_launcher.JailUnavailableError) as exc:
         check_render.result("FAIL", "isolation selection", str(exc))
         _host_programs(cfg)
         return [kinds.DoctorCheck(name="sandbox.isolation", status="FAIL", detail=str(exc))]
@@ -685,7 +685,7 @@ def check_sandbox_section(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
             resolved_skills=resolved_skills,
         )
         _mcp_lines(cfg, ws.root, selected)
-    except jail.JailUnavailableError as exc:
+    except jail_launcher.JailUnavailableError as exc:
         check_render.result("FAIL", "a run would refuse", str(exc))
         return [*out, kinds.DoctorCheck(name="sandbox.refusal", status="FAIL", detail=str(exc))]
     print()

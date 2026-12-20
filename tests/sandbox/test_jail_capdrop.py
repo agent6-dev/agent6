@@ -25,7 +25,7 @@ import subprocess
 import pytest
 
 from agent6.config import model as config_model
-from agent6.sandbox import jail
+from agent6.sandbox import jail_launcher
 from agent6.tools import policy as tools_policy
 
 pytestmark = pytest.mark.needs_namespaces
@@ -77,7 +77,7 @@ def test_a_launcher_without_cap_setpcap_still_strips_the_child(tmp_path: pathlib
 
     The bounding-set EPERM does not skip the capset.
     """
-    binary = jail.locate_jail_binary()
+    binary = jail_launcher.locate_jail_binary()
     if binary is None:
         pytest.skip("no agent6-jail binary")
     if not _scaffold_available():
@@ -88,7 +88,7 @@ def test_a_launcher_without_cap_setpcap_still_strips_the_child(tmp_path: pathlib
     cwd.mkdir(mode=0o777)
     try:
         policy = json.dumps(
-            jail.policy_spec(
+            jail_launcher.policy_spec(
                 tools_policy.jail_policy(
                     cwd,
                     config_model.Config(),

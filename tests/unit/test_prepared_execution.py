@@ -23,7 +23,7 @@ from agent6.harness import loop_conversation, loop_state, run_chain
 from agent6.harness.verify import gate as verify_gate
 from agent6.machine import contracts
 from agent6.providers import provider_types
-from agent6.sandbox import jail, jail_session, tool_paths
+from agent6.sandbox import jail, jail_launcher, jail_session, tool_paths
 from agent6.sessions import event_log, layout, manifest
 from agent6.tools import (
     command_tools,
@@ -309,10 +309,10 @@ def test_preparation_failure_refuses_before_dispatch_exists(
     """A failed handshake cannot defer failure until setup or select a one-shot runner."""
 
     def refuse(*args: object, **kwargs: object) -> jail_session.JailSession:
-        raise jail.JailUnavailableError("preparation refused")
+        raise jail_launcher.JailUnavailableError("preparation refused")
 
     monkeypatch.setattr(jail_session.JailSession, "open", refuse)
-    with pytest.raises(jail.JailUnavailableError, match="preparation refused"):
+    with pytest.raises(jail_launcher.JailUnavailableError, match="preparation refused"):
         _tools(tmp_path, _config())
 
 
@@ -379,7 +379,7 @@ def test_run_execution_prepares_before_inference_and_reuses_the_session(
     def observe_open(*args: object, **kwargs: object) -> jail_session.JailSession:
         order.append("prepare")
         if failure == "prepare":
-            raise jail.JailUnavailableError("preparation refused")
+            raise jail_launcher.JailUnavailableError("preparation refused")
         session = real_open(*args, **kwargs)  # pyrefly: ignore[bad-argument-type]
         opened.append(session)
         return session
@@ -460,7 +460,7 @@ def test_run_execution_prepares_before_inference_and_reuses_the_session(
     )
     try:
         with pytest.raises(
-            jail.JailUnavailableError if failure == "prepare" else RuntimeError,
+            jail_launcher.JailUnavailableError if failure == "prepare" else RuntimeError,
             match={
                 "prepare": "preparation refused",
                 "gate": "inference refused",

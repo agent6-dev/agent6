@@ -21,7 +21,7 @@ from agent6.app.session import setup as session_setup
 from agent6.config import harness_config
 from agent6.config import model as config_model
 from agent6.harness import run_chain
-from agent6.sandbox import container, detect, jail, jail_session
+from agent6.sandbox import container, detect, jail_launcher, jail_session
 from agent6.sessions import event_log
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import policy as tools_policy
@@ -227,7 +227,7 @@ def test_a_weaker_level_than_the_record_names_is_refused(
     record.parent.mkdir(parents=True)
     record.write_text(recorded, encoding="utf-8")
 
-    with pytest.raises(jail.JailUnavailableError, match=refusal):
+    with pytest.raises(jail_launcher.JailUnavailableError, match=refusal):
         tools_policy.workspace_jail(
             checkout, config_model.Config.model_validate(_UNCONFINED), ran_under=""
         )
@@ -375,7 +375,7 @@ def test_a_start_refuses_a_git_file_that_is_no_linked_worktrees(tmp_path: pathli
         session_runtime.git_file_refusal(checkout, writable, None) or ""
     )
     assert session_runtime.git_file_refusal(checkout, _controls({}, "full"), None) is None
-    with pytest.raises(jail.JailUnavailableError, match="names no linked worktree"):
+    with pytest.raises(jail_launcher.JailUnavailableError, match="names no linked worktree"):
         session_runtime.record_git_exposure(checkout, writable, reporter=_QUIET)
     assert not paths.git_exposure_record(checkout).exists()
     # At `none` no git runs in a jail: the record is the level alone.

@@ -6,7 +6,7 @@ import pathlib
 import pytest
 
 from agent6 import kinds
-from agent6.sandbox import jail, jail_session
+from agent6.sandbox import jail_launcher, jail_session
 from agent6.sessions import shells as session_shells
 from agent6.tools import background
 
@@ -60,7 +60,7 @@ def test_invalid_read_response_abandons_the_peer(
     )
     try:
         reason = r"frame.*exceeds" if padding else "invalid background read"
-        with pytest.raises(jail.JailUnavailableError, match=reason):
+        with pytest.raises(jail_launcher.JailUnavailableError, match=reason):
             session.read_background("owned", offset=0, limit=1)
         proc = session._proc
         assert proc.poll() is not None

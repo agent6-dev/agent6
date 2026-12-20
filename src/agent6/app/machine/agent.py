@@ -44,7 +44,7 @@ from agent6.harness.compaction import window as compaction_window
 from agent6.harness.parallel import repo as child_repo
 from agent6.machine import contracts, semantics
 from agent6.providers import provider_calls, provider_types
-from agent6.sandbox import jail
+from agent6.sandbox import jail_launcher
 from agent6.sessions import event_log, ipc, journal, process
 from agent6.tools import dispatch, git_jail, operator_prompts
 from agent6.tools import policy as tools_policy
@@ -813,7 +813,7 @@ def build_machine_agent_runner(
                     argv,
                     start_new_session=True,
                     env=host_path.agent6_env() | {"AGENT6_CHILD": "1"},
-                    preexec_fn=jail.die_with_parent(os.getpid()),  # noqa: PLW1509
+                    preexec_fn=jail_launcher.die_with_parent(os.getpid()),  # noqa: PLW1509
                 )
             except OSError as exc:
                 result = salvaged(f"error: machine agent failed to start: {exc}")
@@ -925,7 +925,7 @@ def _import_machine_clone(
         )
         git_ops.fetch_branch(origin, clone, f"{chain_ref}:{chain_ref}", sender=sender)
         git_ops.fetch_branch(origin, clone, f"{chain_ref}:refs/heads/{branch}", sender=sender)
-    except (errors.GitError, jail.JailUnavailableError) as exc:
+    except (errors.GitError, jail_launcher.JailUnavailableError) as exc:
         return result.model_copy(
             update={"reason": f"import of machine work failed: {exc}", "payload": None}
         )

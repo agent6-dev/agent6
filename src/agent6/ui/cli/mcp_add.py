@@ -25,7 +25,7 @@ from agent6.app.session import setup as session_setup
 from agent6.config import io, layer_data, mcp_sign_in, sandbox_config, write
 from agent6.config import layer as config_layer
 from agent6.config import model as config_model
-from agent6.sandbox import detect, jail
+from agent6.sandbox import detect, jail_launcher
 from agent6.tools import mcp_catalog, mcp_client
 from agent6.ui.cli import common, connect_mcp, mcp_sign_in_flow
 
@@ -318,7 +318,7 @@ def _prove(
         spec = session_setup.mcp_server_spec(
             cfg, pathlib.Path.cwd(), isolation, name, entry, readonly=True
         )
-    except jail.JailUnavailableError as exc:
+    except jail_launcher.JailUnavailableError as exc:
         common.error(f"{exc}")
         return 2, None
     sign_in = None

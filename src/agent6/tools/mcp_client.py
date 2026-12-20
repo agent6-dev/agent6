@@ -29,7 +29,7 @@ from typing import Any, Literal
 
 from agent6 import child_env, kinds, portable
 from agent6.mcp import names, protocol, redaction
-from agent6.sandbox import jail
+from agent6.sandbox import jail, jail_launcher
 from agent6.sessions import ipc
 from agent6.tools import mcp_calls, mcp_catalog, mcp_handshake, mcp_http, mcp_rpc, mcp_wire
 
@@ -242,7 +242,7 @@ class _MCPServer:
             self.proc = _spawn_server(
                 self.command, self.policy, self.pass_env, session_net=self.session_net
             )
-        except (OSError, jail.JailUnavailableError) as exc:
+        except (OSError, jail_launcher.JailUnavailableError) as exc:
             # The OS can already have quoted a private argument in the exception text.
             detail = type(exc).__name__ if self.private.values else str(exc)
             raise mcp_rpc.MCPError(f"could not spawn MCP server {self.name!r}: {detail}") from None

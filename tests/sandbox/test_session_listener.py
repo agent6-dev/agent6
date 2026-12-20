@@ -17,7 +17,7 @@ import pytest
 
 from agent6 import net_safety
 from agent6.config import model as config_model
-from agent6.sandbox import jail, proxy
+from agent6.sandbox import jail, jail_launcher, proxy
 from agent6.tools import policy as tools_policy
 
 _PORT = proxy.LISTEN_PORT
@@ -170,7 +170,7 @@ def test_a_holder_that_cannot_send_its_listener_refuses_the_start(
         return ours, unconnected
 
     monkeypatch.setattr(socket, "socketpair", _pair)
-    with pytest.raises(jail.JailUnavailableError, match=f"listener on 127.0.0.1:{_PORT}"):
+    with pytest.raises(jail_launcher.JailUnavailableError, match=f"listener on 127.0.0.1:{_PORT}"):
         jail.SessionNetwork.open(door=_Door().policy())
 
 
@@ -213,7 +213,7 @@ def test_a_listener_that_is_not_the_one_asked_for_refuses_the_start(
         probe.bind(("127.0.0.1", 0))
         free = probe.getsockname()[1]
     monkeypatch.setattr(proxy, "LISTEN_PORT", free)
-    with pytest.raises(jail.JailUnavailableError) as refused:
+    with pytest.raises(jail_launcher.JailUnavailableError) as refused:
         jail.SessionNetwork.open(door=_Door().policy())
     assert str(refused.value) == (
         "the session network could not be created: the holder sent no TCP socket"

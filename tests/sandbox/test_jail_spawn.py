@@ -23,7 +23,7 @@ from collections.abc import Generator
 import pytest
 
 from agent6 import kinds
-from agent6.sandbox import jail, jail_spawn
+from agent6.sandbox import jail_launcher, jail_spawn
 
 pytestmark = pytest.mark.skipif(
     sys.platform != "linux", reason="requires the Linux spawn channel and pidfds"
@@ -56,7 +56,7 @@ def _launcher(root: pathlib.Path, isolation: kinds.IsolationLevel) -> Generator[
     """Serve with a spawn socket and yield the caller's end of it."""
     ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
     proc = subprocess.Popen(
-        [str(jail.require_jail_binary()), "--spawn-fd", str(theirs.fileno())],
+        [str(jail_launcher.require_jail_binary()), "--spawn-fd", str(theirs.fileno())],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -66,7 +66,7 @@ def _launcher(root: pathlib.Path, isolation: kinds.IsolationLevel) -> Generator[
     theirs.close()
     assert proc.stdin is not None and proc.stdout is not None
     try:
-        spec = jail.policy_spec(
+        spec = jail_launcher.policy_spec(
             kinds.JailPolicy(cwd=root, argv=(), isolation=isolation, network="none")
         )
         proc.stdin.write((json.dumps({**spec, "mode": "serve"}) + "\n").encode())
@@ -340,7 +340,7 @@ def test_a_request_the_worker_cannot_run_ends_with_its_reason(
 
 def test_a_run_answer_keeps_its_shape(tmp_path: pathlib.Path) -> None:
     """Only a spawn's end frame names the signal; a run's answer has no `signal`."""
-    spec = jail.policy_spec(
+    spec = jail_launcher.policy_spec(
         kinds.JailPolicy(cwd=tmp_path, argv=(), isolation="partial", network="none")
     )
     run = {
@@ -350,7 +350,7 @@ def test_a_run_answer_keeps_its_shape(tmp_path: pathlib.Path) -> None:
         "memory_limit_mib": 0,
     }
     with subprocess.Popen(
-        [str(jail.require_jail_binary())],
+        [str(jail_launcher.require_jail_binary())],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         start_new_session=True,
@@ -378,9 +378,9 @@ def test_a_run_answer_keeps_its_shape(tmp_path: pathlib.Path) -> None:
 def test_a_spawn_socket_needs_a_serving_launcher(tmp_path: pathlib.Path) -> None:
     ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
     with ours, theirs:
-        spec = jail.policy_spec(kinds.JailPolicy(cwd=tmp_path, argv=("/bin/true",)))
+        spec = jail_launcher.policy_spec(kinds.JailPolicy(cwd=tmp_path, argv=("/bin/true",)))
         result = subprocess.run(
-            [str(jail.require_jail_binary()), "--spawn-fd", str(theirs.fileno())],
+            [str(jail_launcher.require_jail_binary()), "--spawn-fd", str(theirs.fileno())],
             input=(json.dumps({**spec, "isolation": "partial"}) + "\n").encode(),
             capture_output=True,
             pass_fds=(theirs.fileno(),),
@@ -570,12 +570,12 @@ def test_a_supervisor_that_dies_gives_an_error_not_a_hang(
         proc = spawner.spawn(["/bin/sh", "-c", "echo up; exec sleep 30"], env=(), cwd=tmp_path)
         assert proc.stdout.readline() == b"up\n"
         spawner.session._proc.kill()
-        with pytest.raises(jail.JailUnavailableError, match="supervisor ended"):
+        with pytest.raises(jail_launcher.JailUnavailableError, match="supervisor ended"):
             proc.wait(timeout=10)
         # The closed channel ends the command even where its worker outlived the supervisor.
         assert select.select([proc.stdout], [], [], 10)[0]
         assert proc.stdout.read() == b""
-        with pytest.raises(jail.JailUnavailableError, match="supervisor ended"):
+        with pytest.raises(jail_launcher.JailUnavailableError, match="supervisor ended"):
             proc.wait()
     finally:
         assert spawner.close() != ""
@@ -584,7 +584,7 @@ def test_a_supervisor_that_dies_gives_an_error_not_a_hang(
 def test_a_closed_spawner_starts_nothing(tmp_path: pathlib.Path) -> None:
     with _spawner(tmp_path, "partial") as spawner:
         pass
-    with pytest.raises(jail.JailUnavailableError, match="spawner is closed"):
+    with pytest.raises(jail_launcher.JailUnavailableError, match="spawner is closed"):
         spawner.spawn(["/bin/true"], env=(), cwd=tmp_path)
 
 
@@ -597,7 +597,7 @@ def test_closing_the_spawner_kills_what_runs(
         assert proc.stdout.readline() == b"up\n"
     assert select.select([proc.stdout], [], [], 10)[0]
     assert proc.stdout.read() == b""
-    with pytest.raises(jail.JailUnavailableError):
+    with pytest.raises(jail_launcher.JailUnavailableError):
         proc.wait(timeout=10)
 
 
@@ -618,7 +618,7 @@ def test_a_spawn_that_cannot_make_its_pipes_leaks_no_descriptor(
     with _spawner(tmp_path, "partial") as spawner:
         before = set(pathlib.Path("/proc/self/fd").iterdir())
         monkeypatch.setattr(os, "pipe", pipe)
-        with pytest.raises(jail.JailUnavailableError, match="Too many open files"):
+        with pytest.raises(jail_launcher.JailUnavailableError, match="Too many open files"):
             spawner.spawn(["/bin/true"], env=(), cwd=tmp_path)
         monkeypatch.undo()
         assert set(pathlib.Path("/proc/self/fd").iterdir()) == before
@@ -641,7 +641,7 @@ def test_a_channel_closed_by_a_dead_supervisor_names_the_supervisor() -> None:
         os.close(fd)
     proc = jail_spawn.SpawnedProcess((b"/bin/true",), pipes, ours, os.pidfd_open(launcher.pid))
     try:
-        with pytest.raises(jail.JailUnavailableError, match="supervisor ended"):
+        with pytest.raises(jail_launcher.JailUnavailableError, match="supervisor ended"):
             proc.wait(timeout=5)
     finally:
         for pipe in pipes:

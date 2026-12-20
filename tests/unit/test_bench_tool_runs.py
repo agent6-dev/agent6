@@ -15,7 +15,7 @@ from unittest import mock
 
 import pytest
 
-from agent6.sandbox import detect, jail
+from agent6.sandbox import detect, jail_launcher
 from tests import launch_env
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -406,7 +406,7 @@ def _arguments(where: pathlib.Path, url: str, arm: str, task: str, reps: int) ->
         "--arm",
         arm,
         "--launcher",
-        str(jail.require_jail_binary()),
+        str(jail_launcher.require_jail_binary()),
         "--model",
         "local/m",
         "--profile",

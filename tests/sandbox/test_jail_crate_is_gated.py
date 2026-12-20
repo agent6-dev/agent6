@@ -86,9 +86,9 @@ def test_the_binary_the_suite_runs_is_not_older_than_the_sources() -> None:
     binary; a stale bundle makes the suite exercise the previous boundary, so green must mean
     green for the code in the tree.
     """
-    from agent6.sandbox import jail
+    from agent6.sandbox import jail_launcher
 
-    binary = jail.locate_jail_binary()
+    binary = jail_launcher.locate_jail_binary()
     if binary is None:
         pytest.skip("no jail binary bundled or on PATH")
     jail_env.require_fresh_jail(binary)

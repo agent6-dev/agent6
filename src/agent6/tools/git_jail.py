@@ -25,7 +25,7 @@ from collections.abc import Callable, Generator, Sequence
 
 from agent6 import kinds, path_safety, paths
 from agent6.config import model as config_model
-from agent6.sandbox import jail, jail_spawn
+from agent6.sandbox import jail_launcher, jail_spawn
 from agent6.tools import policy
 from agent6.vcs.git import policy as git_policy
 
@@ -133,7 +133,7 @@ class Open:
         with _opened_lock:
             holds = _retired if self in _retired else _opened
             if self not in holds:
-                raise jail.JailUnavailableError("the spawner is closed")
+                raise jail_launcher.JailUnavailableError("the spawner is closed")
             holds[self] += 1
         try:
             return self.spawner.spawn(
@@ -276,7 +276,7 @@ def _launch(checkout: pathlib.Path, config: config_model.Config) -> Open | None:
     try:
         dot_git = checkout / ".git"
         if git_dir is None and dot_git.exists(follow_symlinks=False) and not dot_git.is_dir():
-            raise jail.JailUnavailableError(
+            raise jail_launcher.JailUnavailableError(
                 f"the .git of {checkout} is no directory, and its record"
                 f" {paths.git_exposure_record(checkout)} holds no repository git dir."
                 " A run that starts in a linked worktree records one. For a submodule or a"
@@ -317,7 +317,9 @@ def operator_config() -> OperatorGitConfig:
     """
     listed = _host_git("config", "--list", "--show-scope", "--includes", "-z")
     if listed.returncode != 0:
-        raise jail.JailUnavailableError(f"git could not list your git config: {listed.stderr}")
+        raise jail_launcher.JailUnavailableError(
+            f"git could not list your git config: {listed.stderr}"
+        )
     entries: list[tuple[str, str | None]] = []
     fields = listed.stdout.split("\0")
     for scope, entry in zip(fields[::2], fields[1::2], strict=False):
@@ -349,7 +351,7 @@ def _named_file(key: str, name: str) -> pathlib.Path | None:
         return pathlib.Path(found.stdout.removesuffix("\n"))
     # git exits 1 for a key that is not set.
     if found.returncode != 1:
-        raise jail.JailUnavailableError(f"git could not read {key}: {found.stderr}")
+        raise jail_launcher.JailUnavailableError(f"git could not read {key}: {found.stderr}")
     if config_home := os.environ.get("XDG_CONFIG_HOME"):
         return pathlib.Path(config_home, "git", name)
     if home := os.environ.get("HOME"):
@@ -374,7 +376,9 @@ def _host_git(*args: str) -> subprocess.CompletedProcess[str]:
         argv = [git_policy.git(), "-C", "/", *args]
         return git_policy.fixed_query(argv, timeout=10)
     except (OSError, subprocess.TimeoutExpired) as exc:
-        raise jail.JailUnavailableError(f"git could not read your git config: {exc}") from exc
+        raise jail_launcher.JailUnavailableError(
+            f"git could not read your git config: {exc}"
+        ) from exc
 
 
 def for_checkout(
@@ -411,7 +415,9 @@ def for_checkout(
         paths.mkdir_for_real_user(base)
         folder = pathlib.Path(tempfile.mkdtemp(prefix="agent6-git-jail-", dir=base))
     except OSError as exc:
-        raise jail.JailUnavailableError(f"cannot make a git jail folder in {base}: {exc}") from exc
+        raise jail_launcher.JailUnavailableError(
+            f"cannot make a git jail folder in {base}: {exc}"
+        ) from exc
     try:
         temp, own = folder / "tmp", folder / "config"
         temp.mkdir(mode=0o700)
@@ -494,12 +500,12 @@ def worktree_entry(checkout: pathlib.Path, git_dir: pathlib.Path) -> pathlib.Pat
         return found[0]
     recorded = f"the repository git dir agent6 recorded for {checkout} ({git_dir})"
     if found:
-        raise jail.JailUnavailableError(
+        raise jail_launcher.JailUnavailableError(
             f"{recorded} keeps {len(found)} worktree entries for it, not one:"
             " run `git worktree prune` there"
         )
     what = "keeps no worktree entry for it" if git_dir.is_dir() else "is gone"
-    raise jail.JailUnavailableError(
+    raise jail_launcher.JailUnavailableError(
         f"{recorded} {what}: delete {paths.git_exposure_record(checkout)}, and the next start"
         " there reads the dir from its .git file, which a command run there could have changed"
     )
@@ -535,7 +541,7 @@ def write_config(folder: pathlib.Path, operator: OperatorGitConfig) -> pathlib.P
         except (FileNotFoundError, NotADirectoryError, IsADirectoryError):
             pass  # git reads no such file on the host either
         except OSError as exc:
-            raise jail.JailUnavailableError(
+            raise jail_launcher.JailUnavailableError(
                 f"cannot copy {source} for agent6's git: {exc}"
             ) from exc
         entries.append((key, str(copy)))

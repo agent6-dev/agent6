@@ -9,7 +9,7 @@ import secrets
 import stat
 import struct
 
-from agent6.sandbox import jail, jail_session
+from agent6.sandbox import jail_launcher, jail_session
 
 # ELF machine numbers by `uname -m` of a container that has a launcher.
 _MACHINES = {"x86_64": 62, "aarch64": 183}
@@ -61,10 +61,11 @@ def _select(architecture: str) -> tuple[pathlib.Path, str]:
         The launcher path and the refusal to raise when its ELF machine does not match.
 
     Raises:
-        jail.JailUnavailableError: The architecture has no launcher, or no candidate exists.
+        jail_launcher.JailUnavailableError: The architecture has no launcher,
+            or no candidate exists.
     """
     if architecture not in _MACHINES:
-        raise jail.JailUnavailableError(
+        raise jail_launcher.JailUnavailableError(
             f"container architecture {architecture[:100]!r} has no agent6-jail launcher;"
             " launchers exist for x86_64 and aarch64"
         )
@@ -78,7 +79,7 @@ def _select(architecture: str) -> tuple[pathlib.Path, str]:
         f" tried {', '.join(map(str, tried))}"
     )
     if selected is None:
-        raise jail.JailUnavailableError(unfit)
+        raise jail_launcher.JailUnavailableError(unfit)
     return selected, unfit
 
 
@@ -92,46 +93,49 @@ def launcher(architecture: str) -> bytes:
         The immutable bytes to transfer.
 
     Raises:
-        jail.JailUnavailableError: The binary is absent, dynamic, malformed or incompatible.
+        jail_launcher.JailUnavailableError: The binary is absent, dynamic,
+            malformed or incompatible.
     """
     selected, unfit = _select(architecture)
     try:
         with selected.open("rb") as stream:
             data = stream.read(32 * 1024 * 1024 + 1)
         if not 64 <= len(data) <= 32 * 1024 * 1024 or data[:7] != b"\x7fELF\x02\x01\x01":
-            raise jail.JailUnavailableError("invalid 64-bit little-endian ELF header or size")
+            raise jail_launcher.JailUnavailableError(
+                "invalid 64-bit little-endian ELF header or size"
+            )
         kind, machine = struct.unpack_from("<HH", data, 16)
         if machine != _MACHINES[architecture]:
-            raise jail.JailUnavailableError(f"{unfit} (built for another architecture)")
+            raise jail_launcher.JailUnavailableError(f"{unfit} (built for another architecture)")
         if kind not in (2, 3):
-            raise jail.JailUnavailableError("ELF is not an executable")
+            raise jail_launcher.JailUnavailableError("ELF is not an executable")
         offset = struct.unpack_from("<Q", data, 32)[0]
         size, count = struct.unpack_from("<HH", data, 54)
         if size != 56 or not count or offset < 64 or offset + size * count > len(data):
-            raise jail.JailUnavailableError("invalid ELF program headers")
+            raise jail_launcher.JailUnavailableError("invalid ELF program headers")
         for index in range(count):
             entry = offset + index * size
             segment = struct.unpack_from("<I", data, entry)[0]
             start = struct.unpack_from("<Q", data, entry + 8)[0]
             length = struct.unpack_from("<Q", data, entry + 32)[0]
             if start + length > len(data):
-                raise jail.JailUnavailableError("truncated ELF segment")
+                raise jail_launcher.JailUnavailableError("truncated ELF segment")
             if segment == 3:
-                raise jail.JailUnavailableError(
+                raise jail_launcher.JailUnavailableError(
                     "launcher has an ELF interpreter; a static musl build is required"
                 )
             if segment == 2:
                 if length % 16:
-                    raise jail.JailUnavailableError("invalid ELF dynamic segment")
+                    raise jail_launcher.JailUnavailableError("invalid ELF dynamic segment")
                 if any(
                     struct.unpack_from("<Q", data, p)[0] == 1
                     for p in range(start, start + length, 16)
                 ):
-                    raise jail.JailUnavailableError(
+                    raise jail_launcher.JailUnavailableError(
                         "launcher needs shared libraries; a static musl build is required"
                     )
     except (OSError, struct.error) as exc:
-        raise jail.JailUnavailableError(f"container launcher refused: {exc}") from exc
+        raise jail_launcher.JailUnavailableError(f"container launcher refused: {exc}") from exc
     return data
 
 
@@ -145,11 +149,11 @@ def _directory_fd(path: pathlib.Path) -> int:
         An owned directory descriptor.
 
     Raises:
-        jail.JailUnavailableError: The path is not absolute or contains parent traversal.
+        jail_launcher.JailUnavailableError: The path is not absolute or contains parent traversal.
         OSError: A directory component cannot be opened without following symlinks.
     """
     if not path.is_absolute() or ".." in path.parts:
-        raise jail.JailUnavailableError("workspace mapping needs an absolute directory")
+        raise jail_launcher.JailUnavailableError("workspace mapping needs an absolute directory")
     # O_PATH needs search permission on each ancestor; the O_RDONLY fallback also needs read.
     flags = getattr(os, "O_PATH", os.O_RDONLY) | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
     fd = os.open("/", flags)
@@ -174,7 +178,7 @@ def _read_nonce(probe_fd: int) -> bytes:
         At most 65 bytes, one more than a nonce.
 
     Raises:
-        jail.JailUnavailableError: The nonce is not a regular file or changed while opened.
+        jail_launcher.JailUnavailableError: The nonce is not a regular file or changed while opened.
         OSError: The nonce cannot be opened or read.
     """
     if hasattr(os, "O_PATH"):
@@ -182,7 +186,9 @@ def _read_nonce(probe_fd: int) -> bytes:
         nonce_fd = os.open("target", os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=probe_fd)
         try:
             if not stat.S_ISREG(os.fstat(nonce_fd).st_mode):
-                raise jail.JailUnavailableError("workspace mapping nonce is not a regular file")
+                raise jail_launcher.JailUnavailableError(
+                    "workspace mapping nonce is not a regular file"
+                )
             fd = os.open(f"/proc/self/fd/{nonce_fd}", os.O_RDONLY | os.O_CLOEXEC)
             with os.fdopen(fd, "rb") as stream:
                 return stream.read(65)
@@ -191,14 +197,18 @@ def _read_nonce(probe_fd: int) -> bytes:
     # No O_PATH: a swap between lookups can open a special file once; O_NONBLOCK|O_NOCTTY bound it.
     first = os.stat("target", dir_fd=probe_fd, follow_symlinks=False)
     if not stat.S_ISREG(first.st_mode):
-        raise jail.JailUnavailableError("workspace mapping nonce is not a regular file")
+        raise jail_launcher.JailUnavailableError("workspace mapping nonce is not a regular file")
     flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC
     with os.fdopen(os.open("target", flags, dir_fd=probe_fd), "rb") as stream:
         opened = os.fstat(stream.fileno())
         if not stat.S_ISREG(opened.st_mode):
-            raise jail.JailUnavailableError("workspace mapping nonce is not a regular file")
+            raise jail_launcher.JailUnavailableError(
+                "workspace mapping nonce is not a regular file"
+            )
         if not os.path.samestat(first, opened):
-            raise jail.JailUnavailableError("workspace mapping nonce changed while it was opened")
+            raise jail_launcher.JailUnavailableError(
+                "workspace mapping nonce changed while it was opened"
+            )
         return stream.read(65)
 
 
@@ -224,7 +234,8 @@ def prove_mapping(session: jail_session.JailSession, root: pathlib.Path) -> None
         root: The host workspace.
 
     Raises:
-        jail.JailUnavailableError: The target cannot exchange nonces through the shared mapping.
+        jail_launcher.JailUnavailableError: The target cannot exchange nonces
+            through the shared mapping.
         OSError: A host-side probe operation failed.
     """
     name = ".agent6-probe-" + secrets.token_hex(16)
@@ -241,7 +252,9 @@ def prove_mapping(session: jail_session.JailSession, root: pathlib.Path) -> None
         stack.callback(os.close, staging_fd)
         info = os.fstat(staging_fd)
         if info.st_uid != os.geteuid() or info.st_mode & 0o777 != 0o700:
-            raise jail.JailUnavailableError("workspace probe staging directory is not private")
+            raise jail_launcher.JailUnavailableError(
+                "workspace probe staging directory is not private"
+            )
         stack.callback(_remove_empty_directory, root_fd, staging, staging_fd)
         # A substituted private parent is safe: never chmod it or remove its existing entries.
         os.mkdir(name, mode=0o700, dir_fd=staging_fd)
@@ -262,7 +275,7 @@ def prove_mapping(session: jail_session.JailSession, root: pathlib.Path) -> None
                 stream.write(nonce)
             expected = session.prove_mapping(name, nonce)
             if _read_nonce(probe_fd) != expected.encode():
-                raise jail.JailUnavailableError(
+                raise jail_launcher.JailUnavailableError(
                     "workspace mapping returned a different target nonce"
                 )
         finally:

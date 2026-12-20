@@ -115,7 +115,7 @@ jobs:
         run: |
           cd "$RUNNER_TEMP"
           unset AGENT6_JAIL_BIN
-          supervisor=$("$WHEEL_PYTHON" -I -c 'from agent6.sandbox import jail; print(jail.macos_supervisor())')
+          supervisor=$("$WHEEL_PYTHON" -I -c 'from agent6.sandbox import jail_launcher; print(jail_launcher.macos_supervisor())')
           test -x "$supervisor"
           test "$(lipo -archs "$supervisor")" = arm64
           xcrun vtool -show-build "$supervisor" | grep -E 'minos 11\.0(\.0)?$'

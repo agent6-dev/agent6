@@ -25,7 +25,7 @@ import pydantic
 import pytest
 
 from agent6 import kinds
-from agent6.sandbox import container, jail
+from agent6.sandbox import container, jail_launcher
 from agent6.tools import background
 from tests.sandbox import conftest
 
@@ -192,7 +192,7 @@ def test_existing_dev_container_then_owned_restart(
             client = first._proc
             _kill_client_tree(runtime, client.pid)
             client.wait(timeout=10)
-            with pytest.raises(jail.JailUnavailableError, match="protocol failed"):
+            with pytest.raises(jail_launcher.JailUnavailableError, match="protocol failed"):
                 first.status_background(handle)
         finally:
             assert "unknown" in first.close()
@@ -204,7 +204,7 @@ def test_existing_dev_container_then_owned_restart(
             old_instance = before_restart.target.launcher_instance
             handle = before_restart.start_background(("/bin/sleep", "60"))
             owned_operation("restart")
-            with pytest.raises(jail.JailUnavailableError, match="protocol failed"):
+            with pytest.raises(jail_launcher.JailUnavailableError, match="protocol failed"):
                 before_restart.status_background(handle)
             replacement = container.prepare(selected)
             try:

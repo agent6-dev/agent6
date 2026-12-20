@@ -23,7 +23,7 @@ import pytest
 from agent6 import kinds, paths
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
-from agent6.sandbox import jail
+from agent6.sandbox import jail, jail_launcher
 from agent6.tools import git_jail, policy
 from agent6.vcs.git import command as git_command
 from tests import jail_cases
@@ -375,7 +375,7 @@ def test_a_weaker_level_than_the_record_builds_no_jail(tmp_path: pathlib.Path) -
     record.write_text("partial\n", encoding="utf-8")
 
     with pytest.raises(
-        jail.JailUnavailableError, match=r"'partial' and this command resolves 'none'"
+        jail_launcher.JailUnavailableError, match=r"'partial' and this command resolves 'none'"
     ):
         git_jail.for_checkout(checkout, _config("none"), _OPERATOR)
 
@@ -442,7 +442,7 @@ def test_one_git_jail_opens_per_checkout_and_config_and_closes_at_the_end(
 
         git_jail.close_all()
         assert not first.jail.folder.exists() and not other.jail.folder.exists()
-        with pytest.raises(jail.JailUnavailableError, match="closed"):
+        with pytest.raises(jail_launcher.JailUnavailableError, match="closed"):
             first.spawner.spawn(["true"], env=(), cwd=checkout)
 
 
@@ -481,7 +481,7 @@ def test_a_recorded_linked_worktree_gets_no_jail_from_its_pointer(tmp_path: path
     _record(worktree, "partial")
 
     with (
-        pytest.raises(jail.JailUnavailableError, match="no repository git dir"),
+        pytest.raises(jail_launcher.JailUnavailableError, match="no repository git dir"),
         git_jail.opener(_config("partial", protect_git="off"))(worktree),
     ):
         pytest.fail("the worktree has no recorded git dir")

@@ -12,7 +12,7 @@ import pytest
 
 from agent6 import kinds
 from agent6.app.machine import scriptcheck
-from agent6.sandbox import jail
+from agent6.sandbox import jail, jail_launcher
 from tests.jail_env import require_userns_jail
 
 _CLEAN = "import json\n\n\ndef f(x: int) -> str:\n    return json.dumps({'v': x})\n"
@@ -100,7 +100,7 @@ def test_a_jail_that_cannot_start_is_a_problem(
     _write(tmp_path / "scripts", "ok.py", _CLEAN)
 
     def _raise(_policy: object) -> kinds.CommandResult:
-        raise jail.JailUnavailableError("no namespaces")
+        raise jail_launcher.JailUnavailableError("no namespaces")
 
     monkeypatch.setattr(jail, "run_in_jail", _raise)
     problems = scriptcheck.lint_and_typecheck(tmp_path / "scripts", "full")
@@ -405,7 +405,7 @@ def test_offline_tests_jail_unavailable_surfaces_diagnostic(
     _write(tmp_path / "scripts", "thing_test.py", "print('ok')\n")
 
     def _raise(_policy: object) -> kinds.CommandResult:
-        raise jail.JailUnavailableError("no namespaces")
+        raise jail_launcher.JailUnavailableError("no namespaces")
 
     monkeypatch.setattr(jail, "run_in_jail", _raise)
     problems = scriptcheck.run_offline_tests(tmp_path, "full").problems

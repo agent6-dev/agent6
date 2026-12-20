@@ -34,7 +34,7 @@ from agent6.config import layer
 from agent6.config import model as config_model
 from agent6.graph import storage
 from agent6.mcp import protocol
-from agent6.sandbox import detect, jail
+from agent6.sandbox import detect, jail_launcher
 from agent6.sessions import child_dispatch, id, lock, manifest
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import dispatch, mcp_rpc, operator_prompts, tool_errors
@@ -715,7 +715,7 @@ def run_server(config_paths: tuple[pathlib.Path, ...]) -> int:
             stdin=sys.stdin.buffer,
             stdout=sys.stdout.buffer,
         )
-    except (detect.IsolationUnavailableError, jail.JailUnavailableError) as exc:
+    except (detect.IsolationUnavailableError, jail_launcher.JailUnavailableError) as exc:
         print(f"REFUSING: {exc}", file=sys.stderr)
         return 2
     server.serve()

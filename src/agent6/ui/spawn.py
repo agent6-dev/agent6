@@ -25,7 +25,7 @@ from agent6.app.parallel import launch as child_launch
 from agent6.app.parallel import wait as child_wait
 from agent6.config import layer, write
 from agent6.models import validate
-from agent6.sandbox import jail
+from agent6.sandbox import jail, jail_launcher
 from agent6.sessions import id, ipc, layout, lock, process
 from agent6.ui import operator_images
 from agent6.viewmodel import listing, tail
@@ -628,7 +628,7 @@ def spawn_child(
         ready=ready,
         env=env,
         stop_reason=stop_reason,
-        preexec=jail.die_with_parent(os.getpid(), child_launch.PARENT_EXIT_SIGNAL),
+        preexec=jail_launcher.die_with_parent(os.getpid(), child_launch.PARENT_EXIT_SIGNAL),
     )
 
 

@@ -17,7 +17,7 @@ import pytest
 
 from agent6 import kinds
 from agent6.config import model as config_model
-from agent6.sandbox import jail, jail_session
+from agent6.sandbox import jail, jail_launcher, jail_session
 from agent6.tools import dispatch
 from agent6.tools import policy as tools_policy
 from tests import jail_cases
@@ -61,12 +61,12 @@ def test_grants_share_one_mountinfo_read_including_rebinds(tmp_path: pathlib.Pat
         path.mkdir(parents=True)
 
     log = tmp_path / "opens"
-    argv = [trace, "-f", "-qq", "-e", "trace=%file", "-o", log, jail.require_jail_binary()]
+    argv = [trace, "-f", "-qq", "-e", "trace=%file", "-o", log, jail_launcher.require_jail_binary()]
 
     def reads(policy: kinds.JailPolicy) -> int:
         done = subprocess.run(
             argv,
-            input=json.dumps(jail.policy_spec(policy)),
+            input=json.dumps(jail_launcher.policy_spec(policy)),
             text=True,
             capture_output=True,
             check=False,
@@ -89,9 +89,9 @@ def test_grants_share_one_mountinfo_read_including_rebinds(tmp_path: pathlib.Pat
 
 def _launch_errors(policy: kinds.JailPolicy) -> tuple[str, str]:
     """Return the error a one-shot launch and a session open each raise for the policy."""
-    with pytest.raises(jail.JailUnavailableError) as one_shot:
+    with pytest.raises(jail_launcher.JailUnavailableError) as one_shot:
         jail.run_in_jail(policy)
-    with pytest.raises(jail.JailUnavailableError) as served:
+    with pytest.raises(jail_launcher.JailUnavailableError) as served:
         jail_session.JailSession.open(policy)
     return str(one_shot.value), str(served.value)
 
@@ -274,7 +274,9 @@ def test_a_grant_is_never_mounted_through_a_link_an_earlier_grant_shows(
     res = jail.run_in_jail(dataclasses.replace(base, extra_ro_paths=(held, link)))
     assert res.returncode == 0 and res.stdout.strip() == str(target), res
     assert target.read_text(encoding="utf-8") == "host content\n"
-    with pytest.raises(jail.JailUnavailableError, match=f"write grant {link}: a symbolic link"):
+    with pytest.raises(
+        jail_launcher.JailUnavailableError, match=f"write grant {link}: a symbolic link"
+    ):
         jail.run_in_jail(dataclasses.replace(base, extra_ro_paths=(held,), extra_rw_paths=(link,)))
     assert target.read_text(encoding="utf-8") == "host content\n"
 

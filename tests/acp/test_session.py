@@ -25,7 +25,7 @@ from agent6.app import stop
 from agent6.app.session import mcp_roster
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
-from agent6.sandbox import jail
+from agent6.sandbox import jail, jail_launcher
 from agent6.sessions import event_log, ipc, process
 from agent6.ui.acp import prompt, rpc, runner
 from agent6.ui.acp import server as acp_server
@@ -351,7 +351,7 @@ def test_editor_servers_use_the_run_policy_and_skip_containers(
 
     def refuse(policy: kinds.JailPolicy, **_kwargs: object) -> None:
         attempts.append(policy)
-        raise jail.JailUnavailableError("test refusal")
+        raise jail_launcher.JailUnavailableError("test refusal")
 
     monkeypatch.setattr(jail, "spawn_in_jail", refuse)
     for isolation in ("full", "container"):

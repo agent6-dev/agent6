@@ -10,7 +10,7 @@ import pytest
 
 from agent6 import kinds, path_safety
 from agent6.config import model as config_model
-from agent6.sandbox import jail
+from agent6.sandbox import jail_launcher
 from agent6.tools import policy
 
 
@@ -78,7 +78,9 @@ def test_a_workspace_or_write_grant_of_root_is_refused(
         cfg: config_model.Config,
         extra: tuple[pathlib.Path, ...] = (),
     ) -> str:
-        with pytest.raises(jail.JailUnavailableError, match="is the whole filesystem") as info:
+        with pytest.raises(
+            jail_launcher.JailUnavailableError, match="is the whole filesystem"
+        ) as info:
             policy.jail_policy(root, cfg, isolation, ("true",), extra_rw_paths=extra)
         return str(info.value)
 

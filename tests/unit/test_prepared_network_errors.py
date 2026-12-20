@@ -9,7 +9,7 @@ import pytest
 
 from agent6.app.session import runtime as session_runtime
 from agent6.config import model as config_model
-from agent6.sandbox import detect, jail
+from agent6.sandbox import detect, jail_launcher
 
 
 @pytest.fixture
@@ -43,7 +43,7 @@ def test_prepared_network_failure_propagates_before_work(
     tmp_path: pathlib.Path, refused_holder: pathlib.Path
 ) -> None:
     """Preparing a session propagates the network holder's failure before any command runs."""
-    with pytest.raises(jail.JailUnavailableError, match="network holder refused"):
+    with pytest.raises(jail_launcher.JailUnavailableError, match="network holder refused"):
         session_runtime.prepare_local_execution(_config(), tmp_path, "full")
     assert refused_holder.read_text().splitlines() == ["--hold-netns"]
     assert not (tmp_path / "work").exists()

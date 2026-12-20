@@ -10,11 +10,11 @@ from __future__ import annotations
 import pathlib
 
 from agent6 import kinds
-from agent6.sandbox import jail
+from agent6.sandbox import jail_launcher
 
 
 def _fields(policy: kinds.JailPolicy) -> dict[str, object]:
-    return jail.policy_spec(policy)
+    return jail_launcher.policy_spec(policy)
 
 
 def test_policy_json_carries_the_uncapped_default_memory_limit(tmp_path: pathlib.Path) -> None:

@@ -14,7 +14,7 @@ import pytest
 
 from agent6 import kinds
 from agent6.app.session import runtime as session_runtime
-from agent6.sandbox import jail, jail_session
+from agent6.sandbox import jail_launcher, jail_session
 
 
 def _session(cwd: pathlib.Path) -> jail_session.JailSession:
@@ -201,7 +201,7 @@ def test_a_dead_session_refuses_with_its_own_error(tmp_path: pathlib.Path) -> No
         with contextlib.suppress(ProcessLookupError):
             os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
         proc.wait(timeout=10.0)
-        with pytest.raises(jail.JailUnavailableError):
+        with pytest.raises(jail_launcher.JailUnavailableError):
             for _ in range(3):  # the first write can still buffer
                 _run(session, ("echo", "hi"))
     finally:
@@ -318,7 +318,7 @@ def test_closing_the_session_takes_the_namespace_down(tmp_path: pathlib.Path) ->
     session.close()
     # The closed session refuses with its OWN error (a bare Exception would
     # swallow the raw-OSError failure mode the sibling test guards against).
-    with pytest.raises(jail.JailUnavailableError):
+    with pytest.raises(jail_launcher.JailUnavailableError):
         _run(session, ("true",))
 
 
@@ -472,7 +472,7 @@ def test_session_rejects_malformed_or_incompatible_readiness(
 ) -> None:
     """A nonempty line is not proof of a compatible supervisor."""
     _peer(tmp_path, monkeypatch, f"print({ready!r}, flush=True)\nsys.stdin.read()\n")
-    with pytest.raises(jail.JailUnavailableError, match=r"handshake|protocol|frame"):
+    with pytest.raises(jail_launcher.JailUnavailableError, match=r"handshake|protocol|frame"):
         session = jail_session.JailSession.open(
             kinds.JailPolicy(cwd=tmp_path, argv=(), isolation="none")
         )
@@ -503,7 +503,7 @@ def test_session_rejects_an_uncorrelated_answer(
         kinds.JailPolicy(cwd=tmp_path, argv=(), isolation="none")
     )
     try:
-        with pytest.raises(jail.JailUnavailableError, match="request ID"):
+        with pytest.raises(jail_launcher.JailUnavailableError, match="request ID"):
             session.run(("true",))
     finally:
         session.close()
@@ -567,11 +567,11 @@ def test_a_failed_session_reports_what_followed_startup_and_repeats_its_cause(
     )
     try:
         assert session.startup_stderr == "startup banner"
-        with pytest.raises(jail.JailUnavailableError, match="protocol failed") as first:
+        with pytest.raises(jail_launcher.JailUnavailableError, match="protocol failed") as first:
             session.run(("true",))
         assert "late diagnostic" in str(first.value)
         assert "startup banner" not in str(first.value)
-        with pytest.raises(jail.JailUnavailableError, match="ended earlier") as second:
+        with pytest.raises(jail_launcher.JailUnavailableError, match="ended earlier") as second:
             session.run(("true",))
         assert "late diagnostic" in str(second.value) and "closed file" not in str(second.value)
     finally:
@@ -584,7 +584,7 @@ def test_session_bounds_outgoing_requests(tmp_path: pathlib.Path) -> None:
         kinds.JailPolicy(cwd=tmp_path, argv=(), isolation="none")
     )
     try:
-        with pytest.raises(jail.JailUnavailableError, match=r"frame.*exceeds"):
+        with pytest.raises(jail_launcher.JailUnavailableError, match=r"frame.*exceeds"):
             session.run(("echo", "x" * 1048576))
         assert _run(session, ("echo", "next")).stdout == "next\n"
     finally:
@@ -615,7 +615,7 @@ def test_session_bounds_response_frames(
         kinds.JailPolicy(cwd=tmp_path, argv=(), isolation="none")
     )
     try:
-        with pytest.raises(jail.JailUnavailableError, match=r"frame.*exceeds"):
+        with pytest.raises(jail_launcher.JailUnavailableError, match=r"frame.*exceeds"):
             session.run(("true",))
     finally:
         session.close()

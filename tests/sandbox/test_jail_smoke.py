@@ -21,7 +21,7 @@ from collections.abc import Iterator
 import pytest
 
 from agent6 import kinds
-from agent6.sandbox import jail
+from agent6.sandbox import jail, jail_launcher
 from tests import jail_env
 
 
@@ -126,7 +126,7 @@ def test_jail_denies_write_outside_the_workspace(
                     timeout_s=10.0,
                 )
             )
-        except jail.JailUnavailableError:
+        except jail_launcher.JailUnavailableError:
             pytest.skip("jail unavailable")
         assert res.returncode != 0, f"jailed child wrote {target}"
         assert not pathlib.Path(target).exists()
@@ -146,7 +146,7 @@ def test_jail_tmp_is_a_private_tmpfs(jail_bin: pathlib.Path, tmp_path: pathlib.P
                 timeout_s=10.0,
             )
         )
-    except jail.JailUnavailableError:
+    except jail_launcher.JailUnavailableError:
         pytest.skip("jail unavailable")
     assert res.returncode == 0  # it writes -- into the private tmpfs
     assert not marker.exists()  # ...and the host copy never appears
@@ -191,7 +191,7 @@ def test_jail_partial_truncate_denied_outside_grants(
                 timeout_s=10.0,
             )
         )
-    except jail.JailUnavailableError:
+    except jail_launcher.JailUnavailableError:
         pytest.skip("jail unavailable")
     # Inside the workspace: truncate must still succeed.
     assert inside.read_text(encoding="utf-8") == "", "the jail denied truncate inside cwd"
@@ -628,7 +628,7 @@ def test_jail_partial_protect_paths_nested_below_a_top_level_entry(
                 timeout_s=20.0,
             )
         )
-    except jail.JailUnavailableError:
+    except jail_launcher.JailUnavailableError:
         pytest.skip("jail unavailable")
 
     assert "DENIED ASM" in res.stdout, f"the machine spec was writable: {res.stdout!r}"
@@ -680,7 +680,7 @@ def test_jail_partial_protect_path_symlink_cannot_be_written_through(
                 timeout_s=20.0,
             )
         )
-    except jail.JailUnavailableError:
+    except jail_launcher.JailUnavailableError:
         pytest.skip("jail unavailable")
 
     assert "DENIED STEP" in res.stdout, f"protected file writable directly: {res.stdout!r}"
@@ -1092,7 +1092,7 @@ def test_jail_home_exists_in_the_private_tmpfs(
                 timeout_s=10.0,
             )
         )
-    except jail.JailUnavailableError:
+    except jail_launcher.JailUnavailableError:
         pytest.skip("jail unavailable")
     assert res.returncode == 0, (res.stdout, res.stderr)
 
@@ -1137,7 +1137,7 @@ def test_jail_fork_worktree_reads_the_repository_git(
         )
         try:
             res = jail.run_in_jail(policy)
-        except jail.JailUnavailableError:
+        except jail_launcher.JailUnavailableError:
             pytest.skip("jail unavailable")
         return res.returncode, res.stdout.strip(), res.stderr.strip()
 

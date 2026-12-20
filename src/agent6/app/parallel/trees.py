@@ -9,7 +9,7 @@ import re
 from agent6 import errors, paths
 from agent6.config import model as config_model
 from agent6.harness.parallel import repo as child_repo
-from agent6.sandbox import detect, jail
+from agent6.sandbox import detect, jail_launcher
 from agent6.sessions import child_dispatch
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
@@ -184,7 +184,7 @@ def preserve(
         errors.GitError,
         OSError,
         detect.IsolationUnavailableError,
-        jail.JailUnavailableError,
+        jail_launcher.JailUnavailableError,
     ) as exc:
         return f"could not preserve the child's files: {exc}"
     return ""

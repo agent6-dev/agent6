@@ -23,7 +23,7 @@ from agent6 import host_path, kinds, paths
 from agent6.app import sandbox_paths
 from agent6.config import model as config_model
 from agent6.config import sandbox_config
-from agent6.sandbox import detect, jail, landlock, tool_paths
+from agent6.sandbox import detect, jail, jail_launcher, landlock, tool_paths
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import shells as session_shells
 from agent6.tools import background
@@ -870,7 +870,7 @@ def test_check_names_a_jail_binary_it_cannot_run(
     refusal = "agent6-jail at /opt/agent6-jail cannot be executed: Exec format error. Reinstall it"
 
     def _binary_refusal() -> object:
-        raise jail.JailUnavailableError(refusal)
+        raise jail_launcher.JailUnavailableError(refusal)
 
     monkeypatch.setattr(detect, "probed_environment", _binary_refusal)
     checks = check_sandbox.check_sandbox_section(config_model.Config())

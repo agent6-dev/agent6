@@ -16,7 +16,7 @@ from agent6.harness.prompt import blocks as prompt_blocks
 from agent6.harness.prompt import repo_context
 from agent6.harness.tasks import focus as dag_focus
 from agent6.providers import provider_types
-from agent6.sandbox import detect, jail
+from agent6.sandbox import detect, jail_launcher
 from agent6.tools import dispatch, tool_errors
 
 
@@ -135,7 +135,7 @@ def _shown_isolation(config: config_model.Config) -> kinds.IsolationLevel:
     """Return the isolation level a run here would resolve, "none" when the host cannot honor it."""
     try:
         return detect.resolve_isolation(config.sandbox.isolation, detect.probed_environment())
-    except (detect.IsolationUnavailableError, jail.JailUnavailableError):
+    except (detect.IsolationUnavailableError, jail_launcher.JailUnavailableError):
         return "none"
 
 

@@ -19,7 +19,7 @@ from agent6 import grammar
 from agent6.app.machine import state_configs
 from agent6.config import validation
 from agent6.machine import installed, schema, semantics
-from agent6.sandbox import detect, jail
+from agent6.sandbox import detect, jail_launcher
 
 
 def _bundle_script_ref(element: str) -> str | None:
@@ -182,7 +182,7 @@ def summarize_machine_file(
     path: pathlib.Path,
     cwd: pathlib.Path,
     config_paths: tuple[pathlib.Path, ...],
-    host: detect.Environment | jail.JailBinaryError,
+    host: detect.Environment | jail_launcher.JailBinaryError,
     load_operator: Callable[[], state_configs.OperatorLayers | validation.ConfigError]
     | None = None,
 ) -> MachineFileSummary:
@@ -206,7 +206,7 @@ def summarize_machine_file(
     except (schema.MachineError, OSError):
         return MachineFileSummary("-", "-", "invalid")
     problems = validate_bundle(spec, path)
-    if isinstance(host, jail.JailBinaryError):
+    if isinstance(host, jail_launcher.JailBinaryError):
         problems.append(str(host))
     elif isinstance(layers := load_operator() if load_operator else None, validation.ConfigError):
         problems.append(str(layers))

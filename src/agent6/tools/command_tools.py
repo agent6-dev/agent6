@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from agent6 import kinds, terminal
 from agent6.context import skills
-from agent6.sandbox import jail, jail_session
+from agent6.sandbox import jail, jail_launcher, jail_session
 from agent6.sessions import journal_gates, journal_tools
 from agent6.tools import (
     background,
@@ -82,7 +82,7 @@ class JailAccess:
             if self.owns_network and self.network is not None:
                 self.network.close()
 
-    def unavailable(self, exc: jail.JailUnavailableError) -> str:
+    def unavailable(self, exc: jail_launcher.JailUnavailableError) -> str:
         """Return a jail failure's words, with the environment's state when it is observed."""
         seen = self.environment_state() if self.environment_state is not None else ""
         return f"jail unavailable: {exc}" + (f"; {seen}" if seen else "")
@@ -187,7 +187,7 @@ def run_model_command(
             # An immediate stop asks for the hand-back now; a stop after the step waits.
             interrupted=interrupted,
         )
-    except jail.JailUnavailableError as exc:
+    except jail_launcher.JailUnavailableError as exc:
         raise tool_errors.ToolError(access.unavailable(exc)) from exc
     if isinstance(outcome, kinds.CommandResult):
         return result_format.exec_result(outcome)
@@ -280,7 +280,7 @@ def run_argv_raw(
         )
         # The operator's gate needs a verdict, not a handle.
         outcome = access.session.run(argv, env=policy.env, timeout_s=policy.timeout_s)
-    except jail.JailUnavailableError as exc:
+    except jail_launcher.JailUnavailableError as exc:
         raise tool_errors.ToolError(f"{label}: {access.unavailable(exc)}") from exc
     if isinstance(outcome, kinds.BackgroundHandoff):  # pragma: no cover - no check-in was asked for
         raise tool_errors.ToolError(

@@ -28,7 +28,7 @@ from agent6 import kinds, pack, paths
 from agent6.app import confine
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
-from agent6.sandbox import detect, jail, tool_paths
+from agent6.sandbox import detect, jail, jail_launcher, tool_paths
 from agent6.sessions import lock
 from agent6.tools import host_gate, skill_folders, skill_tools
 from agent6.tools import policy as tools_policy
@@ -152,12 +152,12 @@ def exec_policy(
             except UnicodeEncodeError:
                 typed = arg.encode("utf-8", "surrogateescape").decode("utf-8", "backslashreplace")
                 what = f"argument {index}" if index else "the command name"
-                raise jail.JailUnavailableError(
+                raise jail_launcher.JailUnavailableError(
                     f"{what} ({typed}) is not UTF-8: the sandbox launcher takes UTF-8 arguments"
                 ) from None
     # A run refuses this at its start; the config read for a live run can have the entry since.
     if (hidden := confine.check_workspace_outside_hidden_paths(cfg, cwd)) is not None:
-        raise jail.JailUnavailableError(hidden)
+        raise jail_launcher.JailUnavailableError(hidden)
     grants = tools_policy.resolve_grants(cfg, cwd)
     skills = skill_folders.resolve(
         cfg,
@@ -295,12 +295,12 @@ def exec_new(cfg: config_model.Config, cwd: pathlib.Path, argv: tuple[str, ...])
                 if policy.network in ("session", "listed")
                 else None
             )
-        except (jail.JailUnavailableError, detect.IsolationUnavailableError) as exc:
+        except (jail_launcher.JailUnavailableError, detect.IsolationUnavailableError) as exc:
             common.refuse(f"{exc}")
             return 2
         try:
             return run_attached(policy, session_net)
-        except jail.JailUnavailableError as exc:
+        except jail_launcher.JailUnavailableError as exc:
             common.error(f"{exc}")
             return 2
         finally:

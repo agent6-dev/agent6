@@ -21,7 +21,7 @@ from typing import Annotated, Self
 import pydantic
 
 from agent6 import child_env, kinds
-from agent6.sandbox import container_install, jail, jail_session
+from agent6.sandbox import container_install, jail, jail_launcher, jail_session
 
 QUERY_TIMEOUT_S = 10.0
 MAX_QUERY_BYTES = 1024 * 1024
@@ -47,7 +47,7 @@ _EnvName = Annotated[str, pydantic.StringConstraints(pattern=r"^[a-zA-Z_][a-zA-Z
 _EnvValue = Annotated[str, pydantic.StringConstraints(pattern=r"^[^\x00]*$")]
 
 
-class ContainerError(jail.JailUnavailableError):
+class ContainerError(jail_launcher.JailUnavailableError):
     """Container discovery or preparation refused execution."""
 
 
@@ -793,7 +793,7 @@ def prepare(
         )
         container_install.prove_mapping(session, target.host_root)
         return session
-    except (OSError, jail.JailUnavailableError) as exc:
+    except (OSError, jail_launcher.JailUnavailableError) as exc:
         if session is not None:
             session.close()
         raise ContainerError(f"container preparation refused: {exc}") from exc

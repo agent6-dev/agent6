@@ -14,7 +14,7 @@ from agent6.app import confine, worktree_setup
 from agent6.app.session import setup as session_setup
 from agent6.config import layer, sandbox_config, validation
 from agent6.config import model as config_model
-from agent6.sandbox import detect, jail, tool_paths
+from agent6.sandbox import detect, jail_launcher, tool_paths
 from agent6.tools import host_gate, mcp_catalog, mcp_client, verify_infer
 from agent6.ui.cli import check_render, check_sandbox, common, connect_mcp
 from agent6.vcs.git import policy as git_policy
@@ -146,7 +146,7 @@ def _doctor_check_mcp(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
     try:
         env = detect.probed_environment()
         isolation = detect.resolve_isolation(cfg.sandbox.isolation, env)
-    except (detect.IsolationUnavailableError, jail.JailUnavailableError) as exc:
+    except (detect.IsolationUnavailableError, jail_launcher.JailUnavailableError) as exc:
         print(f"[FAIL] mcp: {exc}")
         return [kinds.DoctorCheck(name="mcp", status="FAIL", detail=str(exc))]
     root = pathlib.Path.cwd()
@@ -185,7 +185,7 @@ def _doctor_check_mcp(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
                 and any(srv.effective_network == "session" for srv in probed.values())
                 else None
             )
-        except jail.JailUnavailableError as exc:
+        except jail_launcher.JailUnavailableError as exc:
             print(f"[FAIL] mcp: {exc}")
             return [*out, kinds.DoctorCheck(name="mcp", status="FAIL", detail=str(exc))]
         try:
@@ -193,7 +193,7 @@ def _doctor_check_mcp(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
                 session_setup.mcp_server_spec(cfg, root, isolation, name, srv, readonly=True)
                 for name, srv in probed.items()
             ]
-        except jail.JailUnavailableError as exc:
+        except jail_launcher.JailUnavailableError as exc:
             # The jail's HOME cannot be made.
             print(f"[FAIL] mcp: {exc}")
             return [*out, kinds.DoctorCheck(name="mcp", status="FAIL", detail=str(exc))]

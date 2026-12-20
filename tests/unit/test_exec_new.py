@@ -14,7 +14,7 @@ import pytest
 
 from agent6 import child_env, kinds
 from agent6.config import model as config_model
-from agent6.sandbox import detect, jail, tool_paths
+from agent6.sandbox import detect, jail, jail_launcher, tool_paths
 from agent6.sessions import lock
 from agent6.tools import policy as tools_policy
 from agent6.ui.cli import entry, exec_cmds
@@ -44,7 +44,9 @@ def test_an_argument_not_in_utf8_is_refused_before_the_launcher(
     """The launcher refused the command's JSON with an escape error that named no argument."""
     argv = ("printf", "%s\n", os.fsdecode(b"a\xffb"))
     with (
-        pytest.raises(jail.JailUnavailableError, match=r"^argument 2 \(a\\xffb\) is not UTF-8"),
+        pytest.raises(
+            jail_launcher.JailUnavailableError, match=r"^argument 2 \(a\\xffb\) is not UTF-8"
+        ),
         exec_cmds.exec_policy(tmp_path, config_model.Config(), isolation, argv),
     ):
         pass

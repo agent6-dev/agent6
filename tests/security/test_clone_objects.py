@@ -24,6 +24,7 @@ from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.harness.parallel import repo as child_repo
 from agent6.sandbox import jail as sandbox_jail
+from agent6.sandbox import jail_launcher
 from agent6.tools import target_policy
 from agent6.ui.cli import entry
 from agent6.ui.cli import parallel as parallel_cmd
@@ -423,7 +424,7 @@ def test_a_failed_copy_fails_the_start_and_keeps_the_record(
     for folder in folders:
         folder.chmod(0o555)
     try:
-        with pytest.raises(sandbox_jail.JailUnavailableError, match=refusal):
+        with pytest.raises(jail_launcher.JailUnavailableError, match=refusal):
             _start(checkout, isolation, "off")
     finally:
         for folder in folders:

@@ -25,6 +25,7 @@ from agent6.config import model as config_model
 from agent6.machine import contracts
 from agent6.providers import provider_types
 from agent6.sandbox import jail as sandbox_jail
+from agent6.sandbox import jail_launcher
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
 
@@ -549,7 +550,7 @@ def test_tool_setup_routes_its_outcome_without_checking_a_session_gate(
     def execute(policy: kinds.JailPolicy) -> kinds.CommandResult:
         calls.append(policy.argv)
         if failure == "jail":
-            raise sandbox_jail.JailUnavailableError("no namespace")
+            raise jail_launcher.JailUnavailableError("no namespace")
         return kinds.CommandResult(
             argv=policy.argv,
             returncode={"timeout": 124, "missing": 127}.get(failure, 0),

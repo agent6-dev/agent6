@@ -16,7 +16,7 @@ from typing import Any, cast
 import pytest
 
 from agent6 import kinds
-from agent6.sandbox import jail, jail_protocol, jail_session
+from agent6.sandbox import jail, jail_launcher, jail_protocol, jail_session
 
 
 def _fake_binary(tmp_path: pathlib.Path, script: str) -> pathlib.Path:
@@ -42,9 +42,11 @@ def _recording_popen(monkeypatch: pytest.MonkeyPatch) -> list[subprocess.Popen[b
 def test_a_launcher_dead_at_setup_is_reaped_with_its_pipes_closed(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(jail, "require_jail_binary", lambda: _fake_binary(tmp_path, "exit 7"))
+    monkeypatch.setattr(
+        jail_launcher, "require_jail_binary", lambda: _fake_binary(tmp_path, "exit 7")
+    )
     seen = _recording_popen(monkeypatch)
-    with pytest.raises(jail.JailUnavailableError, match="died during setup"):
+    with pytest.raises(jail_launcher.JailUnavailableError, match="died during setup"):
         jail_session.JailSession.open(kinds.JailPolicy(cwd=tmp_path, argv=("/usr/bin/true",)))
     (proc,) = seen
     assert proc.returncode is not None  # reaped: no zombie outlives the failure
@@ -57,7 +59,9 @@ def test_a_spec_write_failure_is_the_same_setup_death(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """EPIPE at the spec write is JailUnavailableError like the EOF case; the child is reaped."""
-    monkeypatch.setattr(jail, "require_jail_binary", lambda: _fake_binary(tmp_path, "read policy"))
+    monkeypatch.setattr(
+        jail_launcher, "require_jail_binary", lambda: _fake_binary(tmp_path, "read policy")
+    )
     seen = _recording_popen(monkeypatch)
     real_write = jail_protocol.os.write
 
@@ -67,7 +71,7 @@ def test_a_spec_write_failure_is_the_same_setup_death(
         return real_write(fd, data)
 
     monkeypatch.setattr(jail_protocol.os, "write", write)
-    with pytest.raises(jail.JailUnavailableError, match="died during setup"):
+    with pytest.raises(jail_launcher.JailUnavailableError, match="died during setup"):
         jail_session.JailSession.open(kinds.JailPolicy(cwd=tmp_path, argv=("/usr/bin/true",)))
     (proc,) = seen
     assert proc.returncode is not None
@@ -86,11 +90,11 @@ def test_the_launchers_setup_error_is_the_error_both_transports_raise(
     """
     said = "agent6-jail: rootfs setup failed: write grant /data: bind: ENOENT"
     fake = _fake_binary(tmp_path, f'echo "{said}" >&2; exit 2')
-    monkeypatch.setattr(jail, "require_jail_binary", lambda: fake)
+    monkeypatch.setattr(jail_launcher, "require_jail_binary", lambda: fake)
     policy = kinds.JailPolicy(cwd=tmp_path, argv=("/usr/bin/true",), isolation="partial")
-    with pytest.raises(jail.JailUnavailableError) as one_shot:
+    with pytest.raises(jail_launcher.JailUnavailableError) as one_shot:
         jail.run_in_jail(policy)
-    with pytest.raises(jail.JailUnavailableError) as served:
+    with pytest.raises(jail_launcher.JailUnavailableError) as served:
         jail_session.JailSession.open(policy)
     assert str(one_shot.value) == f"agent6-jail launcher exited 2: {said}"
     assert str(served.value) == f"jail session died during setup: {said}"

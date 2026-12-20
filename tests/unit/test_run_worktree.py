@@ -1622,7 +1622,7 @@ def test_dispatch_setup_keeps_timeout_and_wraps_jail_unavailability(
     build_dispatcher: Callable[..., dispatch.ToolDispatcher],
 ) -> None:
     """Setup retains its jail timeout and reports jail refusal through prepare, not an abort."""
-    from agent6.sandbox import jail, jail_session
+    from agent6.sandbox import jail_launcher, jail_session
 
     cfg = config_model.Config.model_validate(
         {"sandbox": {"run_commands": "allow"}}
@@ -1634,7 +1634,7 @@ def test_dispatch_setup_keeps_timeout_and_wraps_jail_unavailability(
     ) -> kinds.CommandResult:
         seen.append((argv, timeout_s))
         if unavailable:
-            raise jail.JailUnavailableError("namespace unavailable")
+            raise jail_launcher.JailUnavailableError("namespace unavailable")
         return kinds.CommandResult(
             argv=argv, returncode=124, stdout="", stderr="timed out", duration_s=timeout_s
         )

@@ -23,7 +23,7 @@ import pytest
 
 from agent6 import paths
 from agent6.config import model as config_model
-from agent6.sandbox import jail
+from agent6.sandbox import jail_launcher
 from agent6.tools import policy as tools_policy
 from tests import launch_env
 
@@ -358,7 +358,7 @@ def test_a_plain_checkouts_record_keeps_one_line_and_each_reader_its_level(
     unconfined = config_model.Config.model_validate({"sandbox": {"isolation": "none"}})
     for checkout in (main, wt):
         with pytest.raises(
-            jail.JailUnavailableError,
+            jail_launcher.JailUnavailableError,
             match=r"ran under sandbox\.isolation = 'partial' and this command resolves 'none'",
         ):
             tools_policy.workspace_isolation(checkout, unconfined)

@@ -21,7 +21,7 @@ import time
 from collections.abc import Callable
 
 from agent6 import kinds, paths, terminal
-from agent6.sandbox import jail, jail_jobs, jail_session
+from agent6.sandbox import jail, jail_jobs, jail_launcher, jail_session
 from agent6.sessions import shells
 
 # Host records are not granted to commands. Reads and writes retain the opened descriptor.
@@ -179,7 +179,7 @@ class BackgroundShells:
                 session=session,
                 session_net=None if net_for is None else net_for(policy),
             )
-        except (jail.JailUnavailableError, OSError) as exc:
+        except (jail_launcher.JailUnavailableError, OSError) as exc:
             os.close(log_fd)
             raise BackgroundError(f"could not start a background command: {exc}") from exc
         shell = _Shell(shell_id, shlex.join(argv), shell_dir, job, log_fd, started)

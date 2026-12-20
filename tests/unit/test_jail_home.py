@@ -21,7 +21,7 @@ from agent6.app import confine
 from agent6.app import reporter as app_reporter
 from agent6.config import model as config_model
 from agent6.config import sandbox_config
-from agent6.sandbox import detect, jail
+from agent6.sandbox import detect, jail_launcher
 from agent6.tools import policy as policy_module
 
 
@@ -93,7 +93,7 @@ def test_a_symlink_at_the_cache_home_refuses(tmp_path: pathlib.Path) -> None:
     msg = confine.config_refusal(config_model.Config(), "partial", tmp_path)
     assert msg is not None
     assert str(home) in msg and "symlink" in msg
-    with pytest.raises(jail.JailUnavailableError, match="symlink"):
+    with pytest.raises(jail_launcher.JailUnavailableError, match="symlink"):
         policy_module.jail_policy(tmp_path, config_model.Config(), "partial", ("true",))
 
 
@@ -111,7 +111,7 @@ def test_a_dir_owned_by_someone_else_refuses(
     msg = confine.config_refusal(config_model.Config(), "partial", tmp_path)
     assert msg is not None
     assert str(home) in msg and f"uid {me.uid}" in msg
-    with pytest.raises(jail.JailUnavailableError, match="owned by"):
+    with pytest.raises(jail_launcher.JailUnavailableError, match="owned by"):
         policy_module.jail_policy(tmp_path, config_model.Config(), "partial", ("true",))
 
 
@@ -126,7 +126,7 @@ def test_a_cache_home_open_to_others_refuses(tmp_path: pathlib.Path) -> None:
     msg = confine.config_refusal(config_model.Config(), "partial", tmp_path)
     assert msg is not None
     assert str(home) in msg and "0777" in msg and f"chmod 700 {home}" in msg
-    with pytest.raises(jail.JailUnavailableError, match="chmod 700"):
+    with pytest.raises(jail_launcher.JailUnavailableError, match="chmod 700"):
         policy_module.jail_policy(tmp_path, config_model.Config(), "partial", ("true",))
     assert stat.S_IMODE(home.lstat().st_mode) == 0o777  # the operator sees it, nothing rewrites it
     home.chmod(0o700)
@@ -148,7 +148,7 @@ def test_a_cache_home_inside_a_private_dir_refuses(
     msg = confine.config_refusal(config_model.Config(), "partial", tmp_path / "ws")
     assert msg is not None
     assert "private dir" in msg and str(tmp_path / "state") in msg
-    with pytest.raises(jail.JailUnavailableError, match="private dir"):
+    with pytest.raises(jail_launcher.JailUnavailableError, match="private dir"):
         policy_module.jail_policy(tmp_path / "ws", config_model.Config(), "partial", ("true",))
 
 
@@ -167,7 +167,7 @@ def test_a_symlinked_ancestor_into_a_private_dir_refuses(
     msg = confine.config_refusal(config_model.Config(), "partial", tmp_path / "ws")
     assert msg is not None
     assert "private dir" in msg and str(state) in msg
-    with pytest.raises(jail.JailUnavailableError, match="private dir"):
+    with pytest.raises(jail_launcher.JailUnavailableError, match="private dir"):
         policy_module.jail_policy(tmp_path / "ws", config_model.Config(), "partial", ("true",))
     assert not (state / "agent6" / "cache").exists()
     real = tmp_path / "real"

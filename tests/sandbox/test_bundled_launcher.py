@@ -7,7 +7,7 @@ import tempfile
 from typing import TYPE_CHECKING
 
 from agent6 import kinds
-from agent6.sandbox import container, container_install, jail, jail_session
+from agent6.sandbox import container, container_install, jail_launcher, jail_session
 
 if TYPE_CHECKING:
     import pytest
@@ -15,11 +15,11 @@ if TYPE_CHECKING:
 
 def check_bundled_launcher(root: pathlib.Path) -> None:
     """Run the installed package's launcher and check its reported identity."""
-    bundled = pathlib.Path(jail.__file__).resolve().parent / "_bin"
+    bundled = pathlib.Path(jail_launcher.__file__).resolve().parent / "_bin"
     host = bundled / "agent6-jail"
     digest = None
     if sys.platform == "darwin":
-        assert jail.macos_supervisor() == bundled / "agent6-launcher"
+        assert jail_launcher.macos_supervisor() == bundled / "agent6-launcher"
         assert not host.exists()
         for arch in ("x86_64", "aarch64"):
             assert (
@@ -29,7 +29,7 @@ def check_bundled_launcher(root: pathlib.Path) -> None:
             kinds.JailPolicy(cwd=root, argv=(), isolation="none", network="host")
         )
     else:
-        assert jail.require_jail_binary() == host
+        assert jail_launcher.require_jail_binary() == host
         digest = "sha256:" + hashlib.sha256(host.read_bytes()).hexdigest()
         selected = container.discover(
             root,
@@ -55,7 +55,7 @@ def test_bundled_launcher(
     """The selected launcher comes from the package, not an environment override."""
     import pytest
 
-    if static_launcher.parent != pathlib.Path(jail.__file__).resolve().parent / "_bin":
+    if static_launcher.parent != pathlib.Path(jail_launcher.__file__).resolve().parent / "_bin":
         pytest.skip("the static launcher is outside the package")
     monkeypatch.delenv("AGENT6_JAIL_BIN", raising=False)
     check_bundled_launcher(tmp_path)

@@ -10,7 +10,7 @@ from unittest import mock
 import pytest
 
 from agent6 import kinds
-from agent6.sandbox import jail, jail_jobs, jail_session
+from agent6.sandbox import jail_jobs, jail_launcher, jail_session
 from agent6.sessions import shells as session_shells
 from agent6.tools import background
 from tests import jail_cases
@@ -101,9 +101,9 @@ def test_offset_reads_are_bounded_and_keep_raw_bytes(
     tail = session.read_background(handle, offset=read.next_offset, limit=65536)
     assert tail.data == (bytes(range(256)) * 600)[65536:131072]
     for offset, limit in [(-1, 1), (0, 0), (0, 65537)]:
-        with pytest.raises(jail.JailUnavailableError, match="read"):
+        with pytest.raises(jail_launcher.JailUnavailableError, match="read"):
             session.read_background(handle, offset=offset, limit=limit)
-    with pytest.raises(jail.JailUnavailableError, match="unknown job"):
+    with pytest.raises(jail_launcher.JailUnavailableError, match="unknown job"):
         session.read_background("not-owned", offset=0, limit=1)
     for offset, limit in [(0, 0), (0, 65537), (256 * 600 + 1, 1)]:
         answer = session._request(

@@ -22,7 +22,7 @@ from typing import Any, cast
 import pytest
 
 from agent6 import kinds
-from agent6.sandbox import jail, jail_jobs, jail_session
+from agent6.sandbox import jail, jail_jobs, jail_launcher, jail_session
 from agent6.sessions import shells as session_shells
 from agent6.tools import background
 
@@ -31,7 +31,7 @@ pytestmark = pytest.mark.needs_namespaces
 
 @pytest.fixture
 def shells(tmp_path: pathlib.Path) -> background.BackgroundShells:
-    if jail.locate_jail_binary() is None:
+    if jail_launcher.locate_jail_binary() is None:
         pytest.skip("no agent6-jail binary")
     return background.BackgroundShells(tmp_path / "shells")
 
@@ -515,7 +515,7 @@ def test_a_command_that_failed_to_start_is_not_listed_as_running(
     """
 
     def refuses(*_a: object, **_k: object) -> jail_jobs.SessionJob:
-        raise jail.JailUnavailableError("no launcher today")
+        raise jail_launcher.JailUnavailableError("no launcher today")
 
     monkeypatch.setattr(jail_jobs, "start_in_jail", refuses)
     root = tmp_path / "shells"

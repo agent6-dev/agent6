@@ -27,7 +27,7 @@ from typing import TextIO
 
 from agent6 import kinds
 from agent6.config import model as config_model
-from agent6.sandbox import detect, jail
+from agent6.sandbox import detect, jail, jail_launcher
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest, process
 from agent6.ui.cli import common, exec_cmds
@@ -345,7 +345,7 @@ def exec_in_session(  # noqa: PLR0911  # one refusal per check, in order
                     workspace, cfg, isolation, argv, network, worktree_git_dir=git_dir
                 )
             )
-        except jail.JailUnavailableError as exc:
+        except jail_launcher.JailUnavailableError as exc:
             common.error(f"{exc}")
             return 2
         if policy.network in ("session", "listed") and pid is None:
@@ -371,7 +371,7 @@ def exec_in_session(  # noqa: PLR0911  # one refusal per check, in order
             borrowed = None
         try:
             return exec_cmds.run_attached(policy, borrowed)
-        except jail.JailUnavailableError as exc:
+        except jail_launcher.JailUnavailableError as exc:
             common.error(f"{exc}")
             return 2
         finally:

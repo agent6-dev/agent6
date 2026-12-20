@@ -16,7 +16,7 @@ from typing import IO, Any
 import pytest
 
 from agent6 import kinds
-from agent6.sandbox import jail, jail_jobs, jail_session
+from agent6.sandbox import jail_jobs, jail_launcher, jail_session
 from agent6.sessions import shells as session_shells
 from tests import jail_cases
 
@@ -163,5 +163,5 @@ def test_supervisor_survivors_fail_a_foreground_command(
 
     monkeypatch.setattr(jail_session.JailSession, "_request", answered)
     session = _session(_FakeProc(wait_raises=None, alive_after=False))
-    with pytest.raises(jail.JailUnavailableError, match="4321"):
+    with pytest.raises(jail_launcher.JailUnavailableError, match="4321"):
         session.run(("true",))

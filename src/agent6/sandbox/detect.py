@@ -18,7 +18,7 @@ import subprocess
 import sys
 
 from agent6 import kinds
-from agent6.sandbox import jail, landlock
+from agent6.sandbox import jail, jail_launcher, landlock
 
 MACOS_NO_SANDBOX = "macOS has no local sandbox"
 MACOS_ACCESS = (
@@ -329,7 +329,7 @@ def probed_environment() -> Environment:
     env = environment()
     if not env.sandbox_available or not env.seccomp_arch_supported or sandbox_disabled_by_env():
         return env
-    if jail.locate_jail_binary() is None:
+    if jail_launcher.locate_jail_binary() is None:
         return dataclasses.replace(env, userns_supported=False, launcher_found=False)
     probe = jail.namespaces_work()
     return dataclasses.replace(env, userns_supported=probe.works, full_jail_failure=probe.failure)

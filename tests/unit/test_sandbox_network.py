@@ -20,7 +20,7 @@ from agent6.config import model as config_model
 from agent6.config import validation
 from agent6.harness import loop as harness_loop
 from agent6.machine import contracts
-from agent6.sandbox import jail
+from agent6.sandbox import jail, jail_launcher
 from agent6.tools import dispatch, target_policy
 from agent6.vcs.git import read as git_read
 
@@ -82,8 +82,8 @@ def test_listed_refuses_under_a_container() -> None:
 def test_a_listed_child_joins_the_session_network_as_a_session_child() -> None:
     """The word stays in Python: the launcher knows no `listed`."""
     policy = kinds.JailPolicy(cwd=pathlib.Path("/w"), argv=("true",), network="listed")
-    assert jail.policy_spec(policy)["network"] == "session"
-    with pytest.raises(jail.JailUnavailableError, match="session network"):
+    assert jail_launcher.policy_spec(policy)["network"] == "session"
+    with pytest.raises(jail_launcher.JailUnavailableError, match="session network"):
         jail.network_join_args(policy, None)
 
 

@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 
 from agent6 import kinds
-from agent6.sandbox import jail, jail_session
+from agent6.sandbox import jail_launcher, jail_session
 from agent6.sessions import shells as session_shells
 from agent6.tools import background
 from tests import jail_cases
@@ -222,7 +222,7 @@ def test_failed_job_ownership_starts_no_command(tmp_path: pathlib.Path) -> None:
         pytest.skip("needs setpriv with Landlock support")
     # The grant follows this process through exec, but a fork gets a different inode.
     paths = ["/bin", "/dev", "/lib", "/lib64", "/proc/thread-self/children", "/tmp", "/usr"]
-    readable = [*map(pathlib.Path, paths), jail.require_jail_binary()]
+    readable = [*map(pathlib.Path, paths), jail_launcher.require_jail_binary()]
     prefix = (
         tool,
         "--no-new-privs",

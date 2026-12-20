@@ -10,7 +10,7 @@ import time
 import pytest
 
 from agent6 import kinds
-from agent6.sandbox import container, jail, jail_session
+from agent6.sandbox import container, jail_launcher, jail_session
 from tests.sandbox import conftest
 
 
@@ -104,7 +104,7 @@ def test_losing_the_supervisor_ends_its_jobs_and_reads_unknown(target: conftest.
         pid = _pid_of(session, marker)
         session._proc.kill()
         session._proc.wait(timeout=10)
-        with pytest.raises(jail.JailUnavailableError, match="protocol failed"):
+        with pytest.raises(jail_launcher.JailUnavailableError, match="protocol failed"):
             session.status_background(handle)
         assert _wait_gone(pid), "a job outlived its dead supervisor"
     finally:

@@ -10,7 +10,7 @@ import os
 import pathlib
 
 from agent6 import kinds, paths
-from agent6.sandbox import jail, jail_session
+from agent6.sandbox import jail, jail_launcher, jail_session
 
 
 class SessionJob:
@@ -44,7 +44,7 @@ class SessionJob:
             return self._settle(self._final)
         try:
             status = self._session.status_background(self._handle)
-        except jail.JailUnavailableError as exc:
+        except jail_launcher.JailUnavailableError as exc:
             self._lost = self._lost or str(exc)
             status = jail_session.BackgroundStatus(running=False, returncode=None, error=self._lost)
         self._capture_error = status.capture_error or self._capture_error
@@ -62,7 +62,7 @@ class SessionJob:
             return ""
         try:
             stopped = self._session.stop_background(self._handle)
-        except jail.JailUnavailableError as exc:
+        except jail_launcher.JailUnavailableError as exc:
             self._lost = self._lost or str(exc)
             self._settle(
                 jail_session.BackgroundStatus(
@@ -117,7 +117,7 @@ class SessionJob:
                         raise OSError("background log write made no progress")
                     self._copied += written
                     data = data[written:]
-        except jail.JailUnavailableError as exc:
+        except jail_launcher.JailUnavailableError as exc:
             self._lost = self._lost or str(exc)
             self.status()
         if self._final is not None:
@@ -165,7 +165,7 @@ def start_in_jail(
         The job; stop it and copy its output before closing its private session.
 
     Raises:
-        jail.JailUnavailableError: The session could not start the command.
+        jail_launcher.JailUnavailableError: The session could not start the command.
     """
     paths.mkdir_for_real_user(outcome_dir)
     owns_session = session is None

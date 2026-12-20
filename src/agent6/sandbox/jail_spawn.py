@@ -19,7 +19,7 @@ from typing import IO
 import pydantic
 
 from agent6 import kinds
-from agent6.sandbox import jail, jail_protocol, jail_session
+from agent6.sandbox import jail, jail_launcher, jail_protocol, jail_session
 
 # An end frame holds an exit code and a list of pids, or an error text.
 _END_LIMIT = 1024 * 1024
@@ -130,7 +130,7 @@ class SpawnedProcess:
             The exit code, or None.
         """
         if self.returncode is None and not self._failure:
-            with contextlib.suppress(subprocess.TimeoutExpired, jail.JailUnavailableError):
+            with contextlib.suppress(subprocess.TimeoutExpired, jail_launcher.JailUnavailableError):
                 self._step(time.monotonic(), 0.0, pipes=False)
         return self.returncode
 
@@ -145,7 +145,7 @@ class SpawnedProcess:
 
         Raises:
             subprocess.TimeoutExpired: The timeout passed first.
-            jail.JailUnavailableError: The launcher could not run the command or clean up
+            jail_launcher.JailUnavailableError: The launcher could not run the command or clean up
                 after it, or ended first.
         """
         deadline = None if timeout is None else time.monotonic() + timeout
@@ -169,7 +169,7 @@ class SpawnedProcess:
 
         Raises:
             subprocess.TimeoutExpired: The timeout passed first; it carries the output so far.
-            jail.JailUnavailableError: The launcher could not run the command or clean up
+            jail_launcher.JailUnavailableError: The launcher could not run the command or clean up
                 after it, or ended first.
         """
         if not self._communicating:
@@ -225,7 +225,7 @@ class SpawnedProcess:
             pipes: Read stdout and stderr into the output buffers while waiting.
 
         Raises:
-            jail.JailUnavailableError: The call failed, now or earlier.
+            jail_launcher.JailUnavailableError: The call failed, now or earlier.
             subprocess.TimeoutExpired: The deadline passed before the end frame.
         """
         self._check()
@@ -259,10 +259,10 @@ class SpawnedProcess:
         """Raise the call's failure, if it has one.
 
         Raises:
-            jail.JailUnavailableError: The call failed.
+            jail_launcher.JailUnavailableError: The call failed.
         """
         if self._failure:
-            raise jail.JailUnavailableError(self._failure)
+            raise jail_launcher.JailUnavailableError(self._failure)
 
     def _write_input(self, data: memoryview) -> None:
         try:
@@ -361,8 +361,8 @@ class Spawner:
             The spawner, ready for its first command.
 
         Raises:
-            jail.JailUnavailableError: The launcher died during setup or offers no spawn.
-            jail.JailBinaryError: The launcher is missing or cannot be executed.
+            jail_launcher.JailUnavailableError: The launcher died during setup or offers no spawn.
+            jail_launcher.JailBinaryError: The launcher is missing or cannot be executed.
         """
         ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
         try:
@@ -376,7 +376,7 @@ class Spawner:
             theirs.close()
         try:
             if not session.spawn:
-                raise jail.JailUnavailableError("the jail launcher offers no spawn socket")
+                raise jail_launcher.JailUnavailableError("the jail launcher offers no spawn socket")
             launcher = session.launcher_pidfd()
         except BaseException:
             ours.close()
@@ -413,7 +413,7 @@ class Spawner:
             The running command.
 
         Raises:
-            jail.JailUnavailableError: The spawner is closed, or the launcher is gone.
+            jail_launcher.JailUnavailableError: The spawner is closed, or the launcher is gone.
         """
         args = tuple(os.fsencode(arg) for arg in argv)
         request = jail_protocol.frame(
@@ -437,7 +437,7 @@ class Spawner:
                 # The lock keeps `close` from freeing the socket's number while a send uses it.
                 with self._lock:
                     if self._closed:
-                        raise jail.JailUnavailableError("the spawner is closed")
+                        raise jail_launcher.JailUnavailableError("the spawner is closed")
                     socket.send_fds(self._socket, [b"\0"], [in_r, out_w, err_w, theirs.fileno()])
                     launcher = os.dup(self._launcher)
                 kept.callback(os.close, launcher)
@@ -445,7 +445,7 @@ class Spawner:
                 ours.sendall(request)
                 kept.pop_all()
         except OSError as exc:
-            raise jail.JailUnavailableError(f"jail spawn failed: {exc}") from exc
+            raise jail_launcher.JailUnavailableError(f"jail spawn failed: {exc}") from exc
         pipes = (os.fdopen(in_w, "wb"), os.fdopen(out_r, "rb"), os.fdopen(err_r, "rb"))
         return SpawnedProcess(args, pipes, ours, launcher, on_release)
 

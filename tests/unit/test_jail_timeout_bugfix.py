@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 
 from agent6 import kinds
-from agent6.sandbox import jail
+from agent6.sandbox import jail, jail_launcher
 from agent6.sessions import process
 
 
@@ -41,12 +41,12 @@ def test_jail_timeout_returns_124_and_kills_group(
 ) -> None:
     monkeypatch.setattr(jail, "_LAUNCHER_GRACE_S", 0.25)
     fake = _write_fake_launcher(tmp_path)
-    monkeypatch.setattr(jail, "locate_jail_binary", lambda: fake)
+    monkeypatch.setattr(jail_launcher, "locate_jail_binary", lambda: fake)
 
     def policy_spec(policy: kinds.JailPolicy) -> dict[str, object]:
         return {}
 
-    monkeypatch.setattr(jail, "policy_spec", policy_spec)
+    monkeypatch.setattr(jail_launcher, "policy_spec", policy_spec)
 
     # The fake launcher has no PID namespace, so it runs as `partial`, the level that sweeps.
     policy = kinds.JailPolicy(

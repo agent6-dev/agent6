@@ -16,7 +16,7 @@ import traceback
 import pytest
 
 from agent6 import kinds
-from agent6.sandbox import container, container_install, jail, jail_session
+from agent6.sandbox import container, container_install, jail_launcher, jail_session
 from tests.sandbox import conftest
 
 
@@ -24,11 +24,11 @@ def test_explicit_launcher_validation_cannot_skip(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An explicit launcher rejected by the validator must fail, not skip the suite."""
-    binary = jail.require_jail_binary().resolve()
+    binary = jail_launcher.require_jail_binary().resolve()
     monkeypatch.setenv("AGENT6_JAIL_BIN", str(binary))
 
     def refuse(architecture: str) -> bytes:
-        raise jail.JailUnavailableError(f"validator regression for {architecture}")
+        raise jail_launcher.JailUnavailableError(f"validator regression for {architecture}")
 
     monkeypatch.setattr(container_install, "launcher", refuse)
     try:
@@ -360,7 +360,7 @@ def test_missing_bootstrap_utilities_name_the_requirements(
     discovery = dataclasses.replace(
         target.discovery, exec=("/usr/bin/env", "-i", f"PATH={target.home}")
     )
-    with pytest.raises(jail.JailUnavailableError, match=reason):
+    with pytest.raises(jail_launcher.JailUnavailableError, match=reason):
         container.prepare(discovery)
 
 
@@ -380,7 +380,7 @@ def test_target_architecture_mismatch_refuses(target: conftest.Target, changed: 
         if changed
         else "container architecture 'incompatible-cpu' has no agent6-jail launcher"
     )
-    with pytest.raises(jail.JailUnavailableError, match=reason):
+    with pytest.raises(jail_launcher.JailUnavailableError, match=reason):
         container.prepare(target.discovery)
 
 
@@ -430,7 +430,7 @@ def test_probe_entries_refuse_symlinks(target: conftest.Target, entry: str) -> N
         (directory / entry).unlink(missing_ok=True)
         (directory / entry).symlink_to(victim)
         try:
-            with pytest.raises(jail.JailUnavailableError, match="mapping"):
+            with pytest.raises(jail_launcher.JailUnavailableError, match="mapping"):
                 session.prove_mapping(name, nonce)
             assert victim.read_text() == contents
         finally:
@@ -520,10 +520,10 @@ def test_protocol_and_instance_changes_refuse(
                 kinds.JailPolicy(cwd=tmp_path, argv=(), isolation="none"),
                 target=target,
             )
-            with pytest.raises(jail.JailUnavailableError, match="instance"):
+            with pytest.raises(jail_launcher.JailUnavailableError, match="instance"):
                 session.run(("/bin/true",))
         else:
-            with pytest.raises(jail.JailUnavailableError, match="protocol"):
+            with pytest.raises(jail_launcher.JailUnavailableError, match="protocol"):
                 jail_session.JailSession.connect(
                     proc,
                     kinds.JailPolicy(cwd=tmp_path, argv=(), isolation="none"),
@@ -581,7 +581,7 @@ def test_invalid_probe_does_not_expose_environment_values(
         target=target,
     )
     try:
-        with pytest.raises(jail.JailUnavailableError, match="invalid") as error:
+        with pytest.raises(jail_launcher.JailUnavailableError, match="invalid") as error:
             session.probe()
         assert "probe-secret-canary" not in "".join(traceback.format_exception(error.value))
     finally:

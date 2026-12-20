@@ -15,7 +15,7 @@ import pytest
 
 from agent6.app import confine
 from agent6.config import model as config_model
-from agent6.sandbox import jail
+from agent6.sandbox import jail_launcher
 from agent6.tools import policy as tools_policy
 from agent6.vcs.git import ops as git_ops
 
@@ -88,12 +88,12 @@ def test_a_rewritten_pointer_refuses_instead_of_granting(tmp_path: pathlib.Path)
     repo, worktree = _repo_and_worktree(tmp_path)
     git_dir = (repo / ".git").resolve()
     _rewrite_pointer(worktree, "/etc")
-    with pytest.raises(jail.JailUnavailableError, match="/etc") as refused:
+    with pytest.raises(jail_launcher.JailUnavailableError, match="/etc") as refused:
         tools_policy.jail_policy(
             worktree, config_model.Config(), "partial", ("true",), worktree_git_dir=git_dir
         )
     assert str(git_dir) in str(refused.value)
-    with pytest.raises(jail.JailUnavailableError):
+    with pytest.raises(jail_launcher.JailUnavailableError):
         confine._grant_regions(config_model.Config(), worktree, "partial", git_dir)
 
 

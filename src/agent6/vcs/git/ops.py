@@ -20,7 +20,7 @@ import tempfile
 from collections.abc import Collection, Sequence
 
 from agent6 import errors, kinds, paths, terminal
-from agent6.sandbox import jail
+from agent6.sandbox import jail, jail_launcher
 from agent6.vcs import backend
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import fetch as git_fetch
@@ -326,7 +326,7 @@ def _add_worktree_in_jail(
         )
         try:
             added = jail.run_in_jail(adding)
-        except jail.JailUnavailableError as exc:
+        except jail_launcher.JailUnavailableError as exc:
             said = f"agent6's git cannot run in the jail of {held.cwd}: {exc}"
             raise errors.GitError(said) from exc
         if added.timed_out:

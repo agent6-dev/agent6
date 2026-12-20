@@ -12,7 +12,7 @@ import tempfile
 import pytest
 
 from agent6 import kinds
-from agent6.sandbox import detect, jail, jail_session
+from agent6.sandbox import detect, jail_launcher, jail_session
 from agent6.tools import verify_infer
 from tests import jail_cases
 
@@ -112,7 +112,9 @@ def test_execute_only_lookup_is_indeterminate_not_missing(
             )
             assert inferred.argv == ("true",)
         else:
-            with pytest.raises(jail.JailUnavailableError, match=r"execute-only.*indeterminate"):
+            with pytest.raises(
+                jail_launcher.JailUnavailableError, match=r"execute-only.*indeterminate"
+            ):
                 verify_infer.infer_verify_command(
                     tmp_path,
                     (("AGENTS.md", "Verify: true"),),
@@ -177,7 +179,7 @@ def test_unused_npm_lookup_cannot_block_verify_sh(
     try:
         if expected is None:
             with pytest.raises(
-                jail.JailUnavailableError, match=r"npm: execute-only.*indeterminate"
+                jail_launcher.JailUnavailableError, match=r"npm: execute-only.*indeterminate"
             ):
                 verify_infer.infer_verify_command(tmp_path, (), available=available)
             assert lookups[-1] == "npm"
@@ -297,7 +299,7 @@ def test_abnormal_lookup_refuses_inference(
     monkeypatch.setattr(jail_session, "_EXECUTABLE_LOOKUP", probe)
     monkeypatch.setattr(jail_session.JailSession, "run", run)
     try:
-        with pytest.raises(jail.JailUnavailableError, match="lookup"):
+        with pytest.raises(jail_launcher.JailUnavailableError, match="lookup"):
             verify_infer.infer_verify_command(
                 tmp_path,
                 (("AGENTS.md", "Verify: target-tool check"),),
@@ -332,7 +334,7 @@ def test_timed_out_lookup_refuses_even_with_a_normal_exit_code(
 
     monkeypatch.setattr(jail_session.JailSession, "run", run)
     try:
-        with pytest.raises(jail.JailUnavailableError, match="lookup timed out"):
+        with pytest.raises(jail_launcher.JailUnavailableError, match="lookup timed out"):
             session.executable_available("sh")
     finally:
         session.close()
@@ -362,7 +364,9 @@ def test_shell_builtin_inference_ignores_an_execute_only_namesake(
     )
     session = jail_session.JailSession.open(policy)
     try:
-        with pytest.raises(jail.JailUnavailableError, match=r"cd: execute-only.*indeterminate"):
+        with pytest.raises(
+            jail_launcher.JailUnavailableError, match=r"cd: execute-only.*indeterminate"
+        ):
             verify_infer.infer_verify_command(
                 tmp_path, (("AGENTS.md", "Verify: cd ."),), available=session.executable_available
             )
@@ -370,7 +374,9 @@ def test_shell_builtin_inference_ignores_an_execute_only_namesake(
         assert isinstance(result, kinds.CommandResult)
         assert result.ok is (shell_mode is not None)
         if shell_mode == 0o111:
-            with pytest.raises(jail.JailUnavailableError, match=r"sh: execute-only.*indeterminate"):
+            with pytest.raises(
+                jail_launcher.JailUnavailableError, match=r"sh: execute-only.*indeterminate"
+            ):
                 verify_infer.infer_verify_command(
                     tmp_path,
                     (("AGENTS.md", "Verify: sh -c 'cd .'"),),

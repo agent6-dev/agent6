@@ -50,7 +50,7 @@ from agent6.providers import (
     request_headers,
     stream_lifecycle,
 )
-from agent6.sandbox import jail
+from agent6.sandbox import jail, jail_launcher
 
 ENDPOINT_COMPACTION = provider_types.EndpointCompaction(keeps_session=True)
 
@@ -344,7 +344,7 @@ class ClaudeCodeProvider:
                 cwd=private_dir,
                 env=claude_code_wire.child_env(),
                 start_new_session=True,
-                preexec_fn=jail.die_with_parent(os.getpid(), sig=signal.SIGKILL),  # noqa: PLW1509
+                preexec_fn=jail_launcher.die_with_parent(os.getpid(), sig=signal.SIGKILL),  # noqa: PLW1509
             )
         except FileNotFoundError as exc:
             shutil.rmtree(private_dir, ignore_errors=True)

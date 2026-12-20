@@ -17,7 +17,7 @@ from typing import Any
 
 from agent6 import child_env, kinds, path_safety, paths
 from agent6.config import model as config_model
-from agent6.sandbox import detect, jail, proxy, tool_paths
+from agent6.sandbox import detect, jail_launcher, proxy, tool_paths
 from agent6.tools import result_format, target_policy
 
 # `full`'s default HOME: the launcher creates it inside the run's private /tmp tmpfs.
@@ -321,7 +321,7 @@ def _resolved_isolation(requested: str) -> str:
     """Return the level the run would get on this host; an unhonourable one as requested."""
     try:
         return detect.resolve_isolation(requested, detect.probed_environment())
-    except (detect.IsolationUnavailableError, jail.JailUnavailableError):
+    except (detect.IsolationUnavailableError, jail_launcher.JailUnavailableError):
         return requested
 
 
@@ -604,12 +604,12 @@ def jail_policy(
             try:
                 paths.mkdir_for_real_user(persistent)
             except OSError as exc:
-                raise jail.JailUnavailableError(
+                raise jail_launcher.JailUnavailableError(
                     f"the jail's HOME {str(persistent)!r} cannot be created: {exc}"
                 ) from exc
             refusal = jail_home_refusal(persistent)
         if refusal is not None:
-            raise jail.JailUnavailableError(refusal)
+            raise jail_launcher.JailUnavailableError(refusal)
     if temp_dir is not None:
         env["TMPDIR"] = str(temp_dir)
     env["HOME"] = _home_for(config, isolation, persistent)
@@ -630,7 +630,7 @@ def jail_policy(
     if worktree_git_dir is not None:
         pointed = paths.linked_worktree_git_dir(root)
         if pointed != worktree_git_dir:
-            raise jail.JailUnavailableError(
+            raise jail_launcher.JailUnavailableError(
                 f"the worktree's .git at {root / '.git'} points at {pointed}, not the"
                 f" repository git dir agent6 recorded for it ({worktree_git_dir});"
                 " a rewritten pointer grants nothing. Restore the pointer, or fork again."
@@ -687,12 +687,12 @@ def _refuse_whole_filesystem(
         return
     whole = pathlib.Path("/")
     if root.resolve() == whole:
-        raise jail.JailUnavailableError(
+        raise jail_launcher.JailUnavailableError(
             f"workspace {root} is the whole filesystem; a jail needs a folder below it"
         )
     for path in writes:
         if path.resolve() == whole:
-            raise jail.JailUnavailableError(
+            raise jail_launcher.JailUnavailableError(
                 f"write grant {path} is the whole filesystem; grant the folders a command writes"
             )
 
@@ -780,7 +780,7 @@ def workspace_isolation(
             if detect.sandbox_disabled_by_env()
             else f"set sandbox.isolation = {floor!r}"
         )
-        raise jail.JailUnavailableError(
+        raise jail_launcher.JailUnavailableError(
             f"{said} and this command resolves {isolation!r}, which would read what they"
             f" wrote with more reach than they had. Run it again under {floor!r}: {remedy}."
         )

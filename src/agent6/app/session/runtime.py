@@ -37,7 +37,15 @@ from agent6.graph import curator as graph_curator
 from agent6.harness import result_fit
 from agent6.harness.review import gate as review_gate
 from agent6.providers import provider_calls, provider_types
-from agent6.sandbox import container, detect, jail, jail_session, jail_spawn, tool_paths
+from agent6.sandbox import (
+    container,
+    detect,
+    jail,
+    jail_launcher,
+    jail_session,
+    jail_spawn,
+    tool_paths,
+)
 from agent6.sessions import event_log, journal
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import (
@@ -128,7 +136,7 @@ def select_isolation(
     """
     try:
         env = detect.probed_environment()
-    except jail.JailUnavailableError as exc:
+    except jail_launcher.JailUnavailableError as exc:
         # The jail binary cannot run, so no jailed command can either.
         reporter.refuse(str(exc))
         raise preflight.SessionRefusedError(2) from exc
@@ -158,7 +166,7 @@ def select_isolation(
             reporter=reporter,
             resolved_skills=resolved_skills,
         )
-    except jail.JailUnavailableError as exc:
+    except jail_launcher.JailUnavailableError as exc:
         # The exposure scan builds the jail policy, which creates the jail's HOME.
         reporter.refuse(str(exc))
         raise preflight.SessionRefusedError(2) from exc
@@ -377,7 +385,7 @@ def record_git_exposure(
     # The record's own git dir comes first, so one it holds stays.
     git_dir = paths.linked_worktree_git_dir(checkout)
     if (refusal := git_file_refusal(checkout, controls, git_dir)) is not None:
-        raise jail.JailUnavailableError(refusal)
+        raise jail_launcher.JailUnavailableError(refusal)
     level = str({c.leaf: c.effective for c in controls}["sandbox.isolation"])
     paths.write_git_exposure(checkout, paths.GitExposure(level, git_dir))
     if not evidence.git_writable_in_sandbox(controls):
@@ -386,7 +394,7 @@ def record_git_exposure(
     try:
         copied = git_ops.copy_shared_objects(root, (git_dir or root / ".git") / "objects")
     except (OSError, errors.GitError, errors.GitJailMissingError) as exc:
-        raise jail.JailUnavailableError(
+        raise jail_launcher.JailUnavailableError(
             f"{root}: cannot copy the object files that have another hard link: {exc}"
         ) from exc
     if copied.files:
@@ -627,7 +635,7 @@ def describe_container(cfg: config_model.Config, root: pathlib.Path) -> Containe
         The report.
 
     Raises:
-        jail.JailUnavailableError: Discovery refused; the message names the fix.
+        jail_launcher.JailUnavailableError: Discovery refused; the message names the fix.
     """
     found = container.discover(root, container_options(cfg))
     target = found.target

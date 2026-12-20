@@ -9,7 +9,7 @@ from typing import Literal
 
 from agent6 import kinds
 from agent6.config import model as config_model
-from agent6.sandbox import detect, jail
+from agent6.sandbox import detect, jail_launcher
 
 
 def jail_home_kind(
@@ -202,7 +202,7 @@ def effective_controls(
         if sb.hosts
         else "fetch withheld: no host is listed",
     )
-    if refusal := jail.local_memory_refusal(sb.memory_limit_mib):
+    if refusal := jail_launcher.local_memory_refusal(sb.memory_limit_mib):
         row("memory_limit_mib", "unsupported", "local memory cap refused", "unsupported", refusal)
     else:
         row(

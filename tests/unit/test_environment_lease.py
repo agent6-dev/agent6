@@ -18,7 +18,7 @@ from agent6.app import environment_lease
 from agent6.app import reporter as app_reporter
 from agent6.app.session import runtime as session_runtime
 from agent6.config import model as config_model
-from agent6.sandbox import container, jail
+from agent6.sandbox import container, jail_launcher
 from agent6.sessions import journal, layout, process
 
 _ID = "a" * 64
@@ -283,7 +283,7 @@ def test_a_command_that_cannot_reach_the_container_says_whether_it_runs(
         execution_id="e1",
         reporter=app_reporter.Reporter(out=lambda _s: None, err=lambda _s: None),
     )
-    lost = jail.JailUnavailableError("jail session protocol failed: no frame")
+    lost = jail_launcher.JailUnavailableError("jail session protocol failed: no frame")
     assert access.unavailable(lost) == (
         "jail unavailable: jail session protocol failed: no frame; the dev container runs"
     )

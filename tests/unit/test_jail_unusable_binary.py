@@ -12,15 +12,15 @@ import re
 import pytest
 
 from agent6 import kinds
-from agent6.sandbox import jail
+from agent6.sandbox import jail, jail_launcher
 
 
 def test_missing_launcher_names_installation_and_the_cargo_output_override(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("AGENT6_JAIL_BIN", str(tmp_path / "missing"))
-    with pytest.raises(jail.JailBinaryError) as caught:
-        jail.require_jail_binary()
+    with pytest.raises(jail_launcher.JailBinaryError) as caught:
+        jail_launcher.require_jail_binary()
     text = str(caught.value)
     assert "uv sync --reinstall-package agent6" in text
     assert "AGENT6_JAIL_BIN to a `cargo build` output" in text
@@ -35,7 +35,7 @@ def test_an_unusable_launcher_binary_is_refused_with_the_remedy(
     fake.chmod(0o644)
     monkeypatch.setenv("AGENT6_JAIL_BIN", str(fake))
     policy = kinds.JailPolicy(cwd=tmp_path, argv=("/bin/true",), isolation="full", timeout_s=5.0)
-    with pytest.raises(jail.JailUnavailableError, match=re.escape(str(fake))) as info:
+    with pytest.raises(jail_launcher.JailUnavailableError, match=re.escape(str(fake))) as info:
         jail.run_in_jail(policy)
     said = str(info.value)
     assert "Permission denied" in said
@@ -62,5 +62,5 @@ def test_a_fork_or_descriptor_failure_is_not_blamed_on_the_binary(
     policy = kinds.JailPolicy(cwd=tmp_path, argv=("/bin/true",), isolation="full", timeout_s=5.0)
     with pytest.raises(OSError) as info:
         jail.run_in_jail(policy)
-    assert not isinstance(info.value, jail.JailUnavailableError)
+    assert not isinstance(info.value, jail_launcher.JailUnavailableError)
     assert info.value.errno == errno.EAGAIN

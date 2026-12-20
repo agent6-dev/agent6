@@ -21,7 +21,7 @@ from agent6.app.machine import agent, host_preflight, run, state_configs
 from agent6.config import model as config_model
 from agent6.config import sandbox_config, validation
 from agent6.machine import contracts, schema, semantics
-from agent6.sandbox import detect, jail
+from agent6.sandbox import detect, jail, jail_launcher
 
 # The probe before any fixture stubs it: the stub must never fill the real cache.
 _REAL_NAMESPACES_WORK = jail.namespaces_work
@@ -843,7 +843,9 @@ def test_each_tool_state_gets_its_own_jail_policy(
     assert pathlib.Path("/opt/toolchain") not in scan.extra_ro_paths
     if configs.machine.isolation == "full":
         assert (scan.network, store.network) == ("none", "host")
-    with pytest.raises(jail.JailUnavailableError, match="no config was resolved for state 'ghost'"):
+    with pytest.raises(
+        jail_launcher.JailUnavailableError, match="no config was resolved for state 'ghost'"
+    ):
         build("ghost", ("true",), 5.0, ())
 
 

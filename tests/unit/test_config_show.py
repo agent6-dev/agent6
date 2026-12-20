@@ -483,10 +483,10 @@ def test_the_resolved_values_leave_the_sandbox_leaves_auto_without_a_jail_binary
     from typing import NoReturn
 
     from agent6.app import confine
-    from agent6.sandbox import jail
+    from agent6.sandbox import jail_launcher
 
     def no_binary() -> NoReturn:
-        raise jail.JailBinaryError("agent6-jail binary not found")
+        raise jail_launcher.JailBinaryError("agent6-jail binary not found")
 
     monkeypatch.setattr(detect, "probed_environment", no_binary)
     cfg = config_model.Config()

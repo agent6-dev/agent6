@@ -16,7 +16,7 @@ from collections.abc import Generator
 
 import pytest
 
-from agent6.sandbox import jail
+from agent6.sandbox import jail_launcher
 from tests.sandbox import conftest
 
 
@@ -120,7 +120,7 @@ def test_dead_runtime_client_never_falls_back(
         while not survived.exists() and time.monotonic() < deadline:
             time.sleep(0.02)
         assert survived.exists()
-        with pytest.raises(jail.JailUnavailableError, match="protocol failed"):
+        with pytest.raises(jail_launcher.JailUnavailableError, match="protocol failed"):
             session.status_background(handle)
         assert "unknown" in session.close()
         assert supervisor.poll() is None
@@ -162,7 +162,7 @@ def test_inflight_client_death_without_stdout_eof(
                 proc.wait(timeout=5)
                 assert not select.select([stdout], [], [], 0)[0]
                 with pytest.raises(
-                    jail.JailUnavailableError, match=r"protocol failed.*transport exited"
+                    jail_launcher.JailUnavailableError, match=r"protocol failed.*transport exited"
                 ):
                     pending.result(timeout=3)
                 assert supervisor.poll() is None

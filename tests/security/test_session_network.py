@@ -21,7 +21,7 @@ import pytest
 from agent6 import kinds
 from agent6.app.session import runtime as session_runtime
 from agent6.config import model as config_model
-from agent6.sandbox import jail
+from agent6.sandbox import jail, jail_launcher
 from agent6.tools import dispatch, results
 from agent6.tools import policy as tools_policy
 
@@ -271,7 +271,7 @@ def test_a_private_policy_without_a_network_refuses_rather_than_running_alone(
     policy = tools_policy.jail_policy(
         tmp_path, config_model.Config(), "full", ("/usr/bin/true",), network="session"
     )
-    with pytest.raises(jail.JailUnavailableError, match="session"):
+    with pytest.raises(jail_launcher.JailUnavailableError, match="session"):
         jail.run_in_jail(policy)
 
 
@@ -369,7 +369,7 @@ def test_a_launcher_that_never_reports_ready_is_refused_not_waited_on(
     monkeypatch.setattr("agent6.sandbox.jail._HOLDER_READY_TIMEOUT_S", 1.0)
 
     started = time.monotonic()
-    with pytest.raises(jail.JailUnavailableError, match="stale AGENT6_JAIL_BIN"):
+    with pytest.raises(jail_launcher.JailUnavailableError, match="stale AGENT6_JAIL_BIN"):
         jail.SessionNetwork.open()
     assert time.monotonic() - started < 20.0, "the run hung on the handshake"
 
@@ -382,7 +382,9 @@ def test_a_launcher_that_exits_at_once_is_named_by_its_code(
     fake.write_text("#!/bin/sh\nexit 3\n", encoding="utf-8")
     fake.chmod(0o755)
     monkeypatch.setenv("AGENT6_JAIL_BIN", str(fake))
-    with pytest.raises(jail.JailUnavailableError, match="exited with code 3 before reporting"):
+    with pytest.raises(
+        jail_launcher.JailUnavailableError, match="exited with code 3 before reporting"
+    ):
         jail.SessionNetwork.open()
 
 

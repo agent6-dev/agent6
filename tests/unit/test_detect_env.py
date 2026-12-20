@@ -16,7 +16,7 @@ import pytest
 
 from agent6 import kinds
 from agent6.config import model as config_model
-from agent6.sandbox import detect, jail
+from agent6.sandbox import detect, jail, jail_launcher
 from agent6.tools import policy
 
 
@@ -202,7 +202,7 @@ def test_probe_refuses_over_a_binary_it_cannot_run(
     monkeypatch.setenv("AGENT6_JAIL_BIN", str(fake))
     jail.namespaces_work.cache_clear()
     try:
-        with pytest.raises(jail.JailUnavailableError, match=re.escape(str(fake))):
+        with pytest.raises(jail_launcher.JailUnavailableError, match=re.escape(str(fake))):
             detect.probed_environment()
         said: list[str] = []
         reporter = app_reporter.Reporter(out=said.append, err=said.append)
@@ -290,7 +290,7 @@ def test_a_missing_launcher_degrades_auto_and_refuses_the_real_levels(
     """No launcher: `auto` and `none` run unsandboxed with the cause; the real levels refuse."""
     monkeypatch.delenv("AGENT6_DISABLE_SANDBOX", raising=False)
     monkeypatch.setattr(detect, "environment", lambda: _env(True))
-    monkeypatch.setattr(jail, "locate_jail_binary", lambda: None)
+    monkeypatch.setattr(jail_launcher, "locate_jail_binary", lambda: None)
     monkeypatch.setattr(jail, "namespaces_work", _fail_probe)
     env = detect.probed_environment()
     assert env.launcher_found is False
@@ -306,7 +306,7 @@ def test_a_disabled_sandbox_never_launches_the_probe(monkeypatch: pytest.MonkeyP
     """`AGENT6_DISABLE_SANDBOX=1` needs no launcher at all."""
     monkeypatch.setenv("AGENT6_DISABLE_SANDBOX", "1")
     monkeypatch.setattr(detect, "environment", lambda: _env(True))
-    monkeypatch.setattr(jail, "locate_jail_binary", lambda: None)
+    monkeypatch.setattr(jail_launcher, "locate_jail_binary", lambda: None)
     monkeypatch.setattr(jail, "namespaces_work", _fail_probe)
     assert detect.resolve_isolation("auto", detect.probed_environment()) == "none"
 
@@ -317,7 +317,7 @@ def test_grants_follow_the_launchers_verdict_on_namespaces(
     """`unshare` says `full`, the launcher says `partial`: a grant under the host's /tmp drops."""
     monkeypatch.delenv("AGENT6_DISABLE_SANDBOX", raising=False)
     monkeypatch.setattr(detect, "environment", lambda: _env(True))
-    monkeypatch.setattr(jail, "locate_jail_binary", lambda: pathlib.Path("/usr/bin/true"))
+    monkeypatch.setattr(jail_launcher, "locate_jail_binary", lambda: pathlib.Path("/usr/bin/true"))
     monkeypatch.setattr(jail, "namespaces_work", lambda: jail.NamespaceProbe(False, "trial failed"))
     root = tmp_path / "repo"
     root.mkdir()

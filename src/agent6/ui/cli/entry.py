@@ -23,7 +23,7 @@ import argcomplete
 
 from agent6 import errors, grammar, host_path, paths
 from agent6.app import reporter as app_reporter
-from agent6.sandbox import jail
+from agent6.sandbox import jail_launcher
 from agent6.sessions import event_log, process
 from agent6.ui.cli import common, terminal_guard
 from agent6.ui.cli import parser as cli_parser
@@ -166,7 +166,7 @@ def run_guarded(
             return 130
         except (
             errors.OperatorError,
-            jail.JailUnavailableError,
+            jail_launcher.JailUnavailableError,
             errors.GitJailUnavailableError,
         ) as exc:
             # A sandbox or container that refuses names its own fix: no traceback, no report.

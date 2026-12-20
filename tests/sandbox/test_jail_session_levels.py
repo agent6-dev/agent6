@@ -21,7 +21,7 @@ import pytest
 from agent6 import host_path, kinds
 from agent6.app.session import runtime
 from agent6.config import model as config_model
-from agent6.sandbox import jail, jail_jobs, jail_session, jail_spawn
+from agent6.sandbox import jail, jail_jobs, jail_launcher, jail_session, jail_spawn
 from tests import jail_cases
 
 # `partial` and `none` need no namespaces; the `full` case is marked per-test.
@@ -639,7 +639,7 @@ def test_the_memory_limit_reads_back_on_every_path(
 @pytest.mark.parametrize("mode", ["once", "serve"])
 def test_a_policy_without_the_memory_limit_is_refused(tmp_path: pathlib.Path, mode: str) -> None:
     """A policy that omits `memory_limit_mib` is refused; a default would mean no cap unsaid."""
-    spec = jail.policy_spec(
+    spec = jail_launcher.policy_spec(
         kinds.JailPolicy(cwd=tmp_path, argv=("/bin/touch", "ran"), isolation="none", network="none")
     )
     del spec["memory_limit_mib"]

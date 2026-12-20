@@ -14,7 +14,14 @@ from agent6 import evidence, host_path, kinds, paths
 from agent6.app import confine, preflight, reporter
 from agent6.app.session import runtime
 from agent6.config import model as config_model
-from agent6.sandbox import container_install, jail, jail_jobs, jail_session, jail_spawn
+from agent6.sandbox import (
+    container_install,
+    jail,
+    jail_jobs,
+    jail_launcher,
+    jail_session,
+    jail_spawn,
+)
 from agent6.tools import git_jail, target_policy
 from agent6.ui.cli import check_cmds, check_sandbox, preflight_prompts, steer_tty
 from tests.sandbox import conftest
@@ -24,10 +31,10 @@ from tests.sandbox import conftest
 def darwin(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
     """Exercise the Mac package layout with the host's real supervisor."""
     if sys.platform == "darwin":
-        binary = jail.macos_supervisor()
+        binary = jail_launcher.macos_supervisor()
         assert binary is not None
     elif sys.platform == "linux":
-        binary = jail.require_jail_binary().resolve()
+        binary = jail_launcher.require_jail_binary().resolve()
     else:
         pytest.skip("requires the Linux or macOS command supervisor")
     package = tmp_path / "sandbox"
@@ -35,12 +42,12 @@ def darwin(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.P
     bundled.parent.mkdir(parents=True)
     bundled.symlink_to(binary)
     (bundled.parent / "agent6-jail-aarch64").symlink_to(binary)
-    monkeypatch.setattr(jail, "__file__", str(package / "jail.py"))
+    monkeypatch.setattr(jail_launcher, "__file__", str(package / "jail_launcher.py"))
     monkeypatch.delenv("AGENT6_JAIL_BIN", raising=False)
     monkeypatch.delenv("AGENT6_DISABLE_SANDBOX", raising=False)
     monkeypatch.setattr(sys, "platform", "darwin")
     monkeypatch.setattr(
-        jail, "locate_jail_binary", mock.Mock(side_effect=AssertionError("Linux lookup"))
+        jail_launcher, "locate_jail_binary", mock.Mock(side_effect=AssertionError("Linux lookup"))
     )
     monkeypatch.setattr(
         jail_spawn.Spawner, "open", mock.Mock(side_effect=AssertionError("git spawner"))
@@ -98,7 +105,7 @@ def test_installed_macos_supervisor_serves_a_command(
     monkeypatch.delenv("AGENT6_DISABLE_SANDBOX", raising=False)
     _serve(
         tmp_path,
-        pathlib.Path(jail.__file__).resolve().parent / "_bin" / "agent6-launcher",
+        pathlib.Path(jail_launcher.__file__).resolve().parent / "_bin" / "agent6-launcher",
         monkeypatch,
     )
 
@@ -126,7 +133,7 @@ def test_unusable_supervisor_names_the_path_and_remedy_without_fallback(
         )
         binary.chmod(0o600 if failure == "permissions" else 0o700)
     before = jail.live_launchers.copy()
-    with pytest.raises(jail.JailUnavailableError) as info:
+    with pytest.raises(jail_launcher.JailUnavailableError) as info:
         runtime.prepare_local_execution(config_model.Config(), tmp_path, "none").close()
     text = str(info.value)
     assert str(binary) in text and "install" in text.lower() and "AGENT6_JAIL_BIN" in text
@@ -239,7 +246,7 @@ def test_local_cap_refuses_before_starting_any_process(
         mock.patch.object(
             jail.subprocess, "Popen", side_effect=AssertionError("started a process")
         ),
-        pytest.raises(jail.JailUnavailableError) as info,
+        pytest.raises(jail_launcher.JailUnavailableError) as info,
     ):
         if entry == "session":
             jail_session.JailSession.open(policy)

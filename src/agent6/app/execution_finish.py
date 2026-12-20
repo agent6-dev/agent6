@@ -19,7 +19,7 @@ from agent6.app import reporter as app_reporter
 from agent6.app.parallel import launch as child_launch
 from agent6.config import model as config_model
 from agent6.harness import loop, loop_snapshot, run_chain
-from agent6.sandbox import detect, jail
+from agent6.sandbox import detect, jail_launcher
 from agent6.sessions import event_log, ipc, journal, process
 from agent6.sessions import layout as sessions_layout
 from agent6.vcs.git import ops as git_ops
@@ -79,7 +79,7 @@ def escape_reason(exc: BaseException) -> loop_snapshot.SessionEndReason:
     """
     if isinstance(exc, (KeyboardInterrupt, BrokenPipeError)):
         return "interrupted"
-    if isinstance(exc, (jail.JailUnavailableError, detect.IsolationUnavailableError)):
+    if isinstance(exc, (jail_launcher.JailUnavailableError, detect.IsolationUnavailableError)):
         return "sandbox_unavailable"
     return "crashed"
 

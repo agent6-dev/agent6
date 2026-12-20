@@ -16,7 +16,7 @@ from collections.abc import Callable, Generator, Sequence
 from typing import IO, Protocol
 
 from agent6 import errors, kinds, paths
-from agent6.sandbox import detect, jail, jail_spawn
+from agent6.sandbox import detect, jail_launcher, jail_spawn
 
 
 class Jail(Protocol):
@@ -89,7 +89,7 @@ def find(path: pathlib.Path, opener: Opener | None) -> Generator[Found | None]:
     with contextlib.ExitStack() as stack:
         try:
             opened = stack.enter_context(opener(checkout))
-        except (jail.JailUnavailableError, detect.IsolationUnavailableError) as exc:
+        except (jail_launcher.JailUnavailableError, detect.IsolationUnavailableError) as exc:
             raise errors.GitJailUnavailableError(_failure(checkout, exc)) from exc
         yield None if opened is None else Found(checkout, opened)
 
@@ -177,7 +177,7 @@ class Process:
     def _mapped(self) -> Generator[None]:
         try:
             yield
-        except jail.JailUnavailableError as exc:
+        except jail_launcher.JailUnavailableError as exc:
             raise errors.GitError(_failure(self._checkout, exc)) from exc
         if self._proc.timed_out:
             raise errors.GitError(_failure(self._checkout, "the jail's deadline killed it"))
@@ -203,7 +203,7 @@ def start(
     """
     try:
         proc = found.jail.spawn(argv, env=env, cwd=cwd)
-    except jail.JailUnavailableError as exc:
+    except jail_launcher.JailUnavailableError as exc:
         raise errors.GitError(_failure(found.checkout, exc)) from exc
     if not stdin:
         proc.stdin.close()

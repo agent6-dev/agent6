@@ -22,7 +22,7 @@ from agent6.config import sandbox_config
 from agent6.context import skills
 from agent6.machine import installed
 from agent6.models import registry
-from agent6.sandbox import detect, jail, tool_paths
+from agent6.sandbox import detect, jail_launcher, tool_paths
 from agent6.tools import policy as tools_policy
 from agent6.tools import skill_folders, skill_tools, target_policy
 from agent6.viewmodel import config_view
@@ -750,7 +750,7 @@ def check_skill_grants(
         return
     refusal = check_hide_paths_support(cfg, isolation, root, worktree_git_dir, extra_reads=reads)
     if refusal is not None:
-        raise jail.JailUnavailableError(refusal)
+        raise jail_launcher.JailUnavailableError(refusal)
 
 
 def mcp_network_refusal(
@@ -935,7 +935,7 @@ def config_refusal(
         lambda: check_container_mcp_servers(cfg),
         lambda: check_mcp_network_support(cfg, isolation) if mcp_network else None,
         lambda: (
-            jail.local_memory_refusal(cfg.sandbox.memory_limit_mib)
+            jail_launcher.local_memory_refusal(cfg.sandbox.memory_limit_mib)
             if cfg.sandbox.isolation != "container"
             else None
         ),
@@ -950,7 +950,7 @@ def config_refusal(
     for check in checks:
         try:
             err = check()
-        except jail.JailUnavailableError as exc:
+        except jail_launcher.JailUnavailableError as exc:
             return str(exc)
         if err is not None:
             return err
@@ -1060,7 +1060,7 @@ def resolved_config_values(
         return out  # nothing is probed or started for a listing; the start block says what runs
     try:
         selected = detect.resolve_isolation(cfg.sandbox.isolation, detect.probed_environment())
-    except (jail.JailBinaryError, detect.IsolationUnavailableError):
+    except (jail_launcher.JailBinaryError, detect.IsolationUnavailableError):
         return out
     for control in target_policy.effective_controls(cfg, selected):
         if control.configured == "auto":

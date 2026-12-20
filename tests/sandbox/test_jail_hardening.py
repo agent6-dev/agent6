@@ -536,7 +536,7 @@ except OSError as exc:
 pathlib.Path(f"/tmp/agent6-jail-root-{uid}").touch()
 
 from agent6 import kinds
-from agent6.sandbox import jail
+from agent6.sandbox import jail, jail_launcher
 
 mounts_under_tmp = (
     "while read -r _ _ _ _ at _; do case $at in /tmp/*) echo mounted $at;; esac; done"
@@ -553,7 +553,7 @@ try:
         )
     )
     report = {"returncode": res.returncode, "stdout": res.stdout, "stderr": res.stderr}
-except jail.JailUnavailableError as exc:
+except jail_launcher.JailUnavailableError as exc:
     report = {"refused": str(exc)}
 print(json.dumps(report | {"left": sorted(os.listdir("/tmp"))}))
 """
@@ -792,10 +792,10 @@ def test_serve_launcher_refuses_a_request_with_an_unknown_field(tmp_path: pathli
     import subprocess
 
     from agent6.config import model as config_model
-    from agent6.sandbox import jail
+    from agent6.sandbox import jail_launcher
     from agent6.tools import policy
 
-    spec = jail.policy_spec(
+    spec = jail_launcher.policy_spec(
         policy.jail_policy(tmp_path, config_model.Config(), "full", ("/bin/true",), network="none")
     )
     spec["mode"] = "serve"
@@ -806,7 +806,7 @@ def test_serve_launcher_refuses_a_request_with_an_unknown_field(tmp_path: pathli
         "a_field_from_a_newer_agent6": 1,
     }
     proc = subprocess.run(
-        [str(jail.require_jail_binary())],
+        [str(jail_launcher.require_jail_binary())],
         input=(json.dumps(spec) + "\n" + json.dumps(req) + "\n").encode(),
         capture_output=True,
         timeout=30,

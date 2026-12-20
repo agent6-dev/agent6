@@ -19,7 +19,7 @@ import sys
 import pydantic
 
 from agent6 import kinds
-from agent6.sandbox import jail
+from agent6.sandbox import jail, jail_launcher
 from agent6.vcs.git import command as git_command
 
 _RECORD = pydantic.TypeAdapter(kinds.JailPolicy)
@@ -66,14 +66,14 @@ def main(argv: list[str]) -> int:
     """
     # A stopped fetch takes the sending side with it, so nothing holds its caller's pipes.
     # The shell named the fetch: one that died since is no longer this process's parent.
-    jail.die_with_parent(int(argv[2]))()
+    jail_launcher.die_with_parent(int(argv[2]))()
     policy = _RECORD.validate_json(pathlib.Path(argv[1]).read_bytes())
     # Without the fetch's version upload-pack speaks version 0, which refuses a tree's id.
     if protocol := os.environ.get("GIT_PROTOCOL"):
         policy = dataclasses.replace(policy, env=(*policy.env, ("GIT_PROTOCOL", protocol)))
     try:
         child = jail.spawn_in_jail(policy, stdin=0, stdout=1, stderr=2)
-    except jail.JailUnavailableError as exc:
+    except jail_launcher.JailUnavailableError as exc:
         print(f"agent6: the sending side has no jail to run in: {exc}", file=sys.stderr)
         return 1
     try:

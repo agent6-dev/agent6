@@ -63,7 +63,9 @@ def test_a_non_device_grant_refuses_loudly(
 
     Never a silent skip that leaves the operator's GPU task failing later.
     """
-    from agent6.sandbox import jail
+    from agent6.sandbox import jail, jail_launcher
 
-    with pytest.raises(jail.JailUnavailableError, match="extra_device path /dev/nonesuch-node"):
+    with pytest.raises(
+        jail_launcher.JailUnavailableError, match="extra_device path /dev/nonesuch-node"
+    ):
         jail.run_in_jail(_policy(tmp_path, level, ("true",), ("/dev/nonesuch-node",)))

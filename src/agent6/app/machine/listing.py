@@ -17,7 +17,7 @@ from agent6 import errors, installs, paths
 from agent6.app.machine import bundle, state_configs
 from agent6.config import validation
 from agent6.machine import installed, schema, semantics
-from agent6.sandbox import detect, jail
+from agent6.sandbox import detect, jail_launcher
 from agent6.viewmodel.machine import state as machine_state
 
 
@@ -181,8 +181,8 @@ def join_machine_rows(
     """
     # Probed once per listing: cached for the process, and a failed probe is not retried per file.
     try:
-        host: detect.Environment | jail.JailBinaryError = detect.probed_environment()
-    except jail.JailBinaryError as exc:
+        host: detect.Environment | jail_launcher.JailBinaryError = detect.probed_environment()
+    except jail_launcher.JailBinaryError as exc:
         host = exc
 
     @functools.cache

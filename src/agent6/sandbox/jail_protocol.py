@@ -12,7 +12,7 @@ import time
 from collections.abc import Callable
 from typing import IO
 
-from agent6.sandbox import jail
+from agent6.sandbox import jail_launcher
 
 ANSWER_POLL_S = 0.2
 REQUEST_LIMIT = 1024 * 1024
@@ -66,7 +66,7 @@ class Stderr:
             if not self.pipe.closed:
                 self._read_available()
             prefix = "[jail stderr truncated]\n" if self._truncated else ""
-            return prefix + jail.lossy_text(bytes(self._tail)).strip()
+            return prefix + jail_launcher.lossy_text(bytes(self._tail)).strip()
 
     def close(self) -> None:
         """Stop draining without waiting for the peer to close its descriptor."""
@@ -85,14 +85,18 @@ def frame(request: dict[str, object]) -> bytes:
         UTF-8 JSON with its newline delimiter.
 
     Raises:
-        jail.JailUnavailableError: The request is oversized or not JSON-serializable.
+        jail_launcher.JailUnavailableError: The request is oversized or not JSON-serializable.
     """
     try:
         data = (json.dumps(request, allow_nan=False) + "\n").encode()
     except (TypeError, ValueError) as exc:
-        raise jail.JailUnavailableError(f"jail session request is not valid JSON: {exc}") from exc
+        raise jail_launcher.JailUnavailableError(
+            f"jail session request is not valid JSON: {exc}"
+        ) from exc
     if len(data) > REQUEST_LIMIT:
-        raise jail.JailUnavailableError(f"jail protocol frame exceeds {REQUEST_LIMIT} bytes")
+        raise jail_launcher.JailUnavailableError(
+            f"jail protocol frame exceeds {REQUEST_LIMIT} bytes"
+        )
     return data
 
 
@@ -118,14 +122,14 @@ def read_frame(
 
     Raises:
         EOFError: The peer closed stdout before a complete frame.
-        jail.JailUnavailableError: The frame is oversized, malformed or late.
+        jail_launcher.JailUnavailableError: The frame is oversized, malformed or late.
     """
     assert proc.stdout is not None and proc.stdin is not None
     line = bytearray()
     asked = False
     while True:
         if deadline is not None and time.monotonic() > deadline:
-            raise jail.JailUnavailableError("jail session handshake timed out")
+            raise jail_launcher.JailUnavailableError("jail session handshake timed out")
         if not asked and interrupted is not None and interrupted():
             proc.stdin.write(frame({"kind": "cancel", "id": request_id}))
             proc.stdin.flush()
@@ -139,10 +143,12 @@ def read_frame(
             raise EOFError("jail session ended before a complete protocol frame")
         line.extend(chunk)
         if len(line) > limit:
-            raise jail.JailUnavailableError(f"jail protocol frame exceeds {limit} bytes")
+            raise jail_launcher.JailUnavailableError(f"jail protocol frame exceeds {limit} bytes")
         if b"\n" in chunk:
             if line.find(b"\n") != len(line) - 1:
-                raise jail.JailUnavailableError("jail session sent data after a protocol frame")
+                raise jail_launcher.JailUnavailableError(
+                    "jail session sent data after a protocol frame"
+                )
             return bytes(line)
 
 
@@ -156,7 +162,7 @@ def write_startup(proc: subprocess.Popen[bytes], data: bytes, deadline: float) -
 
     Raises:
         EOFError: The transport exited.
-        jail.JailUnavailableError: The transfer timed out.
+        jail_launcher.JailUnavailableError: The transfer timed out.
     """
     assert proc.stdin is not None
     fd = proc.stdin.fileno()
@@ -165,7 +171,7 @@ def write_startup(proc: subprocess.Popen[bytes], data: bytes, deadline: float) -
         view = memoryview(data)
         while view:
             if time.monotonic() >= deadline:
-                raise jail.JailUnavailableError("jail bootstrap transfer timed out")
+                raise jail_launcher.JailUnavailableError("jail bootstrap transfer timed out")
             if proc.poll() is not None:
                 raise EOFError(f"jail transport exited ({proc.returncode})")
             if select.select([], [fd], [], ANSWER_POLL_S)[1]:

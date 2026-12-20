@@ -9,7 +9,7 @@ import time
 import pytest
 
 from agent6 import kinds
-from agent6.sandbox import jail, jail_session
+from agent6.sandbox import jail_launcher, jail_session
 from tests import jail_cases
 
 
@@ -34,7 +34,7 @@ def test_local_capture_ignores_inherited_tmpdir(
         session = jail_session.JailSession.open(policy)
     else:
         proc = subprocess.Popen(
-            (str(jail.require_jail_binary()),),
+            (str(jail_launcher.require_jail_binary()),),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

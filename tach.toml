@@ -88,6 +88,8 @@ depends_on = [
   "agent6.sandbox",
   "agent6.sandbox.container",
   "agent6.sandbox.detect",
+  "agent6.sandbox.jail",
+  "agent6.sandbox.jail_launcher",
   "agent6.sandbox.jail_session",
   "agent6.sandbox.jail_spawn",  # a local session's launcher takes the copy writer's spawn socket
   "agent6.sessions.attachments",  # a fork copies the images its checkpoint names
@@ -190,6 +192,8 @@ depends_on = [
   "agent6.sandbox",
   "agent6.sandbox.container",
   "agent6.sandbox.detect",
+  "agent6.sandbox.jail",
+  "agent6.sandbox.jail_launcher",
   "agent6.sandbox.jail_session",
   "agent6.sandbox.landlock",
   "agent6.sessions.event_log",
@@ -283,10 +287,10 @@ depends_on = [
   "agent6.prompts",  # pure prompt/template text the loop assembles
   "agent6.providers",
   "agent6.review_records",
-  "agent6.sandbox",
   # prompt show resolves the isolation a run here would get, so the preview
   # renders the same level-aware blocks the loop does
   "agent6.sandbox.detect",
+  "agent6.sandbox.jail_launcher",
   "agent6.sessions.attachments",  # the images an operator sent, loaded at delivery and resume
   "agent6.sessions.budget_events",
   "agent6.sessions.child_dispatch",
@@ -355,7 +359,8 @@ depends_on = [
   "agent6.paths",
   "agent6.portable",
   "agent6.prompts",
-  "agent6.sandbox",  # die_with_parent ties the claude_code child to the agent
+  "agent6.sandbox.jail",
+  "agent6.sandbox.jail_launcher",  # die_with_parent ties the claude_code child to the agent
   "agent6.sessions.objects",
   "agent6.sessions.retention",
   "agent6.unicode_text",
@@ -503,7 +508,7 @@ depends_on = ["agent6.app", "agent6.sessions.ipc"]
 [[modules]]
 # The /btw side ask every composer opens (CLI menu, TUI, web).
 path = "agent6.ui.btw"
-depends_on = ["agent6.app", "agent6.host_path", "agent6.sandbox", "agent6.sessions.event_log", "agent6.sessions.journal_operator", "agent6.sessions.layout", "agent6.ui.spawn"]
+depends_on = ["agent6.app", "agent6.host_path", "agent6.sandbox.jail", "agent6.sessions.event_log", "agent6.sessions.journal_operator", "agent6.sessions.layout", "agent6.ui.spawn"]
 
 [[modules]]
 # Find the agent6 exe and spawn it detached (new work / machines / background
@@ -525,7 +530,8 @@ depends_on = [
   "agent6.kinds",
   "agent6.models.validate",
   "agent6.paths",
-  "agent6.sandbox",
+  "agent6.sandbox.jail",
+  "agent6.sandbox.jail_launcher",
   # a detached resume resolves the session it starts and reads its worker.pid
   # (the child owns the run once that pid is its own)
   "agent6.sessions.id",
@@ -813,7 +819,7 @@ depends_on = ["agent6.config.provider_config", "agent6.paths"]
 
 [[modules]]
 path = "agent6.sandbox"
-depends_on = ["agent6.child_env", "agent6.host_path", "agent6.kinds", "agent6.net_safety", "agent6.paths"]  # the provider-key names an unconfined child is stripped of
+depends_on = ["agent6.host_path", "agent6.net_safety", "agent6.paths"]
 
 [[modules]]
 # Pure-ctypes Landlock syscall wrapper: a leaf, so detection can probe the
@@ -840,7 +846,7 @@ path = "agent6.tools"
 # mcp_handshake sends requests through mcp_wire.
 # mcp_wire checks stdio and HTTP replies through mcp_rpc.
 # mcp_catalog uses mcp_rpc and never mcp_client.
-depends_on = ["agent6.child_env", "agent6.config.model", "agent6.config.sandbox_config", "agent6.context.memory", "agent6.context.skills", "agent6.evidence", "agent6.grammar", "agent6.graph.curator", "agent6.graph.models", "agent6.graph.order", "agent6.json_input", "agent6.json_shape", "agent6.kinds", "agent6.machine.installed", "agent6.mcp", "agent6.media", "agent6.net_safety", "agent6.path_safety", "agent6.paths", "agent6.portable", "agent6.sandbox", "agent6.sandbox.capture", "agent6.sandbox.detect", "agent6.sandbox.jail_jobs", "agent6.sandbox.jail_session", "agent6.sandbox.jail_spawn", "agent6.sessions.ipc", "agent6.sessions.journal", "agent6.sessions.journal_operator", "agent6.sessions.layout", "agent6.sessions.manifest", "agent6.sessions.objects", "agent6.sessions.outputs", "agent6.sessions.process", "agent6.sessions.shells", "agent6.terminal", "agent6.tools.schema", "agent6.tools.target_policy", "agent6.vcs.git.policy"]
+depends_on = ["agent6.child_env", "agent6.config.model", "agent6.config.sandbox_config", "agent6.context.memory", "agent6.context.skills", "agent6.evidence", "agent6.grammar", "agent6.graph.curator", "agent6.graph.models", "agent6.graph.order", "agent6.json_input", "agent6.json_shape", "agent6.kinds", "agent6.machine.installed", "agent6.mcp", "agent6.media", "agent6.net_safety", "agent6.path_safety", "agent6.paths", "agent6.portable", "agent6.sandbox", "agent6.sandbox.capture", "agent6.sandbox.detect", "agent6.sandbox.jail", "agent6.sandbox.jail_jobs", "agent6.sandbox.jail_launcher", "agent6.sandbox.jail_session", "agent6.sandbox.jail_spawn", "agent6.sessions.ipc", "agent6.sessions.journal", "agent6.sessions.journal_operator", "agent6.sessions.layout", "agent6.sessions.manifest", "agent6.sessions.objects", "agent6.sessions.outputs", "agent6.sessions.process", "agent6.sessions.shells", "agent6.terminal", "agent6.tools.schema", "agent6.tools.target_policy", "agent6.vcs.git.policy"]
 
 [[modules]]
 path = "agent6.terminal"
@@ -941,7 +947,7 @@ depends_on = ["agent6.errors", "agent6.path_safety", "agent6.vcs.backend", "agen
 
 [[modules]]
 path = "agent6.vcs.git.ops"
-depends_on = ["agent6.errors", "agent6.kinds", "agent6.paths", "agent6.sandbox", "agent6.terminal", "agent6.vcs.backend", "agent6.vcs.git.command", "agent6.vcs.git.fetch", "agent6.vcs.git.policy", "agent6.vcs.git.read", "agent6.vcs.git.upload_pack"]
+depends_on = ["agent6.errors", "agent6.kinds", "agent6.paths", "agent6.sandbox.jail", "agent6.sandbox.jail_launcher", "agent6.terminal", "agent6.vcs.backend", "agent6.vcs.git.command", "agent6.vcs.git.fetch", "agent6.vcs.git.policy", "agent6.vcs.git.read", "agent6.vcs.git.upload_pack"]
 
 [[modules]]
 path = "agent6.vcs.git.snapshots"
@@ -958,12 +964,12 @@ depends_on = ["agent6.child_env", "agent6.errors", "agent6.host_path", "agent6.t
 [[modules]]
 # agent6's git for a recorded checkout starts in the jail the composition root opens for it.
 path = "agent6.vcs.git.jailed"
-depends_on = ["agent6.errors", "agent6.kinds", "agent6.paths", "agent6.sandbox", "agent6.sandbox.detect", "agent6.sandbox.jail_spawn"]
+depends_on = ["agent6.errors", "agent6.kinds", "agent6.paths", "agent6.sandbox.detect", "agent6.sandbox.jail_launcher", "agent6.sandbox.jail_spawn"]
 
 [[modules]]
 # The sending side of a local fetch runs in the jail of the workspace fetched from.
 path = "agent6.vcs.git.upload_pack"
-depends_on = ["agent6.kinds", "agent6.sandbox", "agent6.vcs.git.command"]
+depends_on = ["agent6.kinds", "agent6.sandbox.jail", "agent6.sandbox.jail_launcher", "agent6.vcs.git.command"]
 
 [[modules]]
 path = "agent6.vcs.review"
@@ -1153,19 +1159,19 @@ depends_on = ["agent6.config.io", "agent6.config.layer", "agent6.config.layer_da
 
 [[modules]]
 path = "agent6.sandbox.detect"
-depends_on = ["agent6.kinds", "agent6.sandbox", "agent6.sandbox.landlock"]
+depends_on = ["agent6.kinds", "agent6.sandbox.jail", "agent6.sandbox.jail_launcher", "agent6.sandbox.landlock"]
 
 [[modules]]
 path = "agent6.sandbox.container"
-depends_on = ["agent6.child_env", "agent6.kinds", "agent6.sandbox", "agent6.sandbox.container_install", "agent6.sandbox.jail_session"]
+depends_on = ["agent6.child_env", "agent6.kinds", "agent6.sandbox.container_install", "agent6.sandbox.jail", "agent6.sandbox.jail_launcher", "agent6.sandbox.jail_session"]
 
 [[modules]]
 path = "agent6.sandbox.container_install"
-depends_on = ["agent6.sandbox", "agent6.sandbox.jail_session"]
+depends_on = ["agent6.sandbox.jail_launcher", "agent6.sandbox.jail_session"]
 
 [[modules]]
 path = "agent6.sandbox.jail_protocol"
-depends_on = ["agent6.sandbox"]
+depends_on = ["agent6.sandbox.jail_launcher"]
 
 [[modules]]
 path = "agent6.journal_tail"
@@ -1290,8 +1296,8 @@ depends_on = [
   "agent6.mcp",
   "agent6.pack",
   "agent6.paths",
-  "agent6.sandbox",
   "agent6.sandbox.detect",
+  "agent6.sandbox.jail_launcher",
   "agent6.sessions.child_dispatch",
   "agent6.sessions.id",
   "agent6.sessions.layout",
@@ -1403,7 +1409,7 @@ depends_on = ["agent6.machine.contracts", "agent6.machine.execution", "agent6.ma
 
 [[modules]]
 path = "agent6.machine.live_world"
-depends_on = ["agent6.kinds", "agent6.machine.contracts", "agent6.machine.journal", "agent6.paths", "agent6.portable", "agent6.sandbox", "agent6.sessions.layout"]
+depends_on = ["agent6.kinds", "agent6.machine.contracts", "agent6.machine.journal", "agent6.paths", "agent6.portable", "agent6.sandbox.jail", "agent6.sandbox.jail_launcher", "agent6.sessions.layout"]
 
 [[modules]]
 # The installed machines' folder under the data dir.
@@ -1415,16 +1421,25 @@ path = "agent6.machine.dryrun"
 depends_on = ["agent6.machine.contracts", "agent6.machine.definite_writes", "agent6.machine.execution", "agent6.machine.journal", "agent6.machine.predicate", "agent6.machine.schema", "agent6.machine.template"]
 
 [[modules]]
+path = "agent6.sandbox.jail"
+# child_env strips provider keys from the environment of an unconfined command.
+depends_on = ["agent6.child_env", "agent6.kinds", "agent6.sandbox", "agent6.sandbox.jail_launcher"]
+
+[[modules]]
 path = "agent6.sandbox.jail_jobs"
-depends_on = ["agent6.kinds", "agent6.paths", "agent6.sandbox", "agent6.sandbox.jail_session"]
+depends_on = ["agent6.kinds", "agent6.paths", "agent6.sandbox.jail", "agent6.sandbox.jail_launcher", "agent6.sandbox.jail_session"]
+
+[[modules]]
+path = "agent6.sandbox.jail_launcher"
+depends_on = ["agent6.kinds", "agent6.paths"]
 
 [[modules]]
 path = "agent6.sandbox.jail_session"
-depends_on = ["agent6.kinds", "agent6.sandbox", "agent6.sandbox.jail_protocol"]
+depends_on = ["agent6.kinds", "agent6.sandbox.jail", "agent6.sandbox.jail_launcher", "agent6.sandbox.jail_protocol"]
 
 [[modules]]
 path = "agent6.sandbox.jail_spawn"
-depends_on = ["agent6.kinds", "agent6.sandbox", "agent6.sandbox.jail_protocol", "agent6.sandbox.jail_session"]
+depends_on = ["agent6.kinds", "agent6.sandbox.jail", "agent6.sandbox.jail_launcher", "agent6.sandbox.jail_protocol", "agent6.sandbox.jail_session"]
 
 [[modules]]
 path = "agent6.sessions.shells"
@@ -1442,7 +1457,7 @@ depends_on = ["agent6.config.model", "agent6.context.memory", "agent6.context.sk
 
 [[modules]]
 path = "agent6.tools.command_tools"
-depends_on = ["agent6.context.skills", "agent6.kinds", "agent6.sandbox", "agent6.sandbox.jail_session", "agent6.sessions.journal_gates", "agent6.sessions.journal_tools", "agent6.terminal", "agent6.tools", "agent6.tools.schema"]
+depends_on = ["agent6.context.skills", "agent6.kinds", "agent6.sandbox.jail", "agent6.sandbox.jail_launcher", "agent6.sandbox.jail_session", "agent6.sessions.journal_gates", "agent6.sessions.journal_tools", "agent6.terminal", "agent6.tools", "agent6.tools.schema"]
 
 [[modules]]
 path = "agent6.machine.contracts"
@@ -1491,7 +1506,7 @@ depends_on = ["agent6.config.harness_config", "agent6.config.validation", "agent
 [[modules]]
 # Local control resolution is shared by policy assembly and passive reporting.
 path = "agent6.tools.target_policy"
-depends_on = ["agent6.config.model", "agent6.kinds", "agent6.sandbox", "agent6.sandbox.detect"]
+depends_on = ["agent6.config.model", "agent6.kinds", "agent6.sandbox.detect", "agent6.sandbox.jail_launcher"]
 
 [[modules]]
 # Shared stop/import/cleanup discovery follows live clone links and read-only leaf records.

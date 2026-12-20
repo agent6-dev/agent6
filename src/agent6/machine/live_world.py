@@ -20,7 +20,7 @@ from typing import Any
 from agent6 import kinds, paths, portable
 from agent6.machine import contracts
 from agent6.machine import journal as machine_journal
-from agent6.sandbox import jail
+from agent6.sandbox import jail, jail_launcher
 from agent6.sessions import layout
 
 __all__ = ["LiveWorld", "ToolPolicyFactory"]
@@ -141,7 +141,7 @@ class LiveWorld:
                 if self.jail_runner
                 else jail.run_in_jail(policy)
             )
-        except jail.JailUnavailableError as exc:
+        except jail_launcher.JailUnavailableError as exc:
             raise contracts.EngineError(f"jail unavailable: {exc}") from exc
         if result.launcher_stderr and self.on_launcher_warning is not None:
             with contextlib.suppress(OSError):

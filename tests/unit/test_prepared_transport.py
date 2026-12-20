@@ -16,7 +16,7 @@ from agent6 import kinds, paths
 from agent6.app.session import runtime as session_runtime
 from agent6.config import harness_config
 from agent6.config import model as config_model
-from agent6.sandbox import jail, jail_session
+from agent6.sandbox import jail, jail_launcher, jail_session
 from agent6.sessions import event_log, layout
 from agent6.tools import command_tools, operator_prompts, policy, results, target_policy
 
@@ -81,7 +81,7 @@ def test_injected_transport_serves_setup_commands_and_verification(
     session_layout = layout.SessionLayout(paths.state_dir(root), "forwarded")
     session_layout.ensure()
     wire = tmp_path / "wire.jsonl"
-    launcher = jail.require_jail_binary()
+    launcher = jail_launcher.require_jail_binary()
     grants = policy.resolve_grants(cfg, root)
 
     def no_local(*_args: object, **_kwargs: object) -> None:

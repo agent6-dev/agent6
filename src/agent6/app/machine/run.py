@@ -31,7 +31,7 @@ from agent6.harness.parallel import repo as child_repo
 from agent6.machine import contracts, live_world, schema, semantics
 from agent6.machine import engine as machine_engine
 from agent6.machine import journal as machine_journal
-from agent6.sandbox import detect, jail, tool_paths
+from agent6.sandbox import detect, jail, jail_launcher, tool_paths
 from agent6.sessions import ipc, layout, lock, process
 from agent6.tools import git_jail, result_format, target_policy
 from agent6.tools import policy as tools_policy
@@ -170,7 +170,7 @@ def machine_tool_runner(
         except (child_repo.ChildRepoError, errors.GitError) as exc:
             git_jail.close_checkout(dest)
             shutil.rmtree(dest, ignore_errors=True)
-            raise jail.JailUnavailableError(f"machine tree clone failed: {exc}") from exc
+            raise jail_launcher.JailUnavailableError(f"machine tree clone failed: {exc}") from exc
         try:
             # Setup runs the tree's code at the chain tip, which a run state can edit: it gets
             # the tool's policy with none of its pass_env, and the state's timeout_s.
@@ -259,7 +259,7 @@ def machine_tool_policy_factory(
         """
         resolved = states.get(state)
         if resolved is None:
-            raise jail.JailUnavailableError(f"no config was resolved for state {state!r}")
+            raise jail_launcher.JailUnavailableError(f"no config was resolved for state {state!r}")
         cfg, isolation = resolved.config, resolved.isolation
         if scripts is not None:
             argv = bundle.anchored_argv(argv, scripts)
@@ -640,7 +640,7 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
                     bundle_dir=path.parent,
                     shared_writes=shared_writes,
                 )
-            except jail.JailUnavailableError as exc:
+            except jail_launcher.JailUnavailableError as exc:
                 reporter.refuse(str(exc))
                 return 2
             refusal = host_preflight.scripts_grant_refusal(
@@ -708,7 +708,7 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
                 root=cwd,
                 reporter=_unrepeated(_labelled(reporter, label.removesuffix(": ")), said),
             )
-    except jail.JailUnavailableError as exc:
+    except jail_launcher.JailUnavailableError as exc:
         # The exposure scan builds the jail policy, which creates the jail's HOME.
         reporter.refuse(str(exc))
         return 2

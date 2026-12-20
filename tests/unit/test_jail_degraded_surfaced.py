@@ -10,7 +10,7 @@ import pytest
 
 from agent6.app.session import runtime as session_runtime
 from agent6.config import model as config_model
-from agent6.sandbox import jail, jail_session
+from agent6.sandbox import jail, jail_launcher, jail_session
 from agent6.sessions import event_log
 from agent6.tools import dispatch
 
@@ -56,7 +56,7 @@ def test_failed_preparation_never_invokes_one_shot(
     """The preparation error propagates before any dispatcher or fallback can run."""
 
     def refuse(*args: object, **kwargs: object) -> jail_session.JailSession:
-        raise jail.JailUnavailableError("preparation refused")
+        raise jail_launcher.JailUnavailableError("preparation refused")
 
     def one_shot(*args: object, **kwargs: object) -> None:
         pytest.fail("failed preparation invoked a one-shot runner")
@@ -64,7 +64,7 @@ def test_failed_preparation_never_invokes_one_shot(
     monkeypatch.setattr(jail_session.JailSession, "open", refuse)
     monkeypatch.setattr(jail, "run_in_jail", one_shot)
     cfg = config_model.Config.model_validate({"sandbox": {"isolation": "none", "network": "host"}})
-    with pytest.raises(jail.JailUnavailableError, match="preparation refused"):
+    with pytest.raises(jail_launcher.JailUnavailableError, match="preparation refused"):
         session_runtime.prepare_local_execution(cfg, tmp_path, "none")
 
 
