@@ -780,11 +780,15 @@ It takes precedence over a pending `/compact`.
 - The system prompt, tools and original task stay.
 - The restart repeats pins, rulings, verification and the metric, with operator messages under `compaction.keep_operator_messages` and `compaction.keep_recent_chars`.
 - The worker keeps its unread tool exchange, steers, answers and pending questions.
-- The task graph, files, children, memory, budget, guards and journal stay intact.
+- `/clear` leaves the task graph, files, children, memory and journal in place.
+  It does not reset the budget or guard counters.
+  The guards still count the turn.
   Use `fork --at-turn` with an earlier turn to recover the conversation before a clear.
 
 Use `/clear` in the pause menu, the TUI, the web UI or `agent6 steer ID /clear`.
-It is unavailable in a child, in ACP or after a run ends.
+Both `/clear` and `/compact` require a live run with a readable session manifest.
+Neither is available in a child session or in ACP.
+[Strict thinking verification](anthropic.md) can prevent a clear.
 
 **Who compacts.** The threshold line at startup names `agent6` or `endpoint`.
 With [Anthropic server compaction](anthropic.md), the endpoint clears old tool output and writes a signed summary.
