@@ -332,6 +332,10 @@ path = "agent6.json_input"
 depends_on = []
 
 [[modules]]
+path = "agent6.json_shape"
+depends_on = []
+
+[[modules]]
 # Makes text that enters a run or a session valid Unicode.
 path = "agent6.unicode_text"
 depends_on = []
