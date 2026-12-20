@@ -20,15 +20,8 @@ To connect a provider and start your first run, see [Usage](usage.md).
 - `--model provider/model`: the model for the mode's role, over every config layer; a resume keeps the recorded route unless it sets its own
   The web and TUI resume composers default to that route and offer the config's routes as choices.
   A resume that changes the route prints both the chosen and recorded routes.
-- `--parallel 3` starts a parent run with three isolated attempts at the task ([parallel](config.md#harnessparallel)).
-  A list such as `low:reviewer,max:provider/model-a` selects a role or model per attempt.
-  A role supplies its own effort and temperature.
-  A `provider/model` route uses the worker's effort and temperature.
-  Prefix either with `EFFORT:` to replace only that attempt's effort: `auto` (backend choice), `off`, `low`, `medium`, `high`, `xhigh` or `max`.
-  `harness.parallel.judges` ranks the attempts.
-  Under agent6-owned git the table shows which attempt, if any, the parent will try to merge into its chain.
-  A conflict leaves the parent chain unchanged.
-  Under model-owned git each attempt keeps its ref.
+- `--parallel SPEC`: start isolated attempts at one task, for example `--parallel 3` or `--parallel low:reviewer,max:provider/model-a`.
+  See [selectors, ranking and merge rules](usage.md#parallel-directive).
   `sessions list --children` expands the attempts under the parent.
 - `--worktree`: from the repository's top level, the run works in its own git worktree at HEAD's commit, under `[git.worktree].base_dir`
     - your checkout and its uncommitted changes stay as they are and are not carried, and neither is anything git does not track ([worktrees](usage.md#worktrees)), so you can keep working there or start more runs
@@ -42,8 +35,8 @@ To connect a provider and start your first run, see [Usage](usage.md).
 - `--decompose`: set `harness.prompt.decompose` to `on` for this run, adding the `<decompose-first>` block that asks the model to plan subtasks before editing.
   In benchmarks this helped mistral-small finish multi-part tasks but cost more capable models 2 to 5 times as many turns.
 - `--skill NAME`: a skill in the prompt (a skill whose text waits on a person stalls an unattended run in `ask_user`; `agent6 skills disable NAME` keeps it out)
-- `--image PATH`: send the image at PATH with the task, as the web composer does ([images with a message](usage.md#images-with-a-message)); repeat it for up to four images.
-  `plan` takes it too.
+- `--image PATH`: attach a local image to the task in `run` or `plan`.
+  Repeat the flag for each image, subject to the [message limits](usage.md#images-with-a-message).
 - `--session-id ID`: name the session yourself
 - `agent6 prompt show [--mode run|plan|ask|read_only] [--json]`: preview the system prompt, built-in tools and first message with a task placeholder; MCP tools are discovered at run start and are not included
 
@@ -55,7 +48,7 @@ agent6 finds the running Docker or Podman dev container of this workspace by its
 `container.exec` names another container, `container.workspace` another path inside it, and `container.runtime` the runtime CLI (`["sudo", "-n", "docker"]` where docker needs sudo).
 File tools, credentials and session records stay on the host; the start block shows the container, both roots, the user, HOME, who owns the container and every control the container does not enforce.
 The receipt names the environment each check ran in and whether the container was left running.
-Only the run that started the container can run `container.stop`, and only if every attached run has released it when that run ends.
+Only the run that started the container can run `container.stop`, and only if every attached run has released it when the owner ends.
 With `container.exec`, agent6 cannot tell who started the container and leaves it running.
 Children, reviewers, forks and `--worktree` runs get their worktrees under `container.worktree_base_dir` (`.agent6/worktrees` in the project), which the container mounts; agent6 keeps that directory out of git through `.git/info/exclude`.
 With `git.worktree.kind = "linked"`, a fork or a `--worktree` run refuses when the container mounts the workspace at another path than the host's, because a linked worktree names its repository by the host path; a clone, the default, runs at any path.
@@ -176,7 +169,8 @@ Persistence also lets a poisoned cache or tool configuration reach later runs in
 
 - `--file PATH`: include the text of the file at PATH in the question; repeat it for more files.
   A file that cannot be read or is not UTF-8 text is refused with the reason; for an image, the reason names `--image`.
-- `--image PATH`: send the image at PATH with the question, as the web composer does ([images with a message](usage.md#images-with-a-message)); repeat it for up to four images, or give no question to ask about the image alone
+- `--image PATH`: attach a local image, for example `agent6 ask --image shot.png "Why is this button cut off?"`.
+  You can omit the question or repeat the flag for more images within the [message limits](usage.md#images-with-a-message).
 
 ## Foreground runs
 
@@ -215,14 +209,28 @@ agent6 attach                 # follow live; --raw tails events, --tui full scre
 agent6 steer ID "focus on X"  # queue an instruction; --now interrupts the call in flight
 agent6 steer ID /compact      # restart with a summary
 agent6 steer ID /clear        # restart without a summary before the next model call
-agent6 answer ID "yes"        # answer a pending question or approval (bare: list them and any draft; --question QID picks a question set)
+agent6 answer ID "yes"        # answer a pending question or approval
 agent6 stop ID                # stop this execution now; signal only a dedicated worker; --all
 agent6 stop ID --after-turn   # request a stop at the turn boundary
 agent6 ps                     # live sessions of every repository on the machine; --children, --json
 ```
 
-A question's answers are a [draft](usage.md#drafts) until sent; answers given to `agent6 answer` are sent and replace the draft.
-With no session, `agent6 answer` lists every open question set of the repository ([drafts](usage.md#drafts)); on a terminal it asks which one to answer.
+### Answer questions and approvals
+
+- `agent6 answer` lists the repository's [open question sets](usage.md#drafts).
+  On a terminal, choose a set to answer its questions in order.
+- `agent6 answer ID` lists the session's pending questions and live approval, including prompts and options.
+  `draft saved` marks a set with drafted answers, shown below their questions.
+- `agent6 answer ID OPTION` answers the approval with `yes`, `no`, `session`, `session-deny` or `deny-unlisted` (the last three only when offered).
+- `agent6 answer ID --question QID TEXT...` sends one answer per question, replacing any draft.
+  Without `--question QID`, a live approval takes priority.
+
+In a foreground run, `agent6 attach` or `/answer`, each answer you type updates the draft.
+Enter keeps a drafted answer, and no key clears it.
+Ctrl-C keeps the draft and prints `draft saved`.
+The last Enter sends the set unless every answer is empty.
+At `Send empty answers? [y/N]`, declining starts the set over.
+See [when answers reach the run](usage.md#answer-a-parked-prompt).
 
 ## Inspect and merge a session
 
@@ -295,6 +303,55 @@ agent6 forward ID 8000        # reach a port inside the run's network; --local-p
 - Ctrl-Z stops a job of the shell you opened; a command you run directly keeps running
 - a command a signal ended reports 128 plus the signal, at every `sandbox.isolation` level
 - `agent6 exec ID -- COMMAND...` works in the run's workspace: a file your command writes there is in the run's tree, and the run's next commit holds it
+
+## Machine commands
+
+`agent6 machine` or `agent6 machine list` shows each instance's status and state, then repository files and [installed machines](state-machines.md#installed-machines) with no instance.
+It reports whether each [workflow definition](state-machines.md#the-format) is valid.
+
+For `check`, `test`, `graph` and `run`, use a listed name or a path as `FILE`.
+A `/` or `.` marks a path.
+If two repository or installed files declare the same name, agent6 names both and refuses to choose.
+Run instance commands in the repository where you started the instance.
+
+| Command | Effect |
+| --- | --- |
+| `agent6 machine create TASK` | [Draft a workflow](state-machines.md#machine-create), scripts and mock tests for review. |
+| `agent6 machine check FILE` | [Validate the bundle](state-machines.md#bundle-validation) without running the workflow. |
+| `agent6 machine test FILE [--blackboard FIXTURE.toml]` | Validate, run offline mock tests under full isolation and simulate transitions with optional variable values. |
+| `agent6 machine graph FILE [--format mermaid\|dot]` | Render the validated graph as Mermaid `stateDiagram-v2` (default) or Graphviz DOT for `dot -Tsvg`, `dot -Tpng` or `xdot`. |
+| `agent6 machine run FILE` | Lock the instance and start or resume it ([timer and restart options](#a-machine-on-a-timer)). |
+| `agent6 machine status ID` | Read the current state, blackboard, spend and next wake. |
+| `agent6 attach ID` | Watch transitions and live reasoning (Ctrl-C to leave, `--tui` to [steer](terminal.md#watching-a-state-machine)). |
+| `agent6 machine poke ID [--data JSON\|--message TEXT]` | Wake a [waiting instance](state-machines.md#wait) with optional JSON data or a string message. |
+| `agent6 machine stop ID` | Park the machine after its current state until the next `machine run`. |
+| `agent6 machine replay ID` | Reproduce the recorded path offline. |
+| `agent6 machine install SOURCE [--force]` | Copy a file bundle, folder or Git repository without running it. `--force` replaces an existing installation. |
+| `agent6 machine update [NAME]` | Fetch one or all machines from their recorded origins (`updated`, `unchanged` or `skipped` per machine). |
+| `agent6 machine remove NAME` | Delete the installation without deleting any instance's recorded bundle. |
+
+Use `--machine-file FILE` with `agent6 config show`, `get`, `set`, `unset`, `add`, `remove` or `fix` to target the [machine overlay](state-machines.md#machine-config-overlay-config).
+The same restrictions apply as for hand edits.
+
+**Draft limits and output.** `machine create` allows 3 attempts by default, including the first draft and any repairs.
+Use `--max-attempts N` to change the limit.
+`--output FILE` (`-o FILE`) overwrites the file and same-named scripts beside it in `scripts/`.
+Without it, a collision with `<name>.asm.toml` or its scripts in the current directory prints the definition to stdout and exits nonzero without overwriting files.
+
+`machine create` prints dollars, plan points and input and output tokens across all attempts.
+`--max-usd USD` and `--max-plan-points POINTS` cap the totals across attempts.
+`--max-tokens-fallback N` caps each attempt separately.
+A leading `~` marks a dollar total that omits unpriced usage.
+
+**Run and stop.** `machine run` accepts the [run options](#run-options) `--auto-approve` or `--no-commands`, and `--disable-sandbox`.
+Budget checks use the agent states' resolved routes, including inherited roles, not an unused default.
+When the instance ends, waits or stops, `run` prints cumulative dollars and input and output tokens, as `status` does.
+Neither reports subscription-plan usage.
+
+`machine stop` writes a marker so the current state can finish and record its outcome without a `MachineEnd` event.
+A sleeping `wait` wakes but stays armed.
+An ended or inactive instance returns a note and exits 0 without a marker.
+An unreadable journal prevents the stop.
 
 ## Scheduled runs
 
@@ -536,10 +593,8 @@ agent6 memory decisions                              # the operator rulings the 
 agent6 skills install|update|list                    # skills from a repo, a directory or a SKILL.md URL
 agent6 skills enable NAME [--always]                 # a skill the model may use, or one it always gets; disable, remove
 agent6 mcp add NAME [--url URL | -- COMMAND...]      # an MCP server; --pass-env VAR passes an environment variable to a local server; list, remove, serve
-agent6 connect mcp.NAME [--flow auto|browser|paste]  # sign in to a url MCP server; --status, --logout, --no-verify (see usage.md)
-agent6 machine ...                                   # state machines over runs (see state-machines.md)
-agent6 machine install|update|remove                 # machines any repository runs by name
-agent6 pack [--repo-config]                          # copy this checkout's agent6 state into .agent6/ (see usage.md)
+agent6 connect mcp.NAME [--flow auto|browser|paste]  # sign in to a url MCP server; --status, --logout, --no-verify
+agent6 pack [--repo-config]                          # copy this checkout's agent6 state into .agent6/
 agent6 unpack [--yes]                                # list what a pack would install, ask, then import it
 agent6 system apparmor install                       # the AppArmor profile that full sandbox.isolation needs on some hosts; status, remove
 agent6 completions [bash|zsh|fish|xonsh] [--print]
@@ -549,9 +604,8 @@ agent6 config fill [--force]                         # write the defaults + glob
 `agent6 init` detects Go (`go.mod`), Node, Python and Rust manifests for its AGENTS.md advice.
 `--ecosystem go|node|py|rust` overrides that choice, not verify inference.
 
+See [workspace state transfer](usage.md#carry-your-state-with-the-workspace) for pack contents and conflict handling.
 See [repo memory](security.md#3-file-access) for the distinction between facts and rules.
 
 `agent6 connect mcp.NAME` [signs in to a `url` MCP server](usage.md#sign-in-to-an-mcp-server).
-Before its first request to a sign-in service it holds no sign-in with, it prints the server, that service and the scopes asked, and waits for `Continue? [y/N]`: anything but `y` or `yes` sends the service nothing.
-`--flow browser` takes the redirect on `127.0.0.1:10106`; `--flow paste` reads the address the browser lands on; `auto` (the default) picks the browser when one is available.
 It exits `0` when signed in, signed out, or when the server asks for no sign-in; `1` when the sign-in was declined or failed, or the tool listing after it failed (the sign-in stays); `2` on a refusal before anything is dialled.

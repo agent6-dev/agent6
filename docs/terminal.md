@@ -24,7 +24,7 @@ At 140 columns or more the table adds a run's branch.
 For a non-live run with a branch, `R` opens the composer with `/review <branch>`.
 Before `m` merges a run, the confirmation names up to four other ended, unmerged runs that changed some of the same paths, excluding attempts this run ranked out.
 On a conflict in a run with its own worktree, the hub offers **Resume and resolve**: `agent6 resume <id> --merge <branch>`, which merges the base into the run's work for the run to resolve.
-The run composer accepts `/parallel [SPEC --] TASK` ([grammar and examples](usage.md#parallel-directive)).
+Type [`/parallel [SPEC --] TASK`](usage.md#parallel-directive) to preview the selector and child count for each task.
 A session that starts waiting on an answer or ends is announced with a toast and a desktop notification (`notify-send`, when present).
 **View > Questions** lists every open question set of the repository; Enter answers the selected one ([drafts](usage.md#drafts)).
 
@@ -58,10 +58,14 @@ When the manifest cannot be read, **Run > Fork this session** is dimmed too, as 
   A live run started with `agent6 run --tui` detaches after its current turn (`agent6 attach` reattaches); one opened with `attach --tui` or from the hub keeps running as it was.
 
 - From the message box, Tab opens a waiting question unless it completes text or an approval is open.
-  **Run > Answer a question** also opens queued questions.
-  While watching a machine, use **Machine > Answer a question**.
+  **Run > Answer a question…** also opens queued questions.
+  While watching a machine, use **Machine > Answer a question…**.
   If someone answers elsewhere, Esc closes the notice.
-- In a question prompt, pick an option or type in its answer field; `Ctrl+S` sends the answers, and Esc keeps them as a [draft](usage.md#drafts).
+- Pick an option or type an answer.
+  The dialog saves a [draft](usage.md#drafts) after 500 milliseconds without input.
+  Esc keeps the draft and closes the dialog.
+  `Ctrl+S` sends the answers, with a confirmation if all are empty.
+  Enter alone sends nothing when all fields are empty.
 
 ![A run transcript](screenshots/out/05-transcript.png)
 
@@ -93,7 +97,7 @@ Both prompts name the child.
 Neither sends a request if the child ends or its worker changes while the prompt is open.
 
 In the live task graph, press `Enter` on a pending or in-progress task to select it.
-Press `r` or choose **Run > Retire task** and confirm.
+Press `r` or choose **Run > Retire task…** and confirm.
 Retirement marks the task obsolete at the next step without stopping a worker.
 The task graph for a selected commit is read-only.
 
@@ -103,17 +107,18 @@ The task graph for a selected commit is read-only.
 
 Open Findings from the hub's View menu (`v`) or the run dashboard's View menu or command palette (`Ctrl+P`, then `Findings`).
 
+Press `f` to request a fix for the selected finding or `F` for **Fix all open**.
+See [finding actions](usage.md#session-findings) and [code-review rules](usage.md#code-review-rules).
+
 ![The findings screen](screenshots/out/06-findings.png)
 
 ## Receipts
 
 Open **Receipt** (`e`) from the Findings screen to inspect [recorded evidence](usage.md#session-receipts).
 
+**Ask a run to revert…** opens a proposed task for you to review and submit.
+
 ![A receipt](screenshots/out/07-receipt.png)
-
-## Code-review rule sources
-
-See [Code-review rules](usage.md#code-review-rules) for discovery and limits.
 
 ## Event log
 
@@ -148,18 +153,19 @@ These keys ask before they act:
 
 - Hub: `d` deletes a run's history and `m` merges a run.
 - Run dashboard: `x` stops a child and `r` retires a task.
-- Findings: `f` fixes the selected finding and `F` every open one, by a steer to a live run or a resume of an ended one.
+- Findings: [fix requests](#findings) steer a live run or resume an ended one.
 - Configuration: `x` removes an entry and `d` unsets a setting.
 - Machines: `R` runs, `u` resumes and `S` restarts a machine.
 - Machine watch: `x` stops the machine.
-- A question: a Send (`Ctrl+S`) with every answer empty gives the agent empty answers.
+- Questions: `Ctrl+S` with every answer empty.
 
 Each dialog opens on **Cancel**, so `Enter` cancels.
 To confirm, click the action button or press `Left` then `Enter`.
 
 ## Watching a state machine
 
-While watching a machine, Tab to the answers for each approval, then press the answer key or Enter on the selected answer.
+Press `s` to steer a running agent state, or `x` to request a [stop at the next transition](cli.md#machine-commands).
+Tab to the answers for each approval, then press the answer key or Enter on the selected answer.
 You can also click an answer.
 
 On the Machines page, select an authored file to see its start keys; each asks first:

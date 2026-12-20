@@ -81,11 +81,16 @@ The Conversation card opens at its end, every other card at its top.
 While a prompt waits and another card shows, a dot marks the menu button and its Conversation entry.
 In a composer, Enter sends and Shift+Enter types a new line; on a touch screen, Enter types the new line, and a button or Ctrl+Enter sends.
 In the Sessions or run composer, type `/` for commands and use the arrow keys to scroll through the choices.
+Type [`/parallel [SPEC --] TASK`](usage.md#parallel-directive) to preview the selector and child count for each task.
 For [path completion](usage.md#path-completion), press Tab, press Enter on a selected row or click a path.
 Paste or drop an image there, or press **Image…** on the entry's label line, to send [images with the message](usage.md#images-with-a-message); each shows above the entry with a button that removes it.
-A question the model queued, or an ended run's, keeps its box: the answer reaches the run at its next turn, or at its resume.
-A question's answers are a [draft](usage.md#drafts) until **Send**.
-The **Questions** page lists every open question set of the repository and answers each in place; its nav link counts the open sets ([drafts](usage.md#drafts)).
+
+On the run, machine and **Questions** pages, answers stay in a [draft](usage.md#drafts) until **Send**.
+The page saves after 600 milliseconds without input or when a field loses focus, then shows **Draft saved** beside **Send**.
+Sending an empty set opens a confirmation on **Cancel**.
+The **Questions** link counts the repository's open sets.
+Answer each in place, including [queued questions and those from ended runs](usage.md#answer-a-parked-prompt).
+
 A failure, a warning and Prune's undelete commands stay on screen until dismissed, the newest by Esc; any other message fades 4 seconds after it shows or after the pointer leaves it.
 A message that repeats one still on screen takes its place.
 When the server stops answering, the Sessions and State machines lists, a session and a machine keep what they last showed, under a line that names the reason and the time of the last update, until the next answer.
@@ -149,6 +154,9 @@ Start a machine on the State machines page and watch the current state stream, a
   A graph shown as of a commit is read-only.
 - In **Findings**, choose **Resolve…**, pick a disposition and give a reason.
   The form keeps your reason and focus while the finding still accepts the same action.
+  To request fixes for all eligible findings, choose **Fix all open…** or **Resume to fix all open…**.
+  Each [finding](usage.md#session-findings) links to its reviewed diff and file version.
+  A [rule source](usage.md#code-review-rules) link opens the recorded base-tree file, not the checkout.
 - **Children** folds to one line in Details, such as `children: 1 merged, 1 retained, 1 running`.
   A finished child counts by what its parent did with its work, any other child by its status.
   On a phone, choose **Children** from **Widgets**.
@@ -465,11 +473,6 @@ Compare links retain `panel`, `finding`, `path` and `side` query parameters acro
 Finding routes include `line_origin` on each observation and the latest evidence on each finding.
 
 </details>
-
-## Code-review rule sources
-
-A source link opens the recorded base-tree file, not the current checkout.
-See [Code-review rules](usage.md#code-review-rules) for discovery and limits.
 
 ## Remote access (Tailscale)
 

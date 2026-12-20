@@ -164,10 +164,9 @@ The model reads the file itself if needed.
 
 ## Images with a message
 
-The web composer and an editor over ACP send images with a task or an instruction, and `--image PATH` sends them with the task of `agent6 run` or `agent6 plan` or with an `agent6 ask` question.
-The model receives each as an image, as it does one `read_file` reads.
+Send images with a task or instruction from the [web](web.md#pages) or [editor](acp.md#images-in-a-prompt), or from the command line with [run or plan](cli.md#run-options) or [ask](cli.md#ask-options).
+The model receives images as it does with `read_file`.
 
-- on the web, paste or drop an image on a composer, or press **Image…**; an editor puts `image` blocks in its prompt; `agent6 ask --image shot.png "why is this button cut off?"` reads the file on your machine, repeatable
 - a message carries at most four images: static PNG, JPEG, GIF or WebP, each at most 2 MiB and 8,000 pixels per side, 4 MiB together
 - an image can be the whole message
 - anything else is refused with the reason and nothing is sent: an SVG, a PDF, an animation, an image whose bytes are not the type it was sent as
@@ -184,6 +183,11 @@ See [Command line](cli.md#follow-and-steer-a-run) to follow a run or send an ins
 [Slash commands](slash-commands.md) lists what each composer accepts and what `agent6 steer` refuses.
 Plain and immediate steers end a `read_background` wait with the output collected so far.
 The run reads the instruction at its next turn boundary, if it takes another turn.
+
+While a steer waits on disk, `sessions show`, the TUI header and the web session status show `steer queued, not yet delivered` with its text and the count waiting behind it.
+Steers sent while one waits queue in order, one per subsequent step; `exit`, `/undo` and `detach` take the slot at once.
+`abort` requests an immediate stop without taking a steer slot.
+The pending label clears when the worker consumes the last steer.
 
 A session's usage covers every execution, in dollars or in plan points, and in both for a run that spent both (`1pt + $0.03`); `sessions list`, `sessions show` and a ranking's table print the same figure.
 A run that spent nothing reads `$0`; unpriced calls make the figure a lower bound (`~$0.03`), or `$?` with nothing priced beside them.
@@ -209,39 +213,30 @@ It refuses while another live run drives the checkout.
 
 ## Answer a parked prompt
 
-- A question is pending from its prompt until its answer; a waiting one pauses the run while the execution that asked it lives, a queued one or one an earlier execution asked pauses nothing; every surface words it the same way (waiting, queued, asked by an earlier execution, ended, answer saved).
-- `agent6 answer <id>` lists pending questions and the live approval with their prompts and options.
-- `agent6 answer <id> OPTION` answers the approval with `yes`, `no`, `session`, `session-deny` or `deny-unlisted` (the last three only when offered).
-  An approval takes priority unless `--question QID` is given.
-- `agent6 answer [--question QID] <id> TEXT...` answers one question set, one TEXT per question.
-  A queued question's answer reaches the run at its next turn, an ended run's at its resume.
-    - `finish_session` polls for queued answers before ending and defers to another model turn if one arrived.
-    - An answer arriving after that poll waits for resume.
+To answer an approval or a question, use [agent6 answer](cli.md#answer-questions-and-approvals) or the prompt in your front end.
+Questions stay pending until answered or closed.
+A waiting question pauses the execution that asked it.
+A queued question or one from an earlier execution does not pause the run.
+An answer to a queued question reaches the run at its next turn.
+`finish_session` checks for queued answers before ending and returns to the model if one arrived.
+An answer that arrives after that check waits for resume.
 
 ### Drafts
 
-What you pick or type for a question set is a draft until you send it, and the run never reads a draft.
+An unsent answer is a draft.
+The run never reads a draft.
+Sending answers from any front end replaces the draft and delivers only the submitted answers.
+Closing a question set unanswered also deletes its draft.
 
-- The draft is `<session dir>/questions/<id>.draft`: a JSON list with one entry per question, `""` for one not drafted yet.
-- Each surface except ACP opens a set with its draft and saves your changes to it:
-    - the web run, machine and Questions pages save after 600 milliseconds without input or when a field loses focus, then show `Draft saved` beside **Send**
-    - the TUI dialog saves after 500 milliseconds without input; Esc keeps the draft and closes, and **Answer a question…** reopens it
-    - a terminal dialog (`/answer`, `agent6 attach`, a foreground run) offers each drafted answer, which Enter keeps, and saves each answer you give; Ctrl-C keeps the draft and prints `draft saved`
-    - `agent6 answer <id>` marks the set `draft saved` and lists each drafted answer under its question
-- In a terminal dialog an empty line keeps the drafted answer; the terminal has no key that clears it.
-- **Send** writes the answer: the web and TUI **Send**, the last Enter of a terminal dialog, or `agent6 answer <id> TEXT...`, whose answers replace the draft.
-- A **Send** with every answer empty asks first:
-    - the web and TUI open a dialog on **Cancel**, and the TUI's Enter does nothing with every field empty
-    - a terminal dialog asks `Send empty answers? [y/N]`; no starts the set over
-- The draft goes once the set is answered on any surface or closes unanswered.
-- ACP keeps no draft: an editor answers at once.
-- One list holds every open set of the repository, those a run waits on first, then the rest, oldest first:
-    - the web **Questions** page answers each set in place, with its own **Send**, and its nav link counts the open sets
-    - the TUI **Questions** screen, in the hub's View menu, opens the selected set in the dialog with Enter
-    - `agent6 answer` with no session prints the list; on a terminal it asks which set, then puts its questions one by one
-- A running machine's set is named by its machine and agent state.
-- A child's waiting set that its live parent relays shows once, at the parent.
-- A set answered elsewhere leaves the list at the next refresh, and a form open on it says `already answered from another surface`.
+Continue a draft in the [terminal UI](terminal.md#conversation), in the [web UI](web.md#pages) or on the [command line](cli.md#answer-questions-and-approvals).
+[Editor buttons](acp.md#approvals) answer immediately.
+
+- The repository's open sets appear oldest first within each group, waiting sets before the rest.
+- A machine's set names its machine and agent state.
+- A child's waiting set appears once, at the live parent relaying it.
+- A set answered elsewhere leaves the list at the next refresh.
+  An open form reports `already answered from another surface`.
+- `<session dir>/questions/<id>.draft` holds a JSON list with one entry per question, `""` for one not drafted yet.
 
 ### Answer files
 
@@ -401,7 +396,7 @@ With `review.block_on = "none"`, a merge reports the open `block` count and proc
 With any other value, resolve every open `block` with a reason before merging.
 Every agent6 merge path refuses unreadable review evidence.
 A missing or stale review does not prevent a merge; legacy counts are not reconstructed findings.
-The web [Findings card](web.md#finding-actions-api) offers the same actions and links each finding to its reviewed diff and file version.
+Use the [web UI](web.md#session-view), [terminal UI](terminal.md#findings), [editor](acp.md#review-findings) or the commands below.
 In a run, the worker lists its own findings with the read-only `list_findings` tool; recording a response stays with the commands below.
 
 **Pre-existing line** means the cited line bytes exist at the reviewed base.
@@ -429,7 +424,7 @@ agent6 sessions reopen ID FINDING_ID --reason "Still reproducible"
 - Fix builds its instruction from the stored finding and reviewed target, and asks the worker to reproduce the report before changing code.
   It leaves the finding open, queues behind a steer in flight, and refuses a second Fix of a finding whose Fix is still queued or of unknown delivery.
 - Several findings share one steer: a block per finding under one heading, one result line per finding.
-  `--all-findings` takes every open finding without a queued Fix; the web and TUI Findings card has **Fix all open…** for the same.
+  `--all-findings` takes every open finding without a queued Fix.
 - `--resume` confirms the background resume of the same session.
   - A successful launch reports `run resumed to fix finding <id>`.
   - `; submission acknowledgement pending` means the worker has not yet recorded taking the instruction.
@@ -483,9 +478,35 @@ This notice appears once per execution and only for reported cache counts.
   "No merge recorded" does not claim that no merge occurred if recording failed.
 
 Git commands in a receipt are explanations only.
-**Ask a run to revert…** in the web or TUI opens the new-work composer with a proposed task; inspect it before submitting.
-You can also copy the recorded merge details into a steer request to prepare the reversal.
+Review the proposed reversal in the [web](web.md#receipts) or [terminal](terminal.md#receipts) composer before submitting it, or copy the recorded merge details into a steer request.
 The reversal needs its own checks; the original receipt does not certify a merge against a moved target or the later reversal.
+
+### Command results and cleanup
+
+A receipt can show both `Run jobs settled` and `Environment left running`.
+The [execution target](architecture.md#execution-targets) identifies where commands ran, not whether they or the environment stopped.
+A pass cannot supply a missing cleanup record.
+The journal can record cleanup after `session.stop`.
+
+- `execution.target` applies to its own execution only.
+  Without a matching record, the current environment is unknown even if the manifest names an earlier target.
+- [`execution.jobs`](formats.md#executionjobs) records `settled` only after the prepared supervisor confirms cleanup.
+  A lost launcher or a failure to close or save the result records `unknown` with the reason.
+  A successful close retry can confirm cleanup for the same target and execution.
+- [`execution.environment`](formats.md#executionenvironment) records `left_running`, `stopped`, `unknown` or `not_applicable`, the target reference and the reason.
+  Local runs record `not_applicable` because agent6 does not manage the host.
+- Only the run that started a [container](cli.md#commands-inside-a-dev-container) can stop it.
+  Job cleanup grants no stop authority.
+  The lease records lost ownership if the container is replaced or the owning worker dies.
+
+A [command's exit code](architecture.md#jail-job-ownership) and a cleanup or output capture failure can both appear.
+A status or stop response preserves the observed exit code even if a later read fails.
+The host retries a failed copy from the last byte written while the capture remains available.
+If the channel is lost, only copied output remains.
+Live output and replay show the first transport failure and any capture errors.
+Without a completion response the outcome stays unknown, even on replay.
+Responses must match the launcher instance and request ID.
+Reconnecting starts a new instance that does not own the old jobs.
 
 ## Plan, review, and ask
 
@@ -639,9 +660,7 @@ Under agent6-owned git, the other children keep their branches, so `agent6 sessi
 `SPEC` is a comma-separated list of positive counts or `[EFFORT:]SELECTOR` entries, the same as `run --parallel`.
 Each count starts that many children on the worker settings.
 A count above one, or several selectors, means attempts at the one task; a second `/parallel` in the message is a second task.
-The TUI and web composers preview the number of children and the spec for each task as you type.
-At the `run -i` commit prompt, enter the line to preview it.
-Repeat the same line to send it, or type another command.
+Preview the attempts in the [terminal UI](terminal.md#hub), [web UI](web.md#pages) or [commit prompt](cli.md#foreground-runs).
 An exact role name (`default`, `worker`, `planner`, `reviewer`, `helper`) selects that role's model, effort and temperature together.
 `provider/model` uses the worker's effort and temperature, even for a model named like a role (`provider/reviewer`).
 If the worker has a temperature, dispatch refuses `provider/model` on the `chatgpt` and `claude_code` backends.
@@ -702,7 +721,11 @@ Under agent6-owned git, `agent6 sessions merge <child> --into <branch>` merges a
 With `harness.parallel.tool = true` ([parallel](config.md#harnessparallel)), a run's model can call `parallel` with `task` text or a ready `task_id` from `list_tasks`.
 `spec` has the same grammar as `--parallel`, empty for one default child.
 With `{"task_id":"0002"}`, the child gets task `0002`'s title, rationale and acceptance.
-The child holds that task until its result returns.
+The child holds that task from acceptance until its result returns, including time in the queue.
+A `queued` child becomes `starting` when the parent records submission.
+A parent stop, budget exhaustion or the end of the execution closes the queue.
+Waiting children become `never_started` with the reason.
+Resume reconciles those records without starting the waiting children.
 The parent's cursor moves to the next ready task or clears if none is ready.
 The child's return leaves the task open.
 Its note records how the child ended and what happened to its work.
@@ -727,7 +750,7 @@ After import, agent6 tries to remove the clone unless the child stopped, a worke
 Before cleanup or prune, the parent pins the child's recorded working and staged trees under `refs/agent6/<child>/trees/` and checks both pins.
 Both operations keep a clone if its `HEAD`, index or working tree records a gitlink the child's base commit does not, or if a gitlink's path holds a nested checkout.
 A gitlink names a commit, not the files in the nested checkout.
-Its finished work follows the [parallel merge policy](#parallel-directive).
+The child's finished work follows the [parallel merge policy](#parallel-directive).
 A child runs under the parent's own config and the run's remaining budget, with no turn cap or deadline of its own.
 `read_background` with a child's id returns its id, attempt, state, task preview, `running`, `mergeable` and commit count beside its transcript tail.
 `mergeable` marks stopped work or a continued child whose commits await an explicit merge.
@@ -735,7 +758,7 @@ A child runs under the parent's own config and the run's remaining budget, with 
 The launcher tries to remove the fresh clone, including setup output, and the state and private files it created.
 It leaves earlier checkouts and session records in place or names the archive of an earlier checkout.
 A merge can still be refused, for example if another attempt already merged.
-With a command's `background_id` it returns the command preview, state, `returncode`, `duration_s` and `still_running` beside the output tail.
+With a command's `background_id`, `read_background` returns the command preview, state, `returncode`, `duration_s` and `still_running` beside the output tail.
 The duration runs from launch to the present while the command runs, and to its end when a `read_background` wait or a stop saw it end.
 A command first found ended by a later look has a null `duration_s`.
 If the launcher is lost before it reports an exit, `still_running`, `duration_s` and `returncode` are null.
@@ -769,7 +792,7 @@ A stopped child's work does not merge and its branch holds what it committed.
 `list_tasks` includes waiting ids in both `held_by` and `queued`.
 The `[harness queue]` line counts queued children separately from tasks added by the operator.
 The roster and resumed parent state show the same stopped-child facts as its end notice, with the age updated.
-The two tools' descriptions mention children when the run can start a child or already has one.
+`read_background` and `stop_background` describe child actions when the run can start a child or already has one.
 `finish_session` is refused while a child runs or its dispatch awaits a result at a turn boundary, and the refusal names the children that hold it.
 A stopped child holds no end unless its parent requests a merge or continues it.
 `merge_child(id)` requests the merge of a stopped or continued child's commits at the next turn boundary and holds the end until its outcome is reported.
@@ -778,15 +801,21 @@ A pending merge of another attempt refuses the call.
 A conflict merges nothing, names the files and the ref holding the work, and permits another request.
 A requested merge survives a parent resume.
 The run counts its children's spend while they run and ends them once the sum reaches a cap, so the total can pass the cap by what was in flight.
-The `parallel` tool's `spec` accepts the same selectors, such as `low:worker,auto:reviewer`.
-The description lists the effort words, the configured providers and each role's resolved model, effort and temperature.
-The two tools are offered only in run mode, never inside a child and never in a front-end without a child dispatcher; a call that slips past the list is refused with the reason.
+The `parallel` tool description lists the effort values, configured providers and each role's resolved model, effort and temperature.
+`parallel` and `steer_child` require a top-level run with a child dispatcher.
+A call outside that context is refused with the reason.
 A worker child's configured harness panel may still run its reviewers; neither the worker's model nor its `/parallel` steer may dispatch work.
-The knob neither authorizes nor disables `run --parallel`, the `/parallel` steer or the review panel.
+`harness.parallel.tool` does not control `run --parallel`, the `/parallel` steer or the review panel.
 
-A `run --parallel` run made no model call: `agent6 resume <id> --steer "..."` continues it with the worker model from the parent's tree, including any merged child work.
+### Stop or resume a parent run
+
+A `run --parallel` parent makes no model call of its own.
+Use `agent6 resume <id> --steer "..."` to continue it with the worker model from the parent's tree, including any merged child work.
 `agent6 stop ID` requests a stop for the session and its live descendants, including reviewers behind a worker that already ended.
-The [request](formats.md#execution-stop) names the current execution and cannot stop a later resume.
+agent6 writes the parent's [stop request](formats.md#execution-stop), then each live descendant's, before waiting for any of them.
+Each request names the current execution, including in an agent state, and cannot stop a later resume.
+A worker record without an execution ID prevents a stop.
+Repeated requests keep the strongest urgency and the first count of live descendants.
 An immediate stop can interrupt running commands and model streams.
 HTTP calls waiting for response headers and non-streaming calls can run until the response or a signal.
 If the run sees an immediate stop when the call returns, it discards the reply.
@@ -794,7 +823,9 @@ It checks again before each tool, after approval and before accepting a finish.
 A tool or finish can still go through if the stop arrives after its last check.
 
 `--after-turn` asks each run to stop at the turn boundary, so the current turn can still finish normally.
-A later immediate stop or a forced shutdown can [cut the turn short](state-machines.md#execution-semantics).
+The parent waits for a running child's turn even if its own ends first.
+A later immediate stop or forced shutdown can interrupt that wait.
+Closing without a pending parent stop requests an immediate stop, as can a deadline or budget limit.
 Even a deferred stop can end a child before it reports its start.
 The command names sessions whose requests it could not write.
 The [live count](cli.md#exit-codes-and-end-reasons) records who was running, not who stopped.
@@ -804,18 +835,16 @@ A child that needs an approval, or waits on an `ask_user`, asks on the run that 
 A question nobody answers on that run (`away mode deny`) returns `unanswered` to the child with the same note; a question the child queued (`wait: false`) stays on the child's own row.
 When the run ends, it asks its running children to stop and charges their spend.
 Before its first call a resumed parent sees the ended children it can continue.
-Agent6 retains their work; a continued child only merges at its parent's request.
-A dispatch with work still to merge at the end returns when the parent resumes.
+agent6 retains their work.
+A continued child merges only at its parent's request.
+If the parent can read the child's `session.stop`, that event determines the outcome even after a signal.
+An import failure appears separately in `import_error`.
+A dispatch with finished work still to merge stays in `settling` until the parent resumes.
 Each child's spend is settled once.
 `sessions list --children`, `sessions show` and the receipt list attempts and reviewers by dispatch group and number.
 The receipt's `Children` section names the settled spend already included in the run's total.
 The end summary splits this execution's fresh input and output tokens between the parent and its settled children, including ranking reviewers.
 The receipt shows the same counts across all executions; `unreported` means an older record lacks the count.
-
-While a steer waits on disk, `sessions show`, the TUI header and the web session status show `steer queued, not yet delivered` with its text and the count waiting behind it.
-Steers sent while one waits queue in order, one per subsequent step; `exit`, `/undo` and `detach` take the slot at once.
-`abort` requests an immediate stop without taking a steer slot.
-The pending label clears when the worker consumes the last steer.
 
 ## Compaction
 
@@ -834,9 +863,8 @@ It takes precedence over a pending `/compact`.
   The guards still count the turn.
   Use `fork --at-turn` with an earlier turn to recover the conversation before a clear.
 
-Use `/clear` in the pause menu, the TUI, the web UI or `agent6 steer ID /clear`.
 Both `/clear` and `/compact` require a live run with a readable session manifest.
-Neither is available in a child session or in ACP.
+See [Slash commands](slash-commands.md) for the prompts that accept them.
 [Strict thinking verification](anthropic.md) can prevent a clear.
 
 **Clear between tasks.** Set `compaction.clear_at_task_start` to `queued` to clear before each task you queue with `/task`.

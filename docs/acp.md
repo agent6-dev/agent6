@@ -59,8 +59,6 @@ An edit shows as a diff.
 
 Worker text and thinking arrive as they stream; output from side calls stays out of the conversation.
 
-Inspect persisted [line-origin evidence](usage.md#session-findings) with `/findings`, `agent6 sessions findings <id>` or the web Findings card.
-
 Session updates:
 
 - `session_info_update`: the task's headline as the session title, the line `agent6 sessions list` shows
@@ -70,7 +68,7 @@ Session updates:
   The editor cancels through `session/cancel`.
 - `usage_update` shows the last call's whole prompt over the model's context window (the `ctx N%` rule); nothing while the window is unknown.
   It includes cumulative USD when every call was priced, even at zero; a run metered only in plan points carries no cost.
-- `plan`: the run's task list, in the depth-first order every other surface shows it.
+- `plan`: the run's task list in depth-first order.
   The editor gets the complete list when the entries change, even to an empty list.
   Clearing the focus at the run's end sends a plan only if the entries change; `session/load` replays those updates.
     - the content is the task's title with its note in parentheses when present; every entry has `medium` priority
@@ -106,8 +104,8 @@ They get no editor filesystem, terminal or connection.
 
 Findings and dispositions appear as `[agent6]` transcript notices, not native review threads.
 Commands act on the conversation's recorded run.
-An answer to a queued question reaches the run at its next turn.
-An ended run receives the answer on its next prompt, which resumes it.
+Use `/findings` to inspect [line-origin evidence](usage.md#session-findings).
+[Code-review rules](usage.md#code-review-rules) come from the reviewed base tree.
 
 Use `/fix` with `--resume` to confirm **Resume to fix** when the session is idle.
 `--all` selects every open finding without a queued Fix.
@@ -122,13 +120,12 @@ Fix does not support mid-run steering through ACP.
 The advertised `/receipt` command reads [testing, review and reversal evidence](usage.md#session-receipts) without calling the worker or rerunning checks.
 Ask for a reversal in a subsequent prompt or a new isolated run; displayed git commands are explanations, not executable actions.
 
-## Code-review rule sources
-
-See [Code-review rules](usage.md#code-review-rules) for discovery and limits.
-
 ## Approvals
 
-`session/request_permission` carries every approval the CLI would prompt for.
+Use `/answer` for a [queued question](usage.md#answer-a-parked-prompt).
+An ended run receives the answer on its next prompt, which resumes it.
+
+`session/request_permission` carries every approval the CLI would prompt for:
 
 - a command under `run_commands = "ask"`
 - an MCP tool call the server's `approve` does not cover

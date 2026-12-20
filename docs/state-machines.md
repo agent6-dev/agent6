@@ -1,7 +1,7 @@
 # Workflows
 
 A workflow is a TOML state machine that combines agent runs, sandboxed commands, timed waits, and branches.
-Use [`agent6 machine`](#cli-surface) to check, run and monitor a workflow under your [sandbox and budget limits](#security-considerations).
+Use [`agent6 machine`](cli.md#machine-commands) to check, run and monitor a workflow under your [sandbox and budget limits](#security-considerations).
 
 ## A first workflow
 
@@ -380,7 +380,7 @@ on = { signal = "handle" }        # no timer: a forever wait declares `signal`
 - a no-timer wait can never `tick`: it declares only `signal` (a `tick` edge is a load error, unreachable)
 - under `--exit-on-wait` the engine persists a signal-only pending wait (no wake instant) and resumes on the first `machine run` after a poke
 
-**Poke payloads.** `agent6 machine poke <id> [--data <json> | --message <text>]` carries an optional payload to the waking `wait`.
+**Poke payloads.** [`agent6 machine poke`](cli.md#machine-commands) carries an optional payload to the waking `wait`.
 
 - one signal pending at a time: a second poke replaces the first, payload included
 - the payload is journaled on the `signal` `WaitFact` (replay-safe) and materialized to `$AGENT6_MACHINE_DATA_DIR/poke.json` for the next `tool`
@@ -476,10 +476,10 @@ on = { ok = "route", nonzero = "route", timeout = "giveup" }
 - several states may name the same variable, as a retry loop does
 - a later state reads the output whole (`{{ check | json }}`) or by field (`check.passed`); `machine check` checks each field against the schema, so `check.pased` is a load error
 
-A state writes one variable. When a step yields more than that one value:
+A state writes one variable.
 
-- for several values, make the output a record and read the fields you need
-- for a literal on success, a copy of another variable or a field turned into a string, the script prints it, or the template that reads the value builds it (`"run {{ check.summary }}"`)
+- For several values, make the output a record and read the fields you need.
+- For a literal on success, a copy of another variable or a field turned into a string, print it from the script or build it in a template (`"run {{ check.summary }}"`).
 
 ### Secrets
 
@@ -642,26 +642,9 @@ extra_read_paths = ["/srv/inbox"]
 ## Execution semantics
 
 A workflow routes on its recorded step outcome.
-Within a run, [a task dispatched to a child](usage.md#the-parallel-tool) stays open for the parent's model to mark from the report; with no parent model, agent6 marks it.
-A work task holds its node from acceptance through settlement, including while its children wait.
-A `queued` child becomes `starting` when the parent records submission, before the spawner starts the watch.
-A parent stop, budget exhaustion or execution end closes admission.
-Waiting children end as `never_started` with the cause.
-A cancelled continuation restores the earlier result.
-Resume reconciles the interrupted records without launching waiting children.
-`agent6 stop` writes the parent's [stop request](formats.md#execution-stop), then each live descendant's request before waiting for any of them.
-It refuses a stop for a worker whose record names no execution.
-Each request names one execution, including in an agent state.
-The execution keeps the strongest urgency it has seen and the first count of live descendants.
-A resume ignores the previous execution's request.
-The command reports each failed write.
-With `--after-turn`, the parent waits for a running child's turn even if its own turn ends first.
-A later immediate stop or a forced shutdown can interrupt that wait.
-Closing without a pending parent stop requests an immediate stop, as can a deadline or budget limit.
-Before a child reports its start, even a deferred stop can end its process.
-When the parent can read the child's `session.stop`, it takes the end from that event, even if it had to signal the child.
-The dispatch records an import failure separately in `import_error`.
-When the parent closes with finished work still to merge, it leaves the dispatch in `settling` for resume.
+For child tasks within a run, see [child dispatch](usage.md#the-parallel-tool) and [stopping a parent](usage.md#stop-or-resume-a-parent-run).
+For a machine, use [`machine stop`](cli.md#machine-commands) to finish the current state before parking.
+[Command results and cleanup](usage.md#session-receipts) are separate from a workflow's terminal status.
 
 ### The engine as a pure reducer
 
@@ -683,7 +666,7 @@ Replay checks the recorded route with the same `next_state` before applying `red
 ### Determinism guarantees and the predicate evaluator
 
 - Branch edges are pure functions of the blackboard; the blackboard is a pure function of journaled events; no branch depends on un-logged state
-- The predicate evaluator is a hand-written recursive walk over a small AST
+- `machine check` restricts predicate syntax:
     - `ast.parse(..., mode="eval")`, then a strict node allow-list: `Compare`, `BoolOp` (`and`, `or`), `UnaryOp` (`not`, `-`, `+`), `Name`, `Constant`, `List` and `Tuple` literals of constants, and a fixed-name `Call` list
     - `Attribute` is reinterpreted as record data navigation, never Python attribute access
     - anything outside the allow-list raises at `machine check`
@@ -765,78 +748,38 @@ Moving the directory by hand preserves its journal and recorded bundle, but does
 - the posture is at-least-once: a `tool` with an external side effect must be idempotent (the examples move a file or write `$AGENT6_MACHINE_DATA_DIR`, so a re-run is a no-op)
 - the journal is crash-tolerant: a torn final line drops on read and heals on the next append
 
-## Command-session jobs
+## Bundle validation
 
-Command-session jobs retain observed exit codes across status and stop.
-An exit code and a descendant cleanup or capture failure can coexist; the host records and displays both.
-A lost supervisor channel without a completion response leaves the command outcome unknown, not successful or stopped; an earlier observed exit remains known.
-The host persists this lost outcome and the first transport failure, so replay cannot turn it into a running or successful command.
-Live output and replay keep any earlier capture failure alongside the loss reason, including when no exit was observed.
-Copied log bytes remain available; output not copied before channel loss is unavailable, not evidence of completion.
-A read failure after confirmed stop is persisted as a capture error alongside the known exit code and any earlier capture failure.
-A host copy failure retries from the last written byte while the capture remains available.
-These [job states](architecture.md#jail-job-ownership) are separate from the workflow's terminal states.
+[Check or test a bundle](cli.md#machine-commands) before you run it.
+Both commands warn when a `tool` state's executable is missing from the jail's PATH.
+Both validate the following without running the workflow or contacting a provider:
 
-## Execution lifecycle observations
+- The machine and state configurations satisfy the schema, sandbox restrictions and [overlay rules](#machine-config-overlay-config).
+- Each edge has a target, every state is reachable and each `branch` covers all cases.
+- [Variables and references](#names-references-and-namespaces) have a declared owner and type.
+  Every path to a read supplies a value through a default or an earlier write.
+- Outputs obey write permissions, and each agent output is a record.
+- `len()` arguments and wait timings have the required types.
+- Script paths stay in the bundle.
 
-- `execution.target` records immutable environment facts separately from job and environment lifecycles.
-- The journal's target fold clears the current environment at an execution boundary without matching evidence; the manifest's history cannot supply it.
-- Every supervisor response must match the prepared launcher instance and request ID; reconnecting after transport loss creates a new instance, never a continuation of old job ownership.
-- `execution.jobs` records `settled` only after the prepared supervisor confirms cleanup; a lost launcher or failed settlement records `unknown`.
-- Failed host persistence records `unknown` with its reason; a successful close retry can confirm `settled` for the same prepared target and execution.
-- `execution.environment` records `left_running`, `stopped`, `unknown` or `not_applicable`, with its reason and target reference.
-- An environment lease (`app/environment_lease.py`) moves through acquire, attach, settle and lost: a run that started the container becomes its owner; every other run attaches as a borrower; a release settles the session's entry; an owner whose container was replaced, or whose worker died, has lost ownership and the lease says so.
-- The owner's stop runs only when every borrower released, none ended without releasing, and a stop command is set; attaching grants no stop authority.
-- Current local execution records `not_applicable`: agent6 does not manage the host's lifecycle.
-- A job-settlement observation grants no environment stop authority and cannot imply that an environment stopped.
-- `session.stop` ends the workflow; later teardown observations may follow it in the journal.
-- Receipt replay keeps these facts separate: "Run jobs settled" and "Environment left running" can both be true.
-- An absent lifecycle observation stays unknown; a successful verification cannot supply it.
+Under `full` isolation, ruff and pyrefly check the scripts in a jail without network access.
+Both tools come from beside agent6 or, failing that, from `PATH`.
+Ruff reads the nearest `.ruff.toml`, `ruff.toml` or `pyproject.toml` with `[tool.ruff]` above the scripts, not user settings.
+The jail exposes only that config file, so an extension outside it fails and names the file.
+Pyrefly uses its `strict` preset without a config file.
+Findings are warnings: they change neither the exit code nor the verdict of `check` or `test`.
 
-## CLI surface
-
-| command                                   | effect                                            |
-|-------------------------------------------|---------------------------------------------------|
-| `agent6 machine create <task> [-o <file>] [--max-attempts N] [--max-usd USD] [--max-plan-points POINTS] [--max-tokens-fallback N]`| LLM-drafted bundle: `.asm.toml` + every `scripts/...` file + a mock test per script (external seam); output: a draft for operator review + commit ([`machine create`](#machine-create)) |
-| `agent6 machine check <file>`             | validate: the `[config]` overlay and every state's `config` against the config schema, their refusals and the sandbox bound; parse; type-check vars; every edge target exists; every state reachable; every `branch` total; names unique across owners, each owned by a subtable; every reference declared; every read of a variable without a `default` after a write on every path; every `output` inside the ownership wall, an agent state's a record; `len()` args and `wait` timings well-typed; the script bundle contained; warnings for script findings (ruff with its own config discovery, the nearest `.ruff.toml`, `ruff.toml` or `pyproject.toml` `[tool.ruff]` above the bundle; pyrefly with its `strict` preset and no config file; both in a no-network jail); no execution, no network |
-| `agent6 machine test <file> [--blackboard FIXTURE.toml]` | everything `check` validates; the bundle's `scripts/**/*_test.py` mock tests in a no-network jail (`full` `sandbox.isolation` only: elsewhere they count as not run on the verdict line); a pure dry-run (no provider, no clock): per state, synthesize the success fact, push through the real `reduce`, confirm the output fills its variable and the label routes; per `branch`, evaluate each `when` against the declared values, the synthesized output of each variable every path to it writes, and `--blackboard`, print the winning `goto`; the full offline simulation, every seam mocked |
-| `agent6 machine graph <file> [--format mermaid\|dot]` | machine diagram; `--format mermaid` (default): `stateDiagram-v2`; `--format dot`: Graphviz DOT for `dot -Tsvg`/`dot -Tpng` and the Graphviz/`xdot` ecosystem; both pure renders of the same validated graph, reachability computed at load |
-| `agent6 machine run <file> [--exit-on-wait] [--restart] [--auto-approve\|--no-commands] [--disable-sandbox]` | machine start or resume; lock acquired, loop driven; an ended instance refused (exit 2); `--exit-on-wait`: next wake persisted, exit 0 (status `waiting`) at the first not-ready `wait`, resume by an external scheduler ([a systemd timer or cron](cli.md#scheduled-runs)); `--restart`: any stopped instance [archived](#persistence-layout) and a fresh run started; approval and sandbox flags: same purpose and refusals as the run flags |
-| `agent6 machine status <id>`              | current state, blackboard, spend, next wake; read-only |
-| `agent6 machine` (`machine list`)         | repo's machines: each instance's status and current state joined with its `.asm.toml`, then the repository's files and the [installed machines](#installed-machines) with no instance run; spec validity per file; read-only |
-| `agent6 attach <id>`                       | live instance watcher, same command as for a run; state overview and current state, transitions as they land, active agent state's reasoning from its per-state `logs.jsonl`; read-only, Ctrl-C to stop; `agent6 attach --tui <id>`: watch screen, steer (`s`) for a running agent state as on the web machine page |
-| `agent6 machine poke <id> [--data <json>\|--message <text>]` | wake signal for a waiting instance's next check; optional payload for the next `tool` at `$AGENT6_MACHINE_DATA_DIR/poke.json`; journaled, replay-safe |
-| `agent6 machine stop <id>`                | park at the next transition boundary through a durable marker; in-flight state completed, fact journaled; sleeping `wait` woken but left armed; no `MachineEnd` journaled, resume with `machine run`; ended/not-running: note and exit 0, no marker; unreadable journal refused; same answers on the web machine page and TUI watch screen (`x`) |
-| `agent6 machine replay <id>`              | deterministic journal replay, no world I/O |
-| `agent6 machine install <source> [--force]` | [installed machines](#installed-machines): bundles from a `.asm.toml`, a folder or a git repository URL copied to the data dir; nothing run |
-| `agent6 machine update [name]`             | installed machines fetched again from their recorded origins; `updated`, `unchanged` or `skipped` per machine |
-| `agent6 machine remove <name>`             | an installed machine's folder deleted; each instance keeps the bundle it recorded |
-| `agent6 config show/get/set/unset/add/remove/fix --machine-file FILE` | reads and writes of the machine's own `[config]` overlay through the config surfaces; same refusals as hand-edits |
-
-`check`, `test`, `graph` and `run` take the name `agent6 machine` lists or the file's path; an argument with a `/` or a `.` is a path.
-A name is looked up among the repository's machine files and the installed ones; a name two files declare refuses, naming both.
-Run instance commands from the repo where the instance was started.
-
-`machine run` prints cumulative dollars and input/output tokens when it ends, waits or stops, as `machine status` does.
-Its budget preflight judges the agent states' resolved model routes, including inherited roles, not an unused operator default.
-
-`machine create` prints dollars, plan points and input/output tokens summed across all drafting attempts; `--max-usd` and `--max-plan-points` cap those sums, each attempt getting what is left, and `--max-tokens-fallback` caps each attempt as it caps a run.
-A leading `~` marks dollar totals that omit unpriced usage; the `run` and `status` summaries do not report subscription-plan usage.
-
-It warns when a `tool` state's binary is not on the jail's PATH.
-`check` and `test` print what ruff and pyrefly find in the scripts as warnings under one line that says so.
-The findings change neither the exit code nor the verdict line: a machine with an unlinted or untyped script is valid and runnable.
-ruff and pyrefly run in a jail with no network, which needs `full` `sandbox.isolation`: at another level a note says the script lint and type check did not run.
-The jail shows ruff the scripts and the one config file that governs them: ruff reads no user-level config, and it fails, naming the file, when the governing config extends one elsewhere.
-Both checkers are the ones installed beside agent6, else on `PATH`.
-
-`machine test` prints the same jail-PATH warnings and sandbox and environment notes as `check`.
-It runs mock tests at the machine's resolved isolation level.
+`machine test` also runs offline mock tests under `full` isolation.
+At other isolation levels, both commands report skipped lint and type checks, and the `test` verdict counts mock tests as not run.
 `machine test` runs each `scripts/**/*_test.py` as `python3 <file>`, not through test discovery; a nonzero exit fails the script.
 Plain assertions can run at top level; a file using `unittest.TestCase` must call `unittest.main()` after all test definitions, usually under `if __name__ == "__main__":`.
 The verdict counts script files that ran and files skipped, not individual test cases.
 
-### `machine create`
+The dry run needs no provider or clock.
+It applies a simulated success for each state and checks that the output fills its variable and the label selects an edge.
+For each `branch`, it prints the winning `goto` using declared values, simulated outputs written on every path and any blackboard fixture.
+
+## `machine create`
 
 Describe a loop in plain language.
 `agent6 machine create` gives the worker the machine grammar and uses `apply_edit` to draft the `.asm.toml` file and its scripts.
@@ -844,24 +787,20 @@ Describe a loop in plain language.
 - The drafting run uses the worker model's configured effort, or `off` when unset.
 - `sandbox.run_commands` governs the drafting run: the default (`ask`) requires approval; `deny` withholds command tools
 - where `fetch` is available, `sandbox.hosts` lists the hosts it may read without approval (default: none)
-- the drafting run starts in its own workspace, under the same sandbox settings as a run
-
-- the workspace is an empty git repo under `[git.worktree].base_dir` (where child clones and fork worktrees live)
+- The drafting run starts in an empty Git repository under `git.worktree.base_dir` with the same sandbox settings as a run.
     - each turn commits, and a failed create keeps the workspace for the operator to read
 - every draft is gated: `machine check`, ruff (the destination's ruff config), pyrefly (`strict`), the `machine test` dry-run, and mock tests in a no-network jail
     - a ruff or pyrefly finding refuses the draft; on a bundle written by hand, `machine check` and `machine test` only warn
     - ruff, pyrefly and the mock tests run under `full` `sandbox.isolation` only: elsewhere agent6 reports them as not run and publishes the draft without them
     - agent6 runs those validators itself between attempts (they need agent6, which no jailed command can reach) and hands the problems back
-    - `--max-attempts` limits the drafting run to 3 attempts by default, including the first draft and any repairs.
-- the result is a draft: `-o <file>` overwrites the file and same-named files in the `scripts/` directory beside it
-    - without `-o`, `<name>.asm.toml` in the cwd and its script targets are never clobbered (a collision prints the machine to stdout, exits non-zero)
+- Check the [attempt limits and overwrite rules](cli.md#machine-commands) before choosing an output path.
 - for each variable a drafted `tool` state lists in `pass_env` and your `[machine].pass_env` lacks, `create` prints the command that allows it: `agent6 config add machine.pass_env <NAME>`
 - each attempt is watchable: a draft dir under the state dir carries the prompt, the transcript, and a `logs.jsonl` the TUI/web follow live
     - the CLI streams in the foreground; the TUI and web start detached and follow the dir
 - `create` publishes a draft for review; `machine run` checks for uncommitted bundle pieces inside the cwd's git work tree, including when started from a subdirectory
   Pieces outside that tree skip this review check; a git error warns and continues.
 
-### Installed machines
+## Installed machines
 
 An installed machine is a bundle in `$XDG_DATA_HOME/agent6/machines/<name>/`, by default `~/.local/share/agent6/machines/`: `machine.asm.toml` and the `scripts/` beside it.
 Its install record is `.origin/<name>.toml` beside the folder.
@@ -887,29 +826,22 @@ Any repository runs it by name: `agent6 machine run <name>`.
 
 ## Module boundaries
 
-The layering is `ui → app → harness → tools → sandbox`, with `agent6.machine` a top-level package beside them.
+The [`agent6.machine` package](architecture.md#machines) runs independently of the harness.
+`ui/cli` parses arguments and renders results.
+`app/machine` connects the engine to the harness for `create` and `run`.
 
-The engine does not import the harness, so the tach graph stays acyclic.
-
-- `engine.drive` takes a `World`; the live one, `LiveWorld`, runs an `agent` state through an `agent_runner` callable (`Callable[[AgentRequest, Path | None], AgentExecResult]`), the path being the per-state event log (`<instance>/states/<seq>-<state>/logs.jsonl`)
-- `app/` depends on both packages: it builds that runner (`build_machine_agent_runner` in `app/machine/agent.py`), wires it into the `LiveWorld` in `app/machine/run.py`, and holds the `machine create`/`run` orchestration under `app/machine/`
-- `ui/cli` adapts argv and renders
-
-Files:
-
-- `machine/schema.py`: pydantic `MachineSpec`/state/var specs (the parse boundary).
-- `machine/semantics.py`: semantic validation and the output check against its variable's type.
-- `machine/definite_writes.py`: the variables every path writes before a state, for the read-before-write check and the dry run.
-- `machine/dryrun.py`: the pure, no-I/O dry-run behind `agent6 machine test`.
-- `machine/predicate.py`: the allow-list AST predicate evaluator.
-- `machine/template.py`: the single interpolation/splicing engine shared by the validator and the runtime.
-- `machine/graph.py`: the mermaid/DOT renderers.
-- `machine/journal.py`: append-only event log, snapshots, locking, and persisted-wake state.
-- `machine/engine.py`: the deterministic reducer loop.
-- `machine/execution.py`: state execution and the reducer.
-- `machine/contracts.py`: the `World` protocol, the execution records and the engine errors.
-- `machine/live_world.py`: the production `World` (the jail for a tool state, the injected runner for an agent state, the clock for a wait).
-- `machine/authoring.py`: the per-attempt prompt builder for `machine create`, around the grammar guide in `agent6.prompts.machine`; it imports nothing from the harness.
+- `schema.py` parses the machine, states and variables into Pydantic models.
+  `semantics.py` checks the definition and output types.
+- `definite_writes.py` finds the variables every path writes before a state, for validation and the offline simulation in `dryrun.py`.
+- `predicate.py` evaluates the allowed syntax tree nodes.
+  `template.py` interpolates values and splices lists at validation and runtime.
+- `graph.py` renders Mermaid and DOT.
+  `authoring.py` builds each draft prompt from the grammar in `agent6.prompts.machine`.
+- `journal.py` manages the append-only log, snapshots, lock and wake time.
+  `engine.drive` runs the loop with a `World` from `contracts.py` and the reducer in `execution.py`.
+- `live_world.py` supplies the jail, clock and agent runner.
+  `app/machine/run.py` supplies `LiveWorld` with the runner from `build_machine_agent_runner` in `app/machine/agent.py`.
+  It takes an `AgentRequest` and an optional state log path (`<instance>/states/<seq>-<state>/logs.jsonl`) and returns an `AgentExecResult`.
 
 ## Security considerations
 
