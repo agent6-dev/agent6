@@ -70,7 +70,7 @@ TUI_SEGMENTS=(
   "hero-src-tui.webm:13.5:4.0:1.2:0"
   "hero-src-tui.webm:21.8:2.3:1.5:0"
   "hero-src-tui.webm:25.0:0.28:0.30:1.3"
-  "hero-src-tui.webm:31.5:2.4:1.1:0"
+  "hero-src-tui.webm:31.7:2.2:1.1:0"
   "hero-src-tui.webm:34.3:4.5:1.5:0"
   "hero-src-tui.webm:50.5:1.3:0.8:0"
   "hero-src-tui.webm:52.1:1.9:1.1:0"
