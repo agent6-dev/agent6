@@ -47,8 +47,8 @@ You can approve one command or the whole session.
 
 ## A coding agent that can ask without stopping.
 
-The run queued “Update the examples?” and kept working.
-It paused for “Default port?”
+The run queued "Update the examples?" and kept working.
+It paused for "Default port?"
 
 Run `agent6 web` in the same repository, sign in with the secret it prints and open **Questions**.
 Type `9090` and wait for **Draft saved**.
@@ -60,11 +60,11 @@ In another terminal, `agent6 answer` lists `waiting` questions before `queued` o
 ```
 
 Select the question and press Enter to [send the draft](usage.md#answer-a-parked-prompt).
-“Update the examples?” stayed open after the run ended.
+"Update the examples?" stayed open after the run ended.
 If you reply then, the run reads your answer on resume.
 
 To queue work yourself, send `/task Add a test` from the live run's page.
-The new job waits for “Fix the parser” to pass.
+The new job waits for "Fix the parser" to pass.
 
 ## Review
 
@@ -104,7 +104,7 @@ They share one budget with the reviewer.
 
 Both fixes passed the check.
 `agent6 sessions show` gives the [ranking](usage.md#parallel-directive) and the reason.
-The reviewer put `port == ""` ahead of `port or 9090`: “Only the empty string gets the default port.”
+The reviewer put `port == ""` ahead of `port or 9090`: "Only the empty string gets the default port."
 
 By default, the winner joins the run, not your branch.
 The other fix stays on its own branch.
