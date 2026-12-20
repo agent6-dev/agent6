@@ -23,7 +23,7 @@ from agent6.harness import (
     result_fit,
 )
 from agent6.harness.tasks import focus as dag_focus
-from agent6.sessions import journal
+from agent6.sessions import journal, journal_context
 from agent6.tools import mcp_client, results, tool_errors
 
 if TYPE_CHECKING:
@@ -323,14 +323,14 @@ def write_plan(wf: loop.Harness, state: loop_state.LoopState, end: loop_snapshot
         wf.plan_output_path.write_text(plan_md, encoding="utf-8")
         wf.log(f"  plan written: {wf.plan_output_path} ({len(plan_md)} chars)")
         wf.emit(
-            journal.PlanWritten(
+            journal_context.PlanWritten(
                 path=str(wf.plan_output_path),
                 bytes=len(plan_md.encode("utf-8")),
             )
         )
     except OSError as exc:
         wf.log(f"  plan write failed: {exc}")
-        wf.emit(journal.PlanWriteFailed(path=str(wf.plan_output_path), error=str(exc)))
+        wf.emit(journal_context.PlanWriteFailed(path=str(wf.plan_output_path), error=str(exc)))
 
 
 def note_tool_error(

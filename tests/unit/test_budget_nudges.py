@@ -27,7 +27,7 @@ from agent6.harness import (
 from agent6.harness.compaction import window as compaction_window
 from agent6.prompts import notices, review
 from agent6.providers import provider_types
-from agent6.sessions import ipc, journal
+from agent6.sessions import ipc, journal_context
 from agent6.tools import results
 from agent6.ui import directive_actions
 from tests.unit import test_harness
@@ -52,7 +52,7 @@ def test_the_planner_is_told_once_on_a_low_budget_or_too_many_turns() -> None:
         "the loop halts when a cap is crossed, and the plan exists only once finish_planning "
         "writes it.</harness>"
     )
-    assert nudge.event == journal.NudgePlanFinish(
+    assert nudge.event == journal_context.NudgePlanFinish(
         turn=1, budget_remaining=nudges.PLAN_BUDGET_NUDGE_BELOW
     )
     assert nudge.log == "LOOP: plan finish-nudge at turn 1 (turns=False, low_budget=True)"

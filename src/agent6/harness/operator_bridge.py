@@ -19,7 +19,7 @@ from agent6.context import skills
 from agent6.harness import loop_conversation, nudges
 from agent6.harness.parallel import merge as parallel_merge
 from agent6.prompts import notices
-from agent6.sessions import attachments, child_dispatch, ipc, journal
+from agent6.sessions import attachments, child_dispatch, ipc, journal, journal_context
 
 if TYPE_CHECKING:
     from agent6.harness import loop_state
@@ -471,7 +471,7 @@ class Steering:
         if not try_pin(state.pins, instruction):
             # parse_pin rejects an empty directive, so a refusal here is always the cap.
             self.log(f"  /pin over cap (> {PINS_MAX_CHARS}); delivered as an ordinary steer")
-            self.emit(journal.PinRefused(chars=len(instruction), limit=PINS_MAX_CHARS))
+            self.emit(journal_context.PinRefused(chars=len(instruction), limit=PINS_MAX_CHARS))
             conversation.notice(
                 f"OPERATOR STEERING (not pinned: it would pass the {PINS_MAX_CHARS}-char pin cap,"
                 " so this instruction is an ordinary steer):\n"
@@ -481,7 +481,11 @@ class Steering:
             )
             return True
         self.log(f"  pinned instruction ({len(instruction)} chars, {len(state.pins)} pins)")
-        self.emit(journal.PinAdded(text=instruction, chars=len(instruction), count=len(state.pins)))
+        self.emit(
+            journal_context.PinAdded(
+                text=instruction, chars=len(instruction), count=len(state.pins)
+            )
+        )
         conversation.notice(
             "OPERATOR STEERING (pinned: this instruction survives context compaction"
             " and binds for the rest of the run):\n"

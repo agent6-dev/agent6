@@ -22,7 +22,7 @@ from agent6.harness import loop_conversation, loop_snapshot, operator_bridge
 from agent6.harness.compaction import window
 from agent6.prompts import compaction
 from agent6.providers import anthropic, provider_types, transport
-from agent6.sessions import event_log, ipc, journal, layout
+from agent6.sessions import event_log, ipc, journal_context, layout
 from agent6.tools import operator_prompts, results, schema
 from agent6.ui import directive_actions
 from agent6.ui.cli import fork
@@ -273,7 +273,7 @@ def test_clear_attribution_requires_the_recorded_reason(tmp_path: pathlib.Path) 
         assert unattributed.body in log_line.format_log_line(other)
     assert isinstance(events.parse_event(row), events.RawEvent)
     recorded = events.parse_event({**row, "reason": "task"})
-    assert isinstance(recorded, journal.CompactCleared) and recorded.reason == "task"
+    assert isinstance(recorded, journal_context.CompactCleared) and recorded.reason == "task"
 
 
 @pytest.mark.parametrize("missing", [True, False])

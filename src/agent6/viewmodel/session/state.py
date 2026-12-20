@@ -15,7 +15,7 @@ from typing import Any, get_args
 
 from agent6 import json_shape, terminal
 from agent6.graph import models, order
-from agent6.sessions import journal, journal_model, layout, process
+from agent6.sessions import journal, journal_context, journal_model, layout, process
 from agent6.viewmodel import events, format, log_line, review
 from agent6.viewmodel.session import core as session_core
 from agent6.viewmodel.session import records as state_types
@@ -310,17 +310,17 @@ def apply_event(  # noqa: C901, PLR0911, PLR0912, PLR0915  # one branch per even
             )
             return dataclasses.replace(state, questions=new_q)
 
-        case journal.CompactRestored(elided=elided, gists=gists):
+        case journal_context.CompactRestored(elided=elided, gists=gists):
             return dataclasses.replace(state, compact_elided=elided, compact_gists_live=gists)
 
-        case journal.CompactDropped(count=n):
+        case journal_context.CompactDropped(count=n):
             return dataclasses.replace(state, compact_elided=state.compact_elided + n)
 
-        case journal.CompactGistDone(gisted=gisted, demoted=demoted):
+        case journal_context.CompactGistDone(gisted=gisted, demoted=demoted):
             live = max(0, state.compact_gists_live + gisted - demoted)
             return dataclasses.replace(state, compact_gists_live=live)
 
-        case journal.CompactCleared() | journal.CompactSummarizeDone():
+        case journal_context.CompactCleared() | journal_context.CompactSummarizeDone():
             return dataclasses.replace(state, compact_elided=0, compact_gists_live=0)
 
         case journal.SteerSignalled():

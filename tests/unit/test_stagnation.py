@@ -11,7 +11,7 @@ import time
 from unittest import mock
 
 from agent6.harness import advice, guards, loop_conversation, loop_state
-from agent6.sessions import journal
+from agent6.sessions import journal_context
 from tests.unit.turn_context import turn_context
 
 
@@ -41,7 +41,7 @@ def test_the_notice_fires_once_and_names_the_gate_only_when_one_can_run() -> Non
         " workspace change and no verify has passed or failed (timer: 1 min, rounded down,"
         " minimum 1 min).</harness>"
     )
-    assert isinstance(nudge.event, journal.NudgeStagnation) and nudge.event.turn == 4
+    assert isinstance(nudge.event, journal_context.NudgeStagnation) and nudge.event.turn == 4
     assert state.stagnation.nudged is True
     assert guards.stagnation(_turn(5), state, _ctx(gate_present=lambda: True)) is None
 

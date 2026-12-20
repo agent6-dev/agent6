@@ -24,7 +24,7 @@ from agent6.harness import (
 )
 from agent6.harness.verify import child as child_verify
 from agent6.prompts import notices
-from agent6.sessions import completion, ipc, journal
+from agent6.sessions import completion, ipc, journal, journal_context
 from agent6.tools import tool_errors
 
 if TYPE_CHECKING:
@@ -398,4 +398,4 @@ def check_decisions_recorded(harness: loop.Harness, state: loop_state.LoopState)
     if missing:
         count = grammar.plural(len(missing), "recorded decision")
         harness.log(f"LOOP: {count} missing from decisions.md")
-        harness.emit(journal.DecisionUnrecorded(missing=len(missing)))
+        harness.emit(journal_context.DecisionUnrecorded(missing=len(missing)))

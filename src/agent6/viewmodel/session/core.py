@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from agent6 import budget, credit_usage, kinds, token_usage
-from agent6.sessions import journal, journal_model
+from agent6.sessions import journal, journal_context, journal_model
 from agent6.viewmodel import events
 from agent6.viewmodel.session import records as state_types
 from agent6.viewmodel.session import status as session_status
@@ -134,11 +134,11 @@ def apply(  # noqa: PLR0911, PLR0912  # one branch per family
                     life, unattended_questions=life.unattended_questions + 1
                 ),
             )
-        case journal.PinAdded(text=text):
+        case journal_context.PinAdded(text=text):
             return dataclasses.replace(
                 core, lifecycle=dataclasses.replace(life, pins=(*life.pins, text))
             )
-        case journal.PinRestored(pins=pins):
+        case journal_context.PinRestored(pins=pins):
             return dataclasses.replace(core, lifecycle=dataclasses.replace(life, pins=tuple(pins)))
         case journal.EnvironmentStarting() | journal.EnvironmentAcquired():
             view = held_environment(event)

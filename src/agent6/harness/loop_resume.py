@@ -21,7 +21,7 @@ from agent6.harness.compaction import rules as compaction_rules
 from agent6.prompts import compaction as prompts_compaction
 from agent6.prompts import notices
 from agent6.providers import provider_types
-from agent6.sessions import journal
+from agent6.sessions import journal_context
 
 if TYPE_CHECKING:
     from agent6.harness import loop
@@ -122,9 +122,9 @@ def seed_carryover(
             harness.dispatcher.verify_withheld = True
         if fact := loop_opening.verify_fact(harness, state):
             conversation.notice(notices.render(notices.Topic.VERIFY, fact))
-        harness.emit(journal.PinRestored(pins=list(state.pins), count=len(state.pins)))
+        harness.emit(journal_context.PinRestored(pins=list(state.pins), count=len(state.pins)))
         elided, gists = compaction_rules.count_elisions(conversation)
-        harness.emit(journal.CompactRestored(elided=elided, gists=gists))
+        harness.emit(journal_context.CompactRestored(elided=elided, gists=gists))
     elif harness.initial_pins:
         # The pin owner applies the cap and the non-empty check; a refused pin is logged.
         for pin in harness.initial_pins:
@@ -133,16 +133,16 @@ def seed_carryover(
                     f"  --pin refused (empty or over the {operator_bridge.PINS_MAX_CHARS}-char cap)"
                 )
                 harness.emit(
-                    journal.PinRefused(chars=len(pin), limit=operator_bridge.PINS_MAX_CHARS)
+                    journal_context.PinRefused(chars=len(pin), limit=operator_bridge.PINS_MAX_CHARS)
                 )
-        harness.emit(journal.PinRestored(pins=list(state.pins), count=len(state.pins)))
+        harness.emit(journal_context.PinRestored(pins=list(state.pins), count=len(state.pins)))
         if state.pins:
             conversation.notice(prompts_compaction.pinned_block(state.pins))
 
 
 def apply_cold_start(
     harness: loop.Harness, state: loop_state.LoopState, context: strategy.Context
-) -> journal.ColdStartAction:
+) -> journal_context.ColdStartAction:
     """Let the strategy decide what the first request of a cold resume sends.
 
     Args:
@@ -174,7 +174,10 @@ def apply_cold_start(
 
 
 def report_cold_start(
-    harness: loop.Harness, state: loop_state.LoopState, action: journal.ColdStartAction, saved: int
+    harness: loop.Harness,
+    state: loop_state.LoopState,
+    action: journal_context.ColdStartAction,
+    saved: int,
 ) -> None:
     """Report the cold step once for the resumed execution.
 

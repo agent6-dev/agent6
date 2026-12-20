@@ -10,7 +10,7 @@ from agent6.graph import curator as graph_curator
 from agent6.harness import loop_conversation, result_fit
 from agent6.harness.compaction import window
 from agent6.providers import provider_types
-from agent6.sessions import journal
+from agent6.sessions import journal, journal_context
 from agent6.tools import waits
 
 
@@ -151,7 +151,7 @@ class ClearingStrategy(Protocol):
 class ColdStartStrategy(Protocol):
     """Decide what the first request of a cold resume sends."""
 
-    def cold_start(self, context: Context) -> journal.ColdStartAction:
+    def cold_start(self, context: Context) -> journal_context.ColdStartAction:
         """Apply the cold-start rule before the ordinary checks.
 
         Args:

@@ -28,7 +28,7 @@ from agent6.harness.compaction import rules as compaction_rules
 from agent6.harness.compaction import window as compaction_window
 from agent6.prompts import compaction
 from agent6.providers import provider_types
-from agent6.sessions import journal
+from agent6.sessions import journal_context
 from agent6.tools import waits
 
 
@@ -46,7 +46,7 @@ def _take_focus(context: strategy.Context) -> str | None:
         context.compact_clear()
         detail = f" (focus: {focus[:80]})" if focus else ""
         context.log(f"LOOP: operator requested a manual compaction{detail}")
-        context.emit(journal.CompactRequested(focus=focus))
+        context.emit(journal_context.CompactRequested(focus=focus))
     return focus
 
 
@@ -99,7 +99,7 @@ class _Scheduled:
     ) -> bool:
         """Return whether a no-summary restart replaced any history."""
         if not starting_task and _take_focus(context) is not None:
-            context.emit(journal.CompactRefused(reason="/clear superseded /compact"))
+            context.emit(journal_context.CompactRefused(reason="/clear superseded /compact"))
         messages = context.conversation.messages
         opening = None
         if self.endpoint and request is None:
@@ -122,7 +122,7 @@ class _Scheduled:
         )
         if not replay.replaced:
             if not starting_task:
-                context.emit(journal.CompactRefused(reason="/clear: no history to drop"))
+                context.emit(journal_context.CompactRefused(reason="/clear: no history to drop"))
             return False
         # Only the unread tool turn survives. Its signature binds it to the discarded prefix.
         for index, message in enumerate(replay.tail):
@@ -137,7 +137,7 @@ class _Scheduled:
                 continue
             if strict:
                 context.emit(
-                    journal.CompactRefused(
+                    journal_context.CompactRefused(
                         reason=(
                             "/clear cannot keep signed thinking with "
                             'prefix_mismatch_behavior = "error". '
@@ -151,11 +151,11 @@ class _Scheduled:
                 replay, tail=(*replay.tail[:index], reply, *replay.tail[index + 1 :])
             )
             context.log("WARNING: /clear dropped thinking signed for the earlier history")
-            context.emit(journal.CompactThinkingDropped(messages=1, chars=removed))
+            context.emit(journal_context.CompactThinkingDropped(messages=1, chars=removed))
         # The task survives even when the operator quote allowance is zero.
         task = request if request is not None else "" if opening else context.task.text
         self._truncate(context, replay, task, opening)
-        cleared = journal.CompactCleared(
+        cleared = journal_context.CompactCleared(
             reason="task" if starting_task else "operator",
             task_id=starting_task,
             dropped_messages=len(replay.replaced),
@@ -218,7 +218,7 @@ class _Scheduled:
         if forced is not None:
             # The request was consumed above, so the refusal is said, not silent.
             context.log("LOOP: manual compaction skipped: too little history to summarize")
-            context.emit(journal.CompactRefused(reason="too little history to summarize"))
+            context.emit(journal_context.CompactRefused(reason="too little history to summarize"))
 
         if drop is not None and not context.clear_requested():
             drop(context)
@@ -243,7 +243,7 @@ class _Scheduled:
             raise
         except provider_types.ProviderError as exc:
             # The original refusal ends the turn. The helper's error belongs to its call.
-            context.emit(journal.CompactSummarizeFailed(error=str(exc), writer="helper"))
+            context.emit(journal_context.CompactSummarizeFailed(error=str(exc), writer="helper"))
             return False
 
     def summarize_and_restart(
@@ -253,7 +253,7 @@ class _Scheduled:
         focus: str | None = None,
         idle_gap_s: float | None = None,
         sent_count: int | None = None,
-        reason: journal.SummaryReason = "size",
+        reason: journal_context.SummaryReason = "size",
     ) -> bool:
         """Replace history only after either writer returns an accepted summary.
 
@@ -327,7 +327,7 @@ class _Scheduled:
                 map(compaction_window.message_chars, keep)
             ) >= compaction_window.context_chars(conversation):
                 context.emit(
-                    journal.CompactSummarizeFailed(
+                    journal_context.CompactSummarizeFailed(
                         error="summary did not shorten the request", writer="helper"
                     )
                 )
@@ -338,7 +338,7 @@ class _Scheduled:
             apply_checkoff(context, raw, valid_ids={tid for tid, _ in open_tasks})
         self._set_restart_floor(context)
         context.emit(
-            journal.CompactSummarizeDone(
+            journal_context.CompactSummarizeDone(
                 reason=reason,
                 gap_s=idle_gap_s,
                 writer=written.writer,
@@ -393,7 +393,7 @@ class _Scheduled:
         )
         context.log(message)
         context.emit(
-            journal.CompactIdleCacheCold(
+            journal_context.CompactIdleCacheCold(
                 setting=setting,
                 idle_compact_s=idle.seconds,
                 gap_s=gap_s,
@@ -448,7 +448,7 @@ class Endpoint(_Scheduled):
                 f"LOOP: compaction asks the endpoint to clear {len(added)} more old"
                 f" tool_result blocks ({len(self.cleared)} cleared on each request)"
             )
-            context.emit(journal.CompactDropped(count=len(added), calls=list(added)))
+            context.emit(journal_context.CompactDropped(count=len(added), calls=list(added)))
         return edit
 
 
@@ -466,7 +466,7 @@ class Tiered(_Scheduled):
         """
         return self._scheduled(context, drop=self.drop)
 
-    def cold_start(self, context: strategy.Context) -> journal.ColdStartAction:
+    def cold_start(self, context: strategy.Context) -> journal_context.ColdStartAction:
         """Apply `compaction.cold_start` to the first request of a cold resume.
 
         Args:
@@ -502,7 +502,7 @@ class Tiered(_Scheduled):
         ):
             return "summary_failed"
         elided, gists = compaction_rules.count_elisions(conversation)
-        context.emit(journal.CompactRestored(elided=elided, gists=gists))
+        context.emit(journal_context.CompactRestored(elided=elided, gists=gists))
         return mode
 
     def drop(self, context: strategy.Context, *, cold: bool = False) -> None:
@@ -533,19 +533,25 @@ class Tiered(_Scheduled):
                     f"LOOP: compaction dropped thinking from {n_messages} old messages"
                     f" ({n_chars} chars)"
                 )
-                context.emit(journal.CompactThinkingDropped(messages=n_messages, chars=n_chars))
+                context.emit(
+                    journal_context.CompactThinkingDropped(messages=n_messages, chars=n_chars)
+                )
         if n_deduped:
             context.log(f"LOOP: compaction deduplicated {n_deduped} identical tool results")
-            context.emit(journal.CompactDeduped(count=n_deduped, calls=list(stats.deduped_calls)))
+            context.emit(
+                journal_context.CompactDeduped(count=n_deduped, calls=list(stats.deduped_calls))
+            )
         if n_elided:
             detail = f", {n_gisted} kept as distilled gists" if n_gisted else ""
             context.log(f"LOOP: compaction elided {n_elided} old tool_result blocks{detail}")
-            context.emit(journal.CompactDropped(count=n_elided, calls=list(stats.elided_calls)))
+            context.emit(
+                journal_context.CompactDropped(count=n_elided, calls=list(stats.elided_calls))
+            )
         if n_demoted:
             context.log(f"LOOP: compaction demoted {n_demoted} gists to bare placeholders")
         if n_gisted or n_demoted:
             context.emit(
-                journal.CompactGistDone(
+                journal_context.CompactGistDone(
                     gisted=n_gisted,
                     demoted=n_demoted,
                     paths=list(stats.gist_paths),
@@ -570,12 +576,12 @@ def distill_gists(
         Path to gist for every path the model answered.
     """
     files = "\n\n".join(f"=== FILE {r.path} ===\n{r.content}" for r in requests)
-    context.emit(journal.CompactGistCall(files=len(requests)))
+    context.emit(journal_context.CompactGistCall(files=len(requests)))
     try:
         resp = context.call_helper(compaction.GIST_DISTILL_SYSTEM_PROMPT, files, uuid.uuid4().hex)
     except (provider_types.ProviderError, budget.BudgetExceededError) as exc:
         context.log(f"  gist distillation failed: {exc}; eliding without gists")
-        context.emit(journal.CompactGistFailed(error=str(exc)[:200]))
+        context.emit(journal_context.CompactGistFailed(error=str(exc)[:200]))
         return {}
     return compaction_elision.parse_gist_lines(resp.text or "", paths=[r.path for r in requests])
 
@@ -618,7 +624,7 @@ def write_summary(
         context.check_stop()
         call_id = uuid.uuid4().hex
         context.emit(
-            journal.CompactSummarizeCall(
+            journal_context.CompactSummarizeCall(
                 messages=sent_count if writer == "endpoint" else len(messages),
                 writer=writer,
                 fallback_reason=fallback_reason,
@@ -676,7 +682,7 @@ def write_summary(
                 resp.summary_block if writer == "endpoint" else None,
             )
         context.log(f"LOOP: {writer} summary failed: {failure}")
-        context.emit(journal.CompactSummarizeFailed(error=failure, writer=writer))
+        context.emit(journal_context.CompactSummarizeFailed(error=failure, writer=writer))
         if writer == "helper":
             return None
         writer = "helper"

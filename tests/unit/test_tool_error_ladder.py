@@ -11,7 +11,7 @@ from unittest import mock
 
 from agent6 import directive
 from agent6.harness import advice, guards, loop_conversation, loop_state, nudges
-from agent6.sessions import journal
+from agent6.sessions import journal_context
 from tests.unit.turn_context import turn_context
 
 
@@ -40,11 +40,11 @@ def test_the_ladder_nudges_escalates_then_stops() -> None:
     state = loop_state.LoopState(original_task="t", tool_calls=0)
     nudge, escalation, stop = _climb(state, nudges.TOOL_ERROR_STOP_AFTER)
     assert isinstance(nudge, advice.Nudge) and nudge.text == nudges.TOOL_ERROR_NUDGE
-    assert nudge.event == journal.NudgeToolError(
+    assert nudge.event == journal_context.NudgeToolError(
         turn=3, streak=nudges.TOOL_ERROR_NUDGE_AFTER, level=1
     )
     assert isinstance(escalation, advice.Nudge) and escalation.text == nudges.TOOL_ERROR_ESCALATION
-    assert isinstance(escalation.event, journal.NudgeToolError)
+    assert isinstance(escalation.event, journal_context.NudgeToolError)
     assert escalation.event.streak == nudges.TOOL_ERROR_ESCALATE_AFTER == 5
     assert nudges.TOOL_ERROR_STOP_AFTER == 8
     assert escalation.text == (

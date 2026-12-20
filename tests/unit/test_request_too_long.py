@@ -15,7 +15,7 @@ from agent6.app import execution_harness, role_providers
 from agent6.harness import loop_conversation, loop_drive, operator_bridge
 from agent6.harness.compaction import driver, window
 from agent6.providers import anthropic, openai, provider_types, stream_lifecycle, transport
-from agent6.sessions import event_log, ipc, journal
+from agent6.sessions import event_log, ipc, journal_context
 from agent6.tools import results
 from agent6.viewmodel import events, log_line, transcript
 from tests.unit import test_compaction_writers as writers
@@ -199,7 +199,7 @@ def test_worker_compacts_once_without_repeating_tools(
         expected.append((True, "second refusal"))
         lines.append("Request still too long after compaction.")
     assert [(e["compacted"], e["error"]) for e in refused] == expected
-    assert all(isinstance(events.parse_event(e), journal.CompactTooLong) for e in refused)
+    assert all(isinstance(events.parse_event(e), journal_context.CompactTooLong) for e in refused)
     assert [item.body for item in transcript.fold_transcript(refused)] == lines
     for row, line in zip(refused, lines, strict=True):
         assert line in log_line.format_log_line(row)

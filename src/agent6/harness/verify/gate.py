@@ -21,7 +21,7 @@ from agent6.harness.prompt import repo_context
 from agent6.harness.verify import scope as verify_scope
 from agent6.harness.verify import verdict as verify_verdict
 from agent6.prompts import notices
-from agent6.sessions import journal
+from agent6.sessions import journal, journal_context
 from agent6.tools import dispatch, results, tool_errors, verify_infer
 from agent6.vcs.git import read as git_read
 
@@ -297,7 +297,7 @@ class VerifyGate:
             ):
                 verdict.broken_warned = True
                 turn.tool_results.append(loop_conversation.Notice(nudges.VERIFY_BROKEN_NUDGE))
-                self.emit(journal.NudgeVerifyBroken(turn=turn.number))
+                self.emit(journal_context.NudgeVerifyBroken(turn=turn.number))
         judged_base = self.judged_the_base_commit(verdict, result)
         if judged_base and verdict.baseline_ok is None:
             verdict.baseline_ok = rc == 0

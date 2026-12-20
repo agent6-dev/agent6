@@ -29,7 +29,7 @@ from agent6.harness.compaction import strategy
 from agent6.harness.compaction import window as compaction_window
 from agent6.harness.review import history as review_history
 from agent6.providers import provider_types
-from agent6.sessions import journal
+from agent6.sessions import journal_context
 from agent6.tools import tool_errors, waits
 
 if TYPE_CHECKING:
@@ -301,7 +301,7 @@ def _send_worker_request(
                 harness.compactor, strategy.TooLongStrategy
             ):
                 raise
-            harness.emit(journal.CompactTooLong(error=str(exc), compacted=compacted))
+            harness.emit(journal_context.CompactTooLong(error=str(exc), compacted=compacted))
             if compacted:
                 raise
             context = loop_prepare.compaction_context(harness, conversation, state, tools)

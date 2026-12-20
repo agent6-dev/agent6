@@ -28,7 +28,7 @@ from agent6.harness import (
     run_chain,
     tool_effects,
 )
-from agent6.sessions import journal
+from agent6.sessions import journal_context
 from agent6.tools import background, command_tools, results, schema
 from tests.unit.turn_context import turn_context
 
@@ -61,7 +61,7 @@ def test_idle_turns_draw_one_nudge_and_no_end() -> None:
         '<harness topic="settled">The last 3 turns changed nothing;'
         " finish_session ends the run.</harness>"
     )
-    assert nudge_answers[0].event == journal.NudgeVerifySettled(turn=4, idle=3)
+    assert nudge_answers[0].event == journal_context.NudgeVerifySettled(turn=4, idle=3)
     assert state.settled.idle == 100
 
 

@@ -27,7 +27,7 @@ from agent6.harness import (
 from agent6.harness.compaction import elision
 from agent6.harness.compaction import window as compaction_window
 from agent6.providers import provider_types
-from agent6.sessions import journal
+from agent6.sessions import journal, journal_context
 from agent6.tools import dispatch, results
 from agent6.viewmodel import transcript_text
 
@@ -134,7 +134,7 @@ def _results(provider: mock.MagicMock) -> dict[str, str]:
 
 
 def _loaded(events: _Events) -> list[str]:
-    return [e.path for e in events.emitted if isinstance(e, journal.AgentsMdLoaded)]
+    return [e.path for e in events.emitted if isinstance(e, journal_context.AgentsMdLoaded)]
 
 
 def test_a_first_touch_appends_each_file_between_the_start_and_the_folder(
@@ -402,7 +402,7 @@ def test_a_file_past_the_limit_is_read_with_a_bound_and_not_reopened(
 
     wf = _harness_double(repo, loop_conversation.Conversation(), ())
     wf.compaction = compaction_window.CompactionSettings(tool_result_cap_bytes=600)
-    loaded: list[journal.AgentsMdLoaded] = []
+    loaded: list[journal_context.AgentsMdLoaded] = []
     wf.emit = loaded.append
     state: Any = types.SimpleNamespace(agents_md=agents_md.Given({"AGENTS.md": ""}))
     turn: Any = types.SimpleNamespace(tool_results=[])
@@ -453,8 +453,8 @@ def test_a_gist_reads_the_answer_without_the_appended_file() -> None:
 
 def test_the_operator_sees_each_load() -> None:
     """Every front-end's marker and a headless run's log name the file."""
-    loaded = journal.AgentsMdLoaded(path=_API, size_bytes=10, whole=True).model_dump()
-    named = journal.AgentsMdLoaded(path=_API, size_bytes=70_000, whole=False).model_dump()
+    loaded = journal_context.AgentsMdLoaded(path=_API, size_bytes=10, whole=True).model_dump()
+    named = journal_context.AgentsMdLoaded(path=_API, size_bytes=70_000, whole=False).model_dump()
     lines: list[str] = []
 
     execution_harness.headless_marker({"type": "agents_md.loaded", **loaded}, log=lines.append)

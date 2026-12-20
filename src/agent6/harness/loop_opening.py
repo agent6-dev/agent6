@@ -18,7 +18,7 @@ from agent6.harness.prompt import blocks as prompt_blocks
 from agent6.harness.prompt import repo_context
 from agent6.harness.tasks import focus as dag_focus
 from agent6.prompts import notices
-from agent6.sessions import journal, process
+from agent6.sessions import journal, journal_context, process
 
 if TYPE_CHECKING:
     from agent6.harness import loop
@@ -285,11 +285,11 @@ def record_decision(
         )
     except OSError as exc:
         harness.log(f"LOOP: decision not recorded: {exc}")
-        harness.emit(journal.DecisionUnrecorded(error=str(exc)))
+        harness.emit(journal_context.DecisionUnrecorded(error=str(exc)))
         return
     state.decisions_recorded.append(entry)
     harness.log(f"LOOP: decision recorded ({len(answer)} chars)")
-    harness.emit(journal.DecisionRecorded(question=question[:200], answer=answer[:200]))
+    harness.emit(journal_context.DecisionRecorded(question=question[:200], answer=answer[:200]))
 
 
 def load_skills(harness: loop.Harness) -> skills.ResolvedSkills | None:
@@ -309,7 +309,7 @@ def load_skills(harness: loop.Harness) -> skills.ResolvedSkills | None:
     resolved = harness.dispatcher.resolved_skills()
     for w in resolved.warnings:
         harness.log(f"LOOP: skills: WARNING: {w}")
-        harness.emit(journal.SkillsWarning(warning=w))
+        harness.emit(journal_context.SkillsWarning(warning=w))
     if resolved.enabled or resolved.always:
         harness.log(
             f"LOOP: skills: {len(resolved.enabled)} indexed, {len(resolved.always)} always-on"

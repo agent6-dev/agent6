@@ -94,6 +94,7 @@ depends_on = [
   "agent6.sessions.id",
   "agent6.sessions.ipc",
   "agent6.sessions.journal",
+  "agent6.sessions.journal_context",
   "agent6.sessions.journal_model",
   "agent6.sessions.journal_types",
   "agent6.sessions.layout",
@@ -186,6 +187,7 @@ depends_on = [
   "agent6.sessions.id",
   "agent6.sessions.ipc",
   "agent6.sessions.journal",
+  "agent6.sessions.journal_context",
   "agent6.sessions.journal_model",
   "agent6.sessions.journal_types",
   "agent6.sessions.layout",
@@ -281,6 +283,7 @@ depends_on = [
   "agent6.sessions.event_log",
   "agent6.sessions.ipc",
   "agent6.sessions.journal",
+  "agent6.sessions.journal_context",
   "agent6.sessions.journal_model",
   # Child records use the origin's state directory and the shared session layout.
   "agent6.sessions.layout",
@@ -382,12 +385,16 @@ path = "agent6.sessions.journal"
 depends_on = ["agent6.child_records", "agent6.graph.models", "agent6.kinds", "agent6.operator_input", "agent6.review_records"]
 
 [[modules]]
+path = "agent6.sessions.journal_context"
+depends_on = ["agent6.kinds", "agent6.sessions.journal"]
+
+[[modules]]
 path = "agent6.sessions.journal_model"
 depends_on = ["agent6.credit_usage", "agent6.sessions.journal"]
 
 [[modules]]
 path = "agent6.sessions.journal_types"
-depends_on = ["agent6.sessions.journal", "agent6.sessions.journal_model"]
+depends_on = ["agent6.sessions.journal", "agent6.sessions.journal_context", "agent6.sessions.journal_model"]
 
 [[modules]]
 path = "agent6.ui.tui"
@@ -703,6 +710,7 @@ depends_on = [
   "agent6.sessions.event_log",
   "agent6.sessions.ipc",
   "agent6.sessions.journal",
+  "agent6.sessions.journal_context",
   "agent6.sessions.journal_model",
   "agent6.sessions.journal_types",
   "agent6.sessions.layout",

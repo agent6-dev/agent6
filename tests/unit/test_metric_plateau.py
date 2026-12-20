@@ -21,7 +21,7 @@ from agent6.harness import (
     loop_tools,
     metric_rules,
 )
-from agent6.sessions import journal
+from agent6.sessions import journal, journal_context
 from agent6.tools import results as tools_results
 from tests.unit import test_harness
 from tests.unit.turn_context import turn_context
@@ -118,7 +118,7 @@ def test_a_tie_with_runway_is_a_notice_that_costs_no_patience() -> None:
     for i in range(1, 6):
         answer = metric_rules.metric_plateau(_tie(i), state, ctx)
         assert isinstance(answer, advice.Nudge) and "80% of the budget remains" in answer.text
-        assert answer.event == journal.NudgeMetricPlateau(
+        assert answer.event == journal_context.NudgeMetricPlateau(
             turn=i, nudges_used=0, budget_remaining=0.8
         )
     assert state.metric.plateau_nudges_used == 0
@@ -139,7 +139,7 @@ def test_final_slice_ties_spend_the_patience_then_stop() -> None:
     assert [
         a.event.nudges_used
         for a in notices
-        if isinstance(a, advice.Nudge) and isinstance(a.event, journal.NudgeMetricPlateau)
+        if isinstance(a, advice.Nudge) and isinstance(a.event, journal_context.NudgeMetricPlateau)
     ] == [1, 2, 3]
     assert isinstance(stop, advice.Stop) and stop.event is None
     assert stop.soft == "metric_plateau" and stop.declared == "metric_plateau"

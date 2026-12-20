@@ -9,7 +9,7 @@ import pathlib
 from typing import Literal
 
 from agent6 import json_shape, kinds
-from agent6.sessions import journal, lineage
+from agent6.sessions import journal_context, lineage
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -23,8 +23,8 @@ class Trigger:
     idle_compact_s: float
 
     def record(
-        self, mode: kinds.ColdStart, action: journal.ColdStartAction, saved: int
-    ) -> journal.CompactColdStart:
+        self, mode: kinds.ColdStart, action: journal_context.ColdStartAction, saved: int
+    ) -> journal_context.CompactColdStart:
         """Describe the action taken, separate from any ordinary size checks.
 
         Args:
@@ -50,7 +50,7 @@ class Trigger:
             "summary_failed": "helper summary failed, kept history",
             "endpoint": f"endpoint compacts, local {mode} does not apply",
         }[action]
-        return journal.CompactColdStart(
+        return journal_context.CompactColdStart(
             reason=self.reason,
             previous_route=self.previous_route,
             route=self.route,

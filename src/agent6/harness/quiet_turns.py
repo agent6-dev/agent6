@@ -26,7 +26,7 @@ from agent6.harness import (
     provider_call,
 )
 from agent6.providers import provider_types
-from agent6.sessions import journal, journal_model
+from agent6.sessions import journal_context, journal_model
 
 if TYPE_CHECKING:
     from agent6.harness import loop
@@ -75,7 +75,7 @@ def silent_no_work(state: loop_state.LoopState, ctx: advice.TurnContext) -> advi
     quiet.silent_no_work_nudges_used += 1
     return advice.Nudge(
         nudges.SILENT_NO_WORK_NUDGE,
-        event=journal.NudgeSilentNoWork(
+        event=journal_context.NudgeSilentNoWork(
             turn=ctx.turn, nudges_used=quiet.silent_no_work_nudges_used
         ),
         log=(
@@ -103,7 +103,7 @@ def question_in_prose(
     state.quiet.question_nudged = True
     return advice.Nudge(
         nudges.QUESTION_NUDGE,
-        event=journal.NudgeQuestion(turn=ctx.turn),
+        event=journal_context.NudgeQuestion(turn=ctx.turn),
         log=f"  silent_finish nudged: ended on a question at turn {ctx.turn}",
     )
 
@@ -131,7 +131,7 @@ def went_quiet(
     starved = provider_call.reasoning_starvation(resp) > 0
     return advice.Nudge(
         nudges.reasoning_starved_nudge(resp.output_tokens) if starved else nudges.WENT_QUIET_NUDGE,
-        event=journal.NudgeWentQuiet(
+        event=journal_context.NudgeWentQuiet(
             turn=ctx.turn,
             nudges_used=quiet.went_quiet_nudges_used,
             nudges_max=cap,

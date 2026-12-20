@@ -22,7 +22,7 @@ from agent6.harness import loop_conversation
 from agent6.harness.compaction import strategy
 from agent6.harness.prompt import blocks as prompt_blocks
 from agent6.harness.prompt import repo_context
-from agent6.sessions import journal
+from agent6.sessions import journal_context
 from agent6.tools import results, schema
 
 if TYPE_CHECKING:
@@ -340,5 +340,9 @@ def give(
     item, shown = append(item, loads, cap=cap)
     for load, carried in shown:
         state.agents_md.carriers[load.name] = item.tool_use_id if carried else NO_CARRIER
-        wf.emit(journal.AgentsMdLoaded(path=load.name, size_bytes=load.size_bytes, whole=carried))
+        wf.emit(
+            journal_context.AgentsMdLoaded(
+                path=load.name, size_bytes=load.size_bytes, whole=carried
+            )
+        )
     return item

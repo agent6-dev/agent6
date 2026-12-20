@@ -16,7 +16,7 @@ from agent6.config import model as config_model
 from agent6.harness import loop_conversation, loop_steer, operator_bridge
 from agent6.harness.compaction import driver, window
 from agent6.providers import provider_types
-from agent6.sessions import journal
+from agent6.sessions import journal, journal_context
 from agent6.tools import operator_prompts, schema, waits
 from tests.sandbox import test_command_checkin as commands
 from tests.unit import test_children_background as children
@@ -100,7 +100,7 @@ def test_idle_summary_uses_the_cached_request_then_keeps_only_the_pending_reply(
 
     def emit(event: journal.Event) -> None:
         events.append(event)
-        if isinstance(event, journal.CompactSummarizeDone):
+        if isinstance(event, journal_context.CompactSummarizeDone):
             accepted.set()
 
     worker = writers.Writer(writers.response())

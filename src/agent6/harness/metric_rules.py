@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from agent6.harness import advice, loop_snapshot
 from agent6.prompts import notices
-from agent6.sessions import journal
+from agent6.sessions import journal, journal_context
 
 if TYPE_CHECKING:
     from agent6 import directive
@@ -361,7 +361,7 @@ def metric_plateau(
     budget_note = "n/a" if remaining is None else f"{remaining:.0%} left"
     return advice.Nudge(
         metric_plateau_nudge(remaining),
-        event=journal.NudgeMetricPlateau(
+        event=journal_context.NudgeMetricPlateau(
             turn=turn.number, nudges_used=guard.plateau_nudges_used, budget_remaining=remaining
         ),
         log=(

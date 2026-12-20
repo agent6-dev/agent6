@@ -22,7 +22,7 @@ from agent6.graph import models, order
 from agent6.harness import advice, finish_gates, loop_snapshot, metric_rules, nudges
 from agent6.harness.tasks import focus as dag_focus
 from agent6.prompts import notices
-from agent6.sessions import journal
+from agent6.sessions import journal, journal_context
 from agent6.tools import results
 
 if TYPE_CHECKING:
@@ -133,7 +133,9 @@ def no_progress(
         )
     return advice.Nudge(
         nudges.NO_PROGRESS_ESCALATION if rung == "escalate" else nudges.NO_PROGRESS_NUDGE,
-        event=journal.NudgeNoProgress(turn=turn.number, streak=streak, level=Ladder.level(rung)),
+        event=journal_context.NudgeNoProgress(
+            turn=turn.number, streak=streak, level=Ladder.level(rung)
+        ),
     )
 
 
@@ -248,7 +250,7 @@ def verify_settled(
     if not refused and guard.nudge_due(after):
         return advice.Nudge(
             nudges.settled_notice(after),
-            event=journal.NudgeVerifySettled(turn=turn.number, idle=guard.idle),
+            event=journal_context.NudgeVerifySettled(turn=turn.number, idle=guard.idle),
         )
     return None
 
@@ -315,7 +317,9 @@ def tool_error_ladder(
         text = nudges.TOOL_ERROR_ESCALATION if rung == "escalate" else nudges.TOOL_ERROR_NUDGE
     return advice.Nudge(
         text,
-        event=journal.NudgeToolError(turn=turn.number, streak=streak, level=Ladder.level(rung)),
+        event=journal_context.NudgeToolError(
+            turn=turn.number, streak=streak, level=Ladder.level(rung)
+        ),
     )
 
 
@@ -345,7 +349,9 @@ def loop_guard_notice(
     tool = (spiral.last_call_sig or "").split(":", 1)[0] or "<unknown>"
     return advice.Nudge(
         nudges.loop_guard_words(tool, spiral.call_streak, ctx.loop_guard_kill_threshold),
-        event=journal.NudgeLoopGuard(turn=turn.number, tool=tool, streak=spiral.call_streak),
+        event=journal_context.NudgeLoopGuard(
+            turn=turn.number, tool=tool, streak=spiral.call_streak
+        ),
         log=f"  loop guard: {tool} called {spiral.call_streak}x in a row",
     )
 
@@ -423,7 +429,7 @@ def stagnation(
     text = nudges.STAGNATION_NUDGE if ctx.gate_present() else nudges.STAGNATION_NUDGE_GATELESS
     return advice.Nudge(
         notices.render(notices.Topic.STAGNATION, text.format(minutes=minutes)),
-        event=journal.NudgeStagnation(turn=turn.number, elapsed_s=int(elapsed)),
+        event=journal_context.NudgeStagnation(turn=turn.number, elapsed_s=int(elapsed)),
         log=(
             f"  stagnation: {minutes}min with no edit and no verify;"
             " the model is reminded the budget is finite"
@@ -653,7 +659,7 @@ def stuck_on_task(
         return None
     return advice.Nudge(
         dag_focus.stuck_on_task_nudge(current_id, node, focus.turns_on_task),
-        event=journal.NudgeTaskStuck(
+        event=journal_context.NudgeTaskStuck(
             task_id=current_id, turns=focus.turns_on_task, nudges_used=focus.stuck_nudges_fired
         ),
         log=(
@@ -698,7 +704,7 @@ def plan_budget_nudge(state: loop_state.LoopState, ctx: advice.TurnContext) -> a
     state.budget_nudges.plan_finish = True
     return advice.Nudge(
         nudges.plan_finish_words(completed_turns, remaining),
-        event=journal.NudgePlanFinish(turn=ctx.turn, budget_remaining=remaining),
+        event=journal_context.NudgePlanFinish(turn=ctx.turn, budget_remaining=remaining),
         log=(
             f"LOOP: plan finish-nudge at turn {ctx.turn}"
             f" (turns={too_many_turns}, low_budget={low_budget})"

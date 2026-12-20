@@ -10,7 +10,7 @@ from __future__ import annotations
 from unittest import mock
 
 from agent6.harness import advice, guards, loop_conversation, loop_state, nudges
-from agent6.sessions import journal
+from agent6.sessions import journal_context
 from tests.unit.turn_context import turn_context
 
 
@@ -38,13 +38,13 @@ def test_the_ladder_nudges_escalates_then_stops_softly() -> None:
     state = loop_state.LoopState(original_task="t", tool_calls=0)
     nudge, escalation, stop = _climb(state, 10)
     assert isinstance(nudge, advice.Nudge)
-    assert nudge.event == journal.NudgeNoProgress(turn=4, streak=4, level=1)
+    assert nudge.event == journal_context.NudgeNoProgress(turn=4, streak=4, level=1)
     assert nudge.text == (
         '<harness topic="verify">Four consecutive verify failures have the same error signature.'
         "</harness>"
     )
     assert isinstance(escalation, advice.Nudge)
-    assert escalation.event == journal.NudgeNoProgress(turn=7, streak=7, level=2)
+    assert escalation.event == journal_context.NudgeNoProgress(turn=7, streak=7, level=2)
     assert escalation.text == (
         '<harness topic="verify">Seven consecutive verify failures have the same error signature. '
         "The no_progress stop applies at ten consecutive failures with that signature.</harness>"

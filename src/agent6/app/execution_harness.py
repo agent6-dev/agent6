@@ -25,7 +25,7 @@ from agent6.config import model as config_model
 from agent6.harness import loop, operator_bridge, provider_call, run_chain
 from agent6.harness.compaction import window as compaction_window
 from agent6.harness.review import gate as review_gate
-from agent6.sessions import event_log, ipc, journal, journal_types
+from agent6.sessions import event_log, ipc, journal, journal_context, journal_types
 from agent6.sessions import layout as sessions_layout
 from agent6.vcs import commit_message
 from agent6.vcs.git import read as git_read
@@ -153,7 +153,7 @@ def build_harness(
         return steer_state.requested()
 
     def refuse_context(reason: str) -> None:
-        events.emit(journal.CompactRefused(reason=reason))
+        events.emit(journal_context.CompactRefused(reason=reason))
 
     launch = child_launch.read()
     settings = execution_settings.observations(cfg, inputs.effective) + mcp_settings

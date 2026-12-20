@@ -18,7 +18,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any, cast, get_args
 
 from agent6 import child_records, evidence, json_shape, kinds
-from agent6.sessions import ipc, journal, journal_model
+from agent6.sessions import ipc, journal, journal_context, journal_model
 
 # The calls that end a session rather than work on it; literals, so no tools import.
 FINISH_TOOLS = frozenset({"finish_session", "finish_planning"})
@@ -549,17 +549,17 @@ def _parse_known(raw: dict[str, Any]) -> Event:  # noqa: C901, PLR0911, PLR0912 
                 source=_text(raw, "source"),
             )
         case "pin.added":
-            return journal.PinAdded(
+            return journal_context.PinAdded(
                 text=_text(raw, "text"),
                 chars=as_int(raw.get("chars")),
                 count=as_int(raw.get("count")),
             )
         case "pin.restored":
-            return journal.PinRestored(
+            return journal_context.PinRestored(
                 pins=_strings(raw.get("pins", ()) or ()), count=as_int(raw.get("count"))
             )
         case "compact.cleared":
-            return journal.CompactCleared(
+            return journal_context.CompactCleared(
                 reason=raw["reason"],
                 task_id=_text(raw, "task_id"),
                 dropped_messages=as_int(raw.get("dropped_messages")),
@@ -567,26 +567,26 @@ def _parse_known(raw: dict[str, Any]) -> Event:  # noqa: C901, PLR0911, PLR0912 
                 kept_messages=as_int(raw.get("kept_messages")),
             )
         case "compact.restored":
-            return journal.CompactRestored(
+            return journal_context.CompactRestored(
                 elided=as_int(raw.get("elided")), gists=as_int(raw.get("gists"))
             )
         case "compact.dropped":
-            return journal.CompactDropped(
+            return journal_context.CompactDropped(
                 count=as_int(raw.get("count")), calls=_strings(raw.get("calls", ()) or ())
             )
         case "compact.gist.done":
-            return journal.CompactGistDone(
+            return journal_context.CompactGistDone(
                 gisted=as_int(raw.get("gisted")),
                 demoted=as_int(raw.get("demoted")),
                 paths=_strings(raw.get("paths", ()) or ()),
                 demoted_paths=_strings(raw.get("demoted_paths", ()) or ()),
             )
         case "compact.too_long":
-            return journal.CompactTooLong(
+            return journal_context.CompactTooLong(
                 error=_text(raw, "error"), compacted=raw.get("compacted") is True
             )
         case "compact.summarize.done":
-            return journal.CompactSummarizeDone(
+            return journal_context.CompactSummarizeDone(
                 reason=raw.get("reason", ""),
                 writer="worker" if raw.get("writer") == "worker" else "helper",
                 fallback_reason=_text(raw, "fallback_reason"),

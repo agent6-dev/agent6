@@ -28,7 +28,7 @@ from agent6.prompts import compaction as compaction_prompts
 from agent6.prompts import notices
 from agent6.prompts import review as review_prompts
 from agent6.providers import provider_types
-from agent6.sessions import budget_events, journal
+from agent6.sessions import budget_events, journal, journal_context
 from agent6.tools import schema
 
 if TYPE_CHECKING:
@@ -49,7 +49,7 @@ def clear_context(
     else:
         state.skip_remaining_compaction = True
     if not isinstance(harness.compactor, strategy.ClearContextStrategy):
-        harness.emit(journal.CompactRefused(reason="this strategy does not support /clear"))
+        harness.emit(journal_context.CompactRefused(reason="this strategy does not support /clear"))
         return False
     entry = harness.config.providers.get(harness.media_input.route.provider)
     strict = False
@@ -209,7 +209,9 @@ def maybe_inject_plan(
         session_id = harness.session_id or "<session-id>"
         remedy = f"plan.md unreadable: {exc}; fix it and `agent6 resume {session_id}`"
         harness.log(f"LOOP: {remedy}")
-        harness.emit(journal.PlanReadFailed(path=str(harness.plan_output_path), error=str(exc)))
+        harness.emit(
+            journal_context.PlanReadFailed(path=str(harness.plan_output_path), error=str(exc))
+        )
         return loop_finish.finish(
             harness,
             state,
@@ -220,7 +222,7 @@ def maybe_inject_plan(
     if conversation.show_plan(notice, restarted=restarted):
         harness.log(f"  plan re-read from disk: {len(text)} chars")
         harness.emit(
-            journal.PlanReread(
+            journal_context.PlanReread(
                 path=str(harness.plan_output_path),
                 bytes=len(text.encode("utf-8")),
             )

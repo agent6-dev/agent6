@@ -7,7 +7,7 @@ import pathlib
 import sys
 
 from agent6 import kinds, paths
-from agent6.sessions import id, journal, journal_model, objects, retention
+from agent6.sessions import id, journal_context, journal_model, objects, retention
 from agent6.sessions import layout as sessions_layout
 from agent6.ui.cli import common
 from agent6.viewmodel import transcript_render
@@ -82,9 +82,9 @@ def _restarts(logs: pathlib.Path, mode: str) -> dict[str, list[str]]:
         ):
             identity = event.get("model_call_id")
             next_call = identity if isinstance(identity, str) else ""
-        elif next_call and kind == journal.CompactCleared.TYPE:
+        elif next_call and kind == journal_context.CompactCleared.TYPE:
             restarts.setdefault(next_call, []).append("context cleared")
-        elif next_call and kind == journal.CompactSummarizeDone.TYPE:
+        elif next_call and kind == journal_context.CompactSummarizeDone.TYPE:
             restarts.setdefault(next_call, []).append("context summarized")
     for labels in restarts.values():
         labels.reverse()
