@@ -367,7 +367,8 @@ def compact_cleared_body(event: dict[str, Any]) -> str:
     """Return the message counts for a restart without a summary."""
     dropped = grammar.plural(viewmodel_events.as_int(event.get("dropped_messages")), "message")
     kept = viewmodel_events.as_int(event.get("kept_messages"))
-    return f"context cleared by the operator: {dropped} dropped, {kept} kept"
+    by = " by the operator" if event.get("reason") == "operator" else ""
+    return f"context cleared{by}: {dropped} dropped, {kept} kept"
 
 
 def compact_done_body(event: dict[str, Any]) -> str:
