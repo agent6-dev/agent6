@@ -72,7 +72,11 @@ def test_remote_players_wait_for_confirmation_and_forget_on_close(
     page, errors = open_page(port)
     page.set_viewport_size({"width": width, "height": 1000})
     page.goto(f"http://127.0.0.1:{port}/#/files/WORKTREE/media.md")
-    frame = page.frame_locator(".files-preview iframe")
+    # Files creates the frame after the outer page loads. Its first document is blank.
+    iframe = page.locator(".files-preview iframe")
+    sync_api.expect(iframe).to_be_visible()
+    frame = iframe.content_frame
+    sync_api.expect(frame.get_by_role("heading", name="Remote media", exact=True)).to_be_visible()
     for tag in ("video", "audio"):
         sync_api.expect(frame.locator(tag)).to_have_count(1)
         assert frame.locator(tag).get_attribute("src") is None
