@@ -45,8 +45,9 @@ _COMPLETED: dict[str, tuple[_Gate, ...]] = {
     "interactive_stop": (_UNVERIFIED, _UNJUDGED),
     "ask_repl_empty": (_NO_GATE,),
     "gate_stale": _NOT_GREEN,
-    "gate_red_at_base": (_RED,),
-    "children_ranked": _ANY_GATE,
+    "gate_red_at_base": _NOT_GREEN,
+    # The ranked opening replaces the model call, so `never` leaves no parent gate attempt.
+    "children_ranked": (_GREEN, _NO_GATE, _RED, _TIMED_OUT, _UNVERIFIED, _UNJUDGED),
 }
 # Exit codes another owner decides: `execution` for the operator's undo and detach, the
 # group for its own verdict, and the CLI for a refused sandbox and a closed output pipe.
