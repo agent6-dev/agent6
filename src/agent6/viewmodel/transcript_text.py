@@ -386,6 +386,13 @@ def compact_cleared_body(event: dict[str, Any]) -> str:
     )
 
 
+def compact_too_long_body(event: dict[str, Any]) -> str:
+    """Return the line for a length refusal before or after compaction."""
+    if event.get("compacted") is True:
+        return "Request still too long after compaction."
+    return "Request too long. Compacting once."
+
+
 def compact_done_body(event: dict[str, Any]) -> str:
     """Return the line for a tier-2 compaction: the summary's size and the messages kept."""
     chars = viewmodel_events.as_int(event.get("summary_chars"))
@@ -470,5 +477,6 @@ MARKER_BODIES: dict[str, Callable[[dict[str, Any]], str | None]] = {
     "compact.cold_start": lambda e: str(e.get("message", "")),
     "compact.summarize.done": compact_done_body,
     "compact.summarize.failed": compact_failed_body,
+    "compact.too_long": compact_too_long_body,
     "compact.refused": compact_refused_body,
 }

@@ -29,6 +29,7 @@ from agent6.harness.compaction import strategy
 from agent6.harness.compaction import window as compaction_window
 from agent6.harness.review import history as review_history
 from agent6.providers import provider_types
+from agent6.sessions import journal
 from agent6.tools import tool_errors, waits
 
 if TYPE_CHECKING:
@@ -224,30 +225,29 @@ def start_fresh(
     return None
 
 
-def turn_provider_call(  # noqa: PLR0911
+def _send_worker_request(
     harness: loop.Harness,
     system: str,
     conversation: loop_conversation.Conversation,
     tools: list[provider_types.ToolDefinition],
     state: loop_state.LoopState,
-    *,
     turn: int,
-    ctx: advice.TurnContext,
-) -> loop_snapshot.SessionResult | loop_state.NextTurn | provider_types.ProviderResponse:
-    """Make the turn's model call and classify a terminal error.
+) -> provider_types.ProviderResponse:
+    """Send the prepared request and allow one shorter replacement on the same turn.
 
     Args:
         harness: The execution's harness.
         system: The system prompt.
-        conversation: The canonical history, updated on a steer or a media refusal.
-        tools: The tools offered this turn.
-        state: The execution's state.
-        turn: The current turn.
-        ctx: The turn advice context.
+        conversation: The canonical history, including any recovered media refusals.
+        tools: This turn's tool list.
+        state: This execution's loop state.
+        turn: The turn to resume if the new call is interrupted.
 
     Returns:
-        The response, the end of the execution, or `NEXT_TURN` when a mid-stream
-        steer discarded the turn.
+        The worker's response.
+
+    Raises:
+        RequestTooLongError: No shorter request was possible or the provider refused it too.
     """
 
     def _logical_call(messages: list[dict[str, Any]]) -> provider_types.ProviderResponse:
@@ -277,6 +277,74 @@ def turn_provider_call(  # noqa: PLR0911
             web_search=harness.web_search,
         )
 
+    compacted = False
+    while True:
+        try:
+            return provider_call.call_with_media_recovery(
+                _logical_call,
+                conversation,
+                provider_call.MediaRecovery(
+                    harness.media_input,
+                    harness.media_rejections.setdefault(harness.media_input.route, set()),
+                    append_only=harness.compaction.endpoint.writes_summary,
+                ),
+                emit=harness.emit,
+                changed=lambda: loop_resume.save_resume_snapshot(
+                    harness,
+                    state,
+                    conversation.to_wire(snapshot=True),
+                    next_turn=turn,
+                ),
+            )
+        except provider_types.RequestTooLongError as exc:
+            if harness.contract is not None or not isinstance(
+                harness.compactor, strategy.TooLongStrategy
+            ):
+                raise
+            harness.emit(journal.CompactTooLong(error=str(exc), compacted=compacted))
+            if compacted:
+                raise
+            context = loop_prepare.compaction_context(harness, conversation, state, tools)
+            before = compaction_window.context_chars(conversation)
+            compacted = harness.compactor.too_long(context)
+            if compacted:
+                state.skip_remaining_compaction = True
+                loop_prepare.maybe_surface_current_task(harness, conversation, state, replay=True)
+                conversation.roll_cache_marks()
+                loop_resume.save_resume_snapshot(
+                    harness, state, conversation.to_wire(snapshot=True), next_turn=turn
+                )
+            context.check_stop()
+            context.check_budget()
+            if not compacted or compaction_window.context_chars(conversation) >= before:
+                raise
+
+
+def turn_provider_call(  # noqa: PLR0911
+    harness: loop.Harness,
+    system: str,
+    conversation: loop_conversation.Conversation,
+    tools: list[provider_types.ToolDefinition],
+    state: loop_state.LoopState,
+    *,
+    turn: int,
+    ctx: advice.TurnContext,
+) -> loop_snapshot.SessionResult | loop_state.NextTurn | provider_types.ProviderResponse:
+    """Make the turn's model call and classify a terminal error.
+
+    Args:
+        harness: The execution's harness.
+        system: The system prompt.
+        conversation: The canonical history, updated on a steer or a media refusal.
+        tools: The tools offered this turn.
+        state: The execution's state.
+        turn: The current turn.
+        ctx: The turn advice context.
+
+    Returns:
+        The response, the end of the execution, or `NEXT_TURN` when a mid-stream
+        steer discarded the turn.
+    """
     try:
         deadline, state.idle_deadline = state.idle_deadline, None
         if deadline is not None and deadline.result():
@@ -295,22 +363,7 @@ def turn_provider_call(  # noqa: PLR0911
         if harness.budget is not None:
             # A child's settled spend stops the parent before its next call, not after it.
             harness.budget.check()
-        response = provider_call.call_with_media_recovery(
-            _logical_call,
-            conversation,
-            provider_call.MediaRecovery(
-                harness.media_input,
-                harness.media_rejections.setdefault(harness.media_input.route, set()),
-                append_only=harness.compaction.endpoint.writes_summary,
-            ),
-            emit=harness.emit,
-            changed=lambda: loop_resume.save_resume_snapshot(
-                harness,
-                state,
-                conversation.to_wire(snapshot=True),
-                next_turn=turn,
-            ),
-        )
+        response = _send_worker_request(harness, system, conversation, tools, state, turn)
         # A reply can beat the stream watchdog's first poll, even with a stop on disk.
         if harness.bridge.stop_now():
             return loop_steer.finish_stop(harness, turn, state, call="discarded")

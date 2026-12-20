@@ -475,13 +475,15 @@ class OpenAIProvider:
                 err = evt.get("error")
                 if json_shape.is_object(err):
                     call.record(status=0, response=data_str[:8192])
-                    raise provider_types.ProviderError(
+                    refusal = provider_types.response_error(
+                        err,
                         f"OpenAI stream error: {transport.envelope_detail(err)}",
                         status_code=transport.envelope_status(err),
                         tier_refused=provider_types.refuses_service_tier(
                             err, transport.envelope_status(err)
                         ),
                     )
+                    raise refusal
                 evt_usage = evt.get("usage")
                 if json_shape.is_object(evt_usage):
                     usage = evt_usage

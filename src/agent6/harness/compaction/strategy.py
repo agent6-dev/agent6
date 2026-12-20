@@ -163,6 +163,15 @@ class ColdStartStrategy(Protocol):
         ...
 
 
+@runtime_checkable
+class TooLongStrategy(Protocol):
+    """Shorten a refused request without sending it back for a summary."""
+
+    def too_long(self, context: Context) -> bool:
+        """Return whether the worker has a shorter history to send."""
+        ...
+
+
 class Strategy(Protocol):
     """Compact the history of one worker request."""
 

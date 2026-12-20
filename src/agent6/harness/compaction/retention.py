@@ -170,7 +170,12 @@ def _partition(
         origin = sole_origin(m)
         if origin == "contract":
             contract.append(m)
-        elif origin == "restart":
+        elif origin == "restart" or (
+            isinstance(m, history.AssistantMessage)
+            and len(m.raw_content) == 1
+            and m.raw_content[0].get("type") == "compaction"
+        ):
+            # A signed endpoint summary cannot be replayed after a local restart notice.
             prior.append(m)
         elif origin != "reply_count":
             if isinstance(m, history.UserMessage) and m is not plan and m.plan_text is not None:

@@ -581,8 +581,13 @@ def _parse_known(raw: dict[str, Any]) -> Event:  # noqa: C901, PLR0911, PLR0912 
                 paths=_strings(raw.get("paths", ()) or ()),
                 demoted_paths=_strings(raw.get("demoted_paths", ()) or ()),
             )
+        case "compact.too_long":
+            return journal.CompactTooLong(
+                error=_text(raw, "error"), compacted=raw.get("compacted") is True
+            )
         case "compact.summarize.done":
             return journal.CompactSummarizeDone(
+                reason=raw.get("reason", ""),
                 writer="worker" if raw.get("writer") == "worker" else "helper",
                 fallback_reason=_text(raw, "fallback_reason"),
                 summary_chars=as_int(raw.get("summary_chars")),

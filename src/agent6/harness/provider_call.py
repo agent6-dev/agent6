@@ -436,6 +436,7 @@ class ProviderCaller:
             ProviderError: A permanent error, a transient one after the last attempt, or a
                 call past the ceiling.
             MediaInputError: A recognized rejection handled by the canonical-history recovery.
+            RequestTooLongError: The provider refused the length of the request.
             ProviderAborted: An operator stop.
             ProviderInterrupted: An operator steer.
         """
@@ -470,8 +471,9 @@ class ProviderCaller:
                 provider_types.ProviderAborted,
                 provider_types.ProviderInterrupted,
                 provider_types.MediaInputError,
+                provider_types.RequestTooLongError,
             ):
-                raise  # an operator stop or steer is handled, never retried
+                raise  # The turn handles these, never the retry loop.
             except provider_types.ProviderError as exc:
                 elapsed = time.monotonic() - started
                 if is_permanent(exc):

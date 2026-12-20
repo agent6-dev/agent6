@@ -45,13 +45,14 @@ def headless_marker(event: dict[str, Any], *, log: Callable[[str], None]) -> Non
     if event.get("type") in (
         "agents_md.loaded",
         "compact.refused",
+        "compact.too_long",
         "jail.degraded",
         "pack.quarantined",
         "parallel.child_activity",
         "parallel.child_continued",
         "parallel.child_merged",
         "parallel.returned",
-    ):
+    ) or (event.get("type") == "compact.summarize.done" and event.get("reason") == "too_long"):
         log(f"[agent6] {transcript_text.MARKER_BODIES[event['type']](event)}")
 
 

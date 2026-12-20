@@ -457,7 +457,8 @@ class SseCall:
                         error_body,
                         lambda text: provider_types.scrub_secret_values(text, self.headers),
                     )
-                    raise provider_types.ProviderError(
+                    refusal = provider_types.response_error(
+                        error_body,
                         f"{self.api_label} API error {resp.status_code}: {excerpt}",
                         status_code=transport.error_status(resp.status_code, error_body),
                         tier_refused=provider_types.refuses_service_tier(
@@ -466,6 +467,7 @@ class SseCall:
                         retry_after_s=provider_types.parse_retry_after(resp.headers),
                         error_body=error_body,
                     )
+                    raise refusal
                 try:
                     consume(resp, clock)
                 except provider_types.WIRE_SHAPE_ERRORS as exc:

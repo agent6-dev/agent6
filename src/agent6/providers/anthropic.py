@@ -910,10 +910,12 @@ class AnthropicProvider:
                     # The frame is recorded first; the upstream status keeps a permanent error so.
                     call.record(status=0, response=data_str[:8192])
                     detail_text = provider_types.scrub_secret_values(str(detail), headers)
-                    raise provider_types.ProviderError(
+                    refusal = provider_types.response_error(
+                        err,
                         f"Anthropic stream error: {label}: {detail_text}",
                         status_code=status,
                     )
+                    raise refusal
 
         def _record_billed(*, answered: bool = False) -> provider_types.ProviderUsage | None:
             """Record what the turn cost so far.

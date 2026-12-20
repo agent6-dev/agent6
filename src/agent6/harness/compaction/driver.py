@@ -86,7 +86,10 @@ class _Scheduled:
             lambda: (
                 not context.clear_requested()
                 and self.summarize_and_restart(
-                    context, idle_gap_s=time.monotonic() - request_started, sent_count=sent_count
+                    context,
+                    reason="idle",
+                    idle_gap_s=time.monotonic() - request_started,
+                    sent_count=sent_count,
                 )
             ),
         )
@@ -209,7 +212,9 @@ class _Scheduled:
         # the growth floor.
         over = total > context.settings.summarize_at_chars and total >= self.tier2_floor_chars
         if (forced is not None or over) and len(conversation) > 3:
-            return self.summarize_and_restart(context, focus=forced)
+            return self.summarize_and_restart(
+                context, reason="requested" if forced is not None else "size", focus=forced
+            )
         if forced is not None:
             # The request was consumed above, so the refusal is said, not silent.
             context.log("LOOP: manual compaction skipped: too little history to summarize")
@@ -219,6 +224,28 @@ class _Scheduled:
             drop(context)
         return False
 
+    def too_long(self, context: strategy.Context) -> bool:
+        """Use a bounded helper request even when the worker normally writes summaries.
+
+        Args:
+            context: The turn whose worker request was refused.
+
+        Returns:
+            Whether the restart made the conversation shorter.
+
+        Raises:
+            ProviderAborted: The operator stopped the run.
+            ProviderInterrupted: A steer is pending.
+        """
+        try:
+            return self.summarize_and_restart(context, reason="too_long")
+        except (provider_types.ProviderAborted, provider_types.ProviderInterrupted):
+            raise
+        except provider_types.ProviderError as exc:
+            # The original refusal ends the turn. The helper's error belongs to its call.
+            context.emit(journal.CompactSummarizeFailed(error=str(exc), writer="helper"))
+            return False
+
     def summarize_and_restart(
         self,
         context: strategy.Context,
@@ -226,7 +253,7 @@ class _Scheduled:
         focus: str | None = None,
         idle_gap_s: float | None = None,
         sent_count: int | None = None,
-        cold: bool = False,
+        reason: journal.SummaryReason = "size",
     ) -> bool:
         """Replace history only after either writer returns an accepted summary.
 
@@ -235,19 +262,25 @@ class _Scheduled:
             focus: The operator's focus for the summary.
             idle_gap_s: Seconds since the last worker request began for an idle summary.
             sent_count: The endpoint request length at the start of the wait.
-            cold: Use the helper directly for a cold local resume.
+            reason: The trigger, which also selects the writer for forced local restarts.
 
         Returns:
             True if the history was replaced.
         """
         conversation = context.conversation
         messages = conversation.messages
-        reason = "idle" if idle_gap_s is not None else "size" if focus is None else "requested"
-        if self.endpoint:
+        endpoint = self.endpoint and reason != "too_long"
+        if endpoint:
             sent = len(messages) if sent_count is None else sent_count
             replay = retention.Replay(messages[1:sent], (), messages[sent:])
+            writer: writers.Writer = "endpoint"
         else:
             replay = retention.select(messages, context.settings, context.task.text, context.pins)
+            if reason == "too_long" and not replay.replaced:
+                return False
+            writer = (
+                "helper" if reason in ("cold_start", "too_long") else context.settings.summarizer
+            )
         open_tasks = (
             advice.open_subtasks(
                 {
@@ -262,11 +295,7 @@ class _Scheduled:
         written = write_summary(
             context,
             replay=replay,
-            writer="endpoint"
-            if self.endpoint
-            else "helper"
-            if cold
-            else context.settings.summarizer,
+            writer=writer,
             open_tasks=open_tasks,
             focus=focus or "",
         )
@@ -274,9 +303,6 @@ class _Scheduled:
             return False
         raw = written.raw
         summary = compaction_window.strip_checkoff(raw)
-        # Only after the narrative passed: bookkeeping alone never mutates the DAG.
-        if open_tasks:
-            apply_checkoff(context, raw, valid_ids={tid for tid, _ in open_tasks})
         keep = replay.tail
         if written.block is not None:
             conversation.adopt(
@@ -287,23 +313,33 @@ class _Scheduled:
             )
         else:
             opening = None
-            if self.endpoint:
+            if endpoint:
                 first = messages[0]
                 opening = (
                     first
                     if isinstance(first, history.UserMessage)
                     else history.UserMessage((context.task,))
                 )
-            conversation.restart(
-                context.restart_notice(replay.quotes, task=replay.task, kept=keep, summary=summary),
-                keep=keep,
-                quotes=replay.quotes,
-                endpoint_opening=opening,
+            notice = context.restart_notice(
+                replay.quotes, task=replay.task, kept=keep, summary=summary
             )
+            if reason == "too_long" and len(notice) + sum(
+                map(compaction_window.message_chars, keep)
+            ) >= compaction_window.context_chars(conversation):
+                context.emit(
+                    journal.CompactSummarizeFailed(
+                        error="summary did not shorten the request", writer="helper"
+                    )
+                )
+                return False
+            conversation.restart(notice, keep=keep, quotes=replay.quotes, endpoint_opening=opening)
+        # Only an accepted restart can check off tasks.
+        if open_tasks:
+            apply_checkoff(context, raw, valid_ids={tid for tid, _ in open_tasks})
         self._set_restart_floor(context)
         context.emit(
             journal.CompactSummarizeDone(
-                reason="cold_start" if cold else reason,
+                reason=reason,
                 gap_s=idle_gap_s,
                 writer=written.writer,
                 fallback_reason=written.fallback_reason,
@@ -461,7 +497,9 @@ class Tiered(_Scheduled):
             return "resend"
         if mode == "truncate":
             self._truncate(context, replay, replay.task)
-        elif not self.summarize_and_restart(context, cold=True, focus=_take_focus(context)):
+        elif not self.summarize_and_restart(
+            context, reason="cold_start", focus=_take_focus(context)
+        ):
             return "summary_failed"
         elided, gists = compaction_rules.count_elisions(conversation)
         context.emit(journal.CompactRestored(elided=elided, gists=gists))

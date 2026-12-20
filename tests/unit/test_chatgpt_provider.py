@@ -422,6 +422,26 @@ def test_response_done_uses_an_incomplete_response_status(
     assert response.stop_reason == "max_tokens" and response.text == "partial"
 
 
+@pytest.mark.parametrize("kind", ["setup", "response.failed", "response.done", "error"])
+def test_length_refusal_on_chatgpt(signed_in: oauth.OAuthCredential, kind: str) -> None:
+    """The plan-limit classifier must not turn a context refusal into backoff."""
+    error = {"code": "context_length_exceeded", "message": "context full"}
+    frame = {"type": kind, "response": {"status": "failed", "error": error, "usage": _USAGE}}
+    stream = _FakeStreamResponse(
+        status_code=400 if kind == "setup" else 200,
+        lines=_evt({"type": kind, **error} if kind == "error" else frame),
+        error_body=json.dumps({"error": error}),
+    )
+    with (
+        mock.patch("agent6.providers.stream_lifecycle.http_stream", return_value=stream),
+        pytest.raises(provider_types.ProviderError, match="context full") as caught,
+    ):
+        _provider(signed_in).call(system="s", messages=[{"role": "user", "content": "go"}])
+    assert caught.value.fatal and isinstance(caught.value, provider_types.RequestTooLongError)
+    if kind.startswith("response."):
+        assert caught.value.usage is not None and caught.value.usage.input_tokens == 35
+
+
 def test_response_done_raises_and_bills_a_failed_response(
     signed_in: oauth.OAuthCredential,
 ) -> None:

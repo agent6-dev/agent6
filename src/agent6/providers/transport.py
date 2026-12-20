@@ -524,13 +524,7 @@ class ProviderCall:
                     recovery_pending = False
                     exc.args = (self._safe_text(str(exc), headers),)
                     self._refuse_settings(exc, exc.error_body or str(exc), exc.serving)
-                    # The checks read the error body; the message carries only an excerpt.
-                    media_errors.raise_rejection(
-                        exc.status_code, exc.error_body or str(exc), self.body
-                    )
-                    if attempt + 1 < max_attempts and self.adapt_400(
-                        exc.status_code, exc.error_body or str(exc), self.body
-                    ):
+                    if self._adapt(exc, can_retry=attempt + 1 < max_attempts):
                         continue
                     if (
                         cred is not None
@@ -597,10 +591,7 @@ class ProviderCall:
                 if error is not None:
                     self._observe_recovery(recovery_pending, resp.status_code)
                     recovery_pending = False
-                    media_errors.raise_rejection(resp.status_code, resp.text, self.body)
-                    if attempt + 1 < max_attempts and self.adapt_400(
-                        resp.status_code, resp.text, self.body
-                    ):
+                    if self._adapt(error, resp, can_retry=attempt + 1 < max_attempts):
                         continue
                     raise error
                 return call._decode_success(
@@ -609,6 +600,31 @@ class ProviderCall:
         raise provider_types.ProviderError(
             f"{self.api_label} auth retry exhausted"
         )  # pragma: no cover
+
+    def _adapt(
+        self,
+        error: provider_types.ProviderError,
+        resp: httpx2.Response | None = None,
+        *,
+        can_retry: bool,
+    ) -> bool:
+        """Leave length refusals to the worker, then check media and request options.
+
+        Args:
+            error: The classified refusal.
+            resp: The HTTP response, absent for a stream.
+            can_retry: Whether the call has an attempt left.
+
+        Returns:
+            Whether the next attempt should send an adapted body.
+        """
+        if isinstance(error, provider_types.RequestTooLongError):
+            return False
+        # The checks read the error body; the message carries only an excerpt.
+        status = resp.status_code if resp is not None else error.status_code
+        detail = resp.text if resp is not None else error.error_body or str(error)
+        media_errors.raise_rejection(status, detail, self.body)
+        return can_retry and self.adapt_400(status, detail, self.body)
 
     def _open_transcript(self, headers: dict[str, str]) -> provider_types.TranscriptAttempt:
         """Return the transcript evidence for one JSON request."""
@@ -635,7 +651,8 @@ class ProviderCall:
         if resp.status_code < 400:
             return None
         excerpt = error_excerpt(resp, detail, lambda text: self._safe_text(text, headers))
-        exc = provider_types.ProviderError(
+        exc = provider_types.response_error(
+            resp.text,
             f"{self.api_label} API error {resp.status_code}: {excerpt}",
             status_code=error_status(resp.status_code, detail),
             tier_refused=provider_types.refuses_service_tier(detail, resp.status_code),
@@ -744,13 +761,15 @@ class ProviderCall:
                 if err and not _has_assistant_output(data):
                     status = envelope_status(err)
                     self._observe_recovery(recovery_pending, status)
-                    raise provider_types.ProviderError(
+                    refusal = provider_types.response_error(
+                        err,
                         f"{self.api_label} error in 2xx body: "
                         f"{self._safe_text(envelope_detail(err), headers)}",
                         status_code=status,
                         tier_refused=provider_types.refuses_service_tier(err, status),
                         retry_after_s=provider_types.parse_retry_after(resp.headers),
                     )
+                    raise refusal
                 if self.budget is not None:
                     self.require_metered(data)
                 parsed = self.parse(data)

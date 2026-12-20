@@ -520,7 +520,8 @@ def stream_error(
     if code in usage_limit_codes:
         plan = str(err.get("plan_type") or "")
         detail += f" ({label} {plan} plan usage limit)" if plan else f" ({label} usage limit)"
-    return provider_types.ProviderError(
+    return provider_types.response_error(
+        err,
         f"{label} stream error: {error_label}: {detail}",
         status_code=status,
         tier_refused=tier_refused,

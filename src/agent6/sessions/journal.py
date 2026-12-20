@@ -392,11 +392,14 @@ class CompactSummarizeCall(Event):
     messages: int = pydantic.Field(description="Number of conversation messages.")
 
 
+SummaryReason = Literal["size", "requested", "idle", "cold_start", "too_long"]
+
+
 class CompactSummarizeDone(Event):
     """A summary replaced the conversation history."""
 
     TYPE: ClassVar[str] = "compact.summarize.done"
-    reason: Literal["size", "requested", "idle", "cold_start", ""] = pydantic.Field(
+    reason: SummaryReason | Literal[""] = pydantic.Field(
         default="", description="What triggered the restart, empty when not recorded."
     )
     gap_s: float | None = pydantic.Field(
@@ -457,6 +460,14 @@ class CompactSummarizeFailed(Event):
         default="helper", description="The summary writer."
     )
     error: str = pydantic.Field(description="The failure diagnostic.")
+
+
+class CompactTooLong(Event):
+    """The provider refused the length of the worker's request."""
+
+    TYPE: ClassVar[str] = "compact.too_long"
+    error: str = pydantic.Field(description="The provider's diagnostic.")
+    compacted: bool = pydantic.Field(description="The provider refused the shortened request.")
 
 
 class CompactThinkingDropped(Event):
@@ -2298,6 +2309,7 @@ EVENT_TYPES: dict[str, type[Event]] = {
     "compact.summarize.done": CompactSummarizeDone,
     "compact.summarize.failed": CompactSummarizeFailed,
     "compact.thinking_dropped": CompactThinkingDropped,
+    "compact.too_long": CompactTooLong,
     "decision.recorded": DecisionRecorded,
     "decision.unrecorded": DecisionUnrecorded,
     "diff.updated": DiffUpdated,

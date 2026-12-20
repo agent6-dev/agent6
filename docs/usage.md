@@ -917,6 +917,14 @@ The newest two results, results the model has yet to read and operator answers c
 Locally, agent6 replaces old results with short notes that name the call and the file with its full text, or say why the save failed.
 When agent6 accepts a summary, the conversation restarts from it and the run keeps its task graph.
 
+**Request too long.** When the provider refuses a worker request for its length, agent6 reports `Request too long. Compacting once.`
+Even below the size limits or with server compaction, agent6 asks the helper for a local summary of the history it can replace.
+If the restart shortens the conversation, agent6 reports the compaction and sends the shorter request once on the same turn, without repeating tools.
+A second length refusal reads `Request still too long after compaction.`
+That refusal, a failed summary or no shorter history ends the run with `provider_error` and the provider's message.
+Both requests count toward usage.
+Summary calls, reviews and other side calls do not trigger this recovery.
+
 **Resume with a cold cache.** A resume is cold if the provider or model differs from the last ordinary worker request in the journal.
 It is also cold if the time since that request began reaches the current provider's `idle_compact_s` limit in seconds.
 A helper call, summary or session stop does not reset that clock.

@@ -368,7 +368,7 @@ A summary replaced the conversation history.
 
 Shared fields: `writer` (optional), `fallback_reason` (optional), `summary`.
 
-- `reason` (`Literal['size', 'requested', 'idle', 'cold_start', ''], optional`): What triggered the restart, empty when not recorded.
+- `reason` (`Literal['size', 'requested', 'idle', 'cold_start', 'too_long', ''], optional`): What triggered the restart, empty when not recorded.
 - `gap_s` (`float, optional`): Seconds from the worker request start to the idle summary call.
 - `summary_chars` (`int`): Length of the summary in characters.
 - `kept_messages` (`int`): Number of recent messages kept after the summary.
@@ -384,6 +384,13 @@ Shared fields: `writer` (optional), `error`.
 Reasoning text was removed from context.
 
 Shared fields: `messages`, `chars`.
+
+### compact.too_long
+
+The provider refused the length of the worker's request.
+
+- `error` (`str`): The provider's diagnostic.
+- `compacted` (`bool`): The provider refused the shortened request.
 
 ### decision.recorded
 

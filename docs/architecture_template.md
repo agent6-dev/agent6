@@ -165,6 +165,7 @@ The graph is a side store: it never picks the next tool.
 - Both strategies use the same size, manual and idle triggers.
 - `Tiered` replaces eligible tool results with placeholders and restarts from a summary when the conversation outgrows the [compaction limits](config.md#compaction).
 - `Endpoint` leaves earlier messages intact and asks the endpoint to clear results or write the summary.
+- On a worker request length refusal (`Request too long. Compacting once.`), both strategies try a local helper summary and `harness/loop_drive.py` resends a shorter request once per turn (`Request still too long after compaction.` on a second refusal).
 - On a resume, `harness/compaction/cold_start.py` compares the last worker request's route and time with the current route and its idle limit.
 - `retention.select` applies the operator, turn and character caps to local restarts.
 - Both strategies handle `/clear` locally before the next worker call, ahead of cold-start and summary checks.

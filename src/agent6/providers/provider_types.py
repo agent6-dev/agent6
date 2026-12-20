@@ -149,6 +149,37 @@ def refuses_service_tier(error: object, status: int | None) -> bool:
     )
 
 
+def refuses_request_length(error: object, status: int | None) -> bool:
+    """Recognize a refusal of the whole input, never a bare HTTP status.
+
+    Args:
+        error: The HTTP body, error envelope or decoded error object.
+        status: The HTTP status or its in-band equivalent.
+
+    Returns:
+        Whether the provider identified a request length limit.
+    """
+    if status not in (None, 400, 413, 422):
+        return False
+    if isinstance(error, str):
+        with contextlib.suppress(ValueError):
+            error = json_input.loads(error)
+    if json_shape.is_object(error):
+        error = error.get("error", error)
+    if not json_shape.is_object(error):
+        return False
+    message = error.get("message")
+    return (
+        error.get("code") == "context_length_exceeded"
+        or error.get("type") == "request_too_large"
+        or (
+            error.get("type") == "invalid_request_error"
+            and isinstance(message, str)
+            and message.startswith("prompt is too long")
+        )
+    )
+
+
 class ProviderError(Exception):
     """A provider call failed.
 
@@ -235,6 +266,48 @@ def content_parts(value: object) -> list[dict[str, object]]:
     if value and isinstance(value, (int, float)):
         raise TypeError(f"'{type(value).__name__}' object is not iterable")
     return []
+
+
+class RequestTooLongError(ProviderError):
+    """The provider refused the input length. Only a shorter request can recover."""
+
+    def __init__(
+        self, message: str, *, status_code: int | None = 400, usage: ProviderUsage | None = None
+    ) -> None:
+        super().__init__(message, status_code=status_code, fatal=True, usage=usage)
+
+
+def response_error(
+    error: object,
+    message: str,
+    *,
+    status_code: int | None,
+    tier_refused: bool = False,
+    retry_after_s: float | None = None,
+    error_body: str = "",
+) -> ProviderError:
+    """Classify the wire error before the caller discards its structured fields.
+
+    Args:
+        error: The HTTP body or decoded error, for classification only.
+        message: The diagnostic for the caller.
+        status_code: The HTTP status or its in-band equivalent.
+        tier_refused: Whether the provider refused a service tier.
+        retry_after_s: The provider's retry hint in seconds.
+        error_body: The scrubbed body for request adaptations.
+
+    Returns:
+        A length refusal or the ordinary provider error.
+    """
+    if refuses_request_length(error, status_code):
+        return RequestTooLongError(message, status_code=status_code)
+    return ProviderError(
+        message,
+        status_code=status_code,
+        tier_refused=tier_refused,
+        retry_after_s=retry_after_s,
+        error_body=error_body,
+    )
 
 
 class MediaInputError(ProviderError):
