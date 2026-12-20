@@ -65,7 +65,7 @@ An `ask` REPL keeps one budget tracker across its questions, so its cap covers t
 ```mermaid
 flowchart TD
     pre["pre-call: snapshot,<br/>nudge, compact"] --> model["provider call, streamed<br/>steer interrupts"]
-    model --> tools["tool calls<br/>(commands jailed)"]
+    model --> tools["tool dispatch"]
     tools --> hgate["harness gate run<br/>(harness.verify.when)"]
     hgate --> commit["auto-commit + metric"]
     commit --> review["review triggers"]
@@ -191,7 +191,8 @@ The graph is a side store: it never picks the next tool.
 - `tools/schema.py` is the fixed tool surface, and `harness/toolset.py` picks the subset each mode exposes.
 - `tools/dispatch.py` owns routing, approvals, verification evidence and the jail session lifecycle.
 - Each built-in routes to its family function with a frozen `ToolContext` and the raw arguments.
-- Commands and verify run jailed, and file tools resolve through the workspace boundary.
+- Commands and verification share the [execution target](#execution-targets).
+  File tools resolve paths on the host through the workspace boundary.
 - Under `partial` and `none`, commands share a private `TMPDIR` named `agent6-<session>-*` in the system temp dir (`command_temp` in `tools/policy.py`).
 - Under `full` the jail's own tmpfs `/tmp` is the run's.
 - Command streams lose terminal escape sequences before their size caps (`terminal.py`).
@@ -244,7 +245,7 @@ A spawn starts one command on the caller's own descriptors.
   `jail/src/fdpass.rs` receives them close-on-exec.
 - The supervisor drops any other message and closes its descriptors.
   It parses nothing of a message, writes nothing on stdout for it, and reaps the worker it forks.
-- The worker reads one request frame from the channel: `argv`, `env`, `cwd` (an absolute path), `timeout_s` and `memory_limit_mib`.
+- The worker reads one request frame from the channel: `argv`, `env`, `cwd` (an absolute path), `timeout_s` in seconds and `memory_limit_mib` in MiB.
   Each string is a byte string, one character per byte from U+0000 to U+00FF.
 - On the channel, `t` sends the command SIGTERM, and `c` or the channel's end kills it.
 - The worker answers with one end frame: `returncode`, `signal`, `timed_out` and `survivors`, or `error` and `survivors`.
@@ -270,7 +271,7 @@ A spawn starts one command on the caller's own descriptors.
 - A spawned command gets a private subreaper too, which kills what the command left before it writes the end frame.
   The worker receives the channel close-on-exec, so the command never holds it.
 - `jail/src/capture.rs` drains stdout and stderr into an anonymous launcher-owned file.
-- A `read` request names a handle, a byte `offset` and a `limit` from 1 to 65536.
+- A `read` request names a handle, a byte `offset` and a `limit` from 1 to 65,536 bytes.
 - `sandbox/jail_jobs.py` copies the capture into the host log and persists the last terminal response.
 - An exit code received in a status or stop response stays authoritative after a cleanup failure or transport loss.
 - No completion response means an unknown outcome, even if the transport exits successfully.

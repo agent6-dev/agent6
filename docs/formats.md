@@ -8,6 +8,8 @@ Pinned by tests/unit/test_formats_doc.py. -->
 A `Source:` line names the producer by its dotted path under `src/agent6/`.
 `JSON` means a dictionary builder has no narrower declared field type.
 Python tuples serialize as JSON arrays, `None` as `null`, and paths as strings.
+Durations ending in `_s` use seconds and `window_minutes` counts minutes.
+Plan movement is in percentage points, not a percentage of the remaining allowance.
 Nested dictionary keys use dots and array items use `[]`.
 `<key>` stands for each key of a dictionary keyed by identifier.
 
@@ -1491,6 +1493,7 @@ Source: `providers.provider_types.TranscriptAttempt.write`.
 `ps --json` emits an array of `_Row` records, including nested children.
 
 **Child dispatch rows:** `sessions list --json`, `sessions show --json`, `attach --json` and `sessions receipt --json` include [ChildView](#childview) rows.
+In `sessions list --json`, listing fields take precedence where a child also has a listing row.
 The web session snapshot (`/api/session/<id>`), its event stream and `/api/session/<id>/receipt` carry the same child fields.
 In these rows `children[].status` is the child's own state.
 Read `children[].end` for how the child ended and `children[].merge` for what its parent did with its work; each is null until the parent records it.

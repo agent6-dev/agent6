@@ -41,10 +41,10 @@ _PROVIDER_TEMPLATES_MARKER = "<!-- provider-templates-table -->"
 # Fields whose default is resolved at runtime, so only the page can say what it becomes.
 _RUNTIME_DEFAULTS = {
     "providers.<name>.price_list_fallback": "per endpoint",
-    "providers.<name>.base_url": "per (format, deployment)",
+    "providers.<name>.base_url": "by backend and deployment",
     "providers.<name>.idle_compact_s": "per backend",
-    "providers.<name>.auth_style": "per (format, deployment)",
-    "providers.<name>.server_compaction": "per (deployment, base_url)",
+    "providers.<name>.auth_style": "by backend and deployment",
+    "providers.<name>.server_compaction": "by deployment and base_url",
     "providers.<name>.service_tier": "per endpoint",
 }
 

@@ -569,7 +569,8 @@ While it runs it listens on a same-uid session socket under `/tmp/cc-socks/`, re
 
 **`fetch`** is the model's only direct egress.
 
-- One https URL, GET, no credential, text only, 1 MiB, 20 s.
+- `fetch` sends one HTTPS GET without credentials and accepts up to 1 MiB of uncompressed text.
+  The HTTP client allows 20 seconds per network operation, with a separate 20-second deadline for reading the body.
   `fetch` returns a redirect's `Location` without following it.
 - Hosts on `sandbox.hosts` are read without asking (empty by default).
   Any other host follows `sandbox.hosts_unlisted`: `ask` *(default)* prompts, `deny` refuses without asking.
@@ -1463,9 +1464,8 @@ A fixed set of modules also shells out directly with `subprocess.run` / `Popen`,
   Prompts, tool results, and notices travel on stdin, so model- or repo-derived text never becomes an argv element.
   Curated environment, `--tools ""`, `--allowedTools mcp__agent6`, `--setting-sources ""`, `--strict-mcp-config`, `--disable-slash-commands`, `--no-session-persistence`; CLAUDE.md, auto-memory, and auto-compaction off by environment; `system/init` is audited so a tool outside `mcp__agent6__*` or an API-key source refuses the run.
   Unjailed: it needs the operator's login under `$HOME` and its own egress, at the agent process's trust tier.
-  Tool-result text and notices stay under Claude Code's 50,000-byte persistence threshold.
-  The loop clips tool-result text at 34,000 bytes for this provider, keeping 16,000 for the turn's notices.
-  A tool result with its notices above 50,000 bytes is refused.
+  The loop clips tool-result text at 34,000 bytes, reserving 16,000 bytes for the turn's notices.
+  Claude Code's persistence threshold applies to the combined text: agent6 refuses a result over 50,000 bytes including notices.
   `claude auth status --json` runs the same way for the sign-in preflight.
 - `sessions/process.py`: `ps -p <pid> -o lstart=` and `ps -p <pid> -o stat=` on hosts without `/proc` (macOS), for process start-time identity and zombie checks, over a pid agent6 recorded.
 - `ui/btw.py`: spawns `agent6 ask` detached for `/btw` (every composer).
@@ -1592,7 +1592,7 @@ The web composer, an ACP prompt and `--image PATH` on `agent6 run`, `plan` and `
 - The web and ACP bytes come from the request alone: a client's path or URL is never opened or fetched.
 - `--image` reads the operator's own file on the host, as `ask --file` does, and stops reading just past the 2 MiB limit; its bytes set the type, and the container check and limits below apply.
 - A web upload needs the sign-in token every write needs; an unsigned request is refused before its body is read.
-- Each image's base64 is bounded to the length of 2 MiB before it is decoded, and the decode is strict.
+- agent6 limits each base64 string to the encoded length of a 2 MiB image, decodes it strictly and enforces 2 MiB per decoded image.
 - The container check is `read_file`'s, without decoding pixels: a static PNG, JPEG, GIF or WebP whose bytes are the type the client declared.
   An SVG, a PDF, an animation, a fifth image and more than 4 MiB together are refused, and a refused message stores nothing.
 - An accepted image is written to `<session directory>/attachments/<sha256>`, mode `0600`, through a temp file and a rename.

@@ -19,7 +19,7 @@ The [security model](security.md) covers what `[sandbox]` and `[git]` enforce.
   These include `model`, `stream`, `tools` and `tool_choice` and, depending on the backend, `messages`, `input` or `response_format`.
   On the `anthropic` backend, a request that clears tool results or writes a summary sets `context_management` or `compaction` itself, over `extra_body`.
 - **Commands**: a command is a list of words run without a shell; write a pipeline as `["sh", "-c", "a && b"]`.
-- **Limits**: `-1` removes a count or size limit.
+- **Limits**: use `-1` for no limit only where the setting accepts it.
 - **Flags**: a per-run flag, such as `--max-usd`, overrides its key for that run; a provider's `extra_body` still replaces a role setting a flag sets, such as `--effort`.
 - **Provider values**: a key that takes a provider's own values keeps the provider's spelling.
   `providers.<name>.service_tier = "auto"` is OpenAI's value (the project's setting decides), not agent6's `"auto"`.
@@ -114,9 +114,14 @@ The first write under a built-in's name (`agent6 config set presets.review.sandb
 
 ## `[budget]`
 
-Hard stops; on hit the run ends (exit 3) and is resumable with a fresh budget.
-Every call is bounded in exactly one currency: priceable calls (reported cost, else cached price × tokens) count against `max_usd`; a call carrying a plan-usage reading counts percentage points against `max_plan_points`; the rest count input+output tokens against `max_tokens_fallback`.
-All three: `-1` unlimited, `0` refuse that ledger up front, `> 0` the cap.
+Reaching a cap stops the run (exit 3), but calls already in flight can take usage over the cap.
+A resume starts with a fresh budget.
+
+- A plan reading counts toward `max_plan_points` in percentage points.
+- Without a plan reading, the reported cost or an estimate from cached prices counts toward `max_usd` in dollars.
+- Without either reading or a price, input and output tokens count toward `max_tokens_fallback`.
+
+For all three caps, `-1` means unlimited, `0` refuses that kind of usage and a positive value sets the limit.
 Before each model call, the worker reads what the execution has used of each cap above `0`, when a figure changed: `<harness topic="budget">this execution: plan moved=8/95pt; metered=$0.42/$10.00; fallback tokens=600/2000000; turn=3/20; context tokens=112000/272000 (41%)</harness>`.
 `turn` counts against `harness.max_turns`.
 When the model's window is known, `context tokens` shows how much of it the last worker request used, including cache reads and writes.
@@ -128,7 +133,7 @@ Without a count or after a history rewrite, `about` marks an estimate from the s
 A flag's value is recorded with the run: a resume without that flag runs under it again, and a flag on the resume replaces it for later resumes too.
 
 `max_plan_points` counts the largest movement among the account's windows.
-When a window's reported reset time advances by more than a minute, the new reading counts in full, so a cap above 100 can apply.
+When a window's reported reset time advances by more than a minute, the new reading counts in full, so a cap above 100 percentage points can apply.
 A lower reading in the same window adds nothing.
 With whole-percent readings each tick counts a full point, so the run can stop early; a call in flight still completes.
 At the end agent6 requests one last reading for each metered plan it can query.

@@ -20,7 +20,7 @@ The [security model](security.md) covers what `[sandbox]` and `[git]` enforce.
   These include `model`, `stream`, `tools` and `tool_choice` and, depending on the backend, `messages`, `input` or `response_format`.
   On the `anthropic` backend, a request that clears tool results or writes a summary sets `context_management` or `compaction` itself, over `extra_body`.
 - **Commands**: a command is a list of words run without a shell; write a pipeline as `["sh", "-c", "a && b"]`.
-- **Limits**: `-1` removes a count or size limit.
+- **Limits**: use `-1` for no limit only where the setting accepts it.
 - **Flags**: a per-run flag, such as `--max-usd`, overrides its key for that run; a provider's `extra_body` still replaces a role setting a flag sets, such as `--effort`.
 - **Provider values**: a key that takes a provider's own values keeps the provider's spelling.
   `providers.<name>.service_tier = "auto"` is OpenAI's value (the project's setting decides), not agent6's `"auto"`.
@@ -122,9 +122,14 @@ The first write under a built-in's name (`agent6 config set presets.review.sandb
 
 ## `[budget]`
 
-Hard stops; on hit the run ends (exit 3) and is resumable with a fresh budget.
-Every call is bounded in exactly one currency: priceable calls (reported cost, else cached price × tokens) count against `max_usd`; a call carrying a plan-usage reading counts percentage points against `max_plan_points`; the rest count input+output tokens against `max_tokens_fallback`.
-All three: `-1` unlimited, `0` refuse that ledger up front, `> 0` the cap.
+Reaching a cap stops the run (exit 3), but calls already in flight can take usage over the cap.
+A resume starts with a fresh budget.
+
+- A plan reading counts toward `max_plan_points` in percentage points.
+- Without a plan reading, the reported cost or an estimate from cached prices counts toward `max_usd` in dollars.
+- Without either reading or a price, input and output tokens count toward `max_tokens_fallback`.
+
+For all three caps, `-1` means unlimited, `0` refuses that kind of usage and a positive value sets the limit.
 Before each model call, the worker reads what the execution has used of each cap above `0`, when a figure changed: `<harness topic="budget">this execution: plan moved=8/95pt; metered=$0.42/$10.00; fallback tokens=600/2000000; turn=3/20; context tokens=112000/272000 (41%)</harness>`.
 `turn` counts against `harness.max_turns`.
 When the model's window is known, `context tokens` shows how much of it the last worker request used, including cache reads and writes.
@@ -141,7 +146,7 @@ Without a count or after a history rewrite, `about` marks an estimate from the s
 A flag's value is recorded with the run: a resume without that flag runs under it again, and a flag on the resume replaces it for later resumes too.
 
 `max_plan_points` counts the largest movement among the account's windows.
-When a window's reported reset time advances by more than a minute, the new reading counts in full, so a cap above 100 can apply.
+When a window's reported reset time advances by more than a minute, the new reading counts in full, so a cap above 100 percentage points can apply.
 A lower reading in the same window adds nothing.
 With whole-percent readings each tick counts a full point, so the run can stop early; a call in flight still completes.
 At the end agent6 requests one last reading for each metered plan it can query.
@@ -466,8 +471,8 @@ A minimal block is just `backend` (plus `base_url` for a non-default host).
 | `<name>.idle_compact_s` | per backend | Seconds after a worker request starts before agent6 compacts during the wait, or treats a resume as cold; `-1`: no limit; default `240` on `anthropic` and `responses`, `-1` on `openai` and `chatgpt` |
 | `<name>.idle_compact_min_chars` | `240000` | Character floor for compaction during a wait, including system and tools; does not apply on resume |
 | `<name>.deployment` | `"direct"` | Provider URL shape and placement of model name and API version; Azure supports only the OpenAI format<ul><li><code>direct</code>: Connect directly to provider</li><li><code>vertex</code>: Route through Google Vertex AI</li><li><code>azure</code>: Route through Microsoft Azure</li></ul> |
-| `<name>.base_url` | per (format, deployment) | The endpoint's address and path prefix, such as `https://api.anthropic.com/v1`; required for `deployment = "vertex"` or `"azure"` and for `backend = "responses"` |
-| `<name>.auth_style` | per (format, deployment) | Authentication header style; resolved per format and deployment when omitted; Anthropic uses x-api-key, compatible APIs use bearer, and Azure uses api-key<ul><li><code>x_api_key</code>: Send x-api-key authentication header</li><li><code>bearer</code>: Send Authorization Bearer header</li><li><code>api_key_header</code>: Send api-key authentication header</li><li><code>none</code>: Send no authentication header</li></ul> |
+| `<name>.base_url` | by backend and deployment | The endpoint's address and path prefix, such as `https://api.anthropic.com/v1`; required for `deployment = "vertex"` or `"azure"` and for `backend = "responses"` |
+| `<name>.auth_style` | by backend and deployment | Authentication header style; resolved per format and deployment when omitted; Anthropic uses x-api-key, compatible APIs use bearer, and Azure uses api-key<ul><li><code>x_api_key</code>: Send x-api-key authentication header</li><li><code>bearer</code>: Send Authorization Bearer header</li><li><code>api_key_header</code>: Send api-key authentication header</li><li><code>none</code>: Send no authentication header</li></ul> |
 | `<name>.api_key_env` | none | The environment variable holding the API key, read before `secrets.toml`; unset: the key `agent6 connect` stored, or none for a local endpoint |
 | `<name>.token_command` | `[]` | argv command printing a short-lived bearer token to stdout; re-run after `token_command_ttl_s` and once after a `401` or `403`; precedence over `api_key_env` |
 | `<name>.token_command_ttl_s` | `300.0` | Seconds a `token_command` token is reused before the command runs again. |
@@ -479,7 +484,7 @@ A minimal block is just `backend` (plus `base_url` for a non-default host).
 | `<name>.web_search` | `false` | Offer the provider's hosted web search on the worker's run and ask turns; needs `chatgpt`, or `anthropic` or `responses` at the vendor's own address |
 | `<name>.price_list_fallback` | per endpoint | A public model list in OpenRouter's format whose rates price a model this entry's own listing does not; empty: none; default: OpenRouter's list on direct Anthropic and OpenAI endpoints |
 | `<name>.prompt_caching` | `true` | prompt caching for `backend = "anthropic"` only; system prompt, tools and growing conversation re-read at 0.1x the input price |
-| `<name>.server_compaction` | per (deployment, base_url) | `true`: on a supported model, the endpoint clears old tool results and writes the summary; `false` or another model: agent6 compacts; default: `true` on a direct deployment without `base_url` |
+| `<name>.server_compaction` | by deployment and base_url | `true`: on a supported model, the endpoint clears old tool results and writes the summary; `false` or another model: agent6 compacts; default: `true` on a direct deployment without `base_url` |
 | `<name>.service_tier` | per endpoint | Processing tier for Chat Completions and Responses; default: `standard` for direct calls to `api.openai.com`, unset elsewhere<ul><li><code>standard</code>: Use standard processing</li><li><code>fast</code>: Request priority processing</li><li><code>flex</code>: Request flex processing</li><li><code>auto</code>: Let the OpenAI project&#x27;s setting decide</li></ul> |
 | `<name>.binary` | `"claude"` | executable for `backend = "claude_code"` only; a name on PATH or an absolute path |
 

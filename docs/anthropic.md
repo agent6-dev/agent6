@@ -8,15 +8,17 @@ Every other entry on this backend defaults to `false`.
 The models with signed compaction are Claude Fable 5.1 and 5.2, Mythos 5.1 and 5.2, Opus 5.5, Sonnet 5.5 and Haiku 5.5.
 An unsupported model or `server_compaction = false` uses [agent6's own compaction](architecture.md#compaction).
 
-**Clearing.** Above `compaction.drop_at_chars`, agent6 asks the endpoint to clear old tool results.
+**Clearing.** When the remaining tool results exceed `compaction.drop_at_chars` characters, agent6 asks the endpoint to clear the oldest eligible results.
 It keeps sending the full history, and each request names how many of the newest tool uses stay whole.
-The oldest results are cleared until the rest fit in half of `compaction.drop_at_chars`.
-The same results are cleared on every later request, until the rest pass the threshold again.
-The newest two results, every result the model has yet to read, and operator answers from `ask_user` are never cleared.
+The target is half the threshold, but protected results can keep the total higher.
+The endpoint keeps all `ask_user` results, the two newest non-`ask_user` results and every unread result.
+Each request repeats the same clearing instruction until the remaining results exceed the threshold again or the history restarts.
 A step causes one cache miss from the first newly cleared result onward.
 With `prompt_caching = true`, the cache marks move through the messages as they do under agent6's own compaction: the API does not count a moved mark as a change to the history.
 
-**Summary.** At `compaction.summarize_at_chars`, on `/compact [focus]` or during an eligible wait, agent6 asks the endpoint to summarize the request it already received.
+**Summary.** With at least four messages, agent6 requests a summary when the context including the prefix exceeds `compaction.summarize_at_chars` characters or you send `/compact [focus]`.
+An eligible wait can also trigger a summary.
+After a restart, automatic summaries require 25% growth from the restart size, rounded down to whole characters.
 The summary request has the same messages, system text and tools.
 It has no clearing edit, so the summary writer reads the uncleared history.
 Later requests start with the returned block, including its signature.
