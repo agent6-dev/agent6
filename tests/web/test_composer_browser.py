@@ -298,11 +298,11 @@ def test_enter_sends_from_a_keyboard_and_types_a_new_line_on_a_touch_screen(
         expect(hint).not_to_contain_text("Shift+Enter", use_inner_text=True)
         page.wait_for_timeout(300)
         assert sent == []
-        with page.expect_request(f"**{endpoint}"):
+        with page.expect_response(f"**{endpoint}"):
             entry.press("Control+Enter")
         assert sent == [endpoint]
     else:
-        with page.expect_request(f"**{endpoint}"):
+        with page.expect_response(f"**{endpoint}"):
             entry.press("Enter")
         expect(hint).to_contain_text("Shift+Enter newline", use_inner_text=True)
         expect(hint.locator(".on-touch")).to_be_hidden()
