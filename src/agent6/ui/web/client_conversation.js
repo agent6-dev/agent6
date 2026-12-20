@@ -1,5 +1,4 @@
 const DETAIL_CYCLE = { collapsed: 'expanded', expanded: 'hidden', hidden: 'collapsed' };
-function tailStr(s, n) { return s.length <= n ? s : '…' + s.slice(-n); }
 
 // A transcript keeps the literal delimiters when styling inline and fenced code.
 function proseLines() {
@@ -69,15 +68,13 @@ function makeConv(url, box, body, empty = {}) {
     itemsHost.innerHTML = '';
     let shown = 0;
     conv.items.forEach((it, i) => {
-      if ((it.kind === 'thinking' || it.kind === 'tool') && conv.detail === 'hidden' && !conv.open.get(i)) return;
-      const expanded = conv.open.get(i) ?? (conv.detail === 'expanded');
-      const lines = expanded && it.full ? it.full : it.lines;
+      if ((it.kind === 'thinking' || it.kind === 'tool') && conv.detail === 'hidden') return;
       const div = el('div', 'ci' + (it.full ? ' exp' : ''));
       const technical = ['tool', 'verify', 'commit'].includes(it.kind);
       if (technical) div.classList.add('mono');
-      const prose = proseLines();
       div.dataset.i = i;
-      for (const line of lines) {
+      let prose = proseLines();
+      const render = line => {
         const ln = el('div');
         for (const [text, style] of line) {
           // A commit's line copies its full hash, which the line shows cut.
@@ -89,25 +86,50 @@ function makeConv(url, box, body, empty = {}) {
         }
         const hang = /^\s*(?:[\p{P}\p{S}]\s+)?/u.exec(ln.textContent)[0].length;
         if (hang) ln.style.setProperty('--hang', hang + 'ch');
-        div.appendChild(ln);
-      }
+        return ln;
+      };
+      const preview = it.lines.map(render);
+      div.append(...preview);
       if (it.full) {
-        const toggle = () => { conv.open.set(i, !expanded); paintItems(); };
-        const head = div.firstElementChild;
-        head.setAttribute('role', 'button');
-        head.setAttribute('aria-expanded', String(expanded));
-        head.tabIndex = -1;
-        head.onfocus = () => {
+        // Share the tool or verification heading so it has only one search match.
+        const sameHead = JSON.stringify(it.lines[0]) === JSON.stringify(it.full[0]);
+        const full = el('section');
+        if (!sameHead) prose = proseLines();
+        for (const line of it.full.slice(sameHead ? 1 : 0)) full.append(render(line));
+        div.append(full);
+        let head = preview[0];
+        const showDetail = open => {
+          conv.open.set(i, open);
+          const focused = document.activeElement === head;
+          const stop = head.tabIndex;
+          head.removeAttribute('role');
+          head.removeAttribute('aria-expanded');
+          head.removeAttribute('tabindex');
+          for (const line of preview) line.hidden = open && !(sameHead && line === preview[0]);
+          full.hidden = open ? false : 'until-found';
+          div.title = open ? 'click to collapse' : 'click to expand';
+          head = open && !sameHead ? full.firstElementChild : preview[0];
+          head.setAttribute('role', 'button');
+          head.setAttribute('aria-expanded', String(open));
+          head.tabIndex = stop;
+          if (focused) head.focus({ preventScroll: true });
+        };
+        full.addEventListener('beforematch', () => {
+          box.classList.remove('tail');
+          showDetail(true);
+        });
+        showDetail(conv.open.get(i) ?? (conv.detail === 'expanded'));
+        const toggle = () => showDetail(!conv.open.get(i));
+        div.onfocusin = () => {
           conv.stop = i;
           for (const other of itemsHost.querySelectorAll('[role=button]')) other.tabIndex = other === head ? 0 : -1;
         };
-        head.onkeydown = (e) => {
+        div.onkeydown = (e) => {
           if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); return; }
           const heads = [...itemsHost.querySelectorAll('[role=button]')], at = heads.indexOf(head);
           const next = { ArrowUp: heads[at - 1], ArrowDown: heads[at + 1], Home: heads[0], End: heads.at(-1) }[e.key];
           if (next) { e.preventDefault(); next.focus(); }
         };
-        div.title = expanded ? 'click to collapse' : 'click to expand';
         div.onclick = () => {
           // A drag to copy must not toggle the item.
           const picked = getSelection();
@@ -121,7 +143,7 @@ function makeConv(url, box, body, empty = {}) {
       itemsHost.appendChild(el('div', 'muted conv-empty', emptyNote()));
     }
     const heads = itemsHost.querySelectorAll('[role=button]');
-    const stop = itemsHost.querySelector('.ci[data-i="' + conv.stop + '"] > [role=button]') || heads[heads.length - 1];
+    const stop = itemsHost.querySelector('.ci[data-i="' + conv.stop + '"] [role=button]') || heads[heads.length - 1];
     if (stop) { stop.tabIndex = 0; if (refocus) stop.focus({ preventScroll: true }); }
   };
 
@@ -143,11 +165,13 @@ function makeConv(url, box, body, empty = {}) {
     conv.timer = setTimeout(() => { conv.timer = null; conv.refresh(); }, 900);
   };
   conv.close = () => { conv.closed = true; if (conv.timer) { clearTimeout(conv.timer); conv.timer = null; } };
+  let revealedThinking = false;
   conv.setLive = (s) => {
     liveState = s;
     conv.finished = notLive(s);
     const r = s.last_model_call;
     liveThinking = !conv.finished && !s.operator_blocked && !!r?.streamed_thinking;
+    if (!liveThinking) revealedThinking = false;
     showControl();
     liveHost.innerHTML = '';
     const note = itemsHost.querySelector('.conv-empty');
@@ -175,13 +199,19 @@ function makeConv(url, box, body, empty = {}) {
     liveHost.style.display = '';
     if (note) note.style.display = 'none';
     if (think || text) {
-      if (think) {
+      if (think && conv.detail !== 'hidden') {
         const line = el('div');
         line.appendChild(el('span', 'lt', '· thinking… '));
-        if (conv.detail === 'expanded') line.appendChild(el('span', 's-thinking')).append(proseLines()(tailStr(think, 1600)));
+        const words = line.appendChild(el('div', 's-thinking'));
+        words.append(proseLines()(think));
+        if (conv.detail !== 'expanded' && !revealedThinking) words.hidden = 'until-found';
+        words.addEventListener('beforematch', () => {
+          box.classList.remove('tail');
+          revealedThinking = true;
+        });
         liveHost.appendChild(line);
       }
-      if (text) liveHost.appendChild(el('div')).append(proseLines()(tailStr(text, 1600)));
+      if (text) liveHost.appendChild(el('div')).append(proseLines()(text));
     } else {
       const hb = el('div', 'muted'); hb.id = 'hb-line'; liveHost.appendChild(hb); hbTick();
     }
@@ -197,6 +227,7 @@ function makeConv(url, box, body, empty = {}) {
     remember('a6-detail', conv.detail);
     show();
     conv.open.clear();
+    revealedThinking = false;
     paintItems();
     if (liveThinking) conv.setLive(liveState);
   };

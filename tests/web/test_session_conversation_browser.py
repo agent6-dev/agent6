@@ -383,11 +383,11 @@ def test_a_conversation_item_opens_and_closes_from_the_keyboard(
     item = page.locator(".card-conv .ci.exp").last
     head = item.get_by_role("button")
     expect(head).to_have_attribute("aria-expanded", "false")
-    lines = item.locator("> div").count()
+    lines = item.locator("div:visible").count()
     page.keyboard.press("Enter")
     expect(head).to_have_attribute("aria-expanded", "true")
     expect(head).to_be_focused()
-    assert item.locator("> div").count() > lines
+    assert item.locator("div:visible").count() > lines
     ring = item.evaluate(
         """e => [getComputedStyle(e).outlineStyle,
         e.getBoundingClientRect().left - e.closest('.conv-box').getBoundingClientRect().left]"""

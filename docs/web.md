@@ -133,6 +133,7 @@ Start a machine on the State machines page and watch the current state stream, a
 ### Session view
 
 - live over SSE: the conversation, the same folded transcript the CLI and TUI render, with the turn in flight streaming underneath; a detail toggle cycles collapsed, expanded, hidden, and a click on an item with more to show, or Enter on its first line, opens or closes it; the conversation is one Tab stop, and the arrow keys, Home and End move between those items
+  Browser find (Ctrl+F) opens collapsed conversation text and searches live text the page holds, but skips hidden kinds and cannot recover text never recorded.
 - the conversation footer counts only the checkpoint commits recorded by that execution, not its children's commits or earlier executions' checkpoints
 - on a phone, **Stop now…** stays visible and **More** holds the other run actions. Press Escape, click outside More or choose an action to close it.
 - **Stop after turn…** asks before requesting a stop at the end of the current turn

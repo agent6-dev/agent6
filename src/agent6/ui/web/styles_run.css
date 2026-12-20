@@ -58,11 +58,10 @@
 .conv { font-size: var(--fs-m); line-height: 1.5; }
 .conv .ci { padding: 2px 0.25rem; margin: 0 -0.25rem 0.5rem; white-space: pre-wrap; word-break: break-word; border-radius: 6px; }
 .conv .ci.exp { cursor: pointer; }
-/* An expandable item's first line takes the keyboard focus, and the whole item draws the ring. */
-.conv .ci > [role=button]:focus-visible { outline: none; }
-.conv .ci:has(> [role=button]:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.conv .ci [role=button]:focus-visible { outline: none; }
+.conv .ci:has([role=button]:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
 /* A line's indent and marker (paintItems sets --hang) hang its wrapped text under its first word. */
-.conv .ci > div { min-height: 1lh; --indent: min(var(--hang, 0px), 40cqi); padding-left: var(--indent); text-indent: calc(-1 * var(--indent)); }
+.conv .ci div { min-height: 1lh; --indent: min(var(--hang, 0px), 40cqi); padding-left: var(--indent); text-indent: calc(-1 * var(--indent)); }
 /* The hang stops at 40% of the box's width, so a line indented past the column keeps its text in view. */
 .conv-box { container-type: inline-size; }
 /* hover-capable devices only: on touch, a tap leaves the hover background stuck */
