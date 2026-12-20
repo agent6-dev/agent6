@@ -2,10 +2,10 @@
 # Copyright 2026 Eric Lesiuta
 """Check a frame against the vendored ACP schemas.
 
-`data/acp-schema.json` is the protocol's published v1 schema and `data/acp-schema-v2.json`
-its `schema-v2.0.0-beta.3`, each the file as published. A v2 union accepts any tag, so
-an unchecked frame with a tag the schema names would pass whatever its shape: `v2_errors`
-makes each union's open variant refuse the named tags, and refuses a key the definition
+`data/acp-schema.json` and `data/acp-schema-v2.json` are the published schemas
+`schema-v1.39.0` and `schema-v2.0.0-beta.8`, respectively.
+A v2 union's open variant accepts any tag, even a known tag in the wrong shape.
+`v2_errors` excludes known tags from the open variant and rejects keys the definition
 does not name.
 """
 

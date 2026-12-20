@@ -20,12 +20,12 @@ It uses the same engine, config, and jail as `agent6 run`.
 ## Protocol versions
 
 agent6 serves ACP v1 and v2, one version per connection.
+Tests check outgoing frames against `schema-v1.39.0` and `schema-v2.0.0-beta.8` (Preview).
 
 - `initialize` takes an integer `protocolVersion` from 0 to 65535; any other value answers `-32602`
 - 1 selects v1; 2 through 65535 select v2; 0 answers `-32022` with `data.supported: [1, 2]`
 - the editor may repeat `initialize` before its first other request; the latest successful handshake selects the version
 - an editor that sends a request before `initialize` is served as v1 and cannot switch to v2 on that connection
-- v2 is the protocol's Preview; agent6 follows its `schema-v2.0.0-beta.3`
 
 Reusing a request id before its reply gets `-32600` under a null id, leaving the original request in flight.
 v1 accepts a null request id; v2 refuses one, including on `initialize`.
@@ -261,6 +261,7 @@ An editor that requests `protocolVersion: 2` gets the same runs through v2's mes
 
 ## Not implemented
 
+- In both versions: the requests `session/options`, `session/set_title` and `auth/status`, and the notification `auth/status_update`.
 - `session/delete`: the operator removes a run's record (`agent6 sessions remove`).
 - Mid-run steering under v1: v1 has no message for a prompt while the previous prompt is running.
 - `fs/*` and `terminal/*` (v1): ACP lets the client own the filesystem and the terminal, and agent6 keeps both behind the jail the operator configured.
