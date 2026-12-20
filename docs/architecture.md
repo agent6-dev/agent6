@@ -435,6 +435,9 @@ Built-in tools: `agent6_docs`, `read_file`, `list_dir`, `outline`, `find_definit
 
 - `sandbox/jail_session.py` owns one serving launcher per run, over local and container process transports.
   Preparation failure stops execution with the launcher's error; no other runner takes over.
+- `jail/src/main.rs` reads the policy and dispatches commands at every isolation level.
+  Only `jail/src/linux/` implements `full` and `partial`.
+  At those levels the serving launcher checks Landlock enforcement in a child before readiness and applies the filesystem rules in each worker.
 - `jail/src/session.rs` owns its newline-delimited JSON protocol on stdin and stdout.
   One nonblocking reader owns stdin even during a foreground command; only the serve loop writes responses to stdout.
   The launcher refuses unknown policy and request fields.

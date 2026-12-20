@@ -23,6 +23,19 @@ from agent6.config import model as config_model
 from agent6.sandbox import detect
 from agent6.tools import policy
 
+JAIL_CRATE = pathlib.Path(__file__).resolve().parents[1] / "src" / "agent6" / "jail"
+
+
+def require_fresh_jail(binary: pathlib.Path) -> None:
+    """Refuse to test a launcher built before any of its Rust sources."""
+    built = binary.stat().st_mtime_ns
+    for source in [JAIL_CRATE / "Cargo.toml", *(JAIL_CRATE / "src").rglob("*.rs")]:
+        if source.is_file() and source.stat().st_mtime_ns > built:
+            raise AssertionError(
+                f"{binary} predates {source}: rebuild with `cargo build --release "
+                "--manifest-path src/agent6/jail/Cargo.toml` and point AGENT6_JAIL_BIN at it"
+            )
+
 
 def require_userns_jail() -> None:
     env = detect.environment()

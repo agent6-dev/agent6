@@ -24,9 +24,7 @@ from agent6.sandbox import detect, jail, landlock, tool_paths
 from agent6.tools import policy as tools_policy
 from agent6.ui.cli import check_sandbox, sandbox_paths
 
-_MAIN_RS = (
-    pathlib.Path(__file__).resolve().parents[2] / "src" / "agent6" / "jail" / "src" / "main.rs"
-)
+_LINUX = pathlib.Path(__file__).resolve().parents[2] / "src" / "agent6" / "jail" / "src" / "linux"
 _ENV = detect.Environment(
     in_container=False,
     container_signals=(),
@@ -39,27 +37,32 @@ _ENV = detect.Environment(
 _TOOL_DIR = pathlib.Path("/opt/tools/bin")
 
 
+def _landlock_body(level: str) -> str:
+    src = (_LINUX / "landlock.rs").read_text(encoding="utf-8")
+    return src.split(f"fn landlock_{level}(", 1)[1].split("\n}", 1)[0]
+
+
 def test_full_system_binds_mirror_the_launcher() -> None:
-    src = _MAIN_RS.read_text(encoding="utf-8")
+    src = (_LINUX / "filesystem.rs").read_text(encoding="utf-8")
     m = re.search(r"const SYSTEM_BINDS[^=]*=\s*\[(.*?)\];", src, re.S)
-    assert m, "SYSTEM_BINDS not found in main.rs"
+    assert m, "SYSTEM_BINDS not found in filesystem.rs"
     launcher = tuple(re.findall(r'"([^"]+)"', m.group(1)))
     assert launcher == sandbox_paths.FULL_SYSTEM_BINDS
 
 
 def test_partial_ro_base_mirrors_the_launcher() -> None:
-    src = _MAIN_RS.read_text(encoding="utf-8")
+    src = _landlock_body("partial")
     m = re.search(r"let mut ro_paths[^=]*=\s*vec!\[(.*?)\];", src, re.S)
-    assert m, "`partial` ro_paths base not found in main.rs"
+    assert m, "`partial` ro_paths base not found in landlock.rs"
     launcher = tuple(re.findall(r'PathBuf::from\("([^"]+)"\)', m.group(1)))
     assert launcher == confine.PARTIAL_SYSTEM_RO
 
 
 def test_partial_rw_base_mirrors_the_launcher() -> None:
     """The preflight's writable host regions are the base `landlock_partial` grants."""
-    src = _MAIN_RS.read_text(encoding="utf-8")
+    src = _landlock_body("partial")
     m = re.search(r"let mut rw_paths[^=]*=\s*vec!\[(.*?)\];", src, re.S)
-    assert m, "`partial` rw_paths base not found in main.rs"
+    assert m, "`partial` rw_paths base not found in landlock.rs"
     launcher = tuple(re.findall(r'PathBuf::from\("([^"]+)"\)', m.group(1)))
     assert launcher == confine.PARTIAL_SYSTEM_RW
 
@@ -69,17 +72,19 @@ def test_partial_device_nodes_mirror_the_launcher() -> None:
 
     The read loop names them all; the write loop for the sink devices names a subset.
     """
-    src = _MAIN_RS.read_text(encoding="utf-8")
-    body = src[src.index("fn landlock_partial") :].split("\nfn ", 1)[0]
+    body = _landlock_body("partial")
     loops = [
         tuple(f"/dev/{n}" for n in re.findall(r'"([^"]+)"', m))
         for m in re.findall(r"for dev in \[(.*?)\]", body)
     ]
-    assert len(loops) == 2, "`partial` device-node rules not found in main.rs"
+    assert len(loops) == 2, "`partial` device-node rules not found in landlock.rs"
     assert loops[0] == confine.PARTIAL_DEVICE_NODES
     assert loops[1] == sandbox_paths.DEVICE_WRITES
-    full = src[src.index("fn landlock_full") :].split("\nfn ", 1)[0]
-    writes = re.search(r"for dev in \[(.*?)\]", full)
+    mounts = (_LINUX / "filesystem.rs").read_text(encoding="utf-8")
+    binds = re.search(r"for dev in \[(.*?)\]", mounts)
+    assert binds
+    assert tuple(f"/dev/{n}" for n in re.findall(r'"([^"]+)"', binds[1])) == loops[0]
+    writes = re.search(r"for dev in \[(.*?)\]", _landlock_body("full"))
     assert writes
     assert tuple(f"/dev/{n}" for n in re.findall(r'"([^"]+)"', writes[1])) == loops[1]
 
@@ -129,7 +134,7 @@ def test_both_levels_build_their_landlock_rules_from_the_one_set_owner() -> None
     command execve files there. The behaviour pins cannot see either: seccomp refuses mknod
     first, and nothing under /proc is executable on a stock kernel.
     """
-    src = _MAIN_RS.read_text(encoding="utf-8")
+    src = (_LINUX / "landlock.rs").read_text(encoding="utf-8")
     assert src.count("let handled = AccessFs::from_all(ABI::V3);") == 1
     assert src.count("all: handled & !AccessFs::MakeChar & !AccessFs::MakeBlock,") == 1
     assert src.count("read_noexec: read & !AccessFs::Execute,") == 1

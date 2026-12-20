@@ -3,7 +3,6 @@
 //! Versioned, request-correlated supervisor protocol over standard streams.
 
 use crate::{fdpass, jobs, wait};
-use landlock::RulesetCreated;
 use nix::sys::wait::{waitpid, WaitPidFlag, WaitStatus};
 use nix::unistd::Pid;
 use std::collections::HashMap;
@@ -236,8 +235,7 @@ impl Spawns {
     fn wait(
         &mut self,
         jobs: &HashMap<String, jobs::Job>,
-        ruleset: &Option<RulesetCreated>,
-        required: bool,
+        restrict: &dyn Fn() -> io::Result<()>,
     ) -> io::Result<()> {
         let mut fds = vec![0, self.socket.as_raw_fd()];
         fds.extend(self.workers.iter().map(|(_, ended)| ended.as_raw_fd()));
@@ -249,7 +247,7 @@ impl Spawns {
             )
         });
         if ready[1] {
-            self.take(jobs, ruleset, required)?;
+            self.take(jobs, restrict)?;
         }
         Ok(())
     }
@@ -258,8 +256,7 @@ impl Spawns {
     fn take(
         &mut self,
         jobs: &HashMap<String, jobs::Job>,
-        ruleset: &Option<RulesetCreated>,
-        required: bool,
+        restrict: &dyn Fn() -> io::Result<()>,
     ) -> io::Result<()> {
         while let Some(fds) = fdpass::receive(self.socket.as_raw_fd(), 4)? {
             let Ok(fds) = <[OwnedFd; 4]>::try_from(fds) else {
@@ -271,7 +268,7 @@ impl Spawns {
             }
             let mut inherited: Vec<_> = jobs.values().filter_map(jobs::Job::fd).collect();
             inherited.push(self.socket.as_raw_fd());
-            let worker = jobs::start_spawned(fds, ruleset, required, &inherited)?;
+            let worker = jobs::start_spawned(fds, restrict, &inherited)?;
             self.workers.push(worker);
         }
         Ok(())
@@ -288,20 +285,15 @@ fn pipe_or_socket(fd: &OwnedFd) -> bool {
 ///
 /// With `spawn`, the loop also starts a command per message on that socket. It parses nothing of
 /// a message, writes nothing on stdout for it, and its worker answers on the passed channel.
-pub fn serve(
-    cwd: &Path,
-    ruleset: Option<RulesetCreated>,
-    required: bool,
-    spawn: Option<OwnedFd>,
-) -> ! {
+pub fn serve(cwd: &Path, restrict: &dyn Fn() -> io::Result<()>, spawn: Option<OwnedFd>) -> ! {
     let mut children = jobs::Children::own().unwrap_or_else(|e| crate::die(e.to_string()));
     let mut jobs = HashMap::new();
     let mut spawns = spawn.map(|socket| Spawns {
         socket,
         workers: Vec::new(),
     });
-    let outcome = jobs::validate(&ruleset, required)
-        .and_then(|_| serve_requests(cwd, &ruleset, required, &mut jobs, spawns.as_mut()));
+    let outcome = jobs::validate(restrict)
+        .and_then(|_| serve_requests(cwd, restrict, &mut jobs, spawns.as_mut()));
     for job in jobs.values_mut() {
         job.stop();
     }
@@ -319,8 +311,7 @@ pub fn serve(
 
 fn serve_requests(
     cwd: &Path,
-    ruleset: &Option<RulesetCreated>,
-    required: bool,
+    restrict: &dyn Fn() -> io::Result<()>,
     jobs: &mut HashMap<String, jobs::Job>,
     mut spawns: Option<&mut Spawns>,
 ) -> io::Result<()> {
@@ -352,7 +343,7 @@ fn serve_requests(
             }
             // A pending frame leaves the reader's buffer empty, so poll(2) sees what is next.
             match spawns.as_deref_mut() {
-                Some(spawns) => spawns.wait(jobs, ruleset, required)?,
+                Some(spawns) => spawns.wait(jobs, restrict)?,
                 None => {
                     wait::until(&[0], None)?;
                 }
@@ -372,14 +363,8 @@ fn serve_requests(
                 let background = matches!(request, Request::Background(_));
                 let mut fds: Vec<_> = jobs.values().filter_map(jobs::Job::fd).collect();
                 fds.extend(spawns.as_deref().map(|spawns| spawns.socket.as_raw_fd()));
-                let mut job = jobs::Job::spawn(
-                    &child.child_spec(),
-                    cwd,
-                    background,
-                    ruleset,
-                    required,
-                    &fds,
-                )?;
+                let mut job =
+                    jobs::Job::spawn(&child.child_spec(), cwd, background, restrict, &fds)?;
                 let mut active = Active {
                     input: &mut input,
                     id,

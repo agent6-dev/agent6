@@ -11,11 +11,14 @@ path = "src/main.rs"
 
 [dependencies]
 libc = "0.2"
-nix = { version = "0.32",features = ["sched", "mount", "process", "fs", "user", "signal", "hostname"] }
+nix = { version = "0.32", features = ["process", "signal"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-seccompiler = "0.5"
+
+[target.'cfg(target_os = "linux")'.dependencies]
 landlock = "0.4"
+nix = { version = "0.32", features = ["fs", "hostname", "mount", "sched", "user"] }
+seccompiler = "0.5"
 
 [profile.release]
 lto = true

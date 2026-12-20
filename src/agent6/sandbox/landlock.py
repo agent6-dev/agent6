@@ -3,7 +3,7 @@
 """Probe the Linux Landlock ABI version through ctypes.
 
 `landlock_abi` feeds isolation resolution in `sandbox.detect`. Landlock rules are
-applied by the jail launcher (`jail/src/main.rs`), never to the agent process
+applied by the jail launcher (`jail/src/linux/landlock.rs`), never to the agent process
 (`app/confine.py`). References: `Documentation/userspace-api/landlock.rst`,
 `man 7 landlock`, `include/uapi/linux/landlock.h`.
 """

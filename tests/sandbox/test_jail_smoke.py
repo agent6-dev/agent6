@@ -22,14 +22,14 @@ import pytest
 
 from agent6 import kinds
 from agent6.sandbox import jail
-from tests.jail_env import require_userns_jail
+from tests import jail_env
 
 
 def _jail_binary() -> pathlib.Path | None:
     env = os.environ.get("AGENT6_JAIL_BIN")
     if env and pathlib.Path(env).is_file():
         return pathlib.Path(env)
-    p = pathlib.Path(__file__).resolve().parents[2] / "src" / "agent6" / "jail" / "target"
+    p = jail_env.JAIL_CRATE / "target"
     release = p / "release" / "agent6-jail"
     if release.is_file():
         return release
@@ -39,32 +39,12 @@ def _jail_binary() -> pathlib.Path | None:
     return None
 
 
-def _require_fresh(bin_path: pathlib.Path) -> None:
-    """Fail loudly when the built binary predates the Rust sources.
-
-    Every jail security test below runs against this binary, so a stale one
-    means the whole Landlock/seccomp/protect-path suite greens against code
-    that is no longer in the tree.
-    """
-    src = pathlib.Path(__file__).resolve().parents[2] / "src" / "agent6" / "jail"
-    newest = max(
-        (p.stat().st_mtime for p in [*src.glob("src/*.rs"), src / "Cargo.toml"] if p.is_file()),
-        default=0.0,
-    )
-    if newest > bin_path.stat().st_mtime:
-        raise AssertionError(
-            f"{bin_path} is older than the jail sources: rebuild with "
-            "`cargo build --release --manifest-path src/agent6/jail/Cargo.toml` "
-            "(these tests are meaningless against a stale binary)"
-        )
-
-
 pytestmark = pytest.mark.needs_namespaces
 
 
 @pytest.fixture(scope="module")
 def jail_bin() -> Iterator[pathlib.Path]:
-    require_userns_jail()
+    jail_env.require_userns_jail()
     bin_path = _jail_binary()
     if bin_path is None:
         if not os.environ.get("AGENT6_BUILD_JAIL"):
@@ -72,15 +52,14 @@ def jail_bin() -> Iterator[pathlib.Path]:
         cargo = shutil.which("cargo")
         if cargo is None:
             pytest.skip("cargo not available")
-        repo_root = pathlib.Path(__file__).resolve().parents[2]
-        manifest = str(repo_root / "src" / "agent6" / "jail" / "Cargo.toml")
+        manifest = str(jail_env.JAIL_CRATE / "Cargo.toml")
         subprocess.run(
             [cargo, "build", "--release", "--manifest-path", manifest],
             check=True,
         )
         bin_path = _jail_binary()
         assert bin_path is not None
-    _require_fresh(bin_path)
+    jail_env.require_fresh_jail(bin_path)
     # `monkeypatch` is per test; the module's launcher goes back to the caller's when it ends.
     with pytest.MonkeyPatch.context() as patch:
         patch.setenv("AGENT6_JAIL_BIN", str(bin_path))

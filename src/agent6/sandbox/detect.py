@@ -42,9 +42,9 @@ class Environment:
         landlock_abi: The probed Landlock ABI version, 0 without Landlock; the syscall
             probe, not a kernel-version guess, since a kernel can ship with the LSM
             compiled out or disabled via `lsm=`.
-        seccomp_arch_supported: The jail's seccomp filter exists for this CPU; mirrors
-            the arch set in `jail/src/main.rs` `apply_seccomp`, which fails closed, and
-            both `full` and `partial` promise that filter.
+        seccomp_arch_supported: The jail's seccomp filter exists for this CPU.
+            Both `full` and `partial` require an architecture supported by
+            `apply_seccomp` in `jail/src/linux/seccomp.rs`.
         sandbox_available: The host is Linux.
         launcher_found: The `agent6-jail` launcher is installed; both `full` and `partial`
             run through it.

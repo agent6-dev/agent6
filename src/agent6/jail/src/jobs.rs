@@ -12,7 +12,6 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use landlock::RulesetCreated;
 use nix::sys::wait::{waitid, waitpid, Id, WaitPidFlag, WaitStatus};
 use nix::unistd::{fork, ForkResult, Pid};
 use serde::Deserialize;
@@ -61,26 +60,11 @@ impl Children {
     }
 }
 
-pub fn restrict(ruleset: &Option<RulesetCreated>, required: bool) -> io::Result<()> {
-    if let Some(ruleset) = ruleset {
-        let status = ruleset
-            .try_clone()?
-            .restrict_self()
-            .map_err(crate::io_err)?;
-        if required && status.ruleset == landlock::RulesetStatus::NotEnforced {
-            return Err(io::Error::other(
-                "partial isolation requires Landlock; refusing to run unconfined",
-            ));
-        }
-    }
-    Ok(())
-}
-
 /// Check enforcement before readiness, without restricting the job-spawning supervisor.
-pub fn validate(ruleset: &Option<RulesetCreated>, required: bool) -> io::Result<()> {
+pub fn validate(restrict: &dyn Fn() -> io::Result<()>) -> io::Result<()> {
     match unsafe { fork() }.map_err(crate::io_err)? {
         ForkResult::Child => {
-            let result = restrict(ruleset, required);
+            let result = restrict();
             if let Err(e) = &result {
                 eprintln!("agent6-jail: landlock: {e}");
             }
@@ -127,8 +111,7 @@ impl Job {
         spec: &ChildSpec<'_>,
         cwd: &Path,
         background: bool,
-        ruleset: &Option<RulesetCreated>,
-        required: bool,
+        restrict: &dyn Fn() -> io::Result<()>,
         sibling_fds: &[RawFd],
     ) -> io::Result<Self> {
         // Anonymous and CLOEXEC: no command-writable path ever selects the capture inode.
@@ -159,7 +142,7 @@ impl Job {
             ForkResult::Child => {
                 drop(parent);
                 leave_supervisor(sibling_fds);
-                let result = worker(child, spec, cwd, background, ruleset, required, log);
+                let result = worker(child, spec, cwd, background, restrict, log);
                 if let Err(e) = result {
                     eprintln!("agent6-jail: job supervisor: {e}");
                 }
@@ -357,13 +340,12 @@ fn worker(
     spec: &ChildSpec<'_>,
     cwd: &Path,
     background: bool,
-    ruleset: &Option<RulesetCreated>,
-    required: bool,
+    restrict: &dyn Fn() -> io::Result<()>,
     log: File,
 ) -> io::Result<()> {
     let mut children = Children::own()?;
     let result = (|| {
-        restrict(ruleset, required)?;
+        restrict()?;
         channel.set_nonblocking(true)?;
         let captured = capture::Capture::new(Some(log));
         let mut answer = crate::run_child(spec, cwd, Some(&mut channel),
@@ -472,15 +454,14 @@ impl Bytes {
 /// Fork the worker of one spawned command; the caller's copies of `fds` close on return.
 pub fn start_spawned(
     fds: [OwnedFd; 4],
-    ruleset: &Option<RulesetCreated>,
-    required: bool,
+    restrict: &dyn Fn() -> io::Result<()>,
     inherited: &[RawFd],
 ) -> io::Result<(Pid, wait::Pidfd)> {
     match unsafe { fork() }.map_err(crate::io_err)? {
         ForkResult::Parent { child } => Ok((child, wait::Pidfd::open(child.as_raw())?)),
         ForkResult::Child => {
             leave_supervisor(inherited);
-            if let Err(e) = spawned(fds, ruleset, required) {
+            if let Err(e) = spawned(fds, restrict) {
                 eprintln!("agent6-jail: spawn worker: {e}");
             }
             std::process::exit(0);
@@ -491,12 +472,12 @@ pub fn start_spawned(
 /// Run one command on its caller's stdin, stdout and stderr, and send its end on the channel.
 ///
 /// The channel is close-on-exec: the command never holds it.
-fn spawned(fds: [OwnedFd; 4], ruleset: &Option<RulesetCreated>, required: bool) -> io::Result<()> {
+fn spawned(fds: [OwnedFd; 4], restrict: &dyn Fn() -> io::Result<()>) -> io::Result<()> {
     let [stdin, stdout, stderr, channel] = fds;
     let mut channel = UnixStream::from(channel);
     let mut children = Children::own()?;
     let outcome = (|| {
-        restrict(ruleset, required)?;
+        restrict()?;
         channel.set_nonblocking(false)?;
         let request: SpawnRequest =
             serde_json::from_slice(&read_request(&channel)?).map_err(crate::io_err)?;

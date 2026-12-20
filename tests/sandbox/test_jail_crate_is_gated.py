@@ -8,13 +8,14 @@ suite everyone already runs rather than through commands an operator has to reme
 
 from __future__ import annotations
 
+import os
 import pathlib
 import shutil
 import subprocess
 
 import pytest
 
-_CRATE = pathlib.Path(__file__).resolve().parents[2] / "src" / "agent6" / "jail"
+from tests import jail_env
 
 pytestmark = pytest.mark.skipif(
     shutil.which("cargo") is None, reason="no rust toolchain (the wheel build needs one)"
@@ -24,7 +25,7 @@ pytestmark = pytest.mark.skipif(
 def _cargo(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ["cargo", *args],
-        cwd=_CRATE,
+        cwd=jail_env.JAIL_CRATE,
         capture_output=True,
         text=True,
         check=False,
@@ -84,9 +85,23 @@ def test_the_binary_the_suite_runs_is_not_older_than_the_sources() -> None:
     binary = jail.locate_jail_binary()
     if binary is None:
         pytest.skip("no jail binary bundled or on PATH")
-    sources = [*_CRATE.glob("src/*.rs"), _CRATE / "Cargo.toml"]
-    newest = max((p.stat().st_mtime for p in sources if p.is_file()), default=0.0)
-    assert newest <= binary.stat().st_mtime, (
-        f"{binary} predates the jail sources: rebuild (`uv sync`, or `cargo build --release`"
-        " and point AGENT6_JAIL_BIN at it) before trusting these tests"
-    )
+    jail_env.require_fresh_jail(binary)
+
+
+def test_a_newer_nested_source_invalidates_the_launcher(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A change confined to a nested Rust module must invalidate both suites' launcher."""
+    monkeypatch.setattr(jail_env, "JAIL_CRATE", tmp_path)
+    source = tmp_path / "src" / "linux" / "filesystem" / "mounts.rs"
+    source.parent.mkdir(parents=True)
+    source.touch()
+    (tmp_path / "src" / "main.rs").touch()
+    (tmp_path / "Cargo.toml").touch()
+    binary = tmp_path / "agent6-jail"
+    binary.touch()
+    jail_env.require_fresh_jail(binary)
+    later = binary.stat().st_mtime_ns + 1_000_000_000
+    os.utime(source, ns=(later, later))
+    with pytest.raises(AssertionError, match=r"mounts\.rs"):
+        jail_env.require_fresh_jail(binary)
