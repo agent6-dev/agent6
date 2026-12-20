@@ -480,6 +480,11 @@ def write_child_config(
     child_cfg = child_cfg.model_copy(
         update={"git": child_cfg.git.model_copy(update={"branch_per_run": True})}
     )
+    # A child has no `parallel` tool, so it ranks nothing and needs no judges.
+    parallel = child_cfg.harness.parallel.model_copy(update={"judges": ()})
+    child_cfg = child_cfg.model_copy(
+        update={"harness": child_cfg.harness.model_copy(update={"parallel": parallel})}
+    )
     config_path = into / f"child-{spec.number}-config.toml"
     snapshot = child_snapshot.build(child_cfg, explicit_leaves=explicit_leaves)
     publish(config_path, snapshot.text)

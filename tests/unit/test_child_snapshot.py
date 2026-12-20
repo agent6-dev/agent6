@@ -113,6 +113,35 @@ def test_a_selected_reviewer_keeps_the_parents_distinct_quorum_routes(
     assert [reviewer.model for reviewer in reviewers if reviewer] == ["a", "b"]
 
 
+def test_a_child_snapshot_carries_no_judges(
+    child: child_records.ChildSpec, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A child selected with its own temperature failed its parent's judge temperature check.
+
+    A child runs without `parallel`, so it ranks nothing.
+    """
+    cfg = config_model.Config.model_validate(
+        {
+            "providers": {
+                "p": {"backend": "openai", "base_url": "http://localhost:1/v1"},
+                "plan": {"backend": "chatgpt"},
+            },
+            "models": {"default": {"model": "p/base"}, "helper": {"temperature": 0.7}},
+            "harness": {"parallel": {"judges": ["plan/judge"]}},
+        }
+    )
+    spec = dataclasses.replace(child, settings=cfg.child_settings("helper"))
+    written = worktrees.write_child_config(
+        cfg,
+        spec,
+        explicit_leaves=frozenset({"harness.parallel.judges"}),
+        into=child.worktree.parent / "launch",
+    )
+    launch_env.mark_child(monkeypatch, written.path.parent, config=written.path)
+    loaded = session_setup.load_session_config(child.worktree, (written.path,), mode="run")
+    assert loaded.config.harness.parallel.judges == ()
+
+
 def test_snapshot_reloads_resolved_sampling(
     child: child_records.ChildSpec, monkeypatch: pytest.MonkeyPatch
 ) -> None:

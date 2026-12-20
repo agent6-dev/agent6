@@ -119,6 +119,22 @@ def test_load_refuses_temperature_at_its_source(
     ) in str(error.value)
 
 
+def test_load_refuses_a_judge_route_that_cannot_take_the_worker_temperature() -> None:
+    """Such a judge loaded, then ranked nothing: ranking logged that it names no model."""
+    with pytest.raises(validation.ConfigError) as error:
+        model.validate_config(
+            {
+                "providers": {"p": {"backend": "openai"}, "plan": {"backend": "chatgpt"}},
+                "models": {"default": {"model": "p/m", "temperature": 0.2}},
+                "harness": {"parallel": {"judges": ["reviewer", "plan/example"]}},
+            }
+        )
+    assert (
+        "harness.parallel.judges: models.default.temperature = 0.2 reaches plan/example on "
+        'backend "chatgpt", which has no temperature field'
+    ) in str(error.value)
+
+
 @pytest.mark.parametrize("holder", ["worker", "default"])
 def test_child_dispatch_refuses_worker_temperature_on_a_plan_route(holder: str) -> None:
     """A temperature the worker inherits from `models.default` was blamed on `models.worker`."""

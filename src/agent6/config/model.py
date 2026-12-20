@@ -256,7 +256,8 @@ class Config(pydantic.BaseModel):
         Raises:
             ValueError: A reviewer route naming an unknown provider.
             pydantic.ValidationError: A role's route naming an unknown provider, refused at its
-                `model`; an invalid judge selector or oversized judge roster, refused at
+                `model`; an invalid judge selector, a judge route whose backend has no field for
+                the worker's temperature, or an oversized judge roster, refused at
                 `harness.parallel.judges`.
         """
         known = ", ".join(sorted(self.providers)) or "(none)"
@@ -290,7 +291,9 @@ class Config(pydantic.BaseModel):
         try:
             for selector, _ in self.harness.parallel.judge_counts():
                 if selector not in kinds.MODEL_ROLES:
-                    self.model_route(selector)
+                    self.model_route(selector)  # refuses an effort prefix child_settings takes
+                    # Ranking resolves the judge as a child, with the worker's temperature.
+                    self.child_settings(selector)
         except validation.ConfigError as exc:
             judges = ("harness", "parallel", "judges")
             why = f"harness.parallel.judges: {exc}"
