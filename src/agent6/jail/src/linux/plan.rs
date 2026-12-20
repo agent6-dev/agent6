@@ -2167,4 +2167,156 @@ mod invariants {
             ]);
         }
     }
+
+    mod carving {
+        use super::*;
+
+        /// docs/security.md, Grants and precedence: "grants writes to unprotected children, not their shared parent".
+        #[test]
+        fn even_one_nested_protection_replaces_the_recursive_workspace_write() {
+            use FsRule::*;
+            let sets = landlock_sets();
+            for paths in [
+                vec![],
+                vec!["/ws/a/b/spec"],
+                vec!["/ws/a/b/spec", "/ws/a/b/spec", "/ws/c"],
+            ] {
+                let policy =
+                    &parsed(json!({"isolation": "partial", "extra_protect_paths": paths})).policy;
+                let protected: HashSet<_> = paths.iter().map(PathBuf::from).collect();
+                let rules: Vec<_> = sets
+                    .partial_rules(policy, &protected)
+                    .into_iter()
+                    .filter(|r| rule_access(r).0.starts_with("/ws"))
+                    .collect();
+                let cwd = Path::new("/ws");
+                let expected = if paths.is_empty() {
+                    vec![OptionalWithPath(cwd, sets.all, "rw cwd")]
+                } else {
+                    vec![
+                        OptionalWithPath(cwd, sets.read, "r cwd"),
+                        Walk(cwd, sets.all, &protected),
+                    ]
+                };
+                assert_eq!(rules, expected, "{policy:?} protected={protected:?}");
+            }
+        }
+
+        /// docs/security.md, Grants and precedence: "grants writes to unprotected children"
+        /// and "can prevent creating or removing siblings, even at the workspace root."
+        #[test]
+        fn the_walk_descends_through_ancestors_and_never_follows_aliases_into_protection() {
+            use Carve::*;
+            let policy = &parsed(json!({
+                "isolation": "partial", "extra_protect_paths": ["/ws/a/b/spec", "/ws/lock"]
+            }))
+            .policy;
+            let protected = policy.extra_protect_paths.iter().cloned().collect();
+            // None means the entry has to be rejected before asking whether it is a directory.
+            for (name, resolved, directory, expected) in [
+                ("/ws/a", "/ws/a", Some(true), Descend),
+                ("/ws/a/b", "/ws/a/b", Some(true), Descend),
+                ("/ws/link", "/ws/a/b", Some(true), Descend),
+                ("/ws/link", "/ws/a/b", Some(false), Grant),
+                ("/ws/a/b/spec", "/ws/a/b/spec", None, Skip),
+                ("/ws/lock", "/ws/free", None, Skip),
+                ("/ws/lock", "/outside", None, Skip),
+                ("/ws/link", "/ws/lock", None, Skip),
+                ("/ws/link", "/ws/a/b/spec", None, Skip),
+                ("/ws/link", "/ws/a/b/spec/file", None, Skip),
+                ("/ws/a/b/up", "/", None, Escape),
+                ("/ws/link", "/ws2/a", None, Escape),
+                ("/ws/link", "/outside", None, Escape),
+                ("/ws/free", "/ws/free", Some(true), Grant),
+                ("/ws/a/free", "/ws/a/free", Some(false), Grant),
+                ("/ws/a/b/specs", "/ws/a/b/specs", Some(true), Grant),
+                ("/ws/link", "/ws/a/b/free", Some(false), Grant),
+                ("/ws/link", "/ws/lock2", Some(true), Grant),
+            ] {
+                let facts = format!("{policy:?} {name} -> {resolved} directory={directory:?}");
+                let mut asked = false;
+                let result = carve(
+                    Path::new(name),
+                    Path::new(resolved),
+                    &policy.cwd,
+                    &protected,
+                    || {
+                        asked = true;
+                        directory.unwrap_or_else(|| panic!("unexpected stat: {facts}"))
+                    },
+                );
+                assert_eq!(result, expected, "{facts}");
+                assert_eq!(asked, directory.is_some(), "{facts}");
+            }
+        }
+
+        /// docs/security.md, Grants and precedence: "skips write grants that would cover a protected path."
+        /// Inside the jail: "Workspace, host `/tmp` and persistent `HOME`".
+        #[test]
+        fn host_writes_check_canonical_ancestors_including_tmp() {
+            let sets = landlock_sets();
+            for (cwd, tmp_blocked) in [("/tmp/ws", true), ("/tmp2/ws", false)] {
+                let cwd = Path::new(cwd);
+                let lock = cwd.join("a/b/lock");
+                let mut plan = parsed(json!({
+                    "isolation": "partial", "extra_protect_paths": [lock],
+                    "extra_rw_paths": ["/alias", "/other"], "grant_sources": [["/alias", "/pinned"]]
+                }));
+                plan.prepare_paths(cwd.to_owned(), |p| Some(p.to_owned()))
+                    .unwrap_or_else(|e| panic!("{:?}: {e}", plan.policy));
+                let policy = &plan.policy;
+                let protected = HashSet::from([lock.clone()]);
+                let writes: Vec<_> = sets
+                    .partial_rules(policy, &protected)
+                    .into_iter()
+                    .filter(|r| matches!(r, FsRule::HostWrite(..)))
+                    .collect();
+                assert_eq!(
+                    writes,
+                    ["/tmp", "/pinned", "/other"].map(|p| FsRule::HostWrite(
+                        Path::new(p),
+                        sets.all,
+                        &protected
+                    )),
+                    "{policy:?}"
+                );
+                let FsRule::HostWrite(tmp, _, guard) = writes[0] else {
+                    unreachable!()
+                };
+                assert_eq!(
+                    shadows_protection(tmp, guard),
+                    tmp_blocked,
+                    "{policy:?} {tmp:?}"
+                );
+                let FsRule::HostWrite(path, _, guard) = writes[1] else {
+                    unreachable!()
+                };
+                for (canon, blocked) in [
+                    (cwd.to_owned(), true),
+                    (cwd.join("a"), true),
+                    (cwd.join("a/b"), true),
+                    (lock.clone(), true),
+                    (cwd.join("a/b/lock2"), false),
+                    (cwd.join("a/b/sibling"), false),
+                    (cwd.join("a/b2"), false),
+                    (path.to_owned(), false),
+                ] {
+                    assert_eq!(
+                        shadows_protection(&canon, guard),
+                        blocked,
+                        "{policy:?} {path:?} -> {canon:?}"
+                    );
+                }
+            }
+            check_adapter(include_str!("landlock.rs"), &[
+                ".extra_protect_paths .iter() .map(|p| p.canonicalize().unwrap_or_else(|_| p.clone()))",
+                "let canon = path.canonicalize().unwrap_or_else(|_| path.to_path_buf()); \
+                 if plan::shadows_protection(&canon, protect_set) {",
+                "continue; } grant(ruleset, path, access,",
+                "match plan::carve(&p, &canon, canon_cwd, protect_set, || canon.is_dir()) {",
+                "Carve::Descend => { ruleset = grant_rw_carved(ruleset, &p, protect_set, canon_cwd, access_all)?;",
+                "Carve::Grant => { ruleset = grant(ruleset, &p, access_all,",
+            ]);
+        }
+    }
 }
