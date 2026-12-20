@@ -121,6 +121,7 @@
 .prompt-box { background: var(--surface2); border-left: 3px solid var(--warn); padding: 0.75rem; }
 .prompt-box + .prompt-box { margin-top: 0.625rem; }
 .prompt-box .q { margin-bottom: 0.5rem; white-space: pre-wrap; }
+.approval-policy { margin-bottom: 0.625rem; }
 /* The Questions page: a section per open set, its asker, task and status over its question box. */
 .qset-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.75rem; margin-bottom: 0.625rem; }
 .qset-title { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; color: var(--muted); }

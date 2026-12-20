@@ -273,6 +273,32 @@ def test_states_and_path_share_one_row_height(
     assert not errors
 
 
+@pytest.mark.parametrize("width", [1280, 390])
+def test_an_agent_state_shows_the_command_sandbox(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path, width: int
+) -> None:
+    """A machine has no settings drawer to describe the command sandbox."""
+    from playwright.sync_api import expect
+
+    ask = {
+        "type": "approval.prompt",
+        "id": "approval-1",
+        "prompt": "Allow run_command: pwd",
+        "scope": "command",
+        "answers": ["yes", "no"],
+    }
+    _machine(tmp_path, "asking", LOOP, [], [*_talk(1), ask], alive=True)
+    page, errors = open_page(port)
+    page.set_viewport_size({"width": width, "height": 844 if width == 390 else 800})
+    page.goto(f"http://127.0.0.1:{port}/#/machine/asking")
+    box = page.get_by_role("group", name="Allow run_command: pwd")
+    policy = "runs under isolation unknown · network unknown"
+    expect(box.get_by_text(policy)).to_be_visible()
+    expect(box).to_have_accessible_description(policy)
+    expect(box.get_by_role("button")).to_have_text(["Allow", "Deny"])
+    assert not errors
+
+
 def test_a_machines_prompt_waits_at_its_conversations_end(
     open_page: OpenPage, port: int, tmp_path: pathlib.Path
 ) -> None:

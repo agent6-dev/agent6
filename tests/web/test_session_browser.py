@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from agent6 import paths
+from agent6.sessions import event_log, ipc
+from tests.unit import test_approval_policy
 from tests.web import geometry, session_logs, test_files_preview_browser, test_web_browser
 
 if TYPE_CHECKING:
@@ -78,6 +80,72 @@ def test_an_approval_shows_its_whole_command(
     command = page.locator(".prompt-box .cmd")
     expect(command).to_contain_text("/tmp/LAST.log")
     assert command.evaluate("e => e.scrollWidth <= e.clientWidth")
+    assert not errors
+
+
+@pytest.mark.parametrize("network", ["session", "host"])
+def test_an_approval_repeats_only_settings_out_of_view_or_different(
+    open_page: Callable[[int], tuple[Page, list[str]]],
+    port: int,
+    tmp_path: pathlib.Path,
+    network: str,
+) -> None:
+    """A folded or scrolled drawer left the command's sandbox out of sight."""
+    from playwright.sync_api import expect
+
+    session = session_logs.write_run(tmp_path, "policy", _reads(32), live=True)
+    manifest = {
+        "version": 0,
+        "session_id": session.name,
+        "mode": "run",
+        "policy": {"isolation": "full", "network": network, "run_commands": "ask"},
+    }
+    (session / "manifest.json").write_text(json.dumps(manifest))
+    events = event_log.EventSink(session / "logs.jsonl")
+    events.emit(test_approval_policy._target("full", "session"))
+    ask = {
+        "type": "approval.prompt",
+        "id": "approval-1",
+        "prompt": "Allow run_command: pwd",
+        "scope": ipc.COMMAND_SCOPE,
+        "answers": ipc.SCOPE_ANSWERS,
+    }
+    _append(session, [ask])
+    page, errors = open_page(port)
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.goto(f"http://127.0.0.1:{port}/#/session/policy")
+    box = page.get_by_role("group", name="Allow run_command: pwd")
+    policy = "runs under isolation full · network session"
+    line = box.get_by_text(policy, exact=True)
+    expect(box).to_have_accessible_description(policy)
+    expect(line).to_be_visible(visible=network != "session")
+    details = page.locator(".details-btn")
+    details.click()
+    expect(line).to_be_in_viewport(ratio=1)
+    expect(box.locator(".cmd + div:has(+ .form-row)")).to_have_text(policy)
+    if network == "session":
+        details.click()
+        expect(line).to_be_hidden()
+        drawer = page.locator(".drawer")
+        drawer.evaluate("e => e.scrollTop = e.scrollHeight")
+        expect(line).to_be_visible()
+        drawer.evaluate("e => e.scrollTop = 0")
+        expect(line).to_be_hidden()
+        page.set_viewport_size({"width": 390, "height": 844})
+        expect(line).to_be_visible()
+        for widget in ("head", "conv"):
+            page.locator(".wmenu-btn").click()
+            page.locator(f'.wmenu [data-w="{widget}"]').click()
+        expect(line).to_be_in_viewport(ratio=1)
+        page.set_viewport_size({"width": 1280, "height": 800})
+        expect(line).to_be_hidden()
+        answer = box.get_by_role("button", name="Allow", exact=True)
+        answer.focus()
+        changed = test_approval_policy._target("partial", "host")
+        events.emit(changed.model_copy(update={"target_id": "second"}))
+        expect(box).to_have_accessible_description("runs under isolation partial · network host")
+        expect(box.get_by_text("runs under isolation partial · network host")).to_be_visible()
+        expect(answer).to_be_focused()
     assert not errors
 
 

@@ -204,7 +204,8 @@ async function renderRun(id, opts, gen) {
     mb.onclick = () => { setW(key); wmenu.hidePopover(); if (key === 'conv') cc.conv.toTail(); else window.scrollTo(0, 0); };
     wmenu.appendChild(mb);
   }
-  new MutationObserver(markPrompt).observe(cc.conv.prompts, { childList: true });
+  const promptObserver = new MutationObserver(markPrompt);
+  promptObserver.observe(cc.conv.prompts, { childList: true });
   // The menu offers only the widgets this run has: paintRun hides a card it has nothing for.
   wmenu.addEventListener('beforetoggle', (e) => {
     if (e.newState !== 'open') return;
@@ -235,11 +236,10 @@ async function renderRun(id, opts, gen) {
 
   // The stream stays open across a finish: a resume from any surface logs into
   // the same file and painting continues (the TUI follows the same way).
-  // Closing on finished would freeze this page on "stopped" while the hub says
-  // "running". Only stream_dead (transport: nothing more will come) closes.
+  // Only stream_dead (transport: nothing more will come) closes.
   let sawEnd = false;
   let statuses = seedStatuses([snap]);
-  live = openStream(base + '/events', data => {
+  const stream = openStream(base + '/events', data => {
     let s; try { s = JSON.parse(data); } catch (_) { return; }
     if (s.type === 'error') { closeLive(); toast('stream error: ' + s.error, true); return; }
     if (s.undone_to) {
@@ -257,6 +257,11 @@ async function renderRun(id, opts, gen) {
     if (s.finished && !sawEnd) setTimeout(() => cc.conv.refresh(), 900); // one final fold after last writes flush
     sawEnd = !!s.finished;
   });
+  live = { close() {
+    stream.close();
+    promptObserver.disconnect();
+    cards._policyWatch?.observer.disconnect();
+  } };
   if (!hbTimer) hbTimer = setInterval(() => { hbState.spin++; hbTick(); }, 1000);
 }
 
@@ -369,6 +374,35 @@ function questionBox(q, base, extra, note) {
   return box;
 }
 
+// The drawer shows launch settings. Only an exact match describes this execution.
+function paintApprovalPolicy(cards, text) {
+  const line = cards._conv.prompts.querySelector('.approval-policy');
+  const head = cards.head?.firstElementChild;
+  const watch = cards._policyWatch;
+  if (watch && watch.line === line && watch.head === head && line.textContent === text) return;
+  watch?.observer.disconnect();
+  cards._policyWatch = null;
+  if (!line) return;
+  if (line.textContent !== text) line.textContent = text;
+  const match = text.match(/^(?:(?:runs under |command sandbox: )isolation (\w+)|runs unsandboxed on this machine) · (network \w+)$/);
+  if (!head || !match) { line.hidden = !text; return; }
+  const settings = [...head.querySelectorAll('.setting')];
+  const pair = ['isolation ' + (match[1] || 'none'), match[2]].map(part =>
+    settings.find(span => span.textContent.replace(/^·\u00a0/, '') === part));
+  if (!pair.every(Boolean)) { line.hidden = false; return; }
+  const visible = new Set();
+  const observer = new IntersectionObserver(entries => {
+    if (cards._policyWatch?.observer !== observer) return;
+    for (const entry of entries) {
+      if (entry.intersectionRatio === 1) visible.add(entry.target);
+      else visible.delete(entry.target);
+    }
+    line.hidden = visible.size === 2;
+  }, { threshold: 1 });
+  cards._policyWatch = { line, head, observer };
+  for (const span of pair) observer.observe(span);
+}
+
 // Reconcile by prompt id so a stream frame cannot replace a half-typed answer.
 function paintPrompts(cards, s) {
   const host = cards._conv.prompts;
@@ -383,10 +417,12 @@ function paintPrompts(cards, s) {
   const pfx = state ? state + ':' : '';
   const extra = state ? { state } : {};
   const build = {};
+  let policy = '';
   // One box: the approval the run will take an answer to (the server's
   // open_approval_of; an answer to any other is refused as no longer open).
   for (const ap of (s.approvals || [])) {
     if (ap.answered || ap.id !== s.open_approval) continue;
+    policy = ap.policy_line || '';
     build[pfx + 'ap:' + ap.id] = () => {
       // A group named by its question and the command under judgment, so each answer reads within them.
       const box = el('div', 'prompt-box');
@@ -406,6 +442,9 @@ function paintPrompts(cards, s) {
         box.appendChild(pre);
       }
       box.setAttribute('aria-labelledby', names.join(' '));
+      const line = box.appendChild(el('div', 'approval-policy muted'));
+      line.id = 'prompt-line-' + ++promptLines;
+      box.setAttribute('aria-describedby', line.id);
       const row = el('div', 'form-row');
       const send = (answer) => async () => { try { await postPrompt(box, base + '/approve', { id: ap.id, answer, ...extra }); } catch (e) { toast(e.message, true); } };
       // The answers the prompt offers, in the order every surface shows them; a
@@ -442,6 +481,7 @@ function paintPrompts(cards, s) {
     if (!box) { box = build[key](); box.dataset.key = key; host.insertBefore(box, prev ? prev.nextSibling : host.firstChild); }
     prev = box;
   }
+  paintApprovalPolicy(cards, policy);
 }
 
 // Budget and task graph: the live state, or the state as of the commit picked
@@ -502,11 +542,6 @@ function paintRun(cards, s) {
   const children = s.children || [];
   if (cardChanged(cards, 'children', children)) cards.children(children);
   paintFindings(cards, s);
-  // Stop/compact/answers only mean something on a live run; a finished run
-  // ignores the bridge markers. The composer flips to resume mode instead of
-  // disabling, and a dead run's prompt boxes reconcile away like the machine
-  // view's: the server refuses the POST, so live-looking Allow/Deny beside
-  // a "stale" header could only manufacture a red toast.
   const isDead = notLive(s);
   // An ended run hides its live controls; a reviewer's record offers no compact, fork, merge or review.
   const offered = (action) => s.session_actions?.[action] !== false;
@@ -524,8 +559,6 @@ function paintRun(cards, s) {
     cards._fork_btn.disabled = !!chainRefusal;
     cards._fork_btn.title = chainRefusal;
   }
-  // A dead run's approvals are gone with its execution; its questions stay answerable.
-  if (!cards._readOnly) paintPrompts(cards, isDead ? { questions: s.questions, finished: true } : s);
   if (cards._rm_btn) {
     cards._rm_btn.disabled = !isDead;
     cards._rm_btn.title = isDead ? "delete this session's history" : 'the session is still live; stop or let it finish first';
@@ -598,13 +631,14 @@ function paintRun(cards, s) {
     });
   }
   if (s.last_model_call) {
-    // The in-flight mark means a call is in flight. A killed worker leaves a
-    // model.call with no model.result, so it would stay on beside "stale".
+    // A killed worker can leave a model.call without a model.result.
     const r = s.last_model_call;
     const inFlight = r.in_flight && s.live;
     add('actor', `${esc(r.actor)} / ${esc(r.model)}${inFlight ? ' …' : ''}`);
   }
   if (cardChanged(cards, 'head', kv.innerHTML)) cards.head.replaceChildren(kv);
+  // A dead run's approvals are gone with its execution; its questions stay answerable.
+  if (!cards._readOnly) paintPrompts(cards, isDead ? { questions: s.questions, finished: true } : s);
 
   const commitState = (cards._diffPick && cards._diffPick.sha && cards._commitState) ? cards._commitState : null;
   paintDetails(cards, commitState || s, commitState ? commitState.as_of : null);
@@ -616,8 +650,7 @@ function paintRun(cards, s) {
   cards._conv.setLive(s);
   cards._conv.poke();
   hbState = {
-    // a "waiting" run is live but blocked on the operator, not working: the
-    // conversation shows its own waiting line, so the heartbeat must go quiet.
+    // The conversation shows its own line while the run waits on the operator.
     active: !notLive(s) && !!s.last_model_call && !streaming && s.status !== 'waiting',
     actor: (s.last_model_call && s.last_model_call.actor) || 'worker',
     // Server-computed age: replayed history must not read as fresh activity
