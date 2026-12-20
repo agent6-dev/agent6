@@ -73,8 +73,15 @@ def placement(
     path = (
         base_dir(cfg, origin)
         if configured == "auto" or cfg.sandbox.isolation == "container"
-        else pathlib.Path(configured).absolute()
+        else pathlib.Path(configured)
     )
+    if not path.is_absolute():
+        # Only leading parents refer to the physical cwd, before any possible link.
+        start = pathlib.Path.cwd()
+        while path.parts[:1] == ("..",):
+            start = start.parent
+            path = path.relative_to("..")
+        path = start / path
     anchor, base = directories.location(cfg, origin, path)
     return anchor, base / paths.repo_id(origin) / group
 

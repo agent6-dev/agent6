@@ -15,6 +15,7 @@ from agent6.app import worktrees
 from agent6.config import container_config
 from agent6.config import model as config_model
 from agent6.tools import index
+from agent6.ui.cli import entry
 
 _CONTAINER = config_model.Config.model_validate({"sandbox": {"isolation": "container"}})
 
@@ -34,6 +35,21 @@ def test_local_levels_keep_the_cache_base_and_write_nothing_to_the_repository(
     placed = worktrees.place(config_model.Config(), repo, "run-1")
     assert placed == paths.cache_dir() / "worktrees" / paths.repo_id(repo) / "run-1"
     assert "worktrees" not in (repo / ".git/info/exclude").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("prune", [False, True])
+def test_sibling_base(repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, prune: bool) -> None:
+    """Launch and prune accept a worktree base one level above the working directory."""
+    monkeypatch.chdir(repo)
+    if prune:
+        config = repo.parent / "config.toml"
+        config.write_text('[git.worktree]\nbase_dir = "../wt"\n')
+        assert entry.main(["--config", str(config), "sessions", "prune"]) == 0
+    else:
+        cfg = config_model.Config.model_validate({"git": {"worktree": {"base_dir": "../wt"}}})
+        group = repo.parent / "wt" / paths.repo_id(repo) / "run-1"
+        assert worktrees.place(cfg, repo, "run-1") == group
+        assert worktrees.child_worktree_root(cfg, repo, "run-1") == group
 
 
 def test_under_a_container_the_base_is_inside_the_checkout_and_excluded_once(

@@ -1116,6 +1116,7 @@ These two commands are the only place agent6 discovers a host: a run never signs
     - a different worker can take the session writer lock during launch
     - if only that worker reports a start, the launcher keeps the files without attributing its model calls to the child
     - for a child that never starts, the launcher removes files and directories it created through open directory descriptors
+    - leading `..` components of a relative `git.worktree.base_dir` select ancestors of the working directory before the launcher chooses a root
     - for the worktree and state directories, the launcher follows operator links only until it reaches the checkout root, host `/tmp` or a write grant of the run or a jailed MCP server
     - it opens that root, or the resolved base outside those roots, and refuses `..` and links at every level below it, including the repo id, group and clone
     - the operator must not expose another writable name for these paths through a mount alias
