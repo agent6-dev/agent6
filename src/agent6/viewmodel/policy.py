@@ -13,7 +13,7 @@ import pathlib
 import shlex
 
 from agent6 import evidence, kinds
-from agent6.sessions import layout, manifest
+from agent6.sessions import ipc, layout, manifest
 from agent6.viewmodel import format
 from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import records as state_types
@@ -129,6 +129,36 @@ def short_form(isolation: str, network: str, run_commands: str) -> str:
         f"run_commands {run_commands}" if run_commands else "",
     ]
     return " · ".join(p for p in parts if p)
+
+
+def approval_line(
+    target: evidence.ExecutionTargetEvidence | None, scope: str | None, prompt: str
+) -> str:
+    """Describe the current execution's command sandbox at an approval.
+
+    Args:
+        target: The current target binding, if recorded.
+        scope: What a standing answer covers, if offered.
+        prompt: The approval text, including the relay label for a child.
+
+    Returns:
+        The effective isolation and network, with unknowns for missing evidence.
+    """
+    # The relay prefixes a bracketed label but carries no child target.
+    relayed = prompt.startswith("[")
+    controls = target.target.controls if target is not None and not relayed else ()
+    isolation = network = "unknown"
+    for control in controls:
+        leaf, value = control.leaf, control.effective
+        if leaf == "sandbox.isolation" and value in ("full", "partial", "none", "container"):
+            isolation = value
+        elif leaf == "sandbox.network" and value in ("session", "listed", "host", "container"):
+            network = value
+    if relayed or scope != ipc.COMMAND_SCOPE:
+        return f"command sandbox: isolation {isolation} · network {network}"
+    if isolation == "none":
+        return f"runs unsandboxed on this machine · network {network}"
+    return f"runs under isolation {isolation} · network {network}"
 
 
 def session_policy(

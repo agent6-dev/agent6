@@ -11,11 +11,13 @@ import sys
 from collections.abc import Callable, Sequence
 
 from agent6 import portable, terminal
-from agent6.sessions import ipc, process
+from agent6.sessions import ipc, layout, process
 from agent6.tools import operator_prompts, schema
 from agent6.ui import keymap
 from agent6.ui import steer as ui_steer
 from agent6.ui.cli import console_render, steer_tty
+from agent6.viewmodel import policy
+from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import records as state_types
 
 
@@ -43,7 +45,11 @@ def child_away_mode() -> ipc.AwayMode:
 
 
 def default_stdin_approver(
-    prompt: str, choices: tuple[keymap.Answer, ...], *, until: Callable[[], bool] | None = None
+    prompt: str,
+    choices: tuple[keymap.Answer, ...],
+    *,
+    policy_line: str = "",
+    until: Callable[[], bool] | None = None,
 ) -> str | None:
     """Ask for a tool approval on /dev/tty, the fallback when no front-end answers.
 
@@ -52,6 +58,7 @@ def default_stdin_approver(
     Args:
         prompt: `Allow <tool>: <payload>`.
         choices: The rows the prompt offers (`keymap.offered`).
+        policy_line: The command sandbox to show above the answers, empty to omit it.
         until: Ends the wait early once it holds (the answer arrived by another route).
 
     Returns:
@@ -61,12 +68,14 @@ def default_stdin_approver(
     bold, dim, yellow, reset = "\033[1m", "\033[2m", "\033[33m", "\033[0m"
     # The text under judgment carries no sequence at all: conceal (SGR 8) hides what it wraps.
     head, payload = state_types.approval_parts(terminal.scrub_terminal_controls(prompt))
+    policy_text = f"  {policy_line}\n" if policy_line else ""
     if payload:
         body = "\n".join(f"    {ln}" for ln in payload.splitlines())
-        rendered = (
-            f"{bold}{yellow}?{reset} {bold}{head}:{reset}\n\n{body}\n\n  {dim}{suffix}{reset}"
-        )
-        plain = f"? {head}:\n\n{body}\n\n  {suffix}"
+        detail = f"\n\n{body}\n\n{policy_text}  "
+        rendered = f"{bold}{yellow}?{reset} {bold}{head}:{reset}{detail}{dim}{suffix}{reset}"
+        plain = f"? {head}:{detail}{suffix}"
+    elif policy_line:
+        rendered = plain = f"{head}\n{policy_text}  {suffix}"
     else:
         rendered = plain = f"{prompt} {suffix}"
     # The stdin fallback prints to stdout, which may be a pipe, so it gets no escapes.
@@ -196,6 +205,11 @@ def build_approver(
             answer_s = default_stdin_approver(
                 request.prompt,
                 keymap.offered(request.answers, host=ipc.is_host_scope(request.scope)),
+                policy_line=policy.approval_line(
+                    session_log.current_target(session_dir / layout.LOGS_NAME),
+                    request.scope,
+                    request.prompt,
+                ),
                 until=lambda: request.interrupted() or ipc.answer_written(session_dir, request.id),
             )
         source: operator_prompts.Source = "stdin"

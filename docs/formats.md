@@ -1712,6 +1712,7 @@ Source: `viewmodel.session.view.session_state_as_dict`.
 - `head` (`JSON`): The question part added to each pending approval.
 - `payload` (`JSON`): The command part added to each pending approval.
 - `label` (`JSON`): The picker label added to each commit.
+- `policy_line` (`JSON`): The open approval's command isolation and network for this execution. Missing values and a relayed child's settings read `unknown`.
 
 ### `budget` rendered fields
 

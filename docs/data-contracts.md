@@ -81,7 +81,7 @@ Public fields: [Formats](formats.md#web-api).
 
 - **Written by:** ui/web/server
 - **Read by:** ui/cli/web_cmds, ui/web/{actions, sse}
-- **Guarded by:** [test_web_server.py](https://github.com/agent6-dev/agent6/blob/master/tests/web/test_web_server.py) (14 test files exercise it)
+- **Guarded by:** [test_web_server.py](https://github.com/agent6-dev/agent6/blob/master/tests/web/test_web_server.py) (15 test files exercise it)
 
 ## Review read model
 
@@ -170,8 +170,8 @@ The file bridge between the harness process and a front-end.
 Public fields: [Formats](formats.md#stoprequest).
 
 - **Written by:** sessions/ipc
-- **Read by:** app/{execution_finish, execution_harness, frontend, preflight, resume_record, resume_setup, resume_tree, run_open, stop}, app/machine/{agent, run}, app/parallel/{children, launch, relay}, app/review/actions, harness/{loop, loop_steer, operator_bridge}, harness/parallel/work, harness/tasks/operator_tasks, tools/{dispatch, fetch, host_gate, operator_prompts}, ui/{directive_actions, spawn, steer}, ui/acp/{frontend, prompt, review, runner}, ui/cli/{answer_cmd, child_agent, interact, plan_watch, repl, run, steer_menu, steer_tty}, ui/tui/{app, composer, dashboard_children, machines, modals, prompts, questions}, ui/web/{actions, page, question_sets}, viewmodel/{events, listing, questions}, viewmodel/session/{records, status, view}
-- **Guarded by:** [test_execution_stop.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_execution_stop.py) (108 test files exercise it)
+- **Read by:** app/{execution_finish, execution_harness, frontend, preflight, resume_record, resume_setup, resume_tree, run_open, stop}, app/machine/{agent, run}, app/parallel/{children, launch, relay}, app/review/actions, harness/{loop, loop_steer, operator_bridge}, harness/parallel/work, harness/tasks/operator_tasks, tools/{dispatch, fetch, host_gate, operator_prompts}, ui/{directive_actions, spawn, steer}, ui/acp/{frontend, prompt, review, runner}, ui/cli/{answer_cmd, child_agent, interact, plan_watch, repl, run, steer_menu, steer_tty}, ui/tui/{app, composer, dashboard_children, machines, modals, prompts, questions}, ui/web/{actions, page, question_sets}, viewmodel/{events, listing, policy, questions}, viewmodel/session/{records, status, view}
+- **Guarded by:** [test_execution_stop.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_execution_stop.py) (109 test files exercise it)
 
 ## SessionSnapshot
 
@@ -330,4 +330,4 @@ Public fields: [Formats](formats.md#session-snapshots).
 
 - **Written by:** viewmodel/machine/state, viewmodel/session/view
 - **Read by:** ui/acp/updates, ui/cli/{sessions_show, steer_menu}, ui/tui/app, ui/web/{model, sse}, viewmodel/{questions, wire}
-- **Guarded by:** [golden_session_state.json](https://github.com/agent6-dev/agent6/blob/master/tests/unit/data/golden_session_state.json), [test_viewmodel_state.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_viewmodel_state.py) (17 test files exercise it)
+- **Guarded by:** [golden_session_state.json](https://github.com/agent6-dev/agent6/blob/master/tests/unit/data/golden_session_state.json), [test_viewmodel_state.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_viewmodel_state.py) (18 test files exercise it)

@@ -529,6 +529,18 @@ def test_stdin_approver_renders_the_command_on_its_own_lines(
     assert "\x1b[1m\x1b[33m?" in rendered
     # The stdin fallback (stdout may be a pipe) gets the same text unstyled.
     assert plains[0] == plain
+    line = "runs under isolation full · network listed"
+    assert (
+        interact.default_stdin_approver(
+            "Allow run_command: \x1b[8mpwd\x1b[0m", scoped, policy_line=line
+        )
+        == "yes"
+    )
+    plain = re.sub(r"\x1b\[[0-9;]*m", "", seen[1])
+    assert plains[1] == plain
+    assert "\x1b[8m" not in seen[1]
+    assert plain.count(line) == 1
+    assert f"    pwd\n\n  {line}\n  [y/N/a/d]" in plain
     # A prompt without the "<head>: <payload>" shape keeps the one-line form.
     seen.clear()
     interact.default_stdin_approver("Proceed?", keymap.YES_NO)
