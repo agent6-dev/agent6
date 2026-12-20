@@ -697,3 +697,170 @@ pub const MKNOD_SYSCALLS: [(i64, u8); 2] = [(libc::SYS_mknod, 1), (libc::SYS_mkn
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod invariants {
+    use super::*;
+    use serde::Deserialize;
+    use serde_json::{json, Value};
+    use SetupStep::*;
+
+    fn parsed(mut policy: Value) -> Plan {
+        policy["cwd"] = json!("/ws");
+        policy["argv"] = json!(["true"]);
+        policy["memory_limit_mib"] = json!(0);
+        decide(Policy::deserialize(&policy).unwrap_or_else(|e| panic!("{policy}: {e}")))
+    }
+
+    // Pin guards that only exist in the kernel adapters without invoking them.
+    fn adapter_code(source: &str) -> String {
+        source
+            .lines()
+            .flat_map(|line| line.split("//").next().unwrap().split_whitespace())
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    const PAIRS: [(Option<RawFd>, Option<RawFd>); 4] = [
+        (None, None),
+        (None, Some(5)),
+        (Some(7), None),
+        (Some(7), Some(5)),
+    ];
+
+    /// docs/security.md, Network: "It still gets its own mount, PID, IPC, and UTS namespaces".
+    /// Owned-process cleanup: "`partial` requests abstract Unix sockets and signals together."
+    /// "`full` requests abstract Unix sockets alone on the host network and no scopes on other networks."
+    #[test]
+    fn namespace_joins_and_filter_scopes_by_level_network_and_descriptors() {
+        let user = CloneFlags::CLONE_NEWUSER;
+        let net = CloneFlags::CLONE_NEWNET;
+        let private = CloneFlags::CLONE_NEWNS
+            | CloneFlags::CLONE_NEWPID
+            | CloneFlags::CLONE_NEWIPC
+            | CloneFlags::CLONE_NEWUTS;
+        assert_eq!(HOLDER_FLAGS, user | net);
+        let host = [
+            Namespaces(Network::Host),
+            ForkAndTie,
+            Root,
+            FullRules,
+            Scopes(Scope::AbstractUnixSocket.into()),
+            Seccomp,
+        ];
+        let session = [
+            Namespaces(Network::Session([(7, user), (5, net)])),
+            ForkAndTie,
+            Root,
+            FullRules,
+            Seccomp,
+        ];
+        let alone = [
+            Namespaces(Network::Private),
+            ForkAndTie,
+            Root,
+            FullRules,
+            Seccomp,
+        ];
+        let partial = [
+            PartialRules,
+            Scopes(Scope::AbstractUnixSocket | Scope::Signal),
+            Seccomp,
+        ];
+
+        for (network, full, fresh) in [
+            ("host", &host[..], private | user),
+            ("session", &session, private),
+            ("none", &alone, private | user | net),
+        ] {
+            for (level, expected) in [
+                ("full", full),
+                ("partial", &partial),
+                ("none", &[Unconfined]),
+            ] {
+                let plan = parsed(json!({"isolation": level, "network": network}));
+                for (user_fd, net_fd) in PAIRS {
+                    let input = format!("{level}/{network} user={user_fd:?} net={net_fd:?}");
+                    let result = plan.setup_steps(user_fd, net_fd);
+                    if network == "session" && (user_fd.is_none() || net_fd.is_none()) {
+                        assert_eq!(
+                            result,
+                            Err("network = session needs --userns-fd and --netns-fd".into()),
+                            "{input}"
+                        );
+                        continue;
+                    }
+                    assert_eq!(result.as_deref(), Ok(expected), "{input}");
+                    if let Ok([Namespaces(ns), ..]) = result.as_deref() {
+                        assert_eq!(ns.unshare_flags(), fresh, "{input}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// docs/security.md, Effective controls, Modes: "No confinement: no namespaces, Landlock or seccomp."
+    #[test]
+    fn only_literal_none_opts_out_and_unknown_networks_never_run() {
+        let default = parsed(json!({}));
+        assert_eq!(default.policy.isolation, "full");
+        assert_eq!(
+            default.setup_steps(None, None),
+            Ok(vec![
+                Namespaces(Network::Private),
+                ForkAndTie,
+                Root,
+                FullRules,
+                Seccomp,
+            ])
+        );
+        for level in ["", "None", "none ", "auto", "container", "other"] {
+            let plan = parsed(json!({"isolation": level}));
+            assert_eq!(
+                plan.setup_steps(None, None),
+                Err(format!("unknown sandbox isolation: {level}")),
+                "isolation={level:?}"
+            );
+        }
+        for level in ["full", "partial", "none"] {
+            let plan = parsed(json!({"isolation": level, "network": "invalid"}));
+            for (user, net) in PAIRS {
+                assert_eq!(
+                    plan.setup_steps(user, net),
+                    Err("unknown network: invalid".into()),
+                    "{level}/invalid user={user:?} net={net:?}"
+                );
+            }
+        }
+    }
+
+    /// docs/security.md, Network: "Its members reach each other and nothing off the box."
+    /// Devices and processes: "the private mount namespace".
+    #[test]
+    fn only_fresh_networks_raise_loopback_and_every_mount_tree_is_private() {
+        let code = adapter_code(include_str!("namespaces.rs"));
+        let (holder, setup) = code.split_once("pub fn setup_namespaces").unwrap();
+        assert!(holder.contains("if let Err(e) = unshare(plan::HOLDER_FLAGS) {"));
+        assert!(holder.contains("if let Err(e) = bring_loopback_up() {"));
+        assert!(setup.contains(
+            "if matches!(network, Network::Private) { bring_loopback_up()?; } make_mounts_private() }"
+        ));
+        assert_eq!(setup.matches("bring_loopback_up()").count(), 1);
+        assert!(setup.contains(
+            r#"mount( Some(""), "/", Some(""), MsFlags::MS_REC | MsFlags::MS_PRIVATE, Some(""), )"#
+        ));
+    }
+
+    /// docs/security.md, Effective controls: "under `partial` Landlock is the only filesystem boundary."
+    #[test]
+    fn partial_rejects_not_enforced_but_accepts_partial_enforcement() {
+        let session = adapter_code(include_str!("mod.rs"));
+        assert!(session.contains("Rules::Full(rules) => landlock::restrict(rules, false),"));
+        assert!(session.contains("Rules::Partial(rules) => landlock::restrict(rules, true),"));
+        let enforcement = adapter_code(include_str!("landlock.rs"));
+        assert_eq!(enforcement.matches("status.ruleset").count(), 1);
+        assert!(enforcement.contains(
+            "if required && status.ruleset == landlock::RulesetStatus::NotEnforced { return Err("
+        ));
+    }
+}
