@@ -10,6 +10,7 @@ from typing import Literal
 
 from agent6.config import layer, provider_config, secret_store, validation
 from agent6.providers import oauth
+from agent6.ui.acp import rpc
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -23,6 +24,15 @@ class Status:
 
     state: Literal["authenticated", "unauthenticated", "not_required", "unknown"]
     refusal: str = ""
+
+    def require_ready(self) -> None:
+        """Refuse a request that needs the default model's credentials.
+
+        Raises:
+            RpcError: The default is not ready.
+        """
+        if self.refusal:
+            raise rpc.RpcError(rpc.AUTH_REQUIRED, self.refusal)
 
 
 def status(cwd: pathlib.Path, config_paths: tuple[pathlib.Path, ...]) -> Status:

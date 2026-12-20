@@ -44,6 +44,11 @@ This runs `agent6 connect`, which asks for the provider.
 Exit zero requires a default model with a locally configured credential or `auth_style = "none"` in the launch directory, including the editor's `--config` files.
 Skipping the default model keeps the saved credential but returns a nonzero exit code.
 
+Only the terminal signs in.
+If an editor sends `authenticate` (v1) or `auth/login` (v2) with the offered `methodId: "connect"`, agent6 checks the launch directory again.
+It answers `{}` when ready, `-32000` otherwise, or `-32602` for a missing or unoffered method id.
+The check runs no credential command, refreshes no grant and contacts no provider.
+
 ## What the editor sees
 
 ACP sends the editor updates from the same journal as `agent6 attach`: reasoning, each tool call and its outcome, automatic commits and how the run ended.
@@ -306,7 +311,7 @@ v2 parts agent6 does not send or serve:
 - `notice`, `compaction_update`, `compaction_summary_chunk`, `terminal_update`, `terminal_output_chunk`, `subagent_update`, `session_message`, `session_message_chunk` and the `background` list: agent6's own lines are `[agent6]` agent messages, and child steps are labelled messages in the parent conversation
 - `tool_call_content_chunk`: a tool call's content arrives whole in a `tool_call_update`
 - `plan_removed`: the task list is the only plan, and it stays
-- `tool_call/cancel`, `terminal/cancel`, `elicitation/create`, `elicitation/complete`, `auth/login`, `auth/logout` and `systemPrompt`
+- `tool_call/cancel`, `terminal/cancel`, `elicitation/create`, `elicitation/complete`, `auth/logout` and `systemPrompt`
 
 v2 rules agent6 does not meet:
 

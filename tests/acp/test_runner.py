@@ -38,14 +38,16 @@ from tests import launch_env
 class _Wire:
     """A live connection: messages in one pipe, replies out the other."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, config_paths: tuple[pathlib.Path, ...] = ()) -> None:
         self._in_r, self._in_w = os.pipe()
         self._out_r, self._out_w = os.pipe()
         self.server = acp_server.ACPServer(
             stdin=os.fdopen(self._in_r, "rb"),
             stdout=os.fdopen(self._out_w, "wb"),
         )
-        self.server.sessions = runner.RunBridge(server=self.server).sessions()
+        self.server.sessions = runner.RunBridge(
+            server=self.server, config_paths=config_paths
+        ).sessions()
         # Unbuffered, so `select` telling us nothing is waiting is the truth.
         self._reader = os.fdopen(self._out_r, "rb", buffering=0)
         self._thread = threading.Thread(target=self.server.serve, daemon=True)

@@ -11,6 +11,7 @@ from __future__ import annotations
 import dataclasses
 import functools
 import json
+import pathlib
 import sys
 import threading
 import time
@@ -21,7 +22,7 @@ from typing import Any, BinaryIO
 from agent6 import __version__, json_input, json_shape
 from agent6.app import frontend
 from agent6.ui import operator_images
-from agent6.ui.acp import model, prompt, review, rpc, updates, wire
+from agent6.ui.acp import auth, model, prompt, review, rpc, updates, wire
 from agent6.ui.acp import session as acp_session
 
 # The protocol versions served, lowest first; `initialize` selects one for the connection.
@@ -93,6 +94,7 @@ class ACPServer:
     _used: bool = False  # a request other than `initialize` arrived
     _plan_updates: bool = False
     _terminal_auth: bool = False
+    _launch_dir: pathlib.Path = dataclasses.field(default_factory=pathlib.Path.cwd)
     _gone: bool = False  # the client's end of the pipe is closed
 
     def __post_init__(self) -> None:
@@ -148,6 +150,8 @@ class ACPServer:
                 self._client_ids.add(req_id)
         self._used = self._used or (req_id is not None and method != "initialize")
         handler = self._handlers.get(method)
+        if method == ("authenticate" if self.protocol_version == 1 else "auth/login"):
+            handler = self._login
         if method == "session/load" and self.protocol_version >= 2:
             handler = None  # v2 has no load: `session/resume` replays
         if handler is None:
@@ -386,6 +390,14 @@ class ACPServer:
                 closed = "failed" if chosen is None else "completed"
                 self.update(acp_session_id, model.ToolCallUpdate(call_id, closed))
         return chosen
+
+    def _login(self, params: dict[str, Any], _req_id: object) -> dict[str, Any]:
+        # Only the separate terminal signs in. A request can confirm the result.
+        if not self._terminal_auth or params.get("methodId") != "connect":
+            raise rpc.RpcError(rpc.INVALID_PARAMS, "methodId must name an offered auth method")
+        paths = self.sessions.config_paths if self.sessions is not None else ()
+        auth.status(self._launch_dir, paths).require_ready()
+        return {}
 
     def _session_new(self, params: dict[str, Any], _req_id: object) -> dict[str, Any]:
         """Return the reply to `session/new`: the new session's id, options and commands."""
