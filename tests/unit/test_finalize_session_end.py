@@ -204,10 +204,29 @@ def test_silent_and_plateau_ends_are_not_headlined_passed(
     assert capsys.readouterr().out.split("\n")[1] == headline
 
 
+@pytest.mark.parametrize(
+    ("reason", "headline", "code"),
+    [
+        ("finish_session", "finished · gate timed out", 4),
+        ("budget_exhausted", "failed · budget exhausted", 3),
+        ("loop_guard_killed", "failed · loop guard killed", 1),
+        ("max_turns", "failed · max turns", 1),
+        ("provider_error", "failed · provider error", 1),
+        ("steer_abort", "stopped", 130),
+        ("steer_exit", "stopped", 130),
+        ("tool_error_stuck", "failed · tool error stuck", 1),
+        ("verify_command_unexecutable", "failed · verify command unexecutable", 1),
+        ("went_quiet", "failed · went quiet", 1),
+    ],
+)
 def test_a_timed_out_gate_names_the_timeout_key_not_the_base_commit_check(
-    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    reason: loop_snapshot.SessionEndReason,
+    headline: str,
+    code: int,
 ) -> None:
-    """A gate killed at its timeout drew the advice to check the base commit for a red suite."""
+    """A timeout explains the missing verdict even when another event ended the run."""
     layout = _layout(
         tmp_path,
         "r-slow",
@@ -220,7 +239,7 @@ def test_a_timed_out_gate_names_the_timeout_key_not_the_base_commit_check(
                 "outcome": "timed_out",
                 "timeout_s": 300.0,
             },
-            {"type": "session.stop", "reason": "finish_session", "verification": "unverified"},
+            {"type": "session.stop", "reason": reason, "verification": "unverified"},
         ],
     )
     manifest = {
@@ -233,8 +252,8 @@ def test_a_timed_out_gate_names_the_timeout_key_not_the_base_commit_check(
     }
     (layout.session_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     result = loop_snapshot.SessionResult(
-        completed=True,
-        reason="finish_session",
+        completed=reason == "finish_session",
+        reason=reason,
         summary="",
         turns=1,
         tool_calls=1,
@@ -249,12 +268,17 @@ def test_a_timed_out_gate_names_the_timeout_key_not_the_base_commit_check(
         reporter=reporter.STDIO_REPORTER,
     )
     out = capsys.readouterr().out
-    assert out.split("\n")[1] == "finished · gate timed out"
-    assert "the verify gate ran out its 300s limit (harness.verify.timeout_s)" in out
+    assert out.split("\n")[1] == headline
+    assert (
+        "the verify gate ran out its 300s limit (harness.verify.timeout_s),"
+        " so it gave no verdict on the final tree."
+    ) in out
     assert "agent6 config set --repo harness.verify.timeout_s <seconds>" in out
     assert "check out the base commit" not in out
     assert "no verify ran" not in out
-    assert _finalize.session_exit_code(result, harness_gate=True) == 4
+    if not result.completed:
+        assert "resume with:  agent6 resume r-slow" in out
+    assert _finalize.session_exit_code(result, harness_gate=True) == code
 
 
 def _end_output(
