@@ -78,10 +78,10 @@ TUI_SEGMENTS=(
 )
 CLI_SEGMENTS=(
   "hero-src-cli.webm:0.3:5.0:1.8:0"
-  "hero-src-cli.webm:5.6:22.4:3.6:0"
-  "hero-src-cli.webm:28.0:3.2:1.0:1.0"
-  "hero-src-cli.webm:31.4:6.6:1.8:0.5"
-  "hero-src-cli.webm:38.2:5.0:1.2:0.9"
+  "hero-src-cli.webm:5.6:21.4:3.6:0"
+  "hero-src-cli.webm:27.0:3.3:1.0:1.0"
+  "hero-src-cli.webm:30.4:6.6:1.8:0.5"
+  "hero-src-cli.webm:37.1:6.0:1.2:0.9"
 )
 WEB_SEGMENTS=(
   "hero-src-web.webm:0.6:3.4:0.9:0"
