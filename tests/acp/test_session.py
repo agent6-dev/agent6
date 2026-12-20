@@ -25,7 +25,7 @@ from agent6.app import stop
 from agent6.app.session import mcp_roster
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
-from agent6.sandbox import jail, jail_launcher
+from agent6.sandbox import jail, jail_launcher, jail_sweep
 from agent6.sessions import event_log, ipc, process
 from agent6.ui.acp import prompt, rpc, runner
 from agent6.ui.acp import server as acp_server
@@ -595,7 +595,7 @@ def test_a_cancel_aborts_the_model_call_without_waiting_or_signalling(
         pytest.fail("an ACP cancel must not signal a process")
 
     monkeypatch.setattr(stop, "_ended_within", _wait)
-    monkeypatch.setattr(jail, "signal_group", _signal)
+    monkeypatch.setattr(jail_sweep, "signal_group", _signal)
 
     sessions.cancel(session)
 

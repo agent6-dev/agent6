@@ -203,7 +203,7 @@ def test_the_child_is_kept_out_of_the_escapee_sweep(tmp_path: pathlib.Path) -> N
 
     Spawned in its own session, it matches the escapee shape unless registered.
     """
-    from agent6.sandbox import jail as jail_mod
+    from agent6.sandbox import jail_sweep
 
     binary, cap = _install(tmp_path, {"turns": [[_round(text="hi")]]})
     provider = _provider(binary)
@@ -213,7 +213,7 @@ def test_the_child_is_kept_out_of_the_escapee_sweep(tmp_path: pathlib.Path) -> N
         tools=TOOLS,
     )
     pid = _spawns(cap)[0]["pid"]
-    assert pid in jail_mod._own_detached
+    assert pid in jail_sweep.own_detached
     provider.close()
 
 

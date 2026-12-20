@@ -50,7 +50,7 @@ from agent6.providers import (
     request_headers,
     stream_lifecycle,
 )
-from agent6.sandbox import jail, jail_launcher
+from agent6.sandbox import jail_launcher, jail_sweep
 
 ENDPOINT_COMPACTION = provider_types.EndpointCompaction(keeps_session=True)
 
@@ -353,7 +353,7 @@ class ClaudeCodeProvider:
             shutil.rmtree(private_dir, ignore_errors=True)
             raise provider_types.ProviderError(f"cannot start {self.binary!r}: {exc}") from exc
         # Unregistered, the child is exactly what the escapee sweep would kill.
-        jail.keep_out_of_the_sweep(proc.pid)
+        jail_sweep.keep_out_of_the_sweep(proc.pid)
         assert proc.stderr is not None
         tail: list[bytes] = []
         drain = threading.Thread(

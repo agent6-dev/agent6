@@ -93,6 +93,7 @@ depends_on = [
   "agent6.sandbox.jail_network",
   "agent6.sandbox.jail_session",
   "agent6.sandbox.jail_spawn",  # a local session's launcher takes the copy writer's spawn socket
+  "agent6.sandbox.jail_sweep",
   "agent6.sessions.attachments",  # a fork copies the images its checkpoint names
   "agent6.sessions.budget_events",
   "agent6.sessions.child_dispatch",
@@ -197,6 +198,7 @@ depends_on = [
   "agent6.sandbox.jail_launcher",
   "agent6.sandbox.jail_network",
   "agent6.sandbox.jail_session",
+  "agent6.sandbox.jail_sweep",
   "agent6.sandbox.landlock",
   "agent6.sessions.event_log",
   "agent6.sessions.id",
@@ -361,8 +363,8 @@ depends_on = [
   "agent6.paths",
   "agent6.portable",
   "agent6.prompts",
-  "agent6.sandbox.jail",
   "agent6.sandbox.jail_launcher",  # die_with_parent ties the claude_code child to the agent
+  "agent6.sandbox.jail_sweep",
   "agent6.sessions.objects",
   "agent6.sessions.retention",
   "agent6.unicode_text",
@@ -510,7 +512,7 @@ depends_on = ["agent6.app", "agent6.sessions.ipc"]
 [[modules]]
 # The /btw side ask every composer opens (CLI menu, TUI, web).
 path = "agent6.ui.btw"
-depends_on = ["agent6.app", "agent6.host_path", "agent6.sandbox.jail", "agent6.sessions.event_log", "agent6.sessions.journal_operator", "agent6.sessions.layout", "agent6.ui.spawn"]
+depends_on = ["agent6.app", "agent6.host_path", "agent6.sandbox.jail_sweep", "agent6.sessions.event_log", "agent6.sessions.journal_operator", "agent6.sessions.layout", "agent6.ui.spawn"]
 
 [[modules]]
 # Find the agent6 exe and spawn it detached (new work / machines / background
@@ -532,8 +534,8 @@ depends_on = [
   "agent6.kinds",
   "agent6.models.validate",
   "agent6.paths",
-  "agent6.sandbox.jail",
   "agent6.sandbox.jail_launcher",
+  "agent6.sandbox.jail_sweep",
   # a detached resume resolves the session it starts and reads its worker.pid
   # (the child owns the run once that pid is its own)
   "agent6.sessions.id",
@@ -1165,7 +1167,7 @@ depends_on = ["agent6.kinds", "agent6.sandbox.jail", "agent6.sandbox.jail_launch
 
 [[modules]]
 path = "agent6.sandbox.container"
-depends_on = ["agent6.child_env", "agent6.kinds", "agent6.sandbox.container_install", "agent6.sandbox.jail", "agent6.sandbox.jail_launcher", "agent6.sandbox.jail_session"]
+depends_on = ["agent6.child_env", "agent6.kinds", "agent6.sandbox.container_install", "agent6.sandbox.jail_launcher", "agent6.sandbox.jail_session", "agent6.sandbox.jail_sweep"]
 
 [[modules]]
 path = "agent6.sandbox.container_install"
@@ -1425,11 +1427,11 @@ depends_on = ["agent6.machine.contracts", "agent6.machine.definite_writes", "age
 [[modules]]
 path = "agent6.sandbox.jail"
 # child_env strips provider keys from the environment of an unconfined command.
-depends_on = ["agent6.child_env", "agent6.kinds", "agent6.sandbox.jail_launcher", "agent6.sandbox.jail_network"]
+depends_on = ["agent6.child_env", "agent6.kinds", "agent6.sandbox.jail_launcher", "agent6.sandbox.jail_network", "agent6.sandbox.jail_sweep"]
 
 [[modules]]
 path = "agent6.sandbox.jail_jobs"
-depends_on = ["agent6.kinds", "agent6.paths", "agent6.sandbox.jail", "agent6.sandbox.jail_launcher", "agent6.sandbox.jail_network", "agent6.sandbox.jail_session"]
+depends_on = ["agent6.kinds", "agent6.paths", "agent6.sandbox.jail_launcher", "agent6.sandbox.jail_network", "agent6.sandbox.jail_session", "agent6.sandbox.jail_sweep"]
 
 [[modules]]
 path = "agent6.sandbox.jail_launcher"
@@ -1441,11 +1443,15 @@ depends_on = ["agent6.kinds", "agent6.sandbox", "agent6.sandbox.jail_launcher"]
 
 [[modules]]
 path = "agent6.sandbox.jail_session"
-depends_on = ["agent6.kinds", "agent6.sandbox.jail", "agent6.sandbox.jail_launcher", "agent6.sandbox.jail_network", "agent6.sandbox.jail_protocol"]
+depends_on = ["agent6.kinds", "agent6.sandbox.jail", "agent6.sandbox.jail_launcher", "agent6.sandbox.jail_network", "agent6.sandbox.jail_protocol", "agent6.sandbox.jail_sweep"]
 
 [[modules]]
 path = "agent6.sandbox.jail_spawn"
 depends_on = ["agent6.kinds", "agent6.sandbox.jail_launcher", "agent6.sandbox.jail_network", "agent6.sandbox.jail_protocol", "agent6.sandbox.jail_session"]
+
+[[modules]]
+path = "agent6.sandbox.jail_sweep"
+depends_on = ["agent6.kinds", "agent6.sandbox.jail_launcher"]
 
 [[modules]]
 path = "agent6.sessions.shells"

@@ -21,7 +21,7 @@ from typing import Annotated, Self
 import pydantic
 
 from agent6 import child_env, kinds
-from agent6.sandbox import container_install, jail, jail_launcher, jail_session
+from agent6.sandbox import container_install, jail_launcher, jail_session, jail_sweep
 
 QUERY_TIMEOUT_S = 10.0
 MAX_QUERY_BYTES = 1024 * 1024
@@ -213,7 +213,7 @@ def _query(runtime: tuple[str, ...], args: tuple[str, ...]) -> str:
         proc.stdout.close()
         proc.stderr.close()
         if proc.returncode is None:
-            jail.signal_group(proc.pid)
+            jail_sweep.signal_group(proc.pid)
             try:
                 proc.wait(timeout=1)
             except subprocess.TimeoutExpired as exc:
@@ -419,7 +419,7 @@ def run_lifecycle(argv: tuple[str, ...], *, what: str) -> None:
         proc.stdout.close()
         proc.stderr.close()
         if proc.returncode is None:
-            jail.signal_group(proc.pid)
+            jail_sweep.signal_group(proc.pid)
             with contextlib.suppress(subprocess.TimeoutExpired):
                 proc.wait(timeout=1)
 
@@ -701,7 +701,7 @@ def _architecture(prefix: tuple[str, ...], env: dict[str, str], setting: str) ->
         proc.stdout.close()
         proc.stderr.close()
         if proc.returncode is None:
-            jail.signal_group(proc.pid)
+            jail_sweep.signal_group(proc.pid)
             with contextlib.suppress(subprocess.TimeoutExpired):
                 proc.wait(timeout=1)
 

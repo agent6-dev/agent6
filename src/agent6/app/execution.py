@@ -42,7 +42,7 @@ from agent6.config import model as config_model
 from agent6.context import skills
 from agent6.harness import loop, loop_snapshot, run_chain
 from agent6.providers import provider_types
-from agent6.sandbox import jail, jail_network
+from agent6.sandbox import jail_network, jail_sweep
 from agent6.sessions import event_log, journal, process
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
@@ -615,7 +615,9 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
                 with contextlib.suppress(
                     event_log.EventWriteError
                 ):  # a dead journal must not skip cleanup
-                    events.emit(journal.JailDegraded(detail=jail.survivors_message(survivors)))
+                    events.emit(
+                        journal.JailDegraded(detail=jail_sweep.survivors_message(survivors))
+                    )
 
         # ExitStack runs every close even when one raises, and re-raises after: no merge runs
         # on an execution whose teardown failed.

@@ -17,7 +17,7 @@ import pytest
 
 from agent6 import kinds
 from agent6.app import stop
-from agent6.sandbox import jail
+from agent6.sandbox import jail_sweep
 from agent6.sessions import ipc, process
 from agent6.sessions import shells as session_shells
 from agent6.tools import background
@@ -120,7 +120,7 @@ def test_request_only_writes_only_the_stop_without_waiting_or_signalling(
         pytest.fail("a request-only stop must not signal a process")
 
     monkeypatch.setattr(stop, "_ended_within", _wait)
-    monkeypatch.setattr(jail, "signal_group", _signal)
+    monkeypatch.setattr(jail_sweep, "signal_group", _signal)
     try:
         out = stop.stop_session(d, request_only=True)
         assert (out.ok, out.how) == (True, "requested")

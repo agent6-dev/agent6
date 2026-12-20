@@ -244,6 +244,7 @@ Built-in tools: <!-- generated: tool-names -->.
 
 - `sandbox/jail_launcher.py` finds the local launcher and builds the policy shared by one-shot commands, spawns and sessions.
 - `sandbox/jail.py` starts the launcher and collects one-shot results.
+- `sandbox/jail_sweep.py` tracks live launchers and deliberately detached children so cleanup on Linux spares them.
 - `sandbox/jail_session.py` owns one serving launcher per run, over local and container process transports.
   Local macOS sessions use the [native supervisor](installation.md#platforms) through the same `spawn_launcher` and `JailSession.connect` handshake as local Linux sessions.
   Preparation failure stops execution with the launcher's error; no other runner takes over.

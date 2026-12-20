@@ -15,7 +15,7 @@ import pathlib
 import signal
 import time
 
-from agent6.sandbox import jail
+from agent6.sandbox import jail_sweep
 from agent6.sessions import ipc, lineage, process, shells
 from agent6.viewmodel import listing
 from agent6.viewmodel.session import status as session_status
@@ -289,7 +289,7 @@ def _kill(
             continue
         if process.read_worker_identity(session_dir) != worker:
             break
-        jail.signal_group(identity[0], signal.SIGTERM)
+        jail_sweep.signal_group(identity[0], signal.SIGTERM)
         signalled.append(identity)
     deadline = time.monotonic() + grace_s
     while (
@@ -303,6 +303,6 @@ def _kill(
             process.process_is_alive(identity)
             and process.read_worker_identity(session_dir) == worker
         ):
-            jail.signal_group(identity[0], signal.SIGKILL)
+            jail_sweep.signal_group(identity[0], signal.SIGKILL)
     worker_live = worker.process in signalled
     return worker_live, len(signalled) - int(worker_live)

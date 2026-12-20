@@ -16,7 +16,7 @@ import pytest
 
 from agent6 import portable
 from agent6.app import execution_finish, stop
-from agent6.sandbox import jail
+from agent6.sandbox import jail_sweep
 from agent6.sessions import event_log, ipc, journal, process
 from agent6.ui.cli import child_agent, session_prompt
 from agent6.viewmodel import listing
@@ -174,7 +174,7 @@ def test_replacement_during_grace(tmp_path: pathlib.Path, monkeypatch: pytest.Mo
         signals.append(sig)
         process.write_worker_pid(directory, os.getppid())
 
-    monkeypatch.setattr(jail, "signal_group", replace)
+    monkeypatch.setattr(jail_sweep, "signal_group", replace)
     assert stop.stop_session(directory, wait_s=0, grace_s=0).ok
     assert signals == [signal.SIGTERM]
 
@@ -189,7 +189,7 @@ def test_shared_worker_never_signalled(
     def fail(_pid: int, _sig: int) -> None:
         pytest.fail("shared worker")
 
-    monkeypatch.setattr(jail, "signal_group", fail)
+    monkeypatch.setattr(jail_sweep, "signal_group", fail)
     assert stop.stop_session(directory, wait_s=0, grace_s=0).how == "requested"
 
 

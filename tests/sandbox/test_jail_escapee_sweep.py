@@ -15,11 +15,11 @@ _PROBE = """
 import pathlib, subprocess, sys
 
 from agent6 import kinds
-from agent6.sandbox import jail
+from agent6.sandbox import jail, jail_sweep
 
 root = pathlib.Path(sys.argv[1])
 scans = []
-scan = jail.own_children
+scan = jail_sweep.own_children
 
 
 def counted():
@@ -27,7 +27,7 @@ def counted():
     return scan()
 
 
-jail.own_children = counted
+jail_sweep.own_children = counted
 
 
 def policy(isolation, *argv):

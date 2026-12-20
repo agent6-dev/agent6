@@ -256,7 +256,7 @@ def test_a_finished_launcher_stops_shielding_its_pid(tmp_path: pathlib.Path) -> 
     The escapee sweep skips pids in the set; a transport that forgot to remove one would let
     the next process handed that pid survive a sweep.
     """
-    from agent6.sandbox import jail as jail_mod
+    from agent6.sandbox import jail_sweep
 
     argv = ("/usr/bin/python3", "-c", "pass")
     policy = tools_policy.jail_policy(tmp_path, config_model.Config(), "full", argv, network="none")
@@ -267,8 +267,8 @@ def test_a_finished_launcher_stops_shielding_its_pid(tmp_path: pathlib.Path) -> 
         stderr=subprocess.DEVNULL,
     ).popen
     pid = proc.pid
-    live = jail_mod.live_launchers
+    live = jail_sweep.live_launchers
     assert pid in live
     proc.wait(timeout=20)
-    jail_mod.kill_escapees(frozenset())
+    jail_sweep.kill_escapees(frozenset())
     assert pid not in live, "a dead launcher still shields its pid from the sweep"

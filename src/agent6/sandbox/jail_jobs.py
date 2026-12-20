@@ -10,7 +10,7 @@ import os
 import pathlib
 
 from agent6 import kinds, paths
-from agent6.sandbox import jail, jail_launcher, jail_network, jail_session
+from agent6.sandbox import jail_launcher, jail_network, jail_session, jail_sweep
 
 
 class SessionJob:
@@ -77,7 +77,9 @@ class SessionJob:
             if self._final is not None and self._final.returncode is not None:
                 code = self._final.returncode
             error = (
-                jail.survivors_message(stopped.survivors) if stopped.survivors else stopped.error
+                jail_sweep.survivors_message(stopped.survivors)
+                if stopped.survivors
+                else stopped.error
             )
             self._capture_error = stopped.capture_error or self._capture_error
             self._settle(jail_session.BackgroundStatus(running=False, returncode=code, error=error))

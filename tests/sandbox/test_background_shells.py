@@ -22,7 +22,7 @@ from typing import Any, cast
 import pytest
 
 from agent6 import kinds
-from agent6.sandbox import jail, jail_jobs, jail_launcher, jail_network, jail_session
+from agent6.sandbox import jail, jail_jobs, jail_launcher, jail_network, jail_session, jail_sweep
 from agent6.sessions import shells as session_shells
 from agent6.tools import background
 
@@ -372,7 +372,7 @@ def test_a_sweep_never_signals_a_process_group_it_does_not_own() -> None:
     child = subprocess.Popen(["sleep", "30"], preexec_fn=lambda: os.setpgid(0, leader.pid))  # noqa: PLW1509
     try:
         assert os.getpgid(child.pid) == leader.pid
-        jail.signal_group(leader.pid)
+        jail_sweep.signal_group(leader.pid)
         assert leader.wait(timeout=5) != 0
         assert child.wait(timeout=5) != 0
     finally:
@@ -384,7 +384,7 @@ def test_a_sweep_never_signals_a_process_group_it_does_not_own() -> None:
     bystander = subprocess.Popen(["sleep", "30"], preexec_fn=lambda: os.setpgid(0, 0))  # noqa: PLW1509
     joiner = subprocess.Popen(["sleep", "30"], preexec_fn=lambda: os.setpgid(0, bystander.pid))  # noqa: PLW1509
     try:
-        jail.signal_group(joiner.pid)
+        jail_sweep.signal_group(joiner.pid)
         assert joiner.wait(timeout=5) != 0
         assert bystander.poll() is None, "the sweep killed a group it did not lead"
     finally:
@@ -444,8 +444,8 @@ def test_the_sweep_spares_a_session_the_agent_opened_on_purpose() -> None:
     ours = subprocess.Popen(["sleep", "30"], start_new_session=True)
     stranger = subprocess.Popen(["sleep", "30"], start_new_session=True)
     try:
-        jail.keep_out_of_the_sweep(ours.pid)
-        jail.kill_escapees(frozenset())
+        jail_sweep.keep_out_of_the_sweep(ours.pid)
+        jail_sweep.kill_escapees(frozenset())
         assert ours.poll() is None, "the sweep killed a session the agent opened"
         assert stranger.poll() is not None, "a real escapee must still be swept"
     finally:
@@ -533,8 +533,6 @@ def test_background_jobs_need_no_host_proc_scan(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The job's supervisor handles descendants without a host-side /proc scan."""
-    from agent6.sandbox import jail as jail_mod
-
     real_iterdir = pathlib.Path.iterdir
 
     def no_proc(self: pathlib.Path):
@@ -543,7 +541,7 @@ def test_background_jobs_need_no_host_proc_scan(
         return real_iterdir(self)
 
     monkeypatch.setattr(pathlib.Path, "iterdir", no_proc)
-    assert jail_mod.own_children() == {}
+    assert jail_sweep.own_children() == {}
 
     shells = background.BackgroundShells(tmp_path / "shells")
     view = shells.start(("/bin/sh", "-c", "echo up; sleep 300"), _policy_for(tmp_path, "none"))

@@ -25,7 +25,7 @@ from agent6.app.parallel import launch as child_launch
 from agent6.app.parallel import wait as child_wait
 from agent6.config import layer, write
 from agent6.models import validate
-from agent6.sandbox import jail, jail_launcher
+from agent6.sandbox import jail_launcher, jail_sweep
 from agent6.sessions import id, ipc, layout, lock, process
 from agent6.ui import operator_images
 from agent6.viewmodel import listing, tail
@@ -686,7 +686,7 @@ def _spawn_and_wait[T](  # noqa: PLR0911  # each exit identifies whether a proce
         except (OSError, subprocess.SubprocessError) as exc:
             return None, 0, f"failed to start agent6 {label}: {exc}"
         with _reap_on_error(proc) if owned else contextlib.nullcontext():
-            jail.keep_out_of_the_sweep(proc.pid)
+            jail_sweep.keep_out_of_the_sweep(proc.pid)
             started = time.monotonic()
             while True:
                 if (found := ready(proc.pid)) is not None:

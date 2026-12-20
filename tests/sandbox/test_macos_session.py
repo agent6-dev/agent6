@@ -21,6 +21,7 @@ from agent6.sandbox import (
     jail_launcher,
     jail_session,
     jail_spawn,
+    jail_sweep,
 )
 from agent6.tools import git_jail, target_policy
 from agent6.ui.cli import check_cmds, check_sandbox, preflight_prompts, steer_tty
@@ -132,14 +133,14 @@ def test_unusable_supervisor_names_the_path_and_remedy_without_fallback(
             }[failure]
         )
         binary.chmod(0o600 if failure == "permissions" else 0o700)
-    before = jail.live_launchers.copy()
+    before = jail_sweep.live_launchers.copy()
     with pytest.raises(jail_launcher.JailUnavailableError) as info:
         runtime.prepare_local_execution(config_model.Config(), tmp_path, "none").close()
     text = str(info.value)
     assert str(binary) in text and "install" in text.lower() and "AGENT6_JAIL_BIN" in text
     if failure == "handshake":
         assert "handshake" in text
-    assert jail.live_launchers == before
+    assert jail_sweep.live_launchers == before
 
 
 @pytest.mark.parametrize("missing", [False, True])

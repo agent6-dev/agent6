@@ -15,7 +15,7 @@ from collections.abc import Callable
 import pydantic
 
 from agent6 import kinds
-from agent6.sandbox import jail, jail_launcher, jail_network, jail_protocol
+from agent6.sandbox import jail, jail_launcher, jail_network, jail_protocol, jail_sweep
 
 _PROTOCOL_VERSION = 5
 READ_LIMIT = 65536
@@ -142,7 +142,7 @@ def _abandon_launcher(proc: subprocess.Popen[bytes], stderr: jail_protocol.Stder
         proc.wait(timeout=5.0)
     if stderr is not None:
         stderr.close()
-    jail.forget_launcher(proc.pid)
+    jail_sweep.forget_launcher(proc.pid)
     for pipe in (proc.stdin, proc.stdout, proc.stderr):
         if pipe is not None:
             with contextlib.suppress(OSError, ValueError):

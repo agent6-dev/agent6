@@ -15,7 +15,7 @@ import pytest
 
 from agent6 import paths
 from agent6.app import stop
-from agent6.sandbox import jail
+from agent6.sandbox import jail_sweep
 from agent6.sessions import ipc, layout, process
 from agent6.ui import spawn
 from agent6.ui.cli import entry, ps_cmd
@@ -103,7 +103,7 @@ def test_stop_refuses_a_worker_without_an_execution(
     def refuse_signal(pid: int, sig: int) -> None:
         pytest.fail(f"stop sent signal {sig} to pid {pid}")
 
-    monkeypatch.setattr(jail, "signal_group", refuse_signal)
+    monkeypatch.setattr(jail_sweep, "signal_group", refuse_signal)
     refusal = (
         f"{session.session_id}: the record for worker pid {os.getpid()} names no execution,"
         " so the worker takes no stop request and ends from its own terminal or by a signal"

@@ -28,7 +28,7 @@ from agent6 import kinds, pack, paths
 from agent6.app import confine
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
-from agent6.sandbox import detect, jail, jail_launcher, jail_network, tool_paths
+from agent6.sandbox import detect, jail, jail_launcher, jail_network, jail_sweep, tool_paths
 from agent6.sessions import lock
 from agent6.tools import host_gate, skill_folders, skill_tools
 from agent6.tools import policy as tools_policy
@@ -248,7 +248,7 @@ def run_attached(
         for sig, handler in old_handlers.items():
             signal.signal(sig, handler)
         if left:
-            common.error(jail.survivors_message(left))
+            common.error(jail_sweep.survivors_message(left))
 
 
 CONTAINER_EXEC_REFUSAL = (

@@ -18,7 +18,7 @@ from collections.abc import Callable
 
 from agent6 import child_records, errors, kinds
 from agent6.app import stop
-from agent6.sandbox import jail
+from agent6.sandbox import jail_sweep
 from agent6.sessions import child_dispatch, layout, manifest, process
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel import listing
@@ -127,12 +127,12 @@ def stop_child(
         return "gone"
     if current is not None and not current():
         return "gone"
-    jail.signal_group(pid, signal.SIGTERM)
+    jail_sweep.signal_group(pid, signal.SIGTERM)
     if _ended(pid, grace_s):
         return "stopped"
     if current is not None and not current():
         return "gone"
-    jail.signal_group(pid, signal.SIGKILL)
+    jail_sweep.signal_group(pid, signal.SIGKILL)
     _ended(pid, stop.KILL_GRACE_S)
     return "killed"
 

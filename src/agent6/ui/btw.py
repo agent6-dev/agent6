@@ -16,7 +16,7 @@ from collections.abc import Callable
 
 from agent6 import host_path
 from agent6.app import btw
-from agent6.sandbox import jail
+from agent6.sandbox import jail_sweep
 from agent6.sessions import event_log, journal_operator, layout
 from agent6.ui import spawn
 
@@ -49,7 +49,7 @@ def direct_launch(cwd: pathlib.Path, argv: list[str], env_extra: dict[str, str])
     except OSError as exc:
         return f"could not start the btw: {exc}"
     # Unregistered, the escapee sweep would kill it at the next background command's teardown.
-    jail.keep_out_of_the_sweep(proc.pid)
+    jail_sweep.keep_out_of_the_sweep(proc.pid)
     return ""
 
 

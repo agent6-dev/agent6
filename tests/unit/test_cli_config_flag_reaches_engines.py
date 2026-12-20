@@ -18,7 +18,7 @@ from agent6.app import merge_plan
 from agent6.app import reporter as app_reporter
 from agent6.app.session import setup as session_setup
 from agent6.config import layer, validation
-from agent6.sandbox import jail
+from agent6.sandbox import jail_sweep
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import process
 from agent6.vcs.git import read as git_read
@@ -165,7 +165,7 @@ def test_detached_resume_reapplies_the_overlay(
     def _no_sweep(_pid: int) -> None:
         pass
 
-    monkeypatch.setattr(jail, "keep_out_of_the_sweep", _no_sweep)
+    monkeypatch.setattr(jail_sweep, "keep_out_of_the_sweep", _no_sweep)
     run = sessions_layout.bucket_dir(paths.state_dir(tmp_path), "runs") / "run-1"
     run.mkdir(parents=True)
     (run / "worker.pid").write_text("4242\nturn", encoding="utf-8")  # the fake child owns the run
