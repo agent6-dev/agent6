@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use nix::mount::{mount, MsFlags};
 
 use super::mounts::{remount_bind, remount_submounts, submounts};
-use crate::system::plan::{under_system_bind, RO_FLOOR, RW_FLOOR};
+use crate::system::plan::{paths::grant_source, under_system_bind, RO_FLOOR, RW_FLOOR};
 use crate::Policy;
 
 /// Bind the operator's extra grants at their own paths: the ones at or below
@@ -28,13 +28,13 @@ pub fn bind_grants(
     let wanted = |grant: &&PathBuf| grant.starts_with(&policy.cwd) == inside_cwd;
     for grant in policy.extra_ro_paths.iter().filter(wanted) {
         // Under a system bind the grant is already visible read+exec.
-        if !policy.grant_source(grant).exists() || under_system_bind(grant) {
+        if !grant_source(policy, grant).exists() || under_system_bind(grant) {
             continue;
         }
-        bind_grant(grant, policy.grant_source(grant), new_root, sources, true)?;
+        bind_grant(grant, grant_source(policy, grant), new_root, sources, true)?;
     }
     for grant in policy.extra_rw_paths.iter().filter(wanted) {
-        if !policy.grant_source(grant).exists() {
+        if !grant_source(policy, grant).exists() {
             continue;
         }
         // The covering system mount is read-only: refuse rather than mount a
@@ -45,7 +45,7 @@ pub fn bind_grants(
                 grant.display()
             )));
         }
-        bind_grant(grant, policy.grant_source(grant), new_root, sources, false)?;
+        bind_grant(grant, grant_source(policy, grant), new_root, sources, false)?;
     }
     Ok(())
 }
@@ -219,10 +219,10 @@ pub fn mask_hidden_paths(
         {
             continue;
         }
-        if !policy.grant_source(src).exists() {
+        if !grant_source(policy, src).exists() {
             continue;
         }
-        bind_grant(src, policy.grant_source(src), new_root, sources, ro)?;
+        bind_grant(src, grant_source(policy, src), new_root, sources, ro)?;
     }
     for dst in &masked_dirs {
         // Plain (non-bind, non-recursive) remount: the tmpfs itself goes RO

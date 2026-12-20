@@ -22,7 +22,7 @@ use serde::Deserialize;
 
 use owner::{CommandOwner, ExitWatch};
 #[cfg(target_os = "linux")]
-use system::wait;
+use system::{plan, wait};
 
 mod capture;
 mod jobs;
@@ -242,34 +242,14 @@ fn main() {
     }
     // A hidden path is masked under its real name as well as the given one:
     // every mount sits at a real path, where a name through a symlink is absent.
-    let real_hidden: Vec<PathBuf> = policy
+    let real_hidden = policy
         .hide_paths
         .iter()
         .filter_map(|hp| hp.canonicalize().ok())
-        .filter(|real| !policy.hide_paths.contains(real))
         .collect();
-    policy.hide_paths.extend(real_hidden);
-    // A grant bound at its spelled name shows its resolved tree there: a
-    // hidden path inside that tree is masked under the spelled name too.
-    let aliased: Vec<PathBuf> = policy
-        .hide_paths
-        .iter()
-        .flat_map(|hp| {
-            policy.grant_sources.iter().filter_map(move |(name, real)| {
-                let rel = hp.strip_prefix(real).ok()?;
-                Some(if rel.as_os_str().is_empty() {
-                    name.clone()
-                } else {
-                    name.join(rel)
-                })
-            })
-        })
-        .filter(|alias| !policy.hide_paths.contains(alias))
-        .collect();
-    policy.hide_paths.extend(aliased);
+    plan::paths::extend_hidden(&mut policy, real_hidden);
 
-    let network =
-        system::plan::network(&policy.network, userns_fd, netns_fd).unwrap_or_else(|e| die(e));
+    let network = plan::network(&policy.network, userns_fd, netns_fd).unwrap_or_else(|e| die(e));
     let session = match policy.isolation.as_str() {
         "full" => system::full(&policy, network),
         "partial" => system::partial(&policy),
@@ -288,7 +268,7 @@ fn refuse_whole_filesystem(policy: &Policy) {
         die("workspace / is the whole filesystem; a jail needs a folder below it");
     }
     for grant in &policy.extra_rw_paths {
-        let source = policy.grant_source(grant);
+        let source = plan::paths::grant_source(policy, grant);
         if source.canonicalize().is_ok_and(|real| real == root) {
             die(format!(
                 "write grant {} is the whole filesystem; grant the folders a command writes",
@@ -352,15 +332,6 @@ impl Policy {
 
 #[cfg(target_os = "linux")]
 impl Policy {
-    /// The path a grant is bound from: its resolved path when the policy
-    /// carries one, else the grant itself.
-    fn grant_source<'a>(&'a self, grant: &'a Path) -> &'a Path {
-        self.grant_sources
-            .iter()
-            .find(|(name, _)| name == grant)
-            .map_or(grant, |(_, real)| real)
-    }
-
     fn child_spec(&self) -> ChildSpec<'_> {
         ChildSpec {
             argv: self.argv.iter().map(OsStr::new).collect(),

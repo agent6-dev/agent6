@@ -12,6 +12,8 @@ use nix::sys::statvfs::FsFlags;
 
 use crate::Policy;
 
+pub mod paths;
+
 pub const HOLDER_FLAGS: CloneFlags = CloneFlags::CLONE_NEWUSER.union(CloneFlags::CLONE_NEWNET);
 
 pub enum Network {
@@ -384,13 +386,21 @@ impl LandlockSets {
             rules.push(HostWrite(Path::new(path), self.all, protect_set));
         }
         for path in &policy.extra_rw_paths {
-            rules.push(HostWrite(policy.grant_source(path), self.all, protect_set));
+            rules.push(HostWrite(
+                paths::grant_source(policy, path),
+                self.all,
+                protect_set,
+            ));
         }
         for path in SYSTEM_RO {
             rules.push(OptionalWithPath(Path::new(path), self.read, "ro"));
         }
         for path in &policy.extra_ro_paths {
-            rules.push(OptionalWithPath(policy.grant_source(path), self.read, "ro"));
+            rules.push(OptionalWithPath(
+                paths::grant_source(policy, path),
+                self.read,
+                "ro",
+            ));
         }
         for path in &policy.tool_paths {
             rules.push(OptionalWithPath(path, self.read, "ro"));

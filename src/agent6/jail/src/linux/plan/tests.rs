@@ -56,6 +56,52 @@ fn identity_map_is_one_complete_line() {
 }
 
 #[test]
+fn grant_sources_take_the_first_match_but_masks_cover_every_alias() {
+    let mut policy: Policy = serde_json::from_str(
+        r#"{"cwd":"/ws", "argv":["true"], "memory_limit_mib":0,
+            "hide_paths":["/link", "/link", "/real/a", "/alias/a", "/missing"],
+            "grant_sources":[["/alias","/real"],["/alias","/other"],
+                             ["/second","/real"],["/third","/second"]]}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        paths::grant_source(&policy, Path::new("/alias")),
+        Path::new("/real")
+    );
+    let plain = Path::new("/alias/a");
+    assert_eq!(paths::grant_source(&policy, plain), plain);
+
+    paths::extend_hidden(
+        &mut policy,
+        vec![
+            "/real".into(),
+            "/real".into(),
+            "/real/a".into(),
+            "/other/b".into(),
+        ],
+    );
+    let expected = [
+        "/link",
+        "/link",
+        "/real/a",
+        "/alias/a",
+        "/missing",
+        "/real",
+        "/real",
+        "/other/b",
+        "/second/a",
+        "/alias",
+        "/second",
+        "/alias",
+        "/second",
+        "/alias/b",
+    ];
+    assert_eq!(policy.hide_paths, expected.map(PathBuf::from));
+    // Joining an empty suffix would append a slash to a file name.
+    assert_eq!(policy.hide_paths[9].as_os_str(), "/alias");
+}
+
+#[test]
 fn only_path_grants_need_a_snapshot_before_the_stage_mount() {
     let mut policy: Policy = serde_json::from_str(
         r#"{"cwd":"/ws", "argv":["true"], "memory_limit_mib":0,
