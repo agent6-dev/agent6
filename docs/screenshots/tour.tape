@@ -42,12 +42,14 @@ Show
 # --- the hub: run history for the repo -----------------------------------
 # Wait for the hub to finish scanning runs + render before the shot.
 Type "agent6 tui" Enter
-Sleep 5s
+Wait+Screen@60s /merry-fountain/
+Sleep 1s
 Screenshot docs/screenshots/out/01-hub.png
 
 # --- the config page (c): every value + where it came from ---------------
 Type "c"
-Sleep 2.5s
+Wait+Screen@30s /agent6 . config/
+Sleep 1s
 Screenshot docs/screenshots/out/03-config.png
 
 # --- search the settings (/) ---------------------------------------------

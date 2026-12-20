@@ -44,7 +44,7 @@ Type `agent6 run --tui --worktree "A test in tests/test_stats.py is failing. Fin
 Enter
 # The worktree is cut and the baseline approval docks while hidden; the run
 # waits there for its answer.
-Sleep 5s
+Wait+Screen@60s /approval needed/
 Show
 
 # Answer the baseline approval from the row.
@@ -56,10 +56,11 @@ Sleep 600ms
 Ctrl+T
 Sleep 10.5s
 Ctrl+D
-Sleep 10.5s
 # The model's verify call docks the row on the dashboard ~9s after the flip
-# and pauses the run; let it rest well settled, then Tab out of the composer
-# (a letter typed there is text) and allow.
+# and pauses the run; let it rest, then Tab out of the composer (a letter
+# typed there is text) and allow.
+Wait+Screen@60s /approval needed/
+Sleep 1.5s
 Tab
 Sleep 500ms
 Type "y"
@@ -80,7 +81,8 @@ Type@40ms "/parallel 2 -- Fix the failing test in tests/test_stats.py"
 Sleep 1.5s
 Enter
 # The children are cloned and started, then each parks on its baseline approval.
-Sleep 10s
+Wait+Screen@60s /approval needed/
+Sleep 2s
 Ctrl+D
 Sleep 2s
 Tab

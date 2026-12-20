@@ -48,7 +48,8 @@ Enter
 # The replayed run streams to its summary, then waits at the follow-up prompt
 # ("next (/exit to finish):"); typing the next command earlier would steer the
 # run instead of the shell and garble the scroll.
-Sleep 14s
+Wait+Screen@90s /next \(.exit to finish\)/
+Sleep 2s
 Type@55ms "/exit"
 Enter
 Sleep 1.5s
