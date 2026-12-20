@@ -37,8 +37,13 @@ def test_occasional_run_actions_fold_on_phones(
     compact = page.get_by_role("button", name="Compact context", exact=True)
     if width == 390:
         expect(compact).to_be_hidden()
-        bar = page.locator(".run-app > .actions").bounding_box()
-        assert bar and bar["height"] < 45, bar
+        buttons = page.locator(".run-app > .actions button:visible")
+        expect(buttons).to_have_text(["Stop now…", "More"])
+        height = buttons.evaluate_all("""buttons => {
+            const boxes = buttons.map(b => b.getBoundingClientRect());
+            return Math.max(...boxes.map(b => b.bottom)) - Math.min(...boxes.map(b => b.top));
+        }""")
+        assert 0 < height < 45, height
         page.get_by_role("button", name="More", exact=True).click()
     expect(compact).to_be_visible()
     expect(page.get_by_role("button", name="Stop now…", exact=True)).to_be_visible()
