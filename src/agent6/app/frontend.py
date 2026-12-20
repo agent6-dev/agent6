@@ -17,6 +17,7 @@ from typing import Protocol
 
 from agent6 import budget, kinds, portable
 from agent6.app.parallel import children, relay
+from agent6.app.session import mcp_roster
 from agent6.config import model as config_model
 from agent6.harness import loop, loop_snapshot
 from agent6.sessions import event_log, ipc, layout
@@ -213,4 +214,4 @@ class SessionFrontend:
     agent6_exe: Callable[[], str]
     spawn_detached_resume: Callable[[pathlib.Path, str, Sequence[str]], str]
     worker_registered: Callable[[], None] = lambda: None
-    mcp_servers: tuple[kinds.AcpMcpServer, ...] = ()
+    mcp_servers: tuple[mcp_roster.EditorEntry, ...] = ()

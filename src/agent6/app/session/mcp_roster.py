@@ -5,6 +5,7 @@ from __future__ import annotations
 import collections
 import dataclasses
 import pathlib
+from typing import Literal
 
 import pydantic
 
@@ -13,6 +14,17 @@ from agent6.config import model as config_model
 from agent6.config import sandbox_config
 from agent6.sessions import journal
 from agent6.tools import mcp_client
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Skipped:
+    """Keep a rejected editor entry's position without its name or launch data."""
+
+    transport: Literal["stdio", "http", "sse", "unknown"]
+    reason: str
+
+
+type EditorEntry = kinds.AcpMcpServer | Skipped
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -33,9 +45,7 @@ class Roster:
     skips: tuple[mcp_client.MCPStartFailure, ...]
 
 
-def observations(
-    servers: tuple[kinds.AcpMcpServer, ...],
-) -> tuple[journal.SettingObservation, ...]:
+def observations(servers: tuple[EditorEntry, ...]) -> tuple[journal.SettingObservation, ...]:
     """Return one transport per editor input, including skips, without recording raw names."""
     return tuple(
         journal.SettingObservation(
@@ -45,7 +55,7 @@ def observations(
     )
 
 
-def build(cfg: config_model.Config, editor_servers: tuple[kinds.AcpMcpServer, ...] = ()) -> Roster:
+def build(cfg: config_model.Config, editor_servers: tuple[EditorEntry, ...] = ()) -> Roster:
     """Reserve every configured name, even when its server is off.
 
     Args:
@@ -58,29 +68,37 @@ def build(cfg: config_model.Config, editor_servers: tuple[kinds.AcpMcpServer, ..
     mcp = cfg.mcp
     starts = [Server(name, "config", entry) for name, entry in mcp.enabled_servers.items()]
     skips: list[mcp_client.MCPStartFailure] = []
-    counts = collections.Counter(server.name for server in editor_servers)
+    counts = collections.Counter(s.name for s in editor_servers if not isinstance(s, Skipped))
     for index, server in enumerate(editor_servers):
-        name = server.name
-        allowed = mcp.acp_stdio_servers if server.transport == "stdio" else mcp.acp_http_servers
-        entry: sandbox_config.MCPServerEntry | str
-        if not mcp.enabled:
-            entry = "mcp.enabled is false"
-        elif not allowed:
-            entry = f"mcp.acp_{server.transport}_servers is false"
-        elif sandbox_config.mcp_server_name_refusal(name):
-            entry = "invalid MCP server name"
-        elif name in mcp.servers:
-            entry = f"config reserves the name {name!r}"
-        elif counts[name] > 1:
-            entry = f"duplicate name {name!r}"
+        if isinstance(server, Skipped):
+            reason = server.reason
         else:
-            entry = _editor_entry(cfg, server)
-        if isinstance(entry, str):
-            label = f"mcpServers[{index}]"
-            skips.append(mcp_client.MCPStartFailure(label, f"Editor MCP server {label}: {entry}"))
-        else:
-            starts.append(Server(name, "editor", entry, server.env))
+            entry = editor_refusal(cfg, server, duplicate=counts[server.name] > 1) or _editor_entry(
+                cfg, server
+            )
+            if not isinstance(entry, str):
+                starts.append(Server(server.name, "editor", entry, server.env))
+                continue
+            reason = entry
+        label = f"mcpServers[{index}]"
+        skips.append(mcp_client.MCPStartFailure(label, f"Editor MCP server {label}: {reason}"))
     return Roster(tuple(starts), tuple(skips))
+
+
+def editor_refusal(cfg: config_model.Config, server: kinds.AcpMcpServer, *, duplicate: bool) -> str:
+    """Return the switch or name refusal safe to journal, or an empty string."""
+    mcp = cfg.mcp
+    if not mcp.enabled:
+        return "mcp.enabled is false"
+    if not (mcp.acp_stdio_servers if server.transport == "stdio" else mcp.acp_http_servers):
+        return f"mcp.acp_{server.transport}_servers is false"
+    if sandbox_config.mcp_server_name_refusal(server.name):
+        return "invalid MCP server name"
+    if server.name in mcp.servers:
+        return f"config reserves the name {server.name!r}"
+    if duplicate:
+        return f"duplicate name {server.name!r}"
+    return ""
 
 
 def _editor_entry(

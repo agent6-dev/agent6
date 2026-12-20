@@ -16,6 +16,7 @@ import pathlib
 import pytest
 
 from agent6 import kinds
+from agent6.app.session import mcp_roster
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.sessions import event_log
@@ -75,6 +76,7 @@ def test_skips_reach_the_conversation_even_when_no_server_can_start(tmp_path: pa
     )
     servers = (
         kinds.AcpMcpServer(name="../private", transport="stdio", command="/private"),
+        mcp_roster.Skipped("stdio", "mcp.enabled was false at session setup"),
         kinds.AcpMcpServer(name="notes", transport="stdio", command="/private"),
         kinds.AcpMcpServer(name="web", transport="http", url="https://private.invalid"),
     )
@@ -87,13 +89,14 @@ def test_skips_reach_the_conversation_even_when_no_server_can_start(tmp_path: pa
     assert "private" not in text
     events = [json.loads(line) for line in text.splitlines()]
     assert [(e["type"], e["server"]) for e in events] == [
-        ("mcp.server_unavailable", f"mcpServers[{i}]") for i in range(3)
+        ("mcp.server_unavailable", f"mcpServers[{i}]") for i in range(4)
     ]
     fold = transcript.TranscriptFold()
     for event, reason in zip(
         events,
         (
             "invalid MCP server name",
+            "mcp.enabled was false at session setup",
             "config reserves the name 'notes'",
             "mcp.acp_http_servers is false",
         ),

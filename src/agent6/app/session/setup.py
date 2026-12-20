@@ -666,7 +666,7 @@ def start_mcp_manager_if_enabled(
     root: pathlib.Path,
     isolation: kinds.IsolationLevel,
     *,
-    editor_servers: tuple[kinds.AcpMcpServer, ...] = (),
+    editor_servers: tuple[mcp_roster.EditorEntry, ...] = (),
     reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER,
     events: event_log.EventSink | None = None,
     session_net: jail.SessionNetwork | None = None,
