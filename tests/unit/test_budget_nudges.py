@@ -19,8 +19,9 @@ from agent6.harness import guards, loop_conversation, loop_state, nudges, operat
 from agent6.harness.compaction import window as compaction_window
 from agent6.prompts import review
 from agent6.providers import provider_types
-from agent6.sessions import journal
+from agent6.sessions import ipc, journal
 from agent6.tools import results
+from agent6.ui import directive_actions
 from tests.unit import test_harness
 from tests.unit.turn_context import turn_context
 
@@ -319,6 +320,34 @@ def test_context_after_a_restart_counts_the_new_history(tmp_path: pathlib.Path) 
     assert re.fullmatch(re.escape(base) + r"about \d+/200000 \(\d+%\)", after)
     assert after != worker.lines[0][-1]
     assert worker.lines[3][-1] == worker.lines[1][-1] == base + "82000/200000 (41%)"
+
+
+def test_context_after_a_clear_estimates_until_the_next_reply(tmp_path: pathlib.Path) -> None:
+    """A /clear invalidates the old count, not the next reply's count."""
+    (tmp_path / "manifest.json").write_text('{"mode":"run"}')
+
+    class ClearingDispatcher(_Dispatcher):
+        @override
+        def dispatch(
+            self, name: str, raw_input: dict[str, Any], *, origin: object = None
+        ) -> results.ToolResult:
+            if raw_input == {"path": "d2"}:
+                assert directive_actions.submit_composer_line(tmp_path, "/clear")[0]
+            return super().dispatch(name, raw_input, origin=origin)
+
+    worker = _drive(
+        tmp_path,
+        _tracker(),
+        [10, 10, 10],
+        max_turns=7,
+        media_input=_KNOWN,
+        dispatcher=ClearingDispatcher(),
+        bridge=operator_bridge.OperatorBridge(take_clear=lambda: ipc.take_clear_request(tmp_path)),
+    )
+    assert "without a summary" in worker.opened[2]
+    (after,) = worker.lines[2]
+    assert re.fullmatch(r".*turn=3/7; context tokens=about \d+/200000 \(\d+%\)", after)
+    assert worker.lines[3][-1].endswith("turn=4/7; context tokens=82000/200000 (41%)")
 
 
 def test_context_after_clearing_uses_the_rewritten_history_or_the_endpoints_count(
