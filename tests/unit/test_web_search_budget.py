@@ -12,7 +12,7 @@ import httpx2
 import pytest
 
 from agent6 import budget as agent6_budget
-from agent6 import kinds
+from agent6 import budget_summary, kinds
 from agent6.app import preflight
 from agent6.config import model as config_model
 from agent6.config import provider_config
@@ -103,7 +103,7 @@ def test_a_listed_rate_prices_each_search(
     assert snap.web_searches == 2
     assert snap.usd_total == pytest.approx(0.003 + 0.02)
     assert not snap.usd_partial and not snap.search_fee_unpriced
-    assert "calls=1 searches=2 $0.02" in tracker.format_summary()
+    assert "calls=1 searches=2 $0.02" in budget_summary.format_summary(tracker)
 
 
 def test_an_unpriced_search_marks_the_total_a_lower_bound(
@@ -129,7 +129,7 @@ def test_an_unpriced_search_marks_the_total_a_lower_bound(
     assert (snap.web_searches, snap.usd_partial, snap.search_fee_unpriced) == (1, True, True)
     assert snap.usd_total == pytest.approx(0.006)
     assert tracker.estimate_usd() == (pytest.approx(0.006), True)
-    summary = tracker.format_summary()
+    summary = budget_summary.format_summary(tracker)
     assert "calls=2 searches=1 ~$0.0060 (price from openrouter.ai/anthropic/claude-x)" in summary
     assert "(search fee unpriced)" in summary
     assert "cost~$0.0060+ of unlimited (search fee unpriced; figure is a lower bound)" in summary

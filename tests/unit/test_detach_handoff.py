@@ -15,6 +15,7 @@ from unittest import mock
 
 import pytest
 
+from agent6 import budget_summary
 from agent6.app import execution, execution_finish, frontend, reporter
 from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
@@ -241,12 +242,12 @@ def _stub_execution_internals(
                 self._undo_forker()  # what the loop does before an `undone` end
             return result
 
-    def cost_summary(**_kw: object) -> str:
+    def cost_summary(_tracker: object, **_kw: object) -> str:
         return "[agent6] cost $0.01"
 
+    monkeypatch.setattr(budget_summary, "format_summary", cost_summary)
     session = types.SimpleNamespace(
         budget=types.SimpleNamespace(
-            format_summary=cost_summary,
             estimate_usd=lambda: (0.01, False),
             settle=lambda: False,
         ),

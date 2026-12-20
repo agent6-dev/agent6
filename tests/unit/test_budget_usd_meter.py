@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from agent6 import budget, budget_usage, kinds
+from agent6 import budget, budget_summary, budget_usage, kinds
 from tests import price_env
 
 
@@ -131,7 +131,7 @@ def test_estimate_usd_matches_format_summary_total() -> None:
         cache_write_tokens=0,
     )
     usd, _ = bt.estimate_usd()
-    summary = bt.format_summary()
+    summary = budget_summary.format_summary(bt)
     # format_summary prints the total through format_usd, marked `~`.
     assert f"cost~{budget_usage.format_usd(usd)}" in summary
 
@@ -153,7 +153,7 @@ def test_reported_cost_overrides_table_estimate() -> None:
     usd, partial = bt.estimate_usd()
     assert usd == 99.99
     assert partial is False
-    summary = bt.format_summary()
+    summary = budget_summary.format_summary(bt)
     assert "(reported)" in summary
     # Every call reported its cost: the total is exact, not an estimate.
     assert "cost=$99.99 of" in summary
@@ -178,7 +178,7 @@ def test_reported_zero_is_never_table_priced(model: str) -> None:
     assert bt.snapshot().unmetered_tokens == 0
     assert bt.snapshot().per_model[route].reported_calls == 1
     bt.check()
-    assert "$0 (reported)" in bt.format_summary()
+    assert "$0 (reported)" in budget_summary.format_summary(bt)
 
 
 def test_unreported_call_after_free_call_is_estimated() -> None:
@@ -203,7 +203,7 @@ def test_unreported_call_after_free_call_is_estimated() -> None:
         cache_write_tokens=0,
     )
     assert bt.estimate_usd() == (18.0, False)
-    assert "(reported + estimated)" in bt.format_summary()
+    assert "(reported + estimated)" in budget_summary.format_summary(bt)
 
 
 def test_reported_cost_works_for_unknown_model() -> None:
@@ -253,7 +253,7 @@ def test_mixed_reported_cost_adds_table_estimate_for_unreported_calls() -> None:
     assert usd == pytest.approx(68.30)
     # Every dollar is reported or table-priced; nothing is a known under-estimate.
     assert partial is False
-    assert "(reported + estimated)" in bt.format_summary()
+    assert "(reported + estimated)" in budget_summary.format_summary(bt)
 
 
 def test_mixed_reported_cost_counts_toward_usd_ceiling() -> None:
@@ -375,7 +375,7 @@ def test_a_partly_priced_route_reads_as_a_lower_bound(reported: float, line: str
             cache_write_tokens=0,
             cost_usd=cost,
         )
-    assert line in bt.format_summary()
+    assert line in budget_summary.format_summary(bt)
 
 
 def test_a_priced_route_with_a_usage_less_answer_names_unpriced_calls() -> None:
@@ -392,7 +392,7 @@ def test_a_priced_route_with_a_usage_less_answer_names_unpriced_calls() -> None:
     )
     bt.record_unreported(route)
 
-    total = next(ln for ln in bt.format_summary().splitlines() if "Total:" in ln)
+    total = next(ln for ln in budget_summary.format_summary(bt).splitlines() if "Total:" in ln)
 
     assert total.endswith("cost~$0.03+ of unlimited (some calls unpriced; figure is a lower bound)")
 
@@ -421,7 +421,7 @@ def test_a_sub_cent_cap_prints_at_the_spends_precision() -> None:
         cache_write_tokens=0,
         cost_usd=0.0046,  # reported by the provider: this spend IS metered
     )
-    summary = bt.format_summary()
+    summary = budget_summary.format_summary(bt)
     assert "of $0.0040" in summary  # the cap, at the spend's precision
     assert "cost=$0.0046" in summary
     assert ">= $0.0040" in summary  # and the exhaustion reason, not ">= $0.00"
@@ -447,5 +447,7 @@ def test_a_reference_price_source_prints_on_one_receipt_line() -> None:
         cache_read_tokens=0,
         cache_write_tokens=0,
     )
-    row = next(line for line in tracker.format_summary().splitlines() if "price from" in line)
+    row = next(
+        line for line in budget_summary.format_summary(tracker).splitlines() if "price from" in line
+    )
     assert r"two\nwords/m" in row

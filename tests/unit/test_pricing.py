@@ -281,6 +281,7 @@ def test_a_listing_that_publishes_cache_rates_prices_them(
     write) apply only where a listing publishes none.
     """
     from agent6 import budget as agent6_budget
+    from agent6 import budget_summary
 
     listing = models_cache._parse_listing(
         {
@@ -325,8 +326,8 @@ def test_a_listing_that_publishes_cache_rates_prices_them(
         cache_write_tokens=0,
     )
     assert assumed.estimate_usd()[0] == pytest.approx(0.2)  # Anthropic's 0.1x of $2
-    assert "cache rates assumed" in assumed.format_summary()
-    assert "cache rates assumed" not in listed.format_summary()
+    assert "cache rates assumed" in budget_summary.format_summary(assumed)
+    assert "cache rates assumed" not in budget_summary.format_summary(listed)
 
 
 def test_only_a_vendors_own_api_defaults_to_the_public_price_list() -> None:

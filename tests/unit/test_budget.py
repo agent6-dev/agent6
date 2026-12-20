@@ -9,7 +9,7 @@ from unittest import mock
 
 import pytest
 
-from agent6 import budget, budget_children, budget_usage, kinds
+from agent6 import budget, budget_children, budget_summary, budget_usage, kinds
 from tests import price_env
 
 
@@ -178,7 +178,7 @@ def test_format_summary_renders_known_and_unknown_prices() -> None:
         cache_read_tokens=0,
         cache_write_tokens=0,
     )
-    summary = t.format_summary()
+    summary = budget_summary.format_summary(t)
     assert "claude-sonnet-4-5" in summary
     assert "$0.0045" in summary  # the PRICED path rendered a real figure
     assert "totally-fake-model" in summary
@@ -193,7 +193,7 @@ def test_format_summary_names_no_ceiling_before_any_call() -> None:
     made calls names no dollar ceiling.
     """
     t = budget.BudgetTracker(max_usd=10.0, max_tokens_fallback=-1, max_plan_points=-1)
-    assert "  Total: in=0 out=0 cost=$0\n" in t.format_summary() + "\n"
+    assert "  Total: in=0 out=0 cost=$0\n" in budget_summary.format_summary(t) + "\n"
 
 
 def test_format_summary_marks_exhausted() -> None:
@@ -206,7 +206,7 @@ def test_format_summary_marks_exhausted() -> None:
         cache_read_tokens=0,
         cache_write_tokens=0,
     )
-    assert "STATUS: fallback token budget exhausted" in t.format_summary()
+    assert "STATUS: fallback token budget exhausted" in budget_summary.format_summary(t)
 
 
 def test_the_caps_have_one_home() -> None:
@@ -268,8 +268,8 @@ def test_percent_meter_sawtooth_and_cap() -> None:
     rec(8.0, reset)  # +3 -> consumed 11 >= 10
     with pytest.raises(budget.BudgetExceededError, match="plan budget exhausted"):
         t.check()
-    assert "plan usage (gpt-5.6-sol): 8% of the 7-day window" in t.format_summary()
-    assert "(subscription)" in t.format_summary()
+    assert "plan usage (gpt-5.6-sol): 8% of the 7-day window" in budget_summary.format_summary(t)
+    assert "(subscription)" in budget_summary.format_summary(t)
 
 
 def test_a_plan_cap_names_the_same_window_as_its_usage_line() -> None:
@@ -286,7 +286,7 @@ def test_a_plan_cap_names_the_same_window_as_its_usage_line() -> None:
     )
     with pytest.raises(budget.BudgetExceededError, match="account at 49% on its 7-day window"):
         tracker.check()
-    assert "49% of the 7-day window" in tracker.format_summary()
+    assert "49% of the 7-day window" in budget_summary.format_summary(tracker)
 
 
 def test_percent_zero_refuses_plan_metered_calls() -> None:
@@ -376,8 +376,8 @@ def test_summary_labels_shared_plan_movement(max_plan_points: float) -> None:
     assert (
         "plan usage (claude): 75% of the 7-day window"
         f" (window moved ~7 points{cap} during this run; resets in 0h)"
-    ) in tracker.format_summary()
-    assert "this run ~7 points" not in tracker.format_summary()
+    ) in budget_summary.format_summary(tracker)
+    assert "this run ~7 points" not in budget_summary.format_summary(tracker)
 
 
 def test_unlimited_credits_do_not_refuse() -> None:
@@ -528,7 +528,7 @@ def test_purchased_credit_spend_meters_against_max_usd() -> None:
     _record_plan(t, reading("$11.90"))
     assert t.estimate_usd()[0] == pytest.approx(0.60)
     # The summary states the figure the ceiling enforces, not the sum of the per-model lines.
-    assert "cost=$0.60" in t.format_summary()
+    assert "cost=$0.60" in budget_summary.format_summary(t)
     t.check()
     _record_plan(t, reading("$11.40"))
     with pytest.raises(budget.BudgetExceededError, match=r"USD budget exhausted: .*\$1.10"):
@@ -572,7 +572,7 @@ def test_plan_readings_enforce_combined_usd_spend(operation: str) -> None:
         assert tracker.settle()
 
     assert tracker.estimate_usd()[0] == 13
-    assert "cost=$13.00" in tracker.format_summary()
+    assert "cost=$13.00" in budget_summary.format_summary(tracker)
     assert tracker.snapshot().exhausted
     assert tracker.is_exhausted()
     assert tracker.fraction_remaining() == 0
@@ -676,7 +676,7 @@ def test_an_all_unpriced_run_does_not_claim_a_usd_ceiling() -> None:
         cost_usd=None,
     )
 
-    total = next(ln for ln in t.format_summary().splitlines() if "Total:" in ln)
+    total = next(ln for ln in budget_summary.format_summary(t).splitlines() if "Total:" in ln)
 
     assert "of $" not in total, total
     assert "cost~$? " in total
@@ -714,7 +714,7 @@ def test_each_subscription_plan_prints_its_own_named_line() -> None:
     assert snap.plans["claude"].observed_points == 0.0
     assert snap.plan_observed_points == pytest.approx(1.0)
     assert snap.plan_latest is not None and snap.plan_latest.used_percent == 29.0
-    summary = t.format_summary()
+    summary = budget_summary.format_summary(t)
     assert "plan usage (chatgpt): 29% of the 7-day window" in summary
     assert "plan usage (claude): 54% of the 7-day window" in summary
 
@@ -743,7 +743,7 @@ def test_unique_duration_plan_output_omits_backend_keys(
     assert budget_usage.format_plan_window(window, usage.windows) == label
     assert (
         f"30% of the {label} (window moved ~0 points during this run; resets in 0h)"
-        in tracker.format_summary()
+        in budget_summary.format_summary(tracker)
     )
     assert budget_usage.format_plan_reading("claude", usage) == (
         f"plan usage (claude): 30% of the {label} (resets in 0h)"
@@ -782,7 +782,7 @@ def test_colliding_plan_windows_have_distinguishing_suffixes() -> None:
         _record_plan(tracker, usage)
         assert (
             f"30% of the {label} (window moved ~0 points during this run; resets in 0h)"
-            in tracker.format_summary()
+            in budget_summary.format_summary(tracker)
         )
         assert budget_usage.format_plan_reading("claude", usage) == (
             f"plan usage (claude): 30% of the {label} (resets in 0h)"
@@ -945,13 +945,13 @@ def test_unknown_usage_leaves_the_last_reading_counted() -> None:
     budget_children.settle_child(t, "a", None)  # the child's record never came back
     assert t.snapshot().usd_running_children == pytest.approx(4.0)
     assert t.available().usd == pytest.approx(6.0) and t.estimate_usd()[0] == 0.0
-    assert "in children still running: $4.00" in t.format_summary()
+    assert "in children still running: $4.00" in budget_summary.format_summary(t)
     budget_children.settle_child(
         t, "a", _usage(usd=5.0)
     )  # known at last: charged, no longer running
     assert t.snapshot().usd_running_children == 0.0
     assert t.estimate_usd()[0] == pytest.approx(5.0)
-    assert "in children still running" not in t.format_summary()
+    assert "in children still running" not in budget_summary.format_summary(t)
 
 
 def test_a_running_children_plan_reading_moves_the_plan_ledger() -> None:

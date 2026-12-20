@@ -19,7 +19,7 @@ import sys
 from collections.abc import Callable
 
 from agent6 import budget as agent6_budget
-from agent6 import directive, kinds, pack, paths, review_records
+from agent6 import budget_summary, directive, kinds, pack, paths, review_records
 from agent6.app import (
     conversation_state,
     execution_finish,
@@ -225,7 +225,7 @@ def report_end(
                 reporter.out(result.summary)
             frontend.save_ask_transcript(layout, inputs.ask_transcript_task, result.summary)
             reporter.err(f"\n[agent6] answer saved to {layout.session_dir / 'transcript.md'}")
-        reporter.err(budget.format_summary())
+        reporter.err(budget_summary.format_summary(budget))
         finalize.print_session_usage(
             session_log.scan_session_log(layout.logs_path), emit=reporter.err
         )

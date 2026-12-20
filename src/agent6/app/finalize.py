@@ -16,7 +16,7 @@ import shlex
 from collections.abc import Callable, Collection
 
 from agent6 import budget as agent6_budget
-from agent6 import errors, terminal
+from agent6 import budget_summary, errors, terminal
 from agent6.app import merge
 from agent6.app import reporter as app_reporter
 from agent6.config import model as config_model
@@ -447,7 +447,11 @@ def print_session_end(
         _print_unverified(result, layout=layout, cwd=cwd, reporter=reporter, hidden=hidden)
     _print_stale_gate(result, reporter=reporter)
     reporter.out("")
-    reporter.cost(budget.format_summary(include_stop_reason=result.reason != "budget_exhausted"))
+    reporter.cost(
+        budget_summary.format_summary(
+            budget, include_stop_reason=result.reason != "budget_exhausted"
+        )
+    )
     print_session_usage(scan, emit=reporter.cost)
     for panel in reversed(scan.review.panels):
         if panel.execution_id != scan.execution_id or panel.result is None:
@@ -705,7 +709,7 @@ def print_interrupt_end(
         reporter: Receives the lines.
     """
     reporter.out("")
-    reporter.cost(budget.format_summary())
+    reporter.cost(budget_summary.format_summary(budget))
     print_session_usage(session_log.scan_session_log(layout.logs_path), emit=reporter.cost)
     reporter.out(f"\nresume with:  agent6 resume {layout.session_id}")
     run_branch = ""

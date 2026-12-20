@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from agent6 import budget, budget_children, budget_usage, token_usage
+from agent6 import budget, budget_children, budget_summary, budget_usage, token_usage
 
 
 def test_a_continued_child_charges_only_its_new_usage() -> None:
@@ -22,14 +22,14 @@ def test_a_continued_child_charges_only_its_new_usage() -> None:
     assert tracker.available().usd == 7
     assert tracker.available().tokens == 850
     assert tracker.snapshot().settled_children == frozenset({"child", "child:1"})
-    assert "Children: in=120 out=30" in tracker.format_summary()
+    assert "Children: in=120 out=30" in budget_summary.format_summary(tracker)
     budget_children.child_execution(tracker, "child", "child:2", later)
     budget_children.settle_child(
         tracker, "child", budget_usage.UsageSettlement(usd=4, usd_partial=False, tokens=200)
     )
     assert tracker.available().usd == 6
     assert tracker.available().tokens == 800
-    assert "Children: in=unreported out=unreported" in tracker.format_summary()
+    assert "Children: in=unreported out=unreported" in budget_summary.format_summary(tracker)
 
 
 def test_recovery_charges_only_the_unaccounted_child_execution() -> None:

@@ -11,7 +11,7 @@ import sys
 from typing import Any
 
 from agent6 import budget as agent6_budget
-from agent6 import directive, errors, evidence, json_shape, paths
+from agent6 import budget_summary, directive, errors, evidence, json_shape, paths
 from agent6.harness import loop, loop_snapshot, operator_bridge
 from agent6.sessions import id
 from agent6.sessions import layout as sessions_layout
@@ -373,7 +373,7 @@ def run_ask_repl(  # noqa: PLR0912  # the input loop and each local command
         if question in ("/quit", "/q", "/exit"):
             break
         if question == "/cost":
-            print(budget.format_summary(), file=sys.stderr)
+            print(budget_summary.format_summary(budget), file=sys.stderr)
             continue
         if question == "/reset":
             conversation = []

@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from agent6 import budget, kinds
+from agent6 import budget, budget_summary, kinds
 from agent6.app import preflight, role_providers
 from agent6.config import model as config_model
 from agent6.models import cache
@@ -127,7 +127,7 @@ def test_serving_an_alias_is_a_recorded_fact_not_a_failure(
     assert len(calls) == 1 and [r["type"] for r in rows] == ["model.attempt", "model.result"]
     assert all(r["model"] == "alias" and r["served_model"] == "snapshot" and r["ok"] for r in rows)
     assert transcript["response"]["body"]["model"] == "snapshot"
-    assert "asked alias, served snapshot" in worker.budget.format_summary()
+    assert "asked alias, served snapshot" in budget_summary.format_summary(worker.budget)
 
 
 @pytest.mark.parametrize("backend", ["openai", "responses"])
@@ -485,7 +485,7 @@ def test_echoed_credentials_in_serving_facts_never_reach_the_journal_or_summary(
             assert exc.value.fatal and key not in str(exc.value) + repr(exc.value.serving)
     transcript, rows = _records(tmp_path)
     assert len(calls) == 1 and len(rows) == 2
-    assert key not in json.dumps([rows, transcript]) + worker.budget.format_summary()
+    assert key not in json.dumps([rows, transcript]) + budget_summary.format_summary(worker.budget)
 
 
 @pytest.mark.parametrize("stream", [False, True])

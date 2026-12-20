@@ -16,7 +16,16 @@ from unittest import mock
 
 import pytest
 
-from agent6 import budget, budget_children, budget_usage, child_records, directive, kinds, paths
+from agent6 import (
+    budget,
+    budget_children,
+    budget_summary,
+    budget_usage,
+    child_records,
+    directive,
+    kinds,
+    paths,
+)
 from agent6.app import role_providers, stop, worktrees
 from agent6.app.parallel import children
 from agent6.app.parallel import launch as child_launch
@@ -134,7 +143,7 @@ def test_worker_panel_uses_shared_executor_with_inherited_limits_and_one_charge(
         assert parent.available().usd == 7.0 - (panel_cost or 0.0)
         assert parent.snapshot().unmetered_tokens == 5 + panel_tokens
         # Two worker calls (1 in, 4 out each) plus the reviewer's one (1 in, 1 out).
-        assert "Children: in=3 out=9" in parent.format_summary()
+        assert "Children: in=3 out=9" in budget_summary.format_summary(parent)
         spec = child_records.ChildSpec(1, worker_dir.name, clone, None)
         imported = parallel_results.import_child(
             child_records.Launched(spec, worker_dir, git_read.run_branch_for(worker_dir.name)),

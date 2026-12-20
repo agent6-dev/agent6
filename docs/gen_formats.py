@@ -835,14 +835,14 @@ def build_markdown() -> str:
         "Child rows in `ps --json` and `/api/hub` have no `end` or `merge` field."
     )
     sections.extend(p.render() for p in CLI)
-    summary = _node(module_path("budget"), "BudgetTracker.format_summary")
+    summary = _node(module_path("budget_summary"), "format_summary")
     sections.append(
         "## CLI text\n\n### Token + cost summary\n\n"
         "The end-of-run summary groups usage by provider/model route.\n"
         "The journal's `budget.update` event carries the cumulative totals above.\n"
         "The run-end block also prints session-wide worker cache use from `CacheUsage`, "
         "shared with the receipt; see [Session receipts](usage.md#session-receipts).\n\n"
-        "Source: `budget.BudgetTracker.format_summary`.\n\n"
+        "Source: `budget_summary.format_summary`.\n\n"
         + _list(
             Field(name, "text", meaning)
             for name, meaning in descriptions(ast.get_docstring(summary) or "").items()

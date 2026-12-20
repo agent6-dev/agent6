@@ -23,7 +23,7 @@ from unittest import mock
 import pytest
 
 from agent6 import budget as agent6_budget
-from agent6 import budget_usage, child_records, directive, token_usage
+from agent6 import budget_summary, budget_usage, child_records, directive, token_usage
 from agent6.app.parallel import children as app_children
 from agent6.config import model as config_model
 from agent6.graph import curator as graph_curator
@@ -757,7 +757,7 @@ def test_the_run_summary_counts_a_child_whose_usage_is_unknown(tmp_path: pathlib
 
     assert dispatcher.settle(loop_conversation.Conversation(), 2)
 
-    (line,) = [ln for ln in meter.format_summary().splitlines() if "Children:" in ln]
+    (line,) = [ln for ln in budget_summary.format_summary(meter).splitlines() if "Children:" in ln]
     assert line.endswith(" (settled; usage unknown for 1 child)")
 
 

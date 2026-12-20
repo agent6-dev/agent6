@@ -12,7 +12,7 @@ import threading
 
 import pytest
 
-from agent6 import paths
+from agent6 import budget, paths
 from agent6.ui.cli import ask, entry, session_prompt
 from tests.unit import test_operator_images, test_run_from_session
 
@@ -328,13 +328,6 @@ def test_ask_repl_multi_turn_carries_context(
                 tool_calls=0,
             )
 
-    class _FakeBudget:
-        def is_exhausted(self) -> bool:
-            return False
-
-        def format_summary(self) -> str:
-            return "cost: $0.00"
-
     layout = sessions_layout.SessionLayout(
         state_dir=paths.state_dir(tmp_path), session_id="x", subdir="asks"
     )
@@ -347,7 +340,8 @@ def test_ask_repl_multi_turn_carries_context(
 
     monkeypatch.setattr("builtins.input", _fake_input)
 
-    result = ask.run_ask_repl(wf, _FakeBudget(), layout, first_question="first question")  # pyrefly: ignore[bad-argument-type]
+    tracker = budget.BudgetTracker(max_usd=-1, max_tokens_fallback=-1, max_plan_points=-1)
+    result = ask.run_ask_repl(wf, tracker, layout, first_question="first question")  # pyrefly: ignore[bad-argument-type]
 
     assert wf.calls[0] == "first question"  # turn 1 verbatim
     assert wf.words == ["first question", "a follow-up"]

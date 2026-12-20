@@ -1618,7 +1618,7 @@ The end-of-run summary groups usage by provider/model route.
 The journal's `budget.update` event carries the cumulative totals above.
 The run-end block also prints session-wide worker cache use from `CacheUsage`, shared with the receipt; see [Session receipts](usage.md#session-receipts).
 
-Source: `budget.BudgetTracker.format_summary`.
+Source: `budget_summary.format_summary`.
 
 - `route` (`text`): Each usage line starts with the provider/model route, such as `chatgpt/gpt-6-astra`.
 - `in` (`text`): Fresh input tokens. The total includes the parent and its settled children.

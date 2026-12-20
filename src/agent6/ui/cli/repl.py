@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from agent6.ui.cli import console_render
 
 from agent6 import budget as agent6_budget
-from agent6 import directive, grammar, json_shape, kinds, paths
+from agent6 import budget_summary, directive, grammar, json_shape, kinds, paths
 from agent6.sessions import id, ipc, layout
 from agent6.tools import mcp_catalog, mcp_client
 from agent6.ui import directive_actions, parallel_preview
@@ -105,7 +105,7 @@ def build_repl_hook(
             print(REPL_HELP, file=sys.stderr)
             print("  A /parallel line previews first. Repeat it to send.", file=sys.stderr)
         elif cmd == "/cost":
-            print(budget.format_summary(), file=sys.stderr)
+            print(budget_summary.format_summary(budget), file=sys.stderr)
         elif cmd == "/diff":
             repl_run_diff(session_id)
         elif cmd == "/watch":

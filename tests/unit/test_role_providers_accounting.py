@@ -6,7 +6,7 @@ from unittest import mock
 import httpx2
 import pytest
 
-from agent6 import budget, budget_usage, kinds
+from agent6 import budget, budget_summary, budget_usage, kinds
 from agent6.app import role_providers
 from agent6.config import model as config_model
 from agent6.providers import provider_types
@@ -68,7 +68,7 @@ def test_shared_model_id_keeps_each_routes_price(
         kinds.ModelRoute("expensive", "shared"),
         kinds.ModelRoute("cheap", "shared"),
     }
-    summary = tracker.format_summary()
+    summary = budget_summary.format_summary(tracker)
     assert "expensive/shared: in=1000000" in summary
     assert "cheap/shared: in=1000000" in summary
     assert "cost~$11.00" in summary

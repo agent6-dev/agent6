@@ -17,7 +17,7 @@ import httpx2
 import pytest
 
 from agent6 import budget as agent6_budget
-from agent6 import kinds
+from agent6 import budget_summary, kinds
 from agent6.app import conversation_state
 from agent6.config import provider_config, secret_store
 from agent6.providers import (
@@ -862,7 +862,9 @@ def test_plan_usage_headers_feed_the_percent_budget(
     assert snap.plan_latest.used_percent == 37.0
     assert snap.plan_latest.window_minutes == 10080
     assert snap.unmetered_tokens == 0
-    assert "plan usage (chatgpt): 37% of the 7-day window" in provider.budget.format_summary()
+    assert "plan usage (chatgpt): 37% of the 7-day window" in budget_summary.format_summary(
+        provider.budget
+    )
 
 
 def test_http_error_plan_headers_reach_the_budget(

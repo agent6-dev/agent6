@@ -715,7 +715,7 @@ COMMANDS: tuple[SlashCommand, ...] = (
         "print the token and cost summary",
         "opens a view",
         _at("run -i", "ask -i"),
-        "agent6.budget.BudgetTracker.format_summary",
+        "agent6.budget_summary.format_summary",
     ),
     SlashCommand(
         "/diff",

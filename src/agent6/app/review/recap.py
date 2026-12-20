@@ -22,7 +22,7 @@ from collections.abc import Callable, Sized
 from typing import Literal
 
 from agent6 import budget as agent6_budget
-from agent6 import evidence, json_shape, paths
+from agent6 import budget_summary, evidence, json_shape, paths
 from agent6.app import reporter as app_reporter
 from agent6.app import role_providers
 from agent6.app.session import setup as session_setup
@@ -569,5 +569,5 @@ def recap(
     saved = save_review(reviews_dir, label=f"run {layout.session_id}", body=text)
     reporter.note(f"review saved: {saved}")
     budget.settle()
-    reporter.err(budget.format_summary())
+    reporter.err(budget_summary.format_summary(budget))
     return 0
