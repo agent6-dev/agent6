@@ -1540,11 +1540,7 @@ def test_a_crashed_child_never_merges_into_the_parent(
 def test_build_child_spawner_over_cap_refused(
     origin: pathlib.Path, monkeypatch: pytest.MonkeyPatch, runtime: app_children.ChildRuntime
 ) -> None:
-    """A `/parallel` steer over `[harness.parallel].max_children` is refused before any spawn.
-
-    The cap is a hard cap per group, as `run --parallel` enforces it before any session exists;
-    the loop turns the raise into 'group dispatch failed' parent feedback.
-    """
+    """The spawner refuses an oversized launch batch even when called without admission."""
     cfg = config_model.Config.model_validate({"harness": {"parallel": {"max_children": 2}}})
     called: list[str] = []
 

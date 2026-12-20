@@ -93,6 +93,16 @@ def enqueue(
     return group
 
 
+def admit(dispatcher: dispatch.ParallelDispatcher, *groups: OpenDispatch) -> None:
+    """Fill places and announce only the new reservations still waiting."""
+    fill(dispatcher)
+    for group in groups:
+        for child in group.waiting:
+            dispatcher.emit(
+                journal.ParallelChildActivity(child=child.session_id, activity="queued")
+            )
+
+
 def blocked(dispatcher: dispatch.ParallelDispatcher) -> str:
     """Return the reason admission closed, or an empty string while starts are allowed."""
     if not dispatcher.closed:
@@ -150,6 +160,8 @@ def cancel(
     if dispatcher.budget is not None:
         budget_events.emit_budget_update(dispatcher.budget, dispatcher.emit)
     dispatcher.write(group.record)
+    if group.record.node_id:
+        dispatcher.emit_graph_snapshot()
 
 
 def collect(dispatcher: dispatch.ParallelDispatcher, group: OpenDispatch) -> int:
@@ -235,6 +247,8 @@ def _launch(
     if group.completed:
         group.record = group.record.model_copy(update={"message": "", "delivered": False})
     dispatcher.write(group.record)
+    if group.record.node_id:
+        dispatcher.emit_graph_snapshot()
     identity = group.record.identity
     started: list[child_records.StartedChild] = []
     try:

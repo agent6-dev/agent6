@@ -639,7 +639,10 @@ class GraphNode(pydantic.BaseModel, frozen=True, extra="forbid"):
         default=False, description="Whether it is the never-passing fallback node."
     )
     held_by: tuple[str, ...] = pydantic.Field(
-        default=(), description="The ids of the live children it waits on."
+        default=(), description="The ids of the children holding the task."
+    )
+    queued: tuple[str, ...] = pydantic.Field(
+        default=(), description="The holders waiting for a place."
     )
     notes: str = pydantic.Field(default="", description="Appended prose.")
     awaiting_mark: bool = pydantic.Field(
@@ -1268,13 +1271,13 @@ class ParallelFailed(Event):
 
 
 class ParallelChildActivity(Event):
-    """A child started, ended or received a steer."""
+    """A child queued, started, ended or received a steer."""
 
     TYPE: ClassVar[str] = "parallel.child_activity"
     child: str = pydantic.Field(description="The child's session id.")
-    activity: Literal["started", "finished", "failed", "stopped", "never_started", "steered"] = (
-        pydantic.Field(description="What happened to the child.")
-    )
+    activity: Literal[
+        "queued", "started", "finished", "failed", "stopped", "never_started", "steered"
+    ] = pydantic.Field(description="What happened to the child.")
     detail: str = pydantic.Field(default="", description="The steer, summary or failure reason.")
 
 

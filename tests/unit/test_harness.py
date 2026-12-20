@@ -7580,7 +7580,7 @@ def test_parallel_group_counter_reaches_disk_before_the_group_runs(tmp_path: pat
             child_records.ChildResult(
                 spec=child_records.ChildSpec(
                     number=i,
-                    session_id=f"run-{group}-l{i}",
+                    session_id=f"{wf.session_id}-{group}-l{i}",
                     worktree=tmp_path,
                     settings=None,
                 ),

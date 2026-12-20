@@ -40,7 +40,7 @@ class ChildView:
         merge: What its parent did with its work; None until the merge step handled it.
         merged_into_parent: The parent session whose chain received the merge, "" without a merge.
         error: A launch, verdict, end or merge diagnostic, or an empty string.
-        spend_usd: The cumulative child spend.
+        spend_usd: The cumulative child spend, None while queued.
         usd_partial: Whether unpriced calls make the spend a lower bound; with no spend, the
             spend is unknown (`$?`), as for an ended child whose usage was never settled.
         settled: Whether the parent charged its usage; False while it is unknown.
@@ -68,7 +68,7 @@ class ChildView:
     end: child_records.ChildEnd | None = None
     merge: child_records.ChildMerge | None = None
     error: str = ""
-    spend_usd: float = 0.0
+    spend_usd: float | None = 0.0
     usd_partial: bool = False
     settled: bool = False
     launched: bool = False
@@ -315,6 +315,13 @@ def _recorded_child(
     )
     if not layout.is_safe_session_id(child.session_id):
         return dataclasses.replace(row.with_status("failed"), error="invalid child session id")
+    if child.queued:
+        # A continuation can already have a journal, but it belongs to the previous execution.
+        return dataclasses.replace(
+            row.with_status("queued"),
+            spend_usd=None,
+            route=child.settings.route.spec if child.settings else "",
+        )
     child_dir = bucket / child.session_id
     row = _session_child(row, child_dir, child)
     usage = child.usage
@@ -333,9 +340,10 @@ def _recorded_child(
         if record.state == "complete" and not row.launched:
             # Submitted to a launch that failed: the group's message says what happened.
             return dataclasses.replace(row.with_status("unreported"), error=record.message)
-        # A panel announces later batches before submitting them.
-        if record.state == "running" and not row.launched and record.source != "panel":
-            return row.with_status("unreported" if child.reported else "starting")
+        if child.submitted and not row.launched:
+            row = row.with_status("starting")
+        elif record.state == "running" and not row.launched and record.source != "panel":
+            row = row.with_status("unreported" if child.reported else "starting")
         return row
     if end.status == "never_started":
         row = row.with_status("never started")

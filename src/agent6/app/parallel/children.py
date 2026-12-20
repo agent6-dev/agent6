@@ -1080,7 +1080,9 @@ def _specs_with_siblings(
     """
     siblings: dict[str, tuple[str, str]] = {}
     for row in vm_children.children_of(parent_dir):
-        if row.status in {"unreadable", "unreported", "?"}:
+        if row.status == "queued":
+            state = "queued"
+        elif row.status in {"unreadable", "unreported", "?"}:
             state = "end unknown"
         elif row.status in session_status.LIVE_STATUS_WORDS or row.status in {
             "created",

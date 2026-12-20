@@ -463,7 +463,7 @@ def start(
     except OSError as exc:
         return f"the judges' record could not be written ({exc})"
     group = admission.enqueue(dispatcher, record, children)
-    admission.fill(dispatcher)
+    admission.admit(dispatcher, group)
     return group
 
 

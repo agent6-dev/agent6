@@ -89,7 +89,7 @@ def dispatch_panel(  # noqa: PLR0911  # one return per refusal
             dispatcher, f"could not persist the panel dispatch ({exc}); nothing dispatched."
         )
     panel = admission.enqueue(dispatcher, record, children, width=concurrency)
-    admission.fill(dispatcher)
+    admission.admit(dispatcher, panel)
     while panel.pending():
         concurrent.futures.wait(
             dispatcher.unended(), timeout=0.5, return_when=concurrent.futures.FIRST_COMPLETED

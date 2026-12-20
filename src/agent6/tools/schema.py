@@ -334,9 +334,10 @@ class ParallelInput(_ToolInput):
     # The toolset adds the run's resolved roles, providers and limits.
     TOOL_DESCRIPTION: ClassVar[str] = (
         "Start one task in a child session (a subagent) on a fresh clone of the committed"
-        " tree, and return at once with the child's id. Call it once per task. `spec` is"
+        " tree. Return each accepted id and state at once. Call once per task. `spec` is"
         " empty for one child; a count above one, or a comma-separated list of selectors,"
-        " starts that many attempts at the same task, ranked once all have ended."
+        " requests that many attempts, ranked after all end. Limit: 1024 children per call."
+        " A `queued` child waits for a place. `stop_background` cancels that start."
         ' With `git.control = "agent6"` the first merges onto this run at a turn boundary;'
         ' with `git.control = "model"` the result names the ref that holds each child\'s commits.'
         " `[EFFORT:]SELECTOR`: a role supplies its model, effort and temperature;"
@@ -346,7 +347,7 @@ class ParallelInput(_ToolInput):
         " with its summary, and when its dispatch completes. `read_background` reads a child"
         " or waits for the next to end; `steer_child` sends an instruction to a running"
         " child or continues an unmerged child; `stop_background` stops one. `finish_session`"
-        " is refused while a child runs or its dispatch awaits a result at a turn boundary."
+        " is refused while a child is queued, runs or awaits a dispatch result."
         " Give `task` text or a ready `task_id` from `list_tasks`, not both."
     )
 

@@ -102,7 +102,7 @@ def start(  # each refusal precedes the durable state change
     running = record.with_child(resumed).advanced("running")
     dispatcher.write(running)
     group = admission.enqueue(dispatcher, running, tasks, completed=record)
-    admission.fill(dispatcher)
+    admission.admit(dispatcher, group)
     if group.failure:
         raise tool_errors.ToolError(f"child {session_id} could not continue: {group.failure}")
     if group.waiting:

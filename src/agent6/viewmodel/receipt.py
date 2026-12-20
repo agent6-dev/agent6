@@ -473,11 +473,13 @@ def children_section(views: tuple[vm_children.ChildView, ...]) -> list[str]:
             what += f": {' '.join(child.error.split())}"
         spend = (
             f", {budget.format_usd(child.spend_usd, partial=child.usd_partial)}"
-            if child.settled
+            if child.settled and child.spend_usd is not None
             else ""
         )
         lines.append(f"{label}: {what}{spend}")
-    settled = math.fsum(child.spend_usd for child in views if child.settled)
+    settled = math.fsum(
+        child.spend_usd for child in views if child.settled and child.spend_usd is not None
+    )
     if settled:
         # The parent's total already holds this: a reader adds nothing.
         partial = any(child.usd_partial for child in views if child.settled)
@@ -565,7 +567,9 @@ def render(view: ReceiptView, *, include_output: bool = True) -> str:
                 (
                     f", {budget.format_usd(child.spend_usd, partial=child.usd_partial)}"
                     for child in view.children
-                    if child.session_id == reviewer.session_id and child.settled
+                    if child.session_id == reviewer.session_id
+                    and child.settled
+                    and child.spend_usd is not None
                 ),
                 "",
             )

@@ -394,8 +394,8 @@ def test_the_description_names_every_role_the_providers_and_the_limits(
     d = _dispatcher(tmp_path, _config(tool=True), work=_Work())
     text = _description(d, "parallel")
     assert text.startswith("Start one task in a child session (a subagent) on a fresh clone")
-    assert "return at once with the child's id. Call it once per task." in text
-    assert "starts that many attempts at the same task" in text
+    assert "Return each accepted id and state at once. Call once per task." in text
+    assert "1024" in text and "queued" in text
     assert (
         "`[EFFORT:]SELECTOR`: a role supplies its model, effort and temperature;"
         " `provider/model` uses the worker's effort and temperature. The prefix replaces only"

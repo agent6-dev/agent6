@@ -544,7 +544,8 @@ The task graph and its current focus.
 - `nodes.<key>.children` (`list`): The child ids, in execution order.
 - `nodes.<key>.created_by` (`str, optional`): The actor that added it.
 - `nodes.<key>.standing` (`bool, optional`): Whether it is the never-passing fallback node.
-- `nodes.<key>.held_by` (`list, optional`): The ids of the live children it waits on.
+- `nodes.<key>.held_by` (`list, optional`): The ids of the children holding the task.
+- `nodes.<key>.queued` (`list, optional`): The holders waiting for a place.
 - `nodes.<key>.notes` (`str, optional`): Appended prose.
 - `nodes.<key>.awaiting_mark` (`bool, optional`): Whether a child returned and the task waits for its parent.
 - `cursor` (`str, optional`): Current task identifier; null when none is selected.
@@ -825,10 +826,10 @@ An ending operation left a `.agent6/pack.json` that `agent6 pack` did not write.
 
 ### parallel.child_activity
 
-A child started, ended or received a steer.
+A child queued, started, ended or received a steer.
 
 - `child` (`str`): The child's session id.
-- `activity` (`Literal['started', 'finished', 'failed', 'stopped', 'never_started', 'steered']`): What happened to the child.
+- `activity` (`Literal['queued', 'started', 'finished', 'failed', 'stopped', 'never_started', 'steered']`): What happened to the child.
 - `detail` (`str, optional`): The steer, summary or failure reason.
 
 ### parallel.child_continued
@@ -1511,7 +1512,7 @@ Source: `viewmodel.listing.summary_row`.
 - `status_level` (`str`): The status presentation level.
 - `last_activity` (`float`): The last activity time in epoch seconds.
 - `when` (`str`): The rendered last activity time.
-- `cost_usd` (`float`): Cumulative spend in USD across executions.
+- `cost_usd` (`float | None`): Cumulative spend in USD across executions.
 - `usd_partial` (`bool`): Whether unpriced usage makes spend a lower bound.
 - `plan_observed_points` (`float`): The plan movement observed across executions, in points.
 - `plan_cap` (`float`): The subscription points cap.
@@ -2741,7 +2742,7 @@ Source: `viewmodel.children.ChildView`.
 - `end` (`ChildEnd | None`): How its latest execution ended, as its parent recorded it; None until then.
 - `merge` (`ChildMerge | None`): What its parent did with its work; None until the merge step handled it.
 - `error` (`str`): A launch, verdict, end or merge diagnostic, or an empty string.
-- `spend_usd` (`float`): The cumulative child spend.
+- `spend_usd` (`float | None`): The cumulative child spend, None while queued.
 - `usd_partial` (`bool`): Whether unpriced calls make the spend a lower bound; with no spend, the spend is unknown (`$?`), as for an ended child whose usage was never settled.
 - `settled` (`bool`): Whether the parent charged its usage; False while it is unknown.
 - `launched` (`bool`): Whether the child has a session to inspect, including a live preflight worker.

@@ -1026,6 +1026,13 @@ def test_list_sessions_skips_husks_like_every_other_listing(tmp_path: pathlib.Pa
         json.dumps({"user_task": "alpha"}), encoding="utf-8"
     )
     (runs / "husk-run").mkdir(parents=True)  # no manifest, no log, no live worker
+    waiting = child_dispatch.ChildRecord(
+        session_id="real-run-p1-l1", number=1, task="audit", queue_order=1
+    )
+    record = child_dispatch.DispatchRecord(
+        identity="real-run-p1", source="model", owner="parent", turn=1, base="", children=(waiting,)
+    )
+    child_dispatch.write_record(runs / "real-run", record.advanced("running"), now=1)
 
     server = _server(tmp_path)
     resps = _roundtrip(
@@ -1042,6 +1049,8 @@ def test_list_sessions_skips_husks_like_every_other_listing(tmp_path: pathlib.Pa
     ids = {s["session_id"] for s in resps[0]["result"]["structuredContent"]["sessions"]}
     assert "real-run" in ids
     assert "husk-run" not in ids, f"MCP listed a husk the other surfaces hide: {ids}"
+    (child,) = resps[0]["result"]["structuredContent"]["sessions"][0]["children"]
+    assert child["status"] == "queued" and "manifest" not in child
 
 
 def test_run_server_lets_a_config_fault_reach_the_cli_sorting(

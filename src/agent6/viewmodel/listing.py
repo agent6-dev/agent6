@@ -135,6 +135,7 @@ class SessionSummary:
         verification: The gate verdict from the gate facts, not the status word: the
             compare table and the judge read it.
         parent: The session that dispatched this child, the row it nests under.
+        queued: The reservations without a session of their own.
         number: The child number within its group.
         plan_observed_points: The plan movement observed across executions, in points.
         plan_cap: The plan's points cap, `[budget].max_plan_points`.
@@ -163,6 +164,7 @@ class SessionSummary:
     merge: merges.MergeState = dataclasses.field(default_factory=merges.MergeState)
     verification: kinds.Verification | None = None
     parent: str = ""
+    queued: tuple[child_dispatch.ChildRecord, ...] = ()
     number: int | None = None
     plan_observed_points: float = 0.0
     plan_cap: float = 0.0
@@ -185,6 +187,8 @@ class SessionSummary:
     @property
     def usage_cell(self) -> str:
         """The session's cost as `usage_cell` spells it."""
+        if self.status == "queued":
+            return ""
         return session_status.usage_cell(
             self.cost_usd,
             partial=self.usd_partial,
@@ -237,6 +241,27 @@ def nested_rows(summaries: Iterable[SessionSummary]) -> list[ListingRow]:
         stays a row of its own; children keep child order under their parent.
     """
     items = [s for s in summaries if not is_reviewer_record(s)]
+    # A queued continuation shadows its old session until launch or cancellation.
+    reservations = {
+        c.session_id: SessionSummary(
+            c.session_id,
+            "run",
+            session_status.TaskLabel(c.task),
+            "queued",
+            "",
+            0,
+            False,
+            0,
+            parent=s.session_id,
+            number=c.number,
+            model=c.settings.route.spec if c.settings else c.model or "",
+        )
+        for s in items
+        for c in s.queued
+        if layout.is_safe_session_id(c.session_id) and c.session_id != s.session_id
+    }
+    items = [s for s in items if s.session_id not in reservations]
+    items.extend(reservations.values())
     by_id = {s.session_id: s for s in items}
     by_parent: dict[str, list[SessionSummary]] = {}
     for s in items:
@@ -396,7 +421,7 @@ class SummaryRow(TypedDict):
     status_level: str
     last_activity: float
     when: str
-    cost_usd: float
+    cost_usd: float | None
     usd_partial: bool
     plan_observed_points: float
     plan_cap: float
@@ -508,7 +533,7 @@ def summary_row(
         "status_level": format.status_level(s.status),
         "last_activity": s.last_activity,
         "when": format.format_when(s.last_activity) if s.last_activity else "",
-        "cost_usd": s.cost_usd,
+        "cost_usd": None if s.status == "queued" else s.cost_usd,
         "usd_partial": s.usd_partial,
         "plan_observed_points": s.plan_observed_points,
         "plan_cap": s.plan_cap,
@@ -772,7 +797,14 @@ def summarize_session_dir(
     # Prune removes a merged session's worktree: nothing is missing then.
     pruned = bool(missing) and manifest is not None and manifest.merged is not None
     held = git_read.chain_ref_for(session_dir.name)
+    waiting: list[child_dispatch.ChildRecord] = []
+    for path in child_dispatch.records_dir(session_dir).glob("*.json"):
+        with contextlib.suppress(child_dispatch.DispatchRecordError):
+            record = child_dispatch.read_record(path)
+            if record.source != "panel":
+                waiting.extend(c for c in record.children if c.queued)
     return SessionSummary(
+        queued=tuple(waiting),
         session_id=session_dir.name,
         retained_ref=held
         if manifest and manifest.git_control == "model" and held in (branch_tips or {})

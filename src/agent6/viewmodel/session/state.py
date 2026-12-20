@@ -393,6 +393,9 @@ def task_tree_views(
         holders = node.get("held_by")
         if not isinstance(holders, (list, tuple)) or not all(isinstance(h, str) for h in holders):
             holders = ()
+        queued = node.get("queued")
+        if isinstance(queued, (list, tuple)):
+            holders = [f"{sid} (queued)" if sid in queued else sid for sid in holders]
         note = models.owner_note(
             created_by=created_by,
             parent_id=parent_id if isinstance(parent_id, str) else None,

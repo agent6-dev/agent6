@@ -330,6 +330,7 @@ def test_a_parent_reads_each_result_and_marks_both_tasks(
         "attempt": 1,
         "state": "ended, task pending",
         "task": "CHILD-B: write b.txt",
+        "holds_task": "0003",
         "running": False,
         "mergeable": False,
         "commits": 1,

@@ -145,7 +145,8 @@ function statusOnly(r) {
 function paintSession(r, depth, regroup) {
   return itemRow((it, g) => {
     if (depth) { it.classList.add('child'); it.style.setProperty('--depth', depth); }
-    taskTitle(g, r.task_line || firstLine(r.task, 200) || '(no task)', '#/session/' + encodeURIComponent(r.session_id));
+    const target = r.status === 'queued' ? r.parent : r.session_id;
+    taskTitle(g, r.task_line || firstLine(r.task, 200) || '(no task)', '#/session/' + encodeURIComponent(target));
     const status = [statusOnly(r), r.merge_note].filter(Boolean).join(' · ');
     const cell = esc(r.id_cell || r.session_id), cut = cell.indexOf(' (', r.session_id.length);
     // A click on the row opens the session, so the id copies from a button of its own.

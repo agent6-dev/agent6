@@ -29,6 +29,7 @@ from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel import transcript
+from tests.acp import v1
 
 ONE, TWO, THREE = "root-p1-l1", "root-p1-l2", "root-p1-l3"
 JUDGE = "root-rp1-l1"
@@ -519,11 +520,21 @@ def test_judges_share_one_place_and_one_ranking(repo: pathlib.Path, tmp_path: pa
     run = _Run(repo, tmp_path / "state")
     dispatcher = _dispatcher(repo, run, [], judges=(_judge(), _judge()))
     dispatcher.max_children = 1
+    assert dispatcher.session_dir is not None
+    sink = event_log.EventSink(dispatcher.session_dir / "logs.jsonl")
+    dispatcher.emit = sink.emit
     conversation = _start(dispatcher, "2")
     assert dispatcher.settle(conversation, 2)
     assert list(run.judges) == [JUDGE]
     first, second = dispatcher.record("root-rp1").children
     assert first.submitted and second.queued and second.limits is None
+    rows = [json.loads(line) for line in sink.path.read_text().splitlines()]
+    queued = transcript.fold_transcript([r for r in rows if r.get("activity") == "queued"])
+    assert [
+        frame["params"]["update"]["content"]["text"]
+        for item in queued
+        for frame in v1.updates_for(item, acp_session_id="editor")
+    ] == [f"[agent6] child {second.session_id} queued\n"]
     run.judge_ends(JUDGE, json.dumps({"order": [TWO, ONE], "summary": "two"}))
     dispatcher.settle(conversation, 3)
     assert dispatcher.running() == 1 and dispatcher.record("root-p1").ranking is None

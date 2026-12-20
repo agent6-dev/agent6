@@ -32,7 +32,7 @@ class ChildLine:
         attempt: Its number within this task.
         state: Where the child stands, including its review, ranking or recorded result.
         task: Its first nonblank task line, cut at a word to 80 characters.
-        running: Whether a wait has something to wait for: the child, or the judges ranking it.
+        running: Whether this child has started and is still running or being ranked.
         mergeable: Whether the child stopped or its continued work awaits an explicit merge.
         commits: Its measured commits beyond start, None when unknown.
         holds_task: The id of the listed task the child holds, or None.
@@ -101,11 +101,11 @@ def addressed(args: schema.ReadBackgroundInput, roster: tuple[ChildLine, ...]) -
         roster: The run's children.
 
     Returns:
-        True for a child's id, and for no id with a wait while a child runs.
+        True for a child's id, and for no id with a wait while a child runs or waits.
     """
     if args.id:
         return any(child.id == args.id for child in roster)
-    return bool(args.wait_s) and any(child.running for child in roster)
+    return bool(args.wait_s) and any(child.running or child.state == "queued" for child in roster)
 
 
 def read(
@@ -138,7 +138,13 @@ def read(
         lines = tuple(child.line() for child in roster)
         return results.BackgroundRosterResult(shells=shells, children=lines, running=running)
     child = next(child for child in roster if child.id == args.id)
-    return results.BackgroundReadResult(child, _transcript(state_dir, child.id, args.tail_lines))
+    # A queued continuation has the same id as the execution that ended.
+    text = (
+        "(no transcript yet)"
+        if child.state == "queued"
+        else _transcript(state_dir, child.id, args.tail_lines)
+    )
+    return results.BackgroundReadResult(child, text)
 
 
 def _transcript(state_dir: pathlib.Path | None, child: str, tail_lines: int) -> str:

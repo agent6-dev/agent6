@@ -58,6 +58,10 @@ class ChildRow:
         indent = "  " * (max(1, depth) + 1)
         if c.task:
             lines.append(indent + status.task_snippet(c.task))
+        if c.spend_usd is None:
+            if c.holds_task:
+                lines.append(f"{indent}holds task {c.holds_task}")
+            return [terminal.scrub_terminal_controls(line) for line in lines]
         spend = budget.format_usd(c.spend_usd, partial=c.usd_partial)
         meter = [f"turn {c.turn}" if c.turn is not None else "turn ?"]
         if c.current_tool:

@@ -953,6 +953,7 @@ class Harness:
             conversation.notice(line)
         if self.mode == "run":
             running = self.children.running() if self.children is not None else 0
+            waiting = self.children.queued() if self.children is not None else 0
             nodes = self.curator.nodes().values() if self.curator is not None else ()
             awaiting = sum(node.awaiting_mark for node in nodes)
             queued = sum(
@@ -964,10 +965,10 @@ class Harness:
             )
             previous = conversation.latest_notice(nudges.QUEUE_LINE_PREFIX)
             queue = (
-                f"{nudges.QUEUE_LINE_PREFIX}running children={running};"
+                f"{nudges.QUEUE_LINE_PREFIX}running children={running}; queued children={waiting};"
                 f" operator-queued tasks={queued}; awaiting mark={awaiting}"
             )
-            if (running or queued or awaiting or previous) and queue != previous:
+            if (running or waiting or queued or awaiting or previous) and queue != previous:
                 conversation.notice(queue)
 
     def _turn_before_call(
@@ -2137,6 +2138,7 @@ class Harness:
                 "created_by": n.created_by,
                 "standing": n.standing,
                 **({"held_by": list(n.held_by)} if n.held_by else {}),
+                **({"queued": list(n.queued)} if n.queued else {}),
                 **({"notes": n.notes} if n.notes else {}),
                 **({"awaiting_mark": True} if n.awaiting_mark else {}),
             }

@@ -59,7 +59,7 @@ def child_cells(child: children.ChildView) -> tuple[text.Text, ...]:
         text.Text(str(child.tokens) if child.tokens is not None else ""),
         text.Text(
             budget.format_usd(child.spend_usd, partial=child.usd_partial)
-            if child.launched or child.settled
+            if child.spend_usd is not None and (child.launched or child.settled)
             else ""
         ),
         text.Text(f"{child.elapsed_s}s" if child.elapsed_s is not None else ""),

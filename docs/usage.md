@@ -750,7 +750,10 @@ For a running child the instruction queues with the operator's steers on the cha
 If the child takes another turn, it reads the message under `PARENT STEERING (an instruction from the run that started this child):`; a child can finish review without taking another turn.
 A parent's steer is text for the child's model: `abort`, `/pin` or `/parallel` in it are words, not commands.
 It is refused for an id that is no child of the run, or one that has not started.
-`stop_background` with a child's id stops the child; its work does not merge, and its branch holds what it committed.
+`stop_background` cancels a queued start or stops a running child.
+A stopped child's work does not merge and its branch holds what it committed.
+`list_tasks` includes waiting ids in both `held_by` and `queued`.
+The `[harness queue]` line counts queued children separately from tasks added by the operator.
 The roster and resumed parent state show the same stopped-child facts as its end notice, with the age updated.
 The two tools' descriptions mention children when the run can start a child or already has one.
 `finish_session` is refused while a child runs or its dispatch awaits a result at a turn boundary, and the refusal names the children that hold it.

@@ -311,12 +311,19 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
                     s.task_label,
                 )
             )
-            survivors.append(dirs[s.session_id])
+            # Keep the cursor on the reserved id; a queued row has no session to open.
+            survivors.append(
+                dirs[s.parent].with_name(s.session_id)
+                if s.status == "queued"
+                else dirs[s.session_id]
+            )
             rows[s.session_id] = s
 
         def emit(row: viewmodel_listing.ListingRow, depth: int) -> None:
             s = row.summary
-            marked = s.id_cell(winner=comparison.is_winner(dirs[s.session_id]))
+            marked = s.id_cell(
+                winner=s.status != "queued" and comparison.is_winner(dirs[s.session_id])
+            )
             if depth:
                 add(row, format.child_id_cell(marked, depth))
                 for child in row.children:
@@ -383,9 +390,8 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
 
     def action_open_selected(self) -> None:
         """Exit the hub with the selected session, for the run view to open."""
-        table = self.query_one("#sessions", widgets.DataTable)
-        if self._runs and 0 <= table.cursor_row < len(self._runs):
-            self.app.exit(self._runs[table.cursor_row])
+        if session_dir := self._selected_dir():
+            self.app.exit(session_dir)
 
     def action_view_findings(self) -> None:
         """Open the selected session's stored findings."""
@@ -396,10 +402,8 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
 
     def action_view_logs(self) -> None:
         """Push the selected session's log view."""
-        table = self.query_one("#sessions", widgets.DataTable)
-        if not (self._runs and 0 <= table.cursor_row < len(self._runs)):
+        if not (session_dir := self._selected_dir()):
             return
-        session_dir = self._runs[table.cursor_row]
         self.app.push_screen(
             logview.LogScreen(
                 session_dir / layout.LOGS_NAME, title=lambda: f"logs · {session_dir.name}"
@@ -483,7 +487,8 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
         table = self.query_one("#sessions", widgets.DataTable)
         if not (self._runs and 0 <= table.cursor_row < len(self._runs)):
             return None
-        return self._runs[table.cursor_row]
+        selected = self._runs[table.cursor_row]
+        return None if self._summaries[selected.name].status == "queued" else selected
 
     def action_review_selected(self) -> None:
         """Open the new-session composer with `/review <branch>` for the selected run."""
@@ -505,10 +510,8 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
 
     def action_merge_selected(self) -> None:
         """Merge the selected session's branch into its base, after a confirm."""
-        table = self.query_one("#sessions", widgets.DataTable)
-        if not (self._runs and 0 <= table.cursor_row < len(self._runs)):
+        if not (session_dir := self._selected_dir()):
             return
-        session_dir = self._runs[table.cursor_row]
         same = merge_plan.same_paths_note(self.repo_cwd, session_dir)
         self.app.push_screen(
             modals.ConfirmModal(
@@ -526,10 +529,9 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
 
         History only: the branch and its commits are `sessions prune`'s.
         """
-        table = self.query_one("#sessions", widgets.DataTable)
-        if not (self._runs and 0 <= table.cursor_row < len(self._runs)):
+        if not (session_dir := self._selected_dir()):
             return
-        session_id = self._runs[table.cursor_row].name
+        session_id = session_dir.name
         self.app.push_screen(
             modals.ConfirmModal(
                 f"Delete run {session_id}'s history?",

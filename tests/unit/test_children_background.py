@@ -47,7 +47,7 @@ from agent6.harness.tasks import focus as dag_focus
 from agent6.providers import provider_types
 from agent6.sessions import child_dispatch, event_log, ipc, journal
 from agent6.sessions import layout as sessions_layout
-from agent6.tools import dispatch, tool_errors
+from agent6.tools import child_tools, dispatch, schema, tool_errors
 from agent6.ui.cli import parallel as cli_parallel
 from tests import child_env
 
@@ -557,6 +557,8 @@ def test_cancel_queued_and_close_without_refilling(tmp_path: pathlib.Path) -> No
     first, waiting, last = work.start("write tests", "3").children
     node = next(n for n in graph.nodes().values() if n.title == "write tests")
     assert node.held_by == (first, waiting, last)
+    assert node.queued == (waiting, last)
+    assert not work.roster()[1].running and not work.roster()[1].mergeable
     with pytest.raises(tool_errors.ToolError, match="queued"):
         work.steer(waiting, "change")
     with pytest.raises(tool_errors.ToolError):
@@ -587,6 +589,28 @@ def test_cancel_waiting_continuation_restores_result(tmp_path: pathlib.Path) -> 
     child_work.stop(dispatcher, sid)
     assert dispatcher.record("root-p1").children == prior.children
     dispatcher.close(3)
+
+
+def test_wait_accepts_queued_child_after_the_last_watch_ends(tmp_path: pathlib.Path) -> None:
+    wf, children, graph = _listed_task(tmp_path)
+    wf.parallel.max_children = 1
+    work = child_work.ChildWork(wf)
+    first, waiting = work.start("write tests", "2").children
+    args = schema.ReadBackgroundInput(id=waiting, wait_s=0)
+    with mock.patch.object(child_tools, "_transcript", return_value="old execution"):
+        row = child_tools.read(
+            args,
+            work,
+            shells=(),
+            wait_s=0,
+            interrupted=lambda: False,
+            state_dir=graph.layout.state_dir,
+        ).to_wire()
+    assert row["state"] == "queued" and not row["running"]
+    assert row["output"] == "(no transcript yet)"
+    children.end(first)
+    assert child_tools.addressed(schema.ReadBackgroundInput(wait_s=1), work.roster())
+    wf.parallel.close(2)
 
 
 def test_invalid_last_segment_prevents_the_first_clone(tmp_path: pathlib.Path) -> None:

@@ -173,7 +173,7 @@ class ParallelDispatcher:
         *,
         source: child_records.DispatchSource = "operator",
     ) -> child_records.Started:
-        """Start each segment's task in the background and return what started.
+        """Reserve each segment's attempts and report their states.
 
         A segment is one task and one dispatch record, written before any launch.
         Several children are attempts `rank` orders. Each starts on a clone of the
@@ -191,7 +191,7 @@ class ParallelDispatcher:
             source: Who asked: the operator's steer, the model's tool call or a panel.
 
         Returns:
-            The children started and one line per task, or the refusal with none.
+            The accepted ids and one line per task, or the refusal with none.
         """
         if source == "panel" or not self.authority.work:
             return self.refused(
@@ -286,7 +286,7 @@ class ParallelDispatcher:
         # Persisted before the children start: a crash there would reuse a group's id on resume.
         self.save_snapshot(state, conversation.to_wire(snapshot=True), next_turn=turn + 1)
         groups = [admission.enqueue(self, record, children) for record, children in prepared]
-        admission.fill(self)
+        admission.admit(self, *groups)
         return self.accepted(groups, lines)
 
     def accepted(
@@ -405,6 +405,10 @@ class ParallelDispatcher:
     def running(self) -> int:
         """Return how many children and judges this execution started have not ended."""
         return len(self.unended())
+
+    def queued(self) -> int:
+        """Return how many accepted children are waiting for a place."""
+        return sum(len(group.waiting) for group in self.open.values())
 
     def wait(self) -> None:
         """Block until all that runs has ended, for an entry that takes no turn meanwhile."""

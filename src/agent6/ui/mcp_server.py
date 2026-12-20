@@ -643,6 +643,8 @@ class MCPServer:
             # The row every hub shows, plus the manifest for the lineage fields it omits.
             out: dict[str, Any] = dict(listing.row_json(row, winners=set()))
             out["children"] = [entry(child) for child in row.children]
+            if row.summary.status == "queued":
+                return out
             with contextlib.suppress(manifest.ManifestError):
                 out["manifest"] = manifest.read_manifest(dirs[row.summary.session_id]).model_dump(
                     mode="json"

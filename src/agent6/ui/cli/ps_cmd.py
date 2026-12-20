@@ -90,6 +90,19 @@ class _Live:
 
         def tree(row: listing.ListingRow, own_rows: dict[str, _Row]) -> _Row:
             """Return the row with its children nested, from the listing fold's tree."""
+            if row.summary.status == "queued":
+                parent = own_rows[row.summary.parent]
+                return _Row(
+                    parent.directory,
+                    parent.repo_id,
+                    row.summary.session_id,
+                    row.summary.mode,
+                    "queued",
+                    "",
+                    None,
+                    False,
+                    parent=parent.id,
+                )
             own = own_rows[row.summary.session_id]
             return dataclasses.replace(
                 own, children=tuple(tree(child, own_rows) for child in row.children)
@@ -174,7 +187,7 @@ def cmd_ps(*, as_json: bool = False, children: bool = False) -> int:
     """Print one row per live session: directory, id, mode, status, pid, front end, worktree.
 
     Liveness is the worker-pid rule every listing uses (a foreign-owned or reused pid reads
-    dead). A group's live children nest under its row: folded into a count, or listed
+    dead). Live and queued children nest under the parent: folded into a count, or listed
     indented with `children`; the JSON row always nests them.
 
     Args:

@@ -356,7 +356,8 @@ def with_holds(
         if not (nid := record.node_id) or nid not in view:
             continue
         if holders := record.holders:
-            view[nid] = nodes[nid].model_copy(update={"held_by": holders})
+            queued = tuple(c.session_id for c in record.children if c.queued and not c.detached)
+            view[nid] = nodes[nid].model_copy(update={"held_by": holders, "queued": queued})
         if record.state == "complete" and any(
             c.end is not None and c.end.status != "never_started" and not c.detached
             for c in record.children

@@ -13,8 +13,9 @@ import time
 import pytest
 
 from agent6 import budget, child_records, credit_usage, token_usage
+from agent6.app.parallel import children as app_children
 from agent6.sessions import child_dispatch, completion, process
-from agent6.ui.cli import sessions_children
+from agent6.ui.cli import ps_cmd, sessions_children
 from agent6.ui.tui import dashboard_children
 from agent6.viewmodel import children as vm_children
 from agent6.viewmodel import listing, receipt, wire
@@ -670,3 +671,47 @@ def test_the_parent_header_reads_a_live_tool_and_usage_from_the_child(
     child_dispatch.write_record(parent, rec.advanced("ranking"), now=start + 12)
     (ended,) = vm_children.children_of(parent)
     assert (ended.status, ended.elapsed_s, ended.current_tool) == ("finished", 12, "")
+
+
+def test_queued_sibling_has_no_process_or_spend(tmp_path: pathlib.Path) -> None:
+    parent = _session(tmp_path, "root", finished=False)
+    one, two = "root-p1-l1", "root-p1-l2"
+    running = _session(tmp_path, one, parent="root", number=1, finished=False)
+    record = _record("root-p1", [(one, None, None), (two, None, None)]).advanced("running")
+    for child in record.children:
+        record = record.with_child(
+            child.model_copy(update={"queue_order": child.number, "submitted": child.number == 1})
+        )
+    child_dispatch.write_record(parent, record, now=1)
+    views = vm_children.children_of(parent)
+    queued = views[1]
+    assert queued.status == queued.status_label == "queued"
+    assert not queued.launched and queued.spend_usd is None and queued.tokens is None
+    assert not dashboard_children.takes_action(queued)
+    assert "queued" in [cell.plain for cell in dashboard_children.child_cells(queued)]
+    assert "queued" in receipt.children_section(views)[-1]
+    assert wire.manifest_header(parent)["children"][1]["status"] == "queued"
+    cli = sessions_children.read_children(parent)[1]
+    assert cli.as_dict()["spend_usd"] is None and "queued" in cli.lines()[0]
+    assert "$" not in str(cli.lines())
+    summaries = {d: listing.summarize_session_dir(d) for d in (parent, running)}
+    (row,) = listing.nested_rows(summaries.values())
+    assert [r.summary.session_id for r in row.children] == [one, two]
+    listed = listing.row_json(row, winners=set())["children"][1]
+    assert listed["status"] == "queued" and listed["cost_usd"] is None and not listed["usage"]
+    live = ps_cmd._Live(
+        {
+            d: ps_cmd._Row(None, "repo", d.name, "run", "running", "", 10, True, parent=s.parent)
+            for d, s in summaries.items()
+        },
+        summaries,
+        [],
+    )
+    wait = live.nested()[0].children[1]
+    assert (wait.id, wait.status, wait.attached, wait.pid) == (two, "queued", False, None)
+    (spec,) = app_children._specs_with_siblings(
+        parent,
+        [child_records.ChildSpec(1, one, tmp_path, None)],
+        [child_records.ChildTask("audit", None)],
+    )
+    assert f"[{two}] queued:" in spec.sibling_notice

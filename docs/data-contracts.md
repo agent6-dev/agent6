@@ -62,7 +62,7 @@ Public fields: [Formats](formats.md#agent6-ps-json-row).
 
 - **Written by:** ui/cli/ps_cmd
 - **Read by:** ui/cli/entry
-- **Guarded by:** [test_ps.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_ps.py) (2 test files exercise it)
+- **Guarded by:** [test_ps.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_ps.py) (3 test files exercise it)
 
 ## Web payloads
 
@@ -310,6 +310,7 @@ The task-graph nodes and the intents that mutate them.
 | `standing` | `bool` | `False` |
 | `graph_version` | `int` | `0` |
 | `held_by` | `tuple[str, ...]` | `()` |
+| `queued` | `tuple[str, ...]` | `()` |
 | `awaiting_mark` | `bool` | `False` |
 
 - **Written by:** graph/{curator, storage}
