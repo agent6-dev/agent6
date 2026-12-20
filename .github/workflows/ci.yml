@@ -23,6 +23,8 @@ jobs:
     needs: build
     if: github.event_name != 'release' && github.ref_type != 'tag'
     uses: ./.github/workflows/macos.yml
+    with:
+      run-tests: true
 
   lint:
     name: ruff + pyrefly + tach

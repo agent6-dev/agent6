@@ -2,6 +2,10 @@ name: macOS
 
 on:
   workflow_call:
+    inputs:
+      run-tests:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -86,9 +90,29 @@ jobs:
                   assert archive.read(name) == (pathlib.Path("src") / name).read_bytes(), name
           PY
 
+      - name: Install the release wheel for the supervisor check
+        if: ${{ !inputs.run-tests }}
+        run: uv pip install --python "$WHEEL_PYTHON" dist/*.whl
+
+      - name: Install the Apple-silicon wheel and print agent6's version
+        if: inputs.run-tests
+        run: |
+          unset AGENT6_JAIL_BIN AGENT6_DISABLE_SANDBOX PYTHONHOME PYTHONPATH
+          uv pip install --python "$WHEEL_PYTHON" dist/agent6-*.whl
+          cd "$(mktemp -d "$RUNNER_TEMP/import.XXXXXX")"
+          "$WHEEL_PYTHON" -I - <<'PY'
+          import pathlib
+          import sysconfig
+          import agent6
+
+          package = pathlib.Path(agent6.__file__).resolve()
+          assert package.is_relative_to(pathlib.Path(sysconfig.get_path("purelib")).resolve()), package
+          print("testing", package)
+          PY
+          "${WHEEL_PYTHON%/*}/agent6" --version
+
       - name: Check the arm64 supervisor targets macOS 11.0 and runs outside the checkout
         run: |
-          uv pip install --python "$WHEEL_PYTHON" dist/*.whl
           cd "$RUNNER_TEMP"
           unset AGENT6_JAIL_BIN
           supervisor=$("$WHEEL_PYTHON" -I -c 'from agent6.sandbox import jail; print(jail.macos_supervisor())')
@@ -96,6 +120,46 @@ jobs:
           test "$(lipo -archs "$supervisor")" = arm64
           xcrun vtool -show-build "$supervisor" | grep -E 'minos 11\.0(\.0)?$'
           "$WHEEL_PYTHON" -I "$GITHUB_WORKSPACE/tests/sandbox/test_bundled_launcher.py"
+
+      - name: Check explicit none and show the unsandboxed warning
+        if: inputs.run-tests
+        run: |
+          set -o pipefail
+          unset AGENT6_JAIL_BIN AGENT6_DISABLE_SANDBOX PYTHONHOME PYTHONPATH
+          cd "$(mktemp -d "$RUNNER_TEMP/check.XXXXXX")"
+          export XDG_CONFIG_HOME="$PWD/config" XDG_STATE_HOME="$PWD/state"
+          export XDG_CACHE_HOME="$PWD/cache" XDG_DATA_HOME="$PWD/data"
+          mkdir workspace
+          cd workspace
+          printf '[sandbox]\nisolation = "none"\n' > none.toml
+          git --version
+          "${WHEEL_PYTHON%/*}/agent6" --config none.toml check | tee check.log
+          grep -Fq '[WARN] sandbox: no jail to probe: sandbox.isolation = none; commands run unconfined' check.log
+
+      - name: Install the test dependencies without installing the checkout
+        if: inputs.run-tests
+        run: uv pip install --python "$WHEEL_PYTHON" --group dev
+
+      - name: Run the neutral units and none supervisor tests
+        if: inputs.run-tests
+        run: |
+          unset AGENT6_JAIL_BIN AGENT6_DISABLE_SANDBOX PYTHONHOME PYTHONPATH
+          "$WHEEL_PYTHON" -m pytest -n 0 -ra -vv --override-ini=pythonpath= @tests/macos.txt
+
+      - name: Finish a scripted task through the native supervisor
+        if: inputs.run-tests
+        run: |
+          unset AGENT6_JAIL_BIN AGENT6_DISABLE_SANDBOX PYTHONHOME PYTHONPATH
+          report="$RUNNER_TEMP/none-task.xml"
+          "$WHEEL_PYTHON" -m pytest -n 0 -ra -vv --override-ini=pythonpath= \
+            --junitxml="$report" tests/sandbox/test_none_task_smoke.py
+          "$WHEEL_PYTHON" -I - "$report" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+
+          (suite,) = ET.parse(sys.argv[1]).findall("testsuite")
+          assert suite.get("tests") == "1" and suite.get("skipped") == "0", suite.attrib
+          PY
 
       - name: Upload agent6-dist-macos
         uses: actions/upload-artifact@v7
