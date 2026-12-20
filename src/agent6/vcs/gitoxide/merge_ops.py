@@ -11,7 +11,7 @@ from collections.abc import Collection
 from agent6 import errors
 from agent6.vcs.git import commit_data
 from agent6.vcs.git import read as git_read
-from agent6.vcs.gitoxide import helper, tree_read
+from agent6.vcs.gitoxide import helper, ref_read, tree_read
 from agent6.vcs.gitoxide import ops as gitoxide_ops
 from agent6.vcs.gitoxide import read as gitoxide_read
 
@@ -28,7 +28,7 @@ def chain_commit(
     exclude: Collection[str] = (),
 ) -> str | None:
     """Return the chain's commit of the worktree, or None when the parent holds its tree."""
-    parent = gitoxide_read.chain_tip(path, ref) or fallback_parent
+    parent = ref_read.chain_tip(path, ref) or fallback_parent
     who = gitoxide_read.request_identity(path, identity)
     made = helper.run(
         path,
@@ -112,9 +112,9 @@ def chain_continue_from(
 ) -> str:
     """Return the chain's sha, continued from a commit holding its merged work."""
     who = gitoxide_read.request_identity(path, identity)
-    if gitoxide_read.is_ancestor(path, head, tip):
+    if ref_read.is_ancestor(path, head, tip):
         sha = tip
-    elif gitoxide_read.is_ancestor(path, tip, head):
+    elif ref_read.is_ancestor(path, tip, head):
         sha = head
     else:
         text = gitoxide_ops._full_message(message, None, identity)
@@ -164,10 +164,10 @@ def plumb_merge(
     ref = f"refs/heads/{target}"
     ours = gitoxide_ops._commit_of(path, ref)
     theirs = gitoxide_ops._commit_of(path, merge_rev)
-    if gitoxide_read.is_ancestor(path, theirs, ours):
+    if ref_read.is_ancestor(path, theirs, ours):
         return commit_data.MergeResult(ours, False, ())
     if method == "ff_only":
-        if not gitoxide_read.is_ancestor(path, ours, theirs):
+        if not ref_read.is_ancestor(path, ours, theirs):
             raise errors.GitError(
                 f"{target!r} has moved; a fast-forward to {merge_rev!r} is impossible"
             )

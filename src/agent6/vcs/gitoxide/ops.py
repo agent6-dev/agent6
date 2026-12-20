@@ -18,7 +18,7 @@ from agent6 import errors, kinds
 from agent6.vcs.git import commit_data
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
-from agent6.vcs.gitoxide import helper, tree_read
+from agent6.vcs.gitoxide import helper, ref_read, tree_read
 from agent6.vcs.gitoxide import read as gitoxide_read
 
 _SHA = pydantic.TypeAdapter(helper.Sha)
@@ -80,7 +80,7 @@ def _bring_index_forward(
     path: pathlib.Path, target: str, old_tip: str, new_tip: str
 ) -> tuple[str, ...]:
     """Return the paths whose edits stay after a checked-out branch moves forward."""
-    checkout = gitoxide_read.worktree_of_branch(path, target)
+    checkout = ref_read.worktree_of_branch(path, target)
     if checkout is None or not checkout.is_dir():
         return ()
     left = helper.run(
@@ -96,7 +96,7 @@ def _advance_run_branch(
     if not branch:
         return
     ref = f"refs/heads/{branch}"
-    current = gitoxide_read.chain_tip(path, ref)
+    current = ref_read.chain_tip(path, ref)
     if current is None:
         _update_ref(path, who, ref, sha)
         return
@@ -127,7 +127,7 @@ def _merge_tree(
 def _merged_tree(
     path: pathlib.Path, ours: str, theirs: str, merge_base: str | None
 ) -> commit_data.MergedTree:
-    if gitoxide_read.is_ancestor(path, ours, theirs):
+    if ref_read.is_ancestor(path, ours, theirs):
         return commit_data.MergedTree(tree_read.tree_sha(path, theirs), False)
     return _merge_tree(path, ours, theirs, merge_base)
 
@@ -159,15 +159,15 @@ def _chain_merge(
     also_branch: str | None,
     keep_conflicts: bool,
 ) -> commit_data.ChainMerge | None:
-    ours = gitoxide_read.chain_tip(path, ref) or fallback_parent
+    ours = ref_read.chain_tip(path, ref) or fallback_parent
     if ours is None:
         raise errors.GitError(f"chain ref {ref} does not exist and no fallback parent was given")
     theirs = _commit_of(path, merge_rev)
-    if gitoxide_read.is_ancestor(path, theirs, ours):
+    if ref_read.is_ancestor(path, theirs, ours):
         return commit_data.ChainMerge(merge_rev, ours, merged=False)
     who = gitoxide_read.request_identity(path, identity)
     merged = commit_data.MergedTree("", False)
-    if gitoxide_read.is_ancestor(path, ours, theirs):
+    if ref_read.is_ancestor(path, ours, theirs):
         sha = theirs
     else:
         merged = _merge_tree(path, ours, theirs, merge_base=None)

@@ -12,7 +12,7 @@ from agent6 import errors, kinds
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
-from agent6.vcs.gitoxide import helper, tree_read
+from agent6.vcs.gitoxide import helper, ref_read, tree_read
 from agent6.vcs.gitoxide import ops as gitoxide_ops
 from agent6.vcs.gitoxide import read as gitoxide_read
 
@@ -49,7 +49,7 @@ def restore_stash(path: pathlib.Path, stash: git_read.StashEntry) -> bool:
 
 def exclude_file(path: pathlib.Path) -> pathlib.Path:
     """Return the repository's own exclude file, `info/exclude` under its git dir."""
-    return gitoxide_read.git_common_dir(path) / "info" / "exclude"
+    return ref_read.git_common_dir(path) / "info" / "exclude"
 
 
 def exclude_locally(path: pathlib.Path, pattern: str) -> pathlib.Path | None:
@@ -70,7 +70,7 @@ def delete_branch_if_merged(path: pathlib.Path, branch: str) -> bool:
 
 def create_branch(path: pathlib.Path, name: str, *, start_point: str | None = None) -> None:
     """Create the branch and check it out, or only check it out when it exists."""
-    if gitoxide_read.branch_exists(path, name):
+    if ref_read.branch_exists(path, name):
         switch_branch(path, name)
         return
     helper.run(
@@ -236,7 +236,7 @@ def mirror_session(
     """Copy a session's refs from its clone into the repository, as the clone holds them now."""
     space = ref.rsplit("/", 1)[0]
     specs = [f"+HEAD:{ref}"] if head else [f"+{space}/*:{space}/*"]
-    if branch and gitoxide_read.branch_exists(clone, branch):
+    if branch and ref_read.branch_exists(clone, branch):
         specs.append(f"+refs/heads/{branch}:refs/heads/{branch}")
     gitoxide_ops._fetch_local(path, clone, specs, sender=sender, update_head_ok=True)
 
@@ -245,7 +245,7 @@ def fetch_session_refs(
     path: pathlib.Path, clone: pathlib.Path, session_id: str, *, sender: kinds.JailPolicy
 ) -> None:
     """Fetch the session's retained refs in one transfer, without forcing an update."""
-    refs = gitoxide_read.session_refs(clone, session_id)
+    refs = ref_read.session_refs(clone, session_id)
     if refs:
         gitoxide_ops._fetch_local(path, clone, [f"{ref}:{ref}" for ref in refs], sender=sender)
 
