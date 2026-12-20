@@ -1148,6 +1148,18 @@ def _dispatch_machine(args: argparse.Namespace) -> int:  # noqa: PLR0911
 
 def _dispatch_acp(args: argparse.Namespace) -> int:
     """Return the exit code of `agent6 acp`."""
+    if args.acp_command == "connect":
+        from agent6.ui.acp import auth
+        from agent6.ui.cli import connect
+
+        rc = connect._cmd_connect(
+            provider="", to_repo=False, config_paths=args.config, provider_paths=args.config
+        )
+        if rc == 0 and (refusal := auth.status(pathlib.Path.cwd(), args.config).refusal):
+            common.error(refusal)
+            return 2
+        return rc
+
     from agent6.ui.acp import runner
 
     return runner.serve_acp(config_paths=args.config)

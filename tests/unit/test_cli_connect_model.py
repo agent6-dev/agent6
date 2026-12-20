@@ -1765,6 +1765,50 @@ def test_connect_keeps_the_credentials_when_the_pick_is_skipped(
     assert "models" not in tomllib.loads(paths.global_config_path().read_text())
 
 
+@pytest.mark.parametrize(("key", "pick", "rc"), [("saved", "1", 0), ("saved", "", 2), ("", "1", 2)])
+def test_acp_connect_needs_a_default_and_its_key(
+    iso: pathlib.Path, monkeypatch: pytest.MonkeyPatch, key: str, pick: str, rc: int
+) -> None:
+    """The editor takes a zero exit code as permission to open a session."""
+    _connect_terminal(monkeypatch, f"anthropic\n{key}\n{pick}\n", ["claude-a"])
+    assert cli_entry.main(["acp", "connect"]) == rc
+    assert secret_store.resolve_api_key("anthropic", None) == (key or None)
+    configured = tomllib.loads(paths.global_config_path().read_text())
+    assert ("models" in configured) == bool(pick)
+    with pytest.raises(SystemExit, match="2"):
+        cli_entry.main(["acp", "connect", "anthropic"])
+
+
+def test_acp_connect_checks_the_overlaid_default_not_the_provider_just_saved(
+    iso: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The editor repeats its launch flags before the two verbs."""
+    pathlib.Path("first.toml").write_text(
+        '[providers.locked]\nbackend = "anthropic"\n'
+        '[providers.local]\nbackend = "openai"\nauth_style = "none"\n'
+    )
+    default = pathlib.Path("last.toml")
+    argv = ["--config", "first.toml", "--config", str(default), "acp", "connect"]
+    for provider, rc in (("locked", 2), ("local", 0)):
+        default.write_text(f'[models.default]\nmodel = "{provider}/x"\n')
+        _connect_terminal(monkeypatch, "anthropic\nsaved\n")
+        assert cli_entry.main(argv) == rc
+        assert f"Default model: {provider}/x" in capsys.readouterr().out
+
+
+def test_acp_connect_uses_the_editors_credential_source(
+    iso: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A token command in the launch config rules out prompting for and storing a key."""
+    pathlib.Path("editor.toml").write_text(
+        '[providers.anthropic]\nbackend = "anthropic"\ntoken_command = ["supply-token"]\n'
+        '[models.default]\nmodel = "anthropic/x"\n'
+    )
+    _connect_terminal(monkeypatch, "anthropic\nnot-a-key\n")
+    assert cli_entry.main(["--config", "editor.toml", "acp", "connect"]) == 0
+    assert not paths.secrets_path().exists()
+
+
 def test_connect_names_a_configured_default_instead_of_prompting(
     iso: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

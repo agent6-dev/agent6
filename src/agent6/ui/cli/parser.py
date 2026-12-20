@@ -436,15 +436,21 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915
 
     watch_args._add_web_parser(sub)
 
-    common._sub(
+    acp_p = common._sub(
         sub,
         "acp",
         help=(
             "Run agent6 as an ACP (Agent Client Protocol) agent, driven by an"
-            " editor. Speaks line-delimited JSON-RPC on stdin/stdout; the"
+            " editor. With no argument, speaks line-delimited JSON-RPC on stdin/stdout; the"
             " editor spawns this, so nothing else may write to stdout. Config"
             " comes from each session's own directory."
         ),
+    )
+    acp_p.add_argument(
+        "acp_command",
+        nargs="?",
+        choices=("connect",),
+        help="Run agent6 connect in the editor's terminal and check the default model here.",
     )
 
     pack_p = common._sub(

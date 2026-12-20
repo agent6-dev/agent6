@@ -59,10 +59,12 @@ def _prompt_api_key(name: str, *, in_use: str = "") -> str:
     return api_key
 
 
-def _current_entry(name: str) -> provider_config.ProviderEntry | None:
+def _current_entry(
+    name: str, config_paths: tuple[pathlib.Path, ...] = ()
+) -> provider_config.ProviderEntry | None:
     """Return the effective `[providers.<name>]`; None when absent or the config does not load."""
     try:
-        return layer.load_effective(pathlib.Path.cwd()).config.providers.get(name)
+        return layer.load_effective(pathlib.Path.cwd(), config_paths).config.providers.get(name)
     except validation.ConfigError:
         return None
 
@@ -117,13 +119,16 @@ def _target_leaves(name: str, target: pathlib.Path) -> _Leaves:
     return _Leaves(str(block.get("backend", "")), str(block.get("base_url", "")), frozenset(block))
 
 
-def _current(name: str, target: pathlib.Path, to_repo: bool) -> _Current:
+def _current(
+    name: str, target: pathlib.Path, to_repo: bool, config_paths: tuple[pathlib.Path, ...]
+) -> _Current:
     """Read the provider's effective leaves and the target file's own.
 
     Args:
         name: The provider name.
         target: The config file connect will edit.
         to_repo: The target is the repo config.
+        config_paths: Provider overlays from the launch command.
 
     Returns:
         The current state; when the config does not load, the target's own leaves stand in
@@ -134,7 +139,7 @@ def _current(name: str, target: pathlib.Path, to_repo: bool) -> _Current:
     """
     held = _target_leaves(name, target)
     try:
-        eff = layer.load_effective(pathlib.Path.cwd())
+        eff = layer.load_effective(pathlib.Path.cwd(), config_paths)
     except validation.ConfigError:
         return _Current(held, held, {})
     entry = eff.config.providers.get(name)
@@ -589,7 +594,15 @@ def _write_shown_values(
     return 0
 
 
-def _credential_step(name: str, backend: str, flow: str, verify: bool, *, to_repo: bool) -> int:
+def _credential_step(
+    name: str,
+    backend: str,
+    flow: str,
+    verify: bool,
+    *,
+    to_repo: bool,
+    config_paths: tuple[pathlib.Path, ...],
+) -> int:
     """Store what the provider signs requests with: a sign-in, a key, or nothing.
 
     Args:
@@ -598,6 +611,7 @@ def _credential_step(name: str, backend: str, flow: str, verify: bool, *, to_rep
         flow: The `--flow` value for ChatGPT or a configured issuer.
         verify: Use the key or configured-issuer grant once after storing it.
         to_repo: Save a new issuer in the repo config instead of the global one.
+        config_paths: Provider overlays from the launch command.
 
     Returns:
         The exit code.
@@ -605,7 +619,7 @@ def _credential_step(name: str, backend: str, flow: str, verify: bool, *, to_rep
     Raises:
         ConfigError: The credential choice is invalid or the sign-in settings do not load.
     """
-    entry = _current_entry(name)
+    entry = _current_entry(name, config_paths)
     if backend == "claude_code":
         _claude_code_check(name)
         return 0
@@ -626,7 +640,7 @@ def _credential_step(name: str, backend: str, flow: str, verify: bool, *, to_rep
             return 0
         if choice == "key":
             return _store_key(name, backend, entry, verify)
-        entry = _current_entry(name)
+        entry = _current_entry(name, config_paths)
         if (
             entry is None
             or isinstance(entry, provider_config.ClaudeCodeProviderEntry)
@@ -701,6 +715,7 @@ def _cmd_connect(  # noqa: PLR0911
     flow: str | None = None,
     status: bool = False,
     config_paths: tuple[pathlib.Path, ...] = (),
+    provider_paths: tuple[pathlib.Path, ...] = (),
 ) -> int:
     """Interactively add a provider and its key or sign-in.
 
@@ -716,7 +731,8 @@ def _cmd_connect(  # noqa: PLR0911
         logout: Remove the credentials instead.
         flow: How ChatGPT or a configured issuer signs in; None defaults to auto.
         status: List local credential state and free live checks instead.
-        config_paths: Explicit config overlays for the status listing.
+        config_paths: Explicit config overlays for status, MCP and the model picker.
+        provider_paths: The editor's launch layers for the provider prompts and credential.
 
     Returns:
         The exit code; 2 on a refused name, format or config edit.
@@ -753,7 +769,7 @@ def _cmd_connect(  # noqa: PLR0911
     template_format = str(template.get("backend", ""))
     target = paths.repo_config_path(pathlib.Path.cwd()) if to_repo else paths.global_config_path()
     try:
-        current = _current(name, target, to_repo)
+        current = _current(name, target, to_repo, provider_paths)
     except validation.ConfigError as exc:
         if not logout:
             common.error(str(exc))
@@ -770,7 +786,12 @@ def _cmd_connect(  # noqa: PLR0911
     if rc == 0:
         try:
             rc = _credential_step(
-                name, backend, flow or "auto", verify is not False, to_repo=to_repo
+                name,
+                backend,
+                flow or "auto",
+                verify is not False,
+                to_repo=to_repo,
+                config_paths=provider_paths,
             )
         except validation.ConfigError as exc:
             common.error(str(exc))

@@ -502,6 +502,8 @@ depends_on = [
   # A request's git runs under its own directory's `[git]` keys.
   "agent6.config.layer",
   "agent6.config.model",
+  "agent6.config.provider_config",
+  "agent6.config.secret_store",
   "agent6.config.validation",
   "agent6.directive",  # the `/pin` line an editor is offered as a slash command
   "agent6.errors",  # a fault after the journal opened is a bug unless it is an operator error
@@ -515,6 +517,7 @@ depends_on = [
   "agent6.models.choices",
   "agent6.paths",
   "agent6.portable",
+  "agent6.providers",  # check a stored OAuth grant's binding without refreshing it
   "agent6.review_records",
   "agent6.sessions.event_log",
   "agent6.sessions.id",

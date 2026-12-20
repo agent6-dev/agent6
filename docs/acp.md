@@ -39,6 +39,11 @@ The message names and examples use v1 unless [v2](#what-v2-changes) is specified
 - v1: `clientCapabilities.auth.terminal: true` or `clientCapabilities._meta["terminal-auth"]: true`
 - v2: `capabilities.auth.terminal: {}`
 
+The editor appends `connect` to the launch command and runs `agent6 acp connect` in a separate terminal.
+This runs `agent6 connect`, which asks for the provider.
+Exit zero requires a default model with a locally configured credential or `auth_style = "none"` in the launch directory, including the editor's `--config` files.
+Skipping the default model keeps the saved credential but returns a nonzero exit code.
+
 ## What the editor sees
 
 ACP sends the editor updates from the same journal as `agent6 attach`: reasoning, each tool call and its outcome, automatic commits and how the run ended.

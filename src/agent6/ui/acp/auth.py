@@ -1,0 +1,72 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Check the default model's credentials without using them."""
+
+from __future__ import annotations
+
+import dataclasses
+import pathlib
+import time
+from typing import Literal
+
+from agent6.config import layer, provider_config, secret_store, validation
+from agent6.providers import oauth
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Status:
+    """Report local readiness without disclosing credentials.
+
+    Attributes:
+        state: The ACP authentication state.
+        refusal: Why setup cannot proceed, empty when ready.
+    """
+
+    state: Literal["authenticated", "unauthenticated", "not_required", "unknown"]
+    refusal: str = ""
+
+
+def status(cwd: pathlib.Path, config_paths: tuple[pathlib.Path, ...]) -> Status:
+    """Return the directory's readiness from a fresh read of config and credentials."""
+    try:
+        cfg = layer.load_effective(cwd, config_paths).config
+    except validation.ConfigError:
+        return Status("unknown", "Cannot read the config. Run `agent6 check config`.")
+    route = cfg.models.resolve("default")
+    if route is None:
+        return Status("unauthenticated", "No default model. Run `agent6 model default`.")
+    name = route.provider
+    entry = cfg.providers.get(name)
+    if entry is None:
+        return Status("unauthenticated", f"No provider {name!r}. Run `agent6 connect`.")
+    try:
+        ready = _credential(name, entry)
+    except secret_store.SecretsError:
+        return Status("unknown", "Cannot read secrets.toml. Run `agent6 connect --status`.")
+    if not ready:
+        return Status(
+            "unauthenticated", f"No usable credential for {name!r}. Run `agent6 connect`."
+        )
+    return Status(ready)
+
+
+def _credential(
+    name: str, entry: provider_config.ProviderEntry
+) -> Literal["authenticated", "not_required"] | None:
+    if isinstance(entry, provider_config.ClaudeCodeProviderEntry):
+        return "authenticated"
+    if entry.auth_style == "none":
+        return "not_required"
+    if isinstance(entry, provider_config.ChatGPTProviderEntry) or entry.oauth is not None:
+        try:
+            grant = oauth.load_bound_grant(name, entry)
+        except oauth.BoundGrantError:
+            return None
+        needs_account = (
+            isinstance(entry, provider_config.ChatGPTProviderEntry) and not grant.account_id
+        )
+        expired = grant.expires_at is not None and grant.expires_at <= time.time()
+        if needs_account or (expired and not grant.refresh_token):
+            return None
+    elif not entry.token_command and not secret_store.resolve_api_key(name, entry.api_key_env):
+        return None
+    return "authenticated"
