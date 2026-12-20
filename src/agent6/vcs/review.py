@@ -7,8 +7,6 @@ import itertools
 import os
 import pathlib
 import re
-import shutil
-import tempfile
 from typing import Literal
 
 import pydantic
@@ -556,9 +554,7 @@ def selection(
     """
     dirty_submodules: tuple[str, ...] = ()
     untracked_repositories: tuple[str, ...] = ()
-    # `rmtree` follows no link a jailed command left; `TemporaryDirectory` before 3.15 does.
-    tmp = pathlib.Path(tempfile.mkdtemp(prefix="agent6-review-", dir=git_command.temp_root(repo)))
-    try:
+    with git_command.temp_root(repo, prefix="agent6-review-") as tmp:
         env = {"GIT_INDEX_FILE": str(tmp / "index")}
         if head_commit:
             git_command.run(repo, "read-tree", head_tree, env_extra=env)
@@ -636,8 +632,6 @@ def selection(
                     repo, "update-index", "-z", "--index-info", stdin_text=restored, env_extra=env
                 )
             head_tree = git_command.run(repo, "write-tree", env_extra=env).stdout.strip()
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
     return Selection(head_tree, hidden, selected, dirty_submodules, untracked_repositories)
 
 

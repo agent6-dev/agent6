@@ -9,6 +9,7 @@ import os
 import pathlib
 import re
 import subprocess
+import tempfile
 from collections.abc import Sequence
 from unittest import mock
 
@@ -2295,7 +2296,7 @@ def test_a_worktree_whose_dirt_check_fails_on_the_disk_is_kept(
     def full(*_args: object, **_kwargs: object) -> str:
         raise OSError(28, "No space left on device")
 
-    monkeypatch.setattr(git_read.tempfile, "mkdtemp", full)
+    monkeypatch.setattr(tempfile, "mkdtemp", full)
     phrase = "may hold work agent6 could not read: [Errno 28] No space left on device"
     assert fork_worktrees.uncommitted_in_worktree(wt, (base,)) == phrase
     assert fork_worktrees.remove_fork_worktree(tmp_path, wt, (base,)) == (False, phrase)

@@ -12,6 +12,7 @@ import dataclasses
 import json
 import pathlib
 import subprocess
+import tempfile
 import types
 from typing import Any
 from unittest import mock
@@ -1413,8 +1414,6 @@ def test_a_resume_whose_tree_read_fails_reports_it_and_claims_no_edit(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A tree read that failed at resume read as an edit since the verified tree, silently."""
-    from agent6.vcs.git import read as git_read
-
     repo = tmp_path / "repo"
     _git_repo(repo)
     logged: list[str] = []
@@ -1443,7 +1442,7 @@ def test_a_resume_whose_tree_read_fails_reports_it_and_claims_no_edit(
     def full(*_args: object, **_kwargs: object) -> str:
         raise OSError(28, "No space left on device")
 
-    monkeypatch.setattr(git_read.tempfile, "mkdtemp", full)
+    monkeypatch.setattr(tempfile, "mkdtemp", full)
     state = loop_state.LoopState(original_task="t", tool_calls=0)
     loop_resume.carry_verify_verdict(wf, state, snap)
     assert state.verify.edited_since is False

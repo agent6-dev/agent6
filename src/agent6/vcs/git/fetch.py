@@ -544,11 +544,6 @@ def _adopt_packs(repo: pathlib.Path, source: pathlib.Path, target: pathlib.Path)
     """
     if not source.is_dir():
         return
-    stage = pathlib.Path(
-        tempfile.mkdtemp(prefix="agent6-packs-", dir=git_command.read_only_root(repo))
-    )
-    try:
+    with git_command.read_only_root(repo, prefix="agent6-packs-") as stage:
         shutil.move(source, stage / "pack")
         git_command.file_command(repo, _ADOPT_PACKS, str(stage / "pack"), str(target))
-    finally:
-        shutil.rmtree(stage, ignore_errors=True)

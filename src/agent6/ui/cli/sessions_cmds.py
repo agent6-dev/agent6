@@ -104,16 +104,17 @@ def _cmd_diff(*, session_id: str, stat: bool, paths: tuple[str, ...], paginate: 
         dirty = _dirty_worktree_note(cwd, manifest.run_branch)
         print(dirty if dirty else "(no changes)")
         return 0
-    if git_policy.jail_at(cwd) is not None:
-        code = _diff_in_jail(cwd, args, paginate=paginate)
-    else:
-        pager = () if paginate else ("--no-pager",)
-        code = subprocess.run(
-            [git_policy.git(), *pager, *git_policy.git_hardening_flags(cwd), *args],
-            cwd=cwd,
-            check=False,
-            env=git_policy.git_environment(),
-        ).returncode
+    with git_policy.jail_at(cwd) as found:
+        if found is not None:
+            code = _diff_in_jail(cwd, args, paginate=paginate)
+        else:
+            pager = () if paginate else ("--no-pager",)
+            code = subprocess.run(
+                [git_policy.git(), *pager, *git_policy.git_hardening_flags(cwd), *args],
+                cwd=cwd,
+                check=False,
+                env=git_policy.git_environment(),
+            ).returncode
     if code != 0 and (note := git_policy.unsupported_note()):
         print(note, file=sys.stderr)
     return code

@@ -39,8 +39,8 @@ class Jail(Protocol):
         ...
 
 
-# Opens a recorded checkout's jail, or returns None where the level is `none`.
-type Opener = Callable[[pathlib.Path], Jail | None]
+# Holds a recorded checkout's jail, or yields None where the level is `none`.
+type Opener = Callable[[pathlib.Path], contextlib.AbstractContextManager[Jail | None]]
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -56,14 +56,15 @@ class Found:
     jail: Jail
 
 
-def find(path: pathlib.Path, opener: Opener | None) -> Found | None:
-    """Return the jail a git call at a path runs in, or None where it runs on the host.
+@contextlib.contextmanager
+def find(path: pathlib.Path, opener: Opener | None) -> Generator[Found | None]:
+    """Hold the jail a git call at a path runs in, or yield None for the host.
 
     Args:
         path: The directory git runs in, or the repository it works on.
         opener: The process's `GitPolicy.jail`.
 
-    Returns:
+    Yields:
         The recorded checkout and its jail; None where no record covers the path, or where
         the jail's level is `none`.
 
@@ -73,17 +74,19 @@ def find(path: pathlib.Path, opener: Opener | None) -> Found | None:
     """
     checkout = paths.recorded_checkout(path)
     if checkout is None:
-        return None
+        yield None
+        return
     if opener is None:
         raise errors.GitJailMissingError(
             f"a model's commands could write the .git of {checkout}, and this agent6 process"
             " set up no jail for its own git there"
         )
-    try:
-        opened = opener(checkout)
-    except (jail.JailUnavailableError, detect.IsolationUnavailableError) as exc:
-        raise errors.GitJailUnavailableError(_failure(checkout, exc)) from exc
-    return None if opened is None else Found(checkout, opened)
+    with contextlib.ExitStack() as stack:
+        try:
+            opened = stack.enter_context(opener(checkout))
+        except (jail.JailUnavailableError, detect.IsolationUnavailableError) as exc:
+            raise errors.GitJailUnavailableError(_failure(checkout, exc)) from exc
+        yield None if opened is None else Found(checkout, opened)
 
 
 class Process:

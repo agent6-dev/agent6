@@ -66,6 +66,12 @@ def _recorded(tmp_path: pathlib.Path, isolation: str) -> pathlib.Path:
     return checkout
 
 
+def _roots(checkout: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
+    with git_policy.jail_at(checkout) as found:
+        assert found is not None
+        return found.jail.temp, found.jail.config
+
+
 def _jailed_sh(checkout: pathlib.Path, script: str, *args: str) -> str:
     """Run a script as the planted driver would: in the checkout's git jail."""
     argv = ["sh", "-c", script, "sh", *args]
@@ -122,7 +128,8 @@ def test_the_index_copy_follows_a_planted_link_only_inside_the_jail(
     """
     checkout = _recorded(tmp_path, isolation)
     (checkout / "app.py").write_text("print('changed')\n", encoding="utf-8")
-    temp, index = git_command.temp_root(checkout), checkout / ".git" / "index"
+    temp, _ = _roots(checkout)
+    index = checkout / ".git" / "index"
 
     def plant() -> str:
         _jailed_sh(checkout, 'ln -sfn "$1" "$2"', str(outside / "secret"), str(index))
@@ -155,10 +162,7 @@ def test_blames_work_tree_takes_no_link_from_the_jail(
     (checkout / "revs").mkdir()
     (checkout / "revs" / "ignore").write_text("", encoding="utf-8")
     routing._git(checkout, "config", "blame.ignoreRevsFile", "revs/ignore")
-    found = git_policy.jail_at(checkout)
-    assert found is not None
-    # The jail's temp and config folders, side by side in its folder.
-    roots = (found.jail.temp, found.jail.temp.parent / "config")
+    roots = _roots(checkout)
 
     def plant() -> str:
         made = [
@@ -356,7 +360,8 @@ def test_a_live_planted_driver_cannot_steer_another_threads_index_copy(
     `.git/config`; the filter itself runs in the jail.
     """
     checkout = _recorded(tmp_path, isolation)
-    dot_git, temp = checkout / ".git", git_command.temp_root(checkout)
+    dot_git = checkout / ".git"
+    temp, _ = _roots(checkout)
     driver = (
         f"touch {dot_git}/driver-started; i=0;"
         f" while [ ! -e {dot_git}/stop-driver ] && [ $i -lt 1000000 ]; do i=$((i+1));"
@@ -414,7 +419,7 @@ def test_removing_a_temp_folder_follows_no_link_the_jail_swapped_in(
     checkout = _recorded(tmp_path, isolation)
     (outside / "b").mkdir()
     (outside / "b" / "file").write_text("keep\n", encoding="utf-8")
-    temp = git_command.temp_root(checkout)
+    temp, _ = _roots(checkout)
     planted = _after(
         monkeypatch,
         _INDEX_PATH,

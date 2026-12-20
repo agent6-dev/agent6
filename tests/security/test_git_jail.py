@@ -426,21 +426,22 @@ def test_one_git_jail_opens_per_checkout_and_config_and_closes_at_the_end(
     config = _config(isolation, protect_git="off")
     open_jail = git_jail.opener(config)
 
-    first = open_jail(checkout)
-    assert first is not None
-    assert open_jail(checkout) is first
-    assert git_jail.opener(_config(isolation, protect_git="off"))(checkout) is first
+    equal = git_jail.opener(_config(isolation, protect_git="off"))
     capped = {"isolation": isolation, "protect_git": "off", "memory_limit_mib": 3000}
-    other = git_jail.opener(config_model.Config.model_validate({"sandbox": capped}))(checkout)
-    assert other is not None and other is not first
-    ran = first.spawn(["git", "rev-parse", "--git-dir"], env={}, cwd=checkout)
-    out, _ = ran.communicate(timeout=30)
-    assert (ran.returncode, out.strip()) == (0, b".git")
+    different = git_jail.opener(config_model.Config.model_validate({"sandbox": capped}))
+    with open_jail(checkout) as first, different(checkout) as other:
+        assert first is not None
+        assert other is not None and other is not first
+        with open_jail(checkout) as again, equal(checkout) as same:
+            assert again is same is first
+        ran = first.spawn(["git", "rev-parse", "--git-dir"], env={}, cwd=checkout)
+        out, _ = ran.communicate(timeout=30)
+        assert (ran.returncode, out.strip()) == (0, b".git")
 
-    git_jail.close_all()
-    assert not first.jail.folder.exists() and not other.jail.folder.exists()
-    with pytest.raises(jail.JailUnavailableError, match="closed"):
-        first.spawn(["true"], env={}, cwd=checkout)
+        git_jail.close_all()
+        assert not first.jail.folder.exists() and not other.jail.folder.exists()
+        with pytest.raises(jail.JailUnavailableError, match="closed"):
+            first.spawner.spawn(["true"], env=(), cwd=checkout)
 
 
 @jail_cases.needs_partial
@@ -454,10 +455,14 @@ def test_a_recorded_linked_worktree_gets_no_jail_from_its_pointer(tmp_path: path
     _git(repo, "worktree", "add", "-q", str(worktree))
     _record(worktree, "partial")
 
-    with pytest.raises(jail.JailUnavailableError, match="no repository git dir"):
-        git_jail.opener(_config("partial", protect_git="off"))(worktree)
+    with (
+        pytest.raises(jail.JailUnavailableError, match="no repository git dir"),
+        git_jail.opener(_config("partial", protect_git="off"))(worktree),
+    ):
+        pytest.fail("the worktree has no recorded git dir")
     _record(worktree, "none")
-    assert git_jail.opener(_config("none"))(worktree) is None
+    with git_jail.opener(_config("none"))(worktree) as opened:
+        assert opened is None
 
 
 def test_the_operator_config_is_what_git_on_the_host_reads_with_no_repository(

@@ -60,7 +60,8 @@ def _serve(root: pathlib.Path, binary: pathlib.Path) -> None:
         assert session._proc.args == [str(binary)]
         assert session.target is not None and session.target.transport == "local"
         assert session.target.launcher_instance and not session.spawn
-        assert git_jail.opener(cfg)(root) is None
+        with git_jail.opener(cfg)(root) as opened:
+            assert opened is None
         result = session.run(("/bin/echo", "served"))
         assert isinstance(result, kinds.CommandResult) and result.ok and result.stdout == "served\n"
     finally:
@@ -381,7 +382,8 @@ def test_only_the_linux_container_accepts_the_cap_on_a_mac(
     try:
         result = access.session.run(("/bin/sh", "-c", "ulimit -d"))
         assert isinstance(result, kinds.CommandResult) and result.stdout.strip() == "131072"
-        assert git_jail.opener(cfg)(root) is None
+        with git_jail.opener(cfg)(root) as opened:
+            assert opened is None
     finally:
         assert not access.close()
     # The same numeric limit is unsupported for local execution on this host.

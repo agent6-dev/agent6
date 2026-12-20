@@ -188,7 +188,8 @@ def test_git_in_a_recorded_folder_with_no_repository_answers_from_the_jail(
 
     proc = git_policy.fixed_query(argv, cwd=folder, timeout=10)
 
-    assert git_policy.jail_at(folder) is not None
+    with git_policy.jail_at(folder) as found:
+        assert found is not None
     assert proc.returncode == 128, proc.stdout
     assert "not a git repository" in proc.stderr
 
@@ -259,7 +260,8 @@ def test_reads_of_a_recorded_checkout_answer_from_its_jail(
     _jail_policy("partial")
 
     assert read(checkout) == host
-    assert git_policy.jail_at(checkout) is not None
+    with git_policy.jail_at(checkout) as found:
+        assert found is not None
 
 
 @pytest.mark.parametrize("isolation", _LEVELS)

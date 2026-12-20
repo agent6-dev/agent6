@@ -7,7 +7,6 @@ import dataclasses
 import os
 import pathlib
 import stat
-import tempfile
 
 from agent6 import errors, path_safety
 from agent6.vcs import backend
@@ -341,15 +340,13 @@ def blame_rows(
     args = ("--contents", "-") if working else ()
     revs = () if working else (rev,)
     # agent6 writes the work tree's copies by name, where a jail can only read them.
-    with tempfile.TemporaryDirectory(
-        prefix="agent6-blame-", dir=git_command.read_only_root(path)
-    ) as tmp:
-        if reason := _ignore_revs_copies(path, pathlib.Path(tmp), hide):
+    with git_command.read_only_root(path, prefix="agent6-blame-") as tmp:
+        if reason := _ignore_revs_copies(path, tmp, hide):
             raise errors.GitError(reason)
         gitdir = git_command.run(path, "rev-parse", "--absolute-git-dir").stdout.strip()
         # Git 2.53 blame needs the verified sha before --end-of-options when a path follows --.
         out = git_command.run(
-            pathlib.Path(tmp),
+            tmp,
             "blame",
             "--porcelain",
             "-L",
@@ -359,7 +356,7 @@ def blame_rows(
             "--end-of-options",
             "--",
             name,
-            env_extra={"GIT_DIR": gitdir, "GIT_WORK_TREE": tmp},
+            env_extra={"GIT_DIR": gitdir, "GIT_WORK_TREE": str(tmp)},
             stdin_text=os.fsdecode(data) if working else None,
             repo=path,
         ).stdout

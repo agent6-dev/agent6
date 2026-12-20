@@ -989,6 +989,10 @@ Agent6 does not screen its argv.
 - Where a jailed command can write `.git` (`partial` `sandbox.isolation`, `sandbox.protect_git = "off"`, `git.control = "model"`), agent6's own git at or under that checkout runs in the checkout's jail (`tools/git_jail.py`).
   agent6 lists the repository's content drivers and then runs its git command: a driver written into `.git/config` between the two steps is not blanked, and runs in that jail.
     - the jail is the one a command in the checkout gets, with `.git` writable, no network, and a temp folder and a config folder of its own under agent6's state
+    - each process shares one git jail per checkout and agent6 config
+        - each `jail_at` block, running command and temporary git folder holds its jail
+        - above eight open git jails, the process closes the least recently used jail without a hold
+        - if every jail has a hold, all stay open until a hold ends
     - agent6's Python opens no file by name in that checkout, its `.git` or the jail's temp folder: fixed `/bin/sh` scripts in the jail copy the index, remove a lock left by a git agent6 ended, edit `.git/info/exclude`, read `.git/shallow` and add fetched packs, and blame's work tree is in the jail's config folder, which the jail only reads
     - the host still reads by name a session clone's `.git/agent6-origin`, and a linked worktree's `.git` file and `commondir` until its record holds a git dir
         - it reads the `worktrees/*/gitdir` files of that git dir, which the main checkout's commands can write where it has a record too, from a descriptor: no link followed, a regular file only, 4,097 characters at most

@@ -83,10 +83,10 @@ def start(
         GitJailMissingError: A record covers the repository, and this process set up no jail.
         GitError: The jail cannot open or start git.
     """
-    found = jail_at(repo or cwd)
-    if found is not None:
-        env = git_environment(extra, in_jail=True)
-        return jailed.start(found, argv, cwd=cwd, env=env, stdin=stdin)
+    with jail_at(repo or cwd) as found:
+        if found is not None:
+            env = git_environment(extra, in_jail=True)
+            return jailed.start(found, argv, cwd=cwd, env=env, stdin=stdin)
     return subprocess.Popen(
         argv,
         cwd=cwd,
@@ -127,18 +127,18 @@ def fixed_query(
         GitError: The jail cannot open or run git.
     """
     where = repo or cwd
-    found = None if where is None else jail_at(where)
-    if found is not None:
-        env = git_environment(in_jail=True)
-        with jailed.start(found, argv, cwd=cwd or found.checkout, env=env, stdin=False) as proc:
-            try:
-                out, err = proc.communicate(timeout=timeout)
-            except BaseException:
-                proc.kill()
-                raise
-        # Decoded as the host's `run` below decodes.
-        text = [data.decode("utf-8", "surrogateescape") for data in (out, err)]
-        return subprocess.CompletedProcess(list(argv), proc.wait(), *text)
+    with jail_at(where) if where is not None else contextlib.nullcontext() as found:
+        if found is not None:
+            env = git_environment(in_jail=True)
+            with jailed.start(found, argv, cwd=cwd or found.checkout, env=env, stdin=False) as proc:
+                try:
+                    out, err = proc.communicate(timeout=timeout)
+                except BaseException:
+                    proc.kill()
+                    raise
+            # Decoded as the host's `run` below decodes.
+            text = [data.decode("utf-8", "surrogateescape") for data in (out, err)]
+            return subprocess.CompletedProcess(list(argv), proc.wait(), *text)
     return subprocess.run(
         argv,
         cwd=cwd,
@@ -153,14 +153,14 @@ def fixed_query(
     )
 
 
-def jail_at(repo: pathlib.Path) -> jailed.Found | None:
-    """Return the jail agent6's git runs in at or under a repository, or None for the host.
+def jail_at(repo: pathlib.Path) -> contextlib.AbstractContextManager[jailed.Found | None]:
+    """Hold the jail agent6's git runs in at or under a repository.
 
     Args:
         repo: The repository, or a directory in it.
 
     Returns:
-        The recorded checkout and its open jail; None where git runs on the host.
+        A block that yields the recorded checkout and its jail, or None for the host.
 
     Raises:
         GitJailMissingError: A record covers the repository, and this process set up no jail.

@@ -7,9 +7,11 @@ from __future__ import annotations
 import contextlib
 import os
 import pathlib
+import shutil
 import signal
 import subprocess
-from collections.abc import Sequence
+import tempfile
+from collections.abc import Generator, Sequence
 
 from agent6 import errors, kinds, paths
 from agent6.vcs.git import jailed
@@ -151,46 +153,65 @@ def _stop(proc: git_policy.Process, *, kill: bool, own_group: bool) -> None:
         proc.terminate()
 
 
-def temp_root(repo: pathlib.Path) -> pathlib.Path:
-    """Return where agent6 makes a temp folder its git at a repository reads or writes.
+def temp_root(
+    repo: pathlib.Path, *, prefix: str
+) -> contextlib.AbstractContextManager[pathlib.Path]:
+    """Make a temporary folder git can write and hold its jail until cleanup.
 
-    agent6's Python makes and removes folders there, and opens no file in them by name.
+    agent6's Python opens no file there by name.
 
     Args:
         repo: The repository.
+        prefix: The start of the folder's name.
 
     Returns:
-        The jail's own temp folder at or under a recorded checkout; agent6's private one,
-        which no jail reaches, where git runs on the host.
+        A block that yields a folder under the jail's temp folder or agent6's private
+        temp folder on the host.
 
     Raises:
         GitJailMissingError: A record covers the repository, and this process set up no jail.
         GitError: The jail cannot open.
-        OSError: The private temp folder cannot be made.
+        OSError: The folder cannot be made.
     """
-    found = git_policy.jail_at(repo)
-    return paths.private_temp() if found is None else found.jail.temp
+    return _folder(repo, prefix, read_only=False)
 
 
-def read_only_root(repo: pathlib.Path) -> pathlib.Path:
-    """Return where agent6 makes a folder that its git at a repository reads and never writes.
+def read_only_root(
+    repo: pathlib.Path, *, prefix: str
+) -> contextlib.AbstractContextManager[pathlib.Path]:
+    """Make a temporary folder git only reads and hold its jail until cleanup.
 
     agent6's Python writes files there by name: no jail can write the folder.
 
     Args:
         repo: The repository.
+        prefix: The start of the folder's name.
 
     Returns:
-        The jail's own config folder, read-only inside it, at or under a recorded checkout;
-        agent6's private temp folder where git runs on the host.
+        A block that yields a folder under the jail's read-only config folder or agent6's
+        private temp folder on the host.
 
     Raises:
         GitJailMissingError: A record covers the repository, and this process set up no jail.
         GitError: The jail cannot open.
-        OSError: The private temp folder cannot be made.
+        OSError: The folder cannot be made.
     """
-    found = git_policy.jail_at(repo)
-    return paths.private_temp() if found is None else found.jail.config
+    return _folder(repo, prefix, read_only=True)
+
+
+@contextlib.contextmanager
+def _folder(repo: pathlib.Path, prefix: str, *, read_only: bool) -> Generator[pathlib.Path]:
+    with git_policy.jail_at(repo) as found:
+        if found is None:
+            root = paths.private_temp()
+        else:
+            root = found.jail.config if read_only else found.jail.temp
+        folder = pathlib.Path(tempfile.mkdtemp(prefix=prefix, dir=root))
+        try:
+            yield folder
+        finally:
+            # `rmtree` follows no link a jailed command left; `TemporaryDirectory` before 3.15 does.
+            shutil.rmtree(folder, ignore_errors=True)
 
 
 def file_command(
@@ -236,7 +257,7 @@ def copy_index(repo: pathlib.Path, copy: pathlib.Path) -> None:
 
     Args:
         repo: The repository.
-        copy: The copy's path, in a folder made under `temp_root`.
+        copy: The copy's path in the folder `temp_root` made.
 
     Raises:
         GitError: git could not name the index, or the copy failed.

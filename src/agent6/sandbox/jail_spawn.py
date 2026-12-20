@@ -13,7 +13,7 @@ import subprocess
 import threading
 import time
 import weakref
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import IO
 
 import pydantic
@@ -66,6 +66,14 @@ def _pipe(
     return read, write
 
 
+def _release_launcher(launcher: int, on_release: Callable[[], None] | None) -> None:
+    try:
+        os.close(launcher)
+    finally:
+        if on_release is not None:
+            on_release()
+
+
 class SpawnedProcess:
     """A command started through a spawn socket, shaped like the standard library's `Popen`.
 
@@ -88,6 +96,7 @@ class SpawnedProcess:
         pipes: tuple[IO[bytes], IO[bytes], IO[bytes]],
         channel: socket.socket,
         launcher: int,
+        on_release: Callable[[], None] | None = None,
     ) -> None:
         self.args = args
         self.stdin, self.stdout, self.stderr = pipes
@@ -95,12 +104,12 @@ class SpawnedProcess:
         self.timed_out = False
         self._channel = channel
         self._launcher = launcher
-        self._release = weakref.finalize(self, os.close, launcher)
         self._frame = bytearray()
         self._failure = ""
         self._input: memoryview | None = None
         self._communicating = False
         self._output = (bytearray(), bytearray())
+        self._release = weakref.finalize(self, _release_launcher, launcher, on_release)
 
     def __enter__(self) -> SpawnedProcess:
         return self
@@ -369,7 +378,12 @@ class Spawner:
         )
 
     def spawn(
-        self, argv: Sequence[_Text], *, env: Sequence[tuple[_Text, _Text]], cwd: _Text
+        self,
+        argv: Sequence[_Text],
+        *,
+        env: Sequence[tuple[_Text, _Text]],
+        cwd: _Text,
+        on_release: Callable[[], None] | None = None,
     ) -> SpawnedProcess:
         """Start one command on three new pipes.
 
@@ -379,6 +393,8 @@ class Spawner:
             argv: The command.
             env: Its whole environment; the launcher adds `PATH` and `HOME` when absent.
             cwd: Its absolute working directory, entered inside the jail.
+            on_release: Called once when the client reads the end frame, detects a failure
+                or collects the returned process.
 
         Returns:
             The running command.
@@ -418,7 +434,7 @@ class Spawner:
         except OSError as exc:
             raise jail.JailUnavailableError(f"jail spawn failed: {exc}") from exc
         pipes = (os.fdopen(in_w, "wb"), os.fdopen(out_r, "rb"), os.fdopen(err_r, "rb"))
-        return SpawnedProcess(args, pipes, ours, launcher)
+        return SpawnedProcess(args, pipes, ours, launcher, on_release)
 
     def close(self) -> str:
         """Stop taking commands, then close the launcher; running commands are killed.

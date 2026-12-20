@@ -10,6 +10,8 @@ under agent6's state. A linked worktree's recorded git dir is the one more grant
 from __future__ import annotations
 
 import atexit
+import collections
+import contextlib
 import dataclasses
 import functools
 import os
@@ -19,7 +21,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Generator, Sequence
 
 from agent6 import kinds, path_safety, paths
 from agent6.config import model as config_model
@@ -80,15 +82,19 @@ class GitJail:
         shutil.rmtree(self.folder, ignore_errors=True)
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
+@dataclasses.dataclass(frozen=True, slots=True, eq=False)
 class Open:
     """One open git jail and the serving launcher that starts each git process in it.
 
     Attributes:
+        checkout: The recorded checkout.
+        settings: The agent6 config the jail opened under.
         jail: The jail's policy and folder.
         spawner: The launcher.
     """
 
+    checkout: pathlib.Path
+    settings: config_model.Config
     jail: GitJail
     spawner: jail_spawn.Spawner
 
@@ -119,7 +125,20 @@ class Open:
             JailUnavailableError: The launcher is gone.
         """
         merged = {**dict(self.jail.policy.env), **env}
-        return self.spawner.spawn(argv, env=tuple(merged.items()), cwd=cwd)
+        with _opened_lock:
+            if self not in _opened:
+                raise jail.JailUnavailableError("the spawner is closed")
+            _opened[self] += 1
+        try:
+            return self.spawner.spawn(
+                argv,
+                env=tuple(merged.items()),
+                cwd=cwd,
+                on_release=functools.partial(_release, self),
+            )
+        except BaseException:
+            _release(self)
+            raise
 
     def close(self) -> None:
         """Close the launcher, which kills what still runs, then remove the folder."""
@@ -127,76 +146,118 @@ class Open:
         self.jail.close()
 
 
-# This process's open git jails: per checkout, each with the config it was built from.
-_opened: dict[pathlib.Path, list[tuple[config_model.Config, Open]]] = {}
-_opened_lock = threading.Lock()
+_MAX_OPEN = 8
+# Hold counts in order of last lookup, oldest first. A process finalizer can run during a lookup.
+_opened: collections.OrderedDict[Open, int] = collections.OrderedDict()
+_opened_lock = threading.RLock()
 
 
-def opener(config: config_model.Config) -> Callable[[pathlib.Path], Open | None]:
-    """Return the function that opens a recorded checkout's git jail under a config.
+@contextlib.contextmanager
+def _update() -> Generator[None]:
+    closing: list[Open] = []
+    with _opened_lock:
+        yield
+        if len(_opened) > _MAX_OPEN:
+            for opened in tuple(_opened):
+                if _opened.get(opened) == 0:
+                    del _opened[opened]
+                    closing.append(opened)
+                    if len(_opened) <= _MAX_OPEN:
+                        break
+    for opened in closing:
+        opened.close()
 
-    The composition root hands it to the git package as `GitPolicy.jail`. A jail opens on the
-    first call for its checkout and an equal config, and stays open until the process ends.
+
+def _release(opened: Open) -> None:
+    with _update():
+        if opened in _opened:  # close_all and a forked child forget even held jails.
+            _opened[opened] -= 1
+
+
+def opener(
+    config: config_model.Config,
+) -> Callable[[pathlib.Path], contextlib.AbstractContextManager[Open | None]]:
+    """Return a function that holds a recorded checkout's git jail under a config.
+
+    A checkout shares one jail across equal configs. Each block, command and temporary
+    folder holds its jail. Above eight open jails the process closes the least recently
+    used jail without a hold, if any.
 
     Args:
         config: The config of the process that runs git.
 
     Returns:
-        The function: given a recorded checkout, its open jail, or None where the level is
-        `none` and git runs on the host.
+        A function whose block yields the jail, or None where git runs on the host.
     """
     return functools.partial(_open, config=config)
 
 
-def _open(checkout: pathlib.Path, *, config: config_model.Config) -> Open | None:
-    """Return a recorded checkout's open git jail under a config, opening it on first use.
+@contextlib.contextmanager
+def _open(checkout: pathlib.Path, *, config: config_model.Config) -> Generator[Open | None]:
+    """Hold a recorded checkout's git jail, opening it on first use.
 
     Args:
         checkout: The checkout, resolved.
         config: The config of the process that runs git.
 
-    Returns:
+    Yields:
         The jail; None where the level is `none`.
 
     Raises:
         JailUnavailableError: The checkout's `.git` is there and no directory and its record
             holds no git dir, the recorded git dir is stale, or the jail cannot open.
     """
-    with _opened_lock:
-        for built, opened in _opened.get(checkout, ()):
-            if built is config or built == config:
-                return opened
-        # A linked worktree's `.git` file names its git dir, and commands there can rewrite it:
-        # the jail takes the git dir its record holds, never the file.
-        held = paths.git_exposure(checkout)
-        git_dir = held.git_dir if held is not None else None
-        made = for_checkout(checkout, config, operator_config(), worktree_git_dir=git_dir)
-        if made is None:
-            return None
-        try:
-            dot_git = checkout / ".git"
-            if git_dir is None and dot_git.exists(follow_symlinks=False) and not dot_git.is_dir():
-                raise jail.JailUnavailableError(
-                    f"the .git of {checkout} is no directory, and its record"
-                    f" {paths.git_exposure_record(checkout)} holds no repository git dir."
-                    " A run that starts in a linked worktree records one. For a submodule or a"
-                    " separate git dir, check the .git file, which a command run there could"
-                    " have changed, then delete the record"
-                )
-            spawner = jail_spawn.Spawner.open(made.policy)
-        except BaseException:
-            made.close()
-            raise
-        opened = Open(made, spawner)
-        _opened.setdefault(checkout, []).append((config, opened))
-        return opened
+    with _update():
+        for entry in tuple(_opened):
+            if (
+                entry.checkout == checkout
+                and (entry.settings is config or entry.settings == config)
+                and entry in _opened
+            ):
+                opened = entry
+                _opened.move_to_end(opened)
+                _opened[opened] += 1
+                break
+        else:
+            opened = _launch(checkout, config)
+            if opened is not None:
+                _opened[opened] = 1
+    try:
+        yield opened
+    finally:
+        if opened is not None:
+            _release(opened)
+
+
+def _launch(checkout: pathlib.Path, config: config_model.Config) -> Open | None:
+    # Commands can rewrite a linked worktree's `.git` file: take the git dir from its record.
+    held = paths.git_exposure(checkout)
+    git_dir = held.git_dir if held is not None else None
+    made = for_checkout(checkout, config, operator_config(), worktree_git_dir=git_dir)
+    if made is None:
+        return None
+    try:
+        dot_git = checkout / ".git"
+        if git_dir is None and dot_git.exists(follow_symlinks=False) and not dot_git.is_dir():
+            raise jail.JailUnavailableError(
+                f"the .git of {checkout} is no directory, and its record"
+                f" {paths.git_exposure_record(checkout)} holds no repository git dir."
+                " A run that starts in a linked worktree records one. For a submodule or a"
+                " separate git dir, check the .git file, which a command run there could"
+                " have changed, then delete the record"
+            )
+        spawner = jail_spawn.Spawner.open(made.policy)
+    except BaseException:
+        made.close()
+        raise
+    return Open(checkout, config, made, spawner)
 
 
 @atexit.register
 def close_all() -> None:
     """Close every git jail this process opened."""
     with _opened_lock:
-        opened = [entry for entries in _opened.values() for _, entry in entries]
+        opened = list(_opened)
         _opened.clear()
     for entry in opened:
         entry.close()

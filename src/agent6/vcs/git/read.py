@@ -9,8 +9,6 @@ import dataclasses
 import os
 import pathlib
 import re
-import shutil
-import tempfile
 from collections.abc import Collection, Sequence
 
 from agent6 import errors, paths
@@ -1081,9 +1079,8 @@ def worktree_tree(path: pathlib.Path, seed: str | None, exclude: Collection[str]
     Raises:
         GitError: git could not stage or write the tree after its passes.
     """
-    tmp = pathlib.Path(tempfile.mkdtemp(prefix="agent6-chain-", dir=git_command.temp_root(path)))
-    env = {"GIT_INDEX_FILE": str(tmp / "index")}
-    try:
+    with git_command.temp_root(path, prefix="agent6-chain-") as tmp:
+        env = {"GIT_INDEX_FILE": str(tmp / "index")}
         if seed is not None:
             git_command.run(path, "read-tree", seed, env_extra=env)
         # git refuses a pathspec naming an ignored path, exclude or not, and `add -A` never
@@ -1099,8 +1096,6 @@ def worktree_tree(path: pathlib.Path, seed: str | None, exclude: Collection[str]
                 if attempt == _ADD_ATTEMPTS - 1 or "unable to stat" not in str(exc):
                     raise
         return git_command.run(path, "write-tree", env_extra=env).stdout.strip()
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
 
 
 @backend.routed
@@ -1439,17 +1434,12 @@ def diff_since(path: pathlib.Path, base_sha: str, *, exclude: Collection[str] = 
         GitError: git could not read the base or the worktree.
     """
     specs = [f":(top,exclude,literal){rel}" for rel in sorted(exclude)]
-    tmp = pathlib.Path(
-        tempfile.mkdtemp(prefix="agent6-review-diff-", dir=git_command.temp_root(path))
-    )
-    try:
+    with git_command.temp_root(path, prefix="agent6-review-diff-") as tmp:
         index_copy = tmp / "index"
         git_command.copy_index(path, index_copy)
         env = {"GIT_INDEX_FILE": str(index_copy)}
         add_to_index(path, "-N", specs=(".",), exclude=sorted(exclude), env_extra=env)
         return git_command.run(path, "diff", base_sha, "--", ".", *specs, env_extra=env).stdout
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
 
 
 @backend.routed
