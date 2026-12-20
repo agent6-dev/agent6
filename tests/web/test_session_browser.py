@@ -281,7 +281,9 @@ def test_an_ended_runs_bar_offers_only_what_it_can_do_and_ends_in_delete(
     from playwright.sync_api import expect
 
     stop = {"type": "session.stop", "reason": "finish_session"}
-    session_logs.write_run(tmp_path, "bar-AAA111", [] if live else [stop], live=live)
+    session = session_logs.write_run(tmp_path, "bar-AAA111", [] if live else [stop], live=live)
+    manifest = {"version": 0, "session_id": session.name, "mode": "run"}
+    (session / "manifest.json").write_text(json.dumps(manifest))
     page, errors = open_page(port)
     page.set_viewport_size({"width": width, "height": 844})
     page.goto(f"http://127.0.0.1:{port}/#/session/bar-AAA111")

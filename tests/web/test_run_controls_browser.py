@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import pathlib
 import re
 from collections.abc import Callable
@@ -111,7 +112,9 @@ def test_more_dismisses_and_uses_the_inline_actions_when_wide(
     """Escape, a click outside and a choice close More. Widening needs no second set of buttons."""
     from playwright import sync_api
 
-    session_logs.write_run(tmp_path, "more", [], live=True)
+    session = session_logs.write_run(tmp_path, "more", [], live=True)
+    manifest = {"version": 0, "session_id": session.name, "mode": "run"}
+    (session / "manifest.json").write_text(json.dumps(manifest))
     page, errors = open_page(port)
     phone: sync_api.ViewportSize = {"width": 390, "height": 640}
     page.set_viewport_size(phone)
