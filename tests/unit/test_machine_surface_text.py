@@ -8,7 +8,7 @@ import re
 import pytest
 
 from agent6.app.machine import host_preflight
-from agent6.config import layer, sandbox_config, surface_config, validation
+from agent6.config import layer, surface_config, validation
 from agent6.config import model as config_model
 from agent6.machine import authoring, predicate
 from agent6.machine import schema as machine_schema
@@ -96,10 +96,13 @@ def test_machine_test_help_names_recursive_script_discovery(
     assert "scripts/**/*_test.py" in capsys.readouterr().out
 
 
-def test_fetch_description_limits_the_mode_restriction_to_read_only_states() -> None:
+def test_fetch_documentation_limits_the_mode_restriction_to_read_only_states() -> None:
     """Fetch belongs to run states' tool set, not read-only machine agent states'."""
-    description = sandbox_config.SandboxConfig.model_fields["hosts"].description or ""
-    assert 'read-only machine agent states (`mode = "read_only"`)' in description
+    security = pathlib.Path(__file__).resolve().parents[2] / "docs/security.md"
+    assert (
+        '`fetch` is unavailable to read-only machine agent states (`mode = "read_only"`)'
+        in security.read_text()
+    )
     assert "fetch" in schema.mode_tools("run").names
     assert "fetch" not in schema.mode_tools("read_only").names
     assert "fetch" not in schema.mode_tools("machine").names

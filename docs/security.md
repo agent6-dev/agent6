@@ -523,10 +523,14 @@ While it runs it listens on a same-uid session socket under `/tmp/cc-socks/`, re
 
 **`fetch`** is the model's only direct egress.
 
-- One https URL, GET, no redirects followed, no credential, text only, 1 MiB, 20 s.
+- One https URL, GET, no credential, text only, 1 MiB, 20 s.
+  `fetch` returns a redirect's `Location` without following it.
 - Hosts on `sandbox.hosts` are read without asking (empty by default).
   Any other host follows `sandbox.hosts_unlisted`: `ask` *(default)* prompts, `deny` refuses without asking.
   With an empty list and `deny`, `fetch` is withheld.
+- Write host names with ASCII letters, digits, hyphens and dots.
+  Config load refuses a URL, a port or a path.
+  Matching ignores case and a trailing dot.
   An international host is matched, looked up and sent in its ASCII form, so `bücher.de` is listed as `xn--bcher-kva.de`.
 - Nothing resolves before that gate: a DNS query delivers the hostname to whoever runs its authoritative server, so an unapproved URL never reaches a resolver.
 - Behind the gate the name resolves, and every address it yields must be global: loopback, the LAN, and `169.254.169.254` are refused, as is a URL naming one literally.
@@ -534,6 +538,7 @@ While it runs it listens on a same-uid session socket under `/tmp/cc-socks/`, re
   The request dials the resolved address with the name in SNI and `Host`, so no second lookup can rebind it.
 - A `content-encoding` other than identity is refused: the cap counts bytes as they arrive, and a decoded stream would expand past it.
 - Hidden when a jailed command already has the host network: `network = "host"`, or any `sandbox.isolation` but `full`.
+- `fetch` is unavailable to read-only machine agent states (`mode = "read_only"`).
 
 **Hosted web search** (`providers.<name>.web_search`, off by default) runs inside the provider, on the worker's run and ask turns.
 

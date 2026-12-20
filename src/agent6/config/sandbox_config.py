@@ -82,16 +82,9 @@ class SandboxConfig(pydantic.BaseModel):
     hosts: validation.StrTuple = pydantic.Field(
         default=(),
         description=(
-            "hosts readable by `fetch` without approval, and reachable by jailed commands "
-            'under `sandbox.network = "listed"`; other hosts: `sandbox.hosts_unlisted`; '
-            '`sandbox.hosts = ["*"]`: any host; leading dot: subdomains allowed '
-            "(`.readthedocs.io`); entries: host names of letters, digits, hyphens and dots, "
-            "case and a trailing dot ignored, "
-            "international names in their `xn--` form; a URL, a port or a path refused at load; "
-            "fixed fetch limits: https only, 1 MiB, redirects returned "
-            "without following; tool hidden when jailed commands have host networking "
-            '(`sandbox.network = "host"` or `sandbox.isolation` other than `"full"`); tool '
-            'withheld from read-only machine agent states (`mode = "read_only"`)'
+            "Hosts `fetch` may read without asking and jailed commands may reach over https "
+            'with `sandbox.network = "listed"`; `pypi.org`: one host; `.pypi.org`: also '
+            "its subdomains; `*`: any public host"
         ),
     )
 
@@ -134,14 +127,9 @@ class SandboxConfig(pydantic.BaseModel):
         },
         default="ask",
         description=(
-            'what `fetch`, and a jailed command under `sandbox.network = "listed"`, do with a '
-            "host outside `sandbox.hosts`; `ask` requires someone to answer and refuses without "
-            "an operator; a command's connection is refused and asked about when the command "
-            "returns, so an allow lets its rerun through; an answer for the host lasts the "
-            "session, an allow only until the next start at a terminal; "
-            "`AGENT6_DETACHED_AWAY=approve` allows no host; `deny` with an empty "
-            "`sandbox.hosts` withholds `fetch`; machine-state overrides in its `config` table "
-            "cannot widen this setting."
+            "Access to hosts outside `sandbox.hosts` for `fetch` and jailed commands "
+            'with `sandbox.network = "listed"`; `ask` needs an answer even in away mode '
+            "`approve`; `deny` with an empty list hides `fetch`"
         ),
     )
 
