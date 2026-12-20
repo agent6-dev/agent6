@@ -128,10 +128,23 @@ def test_read_file_names_the_text_cutoff_before_line_selection() -> None:
     )
 
 
+def test_add_task_describes_title_and_acceptance_without_prescribing_a_format() -> None:
+    description = tools_schema.DagAddTaskInput.TOOL_DESCRIPTION
+    assert "title names the task; acceptance states when it is done." in description
+
+
 def test_add_task_names_every_status_that_settles_a_dependency() -> None:
     description = tools_schema.DagAddTaskInput.TOOL_DESCRIPTION
     statuses = description.split("settled first (")[-1].split(")")[0]
     assert set(statuses.replace(" or ", ", ").split(", ")) == order.DONE_STATUSES
+
+
+def test_update_task_records_completion_without_a_verify_verdict() -> None:
+    description = tools_schema.DagUpdateTaskInput.TOOL_DESCRIPTION
+    assert "The harness sets in_progress on the focus task." in description
+    assert "passed records completion." in description
+    assert "verify" not in description
+    assert description.endswith("A returned child's task can await the parent's mark.")
 
 
 def test_metric_description_includes_checkpoint_edits() -> None:

@@ -542,7 +542,7 @@ class DagAddTaskInput(_ToolInput):
     TOOL_DESCRIPTION: ClassVar[str] = (
         "Add a subtask to the persistent task graph."
         " parent_id attaches under an existing task (default the root). title"
-        " is a short imperative; acceptance the verifiable condition. after"
+        " names the task; acceptance states when it is done. after"
         " inserts directly after that sibling. relevant_paths is an array of the"
         " repo paths the task touches; depends_on an array of task ids"
         " that must be settled first (passed, skipped or obsolete). Returns the new task's id."
@@ -564,14 +564,12 @@ class DagUpdateTaskInput(_ToolInput):
 
     TOOL_NAME: ClassVar[str] = "update_task"
     TOOL_DESCRIPTION: ClassVar[str] = (
-        "Update a task: status (in_progress marks the task being worked, which"
-        " the harness sets on the focus task; passed once the verify confirms"
-        " it, or once you have checked it yourself in a gateless run), or"
-        " depends_on (task ids that must be settled first); a note rides"
-        " along with a status change. Fields omitted stay unchanged. An end is"
-        " final: a passed task takes only obsolete, and a skipped or obsolete"
-        " one stays retired; add_task records work needed after all."
-        " When a child returns, mark its task passed or failed from its report."
+        "Update a task's status or dependencies. The harness sets in_progress"
+        " on the focus task. passed records completion. depends_on lists task"
+        " ids that must be settled first. A note accompanies a status change."
+        " Omitted fields stay unchanged. A passed task takes only obsolete."
+        " A skipped or obsolete task stays retired. A returned child's task"
+        " can await the parent's mark."
     )
 
     id: str = pydantic.Field(min_length=1, max_length=26)

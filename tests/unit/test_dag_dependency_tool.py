@@ -232,12 +232,24 @@ def test_list_tasks_wire_shape_is_stable(tmp_path: pathlib.Path) -> None:
     assert [t["id"] for t in filtered["tasks"]] == [a.id]
 
 
-def test_dag_prompt_blocks_teach_depends_on_not_a_tool() -> None:
+def test_default_dag_prompt_records_completion_without_a_verify_verdict() -> None:
     from agent6.prompts import loop
 
-    for block in (loop.DAG_RULES_OPTIONAL, loop.DAG_RULES_DECOMPOSE):
-        assert "depends_on" in block
-        assert "add_dependency" not in block
+    expected = """<dag-rules>
+add_task / update_task / list_tasks keep a persistent task breakdown.
+A task is not ready until its dependencies are settled (passed, skipped
+or obsolete). The harness marks the focus task in_progress.
+passed records completion.
+</dag-rules>"""
+    assert loop.dag_rules_block(decompose=False) == expected
+
+
+def test_decompose_prompt_teaches_depends_on_not_a_tool() -> None:
+    from agent6.prompts import loop
+
+    block = loop.dag_rules_block(decompose=True)
+    assert "depends_on" in block
+    assert "add_dependency" not in block
 
 
 def test_update_task_refuses_a_note_without_a_status(

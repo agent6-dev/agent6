@@ -112,10 +112,9 @@ CREATE_HINT = '`apply_edit` using `kind="create"`'
 # One of these two fills __DAG_RULES_BLOCK__ in run mode, keyed on `[harness.prompt].decompose`.
 DAG_RULES_OPTIONAL = """<dag-rules>
 add_task / update_task / list_tasks keep a persistent task breakdown.
-depends_on orders subtasks; a task surfaces once its dependencies are
-settled (passed, skipped or obsolete). Statuses: in_progress is the
-current focus, passed records a finish the verify confirmed, or one you
-checked yourself when the run has no gate.
+A task is not ready until its dependencies are settled (passed, skipped
+or obsolete). The harness marks the focus task in_progress.
+passed records completion.
 </dag-rules>"""
 
 DAG_RULES_DECOMPOSE = """<decompose-first>
