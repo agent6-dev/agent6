@@ -625,7 +625,10 @@ A count above one, or several selectors, means attempts at the one task; a secon
 The TUI and web composers preview the number of children and the spec for each task as you type.
 At the `run -i` commit prompt, enter the line to preview it.
 Repeat the same line to send it, or type another command.
-A selector is an exact role name (`default`, `worker`, `planner`, `reviewer`, `helper`), which brings that role's model, effort and temperature together, or `provider/model`, which runs that model with the worker's effort and temperature; a model named like a role is written `provider/reviewer`.
+An exact role name (`default`, `worker`, `planner`, `reviewer`, `helper`) selects that role's model, effort and temperature together.
+`provider/model` runs that model with the worker's effort and temperature.
+If the worker has a temperature, dispatch refuses `provider/model` on the `chatgpt` and `claude_code` backends.
+Write a model named like a role as `provider/reviewer`.
 The spec ends at a whitespace-delimited `--` token.
 Without `--`, the whole segment is task text for one default child, even if it starts with a path, a number or a model name.
 A bare `--`, a missing task, or more children than `[harness.parallel].max_children` allows to run at once, counting the children already running, is refused with the reason.

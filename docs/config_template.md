@@ -346,7 +346,8 @@ agent6 model default claude/claude-sonnet-4-5
   `[budget].max_plan_points` caps the plan movement observed during one run (`--max-plan-points` per run).
   Dollar figures stay an authoritative $0; the binary's own list-price estimate is not recorded.
   Extra usage past the included window does not count toward `[budget].max_usd`: the binary reports no credit balance.
-- Ignored: `[models.<role>].temperature` and the loop's per-call output-token cap (the binary owns sampling).
+- Config load refuses a `temperature` set or inherited on this backend.
+  agent6 does not pass the loop's per-call output-token cap to the binary.
   Refused: `effort = "off"` (`claude --effort` has no off value; use `low`).
 - Optional roles inherit the default; override one with `agent6 model helper claude/claude-haiku-4-5`.
   Each side call without tools is one short-lived `claude` process.

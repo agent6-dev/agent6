@@ -400,7 +400,8 @@ agent6 model default claude/claude-sonnet-4-5
   `[budget].max_plan_points` caps the plan movement observed during one run (`--max-plan-points` per run).
   Dollar figures stay an authoritative $0; the binary's own list-price estimate is not recorded.
   Extra usage past the included window does not count toward `[budget].max_usd`: the binary reports no credit balance.
-- Ignored: `[models.<role>].temperature` and the loop's per-call output-token cap (the binary owns sampling).
+- Config load refuses a `temperature` set or inherited on this backend.
+  agent6 does not pass the loop's per-call output-token cap to the binary.
   Refused: `effort = "off"` (`claude --effort` has no off value; use `low`).
 - Optional roles inherit the default; override one with `agent6 model helper claude/claude-haiku-4-5`.
   Each side call without tools is one short-lived `claude` process.
@@ -468,7 +469,7 @@ The first segment names a `[providers.*]` entry; everything after the first slas
 | Field | Default | Meaning |
 |---|---|---|
 | `model` | `""` | The `provider/model` route: a `[providers.<name>]` entry, a slash, then the model id as written; required in `models.default`, inherited by the other roles |
-| `temperature` | none | Sampling temperature, `0.0` to `2.0`; not sent with Anthropic thinking or on `chatgpt` and `claude_code`, and dropped for the run once the endpoint refuses it |
+| `temperature` | none | Sampling temperature, `0.0` to `2.0`; unset sends none; refused at load on `chatgpt` and `claude_code` |
 | `effort` | `"auto"` | Reasoning effort; an unsupported explicit level refuses the call; `auto`: `low` on openai-compatible reasoning models, the model's own default elsewhere<ul><li><code>auto</code>: Use the backend&#x27;s level for the model</li><li><code>off</code>: Disable reasoning effort</li><li><code>low</code>: Use low reasoning effort</li><li><code>medium</code>: Use medium reasoning effort</li><li><code>high</code>: Use high reasoning effort</li><li><code>xhigh</code>: Use extra-high reasoning effort where supported</li><li><code>max</code>: Use maximum reasoning effort where supported</li></ul> |
 
 ## `[sandbox]`

@@ -297,6 +297,56 @@ class Config(pydantic.BaseModel):
         return self
 
     @pydantic.model_validator(mode="after")
+    def _check_temperatures(self) -> Config:
+        """Refuse unsupported temperatures at the keys that supply them.
+
+        Returns:
+            The model unchanged.
+        """
+        refusals: list[validation.Refusal] = []
+        for role in kinds.MODEL_ROLES:
+            rm = self.models.resolve(role)
+            if rm is None or getattr(self.models, role) is None:
+                continue
+            source = self.models.source_role(role, "temperature")
+            if refusal := self._temperature_refusal(
+                rm.provider, rm.temperature, ("models", source), f"models.{role}"
+            ):
+                refusals.append(refusal)
+        reviewer = self.models.resolve("reviewer")
+        for index, entry in enumerate(self.review.reviewers):
+            rm = entry.resolve(reviewer)
+            if rm is None:
+                continue
+            holder = (
+                ("review", "reviewers", index)
+                if entry.temperature is not None
+                else ("models", self.models.source_role("reviewer", "temperature"))
+            )
+            if refusal := self._temperature_refusal(
+                rm.provider, rm.temperature, holder, f"review.reviewers.{index}"
+            ):
+                refusals.append(refusal)
+        validation.refuse_at_keys(type(self).__name__, refusals)
+        return self
+
+    def _temperature_refusal(
+        self, provider: str, value: float | None, holder: tuple[str | int, ...], target: str
+    ) -> validation.Refusal | None:
+        if value is None or provider not in self.providers:
+            return None
+        backend = self.providers[provider].backend
+        if "temperature" in kinds.SETTING_WIRE_PATHS.get(backend, {}):
+            return None
+        path = (*holder, "temperature")
+        why = (
+            f'{".".join(map(str, path))} = {value} reaches {target} on backend "{backend}", '
+            "which has no temperature field; remove it, or set it only on roles whose "
+            "provider takes it"
+        )
+        return path, value, why
+
+    @pydantic.model_validator(mode="after")
     def _model_git_control_needs_git_writes(self) -> Config:
         """Refuse `git.control = "model"` beside `protect_git = "on"`: the model must write .git.
 
@@ -485,7 +535,7 @@ class Config(pydantic.BaseModel):
             The child's complete settings, or None for the worker's own.
 
         Raises:
-            ConfigError: The selector names no model, or the role it needs has no route.
+            ConfigError: No route resolves, or the route cannot take the worker's temperature.
         """
         text = (selector or "").strip()
         if not text:
@@ -493,10 +543,16 @@ class Config(pydantic.BaseModel):
         if text in kinds.MODEL_ROLES:
             return self.role_settings(text)
         worker = self.models.resolve("worker")
+        route = self.model_route(text)
+        temperature = worker.temperature if worker is not None else None
+        if refusal := self._temperature_refusal(
+            route.provider, temperature, ("models", "worker"), text
+        ):
+            raise validation.ConfigError(refusal[2])
         return kinds.ModelSettings(
-            self.model_route(text),
+            route,
             effort=worker.level if worker is not None else None,
-            temperature=worker.temperature if worker is not None else None,
+            temperature=temperature,
         )
 
     def with_model_settings(
