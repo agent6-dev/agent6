@@ -20,11 +20,37 @@ import pytest
 
 from agent6 import directive, kinds
 from agent6.app import confine
+from agent6.config import harness_config
 from agent6.prompts import loop as prompts
 from agent6.tools import patch_apply
 from agent6.tools import schema as tool_schema
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
+
+
+def test_decompose_describes_a_prompt_not_a_gate() -> None:
+    field = harness_config.PromptConfig.model_json_schema()["properties"]["decompose"]
+    assert field["default"] == "off"
+    assert set(field["enum"]) == set(field["choice_meanings"]) == {"on", "off"}
+    description = field["description"]
+    assert "bench/coreagent" in description and "mistral-small-3.2" in description
+    assert "<decompose-first>" in field["choice_meanings"]["on"]
+    assert "<decompose-first>" in description and "require" not in str(field).lower()
+
+
+@pytest.mark.parametrize(
+    ("page", "prefix"),
+    [
+        ("docs/cli.md", "- `--decompose`"),
+        ("bench/coreagent/FINDINGS.md", "- State: `[harness.prompt].decompose`"),
+    ],
+)
+def test_decompose_docs_name_the_optional_block(page: str, prefix: str) -> None:
+    text = (REPO / page).read_text()
+    line = next(line for line in text.splitlines() if line.startswith(prefix))
+    assert "<decompose-first>" in line and "`on`" in line and "--decompose" in line
+    assert "require" not in line.lower() and "auto" not in line
+
 
 _PROMPT_CONSTANTS = (
     prompts.SYSTEM_PROMPT_BASE,

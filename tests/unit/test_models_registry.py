@@ -20,16 +20,6 @@ def cache_home(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> pathl
     return tmp_path / "cache"
 
 
-def _cfg(model: str, decompose: str = "auto") -> config_model.Config:
-    return config_model.Config.model_validate(
-        {
-            "providers": {"o": {"backend": "openai", "base_url": "https://x/v1"}},
-            "models": {"worker": {"model": "o/" + model}},
-            "harness": {"prompt": {"decompose": decompose}},
-        }
-    )
-
-
 def test_context_window_bundled_and_normalized(cache_home: pathlib.Path) -> None:
     # Bundled table: exact + a dated/tagged id normalised to the canonical key.
     assert models_registry.context_window("anthropic", "claude-sonnet-4-6") == 200_000
@@ -162,60 +152,16 @@ def test_compaction_thresholds_fixed_fallback_when_unknown(cache_home: pathlib.P
     ) == (256_000, 768_000)
 
 
-# --- decompose capability ---------------------------------------------------
-
-
-def test_decompose_default_measured_families_only() -> None:
-    dd = models_registry.decompose_default
-    # The measured winner matches with org prefix, :tag, and a snapshot suffix.
-    assert dd("mistralai/mistral-small-3.2-24b-instruct")
-    assert dd("mistralai/mistral-small-3.2-24b-instruct:free")
-    assert dd("mistral-small-3.2-24b-instruct-2506")
-    # Models benched at the ceiling (or never benched) stay off.
-    assert not dd("claude-haiku-4-5")
-    assert not dd("qwen/qwen3-coder-30b-a3b-instruct")
-    assert not dd("vendor/unknown-model")
-
-
-def test_resolve_decompose_pins_auto_from_registry() -> None:
-    win = _cfg("mistralai/mistral-small-3.2-24b-instruct")
-    assert (
-        role_providers.resolve_decompose(win, win.models.resolve("worker")).harness.prompt.decompose
-        == "on"
-    )
-    ceiling = _cfg("claude-haiku-4-5")
-    assert (
-        role_providers.resolve_decompose(
-            ceiling, ceiling.models.resolve("worker")
-        ).harness.prompt.decompose
-        == "off"
-    )
-    # Unresolvable model pins off (never leaves "auto" for the engine).
-    assert role_providers.resolve_decompose(_cfg("x"), None).harness.prompt.decompose == "off"
-
-
-def test_resolve_decompose_explicit_setting_passes_through() -> None:
-    forced_on = _cfg("claude-haiku-4-5", decompose="on")
-    assert (
-        role_providers.resolve_decompose(forced_on, forced_on.models.resolve("worker")) is forced_on
-    )
-    forced_off = _cfg("mistralai/mistral-small-3.2-24b-instruct", decompose="off")
-    assert (
-        role_providers.resolve_decompose(forced_off, forced_off.models.resolve("worker"))
-        is forced_off
-    )
-
-
 def test_with_decompose_pins_value() -> None:
     assert config_model.Config().with_decompose("on").harness.prompt.decompose == "on"
     assert config_model.Config().with_decompose("off").harness.prompt.decompose == "off"
 
 
-def test_resolved_adaptive_values_reports_auto_decompose(cache_home: pathlib.Path) -> None:
-    win = models_registry.resolved_adaptive_values(_cfg("mistralai/mistral-small-3.2-24b-instruct"))
-    assert win["harness.prompt.decompose"] == "on"
-    ceiling = models_registry.resolved_adaptive_values(_cfg("claude-haiku-4-5"))
-    assert ceiling["harness.prompt.decompose"] == "off"
-    # Explicitly pinned config has nothing to resolve.
-    pinned = models_registry.resolved_adaptive_values(_cfg("claude-haiku-4-5", decompose="on"))
-    assert "harness.prompt.decompose" not in pinned
+def test_decompose_is_not_a_model_default(cache_home: pathlib.Path) -> None:
+    cfg = config_model.Config.model_validate(
+        {
+            "providers": {"o": {"backend": "openai", "base_url": "https://x/v1"}},
+            "models": {"worker": {"model": "o/mistralai/mistral-small-3.2-24b-instruct"}},
+        }
+    )
+    assert "harness.prompt.decompose" not in models_registry.resolved_adaptive_values(cfg)

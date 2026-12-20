@@ -445,7 +445,6 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
             worktree_git_dir=inputs.worktree_git_dir,
         )
         dispatcher = tools.dispatcher
-        cfg = tools.cfg
 
         # Before the chain exists: what the setup command leaves untracked is the workspace's
         # environment, so every commit leaves it out as it does the operator's files.

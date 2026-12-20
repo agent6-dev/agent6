@@ -96,8 +96,8 @@ def _add_run_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) ->
         "--decompose",
         action="store_true",
         help=(
-            "Make the agent split the task into ordered subtasks before editing, then work on"
-            " one at a time. Sets harness.prompt.decompose to `on` for this run."
+            "Add the `<decompose-first>` block asking the model to plan subtasks before editing."
+            " Sets harness.prompt.decompose to `on` for this run."
         ),
     )
     run_p.add_argument(

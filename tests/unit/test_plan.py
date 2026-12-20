@@ -15,13 +15,15 @@ import pytest
 
 from agent6 import directive, kinds
 from agent6.config import model as config_model
+from agent6.config import validation
 from agent6.harness import loop as loopmod
 from agent6.harness import loop_state, provider_call, run_chain, toolset
 from agent6.harness.prompt import blocks as prompt_blocks
 from agent6.harness.tasks import focus as dag_focus
 from agent6.providers import provider_types
 from agent6.tools import dispatch, mcp_client, results, schema, tool_errors
-from agent6.ui.cli import parser
+from agent6.ui.cli import entry, parser
+from tests import launch_env
 
 _VALID_TOML = """
 [agent6]
@@ -201,14 +203,11 @@ def test_decompose_swaps_dag_rules_block(tmp_path: pathlib.Path) -> None:
     )
     off = config_model.Config.model_validate({"harness": {"prompt": {"decompose": "off"}}})
     on = config_model.Config.model_validate({"harness": {"prompt": {"decompose": "on"}}})
-    auto = config_model.Config()  # unresolved "auto" reaching the engine renders like off
     run_off = prompt_blocks.build_system_prompt(config=off, repo=repo, mode="run", skills=None)
     run_on = prompt_blocks.build_system_prompt(config=on, repo=repo, mode="run", skills=None)
-    run_auto = prompt_blocks.build_system_prompt(config=auto, repo=repo, mode="run", skills=None)
     assert "__DAG_RULES_BLOCK__" not in run_off and "__DAG_RULES_BLOCK__" not in run_on
     assert "<dag-rules>" in run_off and "<decompose-first>" not in run_off
     assert "<decompose-first>" in run_on and "<dag-rules>" not in run_on
-    assert "<dag-rules>" in run_auto and "<decompose-first>" not in run_auto
     # decompose is a run-mode worker feature: other modes never carry either block
     # or a leaked sentinel.
     for mode in ("plan", "ask", "read_only"):
@@ -216,8 +215,50 @@ def test_decompose_swaps_dag_rules_block(tmp_path: pathlib.Path) -> None:
         assert "__DAG_RULES_BLOCK__" not in text and "<decompose-first>" not in text
 
 
-def test_decompose_defaults_auto(tmp_path: pathlib.Path) -> None:
-    assert config_model.Config().harness.prompt.decompose == "auto"
+def test_decompose_defaults_off_and_refuses_auto(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "config.toml"
+    path.write_text('[harness.prompt]\ndecompose = "auto"\n')
+    with pytest.raises(validation.ConfigError) as caught:
+        config_model.load_config(path)
+    reason = str(caught.value)
+    assert "harness.prompt.decompose" in reason and "'off'" in reason and "'on'" in reason
+    assert config_model.Config().harness.prompt.decompose == "off"
+
+
+def test_decompose_flag_adds_all_three_hints_for_one_run_only(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Even the model with a measured gain gets no hints on the next run."""
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    monkeypatch.chdir(repo)
+    config = tmp_path / "config.toml"
+    replies: list[tuple[str, dict[str, Any]]] = [
+        ("add_task", {"title": "Read the file"}),
+        ("update_task", {"id": "0002", "status": "passed"}),
+        launch_env.FINISH,
+    ]
+    with launch_env.scripted_provider(replies * 2) as (url, calls):
+        config.write_text(
+            f'[providers.p]\nbackend = "openai"\nbase_url = "{url}"\nauth_style = "none"\n'
+            '[models.default]\nmodel = "p/mistral-small-3.2-24b-instruct"\n'
+            '[sandbox]\nisolation = "none"\nrun_commands = "deny"\n'
+            '[harness.verify]\ncommand = []\n[review]\nwhen = "never"\n'
+        )
+        for flags in (("--decompose",), ()):
+            start = len(calls)
+            assert entry.main(["--config", str(config), "run", *flags, "Inspect x.txt"]) == 0
+            first = calls[start]["messages"]
+            assert ("<decompose-first>" in first[0]["content"]) == bool(flags)
+            assert ("Do not edit" in first[1]["content"]) == bool(flags)
+            focused = next(
+                m["content"]
+                for m in calls[start + 1]["messages"]
+                if m["role"] == "user" and "[harness focus]" in m["content"]
+            )
+            assert ("add child subtasks under" in focused) == bool(flags)
+    captured = capsys.readouterr()
+    assert "decompose: auto-enabled" not in captured.out + captured.err
 
 
 def test_dag_hint_renders_only_where_the_dag_tools_exist() -> None:

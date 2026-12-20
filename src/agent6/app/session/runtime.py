@@ -324,7 +324,6 @@ class SessionTools:
         compact_drop_at_chars: The compactor's drop threshold.
         compact_summarize_at_chars: The compactor's summarize threshold.
         keep_recent_chars: How much recent context the compactor keeps.
-        cfg: The decompose-resolved config the Harness is built with.
     """
 
     curator: graph_curator.GraphCurator
@@ -332,7 +331,6 @@ class SessionTools:
     compact_drop_at_chars: int
     compact_summarize_at_chars: int
     keep_recent_chars: int
-    cfg: config_model.Config
 
 
 def record_git_exposure(
@@ -762,14 +760,13 @@ def build_session_tools(
         worktree_git_dir: The linked worktree's git dir, when the run is in one.
 
     Returns:
-        The tools and the decompose-resolved config.
+        The tools and compaction thresholds.
     """
     # The curator runs in-process: the run's worker.lock already makes this the sole writer.
     curator = graph_curator.GraphCurator(layout)
     compact_drop, compact_summarize, keep_recent = role_providers.resolve_compaction_thresholds(
         cfg, rm_role, log=loop_log
     )
-    cfg = role_providers.resolve_decompose(cfg, rm_role, log=loop_log)
     access = command_access or prepare_local_execution(
         cfg,
         cwd,
@@ -806,7 +803,6 @@ def build_session_tools(
         compact_drop_at_chars=compact_drop,
         compact_summarize_at_chars=compact_summarize,
         keep_recent_chars=keep_recent,
-        cfg=cfg,
     )
 
 

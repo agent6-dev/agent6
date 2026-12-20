@@ -358,7 +358,7 @@ def _cmd_run(  # noqa: PLR0911
         operator_task: The words before composition; None means the task.
         interactive: Stay attached for a conversation.
         tui: Open the dashboard.
-        decompose: Plan first, overriding config.
+        decompose: Add the `<decompose-first>` block for this run.
         mode: `run`, `plan` or `ask`.
         seed_from: The `--from` session, or "".
         source_session_id: The lineage to record when not seeded.

@@ -596,7 +596,7 @@ Headless surfaces without a dispatcher answer "not available".
 | Field | Default | Meaning |
 |---|---|---|
 | `system_prompt_file` | `""` | A file that replaces run mode's built-in base system prompt, tool contracts included; agent6 still appends its dynamic blocks and warns at start when a core tool goes unnamed |
-| `decompose` | `"auto"` | Before editing in run mode, split the task into ordered subtasks and work them one at a time; `--decompose` forces it for one run<ul><li><code>auto</code>: Choose from worker model capability registry</li><li><code>on</code>: Require ordered task decomposition before editing</li><li><code>off</code>: Do not require task decomposition</li></ul> |
+| `decompose` | `"off"` | `on` adds the `<decompose-first>` block to the run prompt, asking the model to plan subtasks before editing. `bench/coreagent` measured a gain on `mistral-small-3.2`<ul><li><code>off</code>: Leave the task graph optional</li><li><code>on</code>: Add the `&lt;decompose-first&gt;` block to the run prompt</li></ul> |
 
 ### `[harness.verify]`
 

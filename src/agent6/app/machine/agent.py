@@ -574,7 +574,6 @@ def _drive_state(
     compact_drop, compact_summarize, keep_recent = role_providers.resolve_compaction_thresholds(
         cfg, rm, log=reporter.err
     )
-    cfg = role_providers.resolve_decompose(cfg, rm, log=reporter.err)
     wf = loop.Harness(
         settings=req.settings(cfg, base_config),
         media_input=role_providers.input_capabilities(cfg, rm),

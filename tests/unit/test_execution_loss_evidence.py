@@ -122,7 +122,7 @@ def test_launcher_loss_at_finish_replaces_the_passing_baseline(
             per_turn=False,
             base_sha=subprocess.check_output(("git", "rev-parse", "HEAD"), text=True).strip(),
         ),
-        config=tools.cfg,
+        config=dispatcher.config,
         provider=provider,
         dispatcher=dispatcher,
         events=event_log.EventSink(saved.logs_path),

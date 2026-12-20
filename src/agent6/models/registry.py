@@ -2,7 +2,7 @@
 # Copyright 2026 Eric Lesiuta
 """Model facts for the run path.
 
-Context windows (they size adaptive compaction), decompose-first families and the effort
+Context windows (they size adaptive compaction) and the effort
 each role sends. Entries change only with bench evidence; the live cache covers windows the
 table omits. Lookups never raise and never touch the network.
 """
@@ -21,11 +21,9 @@ from agent6.providers import openai, wire
 
 __all__ = [
     "BUNDLED_CONTEXT_WINDOWS",
-    "DECOMPOSE_WIN_MODEL_FAMILIES",
     "bundled_context_key",
     "compaction_thresholds",
     "context_window",
-    "decompose_default",
     "model_effort",
     "replacement",
     "resolved_adaptive_values",
@@ -142,26 +140,6 @@ def compaction_thresholds(
     return drop, summarize
 
 
-# Families with a measured decompose-first win (bench/coreagent/FINDINGS.md: mistral-small-3.2-24b
-# textkit +0.53, rpn +0.13, ledger +0.18); the other benched models paid a 2-5x turn tax.
-DECOMPOSE_WIN_MODEL_FAMILIES: tuple[str, ...] = ("mistral-small-3.2",)
-
-
-def decompose_default(model_id: str) -> bool:
-    """Return whether `harness.prompt.decompose = "auto"` resolves to on for a model.
-
-    Family matching ignores the org prefix and any date or `:tag` suffix.
-
-    Args:
-        model_id: The model id.
-
-    Returns:
-        True when the model's family has a measured decompose-first win.
-    """
-    family = normalize_model_id(model_id).rsplit("/", 1)[-1].lower()
-    return family.startswith(DECOMPOSE_WIN_MODEL_FAMILIES)
-
-
 @dataclasses.dataclass(frozen=True, slots=True)
 class Replacement:
     """A provider's `extra_body` leaf that replaces a role setting for the role's calls.
@@ -249,8 +227,7 @@ def resolved_adaptive_values(cfg: config_model.Config) -> dict[str, object]:
         cfg: The effective config.
 
     Returns:
-        The auto decompose decision and each role's unset effort,
-        by leaf; empty when nothing resolves.
+        Each role's resolved effort by leaf; empty when nothing resolves.
     """
     out: dict[str, object] = {}
     for role in kinds.MODEL_ROLES:
@@ -259,9 +236,4 @@ def resolved_adaptive_values(cfg: config_model.Config) -> dict[str, object]:
             continue
         if (effort := model_effort(cfg, role_model)) is not None:
             out[f"models.{role}.effort"] = effort
-    rm = cfg.models.resolve("worker")
-    if rm is None:
-        return out
-    if cfg.harness.prompt.decompose == "auto":
-        out["harness.prompt.decompose"] = "on" if decompose_default(rm.model) else "off"
     return out

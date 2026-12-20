@@ -585,14 +585,14 @@ def test_config_payload_prints_worked_out_values_like_config_show(tmp_path: path
     resolved = confine.resolved_config_values(eff.config, tmp_path)
     shown = json.loads(config_view.render_show(eff, as_json=True, resolved=resolved))
     for key in (
-        "harness.prompt.decompose",
         "compaction.drop_at_chars",
         "compaction.summarize_at_chars",
     ):
         shared = {name: value for name, value in payload[key].items() if name != "input"}
         assert shared == shown[key]
         assert payload[key]["effective"] != payload[key]["value"]
-    assert payload["harness.prompt.decompose"]["display"] == '"auto"  (off)'
+    assert payload["harness.prompt.decompose"]["display"] == '"off"'
+    assert shown["harness.prompt.decompose"]["display"] == '"off"'
     assert isinstance(payload["compaction.drop_at_chars"]["effective"], int)
 
 

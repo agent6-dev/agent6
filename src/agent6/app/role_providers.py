@@ -152,33 +152,6 @@ def endpoint_compaction(
     return openai.ENDPOINT_COMPACTION
 
 
-def resolve_decompose(
-    cfg: config_model.Config,
-    rm: harness_config.RoleModel | None,
-    *,
-    log: Callable[[str], None] | None = None,
-) -> config_model.Config:
-    """Pin `harness.prompt.decompose = "auto"` to on or off for this run.
-
-    Auto turns on only when the model has a measured decompose win in the capability
-    registry; an explicit on or off passes through untouched.
-
-    Args:
-        cfg: The run's config.
-        rm: The worker model, or None when unresolved.
-        log: Receives one line when auto turns on.
-
-    Returns:
-        The config with `harness.prompt.decompose` pinned.
-    """
-    if cfg.harness.prompt.decompose != "auto":
-        return cfg
-    on = rm is not None and models_registry.decompose_default(rm.model)
-    if on and log is not None and rm is not None:
-        log(f"decompose: auto-enabled for {rm.model} (measured win, bench/coreagent)")
-    return cfg.with_decompose("on" if on else "off")
-
-
 def input_capabilities(
     cfg: config_model.Config, rm: harness_config.RoleModel | None
 ) -> media.InputCapabilities:

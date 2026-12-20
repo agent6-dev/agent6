@@ -531,11 +531,11 @@ def test_config_set_global_keeps_a_valid_write_shadowed_by_a_stale_repo_layer(
     repo_cfg.write_text("[harness.prompt]\ndecompose = true\n", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
 
-    rc = entry.main(["config", "set", "harness.prompt.decompose", "auto"])
+    rc = entry.main(["config", "set", "harness.prompt.decompose", "on"])
     captured = capsys.readouterr()
     assert rc == 0  # the valid global write is KEPT, not reverted over the repo's stale value
     assert "WARNING" in captured.err  # ...but warns the repo layer still shadows it
-    assert '"auto"' in paths.global_config_path().read_text(encoding="utf-8")
+    assert '"on"' in paths.global_config_path().read_text(encoding="utf-8")
 
 
 def test_config_set_sub_leaf_on_an_existing_provider(

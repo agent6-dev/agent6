@@ -115,7 +115,7 @@ def test_setup_baseline_and_repeated_executions_keep_their_target(
                         ("git", "rev-parse", "HEAD"), text=True
                     ).strip(),
                 ),
-                config=tools.cfg,
+                config=dispatcher.config,
                 provider=provider,
                 dispatcher=dispatcher,
                 events=event_log.EventSink(saved.logs_path),

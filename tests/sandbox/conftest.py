@@ -190,7 +190,7 @@ def assert_execution_receipt(session: jail_session.JailSession) -> str:
                     ("git", "-C", str(target.host_root), "rev-parse", "HEAD"), text=True
                 ).strip(),
             ),
-            config=tools.cfg,
+            config=cfg,
             provider=provider,
             dispatcher=dispatcher,
             events=events,

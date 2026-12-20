@@ -689,13 +689,13 @@ class Config(pydantic.BaseModel):
         return Config.model_validate(data)
 
     def with_decompose(self, value: Literal["on", "off"]) -> Config:
-        """Return a copy with `harness.prompt.decompose` pinned, so the engine never sees `auto`.
+        """Return a copy with `harness.prompt.decompose` set for this run.
 
         Args:
-            value: The resolved setting.
+            value: The prompt setting.
 
         Returns:
-            The config with the setting pinned.
+            The config with the prompt setting applied.
         """
         data = self.model_dump(mode="python")
         data["harness"]["prompt"]["decompose"] = value

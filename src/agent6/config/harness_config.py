@@ -244,19 +244,17 @@ class PromptConfig(pydantic.BaseModel):
             "unnamed"
         ),
     )
-    # `auto` resolves per model in models.registry.decompose_default; the engine reads only `on`.
-    decompose: Literal["auto", "on", "off"] = pydantic.Field(
+    decompose: Literal["off", "on"] = pydantic.Field(
         json_schema_extra={
             "choice_meanings": {
-                "auto": "Choose from worker model capability registry",
-                "on": "Require ordered task decomposition before editing",
-                "off": "Do not require task decomposition",
+                "off": "Leave the task graph optional",
+                "on": "Add the `<decompose-first>` block to the run prompt",
             }
         },
-        default="auto",
+        default="off",
         description=(
-            "Before editing in run mode, split the task into ordered subtasks and work them one at "
-            "a time; `--decompose` forces it for one run"
+            "`on` adds the `<decompose-first>` block to the run prompt, asking the model to plan "
+            "subtasks before editing. `bench/coreagent` measured a gain on `mistral-small-3.2`"
         ),
     )
 

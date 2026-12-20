@@ -329,9 +329,9 @@ def test_run_family_help_explains_actions_in_user_terms() -> None:
     assert (_option(run, "--model").help or "").startswith(
         "Use this provider/model for the session"
     )
-    assert (_option(run, "--decompose").help or "").startswith(
-        "Make the agent split the task into ordered subtasks before editing"
-    )
+    decompose = _option(run, "--decompose").help or ""
+    assert "<decompose-first>" in decompose and "`on` for this run" in decompose
+    assert "require" not in decompose.lower()
     parallel = _option(run, "--parallel").help or ""
     assert parallel.startswith("Run the task in isolated children")
     assert 'git.control = "model"' in parallel and "refs" in parallel

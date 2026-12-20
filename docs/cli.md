@@ -38,7 +38,7 @@ This page is the reference for the command-line surface; the patterns behind the
 - `--pin "<text>"`: an instruction re-shown after every compaction
 - `--from <id>`: seed from another session's task, outcome, diff and plan; a plan id alone runs that plan, and `sessions show` prints `seeded from`
     - a plan whose open questions have blank `**A:**` lines still runs, after one warning that names them; `agent6 plan edit <id>` answers them first
-- `--decompose`: require a task graph up front.
+- `--decompose`: set `harness.prompt.decompose` to `on` for this run, adding the `<decompose-first>` block that asks the model to plan subtasks before editing.
   In benchmarks this helped mistral-small finish multi-part tasks but cost more capable models 2 to 5 times as many turns.
 - `--skill NAME`: a skill in the prompt (a skill whose text waits on a person stalls an unattended run in `ask_user`; `agent6 skills disable NAME` keeps it out)
 - `--image PATH`: send the image at PATH with the task, as the web composer does ([images with a message](usage.md#images-with-a-message)); repeat it for up to four images.
