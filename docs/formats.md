@@ -3081,7 +3081,7 @@ Source: `app.parallel.launch.CloneReceipt`.
 
 **Support: durable but private.** One allowance in the three currencies, each with the cap's meaning.
 
-Source: `budget.BudgetAllowance`.
+Source: `budget_usage.BudgetAllowance`.
 
 - `usd` (`float`): The USD cap: -1 unlimited, 0 refuse, > 0 the amount.
 - `tokens` (`int`): The fallback-token cap, the same way.
@@ -4067,7 +4067,7 @@ Source: `viewmodel.review.ActionRecord`.
 
 One rate-limit window of a subscription plan.
 
-Source: `budget.PlanWindow`.
+Source: `budget_usage.PlanWindow`.
 
 - `name` (`str`): The backend's label: `primary`, `secondary`, a per-model family.
 - `used_percent` (`float`): Percent of the included allowance used.

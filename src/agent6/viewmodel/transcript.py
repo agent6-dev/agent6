@@ -16,7 +16,7 @@ import re
 from collections.abc import Iterable
 from typing import Any
 
-from agent6 import budget, evidence, json_shape, kinds
+from agent6 import budget_usage, evidence, json_shape, kinds
 from agent6.sessions import journal_model, journal_types
 from agent6.viewmodel import events as viewmodel_events
 from agent6.viewmodel import format, log_line, review, transcript_items, transcript_text
@@ -204,7 +204,7 @@ class TranscriptFold:
         row = self._budget
         # A term that is zero stays: an explicit 0 says the value was read.
         points = row.plan_observed_points or 0.0
-        dollars = budget.format_usd(row.usd_total, partial=bool(row.usd_partial))
+        dollars = budget_usage.format_usd(row.usd_total, partial=bool(row.usd_partial))
         parts = [f"{points:g}pt + {dollars}"]
         if self._first_ep is not None and self._last_ep is not None:
             parts.append(f"{max(0, round(self._last_ep - self._first_ep))}s")

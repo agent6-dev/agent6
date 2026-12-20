@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from agent6 import budget, kinds, paths
+from agent6 import budget, budget_usage, kinds, paths
 from agent6.app import role_providers
 from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
@@ -429,7 +429,7 @@ def test_a_plan_budget_stop_uses_one_label_and_prints_its_reason_once(
     def build(*_a: object, budget: agent6_budget.BudgetTracker, **_k: object) -> _Scripted:
         budget.record_plan_preflight(
             "chatgpt",
-            agent6_budget.PlanUsage.single(48, 10080, time.time() + 148 * 3600),
+            budget_usage.PlanUsage.single(48, 10080, time.time() + 148 * 3600),
         )
 
         def before_call(_i: int) -> None:
@@ -440,7 +440,7 @@ def test_a_plan_budget_stop_uses_one_label_and_prints_its_reason_once(
                 output_tokens=5,
                 cache_read_tokens=0,
                 cache_write_tokens=0,
-                plan_usage=agent6_budget.PlanUsage.single(49, 10080, time.time() + 148 * 3600),
+                plan_usage=budget_usage.PlanUsage.single(49, 10080, time.time() + 148 * 3600),
             )
 
         return _Scripted(
@@ -541,7 +541,7 @@ def test_resume_applies_the_manifest_plan_points_cap(
 
     cfg = _resumed_config(monkeypatch, ["resume", "cap-POINTS01", "--steer", "more"])
     tracker = session_setup.budget_tracker(cfg)
-    tracker.record_plan_preflight("m", budget.PlanUsage.single(40, 300, 0))
+    tracker.record_plan_preflight("m", budget_usage.PlanUsage.single(40, 300, 0))
     tracker.check()
     tracker.record(
         route=kinds.ModelRoute("m", "m"),
@@ -549,7 +549,7 @@ def test_resume_applies_the_manifest_plan_points_cap(
         output_tokens=5,
         cache_read_tokens=0,
         cache_write_tokens=0,
-        plan_usage=budget.PlanUsage.single(42, 300, 0),
+        plan_usage=budget_usage.PlanUsage.single(42, 300, 0),
     )
     with pytest.raises(budget.BudgetExceededError, match="max_plan_points 2"):
         tracker.check()

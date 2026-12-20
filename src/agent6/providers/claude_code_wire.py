@@ -16,7 +16,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 from urllib import parse
 
-from agent6 import budget, json_shape
+from agent6 import budget_usage, json_shape
 from agent6 import child_env as agent6_child_env
 from agent6.prompts import compaction, notices
 from agent6.providers import anthropic, provider_types
@@ -127,7 +127,7 @@ def _window_minutes(name: str) -> int:
     return 10_080 if name.startswith("seven_day") else 0
 
 
-def plan_usage_from_rate_limit(info: Mapping[str, object]) -> budget.PlanUsage | None:
+def plan_usage_from_rate_limit(info: Mapping[str, object]) -> budget_usage.PlanUsage | None:
     """Read the plan usage off one `rate_limit_event.rate_limit_info`.
 
     Args:
@@ -139,7 +139,7 @@ def plan_usage_from_rate_limit(info: Mapping[str, object]) -> budget.PlanUsage |
         None when the event names no window.
     """
     raw = provider_types.rate_windows(info.get("unifiedWindows"))
-    windows: list[budget.PlanWindow] = []
+    windows: list[budget_usage.PlanWindow] = []
     for name, window in raw.items():
         if not json_shape.is_mapping(window):
             continue
@@ -147,13 +147,13 @@ def plan_usage_from_rate_limit(info: Mapping[str, object]) -> budget.PlanUsage |
         if not isinstance(used, (int, float)) or not isinstance(resets_at, (int, float)):
             continue
         windows.append(
-            budget.PlanWindow(
+            budget_usage.PlanWindow(
                 str(name), float(used) * 100.0, _window_minutes(str(name)), float(resets_at)
             )
         )
     if not windows:
         return None
-    return budget.PlanUsage(
+    return budget_usage.PlanUsage(
         windows=tuple(windows),
         has_credits=info.get("overageStatus") == "allowed" or bool(info.get("isUsingOverage")),
         limit_reached=info.get("status") == "rejected",

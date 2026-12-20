@@ -15,7 +15,7 @@ from unittest import mock
 import pytest
 
 from agent6 import budget as agent6_budget
-from agent6 import child_records, kinds
+from agent6 import budget_usage, child_records, kinds
 from agent6.config import model as config_model
 from agent6.graph import curator as graph_curator
 from agent6.harness import loop, operator_bridge, provider_call, run_chain, toolset
@@ -453,7 +453,7 @@ def _child_result(sid: str, workdir: pathlib.Path, *, branch: str, tip: str, usd
         branch=branch,
         end=child_records.ChildEnd("finished", ref=branch, commits=1),
         imported_tip=tip,
-        usage=agent6_budget.UsageSettlement(usd=usd, usd_partial=False, tokens=0),
+        usage=budget_usage.UsageSettlement(usd=usd, usd_partial=False, tokens=0),
     )
 
 

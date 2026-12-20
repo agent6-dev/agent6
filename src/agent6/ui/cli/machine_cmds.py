@@ -17,7 +17,7 @@ import sys
 import time
 from typing import Any
 
-from agent6 import budget, grammar, json_input, paths, terminal
+from agent6 import budget_usage, grammar, json_input, paths, terminal
 from agent6.app.machine import listing
 from agent6.machine import contracts, schema, semantics
 from agent6.machine import engine as machine_engine
@@ -281,7 +281,7 @@ def _cmd_machine_status(machine_id: str) -> int:
         else ""
     )
     print(
-        f"  spend: {budget.format_usd(spend.usd, partial=spend.partial)}"
+        f"  spend: {budget_usage.format_usd(spend.usd, partial=spend.partial)}"
         f" (in={spend.input_tokens} tok, out={spend.output_tokens} tok{cached})"
     )
     if pending is not None:

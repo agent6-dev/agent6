@@ -18,7 +18,7 @@ import httpx2
 import pytest
 
 from agent6 import budget as agent6_budget
-from agent6 import kinds, paths
+from agent6 import budget_usage, kinds, paths
 from agent6.app.parallel import children
 from agent6.config import surface_config
 from agent6.sessions import budget_events, event_log, journal, process
@@ -698,7 +698,7 @@ def test_a_cached_plan_reading_journaled_again_keeps_the_time_it_was_read(
     newer_sink = event_log.EventSink(runs / "newer" / "logs.jsonl")
     for sink in (older_sink, newer_sink):
         sink.emit(journal.SessionStart(user_task="t", mode="run", execution_id="e"))
-    plan = agent6_budget.PlanUsage.single
+    plan = budget_usage.PlanUsage.single
     older.record_plan_preflight("p", plan(40, 300, 0, observed_ns=1_000_000_000))
     budget_events.emit_budget_update(older, older_sink.emit)
     newer.record_plan_preflight("p", plan(70, 300, 0, observed_ns=2_000_000_000))
@@ -804,7 +804,7 @@ def test_observers_of_one_credit_drop_do_not_export_or_settle_two_dollars(
         for tracker, sink in zip(trackers, sinks, strict=True):
             tracker.record_plan_preflight(
                 "p",
-                agent6_budget.PlanUsage.single(
+                budget_usage.PlanUsage.single(
                     20, 300, 0, has_credits=True, credits_balance=balance
                 ),
             )

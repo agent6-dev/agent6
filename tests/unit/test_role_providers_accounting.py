@@ -6,7 +6,7 @@ from unittest import mock
 import httpx2
 import pytest
 
-from agent6 import budget, kinds
+from agent6 import budget, budget_usage, kinds
 from agent6.app import role_providers
 from agent6.config import model as config_model
 from agent6.providers import provider_types
@@ -78,8 +78,8 @@ def test_shared_model_id_settles_both_provider_accounts() -> None:
     """A second account's reader cannot replace the first account's settlement."""
     tracker = budget.BudgetTracker(max_usd=-1, max_tokens_fallback=-1, max_plan_points=-1)
     for provider, used in (("a", 20.0), ("b", 40.0)):
-        tracker.record_plan_preflight(provider, budget.PlanUsage.single(used, 300, 2e9))
-        reading = budget.PlanUsage.single(used + 3, 300, 2e9)
+        tracker.record_plan_preflight(provider, budget_usage.PlanUsage.single(used, 300, 2e9))
+        reading = budget_usage.PlanUsage.single(used + 3, 300, 2e9)
         tracker.register_plan_reader(provider, lambda reading=reading: reading)
     assert tracker.settle()
     snap = tracker.snapshot()
@@ -92,7 +92,7 @@ def test_the_budget_row_names_the_account_it_read() -> None:
     tracker = budget.BudgetTracker(max_usd=-1, max_tokens_fallback=-1, max_plan_points=-1)
     for provider, used in (("a", 20.0), ("b", 40.0)):
         tracker.record_plan_preflight(
-            provider, budget.PlanUsage.single(used, 300, 2e9, secondary_used_percent=5.0)
+            provider, budget_usage.PlanUsage.single(used, 300, 2e9, secondary_used_percent=5.0)
         )
     row = budget_events.budget_update(tracker)
     account = row.account

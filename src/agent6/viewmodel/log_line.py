@@ -9,7 +9,7 @@ import shlex
 from collections.abc import Mapping
 from typing import Any
 
-from agent6 import budget, evidence, json_shape, terminal
+from agent6 import budget_usage, evidence, json_shape, terminal
 from agent6.viewmodel import events, format, review, transcript_text
 
 
@@ -320,7 +320,7 @@ def format_log_line(event: dict[str, Any]) -> str:  # noqa: C901, PLR0912, PLR09
         case "budget.update":
             usd = event.get("usd_total")
             usd_s = (
-                budget.format_usd(usd, partial=bool(event.get("usd_partial")))
+                budget_usage.format_usd(usd, partial=bool(event.get("usd_partial")))
                 if isinstance(usd, (int, float))
                 else f"${usd}"
             )

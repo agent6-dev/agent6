@@ -8,7 +8,7 @@ import dataclasses
 import pathlib
 from collections.abc import Callable
 
-from agent6 import budget, grammar, kinds, path_safety
+from agent6 import budget_usage, grammar, kinds, path_safety
 from agent6.app import reporter as app_reporter
 from agent6.app.machine import check, scriptcheck
 from agent6.config import model as config_model
@@ -137,8 +137,8 @@ class Draft:
         spend = self.spend
         points = f", {spend.plan:g} plan points" if spend.plan else ""
         self.reporter.err(
-            f"machine create: spent {budget.format_usd(spend.usd, partial=spend.partial)}{points}"
-            f" (in={spend.input_tokens} tok, out={spend.output_tokens} tok)"
+            f"machine create: spent {budget_usage.format_usd(spend.usd, partial=spend.partial)}"
+            f"{points} (in={spend.input_tokens} tok, out={spend.output_tokens} tok)"
         )
         self.events.emit(
             journal_model.BudgetUpdate(
@@ -246,7 +246,7 @@ def try_draft(
             reporter.err(
                 f"machine create: budget max_usd (${create_cap}) exhausted after"
                 f" {grammar.plural(draft.attempt, 'attempt')}"
-                f" (spent {budget.format_usd(spend.usd, partial=spend.partial)}); stopping."
+                f" (spent {budget_usage.format_usd(spend.usd, partial=spend.partial)}); stopping."
             )
             break
         if spend.plan > 0 and plan_cap is not None and spend.plan >= plan_cap:

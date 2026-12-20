@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Literal, cast, override
 from rich import text
 from textual import widgets
 
-from agent6 import budget
+from agent6 import budget_usage
 from agent6.app import stop
 from agent6.sessions import ipc, layout, manifest, process
 from agent6.ui.tui import modals, theme
@@ -58,7 +58,7 @@ def child_cells(child: children.ChildView) -> tuple[text.Text, ...]:
         text.Text(str(child.turn) if child.turn is not None else ""),
         text.Text(str(child.tokens) if child.tokens is not None else ""),
         text.Text(
-            budget.format_usd(child.spend_usd, partial=child.usd_partial)
+            budget_usage.format_usd(child.spend_usd, partial=child.usd_partial)
             if child.spend_usd is not None and (child.launched or child.settled)
             else ""
         ),

@@ -10,7 +10,7 @@ import subprocess
 
 import pytest
 
-from agent6 import budget
+from agent6 import budget_usage
 from tests.web import client_assets
 
 
@@ -46,4 +46,4 @@ def test_a_childs_spend_prints_as_every_surface_prints_dollars() -> None:
         capture_output=True,
         text=True,
     )
-    assert result.stdout.split() == [budget.format_usd(usd, partial=p) for usd, p in cases]
+    assert result.stdout.split() == [budget_usage.format_usd(usd, partial=p) for usd, p in cases]

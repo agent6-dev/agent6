@@ -50,6 +50,7 @@ An `ask` REPL keeps one budget tracker across its questions, so its cap covers t
 
 - A run is one conversation: one system prompt, one model driving tool calls, a harness around it.
 - The harness dispatches the tools, snapshots the state and meters the budget.
+- `budget.BudgetTracker` owns the locked counters and copies them into a `budget_usage.BudgetSnapshot` for readers.
 - Text enters the conversation and the session as valid Unicode (`unicode_text.py`): a split surrogate pair joins into its character, and a lone surrogate becomes U+FFFD.
 - Multi-step work is the next tool call in the same conversation: no planner-to-worker handoff, no separate reviewer by default.
 - `harness/loop.py` starts or resumes the execution and owns its cached services.

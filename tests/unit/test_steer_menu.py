@@ -389,7 +389,7 @@ def test_pause_menu_status_spells_a_plan_runs_points(
 
 def test_the_pause_banner_spells_a_plan_runs_points() -> None:
     """A plan run's pause banner and Ctrl-Z line led with `$0`, a spend of nothing."""
-    from agent6 import budget, kinds
+    from agent6 import budget, budget_usage, kinds
     from agent6.app.session import runtime
     from agent6.ui.cli import steer_tty
 
@@ -402,7 +402,7 @@ def test_the_pause_banner_spells_a_plan_runs_points() -> None:
             output_tokens=1,
             cache_read_tokens=0,
             cache_write_tokens=0,
-            plan_usage=budget.PlanUsage.single(used, 10080, 0.0),
+            plan_usage=budget_usage.PlanUsage.single(used, 10080, 0.0),
         )
     facts = runtime.session_facts_provider(tracker, "gpt-6-astra", "ask", "full", "session")()
     assert steer_tty.format_session_facts(facts).startswith("2pt · gpt-6-astra · ")

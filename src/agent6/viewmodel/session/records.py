@@ -7,7 +7,7 @@ from __future__ import annotations
 import dataclasses
 from typing import Literal
 
-from agent6 import budget, child_records, credit_usage, evidence, kinds, token_usage
+from agent6 import budget_usage, child_records, credit_usage, evidence, kinds, token_usage
 from agent6.sessions import ipc
 from agent6.viewmodel import format
 from agent6.viewmodel import review as viewmodel_review
@@ -235,7 +235,7 @@ class AccountReading:
     provider: str = ""
     used_percent: float = 0.0
     resets_at: float = 0.0
-    windows: tuple[budget.PlanWindow, ...] = ()
+    windows: tuple[budget_usage.PlanWindow, ...] = ()
     credits_has: bool = False
     credits_unlimited: bool = False
     credits_balance: str = ""

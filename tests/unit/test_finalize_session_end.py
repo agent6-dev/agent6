@@ -12,7 +12,7 @@ import pathlib
 
 import pytest
 
-from agent6 import budget, errors, kinds
+from agent6 import budget, budget_usage, errors, kinds
 from agent6.app import finalize as _finalize
 from agent6.app import reporter
 from agent6.harness import advice, loop_snapshot
@@ -47,10 +47,13 @@ def test_the_settled_reading_reaches_the_journal_and_the_end_block(
     )
     tracker = budget.BudgetTracker(max_usd=-1, max_tokens_fallback=-1, max_plan_points=-1)
     tracker.register_plan_reader(
-        "m", lambda: budget.PlanUsage.single(used_percent=30.0, window_minutes=10080, resets_at=2e9)
+        "m",
+        lambda: budget_usage.PlanUsage.single(
+            used_percent=30.0, window_minutes=10080, resets_at=2e9
+        ),
     )
     tracker.record_plan_preflight(
-        "m", budget.PlanUsage.single(used_percent=20.0, window_minutes=10080, resets_at=2e9)
+        "m", budget_usage.PlanUsage.single(used_percent=20.0, window_minutes=10080, resets_at=2e9)
     )
     _finalize.settle_budget(tracker, event_log.EventSink(layout.logs_path))
     _finalize.print_session_end(

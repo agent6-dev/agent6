@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from agent6 import budget, child_records, directive, kinds, paths
+from agent6 import budget, budget_usage, child_records, directive, kinds, paths
 from agent6.app import reporter as app_reporter
 from agent6.app.parallel import children as app_children
 from agent6.config import model as config_model
@@ -355,7 +355,7 @@ class _Run:
         self.stopped: list[str] = []
         self.gates: dict[int, kinds.Verification | None] = {}
         self.stopped_by: dict[int, child_records.StoppedBy] = {}
-        self.usage: dict[int, budget.UsageSettlement | None] = {}
+        self.usage: dict[int, budget_usage.UsageSettlement | None] = {}
         self.tips: dict[int, str] = {}
         self.commits: dict[int, int] = {}
 
@@ -393,7 +393,7 @@ class _Run:
             imported_tip=self.tips.get(number) or _git(self.repo, "rev-parse", branch),
             verification=self.gates.get(number, "passed"),
             usage=self.usage.get(
-                number, budget.UsageSettlement(usd=0.25, usd_partial=False, tokens=0)
+                number, budget_usage.UsageSettlement(usd=0.25, usd_partial=False, tokens=0)
             ),
             report=f"child {number} finished",
         )
@@ -421,7 +421,7 @@ class _Run:
                 end=child_records.ChildEnd("failed", error="max turns")
                 if asked_for_tools
                 else child_records.ChildEnd("finished"),
-                usage=budget.UsageSettlement(usd=0.1, usd_partial=False, tokens=0),
+                usage=budget_usage.UsageSettlement(usd=0.1, usd_partial=False, tokens=0),
             )
         )
 
@@ -434,7 +434,7 @@ class _Run:
                     session_dir=pathlib.Path("/nowhere"),
                     branch="",
                     end=child_records.ChildEnd("failed", stopped_by="parent", error="stopped"),
-                    usage=budget.UsageSettlement(usd=0.05, usd_partial=False, tokens=0),
+                    usage=budget_usage.UsageSettlement(usd=0.05, usd_partial=False, tokens=0),
                 )
             )
 
@@ -727,7 +727,7 @@ def test_an_unknown_or_lower_bound_cost_follows_the_known_costs_and_the_judge_re
     The judge read `cost: $0.0000` for both, and `DIFF: none` for a diff git could not read.
     """
     run = _Run(repo, tmp_path / "state")
-    run.usage = {1: None, 2: budget.UsageSettlement(usd=0.001, usd_partial=True, tokens=0)}
+    run.usage = {1: None, 2: budget_usage.UsageSettlement(usd=0.001, usd_partial=True, tokens=0)}
     dispatcher = _dispatcher(repo, run, [])
     assert dispatcher.settle(_start(dispatcher), 2)
     ranking = _records(run)["root-p1"].ranking

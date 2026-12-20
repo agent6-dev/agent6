@@ -21,7 +21,7 @@ from unittest import mock
 import pytest
 
 from agent6 import budget as agent6_budget
-from agent6 import child_records, credit_usage, paths, token_usage
+from agent6 import budget_usage, child_records, credit_usage, paths, token_usage
 from agent6.app import execution_finish, worktrees
 from agent6.app import stop as app_stop
 from agent6.app.parallel import children
@@ -156,7 +156,7 @@ def _child_result(
         branch=branch or f"agent6/{spec_id}",
         end=child_records.ChildEnd("finished", ref=branch if tip else "", commits=int(bool(tip))),
         imported_tip=tip,
-        usage=agent6_budget.UsageSettlement(usd=usd, usd_partial=False, tokens=0),
+        usage=budget_usage.UsageSettlement(usd=usd, usd_partial=False, tokens=0),
     )
 
 
@@ -247,7 +247,7 @@ def _balance(
 ) -> None:
     meter.record_plan_preflight(
         provider,
-        agent6_budget.PlanUsage.single(0, 300, 0, observed_ns=at, credits_balance=f"${dollars}"),
+        budget_usage.PlanUsage.single(0, 300, 0, observed_ns=at, credits_balance=f"${dollars}"),
     )
 
 
@@ -346,7 +346,7 @@ def test_resume_settles_only_credit_movement_missing_from_the_parent_journal(
     balance(20, 8)
     first = _tracker()
     first.record_plan_preflight(
-        "other", agent6_budget.PlanUsage.single(0, 300, 0, credits_balance="$5")
+        "other", budget_usage.PlanUsage.single(0, 300, 0, credits_balance="$5")
     )
     if split_baseline:
         _balance(first, 20, 8)
@@ -374,7 +374,7 @@ def test_resume_settles_only_credit_movement_missing_from_the_parent_journal(
             [extra_reading] if extra_reading else []
         )
     fresh.record_plan_preflight(
-        "other", agent6_budget.PlanUsage.single(0, 300, 0, credits_balance="$1")
+        "other", budget_usage.PlanUsage.single(0, 300, 0, credits_balance="$1")
     )
     assert fresh.available().usd == 10 - new_charge
 

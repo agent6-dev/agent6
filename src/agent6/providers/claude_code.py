@@ -40,7 +40,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from agent6 import budget as agent6_budget
-from agent6 import json_input, json_shape, kinds, portable
+from agent6 import budget_usage, json_input, json_shape, kinds, portable
 from agent6.providers import (
     claude_code_protocol,
     claude_code_session,
@@ -525,7 +525,7 @@ class ClaudeCodeProvider:
         self,
         s: claude_code_session.Session,
         ids: tuple[str, ...],
-        plan_before: agent6_budget.PlanUsage | None,
+        plan_before: budget_usage.PlanUsage | None,
     ) -> None:
         """Wait one drain window for the round's plan reading and the CLI's verdict on its calls.
 

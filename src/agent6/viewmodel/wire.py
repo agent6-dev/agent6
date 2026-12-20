@@ -11,7 +11,7 @@ import dataclasses
 import pathlib
 from typing import Any
 
-from agent6 import budget
+from agent6 import budget_usage
 from agent6.machine import journal as machine_journal
 from agent6.machine import semantics
 from agent6.sessions import layout, process
@@ -318,7 +318,7 @@ def machine_snapshot(
     d["spend"] = {
         "cost_usd": spend.usd,
         "usd_partial": spend.partial,
-        "text": budget.format_usd(spend.usd, partial=spend.partial),
+        "text": budget_usage.format_usd(spend.usd, partial=spend.partial),
         "input_tokens": spend.input_tokens,
         "output_tokens": spend.output_tokens,
         "in_flight_state": in_flight,

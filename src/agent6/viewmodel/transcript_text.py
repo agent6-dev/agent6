@@ -9,7 +9,7 @@ import shlex
 from collections.abc import Callable
 from typing import Any
 
-from agent6 import budget, child_records, evidence, grammar, json_shape, terminal
+from agent6 import budget_usage, child_records, evidence, grammar, json_shape, terminal
 from agent6.viewmodel import events as viewmodel_events
 from agent6.viewmodel import format, review
 
@@ -176,7 +176,7 @@ def parallel_compared_body(event: dict[str, Any]) -> str:
     lines = [head]
     for rank, r in enumerate(rows, start=1):
         cost = r.get("cost_usd")
-        cost_s = budget.format_usd(float(cost)) if isinstance(cost, (int, float)) else "?"
+        cost_s = budget_usage.format_usd(float(cost)) if isinstance(cost, (int, float)) else "?"
         # The listings' cell, when the event carries it (plan points, or both).
         cell = r.get("cost")
         if isinstance(cell, str) and cell:

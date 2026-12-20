@@ -3,7 +3,7 @@ const CHILD_REFRESH_MS = 1000;
 
 function childFacts(c) {
   const model = [c.model, c.route !== c.model && c.route, c.effort && `effort ${c.effort}`].filter(Boolean).join(' · ');
-  // The figure `budget.format_usd` prints: cents from one cent up, four decimals below it.
+  // The figure `budget_usage.format_usd` prints: cents from one cent up, four decimals below it.
   const usd = c.spend_usd, mark = c.usd_partial ? '~' : '';
   const usage = !(c.launched || c.settled) ? ''
     : usd ? `${mark}$${usd.toFixed(usd >= 0.01 ? 2 : 4)}` : c.usd_partial ? '$?' : '$0';

@@ -32,7 +32,7 @@ except ImportError as e:  # pragma: no cover - clear runtime message
         " Reinstall agent6, or `pip install textual`."
     ) from e
 
-from agent6 import budget, json_shape, paths, terminal
+from agent6 import budget_usage, json_shape, paths, terminal
 from agent6.app.machine import listing
 from agent6.machine import graph, schema, semantics
 from agent6.machine import journal as machine_journal
@@ -419,7 +419,7 @@ class MachineWatchScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         spend, _in_flight = machine_logs.machine_spend(
             events, self._root, alive=process.worker_is_alive(self._root)
         )
-        cost = budget.format_usd(spend.usd, partial=spend.partial)
+        cost = budget_usage.format_usd(spend.usd, partial=spend.partial)
         head = (
             f"machine: {ms.machine}   {status}   transitions: {len(ms.transitions)}   spend: {cost}"
         )

@@ -20,8 +20,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 import agent6
-from agent6 import budget as agent6_budget
-from agent6 import json_input, json_shape, kinds
+from agent6 import budget_usage, json_input, json_shape, kinds
 from agent6.providers import claude_code_wire, provider_types, stream_lifecycle
 
 _MAX_LINE_BYTES = 8 * 1024 * 1024
@@ -106,7 +105,7 @@ class Session:
     pending: tuple[str, ...] = ()
     calls: dict[str, ToolCall] = dataclasses.field(default_factory=dict)
     refused: dict[str, str] = dataclasses.field(default_factory=dict)
-    plan: agent6_budget.PlanUsage | None = None
+    plan: budget_usage.PlanUsage | None = None
     resolved_model: str = ""
     session_id: str = ""
     account_email: str = ""

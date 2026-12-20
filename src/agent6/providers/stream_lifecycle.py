@@ -30,7 +30,7 @@ from typing import Any
 import httpx2
 
 from agent6 import budget as agent6_budget
-from agent6 import kinds, media
+from agent6 import budget_usage, kinds, media
 from agent6.providers import provider_types, request_headers, transport
 
 # The tick also bounds how long a stop or steer waits; a quarter second reads as immediate.
@@ -228,7 +228,7 @@ def record_billed_usage(
     cache_read_tokens: int = 0,
     cache_write_tokens: int = 0,
     cost_usd: float | None = None,
-    plan_usage: agent6_budget.PlanUsage | None = None,
+    plan_usage: budget_usage.PlanUsage | None = None,
     web_searches: int = 0,
     answered: bool = False,
 ) -> None:

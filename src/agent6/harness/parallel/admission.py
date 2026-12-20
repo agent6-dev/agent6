@@ -7,7 +7,7 @@ import dataclasses
 import pathlib
 from typing import TYPE_CHECKING
 
-from agent6 import budget, child_records
+from agent6 import budget_usage, child_records
 from agent6.sessions import budget_events, child_dispatch, journal_operator
 
 if TYPE_CHECKING:
@@ -287,7 +287,7 @@ def _launch(
             dispatcher.budget.child_execution(
                 child.session_id,
                 child.account_id,
-                budget.UsageSettlement(
+                budget_usage.UsageSettlement(
                     usd=prior.usd,
                     usd_observed_credits=prior.usd_observed_credits,
                     credit_readings=prior.credit_readings,

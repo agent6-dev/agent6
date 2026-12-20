@@ -9,7 +9,7 @@ from unittest import mock
 
 import pytest
 
-from agent6 import budget, kinds
+from agent6 import budget, budget_usage, kinds
 from tests import price_env
 
 
@@ -248,7 +248,7 @@ def test_percent_meter_sawtooth_and_cap() -> None:
             output_tokens=50,
             cache_read_tokens=0,
             cache_write_tokens=0,
-            plan_usage=budget.PlanUsage.single(
+            plan_usage=budget_usage.PlanUsage.single(
                 used_percent=pct, window_minutes=10080, resets_at=resets_at
             ),
         )
@@ -275,14 +275,14 @@ def test_percent_meter_sawtooth_and_cap() -> None:
 def test_a_plan_cap_names_the_same_window_as_its_usage_line() -> None:
     """A plan cap error named the primary window where usage named the 7-day window."""
     tracker = budget.BudgetTracker(max_usd=-1, max_tokens_fallback=-1, max_plan_points=1)
-    tracker.record_plan_preflight("chatgpt", budget.PlanUsage.single(48, 10080, 2e9))
+    tracker.record_plan_preflight("chatgpt", budget_usage.PlanUsage.single(48, 10080, 2e9))
     tracker.record(
         route=kinds.ModelRoute("chatgpt", "m"),
         input_tokens=5,
         output_tokens=0,
         cache_read_tokens=0,
         cache_write_tokens=0,
-        plan_usage=budget.PlanUsage.single(49, 10080, 2e9),
+        plan_usage=budget_usage.PlanUsage.single(49, 10080, 2e9),
     )
     with pytest.raises(budget.BudgetExceededError, match="account at 49% on its 7-day window"):
         tracker.check()
@@ -297,14 +297,16 @@ def test_percent_zero_refuses_plan_metered_calls() -> None:
         output_tokens=1,
         cache_read_tokens=0,
         cache_write_tokens=0,
-        plan_usage=budget.PlanUsage.single(used_percent=1.0, window_minutes=300, resets_at=2e9),
+        plan_usage=budget_usage.PlanUsage.single(
+            used_percent=1.0, window_minutes=300, resets_at=2e9
+        ),
     )
     with pytest.raises(budget.BudgetExceededError, match="percent budget is 0"):
         t.check()
 
 
-def _plan_with_credits(used: float, *, unlimited: bool = False) -> budget.PlanUsage:
-    return budget.PlanUsage.single(
+def _plan_with_credits(used: float, *, unlimited: bool = False) -> budget_usage.PlanUsage:
+    return budget_usage.PlanUsage.single(
         used_percent=used,
         window_minutes=10080,
         resets_at=2e9,
@@ -314,7 +316,7 @@ def _plan_with_credits(used: float, *, unlimited: bool = False) -> budget.PlanUs
     )
 
 
-def _record_plan(t: budget.BudgetTracker, plan: budget.PlanUsage) -> None:
+def _record_plan(t: budget.BudgetTracker, plan: budget_usage.PlanUsage) -> None:
     t.record(
         route=kinds.ModelRoute("gpt-5.6-sol", "gpt-5.6-sol"),
         input_tokens=10,
@@ -366,9 +368,9 @@ def test_summary_labels_shared_plan_movement(max_plan_points: float) -> None:
     tracker = budget.BudgetTracker(
         max_usd=-1, max_tokens_fallback=-1, max_plan_points=max_plan_points
     )
-    tracker.record_plan_preflight("claude", budget.PlanUsage.single(68, 10080, 0))
+    tracker.record_plan_preflight("claude", budget_usage.PlanUsage.single(68, 10080, 0))
     # Another consumer uses seven points before this run's next reading.
-    tracker.record_plan_preflight("claude", budget.PlanUsage.single(75, 10080, 0))
+    tracker.record_plan_preflight("claude", budget_usage.PlanUsage.single(75, 10080, 0))
 
     cap = "" if max_plan_points == -1 else " of max_plan_points 10"
     assert (
@@ -397,7 +399,9 @@ def test_fraction_remaining_counts_the_plan_percent_ledger() -> None:
         output_tokens=10,
         cache_read_tokens=0,
         cache_write_tokens=0,
-        plan_usage=budget.PlanUsage.single(used_percent=40.0, window_minutes=300, resets_at=0.0),
+        plan_usage=budget_usage.PlanUsage.single(
+            used_percent=40.0, window_minutes=300, resets_at=0.0
+        ),
     )
     t.record(
         route=kinds.ModelRoute("gpt-5.6-sol", "gpt-5.6-sol"),
@@ -405,7 +409,9 @@ def test_fraction_remaining_counts_the_plan_percent_ledger() -> None:
         output_tokens=10,
         cache_read_tokens=0,
         cache_write_tokens=0,
-        plan_usage=budget.PlanUsage.single(used_percent=42.5, window_minutes=300, resets_at=0.0),
+        plan_usage=budget_usage.PlanUsage.single(
+            used_percent=42.5, window_minutes=300, resets_at=0.0
+        ),
     )
     # The run consumed ~2.5 points of its 5-point cap.
     assert 0.4 <= t.fraction_remaining() <= 0.6
@@ -418,7 +424,7 @@ def test_preflight_reading_seeds_the_baseline_and_guards_credits() -> None:
     """
     t = budget.BudgetTracker(max_usd=1.0, max_tokens_fallback=100, max_plan_points=-1)
     t.record_plan_preflight(
-        "m", budget.PlanUsage.single(used_percent=40.0, window_minutes=10080, resets_at=0)
+        "m", budget_usage.PlanUsage.single(used_percent=40.0, window_minutes=10080, resets_at=0)
     )
     t.record(
         route=kinds.ModelRoute("m", "m"),
@@ -426,13 +432,15 @@ def test_preflight_reading_seeds_the_baseline_and_guards_credits() -> None:
         output_tokens=1,
         cache_read_tokens=0,
         cache_write_tokens=0,
-        plan_usage=budget.PlanUsage.single(used_percent=42.0, window_minutes=10080, resets_at=0),
+        plan_usage=budget_usage.PlanUsage.single(
+            used_percent=42.0, window_minutes=10080, resets_at=0
+        ),
     )
     assert t.snapshot().plan_observed_points == 2.0
     guarded = budget.BudgetTracker(max_usd=1.0, max_tokens_fallback=100, max_plan_points=-1)
     guarded.record_plan_preflight(
         "m",
-        budget.PlanUsage.single(
+        budget_usage.PlanUsage.single(
             used_percent=10.0,
             window_minutes=10080,
             resets_at=0,
@@ -450,11 +458,11 @@ def test_the_binding_window_meters_the_run_whatever_its_name() -> None:
     A per-model family the run burns counts while the primary window barely moves.
     """
 
-    def reading(primary: float, spark: float) -> budget.PlanUsage:
-        return budget.PlanUsage(
+    def reading(primary: float, spark: float) -> budget_usage.PlanUsage:
+        return budget_usage.PlanUsage(
             windows=(
-                budget.PlanWindow("primary", primary, 10080, 2e9),
-                budget.PlanWindow("gpt-5-6-spark", spark, 300, 2e9),
+                budget_usage.PlanWindow("primary", primary, 10080, 2e9),
+                budget_usage.PlanWindow("gpt-5-6-spark", spark, 300, 2e9),
             )
         )
 
@@ -475,11 +483,11 @@ def test_the_binding_window_meters_the_run_whatever_its_name() -> None:
 def test_percent_cap_names_the_window_whose_consumption_bound_it() -> None:
     """The max-plan-points error names the window that consumed the capped points."""
 
-    def reading(primary: float, opus: float) -> budget.PlanUsage:
-        return budget.PlanUsage(
+    def reading(primary: float, opus: float) -> budget_usage.PlanUsage:
+        return budget_usage.PlanUsage(
             windows=(
-                budget.PlanWindow("seven_day", primary, 10080, 2e9),
-                budget.PlanWindow("seven_day_opus", opus, 10080, 2e9),
+                budget_usage.PlanWindow("seven_day", primary, 10080, 2e9),
+                budget_usage.PlanWindow("seven_day_opus", opus, 10080, 2e9),
             )
         )
 
@@ -491,7 +499,8 @@ def test_percent_cap_names_the_window_whose_consumption_bound_it() -> None:
         tracker.check()
     # The latest reading need not carry the window that bound; the backend adds and drops windows.
     _record_plan(
-        tracker, budget.PlanUsage(windows=(budget.PlanWindow("seven_day", 92, 10080, 2e9),))
+        tracker,
+        budget_usage.PlanUsage(windows=(budget_usage.PlanWindow("seven_day", 92, 10080, 2e9),)),
     )
     with pytest.raises(budget.BudgetExceededError, match=r"7-day window \(opus\)"):
         tracker.check()
@@ -506,8 +515,8 @@ def test_purchased_credit_spend_meters_against_max_usd() -> None:
         max_usd=1.0, max_tokens_fallback=100, max_plan_points=-1, allow_plan_overage=True
     )
 
-    def reading(balance: str) -> budget.PlanUsage:
-        return budget.PlanUsage.single(
+    def reading(balance: str) -> budget_usage.PlanUsage:
+        return budget_usage.PlanUsage.single(
             used_percent=100.0,
             window_minutes=10080,
             resets_at=2e9,
@@ -548,10 +557,12 @@ def test_plan_readings_enforce_combined_usd_spend(operation: str) -> None:
     )
     tracker.record_plan_preflight(
         "gpt-5.6-sol",
-        budget.PlanUsage.single(100, 10080, 2e9, has_credits=True, credits_balance="$40"),
+        budget_usage.PlanUsage.single(100, 10080, 2e9, has_credits=True, credits_balance="$40"),
     )
     tracker.check()
-    reading = budget.PlanUsage.single(100, 10080, 2e9, has_credits=True, credits_balance="$35")
+    reading = budget_usage.PlanUsage.single(
+        100, 10080, 2e9, has_credits=True, credits_balance="$35"
+    )
     if operation == "record":
         _record_plan(tracker, reading)
     elif operation == "preflight":
@@ -598,7 +609,7 @@ def test_credit_balances_are_tracked_per_provider_entry() -> None:
             output_tokens=1,
             cache_read_tokens=0,
             cache_write_tokens=0,
-            plan_usage=budget.PlanUsage.single(
+            plan_usage=budget_usage.PlanUsage.single(
                 100.0,
                 10080,
                 0.0,
@@ -617,7 +628,7 @@ def test_credits_balance_units_convert_to_usd() -> None:
     """A bare credits balance converts at 25 credits per dollar; a "$"-prefixed one is dollars."""
 
     def usd(balance: str) -> float | None:
-        return budget.PlanUsage.single(
+        return budget_usage.PlanUsage.single(
             0.0, 10080, 0.0, has_credits=True, credits_balance=balance
         ).credits_usd
 
@@ -635,15 +646,15 @@ def test_plan_usage_line_does_not_invent_a_window_length() -> None:
     t = budget.BudgetTracker(max_usd=1.0, max_tokens_fallback=100, max_plan_points=-1)
     _record_plan(
         t,
-        budget.PlanUsage(
+        budget_usage.PlanUsage(
             windows=(
-                budget.PlanWindow("primary", 1.0, 10080, 2e9),
-                budget.PlanWindow("secondary", 3.0, 0, 2e9),
+                budget_usage.PlanWindow("primary", 1.0, 10080, 2e9),
+                budget_usage.PlanWindow("secondary", 3.0, 0, 2e9),
             )
         ),
     )
     route, spend = next(iter(t.snapshot().plans.items()))
-    line = budget.format_plan_usage(route, spend, -1)
+    line = budget_usage.format_plan_usage(route, spend, -1)
     assert "3% of the window (window moved" in line
     assert "secondary" not in line
     assert "0-minute" not in line
@@ -687,7 +698,7 @@ def test_each_subscription_plan_prints_its_own_named_line() -> None:
             output_tokens=1,
             cache_read_tokens=0,
             cache_write_tokens=0,
-            plan_usage=budget.PlanUsage.single(
+            plan_usage=budget_usage.PlanUsage.single(
                 used_percent=pct, window_minutes=10080, resets_at=2e9
             ),
         )
@@ -725,16 +736,16 @@ def test_unique_duration_plan_output_omits_backend_keys(
     name: str, minutes: int, label: str
 ) -> None:
     """A unique duration needs no key in the run receipt or group reading."""
-    window = budget.PlanWindow(name, 30, minutes, 0)
-    usage = budget.PlanUsage(windows=(window,))
+    window = budget_usage.PlanWindow(name, 30, minutes, 0)
+    usage = budget_usage.PlanUsage(windows=(window,))
     tracker = budget.BudgetTracker(max_usd=1, max_tokens_fallback=100, max_plan_points=-1)
     _record_plan(tracker, usage)
-    assert budget.format_plan_window(window, usage.windows) == label
+    assert budget_usage.format_plan_window(window, usage.windows) == label
     assert (
         f"30% of the {label} (window moved ~0 points during this run; resets in 0h)"
         in tracker.format_summary()
     )
-    assert budget.format_plan_reading("claude", usage) == (
+    assert budget_usage.format_plan_reading("claude", usage) == (
         f"plan usage (claude): 30% of the {label} (resets in 0h)"
     )
     assert tracker.snapshot().plan_latest == usage
@@ -753,17 +764,17 @@ def test_window_suffixes_come_from_shared_key_parts(
     keys: tuple[str, str], labels: tuple[str, str]
 ) -> None:
     """Equal-duration keys retain their distinguishing underscore-separated parts."""
-    windows = tuple(budget.PlanWindow(key, 30, 10080, 0) for key in keys)
+    windows = tuple(budget_usage.PlanWindow(key, 30, 10080, 0) for key in keys)
     for window, label in zip(windows, labels, strict=True):
-        assert budget.format_plan_window(window, windows) == f"7-day window ({label})"
+        assert budget_usage.format_plan_window(window, windows) == f"7-day window ({label})"
 
 
 def test_colliding_plan_windows_have_distinguishing_suffixes() -> None:
     """A model-specific weekly window is distinguishable from the general weekly window."""
     for name, label in [("seven_day", "7-day window"), ("seven_day_opus", "7-day window (opus)")]:
-        usage = budget.PlanUsage(
+        usage = budget_usage.PlanUsage(
             windows=tuple(
-                budget.PlanWindow(key, 30 if key == name else 10, 10080, 0)
+                budget_usage.PlanWindow(key, 30 if key == name else 10, 10080, 0)
                 for key in ("seven_day", "seven_day_opus")
             )
         )
@@ -773,13 +784,15 @@ def test_colliding_plan_windows_have_distinguishing_suffixes() -> None:
             f"30% of the {label} (window moved ~0 points during this run; resets in 0h)"
             in tracker.format_summary()
         )
-        assert budget.format_plan_reading("claude", usage) == (
+        assert budget_usage.format_plan_reading("claude", usage) == (
             f"plan usage (claude): 30% of the {label} (resets in 0h)"
         )
 
 
-def _window(used: float, resets_at: float) -> budget.PlanUsage:
-    return budget.PlanUsage.single(used_percent=used, window_minutes=10080, resets_at=resets_at)
+def _window(used: float, resets_at: float) -> budget_usage.PlanUsage:
+    return budget_usage.PlanUsage.single(
+        used_percent=used, window_minutes=10080, resets_at=resets_at
+    )
 
 
 def test_an_out_of_order_reading_counts_nothing() -> None:
@@ -844,12 +857,14 @@ def test_settle_reads_each_metered_plan_once_more() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _plan(pct: float, resets_at: float = 2e9, **rest: Any) -> budget.PlanUsage:
-    return budget.PlanUsage.single(pct, 10080, resets_at, **rest)
+def _plan(pct: float, resets_at: float = 2e9, **rest: Any) -> budget_usage.PlanUsage:
+    return budget_usage.PlanUsage.single(pct, 10080, resets_at, **rest)
 
 
-def _usage(usd: float = 0.0, tokens: int = 0, *readings: tuple[str, budget.PlanUsage]) -> Any:
-    return budget.UsageSettlement(usd=usd, usd_partial=False, tokens=tokens, plan_readings=readings)
+def _usage(usd: float = 0.0, tokens: int = 0, *readings: tuple[str, budget_usage.PlanUsage]) -> Any:
+    return budget_usage.UsageSettlement(
+        usd=usd, usd_partial=False, tokens=tokens, plan_readings=readings
+    )
 
 
 def test_running_children_share_what_is_left_and_their_sum_trips_the_cap() -> None:

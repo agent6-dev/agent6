@@ -21,8 +21,7 @@ from unittest import mock
 
 import pytest
 
-from agent6 import budget as agent6_budget
-from agent6 import child_records, directive, kinds
+from agent6 import budget_usage, child_records, directive, kinds
 from agent6.app import finalize
 from agent6.app.parallel import children
 from agent6.config import model as config_model
@@ -290,7 +289,7 @@ class _FakeGroupSpawner:
                     end=child_records.ChildEnd("finished", ref=branch, commits=1),
                     imported_tip=_git(self.repo, "rev-parse", branch).strip(),
                     verification=self.verdict,
-                    usage=agent6_budget.UsageSettlement(
+                    usage=budget_usage.UsageSettlement(
                         usd=self.costs[number], usd_partial=False, tokens=0
                     )
                     if number in self.costs

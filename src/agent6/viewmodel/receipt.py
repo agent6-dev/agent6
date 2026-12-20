@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 import pydantic
 
-from agent6 import budget, errors, evidence, terminal, token_usage
+from agent6 import budget_usage, errors, evidence, terminal, token_usage
 from agent6.sessions import journal, manifest
 from agent6.vcs import commit_graph
 from agent6.vcs.git import read as git_read
@@ -472,7 +472,7 @@ def children_section(views: tuple[vm_children.ChildView, ...]) -> list[str]:
         if child.error:
             what += f": {' '.join(child.error.split())}"
         spend = (
-            f", {budget.format_usd(child.spend_usd, partial=child.usd_partial)}"
+            f", {budget_usage.format_usd(child.spend_usd, partial=child.usd_partial)}"
             if child.settled and child.spend_usd is not None
             else ""
         )
@@ -483,7 +483,9 @@ def children_section(views: tuple[vm_children.ChildView, ...]) -> list[str]:
     if settled:
         # The parent's total already holds this: a reader adds nothing.
         partial = any(child.usd_partial for child in views if child.settled)
-        lines.append(f"spend includes the children's {budget.format_usd(settled, partial=partial)}")
+        lines.append(
+            f"spend includes the children's {budget_usage.format_usd(settled, partial=partial)}"
+        )
     return lines
 
 
@@ -565,7 +567,7 @@ def render(view: ReceiptView, *, include_output: bool = True) -> str:
                 continue
             spend = next(
                 (
-                    f", {budget.format_usd(child.spend_usd, partial=child.usd_partial)}"
+                    f", {budget_usage.format_usd(child.spend_usd, partial=child.usd_partial)}"
                     for child in view.children
                     if child.session_id == reviewer.session_id
                     and child.settled

@@ -22,7 +22,7 @@ from typing import Any, Literal, cast, override
 import pytest
 
 from agent6 import budget as agent6_budget
-from agent6 import child_records, kinds, paths
+from agent6 import budget_usage, child_records, kinds, paths
 from agent6.app import compare as app_compare
 from agent6.app.parallel import children as app_children
 from agent6.config import layer_data
@@ -518,7 +518,7 @@ def _stub_reviewers(
                         end=child_records.ChildEnd("failed", error=error)
                         if error
                         else child_records.ChildEnd("finished"),
-                        usage=agent6_budget.UsageSettlement(usd=usd, usd_partial=partial, tokens=0),
+                        usage=budget_usage.UsageSettlement(usd=usd, usd_partial=partial, tokens=0),
                     )
                 )
                 started.append(child_records.StartedChild(sid, ended))

@@ -16,7 +16,7 @@ import re
 from collections.abc import Callable, Sequence
 from typing import Literal, Protocol, runtime_checkable
 
-from agent6 import budget, kinds, terminal
+from agent6 import budget_usage, kinds, terminal
 
 # Who asked for a dispatch: the operator's steer, the model's tool call, or a review panel.
 DispatchSource = Literal["operator", "model", "panel"]
@@ -163,7 +163,7 @@ class ChildTask:
     task: str
     model: str | None
     pins: tuple[str, ...] = ()
-    allowance: budget.BudgetAllowance | None = None
+    allowance: budget_usage.BudgetAllowance | None = None
     limits: ChildLimits | None = None
     contract: kinds.ConversationContract | None = None
     settings: kinds.ModelSettings | None = None
@@ -344,7 +344,7 @@ class ChildResult:
     end: ChildEnd
     imported_tip: str = ""
     verification: kinds.Verification | None = None
-    usage: budget.UsageSettlement | None = None
+    usage: budget_usage.UsageSettlement | None = None
     report: str = ""
     pid: int = 0
     import_error: str = ""
@@ -443,7 +443,7 @@ class Cost:
     lower_bound: bool = False
 
     @classmethod
-    def of(cls, usage: budget.UsageSettlement | None) -> Cost | None:
+    def of(cls, usage: budget_usage.UsageSettlement | None) -> Cost | None:
         """Return a child's cost from its settled usage; None when no usage record came back."""
         return None if usage is None else cls(usage.usd, lower_bound=usage.usd_partial)
 

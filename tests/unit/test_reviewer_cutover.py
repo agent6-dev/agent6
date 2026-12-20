@@ -5,7 +5,7 @@ import pathlib
 
 import pytest
 
-from agent6 import budget, child_records, kinds, review_records
+from agent6 import budget, budget_usage, child_records, kinds, review_records
 from agent6.app import role_providers
 from agent6.harness import toolset
 from agent6.harness.parallel import admission
@@ -65,7 +65,7 @@ def test_a_roster_runs_in_batches_each_under_what_the_run_has_left(
         assert all(child.allowance == children[0].allowance for child in children)
         observed.append((len(children), children[0].allowance.usd))
         deadlines.extend(child.limits.deadline_at if child.limits else None for child in children)
-        spent = budget.UsageSettlement(usd=1, usd_partial=False, tokens=0)
+        spent = budget_usage.UsageSettlement(usd=1, usd_partial=False, tokens=0)
         for i in (child.number for child in children):
             # The wait's watch counts a reviewer's spend while it runs.
             meter.note_running(f"parent-{group}-l{i}", spent)
@@ -203,7 +203,7 @@ def test_failed_artifacts_keep_the_actual_diagnostic(
                     if failure == "exit"
                     else "no result",
                 ),
-                usage=budget.UsageSettlement(usd=0, usd_partial=False, tokens=0),
+                usage=budget_usage.UsageSettlement(usd=0, usd_partial=False, tokens=0),
             )
         ]
 

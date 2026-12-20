@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from agent6 import budget, kinds
+from agent6 import budget, budget_usage, kinds
 from tests import price_env
 
 
@@ -114,7 +114,9 @@ def test_a_plan_call_zeroes_only_its_own_calls_not_the_model_id() -> None:
         output_tokens=10,
         cache_read_tokens=0,
         cache_write_tokens=0,
-        plan_usage=budget.PlanUsage(windows=(budget.PlanWindow("primary", 12.0, 300, 0.0),)),
+        plan_usage=budget_usage.PlanUsage(
+            windows=(budget_usage.PlanWindow("primary", 12.0, 300, 0.0),)
+        ),
     )
     _rec(bt, "claude-sonnet-4-5", 250_000, 20_000)  # the SAME id, on the paid API
 
@@ -139,7 +141,9 @@ def test_a_pure_subscription_model_still_costs_an_authoritative_zero() -> None:
             output_tokens=5_000,
             cache_read_tokens=0,
             cache_write_tokens=0,
-            plan_usage=budget.PlanUsage(windows=(budget.PlanWindow("primary", 12.0, 300, 0.0),)),
+            plan_usage=budget_usage.PlanUsage(
+                windows=(budget_usage.PlanWindow("primary", 12.0, 300, 0.0),)
+            ),
         )
 
     bt.check()

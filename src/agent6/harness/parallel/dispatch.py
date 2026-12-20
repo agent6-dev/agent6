@@ -20,7 +20,7 @@ from collections.abc import Callable, Collection, Sequence
 from typing import TYPE_CHECKING
 
 from agent6 import budget as agent6_budget
-from agent6 import child_records, directive, errors, grammar, task_text, token_usage
+from agent6 import budget_usage, child_records, directive, errors, grammar, task_text, token_usage
 from agent6.graph import curator as graph_curator
 from agent6.harness import run_chain, run_checkpoint
 from agent6.harness.parallel import admission
@@ -778,7 +778,7 @@ class ParallelDispatcher:
                 continue
             res = by_id.get(child.session_id)
             if child.end is not None and child.end.status == "never_started":
-                usage = agent6_budget.UsageSettlement(
+                usage = budget_usage.UsageSettlement(
                     usd=0, usd_partial=False, tokens=0, model_tokens=token_usage.ZERO
                 )
             elif res is not None and res.usage is not None:

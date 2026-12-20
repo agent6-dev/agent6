@@ -19,7 +19,7 @@ from collections.abc import Callable, Mapping
 
 import pydantic
 
-from agent6 import budget, errors, grammar, kinds, pack, paths
+from agent6 import budget_usage, errors, grammar, kinds, pack, paths
 from agent6.app import confine, preflight, worktree_setup, worktrees
 from agent6.app import frontend as app_frontend
 from agent6.app import reporter as app_reporter
@@ -886,7 +886,7 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
         return 1
     spend, _ = machine_logs.machine_spend(journal.read(), root, alive=False)
     spend_line = (
-        f"spent {budget.format_usd(spend.usd, partial=spend.partial)}"
+        f"spent {budget_usage.format_usd(spend.usd, partial=spend.partial)}"
         f" (in={spend.input_tokens} tok, out={spend.output_tokens} tok)"
     )
     if result.status == "waiting":

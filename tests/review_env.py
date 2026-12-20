@@ -7,7 +7,7 @@ import tempfile
 from collections.abc import Sequence
 from typing import Any, Protocol
 
-from agent6 import budget, child_records, kinds, media, review_records
+from agent6 import budget_usage, child_records, kinds, media, review_records
 from agent6.config import model as config_model
 from agent6.harness import loop, operator_bridge, provider_call, run_chain
 from agent6.harness.parallel import dispatch as parallel_dispatch
@@ -166,7 +166,7 @@ def run_panel(
                     child,
                     "",
                     child_records.ChildEnd("finished"),
-                    usage=budget.UsageSettlement(usd=0, usd_partial=False, tokens=0),
+                    usage=budget_usage.UsageSettlement(usd=0, usd_partial=False, tokens=0),
                 )
 
             with concurrent.futures.ThreadPoolExecutor(max_workers=len(children)) as pool:

@@ -15,8 +15,7 @@ import time
 from collections.abc import Callable, Generator, Sequence
 from typing import Any, Protocol
 
-from agent6 import budget as agent6_budget
-from agent6 import child_records, directive, errors, kinds, paths, task_text, terminal
+from agent6 import budget_usage, child_records, directive, errors, kinds, paths, task_text, terminal
 from agent6.app import compare as app_compare
 from agent6.app import finalize, role_providers, stop, worktrees
 from agent6.app import reporter as app_reporter
@@ -202,7 +201,7 @@ def bridge_spawner(
     parent: str,
     gate_source: sessions_manifest.GateSource = "",
     limits: child_records.ChildLimits | None = None,
-    allowance: agent6_budget.BudgetAllowance | None = None,
+    allowance: budget_usage.BudgetAllowance | None = None,
     contract: kinds.ConversationContract | None = None,
     continuation: str = "",
     workspace: child_resume.Workspace,
@@ -362,7 +361,7 @@ def run_child_to_completion(
     stop_is_now: Callable[[], bool] | None = None,
     hard_stop: threading.Event | None = None,
     limits: child_records.ChildLimits | None = None,
-    allowance: agent6_budget.BudgetAllowance | None = None,
+    allowance: budget_usage.BudgetAllowance | None = None,
     contract: kinds.ConversationContract | None = None,
     continuation: str = "",
     workspace: child_resume.Workspace,
@@ -691,7 +690,7 @@ def _child_provider(session_dir: pathlib.Path) -> str:
     return driver.provider if driver is not None else ""
 
 
-def child_usage(session_dir: pathlib.Path) -> agent6_budget.UsageSettlement | None:
+def child_usage(session_dir: pathlib.Path) -> budget_usage.UsageSettlement | None:
     """Read what a child used from its journal, as its parent settles it.
 
     Args:
@@ -722,7 +721,7 @@ def child_usage(session_dir: pathlib.Path) -> agent6_budget.UsageSettlement | No
         for child in record.children
     ):
         return None
-    readings: list[tuple[int, str, agent6_budget.PlanUsage]] = []
+    readings: list[tuple[int, str, budget_usage.PlanUsage]] = []
     called = cut_off = False
     try:
         for directory in (session_dir, *lineage.descendants_of(session_dir)):
@@ -743,9 +742,9 @@ def child_usage(session_dir: pathlib.Path) -> agent6_budget.UsageSettlement | No
                     continue
                 # Balance readings have their own account and observation time.
                 at = account.observed_ns or int((events.event_epoch(raw.get("ts")) or 0.0) * 1e9)
-                plan = agent6_budget.PlanUsage(
+                plan = budget_usage.PlanUsage(
                     windows=tuple(
-                        agent6_budget.PlanWindow(
+                        budget_usage.PlanWindow(
                             w.name, w.used_percent, w.window_minutes, w.resets_at
                         )
                         for w in account.windows
@@ -757,7 +756,7 @@ def child_usage(session_dir: pathlib.Path) -> agent6_budget.UsageSettlement | No
         return None
     if not (session_dir / sessions_layout.LOGS_NAME).is_file() or (called and not scan.budget_seen):
         return None
-    return agent6_budget.UsageSettlement(
+    return budget_usage.UsageSettlement(
         usd=scan.budget.session.usd,
         usd_observed_credits=scan.budget.session.usd_observed_credits,
         credit_readings=scan.credit_readings,

@@ -13,7 +13,7 @@ import hashlib
 import re
 from collections.abc import Sequence
 
-from agent6 import budget, grammar
+from agent6 import budget_usage, grammar
 from agent6.prompts import notices
 
 # No-progress guard (run mode): consecutive verify failures sharing one normalized signature.
@@ -249,7 +249,7 @@ class ContextMeter:
 
 
 def budget_line(
-    snap: budget.BudgetSnapshot | None,
+    snap: budget_usage.BudgetSnapshot | None,
     *,
     turn: int,
     max_turns: int,
@@ -273,10 +273,10 @@ def budget_line(
         if snap.max_plan_points > 0:
             meters.append(f"plan moved={snap.plan_observed_points:g}/{snap.max_plan_points:g}pt")
         if snap.max_usd > 0:
-            used = budget.format_usd(
+            used = budget_usage.format_usd(
                 snap.usd_total + snap.usd_running_children, partial=snap.usd_partial
             )
-            meters.append(f"metered={used}/{budget.format_usd(snap.max_usd)}")
+            meters.append(f"metered={used}/{budget_usage.format_usd(snap.max_usd)}")
         if snap.max_tokens_fallback > 0:
             used_tokens = snap.unmetered_tokens + snap.tokens_running_children
             meters.append(f"fallback tokens={used_tokens}/{snap.max_tokens_fallback}")

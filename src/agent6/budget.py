@@ -21,15 +21,12 @@ plan readings folded through the same high-water rule as the parent's own.
 from __future__ import annotations
 
 import dataclasses
-import decimal
 import hashlib
 import math
 import threading
-import time
 from collections.abc import Callable, Iterable, Mapping
-from typing import Any
 
-from agent6 import credit_usage, kinds, terminal, token_usage
+from agent6 import budget_usage, credit_usage, kinds, terminal, token_usage
 from agent6.config import provider_config
 from agent6.models import pricing
 
@@ -43,378 +40,6 @@ RESET_SLACK_S = 60.0
 
 class BudgetExceededError(Exception):
     """A configured limit is exceeded; raised by `BudgetTracker.check`."""
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class PlanWindow:
-    """One rate-limit window of a subscription plan.
-
-    Attributes:
-        name: The backend's label: `primary`, `secondary`, a per-model family.
-        used_percent: Percent of the included allowance used.
-        window_minutes: The window's length; 0 when the backend gave none.
-        resets_at: When the window resets, as a Unix time.
-    """
-
-    name: str
-    used_percent: float
-    window_minutes: int
-    resets_at: float
-
-
-# Purchased credits sell in 1,000-credit packs at $40.
-_CREDITS_PER_USD = 25
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class PlanUsage:
-    """One plan-usage reading from a subscription provider.
-
-    Every percent-of-plan reading means the binding window, the one closest to its cap.
-
-    Attributes:
-        windows: Every window the backend reported, the primary first.
-        has_credits: The account holds purchased credits, drawn on past the included
-            window: real money.
-        credits_unlimited: The credits are unlimited.
-        credits_balance: The balance as the backend sent it.
-        account_id: The account that owns the balance; empty when the backend names none.
-        observed_ns: When the observer received the reading, in Unix nanoseconds.
-        limit_reached: The backend's own verdict that a window is exhausted.
-    """
-
-    windows: tuple[PlanWindow, ...]
-    has_credits: bool = False
-    credits_unlimited: bool = False
-    credits_balance: str = ""
-    limit_reached: bool = False
-    account_id: str = ""
-    observed_ns: int = dataclasses.field(default_factory=time.time_ns, compare=False)
-
-    @classmethod
-    def single(
-        cls,
-        used_percent: float,
-        window_minutes: int,
-        resets_at: float,
-        *,
-        secondary_used_percent: float | None = None,
-        **rest: Any,
-    ) -> PlanUsage:
-        """Return a reading with one primary window and an optional secondary.
-
-        Args:
-            used_percent: The primary window's used percent.
-            window_minutes: The primary window's length.
-            resets_at: When the primary window resets.
-            secondary_used_percent: The secondary window's used percent, when reported.
-            **rest: The remaining fields.
-
-        Returns:
-            The reading.
-        """
-        windows = [PlanWindow("primary", used_percent, window_minutes, resets_at)]
-        if secondary_used_percent is not None:
-            windows.append(PlanWindow("secondary", secondary_used_percent, 0, resets_at))
-        return cls(windows=tuple(windows), **rest)
-
-    @property
-    def binding(self) -> PlanWindow:
-        """The window closest to its cap: the one that stops the next call."""
-        return max(self.windows, key=lambda w: w.used_percent)
-
-    @property
-    def used_percent(self) -> float:
-        """The binding window's used percent."""
-        return self.binding.used_percent
-
-    @property
-    def window_minutes(self) -> int:
-        """The binding window's length."""
-        return self.binding.window_minutes
-
-    @property
-    def resets_at(self) -> float:
-        """When the binding window resets."""
-        return self.binding.resets_at
-
-    @property
-    def window_exhausted(self) -> bool:
-        """Whether the next call draws past the included allowance."""
-        return self.limit_reached or self.used_percent >= 100.0
-
-    @property
-    def credits_usd(self) -> float | None:
-        """The purchased-credit balance in dollars; a bare number is credits, converted."""
-        raw = self.credits_balance.strip()
-        try:
-            balance = decimal.Decimal(raw.removeprefix("$").replace(",", ""))
-            if not balance.is_finite() or balance < 0:
-                return None
-            usd = float(balance if raw.startswith("$") else balance / _CREDITS_PER_USD)
-        except decimal.DecimalException:
-            return None
-        return usd if math.isfinite(usd) and (usd != 0 or balance == 0) else None
-
-
-@dataclasses.dataclass(slots=True)
-class ModelUsage:
-    """One route's usage totals: the tracker's live counters, and a snapshot row when copied.
-
-    Attributes:
-        input_tokens: Input tokens over every call.
-        output_tokens: Output tokens over every call.
-        cache_read_tokens: Cache-read tokens over every call.
-        cache_write_tokens: Cache-write tokens over every call.
-        calls: How many calls.
-        reported_cost_usd: The sum of provider-reported per-call cost, authoritative
-            for the calls that carried one.
-        reported_calls: How many calls carried a reported cost or a plan reading.
-        estimated_cost_usd: The calls priced from a matching quote, at each call's rates.
-        estimated_calls: The number of calls priced that way.
-        price_source: The listing route behind those estimates.
-        cache_assumed: Cache tokens used the fallback cache rates.
-        served_models: Reported models that differed from the requested id.
-        percent_metered: A plan reading metered a call under this route.
-        web_searches: Hosted web searches the provider billed over every call.
-        search_fee_unpriced: A search ran on a priced call whose listing gave no search rate.
-    """
-
-    input_tokens: int = 0
-    output_tokens: int = 0
-    cache_read_tokens: int = 0
-    cache_write_tokens: int = 0
-    served_models: frozenset[str] = frozenset()
-    calls: int = 0
-    reported_cost_usd: float = 0.0
-    reported_calls: int = 0
-    estimated_cost_usd: float = 0.0
-    estimated_calls: int = 0
-    price_source: kinds.ModelRoute | None = None
-    cache_assumed: bool = False
-    percent_metered: bool = False
-    web_searches: int = 0
-    search_fee_unpriced: bool = False
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class _ModelCost:
-    """One route's resolved cost.
-
-    Attributes:
-        usd: The figure.
-        reported: Provider-reported dollars fed it.
-        estimated: A price-table estimate fed it.
-        partial: Some calls were priced by neither, so the figure is a lower bound.
-        cache_assumed: Cache tokens were priced by the multipliers, not a listed rate.
-        search_unpriced: A hosted search's fee was priced by nothing, which also makes the
-            figure a lower bound.
-    """
-
-    usd: float
-    reported: bool
-    estimated: bool
-    partial: bool = False
-    cache_assumed: bool = False
-    search_unpriced: bool = False
-
-
-def format_usd(usd: float, *, partial: bool = False) -> str:
-    """Return a dollar figure as every surface prints it.
-
-    Args:
-        usd: The figure.
-        partial: The figure is a known under-estimate, marked with a leading "~".
-
-    Returns:
-        `$0` for nothing spent, `$?` for a lower bound of nothing, an unknown cost; cents from
-        one cent up, four decimals below it, so a sub-cent spend is never $0.00.
-    """
-    if not usd:
-        return "$?" if partial else "$0"
-    mark = "~" if partial else ""
-    return f"{mark}${usd:.2f}" if usd >= 0.01 else f"{mark}${usd:.4f}"
-
-
-def _billed_apart_from_plan(t: ModelUsage) -> bool:
-    """Return whether a plan-metered bucket also holds calls that cost money.
-
-    A route can carry both plan readings and dollar charges.
-
-    Args:
-        t: The bucket.
-
-    Returns:
-        True when it holds a reported cost or unreported tokens.
-    """
-    return bool(t.reported_cost_usd or t.reported_calls < t.calls)
-
-
-def _model_cost_usd(t: ModelUsage) -> _ModelCost | None:
-    """Return the known dollars and whether any call in the total was unpriced."""
-    priced = t.reported_calls + t.estimated_calls
-    if not priced:
-        return None
-    return _ModelCost(
-        t.reported_cost_usd + t.estimated_cost_usd,
-        reported=t.reported_calls > 0,
-        estimated=t.estimated_calls > 0,
-        partial=priced < t.calls,
-        cache_assumed=t.cache_assumed,
-        search_unpriced=t.search_fee_unpriced,
-    )
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class BudgetAllowance:
-    """One allowance in the three currencies, each with the cap's meaning.
-
-    Attributes:
-        usd: The USD cap: -1 unlimited, 0 refuse, > 0 the amount.
-        tokens: The fallback-token cap, the same way.
-        plan_points: The plan percentage-point cap, the same way.
-    """
-
-    usd: float
-    tokens: int
-    plan_points: float
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class UsageSettlement:
-    """What a child used, as its parent charges it.
-
-    Attributes:
-        usd: The child's cumulative USD cap reading, including observed credit movement.
-        usd_observed_credits: The part of `usd` that the parent folds from balances instead.
-        credit_readings: Balances observed in the subtree, with their original times.
-        usd_partial: Some of the child's calls were unpriced, so `usd` is a lower bound.
-        tokens: The child's fallback-ledger tokens.
-        plan_readings: The provider entry and reading of each plan observation the child
-            made, oldest first: account-global movement the parent folds, not spend.
-        model_tokens: Fresh input and output across the child and its settled children.
-    """
-
-    usd: float
-    usd_partial: bool
-    tokens: int
-    plan_readings: tuple[tuple[str, PlanUsage], ...] = ()
-    model_tokens: token_usage.TokenCounts = token_usage.UNKNOWN
-    usd_observed_credits: float = 0.0
-    credit_readings: tuple[credit_usage.Reading, ...] = ()
-
-    @property
-    def additive_usd(self) -> float:
-        """The dollars charged whole, excluding movement the parent observes itself."""
-        return max(0.0, self.usd - self.usd_observed_credits)
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class ChildAccount:
-    """A continued child's settlement key and already charged usage.
-
-    Attributes:
-        key: The durable settlement key for this continuation.
-        prior: The cumulative usage before the continuation.
-    """
-
-    key: str
-    prior: UsageSettlement
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class PlanSpend:
-    """One subscription plan's latest reading and observed window movement.
-
-    Attributes:
-        usage: The latest reading.
-        observed_points: Accumulated window movement in percentage points, including other
-            consumers.
-    """
-
-    usage: PlanUsage
-    observed_points: float
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class BudgetSnapshot:
-    """A point-in-time copy of a tracker's counters.
-
-    Attributes:
-        input_total: Input tokens over every call.
-        output_total: Output tokens over every call.
-        cache_read_total: Cache-read tokens over every call.
-        cache_write_total: Cache-write tokens over every call.
-        unmetered_tokens: Tokens of the calls the fallback ledger counts.
-        max_usd: The USD cap.
-        max_tokens_fallback: The fallback token cap.
-        max_plan_points: The plan percentage-point cap.
-        plans: One entry per provider entry that reported a plan, the latest last.
-        exhausted: A ledger crossed its cap.
-        exhausted_reason: Why, or "".
-        per_model: The usage totals by provider/model route.
-        usd_own_calls: The cost of this execution's priced calls, excluding children and balances.
-        usd_partial: Unpriced calls or search fees make the USD reading a lower bound.
-        search_fee_unpriced: A hosted search's fee is among what `usd_partial` leaves out.
-        usd_observed_credits: The credit declines charged to this execution's cap.
-        credits: The unpublished balance observations and their parent executions.
-        credit_reading_count: How many balance readings the credit ledger keeps.
-        usd_running_children: The running children's USD outside the credit series. The cap
-            holds it until settlement.
-        tokens_running_children: Their fallback tokens so far, the same way.
-        usd_settled_children: What the settled children spent, inside the USD total.
-        available: What is left to spend in each currency, running children taken out, with the
-            cap's meaning.
-        settled_children: Child sessions charged to this execution's cumulative totals.
-        child_model_tokens: Fresh input and output charged through those settlements.
-        unknown_children: Ended child sessions whose usage is unknown, so none is charged.
-    """
-
-    input_total: int
-    output_total: int
-    cache_read_total: int
-    cache_write_total: int
-    unmetered_tokens: int
-    max_usd: float
-    max_tokens_fallback: int
-    max_plan_points: float
-    plans: dict[str, PlanSpend]
-    exhausted: bool
-    exhausted_reason: str
-    per_model: dict[kinds.ModelRoute, ModelUsage]
-    usd_own_calls: float
-    usd_partial: bool
-    search_fee_unpriced: bool
-    usd_observed_credits: float
-    credits: credit_usage.Batch
-    credit_reading_count: int
-    usd_running_children: float
-    tokens_running_children: int
-    usd_settled_children: float
-    available: BudgetAllowance
-    settled_children: frozenset[str] = frozenset()
-    child_model_tokens: token_usage.TokenCounts = token_usage.ZERO
-    unknown_children: frozenset[str] = frozenset()
-
-    @property
-    def usd_total(self) -> float:
-        """The USD cap reading, outside the running child hold."""
-        return self.usd_own_calls + self.usd_settled_children + self.usd_observed_credits
-
-    @property
-    def web_searches(self) -> int:
-        """The hosted web searches billed on this tracker's own calls."""
-        return sum(usage.web_searches for usage in self.per_model.values())
-
-    @property
-    def plan_latest(self) -> PlanUsage | None:
-        """The last plan reading any provider reported."""
-        return next(reversed(self.plans.values())).usage if self.plans else None
-
-    @property
-    def plan_observed_points(self) -> float:
-        """The movement observed this run on the plan that moved most, what the cap bounds."""
-        return max((spend.observed_points for spend in self.plans.values()), default=0.0)
 
 
 @dataclasses.dataclass(slots=True)
@@ -453,7 +78,9 @@ class BudgetTracker:
     _quotes: dict[tuple[kinds.ModelRoute, str | None], pricing.Quote | None] = dataclasses.field(
         default_factory=dict
     )
-    _per_model: dict[kinds.ModelRoute, ModelUsage] = dataclasses.field(default_factory=dict)
+    _per_model: dict[kinds.ModelRoute, budget_usage.ModelUsage] = dataclasses.field(
+        default_factory=dict
+    )
     _input_total: int = 0
     _output_total: int = 0
     _cache_read_total: int = 0
@@ -461,12 +88,14 @@ class BudgetTracker:
     _unmetered_tokens: int = 0
     _exceeded_reason: str = ""
     # Provider entry to its latest plan reading, the most recently reported last.
-    _plans: dict[str, PlanUsage] = dataclasses.field(default_factory=dict)
+    _plans: dict[str, budget_usage.PlanUsage] = dataclasses.field(default_factory=dict)
     # Per (provider entry, window): the high-water reading, and the movement observed this run.
-    _plan_last_window: dict[tuple[str, str], PlanWindow] = dataclasses.field(default_factory=dict)
+    _plan_last_window: dict[tuple[str, str], budget_usage.PlanWindow] = dataclasses.field(
+        default_factory=dict
+    )
     _plan_observed_by_window: dict[tuple[str, str], float] = dataclasses.field(default_factory=dict)
     # Provider entry to its plan reader, the request the preflight makes.
-    _plan_readers: dict[str, Callable[[], PlanUsage | None]] = dataclasses.field(
+    _plan_readers: dict[str, Callable[[], budget_usage.PlanUsage | None]] = dataclasses.field(
         default_factory=dict
     )
     _settled: bool = False
@@ -480,8 +109,10 @@ class BudgetTracker:
     _children_io: token_usage.TokenCounts = token_usage.ZERO
     _charged_children: set[str] = dataclasses.field(default_factory=set)
     _unknown_children: set[str] = dataclasses.field(default_factory=set)
-    _running: dict[str, UsageSettlement] = dataclasses.field(default_factory=dict)
-    _child_executions: dict[str, ChildAccount] = dataclasses.field(default_factory=dict)
+    _running: dict[str, budget_usage.UsageSettlement] = dataclasses.field(default_factory=dict)
+    _child_executions: dict[str, budget_usage.ChildAccount] = dataclasses.field(
+        default_factory=dict
+    )
 
     def record(
         self,
@@ -493,7 +124,7 @@ class BudgetTracker:
         cache_write_tokens: int,
         cost_usd: float | None = None,
         serving: kinds.Serving = kinds.UNREPORTED,
-        plan_usage: PlanUsage | None = None,
+        plan_usage: budget_usage.PlanUsage | None = None,
         web_searches: int = 0,
     ) -> None:
         """Add one provider response's usage to the running totals.
@@ -522,7 +153,7 @@ class BudgetTracker:
             cache_write_tokens = max(cache_write_tokens, 0)
             if cost_usd is not None:
                 cost_usd = max(cost_usd, 0.0)
-            totals = self._per_model.setdefault(route, ModelUsage())
+            totals = self._per_model.setdefault(route, budget_usage.ModelUsage())
             metered = True
             totals.input_tokens += input_tokens
             totals.output_tokens += output_tokens
@@ -586,7 +217,7 @@ class BudgetTracker:
             route: The requested provider and model.
         """
         with self._lock:
-            self._per_model.setdefault(route, ModelUsage()).calls += 1
+            self._per_model.setdefault(route, budget_usage.ModelUsage()).calls += 1
 
     def _call_quote(self, route: kinds.ModelRoute, serving: kinds.Serving) -> pricing.Quote | None:
         """Return the served tier's quote, or None for an unconfirmed non-standard request."""
@@ -616,7 +247,7 @@ class BudgetTracker:
         """Return the running children's fallback tokens so far, with the lock held."""
         return sum(max(usage.tokens, 0) for usage in self._running.values())
 
-    def available(self) -> BudgetAllowance:
+    def available(self) -> budget_usage.BudgetAllowance:
         """Return what is left to spend in each currency, running children's spend taken out.
 
         A child starts under this as its own caps. Children share it: the run stops them once
@@ -628,7 +259,7 @@ class BudgetTracker:
         with self._lock:
             return self._available_locked()
 
-    def _available_locked(self) -> BudgetAllowance:
+    def _available_locked(self) -> budget_usage.BudgetAllowance:
         usd = self.max_usd
         if usd > 0.0:
             spent = self._estimate_usd_locked()[0] + self._running_usd_locked()
@@ -639,9 +270,9 @@ class BudgetTracker:
         points = self.max_plan_points
         if points > 0.0:
             points = max(0.0, points - self._plan_observed_points())
-        return BudgetAllowance(usd=usd, tokens=tokens, plan_points=points)
+        return budget_usage.BudgetAllowance(usd=usd, tokens=tokens, plan_points=points)
 
-    def child_execution(self, child: str, key: str, prior: UsageSettlement) -> None:
+    def child_execution(self, child: str, key: str, prior: budget_usage.UsageSettlement) -> None:
         """Register a continued child's accounting key and already charged usage.
 
         Args:
@@ -650,9 +281,11 @@ class BudgetTracker:
             prior: The cumulative usage charged before this execution started.
         """
         with self._lock:
-            self._child_executions[child] = ChildAccount(key, prior)
+            self._child_executions[child] = budget_usage.ChildAccount(key, prior)
 
-    def _child_reading(self, child: str, usage: UsageSettlement) -> tuple[str, UsageSettlement]:
+    def _child_reading(
+        self, child: str, usage: budget_usage.UsageSettlement
+    ) -> tuple[str, budget_usage.UsageSettlement]:
         """Return a child's accounting key and new spend, with the lock held.
 
         Args:
@@ -677,7 +310,7 @@ class BudgetTracker:
             model_tokens=usage.model_tokens.since(account.prior.model_tokens),
         )
 
-    def note_running(self, child: str, usage: UsageSettlement) -> None:
+    def note_running(self, child: str, usage: budget_usage.UsageSettlement) -> None:
         """Count a running child's spend so far against the caps, replacing its last reading.
 
         The reading is the child's cumulative usage, its own running children included, so each
@@ -728,7 +361,7 @@ class BudgetTracker:
         with self._lock:
             self._charged_children.update(children)
 
-    def settle_child(self, child: str, usage: UsageSettlement | None) -> None:
+    def settle_child(self, child: str, usage: budget_usage.UsageSettlement | None) -> None:
         """Charge a child's final usage once; unknown usage leaves its last reading counted.
 
         Idempotent per child: a second settlement changes nothing. The plan readings fold
@@ -779,7 +412,7 @@ class BudgetTracker:
             default=("", "", 0.0),
         )
 
-    def _note_plan_usage(self, route: str, plan: PlanUsage) -> None:
+    def _note_plan_usage(self, route: str, plan: budget_usage.PlanUsage) -> None:
         """Fold one reading into the window's observed movement and the credits into the USD meter.
 
         A window's first reading is its baseline. A rise within the window is movement. A
@@ -821,7 +454,9 @@ class BudgetTracker:
             self._plans.pop(route, None)
             self._plans[route] = plan
 
-    def _check_ceilings(self, provider: str, plan_usage: PlanUsage | None = None) -> None:
+    def _check_ceilings(
+        self, provider: str, plan_usage: budget_usage.PlanUsage | None = None
+    ) -> None:
         """Check the combined USD and plan-point ledgers with the lock held."""
         would_spend_credits = (
             plan_usage is not None
@@ -857,19 +492,26 @@ class BudgetTracker:
                 f"plan budget exhausted: the plan moved ~{observed:.1f}"
                 f" percentage points >= max_plan_points {self.max_plan_points:g}"
                 f" ({route}: account at {reading.used_percent:g}% on its"
-                f" {format_plan_window(reading, windows)})"
+                f" {budget_usage.format_plan_window(reading, windows)})"
             )
         elif self.max_usd > 0.0:
             running = self._running_usd_locked()
             cost = self._estimate_usd_locked()[0] + running
             if cost >= self.max_usd:
-                children = f", {format_usd(running)} of it in running children" if running else ""
+                children = (
+                    f", {budget_usage.format_usd(running)} of it in running children"
+                    if running
+                    else ""
+                )
                 self._exceeded_reason = (
-                    f"USD budget exhausted: ~{format_usd(cost)} >= {format_usd(self.max_usd)}"
+                    f"USD budget exhausted: ~{budget_usage.format_usd(cost)}"
+                    f" >= {budget_usage.format_usd(self.max_usd)}"
                     f" (includes cache_read/cache_write cost and purchased credits{children})"
                 )
 
-    def register_plan_reader(self, provider: str, reader: Callable[[], PlanUsage | None]) -> None:
+    def register_plan_reader(
+        self, provider: str, reader: Callable[[], budget_usage.PlanUsage | None]
+    ) -> None:
         """Keep the request that reads a provider's plan, for `settle`.
 
         Args:
@@ -909,7 +551,7 @@ class BudgetTracker:
                     self._check_ceilings(provider, plan)
         return landed
 
-    def record_plan_preflight(self, provider: str, plan: PlanUsage) -> None:
+    def record_plan_preflight(self, provider: str, plan: budget_usage.PlanUsage) -> None:
         """Record a reading taken before the first plan-metered call.
 
         It is the baseline every later delta counts from, and the credit guard's first
@@ -968,7 +610,7 @@ class BudgetTracker:
         with self._lock:
             self._credits.published(batch)
 
-    def snapshot(self, *, for_journal: bool = False) -> BudgetSnapshot:
+    def snapshot(self, *, for_journal: bool = False) -> budget_usage.BudgetSnapshot:
         """Return a point-in-time copy of every counter.
 
         Args:
@@ -983,7 +625,7 @@ class BudgetTracker:
                 for route, t in sorted(self._per_model.items(), key=lambda row: row[0].spec)
             }
             own_usd, partial = self._own_cost_locked()
-            return BudgetSnapshot(
+            return budget_usage.BudgetSnapshot(
                 credit_reading_count=len(self._credits),
                 credits=self._credits.unpublished if for_journal else credit_usage.Batch((), {}),
                 usd_own_calls=own_usd,
@@ -999,7 +641,7 @@ class BudgetTracker:
                 max_tokens_fallback=self.max_tokens_fallback,
                 max_plan_points=self.max_plan_points,
                 plans={
-                    route: PlanSpend(plan, self._plan_observed_points(route))
+                    route: budget_usage.PlanSpend(plan, self._plan_observed_points(route))
                     for route, plan in self._plans.items()
                 },
                 exhausted=bool(self._exceeded_reason),
@@ -1034,7 +676,7 @@ class BudgetTracker:
         total_usd = 0.0
         any_unknown = False
         for t in self._per_model.values():
-            cost = _model_cost_usd(t)
+            cost = budget_usage.model_cost_usd(t)
             if cost is None:
                 any_unknown = True
                 continue
@@ -1042,7 +684,7 @@ class BudgetTracker:
             total_usd += cost.usd
         return total_usd, any_unknown
 
-    def _model_lines(self, snap: BudgetSnapshot) -> tuple[list[str], int, int, bool]:
+    def _model_lines(self, snap: budget_usage.BudgetSnapshot) -> tuple[list[str], int, int, bool]:
         """Return one summary line per provider/model route.
 
         Args:
@@ -1057,8 +699,10 @@ class BudgetTracker:
         metered = 0
         any_estimated = False
         for route, totals in snap.per_model.items():
-            cost = _model_cost_usd(totals)
-            subscription = totals.percent_metered and not _billed_apart_from_plan(totals)
+            cost = budget_usage.model_cost_usd(totals)
+            subscription = totals.percent_metered and not budget_usage.billed_apart_from_plan(
+                totals
+            )
             if cost is None:
                 cost_str = "$? (unknown price)"
             else:
@@ -1089,7 +733,7 @@ class BudgetTracker:
                 if cost.search_unpriced:
                     note += " (search fee unpriced)"
                 lower_bound = cost.partial or cost.search_unpriced
-                cost_str = f"{format_usd(cost.usd, partial=lower_bound)}{note}"
+                cost_str = f"{budget_usage.format_usd(cost.usd, partial=lower_bound)}{note}"
             name = route.spec
             if totals.served_models:
                 served = ", ".join(terminal.printable_name(m) for m in sorted(totals.served_models))
@@ -1142,19 +786,22 @@ class BudgetTracker:
         approx = "~" if any_unknown or any_estimated else "="
         # A search fee is the one cause the snapshot names apart from unpriced calls.
         causes = ["search fee unpriced"] if snap.search_fee_unpriced else []
-        costs = [_model_cost_usd(usage) for usage in snap.per_model.values()]
+        costs = [budget_usage.model_cost_usd(usage) for usage in snap.per_model.values()]
         if not causes or any(cost is None or cost.partial for cost in costs):
             causes.insert(0, "some calls unpriced")
         if any_unknown and not total_usd:
             # Unpriced calls over nothing priced: no figure to bound.
-            total, note = format_usd(total_usd, partial=True), f" ({'; '.join(causes)})"
+            total, note = (
+                budget_usage.format_usd(total_usd, partial=True),
+                f" ({'; '.join(causes)})",
+            )
         else:
-            total = format_usd(total_usd) + ("+" if any_unknown else "")
+            total = budget_usage.format_usd(total_usd) + ("+" if any_unknown else "")
             note = f" ({'; '.join(causes)}; figure is a lower bound)" if any_unknown else ""
         # `of <cap>` names what meters this spend; with nothing USD-metered, max_usd meters none.
         cap = ""
         if metered or snap.usd_observed_credits:
-            usd_cap = "unlimited" if snap.max_usd == -1 else format_usd(snap.max_usd)
+            usd_cap = "unlimited" if snap.max_usd == -1 else budget_usage.format_usd(snap.max_usd)
             cap = f" of {usd_cap}"
         own = token_usage.TokenCounts(snap.input_total, snap.output_total)
         parent, children, totals = token_usage.TokenBreakdown(own, snap.child_model_tokens).lines(
@@ -1171,94 +818,21 @@ class BudgetTracker:
             budget_line += f" (unmetered: {snap.unmetered_tokens}/{fb_cap} fallback tokens)"
         if snap.usd_observed_credits:
             note += (
-                f" (includes {format_usd(snap.usd_observed_credits)} in observed credit declines)"
+                f" (includes {budget_usage.format_usd(snap.usd_observed_credits)}"
+                " in observed credit declines)"
             )
         lines.append(budget_line + note)
         if snap.usd_running_children or snap.tokens_running_children:
-            parts = [format_usd(snap.usd_running_children)] if snap.usd_running_children else []
+            parts = (
+                [budget_usage.format_usd(snap.usd_running_children)]
+                if snap.usd_running_children
+                else []
+            )
             if snap.tokens_running_children:
                 parts.append(f"{snap.tokens_running_children} fallback tokens")
             lines.append("  in children still running: " + ", ".join(parts))
         for route, spend in snap.plans.items():
-            lines.append("  " + format_plan_usage(route, spend, snap.max_plan_points))
+            lines.append("  " + budget_usage.format_plan_usage(route, spend, snap.max_plan_points))
         if snap.exhausted and include_stop_reason:
             lines.append(f"  STATUS: {snap.exhausted_reason}")
         return "\n".join(lines)
-
-
-def format_plan_window(window: PlanWindow, windows: tuple[PlanWindow, ...]) -> str:
-    """Label a window by duration, distinguishing equal durations by their keys' suffixes.
-
-    Args:
-        window: The window to label.
-        windows: The provider's reported windows, including this window.
-
-    Returns:
-        The duration with a distinguishing suffix when durations collide.
-    """
-    minutes = window.window_minutes
-    if minutes >= 1440:
-        duration = f"{minutes / 1440:g}-day "
-    elif minutes >= 60:
-        duration = f"{minutes / 60:g}-hour "
-    elif minutes > 0:
-        duration = f"{minutes}-minute "
-    else:
-        duration = ""
-    names = {w.name for w in windows if w.window_minutes == minutes}
-    suffix = ""
-    if len(names) > 1:
-        parts = [name.split("_") for name in names]
-        common = 0
-        for words in zip(*parts, strict=False):
-            if len(set(words)) != 1:
-                break
-            common += 1
-        distinguishing = "_".join(window.name.split("_")[common:])
-        if distinguishing:
-            suffix = f" ({distinguishing})"
-    return f"{duration}window{suffix}"
-
-
-def format_plan_reading(route: str, usage: PlanUsage) -> str:
-    """Return a plan's reading with no observed movement, as a group prints its children's newest.
-
-    Args:
-        route: The provider entry's name.
-        usage: The reading.
-
-    Returns:
-        The line.
-    """
-    resets_h = max(0.0, (usage.resets_at - time.time()) / 3600)
-    return (
-        f"plan usage ({route}): {usage.used_percent:g}% of the"
-        f" {format_plan_window(usage.binding, usage.windows)} (resets in {resets_h:.0f}h)"
-    )
-
-
-def format_plan_usage(route: str, spend: PlanSpend, max_plan_points: float) -> str:
-    """Return the plan-usage line every surface prints for one provider entry.
-
-    Args:
-        route: The provider entry.
-        spend: Its latest reading and observed window movement.
-        max_plan_points: The cap the observed movement is printed against; -1 prints none.
-
-    Returns:
-        The line.
-    """
-    plan = spend.usage
-    cap = "" if max_plan_points == -1 else f" of max_plan_points {max_plan_points:g}"
-    resets_h = max(0.0, (plan.resets_at - time.time()) / 3600)
-    return (
-        f"plan usage ({route}): {plan.used_percent:g}% of the"
-        f" {format_plan_window(plan.binding, plan.windows)}"
-        f" (window moved ~{spend.observed_points:g} points{cap} during this run;"
-        f" resets in {resets_h:.0f}h)"
-        + (
-            f"; purchased credits balance {plan.credits_balance or 'present'}"
-            if plan.has_credits and not plan.credits_unlimited
-            else ""
-        )
-    )

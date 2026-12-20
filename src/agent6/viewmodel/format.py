@@ -18,7 +18,7 @@ import time
 from collections.abc import Mapping, Sequence
 from typing import Literal
 
-from agent6 import budget, json_shape, paths, terminal
+from agent6 import budget_usage, json_shape, paths, terminal
 from agent6.sessions import manifest
 
 # Text characters, not graphics, so every terminal font renders them.
@@ -221,7 +221,7 @@ def format_usage_cell(
         The dollars through `format_usd`, `$0` for a run that spent nothing; with the points
         given, `Npt`, then ` + ` and the dollars when any were spent or are unknown.
     """
-    dollars = budget.format_usd(usd, partial=partial)
+    dollars = budget_usage.format_usd(usd, partial=partial)
     if plan_points is None:
         return dollars
     points = f"{plan_points:g}pt"
@@ -326,9 +326,9 @@ def budget_usd_text(
     """
     text = cell
     if usd_cap is not None and usd_cap > 0:
-        cap = budget.format_usd(usd_cap)
+        cap = budget_usage.format_usd(usd_cap)
         if tracker_usd < session_usd:
-            execution = budget.format_usd(max(0.0, tracker_usd), partial=tracker_partial)
+            execution = budget_usage.format_usd(max(0.0, tracker_usd), partial=tracker_partial)
             return f"{text} · execution {execution} / {cap}"
         return f"{text} / {cap}"
     return f"{text} (unlimited)" if usd_cap == -1 else text
@@ -398,7 +398,7 @@ def format_compare(
     if comparison is not None:
         by = comparison.ranked_by
         if comparison.judge_cost_usd > 0 or comparison.judge_cost_partial:
-            cost = budget.format_usd(
+            cost = budget_usage.format_usd(
                 comparison.judge_cost_usd, partial=comparison.judge_cost_partial
             )
             by += f" ({cost})"

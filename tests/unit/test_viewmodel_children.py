@@ -12,7 +12,7 @@ import time
 
 import pytest
 
-from agent6 import budget, child_records, credit_usage, token_usage
+from agent6 import budget_usage, child_records, credit_usage, token_usage
 from agent6.app.parallel import children as app_children
 from agent6.sessions import child_dispatch, completion, process
 from agent6.ui.cli import ps_cmd, sessions_children
@@ -367,7 +367,8 @@ def test_an_ended_child_whose_usage_is_unknown_reads_unknown(tmp_path: pathlib.P
     child_dispatch.write_record(parent, _record("root-p1", outcomes), now=1)
     rows = wire.manifest_header(parent)["children"]
     spend = {
-        r["session_id"]: budget.format_usd(r["spend_usd"], partial=r["usd_partial"]) for r in rows
+        r["session_id"]: budget_usage.format_usd(r["spend_usd"], partial=r["usd_partial"])
+        for r in rows
     }
     assert spend == {cut.name: "$?", idle.name: "$0"}
     shown = receipt.render(receipt.read_receipt(parent, tmp_path))

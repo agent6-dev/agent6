@@ -340,7 +340,7 @@ def test_a_billed_empty_turn_says_so(tmp_path: pathlib.Path) -> None:
 
 def test_a_plan_metered_empty_turn_says_spent_not_billed(tmp_path: pathlib.Path) -> None:
     """On a subscription plan the went-quiet line never says the tokens were "billed"."""
-    from agent6 import budget
+    from agent6 import budget, budget_usage
 
     repo = tmp_path / "repo"
     _init_repo(repo)
@@ -367,7 +367,9 @@ def test_a_plan_metered_empty_turn_says_spent_not_billed(tmp_path: pathlib.Path)
         output_tokens=1,
         cache_read_tokens=0,
         cache_write_tokens=0,
-        plan_usage=budget.PlanUsage.single(used_percent=2.0, window_minutes=10080, resets_at=2e9),
+        plan_usage=budget_usage.PlanUsage.single(
+            used_percent=2.0, window_minutes=10080, resets_at=2e9
+        ),
     )
     wf.run("do something")
 

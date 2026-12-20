@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from agent6 import budget as agent6_budget
-from agent6 import child_records, credit_usage
+from agent6 import budget_usage, child_records, credit_usage
 from agent6.harness.parallel import admission
 from agent6.harness.parallel import continuation as child_continue
 from agent6.harness.parallel import dispatch as parallel_dispatch
@@ -127,7 +127,7 @@ class _CreditHistory:
         meter: agent6_budget.BudgetTracker,
         record: child_dispatch.DispatchRecord,
         child: child_dispatch.ChildRecord,
-        usage: agent6_budget.UsageSettlement,
+        usage: budget_usage.UsageSettlement,
     ) -> None:
         """Bank the balances from the execution that started or continued this child.
 
@@ -292,7 +292,7 @@ def reconcile(  # noqa: PLR0912  # each durable dispatch state has its recovery 
                     dispatcher.budget.child_execution(
                         child.session_id,
                         child.account_id,
-                        agent6_budget.UsageSettlement(
+                        budget_usage.UsageSettlement(
                             usd=prior.usd,
                             usd_observed_credits=prior.usd_observed_credits,
                             credit_readings=prior.credit_readings,

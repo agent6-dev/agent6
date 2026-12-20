@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from agent6 import budget
+from agent6 import budget_usage
 from agent6.viewmodel import format
 from agent6.viewmodel.session import records as state_types
 from agent6.viewmodel.session import view as state_view
@@ -54,7 +54,7 @@ def test_the_snapshot_carries_the_server_rendered_plan_line(
         provider="chatgpt",
         used_percent=52.0,
         resets_at=17_800.0,
-        windows=(budget.PlanWindow("primary", 52.0, 10080, 17_800.0),),
+        windows=(budget_usage.PlanWindow("primary", 52.0, 10080, 17_800.0),),
         observed_at=9_760.0,
     )
     state = state_types.SessionState(budget=state_types.BudgetView(account=account))

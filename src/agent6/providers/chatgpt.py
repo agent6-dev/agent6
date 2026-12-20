@@ -22,7 +22,7 @@ from typing import Any
 import httpx2
 
 from agent6 import budget as agent6_budget
-from agent6 import json_input, json_shape, kinds
+from agent6 import budget_usage, json_input, json_shape, kinds
 from agent6.providers import (
     provider_types,
     request_headers,
@@ -71,7 +71,7 @@ def _window_order(name: str) -> tuple[int, str]:
     return ({"primary": 0, "secondary": 1}.get(name, 2), name)
 
 
-def _plan_usage_of(headers: Mapping[str, str]) -> agent6_budget.PlanUsage | None:
+def _plan_usage_of(headers: Mapping[str, str]) -> budget_usage.PlanUsage | None:
     """Read the plan windows off a response's `x-codex-*` headers.
 
     Every `x-codex-<name>-used-percent` family is one window, with its window
@@ -84,7 +84,7 @@ def _plan_usage_of(headers: Mapping[str, str]) -> agent6_budget.PlanUsage | None
         The plan usage, or None when the primary reading is absent or malformed.
     """
     lowered = {k.lower(): v for k, v in headers.items()}
-    windows: list[agent6_budget.PlanWindow] = []
+    windows: list[budget_usage.PlanWindow] = []
     for key in sorted(lowered):
         m = _WINDOW_HEADER.match(key)
         if m is None:
@@ -97,7 +97,7 @@ def _plan_usage_of(headers: Mapping[str, str]) -> agent6_budget.PlanUsage | None
         if not resets_at:
             resets_at = time.time() + _num(lowered.get(f"x-codex-{name}-reset-after-seconds"))
         windows.append(
-            agent6_budget.PlanWindow(
+            budget_usage.PlanWindow(
                 name=name,
                 used_percent=used,
                 window_minutes=int(_num(lowered.get(f"x-codex-{name}-window-minutes"))),
@@ -111,7 +111,7 @@ def _plan_usage_of(headers: Mapping[str, str]) -> agent6_budget.PlanUsage | None
         """Return whether a header reads true."""
         return (lowered.get(name) or "").strip().lower() == "true"
 
-    return agent6_budget.PlanUsage(
+    return budget_usage.PlanUsage(
         windows=tuple(sorted(windows, key=lambda w: _window_order(w.name))),
         has_credits=_flag("x-codex-credits-has-credits"),
         credits_unlimited=_flag("x-codex-credits-unlimited"),
@@ -119,7 +119,7 @@ def _plan_usage_of(headers: Mapping[str, str]) -> agent6_budget.PlanUsage | None
     )
 
 
-def plan_usage_from_usage_body(body: Mapping[str, object]) -> agent6_budget.PlanUsage | None:
+def plan_usage_from_usage_body(body: Mapping[str, object]) -> budget_usage.PlanUsage | None:
     """Read the account's plan state off the backend's `/usage` body.
 
     Args:
@@ -130,7 +130,7 @@ def plan_usage_from_usage_body(body: Mapping[str, object]) -> agent6_budget.Plan
         limit-reached verdict and the credit family; None without a primary window.
     """
     limits = provider_types.rate_windows(body.get("rate_limit"))
-    windows: list[agent6_budget.PlanWindow] = []
+    windows: list[budget_usage.PlanWindow] = []
     for key, raw in limits.items():
         if not (isinstance(key, str) and key.endswith("_window") and json_shape.is_mapping(raw)):
             continue
@@ -142,7 +142,7 @@ def plan_usage_from_usage_body(body: Mapping[str, object]) -> agent6_budget.Plan
         if not resets_at:
             resets_at = time.time() + _num(raw.get("reset_after_seconds"))
         windows.append(
-            agent6_budget.PlanWindow(
+            budget_usage.PlanWindow(
                 name=name,
                 used_percent=used,
                 window_minutes=int(_num(raw.get("limit_window_seconds")) / 60),
@@ -154,7 +154,7 @@ def plan_usage_from_usage_body(body: Mapping[str, object]) -> agent6_budget.Plan
     credits = body.get("credits")
     credits = credits if json_shape.is_mapping(credits) else {}
     balance = credits.get("balance")
-    return agent6_budget.PlanUsage(
+    return budget_usage.PlanUsage(
         windows=tuple(sorted(windows, key=lambda w: _window_order(w.name))),
         has_credits=credits.get("has_credits") is True,
         credits_unlimited=credits.get("unlimited") is True,
@@ -213,7 +213,7 @@ class ChatGPTProvider:
     # One usage preflight per provider; a list, since the dataclass is frozen.
     _preflighted: list[bool] = dataclasses.field(default_factory=lambda: [False])
 
-    def preflight(self) -> agent6_budget.PlanUsage | None:
+    def preflight(self) -> budget_usage.PlanUsage | None:
         """Read the account's plan state off the backend's `/usage` before any call.
 
         Best effort: any failure reads as no reading, never as a block. The body
@@ -412,7 +412,7 @@ class ChatGPTProvider:
         stream_headers = dict(headers)
         stream_headers["accept"] = "text/event-stream"
         state = responses_codec.ResponsesStreamState()
-        plan_usage: agent6_budget.PlanUsage | None = None
+        plan_usage: budget_usage.PlanUsage | None = None
 
         def observe_headers(response_headers: Mapping[str, str]) -> None:
             """Read the plan windows off the response headers."""

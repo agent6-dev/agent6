@@ -9,7 +9,7 @@ import pathlib
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from agent6 import budget, terminal
+from agent6 import budget_usage, terminal
 from agent6.sessions import layout, manifest
 from agent6.viewmodel import children, comparison, format, listing
 from agent6.viewmodel.session import status
@@ -62,7 +62,7 @@ class ChildRow:
             if c.holds_task:
                 lines.append(f"{indent}holds task {c.holds_task}")
             return [terminal.scrub_terminal_controls(line) for line in lines]
-        spend = budget.format_usd(c.spend_usd, partial=c.usd_partial)
+        spend = budget_usage.format_usd(c.spend_usd, partial=c.usd_partial)
         meter = [f"turn {c.turn}" if c.turn is not None else "turn ?"]
         if c.current_tool:
             meter.append(c.current_tool)

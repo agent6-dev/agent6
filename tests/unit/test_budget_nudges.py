@@ -14,7 +14,7 @@ import pathlib
 import re
 from typing import Any, override
 
-from agent6 import budget, kinds, media
+from agent6 import budget, budget_usage, kinds, media
 from agent6.harness import (
     guards,
     loop_conversation,
@@ -104,8 +104,8 @@ def _record(tracker: budget.BudgetTracker, route: kinds.ModelRoute, **usage: Any
     )
 
 
-def _plan_reading(used_percent: float) -> budget.PlanUsage:
-    return budget.PlanUsage.single(used_percent, 300, _RESETS_AT)
+def _plan_reading(used_percent: float) -> budget_usage.PlanUsage:
+    return budget_usage.PlanUsage.single(used_percent, 300, _RESETS_AT)
 
 
 def _budget_lines(messages: list[dict[str, Any]]) -> list[str]:
@@ -440,7 +440,9 @@ def test_the_budget_line_reads_each_capped_ledger_as_its_cap_counts_it() -> None
     assert line() == start + "metered=$0.42/$10.00; fallback tokens=0/2000; turn=3/20</harness>"
     _record(tracker, kinds.ModelRoute("local", "unpriced"))
     assert line() == start + "metered=~$0.42/$10.00; fallback tokens=600/2000; turn=3/20</harness>"
-    tracker.note_running("child", budget.UsageSettlement(usd=0.25, usd_partial=False, tokens=100))
+    tracker.note_running(
+        "child", budget_usage.UsageSettlement(usd=0.25, usd_partial=False, tokens=100)
+    )
     assert line() == start + "metered=~$0.67/$10.00; fallback tokens=700/2000; turn=3/20</harness>"
 
 

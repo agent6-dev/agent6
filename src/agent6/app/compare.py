@@ -19,8 +19,7 @@ import time
 from collections.abc import Callable, Mapping
 from typing import Literal
 
-from agent6 import budget as agent6_budget
-from agent6 import child_records, kinds
+from agent6 import budget_usage, child_records, kinds
 from agent6.app import reporter as app_reporter
 from agent6.config import model as config_model
 from agent6.harness.parallel import admission
@@ -141,7 +140,7 @@ def rank(
     ranking = parallel_rank.combined(candidates, replies)
     if ranking.ranked_by == "mechanical":
         spent_s = (
-            f"; judge spend {agent6_budget.format_usd(spent, partial=unknown)}"
+            f"; judge spend {budget_usage.format_usd(spent, partial=unknown)}"
             if spent > 0 or unknown
             else ""
         )
@@ -158,7 +157,7 @@ def verify_word(verification: kinds.Verification | None) -> str:
 
 def cost_cell(row: listing.SessionSummary, cost: child_records.Cost | None) -> str:
     """Return a candidate's cost cell: the listing's, or `$?` when its spend is unknown."""
-    return agent6_budget.format_usd(0.0, partial=True) if cost is None else row.usage_cell
+    return budget_usage.format_usd(0.0, partial=True) if cost is None else row.usage_cell
 
 
 def print_ranked_candidates(
@@ -231,11 +230,11 @@ def print_ranked_candidates(
         partial = outcome.judge_cost_partial
         line = f"total: candidates {candidates_cell}"
         if judge > 0 or partial:
-            line += f" + judge {agent6_budget.format_usd(judge, partial=partial)}"
+            line += f" + judge {budget_usage.format_usd(judge, partial=partial)}"
             if plan_total <= 0 and plan_read <= 0:
                 # Points and dollars do not add; the sum is for an all-dollar line.
                 lower = partial or cand_partial
-                line += f" = {agent6_budget.format_usd(cand_total + judge, partial=lower)}"
+                line += f" = {budget_usage.format_usd(cand_total + judge, partial=lower)}"
         reporter.out(line)
     if outcome.rationale:
         reporter.out(f"\njudge: {outcome.rationale}")

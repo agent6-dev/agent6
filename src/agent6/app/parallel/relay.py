@@ -23,7 +23,7 @@ import time
 from collections.abc import Callable
 
 from agent6 import budget as agent6_budget
-from agent6 import json_shape
+from agent6 import budget_usage, json_shape
 from agent6.sessions import budget_events, ipc, journal, layout, process
 from agent6.tools import operator_prompts, schema
 from agent6.viewmodel.session import log as session_log
@@ -252,7 +252,7 @@ class ChildWatch:
         return "yes" if approved else "no"
 
 
-def running_usage(child_dir: pathlib.Path) -> agent6_budget.UsageSettlement:
+def running_usage(child_dir: pathlib.Path) -> budget_usage.UsageSettlement:
     """Return what a running child has used so far, from its journal.
 
     Args:
@@ -265,13 +265,13 @@ def running_usage(child_dir: pathlib.Path) -> agent6_budget.UsageSettlement:
     scan = session_log.scan_session_log(child_dir / layout.LOGS_NAME)
     usage = scan.budget
     account = usage.account
-    readings: tuple[tuple[str, agent6_budget.PlanUsage], ...] = ()
+    readings: tuple[tuple[str, budget_usage.PlanUsage], ...] = ()
     if account is not None and account.provider and account.windows:
-        plan = agent6_budget.PlanUsage(
+        plan = budget_usage.PlanUsage(
             windows=account.windows, observed_ns=int(account.observed_at * 1e9)
         )
         readings = ((account.provider, plan),)
-    return agent6_budget.UsageSettlement(
+    return budget_usage.UsageSettlement(
         usd=usage.usd_so_far,
         usd_observed_credits=usage.session.usd_observed_credits,
         credit_readings=scan.credit_readings,

@@ -10,7 +10,7 @@ import threading
 
 import pytest
 
-from agent6 import budget, kinds, paths
+from agent6 import budget, budget_usage, kinds, paths
 from agent6.app.parallel import children
 from agent6.app.parallel import relay as child_watch
 from agent6.sessions import budget_events, child_dispatch, event_log, journal, journal_model, layout
@@ -41,10 +41,10 @@ def test_ancestor_folds_descendant_providers_without_recharging_inclusive_usage(
     parent = budget.BudgetTracker(max_usd=10, max_tokens_fallback=100, max_plan_points=20)
     owner = budget.BudgetTracker(max_usd=10, max_tokens_fallback=100, max_plan_points=20)
     panel = budget.BudgetTracker(max_usd=10, max_tokens_fallback=100, max_plan_points=20)
-    a0 = budget.PlanUsage.single(10, 10080, 2e9)
-    a1 = budget.PlanUsage.single(11, 10080, 2e9)
-    b0 = budget.PlanUsage.single(40, 10080, 2e9)
-    b1 = budget.PlanUsage.single(44, 10080, 2e9)
+    a0 = budget_usage.PlanUsage.single(10, 10080, 2e9)
+    a1 = budget_usage.PlanUsage.single(11, 10080, 2e9)
+    b0 = budget_usage.PlanUsage.single(40, 10080, 2e9)
+    b1 = budget_usage.PlanUsage.single(44, 10080, 2e9)
     for tracker in (parent, owner):
         tracker.record_plan_preflight("a", a0)
         tracker.record_plan_preflight("b", b0)
@@ -96,7 +96,7 @@ def _balance(
 ) -> None:
     tracker.record_plan_preflight(
         provider,
-        budget.PlanUsage.single(
+        budget_usage.PlanUsage.single(
             20, 300, 0, account_id=account, observed_ns=at, credits_balance=f"${dollars}"
         ),
     )
@@ -317,7 +317,9 @@ def test_a_continued_child_charges_only_new_calls_and_keeps_the_credit_series(
 def test_a_settled_childs_plan_reading_keeps_the_time_it_was_read(tmp_path: pathlib.Path) -> None:
     """A child's reading took the settlement's time, so its parent journaled it as new."""
     child = budget.BudgetTracker(max_usd=-1, max_tokens_fallback=-1, max_plan_points=-1)
-    child.record_plan_preflight("p", budget.PlanUsage.single(40, 300, 0, observed_ns=5_000_000_000))
+    child.record_plan_preflight(
+        "p", budget_usage.PlanUsage.single(40, 300, 0, observed_ns=5_000_000_000)
+    )
     budget_events.emit_budget_update(child, event_log.EventSink(tmp_path / "logs.jsonl").emit)
     settled = children.child_usage(tmp_path)
     running = child_watch.running_usage(tmp_path)
@@ -330,7 +332,7 @@ def test_a_settled_childs_older_plan_reading_leaves_the_parents_newer_one(
     tmp_path: pathlib.Path,
 ) -> None:
     """Settling a child replaced the parent's newer reading with the child's older one."""
-    plan = budget.PlanUsage.single
+    plan = budget_usage.PlanUsage.single
     child = budget.BudgetTracker(max_usd=-1, max_tokens_fallback=-1, max_plan_points=-1)
     child.record_plan_preflight("p", plan(40, 300, 0, observed_ns=1_000_000_000))
     budget_events.emit_budget_update(child, event_log.EventSink(tmp_path / "logs.jsonl").emit)

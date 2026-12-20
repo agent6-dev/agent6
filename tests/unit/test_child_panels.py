@@ -16,7 +16,7 @@ from unittest import mock
 
 import pytest
 
-from agent6 import budget, child_records, directive, kinds, paths
+from agent6 import budget, budget_usage, child_records, directive, kinds, paths
 from agent6.app import role_providers, stop, worktrees
 from agent6.app.parallel import children
 from agent6.app.parallel import launch as child_launch
@@ -597,7 +597,7 @@ def test_a_settled_panel_keeps_the_ancestor_hold_until_the_journal_names_it(
     sink = event_log.EventSink(worker / "logs.jsonl")
     budget_events.emit_budget_update(tracker, sink.emit)
     assert children.child_usage(worker) is None
-    tracker.settle_child(leaf, budget.UsageSettlement(usd=2.0, usd_partial=False, tokens=0))
+    tracker.settle_child(leaf, budget_usage.UsageSettlement(usd=2.0, usd_partial=False, tokens=0))
     budget_events.emit_budget_update(tracker, sink.emit)
     usage = children.child_usage(worker)
     assert usage is not None

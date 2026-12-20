@@ -13,7 +13,7 @@ import dataclasses
 from collections.abc import Mapping
 from typing import Any
 
-from agent6 import budget, credit_usage, kinds, token_usage
+from agent6 import budget_usage, credit_usage, kinds, token_usage
 from agent6.sessions import (
     journal,
     journal_context,
@@ -286,7 +286,7 @@ def _usage(
             used_percent=row.account.used_percent,
             resets_at=row.account.resets_at,
             windows=tuple(
-                budget.PlanWindow(w.name, w.used_percent, w.window_minutes, w.resets_at)
+                budget_usage.PlanWindow(w.name, w.used_percent, w.window_minutes, w.resets_at)
                 for w in row.account.windows
             ),
             credits_has=row.account.credits_has,

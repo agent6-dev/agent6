@@ -20,7 +20,7 @@ from collections.abc import Callable
 
 import pydantic
 
-from agent6 import budget, child_records, kinds, paths, portable
+from agent6 import budget_usage, child_records, kinds, paths, portable
 from agent6.config import model as config_model
 from agent6.config import validation
 from agent6.sessions import ipc, manifest
@@ -135,7 +135,7 @@ class ChildLaunch(pydantic.BaseModel, frozen=True, extra="forbid"):
     sibling_notice: str = ""
     pins: tuple[str, ...] = ()
     max_usd: float | None = None
-    allowance: budget.BudgetAllowance | None = None
+    allowance: budget_usage.BudgetAllowance | None = None
     auto_approve: bool = False
     away: ipc.AwayMode = "wait"
     standing_dir: pathlib.Path | None

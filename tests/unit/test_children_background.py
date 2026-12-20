@@ -23,7 +23,7 @@ from unittest import mock
 import pytest
 
 from agent6 import budget as agent6_budget
-from agent6 import child_records, directive, token_usage
+from agent6 import budget_usage, child_records, directive, token_usage
 from agent6.app.parallel import children as app_children
 from agent6.config import model as config_model
 from agent6.graph import curator as graph_curator
@@ -143,7 +143,7 @@ class _Children:
                     commits=commits,
                 ),
                 imported_tip=tip,
-                usage=agent6_budget.UsageSettlement(usd=0.25, usd_partial=False, tokens=0)
+                usage=budget_usage.UsageSettlement(usd=0.25, usd_partial=False, tokens=0)
                 if usage_known
                 else None,
                 report=report,

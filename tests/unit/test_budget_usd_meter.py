@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from agent6 import budget, kinds
+from agent6 import budget, budget_usage, kinds
 from tests import price_env
 
 
@@ -133,7 +133,7 @@ def test_estimate_usd_matches_format_summary_total() -> None:
     usd, _ = bt.estimate_usd()
     summary = bt.format_summary()
     # format_summary prints the total through format_usd, marked `~`.
-    assert f"cost~{budget.format_usd(usd)}" in summary
+    assert f"cost~{budget_usage.format_usd(usd)}" in summary
 
 
 def test_reported_cost_overrides_table_estimate() -> None:
@@ -399,8 +399,8 @@ def test_a_priced_route_with_a_usage_less_answer_names_unpriced_calls() -> None:
 
 def test_nothing_spent_reads_0_and_nothing_priced_reads_unknown() -> None:
     """A run that spent nothing read `$0.0000`, and one whose every call was unpriced `~$0.0000`."""
-    assert budget.format_usd(0.0) == "$0"
-    assert budget.format_usd(0.0, partial=True) == "$?"
+    assert budget_usage.format_usd(0.0) == "$0"
+    assert budget_usage.format_usd(0.0, partial=True) == "$?"
 
 
 def test_a_sub_cent_cap_prints_at_the_spends_precision() -> None:
@@ -408,8 +408,8 @@ def test_a_sub_cent_cap_prints_at_the_spends_precision() -> None:
 
     Cents at $1 and above, four decimals below.
     """
-    assert budget.format_usd(0.004) == "$0.0040"
-    assert budget.format_usd(10.0) == "$10.00"
+    assert budget_usage.format_usd(0.004) == "$0.0040"
+    assert budget_usage.format_usd(10.0) == "$10.00"
     bt = budget.BudgetTracker(
         providers=price_env.PROVIDERS, max_usd=0.004, max_tokens_fallback=-1, max_plan_points=-1
     )

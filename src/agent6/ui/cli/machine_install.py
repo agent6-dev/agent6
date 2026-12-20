@@ -21,7 +21,7 @@ import tempfile
 from collections.abc import Generator
 from typing import Any
 
-from agent6 import budget, errors, grammar, installs, name_rule, paths
+from agent6 import budget_usage, errors, grammar, installs, name_rule, paths
 from agent6.app.machine import bundle, state_configs
 from agent6.config import layer_data
 from agent6.machine import installed, schema, semantics
@@ -237,7 +237,7 @@ def _print_capabilities(spec: schema.MachineSpec) -> None:
         spec: The machine.
     """
     cap = spec.budget.max_usd
-    spend = f" or {budget.format_usd(cap)} of spend" if cap is not None else "; no spend cap"
+    spend = f" or {budget_usage.format_usd(cap)} of spend" if cap is not None else "; no spend cap"
     header = (
         f"{spec.machine}: {grammar.plural(len(spec.states), 'state')}; stops after"
         f" {grammar.plural(spec.budget.max_transitions, 'transition')}{spend}"
