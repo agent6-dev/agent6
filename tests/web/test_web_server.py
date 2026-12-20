@@ -3509,17 +3509,23 @@ def test_routes_payload_lists_every_route_and_the_modes_default(
         '[providers.o]\nbackend = "openai"\nbase_url = "https://x/v1"\n'
         '[models.worker]\nmodel = "o/m"\n'
         '[models.planner]\nmodel = "o/p"\n'
-        '[presets.fast.models.worker]\nmodel = "o/f"\n',
+        '[presets.fast.models.worker]\nmodel = "o/f"\n'
+        "[presets.fast.budget]\nmax_usd = 3\n",
         encoding="utf-8",
     )
     monkeypatch.setenv("XDG_CONFIG_HOME", str(xdg))
     status, body, _ = _get(port, "/api/routes?mode=run&preset=")
     assert status == 200
-    assert json.loads(body) == {"routes": ["o/m", "o/p"], "default_label": "o/m (config default)"}
+    assert json.loads(body) == {
+        "routes": ["o/m", "o/p"],
+        "default_label": "o/m (config default)",
+        "cap_label": "10 (default)",
+    }
     status, body, _ = _get(port, "/api/routes?mode=plan&preset=fast")
     assert json.loads(body)["default_label"] == "o/p (config default)"
     status, body, _ = _get(port, "/api/routes?mode=run&preset=fast")
     assert json.loads(body)["default_label"] == "o/f (config default)"
+    assert json.loads(body)["cap_label"] == "3 (preset)"
     status, body, _ = _get(port, "/api/routes?mode=machine")
     assert (status, json.loads(body)["error"]) == (422, "unknown mode 'machine'")
     status, body, _ = _get(port, "/api/hub")

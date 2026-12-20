@@ -286,11 +286,12 @@ def list_machine_files(rows: list[machine_listing.MachineRow]) -> list[dict[str,
 def routes_payload(
     cwd: pathlib.Path, config_paths: tuple[pathlib.Path, ...], *, mode: str, preset: str
 ) -> dict[str, Any]:
-    """Return the new-work composer's model picker.
+    """Return the new-work composer's model choices and USD cap.
 
     Attributes:
         routes: The provider/model routes the config can run.
         default_label: The composer's no-flag model label.
+        cap_label: The USD cap and its source under the selected preset, or `config error`.
 
     Args:
         cwd: The repository.
@@ -299,13 +300,14 @@ def routes_payload(
         preset: The preset the default route is under.
 
     Returns:
-        Every `provider/model` the config can run, and the label of the no-flag entry.
+        Every `provider/model` the config can run and the no-flag model and cap labels.
     """
     return {
         "routes": choices.available_routes(cwd, config_paths),
         "default_label": choices.default_label(
             choices.default_route(cwd, config_paths, mode, preset)
         ),
+        "cap_label": choices.cap_label(cwd, config_paths, preset),
     }
 
 

@@ -1971,12 +1971,13 @@ Source: `ui.web.model.list_machine_files`.
 
 ### `/api/routes` payload
 
-Return the new-work composer's model picker.
+Return the new-work composer's model choices and USD cap.
 
 Source: `ui.web.model.routes_payload`.
 
 - `routes` (`JSON`): The provider/model routes the config can run.
 - `default_label` (`JSON`): The composer's no-flag model label.
+- `cap_label` (`JSON`): The USD cap and its source under the selected preset, or `config error`.
 
 ### `GET /api/session/<id>/merge` payload
 
