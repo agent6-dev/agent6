@@ -16,6 +16,7 @@ pytestmark = pytest.mark.browser
 browser = test_files_preview_browser.browser
 open_page = test_web_browser.open_page
 port = test_web_browser.port
+git_port = test_web_browser.git_port
 OpenPage = Callable[[int], tuple["Page", list[str]]]
 
 
@@ -99,4 +100,36 @@ def test_task_note_keeps_the_parent_mark_on_its_own_line(
         }"""
     )
     assert top >= bottom
+    assert not errors
+
+
+@pytest.mark.parametrize("width", [320, 390])
+def test_file_header_centres_button_labels(open_page: OpenPage, git_port: int, width: int) -> None:
+    """The file header's Refresh label sat against the top of its button."""
+    from playwright.sync_api import expect
+
+    page, errors = open_page(git_port)
+    page.set_viewport_size({"width": width, "height": 844})
+    page.goto(f"http://127.0.0.1:{git_port}/#/files/WORKTREE/b.txt")
+    head = page.locator(".files-head")
+    expect(head.get_by_role("button", name="Edit…")).to_be_visible()
+    back = head.locator(".files-back")
+    expect(back).to_be_visible()
+    assert page.context.browser
+    captures.save(page, "files-" + page.context.browser.browser_type.name)
+    offsets = {}
+    for label in ("Refresh", "Edit…"):
+        button = head.get_by_role("button", name=label, exact=True)
+        height, offset = button.evaluate(
+            """e => {
+              const range = new Range(); range.selectNodeContents(e);
+              const text = range.getBoundingClientRect(), box = e.getBoundingClientRect();
+              return [box.height, (text.top + text.bottom - box.top - box.bottom) / 2];
+            }"""
+        )
+        assert height == back.evaluate("e => e.getBoundingClientRect().height")
+        offsets[label] = offset
+    assert offsets == pytest.approx({"Refresh": 0, "Edit…": 0}, abs=1)
+    back.click()
+    expect(page.locator(".files-tree")).to_be_visible()
     assert not errors

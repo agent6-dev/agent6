@@ -88,8 +88,7 @@ dialog.files-editor { display: flex; flex-direction: column; gap: 0.75rem; heigh
   }
   /* The open file covers the bar and the tree, so they leave the focus order and the accessibility tree. */
   .files-app:has(> .files-body.viewing) > .files-bar, .files-body.viewing > .files-tree { visibility: hidden; }
-  .files-back { display: inline-block; }
+  .files-back, .files-head .files-refresh { display: inline-block; }
   .files-head .gf-path { flex-basis: 12.5rem; } /* beside the back button, however long */
-  .files-head .files-refresh { display: inline-flex; }
   .files-note { min-height: var(--ctl-h-sm); align-content: center; }
 }
