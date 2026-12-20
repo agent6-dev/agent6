@@ -435,7 +435,7 @@ def _plan(
     dispatcher.dispatch.return_value = tools_results.FinishPlanningResult(
         summary_text=summary, plan_bytes=len(markdown.encode())
     )
-    events = _EventCapture()
+    events = _EventCapture(path.parent / "logs.jsonl")
     request = ipc.StopRequest(execution="execution", now=True) if stop else None
     wf = _wf(
         root=path.parent,
