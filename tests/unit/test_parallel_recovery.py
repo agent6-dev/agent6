@@ -1118,7 +1118,7 @@ def test_a_fresh_dispatch_records_every_boundary(tmp_path: pathlib.Path) -> None
     events_wf.logger = logs.append
     events_wf.run("start")
     first, second = _records(session_dir)
-    assert ceilings == [10.0, 10.0]  # each child starts under all the run has left
+    assert ceilings == [10.0, 9.5]  # each child starts under all the run has left
     for record in (first, second):
         assert record.state == "complete" and record.delivered
         assert f"[agent6] PARALLEL: dispatching group {record.identity} (1 child)" in logs

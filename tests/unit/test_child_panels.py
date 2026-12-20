@@ -179,7 +179,7 @@ def test_a_partial_panel_keeps_the_reviewers_that_returned(
         def partial_batch(
             children: list[child_records.ChildTask], group: str, *, at: str | None = None
         ) -> list[child_records.StartedChild]:
-            if group.endswith("-b2"):
+            if children[0].number == 2:
                 raise child_repo.ChildRepoError("second batch unavailable")
             started = spawn(children, group, at=at)
             if failure == "watch":
@@ -209,7 +209,7 @@ def test_a_partial_panel_keeps_the_reviewers_that_returned(
         )
     rows = [json.loads(line) for line in (parent / "logs.jsonl").read_text().splitlines()]
     (returned,) = [row for row in rows if row["type"] == "parallel.returned"]
-    sid = "parent-rexample-b1-l1" if failure == "launch" else "parent-rexample-l2"
+    sid = "parent-rexample-l1" if failure == "launch" else "parent-rexample-l2"
     assert [(c["session_id"], c["merge"]["status"]) for c in returned["children"]] == [
         (sid, "no_changes")
     ]

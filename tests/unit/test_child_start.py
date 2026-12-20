@@ -21,6 +21,7 @@ from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.context import memory
 from agent6.harness import loop_snapshot
+from agent6.harness.parallel import admission
 from agent6.harness.parallel import repo as child_repo
 from agent6.sessions import child_dispatch, process
 from agent6.tools import policy
@@ -100,11 +101,16 @@ def _dispatch(
                     ),
                 ),
             )
+            tasks = [child_records.ChildTask("work", None)]
+            record = record.model_copy(
+                update={"children": admission.reserve(wf.parallel, record.identity, tasks)}
+            )
             wf.parallel.write(record)
-            started = wf.parallel.launch(record, [child_records.ChildTask("work", None)])
+            admission.enqueue(wf.parallel, record, tasks)
+            admission.fill(wf.parallel)
         else:
             started = background._start(wf.parallel, ("", "work"))
-        assert started.children == ("co-p1-l1",), started.message
+            assert started.children == ("co-p1-l1",), started.message
         (child,) = wf.parallel.open["co-p1"].children
         return child.result.result(timeout=15)
     finally:

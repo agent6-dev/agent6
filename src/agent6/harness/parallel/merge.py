@@ -174,25 +174,19 @@ def child_note(child: child_records.ReturnedChild, rank: str = "") -> str:
     return f"{sid} finished; {merge_words(child, rank)}"
 
 
-def started_text(children: Sequence[str]) -> str:
+def started_text(children: Sequence[str], *, states: Sequence[str]) -> str:
     """Return the dispatch notice with each child's session id.
 
     Args:
         children: The dispatched children's session ids, in child order.
+        states: Each child's state at admission.
 
     Returns:
         The line: the tool's answer, or a steer's notice.
     """
-    if len(children) == 1:
-        return (
-            f"[parallel] dispatched child {children[0]}. A notice arrives when it ends and when"
-            " its dispatch completes; read_background reads it and stop_background stops it, by id."
-        )
-    return (
-        f"[parallel] dispatched {len(children)} attempts at one task: {', '.join(children)}."
-        " A notice arrives as each ends and when the dispatch completes after ranking in the"
-        " background. read_background reads one and stop_background stops one, by id."
-    )
+    rows = ", ".join(f"{sid} ({state})" for sid, state in zip(children, states, strict=True))
+    what = "child" if len(children) == 1 else f"{len(children)} attempts at one task:"
+    return f"[parallel] dispatched {what} {rows}. A notice arrives when the dispatch completes."
 
 
 def end_notice(res: child_records.ChildResult) -> str:

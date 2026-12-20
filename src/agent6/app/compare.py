@@ -23,7 +23,7 @@ from agent6 import budget as agent6_budget
 from agent6 import child_records, kinds
 from agent6.app import reporter as app_reporter
 from agent6.config import model as config_model
-from agent6.harness.parallel import panel as parallel_panel
+from agent6.harness.parallel import admission
 from agent6.harness.parallel import rank as parallel_rank
 from agent6.sessions import manifest as sessions_manifest
 from agent6.viewmodel import format, listing
@@ -115,7 +115,7 @@ def rank(
         for offset in range(0, len(tasks), width):
             limits = child_records.ChildLimits(
                 max_turns=cfg.review.max_turns,
-                deadline_at=time.time() + parallel_panel.PANEL_BATCH_DEADLINE_S,
+                deadline_at=time.time() + admission.REVIEW_WINDOW_S,
             )
             batch = [dataclasses.replace(t, limits=limits) for t in tasks[offset : offset + width]]
             try:

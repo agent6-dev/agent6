@@ -229,7 +229,8 @@ class _FakeGroupSpawner:
     ) -> list[child_records.StartedChild]:
         self.calls.append((list(children), group))
         results: list[child_records.ChildResult] = []
-        for number in range(1, len(children) + 1):
+        for child in children:
+            number = child.number
             self.started += 1
             i = self.started
             session_id = f"{self.parent_id}-{group}-l{number}"
@@ -507,8 +508,8 @@ def test_two_tasks_merge_in_the_order_written_and_record_their_commits(
     # The steer's answer names the dispatch; each child's end and each task's merge follow.
     (started,) = [t for t in texts if t.startswith("[parallel] dispatched")]
     assert started.splitlines() == [
-        parallel_merge.started_text(["run-abc-p1-l1"]),
-        parallel_merge.started_text(["run-abc-p2-l1"]),
+        parallel_merge.started_text(["run-abc-p1-l1"], states=["finished"]),
+        parallel_merge.started_text(["run-abc-p2-l1"], states=["finished"]),
     ]
     ends = [t for t in texts if t.startswith("[parallel] child")]
     assert ends == [
@@ -613,7 +614,9 @@ def test_a_count_above_one_ranks_its_children_and_merges_one(tmp_path: pathlib.P
     (merge,) = _merges(provider)
     assert "run-cnt-p1-l1: rank 3 of 3; retained on agent6/run-cnt-p1-l1 (1 commit)." in merge
     (started,) = [t for t in _user_texts(_final_messages(provider)) if "dispatched" in t]
-    assert started.startswith("[parallel] dispatched 3 attempts at one task: run-cnt-p1-l1, ")
+    assert started.startswith(
+        "[parallel] dispatched 3 attempts at one task: run-cnt-p1-l1 (finished), "
+    )
 
 
 @pytest.mark.parametrize("task", ["src/x.py: add a test", "2 task", "5 task"])
@@ -942,9 +945,9 @@ def test_spawner_raising_never_aborts_the_run(tmp_path: pathlib.Path) -> None:
     assert len(feedback) == 2
     for i, event in enumerate(feedback, start=1):
         assert f"run-boom-p{i} dispatch failed: disk full" in event["text"]
-    # No steering node is orphaned as pending, and neither record waits on a delivery.
+    # Both accepted tasks are available to retry. Neither record waits on a delivery.
     steering = [n for n in graph.entries.values() if n.created_by == "steering"]
-    assert not steering
+    assert len(steering) == 2 and all(not node.held_by for node in steering)
     records = child_dispatch.read_records(tmp_path / parent_id)
     assert [(record.state, record.delivered) for record in records] == [("complete", True)] * 2
 
@@ -1161,8 +1164,10 @@ def _opening_wf(
     return wf, provider
 
 
+@pytest.mark.parametrize("width", [1, 2, 4])
 def test_a_run_that_opens_with_a_ranked_dispatch_merges_the_winner_and_calls_no_model(
     tmp_path: pathlib.Path,
+    width: int,
 ) -> None:
     """`run --parallel` is a run: its chain holds the winner's work; it ends `children_ranked`."""
     repo = tmp_path / "repo"
@@ -1172,11 +1177,13 @@ def test_a_run_that_opens_with_a_ranked_dispatch_merges_the_winner_and_calls_no_
     events = _FakeEvents(graph.layout.logs_path)
     wf, provider = _opening_wf(repo, spawner, events, order=(2, 1, 3), graph=graph)
 
+    wf.parallel.max_children = width
     result = wf.run("add a child file")
 
     assert provider.call.call_count == 0
     assert (result.reason, result.completed, result.turns) == ("children_ranked", True, 1)
-    assert spawner.tasks() == ["add a child file"] * 3
+    assert [c.number for batch, _ in spawner.calls for c in batch] == [1, 2, 3]
+    assert max(len(batch) for batch, _ in spawner.calls) == min(width, 3)
     files = _git(repo, "ls-tree", "--name-only", "refs/agent6/parent").split()
     assert files == ["README.md", "child2.txt"]
     (merged,) = events.of("parallel.returned")

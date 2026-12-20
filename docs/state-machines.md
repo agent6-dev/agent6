@@ -673,6 +673,12 @@ extra_read_paths = ["/srv/inbox"]
 
 A workflow routes on its recorded step outcome.
 Within a run, [a task dispatched to a child](usage.md#the-parallel-tool) stays open for the parent's model to mark from the report; with no parent model, agent6 marks it.
+A work task holds its node from acceptance through settlement, including while its children wait.
+A `queued` child becomes `starting` when the parent records submission, before the spawner starts the watch.
+A parent stop, budget exhaustion or execution end closes admission.
+Waiting children end as `never_started` with the cause.
+A cancelled continuation restores the earlier result.
+Resume reconciles the interrupted records without launching waiting children.
 `agent6 stop` writes the parent's [stop request](formats.md#execution-stop), then each live descendant's request before waiting for any of them.
 Each request names one execution, including in an agent state.
 The execution keeps the strongest urgency it has seen and the first count of live descendants.

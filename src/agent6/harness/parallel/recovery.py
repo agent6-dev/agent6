@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 
 from agent6 import budget as agent6_budget
 from agent6 import child_records, credit_usage
+from agent6.harness.parallel import admission
 from agent6.harness.parallel import continuation as child_continue
 from agent6.harness.parallel import dispatch as parallel_dispatch
 from agent6.harness.parallel import merge as parallel_merge
@@ -29,7 +30,7 @@ def reopened(
     record: child_dispatch.DispatchRecord,
     results: Sequence[child_records.ChildResult],
     unstarted: set[str],
-) -> parallel_dispatch.OpenDispatch:
+) -> admission.OpenDispatch:
     """Return an interrupted task as an open dispatch whose children have all ended.
 
     Args:
@@ -44,7 +45,7 @@ def reopened(
     children: list[child_records.StartedChild] = []
     for child in record.children:
         ended: concurrent.futures.Future[child_records.ChildResult] = concurrent.futures.Future()
-        end = (
+        end = child.end or (
             child_records.ChildEnd("never_started")
             if child.session_id in unstarted
             else child_records.ChildEnd("failed", error="no child result")
@@ -59,7 +60,7 @@ def reopened(
             )
         )
         children.append(child_records.StartedChild(child.session_id, ended))
-    return parallel_dispatch.OpenDispatch(record, children)
+    return admission.OpenDispatch(record, children)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -200,6 +201,23 @@ def _unstarted(
     }
 
 
+def _interrupted(
+    dispatcher: parallel_dispatch.ParallelDispatcher, found: child_dispatch.DispatchRecord
+) -> tuple[child_dispatch.DispatchRecord, set[str]]:
+    """Return the record and the ids known to have had no launch."""
+    record = found
+    waiting = {c.session_id for c in found.children if c.queued}
+    for child in found.children:
+        if child.queued and child.prior:
+            record = record.with_child(child.prior).advanced("complete")
+            waiting.remove(child.session_id)
+            dispatcher.write(record)
+    if waiting:
+        record = parallel_dispatch.never_started(record, waiting, "parent execution interrupted")
+        dispatcher.write(record)
+    return record, waiting
+
+
 def reconcile(  # noqa: PLR0912  # each durable dispatch state has its recovery path
     dispatcher: parallel_dispatch.ParallelDispatcher,
     state: loop_state.LoopState,
@@ -227,7 +245,7 @@ def reconcile(  # noqa: PLR0912  # each durable dispatch state has its recovery 
     logs = dispatcher.session_dir / "logs.jsonl"
     history = None
     for found in child_dispatch.read_records(dispatcher.session_dir):
-        record = found
+        record, waiting = _interrupted(dispatcher, found)
         accounted = session_log.scan_session_log(logs).budget.session.settled_children
         if record.source == "panel":
             record = record.model_copy(
@@ -252,7 +270,7 @@ def reconcile(  # noqa: PLR0912  # each durable dispatch state has its recovery 
         dispatcher.log(
             f"PARALLEL: reconciling the interrupted dispatch {record.identity} ({record.state})"
         )
-        children = [c.session_id for c in record.children]
+        children = [c.session_id for c in record.children if c.session_id not in waiting]
         if dispatcher.budget is not None:
             # The journal already holds these children's usage: charged once, by that execution.
             dispatcher.budget.mark_settled(
@@ -275,7 +293,7 @@ def reconcile(  # noqa: PLR0912  # each durable dispatch state has its recovery 
                     )
         results = (
             dispatcher.child_recoverer(record.identity, children)
-            if dispatcher.child_recoverer is not None
+            if dispatcher.child_recoverer is not None and children
             else []
         )
         if dispatcher.budget is not None:
@@ -289,7 +307,12 @@ def reconcile(  # noqa: PLR0912  # each durable dispatch state has its recovery 
                     history = history or _CreditHistory.read(logs)
                     history.restore(dispatcher.budget, record, child, result.usage)
         unstarted = _unstarted(record, results) if dispatcher.child_recoverer is not None else set()
-        if record.state in ("prepared", "running") and children and unstarted == set(children):
+        unstarted.update(waiting)
+        if (
+            record.state in ("prepared", "running")
+            and unstarted
+            and len(unstarted) == len(record.children)
+        ):
             message = (
                 f"[parallel] group {record.identity}: dispatch interrupted before launch;"
                 " nothing ran."

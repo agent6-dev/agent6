@@ -358,7 +358,8 @@ class _Run:
     ) -> list[child_records.StartedChild]:
         self.calls.append((group, list(children)))
         started: list[child_records.StartedChild] = []
-        for number, _child in enumerate(children, start=1):
+        for child in children:
+            number = child.number
             sid = f"root-{group}-l{number}"
             result: concurrent.futures.Future[child_records.ChildResult] = (
                 concurrent.futures.Future()
@@ -512,6 +513,25 @@ def test_dispatch_journals_the_work_task_once_but_lists_each_reviewer(
         "• Rank 2 attempts",
         "• Rank 2 attempts",
     ]
+
+
+def test_judges_share_one_place_and_one_ranking(repo: pathlib.Path, tmp_path: pathlib.Path) -> None:
+    run = _Run(repo, tmp_path / "state")
+    dispatcher = _dispatcher(repo, run, [], judges=(_judge(), _judge()))
+    dispatcher.max_children = 1
+    conversation = _start(dispatcher, "2")
+    assert dispatcher.settle(conversation, 2)
+    assert list(run.judges) == [JUDGE]
+    first, second = dispatcher.record("root-rp1").children
+    assert first.submitted and second.queued and second.limits is None
+    run.judge_ends(JUDGE, json.dumps({"order": [TWO, ONE], "summary": "two"}))
+    dispatcher.settle(conversation, 3)
+    assert dispatcher.running() == 1 and dispatcher.record("root-p1").ranking is None
+    run.judge_ends(second.session_id, json.dumps({"order": [TWO, ONE], "summary": "two"}))
+    assert dispatcher.settle(conversation, 4)
+    rank = dispatcher.record("root-p1").ranking
+    assert rank and rank.winner == TWO and rank.ranked_by == "judge"
+    assert not dispatcher.open and len(run.calls) == 4
 
 
 def test_attempts_are_ranked_by_a_reviewer_in_the_background_and_merge_after_it_ends(
@@ -771,7 +791,7 @@ def test_the_executions_end_stops_its_judges_and_a_resume_ranks_from_what_they_l
 
     stopped, ended = dispatcher.close(3)
 
-    assert (stopped, ended) == ((), (ONE, TWO)) and run.stopped == [first, second]
+    assert (stopped, ended) == ((), (ONE, TWO)) and run.stopped == [second]
     assert dispatcher.budget is not None
     assert dispatcher.budget.estimate_usd()[0] == pytest.approx(0.5 + 0.1 + 0.05)
     records = _records(run)

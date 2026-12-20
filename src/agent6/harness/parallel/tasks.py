@@ -43,9 +43,6 @@ def listed(dispatcher: parallel_dispatch.ParallelDispatcher, task_id: str) -> mo
         raise tool_errors.ToolError(f"no listed task {task_id}")
     if node.held_by:
         raise tool_errors.ToolError(f"task {task_id} is held by {', '.join(node.held_by)}")
-    for task in dispatcher.open.values():
-        if task.record.parent_node == task_id and task.record.node_id is None:
-            raise tool_errors.ToolError(f"task {task_id} has a pending text dispatch")
     if node.parent_id is None or node.status not in order.OPEN_STATUSES:
         raise tool_errors.ToolError(f"task {task_id} is not an open subtask")
     if (

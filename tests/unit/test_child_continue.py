@@ -77,7 +77,7 @@ def test_a_parent_continues_its_stopped_child(tmp_path: pathlib.Path, control: s
 
 
 @pytest.mark.parametrize("control", ["agent6", "model"])
-@pytest.mark.parametrize("blocked", ["pending merge", "sibling running", "cap", "usage"])
+@pytest.mark.parametrize("blocked", ["pending merge", "sibling running", "usage"])
 def test_continuation_refuses_before_start(
     tmp_path: pathlib.Path, control: str, blocked: str
 ) -> None:
@@ -105,9 +105,6 @@ def test_continuation_refuses_before_start(
     elif blocked == "sibling running":
         record = record.model_copy(update={"state": "running"})
         match = "other attempts have not ended"
-    elif blocked == "cap":
-        dispatcher.max_children = 0
-        match = "max_children"
     elif blocked == "usage":
         child = child.model_copy(update={"usage": None})
         match = "usage is unknown"
@@ -242,6 +239,9 @@ def test_a_continuation_that_never_starts_leaves_the_completed_record(
             )
         else:
             dispatcher.close(turn)
+            dispatcher = background._harness(
+                repo, tmp_path / "parent", None, children, max_turns=10
+            ).parallel
         assert not dispatcher.open
         after = child_dispatch.read_records(tmp_path / "parent")[0]
         assert after.children == before.children

@@ -698,7 +698,7 @@ class ReviewConfig(pydantic.BaseModel):
         default=1,
         description=(
             "simultaneous reviewers, at most `harness.parallel.max_children`; a longer roster "
-            "runs in batches, in roster order; `review.concurrency = 1`: one after another"
+            "starts in roster order; `review.concurrency = 1`: one after another"
         ),
     )
     max_turns: int = pydantic.Field(

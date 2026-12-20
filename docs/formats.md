@@ -2580,7 +2580,7 @@ Source: `sessions.child_dispatch.DispatchRecord`.
 - `base` (`str`): The chain tip the children were cut from.
 - `spec` (`str`): The task's child spec as given; "" for one default child and for a panel.
 - `parent_node` (`str | None`): The DAG node the task was dispatched under; None without a graph and for a panel.
-- `node_id` (`str | None`): The listed task held before launch, or the node added for a text task's outcome. None for a panel or without a task node.
+- `node_id` (`str | None`): The task held at acceptance, None without a task node.
 - `children` (`tuple[ChildRecord, ...]`): The children, in child order.
 - `state` (`Literal['prepared', 'running', 'settling', 'ranking', 'merging', 'complete']`): How far the dispatch got; `ranking` while a task's judges run.
 - `message` (`str`): The notice of what merged, "" until complete.
@@ -3157,6 +3157,11 @@ Source: `sessions.child_dispatch.ChildRecord`.
 - `session_id` (`str`): The child's session id, fixed before launch.
 - `number` (`int`): Its number in the group.
 - `task` (`str`): Its task text.
+- `queue_order` (`int`): Its place in the execution's submission order; zero on older records.
+- `submitted` (`bool`): Whether the parent handed this launch to the spawner.
+- `prior` (`ChildRecord | None`): The child a waiting continuation replaces if submitted.
+- `settings` (`ModelSettings | None`): The resolved selector, None for the worker's own settings.
+- `pins` (`tuple[str, ...]`): The instructions in force when work was accepted.
 - `model` (`str | None`): Its selector, None for the worker's own settings.
 - `limits` (`ChildLimits | None`): Its turn cap and deadline, None for the config's own.
 - `continuation` (`ContinuationRecord | None`): The latest continuation, or None for the initial execution.
@@ -3705,6 +3710,16 @@ Source: `review_records.ReviewTarget`.
 - `hidden_paths` (`tuple[str, ...]`): Paths withheld from the review.
 - `snapshot_ref` (`str`): The session-owned hidden ref retaining the comparison; empty on old records.
 
+### ModelSettings
+
+**Support: durable but private.** A route with the sampling settings that travel with it.
+
+Source: `kinds.ModelSettings`.
+
+- `route` (`ModelRoute`): The provider and model.
+- `effort` (`Literal['off', 'low', 'medium', 'high', 'xhigh', 'max'] | None`): The reasoning effort, None for the backend's default.
+- `temperature` (`float | None`): The sampling temperature, None for the provider's default.
+
 ### ContinuationRecord
 
 **Support: durable but private.** The latest continuation's instruction and accounting baseline.
@@ -3962,6 +3977,15 @@ Source: `config.harness_config.ReviewerConfig`.
 - `model` (`str | None`): A provider/model route; inherits the reviewer role when unset.
 - `temperature` (`float | None`): sampling temperature; route's value when unset; `temperature = 0.0` an explicit override
 - `effort` (`Literal['auto', 'off', 'low', 'medium', 'high', 'xhigh', 'max'] | None`): reasoning effort; route's value when unset; `effort = "off"` an explicit override
+
+### ModelRoute
+
+**Support: durable but private.** A provider and a model on it, the pair every model choice resolves to.
+
+Source: `kinds.ModelRoute`.
+
+- `provider` (`str`): The provider entry.
+- `model` (`str`): The model id.
 
 ### ReviewerAssignment
 

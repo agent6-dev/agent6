@@ -220,7 +220,7 @@ def ranked_opening(
             return stopped
         # The notices enter the conversation either way: only a steer gives them a reader.
         harness.parallel.settle(conversation, turn)
-        if not harness.parallel.running():
+        if not harness.parallel.open or harness.parallel.stop_pending():
             # The children have ended and so have the judges a settle started for them.
             break
     # A stop that came while the ranking was due holds it: the run reads stopped.

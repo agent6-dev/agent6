@@ -491,7 +491,9 @@ For a continuous score beside the pass/fail gate, [give the run a metric](usage.
 
 ### `[harness.parallel]`
 
-The most children a run has running at once, for `run --parallel SPEC`, the `/parallel` steer and the `parallel` tool.
+`max_children` limits simultaneous work, continuations, judges and review panel members together in one run.
+`run --parallel SPEC`, a `/parallel` message and a `parallel` call each accept up to 1024 children.
+Additional requests join the same line.
 Each child works in a disposable clone.
 Under agent6-owned git, the parent merges one child's work into its chain; with several attempts, it merges only the winner.
 Under model-owned git, completed work stays on the imported refs.

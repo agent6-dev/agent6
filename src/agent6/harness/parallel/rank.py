@@ -18,8 +18,7 @@ from typing import TYPE_CHECKING
 from agent6 import child_records, errors, kinds, llm_json
 from agent6.config import model as config_model
 from agent6.config import validation
-from agent6.harness.parallel import panel as parallel_panel
-from agent6.harness.parallel import repo as child_repo
+from agent6.harness.parallel import admission
 from agent6.harness.review import verdict as review_verdict
 from agent6.prompts import review
 from agent6.sessions import child_dispatch, completion
@@ -62,19 +61,6 @@ class JudgeReply:
     selector: str
     order: tuple[str, ...] | None
     said: str
-
-
-@dataclasses.dataclass(slots=True)
-class Judging:
-    """A task's judges while they run.
-
-    Attributes:
-        record: The judges' own dispatch record.
-        children: The started judges, in the record's order.
-    """
-
-    record: child_dispatch.DispatchRecord
-    children: list[child_records.StartedChild]
 
 
 def mechanical_ranking(candidates: Sequence[child_records.CandidateBrief]) -> tuple[str, ...]:
@@ -436,7 +422,7 @@ def start(
     attempts: Sequence[child_records.CandidateBrief],
     *,
     turn: int,
-) -> Judging | str:
+) -> admission.OpenDispatch | str:
     """Start a task's judges in the background and return them, or why none started.
 
     Args:
@@ -447,26 +433,20 @@ def start(
 
     Returns:
         The judges in flight, or the reason the mechanical order ranks instead.
-    """  # noqa: DOC501  # the spawner's fault is caught below
+    """  # the spawner's fault is caught below
     assert dispatcher.child_spawner is not None
     identity = judges_identity(dispatcher, task.identity)
-    group = identity.removeprefix(f"{dispatcher.session_id}-")
-    deadline = dispatcher.clock() + parallel_panel.PANEL_BATCH_DEADLINE_S
-    children = [
-        dataclasses.replace(
-            child,
-            limits=child_records.ChildLimits(
-                max_turns=dispatcher.reviewer_turns, deadline_at=deadline
-            ),
-        )
-        for child in judge_tasks(
-            dispatcher.judges,
-            attempts,
-            base=task.base,
-            max_turns=dispatcher.reviewer_turns,
-            tools=dispatcher.reviewer_tools(),
-        )
-    ]
+    children = judge_tasks(
+        dispatcher.judges,
+        attempts,
+        base=task.base,
+        max_turns=dispatcher.reviewer_turns,
+        tools=dispatcher.reviewer_tools(),
+    )
+    try:
+        children = admission.resolve(dispatcher, children)
+    except child_records.SelectionError as exc:
+        return f"the judges could not start ({exc})"
     # Written delivered and reported: a ranking's result is its task's merge notice.
     record = child_dispatch.DispatchRecord(
         identity=identity,
@@ -476,46 +456,20 @@ def start(
         turn=turn,
         base=task.base,
         delivered=True,
-        children=tuple(
-            child_dispatch.ChildRecord(
-                session_id=f"{identity}-l{i}",
-                number=i,
-                task=child.task,
-                model=child.model,
-                limits=child.limits,
-                reported=True,
-            )
-            for i, child in enumerate(children, start=1)
-        ),
+        children=admission.reserve(dispatcher, identity, children, reported=True),
     )
     try:
         dispatcher.write(record)
     except OSError as exc:
         return f"the judges' record could not be written ({exc})"
-    record = dispatcher.announce(record, children)
-    ceiling = dispatcher.budget.available() if dispatcher.budget is not None else None
-    started: list[child_records.StartedChild] = []
-    try:
-        started = dispatcher.child_spawner(
-            [dataclasses.replace(child, allowance=ceiling) for child in children],
-            group,
-            at=task.base or None,
-        )
-        if len(started) != len(children):
-            raise child_repo.ChildRepoError(
-                f"group spawner started {len(started)} judge(s) for {len(children)}"
-            )
-    except Exception as exc:
-        for child in started:
-            child.stop()
-        dispatcher.failed_launch(record, exc, submitted={c.session_id for c in started})
-        return f"the judges could not start ({exc})"
-    return Judging(record, started)
+    group = admission.enqueue(dispatcher, record, children)
+    admission.fill(dispatcher)
+    return group
 
 
-def rank(
+def rank(  # noqa: PLR0912  # each source of an order names its reason
     dispatcher: parallel_dispatch.ParallelDispatcher,
-    task: parallel_dispatch.OpenDispatch,
+    task: admission.OpenDispatch,
     results: Sequence[child_records.ChildResult],
     *,
     turn: int,
@@ -541,7 +495,7 @@ def rank(
     record = task.record
     if task.judging is None:
         record = dispatcher.settled(record, by_id, turn=turn)
-    elif any(not judge.result.done() for judge in task.judging.children):
+    elif task.judging.pending():
         return record
     attempts = candidates(
         dispatcher.chain.root,
@@ -565,6 +519,7 @@ def rank(
         cost = sum(res.usage.usd for res in judged if res.usage is not None)
         partial = any(res.usage is None or res.usage.usd_partial for res in judged)
         told = replies(dispatcher, _read(dispatcher, task.judging.record.identity), ids)
+        del dispatcher.open[task.judging.record.identity]
         task.judging = None
     elif len(attempts) < 2:
         unasked = "one candidate" if attempts else "no candidate"
@@ -573,12 +528,14 @@ def rank(
     elif (earlier := _earlier(dispatcher, record.identity)) is not None:
         # An earlier execution's judges: they are never started twice.
         told = replies(dispatcher, earlier, ids)
+    elif dispatcher.closed and not dispatcher.stop_pending():
+        unasked = dispatcher.closed
     elif dispatcher.stop_pending():
         dispatcher.log(f"PARALLEL: group {record.identity} stopped before its ranking")
         return record
     else:
         started = start(dispatcher, record, attempts, turn=turn)
-        if isinstance(started, Judging):
+        if isinstance(started, admission.OpenDispatch):
             task.judging = started
             record = record.advanced("ranking")
             dispatcher.write(record)

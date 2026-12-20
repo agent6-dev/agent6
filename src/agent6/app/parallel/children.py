@@ -42,7 +42,7 @@ from agent6.viewmodel.session import state as session_state
 from agent6.viewmodel.session import status as session_status
 
 
-class ParallelError(Exception):
+class ParallelError(child_records.SelectionError):
     """The group could not be set up: over the child cap, or a route that names nothing."""
 
 
@@ -983,11 +983,13 @@ class GroupSpawner:
 
     Attributes:
         start: Starts one group and returns its children at once.
+        resolve: Resolve and validate a submission before any clone.
         teardown: Set to end every child's watch now, without the stop's grace.
     """
 
     start: child_records.GroupChildSpawner
     teardown: threading.Event
+    resolve: Callable[[list[child_records.ChildTask]], list[child_records.ChildTask]]
 
     def __call__(
         self, children: list[child_records.ChildTask], group: str, *, at: str | None = None
@@ -1002,7 +1004,7 @@ class GroupSpawner:
         Returns:
             The started children, at once.
         """
-        return self.start(children, group, at=at)
+        return self.start(self.resolve(children), group, at=at)
 
     def close(self) -> None:
         """End every child still running: its watch stops it by signal and imports nothing."""
@@ -1174,6 +1176,44 @@ def _prepared_workspaces(
         raise
 
 
+def resolve(
+    cfg: config_model.Config,
+    reporter: app_reporter.Reporter,
+    children: list[child_records.ChildTask],
+) -> list[child_records.ChildTask]:
+    """Return the validated child settings before any part of a request launches.
+
+    Raises:
+        ParallelError: A selector or route is invalid.
+    """
+    # The routes are validated before any clone; no model cache warns and proceeds.
+    try:
+        settings = [child.settings or cfg.child_settings(child.model) for child in children]
+    except validation.ConfigError as exc:
+        raise ParallelError(str(exc)) from exc
+    # An id the run's model names, not a role's, passes its provider's own check.
+    for child, chosen in zip(children, settings, strict=True):
+        _, selector = directive.split_selector((child.model or "").strip())
+        if (
+            child.task_source == "model"
+            and chosen is not None
+            and selector not in kinds.MODEL_ROLES
+            and (refusal := role_providers.model_id_refusal(cfg, chosen.route))
+        ):
+            raise ParallelError(refusal)
+    verdict = validate.validate_spec_models(
+        [s.route if s is not None else None for s in settings], cfg
+    )
+    if verdict.refused:
+        raise ParallelError(validate.refusal_message(verdict, directive=True))
+    if verdict.warned:
+        reporter.warn(validate.warning_message(verdict))
+    return [
+        dataclasses.replace(child, settings=chosen)
+        for child, chosen in zip(children, settings, strict=True)
+    ]
+
+
 def build_child_spawner(
     cfg: config_model.Config,
     origin: pathlib.Path,
@@ -1228,35 +1268,8 @@ def build_child_spawner(
     def dispatch(
         children: list[child_records.ChildTask], group: str, *, at: str | None = None
     ) -> list[child_records.StartedChild]:
-        # The child cap binds before any clone; the refusal reaches the parent as feedback.
         if len(children) > cfg.harness.parallel.max_children:
-            raise ParallelError(
-                f"/parallel requests {len(children)} children but [harness.parallel].max_children ="
-                f" {cfg.harness.parallel.max_children}. Request fewer, or raise"
-                " [harness.parallel].max_children."
-            )
-        # The routes are validated before any clone; no model cache warns and proceeds.
-        try:
-            settings = [child.settings or cfg.child_settings(child.model) for child in children]
-        except validation.ConfigError as exc:
-            raise ParallelError(str(exc)) from exc
-        # An id the run's model names, not a role's, passes its provider's own check.
-        for child, chosen in zip(children, settings, strict=True):
-            _, selector = directive.split_selector((child.model or "").strip())
-            if (
-                child.task_source == "model"
-                and chosen is not None
-                and selector not in kinds.MODEL_ROLES
-                and (refusal := role_providers.model_id_refusal(cfg, chosen.route))
-            ):
-                raise ParallelError(refusal)
-        verdict = validate.validate_spec_models(
-            [s.route if s is not None else None for s in settings], cfg
-        )
-        if verdict.refused:
-            raise ParallelError(validate.refusal_message(verdict, directive=True))
-        if verdict.warned:
-            reporter.warn(validate.warning_message(verdict))
+            raise ParallelError("launch batch exceeds harness.parallel.max_children")
         # One name for the worktree dir, the child ids and the stamped lineage: the sweeps derive
         # the clone path from it.
         group_id = f"{parent_session_id}-{group}"
@@ -1269,14 +1282,16 @@ def build_child_spawner(
                 number=i,
                 session_id=f"{group_id}-l{i}",
                 worktree=worktree_root / f"child-{i}",
-                settings=chosen,
+                settings=child.settings,
                 mode="reviewer" if child.contract is not None else "run",
                 task_source="panel" if child.contract is not None else child.task_source,
             )
-            for position, (chosen, child) in enumerate(
-                zip(settings, children, strict=True), start=1
+            for position, child in enumerate(children, start=1)
+            for i in (
+                child.continuation.number
+                if child.continuation is not None
+                else child.number or position,
             )
-            for i in (child.continuation.number if child.continuation is not None else position,)
         ]
         paths.mkdir_for_real_user(sessions_layout.bucket_dir(record_state, "runs"))
         parent_dir = (
@@ -1374,7 +1389,7 @@ def build_child_spawner(
                 )
         return started
 
-    return GroupSpawner(dispatch, hard_stop)
+    return GroupSpawner(dispatch, hard_stop, functools.partial(resolve, cfg, reporter))
 
 
 def build_parent_spawner(

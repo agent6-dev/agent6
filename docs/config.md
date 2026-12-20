@@ -613,7 +613,9 @@ For a continuous score beside the pass/fail gate, [give the run a metric](usage.
 
 ### `[harness.parallel]`
 
-The most children a run has running at once, for `run --parallel SPEC`, the `/parallel` steer and the `parallel` tool.
+`max_children` limits simultaneous work, continuations, judges and review panel members together in one run.
+`run --parallel SPEC`, a `/parallel` message and a `parallel` call each accept up to 1024 children.
+Additional requests join the same line.
 Each child works in a disposable clone.
 Under agent6-owned git, the parent merges one child's work into its chain; with several attempts, it merges only the winner.
 Under model-owned git, completed work stays on the imported refs.
@@ -667,7 +669,7 @@ Headless surfaces without a dispatcher answer "not available".
 | `max_rejections` | `4` | How many times a blocking panel may reject the run's end (`finish_session`, a silent finish or a plateau stop), counted across resumes; past that, every end stands |
 | `min_remaining_budget_fraction` | `0.25` | remaining-budget fraction below which the panel is skipped and the finish accepted; `review.min_remaining_budget_fraction = 0.25`: no panel in the last quarter |
 | `reviewers` | `[]` | The panel roster, in order: tables with `focus` and optional `model`, `temperature` and `effort`; empty: one `security` reviewer |
-| `concurrency` | `1` | simultaneous reviewers, at most `harness.parallel.max_children`; a longer roster runs in batches, in roster order; `review.concurrency = 1`: one after another |
+| `concurrency` | `1` | simultaneous reviewers, at most `harness.parallel.max_children`; a longer roster starts in roster order; `review.concurrency = 1`: one after another |
 | `max_turns` | `20` | Turns a reviewer may take, tool calls included; a tool call in the last turn is not run, and no verdict by then counts as an abstention |
 
 The [TUI](terminal.md#configuration) and [web](web.md#config-page) config pages edit the ordered roster with **Add reviewer…** and positional removal.

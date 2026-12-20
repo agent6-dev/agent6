@@ -8,6 +8,7 @@ import pytest
 from agent6 import budget, child_records, kinds, review_records
 from agent6.app import role_providers
 from agent6.harness import toolset
+from agent6.harness.parallel import admission
 from agent6.harness.parallel import panel as parallel_panel
 from agent6.harness.review import gate as review_gate
 from agent6.harness.review import verdict as review_verdict
@@ -65,7 +66,7 @@ def test_a_roster_runs_in_batches_each_under_what_the_run_has_left(
         observed.append((len(children), children[0].allowance.usd))
         deadlines.extend(child.limits.deadline_at if child.limits else None for child in children)
         spent = budget.UsageSettlement(usd=1, usd_partial=False, tokens=0)
-        for i in range(1, len(children) + 1):
+        for i in (child.number for child in children):
             # The wait's watch counts a reviewer's spend while it runs.
             meter.note_running(f"parent-{group}-l{i}", spent)
         return [
@@ -76,7 +77,8 @@ def test_a_roster_runs_in_batches_each_under_what_the_run_has_left(
                 child_records.ChildEnd("failed", error="scripted failure"),
                 usage=spent,
             )
-            for i, child in enumerate(children, 1)
+            for child in children
+            for i in (child.number,)
         ]
 
     executor.child_spawner = spawn
@@ -94,9 +96,9 @@ def test_a_roster_runs_in_batches_each_under_what_the_run_has_left(
     assert meter.estimate_usd()[0] == 5 and meter.snapshot().usd_running_children == 0
     ends = [j.end for j in result.children if j is not None]
     assert ends == [child_records.ChildEnd("failed", error="scripted failure")] * 5
-    # A later batch waits for the earlier ones: its window starts where theirs ends.
-    window = parallel_panel.PANEL_BATCH_DEADLINE_S
-    assert deadlines == [1000 + window] * 2 + [1000 + 2 * window] * 2 + [1000 + 3 * window]
+    # The clock did not advance: waiting adds no extra time to a reviewer.
+    window = admission.REVIEW_WINDOW_S
+    assert deadlines == [1000 + window] * 5
 
 
 def test_real_panel_runs_bound_reviewer_sessions(short_repo: pathlib.Path) -> None:

@@ -15,7 +15,7 @@ from typing import Literal
 
 import pydantic
 
-from agent6 import child_records, credit_usage, portable, token_usage
+from agent6 import child_records, credit_usage, kinds, portable, token_usage
 
 # 0 while the project is alpha: the record shape changes without a bump.
 RECORD_VERSION = 0
@@ -138,6 +138,11 @@ class ChildRecord(pydantic.BaseModel, frozen=True, extra="forbid"):
         session_id: The child's session id, fixed before launch.
         number: Its number in the group.
         task: Its task text.
+        queue_order: Its place in the execution's submission order; zero on older records.
+        submitted: Whether the parent handed this launch to the spawner.
+        prior: The child a waiting continuation replaces if submitted.
+        settings: The resolved selector, None for the worker's own settings.
+        pins: The instructions in force when work was accepted.
         model: Its selector, None for the worker's own settings.
         limits: Its turn cap and deadline, None for the config's own.
         continuation: The latest continuation, or None for the initial execution.
@@ -156,6 +161,11 @@ class ChildRecord(pydantic.BaseModel, frozen=True, extra="forbid"):
     session_id: str
     number: int
     task: str
+    queue_order: int = 0
+    submitted: bool = False
+    prior: ChildRecord | None = None
+    settings: kinds.ModelSettings | None = None
+    pins: tuple[str, ...] = ()
     model: str | None = None
     limits: child_records.ChildLimits | None = None
     continuation: ContinuationRecord | None = None
@@ -168,6 +178,11 @@ class ChildRecord(pydantic.BaseModel, frozen=True, extra="forbid"):
     settled: bool = False
     merge: child_records.ChildMerge | None = None
     merge_request: MergeRequest | None = None
+
+    @property
+    def queued(self) -> bool:
+        """Whether this execution is waiting for a place."""
+        return bool(self.queue_order) and not self.submitted and self.end is None
 
     @property
     def account_id(self) -> str:
@@ -205,8 +220,7 @@ class DispatchRecord(pydantic.BaseModel, frozen=True, extra="forbid"):
         spec: The task's child spec as given; "" for one default child and for a panel.
         parent_node: The DAG node the task was dispatched under; None without a graph and
             for a panel.
-        node_id: The listed task held before launch, or the node added for a text task's
-            outcome. None for a panel or without a task node.
+        node_id: The task held at acceptance, None without a task node.
         children: The children, in child order.
         state: How far the dispatch got; `ranking` while a task's judges run.
         message: The notice of what merged, "" until complete.

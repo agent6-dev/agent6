@@ -1,25 +1,23 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""Run a panel's reviewers in batches through a run's dispatcher, and record them.
+"""Run a panel's reviewers through a run's dispatcher, and record them.
 
 A panel is record-only: its reviewers run on a retained target, block their caller until the
-last batch returns, and merge nothing.
+last reviewer returns, and merge nothing.
 """
 
 from __future__ import annotations
 
+import concurrent.futures
 import dataclasses
 from typing import TYPE_CHECKING
 
-from agent6 import child_records
-from agent6.harness.parallel import repo as child_repo
+from agent6 import child_records, directive
+from agent6.harness.parallel import admission
 from agent6.sessions import child_dispatch
 
 if TYPE_CHECKING:
     from agent6.harness.parallel import dispatch as parallel_dispatch
-
-# The window one batch of a panel's reviewers runs in; a work child has no deadline of its own.
-PANEL_BATCH_DEADLINE_S = 1800.0
 
 
 def dispatch_panel(  # noqa: PLR0911  # one return per refusal
@@ -31,10 +29,10 @@ def dispatch_panel(  # noqa: PLR0911  # one return per refusal
     turn: int = 0,
     concurrency: int | None = None,
 ) -> child_records.DispatchResult:
-    """Reserve a harness-owned roster and submit bounded batches through the child executor.
+    """Reserve a harness-owned roster and submit its reviewers through the child executor.
 
     The retained target is supplied by the harness; no checkpoint or merge changes it.
-    The review policy selects reviewers and concurrency; this executor bounds each batch.
+    The run shares its places with work and judges.
 
     Args:
         dispatcher: The run's dispatcher, whose spawner, budget and record dir the panel uses.
@@ -66,34 +64,15 @@ def dispatch_panel(  # noqa: PLR0911  # one return per refusal
         return refusal(
             dispatcher, "the panel batch already has a dispatch record; reconcile it instead."
         )
-    width = max(1, min(dispatcher.max_children, concurrency or dispatcher.max_children))
-    child_ids = [
-        f"{identity}-l{i + 1}"
-        if len(children) <= width
-        else f"{identity}-b{i // width + 1}-l{i % width + 1}"
-        for i in range(len(children))
-    ]
-    if dispatcher.budget is not None and dispatcher.budget.is_exhausted():
-        reason = dispatcher.budget.snapshot().exhausted_reason
-        return refusal(dispatcher, f"the panel budget is exhausted ({reason}); nothing dispatched.")
-    bounded: list[child_records.ChildTask] = []
-    start = dispatcher.clock()
-    for i, child in enumerate(children):
-        assert child.contract is not None
-        # Batches run one after another: each gets its own window, fixed before launch.
-        deadlines = [start + PANEL_BATCH_DEADLINE_S * (i // width + 1)]
-        if dispatcher.authority.deadline_at is not None:
-            deadlines.append(dispatcher.authority.deadline_at)
-        if child.limits is not None and child.limits.deadline_at is not None:
-            deadlines.append(child.limits.deadline_at)
-        bounded.append(
-            dataclasses.replace(
-                child,
-                limits=child_records.ChildLimits(
-                    max_turns=child.contract.max_turns, deadline_at=min(deadlines)
-                ),
-            )
-        )
+    admission.fill(dispatcher)
+    if dispatcher.closed:
+        return refusal(dispatcher, f"{dispatcher.closed}; nothing dispatched.")
+    if len(children) > directive.MAX_CHILDREN_PER_REQUEST:
+        return refusal(dispatcher, "a panel accepts at most 1024 reviewers.")
+    try:
+        children = admission.resolve(dispatcher, children)
+    except child_records.SelectionError as exc:
+        return refusal(dispatcher, str(exc))
     record = child_dispatch.DispatchRecord(
         identity=identity,
         source="panel",
@@ -101,16 +80,7 @@ def dispatch_panel(  # noqa: PLR0911  # one return per refusal
         owner=dispatcher.execution_id,
         turn=turn,
         base=at,
-        children=tuple(
-            child_dispatch.ChildRecord(
-                session_id=child_id,
-                number=i,
-                task=child.task,
-                model=child.model,
-                limits=child.limits,
-            )
-            for i, (child_id, child) in enumerate(zip(child_ids, bounded, strict=True), start=1)
-        ),
+        children=admission.reserve(dispatcher, identity, children),
     )
     try:
         dispatcher.write(record)
@@ -118,69 +88,42 @@ def dispatch_panel(  # noqa: PLR0911  # one return per refusal
         return refusal(
             dispatcher, f"could not persist the panel dispatch ({exc}); nothing dispatched."
         )
-    return execute(dispatcher, record, bounded, group, batch_width=width)
+    panel = admission.enqueue(dispatcher, record, children, width=concurrency)
+    admission.fill(dispatcher)
+    while panel.pending():
+        concurrent.futures.wait(
+            dispatcher.unended(), timeout=0.5, return_when=concurrent.futures.FIRST_COMPLETED
+        )
+        admission.fill(dispatcher)
+    del dispatcher.open[identity]
+    return _outcome(dispatcher, panel)
 
 
-def execute(
-    dispatcher: parallel_dispatch.ParallelDispatcher,
-    record: child_dispatch.DispatchRecord,
-    children: list[child_records.ChildTask],
-    group: str,
-    *,
-    batch_width: int,
+def _outcome(
+    dispatcher: parallel_dispatch.ParallelDispatcher, panel: admission.OpenDispatch
 ) -> child_records.DispatchResult:
-    """Run a recorded panel in batches, waiting for each, then settle and record it.
-
-    Args:
-        dispatcher: The run's dispatcher.
-        record: The durable prepared dispatch.
-        children: Its bounded tasks, in child order.
-        group: The group suffix used by the shared spawner.
-        batch_width: The maximum children submitted together.
-
-    Returns:
-        The completed result, or a diagnosed spawner failure with unresolved holds.
-    """  # noqa: DOC501  # the spawner's ChildRepoError is caught below
-    assert dispatcher.child_spawner is not None
-    record = dispatcher.announce(record, children)
-    submitted: list[child_records.StartedChild] = []
-    try:
-        for offset in range(0, len(children), batch_width):
-            # Each batch starts under what the run has left then; its children share it.
-            ceiling = dispatcher.budget.available() if dispatcher.budget is not None else None
-            batch = [
-                dataclasses.replace(child, allowance=ceiling)
-                for child in children[offset : offset + batch_width]
-            ]
-            batch_group = (
-                group if len(children) <= batch_width else f"{group}-b{offset // batch_width + 1}"
-            )
-            started = dispatcher.child_spawner(batch, batch_group, at=record.base or None)
-            submitted.extend(started)
-            for child in started:
-                child.result.result()
-        if len(submitted) != len(children):
-            raise child_repo.ChildRepoError(
-                f"group spawner returned {len(submitted)} result(s) for {len(children)} child(ren)"
-            )
-    except Exception as exc:
-        # A submitted reviewer without a result stays unsettled.
-        for child in submitted:
-            if not child.result.done():
-                child.stop()
-        results = [
-            c.result.result()
-            for c in submitted
-            if c.result.done() and not c.result.cancelled() and c.result.exception() is None
-        ]
-        failed = dispatcher.failed_launch(
-            record, exc, submitted={c.session_id for c in submitted}, reviewers=results
+    """Return one place per reviewer, including the abstentions of missing reviewers."""
+    results: list[child_records.ChildResult] = []
+    errors: list[str] = []
+    for child in panel.children:
+        try:
+            result = child.result.result()
+        except Exception as exc:
+            errors.append(str(exc) or type(exc).__name__)
+            continue
+        if result.end.status == "never_started":
+            errors.append(result.end.words)
+        else:
+            results.append(result)
+    completed = dispatcher.complete(panel.record, results)
+    if errors:
+        returned = {c.session_id: c for c in completed.children if c}
+        return dataclasses.replace(
+            completed,
+            message="; ".join(errors),
+            children=tuple(returned.get(c.session_id) for c in panel.record.children),
         )
-        outcomes = tuple(c.returned if c.merge is not None else None for c in failed.children)
-        return child_records.DispatchResult(
-            failed.identity, True, outcomes, failed.message, base=failed.base
-        )
-    return dispatcher.complete(record, [c.result.result() for c in submitted])
+    return completed
 
 
 def refusal(

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import dataclasses
+import itertools
 import pathlib
 import time
 from collections.abc import Callable, Collection, Sequence
@@ -22,10 +23,10 @@ from agent6 import budget as agent6_budget
 from agent6 import child_records, directive, errors, grammar, task_text, token_usage
 from agent6.graph import curator as graph_curator
 from agent6.harness import run_chain, run_checkpoint
+from agent6.harness.parallel import admission
 from agent6.harness.parallel import merge as parallel_merge
 from agent6.harness.parallel import merge_request as child_merge
 from agent6.harness.parallel import rank as parallel_rank
-from agent6.harness.parallel import repo as child_repo
 from agent6.sessions import budget_events, child_dispatch, journal
 from agent6.vcs.git import read as git_read
 
@@ -97,23 +98,6 @@ def never_started(
 
 
 @dataclasses.dataclass(slots=True)
-class OpenDispatch:
-    """A work dispatch this execution started whose task is pending.
-
-    Attributes:
-        record: The dispatch's record, as last written.
-        children: Its started children, in child order.
-        judging: The judges ranking its attempts, while they run; None otherwise.
-        completed: The record a continuation replaced; None for a first launch.
-    """
-
-    record: child_dispatch.DispatchRecord
-    children: list[child_records.StartedChild]
-    judging: parallel_rank.Judging | None = None
-    completed: child_dispatch.DispatchRecord | None = None
-
-
-@dataclasses.dataclass(slots=True)
 class ParallelDispatcher:
     """Dispatch sibling child groups for one run, each recorded so a resume can finish it.
 
@@ -143,7 +127,9 @@ class ParallelDispatcher:
         stop_pending: Whether the operator asked the run to stop.
         authority: Work and harness-panel permissions from the application.
         clock: The wall clock.
-        open: This execution's pending work dispatches by identity, oldest first.
+        open: Every open group in this execution, oldest first.
+        sequence: The next reservation number.
+        closed: Why this execution takes no more launches, empty until closed.
         stopping: The running children this execution asked to stop.
     """
 
@@ -171,7 +157,11 @@ class ParallelDispatcher:
         default_factory=child_records.DispatchAuthority
     )
     clock: Callable[[], float] = time.time
-    open: dict[str, OpenDispatch] = dataclasses.field(default_factory=dict, init=False)
+    sequence: itertools.count[int] = dataclasses.field(
+        default_factory=lambda: itertools.count(1), init=False
+    )
+    closed: str = dataclasses.field(default="", init=False)
+    open: dict[str, admission.OpenDispatch] = dataclasses.field(default_factory=dict, init=False)
     stopping: set[str] = dataclasses.field(default_factory=set, init=False)
 
     def dispatch(  # noqa: PLR0911  # one return per refusal
@@ -213,20 +203,20 @@ class ParallelDispatcher:
             )
         try:
             tasks = segment_children(segments, state.pins)
-        except directive.DirectiveError as exc:
+            resolved = iter(
+                admission.resolve(
+                    self,
+                    [dataclasses.replace(c, task_source=source) for group in tasks for c in group],
+                )
+            )
+            tasks = [[next(resolved) for _ in group] for group in tasks]
+        except (directive.DirectiveError, child_records.SelectionError) as exc:
             return self.refused(
                 source, f"bad /parallel spec: {str(exc).rstrip('.')}; nothing dispatched."
             )
-        # The cap counts earlier dispatches' running children, before any commit, node or clone.
-        asked, running = sum(len(children) for children in tasks), self.running()
-        if asked + running > self.max_children:
-            return self.refused(
-                source,
-                f"this asks for {asked} children with {running} running, over"
-                f" [harness.parallel].max_children = {self.max_children}; nothing dispatched."
-                " Ask for fewer, wait for one to end, stop one, or raise"
-                " [harness.parallel].max_children.",
-            )
+        admission.fill(self)
+        if self.closed:
+            return self.refused(source, f"{self.closed}; nothing dispatched.")
         # Agent6-owned git commits a changed tree first, or refuses stale work.
         entry = "the parallel tool" if source == "model" else "/parallel"
         if self.ensure_clean(turn, f"{entry} dispatch"):
@@ -249,9 +239,6 @@ class ParallelDispatcher:
             return self.refused(
                 source, "parallel dispatch needs a session dir for its record; nothing dispatched."
             )
-        if self.budget is not None and self.budget.is_exhausted():
-            reason = self.budget.snapshot().exhausted_reason
-            return self.refused(source, f"the budget is exhausted ({reason}); nothing dispatched.")
         parent_id = parallel_merge.parallel_parent_id(self.curator, state.root_task_id)
         base = self.chain.tip() or self.chain.head_sha()
         prepared: list[tuple[child_dispatch.DispatchRecord, list[child_records.ChildTask]]] = []
@@ -277,16 +264,7 @@ class ParallelDispatcher:
                     if self.curator and seg.node_id
                     else parent_id
                 ),
-                children=tuple(
-                    child_dispatch.ChildRecord(
-                        session_id=f"{identity}-l{i}",
-                        number=i,
-                        task=child.task,
-                        model=child.model,
-                        limits=child.limits,
-                    )
-                    for i, child in enumerate(children, start=1)
-                ),
+                children=admission.reserve(self, identity, children),
             )
             try:
                 # The record is the launch's precondition: nothing runs that a resume cannot find.
@@ -301,63 +279,46 @@ class ParallelDispatcher:
                     ).message
                 )
                 continue
-            prepared.append((record, children))
+            attached = self.noded(record)
+            if attached.node_id != record.node_id:
+                self.write(attached)
+            prepared.append((attached, children))
         # Persisted before the children start: a crash there would reuse a group's id on resume.
         self.save_snapshot(state, conversation.to_wire(snapshot=True), next_turn=turn + 1)
-        started = [self.launch(record, children) for record, children in prepared]
-        return child_records.Started(
-            tuple(child for one in started for child in one.children),
-            "\n".join([*lines, *(one.message for one in started)]),
-            tuple(group for one in started for group in one.groups),
-        )
+        groups = [admission.enqueue(self, record, children) for record, children in prepared]
+        admission.fill(self)
+        return self.accepted(groups, lines)
 
-    def launch(
-        self, record: child_dispatch.DispatchRecord, children: list[child_records.ChildTask]
+    def accepted(
+        self, groups: Sequence[admission.OpenDispatch], lines: list[str]
     ) -> child_records.Started:
-        """Start a recorded task's children and return at once.
-
-        Args:
-            record: The durable prepared dispatch.
-            children: Its children, in child order.
-
-        Returns:
-            The children started, or a diagnosed spawner failure with none.
-        """  # noqa: DOC501  # the spawner's ChildRepoError is caught below
-        assert self.child_spawner is not None
-        group = record.identity.removeprefix(f"{self.session_id}-")
-        if record.node_id:
-            self.emit_graph_snapshot()
-        record = self.announce(record, children)
-        # The children start under what the run has left now, and share it.
-        ceiling = self.budget.available() if self.budget is not None else None
-        started: list[child_records.StartedChild] = []
-        try:
-            started = self.child_spawner(
-                [
-                    dataclasses.replace(child, allowance=ceiling, task_source=record.source)
-                    for child in children
-                ],
-                group,
-                at=record.base or None,
-            )
-            if len(started) != len(children):
-                raise child_repo.ChildRepoError(
-                    f"group spawner started {len(started)} child(ren) for {len(children)}"
+        """Return accepted ids and states alongside any refusals."""
+        ids: list[str] = []
+        accepted: list[str] = []
+        for group in groups:
+            record = group.record
+            if group.failure and all(
+                c.end and c.end.status == "never_started" for c in record.children
+            ):
+                failed = self.failed_launch(record, OSError(group.failure), submitted=set())
+                self.write(failed.model_copy(update={"delivered": True}))
+                if record.source == "operator":
+                    self.emit(journal.SteerFeedback(text=failed.message))
+                lines.append(failed.message)
+                del self.open[record.identity]
+                continue
+            accepted.append(record.identity)
+            ids.extend(c.session_id for c in record.children)
+            lines.append(
+                parallel_merge.started_text(
+                    [c.session_id for c in record.children],
+                    states=[
+                        "queued" if c.queued else c.end.status if c.end else "starting"
+                        for c in record.children
+                    ],
                 )
-        except Exception as exc:
-            for child in started:
-                child.stop()
-            # The caller delivers the failure as its answer: the record needs no second one.
-            failed = self.failed_launch(record, exc, submitted={c.session_id for c in started})
-            self.write(failed.model_copy(update={"delivered": True}))
-            if record.source == "operator":
-                self.emit(journal.SteerFeedback(text=failed.message))
-            return child_records.Started((), failed.message)
-        self.open[record.identity] = OpenDispatch(record, started)
-        ids = tuple(child.session_id for child in started)
-        return child_records.Started(
-            ids, parallel_merge.started_text(ids), groups=(record.identity,)
-        )
+            )
+        return child_records.Started(tuple(ids), "\n".join(lines), tuple(accepted))
 
     def announce(
         self,
@@ -412,7 +373,7 @@ class ParallelDispatcher:
         identity = record.identity
         self.log(f"PARALLEL: group {identity} dispatch failed: {exc}")
         for child in record.children:
-            if child.session_id not in submitted:
+            if child.session_id not in submitted and child.end is None:
                 self.emit(
                     journal.ParallelChildActivity(
                         child=child.session_id, activity="never_started", detail=str(exc)
@@ -437,7 +398,7 @@ class ParallelDispatcher:
         return [
             child.result
             for task in self.open.values()
-            for child in (*task.children, *(task.judging.children if task.judging else ()))
+            for child in task.children
             if not child.result.done()
         ]
 
@@ -447,7 +408,12 @@ class ParallelDispatcher:
 
     def wait(self) -> None:
         """Block until all that runs has ended, for an entry that takes no turn meanwhile."""
-        concurrent.futures.wait(self.unended())
+        admission.fill(self)
+        while pending := self.unended():
+            concurrent.futures.wait(
+                pending, timeout=0.5, return_when=concurrent.futures.FIRST_COMPLETED
+            )
+            admission.fill(self)
 
     def settle(self, conversation: loop_conversation.Conversation, turn: int) -> bool:
         """Tell the model which children ended, then merge each dispatch whose children all have.
@@ -465,7 +431,10 @@ class ParallelDispatcher:
             Whether the conversation gained a notice.
         """
         told = False
+        admission.fill(self)
         for identity, task in list(self.open.items()):
+            if task.record.source == "panel" or identity not in self.open:
+                continue
             results = [
                 self.result_of(task.record, child) for child in task.children if child.result.done()
             ]
@@ -481,7 +450,7 @@ class ParallelDispatcher:
             record = self.reported(conversation, task.record, results)
             told = told or record is not task.record
             task.record = record
-            if len(results) < len(task.children):
+            if task.waiting or len(results) < len(task.children):
                 continue
             if record.merge_policy == "rank" and record.ranking is None:
                 record = task.record = parallel_rank.rank(self, task, results, turn=turn)
@@ -494,7 +463,9 @@ class ParallelDispatcher:
             told = True
         return child_merge.settle(self, conversation, turn) or told
 
-    def restored(self, task: OpenDispatch, results: Sequence[child_records.ChildResult]) -> bool:
+    def restored(
+        self, task: admission.OpenDispatch, results: Sequence[child_records.ChildResult]
+    ) -> bool:
         """Write back the record a continuation replaced when its child never started.
 
         Args:
@@ -616,6 +587,8 @@ class ParallelDispatcher:
             The children this stopped, then the ones that had ended and whose task had not
             merged.
         """
+        self.closed = self.closed or "parent execution ended"
+        admission.fill(self)
         asked: set[str] = set()
         stopped: list[str] = []
         ended: list[str] = []
@@ -625,11 +598,12 @@ class ParallelDispatcher:
                     continue
                 asked.add(child.session_id)
                 child.stop()
-            for judge in task.judging.children if task.judging is not None else ():
-                judge.stop()
         for task in self.open.values():
             results = [self.result_of(task.record, child) for child in task.children]
             if self.restored(task, results):
+                continue
+            if task.record.source == "panel":
+                self.settled(task.record, {r.spec.session_id: r for r in results}, turn=turn)
                 continue
             # A pending import can outlive a finish. A previous stop is not this close's.
             stopped.extend(
@@ -645,12 +619,6 @@ class ParallelDispatcher:
             else:
                 ended.extend(c.session_id for c in task.children if c.session_id not in stopped)
                 self.settled(task.record, {res.spec.session_id: res for res in results}, turn=turn)
-            if (judging := task.judging) is not None:
-                self.settled(
-                    judging.record,
-                    {j.session_id: self.result_of(judging.record, j) for j in judging.children},
-                    turn=turn,
-                )
         self.open.clear()
         return tuple(stopped), tuple(ended)
 
@@ -689,9 +657,13 @@ class ParallelDispatcher:
                 " (git.commit_per_turn is off)",
             )
         record = self.merged(record, by_id, refusal=refusal)
-        returned = [child.returned for child in record.children]
+        returned = [
+            child.returned
+            for child in record.children
+            if record.source != "panel" or child.session_id in by_id
+        ]
         if record.node_id is None:
-            # Persist the id before recording its work so a resume reuses the node.
+            # A record recovered before task attachment still needs its node.
             record = self.noded(record)
             self.write(record)
         task_id = None if any(c.detached for c in record.children) else record.node_id
@@ -848,6 +820,8 @@ class ParallelDispatcher:
         for child in record.children:
             if child.merge is not None or child.end is None:
                 continue
+            if record.source == "panel" and child.session_id not in by_id:
+                continue
             end = child.end
             # An uncounted tip is held: git decides at the merge.
             held = end.ref and (end.commits != 0 or not self.chain.ref)
@@ -939,7 +913,7 @@ class ParallelDispatcher:
         child_dispatch.write_record(self.session_dir, record, now=self.clock())
 
     def noded(self, record: child_dispatch.DispatchRecord) -> child_dispatch.DispatchRecord:
-        """Give a text dispatch its DAG node when the children return.
+        """Give a text dispatch its DAG node before launch.
 
         A text dispatch adds its node under the task it was started from.
 

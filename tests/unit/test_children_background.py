@@ -88,7 +88,7 @@ class _Children:
     ) -> list[child_records.StartedChild]:
         started: list[child_records.StartedChild] = []
         for number, child in enumerate(children, start=1):
-            sid = f"{self.parent}-{group}-l{number}"
+            sid = f"{self.parent}-{group}-l{child.number or number}"
             self.results[sid] = concurrent.futures.Future()
             self.tasks[sid] = child.task
             started.append(
@@ -280,7 +280,7 @@ def test_a_finished_task_merges_at_the_next_boundary_while_an_earlier_one_still_
     # Turn 2 read both handles as tool results while both children ran.
     assert children.tasks == {one: "write a", two: "write b"}
     for sid in (one, two):
-        assert f"[parallel] dispatched child {sid}." in provider.seen[1]
+        assert f"[parallel] dispatched child {sid} (starting)." in provider.seen[1]
     assert "[parallel] child" not in provider.seen[2]
     # Turn 4 read the second task's end and its merge, while the first task still ran.
     assert (
@@ -515,30 +515,164 @@ def test_a_long_task_is_cut_with_the_cut_marked(tmp_path: pathlib.Path) -> None:
     assert curator.add_subtask.call_args.args[0].draft.title == "x" * 199 + "…"
 
 
-def test_the_cap_counts_the_children_still_running(tmp_path: pathlib.Path) -> None:
-    """`max_children` bounds what runs at once, across dispatches; an ended child frees a place."""
+@pytest.mark.parametrize("width", [1, 2])
+def test_fifo_across_submissions(tmp_path: pathlib.Path, width: int) -> None:
+    """A full run reserves stable attempts and refills oldest first after charging ends."""
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    children = _Children(repo, "root")
+    budget = agent6_budget.BudgetTracker(max_usd=8, max_tokens_fallback=-1, max_plan_points=-1)
+    dispatcher = _dispatcher(repo, children, budget=budget)
+    dispatcher.max_children = width
+    state = loop_state.LoopState(original_task="t", execution_id="exec-1", tool_calls=0)
+    state.pins.append("keep this")
+    first = _start(dispatcher, ("5", "attempt it"), state=state)
+    assert len(first.children) == 5 and first.message.count("queued") == 5 - width
+    state.pins.clear()
+    second = _start(dispatcher, ("", "one more"), ("", "and another"), state=state)
+    ids = first.children + second.children
+    assert ids == (*(f"root-p1-l{i}" for i in range(1, 6)), "root-p2-l1", "root-p3-l1")
+    assert [line.state for line in child_work.roster(dispatcher)] == ["starting"] * width + [
+        "queued"
+    ] * (7 - width)
+    assert len(child_work.unmerged(dispatcher)) == 7
+    assert all(c.pins == ("keep this",) for c in dispatcher.record("root-p1").children)
+    assert [
+        c.queue_order for r in child_dispatch.read_records(repo.parent / "root") for c in r.children
+    ] == list(range(1, 8))
+    conversation = loop_conversation.Conversation()
+    for n, sid in enumerate(ids):
+        assert tuple(children.results) == ids[: n + width]
+        assert len(children.running()) == dispatcher.running() == min(width, len(ids) - n)
+        children.end(sid)
+        dispatcher.settle(conversation, n + 2)
+        assert budget.estimate_usd()[0] == (n + 1) * 0.25
+    assert not dispatcher.open
+
+
+def test_cancel_queued_and_close_without_refilling(tmp_path: pathlib.Path) -> None:
+    wf, children, graph = _listed_task(tmp_path)
+    wf.parallel.max_children = 1
+    work = child_work.ChildWork(wf)
+    first, waiting, last = work.start("write tests", "3").children
+    node = next(n for n in graph.nodes().values() if n.title == "write tests")
+    assert node.held_by == (first, waiting, last)
+    with pytest.raises(tool_errors.ToolError, match="queued"):
+        work.steer(waiting, "change")
+    with pytest.raises(tool_errors.ToolError):
+        work.merge(waiting)
+    work.stop(waiting)
+    assert "never started" in work.roster()[1].state
+    wf.parallel.close(2)
+    assert list(children.results) == [first]
+    record = wf.parallel.record("run-p1")
+    assert all(
+        c.end and c.end.status == "never_started" and c.end.error for c in record.children[1:]
+    )
+    assert not graph.nodes()[node.id].held_by
+
+
+def test_cancel_waiting_continuation_restores_result(tmp_path: pathlib.Path) -> None:
     repo = tmp_path / "repo"
     _init_repo(repo)
     children = _Children(repo, "root")
     dispatcher = _dispatcher(repo, children)
-    state = loop_state.LoopState(original_task="t", execution_id="exec-1", tool_calls=0)
+    dispatcher.max_children = 1
+    (sid,) = _start(dispatcher, ("", "first")).children
+    children.stop(sid)
+    dispatcher.settle(loop_conversation.Conversation(), 2)
+    prior = dispatcher.record("root-p1")
+    _start(dispatcher, ("", "busy"))
+    assert "queued" in child_work.steer(dispatcher, sid, "try again")
+    child_work.stop(dispatcher, sid)
+    assert dispatcher.record("root-p1").children == prior.children
+    dispatcher.close(3)
 
-    assert len(_start(dispatcher, ("3", "attempt it"), state=state).children) == 3
-    refused = _start(dispatcher, ("", "one more"), ("", "and another"), state=state)
 
-    assert refused.children == ()
-    assert refused.message == (
-        "[parallel] this asks for 2 children with 3 running, over"
-        " [harness.parallel].max_children = 4; nothing dispatched. Ask for fewer, wait for one"
-        " to end, stop one, or raise [harness.parallel].max_children."
+def test_invalid_last_segment_prevents_the_first_clone(tmp_path: pathlib.Path) -> None:
+    wf, _, graph = _listed_task(tmp_path)
+    repo = tmp_path / "repo"
+    wf.parallel.child_spawner = app_children.build_child_spawner(
+        child_env.config(),
+        repo,
+        graph.layout.state_dir,
+        explicit_leaves=frozenset(),
+        parent_session_id="run",
+        runtime=cli_parallel.child_runtime(),
     )
-    assert len(children.results) == 3
-    assert len(child_dispatch.read_records(repo.parent / "root")) == 1
-    children.end("root-p1-l2")
-    assert _start(dispatcher, ("", "one more"), ("", "and another"), state=state).children == (
-        "root-p2-l1",
-        "root-p3-l1",
-    )
+    result = _start(wf.parallel, ("", "first"), ("unknown/no", "second"))
+    assert not result.children and "unknown" in result.message
+    assert not child_dispatch.read_records(graph.layout.session_dir)
+
+
+def test_partial_submission_keeps_the_submitted_watch(tmp_path: pathlib.Path) -> None:
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    spawn = _Children(repo, "root")
+    dispatcher = _dispatcher(repo, spawn)
+    dispatcher.max_children = 2
+
+    def partial(
+        children: list[child_records.ChildTask], group: str, *, at: str | None = None
+    ) -> list[child_records.StartedChild]:
+        record = dispatcher.record(f"root-{group}")
+        assert all(record.children[c.number - 1].submitted for c in children)
+        return spawn(children[:1], group, at=at)
+
+    dispatcher.child_spawner = partial
+    one, two, three = _start(dispatcher, ("3", "work")).children
+    assert spawn.running() == [one, three] and not spawn.stopped
+    assert dispatcher.record("root-p1").child(two).end is not None
+    spawn.end(three)
+    spawn.end(one)
+    dispatcher.settle(loop_conversation.Conversation(), 2)
+    assert dispatcher.record("root-p1").state == "complete"
+
+
+@pytest.mark.parametrize("cause", ["budget", "stop"])
+def test_no_launch_after_parent_limit(tmp_path: pathlib.Path, cause: str) -> None:
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    children = _Children(repo, "root")
+    budget = agent6_budget.BudgetTracker(max_usd=0.25, max_tokens_fallback=-1, max_plan_points=-1)
+    dispatcher = _dispatcher(repo, children, budget=budget)
+    dispatcher.max_children = 1
+    one, two = _start(dispatcher, ("2", "work")).children
+    dispatcher.stop_pending = lambda: cause == "stop"
+    children.end(one)
+    dispatcher.settle(loop_conversation.Conversation(), 2)
+    end = dispatcher.record("root-p1").child(two).end
+    assert end and end.status == "never_started" and cause in end.error
+    assert not _start(dispatcher, ("", "new")).children and list(children.results) == [one]
+
+
+def test_interrupted_queue_reconciles_twice_without_launch(tmp_path: pathlib.Path) -> None:
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    spawn = _Children(repo, "root")
+    dispatcher = _dispatcher(repo, spawn)
+    dispatcher.max_children = 1
+    one, two = _start(dispatcher, ("2", "work")).children
+    spawn.end(one)
+    recovered: list[str] = []
+
+    def recover(group: str, children: Sequence[str]) -> list[child_records.ChildResult]:
+        recovered.extend(children)
+        return [spawn.results[one].result()]
+
+    for turn in (2, 3):
+        resumed = _dispatcher(repo, spawn)
+        resumed.child_recoverer = recover
+        parallel_recovery.reconcile(
+            resumed,
+            loop_state.LoopState(original_task="t", tool_calls=0),
+            loop_conversation.Conversation(),
+            turn=turn,
+        )
+        record = resumed.record("root-p1")
+        end = record.child(two).end
+        assert record.state == "complete" and end and end.status == "never_started" and end.error
+        assert recovered == [one] and list(spawn.results) == [one]
 
 
 def test_a_tree_that_cannot_be_committed_merges_nothing_and_keeps_the_branch(
@@ -1195,7 +1329,7 @@ def test_a_child_whose_clone_failed_leaves_its_task_available(
     assert wf.parallel.settle(conversation, 2)
     (child,) = child_dispatch.read_records(graph.layout.session_dir)[0].children
     assert child.end == child_records.ChildEnd("never_started", error="git clone failed: disk full")
-    assert result.message.startswith("[parallel] dispatched child run-p1-l1.")
+    assert result.message.startswith("[parallel] dispatched child run-p1-l1 (starting).")
     assert result.summary() == "dispatched 1"
     assert [line.state for line in work.roster()] == ["never started: git clone failed: disk full"]
     node = graph.nodes()["0002"]
@@ -1355,7 +1489,7 @@ def test_a_text_dispatch_keeps_its_place_under_an_unheld_parent(tmp_path: pathli
     assert graph.nodes()[nested].awaiting_mark
     assert not work.start("", "", task_id="0002").children
     graph.update_status(models.UpdateStatusIntent(id=nested, new_status="passed"))
-    assert not refused.children and "pending" in refused.message
+    assert not refused.children and "not a ready ordinary subtask" in refused.message
     assert work.start("", "", task_id="0002").children
 
 

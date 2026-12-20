@@ -524,7 +524,7 @@ def _stub_reviewers(
                 started.append(child_records.StartedChild(sid, ended))
             return started
 
-        return app_children.GroupSpawner(start, threading.Event())
+        return app_children.GroupSpawner(start, threading.Event(), lambda tasks: tasks)
 
     monkeypatch.setattr(app_children, "build_child_spawner", spawner)
 

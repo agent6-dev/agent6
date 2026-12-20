@@ -303,12 +303,15 @@ One rule holds for every child and reviewer: the parent hands down, the child pu
 - Owned by the root alone: the operator's answers, the one budget ledger, and every write to the repository's branches and memory.
 
 Four entries start children: `run --parallel`, the composers' `/parallel` directive, a live run's `/parallel` steer, and the model's `parallel` tool (`[harness.parallel].tool`, off by default).
-All of them share `parse_spec` in `directive.py`, a stdlib leaf both `harness` and `ui` import.
+All of them share `parse_specs` in `directive.py`, a stdlib leaf both `harness` and `ui` import.
 
 - `child_records.py` holds the `ChildSpawner` and `GroupChildSpawner` protocols, and `app/parallel/children.py` implements them over the front-end's `ChildRuntime`.
 - `harness/parallel/repo.py` is the git plumbing: `clone_worktree` and `import_run`, with no LLM and no process spawning.
   Its `copies_objects` decides whether a clone copies its repository's object files ([Git](security.md#7-git)).
-- `ParallelDispatcher` in `harness/parallel/dispatch.py` starts a task's children and settles them at turn boundaries.
+- `ParallelDispatcher` in `harness/parallel/dispatch.py` holds the run's open groups in acceptance order.
+  `harness/parallel/admission.py` fills available places from those records at dispatch, at turn boundaries and during waits.
+  Work, continuations, judges and panel reviewers share the same limit.
+  A submitted watch holds its place through import and settlement.
 - `harness/parallel/rank.py` ranks a task's attempts: a judge is a reviewer child whose verdict is an order.
 - `harness/parallel/recovery.py` settles the dispatches an earlier execution left behind, before a resumed one's first provider call.
 - `app/parallel/launch.py` writes the child's launch file (`AGENT6_LAUNCH`, mode `0600`): its task, pins, caps, away mode and lineage.
@@ -316,12 +319,12 @@ All of them share `parse_spec` in `directive.py`, a stdlib leaf both `harness` a
 - `app/worktrees.py` places the clones (`[git.worktree].base_dir`) and removes imported ones.
 - `app/parallel/directories.py` opens the dispatcher's group directories before the watch threads start and releases them when every launch settles.
 - `app/parallel/preparation.py` owns one launch's new clone, state directory and two private files until the worker starts or is reaped.
-- `sessions/child_dispatch.py` writes `<session-dir>/dispatch/<group>.json` before any child launches.
+- `sessions/child_dispatch.py` writes `<session-dir>/dispatch/<group>.json` with the base, ordered attempts, settings and pins before any child launches.
 - A dispatch record's state advances `prepared`, `running`, `settling`, `ranking`, `merging`, `complete`.
 
 The invariants:
 
-- A dispatch reserves nothing: each child starts under what the parent has left (`BudgetTracker.available`), and its settlement charges its final usage once (`BudgetTracker.settle_child`).
+- A dispatch reserves ids, not budget: each child starts under what the parent has left (`BudgetTracker.available`), and its settlement charges its final usage once (`BudgetTracker.settle_child`).
 - A child cannot dispatch work: every child bootstrap sets `AGENT6_CHILD=1`, and `app.parallel.launch.dispatch_authority` separates work dispatch from panel scheduling.
 - Children end with the execution that started them (`ParallelDispatcher.close`).
 - A stopped child never merges by itself.

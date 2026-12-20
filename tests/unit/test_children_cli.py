@@ -653,6 +653,6 @@ def test_child_tool_text_and_notices_state_both_git_policies() -> None:
     text = schema.ParallelInput.TOOL_DESCRIPTION
     assert 'git.control = "model"' in text and "names the ref" in text
     for ids in (["one"], ["one", "two"]):
-        notice = parallel_merge.started_text(ids)
+        notice = parallel_merge.started_text(ids, states=["finished"] * len(ids))
         assert "dispatch completes" in notice
         assert "first merges" not in notice

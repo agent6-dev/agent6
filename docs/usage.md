@@ -510,7 +510,7 @@ agent6 ask "how does the task-graph curator work?"
 - `ask` runs in any directory; `run` and `plan` need a git repository
 
 In-loop panels run each reviewer as a child with its own session, and record their findings and reviewed tree IDs in the session journal.
-Each batch's reviewers start under what the run has left; batches use at most `review.concurrency` and `harness.parallel.max_children` reviewers, without truncating the roster.
+Each reviewer starts under what the run has left, up to `review.concurrency` reviewers within the run's `harness.parallel.max_children` limit.
 Results keep roster order even when reviewers finish in another order.
 A reviewer opens on the task, the rules, the verification and the diff, and investigates a clone of the retained snapshot with the tools its run has: the reading tools, and `run_command` with its background commands, `run_verify_command`, `fetch`, `read_session` and `use_skill` where the run's model is offered them.
 A reviewer edits nothing and dispatches nothing; `sandbox.run_commands = "deny"` withholds `run_command` and `run_verify_command` from a reviewer as it does from the run.
@@ -518,7 +518,7 @@ A reviewer takes at most `review.max_turns` turns.
 Each turn tells it which reply it is (`reply 14 of 20`), and the last that it is the last: a tool call in that reply is not run, so the verdict is due then at the latest.
 Each reviewer has a session of its own, listed under its parent rather than as a top-level run.
 The findings card links to the reviewers on its panel.
-A reviewer still running 30 minutes after its batch started is stopped and abstains; batches run one after another, each with its own 30 minutes.
+A reviewer still running 30 minutes after launch is stopped and abstains.
 Failed or unparseable reviewers remain abstentions with their diagnostics; an all-abstain panel is inconclusive, not a clean review.
 Child review does not certify a later or different parent tree.
 Session-owned panels retain a cloneable snapshot of the exact comparison, including uncommitted work after failed verification and with `git.commit_per_turn = false`.
@@ -639,7 +639,13 @@ An effort set through the provider's `extra_body` takes precedence.
 Claude Code refuses `off`; Anthropic models that use a thinking budget refuse `xhigh` and `max`.
 The spec ends at a whitespace-delimited `--` token.
 Without `--`, the whole segment is task text for one default child, even if it starts with a path, a number or a model name.
-A bare `--`, a missing task, or more children than `[harness.parallel].max_children` allows to run at once, counting the children already running, is refused with the reason.
+A bare `--`, a missing task, an invalid selector or more than 1024 children across the message is refused with the reason.
+The run accepts further requests even when every place is taken.
+`harness.parallel.max_children` counts work, continuations, judges and panel reviewers together in one run.
+Each accepted attempt gets its id, base, settings and pins immediately.
+A `queued` attempt waits for a place, oldest eligible first, without a clone or budget allowance.
+`stop_background` cancels a queued start by id.
+Cancelling a queued continuation restores the earlier result.
 The run's conversation shows the operator the refusal of a `/parallel` steer, and the journal keeps it as `steer.feedback`.
 
 ```text
@@ -657,7 +663,7 @@ Task text keeps its internal whitespace and newlines, including later `--` token
 A live run starts the children and goes on: its model keeps taking turns while they work.
 When a child ends, the model reads a notice with the summary the child finished with (`summary: ...`), so a child sent to find something out answers its parent without a commit.
 Each dispatch returns at the next turn boundary after its children end.
-The judges start when the last attempt ends and run in the background while the run takes its turns.
+The judges join the line when the last attempt ends and run in the background while the run takes its turns.
 The model's roster shows the attempts as `being ranked`.
 A ranked dispatch returns at the boundary after its judges end.
 While a child's own reviewers are working, the child is `in review` and still holds the parent's finish.

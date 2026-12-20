@@ -13,7 +13,7 @@ import concurrent.futures
 import dataclasses
 import pathlib
 from collections.abc import Callable, Sequence
-from typing import Literal, Protocol
+from typing import Literal, Protocol, runtime_checkable
 
 from agent6 import budget, kinds
 
@@ -117,7 +117,8 @@ class ChildTask:
         allowance: The child's share of the parent's allowance; None for the config's caps.
         limits: The child's turn cap and deadline; None for the config's own.
         contract: A harness-owned bounded conversation; None for work.
-        settings: Resolved panel-reviewer settings; None resolves the model selector.
+        settings: Resolved settings for this launch.
+        number: The reserved attempt number, or zero for position in a standalone batch.
         continuation: The existing child and its next instruction; None starts a new child.
         task_source: Who supplied the task.
     """
@@ -131,6 +132,7 @@ class ChildTask:
     settings: kinds.ModelSettings | None = None
     continuation: ChildContinuation | None = None
     task_source: DispatchSource = "operator"
+    number: int = 0
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -358,6 +360,18 @@ class StartedChild:
     workspace: str = ""
 
 
+class SelectionError(Exception):
+    """A roster cannot be resolved before launch."""
+
+
+@runtime_checkable
+class ResolvingSpawner(Protocol):
+    """An application spawner can check a whole request before starting any part."""
+
+    resolve: Callable[[list[ChildTask]], list[ChildTask]]
+    start: GroupChildSpawner
+
+
 class GroupChildSpawner(Protocol):
     """Start a group of sibling children, each imported into the parent's repo at its end.
 
@@ -472,8 +486,7 @@ class Started:
     """What a work dispatch started in the background, or why it started nothing.
 
     Attributes:
-        children: The started children's session ids, in the order written; empty for a
-            refusal or a spawner failure.
+        children: The accepted ids, including children waiting for a place.
         message: What started and how to follow it, or the refusal.
         groups: The group id of each dispatch record written.
     """

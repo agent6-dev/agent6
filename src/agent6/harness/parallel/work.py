@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 from agent6 import child_records, directive, kinds, task_text
 from agent6.harness import operator_bridge
+from agent6.harness.parallel import admission
 from agent6.harness.parallel import continuation as child_continue
 from agent6.harness.parallel import merge as parallel_merge
 from agent6.harness.parallel import merge_request as child_merge
@@ -33,7 +34,7 @@ if TYPE_CHECKING:
 
 def standing(
     dispatcher: parallel_dispatch.ParallelDispatcher,
-    task: parallel_dispatch.OpenDispatch,
+    task: admission.OpenDispatch,
     started: child_records.StartedChild,
 ) -> str:
     """Return where a child of an open dispatch stands.
@@ -84,12 +85,23 @@ def unmerged(dispatcher: parallel_dispatch.ParallelDispatcher) -> tuple[tuple[st
         for child in record.children
         if child_merge.pending(child)
     )
-    return requested + tuple(
-        (started.session_id, state)
+    waiting = tuple(
+        (child.session_id, "queued")
         for task in dispatcher.open.values()
-        for started in task.children
-        if (state := standing(dispatcher, task, started))
-        in ("starting", "running", "in review", "ended, task pending", "being ranked")
+        if task.record.source != "panel"
+        for child in task.waiting
+    )
+    return (
+        requested
+        + waiting
+        + tuple(
+            (started.session_id, state)
+            for task in dispatcher.open.values()
+            if task.record.source != "panel"
+            for started in task.children
+            if (state := standing(dispatcher, task, started))
+            in ("starting", "running", "in review", "ended, task pending", "being ranked")
+        )
     )
 
 
@@ -112,14 +124,18 @@ def roster(dispatcher: parallel_dispatch.ParallelDispatcher) -> tuple[child_tool
     open_now = {
         started.session_id: standing(dispatcher, task, started)
         for task in dispatcher.open.values()
+        if task.record.source != "panel"
         for started in task.children
     }
     lines: list[child_tools.ChildLine] = []
     for record in records:
         for child in record.children if record.source != "panel" else ():
             sid = child.session_id
-            state = open_now.get(sid, "ended, task pending")
-            if child.merge is not None or (child.end is not None and sid not in open_now):
+            state = "queued" if child.queued else open_now.get(sid, "ended, task pending")
+            if child.merge is not None or (
+                child.end is not None
+                and (sid not in open_now or child.end.status == "never_started")
+            ):
                 state = parallel_merge.merge_words(child.returned, record.place(sid))
             title = next((ln.strip() for ln in child.task.splitlines() if ln.strip()), "")
             # A wait has something to wait for: the child itself, or the judges ranking it.
@@ -129,7 +145,7 @@ def roster(dispatcher: parallel_dispatch.ParallelDispatcher) -> tuple[child_tool
                 state = "merge requested"
             commits = (
                 child_dispatch.read_commit_count(dispatcher.session_dir.with_name(sid), child)
-                if sessions_layout.is_safe_session_id(sid)
+                if not child.queued and sessions_layout.is_safe_session_id(sid)
                 else None
             )
             lines.append(
@@ -162,19 +178,24 @@ def wait_for(
         interrupted: Cuts the wait short: the operator's stop reaches no turn boundary
             while a tool call waits.
     """
-    pending = [
-        started.result
-        for task in dispatcher.open.values()
-        for started in (*task.children, *(task.judging.children if task.judging else ()))
-        if not started.result.done() and child in ("", started.session_id)
-    ]
     deadline = time.monotonic() + wait_s
-    while pending and not interrupted() and (left := deadline - time.monotonic()) > 0:
+    while not interrupted() and (left := deadline - time.monotonic()) > 0:
+        admission.fill(dispatcher)
+        if child and not any(
+            any(c.session_id == child for c in group.waiting)
+            or any(c.session_id == child and not c.result.done() for c in group.children)
+            for group in dispatcher.open.values()
+        ):
+            return
+        if not (pending := dispatcher.unended()):
+            return
         done, _ = concurrent.futures.wait(
             pending, timeout=min(left, 0.5), return_when=concurrent.futures.FIRST_COMPLETED
         )
         if done:
-            return
+            admission.fill(dispatcher)
+            if not child:
+                return
 
 
 def stop(dispatcher: parallel_dispatch.ParallelDispatcher, child: str) -> None:
@@ -185,6 +206,10 @@ def stop(dispatcher: parallel_dispatch.ParallelDispatcher, child: str) -> None:
         child: The child's session id; one that has ended, or is no child, is left alone.
     """
     for task in dispatcher.open.values():
+        for waiting in task.waiting:
+            if child == waiting.session_id:
+                admission.cancel(dispatcher, task, [waiting], "cancelled by parent")
+                return
         for started in task.children:
             if started.session_id == child and not started.result.done():
                 started.stop()
@@ -224,6 +249,8 @@ def steer(dispatcher: parallel_dispatch.ParallelDispatcher, child: str, text: st
                 f"no child {child} in this run; read_background with no id lists this run's"
                 " children."
             )
+        if ended.state == "queued":
+            raise tool_errors.ToolError(f"child {child} is queued; nothing was sent.")
         return child_continue.start(dispatcher, child, text)
     if state == "stopping":
         raise tool_errors.ToolError(f"child {child} is stopping; nothing was sent.")
