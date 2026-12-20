@@ -13,6 +13,7 @@ from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.harness import loop_conversation
 from agent6.harness.parallel import work as child_work
+from agent6.tools import tool_errors
 from agent6.ui.cli import parallel
 from tests import child_env
 from tests.unit import test_children_background as background
@@ -102,3 +103,15 @@ def test_refusal_reaches_the_parent_without_startup_lines(
         assert row["children"][0]["end"]["error"] == reason
     assert [line.state for line in work.roster()] == [f"never started: {reason}"]
     assert f"never started: {reason}" in work.harness.parallel.record("co-p1").message
+
+
+def test_steer_child_returns_the_launch_refusal(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failed launch has no conversation snapshot to resume."""
+    work = _refused_child(tmp_path / "repo", monkeypatch, _DENIED)
+    (child,) = work.roster()
+    assert child.state.startswith("never started: ")
+    with pytest.raises(tool_errors.ToolError) as refused:
+        work.harness.dispatcher.dispatch("steer_child", {"id": child.id, "text": "continue"})
+    assert str(refused.value) == f"child {child.id} {child.state}"

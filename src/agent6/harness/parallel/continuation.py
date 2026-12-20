@@ -12,7 +12,7 @@ from agent6.tools import tool_errors
 from agent6.vcs.git import read as git_read
 
 
-def start(  # each refusal precedes the durable state change
+def start(  # noqa: PLR0912  # each refusal precedes the durable state change
     dispatcher: parallel_dispatch.ParallelDispatcher, session_id: str, instruction: str
 ) -> str:
     """Continue an unmerged child under this run's watch.
@@ -44,6 +44,8 @@ def start(  # each refusal precedes the durable state change
     if found is None:
         raise tool_errors.ToolError(f"no child {session_id} in this run")
     record, child = found
+    if child.end is not None and child.end.status == "never_started":
+        raise tool_errors.ToolError(f"child {session_id} {child.end.words}")
     if record.state != "complete":
         raise tool_errors.ToolError("the task's other attempts have not ended; nothing continued")
     if child.merge is None:

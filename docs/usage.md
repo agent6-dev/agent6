@@ -783,6 +783,7 @@ When the check-in ends a wait, `output` names the interval.
 The same child conversation continues under the parent's remaining budget and approval policy.
 The task's other attempts must have ended, with no merge pending.
 
+- If the child never started, `steer_child` returns the launch refusal.
 - A stopped child continues in its kept clone.
 - A failed or finished child continues in a fresh clone at its last commit, including an attempt ranked below the winner.
   The recorded working tree and index are restored, then the clone's setup command runs again.
