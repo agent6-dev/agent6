@@ -353,7 +353,9 @@ def load_session_config(
         if sandbox_overrides.auto_approve:
             for name in cfg.mcp.servers:
                 sources[io.render_key(("mcp", "servers", name, "approve"))] = "flag"
-    cfg.require_runnable(role)
+    # A missing default calls for advice about the file, not a worker created by --model.
+    runnable = cfg if cfg.models.resolve("default") else effective.config
+    runnable.require_runnable(role)
     return dataclasses.replace(effective, config=cfg, applied_sources=sources)
 
 

@@ -8,14 +8,17 @@ from __future__ import annotations
 
 import json
 import pathlib
+import subprocess
 
 import pytest
 
-from agent6 import kinds
+from agent6 import kinds, paths
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.config import validation
 from agent6.models import choices, validate
+from agent6.ui import spawn
+from tests import child_env
 
 _GLOBAL = """\
 [providers.anthropic]
@@ -291,3 +294,41 @@ def test_a_fresh_run_records_its_model_flag(repo: pathlib.Path) -> None:
     stamp = sessions_manifest.read_manifest(layout.session_dir)
     assert stamp.models.driver_from_flag is True
     assert stamp.models.driver is not None and stamp.models.driver.model == "claude-y"
+
+
+@pytest.mark.parametrize("worker", [False, True])
+def test_model_flag_does_not_invent_a_worker_block(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, worker: bool
+) -> None:
+    """The refusal told the operator to rename a block created only by the flag."""
+    repo = tmp_path / "repo"
+    child_env.init_repo(repo)
+    monkeypatch.setenv("AGENT6_ALLOW_ROOT", "1")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    config = paths.global_config_path()
+    config.parent.mkdir(parents=True)
+    original = _GLOBAL.partition("[models.default]")[0]
+    if worker:
+        original += '[models.worker]\nmodel = "openrouter/old"\n'
+    config.write_text(original)
+    result = subprocess.run(
+        [spawn.agent6_exe(), "run", "--model", "openrouter/m", "task"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    assert result.returncode == 2
+    assert config.read_text() == original
+    assert not paths.repo_config_path(repo).exists()
+    expected = (
+        "ERROR: No models.default.model configured. Run `agent6 model default PROVIDER/MODEL`"
+        ' or add a [models.default] block with model = "PROVIDER/MODEL".'
+    )
+    if worker:
+        expected += (
+            " [models.worker] is an optional override, not the default;"
+            " rename [models.worker] to [models.default] to keep it as the baseline."
+        )
+    assert result.stderr.strip() == expected
