@@ -70,10 +70,11 @@ fn hunks(patch: &str) -> BTreeMap<String, Vec<Hunk>> {
                 new_start: start,
                 lines: Vec::new(),
             });
-        } else if line.starts_with([' ', '-', '+']) && !line.starts_with("--- ") {
-            if let Some(hunk) = out.get_mut(&file).and_then(|h| h.last_mut()) {
-                hunk.lines.push(line.to_string());
-            }
+        } else if line.starts_with([' ', '-', '+'])
+            && !line.starts_with("--- ")
+            && let Some(hunk) = out.get_mut(&file).and_then(|h| h.last_mut())
+        {
+            hunk.lines.push(line.to_string());
         }
     }
     out

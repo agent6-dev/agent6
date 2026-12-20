@@ -416,11 +416,12 @@ fn serve_requests(
             #[cfg(target_os = "linux")]
             Request::Probe { .. } => serde_json::json!({"probe": system::probe::facts()?}),
             #[cfg(target_os = "linux")]
-            Request::Mapping { name, nonce, .. } => match system::probe::mapping(cwd, &name, &nonce)
-            {
-                Ok(nonce) => serde_json::json!({"nonce": nonce}),
-                Err(e) => serde_json::json!({"error": e.to_string()}),
-            },
+            Request::Mapping { name, nonce, .. } => {
+                match system::probe::mapping(cwd, &name, &nonce) {
+                    Ok(nonce) => serde_json::json!({"nonce": nonce}),
+                    Err(e) => serde_json::json!({"error": e.to_string()}),
+                }
+            }
             Request::Cancel { .. } => unreachable!(),
         };
         if let Some(e) = input.error.take() {

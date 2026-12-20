@@ -17,7 +17,8 @@ fn frame(reader: &mut impl BufRead) -> Value {
 
 fn start() -> (Child, BufReader<UnixStream>, Value) {
     let (host, launcher) = UnixStream::pair().unwrap();
-    host.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    host.set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
     let mut reader = BufReader::new(host);
     let mut child = Command::new(env!("CARGO_BIN_EXE_agent6-jail"))
         .env("LAUNCHER_ONLY", "private")

@@ -10,10 +10,12 @@ from __future__ import annotations
 
 import os
 import pathlib
+import shlex
 import shutil
 import subprocess
 
 import pytest
+import yaml
 
 from tests import jail_env
 
@@ -38,8 +40,12 @@ def test_the_crate_is_rustfmt_clean() -> None:
 
 
 def test_the_crate_has_no_clippy_warnings() -> None:
-    """`-D warnings`: a lint on the boundary binary is not advisory."""
-    done = _cargo("clippy", "--release", "--", "-D", "warnings")
+    """The gate runs Clippy on the same targets and with the same flags as CI."""
+    done = _cargo("clippy", "--release", "--locked", "--all-targets", "--", "-D", "warnings")
+    workflow = pathlib.Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ci.yml"
+    steps = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]["rust"]["steps"]
+    commands = [shlex.split(step["run"]) for step in steps if "run" in step]
+    assert [done.args] == [cmd for cmd in commands if cmd[:2] == ["cargo", "clippy"]]
     assert done.returncode == 0, done.stdout + done.stderr
 
 

@@ -265,37 +265,6 @@ impl Job {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A channel lost to ECONNRESET keeps that cause when a later write fails with EPIPE.
-    #[test]
-    fn a_lost_job_keeps_the_first_cause() {
-        let mut job = Job {
-            process: None,
-            stopped: None,
-            observed: Some(0),
-            capture_error: "output capture failed: File too large".into(),
-            lost: None,
-            log: File::open("/dev/null").unwrap(),
-        };
-        let first = job.lost(io::Error::from_raw_os_error(libc::ECONNRESET));
-        let second = job.lost(io::Error::from_raw_os_error(libc::EPIPE));
-        assert_eq!(first["error"], second["error"]);
-        assert!(first["error"]
-            .as_str()
-            .unwrap()
-            .contains("Connection reset"));
-        assert_eq!(job.status()["error"], first["error"]);
-        assert_eq!(job.stop()["error"], first["error"]);
-        assert_eq!(
-            job.status()["capture_error"],
-            "output capture failed: File too large"
-        );
-    }
-}
-
 impl Drop for Job {
     fn drop(&mut self) {
         if let Some(process) = self.process.take() {
@@ -482,5 +451,36 @@ fn leave_supervisor(inherited: &[RawFd]) {
             std::process::exit(1);
         }
         libc::close(null);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A channel lost to ECONNRESET keeps that cause when a later write fails with EPIPE.
+    #[test]
+    fn a_lost_job_keeps_the_first_cause() {
+        let mut job = Job {
+            process: None,
+            stopped: None,
+            observed: Some(0),
+            capture_error: "output capture failed: File too large".into(),
+            lost: None,
+            log: File::open("/dev/null").unwrap(),
+        };
+        let first = job.lost(io::Error::from_raw_os_error(libc::ECONNRESET));
+        let second = job.lost(io::Error::from_raw_os_error(libc::EPIPE));
+        assert_eq!(first["error"], second["error"]);
+        assert!(first["error"]
+            .as_str()
+            .unwrap()
+            .contains("Connection reset"));
+        assert_eq!(job.status()["error"], first["error"]);
+        assert_eq!(job.stop()["error"], first["error"]);
+        assert_eq!(
+            job.status()["capture_error"],
+            "output capture failed: File too large"
+        );
     }
 }
