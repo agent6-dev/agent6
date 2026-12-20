@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from agent6.mcp import headers as mcp_headers
 from agent6.tools import mcp_client
 from tests import mcp_peer
 
@@ -85,6 +86,13 @@ def test_custom_headers_mirror_the_marked_paths_only() -> None:
             "mcp-param-method": "false",
             "mcp-param-n": "-7",
         }
+
+
+def test_a_non_text_property_breaks_the_header_path() -> None:
+    """A mark below a non-text key cannot name a path in the JSON arguments."""
+    nested = {"properties": {"x": _mark("string", "X")}}
+    with pytest.raises(mcp_headers.HeaderError, match="chain of properties"):
+        mcp_headers.parameters({"properties": {1: nested}})
 
 
 def test_invalid_marks_skip_the_tool_not_the_server() -> None:

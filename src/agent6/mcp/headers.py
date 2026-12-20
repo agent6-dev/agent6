@@ -93,8 +93,11 @@ def parameters(schema: dict[str, Any]) -> tuple[Param, ...]:
                 "definitions",
                 "dependentSchemas",
             ) and isinstance(child, dict):
+                base = path if key == "properties" else None
                 for prop, sub in child.items():
-                    visit(sub, (*path, prop) if key == "properties" and path is not None else None)
+                    visit(
+                        sub, (*base, prop) if base is not None and isinstance(prop, str) else None
+                    )
             elif key not in ("enum", "const", "examples", "default"):
                 visit(child, None)
 
