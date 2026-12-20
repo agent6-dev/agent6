@@ -130,7 +130,7 @@ def test_queued_request_size(tmp_path: pathlib.Path) -> None:
         replies.extend(opening._pass(f"{i:04}") for i in range(2, 52))
         requests = _requests(run, replies)[2:]
         for i, (body, task) in enumerate(zip(requests, tasks, strict=True), start=2):
-            assert f"Current task ({i:04}): {task}" in body
+            assert f'<harness topic=\\"focus\\">Current task ({i:04}):</harness> {task}' in body
         sizes[policy] = list(map(len, requests))
     assert all(b > a for a, b in itertools.pairwise(sizes["off"]))
     # The first handover lists the queue. Only the turn counter grows after it (9 to 10).

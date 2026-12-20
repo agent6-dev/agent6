@@ -76,7 +76,8 @@ def test_a_snapshot_keeps_the_reference_and_a_reload_checks_the_stored_bytes(
     text, block = _blocks(reloaded)
     assert block == loop_conversation.image_block(attachments.load(tmp_path, kept))
     assert text["text"] == (
-        f"compare these\n[{lost.label()} is not shown: its file changed after it was stored]"
+        'compare these\n<harness topic="media">'
+        f"[{lost.label()} is not shown: its file changed after it was stored]</harness>"
     )
 
 
@@ -99,7 +100,9 @@ def test_a_request_keeps_the_newest_four_images_and_labels_the_older_ones() -> N
     )
     line = f"[{old.label()} is not shown: {why}]"
     assert refused == (("", line),)
-    assert conversation.to_wire()[0]["content"] == [{"type": "text", "text": f"first\n{line}"}]
+    assert conversation.to_wire()[0]["content"] == [
+        {"type": "text", "text": f'first\n<harness topic="media">{line}</harness>'}
+    ]
     assert len(_blocks(conversation)) == 5  # the text and the four newest images
 
 
@@ -117,7 +120,9 @@ def test_a_route_without_image_input_gets_the_refusal_in_words() -> None:
 
     ref = loop_conversation.image_ref(image)
     line = f"[{ref.label()} is not shown: p/text-only: image input is unsupported]"
-    assert _blocks(conversation) == [{"type": "text", "text": f"look\n{line}"}]
+    assert _blocks(conversation) == [
+        {"type": "text", "text": f'look\n<harness topic="media">{line}</harness>'}
+    ]
     (refused,) = events
     assert isinstance(refused, journal.MediaRefused)
     assert (refused.provider_tool_call_id, refused.reason, refused.text) == (
@@ -213,7 +218,9 @@ def test_a_missing_image_is_said_to_the_model_and_the_operator(tmp_path: pathlib
     assert _blocks(conversation) == [
         {"type": "text", "text": mock.ANY},
     ]
-    assert _blocks(conversation)[0]["text"].endswith(f"see this\n{line}")
+    assert _blocks(conversation)[0]["text"].endswith(
+        f'see this\n<harness topic="media">{line}</harness>'
+    )
     assert [e.text for e in events if isinstance(e, journal.SteerFeedback)] == [line]
 
 

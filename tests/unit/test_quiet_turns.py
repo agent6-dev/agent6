@@ -80,7 +80,10 @@ def test_a_question_in_prose_draws_one_nudge_per_run() -> None:
 def test_a_prose_question_can_end_the_run_without_an_answer() -> None:
     nudge = quiet_turns.question_in_prose(_state(), turn_context(), "Which theme?")
     assert nudge is not None
-    assert nudge.text == "[harness] Another question in prose can end the run without an answer."
+    assert nudge.text == (
+        '<harness topic="turn">Another question in prose can end the run without an answer.'
+        "</harness>"
+    )
     assert schema.AskUserInput.TOOL_DESCRIPTION.startswith("Ask the operator. `questions`")
 
 

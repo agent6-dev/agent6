@@ -31,8 +31,8 @@ def test_the_second_exec_failure_of_a_host_binary_draws_one_note(tmp_path: pathl
     note = guards.unreachable_tool(state, "run_command", argv, _exec(exec_failed=True))
     assert note is not None
     assert note.text == (
-        f"NOTE: `{binary}` is an executable file on this machine, and the sandbox has failed"
-        " to execute it twice in a row."
+        f'<harness topic="tool">`{binary}` is an executable file on this machine, and the sandbox'
+        " has failed to execute it twice in a row.</harness>"
     )
     assert note.event == journal.JailToolUnreachable(binary=str(binary))
     assert note.log == f"LOOP: sandbox tool unreachable: {binary} exists on host, fails in jail"

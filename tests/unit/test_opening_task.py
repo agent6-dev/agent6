@@ -152,7 +152,10 @@ def test_a_prose_finish_hands_over_without_refusing(tmp_path: pathlib.Path) -> N
     assert not run.events("finish.refused.tasks")
     assert reason == "finish_session"
     assert _QUEUED not in run.calls[3]
-    notice = f"[harness] 0001 passed. 1 task queued by the operator is pending:\n- 0002: {_QUEUED}"
+    notice = (
+        '<harness topic="task">0001 passed. 1 task queued by the operator is pending:\n'
+        f"- 0002: {_QUEUED}</harness>"
+    )
     assert run.calls[4].index(notice) < run.calls[4].index("Current task (0002)")
     assert run.graph.get("0001").notes == _SUMMARY
     assert run.graph.get("0002").status == "passed"
@@ -182,7 +185,7 @@ def test_handover_on_the_last_turn_reaches_the_resumed_call(tmp_path: pathlib.Pa
     run.worker.resume(steer="Keep going")
     messages = str(run.provider.call.call_args.kwargs["messages"])
     assert "Current task (0002)" in messages
-    assert "[harness] 0001 passed." in messages
+    assert '<harness topic="task">0001 passed.' in messages
 
 
 def test_handover_keeps_the_full_finish_patience_for_the_queue(tmp_path: pathlib.Path) -> None:

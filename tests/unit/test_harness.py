@@ -4681,7 +4681,7 @@ def test_compaction_repeats_the_applied_metric(replace: bool) -> None:
     messages = _long_history(4)
     _restart_via_wire(wf, messages, state=state)
     notice = wf.metrics.notice()
-    assert notice in str(messages)
+    assert notice in messages[0]["content"][0]["text"]
     context = wf.compaction_context(loop_conversation.Conversation.from_wire(messages), state, [])
     assert notice in context.endpoint_notice()
 
