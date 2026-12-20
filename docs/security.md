@@ -213,92 +213,127 @@ On Ubuntu (`kernel.apparmor_restrict_unprivileged_userns = 1`), `full` under Doc
 Each `--security-opt` flag on this page turns off a protection of the container itself (its seccomp filter, AppArmor profile or `/proc` masks) for every process in it.
 `agent6 check sandbox` names the level and what blocks a stronger one.
 
-**Inside the jail**
+### Inside the jail
 
-- Mounts (`full` `sandbox.isolation`): cwd and a private `/tmp` writable, system paths read-only, `extra_read_paths` / `extra_write_paths`, a persistent `HOME` under `[sandbox].home = "cache"`, operator tool dirs at their real paths, and the files of each listed skill that `use_skill` serves, read-only ([Skills](#skills))
-    - every mount keeps the path it has outside
-    - the workspace is mounted at its resolved path and the launcher starts the command there: under a workspace named through a symlink, `pwd` prints the resolved path
-    - a grant is resolved once, when the run starts, and every jail launch of the run binds that resolved directory at the grant's configured path: `/opt/tool -> /opt/tool-1.2` shows the content of `/opt/tool-1.2` at `/opt/tool`, and a link re-pointed during the run changes nothing.
-      Under `partial` `sandbox.isolation` the Landlock rule goes on the resolved directory
-    - a grant that contains the workspace is mounted under it: the workspace stays writable under a read grant
-    - a grant the launcher cannot bind fails the launch, and the error names the grant, the step and the OS error (`write grant /srv: remount of submount cache: EPERM`); a read-only mount inside a write grant is such a case
-    - a grant on `/` or on `/dev` fails the launch by name: `/` would replace the jail's own root, and `/dev` would cover the jail's device nodes (name a device in `extra_device_paths`)
-    - a workspace or write grant of `/` refuses at `full` and `partial` `sandbox.isolation`, in the policy builder and again in the launcher: under `partial` it would make every folder of the host writable
-    - a grant whose path an earlier grant already shows (a file listed twice, a file inside a granted directory) is bound over it.
-      Where the earlier grant shows a symlink at that path, nothing is mounted through the link: a read grant leaves the link as it is, and a write grant fails the launch by name
-    - a grant that is the home directory or a directory above it lets the run's commands and file tools reach the credentials other tools keep there (`~/.ssh`, `~/.aws`, another agent's login).
-      agent6 warns about such a grant at run start and in `agent6 check sandbox`.
-      Under `full` `sandbox.isolation`, agent6 hides only its own config dir and state base, plus the paths in `sandbox.hide_paths`
-    - the paths kept read-only inside the workspace (`.git` under `protect_git`, a machine bundle) are bound after every grant: a grant that contains the workspace does not make them writable
-    - a tool shim whose target passes through a directory symlink grants the parent of the first such link read-only, so the link stays visible.
-      `agent6 check sandbox` names the link in the grant's row.
-      If that parent is refused, or the target has no directory link, a symlink into `<root>/bin` grants `<root>` read-only; other targets grant their directory.
-      A refused root keeps the `bin` grant.
-      Refused widening: a dir holding a jail PATH directory, a dir at, inside, or containing an agent6 private dir, and `$HOME` or an ancestor of it.
-      The row names each refusal
-    - a session started in a linked worktree also grants the repository git dir, including its `worktrees/<name>` admin entry with HEAD and index, at their real paths: a read-only bind under `full` `sandbox.isolation`, a Landlock read+exec rule under `partial`, in both cases whatever `protect_git` says.
-      The main checkout's `.git` is read-only only under `full` `sandbox.isolation` with `protect_git`, so a worktree's is the more confined of the two.
-    - a session in a clone (`git.worktree.kind = "clone"`, the default for a fork and a `--worktree` run) is granted nothing beyond its worktree: its `.git` is its own, and agent6 copies its commits into the repository with a host-side `git fetch` from the clone, through the hardened git runner a child's import uses
-      A write grant inside the recorded git dir refuses the start: the jail protects paths under the workspace only, so no grant lifts the bind's read-only mode.
-    - the granted dir is the manifest's `worktree_git_dir`, recorded when agent6 adds a worktree, or at session start, before any model command: the git dir the checkout's `.git` access record holds ([Git](#7-git)), else the one its validated pointer names.
-      A pointer outside a valid repository refuses startup in one line naming `.git`.
-      Resume and same-checkout forks inherit the record rather than creating a grant from the writable pointer.
-      The policy builder refuses when the git dir the access record holds, or with none the pointer, is not the manifest's.
-      A policy with no record gets no grant
-    - under `partial` `sandbox.isolation`, a `hide_paths` entry inside the recorded dir refuses like any other unmaskable entry
-- Masked last, after every bind (`full` `sandbox.isolation`): the config dir, the state base, `[sandbox].hide_paths`
-    - agent6 leaves its data dir and cache unmasked: the data dir holds installed skills, and the cache holds lists it can regenerate
-    - each is masked under its given name and under the path it resolves to, so an entry spelled through a symlink covers the real directory
-    - a hidden path inside the tree a symlinked grant resolves to is masked under the grant's spelled name too, where the jail shows that tree
-    - a hidden directory reads as an empty directory and a hidden file as an empty file; a write to either fails with `Read-only file system`
-    - a grant at or inside a private dir is refused at config load
-    - `partial` `sandbox.isolation` cannot mask: a grant containing a private dir warns, an unmaskable `hide_paths` entry refuses.
-      When commands write that grant (the workspace, `/tmp`, a `sandbox.extra_write_paths` entry), the warning says they can change the dir; for the config dir, that is the config every later run loads
-    - a `sandbox.extra_read_paths` or `extra_write_paths` entry inside a `hide_paths` entry refuses at every jailed level: the launcher binds a grant through the mask above it
-    - every run, resume, machine, exec and `mcp serve` holds the checkout's workspace lease (shared) for its lifetime, and `pack` and `unpack` take it alone before they write, so neither starts under the other; a session and a pack of a nested checkout hold the leases of the checkouts above it too, since a worktree under `.agent6/worktrees` sits inside the workspace
-    - a present `.agent6/pack.json` refuses startup at every isolation level, including `partial`.
-      Run `agent6 unpack` in that workspace, which lists what it would install and asks first, or delete a pack you did not make from that directory: `pack.json`, `config/`, `machines/`, `repo/` and `skills/`
-    - run preflight scans the project tree once for nested packs, without following symlinks or entering `.git`, and refuses with every pack's path.
-      The end of a run, a machine or an exec walks the same tree and sets aside each pack it finds ([Secrets](#8-secrets-and-connect))
-      Trees reached through `extra_read_paths` grants are not scanned: unpack or delete a pack before granting the tree that holds it
-    - a `hide_paths` entry that is the workspace or a directory above it refuses at every level, before anything runs: drop the entry, or work in a directory outside it
-    - a `hide_paths` entry hides a path, not content git tracks: a tracked file still reads through git's objects (`git show HEAD:<file>`) and in every clone a child or a machine state works in
-    - a fork, `run --worktree` and a resumed worktree session hide a repository entry at the same path in their own worktree
-    - a `hide_paths` entry inside the workspace stays out of every tree agent6 writes or compares (chain commits, review diffs, dirty checks, undo, resume) and out of the run's pre-run stash, whose change stays in place: no blob of it enters the object store through agent6
-    - `XDG_CONFIG_HOME` and `XDG_STATE_HOME` relocate those two dirs, `XDG_CACHE_HOME` the persistent `HOME`; the mask, the grant validator, and the tool-mount scan all read the relocated path
-    - a config dir or state base inside the workspace refuses the start at every level; so does an installed skills or machines folder (`XDG_DATA_HOME`) there, which Landlock cannot make read-only inside a writable tree
-- `/dev` (`full` `sandbox.isolation`): `/dev/null`, `/dev/zero`, `/dev/urandom`, `/dev/random`, `/dev/full`, a private `/dev/shm`, a private devpts at `/dev/pts` with `/dev/ptmx` pointing into it; no `/dev/tty`
-    - `sandbox.extra_device_paths` binds named `/dev` nodes read-write (GPU compute).
-      Each must be a char/block device on the host, or the launch refuses.
-      On `partial` `sandbox.isolation` the same grant is a Landlock read+write rule on the node
-    - creating one is denied at both levels: Landlock handles `MakeChar` / `MakeBlock` and grants them nowhere, and seccomp `EPERM`s the `mknod` pair by device type (below).
-      `full` `sandbox.isolation` also has the user namespace (no `CAP_MKNOD` in the initial one)
-    - under `partial` `sandbox.isolation` with `--allow-root`, Landlock, seccomp and the capability drop deny it
-- `/` (`full` `sandbox.isolation`): Landlock permits directory listings across the private mounted tree, including its synthetic parents and empty hidden-path masks, without granting file reads, execution or writes.
-- `/proc` (`full` `sandbox.isolation`): fresh and private, empty if that fails; Landlock grants it read without execute
-    - the launcher, PID 1 there, hides its `/proc` entry from the command (dumpable 0, capabilities dropped) and runs with an empty environment
-- seccomp: a 36-syscall deny-list returning `EPERM`.
-  It covers process inspection (`ptrace`, `pidfd_getfd`, `process_vm_readv`/`writev`, `kcmp`), `io_uring_setup`, `userfaultfd`, the whole mount family (`mount`, `umount2`, `pivot_root`, `mount_setattr`, `open_tree`, `move_mount`, `fsopen`, `fsconfig`, `fsmount`, `fspick`), `setns`, `unshare`, `kexec`, `bpf`, `perf_event_open`, the keyring calls (`keyctl`, `add_key`, `request_key`), module loading, `reboot`, swap, and the clock-setting family
-    - the list denies unconditionally.
-      Argument-conditional rules `EPERM` two more cases on syscalls that stay allowed: a mode carrying `S_ISUID` / `S_ISGID` on `chmod` and the create family (above), and a `mknod` / `mknodat` naming a character or block device (`/dev` above)
-    - anything else is allowed; the list itself is the source (`jail/src/main.rs`)
-- Capabilities: cleared between fork and exec.
-- Timeout: the policy's `timeout_s` (verify and metric gates set it from `[harness.verify].timeout_s`, default 600), then SIGKILL of the process group, rc=124 and `timed_out=true`.
-  A command's own exit 124 is a nonzero failure, not a timeout.
-    - a model's `run_command` in a run is not wall-clock killed: at `[harness].command_checkin_s` it is handed back as a background job ([config](config.md#harness)).
-      Under `agent6 plan` and `agent6 ask`, in a machine state, without a jail session, or with `command_checkin_s = 0`, it is killed after 600 s
-- One launcher per run at every isolation level; under `full` `sandbox.isolation` its commands share that netns, PID namespace, and private `/tmp`, and under `partial` the host's network and `/tmp`
-    - EOF on the run's command channel stops the foreground job without waiting for its deadline or handing it back.
-      The supervisor stops its owned jobs and descendants at every isolation level, without scanning the shared PID namespace
-    - a launcher that cannot start refuses execution with its preparation error; it never falls back to another runner
-- The policy arrives as JSON on a pipe from agent6, validated against a strict schema; unknown fields are refused, as is a missing `memory_limit_mib`.
-- The [supervisor protocol](architecture.md#jail-supervisor-protocol) uses stdin for requests and request-correlated cancellation, stdout for responses, and stderr for launcher diagnostics.
-  One nonblocking reader owns stdin even while a foreground command runs, and only the serve loop writes responses.
-    - foreground and background commands receive `/dev/null` on stdin and separate stdout/stderr pipes
-    - commands do not inherit the protocol streams or private job channels; dumpable 0 on both supervisor layers and the child's capability drop prevent unprivileged same-user children from reopening their descriptors through `/proc/<pid>/fd`
-    - protocol version, request IDs and frame-size checks reject incompatible or malformed peers; they do not authenticate a launcher the operator selected or provide confinement under `none`
-    - malformed input stops the active job before closing the session; stale cancellation IDs cannot stop another request
-    - Python drains launcher stderr independently with bounded retention, so diagnostics cannot fill that pipe while it waits for a response
+A command starts in the resolved workspace: `pwd` shows the target even when you entered through a symlink.
+The local jail grants execution with file reads on ordinary paths, subject to permissions and mount flags.
+A write grant includes both.
+
+| Command access | `full` | `partial` |
+|---|---|---|
+| Filesystem | Only paths mounted in a private root, at host paths | Host paths, with Landlock limiting file content, not metadata |
+| Writable by default | Workspace, private `/tmp` and `/dev/shm` | Workspace, host `/tmp` and persistent `HOME` |
+| Read and execute | System paths, operator tool directories and the files of listed [skills](#skills) served by `use_skill` | The same, with all of `/etc` in the system set |
+| Other processes | Commands share the run's PID namespace and, unless on the host network, its network namespace | Host processes and network, subject to [signal limits](#owned-process-cleanup) |
+
+`none` adds no command boundary; under `container` the [runtime and its mounts](#container-transport-boundary) decide access.
+If the selected launcher cannot start, execution fails ([supervisor protocol](architecture.md#jail-supervisor-protocol)).
+See [Command check-in](usage.md#command-check-in) for deadlines and background jobs.
+
+#### Grants and precedence
+
+`sandbox.extra_read_paths` and `sandbox.extra_write_paths` add paths to the corresponding sets.
+[File access](#3-file-access) explains which grants survive resolution at run start.
+Repointing a link during the run cannot redirect a grant: `partial` puts the Landlock rule on the resolved path, `full` binds it at the configured name on each launch.
+For example, under `full`, `/opt/tool` still shows `/opt/tool-1.2` after the link changes.
+
+Under `full` the last mount at a path wins:
+
+1. System paths and operator tools are read-only.
+   A tool directory the launcher cannot mount can be absent.
+2. Grants outside the workspace go below its writable bind, so a read grant on a parent leaves the workspace writable.
+3. Grants inside the workspace go above it.
+   In each group read grants precede write grants.
+   A repeated or nested bind covers an existing entry, but never mounts through a symlink there: a read grant leaves the link, a write grant fails the launch.
+4. Protected workspace paths (including `.git` with `protect_git` and machine bundles) become read-only after all grants.
+5. [Masks](#masks-and-refusals) cover the result.
+
+The launcher skips absent grant sources and redundant reads under system binds.
+A write under a read-only system bind fails the launch, as does a bind the launcher cannot make (including a read-only submount it cannot remount writable).
+The error names the grant, failed step and OS error.
+A bind on `/` would replace the jail root and one on `/dev` would cover the device nodes; both fail by name.
+At both levels the policy builder and launcher refuse `/` as workspace or write grant.
+
+Under `partial`, Landlock grants add access: a read rule cannot subtract a write.
+To protect a machine bundle the launcher grants writes to unprotected children, not their shared parent, and skips write grants that would cover a protected path.
+That can prevent creating or removing siblings, even at the workspace root.
+
+**Tool shims.** For a target reached through directory links, agent6 grants the first link's parent read-only to keep the link visible.
+Without such a link, or if widening fails, a target in `<root>/bin` grants `<root>` (just `bin` if refused); other targets grant their directory.
+Widening excludes directories holding a jail PATH directory, directories overlapping agent6's private directories in either direction, and the operator's home or its ancestors.
+`agent6 check sandbox` names the link and each refusal in the tool's row.
+
+**Credentials.** An explicit grant covering your home exposes other tools' credentials (`~/.ssh`, `~/.aws`, other agents' logins) to commands and file tools unless hidden.
+Run start and `agent6 check sandbox` warn about it.
+
+#### Linked worktrees
+
+A linked worktree needs the repository git directory, including `worktrees/<name>` with its HEAD and index.
+Commands get a read-only bind at the real path under `full`, a read and execute rule under `partial`, regardless of `protect_git`.
+A write grant at or inside that directory refuses startup.
+In the main checkout only `full` with `protect_git` makes `.git` read-only to commands.
+
+- When adding a worktree or starting a session, before any model command, agent6 records `worktree_git_dir` in the manifest from the [git access record](#7-git), otherwise from the validated `.git` pointer.
+- A pointer outside a valid repository refuses startup with one line naming `.git`.
+- Resume and same-checkout forks inherit the record, not a fresh grant from a writable pointer.
+  The policy builder refuses a mismatch with the access record or, in its absence, the pointer.
+  No manifest record means no extra grant.
+
+With `git.worktree.kind = "clone"` (the default for forks and `run --worktree`), the clone owns its `.git` and gets no such grant.
+The host imports commits with `git fetch` from the clone through the hardened git runner used for child imports.
+
+#### Masks and refusals
+
+`full` hides agent6's config directory and state base plus `sandbox.hide_paths`, not its data directory (installed skills) or cache (regenerable lists) by default.
+It masks each given and resolved name, including the corresponding name inside a symlinked grant.
+A hidden file or directory looks empty; writes fail with `Read-only file system`.
+Landlock permits directory listings across the private root, including synthetic parents and empty masks, without granting file reads, execution or writes there.
+
+`partial` cannot mask.
+A grant exposing a private directory warns; writable exposure through the workspace, `/tmp` or an extra write grant lets commands change it, including the config later runs load.
+An unmaskable `hide_paths` entry refuses startup, including one inside a linked worktree's recorded git directory.
+
+- Config loading rejects grants at or inside a private directory.
+  Jailed runs refuse extra read or write paths inside `hide_paths`: the launcher rebinds grants through a covering mask.
+- At every level, remove a mask covering the workspace or work outside it; otherwise startup fails.
+- Startup also fails at every level with config, state, installed skills or installed machines inside the workspace: Landlock cannot make those installations read-only inside a writable tree.
+  The mask, grant checks and tool scan follow `XDG_CONFIG_HOME`, `XDG_STATE_HOME` and `XDG_CACHE_HOME` (persistent `HOME`); installations follow `XDG_DATA_HOME`.
+
+A mask hides a path, not content already in git: `git show HEAD:<file>` and child or machine clones still have tracked bytes.
+Forks, `run --worktree` and resumed worktree sessions apply repository masks at the corresponding paths.
+Inside the workspace agent6 excludes hidden paths from chain commits, review diffs, dirty checks, undo, resume and its pre-run stash.
+Changes stay in place; agent6 stores no blob for them.
+
+**Packs.** Runs, resumes, machines, `exec` and `mcp serve` hold a shared workspace lease throughout; `pack` and `unpack` need exclusive access before writing.
+Nested checkouts also take leases above them, including worktrees under `.agent6/worktrees`.
+Run preflight scans the project once without entering `.git` or following symlinks.
+At every isolation level it refuses and lists all `.agent6/pack.json` files left after [quarantine](#8-secrets-and-connect), which also runs at teardown.
+See [pack recovery](usage.md#carry-your-state-with-the-workspace) before granting an outside tree.
+
+#### Devices and processes
+
+Both levels grant reads of `/dev/null`, `/dev/zero`, `/dev/urandom`, `/dev/random` and `/dev/full`; Landlock allows writes to `null`, `zero` and `full`.
+`sandbox.extra_device_paths` grants named nodes read-write (for example for GPU compute), by bind under `full` and Landlock rule under `partial`.
+Each must be a character or block device on the host or launch fails.
+
+- `full` provides private `/dev/shm` and private devpts at `/dev/pts` with `/dev/ptmx` pointing into it, not the host's terminals or `/dev/tty`.
+- `full` mounts a fresh private `/proc` or leaves it empty on failure, never substituting the host's.
+  Landlock grants read without execution.
+  PID 1 runs with an empty environment; dumpable 0 and the capability drop protect sensitive entries such as `/proc/1/environ`.
+- `partial` grants no `/proc`, `/dev/shm` or `/dev/pts` by default.
+  Tools that need them (`ps`, Python multiprocessing using shared memory, pseudo-terminal allocation) lack the corresponding facilities.
+
+Both levels clear command capabilities between fork and exec, even with `--allow-root`.
+Landlock grants `MakeChar` and `MakeBlock` nowhere; seccomp also blocks device creation.
+Under `full` the user namespace gives no `CAP_MKNOD` in the initial namespace.
+
+**Seccomp.** The filter in `jail/src/main.rs` returns `EPERM` for 36 syscalls:
+
+- process inspection (`ptrace`, `pidfd_getfd`, `process_vm_readv`, `process_vm_writev`, `kcmp`), `io_uring_setup` and `userfaultfd`
+- `mount`, `umount2`, `pivot_root`, `mount_setattr`, `open_tree`, `move_mount`, `fsopen`, `fsconfig`, `fsmount`, `fspick`, `setns` and `unshare`
+- kernel replacement, `bpf`, `perf_event_open`, keyring operations (`keyctl`, `add_key`, `request_key`), module loading and removal, `reboot`, swap and clock setting
+
+Other calls pass this filter except for two argument checks: character or block devices in `mknod` and `mknodat`, and setuid or setgid modes on chmod and creation (see [Holds](#threat-model)).
 
 ### Captured output
 
@@ -630,112 +665,149 @@ Limits:
 - Only https on port 443 goes through; the run's network has no route and no DNS, so a tool that ignores the proxy variables, or speaks UDP, QUIC, ssh or plain http, fails and leaks nothing.
 - A name is looked up only after the list or the operator allows it, so a wildcard entry (`.example.com`, `*`) lets a command show any name under it to that domain's name servers.
 
-**Ingress.** The loop opens no accept-side socket on this machine's network; under `sandbox.network = "listed"` it accepts on the proxy's socket, which only the run's own network reaches.
-`agent6 web` opens one, and only when started.
+### Ingress
 
-- It binds loopback (`127.0.0.1`) by default and speaks plain HTTP (for remote access run it behind `tailscale serve`; see [the web UI](web.md)).
-  A non-loopback bind needs `[web].allow_non_loopback = true` for `[web].host`, or `--allow-non-loopback` for `--host`.
-- Every `/api` route requires the sign-in token `POST /api/login` answers for the server's secret, sent as `Authorization: Bearer` ([sign in](web.md#sign-in)).
-  Without it the answer is 401; the page shell, its static assets and the login are the only public routes.
-    - The secret is minted per launch (six words of the session-id wordlist, about 44 bits) and printed on the terminal, or it is the operator's own (`--secret`, `AGENT6_WEB_SECRET`), refused under 12 characters.
-    - It keeps out a local process, and a jailed command where the jail shares the host network: without it either could write the config (`sandbox.isolation = none`) or read transcripts the jail masks.
-    - It does not protect the transport: there is no TLS, so on a non-loopback bind the secret and the token are readable on the network path.
-    - It does not keep out whoever can read the terminal `agent6 web` prints to, the operator's environment, or the process list when `--secret` is used.
-    - The login has no lockout and no rate limit; the secret's length carries it.
-    - The token is an HMAC-SHA256 keyed by the secret, never the secret.
-      The page keeps it in storage scoped to its origin (host and port) and sends it in a header, never a cookie: a browser sends a cookie to every port of the host, so a page a jailed command serves on a forwarded port would receive it on the first visit.
-      The page shell, assets and JSON responses carry `Content-Security-Policy: frame-ancestors 'none'`, so such a page cannot frame the signed-in UI either.
-- With `web.metrics_route = true` (default: `false`), `/metrics` uses the existing listener and requires `Authorization: Bearer <web-secret>`, never a cookie or browser sign-in token.
-- The server renders folded state and drives typed contracts.
-  New-work spawns fixed argv with the task behind `--`, and machine-run is allow-listed to authored files.
-  Answers write only the addressed run's answer files (session id, answer id, and machine target state dir each validated to one path component).
-  Prune and config-set are fixed agent6 subcommands.
-- No request carries an ambient credential, so no POST needs a cross-site guard: a cross-origin page cannot add the header without a preflight the server never answers.
-  DNS rebinding is not covered (that needs a Host allow-list incompatible with the tailnet name): a rebound page holds no token (storage belongs to one origin), so it reaches the public routes and can try secrets at the login; keeping it out is left to the network layer.
-- Request framing is bounded: 1 MiB body cap (413), except `/api/files/text` at 120 MiB plus 8 KiB for JSON escaping of at most 20 MiB of text.
-  Chunked bodies are refused (411), and any unread-body refusal closes the connection.
-  A read or a response write that blocks for 60 seconds closes the connection; an event stream waiting for its next event is in neither.
-- `GET` and `POST /api/files/text` read and save the signed-in operator's UTF-8 text in the working tree, never a committed revision.
-  Descriptor-relative opens use `O_NOFOLLOW` for every component and keep the leaf descriptor from the digest check through the write.
-  Dot-prefixed components, symlinks, multiple hard links and non-regular files are refused.
-  A SHA-256 digest must match the opened bytes; a null digest requires exclusive creation, with no parent directories created.
-  Web saves serialize, but another process writing the same inode does not share that lock; this is a stale-content check, not a filesystem transaction against arbitrary external writers.
-- The machine write surface (`POST /api/machine/<name>/{poke,stop,steer,approve,answer}`) uses the same guards.
-  `poke` writes the instance's signal file (inert JSON the next `tool` reads) and `stop` its stop marker; `steer`, `approve` and `answer` write only the current agent state's per-state dir.
-- Finding actions use the same authenticated session lookup and body limits.
-  Fix constructs steering text from stored evidence, not a request-supplied instruction.
-  Resolve and Reopen validate reasons and duplicate references before writing.
-- A live worker is the only journal writer for finding actions.
-  `sessions.ipc` publishes whole request and reply files under the private session's `review-actions/`; request IDs cannot escape that directory.
-  Without a live worker, the action path acquires the `worker.lock` and rechecks liveness and the review version before appending.
-- `app.merge.execute_merge()` refuses to merge a run into a checkout branch on unreadable review evidence or, unless `review.block_on = "none"`, on open grounded block findings.
-  The session writer lock excludes dispositions and concurrent session writers until the pinned source commit is merged and its merge stamp is recorded.
-  Git's conditional target-ref update still refuses a concurrently moved target.
-  With a blocking merge policy, each open block needs a resolution with a reason.
-- Review comparison and file routes read Git objects by recorded tree ID.
-  Paths and sides pass `ReviewLocation` validation; regular-file reads do not follow stored symlinks.
-  Finding text and resolution reasons enter the browser as text, not HTML.
-- Preview creation, renewal, remote-load grants and close require the sign-in header.
-  A random 256-bit key grants read access through the Files blob reader at one resolved revision and ignored-file permission, capped at 20 MiB per file.
-  Hidden paths and symlinks are refused.
-  The server holds at most 128 live keys; close revokes a key, and its lease expires after 30 seconds without signed-in renewal.
-- Preview HTML requires `Sec-Fetch-Dest: iframe`; resource reads accept only the needed destinations and media types.
-  Missing metadata, standalone documents, objects, embeds and ungranted scripts receive 403.
-  Fetch Metadata is browser-controlled and sent only to HTTPS or localhost; non-browser clients can forge it but still need the random key.
-  This gate supplies the standalone-navigation restriction that CSP lacks ([containment probe](https://github.com/agent6-dev/agent6/blob/master/bench/web-preview-containment.md)).
-- Every preview response carries CSP `sandbox`, `default-src 'none'`, `frame-ancestors 'self'`, `base-uri 'none'` and `object-src 'none'`.
-  HTML scripts are off by default in both the frame and its policy.
-  HTML styles, images, fonts and media are restricted to the key's preview path; inline styles are allowed.
-  The UI's `frame-src` restricts frame navigation to the preview path.
-  `Referrer-Policy: no-referrer`, `X-DNS-Prefetch-Control: off`, `nosniff` and `no-store` apply to previews, including refusals.
-  The preview response permits CORS reads only from the sandbox's opaque `null` origin; API routes grant no CORS permission.
-- Markdown requires the displayed source digest and keeps one rendered snapshot per capability.
-  Its CSP adds `sandbox allow-scripts` and permits only the owned nonce-authorized script and styles; raw HTML stays escaped.
-  Repository images, native video and audio, and error reads use the confined preview path.
-  Before consent, `img-src` and `media-src` permit only that path.
-  Remote images, video and audio have no fetching attribute before consent.
-- **Run scripts…** asks for confirmation each time an HTML preview opens.
-  A page with scripts can send every file under its folder to any server through WebRTC.
-  For a page at the top of the repository that is every file Files shows.
-  The browser cannot stop that.
-  Only the signed-in UI can grant scripts for the open page; a Files link can open a preview, never its scripts.
-  Its frame and document policy then permit scripts but keep the origin opaque.
-  The server restricts every read on the key to that folder and its descendants.
-  Only the opened file can be served as a document on that key.
-  The policy denies outside resource loads, workers and nested frames.
-  Closing the preview discards its grant.
-- Only the opened working-tree HTML document has `allow-forms` in its sandbox and a `form-action` for its own preview address.
-  Other documents and refusals carry `form-action 'none'`.
-  The submission route requires the live key, `Sec-Fetch-Dest: iframe` and `Origin: null`.
-  It holds one URL-encoded submission in memory without reading or writing a file.
-  Only the signed-in UI can take the proposal for confirmation.
-  The server derives the sibling `.answers.json` path from the opened page, not from a field.
-  Save uses the Edit route with the confirmed digest.
-- When the frame loads that page, the server fills its answer forms from the answers file, read through the Edit route's reader with its refusals.
-  The fill escapes every value for its attribute or `textarea`, and adds no script; the frame's sandbox and policy stay as they are.
-  It never fills a `password` field, so a saved secret never returns in served HTML.
-  A page or file the fill cannot use is served unchanged, with a reason that quotes no value.
-- The UI accepts markdown messages only from the frame it created (`event.source`).
-  The owned code-block button sends `{type: "preview-copy", text}`; the UI writes the text to the clipboard only while the click is the page's current user activation.
-  No preview frame has clipboard permission.
-  The owned checkbox script proposes `{type: "preview-save", name, text}` from the rendered snapshot.
-  The UI accepts only the displayed working-tree file's own name.
-  Every write requires confirmation and uses the Edit route with the displayed digest.
-  HTML pages have no message channel for saves.
-  A Load message requests a signed-in confirmation; its contents cannot supply hosts or markup.
-  The confirmation shows the server-held full addresses and warns what loading them discloses.
-  The markdown frame has only `sandbox="allow-scripts"`, with no same-origin, top-navigation, form or popup permission.
-- The remote-load grant route accepts only a preview key, never a host list.
-  The server grants the snapshot's HTTP image origins in `img-src` and video/audio origins in `media-src`.
-  A frame message, URL parameter or later disk contents cannot add origins.
-  Origin serialization rejects credentials, malformed ports and CSP delimiters.
-  Closing the key discards its grant.
-  Loading an image, video or audio sends the full address and the browser's IP address to that server; `sandbox.network` does not constrain the browser.
-- Every copy in the web UI writes through one function, `writeCopy`, which refuses text holding a control character other than tab, line feed and carriage return.
-  A pasted control character acts as typed input in a terminal, and `ESC [201~` ends a bracketed paste; the refusal names the reason and changes no text.
-  Bidirectional and zero-width format characters copy: they change what is read, not what a terminal does.
-- PWA assets are static and the service worker is a no-op passthrough (no Web Push, no VAPID).
-  Telemetry requires an operator-started export or the opt-in scrape route ([Telemetry export](cli.md#telemetry-export)); no auto-update, no remote control plane.
+The loop opens no listener on the host network.
+With `sandbox.network = "listed"` only the run's network reaches the proxy listener.
+Starting `agent6 web` opens a plain HTTP listener on `127.0.0.1` by default.
+A non-loopback `[web].host` requires `[web].allow_non_loopback = true`.
+For a non-loopback `--host`, either that setting or `--allow-non-loopback` suffices.
+There is no TLS: anyone on the network path can read the secret and token.
+For remote access use [the web UI behind `tailscale serve`](web.md#remote-access-tailscale).
+
+#### Who can read and write
+
+| Credential | Access |
+|---|---|
+| None | Page shell, static assets and sign-in, no stored state |
+| Web secret | Exchange for a sign-in token; scrape `/metrics` on the same listener only with `web.metrics_route = true` (off by default), using `Authorization: Bearer <web-secret>`, never a cookie or sign-in token |
+| Sign-in token | Read folded state and perform operator actions through the [HTTP API](web.md#the-http-api), including changing config, reading transcripts and granting previews |
+| Live preview key | Read scoped files and submit a form proposal where allowed, never save a file or grant access |
+
+Local processes and commands sharing the host network can reach the listener.
+They still need credentials to read masked transcripts or set `sandbox.isolation = "none"` through the API.
+
+- Each launch prints a fresh six-word secret from the session-id wordlist (about 44 bits), unless you supply `--secret` or `AGENT6_WEB_SECRET` (at least 12 normalized characters, [Sign in](web.md#sign-in)).
+- Anyone who can read the printed secret, the variable or the flag in the process list can sign in.
+  There is no rate limit or lockout against guessing.
+- `POST /api/login` returns an HMAC-SHA256 token keyed by the secret, not the secret itself.
+  Other API reads and writes require `Authorization: Bearer <token>` or return 401 after framing checks.
+
+**Browser origin.** The page stores the token by origin (scheme, host and port).
+A cookie would go to every port, including a forwarded port serving a jailed command's page.
+The browser attaches no API credential automatically, and a cross-origin page cannot add the header without a successful preflight.
+The API grants no CORS permission.
+The shell, assets and JSON responses set `Content-Security-Policy: frame-ancestors 'none'` against framing.
+
+The server does not restrict `Host` to a list: it must also accept the tailnet name.
+DNS rebinding remains a network-layer risk: a rebound page without a token can reach public routes and try secrets at sign-in.
+
+**Request bounds.** POST bodies over the limit receive 413.
+The default is 1 MiB, with two exceptions:
+
+- New work, session steer and resume allow another 4 MiB of inline images measured before base64 encoding.
+- Text saves allow 120 MiB plus 8 KiB for JSON escaping of up to 20 MiB of text.
+
+Chunked POSTs receive 411.
+Refusal with an unread body closes the connection, as does a read or response write blocked for 60 seconds.
+An event stream waiting for its next event is doing neither.
+
+#### Stale writes and review evidence
+
+**Edit** reads and saves only working-tree UTF-8 text, never a committed revision.
+Descriptor-relative opens use `O_NOFOLLOW` on every component and refuse dot-prefixed names, symlinks, multiple hard links and non-regular files.
+A save matches the SHA-256 digest against the opened bytes and writes through the same descriptor.
+A null digest requires exclusive creation without creating parents.
+Web saves serialize; an external writer to the inode does not share the lock.
+
+**Findings** use the same authenticated session lookup and body limits ([finding actions](web.md#finding-actions-api)).
+Only the live worker appends actions to its journal.
+`sessions.ipc` publishes whole requests and replies under the private session's `review-actions/`; request IDs cannot escape it.
+Without a live worker the writer takes `worker.lock` and rechecks liveness and review version before appending.
+
+**Merge** into a checkout branch fails in `app.merge.execute_merge()` on unreadable review evidence.
+Unless `review.block_on = "none"`, each open grounded block finding needs a resolution with a reason.
+The session writer lock excludes dispositions and other writers through merging the pinned source commit and recording the stamp.
+Git's conditional ref update rejects a concurrently moved target.
+
+Review comparisons and files come from recorded Git trees by ID.
+`ReviewLocation` validates paths and sides; regular-file reads never follow stored symlinks.
+The browser renders findings and resolution reasons as text, not HTML.
+
+#### Preview containment
+
+Only a signed-in client can open, renew, extend permissions on or close a [Files preview](web.md#files-page).
+The server keeps at most 128 live keys.
+Each random 256-bit key fixes the resolved revision and ignored-file permission for the Files blob reader (20 MiB per file, no hidden paths or symlinks).
+Closing revokes the key and its grants; without signed-in renewal they expire after 30 seconds.
+
+**Navigation.** Documents require `Sec-Fetch-Dest: iframe`; resource reads check destination and media type.
+Missing metadata, standalone documents, objects, embeds and ungranted scripts receive 403.
+Browsers supply Fetch Metadata over HTTPS or localhost; non-browser clients can forge it but still need the key.
+This blocks standalone navigation where CSP cannot ([containment probe](https://github.com/agent6-dev/agent6/blob/master/bench/web-preview-containment.md)).
+
+**Origin.** The UI's `frame-src` limits navigation to the preview path.
+Preview responses, including refusals, set:
+
+- CSP `sandbox`, `default-src 'none'`, `frame-ancestors 'self'`, `base-uri 'none'` and `object-src 'none'`
+- `Referrer-Policy: no-referrer`, `X-DNS-Prefetch-Control: off`, `nosniff` and `no-store`
+- CORS permission only for origin `null`, the sandbox's opaque origin
+
+**HTML.** The frame and its policy disable scripts by default.
+Styles, images, fonts and media stay under the key's preview path; inline styles are allowed.
+A Files link cannot enable scripts.
+**Run scripts…** requires confirmation for each open page.
+
+- The grant enables scripts in both frame and document without restoring the origin.
+- The server confines all reads on that key to the page's folder and descendants and serves only the opened file as a document.
+- CSP blocks outside resource loads, workers and nested frames.
+  **WebRTC still lets scripts send every readable file to any server.**
+  For a top-level page that means every file Files shows.
+
+**Forms.** Only the opened working-tree HTML document gets `allow-forms` and `form-action` for its own preview address.
+Other documents and refusals use `form-action 'none'`.
+Submission requires the live key, `Sec-Fetch-Dest: iframe` and `Origin: null`.
+It holds one URL-encoded proposal in memory without file I/O.
+Only a signed-in client can collect it.
+The server derives the sibling `.answers.json` path from the page, never a field.
+The UI asks before saving through Edit with the confirmed digest.
+
+On load the server reads saved answers through Edit's reader with the same refusals.
+It escapes values for each attribute or `textarea`, skips password fields and adds no script or sandbox permission.
+An unusable page or file leaves the HTML unchanged with a reason quoting no value.
+
+**Markdown.** Each key holds one rendered snapshot matched to the displayed source digest.
+Raw HTML stays escaped.
+The frame has only `sandbox="allow-scripts"`, without same-origin, top-navigation, form or popup permission.
+CSP permits only the UI's nonce-authorized script and styles.
+Repository images, native video and audio, and error reads use the confined preview path.
+
+The UI accepts messages only from its own markdown frame (`event.source`).
+HTML has no message channel for saves.
+
+- The code-block button sends `{type: "preview-copy", text}`.
+  Only the UI can copy, while user activation is current; no preview frame has clipboard permission.
+- The checkbox script proposes `{type: "preview-save", name, text}` from the snapshot.
+  Only the displayed working-tree file's name qualifies; each save needs confirmation and uses Edit with the displayed digest.
+- **Load** requests confirmation in the signed-in UI, which shows the server-held full addresses and warns what they disclose.
+  Neither the message nor the grant request supplies hosts or markup.
+
+Before consent `img-src` and `media-src` allow only the preview path and remote elements lack fetching attributes.
+The grant takes only the key and adds the snapshot's HTTP(S) image origins to `img-src` and video and audio origins to `media-src`.
+Messages, URL parameters and later disk changes cannot add origins.
+Serialization rejects credentials, malformed ports and CSP delimiters.
+Loading sends the full address and the browser's IP address to the remote server; `sandbox.network` does not constrain the browser.
+
+#### Clipboard and background traffic
+
+All web copies pass through `writeCopy`.
+It refuses control characters except tab, line feed and carriage return, states the reason and changes no text.
+Terminals treat pasted controls as input; `ESC [201~` ends a bracketed paste.
+Bidirectional and zero-width format characters copy unchanged: they affect reading, not terminal actions.
+
+PWA assets are static and the service worker passes requests through (no Web Push or VAPID).
+Telemetry requires [operator-started export](cli.md#telemetry-export) or the opt-in scrape route.
+There is no auto-update or remote control plane.
 
 ### 6. Approvals
 

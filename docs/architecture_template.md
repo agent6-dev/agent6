@@ -219,7 +219,10 @@ The table routes <!-- generated: tool-names -->.
 ## Jail supervisor protocol
 
 - `sandbox/jail_session.py` owns one serving launcher per run, over local and container process transports.
+  Preparation failure stops execution with the launcher's error; no other runner takes over.
 - `jail/src/session.rs` owns its newline-delimited JSON protocol on stdin and stdout.
+  One nonblocking reader owns stdin even during a foreground command; only the serve loop writes responses to stdout.
+  The launcher refuses unknown policy and request fields.
 - The initial policy selects `mode = "serve"` and, like a `run` or `background` request, must carry `memory_limit_mib` (0 is no cap).
 - After confinement setup the launcher sends `{"ready":true,"protocol":5,"instance":"<32 hex digits>","spawn":false}`.
 - Python refuses malformed readiness or another protocol version before it sends a command.
@@ -228,10 +231,15 @@ The table routes <!-- generated: tool-names -->.
 - Its one response carries the same `id` and the readiness `instance`.
 - Only one request is active at a time.
 - `{"kind":"cancel","id":N}` has no response of its own and applies only to the active request with that id.
-- EOF stops the foreground command, then ends the session and its background jobs.
+- EOF stops the foreground command without waiting for its deadline or handing it back, then ends the session and its background jobs.
+  Malformed input also stops the active job before shutdown (see [job ownership](#jail-job-ownership)).
 - Policy and request frames are capped at 1 MiB, readiness at 4 KiB, and responses at 128 MiB.
+  Version, id and size checks detect incompatible peers or malformed frames; they do not authenticate the selected launcher or confine commands under `none`.
 - Startup writes and readiness share a 10-second deadline.
-- `sandbox/jail_protocol.py` frames requests and responses and drains launcher stderr, keeping its last 64 KiB.
+- `sandbox/jail_protocol.py` frames requests and responses and drains launcher stderr independently, keeping its last 64 KiB so diagnostics cannot block a response.
+- Foreground and background commands get `/dev/null` on stdin and separate stdout and stderr pipes.
+  They inherit neither protocol streams nor private job channels.
+  Both supervisor layers set dumpable to 0; after the capability drop an unprivileged same-user child cannot reopen those descriptors through `/proc/<pid>/fd`.
 
 A spawn starts one command on the caller's own descriptors.
 

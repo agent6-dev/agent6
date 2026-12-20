@@ -105,9 +105,10 @@ def test_documented_toml_examples_parse(doc: pathlib.Path) -> None:
 
 
 def _documented_routes(page: str) -> set[str]:
-    """Every `/api/...` route the page names, with `{a,b}` groups expanded."""
+    """Expand `{a,b}` groups on POST lines, excluding routes named only as reads."""
     routes: set[str] = set()
-    for span in re.findall(r"`(/api/[^`]+)`", page):
+    writes = "\n".join(line for line in page.splitlines() if "POST" in line)
+    for span in re.findall(r"`(?:POST )?(/api/[^`]+)`", writes):
         head, _, rest = span.partition("{")
         if rest:
             routes.update(head + alt for alt in rest.split("}")[0].split(","))
@@ -119,11 +120,30 @@ def _documented_routes(page: str) -> set[str]:
 def test_docs_name_every_web_write_route() -> None:
     """docs/web.md enumerates the browser UI's write surface, so a reader can audit every POST."""
     server = (ROOT / "src" / "agent6" / "ui" / "web" / "server.py").read_text(encoding="utf-8")
-    post = server[server.index("def _route_post") :]
-    post = post[: post.index("\n    def ", 1)]
-    verbs = set(re.findall(r'verb == "([a-z_]+)"', server))
-    paths = set(re.findall(r'path == "(/api/[a-z0-9_/]+)"', post))
-    assert verbs and paths, "no POST verbs/routes found in the web server"
+
+    def handler(name: str) -> str:
+        return server.split(f"def _route_{name}post(")[1].split("\n    def ")[0]
+
+    paths = set(re.findall(r'"(/api/[a-z0-9_/]*[a-z_])"', handler("")))
+    for group, prefix in (
+        ("session", "session/<id>"),
+        ("machine", "machine/<name>"),
+        ("git", "git"),
+    ):
+        body = handler(group + "_")
+        verbs = set(re.findall(r'(?:verb|sub) == "([a-z_]+)"', body))
+        assert verbs, f"no POST verbs found for {group}"
+        if group == "session":
+            verbs.update(
+                re.findall(r'"(\w+)"', server.split("_SESSION_GIT_VERBS =")[1].splitlines()[0])
+            )
+            for group_verbs in re.findall(r"verb in \(([^)]+)\)", body):
+                verbs.update(re.findall(r'"(\w+)"', group_verbs))
+        paths.update(f"/api/{prefix}/{verb}" for verb in verbs)
+    paths.add("/api/session/<id>/findings/fix")
+    paths.update(f"/api/session/<id>/findings/<fid>/{v}" for v in ("fix", "resolve", "reopen"))
     page = (ROOT / "docs" / "web.md").read_text(encoding="utf-8")
-    missing = sorted([v for v in verbs if v not in page] + list(paths - _documented_routes(page)))
+    api = page.split("## The HTTP API")[1].split("</details>")[0]
+    assert "`POST /preview/<key>/<page>`" in api
+    missing = sorted(paths - _documented_routes(api))
     assert not missing, f"docs/web.md does not name web POST route(s): {missing}"

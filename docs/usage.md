@@ -372,6 +372,19 @@ With `harness.verify.command = "auto"`, each run takes the first command it find
 - With nothing found, the run starts gateless and adopts the first gate of a recognizable project it creates.
 - An adopted gate that cannot run (exit 127, or a missing module named by `-m`) is dropped and never adopted again.
 
+### Command check-in
+
+When a model's foreground `run_command` is still running at [`harness.command_checkin_s`](config.md#harness) (default 900 seconds), the model gets the output so far and a `background_id`.
+The command keeps running without a wall-clock deadline.
+Use `read_background` with that id to check progress or `stop_background` to stop it.
+The check-in applies in `run`, `plan`, `ask` and command-enabled machine agent states with a background roster (a session directory).
+With no roster or `command_checkin_s = 0`, the foreground command has a 600-second deadline instead.
+
+At a deadline (`timeout_s`), the launcher sends SIGKILL to the session job's child and [cleans up descendants](security.md#owned-process-cleanup).
+A one-shot launch kills the process group instead.
+A timeout returns 124 with `timed_out=true`; a command's own exit 124 is an ordinary failure.
+Verify and metric commands use `harness.verify.timeout_s` (default 600 seconds), not the check-in.
+
 ### Verify timeouts
 
 `harness.verify.timeout_s` limits each gate call, including a retry.
@@ -1090,6 +1103,14 @@ The imported hashes are saved in `<state-dir>/pack-base.json` for the trip back.
 Commands that resolve the project root refuse with exit 2 if `.agent6/pack.json` is present, even for a pack this home made.
 `pack` and `unpack` are exempt.
 A pack beside a session of the checkout that is live, or that died without an end, is taken as that session's and moved to `.agent6/pack.invalid` instead; [Secrets](security.md#8-secrets-and-connect) has the rule and what to do with a real pack it catches.
+
+For each pack the start check names, work in the directory that holds its `.agent6/`:
+
+- For your own pack, run `agent6 unpack` and check the proposed installs before confirming.
+- Delete a pack you did not make: remove only `pack.json`, `config/`, `machines/`, `repo/` and `skills/` from that `.agent6/`.
+
+Check outside trees yourself before adding them to `sandbox.extra_read_paths`: the run scans the project, not those grants.
+Unpack or delete any pack there first.
 
 For a devcontainer or remote-ssh round trip:
 

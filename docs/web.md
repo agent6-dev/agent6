@@ -329,7 +329,8 @@ The page reads the same wire form as `agent6 attach --json`.
 <details markdown="1">
 <summary>HTTP endpoints and finding actions</summary>
 
-Sign in once for a token, then send it as a bearer header with every call:
+Sign in once for a token, then send it as a bearer header with each other API call.
+[Ingress](security.md#ingress) covers transport, credentials, request limits and preview containment.
 
 ```bash
 curl -s -H 'Content-Type: application/json' \
@@ -374,7 +375,7 @@ curl -sN -H "$A" localhost:7658/api/session/<id>/events      # SSE: a snapshot p
     - saves preserve CRLF line endings and create no directories; these routes neither stage nor commit
 - preview capabilities: signed-in `POST /api/files/preview` accepts `{rev, path, ignored, digest}` and returns a random `key`, a frame `url`, the resolved `rev`, `kind` and full remote addresses in `images` and `media`
     - markdown requires the digest from `/api/git/text`; a mismatch returns 409, and the server keeps the rendered snapshot until close
-    - `POST /api/files/preview/renew` and `/close` take `{key}` and require the sign-in header; a key expires after 30 seconds without renewal
+    - `POST /api/files/preview/renew` and `POST /api/files/preview/close` take `{key}` and require the sign-in header; a key expires after 30 seconds without renewal
     - a renewal answers `{ok, changed}`; `changed` is true when the working-tree file's bytes differ from the ones the frame shows, or the file no longer reads
     - `GET /preview/<key>/<path>` reads through the Files blob reader with the opened revision and ignored-file permission; query parameters cannot change either
     - HTML and markdown documents require `Sec-Fetch-Dest: iframe`; the reader checks resource destinations and media types
@@ -392,11 +393,20 @@ curl -sN -H "$A" localhost:7658/api/session/<id>/events      # SSE: a snapshot p
     - signed-in `POST /api/files/preview/remote` accepts only `{key}` and permits the snapshot's remote image origins in `img-src` and video/audio origins in `media-src` until close; it accepts no host list
     - other resource types gain no remote permission; scheme-relative image addresses use HTTPS
 - composer preview: `POST` `/api/parallel-preview` reads the draft and returns its tasks and attempt counts without starting a run
-- writes, small JSON `POST`s: `/api/git/{stage,unstage,discard,commit,branch,switch}` (409 while a session is live in the checkout, 422 for git's own refusal), `/api/git/fetch`, `/api/new`, `/api/session/<id>/{steer,approve,answer,draft,merge,undo,fork,resume,review,stop,compact,rm}`, `/api/session/<id>/findings/<fid>/{fix,resolve,reopen}`, `/api/session/<id>/findings/fix`, `/api/machine/<name>/{poke,stop,steer,approve,answer,draft}`, `/api/sessions/{prune,rm_asks}`, `/api/config`, `/api/config/entry`, `/api/config/entry/remove`, `/api/config/reviewer`, `/api/config/reviewer/remove`, `/api/machine/{create,run}`
-- `/api/new`, `/api/session/<id>/steer` and `/api/session/<id>/resume` take `images`, a list of [inline images](formats.md#imagebody); their body may be 1 MiB plus the base64 of 4 MiB, a `/api/files/text` body 120 MiB plus 8 KiB, and every other `POST` body at most 1 MiB
+- Git writes (`POST`): `/api/git/{stage,unstage,discard,commit,branch,switch}` (409 while a session is live in the checkout, 422 for git's own refusal), `/api/git/fetch`
+- new work (`POST`): `/api/new` starts fixed argv with the task after `--`; `/api/machine/{create,run}` drafts a machine or starts one from the list of authored files
+- session writes (`POST`): `/api/session/<id>/{steer,approve,answer,draft,merge,undo,fork,resume,review,stop,compact,clear,rm}`
+- finding writes (`POST`): `/api/session/<id>/findings/<fid>/{fix,resolve,reopen}`, `/api/session/<id>/findings/fix` ([finding actions](#finding-actions-api))
+- machine writes (`POST`): `/api/machine/<name>/{poke,stop,steer,approve,answer,draft}`
+    - `poke` leaves inert JSON in the instance's signal file for a waiting machine; `stop` writes its stop marker
+    - `steer`, `approve`, `answer` and `draft` target the current agent state's directory
+- maintenance (`POST`): `/api/sessions/{prune,rm_asks}`, `/api/config`, `/api/config/entry`, `/api/config/entry/remove`, `/api/config/preset`, `/api/config/preset/remove`, `/api/config/reviewer`, `/api/config/reviewer/remove`
+    - prune and config-set use fixed agent6 subcommands
+- `/api/new`, `/api/session/<id>/steer` and `/api/session/<id>/resume` take `images`, a list of [inline images](formats.md#imagebody)
 - session rows, session snapshots and machine snapshots list their fields, the operator's words and the spend among them, on [Formats](formats.md#cli-json)
 - roster writes use the [typed request bodies](formats.md#reviewerbody) for additions and [removals](formats.md#removereviewerbody)
-- writes use the shared config writer or the same spawn and answer-file contracts as the CLI; machine names and answer ids validate to one path component
+- writes use the shared config writer or the CLI's spawn and answer-file contracts; answers write only the addressed run's answer files
+    - session ids, machine names, target state directories and answer ids each validate to one path component
 - the page and its PWA assets, served without the token (they hold no state): `/`, `/manifest.webmanifest`, `/sw.js`, `/icon.svg`, `/favicon.svg`
 
 Session snapshots and streams use the hub's status label, including the mode and the merge state on ended runs.
@@ -418,6 +428,8 @@ A missing preview or a cumulative request before import returns 422 with the rea
 `?status=all` includes resolved rows.
 
 `POST /api/session/<id>/findings/<finding-id>/{fix,resolve,reopen}` calls the same application path as the [CLI finding actions](usage.md#session-findings).
+Fix builds steering text from stored evidence, never a request-supplied instruction.
+Resolve and Reopen validate reasons and duplicate references before writing.
 The [finding action format](formats.md#findingaction) defines concurrency checks and idempotency.
 
 - A completed action returns the [action result](formats.md#actionresult).
