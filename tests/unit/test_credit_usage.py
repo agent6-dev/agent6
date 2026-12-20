@@ -93,3 +93,15 @@ def test_the_fold_keeps_accounts_apart() -> None:
         *_series((2, 10), (5, 10), account="a"),
         *_series((1, 10), (3, 10), account="b"),
     )
+
+
+def test_batch_origins_use_integer_positions_across_accounts() -> None:
+    """An index binds only that reading, not every reading for the same account."""
+    readings = (R("a", 1, 9), R("b", 2, 7), R("b", 3, 6), R("c", 4, 3))
+    batch = credit_usage.Batch(readings, {"a": 11, "b": {2: 12}})
+    assert list(batch.scoped()) == [
+        (11, readings[0]),
+        (None, readings[1]),
+        (12, readings[2]),
+        (None, readings[3]),
+    ]
