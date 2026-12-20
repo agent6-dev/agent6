@@ -16,7 +16,7 @@ import shlex
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from typing import Any
 
-from agent6 import kinds
+from agent6 import kinds, net_safety
 from agent6.app import confine
 from agent6.config import io, layer, layer_data, sandbox_config, validation
 from agent6.config import model as config_model
@@ -179,7 +179,8 @@ _WITHIN: dict[str, Callable[[_Side, _Side], bool]] = {
 # bound when the operator's sandbox covers each of its entries. `hide_paths` runs the other
 # way, since hiding more is narrower: the overlay's sandbox covers each of the operator's.
 _COVERS: dict[str, Callable[[sandbox_config.SandboxConfig, str], bool]] = {
-    "hosts": lambda sandbox, host: "*" in sandbox.hosts or host in sandbox.hosts,
+    # Keep a suffix's leading dot so an exact host cannot cover it.
+    "hosts": lambda sandbox, entry: net_safety.is_listed(entry, sandbox.hosts),
     # Write implies read, so a read entry may sit under the write list.
     "extra_read_paths": lambda sandbox, path: _covered(
         path, (*sandbox.extra_read_paths, *sandbox.extra_write_paths)

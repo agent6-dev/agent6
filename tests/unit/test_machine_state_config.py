@@ -427,6 +427,10 @@ def test_a_key_with_no_rule_must_equal_the_operators(monkeypatch: pytest.MonkeyP
         ({"protect_git": "off"}, {"protect_git": "on"}),
         ({"home": "cache"}, {"home": "tmp"}),
         ({"hosts": ["*"]}, {"hosts": ["docs.python.org"]}),
+        ({"hosts": [".readthedocs.io"]}, {"hosts": ["docs.readthedocs.io"]}),
+        ({"hosts": [".readthedocs.io"]}, {"hosts": ["readthedocs.io", ".docs.readthedocs.io"]}),
+        ({"hosts": [".Example.org."]}, {"hosts": [".example.org"]}),
+        ({"hosts": ["example.org"]}, {"hosts": ["Example.org."]}),
         (
             {"hosts": ["a.example", "b.example"]},
             {"hosts": ["a.example"]},
@@ -477,6 +481,10 @@ def test_an_overlay_may_narrow(operator: dict[str, Any], state: dict[str, Any]) 
             "hosts",
         ),
         ({}, {"hosts": ["a.example"]}, "hosts"),
+        ({"hosts": ["example.org"]}, {"hosts": [".example.org"]}, "hosts"),
+        ({"hosts": [".docs.example.org"]}, {"hosts": [".example.org"]}, "hosts"),
+        ({"hosts": [".example.org"]}, {"hosts": ["notexample.org"]}, "hosts"),
+        ({"hosts": [".example.org"]}, {"hosts": [".notexample.org"]}, "hosts"),
     ],
 )
 def test_an_overlay_may_not_widen(

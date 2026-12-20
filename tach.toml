@@ -70,6 +70,7 @@ depends_on = [
   "agent6.models.pricing",
   "agent6.models.registry",
   "agent6.models.validate",
+  "agent6.net_safety",
   "agent6.pack",
   "agent6.pack_manifest",
   "agent6.path_safety",
