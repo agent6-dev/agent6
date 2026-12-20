@@ -523,39 +523,11 @@ def _clone_by_transfer(
         git_fetch.scratch_fetch(into, url, [holding], protocols="file", source=url, sender=sender)
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
-class CopiedObjects:
-    """What `copy_shared_objects` copied.
-
-    Attributes:
-        files: The number of object files copied.
-        size: Their total size in bytes.
-    """
-
-    files: int
-    size: int
-
-
-# Runs the script `$2` over each regular file under `$1` that has another hard link.
-_FIND_SHARED = 'exec find "$1" -type f -links +1 -exec /bin/sh -c "$2" sh {} +'
-# Copies each file to a temporary name in its folder, first removing whatever is there, and
-# renames the copy over it; then prints how many files and bytes it copied. A failed step
-# removes the copy and ends the script. A `mktemp` and a `wc` per file made it 3.2 times slower.
-_COPY_OVER = (
-    'for file do copy="${file%/*}/tmp_agent6_${file##*/}";'
-    ' if [ -e "$copy" ] || [ -L "$copy" ]; then rm -f -- "$copy" || exit; fi;'
-    ' if ! { cp -p -- "$file" "$copy" && mv -f -- "$copy" "$file"; };'
-    ' then rm -f -- "$copy"; exit 1; fi;'
-    ' done; echo "$# $(cat -- "$@" | wc -c)"'
-)
-
-
-def copy_shared_objects(repo: pathlib.Path, objects: pathlib.Path) -> CopiedObjects:
+@backend.routed
+def copy_shared_objects(repo: pathlib.Path, objects: pathlib.Path) -> git_command.CopiedObjects:
     """Replace each object file that has another hard link with a copy, where the repo's git runs.
 
-    A file with several hard links is one file under each name, so a write through one name
-    changes it under all of them. The copy takes the name in this repository, and every other
-    name keeps the original. agent6's Python opens no file in the folder.
+    The copy is the runner's fixed `/bin/sh` script, which starts no git; both backends run it.
 
     Args:
         repo: The repository, whose git jail the copy runs in.
@@ -570,12 +542,7 @@ def copy_shared_objects(repo: pathlib.Path, objects: pathlib.Path) -> CopiedObje
         GitError: The jail cannot open or run the copy.
         GitJailMissingError: A record covers the repository, and this process set up no jail.
     """
-    if not objects.is_dir():
-        return CopiedObjects(0, 0)
-    printed = git_command.file_command(repo, _FIND_SHARED, str(objects), _COPY_OVER)
-    # `find` passes the files in batches, and each batch prints its own two counts.
-    counts = [int(count) for count in printed.split()]
-    return CopiedObjects(sum(counts[::2]), sum(counts[1::2]))
+    return git_command.copy_shared_objects(repo, objects)
 
 
 @backend.routed

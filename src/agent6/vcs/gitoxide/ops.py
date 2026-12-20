@@ -333,6 +333,11 @@ def clone_repo(
     )
 
 
+def copy_shared_objects(repo: pathlib.Path, objects: pathlib.Path) -> git_command.CopiedObjects:
+    """Return what `command.copy_shared_objects` copied: a fixed script, which starts no git."""
+    return git_command.copy_shared_objects(repo, objects)
+
+
 def commit_paths(
     path: pathlib.Path,
     message: str,
