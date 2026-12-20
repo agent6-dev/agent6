@@ -333,6 +333,10 @@ def test_parent_does_not_rebind_a_continuation_to_a_replaced_clone(
     state = paths.state_dir(repo)
     private = child_launch.launch_dir(state, "root-p1") / "child-1.json"
     before = private.read_bytes()
+    cfg = config_model.Config()
+    bound = child_env.workspace(
+        cfg, repo, retained_child, "root-p1", record_state=state, parent="root"
+    )
     retained_child.worktree.rename(tmp_path / "original")
     child_repo.clone_worktree(repo, retained_child.worktree)
 
@@ -342,7 +346,7 @@ def test_parent_does_not_rebind_a_continuation_to_a_replaced_clone(
     result = app_children.bridge_spawner(
         retained_child,
         "work",
-        cfg=config_model.Config(),
+        cfg=cfg,
         explicit_leaves=frozenset(),
         origin=repo,
         record_state=state,
@@ -351,6 +355,7 @@ def test_parent_does_not_rebind_a_continuation_to_a_replaced_clone(
         parent="root",
         continuation="finish",
         runtime=app_children.ChildRuntime(spawn=unexpected_spawn),
+        workspace=bound,
     )
     assert isinstance(result, child_records.ChildResult)
     assert result.end.status == "never_started" and "clone" in result.end.error
@@ -384,6 +389,14 @@ def test_a_continuation_skips_complete_history_with_bounded_reads(
             parent="root",
             continuation="finish",
             runtime=app_children.ChildRuntime(spawn=finished),
+            workspace=child_env.workspace(
+                config_model.Config(),
+                repo,
+                retained_child,
+                "root-p1",
+                record_state=state,
+                parent="root",
+            ),
         )
         assert tracemalloc.get_traced_memory()[1] < (4 << 20)
     finally:
@@ -450,10 +463,11 @@ def test_continuation_readiness_distinguishes_executions(
         finally:
             process.clear_worker_pid(directory)
 
+    cfg = config_model.Config.model_validate({"git": {"control": control}})
     result = app_children.bridge_spawner(
         spec,
         "work",
-        cfg=config_model.Config.model_validate({"git": {"control": control}}),
+        cfg=cfg,
         explicit_leaves=frozenset(),
         origin=repo,
         record_state=state,
@@ -462,6 +476,9 @@ def test_continuation_readiness_distinguishes_executions(
         parent="root",
         continuation="finish",
         runtime=app_children.ChildRuntime(spawn=spawn),
+        workspace=child_env.workspace(
+            cfg, repo, spec, "root-p1", record_state=state, parent="root"
+        ),
     )
     assert isinstance(result, child_records.Launched) is (phase in {"live", "finished"})
 
@@ -525,6 +542,14 @@ def test_only_the_current_workers_preflight_can_receive_an_answer(
         continuation="finish",
         runtime=app_children.ChildRuntime(spawn=spawn),
         watch=child_watch.ChildWatch(prompts, parent),
+        workspace=child_env.workspace(
+            config_model.Config(),
+            repo,
+            retained_child,
+            "root-p1",
+            record_state=state,
+            parent="root",
+        ),
     )
     assert (result.end.status, result.end.error) == (
         "never_started",

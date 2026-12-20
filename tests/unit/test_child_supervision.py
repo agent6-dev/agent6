@@ -32,6 +32,7 @@ from agent6.tools import operator_prompts
 from agent6.ui import spawn
 from agent6.ui.cli import child_agent, interact, parallel
 from agent6.viewmodel import transcript
+from tests import child_env
 
 # Each child reports ready through a file, so a test never signals it before its handler is in.
 _DEAF = (
@@ -287,6 +288,7 @@ def test_a_child_past_its_deadline_is_stopped_and_reported_failed(
         spawner=spawner,
         poll_interval_s=0.01,
         limits=child_records.ChildLimits(deadline_at=time.time() - 1.0),
+        workspace=child_env.workspace_unopened(spec, tmp_path / "origin-state"),
     )
     assert (res.end.status, res.end.stopped_by) == ("failed", "")
     assert ipc.read_stop_request(d).by == "deadline"
@@ -336,6 +338,7 @@ def test_a_child_is_stopped_once_the_runs_budget_is_spent(
         spawner=spawner,
         poll_interval_s=0.01,
         watch=watch,
+        workspace=child_env.workspace_unopened(spec, tmp_path / "origin-state"),
     )
     assert polled == [(d, "attempt 1 spent-l1")]
     assert (res.end.status, res.end.stopped_by) == ("failed", "")

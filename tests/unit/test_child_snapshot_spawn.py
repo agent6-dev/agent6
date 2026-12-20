@@ -21,7 +21,7 @@ from agent6.tools import git_jail
 from agent6.ui.cli import parallel
 from agent6.vcs.git import policy as git_policy
 from agent6.viewmodel.session import log as session_log
-from tests import launch_env
+from tests import child_env, launch_env
 
 
 @pytest.fixture
@@ -91,6 +91,9 @@ def test_detached_child_loads_snapshot_and_records_notes(
             group_id="detached",
             parent="detached",
             runtime=parallel.child_runtime(),
+            workspace=child_env.workspace(
+                cfg, short_repo, spec, "detached", record_state=paths.state_dir(short_repo)
+            ),
         )
         assert isinstance(result, child_records.Launched), result
         deadline = time.monotonic() + 30

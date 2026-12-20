@@ -192,7 +192,7 @@ def bridge_spawner(
     allowance: agent6_budget.BudgetAllowance | None = None,
     contract: kinds.ConversationContract | None = None,
     continuation: str = "",
-    workspace: child_resume.Workspace | None = None,
+    workspace: child_resume.Workspace,
     runtime: ChildRuntime,
     stop_reason: Callable[[child_watch.ChildStartup], str] = lambda _: "",
 ) -> child_records.Launched | child_records.ChildResult:
@@ -225,7 +225,8 @@ def bridge_spawner(
             cap; None for the config's.
         contract: The harness-owned read-only conversation; None for work.
         continuation: The next instruction for the child; empty starts a new child.
-        workspace: The parent-validated checkout for the continuation.
+        workspace: The child's attempt over the dispatcher's open group, with the
+            parent-validated checkout for a continuation.
         runtime: The front-end's spawn primitive.
         stop_reason: Why to end the child before its start report, empty to keep waiting.
 
@@ -234,33 +235,13 @@ def bridge_spawner(
         of a child that never started when the clone or spawn failed.
     """
     private = child_launch.launch_dir(paths.state_dir(origin), group_id)
-    if workspace:
-        attempt = workspace.attempt
-    else:
-        group = directories.Group(1)
-        attempt = preparation.Attempt(
-            spec, child_wait.child_dir(record_state, spec.session_id, mode=spec.mode), group
-        )
+    attempt = workspace.attempt
     with attempt.guard():
         child_dir = attempt.session
         try:
-            if not workspace:
-                root = spec.worktree.parent
-                anchor, base = directories.location(cfg, origin, root.parent.parent)
-                attempt.group.open(
-                    cfg, origin, anchor, base / root.parent.name / root.name, private
-                )
             attempt.group.check()
             if continuation:
-                if workspace is None:
-                    attempt.keep(spec.worktree, "earlier checkout")
-                clone = (
-                    workspace.checked(spec.worktree)
-                    if workspace
-                    else child_resume.check_workspace(
-                        spec, private, parent=parent, record_state=record_state
-                    )
-                )
+                clone = workspace.checked(spec.worktree)
             else:
                 attempt.clone(origin, copy_objects=child_repo.copies_objects(cfg))
                 if at is not None:
@@ -372,7 +353,7 @@ def run_child_to_completion(
     allowance: agent6_budget.BudgetAllowance | None = None,
     contract: kinds.ConversationContract | None = None,
     continuation: str = "",
-    workspace: child_resume.Workspace | None = None,
+    workspace: child_resume.Workspace,
     clock: Callable[[], float] = time.time,
     watch: PollChild | None = None,
     parent_events: event_log.EventSink | None = None,
@@ -420,7 +401,7 @@ def run_child_to_completion(
             None for the config's caps.
         contract: The harness-owned read-only conversation; None for work.
         continuation: The next instruction for the child; empty starts a new child.
-        workspace: The parent-validated checkout for the continuation.
+        workspace: The child's attempt over the dispatcher's open group, for the bridge spawner.
         clock: The wall clock the deadline is read against.
         parent_events: The parent execution's sink for child activity.
         watch: The parent's side of the wait, called on each poll with the child's dir,

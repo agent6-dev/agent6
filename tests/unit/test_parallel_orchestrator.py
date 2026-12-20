@@ -311,6 +311,7 @@ def _run_children(
     spawner: child_records.ChildSpawner | None = None,
 ) -> list[child_records.ChildResult]:
     """Run each child to its end under one group, in child order."""
+    state = paths.state_dir(origin)
     return [
         app_children.run_child_to_completion(
             spec,
@@ -318,12 +319,17 @@ def _run_children(
             cfg=cfg,
             explicit_leaves=frozenset(),
             origin=origin,
-            record_state=paths.state_dir(origin),
+            record_state=state,
             group=group,
             parent=group,
             runtime=runtime,
             spawner=spawner,
             poll_interval_s=0.01,
+            workspace=(
+                child_env.workspace_unopened(spec, state)
+                if spawner
+                else child_env.workspace(cfg, origin, spec, group, record_state=state)
+            ),
         )
         for spec in children
     ]
@@ -601,6 +607,9 @@ def test_bridge_spawner_keeps_the_task_out_of_the_argv(
         group_id="fan",
         runtime=dataclasses.replace(runtime, spawn=fake_spawn),
         parent="co",
+        workspace=child_env.workspace(
+            cfg, origin, spec, "fan", record_state=paths.state_dir(origin)
+        ),
     )
 
     argv = captured[-1]
@@ -641,6 +650,9 @@ def test_a_child_is_seeded_with_the_repos_memory(
         max_usd=None,
         group_id="fan", runtime=dataclasses.replace(runtime, spawn=fake_spawn),
         parent="co",
+        workspace=child_env.workspace(
+            cfg, origin, spec, "fan", record_state=paths.state_dir(origin)
+        ),
     )  # fmt: skip
 
     child_state = paths.state_dir(spec.worktree)
@@ -686,6 +698,9 @@ def test_bridge_spawner_launch_carries_auto_approve_when_set(
         explicit_leaves=frozenset(),
         group_id="fan", runtime=dataclasses.replace(runtime, spawn=fake_spawn),
         parent="co",
+        workspace=child_env.workspace(
+            cfg, origin, spec, "fan", record_state=paths.state_dir(origin)
+        ),
     )  # fmt: skip
 
     assert captured[-1].auto_approve is True
@@ -717,6 +732,9 @@ def test_bridge_spawner_launch_omits_auto_approve_by_default(
         max_usd=None,
         group_id="fan", runtime=dataclasses.replace(runtime, spawn=fake_spawn),
         parent="co",
+        workspace=child_env.workspace(
+            cfg, origin, spec, "fan", record_state=paths.state_dir(origin)
+        ),
     )  # fmt: skip
 
     assert captured[-1].auto_approve is False and captured[-1].max_usd is None
@@ -764,6 +782,7 @@ def test_run_child_to_completion_forwards_auto_approve_and_pins_to_the_default_s
         runtime=runtime,
         auto_approve=True,
         pins=("keep it",),
+        workspace=child_env.workspace(cfg, origin, spec, "p1", record_state=tmp_path / "ostate"),
     )
 
     assert captured[-1]["auto_approve"] is True
@@ -1318,6 +1337,7 @@ def test_run_child_to_completion_imports_and_stamps(
         runtime=runtime,
         spawner=spawner,
         poll_interval_s=0.01,
+        workspace=child_env.workspace_unopened(spec, origin_state),
     )
 
     assert res.end.has_result
@@ -1366,6 +1386,7 @@ def test_run_child_to_completion_records_what_the_import_retained(
         runtime=runtime,
         spawner=spawner,
         poll_interval_s=0.01,
+        workspace=child_env.workspace_unopened(spec, origin_state),
     )
     assert res.end.has_result
     branch = "agent6/co-p1-l1"
@@ -1405,6 +1426,7 @@ def test_run_child_to_completion_failed_spawn_imports_nothing(
         parent="co",
         runtime=runtime,
         spawner=spawner,
+        workspace=child_env.workspace_unopened(spec, origin_state),
     )
 
     assert (res.end.status, res.end.error) == ("never_started", "boom")
@@ -1444,6 +1466,7 @@ def test_a_failed_child_never_merges_into_the_parent(
         runtime=runtime,
         spawner=spawner,
         poll_interval_s=0.01,
+        workspace=child_env.workspace_unopened(spec, origin_state),
     )
 
     assert res.end.status == "failed"
@@ -1485,6 +1508,7 @@ def test_a_crashed_child_never_merges_into_the_parent(
         runtime=runtime,
         spawner=spawner,
         poll_interval_s=0.01,
+        workspace=child_env.workspace_unopened(spec, origin_state),
     )
 
     assert res.end.status == "failed"
@@ -1582,6 +1606,7 @@ def test_run_child_to_completion_imports_under_the_group_lock(
         spawner=_FakeSpawner(origin, origin_state, tmp_path / "child-state", group_id="p1"),
         import_lock=lock,
         poll_interval_s=0.01,
+        workspace=child_env.workspace_unopened(spec, origin_state),
     )
     assert res.end.has_result, res.end.error
     assert held == [True]
@@ -1619,6 +1644,7 @@ def test_run_child_to_completion_cleans_up_imported_clone(
         runtime=runtime,
         spawner=spawner,
         poll_interval_s=0.01,
+        workspace=child_env.workspace_unopened(spec, origin_state),
     )
     assert res.end.has_result
     assert not spec.worktree.exists()  # the clone is gone
@@ -1647,6 +1673,7 @@ def test_run_child_to_completion_cleans_up_imported_clone(
         runtime=runtime,
         spawner=spawner2,
         poll_interval_s=0.01,
+        workspace=child_env.workspace_unopened(spec2, origin_state),
     )
     assert res2.end.status == "finished" and res2.import_error
     assert spec2.worktree.exists()  # unimported child retains its workspace
@@ -1909,6 +1936,7 @@ def test_run_child_to_completion_interrupted_stops_child_and_skips_import(
         poll_interval_s=0.01,
         should_stop=hard_stop.is_set,
         hard_stop=hard_stop,
+        workspace=child_env.workspace_unopened(spec, tmp_path / "ostate"),
     )
     assert (res.end.status, res.end.stopped_by) == ("failed", "")
     assert res.import_error.startswith(
@@ -2004,6 +2032,9 @@ def test_an_unattended_group_does_not_park_its_children_on_a_question(
             explicit_leaves=frozenset(),
             group_id="fan", parent="co",
             runtime=dataclasses.replace(runtime, spawn=fake_spawn),
+            workspace=child_env.workspace(
+                config_model.Config(), origin, spec, "fan", record_state=paths.state_dir(origin)
+            ),
         )  # fmt: skip
         assert isinstance(result, child_records.Launched), result
         assert _launch_of(captured[-1]).away == away
@@ -2083,6 +2114,9 @@ def test_child_is_self_describing_from_birth(
         max_usd=None,
         group_id="fan", parent="co", runtime=dataclasses.replace(runtime, spawn=fake_spawn),
         gate_source="inferred",
+        workspace=child_env.workspace(
+            config_model.Config(), origin, spec, "fan", record_state=paths.state_dir(origin)
+        ),
     )  # fmt: skip
     envelope = _launch_of(captured[-1])
     assert (envelope.parent, envelope.group, envelope.number) == ("co", "fan", 2)
@@ -2210,6 +2244,9 @@ def test_child_sampling_notes_survive_import_and_reach_both_reports(
         group_id="notes",
         parent="notes",
         runtime=dataclasses.replace(runtime, spawn=child),
+        workspace=child_env.workspace(
+            cfg, origin, spec, "notes", record_state=paths.state_dir(origin)
+        ),
     )
     assert isinstance(result, child_records.Launched), result
     completed = app_children.finish_import(
@@ -2322,6 +2359,9 @@ def test_prune_names_a_failed_start_clones_missing_record_and_removal(
             group_id="failed11",
             parent="failed11",
             runtime=failed_runtime,
+            workspace=child_env.workspace(
+                cfg, origin, spec, "failed11", record_state=paths.state_dir(origin)
+            ),
         )
 
     (result,) = _run_children(
@@ -2519,6 +2559,7 @@ def test_a_plain_stop_escalates_to_now_when_the_operator_stops_again(
         poll_interval_s=0.01,
         should_stop=lambda: True,
         stop_is_now=lambda: bool(asked),  # the second stop arrives after the first was written
+        workspace=child_env.workspace_unopened(spec, tmp_path / "ostate"),
     )
     assert asked == [False, True]
     assert ipc.steer_answer_is_abort(child_dir)
@@ -2863,6 +2904,7 @@ def test_a_parent_stop_during_import_preserves_the_childs_finish(
         spawner=_FakeSpawner(origin, state, tmp_path / "child-state", group_id="parent-p1"),
         should_stop=lambda: True,
         poll_interval_s=0.01,
+        workspace=child_env.workspace_unopened(spec, state),
     )
     assert (result.end.status, result.end.stopped_by) == ("finished", "")
     assert not spec.worktree.exists()
@@ -2894,6 +2936,7 @@ def test_a_child_that_failed_under_a_pending_stop_loses_its_clone(
         ),
         should_stop=lambda: True,
         poll_interval_s=0.01,
+        workspace=child_env.workspace_unopened(spec, state),
     )
     assert (result.end.status, result.end.stopped_by) == ("failed", "")
     assert not spec.worktree.exists()
@@ -2987,6 +3030,7 @@ def test_parent_reads_commits_beyond_start_while_the_child_runs(
         at=base,
         watch=watch,
         parent_events=event_log.EventSink(parent / "logs.jsonl"),
+        workspace=child_env.workspace_unopened(spec, state),
     )
     assert seen == [0, 1, 2]
     assert vm_children.children_of(parent)[0].commits == 2

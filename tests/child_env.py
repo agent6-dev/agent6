@@ -19,8 +19,10 @@ import pytest
 
 from agent6 import budget, child_records, directive, kinds, paths
 from agent6.app import worktrees
-from agent6.app.parallel import children
+from agent6.app.parallel import children, directories, preparation
 from agent6.app.parallel import launch as child_launch
+from agent6.app.parallel import resume as child_resume
+from agent6.app.parallel import wait as child_wait
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.harness import loop_conversation, loop_state, run_chain
@@ -121,6 +123,39 @@ def init_repo(repo: pathlib.Path) -> None:
     (repo / "README.md").write_text("base\n")
     git(repo, "add", ".")
     git(repo, "commit", "-qm", "base")
+
+
+def workspace_unopened(
+    spec: child_records.ChildSpec, record_state: pathlib.Path
+) -> child_resume.Workspace:
+    """Return an attempt over no open group, for a stand-in spawner that never reads it."""
+    session = child_wait.child_dir(record_state, spec.session_id, mode=spec.mode)
+    return child_resume.Workspace(preparation.Attempt(spec, session, directories.Group(1)))
+
+
+def workspace(
+    cfg: config_model.Config,
+    origin: pathlib.Path,
+    spec: child_records.ChildSpec,
+    group: str,
+    *,
+    record_state: pathlib.Path,
+    parent: str = "",
+) -> child_resume.Workspace:
+    """Open the clone's group from the base two levels up, as a dispatch does.
+
+    With `parent`, bind the kept clone as a dispatch binds a continuation's.
+    """
+    owned = workspace_unopened(spec, record_state)
+    root = spec.worktree.parent
+    anchor, base = directories.location(cfg, origin, root.parent.parent)
+    private = child_launch.launch_dir(paths.state_dir(origin), group)
+    owned.attempt.group.open(cfg, origin, anchor, base / root.parent.name / root.name, private)
+    if not parent:
+        return owned
+    owned.attempt.keep(spec.worktree, "earlier checkout")
+    clone = child_resume.check_workspace(spec, private, parent=parent, record_state=record_state)
+    return child_resume.Workspace(owned.attempt, clone, "its kept clone")
 
 
 def create_record(

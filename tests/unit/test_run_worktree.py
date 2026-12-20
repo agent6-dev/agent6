@@ -49,7 +49,7 @@ from agent6.ui.cli import run as cli_run
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel import listing
-from tests import launch_env
+from tests import child_env, launch_env
 
 pytestmark = pytest.mark.usefixtures("linked_worktrees")
 
@@ -599,6 +599,7 @@ def test_a_budget_stopped_child_continues_with_the_fork_command_its_record_names
         runtime=parallel_cmd.child_runtime(),
         spawner=spawn,
         poll_interval_s=0.01,
+        workspace=child_env.workspace_unopened(child, state),
     )
     assert result.end.status == "failed" and "budget exhausted" in result.end.error
     assert not child.worktree.exists()

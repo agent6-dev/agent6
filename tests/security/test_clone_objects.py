@@ -24,6 +24,7 @@ from agent6.tools import target_policy
 from agent6.ui.cli import entry
 from agent6.ui.cli import parallel as parallel_cmd
 from agent6.vcs.git import ops as git_ops
+from tests import child_env
 from tests.unit import test_clone_worktree as clone_tests
 from tests.unit import test_machine_agent_clone as machine_tests
 
@@ -192,10 +193,11 @@ def test_a_child_s_clone_follows_its_config(
     def spawn(argv: list[str], cwd: pathlib.Path, **_kw: object) -> tuple[pathlib.Path, int, str]:
         return cwd, 1, ""
 
+    cfg = config_model.Config.model_validate({"sandbox": {"isolation": isolation}})
     children.bridge_spawner(
         spec,
         "task",
-        cfg=config_model.Config.model_validate({"sandbox": {"isolation": isolation}}),
+        cfg=cfg,
         explicit_leaves=frozenset(),
         origin=origin,
         record_state=paths.state_dir(origin),
@@ -203,6 +205,9 @@ def test_a_child_s_clone_follows_its_config(
         group_id="fan",
         parent="co",
         runtime=dataclasses.replace(parallel_cmd.child_runtime(), spawn=spawn),
+        workspace=child_env.workspace(
+            cfg, origin, spec, "fan", record_state=paths.state_dir(origin)
+        ),
     )
     assert bool(_hard_links(spec.worktree)) is shared
 
