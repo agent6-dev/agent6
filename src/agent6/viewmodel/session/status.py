@@ -226,8 +226,7 @@ def status_word(
         # Ends only an earlier release's settled stop wrote; a saved session still reads them.
         "verify_settled": ("finished", "settled"),
         "settled": ("finished", not_green),
-        # The gate was red at the base and red at the finish; the failures were not compared.
-        "gate_red_at_base": ("finished", "gate red at base"),
+        "gate_red_at_base": ("finished", not_green if gate == "timed_out" else "gate red at base"),
         # A run that opened with a ranked dispatch: no model finished it, and the gate judged
         # the tree the best-ranked child left.
         "children_ranked": (

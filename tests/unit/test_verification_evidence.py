@@ -116,6 +116,73 @@ def test_finish_distinguishes_a_gate_timeout_from_a_red_gate(
     assert finalize.session_exit_code(result, harness_gate=when != "never") == exit_code
 
     label = "finished · gate timed out" if timeout else "finished · gate red"
+    _assert_gate_end(repo, layout, result, label, outcome)
+
+
+@pytest.mark.parametrize(
+    ("stale_gate", "reason", "label"),
+    [
+        ("", "gate_red_at_base", "finished · gate timed out"),
+        ("run the new suite", "gate_stale", "finished · gate stale"),
+    ],
+)
+def test_a_timeout_after_a_red_base_keeps_the_reason_and_names_the_last_gate(
+    tmp_path: pathlib.Path,
+    build_dispatcher: Callable[..., dispatch.ToolDispatcher],
+    stale_gate: str,
+    reason: str,
+    label: str,
+) -> None:
+    """A red baseline cannot hide a timeout, but a stale gate keeps its headline."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    head = gate_tests._git_seed(repo)
+    layout = sessions_layout.SessionLayout(tmp_path / "state", "run-base")
+    layout.session_dir.mkdir(parents=True)
+    events = event_log.EventSink(layout.logs_path)
+    cfg = config_model.Config.model_validate(
+        {
+            "harness": {"verify": {"command": ["pytest"], "when": "never", "timeout_s": 1}},
+            "sandbox": {"run_commands": "allow"},
+        }
+    ).with_decompose("off")
+    provider = mock.MagicMock()
+    finish = {"summary": "done", "stale_gate": stale_gate}
+    provider.call.side_effect = [
+        test_loop_parent._resp_tool("run_verify_command", {}, "base"),
+        test_loop_parent._resp_tool("run_verify_command", {}, "retry"),
+        test_loop_parent._resp_tool("finish_session", finish, "finish"),
+    ]
+    harness = loop.Harness(
+        chain=run_chain.RunChain(repo, base_sha=head),
+        config=cfg,
+        provider=provider,
+        dispatcher=build_dispatcher(root=repo, config=cfg, events=events),
+        events=events,
+        logger=lambda _: None,
+    )
+    attempts = [gate_tests._exec(1), gate_tests._exec(124, timed_out=True)]
+    with mock.patch.object(command_tools, "run_argv_in_jail", side_effect=attempts):
+        result = harness.run("Check the tree.")
+    rows = _events(layout.logs_path)
+    assert [r["ok"] for r in rows if r["type"] == "verify.baseline"] == [False]
+    assert [r["outcome"] for r in rows if r["type"] == "verify.end"] == ["failed", "timed_out"]
+    assert [(r["reason"], r["verification"]) for r in rows if r["type"] == "session.stop"] == [
+        (reason, "unverified")
+    ]
+    assert finalize.session_exit_code(result, harness_gate=False) == 0
+    _assert_gate_end(repo, layout, result, label, "timed_out", limit="1")
+
+
+def _assert_gate_end(
+    repo: pathlib.Path,
+    layout: sessions_layout.SessionLayout,
+    result: loop_snapshot.SessionResult,
+    label: str,
+    outcome: str,
+    limit: str = "0.05",
+) -> None:
+    rows = _events(layout.logs_path)
     summary = listing.summarize_session_dir(layout.session_dir)
     assert format.status_label(summary.status, summary.detail) == label
     facts = session_view.status_facts(session_state.fold_session(rows))
@@ -134,9 +201,9 @@ def test_finish_distinguishes_a_gate_timeout_from_a_red_gate(
         reporter=reporter.Reporter(out=lines.append, err=lines.append),
     )
     assert f"\n{label}" in lines
-    if timeout:
+    if outcome == "timed_out":
         assert (
-            "\nthe verify gate ran out its 0.05s limit (harness.verify.timeout_s),"
+            f"\nthe verify gate ran out its {limit}s limit (harness.verify.timeout_s),"
             " so it gave no verdict on the final tree."
         ) in lines
         assert (
