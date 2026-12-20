@@ -196,3 +196,61 @@ def test_the_approval_letters_are_free_on_every_view_of_a_session() -> None:
     for screen in ("conversation", "dashboard", "machine watch"):
         taken = {key for spec in keymap.SCREEN_KEYS[screen].values() for key in spec.split(",")}
         assert not (taken & letters), f"{screen} takes an approval letter"
+
+
+def test_danger_controls_match_across_interfaces() -> None:
+    """Compare marked openers and confirmations, including actions offered in several places."""
+    import ast
+    import collections
+    import pathlib
+
+    ui = pathlib.Path(keymap.__file__).parent
+    marked: list[str] = []
+    for path in (ui / "tui").glob("*.py"):
+        for call in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(call, ast.Call):
+                continue
+            args = {k.arg: k.value for k in call.keywords}
+            if "danger" not in args or ast.unparse(args["danger"]) not in ("True", "restart"):
+                continue
+            if "confirm_label" in args:
+                label = ast.unparse(args["confirm_label"]).strip("'")
+                marked.append(f"{path.stem}:{label}")
+            else:
+                marked.append(ast.unparse(call.args[1]).strip("'"))
+
+    # A web button may serve several TUI controls. Discard and Run scripts are web-only.
+    counterparts = {
+        "children": {"'danger', 'Stop…'": "stop_child"},
+        "config": {
+            "'danger', 'Remove preset…'": "remove_preset",
+            "'danger', 'Remove ' +": "remove_entry remove_entry",
+            "'danger', 'Remove…'": "remove",
+            "'danger', 'Remove')": "config_forms:Remove config_page:Remove",
+            "'Remove', true)": "config_page:Remove",
+        },
+        "hub": {
+            "'mini quiet danger'": "prune prune_squashed clear_asks",
+            "...pruneMergedConfirm, true)": "home:action",
+            "'Force-delete', true)": "home:Prune",
+            "'Delete', true)": "home:Clear",
+            "label, restart)": "machines:label",
+        },
+        "machine": {"'button', 'danger')": "stop", "'Stop', true)": "machines:Stop"},
+        "run": {
+            "'button', 'danger')": "stop_now",
+            "'danger delete-btn'": "delete_selected delete_session",
+            "'Stop now', true)": "app:Stop_now dashboard_children:Stop_child",
+            "...stopTurnConfirm, true)": "app:action",
+            "'Delete', true)": "app:Delete home:Delete",
+            "'Skip', true)": "modals:Skip",
+        },
+        "tasks": {"'Retire task', true)": "dashboard:Retire_task"},
+    }
+    expected: list[str] = []
+    for page, controls in counterparts.items():
+        js = (ui / "web" / f"client_{page}.js").read_text(encoding="utf-8")
+        for button, actions in controls.items():
+            assert js.count(button) == 1, button
+            expected.extend(actions.split())
+    assert collections.Counter(a.replace(" ", "_") for a in marked) == collections.Counter(expected)
