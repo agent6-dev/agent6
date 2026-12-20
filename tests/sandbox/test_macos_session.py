@@ -174,6 +174,9 @@ def test_check_and_startup_name_local_access_before_autorun(
     assert "UNSANDBOXED" in startup and "AUTO-APPROVED" in startup
     if level == "auto":
         assert "'auto' resolved to 'none'" in startup
+    for key in ("sandbox.protect_git", "sandbox.network"):
+        warning = next(line for line in startup.splitlines() if key in line)
+        assert "sandbox.isolation = 'full' on Linux" in warning
     for text in (check, startup):
         assert "macOS has no local sandbox" in text
         assert "commands have your filesystem, process and network access" in text

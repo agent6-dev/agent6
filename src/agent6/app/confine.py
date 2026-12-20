@@ -160,12 +160,13 @@ def warn_sandbox_gaps(
             " host's ssh private keys). Run as your normal user."
         )
     commands = "commands" if isolation == "none" else "jailed commands"
+    full = "sandbox.isolation = 'full'" + (" on Linux" if sys.platform == "darwin" else "")
     if isolation != "full" and cfg.protects_git:
         reporter.warn(
             "sandbox.protect_git = 'auto': bind-remounting .git read-only needs"
             f" sandbox.isolation = 'full', but this run resolved to {isolation!r}, so {commands}"
             " can write .git (the edit tools still refuse). Set sandbox.protect_git ="
-            " 'off' to accept that silently, or sandbox.isolation = 'full'."
+            f" 'off' to accept that silently, or {full}."
         )
     persistent = tools_policy.persistent_jail_home(cfg, isolation, root, worktree_git_dir)
     if persistent is not None:
@@ -176,7 +177,7 @@ def warn_sandbox_gaps(
             f" network, but this run resolved to {isolation!r}, so {commands} share this"
             " host's network, including 127.0.0.1 and the cloud metadata address"
             " 169.254.169.254. Set sandbox.network = 'session' to refuse the run instead, or"
-            " sandbox.isolation = 'full'."
+            f" {full}."
         )
     if isolation == "partial" and env.landlock_abi < 3:
         reporter.warn(
