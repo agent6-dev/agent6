@@ -44,14 +44,34 @@ def test_lookup_price_ignores_malformed_entries(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
-    price_env.write({"neg": [-1, 2], "short": [1], "infinite": [1.0, float("inf")]})
-    for model in ("neg", "short", "infinite", "missing"):
+    price_env.write(
+        {"neg": [-1, 2], "short": [1], "infinite": [1.0, float("inf")], "overflow": [1, 10**400]}
+    )
+    for model in ("neg", "short", "infinite", "overflow", "missing"):
         assert (
             models_pricing.lookup_price(
                 kinds.ModelRoute("testprovider", model), price_env.PROVIDERS
             )
             is None
         )
+
+
+def test_an_overflowing_search_fee_keeps_the_token_quote(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cached search fee too large for float raised OverflowError during token lookup."""
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    route = kinds.ModelRoute("testprovider", "m")
+    models_cache._write_cache(
+        listing_store.cache_path(route.provider),
+        models_cache.Listing(
+            ["m"], {"m": models_pricing.Price(1, 2)}, {}, {}, search_pricing={"m": 10**400}
+        ),
+        price_env.ENTRY,
+    )
+    assert models_pricing.lookup_price(route, price_env.PROVIDERS) == models_pricing.Quote(
+        models_pricing.Price(1, 2), route
+    )
 
 
 def test_parse_pricing_openrouter_shape() -> None:

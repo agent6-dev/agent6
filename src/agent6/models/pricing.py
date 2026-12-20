@@ -172,6 +172,16 @@ def price_list_read(url: str) -> bool:
     return bool(listing_store.read(listing_store.cache_path(name)))
 
 
+def _cached_rate(value: object) -> float | None:
+    """Return the rate if nonnegative and representable as a finite float, else None."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+        return None
+    try:
+        return value if math.isfinite(value) else None
+    except OverflowError:
+        return None
+
+
 def _listed_price(
     route: kinds.ModelRoute,
     entry: provider_config.PricedProviderEntry,
@@ -214,18 +224,13 @@ def _listed_price(
     if (
         not isinstance(row, list)
         or len(row) not in (2, 4)
-        or not all(
-            isinstance(x, (int, float)) and not isinstance(x, bool) and x >= 0 and math.isfinite(x)
-            for x in row
-        )
+        or any(_cached_rate(x) is None for x in row)
     ):
         return None
     search = data.get("search_pricing")
-    fee = search.get(model) if isinstance(search, dict) else None
-    if isinstance(fee, bool) or not isinstance(fee, (int, float)):
-        fee = None
+    fee = _cached_rate(search.get(model)) if isinstance(search, dict) else None
     return Quote(
         Price(*row),
         kinds.ModelRoute(source, model),
-        web_search_usd=float(fee) if fee is not None and 0 < fee < math.inf else None,
+        web_search_usd=float(fee) if fee is not None and fee > 0 else None,
     )
