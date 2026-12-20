@@ -86,7 +86,7 @@ def silent_no_work(state: loop_state.LoopState, ctx: advice.TurnContext) -> advi
 def question_in_prose(
     state: loop_state.LoopState, ctx: advice.TurnContext, text: str
 ) -> advice.Nudge | None:
-    """Tell the model once per run that a question in prose reaches nobody.
+    """Tell the model once per run that the run does not stop for a question in prose.
 
     A second question is accepted as the finish, so a stubborn model cannot loop the run.
 

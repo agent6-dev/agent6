@@ -11,6 +11,7 @@ from __future__ import annotations
 from agent6.harness import loop_state, nudges, quiet_turns
 from agent6.providers import provider_types
 from agent6.sessions import journal
+from agent6.tools import schema
 from tests.unit.turn_context import turn_context
 
 
@@ -58,6 +59,18 @@ def test_a_question_in_prose_draws_one_nudge_per_run() -> None:
     assert quiet_turns.question_in_prose(state, turn_context(), "And this one?") is None
     assert quiet_turns.question_in_prose(_state(), turn_context(), "Done.") is None
     assert quiet_turns.question_in_prose(_state(), turn_context(mode="plan"), "Which?") is None
+
+
+def test_prose_question_notice_and_tool_describe_what_waits() -> None:
+    nudge = quiet_turns.question_in_prose(_state(), turn_context(), "Which theme?")
+    assert nudge is not None
+    assert nudge.text == (
+        "[harness] The run does not stop for a question in prose; ask_user asks the operator, "
+        "and finish_session ends the run."
+    )
+    assert schema.AskUserInput.TOOL_DESCRIPTION.startswith(
+        "Ask the operator; the run does not stop for a question written as plain text. "
+    )
 
 
 def test_an_empty_turn_is_nudged_up_to_the_cap_with_the_starved_wording() -> None:

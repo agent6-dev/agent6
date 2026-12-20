@@ -58,7 +58,7 @@
  
      TOOL_NAME: ClassVar[str] = "ask_user"
      TOOL_DESCRIPTION: ClassVar[str] = (
--        "Ask the operator; a question written as plain text reaches nobody."
+-        "Ask the operator; the run does not stop for a question written as plain text."
 -        " `questions` is an array of {question, options?}; options are the"
 -        " labels of a choice (the CLI, TUI and web also take typed text; an"
 -        " editor over ACP answers only with an option). `wait` true: the call"

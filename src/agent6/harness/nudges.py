@@ -285,8 +285,8 @@ SILENT_NO_WORK_NUDGE = (
 
 
 QUESTION_NUDGE = (
-    "[harness] A question in prose reaches nobody; ask_user reaches the"
-    " operator, and finish_session ends the run."
+    "[harness] The run does not stop for a question in prose; ask_user asks the operator,"
+    " and finish_session ends the run."
 )
 
 
