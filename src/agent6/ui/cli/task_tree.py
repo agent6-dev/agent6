@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from agent6 import json_shape
 from agent6.viewmodel.session import state as session_state
 
 
@@ -29,7 +30,7 @@ def task_tree_lines(nodes: dict[str, Any], cursor: str | None = None) -> list[st
     out: list[str] = []
     for view in session_state.task_tree_views(nodes, cursor):
         node = nodes.get(view.id)
-        sha = node.get("commit_sha") if isinstance(node, dict) else None
+        sha = node.get("commit_sha") if json_shape.is_object(node) else None
         commit = f"  ({sha[:7]})" if isinstance(sha, str) and sha else ""
         note = f"  ({view.note})" if view.note else ""
         # The id leads the line: it is what `/retire` takes.
