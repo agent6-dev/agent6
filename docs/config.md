@@ -292,7 +292,8 @@ model = "work/reasoning-model"
 
 ### AWS Bedrock
 
-Choose one [Bedrock Runtime](https://docs.aws.amazon.com/bedrock/latest/userguide/endpoints.html) example and replace `us-east-1` with your Region.
+Add one [Bedrock Runtime](https://docs.aws.amazon.com/bedrock/latest/userguide/endpoints.html) example to your [global config](#where-config-lives).
+Replace `REGION` with your AWS Region.
 These examples follow AWS's documentation and have not been tested against an AWS account.
 
 **Claude (Messages)**
@@ -300,7 +301,7 @@ These examples follow AWS's documentation and have not been tested against an AW
 ```toml
 [providers.bedrock-claude]
 backend = "anthropic"
-base_url = "https://bedrock-runtime.us-east-1.amazonaws.com/anthropic/v1"
+base_url = "https://bedrock-runtime.REGION.amazonaws.com/anthropic/v1"
 api_key_env = "AWS_BEARER_TOKEN_BEDROCK"
 
 [models.default]
@@ -312,7 +313,7 @@ model = "bedrock-claude/us.anthropic.claude-opus-5-5"
 ```toml
 [providers.bedrock-openai]
 backend = "openai"
-base_url = "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1"
+base_url = "https://bedrock-runtime.REGION.amazonaws.com/openai/v1"
 api_key_env = "AWS_BEARER_TOKEN_BEDROCK"
 
 [models.default]
@@ -328,25 +329,31 @@ agent6 does not sign requests with SigV4.
 
 To store the key instead, omit [`api_key_env`](#environment-variables) and save the entry first.
 Run `agent6 connect bedrock-claude --no-verify` or `agent6 connect bedrock-openai --no-verify`.
-Only Mantle offers `GET /models`, so Runtime has no model list for key verification or completion.
+Keep the offered backend and, if asked, the base URL.
+Paste the key when prompted.
+Only Mantle offers `GET /models`.
+Runtime has no model list for key verification or completion.
+
+Start [your first run](usage.md#your-first-run).
 
 **Retention.** Set [data retention](https://docs.aws.amazon.com/bedrock/latest/userguide/data-retention.html) to `none` once per Region on the AWS account or project, outside agent6.
-Bedrock then writes no request or response data to durable storage.
+A project's setting can override the account's.
+When the effective retention mode is `none`, Bedrock writes no request or response data to durable storage.
 It blocks models that require more retention, such as Claude Fable 5.
-Under `default`, agent6's [`store = false` on Responses](#responses-api-endpoint-backend-responses) does not guarantee zero retention.
+Under retention mode `default`, agent6's [`store = false` on Responses](#responses-api-endpoint-backend-responses) does not guarantee zero retention.
 `anthropic` and `openai` omit `store` by default.
 
 **Service tiers.** Bedrock defaults to [Standard](https://docs.aws.amazon.com/bedrock/latest/userguide/service-tiers-inference.html).
 Claude Opus 5.5 supports only Standard.
-For gpt-oss-120b, set [`service_tier`](#deployments) on the `openai` entry to `"flex"` for Flex or `"fast"` for Priority.
+For gpt-oss-120b, the `openai` entry also supports Flex and Priority through [`service_tier`](#deployments).
 AWS lists a [50% discount for Flex and a 75% premium for Priority](https://aws.amazon.com/bedrock/pricing/).
-Bedrock does not list `auto`.
+Bedrock does not list the `service_tier` value `auto`.
 Reserved requires an arrangement with the AWS account team, not a `service_tier` setting in agent6.
 
 Flex [may take longer than Standard](https://aws.amazon.com/bedrock/service-tiers/).
 Raising [`http_timeout_s`](#providersname) does not extend agent6's 120 s wait for the first data event on an open stream.
 
-**Limits.** With no [`price_list_fallback`](#budget) by default, agent6 has no token prices for these entries.
+**Limits.** With the default [`price_list_fallback`](#budget), agent6 has no token prices for these entries.
 agent6 has no backend for Converse or InvokeModel.
 
 ### ChatGPT subscription (`backend = "chatgpt"`)
