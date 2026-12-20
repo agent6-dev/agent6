@@ -379,8 +379,7 @@ def merged_in_notice(merged: git_ops.ChainMerge) -> str:
         merged: What the merge left behind.
 
     Returns:
-        The branch and commit, then the paths carrying conflict markers and what to do with
-        them; or that the work already held the branch.
+        The branch, commit and conflict status, or that the work already held the branch.
     """
     if not merged.merged:
         return notices.render(
@@ -392,18 +391,14 @@ def merged_in_notice(merged: git_ops.ChainMerge) -> str:
         f" (commit {merged.sha[:12]})."
     )
     if not merged.conflicts:
-        return notices.render(
-            notices.Topic.RESUME,
-            f"{head} No conflicts. Check the merged result against the task before finishing.",
-        )
+        return notices.render(notices.Topic.RESUME, f"{head} No conflicts.")
     shown = ", ".join(terminal.printable_name(p) for p in merged.conflicts)
     notes = "".join(f"\n  {terminal.printable_name(n)}" for n in merged.notes)
     return notices.render(
         notices.Topic.RESUME,
         f"{head} Conflicts were left in: {shown}. A text conflict carries both sides between"
         f" markers; a binary or a modify/delete keeps one side, the other at {merged.branch}."
-        f" Git's notes:{notes}\nResolve each one keeping both intents, remove every marker, and"
-        " keep the verify command green before finishing.",
+        f" Git's notes:{notes}",
     )
 
 

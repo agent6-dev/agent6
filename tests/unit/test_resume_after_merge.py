@@ -8,10 +8,9 @@ checked out.
 
 from __future__ import annotations
 
-import json
 import pathlib
 import subprocess
-from typing import Any, override
+from typing import Any
 
 import pytest
 
@@ -51,11 +50,19 @@ class _Scripted:
 
     def __init__(self, script: list[_Step]) -> None:
         self.script = script
-        self.calls = 0
+        self.user_texts: list[list[str]] = []
 
-    def call(self, **_kw: Any) -> provider_types.ProviderResponse:
-        text, tools = self.script[min(self.calls, len(self.script) - 1)]
-        self.calls += 1
+    def call(self, **kw: Any) -> provider_types.ProviderResponse:
+        text, tools = self.script[min(len(self.user_texts), len(self.script) - 1)]
+        self.user_texts.append(
+            [
+                block["text"]
+                for message in kw["messages"]
+                if message["role"] == "user"
+                for block in message["content"]
+                if isinstance(block, dict) and block.get("type") == "text"
+            ]
+        )
         return provider_types.ProviderResponse(
             text=text,
             tool_uses=tools,
@@ -66,19 +73,6 @@ class _Scripted:
             cache_write_tokens=0,
             raw={"content": [*([{"type": "text", "text": text}] if text else []), *tools]},
         )
-
-
-class _Recording(_Scripted):
-    """A scripted provider that keeps each call's messages."""
-
-    def __init__(self, script: list[_Step]) -> None:
-        super().__init__(script)
-        self.seen: list[str] = []
-
-    @override
-    def call(self, **kw: Any) -> provider_types.ProviderResponse:
-        self.seen.append(json.dumps(kw["messages"]))
-        return super().call(**kw)
 
 
 def _edit(path: str, content: str) -> _Step:
@@ -127,13 +121,19 @@ def _setup(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.P
 
 
 def _play(monkeypatch: pytest.MonkeyPatch, argv: list[str], script: list[_Step]) -> int:
+    return _play_recording(monkeypatch, argv, script)[0]
+
+
+def _play_recording(
+    monkeypatch: pytest.MonkeyPatch, argv: list[str], script: list[_Step]
+) -> tuple[int, _Scripted]:
     prov = _Scripted(script)
 
     def _factory(*_a: Any, **_k: Any) -> _Scripted:
         return prov
 
     monkeypatch.setattr(role_providers, "build_role_provider", _factory)
-    return entry.cli_main(argv)
+    return entry.cli_main(argv), prov
 
 
 def _manifest(repo: pathlib.Path, session_id: str) -> sessions_manifest.SessionManifest:
@@ -184,6 +184,27 @@ def test_a_resume_after_a_squash_merge_continues_from_head(
     assert _changed(repo, head, "main") == ["y.txt"]
 
 
+def test_resume_reports_a_clean_merge_without_requesting_a_check(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first request names the clean merge and leaves the next action to the model."""
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    repo = _setup(tmp_path, monkeypatch)
+    run = ["run", "--worktree", "--session-id", "merge-CLEAN1", "t"]
+    assert _play(monkeypatch, run, [_edit("a.py", "x = 2\n"), _finish()]) == 0
+    _commit_on_main(repo, "r.md")
+
+    resume = ["resume", "merge-CLEAN1", "--merge", "main"]
+    rc, prov = _play_recording(monkeypatch, resume, [_finish()])
+
+    assert rc == 0
+    sha = _git(repo, "rev-parse", git_read.chain_ref_for("merge-CLEAN1"))
+    assert (
+        '<harness topic="resume">main was merged into this run\'s work before this execution'
+        f" (commit {sha[:12]}). No conflicts.</harness>"
+    ) in prov.user_texts[0]
+
+
 def test_a_resume_resolves_a_conflict_by_merging_the_target_branch_in(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
 ) -> None:
@@ -203,23 +224,22 @@ def test_a_resume_resolves_a_conflict_by_merging_the_target_branch_in(
     err = capfd.readouterr().err
     assert "CONFLICT" in err and "    agent6 resume merge-MERGEIN --merge main" in err
 
-    prov = _Recording([_edit("a.py", "x = 23\n"), _finish()])
+    resume = ["resume", "merge-MERGEIN", "--merge", "main"]
+    rc, prov = _play_recording(monkeypatch, resume, [_edit("a.py", "x = 23\n"), _finish()])
 
-    def factory(*_args: Any, **_kwargs: Any) -> _Recording:
-        return prov
-
-    monkeypatch.setattr(role_providers, "build_role_provider", factory)
-    assert entry.cli_main(["resume", "merge-MERGEIN", "--merge", "main"]) == 0
-    seen = prov.seen
+    assert rc == 0
     out = capfd.readouterr().err
     assert "merged main into the run's work" in out and "conflicts left in a.py" in out
-    first = seen[0]
-    assert "main was merged into this run's work" in first and "left in: a.py" in first
-    assert "CONFLICT (content): Merge conflict in a.py" in first
     chain = git_read.chain_ref_for("merge-MERGEIN")
     log = _git(repo, "rev-list", "--parents", chain).splitlines()
     merge_commit = next(line for line in log if len(line.split()) == 3)
     assert main_tip in merge_commit.split()[1:]
+    assert (
+        '<harness topic="resume">main was merged into this run\'s work before this execution'
+        f" (commit {merge_commit[:12]}). Conflicts were left in: a.py. A text conflict carries"
+        " both sides between markers; a binary or a modify/delete keeps one side, the other at"
+        " main. Git's notes:\n  CONFLICT (content): Merge conflict in a.py</harness>"
+    ) in prov.user_texts[0]
     assert entry.cli_main(["sessions", "merge", "merge-MERGEIN"]) == 0
     assert _git(repo, "show", "main:a.py") == "x = 23"
     assert _changed(repo, main_tip, "main") == ["a.py"]
