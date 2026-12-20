@@ -9,7 +9,6 @@ marks, and a second harness resumes from the snapshot the first wrote.
 from __future__ import annotations
 
 import json
-import os
 import pathlib
 import signal
 import subprocess
@@ -716,22 +715,23 @@ def _texts(call: Any) -> list[str]:
     return out
 
 
-def _child_sigterm(
-    child: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *, reparented: bool
+def _child_signal(
+    child: pathlib.Path, monkeypatch: pytest.MonkeyPatch, signum: signal.Signals
 ) -> None:
+    previous = signal.getsignal(signum)
     with monkeypatch.context() as patch:
         patch.setenv("AGENT6_CHILD", "1")
-        patch.setattr(os, "getppid", lambda: 41)
         restore = steer.stop_on_sigterm()
         try:
-            if reparented:
-                patch.setattr(os, "getppid", lambda: 42)
-            handler = signal.getsignal(signal.SIGTERM)
-            assert callable(handler)
+            assert callable(signal.getsignal(signum))
             with pytest.raises(KeyboardInterrupt) as stop:
-                handler(signal.SIGTERM, None)
+                signal.raise_signal(signum)
+            if signum == signal.SIGUSR1:
+                # A second dying thread must not interrupt the journal write.
+                signal.raise_signal(signum)
         finally:
             restore()
+    assert signal.getsignal(signum) == previous
     execution_finish.journal_escape(
         event_log.EventSink(child / "logs.jsonl"), stop.value, execution_id="child", turns=1
     )
@@ -744,12 +744,13 @@ def test_child_sigterm_preserves_direct_and_requested_stops(
     """A direct signal or a parent's explicit stop must not read as a parent exit."""
     if requested:
         assert ipc.request_stop(tmp_path, "child", now=True, by="parent")
-    _child_sigterm(tmp_path, monkeypatch, reparented=requested)
+    signum = signal.SIGUSR1 if requested and sys.platform == "linux" else signal.SIGTERM
+    _child_signal(tmp_path, monkeypatch, signum)
     end = json.loads((tmp_path / "logs.jsonl").read_text())
     assert end.get("stopped_by", "") == ("parent" if requested else "")
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="Linux sends SIGTERM on parent death")
+@pytest.mark.skipif(sys.platform != "linux", reason="requires Linux PR_SET_PDEATHSIG")
 @pytest.mark.parametrize("committed", [False, True])
 def test_reparented_child_reports_what_stopped_it(
     short_repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, committed: bool
@@ -762,7 +763,7 @@ def test_reparented_child_reports_what_stopped_it(
     ref = f"agent6/{child.name}"
     if committed:
         _make_branch(repo, ref, _head(repo), "work", short_repo / "wt")
-    _child_sigterm(child, monkeypatch, reparented=True)
+    _child_signal(child, monkeypatch, signal.SIGUSR1)
     _resume(parent, "next")
     dispatcher, conversation = _reconcile(repo, parent, _tracker())
     rows = [json.loads(line) for line in (parent / "logs.jsonl").read_text().splitlines()]

@@ -1303,7 +1303,7 @@ These two commands are the only place agent6 discovers a host: a run never signs
     - the task, pins, caps, away mode and lineage travel in a launch file under the origin's state dir (`<state>/launch/<group>/child-<n>.json`, `0600` in a `0700` dir, the config snapshot beside it); nothing model-written reaches the host argv
     - the bootstrap reads the file `AGENT6_LAUNCH` names through `O_NOFOLLOW` and refuses a symlink, a foreign owner, a mode others can read or a dir others can write; `-P` keeps the clone off `sys.path` and `-E` ignores `PYTHONPATH`, so a planted `agent6/` or `sitecustomize.py` never imports (`tests/security/test_child_launch_boundary.py`)
     - a detached child has no terminal: its `run_commands = "ask"` prompt is asked on its parent, whose operator answers it; with no parent watching, the launch file's away mode parks it (`wait`) or answers it empty (`deny`), never approves it
-    - the kernel ties a child to its parent's watch thread with PDEATHSIG (SIGTERM)
+    - Linux ties a child to its parent's watch thread with PDEATHSIG (SIGUSR1), distinct from a direct stop (SIGTERM)
     - the watch keeps the spawned pid while waiting for the start report; a stop, an exhausted budget or a reviewer's deadline can end that wait
     - the watch relays only preflight prompts appended since launch by the matching live worker; it checks the prompt and worker again before writing an answer
     - cancelling a relayed preflight prompt gives the child no approval and leaves the watch free to stop it

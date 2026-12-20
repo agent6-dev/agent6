@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
-import os
 import pathlib
 import signal
 import sys
@@ -62,19 +61,22 @@ def stop_on_sigterm() -> Callable[[], None]:
     if threading.current_thread() is not threading.main_thread():
         return lambda: None
 
-    parent = os.getppid() if sys.platform == "linux" and child_launch.is_child() else None
-
-    def _handler(_signum: int, _frame: Any) -> None:
-        # A direct SIGTERM leaves the parent in place. A subreaper need not be PID 1.
-        if parent is not None and os.getppid() != parent:
+    def _handler(signum: int, _frame: Any) -> None:
+        if signum == child_launch.PARENT_EXIT_SIGNAL:
+            # Linux can signal again as each remaining thread inherits the child and dies.
+            signal.signal(signum, signal.SIG_IGN)
             raise child_launch.ParentExited
         raise KeyboardInterrupt
 
-    previous = signal.signal(signal.SIGTERM, _handler)
+    signals = [signal.SIGTERM]
+    if sys.platform == "linux" and child_launch.is_child():
+        signals.append(child_launch.PARENT_EXIT_SIGNAL)
+    previous = {sig: signal.signal(sig, _handler) for sig in signals}
 
     def restore() -> None:
-        with contextlib.suppress(Exception):
-            signal.signal(signal.SIGTERM, previous)
+        for sig, handler in previous.items():
+            with contextlib.suppress(OSError, TypeError, ValueError):
+                signal.signal(sig, handler)
 
     return restore
 

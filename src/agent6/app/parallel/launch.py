@@ -13,6 +13,7 @@ from __future__ import annotations
 import contextlib
 import os
 import pathlib
+import signal
 import stat
 import sys
 from collections.abc import Callable
@@ -25,6 +26,7 @@ from agent6.config import validation
 from agent6.sessions import ipc, manifest
 
 ENV = "AGENT6_LAUNCH"
+PARENT_EXIT_SIGNAL = signal.SIGUSR1
 # The fixed bootstrap: `-P` keeps the cwd off `sys.path`, `-E` ignores `PYTHONPATH` and its
 # siblings, so nothing in the clone or the environment chooses what the child imports.
 BOOTSTRAP = "agent6.ui.cli.child_agent"
@@ -37,7 +39,7 @@ class LaunchError(validation.ConfigError):
 
 
 class ParentExited(KeyboardInterrupt):
-    """The child received SIGTERM after losing its launching process."""
+    """The child received the death signal of its watch thread."""
 
 
 class CloneReceipt(pydantic.BaseModel, frozen=True, extra="forbid"):

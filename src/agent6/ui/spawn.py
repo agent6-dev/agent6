@@ -13,7 +13,6 @@ import dataclasses
 import os
 import pathlib
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
@@ -22,6 +21,7 @@ from collections.abc import Callable, Generator, Mapping, Sequence
 from typing import IO, Any
 
 from agent6 import directive, errors, kinds, paths, unicode_text
+from agent6.app.parallel import launch as child_launch
 from agent6.app.parallel import wait as child_wait
 from agent6.config import layer, write
 from agent6.models import validate
@@ -627,7 +627,7 @@ def spawn_child(
         ready=ready,
         env=env,
         stop_reason=stop_reason,
-        preexec=jail.die_with_parent(os.getpid(), signal.SIGTERM),
+        preexec=jail.die_with_parent(os.getpid(), child_launch.PARENT_EXIT_SIGNAL),
     )
 
 
