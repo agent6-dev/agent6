@@ -1,4 +1,4 @@
-"""Mirror stateless request fields into headers for the configured HTTP endpoint."""
+"""Keep editor fields separate from HTTP framing and MCP request headers."""
 
 from __future__ import annotations
 
@@ -9,6 +9,43 @@ from typing import Any, TypeIs
 
 _TOKEN = re.compile(r"[A-Za-z0-9!#$%&'*+.^_`|~-]+")
 _SAFE_INTEGER = 2**53 - 1
+_TRANSPORT = frozenset(
+    {
+        "accept",
+        "connection",
+        "expect",
+        "host",
+        "keep-alive",
+        "last-event-id",
+        "origin",
+        "proxy-authenticate",
+        "proxy-authorization",
+        "proxy-connection",
+        "te",
+        "trailer",
+        "transfer-encoding",
+        "upgrade",
+        "user-agent",
+    }
+)
+
+
+def editor_problem(headers: tuple[tuple[str, str], ...]) -> str:
+    """Return the first invalid header's position, never its name or value."""
+    for index, (name, value) in enumerate(headers):
+        if not _TOKEN.fullmatch(name):
+            return f"headers[{index}].name must be a nonempty HTTP field-name token"
+        if value != value.strip() or not all(" " <= ch <= "~" for ch in value):
+            return (
+                f"headers[{index}].value must be printable ASCII without leading or trailing spaces"
+            )
+    return ""
+
+
+def transport_owns(name: str) -> bool:
+    """Return whether the transport owns this field even on requests that omit it."""
+    field = name.lower()
+    return field in _TRANSPORT or field.startswith(("accept-", "content-", "mcp-"))
 
 
 class HeaderError(ValueError):

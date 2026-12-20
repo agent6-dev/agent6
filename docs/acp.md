@@ -239,22 +239,37 @@ A session is one conversation in one directory.
 ### MCP servers from the editor
 
 **Only enable this for a trusted editor.**
-Set `enabled = true` and `acp_stdio_servers = true` under [`[mcp]`](config.md#mcp-and-mcpserversname-optional) to let the editor supply programs in `mcpServers`.
-Each execution, including a follow-up, starts the programs to discover tools **before** any tool call asks for approval.
-The [run's isolation](security.md#2-sandbox) applies: `none` leaves the programs unconfined and `container` skips them.
+Set `enabled = true` under [`[mcp]`](config.md#mcp-and-mcpserversname-optional) and opt in to each transport separately.
+Each execution, including a follow-up, discovers tools **before** any tool call asks for approval.
+
+- `acp_stdio_servers = true`: the editor supplies programs.
+  The [run's isolation](security.md#2-sandbox) applies: `none` leaves the programs unconfined and `container` skips them.
+- `acp_http_servers = true`: the editor chooses HTTP or HTTPS endpoints and headers.
+  Discovery sends requests [from the host](security.md#5-network), outside the command jail.
+  Use HTTPS: plain HTTP exposes the headers, arguments and replies on the network path.
+
+`initialize` advertises only transports enabled in the launch directory, including the `--config` layers.
+The session directory's config must also permit each transport at setup and execution.
+agent6 never offers the SSE transport.
 
 - **v1:** There is no stdio capability flag.
   Send `name`, an absolute `command`, `args` and `env` (arrays, empty when unused).
-  agent6 skips switched-off or unsupported transports, relative commands and every occurrence of a duplicate name.
+  With `agentCapabilities.mcpCapabilities.http: true`, send `type: "http"`, `name`, `url` and `headers` (an array, empty when unused).
+  agent6 skips unadvertised HTTP, switched-off or unsupported transports, relative commands and every occurrence of a duplicate name.
   One `[agent6]` notice after the successful reply lists the skipped entries by position and reason.
   The notice is not part of the replay.
-- **v2:** `initialize` advertises `capabilities.session.mcp.stdio: {}` only when both switches are on in the launch directory, including the `--config` layers.
-  Send `type: "stdio"`, `name` and an absolute `command`; `args` and `env` are optional.
+- **v2:** With `capabilities.session.mcp.stdio: {}`, send `type: "stdio"`, `name` and an absolute `command`; `args` and `env` are optional.
+  With `capabilities.session.mcp.http: {}`, send `type: "http"`, `name` and `url`; `headers` is optional.
   An unadvertised or switched-off transport, a relative command or a duplicate name rejects the request with `-32602` before registration or replay.
-- **Both:** The session directory's config must permit stdio at setup and at execution.
-  The editor cannot supply HTTP or SSE servers.
-  An invalid server name or one reserved by config, even for a disabled server, skips that entry alone.
+- **Both:** An invalid server name or one reserved by config, even for a disabled server, skips that entry alone.
   Each execution reports skips through `mcp.server_unavailable`.
+
+For HTTP, use a URL with a host, an optional port from 1 to 65535 and no userinfo or fragment.
+Each `headers` entry has a `name` (an HTTP field-name token) and a `value` (printable ASCII without leading or trailing spaces).
+Invalid URLs or headers reject the request with `-32602` without quoting the input.
+agent6 sends the editor's `Authorization` but [never uses the operator's sign-in](security.md#mcp-sign-in).
+The transport ignores editor values for `Host`, `Accept`, `Accept-*`, `Content-*`, `Mcp-*`, `Origin`, `User-Agent`, `Last-Event-ID` and connection, framing and proxy headers, regardless of case.
+This applies even when the transport omits the field.
 
 `session/new`, `session/resume` and v1's `session/load` take the complete list.
 Omitting `mcpServers` or sending `[]` means none.

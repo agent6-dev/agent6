@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import pathlib
 import threading
 import time
 from http import server
@@ -12,9 +13,12 @@ from typing import Any, override
 
 import pytest
 
+from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
+from agent6.config import sandbox_config
 from agent6.tools import mcp_client
 from agent6.tools import mcp_http as tools_mcp_http
+from tests import mcp_peer
 
 
 def _serve(
@@ -117,7 +121,7 @@ def test_http_query_echoes_are_removed_before_the_error_bound() -> None:
 
 
 def test_private_http_values_are_per_connection_and_leave_requests_intact() -> None:
-    """Headers are redaction inputs, not a grant to send a new header."""
+    """One endpoint's credentials neither travel to nor redact a sibling's replies."""
     value = "secretToken"
     echo = f"Bearer {value}, {value}, secret+query, secret query, D"
 
@@ -130,7 +134,14 @@ def test_private_http_values_are_per_connection_and_leave_requests_intact() -> N
     url, seen, httpd = _serve(reply)
     try:
         private = tools_mcp_http.HttpTransport(
-            "first", f"{url}?q=secret+query", header_values=("", f"Bearer {value}", "secret", "D")
+            "first",
+            f"{url}?q=secret+query",
+            editor_headers=(
+                ("X-Empty", ""),
+                ("Authorization", f"Bearer {value}"),
+                ("X-Key", "secret"),
+                ("X-Other", "D"),
+            ),
         )
         sibling = tools_mcp_http.HttpTransport("other", url)
         mgr = mcp_client.MCPManager.start(
@@ -138,11 +149,13 @@ def test_private_http_values_are_per_connection_and_leave_requests_intact() -> N
             for h in (private, sibling)
         )
         try:
+            seen.clear()  # Discard the headers from both servers' discovery requests.
             assert mgr.call("mcp__other__ping", {"text": echo}) == {"echo": echo}
+            assert "authorization" not in seen
             assert mgr.call("mcp__first__ping", {"text": echo}) == {
                 "echo": ", ".join(["<REDACTED>"] * 5)
             }
-            assert "authorization" not in seen
+            assert seen["authorization"] == f"Bearer {value}"
         finally:
             mgr.close()
     finally:
@@ -153,7 +166,7 @@ def test_an_http_error_body_cannot_quote_a_private_value_as_json() -> None:
     value = 'escaped"private\\input'
     url, _, httpd = _serve(None, status=503, body=json.dumps({"why": [value]}).encode())
     try:
-        http = tools_mcp_http.HttpTransport("remote", url, header_values=(value,))
+        http = tools_mcp_http.HttpTransport("remote", url, editor_headers=(("X-Key", value),))
         with pytest.raises(tools_mcp_http.MCPHttpError) as caught:
             http.send({"id": 1, "method": "initialize"}, timeout_s=5)
         assert "private" not in str(caught.value) and "<REDACTED>" in str(caught.value)
@@ -273,6 +286,35 @@ def test_the_token_is_read_from_the_environment_never_the_config(
         assert seen["authorization"] == "Bearer s3cr3t"
     finally:
         httpd.shutdown()
+
+
+def test_editor_transport_cannot_inherit_a_fixed_token_or_proxy(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """With a working ambient proxy only a configured server can opt in."""
+    with mcp_peer.endpoint(mcp_peer.LEGACY) as peer, mcp_peer.endpoint(mcp_peer.LEGACY) as proxy:
+        assert peer.spec.http and proxy.spec.http
+        for name in ("HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"):
+            monkeypatch.setenv(name, proxy.spec.http.url.removesuffix("/mcp"))
+        for name in ("NO_PROXY", "no_proxy"):
+            monkeypatch.delenv(name, raising=False)
+        monkeypatch.setenv("MCP_TEST_TOKEN", "operator-secret")
+        entry = sandbox_config.MCPServerEntry(
+            url=peer.spec.http.url, token_env="MCP_TEST_TOKEN", http_trust_env=True
+        )
+        cfg = config_model.Config()
+        payload = {"jsonrpc": "2.0", "id": 1, "method": "initialize"}
+        editor = session_setup.mcp_server_spec(cfg, tmp_path, "none", "s", entry, origin="editor")
+        assert editor.http
+        editor.http.send(payload, timeout_s=5)
+        assert proxy.seen == []
+        assert peer.methods == ["initialize"]
+        assert "authorization" not in peer.seen[0][1]
+        configured = session_setup.mcp_server_spec(cfg, tmp_path, "none", "s", entry)
+        assert configured.http
+        configured.http.send(payload, timeout_s=5)
+        assert proxy.methods == ["initialize"]
+        assert proxy.seen[0][1]["authorization"] == "Bearer operator-secret"
 
 
 def test_http_trust_env_reaches_the_client(monkeypatch: pytest.MonkeyPatch) -> None:

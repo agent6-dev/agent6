@@ -267,7 +267,10 @@ The model chooses the arguments, so each call is approved like a command (`appro
 **ACP:** Set both `enabled = true` and `acp_stdio_servers = true` under `[mcp]` only if you trust the [editor's programs](acp.md#mcp-servers-from-the-editor).
 Each ACP execution starts them before any tool call asks for approval.
 They run under the [run's isolation](security.md#2-sandbox), unconfined at `none` and skipped at `container`.
-`acp_http_servers` does not enable HTTP or SSE in ACP.
+With `enabled = true`, `acp_http_servers = true` separately trusts the editor to choose HTTP or HTTPS endpoints and headers.
+Discovery sends requests from the host outside the jail before tool approval.
+Plain HTTP exposes headers and tool traffic on the network path.
+Editor endpoints get neither your sign-in nor `token_env`.
 
 `agent6 mcp add` saves a spawned server unprobed with a warning when `sandbox.isolation` resolves to `none` or a run would refuse the config; otherwise it requires a successful probe before writing the entry.
 agent6 first sends `server/discover` at revision 2026-07-28.

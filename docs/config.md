@@ -350,7 +350,10 @@ The model chooses the arguments, so each call is approved like a command (`appro
 **ACP:** Set both `enabled = true` and `acp_stdio_servers = true` under `[mcp]` only if you trust the [editor's programs](acp.md#mcp-servers-from-the-editor).
 Each ACP execution starts them before any tool call asks for approval.
 They run under the [run's isolation](security.md#2-sandbox), unconfined at `none` and skipped at `container`.
-`acp_http_servers` does not enable HTTP or SSE in ACP.
+With `enabled = true`, `acp_http_servers = true` separately trusts the editor to choose HTTP or HTTPS endpoints and headers.
+Discovery sends requests from the host outside the jail before tool approval.
+Plain HTTP exposes headers and tool traffic on the network path.
+Editor endpoints get neither your sign-in nor `token_env`.
 
 `agent6 mcp add` saves a spawned server unprobed with a warning when `sandbox.isolation` resolves to `none` or a run would refuse the config; otherwise it requires a successful probe before writing the entry.
 agent6 first sends `server/discover` at revision 2026-07-28.
@@ -412,7 +415,7 @@ Anything else that reaches an unconfined process is still a way out, so name the
 |---|---|---|
 | `enabled` | `false` | Master switch for MCP servers: `false` means no `mcp__*` tools reach the model, whatever `[mcp.servers]` lists. |
 | `acp_stdio_servers` | `false` | Allow the ACP client's stdio programs to start before tool approval. Requires `mcp.enabled = true`. |
-| `acp_http_servers` | `false` | Reserved for HTTP MCP servers from the ACP client. agent6 does not connect to them, even with `mcp.enabled = true`. |
+| `acp_http_servers` | `false` | Allow the ACP client to choose HTTP MCP endpoints and headers. Discovery contacts the endpoints outside the jail before tool approval. Anyone on the network path can read plain HTTP requests. Requires `mcp.enabled = true`. |
 | `servers` | `{}` | MCP servers by name (`[mcp.servers.<name>]`); their tools reach the model as `mcp__<name>__<tool>` in run mode when `enabled` is on. |
 | `servers.<name>.command` | `[]` | argv of a spawned stdio MCP server; jailed like a command, plus `sandbox` grants; exactly one of `command` or `url` required |
 | `servers.<name>.url` | `""` | operator-run http(s) MCP endpoint; connection only, environment and confinement outside agent6's control; exactly one of `command` or `url` required |

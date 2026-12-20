@@ -23,8 +23,9 @@ from urllib import parse
 
 import pytest
 
+from agent6 import kinds
 from agent6.app.session import setup as session_setup
-from agent6.config import mcp_sign_in
+from agent6.config import mcp_sign_in, sandbox_config
 from agent6.config import model as config_model
 from agent6.mcp import credential
 from agent6.providers import oauth_mcp
@@ -317,6 +318,36 @@ def test_a_sign_in_token_that_cannot_be_a_header_is_refused_before_it_leaks(
 # A 401
 
 
+@pytest.mark.parametrize("authorization", ["", "Bearer private-editor"])
+def test_editor_401_never_uses_a_matching_sign_in(
+    mcp: _Server, service: _Service, authorization: str, tmp_path: pathlib.Path
+) -> None:
+    """Even an exact match by name and URL cannot borrow or refresh the operator's token."""
+    _store(mcp.url, service)
+    original = mcp_sign_in.load(_NAME)
+    cfg = config_model.Config.model_validate({"mcp": {"enabled": True, "acp_http_servers": True}})
+    headers = (("aUtHoRiZaTiOn", authorization),) if authorization else ()
+    server = kinds.AcpMcpServer(name=_NAME, transport="http", url=mcp.url, headers=headers)
+    mcp.answer = lambda _req, auth: (
+        401,
+        _CHALLENGE,
+        f"{auth} private-editor".encode() if auth else b"",
+    )
+    manager = session_setup.start_mcp_manager_if_enabled(
+        cfg, tmp_path, "none", editor_servers=(server,)
+    )
+    assert manager is not None
+    try:
+        (failure,) = manager.failures
+        assert "HTTP 401" in failure.error and "sign-in" not in failure.error
+        assert "private-editor" not in failure.error
+    finally:
+        manager.close()
+    assert mcp.seen == [("server/discover", authorization)]
+    assert not service.forms
+    assert mcp_sign_in.load(_NAME) == original
+
+
 def test_a_401_refreshes_once_resends_once_and_stores_the_rotated_tokens(
     mcp: _Server, service: _Service
 ) -> None:
@@ -422,19 +453,35 @@ def test_two_calls_that_meet_401_at_once_refresh_once(mcp: _Server, service: _Se
     assert sorted(mcp.tokens) == [f"Bearer {_ACCESS}"] * 2 + ["Bearer at-1"] * 2
 
 
-def test_a_redirect_with_a_token_reaches_no_other_listener(mcp: _Server, service: _Service) -> None:
+@pytest.mark.parametrize("editor", [False, True])
+def test_a_redirect_with_a_token_reaches_no_other_listener(
+    mcp: _Server, service: _Service, editor: bool
+) -> None:
     _store(mcp.url, service)
     other = _Server(open=True)
     other.httpd = _listen(other.reply)
     try:
         mcp.answer = lambda _request, _authorization: (307, {"location": other.url}, b"")
+        if editor:
+            transport = session_setup.mcp_server_spec(
+                config_model.Config(),
+                pathlib.Path("/"),
+                "none",
+                _NAME,
+                sandbox_config.MCPServerEntry(url=mcp.url),
+                origin="editor",
+                headers=(("Authorization", "Bearer private-editor"),),
+            ).http
+            assert transport is not None
+        else:
+            transport = _transport(mcp.url)
         with pytest.raises(mcp_http.MCPHttpError, match="returned HTTP 307"):
-            _initialize(_transport(mcp.url))
+            _initialize(transport)
     finally:
         other.httpd.shutdown()
         other.httpd.server_close()
     assert other.seen == []
-    assert mcp.tokens == [f"Bearer {_ACCESS}"]
+    assert mcp.tokens == ["Bearer private-editor" if editor else f"Bearer {_ACCESS}"]
 
 
 # A 403
@@ -470,10 +517,10 @@ def test_a_403_for_more_scope_records_it_and_names_it(
     mcp: _Server, service: _Service, header: str, text: str, wanted: str
 ) -> None:
     """A private value in the scope list is neither shown nor stored, even across words."""
-    _store(mcp.url, service)
+    url = mcp.url + "?key=private+words"
+    _store(url, service)
     mcp.answer = lambda _request, _authorization: (403, {"www-authenticate": header}, b"")
-    transport = _transport(mcp.url)
-    transport.header_values = ("private words",)
+    transport = _transport(url)
     with pytest.raises(mcp_http.MCPHttpError) as caught:
         _call(transport)
     assert (str(caught.value), caught.value.status) == (text, 403)

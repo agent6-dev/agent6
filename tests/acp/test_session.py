@@ -88,7 +88,72 @@ def test_editor_mcp_credentials_stay_out_of_repr() -> None:
     assert "private-" not in repr((local, remote, session))
 
 
-def test_v2_negotiates_stdio_with_the_launch_layers(tmp_path: pathlib.Path) -> None:
+@pytest.mark.parametrize("version", [1, 2])
+@pytest.mark.parametrize(
+    ("enabled", "stdio", "http", "offered"),
+    [
+        (False, True, True, {}),
+        (True, False, False, {}),
+        (True, False, True, {"http": {}}),
+        (True, True, False, {"stdio": {}}),
+        (True, True, True, {"http": {}, "stdio": {}}),
+    ],
+)
+def test_mcp_declaration_gates_each_editor_transport(
+    tmp_path: pathlib.Path,
+    version: int,
+    enabled: bool,
+    stdio: bool,
+    http: bool,
+    offered: dict[str, object],
+) -> None:
+    """The launch reply and session admission agree, including for a mixed list."""
+    cwd = test_runner._repo(tmp_path / "repo")
+    with paths.repo_config_path(cwd).open("a") as config:
+        config.write(
+            f"[mcp]\nenabled = {enabled}\nacp_stdio_servers = {stdio}\n"
+            f"acp_http_servers = {http}\n".lower()
+        )
+    servers: list[dict[str, Any]] = [
+        {"name": "local", "type": "stdio", "command": "/bin/true", "args": [], "env": []},
+        {"name": "remote", "type": "http", "url": "https://example.invalid", "headers": []},
+    ]
+    sessions = _sessions(_ends)
+    output = io.BytesIO()
+    connection = acp_server.ACPServer(
+        stdin=io.BytesIO(), stdout=output, sessions=sessions, _launch_dir=cwd
+    )
+    connection._handle(_msg(1, "initialize", protocolVersion=version))
+    hello = json.loads(output.getvalue())["result"]
+    if version == 1:
+        caps = hello["agentCapabilities"]
+        if "http" in offered:
+            assert caps["mcpCapabilities"] == {"http": True}
+        else:
+            assert "mcpCapabilities" not in caps
+    else:
+        session = hello["capabilities"]["session"]
+        if offered:
+            assert session["mcp"] == offered
+        else:
+            assert "mcp" not in session
+    for index, entries in enumerate(([servers[0]], [servers[1]], servers), 2):
+        before = len(output.getvalue())
+        connection._handle(_msg(index, "session/new", cwd=str(cwd), mcpServers=entries))
+        reply = json.loads(output.getvalue()[before:].splitlines()[0])
+        expected = [entry["type"] in offered for entry in entries]
+        if version == 2 and not all(expected):
+            assert reply["error"]["code"] == -32602
+            assert f"mcpServers[{expected.index(False)}].type" in reply["error"]["message"]
+        else:
+            stored = sessions.get(reply["result"]).mcp_servers
+            assert [isinstance(s, kinds.AcpMcpServer) for s in stored] == expected
+
+
+@pytest.mark.parametrize(("version", "transport"), [(2, "stdio"), (1, "http"), (2, "http")])
+def test_negotiates_mcp_with_the_launch_layers(
+    tmp_path: pathlib.Path, version: int, transport: str
+) -> None:
     """A session cannot gain a transport that initialize never offered."""
     launch = test_runner._repo(tmp_path / "launch")
     cwd = test_runner._repo(tmp_path / "repo")
@@ -102,7 +167,11 @@ def test_v2_negotiates_stdio_with_the_launch_layers(tmp_path: pathlib.Path) -> N
         2,
         "session/new",
         cwd=str(cwd),
-        mcpServers=[{"name": "local", "type": "stdio", "command": "/bin/true"}],
+        mcpServers=[
+            {"name": "local", "type": "stdio", "command": "/bin/true"}
+            if transport == "stdio"
+            else {"name": "remote", "type": "http", "url": "https://example.invalid", "headers": []}
+        ],
     )
 
     def connect() -> acp_server.ACPServer:
@@ -115,22 +184,33 @@ def test_v2_negotiates_stdio_with_the_launch_layers(tmp_path: pathlib.Path) -> N
         assert isinstance(server.stdout, io.BytesIO)
         return json.loads(server.stdout.getvalue().splitlines()[-1])
 
-    hello = _msg(1, "initialize", protocolVersion=2)
+    def refused(server: acp_server.ACPServer) -> None:
+        reply = send(server, request)
+        if version == 2:
+            assert reply["error"]["code"] == -32602
+        else:
+            assert "mcpServers[0]" in reply["params"]["update"]["content"]["text"]
+
+    hello = _msg(1, "initialize", protocolVersion=version)
     off = connect()
-    assert "mcp" not in send(off, hello)["result"]["capabilities"]["session"]
+    response = send(off, hello)["result"]
+    if version == 2:
+        assert "mcp" not in response["capabilities"]["session"]
+    else:
+        assert "mcpCapabilities" not in response["agentCapabilities"]
     with paths.repo_config_path(launch).open("a") as config:
         config.write("[mcp]\nenabled = true\n")
-    assert send(off, request)["error"]["code"] == -32602
+    refused(off)
     silent = connect()
     notification = json.loads(hello)
     del notification["id"]
     silent._handle(json.dumps(notification).encode())
-    assert send(silent, request)["error"]["code"] == -32602
+    refused(silent)
     on = connect()
-    assert send(on, hello)["result"]["capabilities"]["session"]["mcp"] == {"stdio": {}}
-    overlay.write_text("[mcp]\nacp_stdio_servers = false\n")
-    assert send(on, request)["error"]["code"] == -32602
-    overlay.write_text("[mcp]\nacp_stdio_servers = true\n")
+    send(on, hello)
+    overlay.write_text(f"[mcp]\nacp_{transport}_servers = false\n")
+    refused(on)
+    overlay.write_text(f"[mcp]\nacp_{transport}_servers = true\n")
     paths.repo_config_path(launch).write_text(test_runner._KEYLESS)
     assert "result" in send(on, request)
 
@@ -145,7 +225,7 @@ def test_v2_local_name_refusals_do_not_block_a_valid_server(tmp_path: pathlib.Pa
     sessions = _sessions(_ends)
     local = {"type": "stdio", "command": "/bin/true"}
     servers = [local | {"name": name} for name in ("bad__name", "reserved", "ok")]
-    result = sessions.new({"cwd": str(cwd), "mcpServers": servers}, version=2, stdio_declared=True)
+    result = sessions.new({"cwd": str(cwd), "mcpServers": servers}, version=2, declared=("stdio",))
     first, second, third = sessions.get(result).mcp_servers
     assert isinstance(first, mcp_roster.Skipped) and isinstance(second, mcp_roster.Skipped)
     assert third == kinds.AcpMcpServer(name="ok", transport="stdio", command="/bin/true")

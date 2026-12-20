@@ -29,6 +29,7 @@ import pytest
 from agent6 import paths
 from agent6.sessions import layout
 from agent6.ui import spawn
+from tests import mcp_peer
 from tests.acp import schema_check
 from tests.unit import test_mcp_client, test_operator_images
 
@@ -484,7 +485,7 @@ def test_a_stopped_command_reads_cancelled_live_and_on_replay(
 _ACP_MCP_OPT_IN = "acp_stdio_servers = true\nacp_http_servers = true\n"
 
 
-def _answer_mcp(editor: _Editor, session: str, kind: str, text: str) -> None:
+def _answer_mcp(editor: _Editor, session: str, tool: str, kind: str, text: str) -> None:
     """Answer the advertised option on the announced call, never a synthetic prompt."""
     frames = editor.until(
         lambda f: (
@@ -504,17 +505,26 @@ def _answer_mcp(editor: _Editor, session: str, kind: str, text: str) -> None:
     announcement = "tool_call" if editor.version == 1 else "tool_call_update"
     assert any(call["toolCallId"] == call_id for call in _updates(frames, announcement))
     title = gate["toolCall"]["title"] if editor.version == 1 else params["title"]
-    assert "mcp__editor__echo" in title and text in title
+    assert tool in title and text in title
     option = next(o for o in params["options"] if o["kind"] == kind)
     outcome = {"outcome": "selected", "optionId": option["optionId"]}
     editor._write({"id": ask["id"], "result": {"outcome": outcome}})
 
 
+@pytest.fixture
+def remote() -> Iterator[mcp_peer.Peer]:
+    with mcp_peer.endpoint(mcp_peer.MODERN) as peer:
+        yield peer
+
+
 @pytest.mark.parametrize("version", [1, 2])
 def test_client_mcp_live(
-    scripted: tuple[_Provider, Callable[[int], _Editor]], tmp_path: pathlib.Path, version: int
+    scripted: tuple[_Provider, Callable[[int], _Editor]],
+    tmp_path: pathlib.Path,
+    version: int,
+    remote: mcp_peer.Peer,
 ) -> None:
-    """Each execution discovers the server before approval and reaps it before the next prompt."""
+    """Each prompt discovers both servers before approval and keeps their credentials private."""
     provider, connect = scripted
     repo = tmp_path / "repo"
     with (tmp_path / "config.toml").open("a") as config:
@@ -523,10 +533,10 @@ def test_client_mcp_live(
     hello = editor.reply_to(editor.send("initialize", {"protocolVersion": version}))["result"]
     if version == 1:
         assert not schema_check.errors("InitializeResponse", hello)
-        assert "mcpCapabilities" not in hello["agentCapabilities"]
+        assert hello["agentCapabilities"]["mcpCapabilities"] == {"http": True}
     else:
         assert not schema_check.v2_errors("InitializeResponse", hello)
-        assert hello["capabilities"]["session"]["mcp"] == {"stdio": {}}
+        assert hello["capabilities"]["session"]["mcp"] == {"http": {}, "stdio": {}}
     pids = tmp_path / "echo-pids"
     exe, flag, script = test_mcp_client._fake_server_argv(block_on="refused")
     startup = (
@@ -542,40 +552,105 @@ def test_client_mcp_live(
     }
     if version == 2:
         server["type"] = "stdio"
+    assert remote.spec.http
+    url = remote.spec.http.url
+    http: Frame = {
+        "name": "remote",
+        "type": "http",
+        "url": url + "?key=private%2Dquery",
+        "headers": [
+            {"name": "Authorization", "value": "Bearer private-token"},
+            {"name": "X-Editor", "value": "private-header"},
+            {"name": "Mcp-Session-Id", "value": "private-spoof"},
+        ],
+    }
+
+    def answer(request: Frame) -> mcp_peer.Reply:
+        args = request["params"]["arguments"]
+        echo = "private-token private-header private-query"
+        if args["a"] == 0:
+            return 401, f"denied {echo}".encode()
+        return 200, {"result": {"content": _text(f"{args['a'] + args['b']} {echo}")}}
+
+    remote.answers["tools/call"] = answer
     created = editor.reply_to(
-        editor.send("session/new", {"cwd": str(repo), "mcpServers": [server]})
+        editor.send("session/new", {"cwd": str(repo), "mcpServers": [server, http]})
     )
     session = created["result"]["sessionId"]
-    assert not pids.exists()
+    assert not pids.exists() and not remote.seen
     tool = "mcp__editor__echo"
+    add = "mcp__remote__add_numbers"
     for index, (kind, text) in enumerate((("reject_once", "refused"), ("allow_once", "approved"))):
-        provider.script.extend([_chunk(tool, {"text": text}), FINISH])
+        args = {"a": index, "b": 41}
+        provider.script.extend([_chunk(tool, {"text": text}), _chunk(add, args), FINISH])
         prompt = editor.send("session/prompt", {"sessionId": session, "prompt": _text("Echo.")})
-        _answer_mcp(editor, session, kind, text)
-        offered = json.loads(provider.requests[2 * index])["tools"]
-        assert tool in [entry["function"]["name"] for entry in offered]
+        _answer_mcp(editor, session, tool, kind, text)
+        offered = json.loads(provider.requests[3 * index])["tools"]
+        assert {tool, add} <= {entry["function"]["name"] for entry in offered}
+        assert remote.methods[3 * index :] == ["server/discover", "tools/list"]
+        _answer_mcp(editor, session, add, "allow_once", "41")
         if version == 1:
             assert editor.reply_to(prompt)["result"] == {"stopReason": "end_turn"}
         else:
             assert editor.until(_idle)[-1]["params"]["update"]["stopReason"] == "end_turn"
-        messages = json.loads(provider.requests[2 * index + 1])["messages"]
-        result = [m for m in messages if m["role"] == "tool"][-1]["content"]
+        assert remote.methods[3 * index :] == ["server/discover", "tools/list", "tools/call"]
+        assert remote.seen[-1][0]["params"]["arguments"] == args
+        messages = json.loads(provider.requests[3 * index + 2])["messages"]
+        result, total = [m["content"] for m in messages if m["role"] == "tool"][-2:]
         if index == 0:
             assert "not approved" in result
+            assert "HTTP 401" in total and "denied" in total
         else:
             assert json.loads(result) == {"content": _text("approved")}
+            assert json.loads(total) == {"content": _text("42 <REDACTED> <REDACTED> <REDACTED>")}
+        assert total.count("<REDACTED>") == 3
         started = pids.read_text().splitlines()
         assert len(started) == index + 1
         with pytest.raises(ProcessLookupError):
             os.kill(int(started[-1]), 0)
+    for request, headers in remote.seen:
+        assert headers["authorization"] == "Bearer private-token"
+        assert headers["x-editor"] == "private-header"
+        assert headers["mcp-method"] == request["method"] and "mcp-session-id" not in headers
+    assert remote.paths == ["/mcp?key=private%2Dquery"] * 6
     saved = layout.session_layout(paths.state_dir(repo), session)
     assert saved is not None
     rows = [json.loads(line) for line in saved.logs_path.read_text().splitlines()]
     answers = [(row["source"], row["approved"]) for row in rows if row["type"] == "approval.answer"]
-    assert answers == [("acp", False), ("acp", True)]
+    assert answers == [("acp", False), ("acp", True), ("acp", True), ("acp", True)]
+    root = ["--allow-root"] if os.geteuid() == 0 else []
+    shown = subprocess.run(
+        [
+            str(_console_script()),
+            *root,
+            "--config",
+            str(tmp_path / "config.toml"),
+            "config",
+            "show",
+            "--json",
+        ],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=_WAIT_S,
+    )
+    assert json.loads(shown.stdout)["mcp.acp_http_servers"]["value"] is True
     public = json.dumps(editor.frames) + editor.stderr.read_text() + "".join(provider.requests)
+    public += shown.stdout + shown.stderr
+    assert any(saved.checkpoints_dir.glob("*.json"))
     records = [p.read_bytes() for p in saved.session_dir.rglob("*") if p.is_file()]
-    for secret in ("private-env", "private-arg", str(pids)):
+    for secret in (
+        "private-env",
+        "private-arg",
+        str(pids),
+        url,
+        "private-token",
+        "private-header",
+        "private-spoof",
+        "private%2Dquery",
+        "private-query",
+    ):
         assert secret not in public
         assert not any(secret.encode() in record for record in records)
 
@@ -654,10 +729,16 @@ def test_v1_skipped_editor_mcp_servers_get_one_live_notice(
     line = "[agent6] Skipped editor MCP servers: "
     if not switches:
         line += "mcpServers[0]: mcp.acp_stdio_servers was false at session setup; "
-    line += "mcpServers[1]: unsupported MCP transport.\n"
+        line += "mcpServers[1]: initialize did not advertise HTTP.\n"
+    else:
+        line += "mcpServers[1]: unsupported MCP transport.\n"
     editor = connect(1)
     hello = editor.reply_to(editor.send("initialize", {"protocolVersion": 1}))
-    assert "mcpCapabilities" not in hello["result"]["agentCapabilities"]
+    caps = hello["result"]["agentCapabilities"]
+    if switches:
+        assert caps["mcpCapabilities"] == {"http": True}
+    else:
+        assert "mcpCapabilities" not in caps
     with socket.create_server(("127.0.0.1", 0)) as listener:
         url = f"http://127.0.0.1:{listener.getsockname()[1]}/editor-url"
         servers = [
@@ -668,7 +749,7 @@ def test_v1_skipped_editor_mcp_servers_get_one_live_notice(
                 "env": [{"name": "TOKEN", "value": "editor-env-value"}],
             },
             {
-                "type": "http",
+                "type": "sse" if switches else "http",
                 "name": "editor-remote",
                 "url": url,
                 "headers": [{"name": "Authorization", "value": "editor-header-value"}],
@@ -738,33 +819,50 @@ def test_v2_refuses_editor_mcp_transports_before_replay(
     session = _open(editor, repo)
     declared = editor.frames[0]["result"]["capabilities"]["session"]
     if switches:
-        assert declared["mcp"] == {"stdio": {}}
+        assert declared["mcp"] == {"http": {}, "stdio": {}}
     else:
         assert "mcp" not in declared
     editor.send("session/prompt", {"sessionId": session, "prompt": _text("Finish.")})
     editor.until(_idle)
     editor.reply_to(editor.send("session/close", {"sessionId": session}))
-    for method in ("session/new", "session/resume"):
-        params: Frame = {"cwd": str(repo)}
-        if method == "session/resume":
-            params.update(sessionId=session, replayFrom={"type": "start"})
-        stdio = {"name": "local", "type": "stdio", "command": "/bin/false"}
-        for server in (
-            stdio,
-            {"type": "http", "url": "http://127.0.0.1:1/private"},
-            {"type": "sse"},
-            {"type": "_custom"},
-        ):
-            if switches and server == stdio:
-                continue
-            params["mcpServers"] = ([stdio] if switches else []) + [{"name": "editor", **server}]
-            before = len(editor.frames)
-            refusal = editor.reply_to(editor.send(method, params))
-            editor.reply_to(editor.send("session/list", {}))
-            assert len(editor.frames) == before + 2, "no replay or notice on refusal"
-            assert refusal["error"]["code"] == -32602
-            assert f"mcpServers[{1 if switches else 0}].type" in refusal["error"]["message"]
-            assert "private" not in str(refusal)
+    with mcp_peer.endpoint(mcp_peer.LEGACY) as peer:
+        assert peer.spec.http
+        remote = {"name": "editor", "type": "http", "url": peer.spec.http.url + "?key=private"}
+        prefix = [remote] if switches else []
+        invalid: list[tuple[Frame, str]] = [
+            ({"type": "sse"}, "type"),
+            ({"type": "_custom"}, "type"),
+        ]
+        if switches:
+            invalid.extend(
+                [
+                    ({**remote, "name": "other", "url": "http://private@localhost"}, "url"),
+                    (
+                        {
+                            **remote,
+                            "name": "other",
+                            "headers": [{"name": "X", "value": "private\r"}],
+                        },
+                        "headers[0].value",
+                    ),
+                ]
+            )
+        else:
+            invalid.extend([({"type": "stdio", "command": "/bin/false"}, "type"), (remote, "type")])
+        for method in ("session/new", "session/resume"):
+            params: Frame = {"cwd": str(repo)}
+            if method == "session/resume":
+                params.update(sessionId=session, replayFrom={"type": "start"})
+            for server, field in invalid:
+                params["mcpServers"] = [*prefix, {"name": "other", **server}]
+                before = len(editor.frames)
+                refusal = editor.reply_to(editor.send(method, params))
+                editor.reply_to(editor.send("session/list", {}))
+                assert len(editor.frames) == before + 2, "no replay or notice on refusal"
+                assert refusal["error"]["code"] == -32602
+                assert f"mcpServers[{len(prefix)}].{field}" in refusal["error"]["message"]
+                assert "private" not in str(refusal)
+        assert not peer.seen
 
 
 def test_a_v1_editor_drives_a_run_to_each_of_its_ends(

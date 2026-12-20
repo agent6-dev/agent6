@@ -12,6 +12,7 @@ import pydantic
 from agent6 import child_env, kinds
 from agent6.config import model as config_model
 from agent6.config import sandbox_config
+from agent6.mcp import headers as mcp_headers
 from agent6.sessions import journal
 from agent6.tools import mcp_client
 
@@ -35,6 +36,7 @@ class Server:
     origin: mcp_client.MCPOrigin
     entry: sandbox_config.MCPServerEntry = dataclasses.field(repr=False)
     env: tuple[tuple[str, str], ...] = dataclasses.field(default=(), repr=False)
+    headers: tuple[tuple[str, str], ...] = dataclasses.field(default=(), repr=False)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -77,7 +79,7 @@ def build(cfg: config_model.Config, editor_servers: tuple[EditorEntry, ...] = ()
                 cfg, server
             )
             if not isinstance(entry, str):
-                starts.append(Server(server.name, "editor", entry, server.env))
+                starts.append(Server(server.name, "editor", entry, server.env, server.headers))
                 continue
             reason = entry
         label = f"mcpServers[{index}]"
@@ -105,15 +107,17 @@ def _editor_entry(
     cfg: config_model.Config, server: kinds.AcpMcpServer
 ) -> sandbox_config.MCPServerEntry | str:
     """Return a server with default grants and approval, or a refusal safe to journal."""
-    if server.headers:
-        return "editor HTTP headers are unsupported"
     if server.transport == "http":
         if server.env:
             return "only a stdio server accepts env"
+        if problem := mcp_headers.editor_problem(server.headers):
+            return problem
         try:
             return sandbox_config.MCPServerEntry(url=server.url)
         except pydantic.ValidationError:
             return "invalid HTTP URL"
+    if server.headers:
+        return "only an HTTP server accepts headers"
     return _stdio_entry(cfg, server)
 
 

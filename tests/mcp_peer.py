@@ -25,6 +25,7 @@ def error(code: int, message: str, **data: Any) -> Reply:
 class Peer:
     def __init__(self, versions: tuple[str, ...], spec: mcp_client.MCPServerSpec) -> None:
         self.versions = versions
+        self.paths: list[str] = []
         self.seen: list[tuple[Message, dict[str, str]]] = []
         self.answers: dict[str, Callable[[Message], Reply]] = {}
         self.spec = spec
@@ -60,6 +61,7 @@ def endpoint(*versions: str) -> Generator[Peer]:
     class Handler(server.BaseHTTPRequestHandler):
         def do_POST(self) -> None:
             request = json.loads(self.rfile.read(int(self.headers["content-length"])))
+            peer.paths.append(self.path)
             peer.seen.append((request, {k.lower(): v for k, v in self.headers.items()}))
             status, answer = peer.reply(request)
             self.send_response(status)

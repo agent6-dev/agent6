@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""Talk to an MCP server the operator is running, over HTTP.
+"""Talk to a configured or editor-supplied MCP server over HTTP.
 
 The stdio transport has agent6 spawn the server and own its environment, lifetime and
 confinement. A server that wants a browser, a device or a network of its own is run by the
@@ -10,8 +10,8 @@ One POST per JSON-RPC message, with the defences the `fetch` tool carries (no co
 streamed cap, a total deadline). A request's answer is one JSON body or an SSE stream, read as
 it arrives: the server's own requests and notifications may come before the response.
 
-A request carries `token_env`'s value or the operator's sign-in. After a 401 the sign-in gives
-a newer token once; a run never signs in, never asks and never opens a browser.
+Only configured servers can use `token_env` or the operator's sign-in. After a 401 the sign-in
+gives a newer token once. An editor endpoint gets only the editor's credentials.
 """
 
 from __future__ import annotations
@@ -133,24 +133,24 @@ class MCPSessionExpiredError(MCPHttpError):
 
 @dataclasses.dataclass(slots=True, repr=False)
 class HttpTransport:
-    """A connection to one operator-run MCP server.
+    """A connection to one MCP server.
 
     Not frozen: `session_id` is live connection state; the rest is
     config.
 
     Attributes:
-        name: The server's name in config.
+        name: The server's name.
         url: The server's endpoint.
         token_env: The env var holding the bearer token; its value is read here and never
             logged, written to a transcript or quoted in an error.
         http_trust_env: Whether httpx honours the ambient HTTP(S)_PROXY; off by default so the
             bearer token never routes to a proxy.
-        credential: The operator's sign-in for this server; None for a `token_env` server and
-            a plain-http server off this machine.
+        credential: The operator's sign-in, absent for editor servers, `token_env` servers
+            and plain HTTP off this machine.
         session_id: The streamable-HTTP session id the server assigns on `initialize`, echoed
             on every later request and cleared on the 404 that means it expired; "" for a
             stateless server.
-        header_values: Private header values to strip from replies. This sends no headers.
+        editor_headers: The editor's validated fields, None for configured servers.
     """
 
     name: str
@@ -159,7 +159,7 @@ class HttpTransport:
     http_trust_env: bool = False
     credential: mcp_credential.Credential | None = None
     session_id: str = ""
-    header_values: tuple[str, ...] = ()
+    editor_headers: tuple[tuple[str, str], ...] | None = None
     # Another call can refresh the token while this one waits for its response.
     _sent: set[str] = dataclasses.field(default_factory=set, init=False)
 
@@ -168,7 +168,7 @@ class HttpTransport:
         """Cover the endpoint's query, private headers, sent tokens and current credentials."""
         values = self._sent.copy()
         values.update(redaction.query_values(self.url))
-        for header in self.header_values:
+        for _, header in self.editor_headers or ():
             values.add(header)
             scheme, _, token = header.partition(" ")
             if scheme.lower() == "bearer":
@@ -202,7 +202,7 @@ class HttpTransport:
         payload: dict[str, Any],
         marks: tuple[mcp_headers.Param, ...],
         token: str,
-    ) -> dict[str, str]:
+    ) -> list[tuple[str, str]]:
         headers = {
             "content-type": "application/json",
             # Streamable HTTP: a server may answer with either.
@@ -218,7 +218,13 @@ class HttpTransport:
             headers["mcp-protocol-version"] = version
         if protocol.stateless(version):
             headers.update(mcp_headers.for_request(payload, marks))
-        return headers
+        fields = list(headers.items())
+        fields.extend(
+            (name, value)
+            for name, value in self.editor_headers or ()
+            if not mcp_headers.transport_owns(name)
+        )
+        return fields
 
     def send(
         self,
@@ -451,6 +457,7 @@ class HttpTransport:
         text = f"server {self.name!r} returned HTTP {status}{f': {detail}' if detail else ''}"
         if (
             status == 401
+            and self.editor_headers is None
             and self.credential is None
             and not self.token_env
             and sandbox_config.is_cleartext_url(self.url)

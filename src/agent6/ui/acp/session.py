@@ -131,14 +131,14 @@ class Sessions:
     _ending: threading.Lock = dataclasses.field(default_factory=threading.Lock)
 
     def new(
-        self, params: dict[str, Any], *, version: int = 1, stdio_declared: bool = False
+        self, params: dict[str, Any], *, version: int = 1, declared: tuple[str, ...] = ()
     ) -> dict[str, Any]:
         """Serve `session/new`.
 
         Args:
             params: The setup request.
             version: The protocol version for MCP servers and initial config options.
-            stdio_declared: The v2 handshake offered stdio.
+            declared: The MCP transports in the initialize reply.
 
         Returns:
             The reply with the new session's id, its config options and its commands.
@@ -147,7 +147,7 @@ class Sessions:
             RpcError: The cwd is relative or not a git repository, its config does not load,
                 its default is not ready, or the setup parameters are invalid.
         """
-        cwd, servers = self._opening(params, version, stdio_declared=stdio_declared)
+        cwd, servers = self._opening(params, version, declared=declared)
         # The conversation's id is the run id its first prompt records under (the runner adopts
         # it unless a run took it meanwhile), so the id an editor keeps across a restart is one
         # `session/resume` and `session/list` know.
@@ -212,14 +212,12 @@ class Sessions:
             yield cfg
 
     def _opening(
-        self, params: dict[str, Any], version: int, *, stdio_declared: bool
+        self, params: dict[str, Any], version: int, *, declared: tuple[str, ...]
     ) -> tuple[pathlib.Path, tuple[mcp_roster.EditorEntry, ...]]:
         """Return the workspace and servers checked under the same config as authentication."""
         cwd, cfg = self._repository(params)
         _check_editor_extras(params)
-        servers = mcp_servers.for_session(
-            params.get("mcpServers"), version, cfg, stdio_declared=stdio_declared
-        )
+        servers = mcp_servers.for_session(params.get("mcpServers"), version, cfg, declared=declared)
         auth.for_config(cfg).require_ready()
         return cwd, servers
 
@@ -387,7 +385,7 @@ class Sessions:
         *,
         notify: Callable[[str, model.Update], None],
         version: int = 1,
-        stdio_declared: bool = False,
+        declared: tuple[str, ...] = (),
     ) -> dict[str, Any]:
         """Serve `session/resume`: open a conversation on a recorded run.
 
@@ -400,7 +398,7 @@ class Sessions:
                 `replayFrom` cursor.
             notify: Sends each replayed update to the conversation it names.
             version: The protocol version for MCP servers and initial config options.
-            stdio_declared: The v2 handshake offered stdio.
+            declared: The MCP transports in the initialize reply.
 
         Returns:
             The reply with the session's config options and commands, after the replay's
@@ -414,7 +412,7 @@ class Sessions:
                 flight, or the cursor is not one agent6 replays from.
         """
         replay = _replays(params)
-        cwd, servers = self._opening(params, version, stdio_declared=stdio_declared)
+        cwd, servers = self._opening(params, version, declared=declared)
         session = self._recorded(cwd, params)
         saved = session.layout(self.state_dir_for(session.cwd))
         with self.git_under_config(session.cwd):

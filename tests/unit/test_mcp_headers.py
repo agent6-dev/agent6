@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import pathlib
 from typing import Any
 
 import pytest
 
+from agent6 import kinds
+from agent6.app.session import setup as session_setup
+from agent6.config import model as config_model
 from agent6.mcp import headers as mcp_headers
 from agent6.tools import mcp_client
 from tests import mcp_peer
@@ -27,6 +31,80 @@ def _offer(peer: mcp_peer.Peer, *tools: mcp_peer.Message) -> None:
         200,
         {"result": {"content": [{"type": "text", "text": "ok"}]}},
     )
+
+
+@pytest.mark.parametrize("revision", [mcp_peer.LEGACY, mcp_peer.MODERN])
+def test_editor_headers_never_fill_or_override_transport_fields(
+    tmp_path: pathlib.Path, revision: str
+) -> None:
+    """Header ownership is independent of casing, protocol and the fields on this POST."""
+    reserved = (
+        "Accept",
+        "Accept-Encoding",
+        "Connection",
+        "Content-Encoding",
+        "Content-Length",
+        "Content-Type",
+        "Expect",
+        "Host",
+        "Keep-Alive",
+        "Last-Event-ID",
+        "Mcp-Method",
+        "Mcp-Name",
+        "Mcp-Param-Absent",
+        "Mcp-Param-Route",
+        "Mcp-Protocol-Version",
+        "Mcp-Session-Id",
+        "Origin",
+        "Proxy-Authenticate",
+        "Proxy-Authorization",
+        "Proxy-Connection",
+        "TE",
+        "Trailer",
+        "Transfer-Encoding",
+        "Upgrade",
+        "User-Agent",
+    )
+    headers = tuple((name.swapcase(), "spoof") for name in reserved)
+    with mcp_peer.endpoint(revision) as peer:
+        _offer(peer, _tool("lookup", key=_mark("string", "Route")))
+        assert peer.spec.http
+        server = kinds.AcpMcpServer(
+            name="s",
+            transport="http",
+            url=peer.spec.http.url,
+            headers=(*headers, ("aUtHoRiZaTiOn", "Bearer private-value"), ("X-Empty", "")),
+        )
+        cfg = config_model.Config.model_validate(
+            {"mcp": {"enabled": True, "acp_http_servers": True}}
+        )
+        manager = session_setup.start_mcp_manager_if_enabled(
+            cfg, tmp_path, "none", editor_servers=(server,)
+        )
+        assert manager is not None
+        with contextlib.closing(manager):
+            manager.call("mcp__s__lookup", {"key": "wire"})
+        assert peer.methods[0] == "server/discover" and peer.methods[-1] == "tools/call"
+        for message, fields in peer.seen:
+            assert "spoof" not in str(fields)
+            assert fields["authorization"] == "Bearer private-value" and fields["x-empty"] == ""
+            assert fields["host"] == peer.spec.http.url.split("/")[2]
+            assert fields["accept"] == "application/json, text/event-stream"
+            assert fields["accept-encoding"] == "identity"
+            assert fields["content-type"] == "application/json"
+            if message["method"] in ("server/discover", "initialize"):
+                assert "mcp-session-id" not in fields
+            if message["method"] == "initialize":
+                assert "mcp-protocol-version" not in fields
+        call = peer.seen[-1][1]
+        assert call["mcp-protocol-version"] == revision
+        if revision == mcp_peer.MODERN:
+            assert "mcp-session-id" not in call
+            assert call["mcp-method"] == "tools/call" and call["mcp-name"] == "lookup"
+            assert call["mcp-param-route"] == "wire" and "mcp-param-absent" not in call
+        else:
+            assert call["mcp-session-id"] == "unsolicited"
+            assert not {"mcp-method", "mcp-name", "mcp-param-route"}.intersection(call)
 
 
 def test_custom_headers_mirror_the_marked_paths_only() -> None:
@@ -98,7 +176,7 @@ def test_redaction_cannot_redirect_a_request_header_to_another_argument() -> Non
         )
         spec = peer.spec
         assert spec.http is not None
-        spec.http.header_values = ("privateKey",)
+        spec.http.editor_headers = (("X-Key", "privateKey"),)
         with contextlib.closing(mcp_client.MCPManager.start([spec])) as manager:
             assert [d.tool_name for d in manager.descriptors()] == ["safe"]
             (skipped,) = manager.skipped()["s"]

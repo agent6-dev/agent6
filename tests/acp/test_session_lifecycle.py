@@ -291,12 +291,13 @@ def test_reopen_replaces_editor_servers_and_answers_only_on_success(
     """Even an identical list can point at new programs. Refusal must not reset a deny."""
     cwd = _repo(tmp_path)
     config = tmp_path / "layer.toml"
-    config.write_text("[mcp]\nenabled = true\nacp_stdio_servers = true\n")
+    config.write_text("[mcp]\nenabled = true\nacp_stdio_servers = true\nacp_http_servers = true\n")
     saved = _record(cwd, "run-AAAAAA", "the task", mtime=time.time())
     params: dict[str, Any] = {"cwd": str(cwd), "sessionId": saved.name}
     tag = {"type": "stdio"} if version == 2 else {}
     local = {**tag, "name": "notes", "command": "/bin/true", "args": [], "env": []}
-    supplied = {"mcpServers": [local]}
+    remote = {"type": "http", "name": "search", "url": "https://example.invalid", "headers": []}
+    supplied = {"mcpServers": [local, remote]}
     sessions = _sessions(None)
     sessions.config_paths = (config,)
     init = _msg(1, "initialize", protocolVersion=version)
@@ -306,7 +307,10 @@ def test_reopen_replaces_editor_servers_and_answers_only_on_success(
 
     assert "result" in send(method, **supplied)[-1]
     original = sessions.get(params).mcp_servers
-    assert original == (kinds.AcpMcpServer(name="notes", transport="stdio", command="/bin/true"),)
+    assert original == (
+        kinds.AcpMcpServer(name="notes", transport="stdio", command="/bin/true"),
+        kinds.AcpMcpServer(name="search", transport="http", url="https://example.invalid"),
+    )
     ipc.set_session_allow(saved, "mcp.notes")
     ipc.set_session_allow(saved, "mcp.editor.notes")
     ipc.set_session_deny(saved, "mcp.editor.gone")
@@ -315,6 +319,7 @@ def test_reopen_replaces_editor_servers_and_answers_only_on_success(
         {"configOptions": [{}]},
         {"additionalDirectories": [str(cwd)]},
         {"mcpServers": [local, local | {"name": "other", "env": [42]}]},
+        {"mcpServers": [local, remote | {"url": "https://secret@example.invalid"}]},
     ]
     if version == 2:
         invalid.extend(

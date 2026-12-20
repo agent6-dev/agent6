@@ -95,7 +95,7 @@ class ACPServer:
     _used: bool = False  # a request other than `initialize` arrived
     _plan_updates: bool = False
     _terminal_auth: bool = False
-    _stdio_declared: bool = False
+    _mcp_declared: tuple[str, ...] = ()
     _launch_dir: pathlib.Path = dataclasses.field(default_factory=pathlib.Path.cwd)
     _gone: bool = False  # the client's end of the pipe is closed
 
@@ -433,7 +433,7 @@ class ACPServer:
     def _session_new(self, params: dict[str, Any], _req_id: object) -> dict[str, Any]:
         """Return the reply to `session/new`: the new session's id, options and commands."""
         opened = self._sessions().new(
-            params, version=self.protocol_version, stdio_declared=self._stdio_declared
+            params, version=self.protocol_version, declared=self._mcp_declared
         )
         return wire.result(self.protocol_version, opened)
 
@@ -452,7 +452,8 @@ class ACPServer:
     def _session_load(self, params: dict[str, Any], _req_id: object) -> dict[str, Any]:
         """Return the reply to v1's `session/load`: a resume that replays from the start."""
         replaying = {**params, "replayFrom": {"type": "start"}}
-        return wire.result(1, self._sessions().resume(replaying, notify=self.update))
+        opened = self._sessions().resume(replaying, notify=self.update, declared=self._mcp_declared)
+        return wire.result(1, opened)
 
     def _session_resume(self, params: dict[str, Any], _req_id: object) -> dict[str, Any]:
         """Return the reply to `session/resume`: the run's conversation, replayed when asked."""
@@ -463,7 +464,7 @@ class ACPServer:
             params,
             notify=self.update,
             version=self.protocol_version,
-            stdio_declared=self._stdio_declared,
+            declared=self._mcp_declared,
         )
         return wire.result(self.protocol_version, opened)
 
@@ -685,16 +686,16 @@ class ACPServer:
                 self._handlers["logout"] = self._logout
             elif self._terminal_auth:
                 self._handlers["auth/logout"] = self._logout
-        self._stdio_declared = (
-            req_id is not None
-            and self.protocol_version == 2
-            and mcp_servers.offer_stdio(self._launch_dir, self._launch_paths())
+        self._mcp_declared = (
+            mcp_servers.offer(self._launch_dir, self._launch_paths(), self.protocol_version)
+            if req_id is not None
+            else ()
         )
         return wire.initialize_result(
             self.protocol_version,
             __version__,
             terminal=self._terminal_auth,
-            stdio=self._stdio_declared,
+            mcp=self._mcp_declared,
         )
 
     def reply(

@@ -225,6 +225,9 @@ uv run ruff check && uv run ruff format --check && \
 - The LLM tool surface is the fixed set in `src/agent6/tools/schema.py`, plus configured MCP tools when `mcp.enabled` is set and the provider's hosted web search when `providers.<name>.web_search` is set (both default off).
   Only ACP executions take editor stdio servers, with `mcp.enabled` and `mcp.acp_stdio_servers` both on (default off).
   Their programs start before tool approval under the run's isolation, unconfined at `none` and skipped at `container`.
+  Editor HTTP servers require `mcp.enabled` and `mcp.acp_http_servers` (default off) at launch, session setup and execution.
+  Discovery contacts the editor's endpoint from the host before tool approval, without the operator's credentials, environment proxies or redirects.
+  Plain HTTP exposes the editor's headers and tool traffic on the network path.
 - Config is secure by default: every field has a default, security-sensitive ones default safe, and `agent6 config show` audits every leaf.
   `Config` stays `extra="forbid", frozen=True`; push, force and history rewrites have no knob at all.
   Loosening a security default gets the same scrutiny as adding a tool.

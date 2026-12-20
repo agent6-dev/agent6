@@ -368,7 +368,7 @@ def terminal_auth(version: int, client: dict[str, Any]) -> bool:
 
 
 def initialize_result(
-    version: int, agent_version: str, *, terminal: bool, stdio: bool
+    version: int, agent_version: str, *, terminal: bool, mcp: tuple[str, ...]
 ) -> dict[str, Any]:
     """Return the `initialize` result in the selected version's shape.
 
@@ -376,7 +376,7 @@ def initialize_result(
         version: The protocol version selected for the connection.
         agent_version: agent6's version.
         terminal: The editor opted into terminal authentication.
-        stdio: The launch config allows v2 to offer stdio MCP servers.
+        mcp: The transports this connection offers for editor MCP servers.
 
     Returns:
         The version, agent6's name and what it serves: image blocks in a prompt, and
@@ -399,6 +399,7 @@ def initialize_result(
             "agentCapabilities": {
                 "auth": {"logout": {}, "status": {}},
                 "loadSession": True,
+                **({"mcpCapabilities": {"http": True}} if "http" in mcp else {}),
                 # A resource block's uri is client-controlled; passing it through is path injection.
                 # An image block's inline data is taken; its uri is never opened.
                 "promptCapabilities": {"embeddedContext": False, "image": True},
@@ -415,8 +416,8 @@ def initialize_result(
             "authMethods": methods,
         }
     session: dict[str, dict[str, Any]] = {"prompt": {"image": {}}, "options": {}, "title": {}}
-    if stdio:
-        session["mcp"] = {"stdio": dict[str, Any]()}
+    if mcp:
+        session["mcp"] = {transport: dict[str, Any]() for transport in mcp}
     return {
         "protocolVersion": version,
         "info": info,

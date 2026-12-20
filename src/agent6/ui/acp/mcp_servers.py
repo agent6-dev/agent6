@@ -4,25 +4,36 @@ from __future__ import annotations
 
 import collections
 import pathlib
+from urllib import parse
 
 import pydantic
 
 from agent6 import json_shape, kinds
 from agent6.app.session import mcp_roster
-from agent6.config import layer, validation
+from agent6.config import layer, sandbox_config, validation
 from agent6.config import model as config_model
+from agent6.mcp import headers as mcp_headers
 from agent6.ui.acp import rpc
 
 _HTTP_URL = pydantic.TypeAdapter(pydantic.AnyHttpUrl)
 
 
-def offer_stdio(cwd: pathlib.Path, config_paths: tuple[pathlib.Path, ...]) -> bool:
-    """Return whether the launch directory's effective config permits stdio."""
+def offer(
+    cwd: pathlib.Path, config_paths: tuple[pathlib.Path, ...], version: int
+) -> tuple[str, ...]:
+    """Return the transports the launch config permits this handshake to advertise."""
     try:
         mcp = layer.load_effective(cwd, config_paths).config.mcp
     except validation.ConfigError:
-        return False
-    return mcp.enabled and mcp.acp_stdio_servers
+        return ()
+    if not mcp.enabled:
+        return ()
+    transports: list[str] = []
+    if mcp.acp_http_servers:
+        transports.append("http")
+    if version == 2 and mcp.acp_stdio_servers:
+        transports.append("stdio")
+    return tuple(transports)
 
 
 class _Pair(pydantic.BaseModel):
@@ -47,7 +58,27 @@ class _Http(pydantic.BaseModel):
     def _endpoint(cls, value: str) -> str:
         # Check the endpoint without normalizing the client's URL.
         _HTTP_URL.validate_python(value, strict=True)
+        sandbox_config.validate_base_url(value, "url")
+        if parse.urlsplit(value).netloc.endswith(":"):
+            raise ValueError("empty port")
         return value
+
+    def server(self, path: str) -> kinds.AcpMcpServer:
+        """Return an endpoint with validated headers.
+
+        Args:
+            path: The server's position in the request.
+
+        Returns:
+            The server for this conversation.
+
+        Raises:
+            RpcError: A header name or value is invalid.
+        """
+        headers = tuple((pair.name, pair.value) for pair in self.headers or ())
+        if problem := mcp_headers.editor_problem(headers):
+            raise rpc.RpcError(rpc.INVALID_PARAMS, f"{path}.{problem}")
+        return kinds.AcpMcpServer(name=self.name, transport="http", url=self.url, headers=headers)
 
 
 def _validate[T: pydantic.BaseModel](
@@ -84,7 +115,12 @@ def _validate[T: pydantic.BaseModel](
         "model_type": "must be an object",
         "string_type": "must be a string",
         "list_type": "must be an array",
-    }.get(error["type"], "must be an HTTP or HTTPS URL" if path.endswith(".url") else "is invalid")
+    }.get(error["type"], "is invalid")
+    if path.endswith(".url") and error["type"] not in ("missing", "string_type"):
+        reason = (
+            "must be an HTTP or HTTPS URL with a host, an optional port from 1 to 65535"
+            " and no userinfo or fragment"
+        )
     raise rpc.RpcError(rpc.INVALID_PARAMS, f"{path} {reason}")
 
 
@@ -127,13 +163,7 @@ def read(
             servers.append(mcp_roster.Skipped(label, reason))
             continue
         if transport == "http":
-            http = _validate(_Http, item, path, version)
-            server = kinds.AcpMcpServer(
-                name=http.name,
-                transport="http",
-                url=http.url,
-                headers=tuple((pair.name, pair.value) for pair in http.headers or ()),
-            )
+            server = _validate(_Http, item, path, version).server(path)
         else:
             command = item.get("command")
             if isinstance(command, str) and not pathlib.PurePath(command).is_absolute():
@@ -160,15 +190,15 @@ def read(
 
 
 def for_session(
-    raw: object, version: int, cfg: config_model.Config, *, stdio_declared: bool
+    raw: object, version: int, cfg: config_model.Config, *, declared: tuple[str, ...]
 ) -> tuple[mcp_roster.EditorEntry, ...]:
-    """Check the complete request before retaining any programs.
+    """Check the complete request before retaining any servers.
 
     Args:
         raw: The request's mcpServers.
         version: The protocol version.
         cfg: The session directory's effective config.
-        stdio_declared: The connection advertised stdio in its v2 reply.
+        declared: The transports in the connection's initialize reply.
 
     Returns:
         One server or refusal per input, in order.
@@ -176,18 +206,22 @@ def for_session(
     Raises:
         RpcError: A wire error or a transport not offered to a v2 client.
     """
-    unsupported = (
-        "was not advertised by initialize" if version == 2 else "unsupported MCP transport"
-    )
-    unavailable = {"http": unsupported}
-    if version == 2 and not stdio_declared:
-        unavailable["stdio"] = unsupported
-    elif not cfg.mcp.enabled or not cfg.mcp.acp_stdio_servers:
-        key = "mcp.enabled" if not cfg.mcp.enabled else "mcp.acp_stdio_servers"
-        reason = f"{key} was false at session setup"
-        unavailable["stdio"] = f"is disabled: {reason}" if version == 2 else reason
+    unavailable: dict[str, str] = {}
+    mcp = cfg.mcp
+    for transport, enabled in (("stdio", mcp.acp_stdio_servers), ("http", mcp.acp_http_servers)):
+        # Only v1 stdio has no declaration.
+        if (version == 2 or transport == "http") and transport not in declared:
+            unavailable[transport] = (
+                "was not advertised by initialize"
+                if version == 2
+                else "initialize did not advertise HTTP"
+            )
+        elif not mcp.enabled or not enabled:
+            key = "mcp.enabled" if not mcp.enabled else f"mcp.acp_{transport}_servers"
+            reason = f"{key} was false at session setup"
+            unavailable[transport] = f"is disabled: {reason}" if version == 2 else reason
     entries = read(raw, version, unavailable=unavailable)
-    # A v1 duplicate on an unsupported transport still disqualifies the stdio entry.
+    # A v1 duplicate on an unsupported transport still disqualifies the other entry.
     counts = (
         collections.Counter(
             name

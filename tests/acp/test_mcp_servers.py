@@ -121,6 +121,16 @@ _REMOTE: dict[str, Any] = {
         (2, {**_LOCAL, "type": "stdio", "env": [{"name": "private"}]}, ".env[0].value"),
         (2, {**_REMOTE, "url": 12}, ".url"),
         (2, {**_REMOTE, "url": "private"}, ".url"),
+        (1, {**_REMOTE, "url": "http://private@host"}, ".url"),
+        (2, {**_REMOTE, "url": "https://:private@host"}, ".url"),
+        (2, {**_REMOTE, "url": "https://@private"}, ".url"),
+        (2, {**_REMOTE, "url": "ftp://private"}, ".url"),
+        (2, {**_REMOTE, "url": "http:///private"}, ".url"),
+        (2, {**_REMOTE, "url": "http://private:0/mcp"}, ".url"),
+        (2, {**_REMOTE, "url": "http://private:65536/mcp"}, ".url"),
+        (2, {**_REMOTE, "url": "http://private:abc/mcp"}, ".url"),
+        (2, {**_REMOTE, "url": "http://private:/mcp"}, ".url"),
+        (2, {**_REMOTE, "url": "https://host/#private"}, ".url"),
         (2, {**_REMOTE, "headers": "private"}, ".headers"),
         (1, {**_REMOTE, "headers": [{"value": "private"}]}, ".headers[0].name"),
         (
@@ -150,6 +160,35 @@ def test_servers_must_be_an_array_of_objects(raw: object, field: str) -> None:
         mcp_servers.read(raw, 2)
     assert exc.value.code == rpc.INVALID_PARAMS
     assert field in exc.value.message and "private" not in exc.value.message
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "field"),
+    [
+        ("", "private", "name"),
+        ("private name", "", "name"),
+        ("private:other", "", "name"),
+        ("private\r\nX", "", "name"),
+        ("privaté", "", "name"),
+        ("X", "private\x00", "value"),
+        ("X", "private\x7f", "value"),
+        ("X", "private\r\nOther: x", "value"),
+        ("X", "private\tkey", "value"),
+        ("X", "privaté", "value"),
+        ("X", " private", "value"),
+        ("X", "private ", "value"),
+    ],
+)
+def test_bad_header_rejects_the_request_without_echoing_it(
+    name: str, value: str, field: str
+) -> None:
+    headers = [{"name": "X-Ok", "value": ""}, {"name": name, "value": value}]
+    for version in (1, 2):
+        with pytest.raises(rpc.RpcError) as exc:
+            mcp_servers.read([{**_REMOTE, "headers": headers}], version)
+        assert exc.value.code == rpc.INVALID_PARAMS
+        assert f"mcpServers[0].headers[1].{field}" in exc.value.message
+        assert "privat" not in repr(exc.value) and exc.value.__context__ is None
 
 
 def test_unsupported_transport_never_falls_back_to_stdio() -> None:

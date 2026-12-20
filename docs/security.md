@@ -31,6 +31,7 @@ The holds below describe the local jail, `full` and `partial` `sandbox.isolation
 - Under `none` `sandbox.isolation`, a command runs with the operator's own access: the filesystem and persistence bounds above do not apply ([Sandbox](#2-sandbox))
 - The agent process's own egress is unbounded
     - agent6 reaches the configured providers (each `[providers.*].base_url` host, plus the fixed ChatGPT OAuth authority and each `[providers.*].oauth` issuer for token grants) and each `url` MCP server; nothing stops the process reaching elsewhere
+    - with `mcp.enabled` and `mcp.acp_http_servers`, the [ACP editor](acp.md#mcp-servers-from-the-editor) can direct discovery requests to any host agent6 can reach, before tool approval
     - `agent6 connect mcp.<name>` also reaches the sign-in service that server names, and a run reaches the token endpoint that sign-in stored ([MCP sign-in](#mcp-sign-in))
     - a jailed command's egress is bounded under `full` `sandbox.isolation` unless `sandbox.network = "host"` ([Network](#5-network)).
       On the host network a command reaches services on `127.0.0.1` and the cloud metadata address `169.254.169.254`, and can listen on this machine's ports
@@ -59,8 +60,9 @@ The model reaches the machine through two surfaces:
 
 The model sees the fixed tool set in `src/agent6/tools/schema.py`, plus configured MCP tools when `mcp.enabled` is true and the provider's hosted web search when `providers.<name>.web_search` is true ([Network](#5-network)).
 In ACP, enabling both `mcp.enabled` and `mcp.acp_stdio_servers` also trusts the [editor](acp.md#mcp-servers-from-the-editor) to supply executables, arguments and environment values.
-Both switches default to false.
-The programs run to discover tools before the first call asks for approval, even if the model calls no tool.
+Enabling `mcp.enabled` and `mcp.acp_http_servers` trusts the editor to supply endpoints and HTTP headers.
+All three switches default to false.
+Discovery starts programs and contacts endpoints before the first call asks for approval, even if the model calls no tool.
 
 - structured edits: `apply_edit`, `apply_patch`
 - read-only navigation: `read_file`, `list_dir`, `outline`, `find_definition`, `find_references`
@@ -111,9 +113,9 @@ It drops a control sequence inside text the model influenced (a file name, a com
 ### 2. Sandbox
 
 The effective isolation level applies to `run_command`, `run_verify_command`, `run_metric_command`, backgrounded commands and spawned MCP servers without `unconfined = true`.
-An editor server gets the run's jail and no extra grants or opt-out from the editor.
+An editor stdio server gets the run's jail and no extra grants or opt-out from the editor.
 Under `full` it has its own network; `partial` shares the host network and `none` provides no confinement.
-Under `sandbox.isolation = "container"` agent6 starts no editor server and reports each skip.
+Under `sandbox.isolation = "container"` agent6 starts no editor stdio server and reports each skip.
 A configured spawned server without `unconfined = true` refuses a container run: agent6 starts MCP servers on this host, where that level runs no jail.
 
 `agent6 check mcp` and `agent6 mcp add` start a spawned MCP server under that jail with the repository bound read-only.
@@ -678,7 +680,10 @@ Below `full` `sandbox.isolation` there is no network namespace: `auto` degrades 
 - `session`: joins the run's network, so a browser server reaches the dev server a background command started.
   Under `sandbox.network = "listed"` it finds the proxy there, with the same variables a command gets.
 - `host`: the machine's network.
-- A server is spawned on stdio or dialled at an operator-set `url`, outbound either way.
+- agent6 connects to HTTP servers from the host, outside `sandbox.network`, including under `container` isolation.
+    - the [editor](acp.md#mcp-servers-from-the-editor) can supply an HTTP or HTTPS URL, including loopback and private addresses, with no userinfo or fragment
+    - agent6 ignores environment proxies for editor servers and follows no redirects
+    - plain HTTP exposes headers, arguments and replies to anyone on the network path
     - on stateless HTTP a tool's listing can mark arguments (`x-mcp-header`), and a call sends each marked value in an `Mcp-Param-*` header as well, where a proxy on the way can read it
     - a server that answers a header mismatch gets one fresh tool listing and the call once more
 
@@ -1230,6 +1235,10 @@ The [workspace transfer flow](usage.md#carry-your-state-with-the-workspace) expl
 
 ### MCP sign-in
 
+Only configured servers use the operator's sign-in or `token_env`.
+An editor server gets only the credentials the editor supplies, even if a stored sign-in matches its name and URL.
+A `401` from an editor server never starts sign-in or token refresh.
+
 `agent6 connect mcp.<name>` signs in to a `url` MCP server that answers `401`, and `agent6 mcp add` runs the same sign-in when the server it adds answers `401`.
 These two commands are the only place agent6 discovers a host: a run never signs in, never asks and never opens a browser, and skips a server whose sign-in is missing or refused, with the text `needs a sign-in: run agent6 connect mcp.<name>`.
 
@@ -1266,7 +1275,7 @@ These two commands are the only place agent6 discovers a host: a run never signs
 
 - Each server has its own set of private values.
     - stdio: values passed by `pass_env`, or the editor's environment values, command, arguments and option values after `=`
-    - HTTP: query values as written and decoded, private header values, `token_env` and [sign-in credentials](#mcp-sign-in)
+    - HTTP: query values as written and decoded, editor header values and their bearer tokens, `token_env` and [sign-in credentials](#mcp-sign-in)
 - agent6 replaces nonempty literal matches with `<REDACTED>`, longest first, before quoting, clipping or serializing server text.
   This covers tool descriptions, input schemas, skip notices, errors and successful results, including JSON keys.
   agent6 skips a tool if its name contains a private value or redaction changes an `x-mcp-header` mapping for a stateless HTTP request.

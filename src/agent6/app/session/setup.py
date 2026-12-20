@@ -598,6 +598,7 @@ def mcp_server_spec(
     *,
     origin: mcp_client.MCPOrigin = "config",
     env: tuple[tuple[str, str], ...] = (),
+    headers: tuple[tuple[str, str], ...] = (),
     readonly: bool = False,
 ) -> mcp_client.MCPServerSpec:
     """Return what starting the server takes; every surface spawns it the same way.
@@ -610,19 +611,29 @@ def mcp_server_spec(
         srv: The server's config block.
         origin: Only a configured server can use the operator's sign-in.
         env: The editor's literal values for this process.
+        headers: The editor's HTTP fields for this endpoint.
         readonly: Bind the workspace read-only, for the `check mcp` and `mcp add` probes.
 
     Returns:
         The spec the manager starts the server from. A configured `url` server carries the
         operator's sign-in, unless it has `token_env` or is plain http off this machine.
     """
-    signs_in = (
-        origin == "config"
-        and not srv.token_env
-        and (
+    http = None
+    if srv.url and origin == "editor":
+        http = mcp_http.HttpTransport(name=name, url=srv.url, editor_headers=headers)
+    elif srv.url:
+        signs_in = not srv.token_env and (
             not sandbox_config.is_cleartext_url(srv.url) or sandbox_config.is_loopback_url(srv.url)
         )
-    )
+        http = mcp_http.HttpTransport(
+            name=name,
+            url=srv.url,
+            token_env=srv.token_env,
+            http_trust_env=srv.http_trust_env,
+            credential=(
+                oauth_mcp.OAuthCredential(name, srv.url, srv.oauth_client_id) if signs_in else None
+            ),
+        )
     return mcp_client.MCPServerSpec(
         name=name,
         origin=origin,
@@ -634,21 +645,7 @@ def mcp_server_spec(
         pass_env=srv.pass_env,
         env_values=tuple(value for _, value in env),
         policy=mcp_server_policy(cfg, root, isolation, srv, env=env, readonly=readonly),
-        http=(
-            mcp_http.HttpTransport(
-                name=name,
-                url=srv.url,
-                token_env=srv.token_env,
-                http_trust_env=srv.http_trust_env,
-                credential=(
-                    oauth_mcp.OAuthCredential(name, srv.url, srv.oauth_client_id)
-                    if signs_in
-                    else None
-                ),
-            )
-            if srv.url
-            else None
-        ),
+        http=http,
     )
 
 
@@ -695,7 +692,9 @@ def start_mcp_manager_if_enabled(
     if not roster.starts:
         return None
     configs = [
-        mcp_server_spec(cfg, root, isolation, s.name, s.entry, origin=s.origin, env=s.env)
+        mcp_server_spec(
+            cfg, root, isolation, s.name, s.entry, origin=s.origin, env=s.env, headers=s.headers
+        )
         for s in roster.starts
     ]
     _warn_servers_that_keep_the_network(roster, isolation, reporter=reporter)

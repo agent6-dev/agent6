@@ -772,8 +772,10 @@ class MCPConfig(pydantic.BaseModel):
     acp_http_servers: bool = pydantic.Field(
         default=False,
         description=(
-            "Reserved for HTTP MCP servers from the ACP client. "
-            "agent6 does not connect to them, even with `mcp.enabled = true`."
+            "Allow the ACP client to choose HTTP MCP endpoints and headers. "
+            "Discovery contacts the endpoints outside the jail before tool approval. "
+            "Anyone on the network path can read plain HTTP requests. "
+            "Requires `mcp.enabled = true`."
         ),
     )
     servers: dict[str, MCPServerEntry] = pydantic.Field(
