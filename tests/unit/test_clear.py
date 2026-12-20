@@ -388,11 +388,13 @@ def test_clear_restarts_without_a_summary(tmp_path: pathlib.Path, endpoint: bool
     assert any(row["type"] == "compact.refused" and "/clear" in row["reason"] for row in events)
 
 
+@pytest.mark.parametrize("endpoint", [False, True])
 @pytest.mark.parametrize(("keep", "chars"), [(0, 80000), (-1, 0)])
 def test_clear_reserves_task_even_without_quotes(
-    tmp_path: pathlib.Path, keep: int, chars: int
+    tmp_path: pathlib.Path, endpoint: bool, keep: int, chars: int
 ) -> None:
-    _, after = _drive(tmp_path, keep=keep, chars=chars)
+    _, after = _drive(tmp_path, endpoint=endpoint, keep=keep, chars=chars)
+    assert sum(b.get("text", "").count(_TASK) for m in after["messages"] for b in m["content"]) == 1
     messages = str(after["messages"])
     assert "Preserve spacing." in messages and "Binding pin" in messages
     assert "Newer instruction" not in messages and "Older instruction" not in messages
