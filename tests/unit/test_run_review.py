@@ -651,6 +651,33 @@ def test_the_verb_refuses_a_session_that_never_started(
     assert "never started" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("verify_id", 42),
+        ("tree_before", ["one"]),
+        ("tree_after", {"id": "two"}),
+        ("stdout_truncated", "false"),
+        ("stderr_truncated", 1),
+        ("duration_s", "unknown"),
+        ("duration_s", [1]),
+        ("command", None),
+        ("command", "pytest"),
+        ("command", ["pytest", 1]),
+    ],
+)
+def test_bad_verify_field_leaves_the_other_evidence_intact(
+    repo: pathlib.Path, field: str, value: object
+) -> None:
+    """A malformed field cannot supply evidence or hide the recorded failure."""
+    event = {"type": "verify.end", "exit_code": 1, "stderr_tail": "failed", field: value}
+    digest = review_recap.run_digest(_write_session(repo, events=[event]))
+    assert digest.verify_runs == (
+        review_recap.VerifyRun(exit_code=1, duration_s=0.0, tail="failed", outcome="failed"),
+    )
+    assert "exit 1 (0.0s): failed" in digest.render()
+
+
 def test_digest_names_verification_identity_and_capture_limit(repo: pathlib.Path) -> None:
     """The review prompt receives recorded ids and capture facts rather than a naked pass."""
     layout = _write_session(

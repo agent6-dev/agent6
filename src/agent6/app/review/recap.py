@@ -22,7 +22,7 @@ from collections.abc import Callable, Sized
 from typing import Any, Literal
 
 from agent6 import budget as agent6_budget
-from agent6 import evidence, paths
+from agent6 import evidence, json_shape, paths
 from agent6.app import reporter as app_reporter
 from agent6.app import role_providers
 from agent6.app.session import setup as session_setup
@@ -242,6 +242,48 @@ def _unseen_questions(
     return ()
 
 
+def _verify_command(value: object) -> tuple[str, ...]:
+    """Return the entire argv or none. Dropping an argument changes the command."""
+    if not json_shape.is_array(value):
+        return ()
+    command: list[str] = []
+    for arg in value:
+        if not isinstance(arg, str):
+            return ()
+        command.append(arg)
+    return tuple(command)
+
+
+def _verify_run(event: dict[str, object]) -> VerifyRun:
+    """Return the recorded observations, defaulting each malformed field independently."""
+    code = event.get("exit_code")
+    duration = event.get("duration_s") or 0.0
+    try:
+        duration_s = float(duration) if isinstance(duration, (int, float, str)) else 0.0
+    except (ValueError, OverflowError):
+        duration_s = 0.0
+    tail = str(event.get("stderr_tail") or event.get("stdout_tail") or "")
+    verify_id = event.get("verify_id")
+    before = event.get("tree_before")
+    after = event.get("tree_after")
+    stdout_truncated = event.get("stdout_truncated")
+    stderr_truncated = event.get("stderr_truncated")
+    return VerifyRun(
+        exit_code=_int(code) if code is not None else None,
+        duration_s=duration_s,
+        tail=_clip_tail(tail.strip(), _VERIFY_TAIL_CHARS),
+        verify_id=verify_id if isinstance(verify_id, str) else None,
+        tree_before=before if isinstance(before, str) else None,
+        tree_after=after if isinstance(after, str) else None,
+        stdout_truncated=stdout_truncated if isinstance(stdout_truncated, bool) else None,
+        stderr_truncated=stderr_truncated if isinstance(stderr_truncated, bool) else None,
+        command=_verify_command(event.get("command")),
+        scoped=bool(event.get("scoped", False)),
+        outcome=evidence.outcome(event),
+        reason=str(event.get("reason", "")),
+    )
+
+
 def run_digest(  # noqa: PLR0912, PLR0915 (linear fold, like scan_session_log)
     layout: sessions_layout.SessionLayout, *, max_chars: int = CONVERSATION_MAX_CHARS
 ) -> RunDigest:
@@ -267,7 +309,6 @@ def run_digest(  # noqa: PLR0912, PLR0915 (linear fold, like scan_session_log)
     notices: collections.Counter[str] = collections.Counter()
     tool_calls = 0
     stop_reason = ""
-    execution_rc: int | None = None  # this execution's last verify exit, reset at a resume
     turns: int | None = None
     try:
         raw = layout.logs_path.read_text(errors="replace")
@@ -302,26 +343,7 @@ def run_digest(  # noqa: PLR0912, PLR0915 (linear fold, like scan_session_log)
         elif etype == "decision.recorded":
             decisions.append((str(event.get("question", "")), str(event.get("answer", ""))))
         elif etype == "verify.end":
-            execution_rc = _int(event["exit_code"]) if event.get("exit_code") is not None else None
-            tail = str(event.get("stderr_tail") or event.get("stdout_tail") or "")
-            verify_runs.append(
-                VerifyRun(
-                    exit_code=execution_rc,
-                    duration_s=float(event.get("duration_s") or 0.0),
-                    tail=_clip_tail(tail.strip(), _VERIFY_TAIL_CHARS),
-                    verify_id=event.get("verify_id"),
-                    tree_before=event.get("tree_before"),
-                    tree_after=event.get("tree_after"),
-                    stdout_truncated=event.get("stdout_truncated"),
-                    stderr_truncated=event.get("stderr_truncated"),
-                    command=tuple(event.get("command", ())),
-                    scoped=bool(event.get("scoped", False)),
-                    outcome=evidence.outcome(event),
-                    reason=str(event.get("reason", "")),
-                )
-            )
-        elif etype == "session.resume":
-            execution_rc = None
+            verify_runs.append(_verify_run(event))
         elif etype == "tool.call":
             tool_calls += 1
         elif etype == "tool.result" and event.get("ok") is False:
