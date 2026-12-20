@@ -904,4 +904,75 @@ mod invariants {
             );
         }
     }
+
+    /// docs/security.md, Devices and processes, Seccomp: "The filter returns `EPERM` for 36 syscalls".
+    #[test]
+    fn the_unconditional_denials_include_pidfd_getfd_but_not_pidfd_open() {
+        let mut expected = [
+            libc::SYS_add_key,
+            libc::SYS_adjtimex,
+            libc::SYS_bpf,
+            libc::SYS_clock_adjtime,
+            libc::SYS_clock_settime,
+            libc::SYS_delete_module,
+            libc::SYS_finit_module,
+            libc::SYS_fsconfig,
+            libc::SYS_fsmount,
+            libc::SYS_fsopen,
+            libc::SYS_fspick,
+            libc::SYS_init_module,
+            libc::SYS_io_uring_setup,
+            libc::SYS_kcmp,
+            // Linux kexec_file_load: asm-generic/unistd.h and asm/unistd_64.h.
+            #[cfg(target_arch = "aarch64")]
+            294,
+            #[cfg(target_arch = "x86_64")]
+            320,
+            #[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
+            libc::SYS_kexec_file_load,
+            libc::SYS_kexec_load,
+            libc::SYS_keyctl,
+            libc::SYS_mount,
+            libc::SYS_mount_setattr,
+            libc::SYS_move_mount,
+            libc::SYS_open_tree,
+            libc::SYS_perf_event_open,
+            libc::SYS_pidfd_getfd,
+            libc::SYS_pivot_root,
+            libc::SYS_process_vm_readv,
+            libc::SYS_process_vm_writev,
+            libc::SYS_ptrace,
+            libc::SYS_reboot,
+            libc::SYS_request_key,
+            libc::SYS_setns,
+            libc::SYS_settimeofday,
+            libc::SYS_swapoff,
+            libc::SYS_swapon,
+            libc::SYS_umount2,
+            libc::SYS_unshare,
+            libc::SYS_userfaultfd,
+        ];
+        let mut actual = DENIED_SYSCALLS.to_vec();
+        actual.sort_unstable();
+        expected.sort_unstable();
+        assert!(!actual.contains(&libc::SYS_pidfd_open));
+        assert_eq!(
+            actual,
+            expected,
+            "{} syscall numbers",
+            std::env::consts::ARCH
+        );
+    }
+
+    /// docs/security.md, Devices and processes, Seccomp: "Other calls pass the filter
+    /// except for two argument checks that also return `EPERM`".
+    #[test]
+    fn seccomp_allows_by_default_and_returns_eperm_on_a_match() {
+        let code = adapter_code(include_str!("seccomp.rs"));
+        assert!(code.contains("plan::DENIED_SYSCALLS.iter().map(|s| (*s, vec![])).collect()"));
+        assert!(code.contains(
+            "SeccompFilter::new( rules, SeccompAction::Allow, \
+             SeccompAction::Errno(libc::EPERM as u32), arch, )"
+        ));
+    }
 }
