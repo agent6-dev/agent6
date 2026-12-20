@@ -3670,9 +3670,9 @@ def _read_history(*reads: tuple[str, str]) -> list[dict[str, Any]]:
     return msgs
 
 
-def test_tier1_compact_event_names_what_was_elided() -> None:
+def test_tier1_compact_event_names_what_was_elided(tmp_path: pathlib.Path) -> None:
     """compact.dropped carries the elided call identities, not just a count."""
-    ev = _EventCapture()
+    ev = _EventCapture(tmp_path / "logs.jsonl")
     wf = _wf(
         events=ev,
         compaction=compaction_window.CompactionSettings(
@@ -3683,12 +3683,14 @@ def test_tier1_compact_event_names_what_was_elided() -> None:
     _compact_via_wire(wf, msgs)
     dropped = [e for e in ev.events if e["type"] == "compact.dropped"]
     assert dropped and dropped[-1]["calls"] == ["read_file a.py"]
+    (saved,) = (tmp_path / "outputs").iterdir()
+    assert saved.read_text() == "X" * 1000
 
 
-def test_tier1_gist_event_carries_paths() -> None:
+def test_tier1_gist_event_carries_paths(tmp_path: pathlib.Path) -> None:
     import json
 
-    ev = _EventCapture()
+    ev = _EventCapture(tmp_path / "logs.jsonl")
     summarizer = mock.MagicMock()
     summarizer.call.return_value = _resp("docs/spec.md: spec facts distilled")
     wf = _wf(
@@ -3709,6 +3711,8 @@ def test_tier1_gist_event_carries_paths() -> None:
     assert gists
     assert gists[-1]["paths"] == ["docs/spec.md"]
     assert gists[-1]["demoted_paths"] == []
+    (saved,) = (tmp_path / "outputs").iterdir()
+    assert saved.read_text() == doc
 
 
 def test_summarize_done_event_carries_summary_text() -> None:
