@@ -359,7 +359,7 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
             model: The picked route, "" for the config's own.
             options: The picked checkout, plan and spend cap.
         """
-        session_dir, err = spawn.spawn_new_work(
+        session_dir, message = spawn.spawn_new_work(
             self.repo_cwd,
             mode,
             task,
@@ -368,11 +368,13 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
             options=options,
             config_paths=self.config_paths,
         )
-        app.call_from_thread(self._started, session_dir, err, task)
+        app.call_from_thread(self._started, session_dir, message, task)
 
-    def _started(self, session_dir: pathlib.Path | None, err: str, task: str) -> None:
+    def _started(self, session_dir: pathlib.Path | None, message: str, task: str) -> None:
         self._starting = False
         if session_dir is not None:
+            if message:
+                self.app.notify(message, markup=False)
             if self._on_started is None:
                 if not self.is_attached:
                     self.app.exit(session_dir)
@@ -388,10 +390,10 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
                 self.dismiss(None)
             return
         if not self.is_attached:  # left mid-spawn: no composer to hand the text back to
-            self.app.notify(err or "could not start", severity="error", timeout=8.0)
+            self.app.notify(message or "could not start", severity="error", timeout=8.0)
             return
         # The refusal renders selectable, above the text it refused, back in the composer.
-        self._notice(err or "could not start", "bold red")
+        self._notice(message or "could not start", "bold red")
         with contextlib.suppress(query.NoMatches):
             bar = self.query_one("#draft-input", composer.SteerInput)
             self.app.sub_title = "new session"

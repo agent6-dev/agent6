@@ -479,8 +479,15 @@ def test_first_pick_is_global_before_the_child_starts(
         return tmp_path / "started", ""
 
     monkeypatch.setattr(spawn, "spawn_and_locate", start)
-    for model in ("o/m", "o/other", ""):
-        assert spawn.spawn_new_work(tmp_path, "run", "work", model=model)[0] == tmp_path / "started"
+    for model, notice in (
+        ("o/m", f"Set [models.default] = o/m in {target}."),
+        ("o/other", ""),
+        ("", ""),
+    ):
+        assert spawn.spawn_new_work(tmp_path, "run", "work", model=model) == (
+            tmp_path / "started",
+            notice,
+        )
         assert target.read_text() == original + '\n[models.default]\nmodel = "o/m"\n'
         assert not paths.repo_config_path(tmp_path).exists()
     assert seen == ["work"] * 3
@@ -502,3 +509,12 @@ def test_blank_pick_skips_the_write_and_a_refusal_stops_the_spawn(
     assert spawn.spawn_new_work(tmp_path, "run", "work", model="o/m") == (None, "refused write")
     assert len(captured) == 1
     assert target.read_bytes() == original
+
+
+def test_a_failed_first_launch_returns_only_the_refusal(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A save notice must not replace the reason the session never started."""
+    _connected(tmp_path, monkeypatch)
+    _capture_locate(monkeypatch)
+    assert spawn.spawn_new_work(tmp_path, "run", "work", model="o/m") == (None, "not started")

@@ -90,7 +90,11 @@ function newWorkDock(presets, presetDefault, sessions) {
         seed_from: mode.value === 'run' ? seed.value : '',
         max_usd: cap.value.trim() ? Number(cap.value) : null,
       }));
-      if (d.session_id) { forget('a6-draft-new'); attached.clear(); location.hash = '#/session/' + encodeURIComponent(d.session_id); }
+      if (d.session_id) {
+        forget('a6-draft-new'); attached.clear();
+        location.hash = '#/session/' + encodeURIComponent(d.session_id);
+        if (d.message) toast(d.message);
+      }
     } catch (e) { toast(e.message, true); }
     task.readOnly = false;
   }, () => capOk() && (!!task.value.trim() || attached.count() > 0 || (!!seed.value && mode.value === 'run')));

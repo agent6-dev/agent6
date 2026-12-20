@@ -147,7 +147,7 @@ def spawn_new_work(  # noqa: PLR0911
         images: The images sent with the task, which a run's or a plan's task carries.
 
     Returns:
-        The new session's dir (the first child's for a group) and "", or None and why.
+        The new session's dir (the first child's for a group) and any save notice, or None and why.
     """
     options = options or RunOptions()
     # The child's argv carries the task, and a lone surrogate has no bytes to give it.
@@ -156,15 +156,20 @@ def spawn_new_work(  # noqa: PLR0911
         return None, problem
     try:
         segments = directive.parse_directive(task) if mode == "run" else None
-        if (
+        first_pick = (
             model
             and "default"
             not in layer.load_effective(cwd, config_paths, preset=preset).config.models.configured()
-            and (problem := write.set_config_leaves(cwd, "models.default", {"model": model}))
+        )
+        if first_pick and (
+            problem := write.set_config_leaves(cwd, "models.default", {"model": model})
         ):
             return None, problem
     except (directive.DirectiveError, errors.OperatorError) as exc:
         return None, str(exc)
+    notice = (
+        f"Set [models.default] = {model} in {paths.global_config_path()}." if first_pick else ""
+    )
     if segments is None:
         if (
             mode == "run"
@@ -177,7 +182,7 @@ def spawn_new_work(  # noqa: PLR0911
                 " (or /parallel it) from its run view, start this one in a worktree, or wait"
                 " for it to finish"
             )
-        return _spawn_run(
+        found, err = _spawn_run(
             cwd,
             mode,
             task,
@@ -188,6 +193,7 @@ def spawn_new_work(  # noqa: PLR0911
             config_paths=config_paths,
             images=images,
         )
+        return found, err if found is None else notice
     if options.worktree or options.seed_from or images:
         return None, (
             "/parallel children clone the checkout; drop the worktree, the seed session"
@@ -223,7 +229,7 @@ def spawn_new_work(  # noqa: PLR0911
         # A partial failure must not vanish behind a surviving child.
         return None, "\n".join(lines)
     assert first is not None
-    return first, ""
+    return first, notice
 
 
 def _refusal(mode: str, task: str, options: RunOptions, *, images: bool = False) -> str | None:

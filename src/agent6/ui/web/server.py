@@ -900,7 +900,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self._send_json({"preview": preview.text if preview is not None else ""})
             return
         body = NewWorkBody.model_validate(self._read_body())
-        session_dir, err = spawn.spawn_new_work(
+        session_dir, message = spawn.spawn_new_work(
             self.cwd,
             body.mode,
             body.task,
@@ -913,7 +913,10 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             images=_encoded(body.images),
         )
         session_id = session_dir.name if session_dir is not None else None
-        self._ok_or_err(session_id is not None, {"session_id": session_id}, err)
+        payload = {"session_id": session_id}
+        if session_id and message:
+            payload["message"] = message
+        self._ok_or_err(session_id is not None, payload, message)
 
     def _route_findings_post(self, session_id: str, rest: list[str]) -> None:
         """Dispatch a finding action: `<finding-id>/<action>`, or `fix` for several findings."""
