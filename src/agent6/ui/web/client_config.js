@@ -283,17 +283,18 @@ function addEntry(table, refresh) {
     dialog.appendChild(help);
   }
   if (table.path === 'providers') {
-    const format = fields.backend, baseUrl = fields.base_url;
-    let autofilled = '';
+    const autofilled = {};
     name.oninput = () => {
-      const template = Object.hasOwn(table.templates, name.value.trim()) ? table.templates[name.value.trim()] : null;
-      if (!template) {
-        if (autofilled && baseUrl.value === autofilled) baseUrl.value = '';
-        autofilled = '';
-        return;
+      const key = name.value.trim();
+      const template = Object.hasOwn(table.templates, key) ? table.templates[key] : {};
+      if (template.backend) fields.backend.value = template.backend;
+      for (const leaf of ['auth_style', 'base_url', 'token_command']) {
+        const field = fields[leaf];
+        if (field.value && field.value !== autofilled[leaf]) continue;
+        const value = template[leaf] ?? '';
+        autofilled[leaf] = Array.isArray(value) ? value.join(' ') : value;
+        field.value = autofilled[leaf];
       }
-      format.value = template.backend;
-      if (baseUrl.value === '' || baseUrl.value === autofilled) { autofilled = template.base_url || ''; baseUrl.value = autofilled; }
     };
   }
   const repoRow = el('label', 'row cfg-check');

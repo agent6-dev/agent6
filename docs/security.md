@@ -1038,6 +1038,7 @@ The [workspace transfer flow](usage.md#carry-your-state-with-the-workspace) expl
     - an existing `token_command` stays in place without a prompt
     - one read-only `GET` of the provider's `/models` endpoint (OpenRouter's auth-gated `/key`) confirms auth (status only; `--no-verify` skips it)
     - it executes nothing a remote returns
+- in the terminal and web Add provider forms, check `token_command` before choosing Add: the form shows the command instead of asking separately
 - `agent6 connect chatgpt` is a PKCE OAuth sign-in
     - a browser hits the authorize page of OpenAI's fixed OAuth authority; the code returns on `localhost:1455` (or is pasted), state-checked either way
     - token exchange and refreshes `POST` only to the authority's `/oauth/token`

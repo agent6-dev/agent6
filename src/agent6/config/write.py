@@ -738,7 +738,11 @@ class EntryTable:
 
 
 ENTRY_TABLES: tuple[EntryTable, ...] = (
-    EntryTable("providers", "provider", ("backend", "deployment", "base_url", "api_key_env")),
+    EntryTable(
+        "providers",
+        "provider",
+        ("backend", "deployment", "base_url", "auth_style", "api_key_env", "token_command"),
+    ),
     EntryTable(
         "mcp.servers",
         "MCP server",

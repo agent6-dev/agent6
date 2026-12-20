@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import pathlib
+import shlex
 from typing import ClassVar, override
 
 import textual
@@ -391,6 +392,9 @@ class RemoveReviewerModal(FormModal[None]):
         self.dismiss(None)
 
 
+_BLANK_CHOICE = "blank = unchanged, or default"
+
+
 class EntryModal(FormModal[None]):
     """Add a named entry through a registry-driven form.
 
@@ -427,7 +431,7 @@ class EntryModal(FormModal[None]):
         self._config_paths = config_paths
         self._table = table
         self._preset = preset
-        self._autofilled_baseurl = ""  # the last prefilled base_url; a typed one is never replaced
+        self._autofilled: dict[str, str] = {}
 
     def on_mount(self) -> None:
         """Focus the name field."""
@@ -457,7 +461,7 @@ class EntryModal(FormModal[None]):
                 if field in choices:
                     options = tuple(choices[field])
                     if field not in ("backend", "state"):
-                        options = ("blank = unchanged, or default", *options)
+                        options = (_BLANK_CHOICE, *options)
                     chooser = forms.ChoiceField(options, options[0], id=f"entry-{field}")
                     chooser.tooltip = description
                     yield chooser
@@ -484,26 +488,30 @@ class EntryModal(FormModal[None]):
 
     @textual.on(textual_widgets.Input.Changed, "#entry-name")
     def _prefill_from_template(self, event: textual_widgets.Input.Changed) -> None:
-        """Prefill a known provider's backend and base_url, as `agent6 connect` does.
-
-        Only a blank or autofilled base_url is overwritten, never a typed one.
+        """Replace template values on a name change, not the operator's edits.
 
         Args:
             event: The edit to the provider name field.
         """
         if self._table.path != "providers":
             return
-        template = provider_templates.PROVIDER_TEMPLATES.get(event.value.strip())
-        baseurl = self.query_one("#entry-base_url", textual_widgets.Input)
-        if template is None:
-            if self._autofilled_baseurl and baseurl.value == self._autofilled_baseurl:
-                baseurl.value = ""
-            self._autofilled_baseurl = ""
-            return
-        self.query_one("#entry-backend", forms.ChoiceField).select_value(str(template["backend"]))
-        if baseurl.value in ("", self._autofilled_baseurl):
-            self._autofilled_baseurl = str(template.get("base_url", ""))
-            baseurl.value = self._autofilled_baseurl
+        template = provider_templates.PROVIDER_TEMPLATES.get(event.value.strip(), {})
+        if template:
+            self.query_one("#entry-backend", forms.ChoiceField).select_value(
+                str(template["backend"])
+            )
+        for key in ("auth_style", "base_url", "token_command"):
+            control = self.query_one(f"#entry-{key}")
+            assert isinstance(control, (forms.ChoiceField, textual_widgets.Input))
+            blank = _BLANK_CHOICE if isinstance(control, forms.ChoiceField) else ""
+            if control.value not in (blank, self._autofilled.get(key)):
+                continue
+            value = template.get(key, blank)
+            self._autofilled[key] = shlex.join(value) if isinstance(value, list) else value
+            if isinstance(control, forms.ChoiceField):
+                control.select_value(self._autofilled[key])
+            else:
+                control.value = self._autofilled[key]
 
     def action_add(self) -> None:
         """Write and validate the entry; an error stays in the form."""

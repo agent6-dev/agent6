@@ -1552,6 +1552,49 @@ def test_add_provider_preserves_existing_provider_fields(repo: pathlib.Path) -> 
     assert "http_timeout_s = 120" in text
 
 
+def test_add_provider_shows_and_saves_the_template_command(repo: pathlib.Path) -> None:
+    """The command is visible before Add and cannot follow a change of provider name."""
+    from agent6.ui.tui import forms
+
+    async def scenario() -> None:
+        app = _Host(repo)
+        async with app.run_test(size=(110, 50)) as pilot:
+            await pilot.pause()
+            screen = app.screen
+            assert isinstance(screen, config_page.ConfigScreen)
+            screen.action_add_provider()
+            await pilot.pause()
+            modal = app.screen
+            assert isinstance(modal, config_forms.EntryModal)
+            name = modal.query_one("#entry-name", widgets.Input)
+            name.value = "ant"
+            await pilot.pause()
+            assert modal.query_one("#entry-backend", forms.ChoiceField).value == "anthropic"
+            assert modal.query_one("#entry-base_url", widgets.Input).value == ""
+            style = modal.query_one("#entry-auth_style", forms.ChoiceField)
+            command = modal.query_one("#entry-token_command", widgets.Input)
+            assert style.value == "bearer"
+            assert command.value == "ant auth print-credentials --access-token"
+            name.value = "anthropic"
+            await pilot.pause()
+            assert style.index == 0 and command.value == ""
+            name.value = "ant"
+            await pilot.pause()
+            modal.action_add()
+            await pilot.pause()
+            entry = layer.load_effective(repo).config.providers["ant"]
+            assert isinstance(entry, provider_config.AnthropicProviderEntry)
+            assert entry.auth_style == "bearer"
+            assert list(entry.token_command) == [
+                "ant",
+                "auth",
+                "print-credentials",
+                "--access-token",
+            ]
+
+    asyncio.run(scenario())
+
+
 def test_add_provider_prefills_known_preset_base_url(repo: pathlib.Path) -> None:
     """Typing a known provider name in the Add-provider form prefills its preset URL.
 

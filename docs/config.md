@@ -159,6 +159,7 @@ A minimal block is just `backend` (plus `base_url` for a non-default host).
 
 `agent6 connect <name>` copies the template's settings into `[providers.<name>]`.
 Existing settings take precedence.
+The terminal and web Add provider forms show the template settings for you to edit before saving.
 For a name without a template, `connect` asks for the backend and, unless you choose `claude_code`, the base URL.
 Enter keeps the offered URL and leaves a backend default implicit.
 `responses` has no default URL.

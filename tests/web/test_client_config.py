@@ -135,6 +135,14 @@ async function run() {
     " (use only ASCII letters, digits, '-', '_').");
   assert.equal(notices.length, toasted);
   assert.equal(button('Add', dialog()).disabled, false);
+  field('name').value = 'ant'; field('name').oninput();
+  assert.equal(field('backend').value, 'anthropic');
+  assert.equal(field('base_url').value, '');
+  assert.equal(field('auth_style').value, 'bearer');
+  assert.equal(field('token_command').value, 'ant auth print-credentials --access-token');
+  field('name').value = 'anthropic'; field('name').oninput();
+  assert.equal(field('auth_style').value, '');
+  assert.equal(field('token_command').value, '');
   field('name').value = 'openrouter'; field('name').oninput();
   assert.equal(field('backend').value, 'openai');
   assert.equal(field('base_url').value, 'https://openrouter.ai/api/v1');

@@ -301,6 +301,7 @@ def test_bad_entry_input_leaves_config_untouched(tmp_path: pathlib.Path) -> None
             {
                 "backend": ["anthropic", "openai", "chatgpt", "responses", "claude_code"],
                 "deployment": ["direct", "vertex", "azure"],
+                "auth_style": ["x_api_key", "bearer", "api_key_header", "none"],
             },
             "base_url",
             "endpoint",

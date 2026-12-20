@@ -3108,10 +3108,11 @@ def test_the_config_entry_tables_serve_the_form_schema(
         (
             "providers",
             "provider",
-            ["backend", "deployment", "base_url", "api_key_env"],
+            ["backend", "deployment", "base_url", "auth_style", "api_key_env", "token_command"],
             {
                 "backend": ["anthropic", "openai", "chatgpt", "responses", "claude_code"],
                 "deployment": ["direct", "vertex", "azure"],
+                "auth_style": ["x_api_key", "bearer", "api_key_header", "none"],
             },
             "base_url",
             "endpoint",
