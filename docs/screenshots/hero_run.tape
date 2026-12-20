@@ -56,11 +56,14 @@ Sleep 600ms
 Ctrl+T
 Sleep 10.5s
 Ctrl+D
+Sleep 10.5s
 # The model's verify call docks the row on the dashboard ~9s after the flip
-# and pauses the run; let it rest, then Tab out of the composer (a letter
-# typed there is text) and allow.
+# and pauses the run; let it rest well settled, then Tab out of the composer
+# (a letter typed there is text) and allow. A late row is waited for hidden,
+# so the recording keeps the times hero.sh cuts at.
+Hide
 Wait+Screen@60s /approval needed/
-Sleep 1.5s
+Show
 Tab
 Sleep 500ms
 Type "y"
@@ -81,8 +84,10 @@ Type@40ms "/parallel 2 -- Fix the failing test in tests/test_stats.py"
 Sleep 1.5s
 Enter
 # The children are cloned and started, then each parks on its baseline approval.
+Sleep 10s
+Hide
 Wait+Screen@60s /approval needed/
-Sleep 2s
+Show
 Ctrl+D
 Sleep 2s
 Tab
