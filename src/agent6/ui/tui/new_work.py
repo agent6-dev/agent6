@@ -108,8 +108,8 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
     #draft-options Picker { margin-right: 1; }
     #draft-model { margin-right: 0; }
     #draft-checkout, #draft-preset { max-width: 17%; }
-    #draft-seed { max-width: 60%; }
-    #draft-advanced .picker-input { height: 1; width: 12; border: none; padding: 0 1; }
+    #draft-seed { max-width: 25%; }
+    #draft-advanced .picker-input { height: 1; width: 1fr; border: none; padding: 0 1; }
     """
 
     # The composer has the focus: Esc and Ctrl+Q fire before it.
@@ -234,7 +234,10 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
             )
             yield widgets.Static("max USD", classes="picker-label")
             yield widgets.Input(
-                placeholder="config", type="number", id="draft-max-usd", classes="picker-input"
+                placeholder=choices.cap_label(self.repo_cwd, self.config_paths, ""),
+                type="number",
+                id="draft-max-usd",
+                classes="picker-input",
             )
         yield composer.SteerInput(
             id="draft-input",
@@ -264,7 +267,7 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
     @textual.on(widgets.Select.Changed, "#draft-mode")
     @textual.on(widgets.Select.Changed, "#draft-preset")
     def _follow_route(self) -> None:
-        """Reset the model picker to the config default for the mode and preset."""
+        """Refresh the model default and cap placeholder for the mode and preset."""
         mode = str(self.query_one("#draft-mode", widgets.Select).value)
         preset = str(self.query_one("#draft-preset", widgets.Select).value)
         route = choices.default_route(self.repo_cwd, self.config_paths, mode, preset)
@@ -272,6 +275,9 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
             mode="start" if mode == "run" else "plan/ask"
         )
         self.query_one("#draft-model", widgets.Select).set_options(self._model_options(route))
+        self.query_one("#draft-max-usd", widgets.Input).placeholder = choices.cap_label(
+            self.repo_cwd, self.config_paths, preset
+        )
         self._on_task_changed()
 
     def action_close(self) -> None:

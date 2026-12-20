@@ -147,6 +147,28 @@ def default_route(
     return route_for(cfg, mode)
 
 
+def cap_label(cwd: pathlib.Path, config_paths: tuple[pathlib.Path, ...], preset: str) -> str:
+    """Return the USD cap and its source when no flag overrides the cap.
+
+    Args:
+        cwd: The hub's directory.
+        config_paths: The `--config` files in command-line order.
+        preset: The picked preset, or "" for the config's choice.
+
+    Returns:
+        The amount and winning layer, or "config error" if the config cannot load.
+    """
+    try:
+        effective = layer.load_effective(cwd, config_paths, preset=preset)
+    except validation.ConfigError:
+        return "config error"
+    cap = effective.config.budget.max_usd
+    amount = "unlimited" if cap == -1 else str(cap).removesuffix(".0")
+    source = effective.sources["budget.max_usd"]
+    origin = "--config" if source.startswith("flag (") else source
+    return f"{amount} ({origin})"
+
+
 def session_route(
     cwd: pathlib.Path,
     config_paths: tuple[pathlib.Path, ...],
