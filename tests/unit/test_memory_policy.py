@@ -85,6 +85,8 @@ def test_run_prompt_and_rulings(tmp_path: pathlib.Path, value: str) -> None:
     for text in (prompt, preview.system_prompt_for(cfg, tmp_path, state_dir=state)):
         assert ("<memory>" in text) == (value != "off")
         assert ("- fact: First line." in text) == (value != "off")
-        assert ("A wrong fact is updated" in text) == (value == "write")
+        assert (" The edit tools can create, update and delete <name>.md files here." in text) == (
+            value == "write"
+        )
         assert ("<decisions>" in text and "This one." in text) == (value != "off")
     assert memory.decisions_path(state).exists() == (value != "off")
