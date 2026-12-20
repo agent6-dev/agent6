@@ -103,13 +103,15 @@ _NON_TOOL_SPANS = {
 }
 
 
-def test_security_docs_name_the_notify_send_data_argument_exception() -> None:
-    """The direct-spawn rule names notify-send's model-data exception and lack of stdin."""
+def test_security_docs_name_the_data_argument_exceptions() -> None:
+    """The direct-spawn rule names both model-data exceptions and the checkpoint's stdin."""
     doc = (REPO / "docs/security.md").read_text(encoding="utf-8")
     allowlist = doc.split("### 12. Host-side subprocess allowlist", 1)[1].split("## Skills", 1)[0]
-    assert "exception is `notify-send`" in allowlist
+    assert "Two data arguments are the exceptions" in allowlist
     assert "no stdin mode" in allowlist
     assert "one data argument after `--`" in allowlist
+    assert "`claude --model` takes the model id the run's model writes" in allowlist
+    assert "reaches `git commit-tree` on stdin" in allowlist
     assert "`tmux load-buffer -w -` with fixed argv" in allowlist
 
 

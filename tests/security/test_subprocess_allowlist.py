@@ -2,7 +2,7 @@
 # Copyright 2026 Eric Lesiuta
 """The subprocess audit as a test: every module that spawns a child directly is on the allow-list.
 
-Argv there is fixed or operator-chosen, except notify-send's documented data argument.
+Argv there is fixed or operator-chosen, except the documented notify-send and claude --model data.
 A new name here is a security review with a `Security review note:` commit paragraph, not
 a test to update in passing. Broader than the AGENTS.md `rg` one-liner on purpose:
 subprocess.call / check_call / check_output, a bare `from subprocess import Popen`, an

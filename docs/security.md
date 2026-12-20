@@ -1312,7 +1312,11 @@ The [supervisor](architecture.md#jail-job-ownership) owns command completion; cl
 
 Every child process whose argv depends on model output runs through `run_in_jail`, `spawn_in_jail` or the prepared `JailSession` supervisor channel ([Sandbox](#2-sandbox)).
 These are the reviewed command boundary, not exemptions for transport-specific subprocesses.
-The exception is `notify-send`: it has no stdin mode, so a machine `notify` message is one data argument after `--`.
+Two data arguments are the exceptions:
+
+- `notify-send` has no stdin mode, so a machine `notify` message is one data argument after `--`.
+- `claude --model` takes the model id the run's model writes in a `parallel` spec, which the `claude_code` provider refuses unless it starts with a letter, holds only letters, digits, `.`, `-` and `_`, and is at most 42 characters long.
+
 A fixed set of modules also shells out directly with `subprocess.run` / `Popen`, each with fixed argv.
 `tests/security/test_subprocess_allowlist.py` pins the file list; audit with `rg 'subprocess\.|os\.(system|exec|posix_spawn)' src/agent6/`.
 
@@ -1322,6 +1326,7 @@ A fixed set of modules also shells out directly with `subprocess.run` / `Popen`,
 - `vcs/git/policy.py`: starts agent6's own git operations ([Git](#7-git)) with shared hardening flags and hook/driver policy, on the host or, at or under a checkout with a `.git` access record, in that checkout's jail through `sandbox/jail_spawn.py`.
   On the host, git starts in a session of its own, so neither git nor ssh can ask a question on the operator's terminal:
     - the runner's commands (`vcs/git/command.py`)
+    - the checkpoint commit (`chain_commit` in `vcs/git/ops.py`), whose message holds model text and reaches `git commit-tree` on stdin (`-F -`), never in argv
     - the runner's fixed `/bin/sh` scripts on a repository's own files (`file_command` in `vcs/git/command.py`): the index copy, the removal of `.git/index.lock` after it kills git, the `.git/info/exclude` edit, the `.git/shallow` read and the copy of fetched packs
     - the fixed git queries that enumerate repo content drivers and `core.worktree`, and find the checkout a call names
     - signed-in Files content searches (`vcs/git/grep.py`), with the same hardened argv and environment.
@@ -1339,7 +1344,7 @@ A fixed set of modules also shells out directly with `subprocess.run` / `Popen`,
 - `sandbox/jail_session.py`: the serving launcher transport at every local isolation level; `sandbox/jail_jobs.py` persists its responses without spawning command processes.
 - `sandbox/jail_protocol.py`: process type annotations match the audit; a separate pin forbids process-spawning references outside annotations and calls even inside annotations.
 - `providers/token_command.py`: the `[providers.*].token_command` that mints a provider bearer.
-- `providers/claude_code.py` and `providers/claude_code_session.py`: the `backend = "claude_code"` provider and its session lifecycle helpers run the Claude Code binary the operator connected with fixed argv from operator configuration, never model output (binary, model, effort, literal flags, the path of a 0600 system-prompt file in a private empty directory).
+- `providers/claude_code.py` and `providers/claude_code_session.py`: the `backend = "claude_code"` provider and its session lifecycle helpers run the Claude Code binary the operator connected with fixed argv from operator configuration (binary, model, effort, literal flags, the path of a 0600 system-prompt file in a private empty directory), plus the `--model` exception above.
   Prompts, tool results, and notices travel on stdin, so model- or repo-derived text never becomes an argv element.
   Curated environment, `--tools ""`, `--allowedTools mcp__agent6`, `--setting-sources ""`, `--strict-mcp-config`, `--disable-slash-commands`, `--no-session-persistence`; CLAUDE.md, auto-memory, and auto-compaction off by environment; `system/init` is audited so a tool outside `mcp__agent6__*` or an API-key source refuses the run.
   Unjailed: it needs the operator's login under `$HOME` and its own egress, at the agent process's trust tier.
