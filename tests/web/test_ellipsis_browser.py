@@ -102,10 +102,12 @@ def _nothing(page: Page, tmp_path: pathlib.Path) -> None:
     del page, tmp_path
 
 
+# The conversation loads its copy buttons separately from the findings card.
+_RUN_READY = ".run-app:has(.conv button.s-finding-id) .card-findings .finding button"
 PAGES = {
     "hub": ("port", "#/", _hub, ".item .item-actions button"),
-    "ended run": ("port", "#/session/review-run", _ended_run, ".card-findings .finding button"),
-    "live run": ("port", "#/session/review-run", _live_run, ".card-findings .finding button"),
+    "ended run": ("port", "#/session/review-run", _ended_run, _RUN_READY),
+    "live run": ("port", "#/session/review-run", _live_run, _RUN_READY),
     "machines": ("port", "#/machines", _machines, ".machine-files button"),
     "config": ("port", "#/config", _nothing, ".cfg-bar button"),
     "git": ("dirty_git_port", "#/git/worktree", _nothing, ".git-side .gf-acts button"),
