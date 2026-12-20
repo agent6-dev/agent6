@@ -948,6 +948,25 @@ def test_the_notice_fires_at_three_and_re_arms_after_a_quiet_turn() -> None:
     assert again is not None and "5 times" in again.text
 
 
+@pytest.mark.parametrize(("threshold", "ending"), [(7, "; the run ends at 7."), (-1, ".")])
+def test_loop_notice_names_only_a_configured_limit(threshold: int, ending: str) -> None:
+    from agent6.harness import loop_conversation, loop_state
+    from tests.unit.turn_context import turn_context
+
+    state = loop_state.LoopState(original_task="t", tool_calls=0)
+    for _ in range(3):
+        state.spiral.note_call('read_file:{"path": "x.txt"}')
+    turn = loop_state.TurnState(
+        number=3, resp=_resp_text(), assistant=loop_conversation.AssistantMessage((), ())
+    )
+    nudge = guards.loop_guard_notice(turn, state, turn_context(loop_guard_kill_threshold=threshold))
+    assert nudge is not None
+    assert nudge.text.startswith(
+        "[loop-guard] You have called `read_file` with identical arguments 3 times in a row"
+        + ending
+    )
+
+
 def test_the_kill_is_a_hard_stop_at_the_threshold_and_off_at_zero() -> None:
     """At the threshold the stop names the tool and the streak everywhere; below it, nothing.
 

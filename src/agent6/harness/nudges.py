@@ -47,11 +47,12 @@ TOOL_DENIED_NUDGE = (
 LOOP_GUARD_NOTICE_AFTER = 3
 
 
-def loop_guard_words(tool: str, streak: int) -> str:
+def loop_guard_words(tool: str, streak: int, threshold: int) -> str:
     """Return the notice after a streak of identical calls of one tool."""
+    limit = f"; the run ends at {threshold}" if threshold > 0 else ""
     return (
         f"[loop-guard] You have called `{tool}` with"
-        f" identical arguments {streak} times in a row."
+        f" identical arguments {streak} times in a row{limit}."
         " Re-issuing the same call will not move the run forward. Change"
         " your approach: try different arguments, a different"
         " tool, commit to an edit, or call `finish_session` if"

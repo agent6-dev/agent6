@@ -340,7 +340,7 @@ def loop_guard_notice(
     spiral.warned_at_turn = turn.number
     tool = (spiral.last_call_sig or "").split(":", 1)[0] or "<unknown>"
     return advice.Nudge(
-        nudges.loop_guard_words(tool, spiral.call_streak),
+        nudges.loop_guard_words(tool, spiral.call_streak, ctx.loop_guard_kill_threshold),
         event=journal.NudgeLoopGuard(turn=turn.number, tool=tool, streak=spiral.call_streak),
         log=(
             f"  loop guard: {tool} called {spiral.call_streak}x in a row;"
