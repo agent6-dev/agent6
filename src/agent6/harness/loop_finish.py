@@ -52,6 +52,8 @@ def handover(
     """
     if harness.mode != "run" or harness.bridge.stop_now():
         return False
+    if loop_steer.take_requests(harness, state, conversation) and harness.bridge.stop_now():
+        return False
     silent = turn.ending == "silent_finish"
     notice = harness.operator_tasks.handover(
         state.root_task_id, summary, parking=silent and harness.interactive

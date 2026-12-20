@@ -217,6 +217,15 @@ def test_stop_between_tools_publishes_the_added_task(tmp_path: pathlib.Path) -> 
     assert run.events("graph.update")[-1]["nodes"]["0002"]["title"] == "Write parse_csv_row"
 
 
+def test_handover_takes_a_task_queued_during_finish_dispatch(tmp_path: pathlib.Path) -> None:
+    """A task queued during finish_session reaches the next turn without a resume."""
+    run = _Run(tmp_path)
+    assert run.play(_finish(1), _read(2), queue_at=1) == "max_turns"
+    assert run.graph.get("0001").notes == _SUMMARY
+    assert "Current task (0002)" in run.calls[1]
+    assert _QUEUED in run.calls[1]
+
+
 def test_handover_on_the_last_turn_reaches_the_resumed_call(tmp_path: pathlib.Path) -> None:
     run = _Run(tmp_path)
     run.worker.resume_state_path = run.session.session_dir / "resume.json"

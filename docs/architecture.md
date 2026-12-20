@@ -275,7 +275,7 @@ graph TD
 - `harness/loop_finish.py` checks stops, hands over queued work and records how the run ended.
 - The end of the run emits `session.stop` and returns control to the front-end.
 
-`loop_finish.handover` checks for queued work after a finish passes the gates:
+After a finish passes the gates, `loop_finish.handover` applies pending operator requests before checking for queued work:
 
 ```mermaid
 flowchart TD
