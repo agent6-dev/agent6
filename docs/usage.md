@@ -757,6 +757,11 @@ The size settings, `/compact [focus]` and idle limits still apply.
 The cold-start mode, summary writer, gists and history retention settings apply only when agent6 compacts by itself.
 The helper's summary input is cut, oldest first, to fit its known context window.
 
+**Size limits.** Above `compaction.drop_at_chars`, agent6 aims to cut tool output to half that limit.
+The newest two results, results the model has yet to read and operator answers can keep it above that target.
+Locally, agent6 replaces old results with short notes that tell the model how to read the file or run the tool again.
+When agent6 accepts a summary, the conversation restarts from it and the run keeps its task graph.
+
 **Resume with a cold cache.** A resume is cold if the provider or model differs from the last ordinary worker request in the journal.
 It is also cold if the time since that request began reaches the current provider's `idle_compact_s`.
 A helper call, summary or session stop does not reset that clock.

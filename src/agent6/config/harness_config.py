@@ -502,10 +502,8 @@ class CompactionConfig(pydantic.BaseModel):
         json_schema_extra={"choice_meanings": {"auto": "About 45% of the model's context window"}},
         default="auto",
         description=(
-            "Accumulated tool-result characters before the endpoint clears old results or "
-            "agent6 replaces them with short, re-fetchable placeholders down to half "
-            "the threshold where result protections allow; `auto`: about 45% "
-            "of the model's context window; a number here needs a number in "
+            "Total characters of tool output before the endpoint clears old results or "
+            "agent6 shortens them; a number here requires a number in "
             "`compaction.summarize_at_chars`"
         ),
     )
@@ -513,10 +511,8 @@ class CompactionConfig(pydantic.BaseModel):
         json_schema_extra={"choice_meanings": {"auto": "Model's window minus a 16k-token reserve"}},
         default="auto",
         description=(
-            "Whole-context character threshold for a summary by the endpoint or agent6; "
-            "an accepted summary restarts the conversation and preserves the task DAG; "
-            "`auto`: model's window "
-            "minus a 16k-token reserve; a number must exceed `compaction.drop_at_chars` "
+            "Total context size in characters above which agent6 or the endpoint can "
+            "summarize the conversation; a number must exceed `compaction.drop_at_chars` "
             "and `compaction.keep_recent_chars`"
         ),
     )
