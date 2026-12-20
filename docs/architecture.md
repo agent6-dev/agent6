@@ -296,6 +296,8 @@ flowchart TD
 - Only the pre-call write also writes `checkpoints/<NNNN>.json`, so `fork --at-turn N` has one meaning.
 - `agent6 resume` rehydrates from `loop_state.json`, and `agent6 fork --at-turn N` materializes the matching checkpoint.
 - `turn_in_flight.json` records a turn's tool calls, and each result that returned, while they dispatch.
+- Snapshots, checkpoints and in-flight results keep [saved output](usage.md#compaction) references off the provider wire.
+  A fork copies the files its checkpoint names.
 - A resume after a stop or a crash during dispatch runs none of that turn's calls again.
   The model gets the results that returned, and one line for each other call saying it was interrupted.
 

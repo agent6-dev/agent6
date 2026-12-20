@@ -7,7 +7,7 @@ from collections.abc import Callable, Sequence
 from typing import Protocol, runtime_checkable
 
 from agent6.graph import curator as graph_curator
-from agent6.harness import loop_conversation
+from agent6.harness import loop_conversation, result_fit
 from agent6.harness.compaction import window
 from agent6.providers import provider_types
 from agent6.sessions import journal
@@ -69,6 +69,7 @@ class Context:
         execution_id: The execution that owns this turn.
         awaiting_reply: The reply to this request has not entered the conversation.
         clear_requested: Check for a clear before writing an idle summary.
+        store: The session's saved outputs for local placeholders.
     """
 
     conversation: loop_conversation.Conversation
@@ -93,6 +94,7 @@ class Context:
     execution_id: str
     awaiting_reply: bool = False
     clear_requested: Callable[[], bool] = dataclasses.field(default=lambda: False)
+    store: result_fit.OutputStore = result_fit.NO_SESSION
 
 
 @runtime_checkable

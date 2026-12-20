@@ -142,13 +142,9 @@ def turn_dispatch_tools(
                 and attachment is None
                 and state.spiral.stub_repeat(content, min_chars=DEDUPE_MIN_CHARS)
             ):
-                served = json.dumps(
-                    {
-                        "repeated": (
-                            f"The previous identical {name} call returned the same result "
-                            f"({len(content.encode())} bytes elided)."
-                        )
-                    }
+                served = (
+                    f"The previous identical {name} call returned the same result "
+                    f"({len(content.encode())} bytes elided)."
                 )
             state.spiral.note_success(content)
             # A finish call is not work: counting it would reset the standing fruitless streak.

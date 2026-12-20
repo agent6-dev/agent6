@@ -1239,7 +1239,7 @@ depends_on = ["agent6.kinds", "agent6.operator_input", "agent6.paths", "agent6.p
 
 [[modules]]
 path = "agent6.sessions.outputs"
-depends_on = ["agent6.paths", "agent6.portable"]
+depends_on = ["agent6.path_safety", "agent6.paths", "agent6.portable"]
 
 [[modules]]
 # The operator's input record: text parts and image references, which the journal, the

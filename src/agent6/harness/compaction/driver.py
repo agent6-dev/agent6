@@ -472,6 +472,7 @@ class Tiered(_Scheduled):
         conversation = context.conversation
         stats = compaction_rules.compact_old_tool_results(
             conversation,
+            store=context.store,
             max_total_bytes=None if cold else context.settings.drop_at_chars,
             keep_recent=2,
             protect_paths=compaction_rules.recently_edited_paths(conversation),

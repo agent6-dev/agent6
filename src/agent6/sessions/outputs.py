@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import pathlib
+from collections.abc import Iterable
 from typing import Literal
 
 import pydantic
 
-from agent6 import paths, portable
+from agent6 import path_safety, paths, portable
 
 DIR_NAME = "outputs"
 Part = Literal["result", "stdout", "stderr"]
@@ -45,3 +46,26 @@ def store(session_dir: pathlib.Path, text: str) -> str:
         paths.mkdir_for_real_user(path.parent)
         portable.atomic_write(path, data, mode=0o600)
     return digest
+
+
+def copy(source_dir: pathlib.Path, target_dir: pathlib.Path, refs: Iterable[OutputRef]) -> None:
+    """Copy the saved outputs a checkpoint names, skipping missing or changed sources.
+
+    Args:
+        source_dir: The session that holds the outputs.
+        target_dir: The fork's session directory.
+        refs: The references in the checkpoint.
+
+    Raises:
+        OSError: A file cannot be written.
+    """
+    for digest in dict.fromkeys(ref.sha256 for ref in refs):
+        try:
+            path = path_safety.contain(source_dir, pathlib.Path(DIR_NAME) / f"{digest}.txt")
+            data = path_safety.read_bytes_contained(path)
+            if hashlib.sha256(data).hexdigest() != digest:
+                continue
+            text = data.decode("utf-8")
+        except (OSError, path_safety.ContainmentError, UnicodeDecodeError):
+            continue
+        store(target_dir, text)

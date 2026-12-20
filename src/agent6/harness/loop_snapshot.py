@@ -20,6 +20,7 @@ import pydantic
 from agent6 import json_shape, kinds, media, portable
 from agent6.harness import loop_conversation
 from agent6.sessions import journal, objects
+from agent6.sessions import outputs as session_outputs
 
 # Every way a session can end; `SessionResult` says what each means.
 SessionEndReason = Literal[
@@ -340,12 +341,13 @@ TURN_IN_FLIGHT_NAME = "turn_in_flight.json"
 
 
 class InFlightResult(pydantic.BaseModel):
-    """Keep a tool result with any operator answer omitted from its payload."""
+    """Keep a tool result with its saved outputs and any omitted operator answer."""
 
     model_config = pydantic.ConfigDict(frozen=True, extra="forbid")
 
     content: str
     unshown_answer: str | None = None
+    outputs: tuple[session_outputs.OutputRef, ...] = ()
 
 
 class TurnInFlight(pydantic.BaseModel):
@@ -459,6 +461,7 @@ def fold_interrupted_turn(
             content=result.content,
             for_call=call,
             unshown_answer=result.unshown_answer,
+            outputs=result.outputs,
         )
         for call, result in zip(calls, flight.results, strict=False)
     ]

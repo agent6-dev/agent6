@@ -74,7 +74,8 @@ def test_large_read_decays_to_gist_placeholder() -> None:
     assert stats.demoted_paths == ()
     assert _contents(conv)[0] == (
         "<elided by context compaction (distilled): the result of read_file rules/r01.md "
-        f"was replaced by this distilled gist.\ngist: {gist}>"
+        f"was replaced by this distilled gist.\ngist: {gist}"
+        " Full text not saved: no session folder.>"
     )
     # The distiller saw the unwrapped file text, not the JSON envelope.
     assert gister.calls[0][0].content.startswith("R01 requires headers")
@@ -213,6 +214,7 @@ def test_a_short_gist_frees_headroom_for_an_older_gist() -> None:
     target = (
         len(compaction_elision.elision_placeholder("read_file", {"path": "old.py"}))
         + len(compaction_elision.elision_placeholder("read_file", {"path": "new.py"}))
+        + 2 * len(" Full text not saved: no session folder.")
         + len(before[2])
         + len(before[3])
     )
@@ -331,12 +333,13 @@ def test_gist_demotion_preserves_the_read_range() -> None:
     )
     assert _contents(conv)[0] == (
         f"<elided by context compaction (distilled): the result of {label} was replaced "
-        f"by this distilled gist.\ngist: {gist}>"
+        f"by this distilled gist.\ngist: {gist} Full text not saved: no session folder.>"
     )
 
     stats = compaction_rules.compact_old_tool_results(conv, max_total_bytes=1100, keep_recent=2)
     assert stats.demoted_paths == ("a.py",)
     assert _contents(conv)[0] == (
         f"<elided by context compaction: the result of {label} was replaced with a short marker "
-        "to limit cumulative input. For text, start_line and limit select lines.>"
+        "to limit cumulative input. For text, start_line and limit select lines."
+        " Full text not saved: no session folder.>"
     )

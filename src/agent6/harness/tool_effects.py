@@ -44,7 +44,7 @@ def bounded_result(
     Args:
         call: The call the result answers.
         content: The serialized result or error.
-        served: A repeat stub, if any.
+        served: The text of a repeat stub, if any.
         attachment: The accepted media, if any.
         result: The tool's typed result, if the call returned.
         cap: The text payload limit in bytes.
@@ -57,7 +57,11 @@ def bounded_result(
         content, result, tool_name=call.name, call_id=call.id, cap=cap, store=store
     )
     if served is not None:
-        payload = served
+        source = loop_conversation.ToolResultItem(call.id, content, call, outputs=refs)
+        files = result_fit.placeholder_files(source, store)
+        assert files is not None  # A repeat has no marker size test.
+        payload = json.dumps({"repeated": served + files.suffix}, ensure_ascii=False)
+        refs = files.refs
     answer = None
     if (
         payload != content

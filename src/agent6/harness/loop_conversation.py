@@ -137,6 +137,7 @@ class Notice:
         operator_words: Verbatim inputs within a rendered task, steer, answer notice or restart.
         result_index: Zero-based position of this answer's capped result in the same message.
         images: The images the operator sent with the text, which names each by its label.
+        outputs: Saved output a verify notice names.
     """
 
     text: str
@@ -144,6 +145,7 @@ class Notice:
     operator_words: tuple[str, ...] = ()
     result_index: int | None = None
     images: tuple[kinds.MediaAttachment, ...] = ()
+    outputs: tuple[session_outputs.OutputRef, ...] = ()
 
     def __post_init__(self) -> None:
         # Harness and operator text enters the conversation here, valid for every writer after.
@@ -421,6 +423,7 @@ class Conversation:
         origin: NoticeOrigin = "harness",
         operator_words: tuple[str, ...] = (),
         images: tuple[kinds.MediaAttachment, ...] = (),
+        outputs: tuple[session_outputs.OutputRef, ...] = (),
     ) -> None:
         """Append harness or operator text as its own user message.
 
@@ -429,8 +432,11 @@ class Conversation:
             origin: `operator` for the task, a steer or an answer.
             operator_words: The operator input without its harness framing.
             images: The images the operator sent with the text.
+            outputs: The saved output a verify notice names.
         """
-        self._append_notices((Notice(text, origin, operator_words, images=images),))
+        self._append_notices(
+            (Notice(text, origin, operator_words, images=images, outputs=outputs),)
+        )
 
     def show_plan(self, text: str, *, restarted: bool) -> bool:
         """Show a changed plan without duplicating the notice kept by a restart.
@@ -550,7 +556,13 @@ class Conversation:
         return removed
 
     def set_result_content(
-        self, message_idx: int, item_idx: int, content: str, *, drop_attachment: bool = False
+        self,
+        message_idx: int,
+        item_idx: int,
+        content: str,
+        *,
+        drop_attachment: bool = False,
+        outputs: tuple[session_outputs.OutputRef, ...] | None = None,
     ) -> None:
         """Rewrite one tool_result's content in place.
 
@@ -561,6 +573,7 @@ class Conversation:
             item_idx: The result's index in the message.
             content: The new content.
             drop_attachment: Remove the image when replacing it with a placeholder or refusal.
+            outputs: Saved texts the placeholder names, or None to keep the same references.
 
         Raises:
             ValueError: The position is not a tool_result in a user message.
@@ -573,7 +586,10 @@ class Conversation:
             raise ValueError("set_result_content targets a tool_result")
         items = list(message.items)
         items[item_idx] = dataclasses.replace(
-            item, content=content, attachment=None if drop_attachment else item.attachment
+            item,
+            content=content,
+            attachment=None if drop_attachment else item.attachment,
+            outputs=item.outputs if outputs is None else outputs,
         )
         self._messages[message_idx] = UserMessage(items=tuple(items))
 
@@ -682,7 +698,7 @@ class Conversation:
         """Return the provider or snapshot message list.
 
         Args:
-            snapshot: Include notice origins and operator words for resume.
+            snapshot: Include notice origins, operator words and saved outputs for resume.
 
         Returns:
             Fresh dicts for user messages with `cache_control` stamped at the mark
@@ -708,7 +724,6 @@ class Conversation:
                     }
                     if snapshot and item.unshown_answer is not None:
                         block["unshown_answer"] = item.unshown_answer
-                    blocks.append(block)
                 else:
                     block = {"type": "text", "text": item.text}
                     if snapshot and item.origin != "harness":
@@ -717,7 +732,10 @@ class Conversation:
                         block["operator_words"] = list(item.operator_words)
                     if snapshot and item.result_index is not None:
                         block["result_index"] = item.result_index
-                    blocks.append(block)
+                if snapshot and item.outputs:
+                    block["outputs"] = [ref.model_dump(mode="json") for ref in item.outputs]
+                blocks.append(block)
+                if isinstance(item, Notice):
                     blocks.extend(image_block(image) for image in item.images)
                 if (m_idx, i_idx) in marks:
                     # The item's last block, so the cached prefix covers its images.
@@ -819,6 +837,23 @@ def referenced_images(messages: Sequence[object]) -> tuple[operator_input.ImageR
     return tuple(refs)
 
 
+def referenced_outputs(messages: Sequence[object]) -> tuple[session_outputs.OutputRef, ...]:
+    """Return the saved output references in a checkpoint's tool results and verify notices."""
+    refs: list[session_outputs.OutputRef] = []
+    for message in messages:
+        if not json_shape.is_object(message) or message.get("role") != "user":
+            continue
+        content = message.get("content")
+        for block in content if json_shape.is_array(content) else ():
+            if not json_shape.is_object(block) or block.get("type") not in ("text", "tool_result"):
+                continue
+            outputs = block.get("outputs")
+            for ref in outputs if json_shape.is_array(outputs) else ():
+                with contextlib.suppress(ValueError):
+                    refs.append(session_outputs.OutputRef.model_validate(ref))
+    return tuple(refs)
+
+
 def _with_image(
     notice: Notice, block: dict[str, object], load_image: ImageLoader | None, *, where: str
 ) -> Notice:
@@ -913,7 +948,11 @@ def _parse_user_block(
         ValueError: The block is not a plain text or tool_result block, or answers
             a tool_use out of order.
     """
-    keys = set(block) - {"cache_control"}
+    keys = set(block) - {"cache_control", "outputs"}
+    outputs = block.get("outputs", [])
+    if not json_shape.is_array(outputs):
+        raise ValueError(f"malformed conversation: {where} has invalid output references")
+    refs = tuple(session_outputs.OutputRef.model_validate(ref) for ref in outputs)
     if block.get("type") == "text":
         text = block.get("text")
         origin = block.get("origin", "harness")
@@ -940,7 +979,7 @@ def _parse_user_block(
             )
         ):
             raise ValueError(f"malformed conversation: {where} is not a plain text block")
-        return Notice(text, origin, words, result_index)
+        return Notice(text, origin, words, result_index, outputs=refs)
     if block.get("type") == "tool_result":
         tool_use_id = block.get("tool_use_id")
         content = block.get("content")
@@ -963,7 +1002,7 @@ def _parse_user_block(
             )
         call = pending.pop(0)
         text, image = _parse_result_content(content, call)
-        return ToolResultItem(tool_use_id, text, call, image, answer)
+        return ToolResultItem(tool_use_id, text, call, image, answer, refs)
     raise ValueError(f"malformed conversation: {where} has unsupported type {block.get('type')!r}")
 
 

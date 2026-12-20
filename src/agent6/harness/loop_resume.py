@@ -343,7 +343,7 @@ def mark_turn(harness: loop.Harness, turn: loop_state.TurnState) -> None:
             assistant=turn.assistant.raw_content,
             results=tuple(
                 loop_snapshot.InFlightResult(
-                    content=item.content, unshown_answer=item.unshown_answer
+                    content=item.content, unshown_answer=item.unshown_answer, outputs=item.outputs
                 )
                 for item in turn.tool_results
                 if isinstance(item, loop_conversation.ToolResultItem)

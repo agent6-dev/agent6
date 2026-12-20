@@ -1,15 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""Context-window management for the agent loop: the pure compaction rules.
+"""Context-window management for the agent loop: the compaction rules.
 
 Tier 1 (`compact_old_tool_results`) replaces the oldest tool_result blocks
 with placeholders at `compaction_window.DROP_BLOCKS_AT_CHARS`; a large read_file result decays
 through a distilled-gist placeholder first when the caller provides a
 `gister`. Tier 2 compares `compaction_window.context_chars` against
 `compaction_window.SUMMARIZE_AT_CHARS` for the restart `compaction_driver` runs.
-`result_fit.fit`
-bounds a single tool_result on the turn it arrives. The loop owns when to
-call these and supplies the one impure seam, the `gister`.
+`result_fit.fit` bounds a single tool_result on the turn it arrives. The loop
+supplies the `gister` and the session's output store.
 """
 
 from __future__ import annotations
@@ -21,7 +20,7 @@ import re
 from collections.abc import Sequence
 
 from agent6 import json_shape, media
-from agent6.harness import loop_conversation
+from agent6.harness import loop_conversation, result_fit
 from agent6.harness.compaction import elision as compaction_elision
 from agent6.providers import provider_types
 from agent6.tools import schema
@@ -192,6 +191,7 @@ def compact_old_tool_results(
     keep_recent: int = 2,
     protect_paths: frozenset[str] = frozenset(),
     gister: compaction_elision.Gister | None = None,
+    store: result_fit.OutputStore = result_fit.NO_SESSION,
 ) -> CompactionStats:
     """Elide old tool_result blocks once their content exceeds the threshold.
 
@@ -213,6 +213,7 @@ def compact_old_tool_results(
         keep_recent: How many of the newest results always stay.
         protect_paths: The actively-edited paths from `recently_edited_paths`.
         gister: The distiller; None elides to bare markers.
+        store: Where to save results when first replacing them.
 
     Returns:
         What the pass did.
@@ -227,6 +228,7 @@ def compact_old_tool_results(
     deduped_calls = _dedupe_identical_results(
         conversation,
         pointers,
+        store=store,
         keep_recent=keep_recent,
         protect_paths=edited if target is None else frozenset(),
     )
@@ -254,6 +256,7 @@ def compact_old_tool_results(
 
     walk = _Tier1Pass(
         conversation=conversation,
+        store=store,
         max_total_bytes=target,
         protect_paths=edited,
         candidates=candidates,
@@ -342,6 +345,7 @@ def _dedupe_identical_results(
     *,
     keep_recent: int,
     protect_paths: frozenset[pathlib.PurePath],
+    store: result_fit.OutputStore,
 ) -> tuple[str, ...]:
     """Replace every copy but the newest of a byte-identical result with a placeholder.
 
@@ -356,6 +360,7 @@ def _dedupe_identical_results(
         pointers: The result positions from `_tool_result_pointers`.
         keep_recent: How many of the newest results always stay.
         protect_paths: Reads to leave whole on a cold drop.
+        store: The session's output store.
 
     Returns:
         The `compaction_elision.call_label` of each copy replaced.
@@ -369,7 +374,7 @@ def _dedupe_identical_results(
     for message_idx, item_idx, _size in pointers:
         item = _result_at(conversation, message_idx, item_idx)
         if (
-            item.content.startswith(compaction_elision.ELISION_PREFIX)
+            item.content.startswith((compaction_elision.ELISION_PREFIX, '{"repeated":'))
             or len(item.content) < _DEDUP_MIN_CHARS
             or _is_operator_answer(item)
             or _protected_read(item, protect_paths)
@@ -393,10 +398,14 @@ def _dedupe_identical_results(
                 f"{compaction_elision.ELISION_PREFIX} (duplicate): {label} returned byte-identical"
                 " content again later in this conversation.>"
             )
-            if len(marker) >= len(item.content):
-                # A long path can make the marker bigger than the result it replaces.
+            files = result_fit.placeholder_files(
+                item, store, room=len(item.content) - len(marker) - 1
+            )
+            if files is None:
                 continue
-            conversation.set_result_content(message_idx, item_idx, marker)
+            conversation.set_result_content(
+                message_idx, item_idx, files.render(marker), outputs=files.refs
+            )
             labels.append(label)
     return tuple(labels)
 
@@ -412,7 +421,8 @@ class _Tier1Pass:
         candidates: The results the pass may rewrite, oldest-first, protected
             reads last.
         total: The tool_result content size as the pass stands.
-        victims: The candidates the plan elides.
+        store: The session's output store.
+        victims: The candidates the plan elides and their saved texts.
         gist_headroom: What a gist may add back on top of the bare plan.
         gists: The distilled gists by victim position.
         elided_calls: The `compaction_elision.call_label` of each result elided.
@@ -425,7 +435,10 @@ class _Tier1Pass:
     protect_paths: frozenset[pathlib.PurePath]
     candidates: list[tuple[int, int, int]]
     total: int
-    victims: list[tuple[int, int, int]] = dataclasses.field(default_factory=list)
+    store: result_fit.OutputStore
+    victims: dict[tuple[int, int, int], result_fit.PlaceholderFiles] = dataclasses.field(
+        default_factory=dict
+    )
     gist_headroom: int = 0
     gists: dict[tuple[int, int], str] = dataclasses.field(default_factory=dict)
     elided_calls: list[str] = dataclasses.field(default_factory=list)
@@ -445,16 +458,16 @@ class _Tier1Pass:
             if self.max_total_bytes is not None and planned <= self.max_total_bytes:
                 break
             item = self._item(message_idx, item_idx)
-            if item.content.startswith(compaction_elision.ELISION_PREFIX):
+            if item.content.startswith((compaction_elision.ELISION_PREFIX, '{"repeated":')):
                 continue
             placeholder = compaction_elision.elision_placeholder(
                 item.for_call.name, item.for_call.input
             )
-            if size <= len(placeholder):
-                # Content smaller than the placeholder would grow the total.
+            files = result_fit.placeholder_files(item, self.store, room=size - len(placeholder) - 1)
+            if files is None:
                 continue
-            self.victims.append((message_idx, item_idx, size))
-            planned -= size - len(placeholder)
+            self.victims[message_idx, item_idx, size] = files
+            planned -= size - len(placeholder) - len(files.suffix)
         # What a gist may add back on top of the bare-placeholder plan.
         self.gist_headroom = (
             self.total if self.max_total_bytes is None else self.max_total_bytes
@@ -520,7 +533,7 @@ class _Tier1Pass:
         """
         headroom = max(self.gist_headroom, 0)
         landing: dict[tuple[int, int], str] = {}
-        for message_idx, item_idx, size in reversed(self.victims):
+        for (message_idx, item_idx, size), files in reversed(self.victims.items()):
             gist = self.gists.get((message_idx, item_idx))
             call = self._item(message_idx, item_idx).for_call
             if gist is None or not json_shape.is_object(call.input):
@@ -531,7 +544,7 @@ class _Tier1Pass:
             extra = len(candidate) - len(
                 compaction_elision.elision_placeholder(call.name, call.input)
             )
-            if len(candidate) < size and extra <= headroom:
+            if len(candidate) + len(files.suffix) < size and extra <= headroom:
                 headroom -= extra
                 landing[(message_idx, item_idx)] = candidate
         return landing
@@ -539,7 +552,7 @@ class _Tier1Pass:
     def apply(self) -> None:
         """Rewrite every victim with its gist or bare placeholder."""
         landing = self._landing_gists()
-        for message_idx, item_idx, size in self.victims:
+        for (message_idx, item_idx, size), files in self.victims.items():
             call = self._item(message_idx, item_idx).for_call
             gist_placeholder = landing.get((message_idx, item_idx))
             placeholder = gist_placeholder or compaction_elision.elision_placeholder(
@@ -547,10 +560,11 @@ class _Tier1Pass:
             )
             if gist_placeholder is not None and json_shape.is_object(call.input):
                 self.gist_paths.append(str(call.input.get("path", "")))
+            marker = files.render(placeholder)
             self.conversation.set_result_content(
-                message_idx, item_idx, placeholder, drop_attachment=True
+                message_idx, item_idx, marker, drop_attachment=True, outputs=files.refs
             )
-            self.total -= size - len(placeholder)
+            self.total -= size - len(marker)
             self.elided_calls.append(compaction_elision.call_label(call.name, call.input))
 
     def demote(self) -> None:
@@ -564,6 +578,7 @@ class _Tier1Pass:
             if not item.content.startswith(compaction_elision.ELISION_GIST_PREFIX):
                 continue
             bare = compaction_elision.elision_placeholder(item.for_call.name, item.for_call.input)
+            bare = result_fit.demoted_files(item).render(bare)
             if len(item.content) <= len(bare):
                 continue
             self.conversation.set_result_content(message_idx, item_idx, bare)

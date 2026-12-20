@@ -458,6 +458,7 @@ def compaction_context(
 
     return strategy.Context(
         execution_id=state.execution_id,
+        store=harness.output_store,
         conversation=conversation,
         settings=harness.compaction,
         prefix_chars=compaction_window.request_prefix_chars(state.system, tools),

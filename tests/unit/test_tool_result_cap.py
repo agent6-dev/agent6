@@ -167,7 +167,7 @@ def test_gate_output_counts_after_quoting_but_saves_the_original(
         )
     else:
         notice = gate.harness_verify_notice(result, "turn", _store(tmp_path))
-    output = notice.removesuffix("</harness>").split("\n", 1)[1]
+    output = notice.text.removesuffix("</harness>").split("\n", 1)[1]
     assert len(output) <= 2000 and output.startswith("start") and output.endswith("end")
     head, cut, tail = output.replace("&lt;", "<").split("\n")
     kept = len(head + tail)

@@ -1513,7 +1513,7 @@ def test_the_loop_caps_results_tighter_for_a_claude_code_worker() -> None:
     )
     turn = [
         wide,
-        verify_gate.harness_verify_notice(gate, "turn"),
+        verify_gate.harness_verify_notice(gate, "turn").text,
         review_panel.review_notice("\u6f22" * 10_000),
         nudges.STAGNATION_NUDGE,
     ]

@@ -65,7 +65,7 @@ def harness_verify_notice(
     result: results.ExecResult,
     why: HarnessVerifyWhy,
     store: result_fit.OutputStore = result_fit.NO_SESSION,
-) -> str:
+) -> loop_conversation.Notice:
     """Return the notice for a gate run the harness started: the verdict and output.
 
     Args:
@@ -74,12 +74,11 @@ def harness_verify_notice(
         store: Where a cut saves the joined output.
 
     Returns:
-        The notice text.
+        The notice and any saved output it names.
     """
     verdict = "passed" if result.returncode == 0 else f"exit {result.returncode}"
-    output = result_fit.verify_output(result, store)
     head = f"{why}: verify_command {verdict} ({result.duration_s:.0f}s)."
-    return notices.render(notices.Topic.VERIFY, f"{head}\n{output}" if output else head)
+    return _notice(head, result, store)
 
 
 def scoped_verify_notice(
@@ -88,7 +87,7 @@ def scoped_verify_notice(
     timeout_s: float,
     paths: tuple[str, ...],
     store: result_fit.OutputStore = result_fit.NO_SESSION,
-) -> str:
+) -> loop_conversation.Notice:
     """Return the notice for a scoped gate run, which names its paths and what a scoped green means.
 
     Args:
@@ -98,16 +97,23 @@ def scoped_verify_notice(
         store: Where a cut saves the joined output.
 
     Returns:
-        The notice text.
+        The notice and any saved output it names.
     """
     verdict = "passed" if result.returncode == 0 else f"exit {result.returncode}"
-    output = result_fit.verify_output(result, store)
     head = (
         f"verify_command overran its {timeout_s:.0f}s budget;"
         f" the gate ran scoped to the tests nearest the run's change ({', '.join(paths)}):"
         f" {verdict} ({result.duration_s:.0f}s). A scoped green is not a full-suite pass."
     )
-    return notices.render(notices.Topic.VERIFY, f"{head}\n{output}" if output else head)
+    return _notice(head, result, store)
+
+
+def _notice(
+    head: str, result: results.ExecResult, store: result_fit.OutputStore
+) -> loop_conversation.Notice:
+    output, refs = result_fit.verify_output(result, store)
+    text = notices.render(notices.Topic.VERIFY, f"{head}\n{output}" if output else head)
+    return loop_conversation.Notice(text, outputs=refs)
 
 
 def gate_withheld_notice(head: str, exc: Exception) -> str:
@@ -460,7 +466,7 @@ class VerifyGate:
             self.log(f"LOOP: gate {word} before the run, on a tree past the base: no baseline")
         if ok:
             return []
-        baseline = [loop_conversation.Notice(harness_verify_notice(result, "start", self.store))]
+        baseline = [harness_verify_notice(result, "start", self.store)]
         if judged:
             baseline.append(loop_conversation.Notice(nudges.BASELINE_RED_NOTICE))
         return baseline
@@ -542,7 +548,7 @@ class VerifyGate:
             if scope
             else harness_verify_notice(result, why, self.store)
         )
-        turn.tool_results.append(loop_conversation.Notice(notice))
+        turn.tool_results.append(notice)
 
     def scope_paths(self, verdict: verify_verdict.VerifyVerdict) -> tuple[str, ...]:
         """Return the tests nearest the run's diff, for a scoped gate run.
@@ -604,11 +610,7 @@ class VerifyGate:
             return None
         self.note_result(state, turn, result)
         turn.tool_results.append(
-            loop_conversation.Notice(
-                scoped_verify_notice(
-                    result, timeout_s=self.timeout_s, paths=scope, store=self.store
-                )
-            )
+            scoped_verify_notice(result, timeout_s=self.timeout_s, paths=scope, store=self.store)
         )
         return result
 

@@ -130,7 +130,8 @@ def test_context_chars_counts_text_tool_use_and_tool_results() -> None:
 def test_compact_only_replaces_results_larger_than_the_marker() -> None:
     marker = (
         "<elided by context compaction: the result of read_file x.py was replaced with a short "
-        "marker to limit cumulative input. For text, start_line and limit select lines.>"
+        "marker to limit cumulative input. For text, start_line and limit select lines."
+        " Full text not saved: no session folder.>"
     )
     smaller = "x" * (len(marker) - 1)
     equal = "y" * len(marker)
@@ -701,7 +702,7 @@ def test_tier1_dedupes_identical_results_keeping_the_newest() -> None:
     stats = compaction_rules.compact_old_tool_results(conv, max_total_bytes=1_500, keep_recent=1)
     marker = (
         "<elided by context compaction (duplicate): read_file a.py returned byte-identical "
-        "content again later in this conversation.>"
+        "content again later in this conversation. Full text not saved: no session folder.>"
     )
     assert _result_contents(conv) == [marker, marker, payload]
     assert stats.deduped_calls == ("read_file a.py", "read_file a.py")

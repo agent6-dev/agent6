@@ -914,7 +914,7 @@ The cut line counts what was omitted and names the [saved output](security.md#sa
 
 **Size limits.** Above `compaction.drop_at_chars`, agent6 aims to cut tool output to half that limit.
 The newest two results, results the model has yet to read and operator answers can keep it above that target.
-Locally, agent6 replaces old results with short notes that tell the model how to read the file or run the tool again.
+Locally, agent6 replaces old results with short notes that name the call and the file with its full text, or say why the save failed.
 When agent6 accepts a summary, the conversation restarts from it and the run keeps its task graph.
 
 **Resume with a cold cache.** A resume is cold if the provider or model differs from the last ordinary worker request in the journal.

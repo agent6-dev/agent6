@@ -6356,6 +6356,7 @@ def test_drive_loop_leaves_result_deduplication_to_its_compactor(
         "repeated": (
             "The previous identical read_file call returned the same result "
             f"({len(served['r1'].encode())} bytes elided)."
+            " Full text not saved: no session folder."
         )
     }
     assert json.loads(served["r2"]) == json.loads(served["r3"]) == (original if endpoint else stub)

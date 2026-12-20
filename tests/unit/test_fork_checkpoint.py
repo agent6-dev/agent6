@@ -13,6 +13,7 @@ import contextlib
 import datetime
 import json
 import pathlib
+import shutil
 import subprocess
 import time
 import types
@@ -37,12 +38,13 @@ from agent6.harness import (
     loop_resume,
     loop_snapshot,
     loop_state,
+    result_fit,
     run_chain,
     toolset,
 )
-from agent6.sessions import attachments, event_log, ipc
+from agent6.sessions import attachments, event_log, ipc, outputs
 from agent6.sessions import layout as sessions_layout
-from agent6.tools import operator_prompts
+from agent6.tools import dispatch, operator_prompts
 from agent6.ui.cli import entry, fork, resume
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import ops as git_ops
@@ -472,6 +474,47 @@ def test_fork_copies_the_images_its_checkpoint_names(
     forked = state / "sessions" / "plans" / "plan-fork-BBBB22"
     assert [p.name for p in (forked / "attachments").iterdir()] == [named.sha256]
     assert attachments.load(forked, named).data == png(1)
+
+
+def test_fork_copies_only_the_outputs_its_checkpoint_names(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = tmp_path / "repo"
+    head = _git_repo(repo)
+    monkeypatch.chdir(repo)
+    state = paths.state_dir(repo)
+    source = _seed_source_run(state, "plan-src-AAAA11", head_sha=head, turns=(1,), mode="plan")
+    store = result_fit.OutputStore(source.session_dir)
+    text = "first\r\nlast\n"
+    named = store.save("t1", "stdout", text)
+    missing = store.save("t1", "stderr", "missing")
+    assert isinstance(named, outputs.OutputRef) and isinstance(missing, outputs.OutputRef)
+    (source.session_dir / "outputs" / f"{missing.sha256}.txt").unlink()
+    outputs.store(source.session_dir, "not in the checkpoint")
+    conversation = loop_conversation.Conversation()
+    conversation.notice("task")
+    turn = conversation.assistant(
+        [{"type": "tool_use", "name": "run_command", "id": "t1", "input": {"argv": ["test"]}}]
+    )
+    conversation.results([loop_conversation.ToolResultItem("t1", "marker", turn.tool_uses[0])])
+    messages = conversation.to_wire(snapshot=True)
+    messages[-1]["content"][0]["outputs"] = [named.model_dump(), missing.model_dump()]
+    for path in (source.checkpoint_path(1), source.session_dir / "loop_state.json"):
+        payload = json.loads(path.read_text())
+        payload["messages"] = messages
+        path.write_text(json.dumps(payload))
+
+    assert fork._cmd_fork((), "plan-src", new_session_id="plan-fork-BBBB22", no_run=True) == 0
+    forked = state / "sessions" / "plans" / "plan-fork-BBBB22"
+    shutil.rmtree(source.session_dir)
+    assert [p.name for p in (forked / "outputs").iterdir()] == [f"{named.sha256}.txt"]
+    with contextlib.closing(
+        dispatch.ToolDispatcher(
+            root=repo, config=config_model.Config(), isolation="none", session_dir=forked
+        )
+    ) as reader:
+        page = reader.dispatch("read_file", {"path": named.path})
+    assert page.to_wire()["content"] == text
 
 
 def test_a_plan_fork_creates_no_git_refs(

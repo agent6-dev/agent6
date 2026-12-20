@@ -140,7 +140,7 @@ The loop-owned conversation: typed messages over the provider wire.
 **`Conversation`:** The history as frozen messages plus the rolling cache-mark pair.
 
 - **Written by:** harness/{loop, loop_drive, loop_opening, loop_snapshot}
-- **Other importers:** app/fork, harness/{agents_md, loop_advice, loop_finish, loop_prepare, loop_resume, loop_state, loop_steer, loop_tools, operator_bridge, provider_call, quiet_turns, tool_effects}, harness/compaction/{calls, driver, retention, rules, strategy, window, writers}, harness/parallel/{dispatch, merge_request, recovery}, harness/tasks/standing, harness/verify/gate
+- **Other importers:** app/fork, harness/{agents_md, loop_advice, loop_finish, loop_prepare, loop_resume, loop_state, loop_steer, loop_tools, operator_bridge, provider_call, quiet_turns, result_fit, tool_effects}, harness/compaction/{calls, driver, retention, rules, strategy, window, writers}, harness/parallel/{dispatch, merge_request, recovery}, harness/tasks/standing, harness/verify/gate
 - **Guarded by:** [golden_loop_wire.json](https://github.com/agent6-dev/agent6/blob/master/tests/unit/data/golden_loop_wire.json)
 
 ## SessionManifest

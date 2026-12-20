@@ -9,7 +9,8 @@ import pathlib
 from collections.abc import Callable
 from typing import Literal
 
-from agent6 import unicode_text
+from agent6 import json_shape, unicode_text
+from agent6.harness import loop_conversation
 from agent6.harness.review import panel as review_panel
 from agent6.prompts import notices
 from agent6.providers import claude_code_wire
@@ -31,6 +32,10 @@ STREAMS: tuple[Stream, Stream] = ("stdout", "stderr")
 type Fitted = tuple[str, tuple[outputs.OutputRef, ...]]
 
 
+def _path(digest: str) -> str:
+    return f"/agent6-outputs/{digest}.txt"
+
+
 @dataclasses.dataclass(frozen=True, slots=True)
 class OutputStore:
     """Save text in one session and report failures to its journal."""
@@ -39,7 +44,12 @@ class OutputStore:
     emit: Callable[[journal.Event], None] | None = None
 
     def save(
-        self, call_id: str, part: outputs.Part, text: str, *, complete: bool = True
+        self,
+        call_id: str,
+        part: outputs.Part | Literal["verify"],
+        text: str,
+        *,
+        complete: bool = True,
     ) -> outputs.OutputRef | str:
         """Return the reference on success, or the reason without a host path on failure."""
         if self.session_dir is None:
@@ -56,8 +66,8 @@ class OutputStore:
             else:
                 return outputs.OutputRef(
                     sha256=digest,
-                    path=f"/agent6-outputs/{digest}.txt",
-                    part=part,
+                    path=_path(digest),
+                    part="result" if part == "verify" else part,
                     unit="bytes" if part == "result" else "characters",
                     total=len(text.encode()) if part == "result" else len(text),
                     complete=complete,
@@ -70,6 +80,99 @@ class OutputStore:
 
 
 NO_SESSION = OutputStore()
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class PlaceholderFiles:
+    """Keep the sentences a marker ends with and the references behind them together."""
+
+    suffix: str
+    refs: tuple[outputs.OutputRef, ...]
+
+    def render(self, marker: str) -> str:
+        """Return the marker with the file names before its closing angle bracket."""
+        return marker.removesuffix(">") + self.suffix + ">"
+
+
+def _sentence(part: outputs.Part, path: str, complete: bool, error: str = "") -> str:
+    name = "text" if part == "result" else part
+    if error:
+        return f" Full {name} not saved: {error}."
+    return f" {'Full' if complete else 'Partial'} {name}: {path}."
+
+
+def demoted_files(item: loop_conversation.ToolResultItem) -> PlaceholderFiles:
+    """Return a read's file or save failure without saving the gist as the original result."""
+    suffix = "".join(_sentence(ref.part, ref.path, ref.complete) for ref in item.outputs)
+    if not suffix:
+        _, prefix, reason = item.content.removesuffix(">").rpartition(" Full text not saved: ")
+        if prefix:
+            suffix = prefix + reason
+    return PlaceholderFiles(suffix, item.outputs)
+
+
+def _parts(item: loop_conversation.ToolResultItem) -> dict[outputs.Part, tuple[str, bool]]:
+    """Return each text and whether it is complete, excluding appended AGENTS.md files."""
+    text = item.content
+    command = item.for_call.name in ("run_command", "run_metric_command", "run_verify_command")
+    if command or "\n\n" in text:
+        try:
+            wire, end = json.JSONDecoder().raw_decode(text)
+        except ValueError:
+            return {"result": (text, True)}
+        if command and json_shape.is_object(wire):
+            stdout, stderr = wire.get("stdout"), wire.get("stderr")
+            if isinstance(stdout, str) and isinstance(stderr, str):
+                return {
+                    part: (stream, result_format.capture_truncated(stream, stderr) is False)
+                    for part, stream in zip(STREAMS, (stdout, stderr), strict=True)
+                    if stream
+                }
+        text = text[:end]
+    return {"result": (text, True)}
+
+
+def placeholder_files(
+    item: loop_conversation.ToolResultItem, store: OutputStore, *, room: int | None = None
+) -> PlaceholderFiles | None:
+    """Save only the text a placeholder would otherwise lose.
+
+    Args:
+        item: The result being replaced, with references from the initial fit.
+        store: The current session's store.
+        room: How many characters the marker can add and still shrink the result.
+
+    Returns:
+        The sentences and references, or None when the result should stay whole.
+    """
+    existing = {ref.part: ref for ref in item.outputs}
+    parts: dict[outputs.Part, tuple[str, bool]] = {} if "result" in existing else _parts(item)
+    if room is not None:
+        # A result that stays in the history must not write a file.
+        cost = sum(len(_sentence(ref.part, ref.path, ref.complete)) for ref in item.outputs)
+        for part, (_, complete) in parts.items():
+            if part not in existing:
+                error = "no session folder" if store.session_dir is None else ""
+                cost += len(_sentence(part, _path("0" * 64), complete, error))
+        if cost > room:
+            return None
+
+    suffix = ""
+    refs: list[outputs.OutputRef] = []
+    for part in ("result", *STREAMS):
+        if part in existing:
+            saved = existing[part]
+        elif part in parts:
+            text, complete = parts[part]
+            saved = store.save(item.tool_use_id, part, text, complete=complete)
+        else:
+            continue
+        if isinstance(saved, str):
+            suffix += _sentence(part, "", True, saved)
+        else:
+            refs.append(saved)
+            suffix += _sentence(part, saved.path, saved.complete)
+    return PlaceholderFiles(suffix, tuple(refs))
 
 
 def _cut_line(total: int, kept: int, unit: str, saved: outputs.OutputRef | str) -> str:
@@ -138,21 +241,21 @@ def _cut_text(text: str, saved: outputs.OutputRef | str, n: int) -> str:
     return f"{text[:head]}\n{line}\n{text[len(text) - (n - head) :]}"
 
 
-def verify_output(result: results.ExecResult, store: OutputStore) -> str:
-    """Return joined output that fits after quoting, saving the text before quoting."""
+def verify_output(result: results.ExecResult, store: OutputStore) -> Fitted:
+    """Return joined output that fits after quoting and its reference to the unquoted text."""
     text = unicode_text.valid_unicode(f"{result.stdout}\n{result.stderr}".strip())
     if len(text) <= VERIFY_OUTPUT_CHARS and notices.body_chars(text) <= VERIFY_OUTPUT_CHARS:
-        return text
+        return text, ()
     complete = all(
         result_format.capture_truncated(stream, result.stderr) is False
         for stream in (result.stdout, result.stderr)
     )
-    saved = store.save("", "stdout", text, complete=complete)
+    saved = store.save("", "verify", text, complete=complete)
     kept = _longest(
         min(len(text), VERIFY_OUTPUT_CHARS),
         lambda n: notices.body_chars(_cut_text(text, saved, n)) <= VERIFY_OUTPUT_CHARS,
     )
-    return _cut_text(text, saved, kept)
+    return _cut_text(text, saved, kept), () if isinstance(saved, str) else (saved,)
 
 
 def _shares(room: int, needs: dict[Stream, int]) -> dict[Stream, int]:

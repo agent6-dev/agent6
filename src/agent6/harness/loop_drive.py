@@ -214,7 +214,7 @@ def start_fresh(
     if harness.contract is None and not harness.opening:
         try:
             for notice in harness.gate.start_baseline(state):
-                conversation.notice(notice.text)
+                conversation.notice(notice.text, outputs=notice.outputs)
         except tool_errors.OperatorCommandUnexecutableError as exc:
             return loop_finish.unexecutable_abort(harness, exc, turn=start_turn, state=state)
     # The start gate is the harness's time: the stagnation window opens at the first turn.
