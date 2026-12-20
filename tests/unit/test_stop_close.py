@@ -22,7 +22,7 @@ def test_after_turn_survives_parent_close(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Closing a parent upgraded the child's after-turn request to immediate."""
-    parent = runs.prepare(tmp_path, monkeypatch)
+    parent = parent_stop.prepare(tmp_path, monkeypatch)
     child = parent.with_name(f"{parent.name}-p1-l1")
     calling, closing, sent = (threading.Event() for _ in range(3))
     wait = dispatch.ParallelDispatcher.result_of

@@ -69,7 +69,7 @@ def test_live_list(
     case: str,
 ) -> None:
     """The live list could vanish and a failed child request read as successful."""
-    parent = runs.prepare(tmp_path, monkeypatch)
+    parent = parent_stop.prepare(tmp_path, monkeypatch)
     child = parent.with_name(f"{parent.name}-p1-l1")
     calling, requested, ended = (threading.Event() for _ in range(3))
     outcomes: list[stop.StopOutcome] = []

@@ -11,7 +11,7 @@ from unittest import mock
 
 import pytest
 
-from agent6 import paths, portable
+from agent6 import portable
 from agent6.app import role_providers, stop
 from agent6.config import layer
 from agent6.config import model as config_model
@@ -20,17 +20,8 @@ from agent6.sessions import ipc, process
 from agent6.tools import dispatch, results
 from agent6.ui.cli import entry
 from tests import launch_env
-from tests.unit import test_children_background as background
 from tests.unit import test_claude_code_provider as claude
 from tests.unit import test_parent_stop as parent_stop
-
-
-def prepare(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
-    """Enter a new repository and return the run's session directory."""
-    repo = tmp_path / "repo"
-    background._init_repo(repo)
-    monkeypatch.chdir(repo)
-    return paths.state_dir(repo) / "sessions" / "runs" / "parent-AAAAAA"
 
 
 def run(
@@ -81,7 +72,7 @@ def test_stop_preempts_tools_and_finish(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, when: str
 ) -> None:
     """A stop could lose to a reply, a second tool or an already dispatched finish."""
-    parent = prepare(tmp_path, monkeypatch)
+    parent = parent_stop.prepare(tmp_path, monkeypatch)
     atomic_write = portable.atomic_write
     dispatch_tool = dispatch.ToolDispatcher.dispatch
     called: list[str] = []
@@ -153,7 +144,7 @@ def test_stop_while_approving_a_command(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, after_turn: bool
 ) -> None:
     """A yes read alongside an immediate stop still started the command."""
-    parent = prepare(tmp_path, monkeypatch)
+    parent = parent_stop.prepare(tmp_path, monkeypatch)
     read_answer = ipc.read_answer
     answers: list[str | None] = []
 
@@ -183,7 +174,7 @@ def test_stop_while_approving_a_command(
 
 def test_stop_cuts_a_busy_stream(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A stream with no quiet interval never polled for an operator stop."""
-    parent = prepare(tmp_path, monkeypatch)
+    parent = parent_stop.prepare(tmp_path, monkeypatch)
     binary, capture = claude._install(
         tmp_path, {"turns": [[{"text": "streaming"}]], "rate_limit": {"when": "before_round"}}
     )

@@ -26,7 +26,7 @@ def test_end_survives_missing_import(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, timeout: bool
 ) -> None:
     """An import error or elapsed grace replaced a real end with a failure."""
-    parent = runs.prepare(tmp_path, monkeypatch)
+    parent = parent_stop.prepare(tmp_path, monkeypatch)
     child = parent.with_name(f"{parent.name}-p1-l1")
     ready, release = threading.Event(), threading.Event()
 
@@ -68,7 +68,7 @@ def test_rank_skips_a_finished_child_that_failed_to_import(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A judge could crown work that never reached the parent, so nothing merged."""
-    parent = runs.prepare(tmp_path, monkeypatch)
+    parent = parent_stop.prepare(tmp_path, monkeypatch)
     import_child = results.import_child
     judged: list[str] = []
 

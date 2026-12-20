@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import concurrent.futures
+import functools
 import json
 import pathlib
 import threading
@@ -12,6 +13,7 @@ import pytest
 
 from agent6 import child_records, paths
 from agent6.app import stop
+from agent6.app.parallel import children
 from agent6.app.parallel import results as parallel_results
 from agent6.config import layer
 from agent6.config import model as config_model
@@ -21,6 +23,19 @@ from agent6.ui.cli import entry
 from tests import launch_env
 from tests.unit import test_children_background as background
 from tests.unit import test_children_cli as children_cli
+
+
+def prepare(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+    """Enter a new repository and poll the real children at short intervals."""
+    repo = tmp_path / "repo"
+    background._init_repo(repo)
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(
+        children,
+        "run_child_to_completion",
+        functools.partial(children.run_child_to_completion, poll_interval_s=0.01),
+    )
+    return paths.state_dir(repo) / "sessions" / "runs" / "parent-AAAAAA"
 
 
 def _end(directory: pathlib.Path) -> dict[str, Any]:
@@ -36,13 +51,10 @@ def test_stop_during_child_call_and_sibling_import(
     after_turn: bool,
 ) -> None:
     """A late reply counts only after a plain stop. Both stops count the same live child."""
-    repo = tmp_path / "repo"
-    background._init_repo(repo)
-    monkeypatch.chdir(repo)
-    runs = paths.state_dir(repo) / "sessions" / "runs"
-    parent = runs / "parent-AAAAAA"
-    early = runs / f"{parent.name}-p1-l1"
-    live = runs / f"{parent.name}-p2-l1"
+    parent = prepare(tmp_path, monkeypatch)
+    repo = pathlib.Path.cwd()
+    early = parent.with_name(f"{parent.name}-p1-l1")
+    live = parent.with_name(f"{parent.name}-p2-l1")
     finished, calling, requested, closing = (threading.Event() for _ in range(4))
     answered = threading.Event()
     import_child = parallel_results.import_child
