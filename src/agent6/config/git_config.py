@@ -122,10 +122,8 @@ class GitWorktreeConfig(pydantic.BaseModel):
     base_dir: str = pydantic.Field(
         default="auto",
         description=(
-            "base directory for the worktrees agent6 makes, grouped by repository: child and "
-            "machine-state clones, fork and `run --worktree` worktrees; `auto`: "
-            "`<cache_dir>/worktrees`; child clone removed after work import; fork and `run "
-            "--worktree` worktrees removed by `sessions prune` once merged or holding no work"
+            "Directory for worktrees and clones, grouped by repository; `auto`: "
+            "`<cache_dir>/worktrees`; container runs use `container.worktree_base_dir` instead"
         ),
     )
     # Measured on a 1,546-file repository: a clone takes 0.6 to 0.8 s, a linked worktree 0.3 to
@@ -299,9 +297,9 @@ class GitConfig(pydantic.BaseModel):
         },
         default="git",
         description=(
-            'the program agent6\'s own git operations run; `git.backend = "gitoxide"` is '
-            "experimental, starts no git, and refuses every git operation until the "
-            "agent6-gitoxide helper is installed; the model's own `git` in the jail is unchanged"
+            "The program agent6 uses for its own git operations; `gitoxide` requires the "
+            "`agent6-gitoxide` helper and never falls back to git; the model's `git` in "
+            "the jail is unchanged"
         ),
     )
     commit: GitCommitConfig = pydantic.Field(default_factory=GitCommitConfig)

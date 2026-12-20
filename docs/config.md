@@ -455,7 +455,7 @@ Filling this table alone changes nothing.
 | `auto_prune` | `false` | After an auto-merge, delete the run's branch where `git branch -d` allows it (`merge` and `ff_only`); after a squash, print the `-D` command instead; requires `git.auto_merge` |
 | `run_repo_hooks` | `false` | Run the repository's `.git/hooks/*` during agent6's own git operations; `false` skips them, so repository code does not run on the host |
 | `run_repo_drivers` | `false` | Run the repository's filter and merge drivers during agent6's own git operations; `false` switches each off by name, so repository code does not run on the host; repo-local Git LFS needs `true` |
-| `backend` | `"git"` | the program agent6's own git operations run; `git.backend = "gitoxide"` is experimental, starts no git, and refuses every git operation until the agent6-gitoxide helper is installed; the model's own `git` in the jail is unchanged<ul><li><code>git</code>: Run the installed git program</li><li><code>gitoxide</code>: Run the agent6-gitoxide helper (experimental)</li></ul> |
+| `backend` | `"git"` | The program agent6 uses for its own git operations; `gitoxide` requires the `agent6-gitoxide` helper and never falls back to git; the model's `git` in the jail is unchanged<ul><li><code>git</code>: Run the installed git program</li><li><code>gitoxide</code>: Run the agent6-gitoxide helper (experimental)</li></ul> |
 
 `agent6 sessions merge --method <method>` overrides `git.merge_method` for that merge.
 
@@ -481,7 +481,7 @@ The default is `clone`.
 
 | Field | Default | Meaning |
 |---|---|---|
-| `base_dir` | `"auto"` | base directory for the worktrees agent6 makes, grouped by repository: child and machine-state clones, fork and `run --worktree` worktrees; `auto`: `<cache_dir>/worktrees`; child clone removed after work import; fork and `run --worktree` worktrees removed by `sessions prune` once merged or holding no work |
+| `base_dir` | `"auto"` | Directory for worktrees and clones, grouped by repository; `auto`: `<cache_dir>/worktrees`; container runs use `container.worktree_base_dir` instead |
 | `kind` | `"clone"` | The worktree a fork or a `run --worktree` run works in; `linked` saves space for a large repository when `git.worktree.base_dir` is on another filesystem<ul><li><code>clone</code>: Clone of the repository with its own git data</li><li><code>linked</code>: Linked git worktree sharing the repository&#x27;s git data</li></ul> |
 | `setup_command` | `"auto"` | Command (argv, no shell) run once in each new worktree before the first turn, in the run's sandbox; `auto`: the AGENTS.md `## Setup command` block; `[]`: skip; a nonzero exit or a 600 s timeout ends the session<ul><li><code>auto</code>: Nearest AGENTS.md setup block, else nothing run</li></ul> |
 
