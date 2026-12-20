@@ -1027,12 +1027,12 @@ def test_compare_stamp_records_judge_rationale_truncated(
     }
 
 
-def test_imported_children_remove_their_emptied_worktree_levels(
+def test_imported_children_remove_their_emptied_group(
     origin: pathlib.Path, tmp_path: pathlib.Path, runtime: app_children.ChildRuntime
 ) -> None:
     """A group's clones sit at `<base>/<repo>/<group>/child-N`.
 
-    The group dir and the per-repo dir go once empty, the base stays.
+    The group dir goes once empty; the per-repo dir, which other dispatches share, stays.
     """
     origin_state = paths.state_dir(origin)
     cfg = config_model.Config()
@@ -1049,7 +1049,7 @@ def test_imported_children_remove_their_emptied_worktree_levels(
 
     assert all(res.end.has_result for res in results)
     assert not (per_repo / "fan").exists()
-    assert not per_repo.exists()
+    assert per_repo.is_dir()
     assert per_repo.parent.is_dir()
 
 
@@ -1593,9 +1593,9 @@ def test_run_child_to_completion_cleans_up_imported_clone(
     """The parent path tears down an imported child's clone and state.
 
     Otherwise every `/parallel` group leaks a full repo clone, a state dir and a child config per
-    child. Clones sit at `<base>/<repo>/<parent>/<group>/child-N`: every emptied level up to and
-    including the per-repo dir goes, the base above it stays. Only the imported (ok=True) child is
-    cleaned; a failed import keeps its clone.
+    child. Clones sit at `<base>/<repo>/<group>/child-N`: the emptied group dir goes, the per-repo
+    dir above it stays. Only the imported (ok=True) child is cleaned; a failed import keeps its
+    clone.
     """
     origin_state = paths.state_dir(origin)
     cfg = config_model.Config()
@@ -1604,7 +1604,7 @@ def test_run_child_to_completion_cleans_up_imported_clone(
     spec = child_records.ChildSpec(
         number=1,
         session_id="co-p9-l1",
-        worktree=per_repo / "co" / "grp" / "child-1",
+        worktree=per_repo / "grp" / "child-1",
         settings=None,
     )
     res = app_children.run_child_to_completion(
@@ -1622,10 +1622,8 @@ def test_run_child_to_completion_cleans_up_imported_clone(
     )
     assert res.end.has_result
     assert not spec.worktree.exists()  # the clone is gone
-    assert not (per_repo / "co" / "grp").exists()  # the emptied group dir is rmdir'd
-    assert not (per_repo / "co").exists()  # the parent's dir above it
-    assert not per_repo.exists()  # and the per-repo dir
-    assert per_repo.parent.is_dir()  # never the base
+    assert not (per_repo / "grp").exists()  # the emptied group dir is rmdir'd
+    assert per_repo.is_dir()  # never the per-repo dir another dispatch may hold
 
     # Import refused (branch already exists): the child keeps its clone.
     git_ops.create_branch(origin, "agent6/co-p8-l1")
@@ -2696,7 +2694,6 @@ def test_cleanup_keeps_unreachable_model_head(
         origin=origin,
         record_state=paths.state_dir(origin),
         worktree_root=spec.worktree.parent,
-        base=spec.worktree.parent,
         launch_dir=spec.worktree.parent / "launch",
         cfg=cfg,
         note_keep=lambda _p, why: notes.append(why),

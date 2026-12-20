@@ -601,7 +601,6 @@ def finish_import(
         note_keep=lambda path, why: reporter.note(f"kept {path}: {why}"),
         record_state=sessions_layout.layout_of(dest).state_dir,
         worktree_root=res.spec.worktree.parent,
-        base=worktrees.worktree_base(cfg, origin),
         launch_dir=child_launch.launch_dir(own_state, group),
         cfg=cfg,
     )

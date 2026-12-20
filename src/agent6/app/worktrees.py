@@ -459,15 +459,14 @@ def cleanup(
     origin: pathlib.Path,
     record_state: pathlib.Path,
     worktree_root: pathlib.Path,
-    base: pathlib.Path,
     launch_dir: pathlib.Path,
     cfg: config_model.Config,
     note_keep: Callable[[pathlib.Path, str], None] = lambda _path, _why: None,
 ) -> None:
     """Tear down each imported child's clone, launch files, and the state its receipt names.
 
-    Best-effort. Every level from the group dir up to the per-repo base is removed once
-    empty, never the dir above it; the group's launch dir goes the same way.
+    Best-effort. The group dir and the group's launch dir go once empty; the directories above
+    them stay, since another dispatch may hold them open.
 
     Args:
         imported: The children whose import succeeded.
@@ -475,7 +474,6 @@ def cleanup(
         record_state: The state dir the children's records live under, which stay.
         note_keep: Receives the kept clone and reason.
         worktree_root: The group dir.
-        base: The per-repo base dir.
         launch_dir: The group's private launch dir.
         cfg: The run's config.
     """
@@ -525,13 +523,6 @@ def cleanup(
         shutil.rmtree(spec.worktree, ignore_errors=True)
         (launch_dir / f"child-{spec.number}-config.toml").unlink(missing_ok=True)
         (launch_dir / f"child-{spec.number}.json").unlink(missing_ok=True)
-    for level in (launch_dir, launch_dir.parent):
-        with contextlib.suppress(OSError):
-            level.rmdir()  # succeeds only once every group's files are gone
-    level = worktree_root
-    while level.is_relative_to(base):
+    for level in (launch_dir, worktree_root):
         with contextlib.suppress(OSError):
             level.rmdir()  # succeeds only when nothing was kept
-        if level == base:
-            break
-        level = level.parent

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import subprocess
 
@@ -60,12 +61,40 @@ def test_cleanup_removes_the_state_its_receipt_names(tmp_path: pathlib.Path) -> 
         origin=repo,
         record_state=state,
         worktree_root=group,
-        base=group.parent,
         launch_dir=private,
         cfg=cfg,
     )
     assert (state / "journal").read_text() == "parent"
     assert not own.state.exists() and not clone.exists()
+
+
+def test_cleanup_leaves_the_directories_another_dispatch_holds(tmp_path: pathlib.Path) -> None:
+    """Cleanup removed the emptied repo id and launch directories a second dispatch held open."""
+    repo = tmp_path / "repo"
+    background._init_repo(repo)
+    cfg = config_model.Config.model_validate({"git": {"worktree": {"base_dir": str(tmp_path)}}})
+    group = worktrees.place(cfg, repo, "parent-p1")
+    clone = group / "child-1"
+    sid = "parent-p1-l1"
+    cli._git(repo, "clone", str(repo), str(clone))
+    state = paths.state_dir(repo)
+    private = _launch(state, clone, sid)
+    held = [os.open(path, os.O_RDONLY | os.O_DIRECTORY) for path in (group.parent, private.parent)]
+    try:
+        worktrees.cleanup(
+            [child_records.ChildSpec(1, sid, clone, None)],
+            origin=repo,
+            record_state=state,
+            worktree_root=group,
+            launch_dir=private,
+            cfg=cfg,
+        )
+        assert not group.exists() and not private.exists()
+        for fd in held:
+            os.mkdir("parent-p2", dir_fd=fd)
+    finally:
+        for fd in held:
+            os.close(fd)
 
 
 @pytest.mark.parametrize("sweep", [False, True], ids=["cleanup", "prune"])
@@ -118,7 +147,6 @@ def test_cleanup_requires_both_dirty_trees(
             origin=repo,
             record_state=state,
             worktree_root=group,
-            base=group.parent,
             launch_dir=_launch(state, clone, sid),
             cfg=cfg,
         )
@@ -214,7 +242,6 @@ def test_cleanup_keeps_a_clone_for_nested_work_only(
             origin=repo,
             record_state=state,
             worktree_root=group,
-            base=group.parent,
             launch_dir=_launch(state, clone, sid),
             cfg=cfg,
         )
@@ -255,7 +282,6 @@ def test_cleanup_removes_a_reviewer_clone_that_holds_a_command_artifact(
             origin=repo,
             record_state=state,
             worktree_root=group,
-            base=group.parent,
             launch_dir=_launch(state, clone, sid),
             cfg=cfg,
         )

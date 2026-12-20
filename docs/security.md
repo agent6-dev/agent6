@@ -1128,6 +1128,7 @@ These two commands are the only place agent6 discovers a host: a run never signs
     - `mkdir` returns no descriptor, so the launcher checks that a new checkout or state directory is empty on open but can accept an empty replacement
     - for a child that never starts, cleanup descends from the open checkout or state directory, not from a replacement at its path
     - after an import, cleanup removes the state directory and jail home its launch receipt names, not the ones the clone's path resolves to, and keeps a clone without a readable receipt
+    - it then removes the emptied group and its launch directory, never the shared repo directories above them
     - after all launches settle, the dispatcher tries to remove the empty groups it created, leaving shared repo directories in place
     - a fresh continuation moves the earlier clone between open directories, so a link in place of the group cannot redirect the move
     - if a sibling swaps the last name after the check, `rmdir` can remove an empty replacement and `rename` can move a replacement, but neither follows a link
