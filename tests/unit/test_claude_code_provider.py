@@ -188,6 +188,16 @@ def test_argv_is_operator_config_only_and_the_private_dir_is_removed_on_close(
     assert not pathlib.Path(spawn["cwd"]).exists()
 
 
+def test_claude_argv_requests_summarized_thinking_only_when_omitted() -> None:
+    """Opus 5.5 needs the display flag for thinking text, while Haiku 4.5 gets no flag."""
+    prompt = pathlib.Path("system_prompt.txt")
+    opus = claude_code_wire.claude_argv("claude", "claude-opus-5-5", "high", prompt)
+    haiku = claude_code_wire.claude_argv("claude", "claude-haiku-4-5", "high", prompt)
+    assert "--thinking-display" in opus
+    assert opus[opus.index("--thinking-display") + 1] == "summarized"
+    assert "--thinking-display" not in haiku
+
+
 def test_the_child_is_kept_out_of_the_escapee_sweep(tmp_path: pathlib.Path) -> None:
     """The persistent child is kept out of the escapee sweep.
 

@@ -181,7 +181,7 @@ def _is_adaptive_thinking(model: str) -> bool:
     return any(m in model for m in _ADAPTIVE_THINKING_MARKERS)
 
 
-def _summarize_thinking_display(model: str) -> bool:
+def summarize_thinking_display(model: str) -> bool:
     """Return whether the model's thinking display defaults to omitted."""
     return any(m in model for m in _SUMMARIZE_DISPLAY_MARKERS)
 
@@ -509,7 +509,7 @@ class AnthropicProvider:
             body["anthropic_version"] = version_value
         if adaptive_thinking:
             thinking_cfg: dict[str, Any] = {"type": "adaptive"}
-            if _summarize_thinking_display(self.model):
+            if summarize_thinking_display(self.model):
                 thinking_cfg["display"] = "summarized"
             body["thinking"] = thinking_cfg
             body["output_config"] = {"effort": level}

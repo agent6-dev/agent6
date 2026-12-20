@@ -19,7 +19,7 @@ from urllib import parse
 from agent6 import budget, json_shape
 from agent6 import child_env as agent6_child_env
 from agent6.prompts import compaction, notices
-from agent6.providers import provider_types
+from agent6.providers import anthropic, provider_types
 
 # Above this size Claude Code persists a tool result to disk and hands the model a 2 KB preview.
 CLAUDE_CODE_PERSIST_BYTES = 50_000
@@ -97,6 +97,8 @@ def claude_argv(
     ]
     if effort:
         argv += ["--effort", effort]
+    if anthropic.summarize_thinking_display(model):
+        argv += ["--thinking-display", "summarized"]
     return tuple(argv)
 
 
