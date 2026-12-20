@@ -21,7 +21,7 @@ from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.config import provider_config, secret_store
 from agent6.models import cache
-from agent6.providers import oauth, provider_types, transport
+from agent6.providers import logout, oauth, oauth_protocol, provider_types, transport
 from agent6.ui.cli import entry as cli_entry
 
 _CONFIG = """
@@ -365,6 +365,27 @@ def test_model_set_names_the_missing_or_rebound_sign_in(
     )
     assert cli_entry.main(["model", "worker", "work/m1"]) == 0
     assert "WARNING" not in capsys.readouterr().err
+
+
+def test_logout_returns_both_outcomes_without_printing_when_removal_is_refused(
+    iso: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A local refusal must not hide an accepted revocation or print on protocol stdout."""
+    entry = _entry(_write_config())
+    grant = oauth.stored_grant_for(oauth_protocol.TokenGrant("AT", "RT", 3600), entry, now=1.0)
+    path = secret_store.save_oauth_grant("work", grant)
+
+    def revoke(*_args: object, **_kwargs: object) -> _Resp:
+        path.chmod(0o644)  # The next locked read must refuse the rewrite.
+        return _Resp(200, {})
+
+    monkeypatch.setattr(transport, "http_request", revoke)
+    result = logout.provider("work", entry)
+    assert capsys.readouterr() == ("", "")
+    assert result.revoked_at == "https://login.example/revoke"
+    assert result.state == "failed" and "unsafe permissions" in result.error
+    path.chmod(0o600)
+    assert secret_store.load_oauth_grant("work") == grant
 
 
 def test_logout_does_not_revoke_a_grant_made_under_other_settings(

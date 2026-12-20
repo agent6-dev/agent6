@@ -26,9 +26,9 @@ from agent6.config import (
 from agent6.models import cache
 from agent6.providers import (
     claude_code,
+    logout,
     oauth,
     oauth_chatgpt,
-    oauth_protocol,
     provider_types,
     request_headers,
 )
@@ -438,86 +438,31 @@ def _prompt_backend(name: str, template_format: str, current_format: str) -> str
     return backend
 
 
-def _revoke(name: str, entry: provider_config.ProviderEntry | None) -> bool:
-    """Revoke a stored OAuth grant at its issuer, best effort; a dead token revokes fine.
+def _cmd_logout(name: str, fallback_backend: str) -> int:
+    """Report issuer revocation and local removal separately.
 
     Args:
         name: The provider name.
-        entry: The provider as the config holds it; None when the config does not load.
+        fallback_backend: The block or template backend if the config does not load.
 
     Returns:
-        True only when the issuer accepted the revocation.
+        2 for an external login or a refused rewrite, otherwise 0.
     """
-    if (
-        entry is None
-        or not isinstance(
-            entry,
-            (
-                provider_config.AnthropicProviderEntry,
-                provider_config.ChatGPTProviderEntry,
-                provider_config.OpenAIProviderEntry,
-                provider_config.ResponsesProviderEntry,
-            ),
-        )
-        or (not isinstance(entry, provider_config.ChatGPTProviderEntry) and entry.oauth is None)
-    ):
-        return False
-    try:
-        grant = oauth.load_bound_grant(name, entry)
-    except provider_types.ProviderError as exc:
-        common.warn(f"{exc} Not revoked.")
-        return False
-    profile = oauth.profile_for(entry)
-    where = profile.revocation_endpoint
-    if where is None:
-        return False
-    err = oauth_protocol.revoke_tokens(
-        where,
-        profile.client_id,
-        access_token=grant.access_token,
-        refresh_token=grant.refresh_token,
-        encoding=profile.revocation_encoding,
-        headers=request_headers.HeaderSet.from_config(entry.extra_headers).renderer("oauth"),
-    )
-    if err is None:
-        print(f"Revoked the sign-in for {name!r} at {where}.")
-        return True
-    common.warn(f"revocation failed ({err}); removing the local grant anyway.")
-    return False
-
-
-def _cmd_logout(name: str, entry: provider_config.ProviderEntry | None, backend: str) -> int:
-    """Remove a provider's stored credentials (`connect --logout`).
-
-    An OAuth grant is revoked at its issuer first, best effort: local removal proceeds
-    regardless. The `[providers.<name>]` block stays. A claude_code provider holds no
-    credentials here.
-
-    Args:
-        name: The provider name.
-        entry: The provider as the config holds it; None when the config does not load.
-        backend: Its backend.
-
-    Returns:
-        The exit code: 0, or 2 for a claude_code provider or a secrets file that cannot be
-        written.
-    """
-    if backend == "claude_code":
-        print(
-            "agent6 stores no Claude Code credentials; `claude auth logout` signs out.",
-            file=sys.stderr,
-        )
+    result = logout.provider(name, _current_entry(name), fallback_backend=fallback_backend)
+    if result.state == "external":
+        print(result.error, file=sys.stderr)
         return 2
-    revoked = _revoke(name, entry)
-    try:
-        removed = secret_store.delete_provider_secrets(name)
-    except secret_store.SecretsError as exc:
-        common.error(f"{exc}")
+    if result.revoked_at:
+        print(f"Revoked the sign-in for {name!r} at {result.revoked_at}.")
+    if result.warning:
+        common.warn(result.warning)
+    if result.state == "failed":
+        common.error(result.error)
         return 2
     print(
         f"Removed stored credentials for {name!r} from secrets.toml"
-        f"{'.' if revoked else ' (locally only).'}"
-        if removed
+        f"{'.' if result.revoked_at else ' (locally only).'}"
+        if result.state == "removed"
         else f"No stored credentials for {name!r}."
     )
     return 0
@@ -776,7 +721,7 @@ def _cmd_connect(  # noqa: PLR0911
             return 2
         current = _Current(_Leaves("", ""), _Leaves("", ""), {})
     if logout:
-        return _cmd_logout(name, _current_entry(name), current.effective.backend or template_format)
+        return _cmd_logout(name, current.effective.backend or template_format)
     print("agent6 connect: set up a model provider.")
     backend = _prompt_backend(name, template_format, current.effective.backend)
     if backend is None:
