@@ -135,7 +135,7 @@ def test_nothing_runs_a_second_gate_at_the_end_of_a_run(tmp_path: pathlib.Path) 
 
 @pytest.mark.parametrize("forked_from_sha", ["", "b" * 40])
 @pytest.mark.parametrize("prior_timeout", [False, True])
-def test_a_red_gate_nobody_checked_says_so_and_names_the_check(
+def test_a_red_gate_without_a_baseline_names_the_base(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
     forked_from_sha: str,
@@ -199,13 +199,14 @@ def test_a_red_gate_nobody_checked_says_so_and_names_the_check(
         reporter=app_reporter.STDIO_REPORTER,
     )
     out = capsys.readouterr().out
-    assert "nothing checked it before this run started" in out
+    assert "no gate result was recorded for the base" in out
     assert f"({(forked_from_sha or 'a' * 40)[:12]})" in out
     assert "ran out its" not in out
-    assert "uv run pytest" in out
+    assert "git worktree add" not in out
+    assert "this run's commits" not in out
     # One blank line on each side of the note: after the summary, before the cost receipt.
     assert "  s\n\nthe gate is red" in out
-    assert "uv run pytest)\n\nToken + cost summary:" in out
+    assert ").\n\nToken + cost summary:" in out
 
 
 def test_a_gate_that_changed_between_executions_takes_no_blame_for_the_edits(

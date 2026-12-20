@@ -313,7 +313,7 @@ def _end_output(
 def test_the_red_gate_errand_is_only_printed_over_a_real_red(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The "nothing checked it before this run started" line needs a verify that ran and failed.
+    """The red gate note needs a verify that ran and failed.
 
     An unverified finish says what is missing instead.
     """
@@ -1224,6 +1224,57 @@ def test_end_banner_admits_an_unreadable_tree_instead_of_claiming(
     assert "could not check the working tree" in out
     assert "no changes were committed" not in out
     assert "WARNING: the run finished with no commit on" not in out
+
+
+def test_pause_stop_prints_its_reason_once_after_a_commit(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The end block repeated the streamed stop and prescribed a worktree for an unknown base."""
+    from agent6.ui.cli import console_render
+
+    reason = "operator aborted at turn 4 via steering prompt"
+    events: list[dict[str, object]] = [
+        {"type": "session.start", "session_id": "r-stop", "user_task": "t"},
+        {"type": "diff.updated", "sha": "b" * 40},
+        {"type": "verify.end", "exit_code": 1},
+        {
+            "type": "session.stop",
+            "reason": "steer_abort",
+            "summary": reason,
+            "verification": "failed",
+        },
+    ]
+    layout = _layout(tmp_path, "r-stop", events)
+    manifest = {
+        "version": 0,
+        "session_id": "r-stop",
+        "mode": "run",
+        "base_sha": "a" * 40,
+        "harness": {"gate": {"command": ["pytest"], "source": "configured"}},
+    }
+    (layout.session_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    stream = console_render.ConsoleView(color=False)
+    for event in events:
+        stream(event)
+    _finalize.print_session_end(
+        loop_snapshot.SessionResult(
+            completed=False,
+            reason="steer_abort",
+            summary=reason,
+            turns=4,
+            tool_calls=1,
+            verification="failed",
+        ),
+        layout=layout,
+        cwd=tmp_path,
+        budget=budget.BudgetTracker(max_usd=-1, max_tokens_fallback=-1, max_plan_points=-1),
+        console_stream=True,
+        reporter=reporter.STDIO_REPORTER,
+    )
+    out, err = capsys.readouterr()
+    assert (err + out).count(reason) == 1
+    assert "this run's commits came after that base" in out
+    assert "git worktree add" not in out
 
 
 def test_a_failed_run_keeps_its_reason_on_the_console_stream(

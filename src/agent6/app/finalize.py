@@ -203,8 +203,6 @@ def _print_red_gate(
 ) -> None:
     """Explain a red gate from the session's recorded baseline.
 
-    Only an unknown baseline needs the recipe for checking the base.
-
     Args:
         scan: The session's journal fold.
         layout: The session's layout.
@@ -234,13 +232,10 @@ def _print_red_gate(
                 " failures were not compared."
             )
         return
+    commits = "; this run's commits came after that base" if scan.source_tip else ""
     reporter.out(
-        f"\nthe gate is red, and nothing checked it before this run started ({base[:12]})."
+        f"\nthe gate is red, and no gate result was recorded for the base ({base[:12]}){commits}."
     )
-    # A worktree, not a stash: the run's work is committed, so a stash would exclude nothing.
-    reporter.out("  to see whether this run caused it, check out the base commit somewhere else:")
-    reporter.out(f"    git worktree add /tmp/agent6-base {base[:12]} \\")
-    reporter.out(f"      && (cd /tmp/agent6-base && {shlex.join(gate)})")
 
 
 def _left_no_tree_of_its_own(
@@ -369,6 +364,7 @@ def _print_outcome(
     result: loop_snapshot.SessionResult,
     summary: listing.SessionSummary,
     *,
+    scan: session_log.LogScan,
     console_stream: bool,
     reporter: app_reporter.Reporter,
 ) -> None:
@@ -384,8 +380,8 @@ def _print_outcome(
         if note := advice.open_tasks_note(result.summary):
             reporter.out(f"  {note}")
     elif result.summary and result.reason not in ("finish_session", "finish_planning"):
-        # The stream's done line carries a clean finish's summary only; a failure's reason
-        # reaches the operator here alone.
+        if result.reason in session_status.OPERATOR_STOPS and scan.end_summary == result.summary:
+            return
         reporter.out(f"  {result.summary}")
 
 
@@ -412,8 +408,9 @@ def print_session_end(
         reporter: Receives the lines.
     """
     summary = listing.summarize_session_dir(layout.session_dir)
+    scan = session_log.scan_session_log(layout.logs_path)
     if not reporter.end_in_transcript:
-        _print_outcome(result, summary, console_stream=console_stream, reporter=reporter)
+        _print_outcome(result, summary, scan=scan, console_stream=console_stream, reporter=reporter)
     if result.child_verification:
         reporter.out(f"  final tree {result.child_verification.label}")
     if unreachable := _sandbox_unreachable_tools(layout):
@@ -434,7 +431,6 @@ def print_session_end(
         reporter.out("    - run with --disable-sandbox")
     print_child_config_notes(layout.session_dir, reporter=reporter)
     _print_next_session(layout, completed=result.completed, reporter=reporter)
-    scan = session_log.scan_session_log(layout.logs_path)
     limit = scan.verify_timeout_s
     gate = session_status.gate_word(result.verification, timed_out=limit > 0)
     if gate == "timed_out":
