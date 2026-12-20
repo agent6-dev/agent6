@@ -11,7 +11,7 @@ import sys
 from typing import Any
 
 from agent6 import budget as agent6_budget
-from agent6 import directive, errors, evidence, paths
+from agent6 import directive, errors, evidence, json_shape, paths
 from agent6.harness import loop, loop_snapshot, operator_bridge
 from agent6.sessions import id
 from agent6.sessions import layout as sessions_layout
@@ -33,7 +33,7 @@ def summarize_session_log(logs_path: pathlib.Path) -> str:
             obj = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if isinstance(obj, dict):
+        if json_shape.is_object(obj):
             events.append(obj)
     if not events:
         return "(empty log)"

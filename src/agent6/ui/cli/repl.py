@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from agent6.ui.cli import console_render
 
 from agent6 import budget as agent6_budget
-from agent6 import directive, grammar, kinds, paths
+from agent6 import directive, grammar, json_shape, kinds, paths
 from agent6.sessions import id, ipc, layout
 from agent6.tools import mcp_client
 from agent6.ui import parallel_preview
@@ -189,7 +189,7 @@ def repl_show_recent_events(root: pathlib.Path, session_id: str, *, n: int) -> N
     if lines:
         try:
             obj0 = json.loads(lines[0])
-            if isinstance(obj0, dict):
+            if json_shape.is_object(obj0):
                 session_start_ts = events.event_epoch(obj0.get("ts"))
         except json.JSONDecodeError:
             session_start_ts = None
@@ -200,7 +200,7 @@ def repl_show_recent_events(root: pathlib.Path, session_id: str, *, n: int) -> N
             obj = json.loads(raw)
         except json.JSONDecodeError:
             return False
-        etype = obj.get("type") if isinstance(obj, dict) else None
+        etype = obj.get("type") if json_shape.is_object(obj) else None
         return etype not in state.STREAM_DELTA_EVENTS and etype not in state.LOG_NOISE_EVENTS
 
     tail = [raw for raw in lines if _audit_line(raw)][-n:]

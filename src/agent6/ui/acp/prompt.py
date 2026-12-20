@@ -16,7 +16,7 @@ import uuid
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Protocol
 
-from agent6 import directive
+from agent6 import directive, json_shape
 from agent6.sessions import ipc
 from agent6.ui import operator_images
 from agent6.ui.acp import model, rpc, updates
@@ -276,7 +276,29 @@ def _row_names(row: bytes, message_id: str) -> bool:
         event = json.loads(row)
     except ValueError:
         return False
-    return isinstance(event, dict) and event.get("message_id") == message_id
+    return json_shape.is_object(event) and event.get("message_id") == message_id
+
+
+def _block_string(block: dict[str, object], index: int, field: str) -> str:
+    """Read a required string from a prompt block.
+
+    Args:
+        block: The content block.
+        index: Its position in the prompt, starting at 1.
+        field: The required key.
+
+    Returns:
+        The field's text, including an empty string.
+
+    Raises:
+        RpcError: The field is missing or not a string.
+    """
+    value = block.get(field)
+    if not isinstance(value, str):
+        raise rpc.RpcError(
+            rpc.INVALID_PARAMS, f"prompt content block {index} {field} must be a string"
+        )
+    return value
 
 
 def image_blocks(params: dict[str, Any]) -> tuple[operator_images.EncodedImage, ...]:
@@ -293,17 +315,14 @@ def image_blocks(params: dict[str, Any]) -> tuple[operator_images.EncodedImage, 
     Raises:
         RpcError: An image block lacks its `mimeType` or its `data`.
     """
-    blocks: Any = params.get("prompt")
+    blocks = params.get("prompt")
+    if not json_shape.is_array(blocks):
+        return ()
     images: list[operator_images.EncodedImage] = []
-    for index, b in enumerate(blocks if isinstance(blocks, list) else [], start=1):
-        if not isinstance(b, dict) or b.get("type") != "image":
+    for index, b in enumerate(blocks, start=1):
+        if not json_shape.is_object(b) or b.get("type") != "image":
             continue
-        for field in ("mimeType", "data"):
-            if not isinstance(b.get(field), str):
-                raise rpc.RpcError(
-                    rpc.INVALID_PARAMS, f"prompt content block {index} {field} must be a string"
-                )
-        images.append((b["mimeType"], b["data"]))
+        images.append((_block_string(b, index, "mimeType"), _block_string(b, index, "data")))
     return tuple(images)
 
 
@@ -327,28 +346,20 @@ def words(params: dict[str, Any], *, allow_empty: bool = False, strict: bool = F
             agent6 does not take.
     """
     blocks = params.get("prompt")
-    if not isinstance(blocks, list):
+    if not json_shape.is_array(blocks):
         raise rpc.RpcError(rpc.INVALID_PARAMS, "prompt must be a list of content blocks")
     parts: list[str] = []
     for index, b in enumerate(blocks, start=1):
-        if not isinstance(b, dict):
+        if not json_shape.is_object(b):
             raise rpc.RpcError(
                 rpc.INVALID_PARAMS, f"prompt content block {index} must be an object"
             )
         if b.get("type") == "text":
-            text = b.get("text")
-            if not isinstance(text, str):
-                raise rpc.RpcError(
-                    rpc.INVALID_PARAMS, f"prompt content block {index} text must be a string"
-                )
+            text = _block_string(b, index, "text")
             if text:
                 parts.append(text)
         elif b.get("type") == "resource_link":
-            uri = b.get("uri")
-            if not isinstance(uri, str):
-                raise rpc.RpcError(
-                    rpc.INVALID_PARAMS, f"prompt content block {index} uri must be a string"
-                )
+            uri = _block_string(b, index, "uri")
             if uri:
                 parts.append(f"Attached: {uri}")
         elif strict and b.get("type") != "image":

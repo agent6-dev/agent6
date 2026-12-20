@@ -17,9 +17,9 @@ import json
 import re
 import string
 import sys
-from typing import Any, override
+from typing import TypeGuard, override
 
-from agent6 import json_input
+from agent6 import json_input, json_shape
 
 # The tokenizer reads these elements' content as text up to their end tag; `noscript` too
 # when scripts run.
@@ -127,18 +127,20 @@ def _parsed(text: str) -> dict[str, tuple[str, ...]]:
         value = json_input.loads(text)
     except json.JSONDecodeError as exc:
         raise FillError(f"the file is not JSON ({exc})") from exc
-    if not isinstance(value, dict):
+    if not json_shape.is_object(value):
         raise FillError("the file is not a JSON object")
     answers: dict[str, tuple[str, ...]] = {}
     for name, saved in value.items():
-        items: Any = [saved] if isinstance(saved, str) else saved
-        if not isinstance(items, list) or not all(_text(item) for item in items):
-            raise FillError("a value in the file is not text or a list of text")
-        answers[name] = tuple(items)
+        values: list[str] = []
+        for item in saved if json_shape.is_array(saved) else (saved,):
+            if not _text(item):
+                raise FillError("a value in the file is not text or a list of text")
+            values.append(item)
+        answers[name] = tuple(values)
     return answers
 
 
-def _text(item: object) -> bool:
+def _text(item: object) -> TypeGuard[str]:
     """Return whether a JSON value is a string the page can carry as UTF-8."""
     if not isinstance(item, str):
         return False

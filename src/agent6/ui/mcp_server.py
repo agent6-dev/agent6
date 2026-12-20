@@ -21,7 +21,7 @@ import pathlib
 import sys
 import traceback
 from collections.abc import Callable
-from typing import IO, Any
+from typing import IO, Any, Literal, Required, TypedDict
 
 import pydantic
 
@@ -79,6 +79,18 @@ class _RpcError(Exception):
             self.error["data"] = data
 
 
+class _InputSchema(TypedDict, total=False):
+    """The subset of JSON Schema the server publishes and checks."""
+
+    type: Required[Literal["object", "array", "string"]]
+    properties: dict[str, _InputSchema]
+    additionalProperties: bool
+    required: list[str]
+    items: _InputSchema
+    minItems: int
+    minLength: int
+
+
 @dataclasses.dataclass(frozen=True, slots=True)
 class _ToolSpec:
     """One published tool.
@@ -92,7 +104,7 @@ class _ToolSpec:
 
     name: str
     description: str
-    input_schema: dict[str, Any]
+    input_schema: _InputSchema
     handler: Callable[[dict[str, Any]], dict[str, Any]]
 
 
@@ -103,7 +115,7 @@ _COMMAND_TOOLS = frozenset({"run_verify_command", "run_in_sandbox", "apply_patch
 _GATE_TOOLS = frozenset({"run_verify_command", "apply_patch_in_sandbox"})
 
 
-def _schema_violation(value: Any, schema: dict[str, Any], where: str) -> str | None:
+def _schema_violation(value: pydantic.JsonValue, schema: _InputSchema, where: str) -> str | None:
     """Return the first way the value fails the schema, or None.
 
     A client that ignores the published schema is held to it here, or a wrong-typed
@@ -127,11 +139,11 @@ def _schema_violation(value: Any, schema: dict[str, Any], where: str) -> str | N
     return None
 
 
-def _object_violation(value: Any, schema: dict[str, Any], where: str) -> str | None:
+def _object_violation(value: pydantic.JsonValue, schema: _InputSchema, where: str) -> str | None:
     """Return the first way the value fails an object schema, or None."""
     if not isinstance(value, dict):
         return f"{where} must be an object"
-    props: dict[str, Any] = schema.get("properties", {})
+    props = schema.get("properties", {})
     if schema.get("additionalProperties") is False:
         unknown = sorted(k for k in value if k not in props)
         if unknown:
@@ -145,7 +157,7 @@ def _object_violation(value: Any, schema: dict[str, Any], where: str) -> str | N
     return None
 
 
-def _array_violation(value: Any, schema: dict[str, Any], where: str) -> str | None:
+def _array_violation(value: pydantic.JsonValue, schema: _InputSchema, where: str) -> str | None:
     """Return the first way the value fails an array schema, or None."""
     if not isinstance(value, list):
         return f"{where} must be an array"
@@ -154,14 +166,14 @@ def _array_violation(value: Any, schema: dict[str, Any], where: str) -> str | No
         noun = "item" if minimum == 1 else "items"
         return f"{where} must have at least {minimum} {noun}"
     item_schema = schema.get("items")
-    if isinstance(item_schema, dict):
+    if item_schema is not None:
         for i, item in enumerate(value):
             if nested := _schema_violation(item, item_schema, f"{where}[{i}]"):
                 return nested
     return None
 
 
-def _string_violation(value: Any, schema: dict[str, Any], where: str) -> str | None:
+def _string_violation(value: pydantic.JsonValue, schema: _InputSchema, where: str) -> str | None:
     """Return the first way the value fails a string schema, or None."""
     if not isinstance(value, str):
         return f"{where} must be a string"
@@ -271,7 +283,7 @@ class MCPServer:
                     self._write(_response(None, error=error))
                     continue
                 try:
-                    msg = json_input.loads(line)
+                    msg: pydantic.JsonValue = json_input.loads(line)
                 except json.JSONDecodeError:
                     # JSON-RPC answers an unparseable request with a parse error under a null id.
                     self._write(_response(None, error=_PARSE_ERROR))
@@ -371,7 +383,7 @@ class MCPServer:
             ),
         ]
 
-    def _answer(self, msg: Any) -> dict[str, Any] | None:
+    def _answer(self, msg: pydantic.JsonValue) -> dict[str, Any] | None:
         """Return the response to one message: None for a notification or a response.
 
         Anything else, an empty batch included, is an invalid request, answered under its id
@@ -405,7 +417,7 @@ class MCPServer:
             traceback.print_exc(file=sys.stderr)
             return _response(req_id, error=_INTERNAL_ERROR)
 
-    def _route(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+    def _route(self, method: str, params: dict[str, pydantic.JsonValue]) -> dict[str, Any]:
         """Return the result for one method.
 
         Args:
@@ -491,7 +503,7 @@ class MCPServer:
             return {**fields, **self._call_tool(params)}
         raise _RpcError(mcp_client.METHOD_NOT_FOUND, f"unknown method: {method!r}")
 
-    def _call_tool(self, params: dict[str, Any]) -> dict[str, Any]:
+    def _call_tool(self, params: dict[str, pydantic.JsonValue]) -> dict[str, Any]:
         """Run one tool call.
 
         Args:
@@ -507,8 +519,6 @@ class MCPServer:
             ToolInternalError: The dispatcher failed inside agent6.
         """
         name = params.get("name")
-        raw_args = params.get("arguments")
-        args = raw_args if isinstance(raw_args, dict) else {}
         if not isinstance(name, str) or name not in self._tools:
             if isinstance(name, str) and name in _COMMAND_TOOLS and self._commands_withdrawn:
                 mode = self._config.sandbox.run_commands
@@ -528,8 +538,10 @@ class MCPServer:
                     " harness.verify.command, so there is no gate to run",
                 )
             raise _RpcError(mcp_client.INVALID_PARAMS, f"unknown tool: {name!r}")
+        raw_args = params.get("arguments")
         if raw_args is not None and not isinstance(raw_args, dict):
             raise _RpcError(mcp_client.INVALID_PARAMS, "arguments must be an object")
+        args: dict[str, pydantic.JsonValue] = raw_args or {}
         violation = _schema_violation(args, self._tools[name].input_schema, "arguments")
         if violation is not None:
             return _tool_error(violation)
@@ -550,7 +562,7 @@ class MCPServer:
         self._stdout.write(json.dumps(message, separators=(",", ":")).encode("utf-8") + b"\n")
         self._stdout.flush()
 
-    def _write_batch(self, batch: list[Any]) -> None:
+    def _write_batch(self, batch: list[pydantic.JsonValue]) -> None:
         """Write an MCP 2025-03-26 batch's answers as one array line, each as it is computed.
 
         A batch of notifications writes nothing. Collecting the answers to a batch of thousands

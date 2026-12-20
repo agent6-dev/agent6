@@ -27,7 +27,7 @@ from urllib import parse
 
 import pydantic
 
-from agent6 import __version__, errors, grammar, json_input, kinds, pack
+from agent6 import __version__, errors, grammar, json_input, json_shape, kinds, pack
 from agent6.app.session import setup as session_setup
 from agent6.config import layer, provider_templates, surface_config, validation, write
 from agent6.machine import schema
@@ -799,7 +799,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         if not raw:
             return {}
         obj = json_input.loads(raw)
-        if not isinstance(obj, dict):
+        if not json_shape.is_object(obj):
             raise ValueError("request body must be a JSON object")
         return obj
 

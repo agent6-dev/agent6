@@ -12,15 +12,14 @@ is swallowed. Writes are atomic and chowned back to the real user under sudo.
 from __future__ import annotations
 
 import tomllib
-from typing import Any
 
-from agent6 import paths, portable
+from agent6 import json_shape, paths, portable
 
 DEFAULT_THEME = "agent6-dark"
 DEFAULT_COPY_METHOD = "auto"
 
 
-def load_ui_settings(user: paths.RealUser | None = None) -> dict[str, Any]:
+def load_ui_settings(user: paths.RealUser | None = None) -> dict[str, object]:
     """Return the parsed `ui.toml`, or {} when absent, unreadable or corrupt."""
     path = paths.ui_settings_path(user)
     try:
@@ -32,7 +31,7 @@ def load_ui_settings(user: paths.RealUser | None = None) -> dict[str, Any]:
 def get_theme(default: str = DEFAULT_THEME) -> str:
     """Return the persisted theme name, or the default when unset."""
     ui = load_ui_settings().get("ui")
-    name = ui.get("theme") if isinstance(ui, dict) else None
+    name = ui.get("theme") if json_shape.is_object(ui) else None
     return name if isinstance(name, str) and name else default
 
 
@@ -42,8 +41,8 @@ def _save_ui_key(key: str, value: str, user: paths.RealUser | None = None) -> No
     path = paths.ui_settings_path(user)
     data = load_ui_settings(user)
     ui = data.get("ui")
-    if not isinstance(ui, dict):
-        ui = dict[str, Any]()
+    if not json_shape.is_object(ui):
+        ui = dict[str, object]()
     ui[key] = value
     data["ui"] = ui
     try:
@@ -65,7 +64,7 @@ def save_theme(name: str, user: paths.RealUser | None = None) -> None:
 def get_copy_method(default: str = DEFAULT_COPY_METHOD) -> str:
     """Return the persisted copy method, or the default when unset."""
     ui = load_ui_settings().get("ui")
-    name = ui.get("copy_method") if isinstance(ui, dict) else None
+    name = ui.get("copy_method") if json_shape.is_object(ui) else None
     return name if isinstance(name, str) and name else default
 
 
@@ -74,11 +73,11 @@ def save_copy_method(name: str, user: paths.RealUser | None = None) -> None:
     _save_ui_key("copy_method", name, user)
 
 
-def _render_ui_toml(data: dict[str, Any]) -> str:
+def _render_ui_toml(data: dict[str, object]) -> str:
     """Return the flat `[ui]` table as TOML; a hand serializer, so no `tomli_w` dependency."""
     lines = ["# agent6 UI preferences (theme, etc.). Written by the TUI.", ""]
     ui = data.get("ui")
-    if isinstance(ui, dict) and ui:
+    if json_shape.is_object(ui) and ui:
         lines.append("[ui]")
         for key in sorted(ui):
             value = ui[key]

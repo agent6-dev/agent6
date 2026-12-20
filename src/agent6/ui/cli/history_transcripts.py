@@ -8,6 +8,7 @@ import pathlib
 from collections.abc import Iterator
 from typing import Any
 
+from agent6 import json_shape
 from agent6.sessions import objects
 
 
@@ -56,11 +57,11 @@ def search_text(targets: list[pathlib.Path]) -> Iterator[SearchText]:
                         if key not in ("instructions", "system", "tools", "tool_choice")
                     }
                     for key in ("messages", "input"):
-                        if isinstance(messages := content[side].get(key), list):
+                        if json_shape.is_array(messages := content[side].get(key)):
                             content[side][key] = [
                                 message
                                 for message in messages
-                                if not isinstance(message, dict)
+                                if not json_shape.is_object(message)
                                 or message.get("role") not in ("system", "developer")
                             ]
                 text = json.dumps(content, indent=2, ensure_ascii=False) + "\n"

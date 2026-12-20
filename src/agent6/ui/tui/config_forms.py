@@ -507,7 +507,7 @@ class EntryModal(FormModal[None]):
             if control.value not in (blank, self._autofilled.get(key)):
                 continue
             value = template.get(key, blank)
-            self._autofilled[key] = shlex.join(value) if isinstance(value, list) else value
+            self._autofilled[key] = value if isinstance(value, str) else shlex.join(value)
             if isinstance(control, forms.ChoiceField):
                 control.select_value(self._autofilled[key])
             else:

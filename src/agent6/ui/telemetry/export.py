@@ -27,6 +27,7 @@ from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
 import httpx2
+import pydantic
 
 from agent6 import __version__, json_input, paths, portable
 from agent6.config import surface_config
@@ -182,7 +183,7 @@ class _Destination:
 
     def _partial_success(self, path: str, response: httpx2.Response) -> None:
         try:
-            reply = json_input.loads(response.content)
+            reply: pydantic.JsonValue = json_input.loads(response.content)
         except ValueError:
             return
         partial = reply.get("partialSuccess") if isinstance(reply, dict) else None

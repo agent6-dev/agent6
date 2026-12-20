@@ -18,7 +18,7 @@ import tempfile
 import threading
 from collections.abc import Iterator, Sequence
 
-from agent6 import paths
+from agent6 import json_shape, paths
 from agent6.graph import storage
 from agent6.sessions import id
 from agent6.sessions import layout as sessions_layout
@@ -210,7 +210,7 @@ def _match_core(text: str, start: int, end: int) -> str:
     return _normalize(text[lo:hi])
 
 
-def _json_object(raw: str) -> dict[object, object] | None:
+def _json_object(raw: str) -> dict[str, object] | None:
     """Decode a JSON object, or one line of a pretty-printed object as rg emits it.
 
     Args:
@@ -224,7 +224,7 @@ def _json_object(raw: str) -> dict[object, object] | None:
             event = json.loads(candidate)
         except (ValueError, RecursionError):
             continue
-        if isinstance(event, dict):
+        if json_shape.is_object(event):
             return event
     return None
 
@@ -246,9 +246,9 @@ def _strings_in(obj: object) -> Iterator[str]:
         item = stack.pop()
         if isinstance(item, str):
             yield item
-        elif isinstance(item, dict):
+        elif json_shape.is_object(item):
             stack.extend(reversed(list(item.values())))
-        elif isinstance(item, list):
+        elif json_shape.is_array(item):
             stack.extend(reversed(item))
 
 
@@ -354,7 +354,7 @@ def _kind_rank(hit: _SearchHit) -> int:
 
 def _rg_bytes(field: object) -> bytes:
     """Return an rg `{"text": ...}` or `{"bytes": ...}` field as bytes, so rg's offsets apply."""
-    if isinstance(field, dict):
+    if json_shape.is_object(field):
         if "bytes" in field:
             return base64.b64decode(str(field["bytes"]))
         return str(field.get("text", "")).encode("utf-8")
@@ -407,7 +407,7 @@ def _event_when_kind(path: pathlib.Path, raw: str) -> tuple[str, str]:
             event = json.loads(raw)
         except (ValueError, RecursionError):
             return "", path.name
-        if not isinstance(event, dict):
+        if not json_shape.is_object(event):
             return "", path.name
         ts = str(event.get("ts", ""))
         return ts[11:19] if len(ts) >= 19 else "", str(event.get("type", "event"))

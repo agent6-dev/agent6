@@ -8,6 +8,7 @@ import pathlib
 
 import pytest
 
+from agent6 import json_shape
 from agent6.ui.tui import settings
 
 
@@ -40,6 +41,7 @@ def test_save_preserves_other_keys(cfg: pathlib.Path) -> None:
     (cfg / "ui.toml").write_text('[ui]\ntheme = "nord"\nshow_x = true\n', encoding="utf-8")
     settings.save_theme("dracula")
     data = settings.load_ui_settings()["ui"]
+    assert json_shape.is_object(data)
     assert data["theme"] == "dracula"
     assert data["show_x"] is True  # unrelated keys survive the rewrite
 

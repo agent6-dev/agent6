@@ -18,7 +18,7 @@ import traceback
 from collections.abc import Callable
 from typing import Any, BinaryIO
 
-from agent6 import __version__, json_input
+from agent6 import __version__, json_input, json_shape
 from agent6.app import frontend
 from agent6.ui import operator_images
 from agent6.ui.acp import model, prompt, review, rpc, updates, wire
@@ -188,7 +188,7 @@ class ACPServer:
         except json.JSONDecodeError as exc:
             self.reply(None, error=rpc.RpcError(rpc.PARSE_ERROR, f"invalid JSON: {exc}"))
             return None
-        if not isinstance(message, dict):
+        if not json_shape.is_object(message):
             self.reply(
                 None,
                 error=rpc.RpcError(rpc.INVALID_REQUEST, "the JSON-RPC message must be an object"),
@@ -234,7 +234,7 @@ class ACPServer:
                     error=rpc.RpcError(rpc.INVALID_REQUEST, "no method"),
                 )
             return None
-        if raw is not None and not isinstance(raw, dict):
+        if raw is not None and not json_shape.is_object(raw):
             if req_id is not None:
                 self.reply(
                     req_id,
@@ -335,7 +335,7 @@ class ACPServer:
             return {}
         answer = slot.answer or {}
         result = answer.get("result")
-        return result if isinstance(result, dict) else {}
+        return result if json_shape.is_object(result) else {}
 
     def request_permission(
         self,
@@ -582,7 +582,7 @@ class ACPServer:
             )
         self.protocol_version = served[-1]
         raw = params.get("clientCapabilities" if self.protocol_version == 1 else "capabilities")
-        self.client_capabilities = capabilities_from(raw if isinstance(raw, dict) else {})
+        self.client_capabilities = capabilities_from(raw if json_shape.is_object(raw) else {})
         return wire.initialize_result(self.protocol_version, __version__)
 
     def reply(

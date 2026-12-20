@@ -13,7 +13,7 @@ import sys
 import termios
 import threading
 from collections.abc import Callable, Generator
-from typing import Any
+from typing import Any, TypedDict
 
 from agent6 import portable, terminal
 from agent6.app import frontend
@@ -165,8 +165,15 @@ _JOB_CONTROL_HINT = (
 )
 
 
+class _PauseState(TypedDict):
+    """The pause stage and menu state shared by the signal handlers."""
+
+    stage: int
+    prompting: bool
+
+
 def _install_status_signal(
-    state: dict[str, Any], session_facts: Callable[[], frontend.SessionFacts] | None
+    state: _PauseState, session_facts: Callable[[], frontend.SessionFacts] | None
 ) -> Any:
     """Install the Ctrl-Z handler: print the run's state and stand down an unopened pause.
 
@@ -226,7 +233,7 @@ def install_steer_sigint(  # noqa: C901, PLR0915  # a closure factory over one s
     Returns:
         The steer state; its `restore` puts the previous handlers back.
     """
-    state: dict[str, Any] = {"stage": 0, "prompting": False}
+    state: _PauseState = {"stage": 0, "prompting": False}
 
     def _handler(_signum: int, _frame: Any) -> None:
         """Climb one stage.

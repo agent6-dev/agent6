@@ -10,7 +10,7 @@ import sys
 import tempfile
 import tomllib
 
-from agent6 import errors, paths, portable
+from agent6 import errors, json_shape, paths, portable
 from agent6.app import confine
 from agent6.app.machine import state_configs
 from agent6.config import io, layer, layer_data, layer_presets, notices, validation, write
@@ -50,7 +50,7 @@ def _read_machine_overlay(machine: pathlib.Path | None) -> dict[str, object] | N
         return None
     _require_machine_file(machine)
     overlay = io.read_toml_file(machine).get("config", {})
-    if not isinstance(overlay, dict):
+    if not json_shape.is_object(overlay):
         return {}
     if problem := machine_schema.protected_overlay_error(overlay):
         raise errors.OperatorError(problem)
@@ -321,7 +321,7 @@ def _added_widening(
     try:
         prior = tomllib.loads(prior_text).get("config", {})
         before: dict[str, str] = _overlay_problems(
-            prior if isinstance(prior, dict) else {}, config_paths
+            prior if json_shape.is_object(prior) else {}, config_paths
         )
     except (tomllib.TOMLDecodeError, validation.ConfigError):
         before = {}
@@ -356,7 +356,7 @@ def _write_machine(
     try:
         data = tomllib.loads(text)
         overlay = data.get("config", {})
-        overlay = overlay if isinstance(overlay, dict) else {}
+        overlay = overlay if json_shape.is_object(overlay) else {}
         layer.load_effective_with_overlay(pathlib.Path.cwd(), overlay, explicit_paths=config_paths)
         if "states" in data and _machine_is_valid(prior_text):
             _check_machine(text)
@@ -470,7 +470,7 @@ def _cmd_config_set(
     if machine is None:
         keys = (
             [io.render_key((*io.split_key(key), leaf)) for leaf in parsed]
-            if isinstance(parsed, dict) and write.names_a_section(key)
+            if json_shape.is_object(parsed) and write.names_a_section(key)
             else [key]
         )
         message = notices.write_message(
@@ -618,7 +618,7 @@ def _config_list_edit(
         # An unset or `auto` value holds no list yet: the first element starts one.
         if current is None or current == "auto":
             current = ()
-        if not isinstance(current, (list, tuple)):
+        if not json_shape.is_sequence(current):
             common.error(f"{key} is not a list field in {target}.")
             return 2
         parsed = io.parse_cli_value(value)
@@ -657,9 +657,9 @@ def _equal_tolerating_nan(a: object, b: object) -> bool:
     """Return structural equality with NaN equal to NaN, recursing through dicts and lists."""
     if isinstance(a, float) and isinstance(b, float):
         return a == b or (math.isnan(a) and math.isnan(b))
-    if isinstance(a, dict) and isinstance(b, dict):
+    if json_shape.is_object(a) and json_shape.is_object(b):
         return a.keys() == b.keys() and all(_equal_tolerating_nan(a[k], b[k]) for k in a)
-    if isinstance(a, list) and isinstance(b, list):
+    if json_shape.is_array(a) and json_shape.is_array(b):
         return len(a) == len(b) and all(
             _equal_tolerating_nan(x, y) for x, y in zip(a, b, strict=True)
         )

@@ -9,6 +9,7 @@ import datetime
 import io
 import json
 import pathlib
+from collections.abc import Mapping
 from typing import Any, override
 
 import pytest
@@ -732,7 +733,7 @@ def test_every_published_schema_type_is_one_the_checker_validates(tmp_path: path
     """
     checked_types = {"object", "array", "string"}
 
-    def _types(schema: dict[str, Any]) -> set[str]:
+    def _types(schema: Mapping[str, Any]) -> set[str]:
         found = {schema["type"]} if isinstance(schema.get("type"), str) else set()
         for sub in schema.get("properties", {}).values():
             found |= _types(sub)

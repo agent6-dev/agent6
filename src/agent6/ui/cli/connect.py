@@ -11,7 +11,7 @@ import sys
 import time
 from urllib import parse
 
-from agent6 import paths
+from agent6 import json_shape, paths
 from agent6.config import (
     io,
     layer,
@@ -111,8 +111,8 @@ def _target_leaves(name: str, target: pathlib.Path) -> _Leaves:
         ConfigError: The target file cannot be read as TOML.
     """
     providers = io.read_toml_file(target).get("providers")
-    block = providers.get(name) if isinstance(providers, dict) else None
-    if not isinstance(block, dict):
+    block = providers.get(name) if json_shape.is_object(providers) else None
+    if not json_shape.is_object(block):
         return _Leaves("", "")
     return _Leaves(str(block.get("backend", "")), str(block.get("base_url", "")), frozenset(block))
 
@@ -562,7 +562,7 @@ def _write_shown_values(
     command = template.get("token_command")
     explicit = current.effective.explicit | current.target.explicit
     if (
-        isinstance(command, list)
+        json_shape.is_array(command)
         and template.get("backend") == backend
         and not {"token_command", "oauth"}.intersection(explicit)
     ):

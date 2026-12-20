@@ -12,7 +12,7 @@ from urllib import parse
 
 import httpx2
 
-from agent6 import json_input
+from agent6 import json_input, json_shape
 from agent6.config import layer, provider_config, secret_store, validation
 from agent6.models import cache
 from agent6.providers import chatgpt, claude_code, oauth, provider_types, token_command, transport
@@ -142,7 +142,7 @@ def _plan_status(name: str, entry: provider_config.ProviderEntry, live: str) -> 
         body = json_input.loads(resp.content)
     except (httpx2.HTTPError, OSError, ValueError, provider_types.ProviderError) as exc:
         return f"unread: {' '.join(str(exc).split())[:200] or type(exc).__name__}"
-    plan = chatgpt.plan_usage_from_usage_body(body) if isinstance(body, dict) else None
+    plan = chatgpt.plan_usage_from_usage_body(body) if json_shape.is_object(body) else None
     if plan is None:
         return "unread: no window in the answer"
     return format.plan_readout(plan.used_percent, plan.resets_at, now=time.time())

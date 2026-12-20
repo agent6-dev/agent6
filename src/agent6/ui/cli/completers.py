@@ -11,7 +11,7 @@ import pathlib
 from collections.abc import Callable
 from typing import Any
 
-from agent6 import directive, kinds, paths
+from agent6 import directive, json_shape, kinds, paths
 from agent6.app.review import actions as review_actions
 from agent6.config import (
     io,
@@ -68,9 +68,12 @@ def _explicit_config(kw: dict[str, object]) -> tuple[pathlib.Path, ...]:
     parsed = kw.get("parsed_args")
     before = getattr(parsed, "config", None)
     after = getattr(parsed, "config_after", None)
-    return (
-        *(before if isinstance(before, list) else []),
-        *(after if isinstance(after, list) else []),
+    return tuple(
+        path
+        for layers in (before, after)
+        if json_shape.is_array(layers)
+        for path in layers
+        if isinstance(path, pathlib.Path)
     )
 
 

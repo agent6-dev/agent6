@@ -12,7 +12,7 @@ import pathlib
 import subprocess
 import sys
 
-from agent6 import errors, paths
+from agent6 import errors, json_shape, paths
 from agent6.sessions import id, ipc, journal, process
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import schema
@@ -241,7 +241,7 @@ def format_plain_event(line: str, *, session_start_ts: float | None) -> str:
         obj = json.loads(raw)
     except json.JSONDecodeError:
         return raw
-    if not isinstance(obj, dict):
+    if not json_shape.is_object(obj):
         return raw
     ts = events.event_epoch(obj.get("ts"))
     event = str(obj.get("event") or obj.get("type") or "?")
@@ -421,13 +421,10 @@ class _CliFrontEnd:
             ):
                 watch.closed_by = ipc.ANSWERED_ELSEWHERE
         else:
-            raw_questions = event.get("questions", [])
+            raw = event.get("questions")
             questions = tuple(
-                schema.UserQuestion(
-                    question=str(q.get("question", "")),
-                    options=tuple(str(o) for o in q.get("options", [])),
-                )
-                for q in (raw_questions if isinstance(raw_questions, list) else [])
+                schema.UserQuestion(question=q.question, options=q.options)
+                for q in events.question_rows(raw if json_shape.is_array(raw) else [])
             )
             with self._view.pause():
                 answers = interact.default_stdin_questioner(
@@ -639,7 +636,7 @@ def _line_is_session_end(raw: bytes | str) -> bool:
         obj = json.loads(text)
     except (ValueError, TypeError):
         return False
-    return isinstance(obj, dict) and obj.get("type") == "session.stop"
+    return json_shape.is_object(obj) and obj.get("type") == "session.stop"
 
 
 def _cmd_watch_plain(target: pathlib.Path, *, since: int) -> int:
@@ -668,7 +665,7 @@ def _cmd_watch_plain(target: pathlib.Path, *, since: int) -> int:
     if lines:
         with contextlib.suppress(UnicodeDecodeError, json.JSONDecodeError):
             obj0 = json.loads(lines[0].decode("utf-8"))
-            if isinstance(obj0, dict):
+            if json_shape.is_object(obj0):
                 session_start_ts = events.event_epoch(obj0.get("ts"))
     print(f"[agent6] tailing {events_path}. Ctrl-C to exit.", file=sys.stderr)
     try:

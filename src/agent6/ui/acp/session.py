@@ -21,7 +21,7 @@ import time
 from collections.abc import Callable, Generator
 from typing import Any
 
-from agent6 import kinds
+from agent6 import json_shape, kinds
 from agent6.app import preflight, stop
 from agent6.app.session import setup as session_setup
 from agent6.config import layer, validation
@@ -565,7 +565,7 @@ def _replays(params: dict[str, Any]) -> bool:
     cursor = params.get("replayFrom")
     if cursor is None:
         return False
-    if not isinstance(cursor, dict) or cursor.get("type") != "start":
+    if not json_shape.is_object(cursor) or cursor.get("type") != "start":
         raise rpc.RpcError(
             rpc.INVALID_PARAMS, 'replayFrom must be {"type": "start"}: agent6 replays from there'
         )
@@ -582,9 +582,9 @@ def _refuse_editor_extras(params: dict[str, Any]) -> None:
         RpcError: The request carries either.
     """
     servers = params.get("mcpServers")
-    if servers is not None and not isinstance(servers, list):
+    if servers is not None and not json_shape.is_array(servers):
         raise rpc.RpcError(rpc.INVALID_PARAMS, "mcpServers must be a list")
-    if isinstance(servers, list) and servers:
+    if servers:
         # Accepting the session and not starting them would read as connected.
         raise rpc.RpcError(
             rpc.INVALID_PARAMS,
@@ -593,9 +593,9 @@ def _refuse_editor_extras(params: dict[str, Any]) -> None:
             "them from this agent's entry.",
         )
     additional = params.get("additionalDirectories")
-    if additional is not None and not isinstance(additional, list):
+    if additional is not None and not json_shape.is_array(additional):
         raise rpc.RpcError(rpc.INVALID_PARAMS, "additionalDirectories must be a list")
-    if isinstance(additional, list) and additional:
+    if additional:
         raise rpc.RpcError(
             rpc.INVALID_PARAMS,
             "agent6 does not support additionalDirectories; remove them from this session",

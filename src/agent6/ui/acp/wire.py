@@ -11,6 +11,7 @@ from __future__ import annotations
 import difflib
 from typing import Any
 
+from agent6 import json_shape
 from agent6.ui.acp import model, rpc
 
 _CHUNK = {
@@ -419,7 +420,7 @@ def selected_option(answer: dict[str, Any], offered: int) -> int | None:
         The index the client selected; None for no `selected` outcome or an id not offered.
     """
     outcome = answer.get("outcome")
-    if not isinstance(outcome, dict) or outcome.get("outcome") != "selected":
+    if not json_shape.is_object(outcome) or outcome.get("outcome") != "selected":
         return None
     chosen = outcome.get("optionId")
     if not isinstance(chosen, str):

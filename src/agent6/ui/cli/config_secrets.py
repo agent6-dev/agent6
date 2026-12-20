@@ -8,6 +8,7 @@ import pathlib
 
 import pydantic
 
+from agent6 import json_shape
 from agent6.config import io, layer, secret_store, surface_config, validation
 from agent6.ui.cli import common
 
@@ -61,8 +62,8 @@ def keys(config_paths: tuple[pathlib.Path, ...]) -> list[str]:
     except validation.ConfigError:
         names: set[str] = set()
     telemetry = secret_store.load_secrets().get("telemetry")
-    headers = telemetry.get("headers") if isinstance(telemetry, dict) else None
-    if isinstance(headers, dict):
+    headers = telemetry.get("headers") if json_shape.is_object(telemetry) else None
+    if json_shape.is_object(headers):
         names.update(headers)
     accepted: list[str] = []
     for name in names:

@@ -18,7 +18,7 @@ import time
 from collections.abc import Callable, Generator
 from typing import Any, TextIO
 
-from agent6 import terminal
+from agent6 import json_shape, terminal
 from agent6.sessions import journal
 from agent6.ui import notify
 from agent6.ui.cli import task_tree, terminal_guard
@@ -266,7 +266,7 @@ class ConsoleView:
             event: A `graph.update` event.
         """
         nodes = event.get("nodes", {}) or {}
-        if not isinstance(nodes, dict) or len(nodes) <= 1 or len(nodes) <= self._plan_count:
+        if not json_shape.is_object(nodes) or len(nodes) <= 1 or len(nodes) <= self._plan_count:
             return
         self._plan_count = len(nodes)
         cursor = event.get("cursor")
