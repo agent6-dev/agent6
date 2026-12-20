@@ -540,18 +540,21 @@ def _install_front_end(
         The front-end, or None when a stream is piped or redirected: then attach stays a
         pure reader.
     """
+    worker = process.read_live_worker_identity(target)
+    stop_hint = (
+        f"; agent6 stop {target.name} stops it"
+        if worker is not None and worker.execution is not None
+        else ""
+    )
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
-        print(
-            f"[agent6] following {target.name}. Ctrl-C exits; agent6 stop {target.name} stops it.",
-            file=sys.stderr,
-        )
+        print(f"[agent6] following {target.name}. Ctrl-C exits{stop_hint}.", file=sys.stderr)
         return None
     front_end = _CliFrontEnd(target, view)
     process.register_frontend(target, os.getpid())
     print(
         f"[agent6] attached to {target.name}: approvals and waiting questions prompt here;"
         f" a queued question is announced with the command that answers it."
-        f" Ctrl-C detaches; agent6 stop {target.name} stops it.",
+        f" Ctrl-C detaches{stop_hint}.",
         file=sys.stderr,
     )
     return front_end

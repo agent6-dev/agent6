@@ -9,6 +9,7 @@ import os
 import pathlib
 import subprocess
 import sys
+from unittest import mock
 
 import pytest
 
@@ -19,6 +20,7 @@ from agent6.sessions import ipc, layout, process
 from agent6.ui import spawn
 from agent6.ui.cli import entry, ps_cmd
 from agent6.ui.web import actions
+from agent6.viewmodel import tail
 
 
 @pytest.fixture
@@ -68,6 +70,28 @@ def test_resume_refuses_a_second_worker(
         False,
         "the session is still live; steer it instead",
     )
+
+
+@pytest.mark.parametrize("terminal", [False, True])
+@pytest.mark.parametrize("has_execution", [False, True])
+def test_attach_offers_stop_only_for_a_recorded_execution(
+    session: layout.SessionLayout,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    terminal: bool,
+    has_execution: bool,
+) -> None:
+    if has_execution:
+        process.write_worker_pid(session.session_dir, os.getpid())
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: terminal)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: terminal)
+    with mock.patch.object(tail, "tail_events", side_effect=KeyboardInterrupt):
+        assert entry.main(["attach", session.session_id]) == 0
+    banner = capsys.readouterr().err
+    assert ("Ctrl-C detaches" if terminal else "Ctrl-C exits") in banner
+    assert (f"agent6 stop {session.session_id}" in banner) is has_execution
 
 
 def test_stop_refuses_a_worker_without_an_execution(
