@@ -93,7 +93,7 @@ def test_an_end_over_a_long_task_cuts_its_title_at_a_word_and_marks_the_cut() ->
     summary = advice.with_open_tasks("stopped", advice.open_subtasks(nodes))
 
     kept = "add a flag " + "and cover it in tests/test_cli.py " * 3 + "and…"
-    assert f"1 open task(s): {kept}" in summary
+    assert f"1 open task: {kept}" in summary
     assert task_text.clip_title("one " + "x" * 10, 8) == "one…"
     assert task_text.clip_title("x" * 10, 8) == "x" * 7 + "…"
     assert task_text.clip_title("one two", 8) == "one two"

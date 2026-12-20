@@ -1375,7 +1375,7 @@ def test_a_silent_finish_does_not_repeat_the_answer_the_stream_showed(
     assert answer not in end_block(answer)
     out = end_block(advice.with_open_tasks(answer, [("t2", "write the docs")]))
     assert answer not in out
-    assert "  (1 open task(s): write the docs)\n" in out
+    assert "  (1 open task: write the docs)\n" in out
 
 
 def test_the_sandbox_warning_states_its_remedy_once(

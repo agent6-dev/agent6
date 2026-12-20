@@ -180,10 +180,11 @@ def task_finish_nudge(open_tasks: Sequence[tuple[str, str]], gates: FinishGates)
         return None  # cap reached: the end goes through, the receipt names them
     gates.task_nudges_used += 1
     listing = "\n".join(f"- {tid}: {title}" for tid, title in open_tasks)
+    count = len(open_tasks)
+    noun, verb = ("task", "is") if count == 1 else ("tasks", "are")
     return notices.render(
         notices.Topic.FINISH,
-        f"finish_session deferred: {len(open_tasks)} task(s) are"
-        f" pending or in_progress:\n{listing}\n"
+        f"finish_session deferred: {count} {noun} {verb} pending or in_progress:\n{listing}\n"
         "update_task marks one skipped or obsolete; the run ends once the"
         f" list is clear, or on the {nudges.TASK_FINISH_PATIENCE + 1}th call.",
     )

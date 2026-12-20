@@ -163,10 +163,12 @@ def with_open_tasks(summary: str, open_tasks: Sequence[tuple[str, str]]) -> str:
     if not open_tasks:
         return summary
     titles = ", ".join(title for _tid, title in open_tasks)
-    return f"{summary} ({len(open_tasks)} open task(s): {titles})"
+    count = len(open_tasks)
+    noun = "task" if count == 1 else "tasks"
+    return f"{summary} ({count} open {noun}: {titles})"
 
 
-_OPEN_TASKS_NOTE = re.compile(r"\(\d+ open task\(s\): .*\)\Z", re.DOTALL)
+_OPEN_TASKS_NOTE = re.compile(r"\(\d+ open task(?:s|\(s\))?: .*\)\Z", re.DOTALL)
 
 
 def open_tasks_note(summary: str) -> str:

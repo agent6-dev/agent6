@@ -1666,7 +1666,10 @@ def _journal(session_dir: pathlib.Path, *events: dict[str, object]) -> None:
     (session_dir / "logs.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
 
 
-def test_a_silent_finish_supplies_the_squash_body(tmp_path: pathlib.Path) -> None:
+@pytest.mark.parametrize(
+    "note", ["1 open task: docs", "2 open tasks: docs, tests", "1 open task(s): docs"]
+)
+def test_a_silent_finish_supplies_the_squash_body(tmp_path: pathlib.Path, note: str) -> None:
     """A run that ended on its closing answer gave the squash its turn subjects as bullets."""
     from agent6.app import merge_message
 
@@ -1677,7 +1680,7 @@ def test_a_silent_finish_supplies_the_squash_body(tmp_path: pathlib.Path) -> Non
         {
             "type": "session.stop",
             "reason": "silent_finish",
-            "summary": "Added mul and div. (1 open task(s): docs)",
+            "summary": f"Added mul and div. ({note})",
         },
         {"type": "session.resume"},
         {"type": "session.stop", "reason": "settled", "summary": "the worker settled"},

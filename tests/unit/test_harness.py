@@ -3935,10 +3935,22 @@ def test_task_finish_gate_nudges_open_subtasks_then_caps() -> None:
     for i in range(1, nudges.TASK_FINISH_PATIENCE + 1):
         nudge = finish_gates.task_finish_nudge(wf.open_subtasks(), st.gates)
         assert nudge is not None and "sub1: audit providers" in nudge
+        assert "finish_session deferred: 1 task is pending or in_progress:" in nudge
         assert "audit sandbox" not in nudge  # passed subtask not listed
         assert st.gates.task_nudges_used == i
     assert finish_gates.task_finish_nudge(wf.open_subtasks(), st.gates) is None
-    assert "1 open task(s): audit providers" in advice.with_open_tasks("done", wf.open_subtasks())
+    assert "1 open task: audit providers" in advice.with_open_tasks("done", wf.open_subtasks())
+
+
+def test_the_finish_notice_and_receipt_count_both_open_tasks() -> None:
+    tasks = [("sub1", "audit providers"), ("sub2", "audit sandbox")]
+    nudge = finish_gates.task_finish_nudge(tasks, _state().gates)
+    assert (
+        nudge is not None
+        and "finish_session deferred: 2 tasks are pending or in_progress:" in nudge
+    )
+    summary = advice.with_open_tasks("done", tasks)
+    assert advice.open_tasks_note(summary) == "(2 open tasks: audit providers, audit sandbox)"
 
 
 def test_a_plans_tasks_neither_gate_nor_decorate_its_finish() -> None:

@@ -70,4 +70,4 @@ def test_receipt_names_the_unmarked_task_at_a_hard_stop(tmp_path: pathlib.Path) 
     children.end(sid, report="No such file.")
     wf.parallel.settle(conversation, turn)
     end = wf.finish(state, loop_snapshot.End("max_turns", "turn limit"), turn=turn)
-    assert end.summary == "turn limit (1 open task(s): Listed task)"
+    assert end.summary == "turn limit (1 open task: Listed task)"
