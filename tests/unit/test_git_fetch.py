@@ -13,7 +13,7 @@ import subprocess
 
 import pytest
 
-from agent6 import errors, paths
+from agent6 import errors, paths, terminal
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import fetch as git_fetch
 from agent6.vcs.git import ops as git_ops
@@ -410,6 +410,61 @@ def test_a_fetch_refuses_a_tree_git_would_not_check_out(
     assert sorted((work / ".git" / "objects" / "pack").iterdir()) == packs
     names = _git(work, "for-each-ref", "--format=%(refname)", "refs/remotes/origin")
     assert "refs/remotes/origin/bad" not in names.split()
+
+
+def test_a_file_url_names_the_path_git_hands_its_sending_side(tmp_path: pathlib.Path) -> None:
+    """A record lookup on a path git does not open misses the recorded repository git serves.
+
+    git 2.53 decodes each `%` escape but `%00` before it takes the host off, and a host in
+    brackets hides the slashes in it. A recording `--upload-pack` shows the path git hands on.
+    """
+    seen = tmp_path / "seen"
+    recorder = tmp_path / "upload-pack"
+    recorder.write_text(
+        f'#!/bin/sh\nprintf "%s" "$1" > {shlex.quote(str(seen))}\nexit 1\n', encoding="utf-8"
+    )
+    recorder.chmod(0o755)
+    scratch = tmp_path / "scratch.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(scratch)], check=True)
+    urls = [
+        "file:///srv/the%20source",
+        "file:///srv/a+b%2Fc%2fd",
+        "file:///srv/%00%zz%%41%2",
+        "file:///srv/%C3%A9%ff",
+        "file://host/srv/x",
+        "file://%2Fsrv/x",
+        "file://[x/y]/srv/x",
+        "file:///srv/a@[b/c]/d",
+        "file:////srv/x/",
+        "file://host",
+    ]
+    for url in urls:
+        seen.unlink(missing_ok=True)
+        subprocess.run(
+            ["git", "-C", str(scratch), "fetch", f"--upload-pack={recorder}", url],
+            capture_output=True,
+            check=False,
+        )
+        handed = os.fsdecode(seen.read_bytes()) if seen.exists() else None
+        assert git_fetch._served_path(url) == handed, url
+
+
+def test_a_local_remote_whose_path_is_not_utf8_is_refused(
+    pair: tuple[pathlib.Path, pathlib.Path], tmp_path: pathlib.Path
+) -> None:
+    """The record lookup raised `UnicodeEncodeError`, which the Git page does not catch."""
+    _, work = pair
+    elsewhere = tmp_path / os.fsdecode(b"up-\xff")
+    _git(work, "config", "remote.origin.url", str(elsewhere))
+
+    with pytest.raises(errors.GitError) as refused:
+        git_fetch.fetch_remote(work, "origin")
+
+    shown = terminal.printable_name(str(elsewhere))
+    assert str(refused.value) == (
+        f"fetch from origin refused: {shown} is not UTF-8, so agent6 cannot look up its .git"
+        " access record"
+    )
 
 
 def test_the_scratch_repository_is_out_of_a_jailed_commands_reach(

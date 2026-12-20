@@ -352,7 +352,7 @@ def prepare(
                 tip = end.tip
                 chain = git_read.chain_ref_for(spec.session_id)
                 ref = git_read.run_branch_for(spec.session_id)
-                # The parent's repository is the sender: the clone step read it on the host already.
+                # No sender: the origin's `.git` access record decides where its side runs.
                 git_ops.fetch_branch(attempt.checkout(), origin, f"{tip}:{chain}", sender=None)
                 git_ops.create_branch_at(attempt.checkout(), ref, tip)
             if end.end_tree:

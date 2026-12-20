@@ -878,7 +878,7 @@ def clone_at_machine_chain(
     child_repo.clone_worktree(origin, dest, copy_objects=copy_objects)
     tip = git_read.chain_tip(origin, chain_ref)
     if tip is not None:
-        # The checkout is the sender: the clone step above read it on the host already.
+        # No sender: the checkout's `.git` access record decides where its side runs.
         git_ops.fetch_branch(dest, origin, f"{chain_ref}:{chain_ref}", sender=None)
         git_ops.checkout_detached(dest, tip)
 

@@ -344,8 +344,8 @@ def test_a_sender_whose_fetch_died_while_it_started_does_not_serve(
             os.kill(pid, signal.SIGKILL)
 
 
-def test_only_a_fetch_out_of_a_repository_runs_its_sender_on_the_host() -> None:
-    """A fetch that passes `sender=None` runs the sending side unjailed.
+def test_only_a_fetch_out_of_a_repository_names_no_sender() -> None:
+    """A fetch with `sender=None` names no sender: the source's record decides where its side runs.
 
     A new one is a security review, not a list to extend in passing: each of these fetches
     out of a repository, into its clone or from the remote the Git page names.

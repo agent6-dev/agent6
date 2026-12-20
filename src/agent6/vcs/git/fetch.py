@@ -8,12 +8,13 @@ in agent6's state base, which no jail reaches. There git reads the operator's gl
 system config alone: no key of the project's `.git/config` names a transport command, a
 proxy, a credential helper or a URL rewrite. The project lends its objects (an alternate, so
 only new history travels). The new pack is then copied in, and the caller writes the refs.
-The sending side of a fetch from a workspace's clone runs under that workspace's jail
-(`upload_pack`): a jailed command can write the clone's `.git` too.
+A local repository whose `.git` a jailed command can write sends from a jail (`upload_pack`):
+an import's clone from its commands' jail, any other recorded repository from its git jail.
 """
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import os
 import pathlib
@@ -137,9 +138,9 @@ def fetch_remote(path: pathlib.Path, name: str, *, pull: int | None = None) -> s
         The one-line outcome.
 
     Raises:
-        GitError: No such remote, a refused transport, a failed or unanswered fetch, or a
-            state base or `.git` this process cannot write. The reason carries no http(s)
-            credentials.
+        GitError: No such remote, a refused transport, a refused, failed or unanswered fetch,
+            a git jail that cannot open, or a state base or `.git` this process cannot write.
+            The reason carries no http(s) credentials.
     """
     remote = next((r for r in list_remotes(path) if r.name == name), None)
     tracking = f"refs/remotes/{name}/"
@@ -158,7 +159,7 @@ def fetch_remote(path: pathlib.Path, name: str, *, pull: int | None = None) -> s
         else f"+refs/pull/{pull}/head:{tracking}pr/{pull}"
     )
     before = refs(path, tracking)
-    # The remote's side is the remote's own, on its host or at the local path the page shows.
+    # No sender: a recorded repository at a local URL sends from its git jail (`scratch_fetch`).
     after = scratch_fetch(
         path, url, [refspec], protocols=ALLOWED_PROTOCOLS, source=name, sender=None
     )
@@ -279,7 +280,111 @@ def scratch_fetch(
         protocols: The transports git may use, as `GIT_ALLOW_PROTOCOL` lists them.
         source: What a failure calls the other side.
         sender: The policy the commands of the workspace at `url` run under: its
-            `git upload-pack` runs under it. None leaves the sending side to git.
+            `git upload-pack` runs under it. None names no sender: where `git_policy.jail_at`
+            finds a git jail for the repository at a local URL, its `git upload-pack` runs
+            in that jail, held until the fetch ends; git runs any other sending side itself.
+
+    Returns:
+        The full name and sha of each ref the fetch wrote in the scratch repository.
+
+    Raises:
+        GitError: A failed or refused fetch, one that ran past its limit
+            (`GIT_TRANSFER_TIMEOUT_S` with a sender or a git jail, else `GIT_TIMEOUT_S`), a
+            git jail that cannot open, or a state base or `.git` this process cannot write.
+            The reason carries no http(s) credentials.
+        GitJailMissingError: A record covers the repository at a local URL, and this process
+            set up no jail.
+    """
+    served = _served_path(url)
+    with contextlib.ExitStack() as held:
+        if sender is None and served is not None:
+            sender = _recorded_sender(held, served, source)
+        return _fetch_in_scratch(
+            path, url, served, refspecs, protocols=protocols, source=source, sender=sender
+        )
+
+
+# `%` and two hex digits: the escapes git decodes in a `file://` URL, `%00` aside.
+_ESCAPE = re.compile(rb"%([0-9A-Fa-f]{2})")
+
+
+def _served_path(url: str) -> str | None:
+    """Return the path git hands the sending side of a fetch from a local URL, as git 2.53 does.
+
+    git first decodes each `%` escape of a `file://` URL but `%00`. The path is the rest from the
+    first `/` after `file://`, or after the `]` closing the first `@[` (a leading `[` if none).
+
+    Args:
+        url: An absolute path, a `file://` URL, or a network URL.
+
+    Returns:
+        The path; None for a network URL, and for a `file://` URL git finds no path in.
+    """
+    if url.startswith("/"):
+        return url
+    if not url.startswith("file://"):
+        return None
+    decoded = _ESCAPE.sub(
+        lambda escape: escape[0] if escape[1] == b"00" else bytes([int(escape[1], 16)]),
+        os.fsencode(url).removeprefix(b"file://"),
+    )
+    bracket = decoded.find(b"@[") + 1  # 0 where there is no `@[`
+    close = decoded.find(b"]", bracket + 1) if decoded[bracket : bracket + 1] == b"[" else -1
+    slash = decoded.find(b"/", max(close, 0))
+    return os.fsdecode(decoded[slash:]) if slash >= 0 else None
+
+
+def _recorded_sender(
+    held: contextlib.ExitStack, served: str, source: str
+) -> kinds.JailPolicy | None:
+    """Hold the git jail of the recorded repository a local fetch reads, for its sending side.
+
+    Args:
+        held: Holds the jail until the fetch ends.
+        served: The path the URL names, as `_served_path` reads it.
+        source: What a refusal calls the other side.
+
+    Returns:
+        The jail's policy; None where no record covers the path, or where its jail's level
+        is `none`.
+
+    Raises:
+        GitError: The path is not UTF-8, the encoding `.git` access records are named in, or
+            the jail cannot open.
+        GitJailMissingError: A record covers the path, and this process set up no jail.
+    """
+    shown = terminal.printable_name(served)
+    try:
+        served.encode()
+    except UnicodeEncodeError as exc:
+        raise errors.GitError(
+            f"fetch from {source} refused: {shown} is not UTF-8, so agent6 cannot look up"
+            " its .git access record"
+        ) from exc
+    found = held.enter_context(git_policy.jail_at(pathlib.Path(served)))
+    return None if found is None else found.jail.policy
+
+
+def _fetch_in_scratch(
+    path: pathlib.Path,
+    url: str,
+    served: str | None,
+    refspecs: list[str],
+    *,
+    protocols: str,
+    source: str,
+    sender: kinds.JailPolicy | None,
+) -> dict[str, str]:
+    """Fetch from a URL in a scratch repository, a sender's side under its policy.
+
+    Args:
+        path: The repository.
+        url: The URL or absolute path fetched from.
+        served: The path of a local URL, as `_served_path` reads it; None for a network URL.
+        refspecs: What to fetch; a destination names a ref returned.
+        protocols: The transports git may use, as `GIT_ALLOW_PROTOCOL` lists them.
+        source: What a failure calls the other side.
+        sender: The policy the sending side runs under; None leaves it to git.
 
     Returns:
         The full name and sha of each ref the fetch wrote in the scratch repository.
@@ -318,12 +423,12 @@ def scratch_fetch(
         (scratch / "objects" / "info" / "alternates").write_text(f"{objects}\n", encoding="utf-8")
         # A shallow clone's boundary: without it git walks into history the clone lacks.
         _copy_shallow(path, pathlib.Path(common, "shallow"), scratch / "shallow", hashes)
+        repository = pathlib.Path(url if served is None else served)
         serving = (
             ()
             if sender is None
             else (
-                "--upload-pack="
-                + upload_pack.command(sender, pathlib.Path(url), scratch / "sender.json"),
+                "--upload-pack=" + upload_pack.command(sender, repository, scratch / "sender.json"),
             )
         )
         limit = git_command.GIT_TIMEOUT_S if sender is None else git_command.GIT_TRANSFER_TIMEOUT_S

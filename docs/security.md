@@ -949,7 +949,10 @@ There is no auto-update or remote control plane.
       That git runs on the host and reads those object files, and a jailed command can write them where it can write `.git`.
       A file planted there can tell it that an object exists; to copy an object out of another repository it also needs a remote that sends a crafted pack, a link among the object files, and that object's id.
     - The transport is https, ssh or a local path, checked on the URL and again by git (`GIT_ALLOW_PROTOCOL`).
-    - A fetch with no answer in 120 s is stopped, and a failure's reason carries no http(s) user or password.
+    - The sending side of a network remote runs on the remote's host.
+      For a local remote, a path or a `file://` URL, the sending side is the `git upload-pack` of the repository at that path, and it runs where agent6's own git runs there: in the git jail of a recorded repository, else on the host.
+    - A fetch with no answer in 120 s is stopped; one whose sending side runs in a git jail is stopped at 1,800 s (the transfer limit).
+      A failure's reason carries no http(s) user or password.
 - One operator-only exception: `sessions prune --delete-squashed` force-deletes a run branch or chain ref the manifest confirms was squash-merged.
   The base must still hold the recorded commit or the run's content (merging the ref into the base would change no file).
   Prune writes that record itself for a run merged by hand, on the same content check.
@@ -1018,7 +1021,7 @@ Agent6 does not screen its argv.
     - `agent6-gitoxide` reads the clone on the host, so agent6 refuses a fetch through that helper when the sender needs a jail.
       With `git.backend = "gitoxide"`, the parent [checks the sender's isolation before dispatching work](usage.md#the-parallel-tool), including a continuation.
     - a clone of the repository holds only what the repository's git jail can read (**A clone's object files**, below)
-    - seeding reads the repository on the host: a fetch from the repository into its clone
+    - every other fetch out of the repository (seeding its clone, a resume, a machine state, the Git page's Fetch of a local remote) runs the repository's `git upload-pack` in its git jail, and brings only what that jail can read
     - agent6's own git reads that `.git` too, so a status, a diff or a log of such a checkout can show content the model shaped
     - under `partial` that git can also learn that an object outside the checkout exists and change such a file's times, as a command there can ([Does not hold](#threat-model))
     - agent6's own git writes where such a `.git` points: a fetch into a session's clone whose `commondir` names another repository writes the fetched commits and refs there
@@ -1589,7 +1592,7 @@ A fixed set of modules also shells out directly with `subprocess.run` / `Popen`,
   Model argv travels only through the prepared `JailSession` channel, never through a host subprocess argv.
 - `sandbox/jail.py`: the jail launcher, and the plain spawn under `sandbox.isolation = "none"`.
   An MCP server spawns through the same launcher and `JailPolicy` a jailed command gets (`spawn_in_jail`); one the operator opted out takes the `none` `sandbox.isolation` level.
-  The sending side of an import spawns through it too (`vcs/git/upload_pack.py`, which git starts as `python -P -E -m`).
+  The sending side of an import, of a clone by transfer and of a fetch from a recorded repository spawns through it too (`vcs/git/upload_pack.py`, which git starts as `python -P -E -m`).
 - `sandbox/jail_session.py`: the serving launcher transport at every local isolation level; `sandbox/jail_jobs.py` persists its responses without spawning command processes.
 - `sandbox/jail_protocol.py`: process type annotations match the audit; a separate pin forbids process-spawning references outside annotations and calls even inside annotations.
 - `providers/token_command.py`: the `[providers.*].token_command` that mints a provider bearer.

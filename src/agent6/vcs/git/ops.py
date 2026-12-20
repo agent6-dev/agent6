@@ -1230,8 +1230,8 @@ def fetch_branch(
         remote_path: The repository fetched from.
         refspec: What to fetch.
         sender: The policy the commands of the workspace at `remote_path` run under: its side
-            of the fetch runs under it. None runs that side on the host, for the repository
-            a clone was made from: the clone step read it there already.
+            of the fetch runs under it. None names no sender: that side runs in the git jail
+            of a recorded `remote_path`, else on the host (`git_fetch.scratch_fetch`).
     """
     _fetch_local(path, remote_path, [refspec], sender=sender)
 
