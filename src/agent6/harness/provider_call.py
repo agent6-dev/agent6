@@ -493,7 +493,7 @@ class ProviderCaller:
                 delay = self._backoff(attempt, exc.retry_after_s)
                 error = f"after {elapsed:.0f} s: {exc}"
                 self.log(
-                    f"{error} - LOOP: provider error attempt {attempt}/{attempts}"
+                    f"LOOP: provider error attempt {attempt}/{attempts} {error}"
                     f" - retrying in {delay:.2f}s"
                 )
                 self.emit(journal_model.ProviderRetry(attempt=attempt, error=error[:200]))

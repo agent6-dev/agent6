@@ -673,8 +673,8 @@ def test_different_or_short_cuts_and_http_errors_retry_with_elapsed_time(
     assert _call(caller).text == "ok" and provider.call.call_count == 3
     expected = [f"after {s:.0f} s: {'busy' if status else _CUT}" for s in (first, second)]
     assert [event.error for event in events] == expected
-    for line, error in zip(logs, expected, strict=True):
-        assert line.startswith(error)
+    for attempt, (line, error) in enumerate(zip(logs, expected, strict=True), 1):
+        assert line.startswith(f"LOOP: provider error attempt {attempt}/5 {error}")
 
 
 @pytest.mark.parametrize("retries", [1, 4])
