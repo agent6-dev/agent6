@@ -71,6 +71,69 @@ def current_task_id(nodes: dict[str, models.TaskNode], cursor: str | None) -> st
     return first_ready_subtask(nodes)
 
 
+def _start_path(
+    nodes: dict[str, models.TaskNode], node: models.TaskNode, started: set[str]
+) -> models.TaskNode:
+    """Mark the new part of this path.
+
+    Args:
+        nodes: The current graph.
+        node: The task receiving a call.
+        started: Tasks already worked on.
+
+    Returns:
+        The highest new task on the path.
+    """
+    started.add(node.id)
+    while node.parent_id and node.parent_id not in started and node.parent_id in nodes:
+        node = nodes[node.parent_id]
+        started.add(node.id)
+    return node
+
+
+def clear_at_start(
+    policy: str,
+    nodes: dict[str, models.TaskNode],
+    root_id: str,
+    current_id: str | None,
+    started: set[str],
+    *,
+    first: bool,
+) -> bool:
+    """Count a leaf's first call as its parents' start too, even if no restart runs.
+
+    Args:
+        policy: Which tasks start with a clear.
+        nodes: The graph at focus selection.
+        root_id: The opening job.
+        current_id: The task receiving this call, if any.
+        started: Tasks already worked on in this execution or at resume.
+        first: Seed from the saved statuses and skip the opening call.
+
+    Returns:
+        Whether this call starts a selected task. A claim is not yet a call.
+    """
+    if policy == "off":
+        return False
+    if first:
+        started.add(root_id)
+        for node in nodes.values():
+            if node.status != "pending":
+                _start_path(nodes, node, started)
+    if not current_id or current_id in started:
+        return False
+    current = nodes[current_id]
+    top = _start_path(nodes, current, started)
+    root = nodes.get(root_id)
+    if first or current.standing or current.awaiting_mark or not root or root.status != "passed":
+        return False
+    return policy == "all" or (
+        top.parent_id == root_id
+        and not top.standing
+        and (policy == "top_level" or models.queued_by_operator(top))
+    )
+
+
 def current_task_banner(task_id: str, node: models.TaskNode, *, decompose: bool = False) -> str:
     """Return the focus directive naming the current task and its acceptance.
 

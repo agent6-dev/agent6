@@ -91,9 +91,9 @@ class _Scheduled:
             ),
         )
 
-    def clear_context(self, context: strategy.Context, *, strict: bool) -> bool:
+    def clear_context(self, context: strategy.Context, *, strict: bool, starting_task: str) -> bool:
         """Return whether a no-summary restart replaced any history."""
-        if _take_focus(context) is not None:
+        if not starting_task and _take_focus(context) is not None:
             context.emit(journal.CompactRefused(reason="/clear superseded /compact"))
         messages = context.conversation.messages
         opening = None
@@ -115,7 +115,8 @@ class _Scheduled:
             context.pins,
         )
         if not replay.replaced:
-            context.emit(journal.CompactRefused(reason="/clear: no history to drop"))
+            if not starting_task:
+                context.emit(journal.CompactRefused(reason="/clear: no history to drop"))
             return False
         # Only the unread tool turn survives. Its signature binds it to the discarded prefix.
         for index, message in enumerate(replay.tail):
@@ -150,8 +151,8 @@ class _Scheduled:
         self._truncate(context, replay, task, opening)
         context.emit(
             journal.CompactCleared(
-                reason="operator",
-                task_id="",
+                reason="task" if starting_task else "operator",
+                task_id=starting_task,
                 dropped_messages=len(replay.replaced),
                 dropped_chars=sum(map(compaction_window.message_chars, replay.replaced)),
                 kept_messages=len(replay.tail),

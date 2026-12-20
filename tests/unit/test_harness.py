@@ -4523,6 +4523,7 @@ def test_drive_loop_resurfaces_current_task_after_compaction(tmp_path: pathlib.P
         }
     )
     config = types.SimpleNamespace(
+        compaction=config_model.Config().compaction,
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),

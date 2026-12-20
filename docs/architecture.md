@@ -263,7 +263,7 @@ graph TD
 - The advisors (`guards`, `metric_rules`, `quiet_turns`) and the finish gates (`finish_gates`) run in a declared order, and the loop applies each answer.
 - A run ends through `finish_session` in run mode and `finish_planning` in plan mode.
 - Ask mode has neither and ends on its final prose.
-- An accepted finish can hand work to the [operator's queue](#the-curator-and-its-locks) in the same conversation.
+- An accepted finish can hand work to the [operator's queue](#the-curator-and-its-locks) in the same conversation by default.
 - The end of the run emits `session.stop` and returns control to the front-end.
 
 Drawn by hand against `Harness._drive_loop`, the turn with its decisions:
@@ -363,6 +363,8 @@ The graph is a side store: it never picks the next tool.
 - On a resume, `harness/compaction/cold_start.py` compares the last worker request's route and time with the current route and its idle limit.
 - `retention.select` applies the operator, turn and character caps to local restarts.
 - Both strategies handle `/clear` locally before the next worker call, ahead of cold-start and summary checks.
+- For [task-start clears](usage.md#compaction), `harness/tasks/focus.py` counts the first call on a task and its ancestors once per execution.
+  The first call seeds the set of started tasks from task statuses without saving it in the checkpoint.
   The clear keeps the task outside the quote caps and no optional turns.
   It records `compact.cleared` or, with nothing to drop, `compact.refused`.
 - The task graph survives a restart: the current task re-surfaces.

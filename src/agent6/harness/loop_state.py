@@ -69,6 +69,7 @@ class LoopState:
         standing: The standing goal's state.
         reach: The reachability guard.
         focus: The DAG focus guard.
+        started_tasks: Task starts seen at the worker boundary, never checkpointed.
         gates: The finish gates' state.
         execution_id: The identity of this execution.
         call_context: The identity of the turn's model call, stamped on the tool rows it
@@ -110,12 +111,13 @@ class LoopState:
     standing: guards.StandingGoal = dataclasses.field(default_factory=guards.StandingGoal)
     reach: guards.ReachabilityGuard = dataclasses.field(default_factory=guards.ReachabilityGuard)
     focus: guards.FocusGuard = dataclasses.field(default_factory=guards.FocusGuard)
+    started_tasks: set[str] = dataclasses.field(default_factory=set)
     gates: finish_gates.FinishGates = dataclasses.field(default_factory=finish_gates.FinishGates)
     execution_id: str = dataclasses.field(default_factory=lambda: uuid.uuid4().hex)
     call_context: kinds.CallContext | None = None
     idle_deadline: waits.Deadline | None = None
     cold_start: compaction_cold_start.Trigger | None = None
-    request_summarized: bool = False
+    skip_remaining_compaction: bool = False
     review_panels: tuple[review_records.ReviewPanel, ...] = ()
     budget_nudges: guards.BudgetNudges = dataclasses.field(default_factory=guards.BudgetNudges)
 

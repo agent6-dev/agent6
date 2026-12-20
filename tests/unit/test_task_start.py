@@ -1,0 +1,411 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Task starts on the real focus, dispatch and compaction paths."""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import pathlib
+from unittest import mock
+
+import pytest
+
+from agent6 import kinds, media
+from agent6.config import child_snapshot, harness_config
+from agent6.config import model as config_model
+from agent6.graph import curator
+from agent6.harness.compaction import driver
+from agent6.providers import provider_types
+from agent6.sessions import ipc, layout
+from tests.unit import test_children_background as background
+from tests.unit import test_claude_code_provider as claude
+from tests.unit import test_cold_start_rule as cold
+from tests.unit import test_opening_task as opening
+from tests.unit import test_operator_bridges_in_a_turn as bridges
+
+
+def _add(number: int, parent: str = "0001") -> provider_types.ProviderResponse:
+    return bridges._tool_call(
+        "add_task", {"title": f"Write test {number}", "parent_id": parent}, f"add-{number}"
+    )
+
+
+def _run(tmp_path: pathlib.Path, trigger: str = "queued") -> opening._Run:
+    run = opening._Run(tmp_path)
+    settings = harness_config.CompactionConfig.model_validate(
+        {"clear_at_task_start": trigger, "keep_recent_turns": 1}
+    )
+    run.worker.config = run.worker.config.model_copy(update={"compaction": settings})
+    helper = mock.MagicMock()
+    helper.call.return_value = opening._prose()
+    run.worker.compaction = dataclasses.replace(
+        run.worker.compaction,
+        keep_recent_turns=settings.keep_recent_turns,
+        summarizer="helper",
+        helper=helper,
+        helper_context_tokens=128000,
+    )
+    return run
+
+
+def _starts(run: opening._Run) -> list[str]:
+    """Read the focus at each clear, before any replay of the focus banner."""
+    current = ""
+    starts: list[str] = []
+    for row in map(json.loads, run.session.logs_path.read_text().splitlines()):
+        if row["type"] == "task.surfaced":
+            current = row["task_id"]
+        elif row["type"] == "compact.cleared":
+            assert row["reason"] == "task"
+            assert row["task_id"] == current
+            starts.append(current)
+    assert not run.events("compact.requested")
+    assert not run.events("compact.summarize.call")
+    assert not run.events("compact.summarize.done")
+    return starts
+
+
+@pytest.mark.parametrize(
+    ("trigger", "expected"),
+    [
+        ("queued", ["0002", "0006"]),
+        ("top_level", ["0002", "0006", "0008", "0010"]),
+        ("all", ["0002", "0006", "0007", "0008", "0009", "0010"]),
+    ],
+)
+def test_frontier(tmp_path: pathlib.Path, trigger: str, expected: list[str]) -> None:
+    """Only the first leaf starts its ancestors. Claims start once, returns never do."""
+    run = _run(tmp_path, trigger)
+    ipc.queue_request(run.session.session_dir, "task", "Write the parser")
+    claim = bridges._tool_call("update_task", {"id": "0010", "status": "in_progress"}, "claim")
+    run.play(
+        opening._read(1),
+        opening._read(2),
+        _add(4),
+        opening._pass("0004"),  # The opening job still owns the conversation.
+        opening._finish(5),
+        _add(5),
+        _add(6, "0003"),
+        _add(7, "0003"),
+        _add(8, "0005"),
+        _add(9, "0005"),
+        opening._pass("0002"),
+        opening._pass("0006"),
+        opening._pass("0007"),
+        opening._pass("0003"),
+        opening._pass("0008"),
+        opening._pass("0009"),
+        _add(10),
+        claim,
+        opening._pass("0010"),
+        opening._pass("0005"),
+        queue_at=0,
+    )
+    assert "Current task (0004)" in run.calls[3]
+    assert run.calls[5].count("Current task (0002)") == 1
+    assert "Current task (0010)" in run.calls[-2]
+    assert "Current task (0005)" in run.calls[-1]
+    assert _starts(run) == expected
+    request = str(run.provider.call.call_args_list[5].kwargs["messages"])
+    assert "read-1" not in request
+    assert "finish-5" in request
+    assert "The earlier history was left out without a summary." in request
+
+
+def test_standing_and_resume(tmp_path: pathlib.Path) -> None:
+    """A resume skips its first focus, then starts ordinary tasks but not the standing goal."""
+    run = _run(tmp_path, "all")
+    run.worker.resume_state_path = run.session.session_dir / "resume.json"
+    run.worker.standing_goal = "Check the parser"
+    run.play(opening._read(1), opening._read(2), opening._finish(3), queue_at=0)
+    run.provider.call.side_effect = [
+        _add(4),
+        opening._pass("0003"),
+        opening._pass("0004"),
+        opening._read(7),
+    ]
+    run.worker.max_turns = 4
+    run.worker.resume(steer="Keep going")
+    assert "Current task (0002): Check the parser" in str(run.provider.call.call_args)
+    assert _starts(run) == ["0004"]
+
+
+def test_operator_first(tmp_path: pathlib.Path) -> None:
+    """Manual requests win at handover, even an empty focus, and consume that start."""
+    run = _run(tmp_path)
+    # Clear, focused compact, both, plain compact, then automatic.
+    for n in range(4):
+        ipc.queue_request(run.session.session_dir, "task", f"Work {n}")
+    pending = {6: "parser", 8: "writer", 10: ""}
+    clears = {4, 8}
+
+    def take_clear() -> bool:
+        if len(run.calls) in clears:
+            clears.remove(len(run.calls))
+            return True
+        return False
+
+    def compact_clear() -> None:
+        del pending[len(run.calls)]
+
+    run.worker.bridge = dataclasses.replace(
+        run.worker.bridge,
+        take_clear=take_clear,
+        compact_requested=lambda: pending.get(len(run.calls)),
+        compact_clear=compact_clear,
+    )
+    run.play(
+        opening._read(1),
+        opening._read(2),
+        opening._read(3),
+        opening._finish(4),
+        opening._read(5),
+        opening._pass("0002"),
+        opening._read(7),
+        opening._pass("0003"),
+        opening._read(9),
+        opening._pass("0004"),
+        opening._read(11),
+        opening._pass("0005"),
+        opening._read(13),
+        queue_at=0,
+    )
+    assert [r["reason"] for r in run.events("compact.cleared")] == ["operator", "operator", "task"]
+    assert [r["reason"] for r in run.events("compact.summarize.done")] == ["requested", "requested"]
+    assert [r["focus"] for r in run.events("compact.requested")] == ["parser", "writer", ""]
+    assert [r["reason"] for r in run.events("compact.refused")] == ["/clear superseded /compact"]
+
+
+def test_size_and_cold_resume(tmp_path: pathlib.Path) -> None:
+    """The size checks yield this turn. A later cold resume sees the saved restart."""
+    run = _run(tmp_path)
+    run.worker.resume_state_path = run.session.session_dir / "resume.json"
+
+    def take_requests() -> list[ipc.OperatorRequest]:
+        if len(run.calls) == 4:
+            run.worker.compaction = dataclasses.replace(
+                run.worker.compaction, drop_at_chars=1, summarize_at_chars=2
+            )
+        return ipc.drain_requests(run.session.session_dir)
+
+    run.worker.bridge = dataclasses.replace(run.worker.bridge, take_requests=take_requests)
+    run.play(
+        opening._read(1),
+        opening._read(2),
+        opening._read(3),
+        opening._finish(4),
+        opening._read(5),
+        queue_at=0,
+    )
+    assert _starts(run) == ["0002"]
+    assert not run.events("compact.dropped")
+    with run.session.logs_path.open("a") as stream:
+        print(json.dumps(cold.request()), file=stream)
+    run.worker.media_input = media.InputCapabilities(kinds.ModelRoute("other", "route"))
+    run.worker.compaction = dataclasses.replace(run.worker.compaction, cold_start="truncate")
+    run.worker.max_turns = 1
+    run.provider.call.side_effect = [opening._read(6)]
+    run.worker.resume(steer="Continue")
+    assert [r["action"] for r in run.events("compact.cold_start")] == ["truncate"]
+    sent = str(run.provider.call.call_args.kwargs["messages"])
+    assert "read-5" in sent and "read-1" not in sent
+
+
+def test_refusal_keeps_history(tmp_path: pathlib.Path) -> None:
+    """A strict signature leaves the whole request and no retry."""
+    finish = opening._finish(4)
+    run = _run(tmp_path)
+    thinking = {"type": "thinking", "thinking": "Reasoning", "signature": "bound"}
+    finish.raw["content"].insert(0, thinking)
+    extra = {
+        "thinking": {"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "error"}}
+    }
+    cfg = config_model.Config.model_validate(
+        {"providers": {"p": {"backend": "anthropic", "extra_body": extra}}}
+    )
+    run.worker.config = run.worker.config.model_copy(update={"providers": cfg.providers})
+    run.worker.media_input = media.InputCapabilities(kinds.ModelRoute("p", "m"))
+    run.play(
+        opening._read(1),
+        opening._read(2),
+        opening._read(3),
+        finish,
+        opening._read(5),
+        opening._read(6),
+        queue_at=0,
+    )
+    assert not run.events("compact.cleared") and not run.events("compact.summarize.done")
+    (refusal,) = run.events("compact.refused")
+    assert "prefix_mismatch_behavior" in refusal["reason"]
+    assert "read-1" in str(run.provider.call.call_args.kwargs["messages"])
+
+
+def test_empty_clear(tmp_path: pathlib.Path) -> None:
+    """An endpoint retains the task and unread results. Nothing else means no marker."""
+    run = _run(tmp_path, "all")
+    run.worker.compaction = dataclasses.replace(
+        run.worker.compaction, endpoint=provider_types.EndpointCompaction(True, True)
+    )
+    run.worker.compactor = driver.Endpoint()
+    run.provider.call.side_effect = [
+        background._calls(
+            ("update_task", {"id": "0001", "status": "passed"}),
+            ("add_task", {"title": "Write a test"}),
+        ),
+        _add(3),
+        opening._pass("0002"),
+        opening._pass("0003"),
+        opening._finish(5),
+    ]
+    run.worker.run(opening._OPENING)
+    assert "Current task (0002)" in str(run.provider.call.call_args_list[1])
+    assert not run.events("compact.refused")
+    assert _starts(run) == ["0003"]
+
+
+def test_endpoint(tmp_path: pathlib.Path) -> None:
+    """An endpoint must neither clear tools nor summarize for size in the clear turn."""
+    run = _run(tmp_path)
+    run.worker.compactor = driver.Endpoint()
+    run.worker.compaction = dataclasses.replace(
+        run.worker.compaction, endpoint=provider_types.EndpointCompaction(True, True)
+    )
+
+    def take_requests() -> list[ipc.OperatorRequest]:
+        if run.provider.call.call_count == 4:
+            run.worker.compaction = dataclasses.replace(
+                run.worker.compaction, drop_at_chars=1, summarize_at_chars=2
+            )
+        return ipc.drain_requests(run.session.session_dir)
+
+    run.worker.bridge = dataclasses.replace(run.worker.bridge, take_requests=take_requests)
+    run.worker.max_turns = 5
+    ipc.queue_request(run.session.session_dir, "task", "Write a test")
+    run.provider.call.side_effect = [
+        opening._read(1),
+        opening._read(2),
+        opening._read(3),
+        opening._finish(4),
+        opening._read(5),
+        opening._prose(),
+    ]
+    run.worker.run(opening._OPENING)
+    assert _starts(run) == ["0002"]
+    assert run.provider.call.call_count == 5
+    assert run.provider.call.call_args.kwargs.get("compaction") is None
+    request = str(run.provider.call.call_args.kwargs["messages"])
+    assert "read-1" not in request and "finish-4" in request
+
+
+def test_delegated(tmp_path: pathlib.Path) -> None:
+    """The parent acts for its own task but neither holds nor returns are starts."""
+    repo = tmp_path / "repo"
+    background._init_repo(repo)
+    session = layout.SessionLayout(tmp_path / "state", "run")
+    graph = curator.GraphCurator(session)
+    children = background._Children(repo, "run")
+    script = background._Script(
+        (None, opening._read(1)),
+        (None, opening._pass("0001")),
+        (
+            None,
+            background._calls(
+                ("add_task", {"title": "Count pears"}), ("parallel", {"task_id": "0002"})
+            ),
+        ),
+        (None, opening._read(4)),
+        (lambda: children.end("run-p1-l1"), opening._read(5)),
+        (None, opening._pass("0002")),
+        (None, _add(3)),
+        (None, opening._read(8)),
+    )
+    worker = background._harness(
+        repo, session.session_dir, script, children, max_turns=8, curator=graph
+    )
+    settings = harness_config.CompactionConfig.model_validate({"clear_at_task_start": "all"})
+    worker.config = worker.config.model_copy(update={"compaction": settings})
+    worker.run("Inventory")
+    assert "Read the child's report" in script.seen[5]
+    assert "Current task (0003)" in script.seen[-1]
+    (clear,) = background._events(session.session_dir, "compact.cleared")
+    assert clear["task_id"] == "0003"
+
+
+@pytest.mark.parametrize("trigger", ["queued", "top_level", "all"])
+def test_attempt(tmp_path: pathlib.Path, trigger: str) -> None:
+    """A parallel attempt reads the child snapshot and starts only its own work."""
+    run = _run(tmp_path, trigger)
+    parent = background._config().model_copy(update={"compaction": run.worker.config.compaction})
+    path = tmp_path / "child.toml"
+    path.write_text(child_snapshot.build(parent, explicit_leaves=frozenset()).text)
+    run.worker.config = child_snapshot.load(tmp_path / "repo", path).config
+    run.worker.task_source = "model"
+    run.play(
+        opening._read(1),
+        _add(2),
+        opening._pass("0002"),
+        opening._pass("0001"),
+        _add(3),
+        _add(4, "0003"),
+        opening._read(7),
+    )
+    assert "Current task (0004)" in run.calls[-1]
+    assert _starts(run) == {"queued": [], "top_level": ["0003"], "all": ["0003", "0004"]}[trigger]
+
+
+def _mode_starts(tmp_path: pathlib.Path, mode: str) -> list[str]:
+    run = _run(tmp_path, "all")
+    if mode == "run":
+        run.play(opening._read(1), opening._finish(2), opening._read(3), queue_at=0)
+        return _starts(run)
+    if mode in ("judge", "reviewer"):
+        run.worker.mode = "reviewer"
+        run.worker.contract = kinds.ConversationContract(
+            "Review", "Inspect", 3, actor=mode, allowed_tools=("read_file",)
+        )
+    elif mode == "plan":
+        run.worker.mode = "plan"
+        run.worker.plan_output_path = run.session.session_dir / "plan.md"
+    else:
+        run.worker.mode = "ask"
+    run.play(opening._read(1), _add(2) if mode == "plan" else opening._read(2), opening._read(3))
+    assert len(run.calls) == 3
+    assert not run.events("task.surfaced")
+    return _starts(run)
+
+
+def test_only_run_has_focus(tmp_path: pathlib.Path) -> None:
+    """Only a run can trigger a clear, even with a curator in every mode."""
+    starts = {}
+    for mode in ("ask", "plan", "judge", "reviewer", "run"):
+        path = tmp_path / mode
+        path.mkdir()
+        starts[mode] = _mode_starts(path, mode)
+    assert starts == {"ask": [], "plan": [], "judge": [], "reviewer": [], "run": ["0002"]}
+
+
+def test_claude(tmp_path: pathlib.Path) -> None:
+    """A clear must replace the live session before sending the next task."""
+    run = _run(tmp_path)
+    turns = [
+        claude._round(tool_uses=list(reply.tool_uses))
+        for reply in (opening._read(1), opening._read(2), opening._finish(3))
+    ]
+    binary, capture = claude._install(tmp_path, {"turns": [turns]})
+    worker = claude._provider(binary)
+    run.worker.provider = worker
+    run.worker.compaction = dataclasses.replace(
+        run.worker.compaction,
+        summarizer="worker",
+        endpoint=provider_types.EndpointCompaction(keeps_session=True),
+    )
+    ipc.queue_request(run.session.session_dir, "task", "Write a test")
+    run.worker.max_turns = 4
+    try:
+        run.worker.run(opening._OPENING)
+        assert _starts(run) == ["0002"]
+        first, second = claude._spawns(capture)
+        assert not claude._alive(first["pid"]) and claude._alive(second["pid"])
+        assert "Current task (0002)" in claude._user_texts(capture)[-1]
+    finally:
+        worker.close()

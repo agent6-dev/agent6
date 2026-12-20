@@ -603,7 +603,9 @@ class Harness:
             assistant = conversation.assistant(got.raw.get("content") or [])
             if (ended := self._contract_turn(state, got, assistant, turn=turn)) is not None:
                 return ended
-            if not state.request_summarized and isinstance(self.compactor, strategy.IdleStrategy):
+            if not state.skip_remaining_compaction and isinstance(
+                self.compactor, strategy.IdleStrategy
+            ):
                 state.idle_deadline = self.compactor.idle(
                     self.compaction_context(conversation, state, tools),
                     self.caller.counter.request_started,
@@ -722,10 +724,16 @@ class Harness:
         self._turn_finish_gates(state, turn, ctx)
         return self._turn_advisors(state, turn, ctx)
 
-    def _clear_context(self, state: loop_state.LoopState, context: strategy.Context) -> bool:
-        """Return whether the operator replaced this request's history."""
-        if not self.bridge.take_clear():
+    def _clear_context(
+        self, state: loop_state.LoopState, context: strategy.Context, starting_task: str = ""
+    ) -> bool:
+        """Return whether the clear replaced history, giving operator commands priority."""
+        if self.bridge.take_clear():
+            starting_task = ""
+        elif not starting_task or context.compact_requested() is not None:
             return False
+        else:
+            state.skip_remaining_compaction = True
         if not isinstance(self.compactor, strategy.ClearContextStrategy):
             self.emit(journal.CompactRefused(reason="this strategy does not support /clear"))
             return False
@@ -737,7 +745,7 @@ class Harness:
                     strict = True
                 case _:
                     pass
-        if not self.compactor.clear_context(context, strict=strict):
+        if not self.compactor.clear_context(context, strict=strict, starting_task=starting_task):
             return False
         state.cold_start = None
         loop_steer.after_clear(self, context.conversation, state)
@@ -768,11 +776,12 @@ class Harness:
         self.tool_turn = (conversation, state, ctx.turn)
         self._emit_budget(ctx.turn)
         plan_on_disk = False
+        starting_task = ""
         if self.contract is None:
             plan_on_disk = self._maybe_inject_plan(conversation, state, turn=ctx.turn)
             if isinstance(plan_on_disk, loop_snapshot.SessionResult):
                 return plan_on_disk
-            self._turn_before_call(conversation, state, ctx)
+            starting_task = self._turn_before_call(conversation, state, ctx)
         endpoint = self.compaction.endpoint.writes_summary
         for call_id, reason in conversation.limit_attachments(append_only=endpoint):
             self.emit(journal.MediaRefused(provider_tool_call_id=call_id, reason=reason))
@@ -781,7 +790,8 @@ class Harness:
         conversation.roll_cache_marks()
         assert self.compactor is not None
         context = self.compaction_context(conversation, state, tools)
-        cleared = self._clear_context(state, context)
+        state.skip_remaining_compaction = False
+        cleared = self._clear_context(state, context, starting_task)
         cold = state.cold_start is not None
         local_cold = cold and not endpoint
         before = compaction_window.context_chars(conversation) if cold else 0
@@ -793,7 +803,12 @@ class Harness:
                 self, state, action, before - compaction_window.context_chars(conversation)
             )
         # An endpoint summary covers a request already sent, so it follows the reply instead.
-        if not endpoint and not cleared and action in (None, "resend", "drop"):
+        if (
+            not endpoint
+            and not cleared
+            and not state.skip_remaining_compaction
+            and action in (None, "resend", "drop")
+        ):
             restarted = self.compactor.compact(context)
         # A request can arrive while a summary writer is running.
         cleared = cleared or (context.clear_requested() and self._clear_context(state, context))
@@ -932,7 +947,7 @@ class Harness:
         conversation: loop_conversation.Conversation,
         state: loop_state.LoopState,
         ctx: advice.TurnContext,
-    ) -> None:
+    ) -> str:
         """Add the operator's queued tasks, the focus banner, then the before-call advice.
 
         The advice comes last so a finish directive follows the focus banner.
@@ -941,19 +956,26 @@ class Harness:
             conversation: The conversation the notices enter.
             state: The execution's state.
             ctx: This turn's context.
+
+        Returns:
+            The task id requesting a clear, or an empty string.
         """
-        self._maybe_surface_current_task(conversation, state)
+        starting_task = self._maybe_surface_current_task(
+            conversation, state, first=ctx.turn == ctx.execution_start
+        )
         for advisor in guards.BEFORE_CALL:
             self.tell(conversation, advisor(state, ctx))
+        return starting_task
 
     def _maybe_surface_current_task(
         self,
         conversation: loop_conversation.Conversation,
         state: loop_state.LoopState,
         *,
+        first: bool = False,
         replay: bool = False,
         cleared: bool = False,
-    ) -> None:
+    ) -> str:
         """Keep the worker on one task: advance the cursor and post the focus banner.
 
         The current task is the cursor while it points at an open subtask, else the first
@@ -963,31 +985,47 @@ class Harness:
         Args:
             conversation: The conversation the banner enters.
             state: The execution's state; remembers the surfaced task.
+            first: The first call of a run or resume.
             replay: Restore a missing banner after a restart within the same turn.
             cleared: A clear keeps a newly posted banner as unread input.
+
+        Returns:
+            The task id requesting a clear, or an empty string.
         """
         if self.mode != "run" or self.curator is None:
-            return
+            return ""
         cursor = self.curator.cursor()
         nodes = self.curator.nodes()
         current_id = dag_focus.current_task_id(nodes, cursor)
+        clear = (
+            not replay
+            and state.root_task_id
+            and dag_focus.clear_at_start(
+                self.config.compaction.clear_at_task_start,
+                nodes,
+                state.root_task_id,
+                current_id,
+                state.started_tasks,
+                first=first,
+            )
+        )
         if current_id is None:
             state.focus.clear()
-            return  # nothing decomposed yet, or the frontier is empty
+            return ""  # nothing decomposed yet, or the frontier is empty
         if cursor != current_id:
             self._move_cursor(current_id)
         node = nodes[current_id]
         if not replay:
             self.tell(conversation, guards.stuck_on_task(state, current_id, node, nodes))
             if current_id == state.focus.surfaced_task_id:
-                return
+                return ""
         banner = dag_focus.current_task_banner(
             current_id, node, decompose=self.config.harness.prompt.decompose == "on"
         )
         if cleared and current_id == state.focus.surfaced_task_id:
             if conversation.latest_notice(banner) is None:
                 conversation.notice(banner)
-            return
+            return ""
         if node.status == "pending":
             self._mark_in_progress(current_id)
         conversation.notice(banner)
@@ -996,6 +1034,7 @@ class Harness:
         self.emit(journal.TaskSurfaced(task_id=current_id))
         # The cursor and status writes above bypass dispatch, which emits graph.update.
         self._emit_graph_snapshot()
+        return current_id if clear else ""
 
     def _turn_provider_call(  # noqa: PLR0911
         self,
@@ -1040,7 +1079,8 @@ class Harness:
                 call_context=state.call_context,
                 compaction=(
                     self.compactor.clearing(self.compaction_context(conversation, state, tools))
-                    if isinstance(self.compactor, strategy.ClearingStrategy)
+                    if not state.skip_remaining_compaction
+                    and isinstance(self.compactor, strategy.ClearingStrategy)
                     else None
                 ),
                 web_search=self.web_search,
@@ -1084,13 +1124,17 @@ class Harness:
             if self.bridge.should_abort():
                 return loop_steer.finish_stop(self, turn, state, call="discarded")
             # A signed summary covers the request that produced this reply, not a future request.
-            if self.compaction.endpoint.writes_summary and not self.bridge.clear_requested():
+            if (
+                self.compaction.endpoint.writes_summary
+                and not state.skip_remaining_compaction
+                and not self.bridge.clear_requested()
+            ):
                 assert self.compactor is not None
                 summary_context = dataclasses.replace(
                     self.compaction_context(conversation, state, tools), awaiting_reply=True
                 )
-                state.request_summarized = self.compactor.compact(summary_context)
-                if state.request_summarized:
+                state.skip_remaining_compaction = self.compactor.compact(summary_context)
+                if state.skip_remaining_compaction:
                     state.focus.surfaced_task_id = None
             return response
         except agent6_budget.BudgetExceededError as exc:

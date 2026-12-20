@@ -97,7 +97,7 @@ class Context:
 class ClearContextStrategy(Protocol):
     """Restart without asking a model for a summary."""
 
-    def clear_context(self, context: Context, *, strict: bool) -> bool:
+    def clear_context(self, context: Context, *, strict: bool, starting_task: str) -> bool:
         """Return whether a clear replaced any history before the worker call."""
         ...
 

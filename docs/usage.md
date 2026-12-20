@@ -138,7 +138,7 @@ During the run:
 - `/task <text>` queues work after the opening job, even if the model added no subtasks
     - the next model call sees the count on the `[harness queue]` line (`queued tasks=N`), even before the opening job ends
     - `/tasks` shows the opening job in progress, then passed above the queued work
-    - when the opening job clears the [finish gates](architecture.md#the-curator-and-its-locks), the run continues with the queued work in the same conversation
+    - when the opening job clears the [finish gates](architecture.md#the-curator-and-its-locks), the run continues with the queued work in the [same conversation by default](#compaction)
 - the run ends when the model finishes the work, the operator stops it (`agent6 stop ID`) or a ceiling (budget, turns) stops it
 - at a terminal it then asks for the next input: type to continue, `/exit` to finish
 - `agent6 resume <id> --steer "<what to do next>"` continues a run that ended by `finish_session`
@@ -797,6 +797,21 @@ Use `/clear` in the pause menu, the TUI, the web UI or `agent6 steer ID /clear`.
 Both `/clear` and `/compact` require a live run with a readable session manifest.
 Neither is available in a child session or in ACP.
 [Strict thinking verification](anthropic.md) can prevent a clear.
+
+**Clear between tasks.** Set `compaction.clear_at_task_start` to `queued` to clear before each task you queue with `/task`.
+Use `top_level` to include the model's own top-level tasks or `all` to include nested steps too.
+The default `off` keeps one conversation across tasks.
+
+The opening job (`0001`) must have passed.
+The first worker call on a task starts it and any unstarted parents.
+Returning to a task, receiving a child's report, working a standing goal and the first call after a resume never trigger a clear.
+Children, including `--parallel` attempts, use the same setting but cannot receive `/task`.
+`agent6 plan`, `agent6 ask`, judges and reviewers have no current task.
+
+A pending `/clear` or `/compact` takes precedence.
+A task-start clear replaces that turn's size checks.
+With nothing to drop, agent6 does nothing.
+On refusal it reports why, keeps the history and does not retry that start.
 
 **Who compacts.** The threshold line at startup names `agent6` or `endpoint`.
 With [Anthropic server compaction](anthropic.md), the endpoint clears old tool output and writes a signed summary.
