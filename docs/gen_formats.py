@@ -19,7 +19,7 @@ from typing import Any
 import pydantic
 
 from agent6.providers import provider_types
-from agent6.sessions import journal, retention
+from agent6.sessions import journal_types, retention
 from agent6.viewmodel.session import view as state_view
 
 _ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -598,7 +598,7 @@ def _shared(records: Iterable[list[Field]]) -> dict[str, Field]:
 def _journal() -> str:
     events = [
         (event_type, record, _record_fields(record, ""))
-        for event_type, record in sorted(journal.EVENT_TYPES.items())
+        for event_type, record in sorted(journal_types.EVENT_TYPES.items())
     ]
     shared = _shared(fields for _, _, fields in events)
     parts = [

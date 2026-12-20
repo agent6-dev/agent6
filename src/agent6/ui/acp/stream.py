@@ -17,7 +17,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from agent6 import kinds
-from agent6.sessions import journal
+from agent6.sessions import journal_types
 from agent6.ui.acp import history, model, updates
 from agent6.viewmodel import tail as viewmodel_tail
 from agent6.viewmodel import transcript, transcript_items
@@ -98,7 +98,7 @@ def _send_info(
     event: dict[str, Any],
 ) -> None:
     """Publish the editor's title in place of a generated headline."""
-    if event.get("type") in journal.SESSION_START_EVENTS:
+    if event.get("type") in journal_types.SESSION_START_EVENTS:
         with session.title_lock:
             if session.pending_title:
                 history.store_title(directory, session.pending_title)
@@ -163,7 +163,7 @@ def project(  # noqa: PLR0912
         ):
             event_type = str(event.get("type", ""))
             ids.feed(event)
-            if event_type in journal.SESSION_START_EVENTS:
+            if event_type in journal_types.SESSION_START_EVENTS:
                 announced.execution_id = str(event.get("execution_id") or "")
                 if session.turn is not None:
                     # The engine holds the prompt: recorded as its task, or queued as its steer.

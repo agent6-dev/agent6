@@ -14,48 +14,52 @@ import pytest
 
 from agent6 import evidence, kinds, review_records
 from agent6.config import model as config_model
-from agent6.sessions import event_log, journal
+from agent6.sessions import event_log, journal, journal_types
 from agent6.tools import target_policy
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
+_RECORD_MODULES = {"journal": journal}
 
 
-def _record_references(source: str) -> set[str]:
-    """Collect the `journal.<Record>` names a module refers to."""
-    found: set[str] = set()
-    for node in ast.walk(ast.parse(source)):
+def _record_references(source: str) -> set[type[journal.Event]]:
+    """Resolve record references through the writer's session imports, including aliases."""
+    if "agent6.sessions" not in source:
+        return set()
+    tree = ast.parse(source)
+    imports = {
+        alias.asname or alias.name: _RECORD_MODULES[alias.name]
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.module == "agent6.sessions"
+        for alias in node.names
+        if alias.name in _RECORD_MODULES
+    }
+    found: set[type[journal.Event]] = set()
+    for node in ast.walk(tree):
         if (
             isinstance(node, ast.Attribute)
             and isinstance(node.value, ast.Name)
-            and node.value.id == "journal"
-            and node.attr[:1].isupper()
+            and node.value.id in imports
+            and isinstance(cls := getattr(imports[node.value.id], node.attr, None), type)
+            and issubclass(cls, journal.Event)
+            and cls is not journal.Event
         ):
-            found.add(node.attr)
+            found.add(cls)
     return found
 
 
 def test_every_record_has_a_writer_and_the_map_is_in_type_order() -> None:
     """A record nothing writes, or a writer with no record, needs an explicit vocabulary edit."""
-    referenced: set[str] = set()
-    for path in (_ROOT / "src" / "agent6").rglob("*.py"):
-        if path.name == "journal.py":
-            continue
-        referenced |= _record_references(path.read_text(encoding="utf-8"))
-    records = {cls.__name__: event_type for event_type, cls in journal.EVENT_TYPES.items()}
-    written = {
-        name
-        for name in referenced
-        if isinstance(cls := getattr(journal, name, None), type)
-        and issubclass(cls, journal.Event)
-        and cls is not journal.Event
-    }
-    assert not (written - records.keys()), (
-        f"unregistered records: {sorted(written - records.keys())}"
-    )
-    unwritten = {name for name in records if name not in referenced}
-    assert not unwritten, f"records nothing writes: {sorted(unwritten)}"
-    assert list(journal.EVENT_TYPES) == sorted(journal.EVENT_TYPES)
-    for event_type, cls in journal.EVENT_TYPES.items():
+    src = _ROOT / "src" / "agent6"
+    definitions = {src / "sessions" / f"{name}.py" for name in (*_RECORD_MODULES, "journal_types")}
+    written: set[type[journal.Event]] = set()
+    for path in src.rglob("*.py"):
+        if path not in definitions:
+            written |= _record_references(path.read_text(encoding="utf-8"))
+    records = set(journal_types.EVENT_TYPES.values())
+    assert not (written - records), f"unregistered records: {written - records}"
+    assert not (records - written), f"records nothing writes: {records - written}"
+    assert list(journal_types.EVENT_TYPES) == sorted(journal_types.EVENT_TYPES)
+    for event_type, cls in journal_types.EVENT_TYPES.items():
         assert event_type == cls.TYPE
         assert (cls.__doc__ or "").strip(), event_type
         for name, info in cls.model_fields.items():
@@ -110,9 +114,9 @@ def test_provider_request_documents_call_and_reviewer_identity() -> None:
 def test_session_lifecycle_names_keep_creation_resume_and_end_distinct() -> None:
     """The vocabulary names session creation, resumed executions and execution ends apart."""
     for name in ("session.start", "session.resume", "session.stop"):
-        assert name in journal.EVENT_TYPES, name
-    assert "loop.resume.start" not in journal.EVENT_TYPES
-    assert frozenset({"session.resume", "session.start"}) == journal.SESSION_START_EVENTS
+        assert name in journal_types.EVENT_TYPES, name
+    assert "loop.resume.start" not in journal_types.EVENT_TYPES
+    assert frozenset({"session.resume", "session.start"}) == journal_types.SESSION_START_EVENTS
 
 
 def test_a_saved_review_panel_row_round_trips_through_the_typed_record(

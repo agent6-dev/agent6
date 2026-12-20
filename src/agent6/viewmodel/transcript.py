@@ -17,7 +17,7 @@ from collections.abc import Iterable
 from typing import Any
 
 from agent6 import budget, evidence, json_shape, kinds
-from agent6.sessions import journal
+from agent6.sessions import journal, journal_types
 from agent6.viewmodel import events as viewmodel_events
 from agent6.viewmodel import format, log_line, review, transcript_items, transcript_text
 from agent6.viewmodel.session import status as session_status
@@ -133,7 +133,7 @@ class TranscriptFold:
             self._last_ep = ep
             if self._first_ep is None:
                 self._first_ep = ep
-        if etype in journal.SESSION_START_EVENTS:
+        if etype in journal_types.SESSION_START_EVENTS:
             self._mode = str(event.get("mode", "")) or self._mode
             # The receipt is the execution's own.
             self._first_ep = ep
@@ -306,7 +306,7 @@ class TranscriptFold:
             if body:
                 out.append(transcript_items.TranscriptItem(kind, body=body))
             return out
-        if etype in journal.SESSION_START_EVENTS:
+        if etype in journal_types.SESSION_START_EVENTS:
             out = self.settle_open_calls("the run ended")
             if etype == "session.start":
                 task = str(event.get("user_task", ""))

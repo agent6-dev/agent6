@@ -24,7 +24,7 @@ from rich import text as rich_text
 from textual import app, containers, geometry, screen, timer, widgets
 from textual.css import query
 
-from agent6.sessions import journal
+from agent6.sessions import journal_types
 from agent6.ui import parallel_preview, path_completion
 from agent6.ui.tui import (
     clipboard,
@@ -425,7 +425,7 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
             event: The next raw event from the session's log.
         """
         etype = event.get("type")
-        if etype in journal.SESSION_START_EVENTS:
+        if etype in journal_types.SESSION_START_EVENTS:
             # An unanswered approval belongs to the execution that ended.
             self._approval = None
             self._approval_done = None

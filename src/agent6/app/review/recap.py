@@ -32,7 +32,7 @@ from agent6.context import memory
 from agent6.harness.prompt import repo_context
 from agent6.prompts import review
 from agent6.providers import provider_calls, provider_types
-from agent6.sessions import journal
+from agent6.sessions import journal, journal_types
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import sessions
 from agent6.viewmodel import events as viewmodel_events
@@ -325,7 +325,7 @@ def run_digest(  # noqa: PLR0912, PLR0915 (linear fold, like scan_session_log)
             continue
         unanswered.extend(_clip(q, _QUESTION_CHARS) for q in _unseen_questions(event, prompts))
         etype = str(event.get("type", ""))
-        if etype in journal.SESSION_START_EVENTS:
+        if etype in journal_types.SESSION_START_EVENTS:
             started = True
             execution_id = str(event.get("execution_id") or "")
         if directive := _DIRECTIVES.get(etype):

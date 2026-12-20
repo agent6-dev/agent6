@@ -16,7 +16,7 @@ from typing import Any
 
 from agent6 import directive, evidence, json_shape, kinds
 from agent6.app.parallel import launch as child_launch
-from agent6.sessions import journal
+from agent6.sessions import journal, journal_types
 from agent6.ui.acp import model
 from agent6.viewmodel import events as viewmodel_events
 from agent6.viewmodel import receipt, transcript, transcript_items
@@ -334,7 +334,7 @@ def replay(
                 # The fold's task is a headline; a loaded conversation keeps the full prompt.
                 wire_item = dataclasses.replace(item, body=str(event.get("user_task", "")))
             send(wire_item, paths, ids.of(item, event, index), operator_stopped(event))
-        if event_type in journal.SESSION_START_EVENTS:
+        if event_type in journal_types.SESSION_START_EVENTS:
             # The fold settles the previous execution's open calls before this boundary.
             executions += 1
             # A journal from before execution ids numbers its executions instead.

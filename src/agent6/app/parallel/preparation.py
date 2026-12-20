@@ -14,7 +14,7 @@ from agent6 import child_records, journal_tail, json_shape, paths
 from agent6.app.parallel import directories, launch
 from agent6.context import memory
 from agent6.harness.parallel import repo as child_repo
-from agent6.sessions import journal, layout
+from agent6.sessions import journal, journal_types, layout
 from agent6.vcs.git import read as git_read
 
 
@@ -193,7 +193,7 @@ class Attempt:
                 row: object = json.loads(log.readline())
                 if not json_shape.is_object(row):
                     continue
-                if row.get("type") in journal.SESSION_START_EVENTS:
+                if row.get("type") in journal_types.SESSION_START_EVENTS:
                     if row.get("worker_pid") == pid:
                         return True
                     foreign = True

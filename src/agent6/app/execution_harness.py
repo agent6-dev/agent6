@@ -25,7 +25,7 @@ from agent6.config import model as config_model
 from agent6.harness import loop, operator_bridge, provider_call, run_chain
 from agent6.harness.compaction import window as compaction_window
 from agent6.harness.review import gate as review_gate
-from agent6.sessions import event_log, ipc, journal
+from agent6.sessions import event_log, ipc, journal, journal_types
 from agent6.sessions import layout as sessions_layout
 from agent6.vcs import commit_message
 from agent6.vcs.git import read as git_read
@@ -73,7 +73,7 @@ def start_header(
         mode: The session mode; an ask has no gate to name.
         log: Where the line goes.
     """
-    if event.get("type") not in journal.SESSION_START_EVENTS:
+    if event.get("type") not in journal_types.SESSION_START_EVENTS:
         return
     facts = policy.session_policy(session_dir)
     parts = [execution_settings.summary(settings), *facts.environment[:1]]

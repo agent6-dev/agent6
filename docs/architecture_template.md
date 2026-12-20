@@ -460,6 +460,7 @@ A fork clones a source run's state as of a checkpoint into a new session dir wit
 - The write side is `ui/spawn.py` for detached spawns and `sessions/ipc.py` for the file contract the harness polls: approvals, questions, finding actions, the task queue, steers, stop and compact requests.
 - The journal is durable: an append failure on anything but the streaming deltas stops the run (`EventWriteError`), and in-process listeners see an event only after its write landed.
 - Journal append order, not timestamps, orders events.
+- `sessions/journal_types.py` maps each event type to a record derived from `Event` in `sessions/journal.py`.
 - [Formats](formats.md#journal) owns the journal envelope, event names and payload fields.
 - One gate (`tools/operator_prompts.py`, held by the dispatcher) mints the prompt ids and journals every prompt and answer pair, whichever front-end answers.
 - After the front-end stays dead 30 consecutive seconds, the answer poll follows the [away mode](security.md#6-approvals) or falls back to stdin in an interactive terminal run.

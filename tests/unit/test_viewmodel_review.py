@@ -10,7 +10,7 @@ import pydantic
 import pytest
 
 from agent6 import review_records
-from agent6.sessions import event_log, journal
+from agent6.sessions import event_log, journal, journal_types
 from agent6.viewmodel import log_line, review, telemetry, transcript
 from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import state
@@ -232,7 +232,7 @@ def test_submitted_fixes_survive_completed_resume(tmp_path: pathlib.Path) -> Non
             execution_id="execution",
         )
     )
-    sink.emit(journal.EVENT_TYPES[panel["type"]](**event_log.payload(panel)))
+    sink.emit(journal_types.EVENT_TYPES[panel["type"]](**event_log.payload(panel)))
     original_panels = live.review.panels
     sink.emit(journal.SessionStop(execution_id="execution", reason="finish_session", turns=1))
     delivery: list[dict[str, Any]] = [
@@ -270,7 +270,7 @@ def test_submitted_fixes_survive_completed_resume(tmp_path: pathlib.Path) -> Non
         ),
     ]
     for row in delivery:
-        sink.emit(journal.EVENT_TYPES[row["type"]](**event_log.payload(row)))
+        sink.emit(journal_types.EVENT_TYPES[row["type"]](**event_log.payload(row)))
     submitted = live.review
     assert submitted.version == 5 and submitted.read_failure is None
     verify: dict[str, Any] = dict(
@@ -337,7 +337,7 @@ def test_submitted_fixes_survive_completed_resume(tmp_path: pathlib.Path) -> Non
     invalid = {**resolved, "resolution": dict(disposition="fixed", reason=" ")}
     refused = state.apply_event(live, invalid).review
     assert refused.read_failure and refused.findings == submitted.findings
-    sink.emit(journal.EVENT_TYPES[resolved["type"]](**event_log.payload(resolved)))
+    sink.emit(journal_types.EVENT_TYPES[resolved["type"]](**event_log.payload(resolved)))
     assert live.review == session_log.scan_session_log(saved.logs_path).review
     first, second = live.review.findings
     assert first.status == "resolved" and first.fix_state == "submitted"

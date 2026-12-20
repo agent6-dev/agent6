@@ -76,7 +76,7 @@ def test_a_field_events_share_is_described_once(monkeypatch: pytest.MonkeyPatch)
 
     import pydantic
 
-    from agent6.sessions import journal
+    from agent6.sessions import journal, journal_types
 
     class First(journal.Event):
         """The first event."""
@@ -91,7 +91,9 @@ def test_a_field_events_share_is_described_once(monkeypatch: pytest.MonkeyPatch)
         TYPE: ClassVar[str] = "second.event"
         tally: int | None = pydantic.Field(default=None, description="A tally both events keep.")
 
-    monkeypatch.setattr(journal, "EVENT_TYPES", {"first.event": First, "second.event": Second})
+    monkeypatch.setattr(
+        journal_types, "EVENT_TYPES", {"first.event": First, "second.event": Second}
+    )
     page = _generator()._journal()
     assert page.count("A tally both events keep.") == 1
     assert "- `tally` (`int`): A tally both events keep." in page
@@ -144,7 +146,7 @@ def test_event_meanings_come_from_the_records(monkeypatch: pytest.MonkeyPatch) -
 
     import pydantic
 
-    from agent6.sessions import journal
+    from agent6.sessions import journal, journal_types
 
     class ExampleEvent(journal.Event):
         """An example event."""
@@ -152,7 +154,7 @@ def test_event_meanings_come_from_the_records(monkeypatch: pytest.MonkeyPatch) -
         TYPE: ClassVar[str] = "example.event"
         count: int | None = pydantic.Field(default=None, description="An optional count.")
 
-    monkeypatch.setattr(journal, "EVENT_TYPES", {"example.event": ExampleEvent})
+    monkeypatch.setattr(journal_types, "EVENT_TYPES", {"example.event": ExampleEvent})
     page = _generator().build_markdown()
     assert "### example.event\n\n" in page
     assert "An optional count." in page
