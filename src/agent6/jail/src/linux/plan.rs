@@ -137,7 +137,8 @@ pub enum RootStep<'a> {
     Symlink(&'static str, PathBuf),
     Grants(paths::GrantPass),
     Protect(&'a [PathBuf], PathBuf),
-    Hide,
+    Mask(&'a [PathBuf], PathBuf),
+    SealMasks,
     Pivot(PathBuf),
 }
 
@@ -232,7 +233,10 @@ pub fn root_steps<'a>(policy: &'a Policy, stage: &Path, root: &'a Path) -> Vec<R
     steps.push(Tree(workspace, None, RW_FLOOR, Required));
     steps.push(Grants(paths::GrantPass::Inside));
     steps.push(Protect(&policy.extra_protect_paths, cwd));
-    steps.push(Hide);
+    // Keep directory masks writable until every grant beneath them is back.
+    steps.push(Mask(&policy.hide_paths, root.join(".agent6-hidden-file")));
+    steps.push(Grants(paths::GrantPass::ThroughMasks));
+    steps.push(SealMasks);
     steps.push(Pivot(root.join(OLD_ROOT.trim_start_matches('/'))));
     steps
 }

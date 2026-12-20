@@ -57,25 +57,37 @@ pub fn recursive_bind(source: &Path, target: PathBuf) -> MountSpec<'_> {
 }
 
 #[derive(Debug, PartialEq, Clone, Copy)]
-pub enum GrantAccess {
+enum GrantAccess {
     Read,
     Write,
 }
 
 #[derive(Debug, PartialEq)]
 pub struct Grant<'a> {
-    pub name: &'a Path,
+    name: &'a Path,
     pub source: &'a Path,
-    pub access: GrantAccess,
+    access: GrantAccess,
 }
 
 #[derive(Debug, PartialEq)]
 pub enum GrantPass {
     Outside,
     Inside,
+    ThroughMasks,
 }
 
 impl GrantPass {
+    fn includes(&self, policy: &Policy, name: &Path) -> bool {
+        match self {
+            Self::Outside => !name.starts_with(&policy.cwd),
+            Self::Inside => name.starts_with(&policy.cwd),
+            Self::ThroughMasks => policy
+                .hide_paths
+                .iter()
+                .any(|hidden| name.starts_with(hidden) && name != hidden),
+        }
+    }
+
     /// Check each source only when the preceding grant has finished.
     pub fn grants(
         self,
@@ -85,19 +97,25 @@ impl GrantPass {
         use GrantAccess::*;
         let reads = (&policy.extra_ro_paths, Read);
         let writes = (&policy.extra_rw_paths, Write);
-        [reads, writes]
+        let order = match self {
+            Self::Outside | Self::Inside => [reads, writes],
+            Self::ThroughMasks => [writes, reads],
+        };
+        order
             .into_iter()
             .flat_map(|(names, access)| names.iter().map(move |name| (name, access)))
             .filter_map(move |(name, access)| {
-                if name.starts_with(&policy.cwd) != (self == Self::Inside) {
+                if !self.includes(policy, name) {
                     return None;
                 }
                 let source = grant_source(policy, name);
                 if !exists(source) {
                     return None;
                 }
-                // System binds already supply reads and cannot honor writes.
-                if SYSTEM_BINDS.iter().any(|dir| name.starts_with(dir)) {
+                // A mask can cover a read that a system bind normally supplies.
+                if self != Self::ThroughMasks
+                    && SYSTEM_BINDS.iter().any(|dir| name.starts_with(dir))
+                {
                     return match access {
                         Read => None,
                         Write => Some(Err(format!(
@@ -208,3 +226,64 @@ pub fn protect<'a>(
         floor: RO_FLOOR,
     }
 }
+
+#[derive(Debug, PartialEq)]
+pub enum MaskStep<'a> {
+    Directory(MountSpec<'a>),
+    File {
+        bind: MountSpec<'a>,
+        create: bool,
+        floor: MsFlags,
+    },
+    Unlink(&'a Path),
+}
+
+/// An earlier mask can hide a later target or change its kind.
+pub fn mask_steps<'a>(
+    root: &'a Path,
+    names: &'a [PathBuf],
+    empty: &'a Path,
+    mut is_dir: impl FnMut(&Path) -> Option<bool> + 'a,
+) -> impl Iterator<Item = MaskStep<'a>> {
+    let mut targets = names.iter().filter_map(move |name| {
+        let target = under_root(root, name);
+        is_dir(&target).map(|dir| (target, dir))
+    });
+    // The file binds keep the inode alive without a writable name.
+    let mut unlink = None;
+    std::iter::from_fn(move || match targets.next() {
+        Some((target, true)) => Some(MaskStep::Directory(MountSpec {
+            source: Path::new("tmpfs"),
+            target,
+            fs_type: "tmpfs",
+            flags: RW_FLOOR | MsFlags::MS_NOEXEC,
+            options: "mode=0755",
+        })),
+        Some((target, false)) => Some(MaskStep::File {
+            bind: MountSpec {
+                source: empty,
+                target,
+                fs_type: "",
+                flags: MsFlags::MS_BIND,
+                options: "",
+            },
+            create: unlink.replace(empty).is_none(),
+            floor: RO_FLOOR | MsFlags::MS_NOEXEC,
+        }),
+        None => unlink.take().map(MaskStep::Unlink),
+    })
+}
+
+/// A plain remount leaves each grant inside the tmpfs with its own flags.
+pub fn seal_mask(target: PathBuf) -> MountSpec<'static> {
+    MountSpec {
+        source: Path::new(""),
+        target,
+        fs_type: "",
+        flags: MsFlags::MS_REMOUNT | RO_FLOOR | MsFlags::MS_NOEXEC,
+        options: "",
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -13,7 +13,7 @@ use nix::unistd::{chdir, pivot_root};
 
 use super::plan::{self, AfterPivot, MountSpec, RootStep, TreeFailure};
 use crate::{io_err, Policy};
-use grants::{bind_grant, mask_hidden_paths};
+use grants::{bind_grant, mask_hidden_paths, seal_masks};
 use mounts::{floor_submounts, read_mounts, remount_bind};
 
 mod grants;
@@ -146,6 +146,7 @@ fn protect_paths(names: &[PathBuf], cwd: &Path, workspace: &Path) -> io::Result<
 fn build_and_pivot(policy: &Policy, stage: &Path, new_root: &Path) -> io::Result<()> {
     use RootStep::*;
     let mut sources = BTreeSet::new();
+    let mut masked_dirs = Vec::new();
     for step in plan::root_steps(policy, stage, new_root) {
         match step {
             SnapshotGrants => sources = read_mounts()?,
@@ -163,7 +164,8 @@ fn build_and_pivot(policy: &Policy, stage: &Path, new_root: &Path) -> io::Result
                 }
             }
             Protect(names, workspace) => protect_paths(names, &policy.cwd, &workspace)?,
-            Hide => mask_hidden_paths(policy, new_root, &sources)?,
+            Mask(names, empty) => masked_dirs = mask_hidden_paths(new_root, names, &empty)?,
+            SealMasks => seal_masks(masked_dirs.drain(..))?,
             Pivot(put_old) => {
                 fs::create_dir_all(&put_old)?;
                 pivot_root(new_root, &put_old).map_err(io_err)?;
