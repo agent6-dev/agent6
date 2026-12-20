@@ -194,7 +194,11 @@ def test_prompt_templates_remain_an_engine_independent_leaf() -> None:
         f"{path.name}: {ast.unparse(node)}"
         for path in (REPO / "src/agent6/prompts").glob("*.py")
         for node in ast.walk(ast.parse(path.read_text()))
-        if (isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "agent6")
+        if (
+            isinstance(node, ast.ImportFrom)
+            and (node.module or "").split(".")[0] == "agent6"
+            and node.module != "agent6.prompts"
+        )
         or (
             isinstance(node, ast.Import)
             and any(alias.name.split(".")[0] == "agent6" for alias in node.names)

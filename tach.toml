@@ -1098,8 +1098,7 @@ depends_on = [
 ]
 
 [[modules]]
-# Pure prompt + template text (the strings agent6 sends to models). A leaf: it
-# imports nothing from agent6, so the typed assembly that fills these templates
+# Prompt templates share notice rendering within the package. Typed assembly
 # lives one layer up (harness/prompt/blocks, machine/authoring).
 path = "agent6.prompts"
 depends_on = []

@@ -148,7 +148,7 @@ Each entry is the package's docstring.
     - That keeps `budget -> models.pricing` and `models.cache -> providers -> budget` acyclic.
     - Main modules: `cache`, `pricing`, `registry`, `validate`, `choices`.
 - **[`prompts`](https://github.com/agent6-dev/agent6/tree/master/src/agent6/prompts)**: Static prompt text: the strings agent6 sends to models.
-    - A shared leaf: any layer may import it, and it imports nothing from agent6.
+    - A shared leaf: any layer may import it, and it imports no other agent6 package.
     - The text is pure, with `{...}` placeholders its callers fill.
     - Main modules: `loop`, `review`, `review_directive`, `compaction`, `machine`.
 - **[`providers`](https://github.com/agent6-dev/agent6/tree/master/src/agent6/providers)**: Model providers behind one `provider_calls.Provider` protocol.
