@@ -180,8 +180,8 @@ class SandboxConfig(pydantic.BaseModel):
         default=(),
         description=(
             "Environment variables sandboxed commands receive, by name, under `partial` and `full` "
-            "`sandbox.isolation`; under `none` commands inherit agent6's environment. Provider "
-            "`api_key_env` names and `AGENT6_WEB_SECRET` are refused."
+            "`sandbox.isolation`; under `none` commands inherit agent6's environment; provider "
+            "`api_key_env` names and `AGENT6_WEB_SECRET` are refused"
         ),
     )
     # On top of /usr /bin /lib /lib64 /etc /dev and the workspace; no effect under `none`.
