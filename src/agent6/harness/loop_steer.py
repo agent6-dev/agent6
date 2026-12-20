@@ -158,7 +158,6 @@ def finish_stop(
     """
     request = ipc.read_stop_request(harness.session_dir)
     immediate = call_cut or request.now or harness.bridge.should_abort()
-    harness.bridge.stop_clear()
     when = f"during turn {turn}" if immediate else f"after turn {turn}"
     cut = "; running command was cut short" if immediate and state.command_cut else ""
     if call_cut:
@@ -174,7 +173,7 @@ def finish_stop(
         summary = f"operator stopped the run {when}{cut}"
         boundary = f"{when}{cut}" if immediate else f"at the turn boundary (turn {turn})"
         harness.log(f"LOOP: operator stop {boundary}")
-    return harness.finish(
+    result = harness.finish(
         state,
         loop_snapshot.End(
             "steer_abort",
@@ -185,6 +184,9 @@ def finish_stop(
         turn=turn,
         live_children=request.live_children,
     )
+    # Watchers need the parent's urgency until the last child returns.
+    harness.bridge.stop_clear()
+    return result
 
 
 def ranked_opening(

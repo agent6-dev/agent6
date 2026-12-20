@@ -1256,9 +1256,8 @@ def build_child_spawner(
             def stop_is_now() -> bool:
                 return (
                     hard_stop.is_set()
-                    or asked.is_set()
-                    or ipc.steer_answer_is_abort(parent_dir)
-                    or ipc.stop_request_is_now(parent_dir)
+                    or ipc.immediate_stop(parent_dir)
+                    or (asked.is_set() and not ipc.stop_request_pending(parent_dir))
                 )
 
             with runtime.observing(
