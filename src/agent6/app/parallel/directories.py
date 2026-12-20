@@ -81,6 +81,12 @@ class Entry:
         current = os.stat(self.path.name, dir_fd=self.parent, follow_symlinks=False)
         return os.path.samestat(current, os.fstat(self.fd))
 
+    def _held(self) -> str:
+        """Return where the held directory is now, for a notice."""
+        with contextlib.suppress(OSError):
+            return f" at {pathlib.Path(f'/proc/self/fd/{self.fd}').readlink()}"
+        return ""
+
     def remove(self, *, group: bool = False) -> None:
         """Empty only a reserved tree, then remove the original name if it still matches.
 
@@ -101,8 +107,10 @@ class Entry:
         try:
             if not self.current():
                 if tree:
-                    raise launch.LaunchError("replacement left intact, removed the reserved files")
-                raise launch.LaunchError("the entry was replaced")
+                    reason = "replacement left intact, removed the reserved files"
+                    raise launch.LaunchError(reason + self._held())
+                held = "" if file else f"; the directory is{self._held()}"
+                raise launch.LaunchError(f"the entry was replaced{held}")
             if file:
                 os.unlink(self.path.name, dir_fd=self.parent)
             else:
@@ -111,9 +119,7 @@ class Entry:
             if not file:
                 reason = "directory moved or removed"
                 reason += ", emptied the reservation" if tree else ""
-                with contextlib.suppress(OSError):
-                    reason += f" at {pathlib.Path(f'/proc/self/fd/{self.fd}').readlink()}"
-                raise launch.LaunchError(reason) from exc
+                raise launch.LaunchError(reason + self._held()) from exc
         except OSError as exc:
             # A sibling may have started in this group.
             if not group or exc.errno not in (errno.ENOTEMPTY, errno.EEXIST):

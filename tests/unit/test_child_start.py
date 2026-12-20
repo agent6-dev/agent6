@@ -305,6 +305,31 @@ group.symlink_to(sys.argv[1])
     assert marker.read_text() == "keep"
     assert not (group.with_name("moved") / "child-1").exists()
     assert f"kept {group}" in result.end.error
+    if sys.platform == "linux":
+        assert f"the directory is at {group.with_name('moved')}" in result.end.error
+
+
+def test_unknown_start_names_a_moved_group(
+    cfg: config_model.Config, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A group moved during a launch whose start is unknown stays named in the failure."""
+    repo = tmp_path / "repo"
+    group = worktrees.child_worktree_root(cfg, repo, "co-p1")
+    log = wait.child_dir(paths.state_dir(repo), "co-p1-l1", mode="run") / "logs.jsonl"
+    script = """import os, sys
+from pathlib import Path
+log = Path(sys.argv[3])
+log.parent.mkdir(parents=True)
+log.write_text('broken\\n')
+os.rename(sys.argv[1], sys.argv[2])
+sys.exit(2)
+"""
+    argv = [sys.executable, "-c", script, str(group), str(group.with_name("moved")), str(log)]
+    monkeypatch.setattr(launch, "bootstrap_argv", lambda: argv)
+    result = _dispatch(cfg, repo)
+    assert result.end.status == "failed"
+    assert "could not confirm the child start" in result.end.error
+    assert f"kept {group}: directory moved or removed" in result.end.error
 
 
 def test_sibling_replaces_the_checkout(

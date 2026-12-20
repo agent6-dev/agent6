@@ -208,6 +208,7 @@ class Attempt:
             The worker to follow or the failure with any paths kept.
         """
         self._finished = True
+        status: child_records.EndStatus = "never_started"
         with self._handles:
             branch = git_read.run_branch_for(self.spec.session_id)
             try:
@@ -215,33 +216,33 @@ class Attempt:
                     directory = self.session
             except (OSError, ValueError, launch.LaunchError) as exc:
                 self._unknown_start(exc)
-                return child_records.ChildResult(
-                    self.spec,
-                    self.session,
-                    branch,
-                    child_records.ChildEnd("failed", error="; ".join([error, *self._kept])),
-                    pid=pid,
-                )
-            if directory is None and self.session.exists():
-                self.keep(self.session, "child session record")
-            if directory is None:
-                self._remove()
-            for fd, path, backup in reversed(self._previous):
-                try:
-                    if directory is None:
-                        os.link(
-                            backup, path.name, src_dir_fd=fd, dst_dir_fd=fd, follow_symlinks=False
-                        )
-                    os.unlink(backup, dir_fd=fd)
-                except OSError as exc:
-                    self.keep(path.with_name(backup), str(exc))
+                status = "failed"
+            else:
+                if directory is None and self.session.exists():
+                    self.keep(self.session, "child session record")
+                if directory is None:
+                    self._remove()
+                for fd, path, backup in reversed(self._previous):
+                    try:
+                        if directory is None:
+                            os.link(
+                                backup,
+                                path.name,
+                                src_dir_fd=fd,
+                                dst_dir_fd=fd,
+                                follow_symlinks=False,
+                            )
+                        os.unlink(backup, dir_fd=fd)
+                    except OSError as exc:
+                        self.keep(path.with_name(backup), str(exc))
+        # The reason is built here: the group's notes arrive as the last attempt settles it.
         if directory is not None:
             return child_records.Launched(self.spec, directory, branch, pid)
-        why = "; ".join([error or "no start report", *self._kept])
+        lead = error if status == "failed" else error or "no start report"
         return child_records.ChildResult(
             self.spec,
             self.session,
             branch,
-            child_records.ChildEnd("never_started", error=why),
+            child_records.ChildEnd(status, error="; ".join([lead, *self._kept])),
             pid=pid,
         )
