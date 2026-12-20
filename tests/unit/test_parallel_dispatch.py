@@ -310,7 +310,9 @@ def test_summary_hands_a_conflicted_child_to_the_operator() -> None:
     )
 
 
-def _ended_child(dest: pathlib.Path, *, reason: str, verification: str) -> None:
+def _ended_child(
+    dest: pathlib.Path, *, reason: str, verification: str, stopped_by: child_records.StoppedBy = ""
+) -> None:
     dest.mkdir()
     (dest / "manifest.json").write_text(json.dumps({"mode": "run", "session_id": dest.name}))
     rows = [
@@ -320,7 +322,12 @@ def _ended_child(dest: pathlib.Path, *, reason: str, verification: str) -> None:
             "name": "finish_session",
             "args_preview": {"summary": "The suite passes: 3 tests, exit 0."},
         },
-        {"type": "session.stop", "reason": reason, "verification": verification},
+        {
+            "type": "session.stop",
+            "reason": reason,
+            "verification": verification,
+            "stopped_by": stopped_by,
+        },
     ]
     (dest / "logs.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
 
@@ -335,14 +342,13 @@ def test_a_children_result_carries_its_finish_summary(tmp_path: pathlib.Path) ->
 
     # A stopped child keeps its result and reports why it stopped.
     halted = tmp_path / "halted"
-    _ended_child(halted, reason="steer_abort", verification="unverified")
+    _ended_child(halted, reason="steer_abort", verification="unverified", stopped_by="budget")
     res = children.recorded_result(
         spec,
         "",
         halted,
         child_records.Imported(halted),
         origin=tmp_path,
-        stopped_by="budget",
     )
     assert (res.end.status, res.end.stopped_by, res.end.ref, res.end.commits) == (
         "stopped",
@@ -352,6 +358,8 @@ def test_a_children_result_carries_its_finish_summary(tmp_path: pathlib.Path) ->
     )
 
     # A child the operator stopped, or a resume found stopped, reads stopped, not finished.
+    halted = tmp_path / "direct"
+    _ended_child(halted, reason="steer_abort", verification="unverified")
     res = children.recorded_result(
         spec, "", halted, child_records.Imported(halted), origin=tmp_path
     )

@@ -716,8 +716,14 @@ def test_a_child_the_resumed_parent_stops_names_its_parent(
     child = child_env.create_record(repo, "parent-p1-l1", parent="parent")
 
     def stopped(session_dir: pathlib.Path, **_kwargs: object) -> app_stop.StopOutcome:
+        assert _kwargs["by_parent"] is True
         with (session_dir / "logs.jsonl").open("a", encoding="utf-8") as log:
-            log.write(json.dumps({"type": "session.stop", "reason": "steer_abort"}) + "\n")
+            log.write(
+                json.dumps(
+                    {"type": "session.stop", "reason": "steer_abort", "stopped_by": "parent"}
+                )
+                + "\n"
+            )
         return app_stop.StopOutcome(session_dir.name, True, "stopped", "stopped")
 
     def live(session_dir: pathlib.Path) -> bool:

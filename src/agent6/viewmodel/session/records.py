@@ -7,7 +7,7 @@ from __future__ import annotations
 import dataclasses
 from typing import Literal
 
-from agent6 import budget, credit_usage, evidence, kinds, token_usage
+from agent6 import budget, child_records, credit_usage, evidence, kinds, token_usage
 from agent6.sessions import ipc
 from agent6.viewmodel import format
 from agent6.viewmodel import review as viewmodel_review
@@ -306,6 +306,7 @@ class Lifecycle:
         executions: One plus the resumed executions.
         task_label: The first task and the latest resume steer.
         stop_reason: The session.stop reason word, "" while an execution runs.
+        stopped_by: The cause recorded by a stopped child, empty for a direct stop.
         verification: The final verification word, or None when unknown.
         verify_scoped: The judging gate ran scoped.
         stranded: This execution finished with uncommitted edits and no commit.
@@ -330,6 +331,7 @@ class Lifecycle:
         default_factory=session_status.TaskLabel
     )
     stop_reason: str = ""
+    stopped_by: child_records.StoppedBy = ""
     verification: kinds.Verification | None = None
     verify_scoped: bool = False
     stranded: bool = False

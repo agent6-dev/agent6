@@ -2482,9 +2482,11 @@ def test_a_plain_stop_escalates_to_now_when_the_operator_stops_again(
     asked: list[bool] = []
     real_request = ipc.request_stop
 
-    def recording_request(session_dir: pathlib.Path, *, now: bool = False) -> bool:
+    def recording_request(
+        session_dir: pathlib.Path, *, now: bool = False, by: child_records.StoppedBy = ""
+    ) -> bool:
         asked.append(now)
-        return real_request(session_dir, now=now)
+        return real_request(session_dir, now=now, by=by)
 
     monkeypatch.setattr(ipc, "request_stop", recording_request)
     monkeypatch.setattr(child_wait, "STOP_GRACE_S", 0.0)
@@ -2504,6 +2506,8 @@ def test_a_plain_stop_escalates_to_now_when_the_operator_stops_again(
         stop_is_now=lambda: bool(asked),  # the second stop arrives after the first was written
     )
     assert asked == [False, True]
+    assert ipc.steer_answer_is_abort(child_dir)
+    assert ipc.stop_requested_by(child_dir) == "parent"
     assert (res.end.status, res.end.stopped_by) == ("failed", "parent")
     assert ipc.stop_request_is_now(child_dir)
 
@@ -2825,10 +2829,10 @@ def test_a_stopped_childs_activity_line_says_its_cause_once(
     ]
 
 
-def test_a_parent_stop_keeps_the_clone_before_the_result_returns(
+def test_a_parent_stop_during_import_preserves_the_childs_finish(
     origin: pathlib.Path, tmp_path: pathlib.Path, runtime: app_children.ChildRuntime
 ) -> None:
-    """A stop observed before import retains the clone even if the child just finished."""
+    """A stop observed before import relabelled a finished child and kept its clone."""
     state = paths.state_dir(origin)
     spec = child_records.ChildSpec(1, "parent-p1-l1", tmp_path / "clone", None)
     result = app_children.run_child_to_completion(
@@ -2845,8 +2849,8 @@ def test_a_parent_stop_keeps_the_clone_before_the_result_returns(
         should_stop=lambda: True,
         poll_interval_s=0.01,
     )
-    assert (result.end.status, result.end.stopped_by) == ("stopped", "parent")
-    assert spec.worktree.is_dir()
+    assert (result.end.status, result.end.stopped_by) == ("finished", "")
+    assert not spec.worktree.exists()
     assert git_read.branch_exists(origin, result.branch)
 
 
@@ -2876,7 +2880,7 @@ def test_a_child_that_failed_under_a_pending_stop_loses_its_clone(
         should_stop=lambda: True,
         poll_interval_s=0.01,
     )
-    assert (result.end.status, result.end.stopped_by) == ("failed", "parent")
+    assert (result.end.status, result.end.stopped_by) == ("failed", "")
     assert not spec.worktree.exists()
     assert git_read.branch_exists(origin, result.branch)
 

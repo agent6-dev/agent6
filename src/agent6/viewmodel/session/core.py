@@ -91,6 +91,7 @@ def apply(  # noqa: PLR0911, PLR0912  # one branch per family
                 finished=True,
                 verification=events.verification_word(verification),
                 stop_reason=reason,
+                stopped_by=event.stopped_by,
                 end_summary=session_status.end_text(reason, summary or "", life.finish_summary),
                 verify_scoped=bool(scoped),
             )
@@ -172,6 +173,7 @@ def _begun(
         execution_id=execution_id,
         task_label=label,
         stop_reason="",
+        stopped_by="",
         verification=None,
         verify_scoped=False,
         stranded=False,

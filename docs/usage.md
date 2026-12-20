@@ -645,6 +645,9 @@ While a child's own reviewers are working, the child is `in review` and still ho
 Under agent6-owned git, tasks that finish before the same boundary merge in the order written, so when two touch the same lines the later one to merge gets the conflict.
 Before an automatic merge, the run's uncommitted work is committed first.
 One notice per task names each child's outcome: the commit on the parent chain if it merged, no changes to merge if it finished without a commit, `rank 2 of 3; retained on <ref>` for an attempt that did not merge, `CONFLICT` with the files (the child's branch still holds its work), or `FAILED` with the reason.
+A child that finished before its parent stopped keeps its own result, even if the parent was still importing its work.
+Its line adds `not merged: parent stopped` for pending commits.
+On resume the parent completes the interrupted dispatch under the same merge rules.
 A stopped child never merges by itself, whoever stopped it: its parent, the operator, the run's budget or the end of the execution that started it.
 Its end notice and its line say what stopped it, that it did not merge, what holds its work, its conversation size at the last measured provider call, and how long ago it last ran; the model decides what to do with it.
 Missing measurements read as unknown.

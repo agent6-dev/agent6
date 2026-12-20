@@ -512,7 +512,9 @@ def run_child_to_completion(
     ):
         overdue = deadline_at is not None and clock() >= deadline_at
         immediate = overdue or over_budget or stop_is_now is None or stop_is_now()
-        by = _stopped_by(overdue=overdue, over_budget=over_budget) or "parent"
+        by: child_records.StoppedBy = (
+            "deadline" if overdue else "budget" if over_budget else "parent"
+        )
         asked = ipc.request_stop(res.session_dir, now=immediate, by=by)
         if not immediate:
 
@@ -556,17 +558,7 @@ def run_child_to_completion(
         origin=origin,
         group=group,
         reporter=reporter,
-        stopped_by=startup_stop
-        or _stopped_by(overdue=overdue, over_budget=over_budget)
-        or ("parent" if should_stop is not None and should_stop() else ""),
     )
-
-
-def _stopped_by(*, overdue: bool, over_budget: bool) -> child_records.StoppedBy:
-    """Return what ended a child the parent stopped, "" for a stop the operator asked."""
-    if overdue:
-        return "deadline"
-    return "budget" if over_budget else ""
 
 
 def finish_import(
@@ -577,7 +569,6 @@ def finish_import(
     origin: pathlib.Path,
     group: str,
     reporter: app_reporter.Reporter,
-    stopped_by: child_records.StoppedBy = "",
 ) -> child_records.ChildResult:
     """Finish an imported child: carry its memory back, clean its clone, read its outcome.
 
@@ -588,7 +579,6 @@ def finish_import(
         origin: The repository.
         group: The group the child belongs to.
         reporter: Receives the notes.
-        stopped_by: What ended the child when the parent stopped it, "" otherwise.
 
     Returns:
         The child's result over the imported dir, its usage read from its record.
@@ -603,9 +593,7 @@ def finish_import(
         label=res.spec.number_label,
         reporter=reporter,
     )
-    result = recorded_result(
-        res.spec, res.branch, dest, imported, origin=origin, stopped_by=stopped_by
-    )
+    result = recorded_result(res.spec, res.branch, dest, imported, origin=origin)
     # A child recorded `stopped` keeps its clone and private launch for its continuation.
     if result.end.status == "stopped":
         return result
@@ -633,7 +621,6 @@ def recorded_result(
     imported: child_records.Imported,
     *,
     origin: pathlib.Path,
-    stopped_by: child_records.StoppedBy = "",
 ) -> child_records.ChildResult:
     """Return a child's result from its imported record: its end, its work, its usage.
 
@@ -643,7 +630,6 @@ def recorded_result(
         dest: Its imported session dir.
         imported: What the import retained.
         origin: The repository.
-        stopped_by: What ended the child when the parent stopped it, "" otherwise.
 
     Returns:
         The result; its end is `finished` or `stopped` only for a deliberate end, and its
@@ -660,18 +646,13 @@ def recorded_result(
         last_run_at=recorded.last_event_at,
     )
     ok = session_status.produced_result(summary.status)
-    # A stop counts as a result, and one that never merges by itself: the child's own
-    # record says it was one, whoever asked.
+    # The import can outlive the child. Only the child's own end says what stopped it.
     status: child_records.EndStatus = (
-        "failed"
-        if not ok
-        else "stopped"
-        if stopped_by or summary.status == "stopped"
-        else "finished"
+        "failed" if not ok else "stopped" if summary.status == "stopped" else "finished"
     )
     end = child_records.ChildEnd(
         status,
-        stopped_by=stopped_by,
+        stopped_by=recorded.core.lifecycle.stopped_by if status == "stopped" else "",
         error="" if ok else format.status_label(summary.status, summary.detail),
         ref=imported.ref,
         commits=child_commits(origin, dest, imported),
@@ -813,11 +794,9 @@ def recover_children(
             child, session_id, worktree_root / f"child-{child}", None, mode=mode
         )
         branch = git_read.run_branch_for(session_id)
-        stopped_by: child_records.StoppedBy = ""
         if listing.session_is_live(child_dir):
             outcome = stop.stop_session(child_dir, by_parent=True, wait_s=child_wait.STOP_GRACE_S)
             reporter.note(f"child {child} [{session_id}]: {outcome.message}")
-            stopped_by = "parent" if outcome.ok else ""
         if (spec.worktree / ".git").exists():
             res = child_records.Launched(spec, child_dir, branch)
             try:
@@ -833,7 +812,6 @@ def recover_children(
                     origin=origin,
                     group=group,
                     reporter=reporter,
-                    stopped_by=stopped_by,
                 )
             )
             continue
@@ -846,9 +824,7 @@ def recover_children(
         tip = git_read.chain_tip(origin, ref) or ""
         ref = ref if tip else ""
         imported = child_records.Imported(child_dir, ref, tip)
-        results.append(
-            recorded_result(spec, branch, child_dir, imported, origin=origin, stopped_by=stopped_by)
-        )
+        results.append(recorded_result(spec, branch, child_dir, imported, origin=origin))
     return results
 
 

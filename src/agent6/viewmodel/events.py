@@ -589,7 +589,9 @@ def _parse_known(raw: dict[str, Any]) -> Event:  # noqa: C901, PLR0911, PLR0912 
         case "session.stranded":
             return journal.SessionStranded()
         case "session.stop":
+            by = _text(raw, "stopped_by")
             return journal.SessionStop(
+                stopped_by=by if by in ("parent", "deadline", "budget") else "",
                 execution_id=_text(raw, "execution_id"),
                 reason=_text(raw, "reason"),
                 turns=as_int(raw.get("turns")),

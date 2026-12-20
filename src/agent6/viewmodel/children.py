@@ -142,12 +142,16 @@ def dispatches_of(session_dir: pathlib.Path) -> tuple[DispatchView, ...]:
         return ()
     state_dir = layout.layout_of(session_dir).state_dir
     views: list[DispatchView] = []
+    parent_stopped: bool | None = None
     for path in sorted(directory.glob("*.json"), key=lambda p: child_dispatch.order_key(p.stem)):
         try:
             record = child_dispatch.read_record(path)
         except child_dispatch.DispatchRecordError as exc:
             views.append(DispatchView(path.stem, "", "unreadable", 0, "", str(exc), ()))
             continue
+        if record.state == "settling" and parent_stopped is None:
+            scan = session_log.scan_session_log(session_dir / layout.LOGS_NAME)
+            parent_stopped = scan.stop_reason in session_status.OPERATOR_STOPS
         views.append(
             DispatchView(
                 identity=record.identity,
@@ -166,6 +170,7 @@ def dispatches_of(session_dir: pathlib.Path) -> tuple[DispatchView, ...]:
                             state_dir,
                             layout.EVIDENCE_BUCKET if record.source == "panel" else "runs",
                         ),
+                        interrupted=record.state == "settling" and bool(parent_stopped),
                     )
                     for child in record.children
                 ),
@@ -282,6 +287,8 @@ def _recorded_child(
     child: child_dispatch.ChildRecord,
     parent: str,
     bucket: pathlib.Path,
+    *,
+    interrupted: bool,
 ) -> ChildView:
     row = ChildView(
         child.session_id,
@@ -321,7 +328,12 @@ def _recorded_child(
     elif not row.launched:
         # The parent holds its end; the child's own record is gone.
         row = row.with_status("unreported")
+    elif end.status == "stopped" and row.status in ("finished", "passed"):
+        # Older dispatches counted an import in progress as a live child.
+        end = dataclasses.replace(end, status="finished", stopped_by="")
     label, error = _outcome(row, end, merge, parent, record.place(child.session_id))
+    if interrupted and merge is None and end.status == "finished" and end.ref and end.commits != 0:
+        label += " · not merged: parent stopped"
     return dataclasses.replace(
         row,
         status_label=" ".join(label.split()),

@@ -644,8 +644,8 @@ def test_the_parent_header_reads_a_live_tool_and_usage_from_the_child(
     assert (ended.status, ended.elapsed_s, ended.current_tool) == ("finished", 12, "")
 
 
-def test_stopped_and_never_started_children_stay_in_the_header(tmp_path: pathlib.Path) -> None:
-    """A stopped branch keeps its commit count and a launch refusal keeps its diagnostic."""
+def test_a_finish_overrides_a_parent_stop_in_the_header(tmp_path: pathlib.Path) -> None:
+    """An older dispatch reported a stop for a child whose own journal recorded a finish."""
     state = tmp_path / "state"
     parent = _session(state, "root")
     child = _session(state, "root-p1-l1", parent="root")
@@ -660,7 +660,9 @@ def test_stopped_and_never_started_children_stay_in_the_header(tmp_path: pathlib
     )
     child_dispatch.write_record(parent, refused, now=2)
     held, absent = wire.manifest_header(parent)["children"]
-    assert (held["status"], held["end"]["status"], held["commits"]) == ("finished", "stopped", 2)
+    assert (held["status"], held["end"]["status"], held["commits"]) == ("finished", "finished", 2)
+    assert held["end"]["stopped_by"] == ""
+    assert held["status_label"] == "finished · unverified · retained"
     assert held["end"]["ref"] == "agent6/child"
     assert not absent["launched"] and absent["status"] == "never started"
     assert "no route" in absent["error"]

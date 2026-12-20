@@ -16,6 +16,7 @@ from agent6.app.parallel import results as parallel_results
 from agent6.config import layer
 from agent6.config import model as config_model
 from agent6.harness.parallel import dispatch
+from agent6.sessions import child_dispatch
 from agent6.ui.cli import entry
 from tests import launch_env
 from tests.unit import test_children_background as background
@@ -116,3 +117,22 @@ def test_stop_during_child_call_and_sibling_import(
         assert "late answer" not in (live / "logs.jsonl").read_text()
         assert _end(early)["reason"] == "finish_session"
         assert not (repo / "early.txt").exists()
+        assert entry.cli_main(["sessions", "list", "--children"]) == 0
+        listing = capsys.readouterr().out
+        assert "finished · not merged: parent stopped" in listing, listing
+        assert f"child {early.name} finished: Local child completed." in output.out
+        assert f"child {live.name} stopped by its parent" in output.out
+        assert f"stopped with the run: {live.name}" in _end(parent)["summary"]
+        assert f"stopped with the run: {early.name}" not in output.out
+        first, second = child_dispatch.read_records(parent)
+        done, cut = first.children[0], second.children[0]
+        assert done.end and (done.end.status, done.end.stopped_by) == ("finished", "")
+        assert cut.end and (cut.end.status, cut.end.stopped_by) == ("stopped", "parent")
+        assert done.merge is None
+        assert entry.cli_main([*options, "resume", parent.name, "--auto-approve"]) == 0
+        assert (repo / "early.txt").read_text() == "done\n"
+        first, second = child_dispatch.read_records(parent)
+        merged = first.children[0].merge
+        assert merged and merged.status == "merged"
+        held = second.children[0].merge
+        assert held and held.status != "merged"

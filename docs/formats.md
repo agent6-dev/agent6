@@ -3772,6 +3772,7 @@ Source: `viewmodel.session.records.Lifecycle`.
 - `executions` (`int`): One plus the resumed executions.
 - `task_label` (`TaskLabel`): The first task and the latest resume steer.
 - `stop_reason` (`str`): The session.stop reason word, "" while an execution runs.
+- `stopped_by` (`Literal['', 'parent', 'deadline', 'budget']`): The cause recorded by a stopped child, empty for a direct stop.
 - `verification` (`Literal['passed', 'failed', 'unverified', 'not_applicable'] | None`): The final verification word, or None when unknown.
 - `verify_scoped` (`bool`): The judging gate ran scoped.
 - `stranded` (`bool`): This execution finished with uncommitted edits and no commit.
