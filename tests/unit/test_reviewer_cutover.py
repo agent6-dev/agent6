@@ -24,7 +24,7 @@ def test_reviewer_resolution_constructs_no_provider(monkeypatch: pytest.MonkeyPa
     assert resolve is not None, "reviewers need pure settings resolution"
     reviewers = resolve(child_env.config())
     assert len(reviewers) == 1 and reviewers[0].focus == "security"
-    assert reviewers[0].settings == kinds.ModelSettings(kinds.ModelRoute("p", "base"), None, 0.0)
+    assert reviewers[0].settings == kinds.ModelSettings(kinds.ModelRoute("p", "base"), None, None)
     assert "provider" not in {f.name for f in dataclasses.fields(reviewers[0])}
 
 
