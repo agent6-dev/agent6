@@ -212,20 +212,21 @@ def _tls_name(conn: socket.socket, read: bytes) -> tuple[str | None, bytes]:
 
 
 def _pump(a: socket.socket, b: socket.socket) -> None:
-    """Copy bytes both ways until either side hangs up."""
+    """Copy each direction until its own EOF."""
     a.settimeout(None)
     b.settimeout(None)
     with selectors.DefaultSelector() as selector:
         selector.register(a, selectors.EVENT_READ, b)
         selector.register(b, selectors.EVENT_READ, a)
-        while True:
+        while selector.get_map():
             for key, _ in selector.select():
                 source, sink = key.fileobj, key.data
                 assert isinstance(source, socket.socket)
-                chunk = source.recv(65536)
-                if not chunk:
-                    return
-                sink.sendall(chunk)
+                if chunk := source.recv(65536):
+                    sink.sendall(chunk)
+                else:
+                    selector.unregister(source)
+                    sink.shutdown(socket.SHUT_WR)
 
 
 def _refuse(conn: socket.socket, refused: _RefusedError) -> None:

@@ -186,6 +186,32 @@ def _tunnelled(served: _Proxy, client: socket.socket, hello: bytes, read: bytes 
     assert served.refusals == []
 
 
+@pytest.mark.parametrize("reverse", [False, True])
+def test_a_tunnel_half_close_still_carries_the_reply(*, reverse: bool) -> None:
+    """A peer can wait for EOF before it sends its reply."""
+    client, a = socket.socketpair()
+    b, server = socket.socketpair()
+
+    def copy() -> None:
+        with a, b:
+            proxy._pump(a, b)
+
+    thread = threading.Thread(target=copy, daemon=True)
+    thread.start()
+    writer, reader = (server, client) if reverse else (client, server)
+    with writer, reader:
+        writer.settimeout(_DEADLINE_S)
+        reader.settimeout(_DEADLINE_S)
+        writer.sendall(b"request")
+        writer.shutdown(socket.SHUT_WR)
+        assert _rest(reader) == b"request"
+        reader.sendall(_REPLY)
+        reader.shutdown(socket.SHUT_WR)
+        assert _rest(writer) == _REPLY
+    thread.join(_DEADLINE_S)
+    assert not thread.is_alive()
+
+
 def test_a_listed_host_is_tunnelled_once_its_tls_name_matches(served: _Proxy) -> None:
     client = _client(served.port, _connect())
     assert _head(client) == b"HTTP/1.1 200 Connection established\r\n\r\n"
