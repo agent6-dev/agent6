@@ -14,7 +14,7 @@ libc = "0.2"
 nix = { version = "0.32",features = ["sched", "mount", "process", "fs", "user", "signal", "hostname"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-seccompiler = "0.4"
+seccompiler = "0.5"
 landlock = "0.4"
 
 [profile.release]
