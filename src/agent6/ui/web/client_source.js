@@ -359,6 +359,8 @@ function renderBlame(rows) {
       g.dismissed = false;
       clearTimeout(g.timer); // leaving the card also leaves its cell: one hide stays pending
       g.timer = setTimeout(() => {
+        // A cell is not :hover under its open card, and a click on the card moves the focus off the cell.
+        if ([...g.cells, g.card].some(e => e?.matches(':hover, :focus-within'))) return;
         g.cells.forEach(c => c.classList.remove('blame-hover'));
         if (g.card?.matches(':popover-open')) g.card.hidePopover();
       }, 150);

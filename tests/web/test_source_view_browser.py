@@ -327,11 +327,12 @@ def test_a_blame_card_whose_commit_fails_says_so_without_a_link(
 def test_the_blame_card_text_can_be_selected(
     open_page: Callable[[int], tuple[Page, list[str]]], long_file: tuple[int, str, str]
 ) -> None:
-    """The card took the blame cell's no-select, so a double-click on its sha selected nothing."""
+    """The card took its cell's no-select, and closed 150 ms after a click on its text."""
     from playwright.sync_api import expect
 
     port, _, head = long_file
     page, errors = open_page(port)
+    page.clock.install()
     page.goto(f"http://127.0.0.1:{port}/#/files/HEAD/long.txt")
     page.locator(".files-blame").click()
     link = page.locator("[data-line='50'] .blame-commit")
@@ -340,6 +341,7 @@ def test_the_blame_card_text_can_be_selected(
     sha = page.locator(".blame-card:visible .mono")
     expect(sha).to_have_text(head)
     sha.dblclick()
+    page.clock.run_for(1000)  # past the hide's grace
     assert page.evaluate("getSelection().toString()") == head
     assert not errors
 
