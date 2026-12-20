@@ -664,7 +664,9 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
 
     def on_steer_input_submitted(self, message: composer.SteerInput.Submitted) -> None:
         """Hand a composer line to the host, which routes it by the run's state."""
-        self._host.submit_instruction(message.text)
+        self._host.submit_instruction(
+            message.text, self.query_one("#conv-input", composer.SteerInput)
+        )
 
     def action_history_search(self) -> None:
         """Open the prompt history search over the composer."""

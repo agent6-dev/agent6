@@ -58,3 +58,29 @@ def test_a_bare_directive_queues_nothing(tmp_path: pathlib.Path) -> None:
             assert [r.text for r in ipc.drain_requests(run)] == []
 
     asyncio.run(scenario())
+
+
+def test_refused_task_stays_in_the_composer(tmp_path: pathlib.Path) -> None:
+    """Enter discarded a refused follow-up before resume checked the directive."""
+    from agent6.ui.tui import composer
+
+    run = tmp_path / "ended-run-AAAAAA"
+    _live_run(run)
+    (run / "worker.pid").unlink()
+    with (run / "logs.jsonl").open("a") as log:
+        log.write('{"type":"session.stop","reason":"completed","verification":"passed"}\n')
+
+    async def scenario() -> None:
+        app = tui_app.Agent6TUI(run)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            bar = app._conv.query_one("#conv-input", composer.SteerInput)
+            assert bar.mode == "resume" and not app.resume_refusal()
+            bar.focus()
+            bar.load_text("/task add tests")
+            await pilot.press("enter")
+            await app.workers.wait_for_complete()
+            assert bar.text == "/task add tests"
+            assert not ipc.drain_requests(run)
+
+    asyncio.run(scenario())

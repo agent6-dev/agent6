@@ -462,11 +462,12 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
 
     # --- run control (dispatched from the composer bars, keys, and menus) --
 
-    def submit_instruction(self, text: str) -> None:
+    def submit_instruction(self, text: str, bar: composer.SteerInput | None = None) -> None:
         """Act on a composer line: a local directive, a steer to a live run, else a resume.
 
         Args:
             text: The line as typed.
+            bar: Where to keep a refused line.
         """
         local = {
             "/undo": self._undo_session,
@@ -475,15 +476,18 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             "/stop": self._typed_stop,
         }
         if (action := local.get(text.strip())) is not None:
-            action()
+            if action() is False:
+                _restore_refused(bar, text)
             return
         if self.session_controllable():
             did, said = directive_actions.submit_composer_line(
                 self.session_dir, text, config_paths=self.config_paths
             )
             self.notify(said, severity="information" if did else "warning")
+            if not did:
+                _restore_refused(bar, text)
         else:
-            self.resume_with_instruction(text)
+            self.resume_with_instruction(text, bar)
 
     def _restate(self) -> None:
         """Show what happened since the last operator message, rendered from the journal."""
@@ -496,25 +500,33 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             modals.TextModal("background commands", shells.shells_text(self.session_dir))
         )
 
-    def _typed_stop(self) -> None:
-        """Stop the live run without a confirm, as `agent6 stop` does."""
+    def _typed_stop(self) -> bool:
+        """Stop the live run without a confirm, as `agent6 stop` does.
+
+        Returns:
+            Whether a run was live.
+        """
         if self.session_controllable():
             self._stop_session(after_turn=False)
-        else:
-            self.notify("nothing to stop: the session is not live", severity="warning")
+            return True
+        self.notify("nothing to stop: the session is not live", severity="warning")
+        return False
 
-    def _undo_session(self) -> None:
+    def _undo_session(self) -> bool:
         """Fork this run at the state before its last operator message, unstarted.
 
         A live run takes the request at its next boundary and emits session.undone;
         a finished one is forked here and the undone text handed to the composers.
+
+        Returns:
+            Whether the undo request or fork succeeded.
         """
         if self.session_controllable():
             if ipc.submit_steer(self.session_dir, "/undo"):
                 self.notify("undo requested; applies at the next step")
-            else:
-                self.notify("could not write the undo request", severity="warning")
-            return
+                return True
+            self.notify("could not write the undo request", severity="warning")
+            return False
         said: list[str] = []
         result = undo.undo_fork(
             self.config_paths,
@@ -526,12 +538,13 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             self.notify(
                 spawn.capture_message(said[-1]) if said else "undo failed", severity="warning"
             )
-            return
+            return False
         child, text = result
         self._continue_child = child
         self._fill_composers(text)
         # This view shows the rewind notice. The journaled undone event announces the fork.
         self.notify("\n".join(line.removeprefix("[agent6] ") for line in said), timeout=12)
+        return True
 
     def plan_md(self) -> str:
         """Return a plan session's plan.md, or "" for a run or an unwritten plan."""
@@ -562,7 +575,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             with contextlib.suppress(query.NoMatches):
                 screen.query_one(bar_id, composer.SteerInput).load_text(text)
 
-    def resume_with_instruction(self, text: str) -> None:
+    def resume_with_instruction(self, text: str, bar: composer.SteerInput | None = None) -> None:
         """Resume this run, or the fork it continues as, with the text as its first steer.
 
         The text rides `agent6 resume --steer`, which seeds the steer files after its
@@ -570,14 +583,17 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
 
         Args:
             text: The instruction the new session injects at its first boundary.
+            bar: Where to keep a refused line.
         """
         if refusal := self.resume_refusal():
             self.notify(f"cannot resume {self.session_dir.name}: {refusal}", severity="warning")
+            _restore_refused(bar, text)
             return
         target = self.continue_as or self.session_dir.name
         self._spawn_resume(
             target,
             steer=text,
+            bar=bar,
             started=f"resuming {target}{self._resume_under()} with your instruction…",
         )
 
@@ -591,7 +607,9 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         return f" under {picked}" if picked else ""
 
     @textual.work(thread=True)
-    def _spawn_resume(self, target: str, *, started: str, steer: str = "") -> None:
+    def _spawn_resume(
+        self, target: str, *, started: str, steer: str = "", bar: composer.SteerInput | None = None
+    ) -> None:
         """Spawn the detached resume off the UI thread and post its notice.
 
         The spawn waits until the child owns the run or refuses, a second or more.
@@ -600,6 +618,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             target: The session to resume.
             started: The notice on success.
             steer: The first instruction, or "".
+            bar: Where to keep a refused line.
         """
         err = spawn.spawn_detached_resume(
             pathlib.Path.cwd(),
@@ -609,6 +628,8 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             model=self.resume_model,
             config_paths=self.config_paths,
         )
+        if err:
+            self.call_from_thread(_restore_refused, bar, steer)
         self.call_from_thread(
             self.notify, err or started, severity="error" if err else "information"
         )
@@ -1003,3 +1024,9 @@ def run_tui(
             print(f"[agent6] detached: {sid} keeps running.")
             print(f"          reattach:  agent6 attach {sid}")
     return result
+
+
+def _restore_refused(bar: composer.SteerInput | None, text: str) -> None:
+    """Restore a refused submission unless the operator has started a new draft."""
+    if bar is not None and not bar.text:
+        bar.insert(text)

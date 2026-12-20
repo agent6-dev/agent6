@@ -351,7 +351,9 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
 
     def on_steer_input_submitted(self, message: composer.SteerInput.Submitted) -> None:
         """Hand a composer line to the app."""
-        self._tui.submit_instruction(message.text)
+        self._tui.submit_instruction(
+            message.text, self.query_one("#dash-input", composer.SteerInput)
+        )
 
     def action_history_search(self) -> None:
         """Open the prompt history search over the composer."""
