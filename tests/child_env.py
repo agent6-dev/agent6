@@ -148,9 +148,8 @@ def workspace(
     """
     owned = workspace_unopened(spec, record_state)
     root = spec.worktree.parent
-    anchor, base = directories.location(cfg, origin, root.parent.parent)
     private = child_launch.launch_dir(paths.state_dir(origin), group)
-    owned.attempt.group.open(cfg, origin, anchor, base / root.parent.name / root.name, private)
+    owned.attempt.group.open(cfg, origin, root, private)
     if not parent:
         return owned
     owned.attempt.keep(spec.worktree, "earlier checkout")

@@ -96,15 +96,15 @@ def test_a_nested_session_anchors_at_the_outer_checkout(
     other = tmp_path / "other"
     subprocess.run(["git", "init", "-q", str(other)], check=True)
     (other / "sub" / "child-1").mkdir(parents=True)
-    anchor, panel = worktrees.placement(_CONTAINER, child, "panel")
-    assert anchor == repo.resolve()
+    panel = worktrees.child_worktree_root(_CONTAINER, child, "panel")
+    assert directories.location(_CONTAINER, child, panel)[0] == repo.resolve()
     held = directories.Group(1)
     private = child_launch.launch_dir(paths.state_dir(child), "panel")
     group.rename(group.with_name("moved"))
     group.symlink_to(other / "sub")
     with pytest.raises(OSError, match="resolves to"):
-        worktrees.placement(_CONTAINER, child, "panel")
-    held.open(_CONTAINER, group.with_name("moved") / "child-1", anchor, panel, private)
+        worktrees.child_worktree_root(_CONTAINER, child, "panel")
+    held.open(_CONTAINER, group.with_name("moved") / "child-1", panel, private)
     with pytest.raises(child_launch.LaunchError, match=r"symlink|symbolic link"):
         held.check()
     held.settle(lambda *_: None)

@@ -1099,7 +1099,6 @@ def _prepared_workspaces(
     children: list[child_records.ChildTask],
     cfg: config_model.Config,
     origin: pathlib.Path,
-    anchor: pathlib.Path,
     group: str,
     parent: str,
     record_state: pathlib.Path,
@@ -1126,7 +1125,7 @@ def _prepared_workspaces(
             private = child_launch.launch_dir(paths.state_dir(origin), group)
             if specs:
                 root = specs[0].worktree.parent
-                owner.open(cfg, origin, anchor, root, private)
+                owner.open(cfg, origin, root, private)
                 # Git rejects even an ignore probe beyond a link.
                 if not owner.error:
                     worktrees.exclude_base(cfg, origin, root.parent.parent)
@@ -1236,7 +1235,7 @@ def build_child_spawner(
         # the clone path from it.
         group_id = f"{parent_session_id}-{group}"
         try:
-            anchor, worktree_root = worktrees.placement(cfg, origin, group_id)
+            worktree_root = worktrees.child_worktree_root(cfg, origin, group_id)
         except (errors.OperatorError, errors.GitError, OSError) as exc:
             raise ParallelError(str(exc)) from exc
         specs = [
@@ -1261,7 +1260,7 @@ def build_child_spawner(
         specs = _specs_with_siblings(parent_dir, specs, children)
 
         with _prepared_workspaces(
-            specs, children, cfg, origin, anchor, group_id, parent_session_id, record_state
+            specs, children, cfg, origin, group_id, parent_session_id, record_state
         ) as workspaces:
             # The parent's manifest pins the gate the children's config carries.
             gate_source = ""

@@ -99,13 +99,13 @@ class Entry:
         current = os.stat(self.path.name, dir_fd=self.parent, follow_symlinks=False)
         return os.path.samestat(current, os.fstat(self.fd))
 
-    def _held(self) -> str:
+    def held(self) -> str:
         """Return where the held directory is now, for a notice."""
         with contextlib.suppress(OSError):
             return f" at {pathlib.Path(f'/proc/self/fd/{self.fd}').readlink()}"
         return ""
 
-    def remove(self, *, group: bool = False) -> None:
+    def remove(self) -> None:
         """Empty only a reserved tree, then remove the original name if it still matches.
 
         Raises:
@@ -113,8 +113,7 @@ class Entry:
             OSError: A file or directory could not be removed.
         """
         file = stat.S_ISREG(os.fstat(self.fd).st_mode)
-        tree = not file and not group
-        if tree:
+        if not file:
             with os.scandir(self.fd) as entries:
                 for entry in entries:
                     with contextlib.suppress(FileNotFoundError):
@@ -124,24 +123,18 @@ class Entry:
                             os.unlink(entry.name, dir_fd=self.fd)
         try:
             if not self.current():
-                if tree:
+                if not file:
                     reason = "replacement left intact, removed the reserved files"
-                    raise launch.LaunchError(reason + self._held())
-                held = "" if file else f"; the directory is{self._held()}"
-                raise launch.LaunchError(f"the entry was replaced{held}")
+                    raise launch.LaunchError(reason + self.held())
+                raise launch.LaunchError("the entry was replaced")
             if file:
                 os.unlink(self.path.name, dir_fd=self.parent)
             else:
                 os.rmdir(self.path.name, dir_fd=self.parent)
         except FileNotFoundError as exc:
             if not file:
-                reason = "directory moved or removed"
-                reason += ", emptied the reservation" if tree else ""
-                raise launch.LaunchError(reason + self._held()) from exc
-        except OSError as exc:
-            # A sibling may have started in this group.
-            if not group or exc.errno not in (errno.ENOTEMPTY, errno.EEXIST):
-                raise
+                reason = "directory moved or removed, emptied the reservation"
+                raise launch.LaunchError(reason + self.held()) from exc
 
 
 def directory(
@@ -197,13 +190,12 @@ class Group:
         self,
         cfg: model.Config,
         origin: pathlib.Path,
-        anchor: pathlib.Path,
         group: pathlib.Path,
         private: pathlib.Path,
     ) -> None:
         """Prepare both groups before starting any thread, deferring refusals to the launches."""
         try:
-            base = self._base(anchor, group.parent.parent)
+            base = self._base(*location(cfg, origin, group.parent.parent))
             repo, _ = directory(self._handles, base, group.parent)
             self._chain.append(repo)
             self.worktrees = self._group(repo.fd, group)
@@ -258,6 +250,13 @@ class Group:
         with self._handles:
             for entry in reversed(self._created):
                 try:
-                    entry.remove(group=True)
-                except (OSError, launch.LaunchError) as exc:
-                    keep(entry.path, str(exc))
+                    if entry.current():
+                        os.rmdir(entry.path.name, dir_fd=entry.parent)
+                    else:
+                        keep(entry.path, f"the entry was replaced; the directory is{entry.held()}")
+                except FileNotFoundError:
+                    keep(entry.path, f"directory moved or removed{entry.held()}")
+                except OSError as exc:
+                    # A sibling may have started in this group.
+                    if exc.errno not in (errno.ENOTEMPTY, errno.EEXIST):
+                        keep(entry.path, str(exc))

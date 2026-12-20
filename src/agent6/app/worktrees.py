@@ -38,9 +38,23 @@ def child_worktree_root(cfg: config_model.Config, origin: pathlib.Path, group: s
         group: The group's name.
 
     Returns:
-        `<worktree base>/<repo id>/<group>`.
+        `<worktree base>/<repo id>/<group>`, through operator links up to its anchor.
     """
-    return placement(cfg, origin, group)[1]
+    configured = cfg.git.worktree.base_dir
+    path = (
+        base_dir(cfg, origin)
+        if configured == "auto" or cfg.sandbox.isolation == "container"
+        else pathlib.Path(configured)
+    )
+    if not path.is_absolute():
+        # Only leading parents refer to the physical cwd, before any possible link.
+        start = pathlib.Path.cwd()
+        while path.parts[:1] == ("..",):
+            start = start.parent
+            path = path.relative_to("..")
+        path = start / path
+    _, base = directories.location(cfg, origin, path)
+    return base / paths.repo_id(origin) / group
 
 
 def worktree_base(cfg: config_model.Config, origin: pathlib.Path) -> pathlib.Path:
@@ -55,7 +69,7 @@ def worktree_base(cfg: config_model.Config, origin: pathlib.Path) -> pathlib.Pat
         or the cache's `worktrees` dir; under `sandbox.isolation = "container"` it is
         `[container].worktree_base_dir` under the origin's checkout, which the container mounts.
     """
-    return placement(cfg, origin, "")[1]
+    return child_worktree_root(cfg, origin, "")
 
 
 def base_dir(cfg: config_model.Config, origin: pathlib.Path) -> pathlib.Path:
@@ -63,27 +77,6 @@ def base_dir(cfg: config_model.Config, origin: pathlib.Path) -> pathlib.Path:
     if cfg.sandbox.isolation == "container":
         return paths.checkout_root(origin) / cfg.container.worktree_base_dir
     return paths.worktree_base(cfg.git.worktree.base_dir)
-
-
-def placement(
-    cfg: config_model.Config, origin: pathlib.Path, group: str
-) -> tuple[pathlib.Path, pathlib.Path]:
-    """Return the anchor and group name shared by launch and recovery."""
-    configured = cfg.git.worktree.base_dir
-    path = (
-        base_dir(cfg, origin)
-        if configured == "auto" or cfg.sandbox.isolation == "container"
-        else pathlib.Path(configured)
-    )
-    if not path.is_absolute():
-        # Only leading parents refer to the physical cwd, before any possible link.
-        start = pathlib.Path.cwd()
-        while path.parts[:1] == ("..",):
-            start = start.parent
-            path = path.relative_to("..")
-        path = start / path
-    anchor, base = directories.location(cfg, origin, path)
-    return anchor, base / paths.repo_id(origin) / group
 
 
 def place(cfg: config_model.Config, origin: pathlib.Path, group: str) -> pathlib.Path:
