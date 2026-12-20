@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 import os
 import pathlib
 import subprocess
@@ -957,6 +958,46 @@ def test_an_agent_request_naming_no_state_ends_as_an_error(tmp_path: pathlib.Pat
     )
     result = runner(contracts.AgentRequest(prompt="p", timeout_s=5.0, state_name="ghost"), None)
     assert result.reason == "error: no config was resolved for state 'ghost'"
+
+
+@pytest.mark.parametrize("clone", [False, True])
+@pytest.mark.parametrize("warning", ["", "[agent6-jail] warning: skipped grant"])
+def test_successful_tool_reports_only_the_launcher_warning(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, warning: str, *, clone: bool
+) -> None:
+    """A successful tool can hide a jail warning or print a lookalike on its own stderr."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(jail, "namespaces_work", lambda: jail.NamespaceProbe(True))
+    _operator(OPERATOR.partition("[sandbox]")[0] + '[sandbox]\nisolation = "full"\n')
+    child = "[agent6-jail] warning: from the command"
+    seen: list[kinds.JailPolicy] = []
+
+    def launch(policy: kinds.JailPolicy) -> kinds.CommandResult:
+        seen.append(policy)
+        result = kinds.CommandResult(policy.argv, 0, "", child, 0.1)
+        return jail._with_launcher_warnings(result, warning)
+
+    monkeypatch.setattr(jail, "run_in_jail", launch)
+    if clone:
+        spec = RUN_STATE_AFTER_WAIT.replace('initial = "poll"', 'initial = "check"').replace(
+            'nonzero = "done"', 'nonzero = "poll"'
+        )
+        mfile = _write(tmp_path, spec)
+        for argv in (["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-qm", "machine"]):
+            subprocess.run(["git", "-C", str(tmp_path), *argv], check=True)
+    else:
+        mfile = _write(tmp_path, ONE_TOOL_STATE)
+    said: list[str] = []
+    reporter = app_reporter.Reporter(out=said.append, err=said.append)
+    assert run.run_machine(mfile, reporter, auto_approve=True) == 0, said
+    (policy,) = seen
+    assert policy.isolation == "full" and (policy.cwd != tmp_path) == clone
+    (journal,) = paths.state_dir(tmp_path).rglob("journal.jsonl")
+    assert json.dumps(f"{child}\n{warning}".strip()) in journal.read_text(encoding="utf-8")
+    state = "check" if clone else "scan"
+    assert [line for line in said if "[agent6-jail]" in line] == (
+        [f"[agent6] WARNING: state {state!r}: {warning}"] if warning else []
+    )
 
 
 @pytest.mark.usefixtures("working_jail")

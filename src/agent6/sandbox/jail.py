@@ -1135,7 +1135,9 @@ def _with_launcher_warnings(
     warnings = launcher_stderr.strip()
     if not warnings:
         return result
-    return dataclasses.replace(result, stderr=f"{result.stderr}\n{warnings}".strip())
+    return dataclasses.replace(
+        result, stderr=f"{result.stderr}\n{warnings}".strip(), launcher_stderr=warnings
+    )
 
 
 def result_from_json(

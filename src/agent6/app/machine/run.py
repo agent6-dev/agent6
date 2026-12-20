@@ -841,6 +841,7 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
                 notify_hook=surface_notify,
                 on_wait=say_where_it_parked,
                 on_tool_failure=say_tool_failure,
+                on_launcher_warning=lambda state, text: reporter.warn(f"state {state!r}: {text}"),
             )
             result = None
             # Stamped after the last refusal; the finally always clears it.

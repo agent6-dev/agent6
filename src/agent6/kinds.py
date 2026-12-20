@@ -387,6 +387,7 @@ class CommandResult:
         exec_failed: The binary could not be executed at all, as distinct from a
             non-zero exit: an operator command that cannot execute is surfaced loudly.
         timed_out: The runner ended the command at its deadline.
+        launcher_stderr: The launcher's own diagnostics, also appended to stderr.
     """
 
     argv: tuple[str, ...]
@@ -396,6 +397,7 @@ class CommandResult:
     duration_s: float
     exec_failed: bool = False
     timed_out: bool = False
+    launcher_stderr: str = ""
 
     @property
     def ok(self) -> bool:

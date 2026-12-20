@@ -85,6 +85,7 @@ class LiveWorld:
             parked; it cannot affect the sleep.
         on_tool_failure: Fired with the state and the result of a tool command that exited
             nonzero or timed out, so the foreground run names it; it cannot affect the step.
+        on_launcher_warning: Receives the state and the jail's own diagnostics, even on success.
     """
 
     cwd: pathlib.Path
@@ -103,6 +104,7 @@ class LiveWorld:
     ) = None
     on_wait: Callable[[], None] | None = None
     on_tool_failure: Callable[[str, contracts.ToolExecResult], None] | None = None
+    on_launcher_warning: Callable[[str, str], None] | None = None
 
     def run_tool(
         self,
@@ -141,6 +143,9 @@ class LiveWorld:
             )
         except jail.JailUnavailableError as exc:
             raise contracts.EngineError(f"jail unavailable: {exc}") from exc
+        if result.launcher_stderr and self.on_launcher_warning is not None:
+            with contextlib.suppress(OSError):
+                self.on_launcher_warning(state, result.launcher_stderr)
         outcome = contracts.ToolExecResult(
             exit_code=result.returncode,
             stdout=result.stdout,

@@ -509,6 +509,7 @@ A secret is never an output and never printed.
 
 - every output is written as plain text to the instance's `journal.jsonl` and `snapshots/`, and `agent6 machine status` prints the blackboard
 - a `tool` state's stdout and stderr are journaled whether or not it names an `output`
+    - `machine run` shows jail launcher warnings even when the command succeeds and keeps them in the recorded stderr
 - a jailed command cannot read the journal or snapshots under `full` or `partial` `sandbox.isolation`; under `none` nothing hides them
 - a state also passes a value to a later state through the data dir, the jail's `HOME` or a commit ([security](security.md#11-state-machines))
 - a `tool` state gets a secret through `pass_env`, or fetches it inside the one script that uses it
