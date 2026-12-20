@@ -298,10 +298,26 @@ unused-type-ignore = "error"
 useless-overload-body = "error"
 variance-mismatch = "error"
 
+# Pyrefly uses only the first matching sub-config, so the CLI repeats the src rules.
 # cli/ shares sibling helpers across its modules as the package-internal API.
 [[tool.pyrefly.sub-config]]
 matches = "src/agent6/ui/cli/**"
-errors = { protected-access = "ignore" }
+[tool.pyrefly.sub-config.errors]
+no-any-return-explicit = "error"
+no-any-return-implicit = "error"
+protected-access = "ignore"
+unknown-argument-type = "error"
+unknown-attribute-access = "error"
+unknown-variable-type = "error"
+
+[[tool.pyrefly.sub-config]]
+matches = "src/**"
+[tool.pyrefly.sub-config.errors]
+no-any-return-explicit = "error"
+no-any-return-implicit = "error"
+unknown-argument-type = "error"
+unknown-attribute-access = "error"
+unknown-variable-type = "error"
 
 # Tests reach a module's internal seams (`_handle_event`, `_policy_spec`) by attribute
 # on purpose.
