@@ -33,7 +33,8 @@ TOOL_ERROR_NUDGE = (
     " the run ends at the eighth in a row."
 )
 TOOL_ERROR_ESCALATION = (
-    "[harness tool-error] The identical error persists; the run ends at the eighth."
+    "[harness tool-error] Five consecutive tool calls failed with the same error signature;"
+    " the run ends after eight consecutive failures with that signature."
 )
 
 # A streak of ToolDeniedError refusals: the call was refused, not malformed.
