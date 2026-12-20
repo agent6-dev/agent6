@@ -435,6 +435,7 @@ def prepare_local_execution(
     grants = tools_policy.resolve_grants(cfg, root, shared_writes=shared_writes)
     served = skill_tools.served_skills(cfg, mode) if mode is not None else ()
     reach = skill_folders.resolve(cfg, root, isolation, grants, served, shared_writes=shared_writes)
+    confine.check_skill_grants(cfg, isolation, root, worktree_git_dir, reach)
     temp = tools_policy.command_temp(isolation, name)
     own_net = False
     try:

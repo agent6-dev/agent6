@@ -8,6 +8,8 @@ import dataclasses
 import os
 import pathlib
 import re
+from typing import Any
+from unittest import mock
 
 import pytest
 
@@ -16,10 +18,10 @@ from agent6.app import confine
 from agent6.app.session import runtime as session_runtime
 from agent6.config import model as config_model
 from agent6.context import skills
-from agent6.sandbox import detect
+from agent6.sandbox import detect, jail_session
 from agent6.tools import dispatch, skill_folders, skill_tools, tool_errors
 from agent6.tools import policy as tools_policy
-from agent6.ui.cli import skills_cmds
+from agent6.ui.cli import exec_cmds, skills_cmds
 
 
 def _skill(base: pathlib.Path, name: str = "demo") -> skills.Skill:
@@ -149,6 +151,49 @@ def test_a_path_hidden_from_the_run_is_left_out_even_before_it_exists(
     hide = (skill.dir / "private", skill.dir / "scripts" / "later")
     reach = _reach(skill, root, hide=hide)
     assert reach.grants == (skill.dir / "SKILL.md", skill.dir / "scripts" / "x.py")
+
+
+@pytest.mark.parametrize("entry", ["run", "exec"])
+def test_exposure_regions_name_exactly_the_grants_for_a_served_skill(
+    root: pathlib.Path, tmp_path: pathlib.Path, entry: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The exposure scan missed a skill's read grants, which can omit part of its folder."""
+    folder = _skill(tmp_path / "skills").dir
+    (folder / ".origin.toml").touch()
+    hidden = folder / "scripts" / "private"
+    hidden.touch()
+    cfg = config_model.Config.model_validate(
+        {
+            "skills": {"extra_dirs": [str(folder.parent)]},
+            "sandbox": {"network": "host", "hide_paths": [str(hidden)]},
+        }
+    )
+    regions: list[tuple[pathlib.Path, str, bool]] = []
+    scan = confine._grant_regions
+
+    def record(*args: Any, **kwargs: Any) -> tuple[tuple[pathlib.Path, str, bool], ...]:
+        result = scan(*args, **kwargs)
+        regions.extend(result)
+        return result
+
+    monkeypatch.setattr(confine, "_grant_regions", record)
+    with mock.patch.object(skill_tools, "served_skills", wraps=skill_tools.served_skills) as served:
+        if entry == "exec":
+            with exec_cmds.exec_policy(root, cfg, "full", ("true",)) as policy:
+                reads = policy.extra_ro_paths
+        else:
+            with mock.patch.object(jail_session.JailSession, "open"):
+                access = session_runtime.prepare_local_execution(cfg, root, "full", mode="run")
+                try:
+                    reads = access.policy.extra_ro_paths
+                finally:
+                    access.close()
+        served.assert_called_once_with(cfg, "run")
+    granted = [path for path in reads if path.is_relative_to(folder)]
+    assert granted == [folder / "SKILL.md", folder / "scripts" / "x.py"]
+    assert [r for r in regions if r[0].is_relative_to(folder)] == [
+        (path, "skill demo", False) for path in granted
+    ]
 
 
 def test_a_folder_under_a_hidden_path_gets_no_grant(

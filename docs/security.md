@@ -1510,6 +1510,7 @@ agent6 looks for the programs it starts by name on its own PATH without the entr
     - `partial` `sandbox.isolation`: a command can still change the mode and timestamps of a skill's files you own, as of any file you own ([Does not hold](#threat-model))
     - a session that offers `use_skill` (a run, a reviewer, a machine's `run` state) grants the files when its jail starts, for every enabled skill: the jail takes no grant later
     - a folder is granted whole when nothing in it is withheld, else entry by entry around what is withheld: a name that starts with a dot or is not UTF-8, a path under `sandbox.hide_paths` or an agent6 private directory, a link, anything that is neither a file nor a folder
+    - before starting the jail, a session or `agent6 exec` checks each skill's read grants against `sandbox.hide_paths`
     - a folder granted whole stays granted for the session: a file added to it from outside the session, a dot file included, is open to commands
     - a grant names the skill's folder or a path inside it, never a parent of it: a file beside the folder, the install record included, stays out of reach
     - `use_skill`'s result names the folder as commands see it (`dir`), or says why they cannot reach it (`note`); `agent6 check sandbox` lists the granted paths, tagged `skill`

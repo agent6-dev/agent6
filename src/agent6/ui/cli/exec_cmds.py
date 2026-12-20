@@ -140,8 +140,8 @@ def exec_policy(
         The policy, with command storage cleaned up on exit.
 
     Raises:
-        JailUnavailableError: The workspace is under a hidden path, an argument is not UTF-8
-            under the launcher, the jail's HOME is refused or cannot be created, or the
+        JailUnavailableError: A hidden path covers the workspace or a skill grant, an argument
+            is not UTF-8 under the launcher, the jail's HOME is refused or cannot be created, or the
             worktree's `.git` pointer no longer names the recorded git dir.
     """
     if isolation != "none":
@@ -163,6 +163,7 @@ def exec_policy(
     skills = skill_folders.resolve(
         cfg, cwd, isolation, grants, skill_tools.served_skills(cfg, "run")
     )
+    confine.check_skill_grants(cfg, isolation, cwd, worktree_git_dir, skills)
     with tools_policy.command_temp(isolation) or contextlib.nullcontext() as temp:
         yield tools_policy.jail_policy(
             cwd,

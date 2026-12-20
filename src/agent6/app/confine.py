@@ -523,8 +523,8 @@ def _grant_regions(
 
     Derived from the builders the run uses, so preflight and enforcement cannot drift. Under
     `partial` the fixed Landlock grants jail/src/main.rs applies join the operator's; under
-    `full` only the operator's and the MCP servers' grants count, which the launcher binds
-    through a mask above them.
+    `full` the launcher binds grants through a mask above them. The caller supplies the
+    session's own read grants, including the skills it serves.
 
     Args:
         cfg: The resolved config.
@@ -679,6 +679,35 @@ def check_hide_paths_support(
             " sandbox.isolation = 'full', drop the entry, or move one of the two."
         )
     return None
+
+
+def check_skill_grants(
+    cfg: config_model.Config,
+    isolation: kinds.IsolationLevel,
+    root: pathlib.Path,
+    worktree_git_dir: pathlib.Path | None,
+    reach: skill_folders.SessionReach,
+) -> None:
+    """Check the session's read grants once the served skills and their files are known.
+
+    Args:
+        cfg: The resolved config.
+        isolation: The resolved isolation level.
+        root: The workspace.
+        worktree_git_dir: The linked worktree's git dir, when present.
+        reach: The skill folders resolved for this command policy.
+
+    Raises:
+        JailUnavailableError: The grants expose a path the operator hid.
+    """
+    reads = tuple(
+        (path, f"skill {name}") for name, skill in reach.listed.items() for path in skill.grants
+    )
+    if not reads:
+        return
+    refusal = check_hide_paths_support(cfg, isolation, root, worktree_git_dir, extra_reads=reads)
+    if refusal is not None:
+        raise jail.JailUnavailableError(refusal)
 
 
 def mcp_network_refusal(
