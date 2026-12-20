@@ -806,8 +806,15 @@ Limits:
   The base must still hold the recorded commit or the run's content (merging the ref into the base would change no file).
   Prune writes that record itself for a run merged by hand, on the same content check.
   A branch's or chain ref's line carries the sha to undelete it.
-- agent6's git reads no replace ref and no graft file (`GIT_NO_REPLACE_OBJECTS`, and a `GIT_GRAFT_FILE` that names no file): a jailed command can add either where `.git` is writable.
-    - it still reads the repository's commit-graph and `shallow` file, so a view there can show another tree or other parents for a commit
+- With `git.backend = "git"`, agent6's git ignores replace refs (`GIT_NO_REPLACE_OBJECTS`) and grafts (`GIT_GRAFT_FILE` names no file).
+  It does not fetch missing objects from a promisor remote (`GIT_NO_LAZY_FETCH`).
+  The jail limits which files git can read, but does not verify the history or content git shows you.
+  Where a command can write `.git`, it can change what you see:
+    - A commit-graph can supply a different tree or different parents for a commit, so its diff can show other changes and its log can follow another history.
+    - A `shallow` file can hide a commit's parents, so the log stops at that commit even when the earlier commits are present.
+    - A substituted loose object can give a file view different bytes for the same blob ID.
+    - A substituted pack index can point a blob ID at another blob in the pack, so the file view shows the other blob's bytes.
+    - A symlink in place of a loose object can make git show the contents of another object it can read.
 - Host-side git calls use `vcs.git.policy.git_environment` to remove configured `api_key_env` names, so credential helpers and content drivers never inherit them.
     - Of the shell's `GIT_*` variables, only `GIT_ASKPASS`, `GIT_AUTHOR_*`, `GIT_COMMITTER_*`, `GIT_EDITOR`, `GIT_SSH`, `GIT_SSH_COMMAND`, `GIT_SSH_VARIANT` and `GIT_TRACE*` pass through; agent6 can still supply explicit settings such as `GIT_INDEX_FILE`.
     - Other PATH, SSH, proxy and credential-helper variables stay.
@@ -909,7 +916,7 @@ Every other clone keeps the hard links.
     - git checks the fetched objects before they are copied in (`fetch.fsckObjects`), and refuses a tree that holds a `..` or `.git` entry
     - that fetch downloads no bundle, runs no `core.alternateRefsCommand`, fetches no submodule and no tag
     - agent6 applies git's two rules itself: a fetched branch that is checked out somewhere is left alone, and an update of any ref that no `+` forces must fast-forward
-    - a missing object is never fetched from a promisor remote (`GIT_NO_LAZY_FETCH`): in a partial clone, agent6's git fails on an object the clone lacks
+    - in a partial clone, a read that needs a missing object fails instead of contacting the remote
 - `core.worktree` does not send agent6's git to another directory: where the repository's own config sets the key, every call names its checkout (`GIT_WORK_TREE`), the directory whose `.git` is the git dir git found.
     - a linked worktree's or a submodule's git dir keeps no other record of its checkout: there, a `core.worktree` that names another directory refuses the call
     - agent6 reads the key before each call, in the listing that names the content drivers.
@@ -926,9 +933,9 @@ Every other clone keeps the hard links.
     - a command loads it at its first git operation; a run, a resume, an ACP prompt, `agent6 web` and `agent6 mcp serve` load it at their start
     - a fork loads it with the preset its source replays
     - the TUI loads it again each time its config page opens or saves
-    - a web request that runs git loads it for itself, and answers 422 with the error of a config that does not load; an event stream keeps the config it opened with for the stream's life
+    - the web hub, file editor, file previews and config page keep the server's startup git policy, even after a config edit
+    - other web requests that run git load their own policy and answer 422 if the config fails to load; an event stream keeps the policy it opened with for the stream's life
     - an ACP request that runs git loads its directory's config for itself
-    - the web routes that poll (the hub, the file editor, a file preview) and the config page run their git under the config the server started with
 - `.git/hooks/*` run only under `git.run_repo_hooks = true` (default false); `core.hooksPath` points away, so a hook cannot fire on agent6's auto-commit.
 - Content drivers (`filter.<n>.clean` / `smudge` / `process`, `merge.<n>.driver`) are off by default (`git.run_repo_drivers`), neutralized per name
     - the clean filter runs on the auto-commit's `git add`, the merge driver on the chain merge's `merge-tree`: a cloned poisoned repo fires one without any model action
