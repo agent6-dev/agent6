@@ -117,6 +117,13 @@ class _Run:
         rows = map(json.loads, self.session.logs_path.read_text().splitlines())
         return [row for row in rows if row["type"] == kind]
 
+    def stop_after_first_tool(self, *, now: bool) -> None:
+        request = ipc.StopRequest(execution="turn", now=now)
+        self.worker.bridge = dataclasses.replace(
+            self.worker.bridge,
+            stop=lambda: request if self.calls and self.events("tool.result") else None,
+        )
+
 
 @pytest.mark.parametrize("queue_at", [1, 0], ids=["during-dispatch", "before-first-call"])
 def test_queued_work_waits_even_without_model_subtasks(
@@ -185,15 +192,29 @@ def test_a_task_waking_a_park_does_not_wait_for_another_finish(tmp_path: pathlib
 def test_only_an_immediate_stop_preempts_handover(tmp_path: pathlib.Path, now: bool) -> None:
     """A stop after finish_session dispatch can still leave the opening job for resume."""
     run = _Run(tmp_path)
-    request = ipc.StopRequest(execution="turn", now=now)
-    run.worker.bridge = dataclasses.replace(
-        run.worker.bridge, stop=lambda: request if run.calls and run.events("tool.result") else None
-    )
+    run.stop_after_first_tool(now=now)
     assert run.play(_finish(1), queue_at=0) == "steer_abort"
     root = run.graph.get("0001")
     assert root.status == ("in_progress" if now else "passed")
     assert root.notes == ("" if now else _SUMMARY)
     assert run.graph.get("0002").status == "pending"
+
+
+def test_stop_between_tools_publishes_the_added_task(tmp_path: pathlib.Path) -> None:
+    """The last graph update before the stop includes the completed add_task."""
+    run = _Run(tmp_path)
+    run.stop_after_first_tool(now=True)
+    add = bridges._tool_call("add_task", {"title": "Write parse_csv_row"}, "add")
+    read = _read(1)
+    reply = dataclasses.replace(
+        add,
+        tool_uses=add.tool_uses + read.tool_uses,
+        raw={"content": add.raw["content"] + read.raw["content"]},
+    )
+    assert run.play(reply) == "steer_abort"
+    assert [event["name"] for event in run.events("tool.call")] == ["add_task"]
+    assert run.graph.get("0002").title == "Write parse_csv_row"
+    assert run.events("graph.update")[-1]["nodes"]["0002"]["title"] == "Write parse_csv_row"
 
 
 def test_handover_on_the_last_turn_reaches_the_resumed_call(tmp_path: pathlib.Path) -> None:

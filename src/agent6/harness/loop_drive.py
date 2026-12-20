@@ -151,6 +151,7 @@ def drive_loop(  # noqa: PLR0911, PLR0912
             with waits.bind(state.idle_deadline):
                 result = loop_tools.turn_dispatch_tools(harness, state, turn_state, ctx)
         except tool_errors.DispatchStoppedError:
+            _publish_task_changes(harness, turn_state)
             loop_snapshot.complete_interrupted_turn(
                 conversation, assistant.tool_uses, turn_state.tool_results
             )
@@ -160,9 +161,7 @@ def drive_loop(  # noqa: PLR0911, PLR0912
             return loop_steer.finish_stop(harness, turn, state)
         if result is not None:
             return result
-        # One graph snapshot per turn, however many mutations the turn made.
-        if turn_state.dag_mutated:
-            loop_opening.emit_graph_snapshot(harness)
+        _publish_task_changes(harness, turn_state)
         if (result := loop_tools.turn_after_tools(harness, state, turn_state, ctx)) is not None:
             return result
         conversation.results(turn_state.tool_results)
@@ -191,6 +190,12 @@ def drive_loop(  # noqa: PLR0911, PLR0912
         ),
         turn=harness.turns_reached,
     )
+
+
+def _publish_task_changes(harness: loop.Harness, turn: loop_state.TurnState) -> None:
+    """Publish one graph snapshot for all mutations completed before dispatch ended."""
+    if turn.dag_mutated:
+        loop_opening.emit_graph_snapshot(harness)
 
 
 def start_fresh(
