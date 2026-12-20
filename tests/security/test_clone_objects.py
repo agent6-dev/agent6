@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""A clone copies its repository's object files where jailed commands can write its `.git`."""
+"""A clone copies its repository's object files where a sandbox's commands can write its `.git`."""
 
 from __future__ import annotations
 
@@ -52,20 +52,19 @@ def _config(protect_git: str, control: str, isolation: str = "auto") -> config_m
         ("partial", "off", "agent6", True),
         ("partial", "off", "model", True),
         ("none", "auto", "agent6", False),
-        ("none", "auto", "model", True),
-        ("none", "off", "agent6", True),
-        ("none", "off", "model", True),
+        ("none", "auto", "model", False),
+        ("none", "off", "agent6", False),
+        ("none", "off", "model", False),
     ],
 )
 def test_a_clone_copies_objects_where_the_model_can_write_its_git(
     isolation: kinds.IsolationLevel, protect_git: str, control: str, copies: bool
 ) -> None:
-    """A clone whose `.git` the model could write shared the repository's object files."""
+    """A clone shared object files a jailed command could write, or copied them under `none`."""
     config = _config(protect_git, control)
     assert child_repo.copies_objects(config, isolation) is copies
     if not copies:
-        # A shared file is safe from the edit tools, and from a command a jail confines.
-        assert config.protects_git
+        # A jail keeps its commands off a shared file; with no jail nothing does.
         writable = evidence.git_writable(target_policy.effective_controls(config, isolation))
         assert isolation == "none" or not writable
 
@@ -134,36 +133,9 @@ def test_clone_repo_copies_the_object_files_unless_told_to_share_them(
     assert _hard_links(tmp_path / "shared")
 
 
-def test_an_edit_tool_cannot_rewrite_the_repository_s_file_through_a_clone(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """An edit tool allowed into its clone's `.git` rewrote the repository's shared file.
-
-    The edit tools are confined to the clone at every level, with or without a jail.
-    """
-    monkeypatch.setattr("agent6.portable.has_controlling_tty", lambda: False)
-    repo = clone_tests._repo(tmp_path, monkeypatch)
-    config = clone_tests._CONFIG.replace(
-        'isolation = "none"', 'isolation = "none"\nprotect_git = "off"'
-    )
-    paths.global_config_path().write_text(config, encoding="utf-8")
-    # The packs list is the object-store file git leaves writable; an object file is 0444.
-    clone_tests._git(repo, "update-server-info")
-    packs = pathlib.Path(".git", "objects", "info", "packs")
-    before = (repo / packs).read_bytes()
-    clone_tests._script(monkeypatch, clone_tests._edit(str(packs), "rewritten\n"))
-
-    assert entry.cli_main(["run", "--worktree", "--session-id", "cl-TOOL01", "rewrite"]) == 0
-
-    clone = clone_tests._manifest(repo, "cl-TOOL01").worktree
-    assert clone is not None
-    assert (clone / packs).read_text(encoding="utf-8") == "rewritten\n"
-    assert (repo / packs).read_bytes() == before
-
-
-# Each path that makes a clone, under two levels no host refuses. `none` keeps the links where
-# the edit tools refuse `.git`, and `partial` leaves `.git` writable to jailed commands, so a
-# path that drops the decision fails one.
+# Each path that makes a clone, under two levels no host refuses. `none` keeps the links, as
+# nothing confines its commands, and `partial` copies, as its jailed commands can write `.git`:
+# a path that drops the decision fails one.
 _LEVELS = [("none", True), ("partial", False)]
 
 

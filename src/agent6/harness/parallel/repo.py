@@ -31,8 +31,9 @@ def copies_objects(
     """Return whether a clone for a session under this config holds its own object files.
 
     A hard-linked object file is the repository's own file, so a write to it in the clone
-    changes the repository. The edit tools and a jailed command are confined to the clone,
-    and a container's command to what the container mounts.
+    changes the repository. A copy keeps that write in the clone where a sandbox confines
+    the commands that can write the clone's `.git`. Under `none` nothing confines them, and
+    the clone shares.
 
     Args:
         config: The config the clone's session runs under.
@@ -40,15 +41,11 @@ def copies_objects(
             this host.
 
     Returns:
-        True where an edit tool, a jailed command or a container's command can write the
-        clone's `.git`, and where the level cannot be resolved.
+        True where `evidence.git_writable_in_sandbox` holds for the session's controls, and
+        where the level cannot be resolved.
     """
-    if not config.protects_git:
-        # The edit tools write `.git`, at every level.
-        return True
     if config.sandbox.isolation == "container":
-        # Its commands write the clone's `.git`; the repository's own may sit outside its mounts.
-        return True
+        return evidence.git_writable_in_sandbox(target_policy.container_controls(config))
     if isolation is None:
         try:
             isolation = detect.resolve_isolation(
@@ -57,10 +54,7 @@ def copies_objects(
         except (detect.IsolationUnavailableError, jail.JailUnavailableError):
             # The session refuses at its start; until then the clone is the safe kind.
             return True
-    # With no jail a command writes the repository itself, whatever the clone holds.
-    return isolation != "none" and evidence.git_writable(
-        target_policy.effective_controls(config, isolation)
-    )
+    return evidence.git_writable_in_sandbox(target_policy.effective_controls(config, isolation))
 
 
 def clone_worktree(origin: pathlib.Path, dest: pathlib.Path, *, copy_objects: bool = True) -> None:

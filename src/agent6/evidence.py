@@ -311,6 +311,16 @@ def git_writable(controls: tuple[kinds.EffectiveControl, ...]) -> bool:
     return any(c.leaf == "sandbox.protect_git" and c.effective == "off" for c in controls)
 
 
+def git_writable_in_sandbox(controls: tuple[kinds.EffectiveControl, ...]) -> bool:
+    """Return whether `.git` is writable to commands under `full`, `partial` or `container`.
+
+    There a checkout's object files are its own: a hard link would carry a confined command's
+    write into another repository. Under `none` that command writes the other repository itself.
+    """
+    isolation = next((c.effective for c in controls if c.leaf == "sandbox.isolation"), "none")
+    return isolation != "none" and git_writable(controls)
+
+
 def target_lines(target_id: str, target: kinds.ExecutionTargetStamp) -> tuple[str, ...]:
     """Describe recorded target facts without probing the environment.
 

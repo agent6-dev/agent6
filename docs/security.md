@@ -1016,7 +1016,7 @@ Agent6 does not screen its argv.
     - agent6's own git reads that `.git` too, so a status, a diff or a log of such a checkout can show content the model shaped
     - under `partial` that git can also learn that an object outside the checkout exists and change such a file's times, as a command there can ([Does not hold](#threat-model))
     - agent6's own git writes where such a `.git` points: a fetch into a session's clone whose `commondir` names another repository writes the fetched commits and refs there
-    - a clone holds its own copy of the repository's object files where an edit tool or a jailed command can write its `.git` (the table below)
+    - a clone holds its own copy of the repository's object files where a jailed command or a container's command can write its `.git` (the table below)
     - agent6 records the write access for the checkout before commands get it, in its own state (`$XDG_STATE_HOME/agent6/<checkout-id>/git-writable`), with the `sandbox.isolation` they run under; each start that leaves `.git` writable writes it again, and a later config that protects `.git` leaves the record.
       Dropping a machine state's clone removes its record.
       The sentence every surface prints is: "A model's commands could write this checkout's .git: treat .git there like any file the model wrote."
@@ -1035,7 +1035,7 @@ Agent6 does not screen its argv.
 
 A `git clone` on one filesystem shares each object file with its repository by hard link.
 A write to such a file in the clone rewrites the repository's stored object: the repository then shows the written content under the stored id, and only `git fsck` reports it.
-Where an edit tool, a jailed command or a container's command can write a clone's `.git`, agent6 makes the clone with copies (`git clone --no-hardlinks`).
+Where a jailed command or a container's command can write a clone's `.git`, agent6 makes the clone with copies (`git clone --no-hardlinks`).
 Every other clone keeps the hard links.
 
 | `sandbox.isolation` | `sandbox.protect_git` | `git.control` | The clone's `.git` | Its object files |
@@ -1046,14 +1046,15 @@ Every other clone keeps the hard links.
 | `partial` | `auto` or `off` | either | writable to commands | copied |
 | `container` | `auto` or `off` | either | writable to the container's commands | copied |
 | `none` | `auto` | `agent6` | refused to the edit tools; commands reach the repository's `.git` too | hard links |
-| `none` | `auto` | `model` | writable | copied |
-| `none` | `off` | either | writable | copied |
+| `none` | `auto` | `model` | writable | hard links |
+| `none` | `off` | either | writable | hard links |
 
 - The rows hold for every clone agent6 makes: a `run --worktree` run's, a fork's, a child's, a machine state's.
+  Under `git.backend = "gitoxide"` the helper copies the object files at every row.
 - `sandbox.isolation = "auto"` takes the row of the level it resolves to.
 - `sandbox.protect_git = "on"` has one row: it refuses to run outside `full` `sandbox.isolation` and beside `git.control = "model"`.
 - Under `none` a command reaches the repository's `.git` whatever the clone holds: with no jail it writes every file you can.
-  A copy there keeps the edit tools inside the clone.
+  Where the edit tools can write the clone's `.git` (`protect_git = "off"` or `git.control = "model"`), they can write the repository's object files through the links too.
 - Under `container` the repository's object files can sit outside what the container mounts: a linked worktree keeps them in its main repository.
   A copy keeps the container's commands away from them.
 - agent6 decides when it makes the clone.
