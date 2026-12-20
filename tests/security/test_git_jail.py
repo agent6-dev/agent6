@@ -465,6 +465,25 @@ def test_a_recorded_linked_worktree_gets_no_jail_from_its_pointer(tmp_path: path
         assert opened is None
 
 
+@pytest.mark.parametrize("isolation", jail_cases.CONFINED)
+def test_each_jail_opens_with_the_current_global_git_identity(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, isolation: str
+) -> None:
+    """A process-wide config cache gave a new jail the first jail's commit identity."""
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    open_jail = git_jail.opener(_config(isolation, protect_git="off"))
+    for name in ("first", "second"):
+        checkout = _repo(tmp_path / name)
+        _record(checkout, isolation)
+        (home / ".gitconfig").write_text(f"[user]\n\tname = {name}\n", encoding="utf-8")
+        with open_jail(checkout) as opened:
+            assert opened is not None
+            written = opened.config / "gitconfig"
+            assert _git(home, "config", "--file", str(written), "--get", "user.name") == name
+
+
 def test_the_operator_config_is_what_git_on_the_host_reads_with_no_repository(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -179,9 +179,10 @@ def opener(
 ) -> Callable[[pathlib.Path], contextlib.AbstractContextManager[Open | None]]:
     """Return a function that holds a recorded checkout's git jail under a config.
 
-    A checkout shares one jail across equal configs. Each block, command and temporary
-    folder holds its jail. Above eight open jails the process closes the least recently
-    used jail without a hold, if any.
+    A checkout shares one jail across equal agent6 configs. Each jail reads the operator's
+    git config, including the commit identity, when it opens. Each block, command and
+    temporary folder holds its jail. Above eight open jails the process closes the least
+    recently used jail without a hold, if any.
 
     Args:
         config: The config of the process that runs git.
@@ -267,11 +268,8 @@ def close_all() -> None:
 os.register_at_fork(after_in_child=_opened.clear)
 
 
-@functools.cache
 def operator_config() -> OperatorGitConfig:
     """Return the operator's git config as git on the host reads it with no repository.
-
-    Read once per process.
 
     Returns:
         The system entries, then the global ones, and the ignore and attributes files.

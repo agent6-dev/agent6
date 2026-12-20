@@ -176,7 +176,6 @@ def _fresh_git_policy(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """
     monkeypatch.setattr(git_policy, "_process", {"policy": git_policy.GitPolicy()})
     monkeypatch.setattr(git_policy, "_deferred", {})
-    git_jail.operator_config.cache_clear()
     yield
     git_jail.close_all()
 
