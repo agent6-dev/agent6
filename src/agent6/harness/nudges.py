@@ -288,10 +288,7 @@ SILENT_NO_WORK_NUDGE = (
 )
 
 
-QUESTION_NUDGE = (
-    "[harness] The run does not stop for a question in prose; ask_user asks the operator,"
-    " and finish_session ends the run."
-)
+QUESTION_NUDGE = "[harness] Another question in prose can end the run without an answer."
 
 
 # The memory write advisory fires at the first red-to-green verify flip.

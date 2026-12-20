@@ -86,9 +86,7 @@ def silent_no_work(state: loop_state.LoopState, ctx: advice.TurnContext) -> advi
 def question_in_prose(
     state: loop_state.LoopState, ctx: advice.TurnContext, text: str
 ) -> advice.Nudge | None:
-    """Tell the model once per run that the run does not stop for a question in prose.
-
-    A second question is accepted as the finish, so a stubborn model cannot loop the run.
+    """Return at most one notice per run for a prose turn ending in a question.
 
     Args:
         state: The execution's state.
@@ -96,7 +94,7 @@ def question_in_prose(
         text: The turn's prose.
 
     Returns:
-        The nudge to call ask_user or finish_session, or None.
+        The notice, or None.
     """
     if ctx.mode != "run" or state.quiet.question_nudged or not nudges.ends_with_question(text):
         return None

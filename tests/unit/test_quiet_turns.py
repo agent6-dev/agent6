@@ -77,13 +77,10 @@ def test_a_question_in_prose_draws_one_nudge_per_run() -> None:
     assert quiet_turns.question_in_prose(_state(), turn_context(mode="plan"), "Which?") is None
 
 
-def test_prose_question_notice_and_tool_describe_what_waits() -> None:
+def test_a_prose_question_can_end_the_run_without_an_answer() -> None:
     nudge = quiet_turns.question_in_prose(_state(), turn_context(), "Which theme?")
     assert nudge is not None
-    assert nudge.text == (
-        "[harness] The run does not stop for a question in prose; ask_user asks the operator, "
-        "and finish_session ends the run."
-    )
+    assert nudge.text == "[harness] Another question in prose can end the run without an answer."
     assert schema.AskUserInput.TOOL_DESCRIPTION.startswith("Ask the operator. `questions`")
 
 

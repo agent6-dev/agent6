@@ -5628,7 +5628,7 @@ def test_run_result_docstring_enumerates_every_loop_reason() -> None:
 
 
 def test_question_nudge_then_accept(tmp_path: pathlib.Path) -> None:
-    """A prose question with no tool call is nudged once toward ask_user, then silently finished."""
+    """A later prose question can end the run after the one notice."""
     from agent6.harness import nudges
 
     class ProviderStub:
