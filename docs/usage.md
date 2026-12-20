@@ -214,6 +214,7 @@ It refuses while another live run drives the checkout.
 ## Answer a parked prompt
 
 To answer an approval or a question, use [agent6 answer](cli.md#answer-questions-and-approvals) or the prompt in your front end.
+An approval also takes its offered label, for example "allow all".
 Questions stay pending until answered or closed.
 A waiting question pauses the execution that asked it.
 A queued question or one from an earlier execution does not pause the run.

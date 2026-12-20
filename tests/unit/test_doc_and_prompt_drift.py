@@ -259,6 +259,17 @@ def test_slash_command_table_marks_the_views_a_scripted_steer_refuses() -> None:
         assert "script" in row.split("|")[-2].strip().split(", ")
 
 
+def test_usage_names_an_offered_approval_label() -> None:
+    """The parked prompt example uses the session answer's short label."""
+    from agent6.sessions import ipc
+    from agent6.ui import keymap
+
+    usage = (REPO / "docs/usage.md").read_text()
+    section = usage.split("## Answer a parked prompt", 1)[1].split("###", 1)[0]
+    (label,) = [a.label for a in keymap.offered(ipc.SCOPE_ANSWERS) if a.answer == "session"]
+    assert f'offered label, for example "{label}"' in section
+
+
 def test_usage_documents_both_state_transfer_commands() -> None:
     """The workspace transfer instructions name both registered verbs and their boundary."""
     from agent6.ui.cli import parser
