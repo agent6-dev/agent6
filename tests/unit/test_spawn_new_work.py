@@ -12,7 +12,8 @@ import subprocess
 
 import pytest
 
-from agent6.config import layer
+from agent6 import paths
+from agent6.config import layer, write
 from agent6.models import validate
 from agent6.sessions import lock
 from agent6.ui import spawn
@@ -243,7 +244,7 @@ def test_parallel_validation_uses_the_picked_model_provider(
                 "o": {"backend": "openai", "base_url": "https://o/v1"},
                 "q": {"backend": "openai", "base_url": "https://q/v1"},
             },
-            "models": {"worker": {"model": "o/o-model"}},
+            "models": {"default": {"model": "o/o-model"}},
         }
     )
 
@@ -431,6 +432,7 @@ def test_argv_carries_the_model_route(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The picker's route rides as `--model` after the preset, on every /parallel child too."""
+    _connected(tmp_path, monkeypatch)
     captured = _capture_locate(monkeypatch)
     spawn.spawn_new_work(tmp_path, "plan", "t", preset="no_review", model="o/m")
     assert captured[-1][1:] == ["plan", "--preset", "no_review", "--model", "o/m", "--", "t"]
@@ -452,3 +454,51 @@ def test_a_composer_command_as_the_task_is_refused_before_any_spawn(
     assert session_dir is None
     assert "composer command" in err
     assert captured == []
+
+
+def _connected(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    target = paths.global_config_path()
+    target.parent.mkdir(parents=True)
+    target.write_text('[providers.o]\nbackend = "openai"\nbase_url = "https://o/v1"\n# keep this\n')
+    return target
+
+
+def test_first_pick_is_global_before_the_child_starts(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The picked worker left the default unset and the child refused to start."""
+    target = _connected(tmp_path, monkeypatch)
+    original = target.read_text()
+    seen: list[str] = []
+
+    def start(argv: list[str], cwd: pathlib.Path, **_kwargs: object) -> tuple[pathlib.Path, str]:
+        default = layer.load_effective(cwd).config.models.default
+        assert default is not None and (default.provider, default.model) == ("o", "m")
+        seen.append(argv[-1])
+        return tmp_path / "started", ""
+
+    monkeypatch.setattr(spawn, "spawn_and_locate", start)
+    for model in ("o/m", "o/other", ""):
+        assert spawn.spawn_new_work(tmp_path, "run", "work", model=model)[0] == tmp_path / "started"
+        assert target.read_text() == original + '\n[models.default]\nmodel = "o/m"\n'
+        assert not paths.repo_config_path(tmp_path).exists()
+    assert seen == ["work"] * 3
+
+
+def test_blank_pick_skips_the_write_and_a_refusal_stops_the_spawn(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Never start after a refused save or write the blank picker value."""
+    target = _connected(tmp_path, monkeypatch)
+    original = target.read_bytes()
+    captured = _capture_locate(monkeypatch)
+
+    def refuse(*_args: object) -> str:
+        return "refused write"
+
+    monkeypatch.setattr(write, "set_config_leaves", refuse)
+    assert spawn.spawn_new_work(tmp_path, "run", "work") == (None, "not started")
+    assert spawn.spawn_new_work(tmp_path, "run", "work", model="o/m") == (None, "refused write")
+    assert len(captured) == 1
+    assert target.read_bytes() == original

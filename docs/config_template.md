@@ -431,6 +431,8 @@ Role routing:
 <!-- config-table: models -->
 
 Every model call requires a `models.default.model` route.
+When no default is set, submitting a model in the terminal or web new-session form saves it as the global default.
+The `--model` flag never writes config.
 Unset fields in `worker`, `planner`, `reviewer` and `helper` inherit directly from `models.default`.
 A role never inherits from another role.
 For example, `[models.planner]` with only `effort = "max"` keeps the default route and temperature.

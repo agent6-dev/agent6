@@ -21,8 +21,9 @@ import time
 from collections.abc import Callable, Generator, Mapping, Sequence
 from typing import IO, Any
 
-from agent6 import directive, kinds, paths, unicode_text
+from agent6 import directive, errors, kinds, paths, unicode_text
 from agent6.app.parallel import wait as child_wait
+from agent6.config import layer, write
 from agent6.models import validate
 from agent6.sandbox import jail
 from agent6.sessions import id, ipc, layout, lock, process
@@ -153,12 +154,17 @@ def spawn_new_work(  # noqa: PLR0911
     task = unicode_text.valid_unicode(task)
     if (problem := _refusal(mode, task, options, images=bool(images))) is not None:
         return None, problem
-    segments = None
-    if mode == "run":
-        try:
-            segments = directive.parse_directive(task)
-        except directive.DirectiveError as exc:
-            return None, str(exc)
+    try:
+        segments = directive.parse_directive(task) if mode == "run" else None
+        if (
+            model
+            and "default"
+            not in layer.load_effective(cwd, config_paths, preset=preset).config.models.configured()
+            and (problem := write.set_config_leaves(cwd, "models.default", {"model": model}))
+        ):
+            return None, problem
+    except (directive.DirectiveError, errors.OperatorError) as exc:
+        return None, str(exc)
     if segments is None:
         if (
             mode == "run"
