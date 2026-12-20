@@ -339,6 +339,9 @@ def _recorded_sender(
 ) -> kinds.JailPolicy | None:
     """Hold the git jail of the recorded repository a local fetch reads, for its sending side.
 
+    `git upload-pack` serves `<path>.git` where the path holds no repository. Which of the two
+    it serves can change before it looks, so a recorded `<path>.git` alone refuses the fetch.
+
     Args:
         held: Holds the jail until the fetch ends.
         served: The path the URL names, as `_served_path` reads it.
@@ -349,8 +352,9 @@ def _recorded_sender(
         is `none`.
 
     Raises:
-        GitError: The path is not UTF-8, the encoding `.git` access records are named in, or
-            the jail cannot open.
+        GitError: No record covers the path, and one covers `<path>.git` whose jail confines;
+            the path is not UTF-8, the encoding `.git` access records are named in; or the
+            jail cannot open.
         GitJailMissingError: A record covers the path, and this process set up no jail.
     """
     shown = terminal.printable_name(served)
@@ -362,7 +366,18 @@ def _recorded_sender(
             " its .git access record"
         ) from exc
     found = held.enter_context(git_policy.jail_at(pathlib.Path(served)))
-    return None if found is None else found.jail.policy
+    if found is not None:
+        return found.jail.policy
+    beside = (served.rstrip("/") or "/") + ".git"
+    with git_policy.jail_at(pathlib.Path(beside)) as other:
+        if other is not None:
+            named = terminal.printable_name(beside)
+            raise errors.GitError(
+                f"fetch from {source} refused: git sends from {named} when {shown} holds no"
+                f" repository, and {named} has a .git access record; name {named} to send"
+                " from its git jail"
+            )
+    return None
 
 
 def _fetch_in_scratch(

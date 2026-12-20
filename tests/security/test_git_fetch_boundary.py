@@ -173,3 +173,35 @@ def test_a_clean_recorded_source_sends_from_its_git_jail(
     assert served == [(isolation, source.resolve())] * 2
     assert import_boundary._git(into, "rev-parse", "fetched") == tip
     assert import_boundary._git(into, "rev-parse", "refs/remotes/origin/main") == tip
+
+
+@pytest.mark.parametrize("isolation", jail_cases.CONFINED)
+def test_a_fetch_git_can_serve_from_a_recorded_dot_git_beside_its_path_refuses(
+    tmp_path: pathlib.Path, elsewhere: pathlib.Path, isolation: str
+) -> None:
+    """A recorded `<path>.git` sent from the host to a fetch that named `<path>`, which held none.
+
+    `git upload-pack` serves `<path>.git` where `<path>` holds no repository, and the record
+    lookup named `<path>` alone.
+    """
+    source = _source(tmp_path / "source.git")
+    other, theirs = _other(elsewhere)
+    import_boundary._rig("alternates", source, other)
+    named = tmp_path / "source"
+
+    # The rigging is live: with no record, the fetch that names the path sends the commit.
+    host = _receiver(tmp_path / "host")
+    git_ops.fetch_branch(host, named, _SPEC, sender=None)
+    assert import_boundary._has(host, theirs[0]), (
+        "git served no `.git` sibling: the test pins nothing"
+    )
+
+    clone_boundary._recorded(source, isolation)
+    into = _receiver(tmp_path / "into")
+    with pytest.raises(errors.GitError) as refused:
+        git_ops.fetch_branch(into, named, _SPEC, sender=None)
+    assert str(refused.value) == (
+        f"fetch from {named} refused: git sends from {source} when {named} holds no repository,"
+        f" and {source} has a .git access record; name {source} to send from its git jail"
+    )
+    assert not [sha for sha in theirs if import_boundary._has(into, sha)]

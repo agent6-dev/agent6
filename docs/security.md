@@ -1021,7 +1021,8 @@ Agent6 does not screen its argv.
     - `agent6-gitoxide` reads the clone on the host, so agent6 refuses a fetch through that helper when the sender needs a jail.
       With `git.backend = "gitoxide"`, the parent [checks the sender's isolation before dispatching work](usage.md#the-parallel-tool), including a continuation.
     - a clone of the repository holds only what the repository's git jail can read (**A clone's object files**, below)
-    - every other fetch out of the repository (seeding its clone, a resume, a machine state, the Git page's Fetch of a local remote) runs the repository's `git upload-pack` in its git jail, and brings only what that jail can read
+    - every other fetch out of the repository (seeding its clone, a resume, a machine state, the Git page's Fetch of a local remote) runs the repository's `git upload-pack` in its git jail, and brings only what that jail can read.
+      git also serves `<path>.git` where the path a fetch names holds no repository: a fetch whose path no record covers refuses where a record covers `<path>.git` and its git jail runs at `full` or `partial`
     - agent6's own git reads that `.git` too, so a status, a diff or a log of such a checkout can show content the model shaped
     - under `partial` that git can also learn that an object outside the checkout exists and change such a file's times, as a command there can ([Does not hold](#threat-model))
     - agent6's own git writes where such a `.git` points: a fetch into a session's clone whose `commondir` names another repository writes the fetched commits and refs there
