@@ -798,6 +798,7 @@ Git's conditional ref update rejects a concurrently moved target.
 Review comparisons and files come from recorded Git trees by ID.
 `ReviewLocation` validates paths and sides; regular-file reads never follow stored symlinks.
 The browser renders findings and resolution reasons as text, not HTML.
+Source highlighting loads grammars only from the language pack's default cache and never reads a `language-pack.toml` in the checkout, so a checkout cannot name a native library for the web UI's process to load (GHSA-2r66-mx56-cpj6, `tests/security/test_highlight_grammar_source.py`).
 
 #### Preview containment
 
