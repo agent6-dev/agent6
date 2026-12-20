@@ -328,7 +328,7 @@ group.symlink_to(sys.argv[1])
     assert not (group.with_name("moved") / "child-1").exists()
     assert f"kept {group}" in result.end.error
     if sys.platform == "linux":
-        assert f"the directory is at {group.with_name('moved')}" in result.end.error
+        assert f"made remains at {group.with_name('moved')}" in result.end.error
 
 
 def test_unknown_start_names_a_moved_group(

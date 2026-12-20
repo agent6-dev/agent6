@@ -253,7 +253,8 @@ class Group:
                     if entry.current():
                         os.rmdir(entry.path.name, dir_fd=entry.parent)
                     else:
-                        keep(entry.path, f"the entry was replaced; the directory is{entry.held()}")
+                        made = "the directory this dispatch made remains"
+                        keep(entry.path, f"the entry was replaced; {made}{entry.held()}")
                 except FileNotFoundError:
                     keep(entry.path, f"directory moved or removed{entry.held()}")
                 except OSError as exc:
