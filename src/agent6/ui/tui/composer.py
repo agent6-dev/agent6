@@ -310,7 +310,7 @@ class ApprovalKeys:
 
     Attributes:
         APPROVAL_DOCK_BEFORE: The selector the row mounts before.
-        APPROVAL_FOCUS_AFTER: The composer to focus after an answer, "" without one.
+        APPROVAL_FOCUS_AFTER: The selector to focus after an answer.
         APPROVAL_ROW_SHOWS_PROMPT: The row carries the command when the screen shows it nowhere.
         APPROVAL_LOST: The notice for an answer to a run that no longer takes one.
         APPROVAL_ROW_HINT: The row's hint on reaching the keys.
@@ -325,7 +325,6 @@ class ApprovalKeys:
     _prompts: tui_prompts.PromptDispatcher | None = None
     _row: ApprovalRow | None = None
     _row_id: str = ""
-    _answered_from_row: bool = False  # the focus stayed on the approval
 
     def approval_dir(self) -> pathlib.Path:
         """Return the session dir an answer is written to."""
@@ -352,8 +351,7 @@ class ApprovalKeys:
         """Dock one row for the open approval, or none.
 
         A new id gets a fresh row, since a resumed execution reuses prompt ids and the
-        old row may still be unmounting. Without a composer, the focus can follow
-        the answers to the next row.
+        old row may still be unmounting.
 
         Args:
             current: The open approval; None for none, or a run that takes no answer.
@@ -376,15 +374,11 @@ class ApprovalKeys:
         )
         self._row_id = current.id
         screen.mount(self._row, before=screen.query_one(self.APPROVAL_DOCK_BEFORE))
-        if self._answered_from_row:
-            self._row.call_after_refresh(self._row.focus_answers)
 
     def on_approval_row_answered(self, message: ApprovalRow.Answered) -> None:
         """Deliver an answer from a label's click or its key."""
         if self._row is None:
             return
-        # A machine view has no composer, so keep the focus on its answers.
-        self._answered_from_row = not self.APPROVAL_FOCUS_AFTER and self._row.holds_focus()
         screen = cast(textual_screen.Screen[Any], self)
         verdict = deliver_answer(
             screen,

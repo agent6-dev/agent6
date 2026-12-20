@@ -129,11 +129,12 @@ class MachineWatchScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
     )
     BINDINGS: ClassVar = [
         *menubar.menu_bindings("machine watch", MENUS, footer=FOOTER),
-        *composer.APPROVAL_KEY_BINDINGS,  # an open approval answers from any non-text focus
+        *composer.APPROVAL_KEY_BINDINGS,
     ]
     APPROVAL_DOCK_BEFORE: ClassVar = "Footer"
+    APPROVAL_FOCUS_AFTER: ClassVar = "#mw-states"
     APPROVAL_LOST: ClassVar = tui_prompts.MACHINE_ANSWER_LOST
-    APPROVAL_ROW_HINT: ClassVar = "(or click)"  # no composer here: the keys always answer
+    APPROVAL_ROW_HINT: ClassVar = "(or click)"
     CSS = (
         theme.PALETTE_CSS
         + """
@@ -218,7 +219,12 @@ class MachineWatchScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
     @override
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         """Return None to dim a verb's footer key where the viewmodel gate refuses it."""
-        del parameters
+        if action == "answer":
+            return (
+                self._row is not None
+                and self._row.holds_focus()
+                and self._row.offers(str(parameters[0]))
+            )
         verb = _VERB_ACTIONS.get(action)
         if verb is None or not self._refusals[verb]:
             return True

@@ -155,6 +155,9 @@ Each dialog opens on **Cancel**: `Enter` cancels and `y` confirms.
 
 ## Watching a state machine
 
+While watching a machine, Tab to the answers for each approval, then press the answer key or Enter on the selected answer.
+You can also click an answer.
+
 On the Machines page, select an authored file to see its start keys; each asks first:
 
 - **Run** (`R`) starts a machine that has never run.

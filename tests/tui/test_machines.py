@@ -1014,9 +1014,11 @@ def test_watch_screen_offers_no_approval_on_a_dead_machine(tmp_path: pathlib.Pat
     asyncio.run(scenario())
 
 
-def test_watch_screen_docks_the_approval_on_a_live_machine(tmp_path: pathlib.Path) -> None:
-    # The converse: gating on liveness must not cost a RUNNING machine its row.
+@pytest.mark.parametrize("key", ["y", "enter"])
+def test_watch_approval_needs_focus_for_each_answer(tmp_path: pathlib.Path, key: str) -> None:
+    """Neither a stray letter on arrival nor Enter after the last answer grants approval."""
     instance, spec = _blocked_machine(tmp_path, alive=True)
+    state = instance / "states" / "0000-route"
 
     class _Host(textual_app.App[None]):
         def on_mount(self) -> None:
@@ -1029,6 +1031,25 @@ def test_watch_screen_docks_the_approval_on_a_live_machine(tmp_path: pathlib.Pat
             screen = app.screen
             assert isinstance(screen, machmod.MachineWatchScreen)
             await waits.wait_for(pilot, lambda: waits.answerable(screen), "the approval row")
+            name = "ap1"
+            if key == "enter":
+                await waits.focus_answers(screen, pilot)
+                await pilot.press("y")
+                assert await waits.answer_written(state, pilot) == "yes"
+                with (state / "logs.jsonl").open("a", encoding="utf-8") as log:
+                    log.write('{"type":"approval.answer","id":"ap1","approved":true}\n')
+                    log.write('{"type":"approval.prompt","id":"ap2","prompt":"Next?"}\n')
+                name = "ap2"
+                await waits.wait_for(pilot, lambda: screen._row_id == name, "next approval")
+                await pilot.pause()
+            await pilot.press(key)
+            assert not (state / "approvals" / f"{name}.answer").exists()
+            assert app.focused is screen.query_one("#mw-states")
+            await pilot.press("tab", "tab")
+            assert screen.query_one(composer.ApprovalRow).holds_focus()
+            await pilot.press(key)
+            assert await waits.answer_written(state, pilot, name) == "yes"
+            assert app.focused is screen.query_one("#mw-states")
 
     asyncio.run(scenario())
 
