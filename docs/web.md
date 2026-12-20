@@ -328,7 +328,8 @@ The Findings card's **Receipt** button opens a wide dialog with Testing, Review,
 ## Highlighting
 
 Source text on the Git and Files pages is highlighted with the tree-sitter language pack agent6 ships (426 languages).
-A language's grammar downloads into `~/.cache/tree-sitter-language-pack/` the first time a file in it is shown.
+By default, `tree-sitter-language-pack` downloads a missing grammar from its GitHub releases on the first request to highlight that language.
+It caches grammars under `~/.cache/tree-sitter-language-pack/`.
 Offline, a file in a language not yet cached shows as plain text.
 A plain text file, a file over 512 KiB, or one whose parse runs past a second shows uncoloured.
 

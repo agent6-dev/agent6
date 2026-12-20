@@ -15,7 +15,7 @@ from agent6.app import role_providers
 from agent6.harness.review import gate as review_gate
 from agent6.harness.review import panel as review_panel
 
-# The tools the measured reviewer is handed: the ones the recorded repo reviewers had.
+# The scripted trace uses the same file readers as the reviewer tests.
 READING_TOOLS = ("list_dir", "read_file")
 
 
