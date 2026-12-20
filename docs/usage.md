@@ -326,15 +326,17 @@ The verify command is the success gate.
 
 - Pin one with `harness.verify.command` or `agent6 init`; with `"auto"`, the default, each run infers one and prints it, or runs gateless when nothing is inferable.
 - `harness.verify.command = []` runs gateless: nothing is inferred or adopted.
-- By default only the model runs the gate (`run_verify_command`).
-  If it skips a configured gate, the run reads `finished · unverified` and exits 0.
-  `harness.verify.when = "finish"` makes the harness run it when `finish_session` arrives over an unverified tree, and `"turn"` after every editing turn.
+- By default (`harness.verify.when = "never"`), the model starts the gate with `run_verify_command`.
+  The harness can [retry a timed-out pytest gate on nearby tests](#verify-timeouts).
+  If the model skips a configured gate, `finish_session` can read `finished · unverified` and [exit 0](cli.md#exit-codes-and-end-reasons).
+- `harness.verify.when = "finish"` asks the harness to run the gate at finish if the tree has no verdict.
+  `"turn"` also runs it after edits that no verdict covers.
 - With `harness.verify.at_start = true` and `harness.verify.when` set to `"finish"` or `"turn"`, a fresh run runs the gate once before its first turn, so a gate red at the base is known as that.
   This costs one gate call and suits a fast check on a suite that already fails.
   If the gate fails, the first request shows the model the end of its output.
   A resume keeps the baseline for the same base commit and command.
 - Under `finish` or `turn`, a red gate at finish returns to the model with its output up to `harness.verify.retries` times, then the run ends red.
-  If the gate failed at the base and never passed, `finish_session` reads `finished · gate red at base` unless the model reports a stale gate.
+  If the gate failed at the base and still fails without a pass in between, `finish_session` reads `finished · gate red at base` unless the model reports a stale gate.
   agent6 does not compare the two failures.
 - The guidance for `finished · unverified` counts visible uncommitted changes and new untracked files as work, regardless of Git control or commit policy.
   Files untracked at start, hidden paths and ignored output stay excluded.
@@ -365,7 +367,8 @@ With `harness.verify.command = "auto"`, each run takes the first command it find
 ### Verify timeouts
 
 `harness.verify.timeout_s` limits each gate call, including a retry.
-If the last gate call stops at that limit, it gives no verdict and the run reads `finished · gate timed out`.
+A gate stopped at that limit gives no verdict.
+If the last call timed out, a completed run reads `finished · gate timed out` unless `gate stale` or `not committed` takes precedence.
 If a full pytest gate times out during a turn in `run` mode, agent6 looks for test files near the changes and retries on those files if it finds any.
 This applies to the harness and to the model's `run_verify_command`, even with `harness.verify.when = "never"`.
 

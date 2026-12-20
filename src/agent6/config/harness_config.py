@@ -314,15 +314,15 @@ class VerifyConfig(pydantic.BaseModel):
         json_schema_extra={
             "choice_meanings": {
                 "finish": "Verify uncovered final tree at finish",
-                "turn": "Also verify after each editing turn",
-                "never": "Verify only when model calls tool",
+                "turn": "Also verify uncovered trees after editing turns",
+                "never": "Model calls only, plus scoped retries",
             }
         },
         default="never",
         description=(
-            "When the harness runs the verify command; this setting does not restrict the "
-            "model's `run_verify_command`; with a gate, an uncovered final tree reads "
-            "`unverified` unless the last gate run failed or timed out"
+            "When the harness runs the gate. The model can still call `run_verify_command`. "
+            "If the last gate times out, agent6 records `unverified` for the uncovered final "
+            "tree but can show `gate timed out`"
         ),
     )
     at_start: bool = pydantic.Field(
