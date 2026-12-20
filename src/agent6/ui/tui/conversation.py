@@ -493,7 +493,6 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         if not self._host_live():
             # A killed worker's deltas sit in the buffers forever; the pane would say thinking.
             live.display = False
-            self._settle_dead()
             return
         if self._host_waiting() and not any(
             item.kind == "verify" for item in self._pending.values()
@@ -540,7 +539,8 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
 
     def _settle_dead(self) -> None:
         """Settle the calls a dead worker left in flight into the scrollback."""
-        if not self._pending:
+        # Only after reading the tail: the host can see the stop before this view sees results.
+        if not self._pending or not self._host.worker_lost:
             return
         wrote = False
         for item in self._fold.settle_open_calls("the run died"):
@@ -585,6 +585,7 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
             note = "(reasoning and tool calls are hidden at this detail level; Ctrl+T shows them)"
         if note:
             self._tail_widget().update(self._tail_text + rich_text.Text(note, style="dim italic"))
+        self._settle_dead()
         self._render_live()
         self._sync_input()
         self._scroll().scroll_end(animate=False)
@@ -601,6 +602,7 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         self._render_approval()
         new_events = self._tail.read()
         if not new_events:
+            self._settle_dead()
             # The host's fold may have advanced; the composer must agree with it within one poll.
             self._sync_input()
             # The spinner is the only sign of life between events; a repaint can resize the
@@ -621,6 +623,7 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
                 wrote = self._append(item) or wrote
         if wrote:
             self._flush_tail()
+        self._settle_dead()
         self._render_live()
         self._sync_input()
         # Re-pin after the live pane and the bar resized: growing them nudges off the bottom.

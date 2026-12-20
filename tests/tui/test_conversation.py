@@ -733,3 +733,34 @@ def test_finished_run_composers_show_the_same_policy(tmp_path: pathlib.Path) -> 
             )
 
     asyncio.run(scenario())
+
+
+def test_verify_finishes_while_the_dashboard_covers_the_conversation(
+    tmp_path: pathlib.Path,
+) -> None:
+    """The host read the stop before the conversation read the verify result."""
+    run = tmp_path / "run"
+
+    async def scenario() -> None:
+        app = _hosted(
+            run,
+            [_EVENTS[0], {"type": "verify.start", "verify_id": "v1", "command": ["pytest"]}],
+            live=True,
+        )
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            assert app._conv._pending
+            await pilot.press("ctrl+d")
+            with (run / "logs.jsonl").open("a") as log:
+                log.write(
+                    '{"type":"verify.end","verify_id":"v1","exit_code":1,"outcome":"failed"}\n'
+                )
+                log.write(json.dumps(_EVENTS[-1]) + "\n")
+            (run / "worker.pid").unlink()
+            await waits.wait_for(pilot, lambda: app.state.finished, "the host to see the stop")
+            await pilot.press("ctrl+d")
+            body = _body_text(app)
+            assert "verify: ✗ exit 1" in body
+            assert "the run died" not in body
+
+    asyncio.run(scenario())
