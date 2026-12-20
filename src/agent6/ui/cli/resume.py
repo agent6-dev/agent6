@@ -48,7 +48,7 @@ def _cmd_resume(
     Returns:
         The exit code from `app.resume.resume_task`.
     """
-    if (problem := common.steer_problem(steer)) is not None:
+    if (problem := common.steer_problem(steer, resuming=True)) is not None:
         common.error(f"--steer: {problem}")
         return 2
     return resume.resume_task(

@@ -92,7 +92,7 @@ def end_of_session_prompt(
             return rc
         if not answer:
             continue
-        if (problem := common.steer_problem(answer)) is not None:
+        if (problem := common.steer_problem(answer, resuming=True)) is not None:
             print(f"[agent6] {problem}", file=sys.stderr)
             continue
         if answer.startswith("/") and len(answer.split()) == 1 and answer != "/undo":

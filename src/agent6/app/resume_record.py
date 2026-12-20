@@ -197,9 +197,6 @@ def find_resume(
     record, state = session_prepare.record_dirs(
         repo, launch if launch is not None and launch.continuation else None, reporter=reporter
     )
-    if steer.strip() and (problem := directive.steer_problem(steer)) is not None:
-        reporter.error(problem)
-        raise preflight.SessionRefusedError(2)
     # One resolver across buckets: a runs/-only fallback would pick a run over an ask.
     try:
         layout = id.resolve_session(record, session_id)
@@ -220,6 +217,11 @@ def find_resume(
     except sessions_manifest.ManifestError as exc:
         reporter.error(f"cannot resume {layout.session_id}: {exc}")
         raise preflight.SessionRefusedError(2) from exc
+    # A parked run has not started yet. Only a run with an opening job can take a task.
+    resuming_run = mode == "run" and not manifest.parked_task
+    if steer.strip() and (problem := directive.steer_problem(steer, resuming=resuming_run)):
+        reporter.error(problem)
+        raise preflight.SessionRefusedError(2)
     owned_child = child_resume.authorized(launch, manifest, session_id=layout.session_id, root=repo)
     if launch is not None and launch.continuation and not owned_child:
         reporter.refuse("the private launch does not authorize this child continuation")
@@ -377,6 +379,13 @@ def queue_resume_steer(
     """
     # The steer as a front-end recorded it before it launched the resume: its images and its id.
     launch = ipc.take_launch_input(layout.session_dir, steer, follow_up=True)
+    if task := directive.parse_task(steer):
+        try:
+            ipc.queue_request(layout.session_dir, "task", task)
+        except OSError as exc:
+            reporter.error(f"could not queue the task: {exc}")
+            raise preflight.SessionRefusedError(2) from exc
+        return
     if steer.strip() and not ipc.submit_steer(
         layout.session_dir, steer, images=launch.images, message_id=launch.message_id
     ):

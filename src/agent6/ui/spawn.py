@@ -338,7 +338,7 @@ def spawn_detached_resume(
         "" once the child owns the run, else why it did not.
     """
     steer = unicode_text.valid_unicode(steer)  # the child's argv carries it, as the task's does
-    if steer and (problem := directive.steer_problem(steer)) is not None:
+    if steer and (problem := directive.steer_problem(steer, resuming=True)) is not None:
         return problem
     try:
         session_dir = id.resolve_session(paths.state_dir(cwd), session_id).session_dir

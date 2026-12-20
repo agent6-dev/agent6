@@ -76,10 +76,10 @@ def test_refused_task_stays_in_the_composer(tmp_path: pathlib.Path) -> None:
             bar = app._conv.query_one("#conv-input", composer.SteerInput)
             assert bar.mode == "resume" and not app.resume_refusal()
             bar.focus()
-            bar.load_text("/task add tests")
+            bar.load_text("/task")
             await pilot.press("enter")
             await app.workers.wait_for_complete()
-            assert bar.text == "/task add tests"
+            assert bar.text == "/task"
             assert not ipc.drain_requests(run)
 
     asyncio.run(scenario())

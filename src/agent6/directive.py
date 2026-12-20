@@ -388,7 +388,7 @@ def stray_directive(text: str) -> str | None:
     return m.group(1) if m is not None else None
 
 
-def steer_problem(text: str) -> str | None:
+def steer_problem(text: str, *, resuming: bool = False) -> str | None:
     """Explain why the text cannot start an execution as its steer.
 
     A malformed directive or a front-end command refuses: an execution spent on a
@@ -396,10 +396,13 @@ def steer_problem(text: str) -> str | None:
 
     Args:
         text: The task or steer.
+        resuming: A resumed run can queue work into its existing task graph.
 
     Returns:
         The refusal, or None for ordinary text and a well-formed directive.
     """
+    if resuming and (task := parse_task(text)) is not None:
+        return None if task else "/task needs the work: /task <text>"
     if (m := _FRONT_END_TOKEN.match(text)) is not None:
         return f"{m.group(1)} is a composer command, not an instruction"
     try:
@@ -614,9 +617,9 @@ COMMANDS: tuple[SlashCommand, ...] = (
         "/task <text>",
         "queue work into the task graph: /task <text> (worked when the queue drains)",
         "sets state",
-        _LIVE,
+        _LIVE | _at("resume", "next"),
         "agent6.ui.directive_actions._task",
-        _LIVE_ONLY,
+        _TASK_REFUSAL - _at("next"),
     ),
     SlashCommand(
         "/metric [off | SPEC]",

@@ -141,6 +141,7 @@ The graph is a side store: it never picks the next tool.
 - A run starts with the opening job, the root task, `in_progress`.
 - Only a subtask gets a focus banner (`harness/tasks/focus.py`), since the first message already names the opening job.
 - `/task`, `/standing` and `run --standing` add children that depend on the root.
+- On resume, `/task <text>` travels as `--steer` until preflight passes, then enters the task queue instead of the steer inbox.
 - Open subtasks hold a finish up to three times, except for standing goals and operator tasks waiting on the opening job.
 - When only that queue remains, an accepted finish passes the root with the summary as its note.
     - The harness lists the waiting tasks before the next focus banner, without spending a refusal.

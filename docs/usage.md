@@ -142,6 +142,8 @@ During the run:
     - when the opening job clears the [finish gates](architecture.md#the-curator-and-its-locks), the run continues with the queued work in the [same conversation by default](#compaction)
 - the run ends when the model finishes the work, the operator stops it (`agent6 stop ID`) or a ceiling (budget, turns) stops it
 - at a terminal it then asks for the next input: type to continue, `/exit` to finish
+    - at `next`, `/task <text>` resumes the run and adds the work to its task list
+    - if the opening job is still open, the new task waits for it to pass
 - `agent6 resume <id> --steer "<what to do next>"` continues a run that ended by `finish_session`
     - an answer saved for one of its questions (`agent6 answer`) is new work, so a bare resume delivers it
 

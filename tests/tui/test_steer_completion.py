@@ -49,6 +49,7 @@ def test_compact_and_btw_are_live_only() -> None:
         "/restate",
         "/review",
         "/undo",
+        "/task",
         "/shells",
     ]
     assert composer.complete_steer("/c", mode="resume") is None  # Tab keeps its focus-move meaning
