@@ -505,7 +505,7 @@ class Conversation:
         keep: Sequence[Message] = (),
         *,
         quotes: tuple[str, ...] = (),
-        endpoint_task: Notice | None = None,
+        endpoint_opening: UserMessage | None = None,
     ) -> None:
         """Replace the history with a restart notice and paired messages.
 
@@ -513,7 +513,7 @@ class Conversation:
             summary_text: The rendered restart, including any quoted operator words.
             keep: The turns and pending inputs to replay.
             quotes: The quotes in the notice, for selection on a subsequent restart.
-            endpoint_task: Repeat the opening task on a failed endpoint summary.
+            endpoint_opening: The opening task to repeat on the endpoint route.
 
         Raises:
             ValueError: The kept tail starts with results whose calls are missing.
@@ -521,12 +521,7 @@ class Conversation:
         if keep and isinstance(keep[0], UserMessage) and _result_ids(keep[0]):
             raise ValueError("conversation invariant: a kept tail cannot lead with tool_results")
         notice = UserMessage(items=(Notice(summary_text, "restart", quotes),))
-        opening: list[Message] = []
-        if endpoint_task is not None:
-            first = self._messages[0]
-            opening.append(
-                first if isinstance(first, UserMessage) else UserMessage((endpoint_task,))
-            )
+        opening = [endpoint_opening] if endpoint_opening is not None else []
         self._messages[:] = [*opening, notice, *keep]
         self._marks = [m for m in self._marks if opening and m[0] == 0]
 

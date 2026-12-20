@@ -217,7 +217,7 @@ def clear_pending_answers(
     """Drop the bridge state an execution inherits, at its start; best-effort.
 
     The `*.answer` files, the question drafts, the steer answer and marker (a phantom prompt
-    no front-end answers), and the stop and compact markers (an instant re-stop) go; only files
+    no front-end answers), and the stop, compact and clear markers go; only files
     older than the start, less `TIMESTAMP_SLACK_S`: one written since belongs to the execution
     that is starting. The answer and the draft of a question still pending in the journal stay:
     the new execution delivers the answer. `keep_steer` preserves an unread instruction, not a
@@ -233,7 +233,7 @@ def clear_pending_answers(
         keep_steer: Preserve an unread steer after setup failed before the loop started.
     """
     answer_dirs = (session_dir / APPROVAL_DIR_NAME, session_dir / QUESTION_DIR_NAME)
-    markers = (STOP_REQUEST_FILE, COMPACT_REQUEST_FILE)
+    markers = (STOP_REQUEST_FILE, COMPACT_REQUEST_FILE, CLEAR_REQUEST_FILE)
     if keep_steer:
         try:
             answer = (session_dir / STEER_ANSWER_FILE).read_text(encoding="utf-8").strip()
@@ -1758,7 +1758,31 @@ def clear_stop_request(session_dir: pathlib.Path) -> None:
         (session_dir / STOP_REQUEST_FILE).unlink()
 
 
+CLEAR_REQUEST_FILE = "clear.request"
 COMPACT_REQUEST_FILE = "compact.request"
+
+
+def request_clear(session_dir: pathlib.Path) -> bool:
+    """Return whether the context clear marker reached the session."""
+    try:
+        (session_dir / CLEAR_REQUEST_FILE).touch()
+    except OSError:
+        return False
+    return True
+
+
+def clear_requested(session_dir: pathlib.Path) -> bool:
+    """Return whether a clear is pending without consuming it during a turn."""
+    return (session_dir / CLEAR_REQUEST_FILE).is_file()
+
+
+def take_clear_request(session_dir: pathlib.Path) -> bool:
+    """Return whether the pre-call boundary consumed a clear request."""
+    try:
+        (session_dir / CLEAR_REQUEST_FILE).unlink()
+    except FileNotFoundError:
+        return False
+    return True
 
 
 def request_compact(session_dir: pathlib.Path, focus: str = "") -> bool:

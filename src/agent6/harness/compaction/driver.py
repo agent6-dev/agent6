@@ -21,6 +21,7 @@ from agent6 import budget
 from agent6.graph import curator as graph_curator
 from agent6.graph import models
 from agent6.harness import advice
+from agent6.harness import loop_conversation as history
 from agent6.harness.compaction import elision as compaction_elision
 from agent6.harness.compaction import retention, strategy, writers
 from agent6.harness.compaction import rules as compaction_rules
@@ -82,10 +83,68 @@ class _Scheduled:
         sent_count = len(context.conversation.complete(keep_reply=True)) if self.endpoint else None
         return waits.Deadline(
             request_started + idle.seconds,
-            lambda: self.summarize_and_restart(
-                context, idle_gap_s=time.monotonic() - request_started, sent_count=sent_count
+            lambda: (
+                not context.clear_requested()
+                and self.summarize_and_restart(
+                    context, idle_gap_s=time.monotonic() - request_started, sent_count=sent_count
+                )
             ),
         )
+
+    def clear_context(self, context: strategy.Context) -> bool:
+        """Return whether a no-summary restart replaced any history."""
+        if _take_focus(context) is not None:
+            context.emit(journal.CompactRefused(reason="/clear superseded /compact"))
+        messages = context.conversation.messages
+        opening = None
+        if self.endpoint:
+            # A route change can leave a local summary where the opening task normally sits.
+            if (
+                messages
+                and isinstance(first := messages[0], history.UserMessage)
+                and retention.sole_origin(first) in ("operator", "harness")
+            ):
+                opening = first
+                messages = messages[1:]
+            else:
+                opening = history.UserMessage((context.task,))
+        replay = retention.select(
+            messages,
+            dataclasses.replace(context.settings, keep_recent_turns=0),
+            context.task.text,
+            context.pins,
+        )
+        if not replay.replaced:
+            context.emit(journal.CompactRefused(reason="/clear: no history to drop"))
+            return False
+        # The task survives even when the operator quote allowance is zero.
+        task = "" if self.endpoint else context.task.text
+        self._truncate(context, replay, task, opening)
+        context.emit(
+            journal.CompactCleared(
+                reason="operator",
+                task_id="",
+                dropped_messages=len(replay.replaced),
+                dropped_chars=sum(map(compaction_window.message_chars, replay.replaced)),
+                kept_messages=len(replay.tail),
+            )
+        )
+        return True
+
+    def _truncate(
+        self,
+        context: strategy.Context,
+        replay: retention.Replay,
+        task: str,
+        opening: history.UserMessage | None = None,
+    ) -> None:
+        context.conversation.restart(
+            context.restart_notice(replay.quotes, task=task, kept=replay.tail, truncated=True),
+            keep=replay.tail,
+            quotes=replay.quotes,
+            endpoint_opening=opening,
+        )
+        self._set_restart_floor(context)
 
     def _scheduled(
         self, context: strategy.Context, *, drop: Callable[[strategy.Context], None] | None = None
@@ -183,11 +242,19 @@ class _Scheduled:
                 awaiting_reply=context.awaiting_reply,
             )
         else:
+            opening = None
+            if self.endpoint:
+                first = messages[0]
+                opening = (
+                    first
+                    if isinstance(first, history.UserMessage)
+                    else history.UserMessage((context.task,))
+                )
             conversation.restart(
                 context.restart_notice(replay.quotes, task=replay.task, kept=keep) + summary,
                 keep=keep,
                 quotes=replay.quotes,
-                endpoint_task=context.task if self.endpoint else None,
+                endpoint_opening=opening,
             )
         self._set_restart_floor(context)
         context.emit(
@@ -349,14 +416,7 @@ class Tiered(_Scheduled):
             # The caps keep every turn, so the history is sent as it is, an earlier restart's too.
             return "resend"
         if mode == "truncate":
-            conversation.restart(
-                context.restart_notice(
-                    replay.quotes, task=replay.task, kept=replay.tail, truncated=True
-                ),
-                keep=replay.tail,
-                quotes=replay.quotes,
-            )
-            self._set_restart_floor(context)
+            self._truncate(context, replay, replay.task)
         elif not self.summarize_and_restart(context, cold=True, focus=_take_focus(context)):
             return "summary_failed"
         elided, gists = compaction_rules.count_elisions(conversation)

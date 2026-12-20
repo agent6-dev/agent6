@@ -713,6 +713,19 @@ class Harness:
         self._turn_finish_gates(state, turn, ctx)
         return self._turn_advisors(state, turn, ctx)
 
+    def _clear_context(self, state: loop_state.LoopState, context: strategy.Context) -> bool:
+        """Return whether the operator replaced this request's history."""
+        if not self.bridge.take_clear():
+            return False
+        if not isinstance(self.compactor, strategy.ClearContextStrategy):
+            self.emit(journal.CompactRefused(reason="this strategy does not support /clear"))
+            return False
+        if not self.compactor.clear_context(context):
+            return False
+        state.cold_start = None
+        loop_steer.after_clear(self, context.conversation, state)
+        return True
+
     def _turn_pre_call(
         self,
         *,
@@ -751,18 +764,19 @@ class Harness:
         conversation.roll_cache_marks()
         assert self.compactor is not None
         context = self.compaction_context(conversation, state, tools)
+        cleared = self._clear_context(state, context)
         cold = state.cold_start is not None
         local_cold = cold and not endpoint
         before = compaction_window.context_chars(conversation) if cold else 0
         action = loop_resume.apply_cold_start(self, state, context) if cold else None
-        restarted = action in ("summarize", "truncate")
+        restarted = cleared or action in ("summarize", "truncate")
         if action is not None and not restarted:
             # A step that keeps the conversation is counted before the ordinary checks.
             loop_resume.report_cold_start(
                 self, state, action, before - compaction_window.context_chars(conversation)
             )
         # An endpoint summary covers a request already sent, so it follows the reply instead.
-        if not endpoint and action in (None, "resend", "drop"):
+        if not endpoint and not cleared and action in (None, "resend", "drop"):
             restarted = self.compactor.compact(context)
         if restarted and self.contract is None:
             state.focus.surfaced_task_id = None
@@ -1045,7 +1059,7 @@ class Harness:
             if self.bridge.should_abort():
                 return loop_steer.finish_stop(self, turn, state, call="discarded")
             # A signed summary covers the request that produced this reply, not a future request.
-            if self.compaction.endpoint.writes_summary:
+            if self.compaction.endpoint.writes_summary and not self.bridge.clear_requested():
                 assert self.compactor is not None
                 summary_context = dataclasses.replace(
                     self.compaction_context(conversation, state, tools), awaiting_reply=True
@@ -2196,6 +2210,7 @@ class Harness:
             check_budget=calls.check_budget,
             compact_requested=self.bridge.compact_requested,
             compact_clear=self.bridge.compact_clear,
+            clear_requested=self.bridge.clear_requested,
             curator=self.curator,
             root_task_id=state.root_task_id,
             log=self.log,

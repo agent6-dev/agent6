@@ -301,6 +301,17 @@ class CommandBackgrounded(Event):
     elapsed_s: float = pydantic.Field(description="Elapsed command time in seconds at handback.")
 
 
+class CompactCleared(Event):
+    """The conversation restarted without a summary."""
+
+    TYPE: ClassVar[str] = "compact.cleared"
+    reason: Literal["operator", "task"] = pydantic.Field(description="What triggered the clear.")
+    task_id: str = pydantic.Field(description="The triggering task, empty for an operator clear.")
+    dropped_messages: int = pydantic.Field(description="Number of messages replaced.")
+    dropped_chars: int = pydantic.Field(description="Characters in the replaced messages.")
+    kept_messages: int = pydantic.Field(description="Number of messages replayed after the notice.")
+
+
 class CompactDeduped(Event):
     """Repeated tool results were removed from context."""
 
@@ -346,7 +357,7 @@ class CompactGistFailed(Event):
 
 
 class CompactRefused(Event):
-    """There was too little history to summarize."""
+    """The harness refused a requested restart."""
 
     TYPE: ClassVar[str] = "compact.refused"
     reason: str = pydantic.Field(description="The reason for the outcome.")
@@ -2260,6 +2271,7 @@ EVENT_TYPES: dict[str, type[Event]] = {
     "checkpoint.left_out": CheckpointLeftOut,
     "command.backgrounded": CommandBackgrounded,
     "compact.cold_start": CompactColdStart,
+    "compact.cleared": CompactCleared,
     "compact.deduped": CompactDeduped,
     "compact.dropped": CompactDropped,
     "compact.gist.call": CompactGistCall,

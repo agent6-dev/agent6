@@ -109,6 +109,8 @@ class OperatorBridge:
         compact_requested: Polled at the pre-call boundary; a positive forces the tier-2
             summarize-and-restart. The marker travels the same file bridge as steer.
         compact_clear: Consumes the compact request.
+        clear_requested: Whether a pending clear supersedes a summary during this turn.
+        take_clear: Consume a clear before the next worker call.
         stop_requested: Polled at each completed-turn boundary; a positive ends the run
             cleanly there. The mid-turn immediate stop is the steer "abort" answer.
         stop_clear: Consumes the stop request.
@@ -140,6 +142,8 @@ class OperatorBridge:
     steer_reset: Callable[[], None] = dataclasses.field(default=lambda: None)
     compact_requested: Callable[[], str | None] = dataclasses.field(default=lambda: None)
     compact_clear: Callable[[], None] = dataclasses.field(default=lambda: None)
+    clear_requested: Callable[[], bool] = dataclasses.field(default=lambda: False)
+    take_clear: Callable[[], bool] = dataclasses.field(default=lambda: False)
     stop_requested: Callable[[], bool] = dataclasses.field(default=lambda: False)
     stop_clear: Callable[[], None] = dataclasses.field(default=lambda: None)
     should_abort: Callable[[], bool] = dataclasses.field(default=lambda: False)

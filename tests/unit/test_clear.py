@@ -1,0 +1,325 @@
+"""Observe a clear between a worker request and the one that reads its tool results."""
+
+from __future__ import annotations
+
+import json
+import pathlib
+from typing import Any
+from unittest import mock
+
+import pytest
+
+from agent6 import directive, paths
+from agent6.app import conversation_state
+from agent6.config import model as config_model
+from agent6.graph import curator, models
+from agent6.harness import loop_conversation, loop_snapshot, operator_bridge
+from agent6.harness.compaction import window
+from agent6.providers import anthropic, chatgpt, openai, provider_types, responses, transport
+from agent6.sessions import event_log, ipc, layout
+from agent6.tools import operator_prompts, results, schema
+from agent6.ui.cli import fork
+from tests.unit import test_claude_code_provider as claude
+from tests.unit import test_context_compaction as drops
+from tests.unit import test_fork_checkpoint as checkpoints
+from tests.unit import test_harness
+
+_TASK = "Fix the parser.\nPreserve spacing."
+_NOTICE = "The earlier history was left out without a summary."
+
+
+def _drive(
+    directory: pathlib.Path,
+    *,
+    endpoint: bool = False,
+    signed: bool = True,
+    compact: bool = False,
+    keep: int = -1,
+    chars: int = 80000,
+    provider: Any = None,
+    head: str = "",
+    graph: curator.GraphCurator | None = None,
+) -> list[dict[str, Any]]:
+    history = loop_conversation.Conversation()
+    if endpoint and signed:
+        history.adopt({"type": "compaction", "content": "Old summary"}, (), "Prior restart")
+    else:
+        history.restart("Old summary", quotes=("Older instruction",))
+    history.notice("Newer instruction", origin="operator")
+    history.assistant(
+        [
+            {"type": "thinking", "thinking": "Old reasoning", "signature": "sig"},
+            {"type": "text", "text": "Old dialogue"},
+        ]
+    )
+    drops._reads(history, "Old evidence")
+    snap = directory / "loop_state.json"
+    verify = ("pytest",)
+    snap.write_text(
+        test_harness._resume_snapshot(
+            messages=history.to_wire(snapshot=True),
+            pins=["Binding pin"],
+            original_task=_TASK,
+            head_sha=head,
+            verify_command=verify,
+            last_verify_ok=True,
+        ).model_dump_json()
+    )
+    calls: list[dict[str, Any]] = []
+    steer: list[str] = []
+    helper = mock.Mock()
+    config = config_model.Config().with_verify_command(verify)
+    dispatcher = mock.MagicMock(
+        config=config, last_verification=None, execution_id="new", verify_withheld=False
+    )
+    offered = {"read_file", "list_tasks", "read_session"}
+    dispatcher.available_tool_names.return_value = offered
+
+    def withheld(name: str) -> bool:
+        return name not in offered
+
+    dispatcher.tool_is_withheld.side_effect = withheld
+    dispatcher.dispatch.return_value = results.RawResult({"content": "Unread evidence"})
+    pending = tuple(
+        operator_prompts.QuestionRequest(
+            key, (schema.UserQuestion(question=text),), None, wait=False
+        )
+        for key, text in (("q1", "Answered?"), ("q2", "Outstanding?"))
+    )
+    prompts = operator_prompts.OperatorPrompts(session_dir=directory, pending=pending)
+
+    def worker(**kwargs: Any) -> provider_types.ProviderResponse:
+        calls.append(kwargs)
+        if len(calls) == 1:
+            assert ipc.request_clear(directory)
+            if compact:
+                assert ipc.request_compact(directory, "Keep this focus")
+            assert ipc.write_question_answers(directory, "q1", ["Late answer"])
+            steer.append("Unread instruction")
+        if provider:
+            return provider.call(**kwargs)
+        if len(calls) == 1:
+            return test_harness._tool_resp("read_file", {"path": "new.py"}, tool_id="toolu_new")
+        return test_harness._resp("Done")
+
+    wf = test_harness._wf(
+        root=pathlib.Path.cwd() if head else None,
+        fallback_parent=head or None,
+        curator=graph,
+        config=config,
+        provider=mock.Mock(call=worker),
+        dispatcher=dispatcher,
+        events=event_log.EventSink(directory / "logs.jsonl"),
+        resume_state_path=snap,
+        state_dir=directory,
+        prompts=prompts,
+        max_turns=2,
+        compaction=window.CompactionSettings(
+            endpoint=provider_types.EndpointCompaction(writes_summary=endpoint),
+            keep_operator_messages=keep,
+            keep_recent_chars=chars,
+            summarizer="helper",
+            helper=helper,
+        ),
+        bridge=operator_bridge.OperatorBridge(
+            steer_requested=lambda: bool(steer),
+            steer_prompt=lambda: steer[0],
+            steer_clear=steer.clear,
+            compact_requested=lambda: ipc.read_compact_request(directory),
+            compact_clear=lambda: ipc.clear_compact_request(directory),
+            clear_requested=lambda: ipc.clear_requested(directory),
+            take_clear=lambda: ipc.take_clear_request(directory),
+        ),
+    )
+    wf.metrics.change(directive.parse_metric_spec("maximize -- score"))
+    wf.resume(steer="Continue here.")
+    helper.call.assert_not_called()
+    assert len(calls) == 2
+    assert not ipc.clear_requested(directory)
+    assert ipc.read_compact_request(directory) is None
+    return calls
+
+
+def _events(directory: pathlib.Path) -> list[dict[str, Any]]:
+    return [json.loads(line) for line in (directory / "logs.jsonl").read_text().splitlines()]
+
+
+@pytest.mark.parametrize("endpoint", [False, True])
+def test_clear_restarts_without_a_summary(tmp_path: pathlib.Path, endpoint: bool) -> None:
+    before, after = _drive(tmp_path, compact=True, endpoint=endpoint)
+    assert before["system"] == after["system"]
+    assert before["tools"] == after["tools"]
+    messages = after["messages"]
+    text = "\n".join(block.get("text", "") for m in messages for block in m["content"])
+    assert _NOTICE in text and text.count(_TASK) == 1
+    for kept in (
+        "Binding pin",
+        "Newer instruction",
+        "OPERATOR RULINGS",
+        "VERIFICATION",
+        "maximize -- score",
+        "Use list_tasks",
+        "Unread instruction",
+        "OPERATOR ANSWERS",
+        "Late answer",
+        "QUESTIONS PENDING",
+        "Outstanding?",
+        "OPERATOR PRESENCE",
+        "[harness budget]",
+    ):
+        assert kept in text, kept
+    assert "Old " not in str(messages)
+    assert "toolu_new" in str(messages) and "Unread evidence" in str(messages)
+    events = _events(tmp_path)
+    (cleared,) = [row for row in events if row["type"] == "compact.cleared"]
+    assert (cleared["reason"], cleared["task_id"]) == ("operator", "")
+    assert cleared["dropped_messages"] > 0 and cleared["dropped_chars"] > 0
+    assert cleared["kept_messages"] >= 2
+    assert any(row["type"] == "compact.refused" and "/clear" in row["reason"] for row in events)
+
+
+@pytest.mark.parametrize(("keep", "chars"), [(0, 80000), (-1, 0)])
+def test_clear_reserves_task_even_without_quotes(
+    tmp_path: pathlib.Path, keep: int, chars: int
+) -> None:
+    _, after = _drive(tmp_path, keep=keep, chars=chars)
+    messages = str(after["messages"])
+    assert "Preserve spacing." in messages and "Binding pin" in messages
+    assert "Newer instruction" not in messages and "Older instruction" not in messages
+    assert "Unread instruction" in messages and "Late answer" in messages
+
+
+@pytest.mark.parametrize("backend", ["anthropic", "endpoint", "openai", "responses", "chatgpt"])
+def test_clear_on_the_wire(tmp_path: pathlib.Path, backend: str) -> None:
+    calls = _drive(tmp_path, endpoint=backend == "endpoint")
+    url = "https://example.invalid"
+    provider = {
+        "anthropic": anthropic.AnthropicProvider("", "model"),
+        "endpoint": anthropic.AnthropicProvider("", "model"),
+        "openai": openai.OpenAIProvider("", "model"),
+        "responses": responses.ResponsesProvider("", "model", url),
+        "chatgpt": chatgpt.ChatGPTProvider("model", mock.Mock(), "account", url),
+    }[backend]
+    conversations = conversation_state.Conversations()
+    with mock.patch.object(transport.ProviderCall, "run", autospec=True) as send:
+        for call in calls:
+            call["context"] = conversations.context(
+                "worker", backend, initiator=call["context"].initiator
+            )
+            provider.call(**call)
+            conversations.completed("worker", backend)
+    before, after = [c.args[0].body for c in send.call_args_list]
+    assert before["tools"] == after["tools"]
+    assert "Old evidence" in str(before) and "Old " not in str(after)
+    assert _NOTICE in str(after) and "Unread evidence" in str(after) and "toolu_new" in str(after)
+    if backend in ("anthropic", "endpoint"):
+        assert before["system"] == after["system"]
+        if backend == "endpoint":
+            assert "compaction" in str(before) and "compaction" not in str(after["messages"])
+            assert after["messages"][0]["content"][0]["text"] == _TASK
+    elif backend == "openai":
+        assert "cache_control" not in str(after)
+    else:
+        assert after["store"] is False and "previous_response_id" not in after
+        if backend == "chatgpt":
+            assert after["prompt_cache_key"] == before["prompt_cache_key"]
+
+
+def test_endpoint_clear_drops_a_local_restart(tmp_path: pathlib.Path) -> None:
+    _, after = _drive(tmp_path, endpoint=True, signed=False)
+    assert "Old summary" not in str(after["messages"])
+    assert "Preserve spacing." in str(after["messages"])
+
+
+def test_clear_restates_focus_and_queue(tmp_path: pathlib.Path) -> None:
+    session = layout.SessionLayout(state_dir=tmp_path, session_id="source-AAAA11")
+    session.ensure()
+    graph = curator.GraphCurator(session)
+    parent = None
+    for title in ("Root", "First task", "Queued task"):
+        node = graph.add_subtask(
+            models.AddSubtaskIntent(
+                parent_id=parent, draft=models.TaskNodeDraft(title=title, created_by="user")
+            )
+        )
+        parent = parent or node.id
+    before, after = _drive(session.session_dir, graph=graph)
+    for call in (before, after):
+        text = str(call["messages"])
+        assert text.count("[harness focus]") == 1 and "First task" in text
+        assert "queued tasks=1" in text
+    assert len(graph.nodes()) == 3
+
+
+def test_clear_with_nothing_to_drop_is_refused(tmp_path: pathlib.Path) -> None:
+    snap = tmp_path / "loop_state.json"
+    snap.write_text(test_harness._resume_snapshot().model_dump_json())
+    worker = mock.Mock()
+    worker.call.return_value = test_harness._resp()
+    wf = test_harness._wf(
+        provider=worker,
+        events=event_log.EventSink(tmp_path / "logs.jsonl"),
+        resume_state_path=snap,
+        max_turns=1,
+        bridge=operator_bridge.OperatorBridge(take_clear=lambda: ipc.take_clear_request(tmp_path)),
+    )
+    assert ipc.request_clear(tmp_path)
+    wf.resume(steer="Continue")
+    worker.call.assert_called_once()
+    assert _NOTICE not in str(worker.call.call_args.kwargs["messages"])
+    assert any(
+        row["type"] == "compact.refused" and "/clear" in row["reason"] for row in _events(tmp_path)
+    )
+
+
+def test_claude_code_respawns_after_a_clear(tmp_path: pathlib.Path) -> None:
+    binary, cap = claude._install(
+        tmp_path,
+        {
+            "turns": [
+                [
+                    claude._round(
+                        tool_uses=[
+                            {"id": "toolu_new", "name": "read_file", "input": {"path": "new.py"}}
+                        ]
+                    ),
+                    claude._round(text="done"),
+                ]
+            ]
+        },
+    )
+    provider = claude._provider(binary)
+    try:
+        _drive(tmp_path, provider=provider)
+        first, second = claude._spawns(cap)
+        assert not claude._alive(first["pid"]) and claude._alive(second["pid"])
+        before, after = claude._user_texts(cap)
+        assert "Old evidence" in before and "Old " not in after
+        assert _NOTICE in after and "Unread evidence" in after
+    finally:
+        provider.close()
+
+
+def test_fork_before_a_clear_holds_the_whole_conversation(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = tmp_path / "repo"
+    head = checkpoints._git_repo(repo)
+    monkeypatch.chdir(repo)
+    state = paths.state_dir(repo)
+    src = checkpoints._seed_source_run(state, "source-AAAA11", head_sha=head, turns=(1,))
+    _drive(src.session_dir, head=head)
+    worker = mock.Mock()
+    worker.call.return_value = test_harness._resp()
+    wf = test_harness._wf(
+        provider=worker, resume_state_path=src.session_dir / "loop_state.json", max_turns=1
+    )
+    wf.resume(steer="Resume")
+    resumed = str(worker.call.call_args.kwargs["messages"])
+    assert _NOTICE in resumed and "Old evidence" not in resumed
+    assert (
+        fork._cmd_fork((), src.session_id, at_turn=5, new_session_id="kid-CCCC33", no_run=True) == 0
+    )
+    dst = layout.SessionLayout(state_dir=state, session_id="kid-CCCC33")
+    original = str(loop_snapshot.load_session_snapshot(dst.checkpoint_path(0)).messages)
+    assert "Old evidence" in original and "Old dialogue" in original and _NOTICE not in original

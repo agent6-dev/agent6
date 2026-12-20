@@ -351,7 +351,10 @@ The graph is a side store: it never picks the next tool.
 - `Tiered` compacts locally: above `compaction.drop_at_chars` the oldest tool results become placeholders, and above `compaction.summarize_at_chars` the conversation restarts from a summary.
 - `Endpoint` leaves earlier messages intact and asks the endpoint to clear results or write the summary.
 - On a resume, `harness/compaction/cold_start.py` compares the last worker request's route and time with the current route and its idle limit.
-- `retention.select` applies the same operator, turn and character caps to every restart.
+- `retention.select` applies the operator, turn and character caps to local restarts.
+- Both strategies handle `/clear` locally before the next worker call, ahead of cold-start and summary checks.
+  The clear keeps the task outside the quote caps and no optional turns.
+  It records `compact.cleared` or, with nothing to drop, `compact.refused`.
 - The task graph survives a restart: the current task re-surfaces.
 - `/pin <text>` survives every restart word for word, under a 4000-character total cap.
 - A custom strategy is an object with `compact(self, context: strategy.Context) -> bool`, passed as `Harness(compactor=...)`.

@@ -66,6 +66,7 @@ class Context:
         emit_graph_snapshot: Record a graph change after a check-off.
         execution_id: The execution that owns this turn.
         awaiting_reply: The reply to this request has not entered the conversation.
+        clear_requested: Check for a clear before writing an idle summary.
     """
 
     conversation: loop_conversation.Conversation
@@ -89,6 +90,16 @@ class Context:
     emit_graph_snapshot: Callable[[], None]
     execution_id: str
     awaiting_reply: bool = False
+    clear_requested: Callable[[], bool] = dataclasses.field(default=lambda: False)
+
+
+@runtime_checkable
+class ClearContextStrategy(Protocol):
+    """Restart without asking a model for a summary."""
+
+    def clear_context(self, context: Context) -> bool:
+        """Return whether a clear replaced any history before the worker call."""
+        ...
 
 
 @runtime_checkable

@@ -273,6 +273,16 @@ A command was handed back as a background job.
 - `handle` (`str`): Launcher-instance-scoped job handle.
 - `elapsed_s` (`float`): Elapsed command time in seconds at handback.
 
+### compact.cleared
+
+The conversation restarted without a summary.
+
+- `reason` (`Literal['operator', 'task']`): What triggered the clear.
+- `task_id` (`str`): The triggering task, empty for an operator clear.
+- `dropped_messages` (`int`): Number of messages replaced.
+- `dropped_chars` (`int`): Characters in the replaced messages.
+- `kept_messages` (`int`): Number of messages replayed after the notice.
+
 ### compact.cold_start
 
 The history decision before a cold resume's first worker call.
@@ -334,7 +344,7 @@ The worker read less than half its idle summary input from cache.
 
 ### compact.refused
 
-There was too little history to summarize.
+The harness refused a requested restart.
 
 Shared fields: `reason`.
 

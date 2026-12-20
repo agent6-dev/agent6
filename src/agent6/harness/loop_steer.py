@@ -345,6 +345,18 @@ def pending_notice(pending: Sequence[operator_prompts.QuestionRequest]) -> str:
     return "\n".join(lines)
 
 
+def after_clear(
+    harness: loop.Harness, conversation: loop_conversation.Conversation, state: loop_state.LoopState
+) -> None:
+    """Restore presence and open questions unless the unread input already states them."""
+    if not conversation.latest_notice("OPERATOR PRESENCE:"):
+        state.operator_presence_notified = ""
+    operator_state(harness, conversation, state)
+    pending = harness.prompts.pending()
+    if pending and conversation.latest_notice("QUESTIONS PENDING") != pending_notice(pending):
+        conversation.notice(pending_notice(pending))
+
+
 def resume_opening(
     harness: loop.Harness, conversation: loop_conversation.Conversation, state: loop_state.LoopState
 ) -> None:
