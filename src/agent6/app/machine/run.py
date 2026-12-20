@@ -32,7 +32,7 @@ from agent6.machine import contracts, live_world, schema, semantics
 from agent6.machine import engine as machine_engine
 from agent6.machine import journal as machine_journal
 from agent6.sandbox import detect, jail
-from agent6.sessions import layout, lock, process
+from agent6.sessions import ipc, layout, lock, process
 from agent6.tools import policy as tools_policy
 from agent6.tools import result_format, target_policy
 from agent6.vcs.git import ops as git_ops
@@ -513,22 +513,34 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
         if code is not None:
             return code
     asking_states = sum(
-        state.mode == "run" and configs.states[name].config.sandbox.run_commands == "ask"
+        agent.apply_operator_env_grants(configs.states[name].config).sandbox.run_commands == "ask"
         for name, state in agent_states.items()
+        if state.mode == "run"
     )
     if asking_states:
-        # An unattended machine auto-denies every run_command under 'ask'.
-        always = (
-            f'set sandbox.run_commands = "allow" in {config_paths[-1]}'
-            if config_paths
-            else "set `agent6 config set --repo sandbox.run_commands allow`"
-        )
+        # Preview the launcher's default without writing a grant before the last refusal.
+        standing = ipc.standing_answer(root, ipc.COMMAND_SCOPE)
+        away = ipc.away_mode(root) or ipc.effective_away(root)
+        if standing == "session-deny":
+            outcome = "the session denial withholds the command tools."
+        elif standing == "session" or away == "approve":
+            outcome = "run_command is approved until the machine stops or ends."
+        elif away == "wait":
+            outcome = "run_command waits for a front-end to answer."
+        else:
+            always = (
+                f'set sandbox.run_commands = "allow" in {config_paths[-1]}'
+                if config_paths
+                else "run `agent6 config set --repo sandbox.run_commands allow`"
+            )
+            outcome = (
+                "an unattended machine auto-denies run_command."
+                f" Approve for this invocation with --auto-approve, or {always} to always allow."
+                " Edits and the auto-commit need no approval. Verify shares run_command's gate."
+            )
         reporter.note(
             f"this machine has {grammar.plural(asking_states, "mode='run' agent state")} and"
-            " sandbox.run_commands='ask'; an unattended machine auto-denies"
-            f" run_command. Approve for this invocation with --auto-approve, or {always}"
-            " to always allow. Edits and the auto-commit need no approval; verify shares"
-            " run_command's gate, so an unattended execution ends unverified."
+            f" sandbox.run_commands='ask'; {outcome}"
         )
     base_commit = None
     # has_run_agent supplies both clone arguments: every tool and agent state then runs in a clone.
@@ -730,7 +742,6 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
             machine_journal.clear_stop_request(root)
             # Before the drive re-runs the state, which starts a fresh log over the crashed one.
             crash_spend.book_crashed_attempt(journal, root)
-            app_frontend.apply_spawned_away_default(root, app_frontend.approval_scopes(cfg))
             if not journal.exists():
                 unmerged = _unmerged_chain(cwd, spec.machine) if has_run_agent else None
                 if unmerged is not None:
@@ -831,9 +842,11 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
                 on_wait=say_where_it_parked,
                 on_tool_failure=say_tool_failure,
             )
+            result = None
             # Stamped after the last refusal; the finally always clears it.
             process.write_worker_pid(root, os.getpid())
             try:
+                app_frontend.apply_spawned_away_default(root, app_frontend.approval_scopes(cfg))
                 result = machine_engine.drive(
                     spec,
                     journal,
@@ -851,6 +864,9 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
                         pack.quarantine_tree(paths.checkout_root(cwd), warn=reporter.warn)
                 finally:
                     process.clear_worker_pid(root)
+                    # A scheduler resumes the same execution after --exit-on-wait.
+                    if result is None or result.status != "waiting":
+                        ipc.clear_session_grants(root)
     except (machine_journal.JournalError, contracts.EngineError) as exc:
         reporter.error(str(exc))
         return 1

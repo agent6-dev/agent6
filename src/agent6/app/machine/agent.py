@@ -227,7 +227,7 @@ def _result(
     )
 
 
-def _apply_operator_env_grants(cfg: config_model.Config) -> config_model.Config:
+def apply_operator_env_grants(cfg: config_model.Config) -> config_model.Config:
     """Apply the operator's `AGENT6_AUTO_APPROVE=1` and `AGENT6_NO_COMMANDS=1` from the env.
 
     The flags travel in the state's overlay; the two env names are the operator's own, read
@@ -249,8 +249,7 @@ def _apply_operator_env_grants(cfg: config_model.Config) -> config_model.Config:
 class _MachineBridges:
     """The interactivity bridges for one machine `agent` state.
 
-    Answers are read from the per-state dir; the liveness gate probes the instance
-    dir, where a front-end registers its claim.
+    The instance holds standing answers and front-end claims. Individual replies stay in the state.
 
     Attributes:
         prompts: The approval and question gate.
@@ -270,13 +269,12 @@ def _build_machine_bridges(
 ) -> _MachineBridges:
     """Wire the approval, question and steer bridges to a machine agent state.
 
-    A live front-end is asked in its own UI; otherwise the instance's away-mode
-    governs as for a detached run, and a headless machine denies an approval,
-    answers a question with "" and takes no steer.
+    A standing answer covers its scope across states. Without one, the gate asks
+    a live front-end, waits for one under `wait` and otherwise denies approval.
 
     Args:
-        instance_dir: The instance dir, where a front-end registers its claim.
-        agent_state: The per-state dir the answers land in.
+        instance_dir: The instance dir for standing answers and front-end claims.
+        agent_state: The per-state dir for individual replies.
         events: The per-state log the prompt events go to.
 
     Returns:
@@ -284,6 +282,7 @@ def _build_machine_bridges(
     """
     # Crash recovery reuses the state dir and its prompt ids, so stale answers go first.
     ipc.clear_pending_answers(agent_state, started_at=time.time())
+    ipc.share_standing_answers(agent_state, instance_dir)
 
     def approve(request: operator_prompts.ApprovalRequest, /) -> operator_prompts.ApprovalAnswer:
         if process.frontend_is_live(instance_dir):
@@ -443,7 +442,7 @@ def run_one(
             remaining_usd=r.remaining_usd,
             max_plan_points=r.max_plan_points,
         )
-        cfg = _apply_operator_env_grants(cfg)
+        cfg = apply_operator_env_grants(cfg)
     except (validation.ConfigError, pydantic.ValidationError) as exc:
         reporter.refuse(f"machine agent config error: {exc}")
         return _result("error", None, None)

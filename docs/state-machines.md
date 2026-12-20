@@ -292,8 +292,10 @@ Where a run state's commits go:
 
 `run_command` in a `mode = "run"` state is gated by `sandbox.run_commands`:
 
-- under the default `ask`, an unattended machine auto-denies every call (`machine run` warns up front when a `mode = "run"` state would hit this)
-- a machine spawned from the web or TUI hub parks each approval and question for the front-end (the spawn carries the detached `wait` away-mode)
+- under the default `ask`, a session approval covers later agent states in the same machine until it stops or ends, including across `--exit-on-wait`
+- `AGENT6_DETACHED_AWAY=approve` grants [unanswered scopes](security.md#6-approvals), never hosts
+- a machine spawned from the web or TUI hub parks questions and approvals without a standing answer for the front-end (`AGENT6_DETACHED_AWAY=wait`)
+- without a standing answer, a front-end or `wait`, the machine auto-denies the call (`machine run` warns up front)
 - grant per invocation with `--auto-approve` or `AGENT6_AUTO_APPROVE=1` (ask upgrades to allow; a configured `deny` stays deny), or set `sandbox.run_commands = "allow"` in the repo config
 - `--no-commands` or `AGENT6_NO_COMMANDS=1` withholds every command tool
 - an overlay cannot grant it: a `sandbox` key is never wider than your own config ([Machine config overlay](#machine-config-overlay-config))

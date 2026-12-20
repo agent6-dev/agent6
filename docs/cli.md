@@ -324,7 +324,8 @@ The same start as a crontab line, which keeps the output in a file:
 - A machine that reached a terminal state refuses a later start with exit 2.
 - `--restart` [archives any stopped instance](state-machines.md#persistence-layout) and starts from the initial state.
   Leave it out of a timer that should continue a waiting machine.
-- A `mode = "run"` agent state runs commands only with `--auto-approve` on the line or `sandbox.run_commands = "allow"` ([agent states](state-machines.md#agent)).
+- A [session approval](state-machines.md#agent) for commands in `mode = "run"` agent states survives `--exit-on-wait`.
+  Use `--auto-approve` for one invocation or `sandbox.run_commands = "allow"` for every start.
 - `agent6 machine status triage`, from the repository, shows the state, the spend and the next wake.
 
 ### A run on a timer

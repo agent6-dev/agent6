@@ -762,7 +762,12 @@ Limits:
   It shows up to 120 characters of the approval payload on one line.
   A fetch approval starts with the host and path.
   A command approval starts with the command line.
-  An unattended machine auto-denies.
+- A machine's agent states share standing answers by scope in the instance directory.
+  Individual replies, questions, steers and logs stay in the state directory.
+  `AGENT6_DETACHED_AWAY=approve` grants only unanswered command and enabled MCP scopes, never hosts, and cannot override a configured `deny`.
+  A grant lasts through state changes and `--exit-on-wait` until the machine stops or ends.
+  A standing denial stays with the instance.
+  Without a standing answer or a front-end, a machine waits for approval under `wait` and denies otherwise.
 - A child or reviewer a run dispatched puts its approval, or the question it waits on, to that run's operator: the prompt shows on the run, named for the child, and the answer goes back over the session's file bridge, which no jail can reach.
   An "allow all" or "deny all" given on the run covers its children for that scope, and a "deny unlisted" covers their asks for any host.
   A run and every session it dispatches and answers for share one set of standing answers, in the run's session dir.

@@ -24,6 +24,7 @@ from agent6.machine import journal as machine_journal
 from agent6.sandbox import detect, jail
 from agent6.sessions import ipc, process
 from agent6.ui.cli import entry
+from tests import provider_endpoint
 
 
 def _git_init(path: pathlib.Path) -> None:
@@ -1402,6 +1403,101 @@ on = { ok = "done", failed = "done", budget_exhausted = "done", timeout = "done"
 )
 
 
+def _stop_once_parked(root: pathlib.Path) -> None:
+    deadline = time.monotonic() + 30
+    while (
+        not machine_journal.MachineJournal(root).wait_path.is_file() and time.monotonic() < deadline
+    ):
+        time.sleep(0.05)
+    machine_journal.write_stop_request(root)
+
+
+@pytest.mark.parametrize("stop", [False, True])
+def test_machine_grant_survives_a_wait_but_not_a_stop(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    stop: bool,
+) -> None:
+    """Two agent subprocesses run commands on one grant unless the operator stops the machine."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("AGENT6_DETACHED_AWAY", "approve")
+    monkeypatch.delenv("AGENT6_AUTO_APPROVE", raising=False)
+    _git_init(tmp_path)
+    machine = tmp_path / "tasks.asm.toml"
+    machine.write_text(
+        WAIT_THEN_RUN.replace('initial = "poll"', 'initial = "first"')
+        + """
+[states.first]
+kind = "agent"
+mode = "run"
+prompt = "check it"
+output = "out"
+timeout_s = 60
+on = { ok = "poll", failed = "done", budget_exhausted = "done", timeout = "done" }
+"""
+    )
+    subprocess.run(["git", "add", machine.name], check=True)
+    subprocess.run(["git", "commit", "-qm", "seed"], check=True)
+    root = paths.state_dir(tmp_path) / "machines" / "wait-then-run"
+    ipc.set_session_deny(root, "mcp.blocked")
+    config = tmp_path / "config.toml"
+    argv = ["--config", str(config), "machine", "run", str(machine)]
+    tools = [
+        {"index": i, "id": str(i), "function": {"name": name, "arguments": json.dumps(args)}}
+        for i, (name, args) in enumerate(
+            (
+                ("run_command", {"argv": ["true"]}),
+                ("finish_session", {"summary": "checked", "result": {"ok": True}}),
+            )
+        )
+    ]
+    frame = {
+        "choices": [{"delta": {"tool_calls": tools}, "finish_reason": "tool_calls"}],
+        "usage": {"prompt_tokens": 10, "completion_tokens": 2},
+    }
+    with provider_endpoint.serve([frame]) as (url, _calls):
+        config.write_text(
+            '[sandbox]\nisolation = "none"\n[harness]\nmax_turns = 2\n'
+            f'[providers.p]\nbackend = "openai"\nbase_url = "{url}"\nauth_style = "none"\n'
+            '[models.default]\nmodel = "p/m"\n'
+            '[mcp]\nenabled = true\n[mcp.servers.notes]\ncommand = ["true"]\n'
+            '[mcp.servers.off]\ncommand = ["true"]\nenabled = false\n'
+            '[mcp.servers.blocked]\ncommand = ["true"]\n'
+        )
+        stopper = threading.Thread(target=_stop_once_parked, args=(root,)) if stop else None
+        if stopper is not None:
+            stopper.start()
+        try:
+            assert entry.main(argv if stop else [*argv, "--exit-on-wait"]) == 0
+        finally:
+            if stopper is not None:
+                stopper.join()
+        start = capsys.readouterr()
+        assert ("STOPPED:" if stop else "WAITING:") in start.out, start.err
+        assert ipc.standing_answer(root, "mcp.notes") == ("" if stop else "session")
+        assert ipc.standing_answer(root, "mcp.off") == ""
+        assert ipc.standing_answer(root, "mcp.blocked") == "session-deny"
+        assert ipc.standing_answer(root, "host.example.org") == ""
+        monkeypatch.delenv("AGENT6_DETACHED_AWAY")
+        assert entry.main(["machine", "poke", "wait-then-run"]) == 0
+        assert entry.main(argv) == 0
+        resume = capsys.readouterr()
+        assert "OK:" in resume.out, resume.err
+
+    for state, allowed in (("first", True), ("work", not stop)):
+        log = next((root / "states").glob(f"*-{state}/logs.jsonl"))
+        rows = [json.loads(line) for line in log.read_text().splitlines()]
+        (command,) = (r for r in rows if r["type"] == "tool.result" and r["name"] == "run_command")
+        assert (command.get("exit_code") == 0) is allowed, command
+        assert any(r["type"] == "approval.prompt" for r in rows) is not allowed
+    assert ipc.standing_answer(root, ipc.COMMAND_SCOPE) == ""
+    assert ipc.standing_answer(root, "mcp.notes") == ""
+    assert ipc.standing_answer(root, "mcp.blocked") == "session-deny"
+    assert "auto-denies" not in start.err
+    assert ("auto-denies" in resume.err) is stop
+
+
 def test_machine_start_and_resume_share_one_begin_and_setup_source(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1680,16 +1776,9 @@ def test_machine_run_end_line_carries_spend_and_tokens(
     machine.write_text(text, encoding="utf-8")
     root = paths.state_dir(tmp_path) / "machines" / "hard-usd"
 
-    def stop_once_parked() -> None:
-        deadline = time.monotonic() + 30
-        while (
-            not machine_journal.MachineJournal(root).wait_path.is_file()
-            and time.monotonic() < deadline
-        ):
-            time.sleep(0.05)
-        machine_journal.write_stop_request(root)
-
-    stopper = threading.Thread(target=stop_once_parked) if ending == "stopped" else None
+    stopper = (
+        threading.Thread(target=_stop_once_parked, args=(root,)) if ending == "stopped" else None
+    )
     if stopper is not None:
         stopper.start()
     flags = ["--exit-on-wait"] if ending == "waiting" else []
@@ -1767,6 +1856,33 @@ def test_run_warns_on_mode_run_states_under_ask_policy(
     assert "auto-denies" in err and "--auto-approve" in err
 
 
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("AGENT6_DETACHED_AWAY", "approve"),
+        ("AGENT6_DETACHED_AWAY", "wait"),
+        ("AGENT6_AUTO_APPROVE", "1"),
+        ("AGENT6_NO_COMMANDS", "1"),
+    ],
+)
+def test_run_does_not_warn_of_headless_denial_when_no_approval_will_be_lost(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    key: str,
+    value: str,
+) -> None:
+    """The early note accounts for the launcher's choice without granting before preflight."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv(key, value)
+    source = tmp_path / "runwarn.asm.toml"
+    source.write_text(AGENT_RUN_MACHINE)
+    assert entry.main(["machine", "run", str(source)]) == 2
+    assert "auto-denies" not in capsys.readouterr().err
+    root = paths.state_dir(tmp_path) / "machines" / "run-warn"
+    assert not ipc.standing_answer(root, ipc.COMMAND_SCOPE)
+
+
 def test_run_warns_naming_the_config_file_the_ask_came_from(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1828,6 +1944,7 @@ def test_a_fresh_instance_over_a_stale_chain_is_refused(
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / ".state"))
     monkeypatch.setenv("AGENT6_AUTO_APPROVE", "1")
+    monkeypatch.setenv("AGENT6_DETACHED_AWAY", "approve")
     repo = tmp_path / "repo"
     repo.mkdir()
     monkeypatch.chdir(repo)
@@ -1872,6 +1989,7 @@ model = "p/m"
 
     root = paths.state_dir(repo) / "machines" / "run-warn"
     assert process.read_worker_pid(root) is None
+    assert not ipc.standing_answer(root, ipc.COMMAND_SCOPE)
 
 
 PARKED_RUN_MACHINE = """
@@ -2062,15 +2180,13 @@ def test_apply_operator_env_grants_upgrades_ask_never_no(
 
     monkeypatch.setenv("AGENT6_AUTO_APPROVE", "1")
     ask = config_model.Config.model_validate({"sandbox": {"run_commands": "ask"}})
-    assert agent._apply_operator_env_grants(ask).sandbox.run_commands == "allow"
+    assert agent.apply_operator_env_grants(ask).sandbox.run_commands == "allow"
     denied = config_model.Config.model_validate({"sandbox": {"run_commands": "deny"}})
     assert (
-        agent._apply_operator_env_grants(denied).sandbox.run_commands == "deny"
+        agent.apply_operator_env_grants(denied).sandbox.run_commands == "deny"
     )  # never resurrected
     monkeypatch.delenv("AGENT6_AUTO_APPROVE")
-    assert (
-        agent._apply_operator_env_grants(ask).sandbox.run_commands == "ask"
-    )  # no grant, no change
+    assert agent.apply_operator_env_grants(ask).sandbox.run_commands == "ask"  # no grant, no change
 
 
 TOOL_PROBE_MACHINE = """

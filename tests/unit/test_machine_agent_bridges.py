@@ -2,8 +2,7 @@
 # Copyright 2026 Eric Lesiuta
 """The machine `agent` state's interactivity bridges.
 
-Answers live in the per-state dir; the liveness gate probes the instance dir where a front-end
-registers its claim.
+The instance holds standing answers and front-end claims. Individual replies stay in the state.
 """
 
 from __future__ import annotations
@@ -31,26 +30,51 @@ def _dirs(tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path, event_log
     return instance, state, event_log.EventSink(state / "logs.jsonl")
 
 
-def test_a_machine_command_grant_does_not_answer_another_scopes_prompt(
-    tmp_path: pathlib.Path,
+@pytest.mark.parametrize(
+    ("reply", "policy"), [("session", "allow"), ("session-deny", "deny"), ("yes", "ask")]
+)
+def test_only_standing_answers_follow_the_scope_to_the_next_state(
+    tmp_path: pathlib.Path, reply: str, policy: str
 ) -> None:
-    """The machine approver honours the prompt's scope, as the run approver does."""
-    instance, state = tmp_path / "inst", tmp_path / "inst" / "1-agent"
-    state.mkdir(parents=True)
-    ipc.set_session_allow(state, ipc.COMMAND_SCOPE)
-    bridges = agent._build_machine_bridges(
-        instance, state, event_log.EventSink(state / "logs.jsonl")
-    )
+    """A state records a session choice on its instance, not beside the individual reply."""
+    instance, state, events = _dirs(tmp_path)
+    process.register_frontend(instance, os.getpid())
 
-    assert bridges.prompts.approve("Allow run_command: ls", scope=ipc.COMMAND_SCOPE).approved
-    # A headless deny, not the grant.
-    assert bridges.prompts.approve("Allow fetch: evil.example /x").approved is False
+    def answer(row: dict[str, str]) -> None:
+        if row["type"] == "approval.prompt":
+            ipc.write_answer(state, row["id"], reply)
+
+    events.subscribe(answer)
+    first = agent._build_machine_bridges(instance, state, events)
+    decision = first.prompts.approve("Allow run_command: ls", scope=ipc.COMMAND_SCOPE)
+    assert decision.source == "frontend" and decision.approved is (reply != "session-deny")
+    process.unregister_frontend(instance, os.getpid())
+
+    later = state.with_name("0001-fix")
+    log = event_log.EventSink(later / "logs.jsonl")
+    second = agent._build_machine_bridges(instance, later, log)
+    answer_row = second.prompts.approve("Allow run_command: pwd", scope=ipc.COMMAND_SCOPE)
+    assert answer_row.source == ("headless" if policy == "ask" else "session")
+    assert answer_row.approved is (policy == "allow")
+    assert ("approval.prompt" in log.path.read_text()) is (policy == "ask")
+    assert ipc.effective_run_commands("ask", instance) == policy
+    assert ipc.effective_run_commands("ask", later) == policy
+    assert ipc.effective_run_commands("deny", later) == "deny"
+    assert not list(ipc.approvals_path(state).glob("session.*"))
+    assert not second.prompts.approve("Allow fetch: example.org", scope="host.example.org").approved
+
+    other = agent._build_machine_bridges(*_dirs(tmp_path / "other"))
+    assert (
+        other.prompts.approve("Allow run_command: pwd", scope=ipc.COMMAND_SCOPE).source
+        == "headless"
+    )
 
 
 def test_stale_answers_cleared_before_state_reexecution(tmp_path: pathlib.Path) -> None:
     # A re-executed `<seq>-<state>` dir drops the aborted attempt's stale answer files.
     instance, state, events = _dirs(tmp_path)
     process.register_frontend(instance, os.getpid())
+    ipc.set_session_allow(state, ipc.COMMAND_SCOPE)  # a stale state-local marker
     ipc.write_answer(state, "approval-1", "yes")  # stale: from the aborted attempt
     ipc.write_question_answers(state, "question-1", ["stale"])
     for stale in (
@@ -59,6 +83,7 @@ def test_stale_answers_cleared_before_state_reexecution(tmp_path: pathlib.Path) 
     ):
         os.utime(stale, (time.time() - 60, time.time() - 60))  # the attempt died a minute ago
     agent._build_machine_bridges(instance, state, events)
+    assert ipc.standing_answer(state, ipc.COMMAND_SCOPE) == ""
     assert not (state / "approvals" / "approval-1.answer").exists()
     assert not (state / "questions" / "question-1.answer").exists()
     # The instance-dir front-end registration is untouched (it lives one level up).
