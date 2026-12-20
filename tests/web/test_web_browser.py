@@ -708,6 +708,8 @@ def test_model_catalog_ignores_a_closed_editors_response(
     model = dialog.get_by_role("combobox", name="Model", exact=True)
     model.focus()
     expect(dialog.locator(".cfg-catalog")).to_contain_text("Catalog empty or unavailable")
+    while not held:
+        page.wait_for_timeout(50)
     assert len(held) == 1
     held[0].fulfill(json={"values": ["stale-model"]})
     page.wait_for_timeout(100)

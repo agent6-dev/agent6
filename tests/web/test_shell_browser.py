@@ -1044,6 +1044,8 @@ def test_keys_typed_while_the_switchers_rows_load_land_in_its_field(
     expect(switcher.get_by_role("combobox")).to_have_value("run-1")
     expect(switcher).to_contain_text("loading…")
     assert posts == [] and entry.input_value() == ""
+    while not held:
+        page.wait_for_timeout(50)
     held[0].fulfill(json={"sessions": _sessions(3)})
     expect(switcher.get_by_role("row")).to_have_count(1)
     page.keyboard.press("Enter")
@@ -1101,11 +1103,15 @@ def test_rows_that_come_after_the_switcher_closed_open_nothing(
     expect(switcher).to_be_visible()
     page.keyboard.press("Escape")
     expect(switcher).to_have_count(0)
+    while not held:
+        page.wait_for_timeout(50)
     held.pop().fulfill(json={"sessions": _sessions(2)})
     page.wait_for_timeout(300)
     expect(page.locator("dialog[open]")).to_have_count(0)
     page.keyboard.press("Control+K")
     expect(switcher).to_be_visible()
+    while not held:
+        page.wait_for_timeout(50)
     held.pop().abort()
     expect(switcher).to_have_count(0)
     expect(page.locator(".toast.bad")).to_be_visible()

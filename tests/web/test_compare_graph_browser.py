@@ -446,6 +446,8 @@ def test_graph_returns_focus_when_the_first_graph_page_arrives_after_it(
     page.goto(f"http://127.0.0.1:{git_port}/#/git")
     page.get_by_role("button", name="Compare", exact=True).press("Enter")
     page.get_by_role("button", name="Graph", exact=True).press("Enter")
+    while not held:
+        page.wait_for_timeout(50)
     assert len(held) == 1
     held[0].continue_()
     sync_api.expect(page.locator('.gc-row[tabindex="0"]')).to_be_focused()

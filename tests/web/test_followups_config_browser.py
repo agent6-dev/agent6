@@ -87,7 +87,8 @@ def test_config_marks_required_fields_and_pending_saves(
     page.get_by_role("button", name="Save", exact=True).click()
     expect(page.get_by_role("button", name="Saving…", exact=True)).to_be_disabled()
     captures.save(page, "config-saving")
-    assert held
+    while not held:
+        page.wait_for_timeout(50)
     held.pop().fulfill(status=422, json={"error": "Rejected for this test"})
     expect(page.get_by_role("button", name="Save", exact=True)).to_be_enabled()
     assert [e for e in errors if "422" not in e] == []
