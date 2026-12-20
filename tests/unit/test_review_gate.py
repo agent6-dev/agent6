@@ -91,6 +91,9 @@ def _wf(
         "review": review_gate.ReviewSettings(reviewers=[mock.MagicMock()]),
     }
     defaults.update(kw)
+    stub = defaults["dispatcher"]
+    if isinstance(stub, mock.Mock) and isinstance(stub.running_commands.return_value, mock.Mock):
+        stub.running_commands.return_value = 0  # A truthy mock would send a queue notice.
     return loop.Harness(**defaults)
 
 
