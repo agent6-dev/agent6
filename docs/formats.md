@@ -1417,8 +1417,12 @@ Shared fields: `execution_id` (optional), `target_id` (optional), `command`, `ex
 
 **Support: durable but private.**
 
-`worker.pid` holds the pid and start time on the first line and `execution_id` on the second. A third line `shared` rules out signalling a process that hosts other executions.
-`stop.request` is a [StopRequest](#stoprequest) JSON object. Only the execution named by `execution` honours it.
+The first line of `worker.pid` holds the pid and start time used to check liveness.
+The second line names the `execution_id` that a stop targets.
+A worker with only the first line takes no stop request.
+A third line `shared` rules out signalling a process that hosts other executions.
+`stop.request` is a [StopRequest](#stoprequest) JSON object.
+Only the execution named by `execution` honours it.
 
 
 ## Provider transcripts

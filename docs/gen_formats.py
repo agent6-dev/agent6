@@ -730,10 +730,11 @@ def build_markdown() -> str:
         _HEADER,
         _journal(),
         "## Execution stop\n\n**Support: durable but private.**\n\n"
-        "`worker.pid` holds the pid and start time on the first line and `execution_id` on "
-        "the second. A third line `shared` rules out signalling a process that hosts other "
-        "executions.\n"
-        "`stop.request` is a [StopRequest](#stoprequest) JSON object. Only the execution "
+        "The first line of `worker.pid` holds the pid and start time used to check liveness.\n"
+        "The second line names the `execution_id` that a stop targets.\n"
+        "A worker with only the first line takes no stop request.\n"
+        "A third line `shared` rules out signalling a process that hosts other executions.\n"
+        "`stop.request` is a [StopRequest](#stoprequest) JSON object.\nOnly the execution "
         "named by `execution` honours it.\n",
         "## Provider transcripts\n\n**Support: durable but private.**\n\n"
         "`transcripts/<timestamp>-<seq>.json` holds one record per model attempt.\n"

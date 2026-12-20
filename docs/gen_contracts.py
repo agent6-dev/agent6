@@ -604,6 +604,7 @@ These levels describe serialized formats, not Python imports.
   This covers [CLI listing rows](#cli-listing-rows), [CLI session status](#cli-session-status), [Live process rows](#live-process-rows), [Web payloads](#web-payloads), [Review read model](#review-read-model), [Review records](#review-records), [Event union](#event-union), [MachineSpec](#machinespec), and [Run/machine wire snapshot](#runmachine-wire-snapshot).
 - **Durable but private:** state agent6 retains for resume, replay and diagnostics, not an integration API.
   This covers [Conversation](#conversation), [StopRequest](#stoprequest) (`stop.request`), [SessionManifest](#sessionmanifest) (`manifest.json`), [SessionSnapshot](#sessionsnapshot) (`loop_state.json` and checkpoints), the [ToolResult family](#toolresult-family) stored in conversations, [JournalEvent](#journalevent) in the machine's `journal.jsonl`, [TaskNode](#tasknode) and the task graph, git chain refs, and [provider transcripts](architecture.md#session-state-on-disk) (retained diagnostic history).
+  A one-line [`worker.pid`](formats.md#execution-stop) identifies a worker without naming an execution.
 - **Disposable:** caches, live coordination files, and telemetry export cursors have no format-compatibility or migration guarantee.
 
 Formats are not stable until 1.0.

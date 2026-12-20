@@ -1080,6 +1080,7 @@ A run's preflight applies it to each pack its walk finds.
 - A session is live while its `worker.pid` names a running process.
   A stop checks the [execution id](formats.md#execution-stop) before writing `stop.request` in the session directory under the hidden state base.
   The jail cannot write that file.
+  If the worker record names no execution, the stop neither writes a request nor signals the worker.
   Before signalling, the fallback checks the worker record again and skips shared workers.
   It died without an end when that process is gone and its journal shows no `session.stop` for its last execution, as after a kill.
 - A machine counts by its own `worker.pid`.

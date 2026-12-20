@@ -15,6 +15,7 @@ These levels describe serialized formats, not Python imports.
   This covers [CLI listing rows](#cli-listing-rows), [CLI session status](#cli-session-status), [Live process rows](#live-process-rows), [Web payloads](#web-payloads), [Review read model](#review-read-model), [Review records](#review-records), [Event union](#event-union), [MachineSpec](#machinespec), and [Run/machine wire snapshot](#runmachine-wire-snapshot).
 - **Durable but private:** state agent6 retains for resume, replay and diagnostics, not an integration API.
   This covers [Conversation](#conversation), [StopRequest](#stoprequest) (`stop.request`), [SessionManifest](#sessionmanifest) (`manifest.json`), [SessionSnapshot](#sessionsnapshot) (`loop_state.json` and checkpoints), the [ToolResult family](#toolresult-family) stored in conversations, [JournalEvent](#journalevent) in the machine's `journal.jsonl`, [TaskNode](#tasknode) and the task graph, git chain refs, and [provider transcripts](architecture.md#session-state-on-disk) (retained diagnostic history).
+  A one-line [`worker.pid`](formats.md#execution-stop) identifies a worker without naming an execution.
 - **Disposable:** caches, live coordination files, and telemetry export cursors have no format-compatibility or migration guarantee.
 
 Formats are not stable until 1.0.
@@ -62,7 +63,7 @@ Public fields: [Formats](formats.md#agent6-ps-json-row).
 
 - **Written by:** ui/cli/ps_cmd
 - **Read by:** ui/cli/entry
-- **Guarded by:** [test_ps.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_ps.py) (3 test files exercise it)
+- **Guarded by:** [test_ps.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_ps.py) (4 test files exercise it)
 
 ## Web payloads
 
@@ -170,7 +171,7 @@ Public fields: [Formats](formats.md#stoprequest).
 
 - **Written by:** sessions/ipc
 - **Read by:** app/{execution_finish, execution_harness, frontend, preflight, resume_record, resume_setup, resume_tree, run_open, stop}, app/machine/{agent, run}, app/parallel/{children, launch, relay}, app/review/actions, harness/{loop, loop_steer, operator_bridge}, harness/parallel/work, harness/tasks/operator_tasks, tools/{dispatch, fetch, host_gate, operator_prompts}, ui/{directive_actions, spawn, steer}, ui/acp/{frontend, prompt, review, runner}, ui/cli/{answer_cmd, child_agent, interact, plan_watch, repl, run, steer_menu, steer_tty}, ui/tui/{app, composer, dashboard_children, machines, modals, prompts, questions}, ui/web/{actions, page, question_sets}, viewmodel/{events, listing, questions}, viewmodel/session/{records, status, view}
-- **Guarded by:** [test_execution_stop.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_execution_stop.py) (107 test files exercise it)
+- **Guarded by:** [test_execution_stop.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_execution_stop.py) (108 test files exercise it)
 
 ## SessionSnapshot
 

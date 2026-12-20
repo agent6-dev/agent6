@@ -682,6 +682,7 @@ Waiting children end as `never_started` with the cause.
 A cancelled continuation restores the earlier result.
 Resume reconciles the interrupted records without launching waiting children.
 `agent6 stop` writes the parent's [stop request](formats.md#execution-stop), then each live descendant's request before waiting for any of them.
+It refuses a stop for a worker whose record names no execution.
 Each request names one execution, including in an agent state.
 The execution keeps the strongest urgency it has seen and the first count of live descendants.
 A resume ignores the previous execution's request.

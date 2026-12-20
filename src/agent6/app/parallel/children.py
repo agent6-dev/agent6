@@ -488,6 +488,9 @@ def run_child_to_completion(
         clock=clock,
         on_poll=on_poll,
     ):
+        if worker is not None and worker.execution is None:
+            error = stop.missing_execution_refusal(spec.session_id, worker.process[0])
+            return _unimported(res, origin, error)
         overdue = deadline_at is not None and clock() >= deadline_at
         immediate = overdue or over_budget or stop_is_now is None or stop_is_now()
         by: child_records.StoppedBy = (
@@ -495,14 +498,8 @@ def run_child_to_completion(
         )
 
         def ask(*, now: bool) -> bool:
-            target = process.read_live_worker_identity(res.session_dir)
-            if target is None:
-                return False
             try:
-                return (
-                    ipc.request_stop(res.session_dir, execution=target.execution, now=now, by=by)
-                    is not None
-                )
+                return ipc.request_live_stop(res.session_dir, now=now, by=by)
             except ipc.StopError as exc:
                 reporter.warn(f"could not write the stop request for {spec.session_id}: {exc}")
                 return False

@@ -306,10 +306,10 @@ type ProcessIdentity = tuple[int, str]
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class WorkerIdentity:
-    """Bind one execution to the process that hosts it."""
+    """Identify the worker process and the execution its record names, if any."""
 
     process: ProcessIdentity
-    execution: str
+    execution: str | None
     shared: bool
 
 
@@ -320,16 +320,20 @@ def read_worker_identity(session_dir: pathlib.Path) -> WorkerIdentity | None:
         session_dir: The session directory.
 
     Returns:
-        The recorded identity even after death, or None without a complete record.
+        The recorded identity even after death, or None without a readable first line.
     """
     try:
-        lines = (session_dir / WORKER_PID_FILE).read_text(encoding="utf-8").splitlines()
-        if len(lines) < 2 or not lines[1].strip() or lines[2:] not in ([], ["shared"]):
-            return None
-        pid, _, start = lines[0].partition(" ")
-        return WorkerIdentity((int(pid), start), lines[1], lines[2:] == ["shared"])
+        first, *rest = (session_dir / WORKER_PID_FILE).read_bytes().splitlines()
+        pid, _, start = first.decode().partition(" ")
+        identity = int(pid), start
     except (OSError, ValueError):
         return None
+    if rest and rest[1:] in ([], [b"shared"]):
+        with contextlib.suppress(UnicodeDecodeError):
+            execution = rest[0].decode()
+            if execution.strip():
+                return WorkerIdentity(identity, execution, shared=rest[1:] == [b"shared"])
+    return WorkerIdentity(identity, None, shared=False)
 
 
 def process_is_alive(identity: ProcessIdentity) -> bool:
@@ -367,7 +371,7 @@ def read_live_worker_identity(session_dir: pathlib.Path) -> WorkerIdentity | Non
         session_dir: The session directory.
 
     Returns:
-        The process and execution, or None when no live worker is recorded.
+        The worker's identity, or None when no live worker is recorded.
     """
     rec = read_worker_identity(session_dir)
     if rec is None or not process_is_alive(rec.process):

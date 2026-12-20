@@ -1362,11 +1362,7 @@ def submit_steer(
     text = unicode_text.valid_unicode(text)
     try:
         if text.strip().lower() == "abort":
-            worker = process.read_live_worker_identity(session_dir)
-            return (
-                worker is not None
-                and request_stop(session_dir, execution=worker.execution, now=True) is not None
-            )
+            return request_live_stop(session_dir, now=True)
         if images or message_id:
             entry = QueuedSteer(
                 text=text, now=now, findings=findings, images=images, message_id=message_id
@@ -1715,6 +1711,30 @@ def request_stop(
         raise StopError(f"{path}: {exc}") from exc
 
 
+def request_live_stop(
+    session_dir: pathlib.Path, *, now: bool, by: child_records.StoppedBy = ""
+) -> bool:
+    """Request a stop only for the execution a live worker names.
+
+    Args:
+        session_dir: The session to stop.
+        now: Interrupt the turn instead of waiting for its end.
+        by: For a child, who requested the stop.
+
+    Returns:
+        Whether the request reached the session directory.
+
+    Raises:
+        StopError: Locking, parsing or writing failed.
+    """
+    worker = process.read_live_worker_identity(session_dir)
+    return (
+        worker is not None
+        and worker.execution is not None
+        and request_stop(session_dir, execution=worker.execution, now=now, by=by) is not None
+    )
+
+
 class StopReader:
     """Keep the strongest request seen by one execution across all its polling threads."""
 
@@ -1743,7 +1763,11 @@ class StopReader:
 def worker_stop(session_dir: pathlib.Path) -> StopReader:
     """Return a reader bound to the worker at the start of a prompt or status read."""
     worker = process.read_live_worker_identity(session_dir)
-    return StopReader(session_dir, worker.execution if worker else "")
+    if worker is None:
+        return StopReader(session_dir, "")
+    if worker.execution is None:
+        return StopReader(None, "")
+    return StopReader(session_dir, worker.execution)
 
 
 CLEAR_REQUEST_FILE = "clear.request"

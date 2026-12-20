@@ -198,7 +198,7 @@ class ChildWatch:
         if prompt is None:
             return
         ended = False
-        stop = ipc.StopReader(child_dir, worker.execution)
+        stop = ipc.StopReader(child_dir, worker.execution) if worker.execution else None
 
         def cancelled() -> bool:
             nonlocal ended
@@ -207,7 +207,7 @@ class ChildWatch:
                 or reader.pending() is not prompt
                 or process.read_live_worker_identity(child_dir) != worker
                 or interrupted()
-                or stop.interrupted()
+                or (stop is not None and stop.interrupted())
                 or (self._budget is not None and self._budget.is_exhausted())
             )
             return ended

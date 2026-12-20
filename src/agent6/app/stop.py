@@ -3,7 +3,7 @@
 """Stop a session, for `agent6 stop`, the TUI and web Stop entries, `/stop` and an ACP cancel.
 
 A request names one execution. Only a blocked, dedicated worker takes a signal.
-A parent's stop also stops its live children.
+A parent's stop also targets each live child whose record names an execution.
 The parent gets a longer wait to collect their results.
 """
 
@@ -48,6 +48,23 @@ class StopOutcome:
     resumable: bool = False
 
 
+def missing_execution_refusal(session_id: str, pid: int) -> str:
+    """Return the stop refusal for a live worker whose record names no execution.
+
+    Args:
+        session_id: The session to stop.
+        pid: Its worker's pid.
+
+    Returns:
+        The refusal and how the worker ends.
+    """
+    return (
+        f"{session_id}: the record for worker pid {pid} names no execution,"
+        " so the worker takes no stop request and ends from its own terminal or by a signal"
+        " to that pid"
+    )
+
+
 def stop_session(
     session_dir: pathlib.Path,
     *,
@@ -76,6 +93,8 @@ def stop_session(
     wait_s = STOP_WAIT_S if wait_s is None else wait_s
     grace_s = KILL_GRACE_S if grace_s is None else grace_s
     worker = process.read_live_worker_identity(session_dir)
+    if worker is not None and worker.execution is None:
+        return StopOutcome(rid, False, "failed", missing_execution_refusal(rid, worker.process[0]))
     try:
         if execution is None and worker is not None and listing.session_is_live(session_dir):
             execution = worker.execution
@@ -160,13 +179,16 @@ def _ask_children(
     """Return failures after asking every child before waiting on any of them."""
     failed: list[str] = []
     for child, identity in workers.items():
+        if identity.execution is None:
+            failed.append(missing_execution_refusal(child.name, identity.process[0]))
+            continue
         try:
             ipc.request_stop(child, execution=identity.execution, now=not after_turn, by="parent")
         except ipc.StopError as exc:
             failed.append(f"{child.name}: {exc}")
     if wait_s is not None:
         for child, identity in workers.items():
-            if not _ended_within(child, identity, wait_s):
+            if identity.execution is not None and not _ended_within(child, identity, wait_s):
                 _kill(child, identity, grace_s)
     return failed
 

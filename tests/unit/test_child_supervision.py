@@ -27,7 +27,7 @@ from agent6.app.parallel import relay as child_watch
 from agent6.app.parallel import wait as child_wait
 from agent6.config import model as config_model
 from agent6.harness.parallel import repo as child_repo
-from agent6.sessions import event_log, ipc, journal, process
+from agent6.sessions import event_log, ipc, journal, layout, process
 from agent6.tools import operator_prompts
 from agent6.ui import spawn
 from agent6.ui.cli import child_agent, interact, parallel
@@ -296,6 +296,42 @@ def test_a_child_past_its_deadline_is_stopped_and_reported_failed(
     assert "killed" in res.import_error and "not imported" in res.import_error
     assert bool((request := ipc.read_stop_request(d)) and request.now)
     assert not process.pid_alive(deaf.pid) and _reaped(deaf.pid)
+
+
+def test_supervisor_refuses_to_stop_a_child_without_an_execution(tmp_path: pathlib.Path) -> None:
+    """An unaddressable worker still runs when its parent stops."""
+    spec = _spec(tmp_path, "busy-l1")
+    child = layout.SessionLayout(paths.state_dir(tmp_path), spec.session_id)
+    child.ensure()
+    child.logs_path.write_text('{"type":"session.start","mode":"run","user_task":"t"}\n')
+    teardown = threading.Event()
+    teardown.set()
+    with subprocess.Popen(
+        [sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE
+    ) as worker:
+        (child.session_dir / process.WORKER_PID_FILE).write_text(process.pid_record(worker.pid))
+
+        def spawner(spec: child_records.ChildSpec, task: str) -> child_records.Launched:
+            return child_records.Launched(spec, child.session_dir, "agent6/x", pid=worker.pid)
+
+        result = app_children.run_child_to_completion(
+            spec,
+            "t",
+            explicit_leaves=frozenset(),
+            cfg=config_model.Config(),
+            origin=tmp_path,
+            record_state=child.state_dir,
+            group="fan",
+            parent="co",
+            runtime=parallel.child_runtime(),
+            spawner=spawner,
+            should_stop=teardown.is_set,
+            hard_stop=teardown,
+            workspace=child_env.workspace_unopened(spec, child.state_dir),
+        )
+        assert "names no execution" in result.import_error
+        assert ipc.read_stop_request(child.session_dir) is None
+    assert worker.returncode == 0
 
 
 def test_a_child_is_stopped_once_the_runs_budget_is_spent(
