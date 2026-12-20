@@ -73,6 +73,7 @@ class Session:
         pending_title: The editor title until the run directory exists.
         title_lock: Orders a rename against the journal tail announcing the title.
         config_options: The config options the editor holds, as last sent to it.
+        mcp_servers: The ACP client's MCP servers for this conversation only.
     """
 
     acp_id: str
@@ -94,6 +95,7 @@ class Session:
     pending_title: str = ""
     title_lock: threading.Lock = dataclasses.field(default_factory=threading.Lock)
     config_options: list[dict[str, Any]] = dataclasses.field(default_factory=list[dict[str, Any]])
+    mcp_servers: tuple[kinds.AcpMcpServer, ...] = ()
 
     def is_running(self) -> bool:
         """Return whether an execution is in flight."""

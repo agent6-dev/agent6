@@ -428,6 +428,29 @@ class BackgroundHandoff:
     duration_s: float
 
 
+@dataclasses.dataclass(frozen=True, slots=True, repr=False)
+class AcpMcpServer:
+    """An MCP server supplied by the ACP client for one conversation.
+
+    Attributes:
+        name: The server's tool namespace.
+        transport: The MCP transport.
+        command: The absolute executable path for stdio.
+        args: The arguments after the executable.
+        env: The stdio environment entries, one pair per name.
+        url: The HTTP endpoint.
+        headers: The HTTP header pairs in request order, including repeats.
+    """
+
+    name: str
+    transport: Literal["stdio", "http"]
+    command: str = ""
+    args: tuple[str, ...] = ()
+    env: tuple[tuple[str, str], ...] = ()
+    url: str = ""
+    headers: tuple[tuple[str, str], ...] = ()
+
+
 @dataclasses.dataclass(frozen=True, slots=True)
 class JailPolicy:
     """What the jail allows one child invocation.

@@ -8,6 +8,7 @@ that ACP requires to work DURING a prompt.
 
 from __future__ import annotations
 
+import dataclasses
 import io
 import json
 import os
@@ -19,7 +20,7 @@ from typing import Any
 
 import pytest
 
-from agent6 import paths
+from agent6 import kinds, paths
 from agent6.app import stop
 from agent6.sandbox import jail
 from agent6.sessions import ipc, process
@@ -52,6 +53,36 @@ def test_a_new_session_needs_an_absolute_cwd() -> None:
     sessions = _sessions(_ends)
     (reply,) = _drive(_msg(1, "session/new", cwd="relative/path") + b"\n", sessions)
     assert "absolute" in reply["error"]["message"]
+
+
+def test_editor_mcp_servers_belong_to_one_conversation(tmp_path: pathlib.Path) -> None:
+    session = acp_session.Session(acp_id="first", cwd=tmp_path)
+    assert session.mcp_servers == ()
+    server = kinds.AcpMcpServer(name="notes", transport="stdio", command="/bin/notes")
+    session.mcp_servers = (server,)
+    assert acp_session.Session(acp_id="second", cwd=tmp_path).mcp_servers == ()
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        session.mcp_servers[0].command = "/bin/other"  # pyrefly: ignore[read-only]
+
+
+def test_editor_mcp_credentials_stay_out_of_repr() -> None:
+    local = kinds.AcpMcpServer(
+        name="local",
+        transport="stdio",
+        command="/private-command",
+        args=("private-argument",),
+        env=(("TOKEN", "private-env"),),
+    )
+    remote = kinds.AcpMcpServer(
+        name="remote",
+        transport="http",
+        url="https://example.invalid/private-path",
+        headers=(("Authorization", "private-header"),),
+    )
+    session = acp_session.Session(
+        acp_id="one", cwd=pathlib.Path("/repo"), mcp_servers=(local, remote)
+    )
+    assert "private-" not in repr((local, remote, session))
 
 
 def test_v1_warns_only_when_opening_with_editor_mcp_servers(tmp_path: pathlib.Path) -> None:
