@@ -30,6 +30,10 @@ class ToolDeniedError(ToolError):
     """
 
 
+class DispatchStoppedError(Exception):
+    """An immediate stop prevented the next tool from running."""
+
+
 class OperatorCommandUnexecutableError(Exception):
     """An operator-configured verify or metric command cannot run in the jail.
 

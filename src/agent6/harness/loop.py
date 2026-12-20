@@ -599,8 +599,7 @@ class Harness:
                 continue
             # The response's blocks enter the history verbatim, so tool_use ids round-trip.
             assistant = conversation.assistant(got.raw.get("content") or [])
-            ended = self._contract_turn(state, got, assistant, turn=turn)
-            if ended is not None:
+            if (ended := self._contract_turn(state, got, assistant, turn=turn)) is not None:
                 return ended
             if not state.request_summarized and isinstance(self.compactor, strategy.IdleStrategy):
                 state.idle_deadline = self.compactor.idle(
@@ -625,15 +624,23 @@ class Harness:
             turn_state = loop_state.TurnState(number=turn, resp=got, assistant=assistant)
             # The marker outlives a death mid-dispatch, so a resume never runs these calls again.
             loop_resume.mark_turn(self, turn_state)
-            with waits.bind(state.idle_deadline):
-                result = self._turn_dispatch_tools(state, turn_state, ctx)
+            try:
+                with waits.bind(state.idle_deadline):
+                    result = self._turn_dispatch_tools(state, turn_state, ctx)
+            except tool_errors.DispatchStoppedError:
+                loop_snapshot.complete_interrupted_turn(
+                    conversation, assistant.tool_uses, turn_state.tool_results
+                )
+                loop_resume.save_resume_snapshot(
+                    self, state, conversation.to_wire(snapshot=True), next_turn=turn + 1
+                )
+                return loop_steer.finish_stop(self, turn, state)
             if result is not None:
                 return result
             # One graph snapshot per turn, however many mutations the turn made.
             if turn_state.dag_mutated:
                 self._emit_graph_snapshot()
-            result = self._turn_after_tools(state, turn_state, ctx)
-            if result is not None:
+            if (result := self._turn_after_tools(state, turn_state, ctx)) is not None:
                 return result
             conversation.results(turn_state.tool_results)
             # Snapshot, then clear the marker: a stale marker is cleared, never missed.
@@ -1187,6 +1194,9 @@ class Harness:
 
         Returns:
             The end when the operator's command cannot execute, else None.
+
+        Raises:
+            tool_errors.DispatchStoppedError: An immediate stop interrupted dispatch.
         """  # noqa: DOC501  # the refusal's ToolError is caught below
         # A turn with tool calls refills the went-quiet nudge budget.
         state.quiet.went_quiet_nudges_used = 0
@@ -1216,13 +1226,12 @@ class Harness:
             served = None
             result = attachment = None
             try:
-                refusal = turn.resp.refused.get(tu.id)
-                if refusal is not None:
+                if (refusal := turn.resp.refused.get(tu.id)) is not None:
                     # The provider's front-end refused the input; the same error is the result.
                     raise tool_errors.ToolError(refusal)
                 tree_before = tool_effects.tree_before_command(self, name)
                 if self.bridge.should_abort():
-                    return loop_steer.finish_stop(self, turn.number, state)
+                    raise tool_errors.DispatchStoppedError
                 result = self.dispatcher.dispatch(
                     name,
                     tool_input,

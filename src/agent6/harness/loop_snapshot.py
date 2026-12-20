@@ -401,16 +401,31 @@ def clear_turn_marker(path: pathlib.Path) -> None:
         path.unlink(missing_ok=True)
 
 
-def interrupted_result(name: str) -> str:
-    """Return the result of a call that did not return before its execution died.
+def complete_interrupted_turn(
+    conversation: loop_conversation.Conversation,
+    calls: tuple[loop_conversation.ToolUse, ...],
+    items: list[loop_conversation.ToolResultItem | loop_conversation.Notice],
+) -> tuple[str, ...]:
+    """Pair each call with its result or an interruption before saving the turn.
 
     Args:
-        name: The tool's name.
+        conversation: The conversation ending in the assistant's reply.
+        calls: The reply's calls in dispatch order.
+        items: The results and notices so far.
 
     Returns:
-        The result content the model reads.
+        The names of the calls that never returned.
     """
-    return json.dumps({"error": f"{name} was interrupted before it returned and was not re-run"})
+    returned = sum(isinstance(item, loop_conversation.ToolResultItem) for item in items)
+    for call in calls[returned:]:
+        error = f"{call.name} was interrupted before it returned and was not re-run"
+        items.append(
+            loop_conversation.ToolResultItem(
+                tool_use_id=call.id, content=json.dumps({"error": error}), for_call=call
+            )
+        )
+    conversation.results(items)
+    return tuple(call.name for call in calls[returned:])
 
 
 def fold_interrupted_turn(
@@ -420,9 +435,6 @@ def fold_interrupted_turn(
     load_image: loop_conversation.ImageLoader | None = None,
 ) -> tuple[SessionSnapshot, tuple[str, ...]]:
     """Return the snapshot advanced past the turn its execution died in.
-
-    No call of the turn runs again: one that returned keeps its result, every other gets
-    `interrupted_result`.
 
     Args:
         snapshot: The snapshot written before the turn's model call.
@@ -442,28 +454,21 @@ def fold_interrupted_turn(
     calls = conversation.assistant(flight.assistant).tool_uses
     if not calls:
         raise ValueError("the in-flight turn holds no tool call")
-    returned = len(flight.results)
-    items: list[loop_conversation.ToolResultItem] = []
-    for i, call in enumerate(calls):
-        result = (
-            flight.results[i]
-            if i < returned
-            else InFlightResult(content=interrupted_result(call.name))
+    items: list[loop_conversation.ToolResultItem | loop_conversation.Notice] = [
+        loop_conversation.ToolResultItem(
+            tool_use_id=call.id,
+            content=result.content,
+            for_call=call,
+            unshown_answer=result.unshown_answer,
         )
-        items.append(
-            loop_conversation.ToolResultItem(
-                tool_use_id=call.id,
-                content=result.content,
-                for_call=call,
-                unshown_answer=result.unshown_answer,
-            )
-        )
-    conversation.results(items)
+        for call, result in zip(calls, flight.results, strict=False)
+    ]
+    interrupted = complete_interrupted_turn(conversation, calls, items)
     folded = snapshot.model_copy(
         update={
             "messages": conversation.to_wire(snapshot=True),
             "next_turn": flight.turn + 1,
-            "tool_calls": snapshot.tool_calls + returned,
+            "tool_calls": snapshot.tool_calls + len(flight.results),
         }
     )
-    return folded, tuple(call.name for call in calls[returned:])
+    return folded, interrupted

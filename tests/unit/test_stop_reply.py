@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import pathlib
 from collections.abc import Callable
 from typing import Any
@@ -32,9 +33,12 @@ def prepare(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.
 
 
 def run(
-    parent: pathlib.Path, reply: Callable[[dict[str, Any]], launch_env.Reply], *flags: str
+    parent: pathlib.Path,
+    reply: Callable[[dict[str, Any]], launch_env.Reply],
+    *flags: str,
+    resume: bool = False,
 ) -> int:
-    """Run a parent against a hand-driven provider, with child dispatch enabled."""
+    """Run or resume a parent against a hand-driven provider, with child dispatch enabled."""
     tmp_path = pathlib.Path.cwd().parent
     with launch_env.scripted_provider(reply_for=reply) as (url, _calls):
         cfg = config_model.Config.model_validate(
@@ -49,6 +53,10 @@ def run(
         )
         config = tmp_path / "config.toml"
         config.write_text(layer.materialize(cfg, explicit_leaves=frozenset()))
+        if resume:
+            return entry.cli_main(
+                ["--config", str(config), "resume", parent.name, "--auto-approve"]
+            )
         return entry.cli_main(
             [
                 "--config",
@@ -93,7 +101,7 @@ def test_stop_preempts_tools_and_finish(
         elif when in ("reply", "write_error"):
             assert stop.stop_session(parent, request_only=True).ok == (when == "reply")
         if when == "finish_session":
-            return launch_env.FINISH
+            return [("list_dir", {}), launch_env.FINISH]
         return [
             ("list_dir", {}),
             ("apply_edit", {"path": "late", "new_string": "late"}),
@@ -104,10 +112,35 @@ def test_stop_preempts_tools_and_finish(
         monkeypatch.setattr(portable, "atomic_write", fail_marker)
     monkeypatch.setattr(dispatch.ToolDispatcher, "dispatch", record)
     code = run(parent, reply)
-    assert called == ([when] if when in ("list_dir", "finish_session") else [])
+    expected = {"list_dir": ["list_dir"], "finish_session": ["list_dir", "finish_session"]}
+    assert called == expected.get(when, [])
     assert not pathlib.Path("late").exists()
     assert parent_stop._end(parent)["reason"] == "steer_abort"
     assert code == 130
+    if not called:
+        return
+
+    resumed: list[dict[str, Any]] = []
+
+    def finish(body: dict[str, Any]) -> launch_env.Reply:
+        resumed.append(body)
+        return launch_env.FINISH
+
+    monkeypatch.setattr(dispatch.ToolDispatcher, "dispatch", dispatch_tool)
+    assert run(parent, finish, resume=True) == 0
+    messages = resumed[0]["messages"]
+    (calls,) = [m["tool_calls"] for m in messages if m.get("tool_calls")]
+    replies = [m for m in messages if m["role"] == "tool"]
+    names = ["list_dir", "finish_session"]
+    if when == "list_dir":
+        names.insert(1, "apply_edit")
+    assert [c["function"]["name"] for c in calls] == names
+    assert [m["tool_call_id"] for m in replies] == [c["id"] for c in calls]
+    assert "entries" in json.loads(replies[0]["content"])
+    for name, message in zip(names[len(called) :], replies[len(called) :], strict=True):
+        assert json.loads(message["content"]) == {
+            "error": f"{name} was interrupted before it returned and was not re-run"
+        }
 
 
 def test_stop_cuts_a_busy_stream(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
