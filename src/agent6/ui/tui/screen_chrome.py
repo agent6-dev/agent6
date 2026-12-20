@@ -11,12 +11,12 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from typing import Any, ClassVar, cast, override
 
-from textual import command, widget, widgets
+from textual import app, command, content, widget, widgets
 from textual import screen as textual_screen
 
 from agent6.ui.tui import copy_method, menubar, theme
 
-PaletteCommand = tuple[str, Callable[[], Any], str]  # (label, runnable, help)
+PaletteCommand = tuple[menubar.MenuItem, Callable[[], Any], str]  # (item, runnable, help)
 
 
 def menu_palette_commands(
@@ -34,7 +34,7 @@ def menu_palette_commands(
         menus: The screen's menus.
 
     Yields:
-        A label, runnable and help text per offered menu action.
+        An item, runnable and help text per offered menu action.
     """
     for menu in menus:
         for item in menu.items:
@@ -46,7 +46,7 @@ def menu_palette_commands(
                 screen.app, f"action_{item.action}", None
             )
             if handler is not None:
-                yield (item.label, handler, menu.title)
+                yield (item, handler, menu.title)
 
 
 class MenuCommands(command.Provider):
@@ -58,19 +58,27 @@ class MenuCommands(command.Provider):
             return iter(())
         return iter(cast(Iterator[PaletteCommand], source()))
 
+    def _display(self, item: menubar.MenuItem, label: content.Content) -> content.Content:
+        if item.danger:
+            colours = self.screen.app.get_css_variables()
+            return label.stylize(f"underline {colours['error']} on {colours['surface']}")
+        return label
+
     @override
     async def discover(self) -> command.Hits:
         """Yield every command for the empty query."""
-        for name, runnable, help_text in self._commands():
-            yield command.DiscoveryHit(name, runnable, help=help_text)
+        for item, runnable, help_text in self._commands():
+            label = self._display(item, content.Content(item.label))
+            yield command.DiscoveryHit(label, runnable, help=help_text)
 
     async def search(self, query: str) -> command.Hits:
         """Yield the commands whose label matches the query, scored."""
         matcher = self.matcher(query)
-        for name, runnable, help_text in self._commands():
-            score = matcher.match(name)
+        for item, runnable, help_text in self._commands():
+            score = matcher.match(item.label)
             if score > 0:
-                yield command.Hit(score, matcher.highlight(name), runnable, help=help_text)
+                label = self._display(item, matcher.highlight(item.label))
+                yield command.Hit(score, label, runnable, help=help_text)
 
 
 class ActionTable[CellType](widgets.DataTable[CellType]):
@@ -100,6 +108,24 @@ class Footer(widgets.Footer):
 
     The hints keep the footer's order; when the row runs out, the rightmost give way first.
     """
+
+    DEFAULT_CSS = """
+    Footer .danger .footer-key--description { color: $error; background: $surface; }
+    """
+
+    @override
+    def compose(self) -> app.ComposeResult:
+        """Mark the hints for dangerous menu actions without changing their keys.
+
+        Yields:
+            The footer hints in binding order.
+        """
+        menus = self.screen.menus() if isinstance(self.screen, ScreenChrome) else ()
+        danger = {item.action for menu in menus for item in menu.items if item.danger}
+        for hint in super().compose():
+            if getattr(hint, "action", None) in danger:
+                hint.add_class("danger")
+            yield hint
 
     @override
     async def recompose(self) -> None:

@@ -1842,3 +1842,31 @@ def test_home_continuation_has_two_visible_lines(tmp_path: pathlib.Path) -> None
             assert table.ordered_rows[0].height == 2
 
     asyncio.run(scenario())
+
+
+def test_delete_keeps_its_mark_in_footer_and_palette(tmp_path: pathlib.Path) -> None:
+    """Delete carries its menu colour into key hints and matching commands."""
+    from textual import widgets
+
+    from agent6.ui.tui import home
+
+    a6 = tmp_path / ".agent6"
+    _write_run(a6, "runs", "r1", [{"type": "session.start", "mode": "run", "user_task": "x"}])
+
+    async def scenario() -> None:
+        app = home.Agent6HomeApp(a6, tmp_path)
+        async with app.run_test(size=(100, 28)) as pilot:
+            await pilot.pause()
+            error = rich_color.Color.parse(app.get_css_variables()["error"])
+            footer = app.screen.query_one(widgets.Footer)
+            hint = next(h for h in footer.children if getattr(h, "action", "") == "delete_selected")
+            desc = next(seg for seg in hint.render_line(0) if "Delete" in seg.text)
+            await pilot.press("ctrl+p", "d", "e", "l")
+            hits = app.screen.query_one(widgets.OptionList)
+            await waits.wait_for(pilot, lambda: hits.option_count == 1, "Delete result")
+            await pilot.pause()
+            label = next(seg for seg in hits.render_line(0) if "selected" in seg.text)
+            assert label.style and label.style.color == error and label.style.underline
+            assert desc.style and desc.style.color == error
+
+    asyncio.run(scenario())

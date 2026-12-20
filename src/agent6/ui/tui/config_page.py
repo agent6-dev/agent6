@@ -241,9 +241,8 @@ class ConfigScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
     def palette_commands(self) -> Iterator[screen_chrome.PaletteCommand]:
         """Yield the menu actions with the registry's descriptions as their help."""
         descriptions = {a.id: a.description for a in CONFIG_ACTIONS}
-        for label, handler, menu_title in screen_chrome.menu_palette_commands(self, self.MENUS):
-            action = next((i.action for m in self.MENUS for i in m.items if i.label == label), "")
-            yield label, handler, descriptions.get(action, menu_title)
+        for item, handler, menu_title in screen_chrome.menu_palette_commands(self, self.MENUS):
+            yield item, handler, descriptions.get(item.action, menu_title)
 
     @override
     def compose(self) -> app.ComposeResult:

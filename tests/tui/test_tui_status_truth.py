@@ -510,7 +510,7 @@ def test_the_palette_leaves_out_an_action_the_menu_dims(tmp_path: pathlib.Path) 
         async with app.run_test(size=(140, 40)) as pilot:
             await waits.wait_for(pilot, lambda: _screen_is(app, "_conv"), "the conversation screen")
             assert app._conv.check_action("resume", ()) is None
-            offered = [label for label, _, _ in app._conv.palette_commands()]
+            offered = [item.label for item, _, _ in app._conv.palette_commands()]
             assert "Resume this session" not in offered
             assert "Delete this session…" in offered
 

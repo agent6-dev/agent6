@@ -996,7 +996,7 @@ def test_config_actions_in_command_palette(repo: pathlib.Path) -> None:
             await pilot.pause()
             screen = app.screen
             assert isinstance(screen, config_page.ConfigScreen)
-            labels = [name for name, _, _ in screen.palette_commands()]
+            labels = [item.label for item, _, _ in screen.palette_commands()]
             for expected in (
                 "Filter",
                 "Modified only",
@@ -1219,8 +1219,8 @@ def test_entry_form_and_remove_selected_entry(
             assert isinstance(screen, config_page.ConfigScreen)
             handler = next(
                 handler
-                for label, handler, _ in screen.palette_commands()
-                if label == ("Add skill…" if section == "skills" else "Add MCP server…")
+                for item, handler, _ in screen.palette_commands()
+                if item.label == ("Add skill…" if section == "skills" else "Add MCP server…")
             )
             handler()
             await pilot.pause()
@@ -1334,8 +1334,8 @@ def test_reviewer_form_and_positional_removal(repo: pathlib.Path) -> None:
             assert isinstance(screen, config_page.ConfigScreen)
             handler = next(
                 handler
-                for label, handler, _ in screen.palette_commands()
-                if label == "Add reviewer…"
+                for item, handler, _ in screen.palette_commands()
+                if item.label == "Add reviewer…"
             )
             handler()
             await pilot.pause()
