@@ -1,20 +1,13 @@
 name: build
 
-# Builds the Python wheel(s) + sdist for BOTH amd64 and arm64. The hatch hook
-# (hatch_build.py) runs `cargo build --release --locked` against
-# src/agent6/jail/Cargo.toml as part of each wheel build and bundles the
-# resulting agent6-jail binary inside the wheel under agent6/sandbox/_bin/.
-#
-# Each arch builds NATIVELY on its own runner (ubuntu-24.04 / ubuntu-24.04-arm),
-# so the jail binary is the host arch and no cross-linker is needed. The sdist
-# is architecture-independent, so it is built once (on amd64). The macOS wheel
-# is built on Linux from both Linux wheels' launchers.
+# Each runner builds its own native launcher with hatch_build.py. The Apple
+# silicon wheel also takes a static launcher from each Linux wheel for containers.
+# The sdist is architecture-independent, so it is built once on amd64.
 #
 # `actions/*` track major tags for patches.
 # `astral-sh/setup-uv` is pinned to a full version.
 # In pypi.yml, `pypa/gh-action-pypi-publish` tracks `release/v1`.
 # Dependabot proposes updates to the action pins.
-# Rust is pre-installed on both runner images.
 
 on:
   push:
@@ -123,9 +116,9 @@ jobs:
           retention-days: 14
 
   macos-wheel:
-    name: build macOS wheel
+    name: build Apple silicon wheel
     needs: build
-    runs-on: ubuntu-24.04
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
 
@@ -140,27 +133,33 @@ jobs:
           path: linux/
 
       - name: Take each static launcher out of its Linux wheel
-        # The Mac runs no launcher itself; container preparation sends the one
-        # matching the container's `uname -m`.
         run: |
           mkdir -p src/agent6/sandbox/_bin
           for arch in x86_64 aarch64; do
+            dest="src/agent6/sandbox/_bin/agent6-jail-$arch"
             unzip -p linux/agent6-*_"$arch".whl agent6/sandbox/_bin/agent6-jail \
-              > "src/agent6/sandbox/_bin/agent6-jail-$arch"
+              > "$dest"
+            chmod 755 "$dest"
           done
 
-      - name: Build the wheel and tag it for macOS
-        # Without `_bin/agent6-jail` the hatch hook leaves the wheel pure
-        # (`py3-none-any`); the retag is its whole platform marking. Apple
-        # silicon is the only Mac agent6 supports.
-        env:
-          AGENT6_SKIP_JAIL_BUILD: "1"
+      - name: Build the wheel with the native supervisor
         run: |
+          test "$(uname -m)" = arm64
+          cargo --version
           uv build --wheel --out-dir dist/
-          uv tool run --from wheel wheel tags \
-            --platform-tag macosx_11_0_arm64 \
-            --remove dist/agent6-*-py3-none-any.whl
           uv tool run --from twine twine check dist/*
+
+      - name: Check all three launchers outside the checkout
+        run: |
+          uv venv --python 3.13 "$RUNNER_TEMP/wheel-smoke"
+          python="$RUNNER_TEMP/wheel-smoke/bin/python"
+          uv pip install --python "$python" dist/agent6-*-py3-none-macosx_11_0_arm64.whl
+          cd "$RUNNER_TEMP"
+          unset AGENT6_JAIL_BIN
+          supervisor=$("$python" -I -c 'from agent6.sandbox import jail; print(jail.macos_supervisor())')
+          test "$(lipo -archs "$supervisor")" = arm64
+          xcrun vtool -show-build "$supervisor" | grep -E 'minos 11\.0(\.0)?$'
+          "$python" -I "$GITHUB_WORKSPACE/tests/sandbox/test_bundled_launcher.py"
 
       - uses: actions/upload-artifact@v7
         with:

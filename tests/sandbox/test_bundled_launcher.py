@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import hashlib
 import pathlib
+import sys
 import tempfile
 from typing import TYPE_CHECKING
 
 from agent6 import kinds
-from agent6.sandbox import container, jail
+from agent6.sandbox import container, container_install, jail, jail_session
 
 if TYPE_CHECKING:
     import pytest
@@ -14,20 +15,36 @@ if TYPE_CHECKING:
 
 def check_bundled_launcher(root: pathlib.Path) -> None:
     """Run the installed package's launcher and check its reported identity."""
-    bundled = pathlib.Path(jail.__file__).resolve().parent / "_bin" / "agent6-jail"
-    assert jail.require_jail_binary() == bundled
-    digest = "sha256:" + hashlib.sha256(bundled.read_bytes()).hexdigest()
-    selected = container.discover(
-        root,
-        container.ContainerOptions(exec=("/usr/bin/env", "-i", "HOME=/tmp", "PATH=/usr/bin:/bin")),
-    )
-    session = container.prepare(selected)
+    bundled = pathlib.Path(jail.__file__).resolve().parent / "_bin"
+    host = bundled / "agent6-jail"
+    digest = None
+    if sys.platform == "darwin":
+        assert jail.macos_supervisor() == bundled / "agent6-launcher"
+        assert not host.exists()
+        for arch in ("x86_64", "aarch64"):
+            assert (
+                container_install.launcher(arch) == (bundled / f"agent6-jail-{arch}").read_bytes()
+            )
+        session = jail_session.JailSession.open(
+            kinds.JailPolicy(cwd=root, argv=(), isolation="none", network="host")
+        )
+    else:
+        assert jail.require_jail_binary() == host
+        digest = "sha256:" + hashlib.sha256(host.read_bytes()).hexdigest()
+        selected = container.discover(
+            root,
+            container.ContainerOptions(
+                exec=("/usr/bin/env", "-i", "HOME=/tmp", "PATH=/usr/bin:/bin")
+            ),
+        )
+        session = container.prepare(selected)
     try:
         result = session.run(("/bin/echo", "bundled-launcher"))
         assert isinstance(result, kinds.CommandResult), result
         assert result.returncode == 0 and result.stdout == "bundled-launcher\n", result
         assert session.target is not None and session.target.launcher_instance
-        assert session.target.launcher_digest == digest
+        if digest is not None:
+            assert session.target.launcher_digest == digest
     finally:
         assert not session.close()
 
