@@ -305,7 +305,7 @@ class VerifyConfig(pydantic.BaseModel):
         gt=0.0,
         default=600.0,
         description=(
-            "Seconds before agent6 stops a verify or metric command and marks it failed; "
+            "Seconds before agent6 stops a verify or metric command, leaving no verdict; "
             "pytest may retry fewer tests (harness call or model's `run_verify_command`); "
             "`run_command` uses `harness.command_checkin_s`"
         ),
