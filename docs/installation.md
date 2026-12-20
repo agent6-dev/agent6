@@ -72,7 +72,7 @@ For rustup's `cargo`, follow the [Rust toolchain setup](security.md#rust-toolcha
 - **macOS** (Apple silicon only): macOS has no local sandbox.
     - `sandbox.isolation = "auto"` resolves to `none` with a warning: local commands have your filesystem, process and network access.
       With `sandbox.run_commands = "allow"`, the interactive CLI asks once before starting an unconfined run.
-    - Local sessions need the native command supervisor at `agent6/sandbox/_bin/agent6-launcher` in the installed package.
+    - The PyPI wheel includes the native command supervisor for local sessions at `agent6/sandbox/_bin/agent6-launcher`.
       [Cleanup](security.md#owned-process-cleanup) targets the command's process group, not descendants that leave it.
       Local commands require `sandbox.memory_limit_mib = -1` (no cap).
     - `agent6 check sandbox` checks the supervisor handshake without running a command.
@@ -90,8 +90,9 @@ The [security model](security.md) describes what each isolation level enforces.
 
 ## From source
 
-Building the launcher from source needs a Rust toolchain.
-PyPI wheels bundle `agent6-jail` for the wheel's architecture on Linux, and `agent6-jail-x86_64` and `agent6-jail-aarch64` on macOS.
+Install a Rust toolchain with `cargo` on `PATH` before building from source.
+The build compiles `agent6-jail` on Linux or `agent6-launcher` on Apple silicon, including for editable installs.
+Without Cargo, installation skips compilation and local macOS sessions need a separately built supervisor.
 
 ```sh
 git clone https://github.com/agent6-dev/agent6
@@ -101,5 +102,9 @@ uv run agent6 --help
 ```
 
 `AGENT6_JAIL_BIN` overrides the launcher path.
-For a local macOS run without the bundled supervisor, run `cargo build --release --locked --manifest-path src/agent6/jail/Cargo.toml` on the Mac and set `AGENT6_JAIL_BIN` to the absolute path of `src/agent6/jail/target/release/agent6-jail`.
-Unset the override for [container commands](cli.md#commands-inside-a-dev-container), which need a static Linux executable.
+To build a local supervisor separately on the Mac, run `cargo build --release --locked --manifest-path src/agent6/jail/Cargo.toml` and set `AGENT6_JAIL_BIN` to the absolute path of `src/agent6/jail/target/release/agent6-jail`.
+
+For [container commands](cli.md#static-launcher), the Linux PyPI wheel supplies a static `agent6-jail` for its architecture.
+On macOS, only the PyPI wheel bundles both static Linux launchers, `agent6-jail-x86_64` and `agent6-jail-aarch64`.
+Unset `AGENT6_JAIL_BIN` to use the bundled launcher for the container's architecture.
+With a macOS source install, set it to a matching static Linux build instead of the local supervisor.

@@ -1,22 +1,25 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""The jail build hook is host-gated: non-Linux hosts skip the crate and install the pure wheel.
-
-Keyed on cargo's presence alone, a mac with cargo failed the sdist install on Linux-only symbols.
-"""
+"""Build distributions with the real Hatch hook and a stand-in for Cargo."""
 
 from __future__ import annotations
 
-import importlib.util
 import pathlib
+import platform
+import shutil
+import subprocess
 import sys
+import tarfile
 import tomllib
-import types
-from typing import Any
+import zipfile
 
 import pytest
+from hatchling import build
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
+_CRATE = pathlib.Path("src/agent6/jail")
+_BIN = "agent6/sandbox/_bin/"
+_MAC = "py3-none-macosx_11_0_arm64"
 
 
 def test_sdist_includes_name_files_at_the_project_root() -> None:
@@ -26,69 +29,192 @@ def test_sdist_includes_name_files_at_the_project_root() -> None:
     assert all(pattern.startswith("/") for pattern in includes)
 
 
-def _load_hook_module() -> types.ModuleType:
-    spec = importlib.util.spec_from_file_location("hatch_build", _ROOT / "hatch_build.py")
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+@pytest.fixture
+def bundle(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+    """Isolate hook output from the checkout's installed launchers."""
+    monkeypatch.chdir(tmp_path)
+    config = tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    docs = config["tool"]["hatch"]["build"]["targets"]["wheel"]["force-include"]
+    for source in ("LICENSE", "hatch_build.py", "pyproject.toml", "src/agent6/__init__.py", *docs):
+        dest = tmp_path / source
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(_ROOT / source, dest)
+    shutil.copytree(_ROOT / _CRATE, _CRATE, ignore=shutil.ignore_patterns("target"))
+    for key in ("AGENT6_JAIL_TARGET", "AGENT6_SKIP_JAIL_BUILD", "MACOSX_DEPLOYMENT_TARGET"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    directory = tmp_path / "src" / _BIN
+    directory.mkdir(parents=True)
+    return directory
 
 
-def test_missing_cargo_warning_points_to_source_install_instructions(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def _host(monkeypatch: pytest.MonkeyPatch, system: str, machine: str) -> None:
+    monkeypatch.setattr(sys, "platform", system)
+    monkeypatch.setattr(platform, "machine", lambda: machine)
+
+
+def _cargo(script: str = "exit 1") -> None:
+    cargo = pathlib.Path("cargo")
+    cargo.write_text(f"#!/bin/sh\nset -eu\n{script}\n", encoding="utf-8")
+    cargo.chmod(0o755)
+
+
+# Encode the effective build and deployment targets in the output the hook copies.
+_COMPILE = """\
+test "$1 $2 $3 $4" = "build --release --locked --manifest-path"
+test "$5" = "$PWD/src/agent6/jail/Cargo.toml"
+output="${5%/*}/target"
+if [ "$#" -gt 5 ]; then
+    test "$6" = "--target"
+    output="$output/$7"
+fi
+/bin/mkdir -p "$output/release"
+printf '%s:%s' "${7:-native}" "${MACOSX_DEPLOYMENT_TARGET:-}" > "$output/release/agent6-jail"
+"""
+
+
+def _check_wheel(tag: str, binaries: dict[str, bytes]) -> None:
+    name = build.build_wheel("dist")
+    assert name.endswith(f"-{tag}.whl")
+    with zipfile.ZipFile(pathlib.Path("dist") / name) as archive:
+        files = archive.namelist()
+        metadata = archive.read(next(f for f in files if f.endswith(".dist-info/WHEEL"))).decode()
+        assert f"Tag: {tag}" in metadata.splitlines()
+        pure = "false" if binaries else "true"
+        assert f"Root-Is-Purelib: {pure}" in metadata.splitlines()
+        assert not any(f.startswith("agent6/jail/") for f in files)
+        assert {f for f in files if f.startswith(_BIN)} == {_BIN + b for b in binaries}
+        for binary, data in binaries.items():
+            assert archive.read(_BIN + binary) == data
+            assert (archive.getinfo(_BIN + binary).external_attr >> 16) & 0o777 == 0o755
+
+
+@pytest.mark.parametrize("published", [False, True])
+def test_mac_wheel_builds_the_supervisor_for_the_tagged_minimum(
+    bundle: pathlib.Path, monkeypatch: pytest.MonkeyPatch, published: bool
 ) -> None:
-    mod = _load_hook_module()
-    monkeypatch.setattr(mod.sys, "platform", "linux")
+    """A stale host jail or Linux build target must not turn the Mac supervisor into a jail."""
+    _host(monkeypatch, "darwin", "arm64")
+    _cargo(_COMPILE)
+    monkeypatch.setenv("AGENT6_JAIL_TARGET", "x86_64-unknown-linux-musl")
+    monkeypatch.setenv("MACOSX_DEPLOYMENT_TARGET", "15.0")
+    (bundle / "agent6-jail").write_bytes(b"stale")
+    binaries = {"agent6-launcher": b"aarch64-apple-darwin:11.0"}
+    if published:
+        shutil.copyfile(_ROOT / ".gitignore", ".gitignore")
+        for arch in ("x86_64", "aarch64"):
+            name = f"agent6-jail-{arch}"
+            binaries[name] = b"\x7fELF" + arch.encode()
+            (bundle / name).write_bytes(binaries[name])
+            (bundle / name).chmod(0o755)
+    _check_wheel(_MAC, binaries)
+    assert (bundle / "agent6-launcher").stat().st_mode & 0o777 == 0o755
 
-    def no_cargo(name: str) -> None:
-        return None
 
-    monkeypatch.setattr(mod.shutil, "which", no_cargo)
-    monkeypatch.delenv("AGENT6_SKIP_JAIL_BUILD", raising=False)
-    monkeypatch.delenv("AGENT6_JAIL_BIN", raising=False)
-    hook = mod.JailBuildHook(str(_ROOT), {}, None, None, "", "wheel")
-    hook.initialize("standard", {})
+@pytest.mark.parametrize("arch", ["x86_64", "aarch64"])
+@pytest.mark.parametrize("musl", [False, True])
+def test_linux_wheel_contains_only_the_host_jail(
+    bundle: pathlib.Path, monkeypatch: pytest.MonkeyPatch, arch: str, musl: bool
+) -> None:
+    """Mac wheel inputs must not leak into native or static Linux builds."""
+    _host(monkeypatch, "linux", arch)
+    _cargo(_COMPILE)
+    (bundle / "agent6-launcher").write_bytes(b"stale")
+    (bundle / "agent6-jail-aarch64").write_bytes(b"stale")
+    target = f"{arch}-unknown-linux-musl" if musl else "native"
+    if musl:
+        shutil.copyfile(_ROOT / ".gitignore", ".gitignore")
+        monkeypatch.setenv("AGENT6_JAIL_TARGET", target)
+    _check_wheel(f"py3-none-linux_{arch}", {"agent6-jail": f"{target}:".encode()})
+
+
+@pytest.mark.parametrize(
+    ("system", "stale"), [("darwin", "agent6-jail"), ("linux", "agent6-launcher")]
+)
+def test_missing_cargo_warning_points_to_source_install_instructions(
+    bundle: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    system: str,
+    stale: str,
+) -> None:
+    """Without Cargo the wrong platform's executable must not ship in the fallback wheel."""
+    _host(monkeypatch, system, "arm64" if system == "darwin" else "x86_64")
+    (bundle / stale).touch()
+    _check_wheel("py3-none-any", {})
     text = capsys.readouterr().err
     assert "install a Rust toolchain and rebuild, or set AGENT6_JAIL_BIN" in text
     assert "docs/installation.md" in text
 
 
-def test_a_non_linux_host_never_invokes_cargo(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+@pytest.mark.parametrize("system", ["darwin", "freebsd"])
+def test_unsupported_hosts_never_run_cargo_or_ship_stale_binaries(
+    bundle: pathlib.Path, monkeypatch: pytest.MonkeyPatch, system: str
 ) -> None:
-    mod = _load_hook_module()
-    monkeypatch.setattr(mod.sys, "platform", "darwin")
-
-    def _boom(*args: Any, **kwargs: Any) -> Any:
-        raise AssertionError("cargo must not run on a non-linux host")
-
-    monkeypatch.setattr(mod.subprocess, "run", _boom)
-
-    def _cargo_present(name: str) -> str:
-        return "/usr/local/bin/cargo"
-
-    monkeypatch.setattr(mod.shutil, "which", _cargo_present)
-    monkeypatch.delenv("AGENT6_SKIP_JAIL_BUILD", raising=False)
-    hook = mod.JailBuildHook(str(_ROOT), {}, None, None, "", "wheel")
-    build_data: dict[str, Any] = {}
-    hook.initialize("standard", build_data)  # returns without touching cargo
+    _host(monkeypatch, system, "x86_64")
+    _cargo()
+    (bundle / "agent6-jail").touch()
+    (bundle / "agent6-launcher").touch()
+    _check_wheel("py3-none-any", {})
 
 
-def test_arch_named_launchers_alone_leave_the_wheel_pure(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+@pytest.mark.parametrize(
+    ("system", "arch", "name", "tag"),
+    [
+        ("linux", "x86_64", "agent6-jail", "py3-none-linux_x86_64"),
+        ("darwin", "arm64", "agent6-launcher", _MAC),
+    ],
+)
+def test_skip_uses_the_prebuilt_host_binary_for_the_platform_tag(
+    bundle: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    system: str,
+    arch: str,
+    name: str,
+    tag: str,
 ) -> None:
-    """The macOS wheel holds only `agent6-jail-<arch>`; the hook must not tag it for Linux."""
-    mod = _load_hook_module()
-    bundle = tmp_path / "src" / "agent6" / "sandbox" / "_bin"
-    bundle.mkdir(parents=True)
-    for arch in ("x86_64", "aarch64"):
-        (bundle / f"agent6-jail-{arch}").write_bytes(b"\x7fELF")
+    _host(monkeypatch, system, arch)
+    _cargo()
     monkeypatch.setenv("AGENT6_SKIP_JAIL_BUILD", "1")
-    hook = mod.JailBuildHook(str(tmp_path), {}, None, None, "", "wheel")
-    build_data: dict[str, Any] = {}
-    hook.initialize("standard", build_data)
-    assert build_data == {}
-    (bundle / "agent6-jail").write_bytes(b"\x7fELF")
-    hook.initialize("standard", build_data)
-    assert build_data["tag"].startswith("py3-none-linux_")
+    (bundle / "agent6-jail-x86_64").write_bytes(b"container")
+    _check_wheel("py3-none-any", {})
+    (bundle / "agent6-jail-x86_64").unlink()
+    (bundle / name).write_bytes(b"prebuilt")
+    (bundle / name).chmod(0o755)
+    _check_wheel(tag, {name: b"prebuilt"})
+
+
+def test_failed_mac_build_does_not_reuse_an_old_supervisor(
+    bundle: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _host(monkeypatch, "darwin", "arm64")
+    _cargo()
+    (bundle / "agent6-launcher").touch()
+    with pytest.raises(subprocess.CalledProcessError):
+        build.build_wheel("dist")
+    assert not list(pathlib.Path("dist").glob("*.whl"))
+
+
+def test_missing_linux_output_keeps_the_source_install_diagnostic(
+    bundle: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A Linux build with output outside the crate must still explain the missing jail."""
+    _host(monkeypatch, "linux", "x86_64")
+    _cargo("exit 0")
+    (bundle / "agent6-launcher").touch()
+    _check_wheel("py3-none-any", {})
+    assert "target/release/agent6-jail is missing" in capsys.readouterr().err
+
+
+def test_sdist_carries_both_rust_backends_without_build_products(bundle: pathlib.Path) -> None:
+    for name in ("agent6-jail", "agent6-jail-aarch64", "agent6-jail-x86_64", "agent6-launcher"):
+        (bundle / name).touch()
+    target = _CRATE / "target/release"
+    target.mkdir(parents=True)
+    (target / "agent6-jail").touch()
+    with tarfile.open(pathlib.Path("dist") / build.build_sdist("dist")) as archive:
+        files = {name.split("/", 1)[-1] for name in archive.getnames()}
+    assert {"src/agent6/jail/Cargo.lock", "src/agent6/jail/Cargo.toml"} <= files
+    for source in (_CRATE / "src").rglob("*.rs"):
+        assert str(source) in files
+    assert not any("/_bin/" in f or "/target/" in f for f in files)

@@ -102,7 +102,7 @@ You start and stop the sandbox.
 
 Container transfer requires a static Linux launcher matching the container's architecture, x86-64 or aarch64.
 Preparation asks the container for `uname -m`, then takes `AGENT6_JAIL_BIN`, else the bundled `agent6-jail-<arch>`, else the bundled host launcher `agent6-jail`.
-The [launchers in the PyPI wheels](installation.md#from-source) are static musl builds.
+The [Linux launchers in the PyPI wheels](installation.md#from-source) are static musl builds.
 A native editable build may be dynamically linked and is valid for local execution, but container preparation refuses it.
 The launcher waits on commands through `pidfd_open`: inside the container it needs Linux 5.3 and a seccomp profile that allows the call, as Docker's and Podman's defaults do, and it refuses by name without them.
 To build the transferable binary from source on Linux:
