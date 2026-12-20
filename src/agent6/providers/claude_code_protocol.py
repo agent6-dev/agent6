@@ -9,7 +9,7 @@ import subprocess
 from collections.abc import Mapping
 from typing import Any
 
-from agent6 import portable
+from agent6 import json_shape, portable
 from agent6.providers import (
     claude_code_session,
     claude_code_stream,
@@ -296,7 +296,7 @@ def next_line(
             watch.tick()
             continue
         event = line.get("event")
-        if kind == "stream_event" and isinstance(event, Mapping) and event.get("type") == "ping":
+        if kind == "stream_event" and json_shape.is_mapping(event) and event.get("type") == "ping":
             watch.tick()
             continue
         watch.mark()
