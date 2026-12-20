@@ -10,7 +10,7 @@ from collections.abc import Callable
 import pytest
 
 from agent6 import kinds, portable
-from agent6.sessions import event_log, ipc, journal, process
+from agent6.sessions import event_log, ipc, journal, journal_operator, process
 from agent6.tools import operator_prompts
 from agent6.ui.cli import console_render, interact, plan_watch, steer_tty
 from agent6.ui.web import model
@@ -109,7 +109,7 @@ def test_attach_shows_the_asking_executions_sandbox(
     events.emit(_target("partial", "host"))
     events.emit(journal.SessionStart(user_task="check", mode="run", execution_id=execution))
     events.emit(
-        journal.ApprovalPrompt(
+        journal_operator.ApprovalPrompt(
             id="approval-1",
             prompt=f"{prefix}Allow run_command: pwd",
             scope=ipc.COMMAND_SCOPE,

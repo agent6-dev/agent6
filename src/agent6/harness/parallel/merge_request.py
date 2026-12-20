@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from agent6 import child_records, errors
 from agent6.harness.parallel import merge as parallel_merge
 from agent6.harness.parallel import tasks as child_tasks
-from agent6.sessions import child_dispatch, journal
+from agent6.sessions import child_dispatch, journal_operator
 from agent6.tools import tool_errors
 
 if TYPE_CHECKING:
@@ -142,7 +142,7 @@ def settle(
             )
             dispatcher.emit_graph_snapshot()
             dispatcher.emit(
-                journal.ParallelChildMerged(
+                journal_operator.ParallelChildMerged(
                     group=record.identity,
                     child=child.session_id,
                     status=outcome.status,

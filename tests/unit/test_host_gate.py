@@ -18,7 +18,7 @@ from agent6.app import frontend
 from agent6.app.parallel import relay
 from agent6.config import model as config_model
 from agent6.sandbox import proxy
-from agent6.sessions import event_log, ipc, journal
+from agent6.sessions import event_log, ipc, journal, journal_operator
 from agent6.tools import dispatch, fetch, host_gate, operator_prompts, tool_errors
 
 
@@ -157,7 +157,7 @@ def test_the_ask_lists_its_answers_and_names_the_hosts_scope(
     for url in ("https://Docs.Example./a", "https://[2606:4700::1111]/a"):
         with pytest.raises(tool_errors.ToolDeniedError):
             d.dispatch("fetch", {"url": url})
-    prompts = [row for row in rows if isinstance(row, journal.ApprovalPrompt)]
+    prompts = [row for row in rows if isinstance(row, journal_operator.ApprovalPrompt)]
     assert [(p.scope, p.answers) for p in prompts] == [
         ("host.docs.example", ("yes", "session", "no", "session-deny", "deny-unlisted")),
         ("host", ("yes", "no")),

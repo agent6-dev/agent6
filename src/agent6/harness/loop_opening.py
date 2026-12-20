@@ -18,7 +18,7 @@ from agent6.harness.prompt import blocks as prompt_blocks
 from agent6.harness.prompt import repo_context
 from agent6.harness.tasks import focus as dag_focus
 from agent6.prompts import notices
-from agent6.sessions import journal, journal_context, process
+from agent6.sessions import journal, journal_context, journal_operator, process
 
 if TYPE_CHECKING:
     from agent6.harness import loop
@@ -213,7 +213,7 @@ def emit_graph_snapshot(harness: loop.Harness) -> None:
         }
         for nid, n in graph.items()
     }
-    harness.emit(journal.GraphUpdate(nodes=nodes, cursor=cursor))
+    harness.emit(journal_operator.GraphUpdate(nodes=nodes, cursor=cursor))
 
 
 def open_subtasks(

@@ -96,6 +96,7 @@ depends_on = [
   "agent6.sessions.journal",
   "agent6.sessions.journal_context",
   "agent6.sessions.journal_model",
+  "agent6.sessions.journal_operator",
   "agent6.sessions.journal_types",
   "agent6.sessions.layout",
   "agent6.sessions.lineage",
@@ -186,9 +187,9 @@ depends_on = [
   "agent6.sessions.event_log",
   "agent6.sessions.id",
   "agent6.sessions.ipc",
-  "agent6.sessions.journal",
   "agent6.sessions.journal_context",
   "agent6.sessions.journal_model",
+  "agent6.sessions.journal_operator",
   "agent6.sessions.journal_types",
   "agent6.sessions.layout",
   "agent6.sessions.lineage",
@@ -285,6 +286,7 @@ depends_on = [
   "agent6.sessions.journal",
   "agent6.sessions.journal_context",
   "agent6.sessions.journal_model",
+  "agent6.sessions.journal_operator",
   # Child records use the origin's state directory and the shared session layout.
   "agent6.sessions.layout",
   "agent6.sessions.lineage",
@@ -382,7 +384,7 @@ depends_on = ["agent6.budget", "agent6.sessions.journal_model"]
 
 [[modules]]
 path = "agent6.sessions.journal"
-depends_on = ["agent6.child_records", "agent6.graph.models", "agent6.kinds", "agent6.operator_input", "agent6.review_records"]
+depends_on = ["agent6.child_records", "agent6.kinds", "agent6.operator_input", "agent6.review_records"]
 
 [[modules]]
 path = "agent6.sessions.journal_context"
@@ -393,8 +395,12 @@ path = "agent6.sessions.journal_model"
 depends_on = ["agent6.credit_usage", "agent6.sessions.journal"]
 
 [[modules]]
+path = "agent6.sessions.journal_operator"
+depends_on = ["agent6.graph.models", "agent6.operator_input", "agent6.sessions.journal"]
+
+[[modules]]
 path = "agent6.sessions.journal_types"
-depends_on = ["agent6.sessions.journal", "agent6.sessions.journal_context", "agent6.sessions.journal_model"]
+depends_on = ["agent6.sessions.journal", "agent6.sessions.journal_context", "agent6.sessions.journal_model", "agent6.sessions.journal_operator"]
 
 [[modules]]
 path = "agent6.ui.tui"
@@ -476,7 +482,7 @@ depends_on = ["agent6.app", "agent6.sessions.ipc"]
 [[modules]]
 # The /btw side ask every composer opens (CLI menu, TUI, web).
 path = "agent6.ui.btw"
-depends_on = ["agent6.app", "agent6.host_path", "agent6.sandbox", "agent6.sessions.event_log", "agent6.sessions.journal", "agent6.sessions.layout", "agent6.ui.spawn"]
+depends_on = ["agent6.app", "agent6.host_path", "agent6.sandbox", "agent6.sessions.event_log", "agent6.sessions.journal_operator", "agent6.sessions.layout", "agent6.ui.spawn"]
 
 [[modules]]
 # Find the agent6 exe and spawn it detached (new work / machines / background
@@ -712,6 +718,7 @@ depends_on = [
   "agent6.sessions.journal",
   "agent6.sessions.journal_context",
   "agent6.sessions.journal_model",
+  "agent6.sessions.journal_operator",
   "agent6.sessions.journal_types",
   "agent6.sessions.layout",
   "agent6.sessions.lineage",
@@ -792,7 +799,7 @@ path = "agent6.tools"
 # The in-process handlers use graph intents, workspace grants and session records.
 # Dispatch and jailed command execution have separate entries below.
 # git_jail reads the operator's git config on the host and serves agent6's git a spawner.
-depends_on = ["agent6.child_env", "agent6.config.model", "agent6.config.sandbox_config", "agent6.context.memory", "agent6.context.skills", "agent6.evidence", "agent6.grammar", "agent6.graph.curator", "agent6.graph.models", "agent6.graph.order", "agent6.json_input", "agent6.json_shape", "agent6.kinds", "agent6.machine.installed", "agent6.mcp", "agent6.media", "agent6.net_safety", "agent6.path_safety", "agent6.paths", "agent6.portable", "agent6.sandbox", "agent6.sandbox.capture", "agent6.sandbox.detect", "agent6.sandbox.jail_jobs", "agent6.sandbox.jail_session", "agent6.sandbox.jail_spawn", "agent6.sessions.ipc", "agent6.sessions.journal", "agent6.sessions.layout", "agent6.sessions.manifest", "agent6.sessions.objects", "agent6.sessions.outputs", "agent6.sessions.process", "agent6.sessions.shells", "agent6.terminal", "agent6.tools.schema", "agent6.tools.target_policy", "agent6.vcs.git.policy"]
+depends_on = ["agent6.child_env", "agent6.config.model", "agent6.config.sandbox_config", "agent6.context.memory", "agent6.context.skills", "agent6.evidence", "agent6.grammar", "agent6.graph.curator", "agent6.graph.models", "agent6.graph.order", "agent6.json_input", "agent6.json_shape", "agent6.kinds", "agent6.machine.installed", "agent6.mcp", "agent6.media", "agent6.net_safety", "agent6.path_safety", "agent6.paths", "agent6.portable", "agent6.sandbox", "agent6.sandbox.capture", "agent6.sandbox.detect", "agent6.sandbox.jail_jobs", "agent6.sandbox.jail_session", "agent6.sandbox.jail_spawn", "agent6.sessions.ipc", "agent6.sessions.journal", "agent6.sessions.journal_operator", "agent6.sessions.layout", "agent6.sessions.manifest", "agent6.sessions.objects", "agent6.sessions.outputs", "agent6.sessions.process", "agent6.sessions.shells", "agent6.terminal", "agent6.tools.schema", "agent6.tools.target_policy", "agent6.vcs.git.policy"]
 
 [[modules]]
 path = "agent6.terminal"
@@ -1382,7 +1389,7 @@ depends_on = ["agent6.paths", "agent6.portable", "agent6.sessions.event_log", "a
 [[modules]]
 # Routing and lifecycle own the command helpers' inputs; execution stays jailed.
 path = "agent6.tools.dispatch"
-depends_on = ["agent6.config.model", "agent6.context.memory", "agent6.context.skills", "agent6.directive", "agent6.errors", "agent6.evidence", "agent6.graph.curator", "agent6.kinds", "agent6.path_safety", "agent6.paths", "agent6.sandbox", "agent6.sessions.event_log", "agent6.sessions.ipc", "agent6.sessions.journal", "agent6.sessions.shells", "agent6.tools", "agent6.tools.command_tools", "agent6.tools.schema", "agent6.tools.target_policy", "agent6.vcs.git.read"]
+depends_on = ["agent6.config.model", "agent6.context.memory", "agent6.context.skills", "agent6.directive", "agent6.errors", "agent6.evidence", "agent6.graph.curator", "agent6.kinds", "agent6.path_safety", "agent6.paths", "agent6.sandbox", "agent6.sessions.event_log", "agent6.sessions.ipc", "agent6.sessions.journal", "agent6.sessions.journal_operator", "agent6.sessions.shells", "agent6.tools", "agent6.tools.command_tools", "agent6.tools.schema", "agent6.tools.target_policy", "agent6.vcs.git.read"]
 
 [[modules]]
 path = "agent6.tools.command_tools"

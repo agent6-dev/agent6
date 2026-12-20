@@ -13,7 +13,7 @@ import pytest
 
 from agent6 import kinds
 from agent6 import paths as agent6_paths
-from agent6.sessions import event_log, journal, journal_model
+from agent6.sessions import event_log, journal, journal_model, journal_operator
 from agent6.viewmodel import tail
 
 
@@ -24,7 +24,7 @@ def _read_lines(path: pathlib.Path) -> list[dict[str, object]]:
 def test_emit_appends_json_lines(tmp_path: pathlib.Path) -> None:
     sink = event_log.EventSink(tmp_path / "logs.jsonl")
     sink.emit(journal.LoopNote(text="do a thing"))
-    sink.emit(journal.SteerRequested(turn=1))
+    sink.emit(journal_operator.SteerRequested(turn=1))
     lines = _read_lines(tmp_path / "logs.jsonl")
     assert len(lines) == 2
     assert lines[0]["type"] == "loop.note"
@@ -110,11 +110,12 @@ def test_child_threads_deliver_facts_to_listeners_in_journal_order(tmp_path: pat
 
     sink.subscribe(listen)
     worker = threading.Thread(
-        target=sink.emit, args=(journal.ParallelChildActivity(child="one", activity="started"),)
+        target=sink.emit,
+        args=(journal_operator.ParallelChildActivity(child="one", activity="started"),),
     )
     worker.start()
     assert first.wait(5)
-    sink.emit(journal.ParallelChildActivity(child="two", activity="started"))
+    sink.emit(journal_operator.ParallelChildActivity(child="two", activity="started"))
     worker.join(5)
     assert seen == [r["child"] for r in _read_lines(sink.path)] == ["one", "two"]
 
@@ -282,6 +283,6 @@ def test_the_log_dir_is_created_once_not_per_event(
     monkeypatch.setattr(agent6_paths, "mkdir_for_real_user", counting)
     sink = event_log.EventSink(tmp_path / "run" / "logs.jsonl")
     sink.emit(journal.LoopNote(text="ready"))
-    sink.emit(journal.SteerRequested(turn=1))
+    sink.emit(journal_operator.SteerRequested(turn=1))
     assert calls == [tmp_path / "run"]
     assert (tmp_path / "run" / "logs.jsonl").read_text(encoding="utf-8").count("\n") == 2

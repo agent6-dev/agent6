@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from agent6.sessions import event_log, journal
+from agent6.sessions import event_log, journal, journal_operator
 from agent6.ui.acp import runner, stream, updates
 from agent6.ui.acp import server as acp_server
 from agent6.ui.acp import session as session_mod
@@ -125,9 +125,11 @@ def test_the_plan_is_sent_live_and_again_on_replay(tmp_path: pathlib.Path, plan:
     log = tmp_path / "logs.jsonl"
     sink = event_log.EventSink(log)
     sink.emit(journal.SessionStart(mode="run", user_task="t", execution_id="one"))
-    sink.emit(journal.GraphUpdate(nodes={"0001": _node("Root", "in_progress")}, cursor="0001"))
     sink.emit(
-        journal.GraphUpdate(
+        journal_operator.GraphUpdate(nodes={"0001": _node("Root", "in_progress")}, cursor="0001")
+    )
+    sink.emit(
+        journal_operator.GraphUpdate(
             nodes={
                 "0001": _node("Root", "in_progress", children=("0002",)),
                 "0002": _node("Step", parent="0001"),

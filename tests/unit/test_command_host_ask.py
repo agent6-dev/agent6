@@ -21,7 +21,7 @@ from agent6.app.machine import agent
 from agent6.config import model as config_model
 from agent6.config import sandbox_config
 from agent6.sandbox import jail_session, proxy
-from agent6.sessions import event_log, ipc, journal, process
+from agent6.sessions import event_log, ipc, journal, journal_operator, process
 from agent6.tools import dispatch, host_gate, operator_prompts, results
 from agent6.ui import keymap
 from agent6.ui import mcp_server as ui_mcp_server
@@ -297,7 +297,7 @@ def _approver(
 
     def emit(event: journal.Event) -> None:
         rows.append(event)
-        if answer is not None and isinstance(event, journal.ApprovalPrompt):
+        if answer is not None and isinstance(event, journal_operator.ApprovalPrompt):
             ipc.write_answer(session_dir, event.id, answer)
 
     prompts = operator_prompts.OperatorPrompts(
@@ -319,7 +319,7 @@ def _ask(session_dir: pathlib.Path, prompts: operator_prompts.OperatorPrompts) -
 
 
 def _sources(rows: list[journal.Event]) -> list[str]:
-    return [r.source for r in rows if isinstance(r, journal.ApprovalAnswer)]
+    return [r.source for r in rows if isinstance(r, journal_operator.ApprovalAnswer)]
 
 
 def test_an_attached_front_end_is_asked(tmp_path: pathlib.Path) -> None:

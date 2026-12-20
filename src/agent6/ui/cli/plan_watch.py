@@ -13,7 +13,7 @@ import subprocess
 import sys
 
 from agent6 import errors, json_shape, paths
-from agent6.sessions import id, ipc, journal, journal_types, process
+from agent6.sessions import id, ipc, journal_operator, journal_types, process
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import schema
 from agent6.ui import keymap
@@ -277,7 +277,7 @@ def _choices(event: dict[str, object]) -> tuple[keymap.Answer, ...]:
         The rows for its `answers`, labelled for its scope.
     """
     prompt = events.parse_event(event)
-    if not isinstance(prompt, journal.ApprovalPrompt):
+    if not isinstance(prompt, journal_operator.ApprovalPrompt):
         return keymap.YES_NO
     return keymap.offered(prompt.answers, host=ipc.is_host_scope(prompt.scope))
 

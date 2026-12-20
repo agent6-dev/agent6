@@ -9,7 +9,7 @@ import pathlib
 
 from agent6 import paths
 from agent6.graph import curator, models
-from agent6.sessions import event_log, journal, layout, process
+from agent6.sessions import event_log, journal, journal_operator, layout, process
 
 
 def live_graph(repo: pathlib.Path, *, child_title: str = "Link pages") -> layout.SessionLayout:
@@ -30,7 +30,7 @@ def live_graph(repo: pathlib.Path, *, child_title: str = "Link pages") -> layout
         )
     )
     sink.emit(
-        journal.GraphUpdate(
+        journal_operator.GraphUpdate(
             nodes={
                 k: {
                     "title": v.title,

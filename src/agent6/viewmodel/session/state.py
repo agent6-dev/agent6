@@ -15,7 +15,14 @@ from typing import Any, get_args
 
 from agent6 import json_shape, terminal
 from agent6.graph import models, order
-from agent6.sessions import journal, journal_context, journal_model, layout, process
+from agent6.sessions import (
+    journal,
+    journal_context,
+    journal_model,
+    journal_operator,
+    layout,
+    process,
+)
 from agent6.viewmodel import events, format, log_line, review
 from agent6.viewmodel.session import core as session_core
 from agent6.viewmodel.session import records as state_types
@@ -122,7 +129,7 @@ def apply_event(  # noqa: C901, PLR0911, PLR0912, PLR0915  # one branch per even
                 tool_count=0,
             )
 
-        case journal.GraphUpdate(nodes=nodes, cursor=cursor):
+        case journal_operator.GraphUpdate(nodes=nodes, cursor=cursor):
             return dataclasses.replace(
                 state,
                 tasks=task_tree_views(
@@ -264,7 +271,7 @@ def apply_event(  # noqa: C901, PLR0911, PLR0912, PLR0915  # one branch per even
                 ),
             )
 
-        case journal.ApprovalPrompt(id=aid, prompt=prompt, answers=answers, scope=scope):
+        case journal_operator.ApprovalPrompt(id=aid, prompt=prompt, answers=answers, scope=scope):
             ap = state_types.ApprovalPrompt(
                 id=aid,
                 prompt=prompt,
@@ -274,7 +281,7 @@ def apply_event(  # noqa: C901, PLR0911, PLR0912, PLR0915  # one branch per even
             )
             return dataclasses.replace(state, approvals=(*state.approvals, ap))
 
-        case journal.ApprovalAnswer(id=wanted_id, approved=approved):
+        case journal_operator.ApprovalAnswer(id=wanted_id, approved=approved):
             # Ids restart each execution: an answer matches only a prompt still open.
             new = tuple(
                 dataclasses.replace(a, answered=True, approved=approved)
@@ -284,7 +291,7 @@ def apply_event(  # noqa: C901, PLR0911, PLR0912, PLR0915  # one branch per even
             )
             return dataclasses.replace(state, approvals=new)
 
-        case journal.QuestionPrompt(id=qid, questions=qs, wait=wait):
+        case journal_operator.QuestionPrompt(id=qid, questions=qs, wait=wait):
             questions = tuple(
                 state_types.Question(question=q.question, options=q.options)
                 for q in events.question_rows(qs)
@@ -301,7 +308,7 @@ def apply_event(  # noqa: C901, PLR0911, PLR0912, PLR0915  # one branch per even
             kept = tuple(q for q in state.questions if q.id != qid)
             return dataclasses.replace(state, questions=(*kept, qp))
 
-        case journal.QuestionAnswer(id=wanted, answers=answers, source=source):
+        case journal_operator.QuestionAnswer(id=wanted, answers=answers, source=source):
             new_q = tuple(
                 dataclasses.replace(q, answered=True, answers=tuple(answers), source=source)
                 if q.id == wanted
@@ -323,7 +330,7 @@ def apply_event(  # noqa: C901, PLR0911, PLR0912, PLR0915  # one branch per even
         case journal_context.CompactCleared() | journal_context.CompactSummarizeDone():
             return dataclasses.replace(state, compact_elided=0, compact_gists_live=0)
 
-        case journal.SteerSignalled():
+        case journal_operator.SteerSignalled():
             return dataclasses.replace(state, steer_requests=state.steer_requests + 1)
 
         case journal.SessionStop():

@@ -11,7 +11,7 @@ degrades to RawEvent so the fold drops it instead of crashing.
 
 from __future__ import annotations
 
-from agent6.sessions import journal, journal_model
+from agent6.sessions import journal, journal_model, journal_operator
 from agent6.viewmodel import events as ev
 
 
@@ -41,7 +41,7 @@ def test_known_families_parse_to_their_records() -> None:
     assert ev.parse_event({"type": "session.resume"}) == journal.SessionResume(
         session_id="", user_task="", steer="", mode="", turn=0, messages=0, execution_id=""
     )
-    assert ev.parse_event({"type": "steer.signalled"}) == journal.SteerSignalled(source="")
+    assert ev.parse_event({"type": "steer.signalled"}) == journal_operator.SteerSignalled(source="")
 
 
 def test_unknown_and_telemetry_and_typeless_become_rawevent() -> None:

@@ -38,6 +38,7 @@ from agent6.sessions import (
     ipc,
     journal,
     journal_model,
+    journal_operator,
     journal_types,
     lineage,
     process,
@@ -136,11 +137,11 @@ class ChildRuntime:
         def drain() -> None:
             for row in reader.read():
                 if parent_events is not None and row.get("type") in (
-                    journal.SteerInjected.TYPE,
-                    journal.SteerFromParent.TYPE,
+                    journal_operator.SteerInjected.TYPE,
+                    journal_operator.SteerFromParent.TYPE,
                 ):
                     parent_events.emit(
-                        journal.ParallelChildActivity(
+                        journal_operator.ParallelChildActivity(
                             child=spec.session_id,
                             activity="steered",
                             detail=str(row.get("text", "")),
@@ -478,7 +479,7 @@ def run_child_to_completion(
         )
     if parent_events is not None:
         parent_events.emit(
-            journal.ParallelChildActivity(
+            journal_operator.ParallelChildActivity(
                 child=spec.session_id, activity="started", detail=task[:200]
             )
         )
@@ -986,7 +987,7 @@ def build_rank_recorder(
         )
         costs = {brief.session_id: brief.cost for brief in briefs}
         events.emit(
-            journal.ParallelCompared(
+            journal_operator.ParallelCompared(
                 group=group,
                 ranked_by=outcome.ranked_by,
                 rationale=outcome.rationale,
@@ -1077,7 +1078,7 @@ def _watch_child(
         except Exception as exc:
             if parent_events is not None:
                 parent_events.emit(
-                    journal.ParallelChildActivity(
+                    journal_operator.ParallelChildActivity(
                         child=session_id, activity="failed", detail=str(exc)
                     )
                 )
@@ -1091,22 +1092,28 @@ def _watch_child(
 
 def _end_activity(
     session_id: str, ended: child_records.ChildResult
-) -> journal.ParallelChildActivity:
+) -> journal_operator.ParallelChildActivity:
     """Return the activity row that tells a parent's journal how its child ended."""
     end = ended.end
     if end.status == "finished":
-        return journal.ParallelChildActivity(
+        return journal_operator.ParallelChildActivity(
             child=session_id, activity="finished", detail=ended.report
         )
     if end.status == "stopped":
         # A direct stop says no more than the activity.
         stop = child_records.STOP_WORDS[end.stopped_by] if end.stopped_by else ""
-        return journal.ParallelChildActivity(child=session_id, activity="stopped", detail=stop)
+        return journal_operator.ParallelChildActivity(
+            child=session_id, activity="stopped", detail=stop
+        )
     if end.status == "never_started":
         # A launch's error already says what stopped it.
         why = end.error or (child_records.STOP_WORDS[end.stopped_by] if end.stopped_by else "")
-        return journal.ParallelChildActivity(child=session_id, activity="never_started", detail=why)
-    return journal.ParallelChildActivity(child=session_id, activity="failed", detail=end.words)
+        return journal_operator.ParallelChildActivity(
+            child=session_id, activity="never_started", detail=why
+        )
+    return journal_operator.ParallelChildActivity(
+        child=session_id, activity="failed", detail=end.words
+    )
 
 
 def _specs_with_siblings(

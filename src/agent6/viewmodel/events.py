@@ -18,7 +18,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any, cast, get_args
 
 from agent6 import child_records, evidence, json_shape, kinds
-from agent6.sessions import ipc, journal, journal_context, journal_model
+from agent6.sessions import ipc, journal, journal_context, journal_model, journal_operator
 
 # The calls that end a session rather than work on it; literals, so no tools import.
 FINISH_TOOLS = frozenset({"finish_session", "finish_planning"})
@@ -343,7 +343,7 @@ def _parse_known(raw: dict[str, Any]) -> Event:  # noqa: C901, PLR0911, PLR0912 
                 # An empty-dict fold would replace the task tree; RawEvent keeps the last one.
                 raise ValueError("graph.update nodes must be an object")
             cursor = raw.get("cursor")
-            return journal.GraphUpdate(
+            return journal_operator.GraphUpdate(
                 # A node that is not an object is skipped, so the rest of the tree still shows.
                 nodes={nid: node for nid, node in nodes.items() if json_shape.is_object(node)},
                 cursor=cursor if isinstance(cursor, str) else None,
@@ -515,7 +515,7 @@ def _parse_known(raw: dict[str, Any]) -> Event:  # noqa: C901, PLR0911, PLR0912 
                 reason=_text(raw, "reason"),
             )
         case "approval.prompt":
-            return journal.ApprovalPrompt(
+            return journal_operator.ApprovalPrompt(
                 id=_text(raw, "id"),
                 prompt=_text(raw, "prompt"),
                 # A row that lists no answers offers one call's.
@@ -524,7 +524,7 @@ def _parse_known(raw: dict[str, Any]) -> Event:  # noqa: C901, PLR0911, PLR0912 
                 call_id=_call_id(raw),
             )
         case "approval.answer":
-            return journal.ApprovalAnswer(
+            return journal_operator.ApprovalAnswer(
                 id=_text(raw, "id"),
                 approved=bool(raw.get("approved", False)),
                 standing=raw.get("standing") is True,
@@ -533,7 +533,7 @@ def _parse_known(raw: dict[str, Any]) -> Event:  # noqa: C901, PLR0911, PLR0912 
             )
         case "question.prompt":
             questions = raw.get("questions", ()) or ()
-            return journal.QuestionPrompt(
+            return journal_operator.QuestionPrompt(
                 id=_text(raw, "id"),
                 questions=[q for q in questions if json_shape.is_object(q)]
                 if json_shape.is_array(questions)
@@ -542,7 +542,7 @@ def _parse_known(raw: dict[str, Any]) -> Event:  # noqa: C901, PLR0911, PLR0912 
                 wait=raw.get("wait") is not False,
             )
         case "question.answer":
-            return journal.QuestionAnswer(
+            return journal_operator.QuestionAnswer(
                 id=_text(raw, "id"),
                 answers=_strings(raw.get("answers", ()) or ()),
                 unseen=raw.get("unseen") is True,
@@ -595,7 +595,7 @@ def _parse_known(raw: dict[str, Any]) -> Event:  # noqa: C901, PLR0911, PLR0912 
                 kept_messages=as_int(raw.get("kept_messages")),
             )
         case "steer.signalled":
-            return journal.SteerSignalled(source=_text(raw, "source"))
+            return journal_operator.SteerSignalled(source=_text(raw, "source"))
         case "session.undone":
             return journal.SessionUndone(
                 new_session_id=_text(raw, "new_session_id"), undone_text=_text(raw, "undone_text")

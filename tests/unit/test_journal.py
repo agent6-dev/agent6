@@ -14,7 +14,14 @@ import pytest
 
 from agent6 import evidence, kinds, review_records
 from agent6.config import model as config_model
-from agent6.sessions import event_log, journal, journal_context, journal_model, journal_types
+from agent6.sessions import (
+    event_log,
+    journal,
+    journal_context,
+    journal_model,
+    journal_operator,
+    journal_types,
+)
 from agent6.tools import target_policy
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -22,6 +29,7 @@ _RECORD_MODULES = {
     "journal": journal,
     "journal_context": journal_context,
     "journal_model": journal_model,
+    "journal_operator": journal_operator,
 }
 
 
@@ -79,13 +87,13 @@ def test_a_record_refuses_an_unknown_field_and_a_wrong_type() -> None:
     with pytest.raises(pydantic.ValidationError, match="text"):
         journal.LoopNote()  # pyrefly: ignore[missing-argument]
     with pytest.raises(pydantic.ValidationError, match="nodes"):
-        journal.GraphUpdate(nodes=[], cursor=None)  # pyrefly: ignore[bad-argument-type]
+        journal_operator.GraphUpdate(nodes=[], cursor=None)  # pyrefly: ignore[bad-argument-type]
 
 
 def test_the_sink_writes_the_envelope_and_leaves_unset_fields_out(tmp_path: pathlib.Path) -> None:
     sink = event_log.EventSink(tmp_path / "logs.jsonl")
     sink.emit(journal.LoopNote(text="ready"))
-    sink.emit(journal.GraphUpdate(nodes={}, cursor=None))
+    sink.emit(journal_operator.GraphUpdate(nodes={}, cursor=None))
     sink.emit(journal_context.PinRestored(pins=("keep tests",), count=1))
     sink.emit(journal_model.BudgetUpdate(usd_total=0))
     rows = [json.loads(line) for line in sink.path.read_text().splitlines()]

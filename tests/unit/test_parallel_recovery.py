@@ -40,7 +40,15 @@ from agent6.harness.parallel import dispatch as parallel_dispatch
 from agent6.harness.parallel import recovery as parallel_recovery
 from agent6.harness.parallel import work as child_work
 from agent6.providers import provider_types
-from agent6.sessions import budget_events, child_dispatch, event_log, ipc, journal, journal_model
+from agent6.sessions import (
+    budget_events,
+    child_dispatch,
+    event_log,
+    ipc,
+    journal,
+    journal_model,
+    journal_operator,
+)
 from agent6.tools import results as tools_results
 from agent6.ui import steer
 from agent6.ui.cli import sessions_children
@@ -577,7 +585,9 @@ def _ownerless_continuation(
     _resume(parent, "continuing")
     if notice:
         event_log.EventSink(parent / "logs.jsonl").emit(
-            journal.ParallelChildContinued(group=record.identity, child=child.name, sequence=1)
+            journal_operator.ParallelChildContinued(
+                group=record.identity, child=child.name, sequence=1
+            )
         )
     _resume(child, "continued-child")
     return child

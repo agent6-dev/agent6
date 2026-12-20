@@ -19,7 +19,7 @@ from agent6.graph import curator as graph_curator
 from agent6.graph import models, order
 from agent6.harness import advice
 from agent6.prompts import notices
-from agent6.sessions import ipc, journal
+from agent6.sessions import ipc, journal_operator
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -68,7 +68,7 @@ class OperatorTasks:
         except (graph_curator.CuratorError, OSError, pydantic.ValidationError) as exc:
             self.log(f"LOOP: {request.kind} request refused: {exc}")
             self.emit(
-                journal.TaskRequestRefused(
+                journal_operator.TaskRequestRefused(
                     kind=request.kind, text=task_text.clip_title(request.text), error=str(exc)
                 )
             )
@@ -137,7 +137,7 @@ class OperatorTasks:
             )
         )
         self.log(f"LOOP: operator queued task {node.id}: {title}")
-        self.emit(journal.TaskQueued(task_id=node.id, title=title))
+        self.emit(journal_operator.TaskQueued(task_id=node.id, title=title))
 
     def retire(self, task_id: str) -> None:
         """Retire a task the operator no longer wants: obsolete, not skipped.
@@ -154,7 +154,7 @@ class OperatorTasks:
             )
         )
         self.log(f"LOOP: operator retired task {node.id}")
-        self.emit(journal.TaskRetired(task_id=node.id, title=node.title))
+        self.emit(journal_operator.TaskRetired(task_id=node.id, title=node.title))
 
     def set_standing(self, root_id: str, goal: str) -> None:
         """Set the standing goal, retiring the one it replaces.
@@ -184,7 +184,7 @@ class OperatorTasks:
             )
         )
         self.log(f"LOOP: standing goal set: {node.id}")
-        self.emit(journal.StandingSet(task_id=node.id, title=goal))
+        self.emit(journal_operator.StandingSet(task_id=node.id, title=goal))
 
     def at_finish(self, root_id: str | None) -> FinishTasks:
         """Separate tasks that hold a finish from those the finish would release.

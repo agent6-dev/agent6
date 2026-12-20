@@ -28,7 +28,7 @@ from agent6 import portable
 from agent6.app import frontend
 from agent6.app.parallel import relay as child_watch
 from agent6.config import model as config_model
-from agent6.sessions import event_log, journal, process
+from agent6.sessions import event_log, journal, journal_operator, process
 from agent6.sessions import ipc as sessions_ipc
 from agent6.tools import dispatch, fetch, operator_prompts, schema, tool_errors
 from agent6.ui.cli import interact, steer_tty
@@ -362,7 +362,7 @@ def test_a_headless_fetch_wait_names_the_requester_and_target(
     frontend.settle_away_mode(tmp_path, cfg, can_ask=False)
 
     def decline_fetch(event: journal.Event) -> None:
-        if isinstance(event, journal.ApprovalPrompt):
+        if isinstance(event, journal_operator.ApprovalPrompt):
             sessions_ipc.write_answer(tmp_path, event.id, "no")
 
     prompts = operator_prompts.OperatorPrompts(
@@ -373,7 +373,7 @@ def test_a_headless_fetch_wait_names_the_requester_and_target(
     if relayed:
         child = tmp_path / "run-p1-l1"
         event_log.EventSink(child / "logs.jsonl").emit(
-            journal.ApprovalPrompt(
+            journal_operator.ApprovalPrompt(
                 id="approval-1",
                 prompt=f"Allow fetch: {fetch.check_url(url).prompt()}",
                 answers=sessions_ipc.SCOPE_ANSWERS,

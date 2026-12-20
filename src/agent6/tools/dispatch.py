@@ -28,7 +28,7 @@ from agent6.config import model as config_model
 from agent6.context import memory, skills
 from agent6.graph import curator as graph_curator
 from agent6.sandbox import tool_paths
-from agent6.sessions import event_log, ipc, journal, shells
+from agent6.sessions import event_log, ipc, journal, journal_operator, shells
 from agent6.tools import (
     arguments,
     background,
@@ -811,7 +811,7 @@ class ToolDispatcher:
             raise tool_errors.ToolDeniedError(_STOPPED_APPROVAL.format(name=name))
 
     def _not_approved(
-        self, name: str, answer: journal.ApprovalAnswer
+        self, name: str, answer: journal_operator.ApprovalAnswer
     ) -> tool_errors.ToolDeniedError:
         """Return the refusal for an unapproved command, naming who or what denied it.
 

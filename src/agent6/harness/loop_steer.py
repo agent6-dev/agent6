@@ -14,7 +14,7 @@ from agent6.harness.parallel import merge as parallel_merge
 from agent6.harness.parallel import recovery as parallel_recovery
 from agent6.harness.parallel import tasks as child_tasks
 from agent6.prompts import notices
-from agent6.sessions import child_dispatch, ipc, journal
+from agent6.sessions import child_dispatch, ipc, journal, journal_operator
 from agent6.tools import operator_prompts, tool_errors, waits
 from agent6.vcs.git import ops as git_ops
 
@@ -306,7 +306,7 @@ def operator_state(
     presence = prompts.presence()
     if presence and presence != state.operator_presence:
         state.operator_presence = presence
-        harness.emit(journal.OperatorPresence(presence=presence))
+        harness.emit(journal_operator.OperatorPresence(presence=presence))
     if boundary and presence and presence != state.operator_presence_notified:
         state.operator_presence_notified = presence
         conversation.notice(
@@ -324,7 +324,7 @@ def operator_state(
         origin="operator",
         operator_words=tuple("\n".join(item.answers) for item in late),
     )
-    harness.emit(journal.QuestionDelivered(ids=[item.id for item in late]))
+    harness.emit(journal_operator.QuestionDelivered(ids=[item.id for item in late]))
     return True
 
 

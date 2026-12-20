@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from agent6 import directive
-from agent6.sessions import event_log, ipc, journal
+from agent6.sessions import event_log, ipc, journal, journal_operator
 from tests import task_runs
 from tests.web import session_logs, test_files_preview_browser, test_web_browser
 
@@ -303,7 +303,7 @@ def test_a_cumulative_diff_failure_keeps_the_selected_commits_graph(
     sha = "a" * 40
     events = event_log.EventSink(run.logs_path)
     events.emit(journal.CheckpointCommitted(sha=sha, turn=1, subject="Add index"))
-    events.emit(journal.GraphUpdate(nodes={}, cursor=None))
+    events.emit(journal_operator.GraphUpdate(nodes={}, cursor=None))
     page, errors = open_page(port)
     page.route("**/diff?*", lambda route: route.fulfill(json={"patch": ""}))
     page.route(

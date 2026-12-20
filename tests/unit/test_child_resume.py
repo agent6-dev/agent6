@@ -23,7 +23,7 @@ from agent6.app.parallel import wait as child_wait
 from agent6.config import layer
 from agent6.config import model as config_model
 from agent6.harness.parallel import repo as child_repo
-from agent6.sessions import child_dispatch, event_log, ipc, journal, lock, process
+from agent6.sessions import child_dispatch, event_log, ipc, journal, journal_operator, lock, process
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import operator_prompts
 from agent6.ui.cli import entry
@@ -308,7 +308,7 @@ def retained_child(tmp_path: pathlib.Path) -> child_records.ChildSpec:
         )
     )
     sink.emit(
-        journal.ApprovalPrompt(
+        journal_operator.ApprovalPrompt(
             id="approval-1", prompt="Previous setup?", answers=ipc.SCOPE_ANSWERS, scope="command"
         )
     )
@@ -520,7 +520,7 @@ def test_only_the_current_workers_preflight_can_receive_an_answer(
             assert not stop_reason(pid)
             assert not asked and not ipc.answer_written(directory, "approval-1")
         event_log.EventSink(directory / "logs.jsonl").emit(
-            journal.ApprovalPrompt(
+            journal_operator.ApprovalPrompt(
                 id="approval-1",
                 prompt="Current setup?",
                 answers=ipc.SCOPE_ANSWERS,

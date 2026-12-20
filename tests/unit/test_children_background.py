@@ -45,7 +45,7 @@ from agent6.harness.parallel import repo as child_repo
 from agent6.harness.parallel import work as child_work
 from agent6.harness.tasks import focus as dag_focus
 from agent6.providers import provider_types
-from agent6.sessions import child_dispatch, event_log, ipc, journal
+from agent6.sessions import child_dispatch, event_log, ipc, journal_operator
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import child_tools, dispatch, schema, tool_errors
 from agent6.ui.cli import parallel as cli_parallel
@@ -509,7 +509,7 @@ def test_a_long_task_is_cut_with_the_cut_marked(tmp_path: pathlib.Path) -> None:
     assert _start(dispatcher, ("", task)).children
     (line,) = child_work.roster(dispatcher)
     assert line.task == "x" * 79 + "…"
-    (dispatched,) = [e for e in events if isinstance(e, journal.ParallelDispatched)]
+    (dispatched,) = [e for e in events if isinstance(e, journal_operator.ParallelDispatched)]
     assert dispatched.tasks == ("x" * 199 + "…",)
     curator = mock.MagicMock()
     parallel_merge.add_parallel_node(curator, task, None, log=_noop)

@@ -296,7 +296,7 @@ def test_every_prompt_event_has_exactly_one_emitter() -> None:
     """
     # A record handed to a sink is an emit; a reader's `case` or `return` of one is not.
     emits = re.compile(
-        r"(?:_journal|emit)\(\s*(?:\w+ := )?journal\.(Approval|Question)(Prompt|Answer)\("
+        r"(?:_journal|emit)\(\s*(?:\w+ := )?journal_operator\.(Approval|Question)(Prompt|Answer)\("
     )
     sites: dict[str, set[str]] = {}
     for path in _SRC.rglob("*.py"):

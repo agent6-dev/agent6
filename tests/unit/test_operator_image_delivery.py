@@ -20,7 +20,7 @@ from agent6.providers import (
     provider_types,
     responses_codec,
 )
-from agent6.sessions import attachments, ipc, journal
+from agent6.sessions import attachments, ipc, journal, journal_operator
 from tests.unit import test_claude_code_provider, test_harness, test_operator_images
 
 png = test_operator_images.png
@@ -187,7 +187,7 @@ def test_a_steer_delivers_its_images_and_records_their_references(
     text, block = _blocks(conversation)
     assert text["text"].endswith(f"what is wrong here?\n\n[{ref.label()}]")
     assert block == loop_conversation.image_block(attachments.load(tmp_path, ref))
-    injected = next(e for e in events if isinstance(e, journal.SteerInjected))
+    injected = next(e for e in events if isinstance(e, journal_operator.SteerInjected))
     assert injected.images == (ref,) and injected.text == message.text
     assert not (tmp_path / ipc.STEER_IMAGES_FILE).exists()
 
@@ -221,7 +221,7 @@ def test_a_missing_image_is_said_to_the_model_and_the_operator(tmp_path: pathlib
     assert _blocks(conversation)[0]["text"].endswith(
         f'see this\n<harness topic="media">{line}</harness>'
     )
-    assert [e.text for e in events if isinstance(e, journal.SteerFeedback)] == [line]
+    assert [e.text for e in events if isinstance(e, journal_operator.SteerFeedback)] == [line]
 
 
 def test_a_directive_takes_no_image_and_says_so(tmp_path: pathlib.Path) -> None:
@@ -233,7 +233,7 @@ def test_a_directive_takes_no_image_and_says_so(tmp_path: pathlib.Path) -> None:
     conversation = _handle(_steering(tmp_path, events))
 
     assert "image" not in {block["type"] for block in _blocks(conversation)}
-    assert [e.text for e in events if isinstance(e, journal.SteerFeedback)] == [
+    assert [e.text for e in events if isinstance(e, journal_operator.SteerFeedback)] == [
         "1 image not delivered: only an ordinary instruction carries one"
     ]
 

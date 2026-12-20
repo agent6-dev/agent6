@@ -27,7 +27,7 @@ from agent6.app.parallel import relay as child_watch
 from agent6.app.parallel import wait as child_wait
 from agent6.config import model as config_model
 from agent6.harness.parallel import repo as child_repo
-from agent6.sessions import event_log, ipc, journal, layout, process
+from agent6.sessions import event_log, ipc, journal, journal_operator, layout, process
 from agent6.tools import operator_prompts
 from agent6.ui import spawn
 from agent6.ui.cli import child_agent, interact, parallel
@@ -522,7 +522,7 @@ time.sleep(60)
     opened = threading.Event()
 
     def emit(row: journal.Event) -> None:
-        if isinstance(row, journal.ApprovalPrompt):
+        if isinstance(row, journal_operator.ApprovalPrompt):
             opened.set()
 
     prompts = operator_prompts.OperatorPrompts(

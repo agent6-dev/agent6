@@ -18,7 +18,7 @@ from agent6.config import model as config_model
 from agent6.harness import loop_conversation, loop_state, operator_bridge, run_chain, toolset
 from agent6.harness.parallel import dispatch as parallel_dispatch
 from agent6.harness.parallel import work as child_work
-from agent6.sessions import ipc, journal, process
+from agent6.sessions import ipc, journal, journal_operator, process
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import child_tools, dispatch, schema, sessions, tool_errors
 from agent6.tools import results as tools_results
@@ -393,7 +393,7 @@ def test_a_parents_steer_is_an_instruction_whatever_it_says(text: str) -> None:
     kinds = [event.TYPE for event in events]
     assert kinds == ["steer.requested", "steer.parent"]
     parent = events[1]
-    assert isinstance(parent, journal.SteerFromParent)
+    assert isinstance(parent, journal_operator.SteerFromParent)
     assert (parent.text, parent.chars) == (text, len(text))
 
 

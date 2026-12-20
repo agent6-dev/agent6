@@ -20,7 +20,7 @@ from collections.abc import Callable
 from typing import Literal, Protocol
 
 from agent6 import portable, terminal
-from agent6.sessions import ipc, journal, process
+from agent6.sessions import ipc, journal, journal_operator, process
 from agent6.tools import schema, waits
 
 # Who answered, as the answer events journal it: the CLI's terminal ("stdin"), a live TUI, web
@@ -288,7 +288,7 @@ class OperatorPrompts:
         answers: tuple[str, ...] | None = None,
         call_id: int | None = None,
         interrupted: Callable[[], bool] = never_interrupted,
-    ) -> journal.ApprovalAnswer:
+    ) -> journal_operator.ApprovalAnswer:
         """Ask, unless the session's standing answer for the scope already answers.
 
         The standing answer is read again once the gate is free: an ask that waited behind
@@ -332,7 +332,7 @@ class OperatorPrompts:
                 if self._session_dir is not None:
                     ipc.clear_answer(self._session_dir, request.id)
                 self._journal(
-                    journal.ApprovalPrompt(
+                    journal_operator.ApprovalPrompt(
                         id=request.id,
                         prompt=prompt,
                         answers=answers,
@@ -345,7 +345,7 @@ class OperatorPrompts:
                 self.waited_s += time.monotonic() - started
             verdict = ipc.record_answer(self._session_dir, answer.answer, scope, answers)
             self._journal(
-                row := journal.ApprovalAnswer(
+                row := journal_operator.ApprovalAnswer(
                     id=request.id,
                     approved=verdict.approved,
                     standing=verdict.standing,
@@ -362,7 +362,7 @@ class OperatorPrompts:
         stop = ipc.worker_stop(self._session_dir)
         return lambda: interrupted() or stop.interrupted()
 
-    def _standing(self, request: ApprovalRequest) -> journal.ApprovalAnswer | None:
+    def _standing(self, request: ApprovalRequest) -> journal_operator.ApprovalAnswer | None:
         """Journal and return the answer the session's markers give the request's scope.
 
         Args:
@@ -377,7 +377,7 @@ class OperatorPrompts:
         standing = ipc.standing_answer(self._session_dir, request.scope)
         if not standing:
             return None
-        row = journal.ApprovalAnswer(
+        row = journal_operator.ApprovalAnswer(
             id=request.id,
             approved=standing == "session",
             source="session",
@@ -449,7 +449,7 @@ class OperatorPrompts:
             )
         answers = answer.answers + ("",) * (len(questions) - len(answer.answers))
         self._journal(
-            journal.QuestionAnswer(
+            journal_operator.QuestionAnswer(
                 id=request.id,
                 answers=list(answers),
                 source=answer.source,
@@ -466,7 +466,7 @@ class OperatorPrompts:
         if self._session_dir is not None:
             ipc.clear_question_answers(self._session_dir, request.id)
         self._journal(
-            journal.QuestionPrompt(
+            journal_operator.QuestionPrompt(
                 id=request.id,
                 questions=[
                     {"question": q.question, "options": list(q.options)} for q in request.questions
@@ -501,7 +501,7 @@ class OperatorPrompts:
             aligned = (answers + ("",) * len(request.questions))[: len(request.questions)]
             # The journal row first: a crash after it leaves a file the next sweep drops.
             self._journal(
-                journal.QuestionAnswer(
+                journal_operator.QuestionAnswer(
                     id=request.id,
                     answers=list(aligned),
                     source="late",

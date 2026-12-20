@@ -8,7 +8,7 @@ import pathlib
 from typing import TYPE_CHECKING
 
 from agent6 import budget, child_records
-from agent6.sessions import budget_events, child_dispatch, journal
+from agent6.sessions import budget_events, child_dispatch, journal_operator
 
 if TYPE_CHECKING:
     from agent6.harness.parallel import dispatch
@@ -99,7 +99,7 @@ def admit(dispatcher: dispatch.ParallelDispatcher, *groups: OpenDispatch) -> Non
     for group in groups:
         for child in group.waiting:
             dispatcher.emit(
-                journal.ParallelChildActivity(child=child.session_id, activity="queued")
+                journal_operator.ParallelChildActivity(child=child.session_id, activity="queued")
             )
 
 
@@ -129,7 +129,7 @@ def cancel(
         return
     for child in children:
         dispatcher.emit(
-            journal.ParallelChildActivity(
+            journal_operator.ParallelChildActivity(
                 child=child.session_id, activity="never_started", detail=cause
             )
         )
@@ -298,7 +298,7 @@ def _launch(
             )
         dispatcher.stopping.discard(child.session_id)
         dispatcher.emit(
-            journal.ParallelChildContinued(
+            journal_operator.ParallelChildContinued(
                 group=identity, child=child.session_id, sequence=continuation.sequence
             )
         )

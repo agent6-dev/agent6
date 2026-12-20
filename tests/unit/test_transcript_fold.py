@@ -7,7 +7,7 @@ from __future__ import annotations
 import pathlib
 from typing import Any
 
-from agent6.sessions import event_log, journal
+from agent6.sessions import event_log, journal_operator
 from agent6.viewmodel import cache_usage, log_line, transcript, transcript_text
 from agent6.viewmodel.session import state as viewmodel_state
 from agent6.viewmodel.session import status as session_status
@@ -1235,7 +1235,9 @@ def test_a_live_dispatch_marker_names_its_tasks(tmp_path: pathlib.Path) -> None:
     sink = event_log.EventSink(tmp_path / "logs.jsonl")
     rows: list[dict[str, Any]] = []
     sink.subscribe(rows.append)
-    sink.emit(journal.ParallelDispatched(group="p1", children=2, tasks=["fix it", "add tests"]))
+    sink.emit(
+        journal_operator.ParallelDispatched(group="p1", children=2, tasks=["fix it", "add tests"])
+    )
     (item,) = transcript.fold_transcript(rows)
     assert item.body.splitlines()[1:] == ["• fix it", "• add tests"]
 
@@ -1250,7 +1252,7 @@ def test_a_live_ranking_marker_lists_its_candidates(tmp_path: pathlib.Path) -> N
     sink.subscribe(rows.append)
     candidate = {"session_id": "fan-l2", "verify": "passed", "cost_usd": 0.05, "cost": "$0.05"}
     sink.emit(
-        journal.ParallelCompared(
+        journal_operator.ParallelCompared(
             group="fan",
             ranked_by="judge",
             rationale="",

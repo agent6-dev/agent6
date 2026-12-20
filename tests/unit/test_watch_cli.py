@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 
 from agent6 import paths
-from agent6.sessions import journal, process
+from agent6.sessions import journal, journal_operator, process
 from agent6.ui.cli import entry
 from agent6.viewmodel import tail
 
@@ -117,7 +117,7 @@ def test_headless_approve_exposes_a_blocking_question_without_answering_it(
     if resumed:
         # Replay a worker that died with its waiting question unanswered.
         events.emit(
-            journal.QuestionPrompt(
+            journal_operator.QuestionPrompt(
                 id="question-1",
                 questions=[{"question": "old?", "options": []}],
                 call_id=1,

@@ -8,7 +8,7 @@ import functools
 import pathlib
 
 from agent6.app import execution_harness
-from agent6.sessions import event_log, journal
+from agent6.sessions import event_log, journal, journal_operator
 
 
 def test_a_degraded_jail_is_said_once_on_the_headless_log(tmp_path: pathlib.Path) -> None:
@@ -19,7 +19,7 @@ def test_a_degraded_jail_is_said_once_on_the_headless_log(tmp_path: pathlib.Path
     sink.emit(
         journal.JailDegraded(detail="agent6-jail: mount /proc: EPERM\n  continuing without it")
     )
-    sink.emit(journal.SteerRequested(turn=1))
+    sink.emit(journal_operator.SteerRequested(turn=1))
     assert lines == [
         "[agent6] sandbox degraded: agent6-jail: mount /proc: EPERM continuing without it"
     ]
@@ -30,16 +30,20 @@ def test_headless_log_names_child_activity_and_merge_results(tmp_path: pathlib.P
     sink = event_log.EventSink(tmp_path / "logs.jsonl")
     lines: list[str] = []
     sink.subscribe(functools.partial(execution_harness.headless_marker, log=lines.append))
-    sink.emit(journal.ParallelChildActivity(child="c1", activity="stopped", detail="stop request"))
-    sink.emit(journal.ParallelChildActivity(child="c2", activity="stopped", detail=""))
-    sink.emit(journal.ParallelChildContinued(group="g", child="c1", sequence=1))
     sink.emit(
-        journal.ParallelChildMerged(
+        journal_operator.ParallelChildActivity(
+            child="c1", activity="stopped", detail="stop request"
+        )
+    )
+    sink.emit(journal_operator.ParallelChildActivity(child="c2", activity="stopped", detail=""))
+    sink.emit(journal_operator.ParallelChildContinued(group="g", child="c1", sequence=1))
+    sink.emit(
+        journal_operator.ParallelChildMerged(
             group="g", child="c1", status="merged", ref="kept", sha="abc123"
         )
     )
     sink.emit(
-        journal.ParallelReturned(
+        journal_operator.ParallelReturned(
             group="g",
             children=[
                 {

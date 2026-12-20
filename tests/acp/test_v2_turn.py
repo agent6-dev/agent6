@@ -17,7 +17,7 @@ import pytest
 from agent6 import paths
 from agent6.app import run, stop
 from agent6.app.session import setup as session_setup
-from agent6.sessions import event_log, ipc, journal
+from agent6.sessions import event_log, ipc, journal, journal_operator
 from agent6.sessions import layout as sessions_layout
 from agent6.ui.acp import model, prompt, rpc, runner
 from agent6.ui.acp import server as acp_server
@@ -269,7 +269,7 @@ def _steerable_run(
             text = ipc.take_steer_answer(saved.session_dir) or ""
             named = ipc.take_steer_message_id(saved.session_dir)
             ipc.clear_steer_request(saved.session_dir)
-            sink.emit(journal.SteerInjected(chars=len(text), text=text, message_id=named))
+            sink.emit(journal_operator.SteerInjected(chars=len(text), text=text, message_id=named))
         sink.emit(journal.SessionStop(reason="finish_session", turns=1, execution_id="e1"))
         return 0
 
@@ -428,7 +428,7 @@ def test_a_keyed_prompt_is_found_again_in_the_journal_and_in_the_steer_queue(
     cwd = test_session_lifecycle._repo(tmp_path)
     saved = test_session_lifecycle._record(cwd, "kept-run-AAAAAA", "task", mtime=time.time())
     sink = event_log.EventSink(saved / "logs.jsonl")
-    sink.emit(journal.SteerInjected(chars=2, text="hi", message_id="a" * 32))
+    sink.emit(journal_operator.SteerInjected(chars=2, text="hi", message_id="a" * 32))
     ipc.submit_steer(saved, "queued", message_id="b" * 32)
     opened = acp_session.Session(acp_id=saved.name, cwd=cwd, session_id=saved.name)
     assert prompt.holds(opened, paths.state_dir, "a" * 32)

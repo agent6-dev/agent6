@@ -8,7 +8,7 @@ import pathlib
 from unittest import mock
 
 from agent6 import operator_input
-from agent6.sessions import ipc, journal
+from agent6.sessions import ipc, journal, journal_operator
 from tests.unit import test_harness, test_operator_image_delivery
 
 
@@ -62,13 +62,13 @@ def test_an_injected_steer_is_journaled_with_its_id(tmp_path: pathlib.Path) -> N
     ipc.submit_steer(tmp_path, "tighten the test", message_id="m-1")
     ipc.promote_queued_steer(tmp_path)
     test_operator_image_delivery._handle(test_operator_image_delivery._steering(tmp_path, events))
-    (injected,) = [e for e in events if isinstance(e, journal.SteerInjected)]
+    (injected,) = [e for e in events if isinstance(e, journal_operator.SteerInjected)]
     assert (injected.text, injected.message_id) == ("tighten the test", "m-1")
 
     events.clear()
     ipc.submit_steer(tmp_path, "no id here")
     test_operator_image_delivery._handle(test_operator_image_delivery._steering(tmp_path, events))
-    (plain,) = [e for e in events if isinstance(e, journal.SteerInjected)]
+    (plain,) = [e for e in events if isinstance(e, journal_operator.SteerInjected)]
     assert "message_id" not in plain.model_dump(exclude_unset=True), "a row names an id it has"
 
 

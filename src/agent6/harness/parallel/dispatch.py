@@ -27,7 +27,7 @@ from agent6.harness.parallel import admission
 from agent6.harness.parallel import merge as parallel_merge
 from agent6.harness.parallel import merge_request as child_merge
 from agent6.harness.parallel import rank as parallel_rank
-from agent6.sessions import budget_events, child_dispatch, journal
+from agent6.sessions import budget_events, child_dispatch, journal, journal_operator
 from agent6.vcs.git import read as git_read
 
 if TYPE_CHECKING:
@@ -306,7 +306,7 @@ class ParallelDispatcher:
                 failed = self.failed_launch(record, OSError(group.failure), submitted=set())
                 self.write(failed.model_copy(update={"delivered": True}))
                 if record.source == "operator":
-                    self.emit(journal.SteerFeedback(text=failed.message))
+                    self.emit(journal_operator.SteerFeedback(text=failed.message))
                 lines.append(failed.message)
                 del self.open[record.identity]
                 continue
@@ -343,7 +343,7 @@ class ParallelDispatcher:
             what, tasks = grammar.plural(len(children), "child", "children"), children[:1]
         self.log(f"PARALLEL: dispatching group {record.identity} ({what})")
         self.emit(
-            journal.ParallelDispatched(
+            journal_operator.ParallelDispatched(
                 group=record.identity,
                 children=len(children),
                 tasks=[task_text.clip_title(child.task) for child in tasks],
@@ -378,11 +378,11 @@ class ParallelDispatcher:
         for child in record.children:
             if child.session_id not in submitted and child.end is None:
                 self.emit(
-                    journal.ParallelChildActivity(
+                    journal_operator.ParallelChildActivity(
                         child=child.session_id, activity="never_started", detail=str(exc)
                     )
                 )
-        self.emit(journal.ParallelFailed(group=identity, error=str(exc)))
+        self.emit(journal_operator.ParallelFailed(group=identity, error=str(exc)))
         message = f"[parallel] group {identity} dispatch failed: {exc}. Nothing was merged."
         by_id = {res.spec.session_id: res for res in reviewers}
         unstarted = {child.session_id for child in record.children} - submitted
@@ -714,7 +714,9 @@ class ParallelDispatcher:
         """
         payload = [dataclasses.asdict(child) for child in children]
         self.emit(
-            journal.ParallelReturned(group=record.identity, children=payload, source=record.source)
+            journal_operator.ParallelReturned(
+                group=record.identity, children=payload, source=record.source
+            )
         )
         failures = [
             p
@@ -724,7 +726,7 @@ class ParallelDispatcher:
             or (child.merge is not None and child.merge.status in ("conflict", "failed"))
         ]
         if failures:
-            self.emit(journal.ParallelFailed(group=record.identity, children=failures))
+            self.emit(journal_operator.ParallelFailed(group=record.identity, children=failures))
         record = record.advanced("complete", message=message)
         self.write(record)
         if record.node_id:
@@ -999,5 +1001,5 @@ class ParallelDispatcher:
         self.log(f"PARALLEL: {msg}")
         message = f"[parallel] {msg}"
         if source == "operator":
-            self.emit(journal.SteerFeedback(text=message))
+            self.emit(journal_operator.SteerFeedback(text=message))
         return child_records.Started((), (message,))

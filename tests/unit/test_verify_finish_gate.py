@@ -28,7 +28,7 @@ from agent6.harness import (
 )
 from agent6.harness.verify import verdict as verify_verdict
 from agent6.prompts import loop as prompts_loop
-from agent6.sessions import journal
+from agent6.sessions import journal, journal_operator
 from agent6.tools import command_tools, dispatch
 from agent6.viewmodel.session import status as session_status
 
@@ -571,7 +571,9 @@ def test_denied_verify_is_withheld_from_harness_and_model(
         }
     )
     prompts = mock.MagicMock()
-    prompts.approve.return_value = journal.ApprovalAnswer(id="a", approved=False, source="stdin")
+    prompts.approve.return_value = journal_operator.ApprovalAnswer(
+        id="a", approved=False, source="stdin"
+    )
     dispatcher = dispatch.ToolDispatcher(root=tmp_path, config=cfg, prompts=prompts)
     wf = loop.Harness(
         chain=run_chain.RunChain(tmp_path),
@@ -600,7 +602,9 @@ def test_denied_verify_is_withheld_from_harness_and_model(
     }
     assert not wf.gate.present(state.verify)
     assert wf.gate.verification(state.verify) == "unverified"
-    prompts.approve.return_value = journal.ApprovalAnswer(id="a", approved=True, source="stdin")
+    prompts.approve.return_value = journal_operator.ApprovalAnswer(
+        id="a", approved=True, source="stdin"
+    )
     with pytest.raises(tool_errors.ToolDeniedError, match="withheld"):
         dispatcher.dispatch("run_verify_command", {})
     wf.gate.harness_verify(state, _turn(finishing=True))

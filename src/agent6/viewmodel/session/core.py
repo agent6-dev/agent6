@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from agent6 import budget, credit_usage, kinds, token_usage
-from agent6.sessions import journal, journal_context, journal_model
+from agent6.sessions import journal, journal_context, journal_model, journal_operator
 from agent6.viewmodel import events
 from agent6.viewmodel.session import records as state_types
 from agent6.viewmodel.session import status as session_status
@@ -126,7 +126,7 @@ def apply(  # noqa: PLR0911, PLR0912  # one branch per family
             return dataclasses.replace(
                 core, lifecycle=dataclasses.replace(life, provider_error=error or "")
             )
-        case journal.QuestionAnswer(unseen=True):
+        case journal_operator.QuestionAnswer(unseen=True):
             # Counted per event: prompt ids restart on every execution.
             return dataclasses.replace(
                 core,

@@ -19,7 +19,14 @@ from agent6.context import skills
 from agent6.harness import loop_conversation, nudges
 from agent6.harness.parallel import merge as parallel_merge
 from agent6.prompts import notices
-from agent6.sessions import attachments, child_dispatch, ipc, journal, journal_context
+from agent6.sessions import (
+    attachments,
+    child_dispatch,
+    ipc,
+    journal,
+    journal_context,
+    journal_operator,
+)
 
 if TYPE_CHECKING:
     from agent6.harness import loop_state
@@ -32,11 +39,15 @@ PINS_MAX_CHARS = 4_000
 
 # The steer texts that end or hand over the run: the verb, its event, its log line.
 STEER_VERBS: dict[str, tuple[str, type[journal.Event], str]] = {
-    "exit": ("exit", journal.SteerExited, "exit - halting the run and leaving the terminal"),
-    "/undo": ("undo", journal.SteerUndo, "/undo - forking back before the last message"),
+    "exit": (
+        "exit",
+        journal_operator.SteerExited,
+        "exit - halting the run and leaving the terminal",
+    ),
+    "/undo": ("undo", journal_operator.SteerUndo, "/undo - forking back before the last message"),
     "detach": (
         "detach",
-        journal.SteerDetached,
+        journal_operator.SteerDetached,
         "detach - stopping to resume in the background",
     ),
 }
@@ -185,7 +196,7 @@ def review_message(bridge: OperatorBridge, text: str) -> tuple[bool, str] | None
     return bridge.review_preparer(target)
 
 
-def _named(row: journal.SteerInjected, message_id: str) -> journal.SteerInjected:
+def _named(row: journal_operator.SteerInjected, message_id: str) -> journal_operator.SteerInjected:
     """Return the row with the id its front-end gave the steer; unchanged when it gave none."""
     return row.model_copy(update={"message_id": message_id}) if message_id else row
 
@@ -265,7 +276,7 @@ class Steering:
         """
         if not self.bridge.steer_requested():
             return None
-        self.emit(journal.SteerRequested(turn=turn))
+        self.emit(journal_operator.SteerRequested(turn=turn))
         self.log(f"STEER: operator steering at turn {turn}")
         images: tuple[operator_input.ImageRef, ...] = ()
         message_id = ""
@@ -287,7 +298,7 @@ class Steering:
             said = steer_text.removeprefix(PARENT_STEERING).strip()
             state.settled.restart()
             self.log(f"  injecting the parent's steer ({len(said)} chars)")
-            self.emit(journal.SteerFromParent(chars=len(said), text=said))
+            self.emit(journal_operator.SteerFromParent(chars=len(said), text=said))
             conversation.notice(steer_text)
             return None
         return self.operator_steer(
@@ -297,7 +308,7 @@ class Steering:
     def tell_operator(self, line: str) -> None:
         """Say a line to the operator: in the run's log and as feedback on the journal."""
         self.log(f"  {line}")
-        self.emit(journal.SteerFeedback(text=line))
+        self.emit(journal_operator.SteerFeedback(text=line))
 
     def operator_steer(
         self,
@@ -378,13 +389,15 @@ class Steering:
             inject, message = prepared
             if inject:
                 state.settled.restart()
-                self.emit(_named(journal.SteerInjected(chars=len(text), text=text), message_id))
+                self.emit(
+                    _named(journal_operator.SteerInjected(chars=len(text), text=text), message_id)
+                )
                 conversation.notice(
                     f"{heading}\n{message}", origin="operator", operator_words=(text,)
                 )
             else:
                 self.log(message)
-                self.emit(journal.SteerFeedback(text=message))
+                self.emit(journal_operator.SteerFeedback(text=message))
             return None
         # The steer is new work: the idle turns before it say nothing about the turns after.
         state.settled.restart()
@@ -395,7 +408,7 @@ class Steering:
         ):
             return None
         self.log(f"  injecting steering instruction ({len(steer_text)} chars)")
-        injected = journal.SteerInjected(chars=len(text), text=text, images=images)
+        injected = journal_operator.SteerInjected(chars=len(text), text=text, images=images)
         self.emit(_named(injected, message_id))
         asked = loop_conversation.last_assistant_prose(conversation)
         if question := nudges.ending_question(asked):
@@ -430,7 +443,7 @@ class Steering:
             return False
         skill, args = found
         self.log(f"  skill steer: {skill.name}")
-        self.emit(journal.SteerSkill(name=skill.name, args=args))
+        self.emit(journal_operator.SteerSkill(name=skill.name, args=args))
         conversation.notice(
             "OPERATOR STEERING (a mid-run instruction from the operator):\n"
             + skills.skill_steer_payload(skill.name, skill.text, args),

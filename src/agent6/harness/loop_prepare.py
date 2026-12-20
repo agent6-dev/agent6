@@ -28,7 +28,7 @@ from agent6.prompts import compaction as compaction_prompts
 from agent6.prompts import notices
 from agent6.prompts import review as review_prompts
 from agent6.providers import provider_types
-from agent6.sessions import budget_events, journal, journal_context
+from agent6.sessions import budget_events, journal, journal_context, journal_operator
 from agent6.tools import schema
 
 if TYPE_CHECKING:
@@ -390,7 +390,7 @@ def maybe_surface_current_task(
     conversation.notice(banner)
     state.focus.surfaced_task_id = current_id
     harness.log(f"LOOP: surfaced current task {current_id}")
-    harness.emit(journal.TaskSurfaced(task_id=current_id))
+    harness.emit(journal_operator.TaskSurfaced(task_id=current_id))
     # The cursor and status writes above bypass dispatch, which emits graph.update.
     loop_opening.emit_graph_snapshot(harness)
     return current_id if clear else ""
