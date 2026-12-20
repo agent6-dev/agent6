@@ -492,11 +492,11 @@ def test_disabled_skill_absent(tmp_path: pathlib.Path, monkeypatch: pytest.Monke
     assert out == "steer text"
 
 
-def test_skill_menu_table_lists_enabled(
+def test_menu_choices_list_enabled_skills(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _skill_env(tmp_path, monkeypatch, "caveman", "tidy")
-    table = steer_menu.skill_menu_table()
+    table, _ = steer_menu.menu_choices()
     assert set(table) == {"/caveman", "/tidy"}
     assert table["/caveman"][0] == "Use when testing caveman."
 
@@ -916,3 +916,38 @@ def test_child_pause_menu_hides_context_commands(
     assert steer_menu.pause_menu(tmp_path, input_fn=_feed(["/help", "go"])) == "go"
     help_text = capsys.readouterr().out
     assert "/clear" not in help_text and "/compact" not in help_text
+
+
+def _tab_in_menu(monkeypatch: pytest.MonkeyPatch, text: str, *extra: str) -> list[str]:
+    """Drive the real menu with scripted keys."""
+    keys = iter([*(f"char:{ch}" for ch in text), "tab", *extra, "enter"])
+    output: list[str] = []
+    read = menu_input.read_line
+
+    def scripted(*args: Any, **kwargs: Any) -> str:
+        return read(*args, **kwargs, read_key=lambda: next(keys), write=output.append)
+
+    monkeypatch.setattr(menu_input, "read_line", scripted)
+    return output
+
+
+def test_pause_tab_completes_models(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The invocation's model routes complete a comma item, not a count or task."""
+    config = tmp_path / "config.toml"
+    config.write_text(
+        '[providers.o]\nbackend="openai"\nbase_url="http://localhost"\n'
+        '[models.worker]\nmodel="o/alpha"\n[models.helper]\nmodel="o/beta"\n'
+    )
+    for text, result in (
+        ("/parallel ", "/parallel o/alpha"),
+        ("/parallel o/alpha, low:o/b", "/parallel o/alpha, low:o/beta"),
+        ("/parallel 2", "/parallel 2"),
+        ("/parallel -- o/b", "/parallel -- o/b"),
+    ):
+        with monkeypatch.context() as patch:
+            out = _tab_in_menu(patch, text)
+            assert steer_menu.pause_menu(tmp_path, config_paths=(config,)) == result
+            if text == "/parallel ":
+                assert "o/beta" in "".join(out)

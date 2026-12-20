@@ -41,29 +41,31 @@ function attachParallelPreview(field, root, options) {
   return refresh;
 }
 
-// The command and model popups share one entry and must not clear each other's selection.
+// The command and argument popups share one entry and must not clear each other's selection.
 let suggestLists = 0;
 function unpointPopup(entry, box) {
   if (entry.getAttribute('aria-controls') !== box.id) return;
   entry.removeAttribute('aria-controls'); entry.removeAttribute('aria-activedescendant');
 }
-// Only the comma fragment under the caret, before the task separator, names a model.
-function attachParallelSuggest(task, root) {
-  let models = null;
-  let box = null, items = [], active = -1;
+// The fragment matches directive_completion.argument_fragment.
+function attachDirectiveSuggest(task, root, offered, session = () => '') {
+  let request = null, box = null, items = [], active = -1;
   task.setAttribute('aria-autocomplete', 'list');
-  const ensureModels = () => {
-    if (models !== null) return;
-    models = [];
-    getJSON('/api/config/suggest/parallel.models').then(d => { models = d.values || []; render(); }).catch(() => {});
-  };
   const frag = () => {
     const v = task.value, caret = task.selectionStart;
-    const markers = [...v.matchAll(/(^|\s)\/parallel(?=\s|$)/gi)].map(m => ({
-      start: m.index + m[1].length,
-      end: m.index + m[0].length,
-    }));
-    if (!markers.length || v.slice(0, markers[0].start).trim()) return null;
+    const first = /^\s*(\/\S+)\s/.exec(v);
+    if (!first || caret < first[0].length) return null;
+    const word = first[1].toLowerCase();
+    const kind = offered().find(([name]) => name === word)?.[2];
+    if (!kind) return null;
+    if (kind === 'running') {
+      const fragStart = /^\s*\S+\s+/.exec(v)[0].length;
+      const arg = v.slice(fragStart).trimEnd();
+      if (caret < fragStart || /\s/.test(arg)) return null;
+      return {kind, fragStart, fragEnd: fragStart + arg.length, text: arg.slice(0, caret - fragStart)};
+    }
+    const markers = [...v.matchAll(/(?<!\S)\/\S+/g)].filter(m => m[0].toLowerCase() === word)
+      .map(m => ({start: m.index, end: m.index + m[0].length}));
     const marker = markers.filter(m => m.end < caret).pop();
     if (!marker || !/\s/.test(v[marker.end])) return null;
     const segmentEnd = markers.find(m => m.start > marker.start)?.start ?? v.length;
@@ -83,32 +85,45 @@ function attachParallelSuggest(task, root) {
       fragStart += effort[0].length;
       if (caret < fragStart) return null;
     }
-    return { fragStart, fragEnd, text: v.slice(fragStart, Math.min(caret, fragEnd)) };
+    return { kind, fragStart, fragEnd, text: v.slice(fragStart, Math.min(caret, fragEnd)) };
   };
   const close = () => {
     if (box) { unpointPopup(task, box); box.remove(); box = null; }
-    items = []; active = -1;
+    request = null; items = []; active = -1;
   };
-  const insert = (model) => {
+  const insert = (value) => {
     const f = frag(); if (!f) { close(); return; }
     const v = task.value;
-    task.value = v.slice(0, f.fragStart) + model + v.slice(f.fragEnd);
-    const pos = f.fragStart + model.length;
-    task.setSelectionRange(pos, pos); close(); task.focus();
+    task.value = v.slice(0, f.fragStart) + value + v.slice(f.fragEnd);
+    const pos = f.fragStart + value.length;
+    task.setSelectionRange(pos, pos); task.focus();
     task.dispatchEvent(new Event('input', {bubbles: true}));
+    close();
   };
   const render = () => {
     const f = frag();
     if (!f) { close(); return; }
-    ensureModels();
+    const id = f.kind === 'running' ? session() : '';
+    const url = '/api/directive/suggest/' + f.kind + (id ? '?session=' + encodeURIComponent(id) : '');
+    if (request?.url !== url) {
+      close();
+      const current = request = {url, values: []};
+      getJSON(url).then(d => {
+        if (current !== request) return;
+        current.values = d.values || [];
+        render();
+      }).catch(() => { if (current === request) close(); });
+      return;
+    }
+    const values = request.values;
     const q = f.text.toLowerCase();
     const hit = m => m.toLowerCase();
-    items = models.filter(m => hit(m).startsWith(q)).concat(models.filter(m => hit(m).includes(q) && !hit(m).startsWith(q))).slice(0, 8);
-    if (!items.length) { close(); return; }
+    items = values.filter(m => hit(m).startsWith(q)).concat(values.filter(m => hit(m).includes(q) && !hit(m).startsWith(q))).slice(0, 8);
+    if (!items.length) { if (box) close(); return; }
     if (active >= items.length) active = -1;
     if (!box) {
       box = el('div', 'ac-pop'); box.id = 'suggest-' + ++suggestLists; box.setAttribute('role', 'listbox');
-      box.setAttribute('aria-label', 'Model ids');
+      box.setAttribute('aria-label', f.kind === 'models' ? 'Model ids' : 'Running ids');
       root.appendChild(box); task.setAttribute('aria-controls', box.id);
     }
     box.textContent = '';
@@ -128,6 +143,7 @@ function attachParallelSuggest(task, root) {
     if (!box || !items.length || composing(e)) return false;
     if (e.key === 'ArrowDown') { e.preventDefault(); active = (active + 1) % items.length; render(); return true; }
     if (e.key === 'ArrowUp') { e.preventDefault(); active = (active - 1 + items.length) % items.length; render(); return true; }
+    if (e.key === 'Tab') { e.preventDefault(); insert(items[active >= 0 ? active : 0]); return true; }
     if (e.key === 'Enter' && active >= 0) { e.preventDefault(); insert(items[active]); return true; }
     if (e.key === 'Escape') { e.preventDefault(); close(); return true; }
     return false;

@@ -32,7 +32,7 @@ from agent6.app.session import setup as session_setup
 from agent6.config import layer, provider_templates, surface_config, validation, write
 from agent6.machine import schema
 from agent6.sessions import process
-from agent6.ui import operator_images, parallel_preview, spawn
+from agent6.ui import directive_completion, operator_images, parallel_preview, spawn
 from agent6.ui.telemetry import export
 from agent6.ui.web import (
     actions,
@@ -1280,6 +1280,19 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             )
         )
 
+    def _send_directive_suggestions(self, kind: str) -> None:
+        """Send the argument choices for a composer, optionally attached to a session."""
+        q = parse.parse_qs(parse.urlsplit(self.path).query, keep_blank_values=True)
+        session_id = (q.get("session") or [""])[0]
+        session_dir = model.session_dir_for(self.cwd, session_id) if session_id else None
+        if session_id and session_dir is None:
+            self._send_json({"error": f"no session {session_id!r}"}, status=404)
+            return
+        values = directive_completion.suggest_arguments(
+            kind, cwd=self.cwd, config_paths=self.config_paths, session_dir=session_dir
+        )
+        self._send_json({"values": values})
+
     def _send_refs(self) -> None:
         """Send `/api/refs?q=&session=`, a composer's `@path` completion; no session is new work."""
         q = parse.parse_qs(parse.urlsplit(self.path).query, keep_blank_values=True)
@@ -1396,6 +1409,10 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             return
         if path == "/api/config/reviewer_choices":
             self._send_json(write.reviewer_choices())
+            return
+        if path.startswith("/api/directive/suggest/"):
+            kind = path.removeprefix("/api/directive/suggest/")
+            self._under_git_policy(functools.partial(self._send_directive_suggestions, kind))
             return
         if path.startswith("/api/config/suggest/"):
             key = path.removeprefix("/api/config/suggest/")

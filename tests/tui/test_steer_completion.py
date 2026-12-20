@@ -186,3 +186,35 @@ def test_an_at_reference_lists_files_and_tab_accepts_one(
 def test_metric_suggestion_fits_on_one_line() -> None:
     ((_, help_text),) = composer.steer_suggestion_rows("/met", mode="steer")
     assert help_text == "show, set, or turn off the run metric"
+
+
+def test_tab_completes_the_model_under_the_caret(tmp_path: pathlib.Path) -> None:
+    """A comma or effort keeps completing, a count or the task does not."""
+    from tests.web import session_logs
+
+    run = session_logs.write_run(tmp_path, "sample", [], live=True)
+    config = tmp_path / "config.toml"
+    config.write_text(
+        '[providers.o]\nbackend="openai"\nbase_url="http://localhost"\n'
+        '[models.worker]\nmodel="o/alpha"\n[models.helper]\nmodel="o/beta"\n'
+    )
+
+    async def scenario() -> None:
+        app = tui_app.Agent6TUI(run, config_paths=(config,))
+        async with app.run_test() as pilot:
+            bar = app.screen.query_one("#conv-input", composer.SteerInput)
+            bar.insert("/parallel ")
+            await pilot.press("tab")
+            assert bar.text == "/parallel o/"
+            hint = str(app.screen.query_one("#conv-suggest", composer.SteerSuggest).render())
+            assert "o/alpha" in hint and "o/beta" in hint
+            bar.insert("alpha, low:o/bTAIL -- task")
+            bar.move_cursor((0, bar.text.index("TAIL")))
+            await pilot.press("tab")
+            assert bar.text == "/parallel o/alpha, low:o/beta -- task"
+            for text in ("/parallel 2 ", "/parallel o/alpha -- o/b"):
+                bar.load_text(text)
+                bar.move_cursor(bar.document.end)
+                assert bar.argument_suggestions() is None
+
+    asyncio.run(scenario())

@@ -36,7 +36,7 @@ graph TD
 - **[`ui`](https://github.com/agent6-dev/agent6/tree/master/src/agent6/ui)**: Present agent6: the four front-ends and the helpers beside them.
     - The top layer and the composition root: it imports every layer, and no layer imports it.
     - The front-ends are `cli`, `tui`, `web` and `acp`, and `telemetry` exports session journals.
-    - Main modules: `spawn`, `steer`, `directive_actions`, `keymap`, `notify`, `btw`, `mcp_server`.
+    - Main modules: `spawn`, `steer`, `directive_actions`, `directive_completion`, `keymap`, `notify`, `btw`, `mcp_server`.
 - **[`ui/acp`](https://github.com/agent6-dev/agent6/tree/master/src/agent6/ui/acp)**: Serve the Agent Client Protocol: agent6 driven by an editor.
     - A front-end: it may import every layer and the shared `ui` helpers, never another front-end.
     - It reports through the viewmodel fold and acts through `SessionFrontend`, like the other three.

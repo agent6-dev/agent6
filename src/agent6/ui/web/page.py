@@ -70,7 +70,7 @@ def client_script(name: str) -> str:
     if name == "client_suggestions.js":
         commands = {
             mode: [
-                (c.name, keymap.composer_help(c.name, c.help, web=True))
+                (c.name, keymap.composer_help(c.name, c.help, web=True), c.completes)
                 for c in directive.commands_for(mode)
             ]
             for mode in ("start", "plan/ask", "steer", "resume")

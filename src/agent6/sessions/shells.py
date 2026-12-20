@@ -13,6 +13,7 @@ import contextlib
 import json
 import pathlib
 import re
+from collections.abc import Iterator
 
 from agent6 import path_safety
 from agent6.sessions import process
@@ -98,6 +99,30 @@ def result_record(root: pathlib.Path, shell_id: str) -> dict[str, object] | None
     return {}
 
 
+def _commands(root: pathlib.Path) -> Iterator[tuple[str, dict[str, object]]]:
+    """Yield commands with start records in sequence order."""
+    if not root.is_dir():
+        return
+    # By sequence: as text, bg10 sorts ahead of bg2.
+    try:
+        directories = sorted(root.iterdir(), key=lambda p: (seq_of(p.name), p.name))
+    except OSError:
+        return
+    for d in directories:
+        if not d.is_dir() or (meta := _read_meta(d)) is None:
+            continue
+        yield d.name, meta
+
+
+def unfinished_ids(root: pathlib.Path) -> tuple[str, ...]:
+    """Return command ids with a start record and no recorded end."""
+    return tuple(
+        name
+        for name, _ in _commands(root)
+        if re.fullmatch(r"bg[0-9]+", name) and result_record(root, name) is None
+    )
+
+
 def roster_from_dir(root: pathlib.Path) -> list[str]:
     """Return the run's background commands as lines, read off disk.
 
@@ -110,21 +135,12 @@ def roster_from_dir(root: pathlib.Path) -> list[str]:
     Returns:
         One line per recorded command, in `bg<N>` order.
     """
-    if not root.is_dir():
-        return []
     lines: list[str] = []
-    # By sequence: as text, bg10 sorts ahead of bg2.
-    try:
-        directories = sorted(root.iterdir(), key=lambda p: (seq_of(p.name), p.name))
-    except OSError:
-        return []
-    for d in directories:
-        if not d.is_dir() or (meta := _read_meta(d)) is None:
-            continue
+    for name, meta in _commands(root):
         command = str(meta.get("command", ""))
-        record = result_record(root, d.name)
+        record = result_record(root, name)
         if record is None:
-            lines.append(f"[{d.name}] still running (or the run that owns it ended): {command}")
+            lines.append(f"[{name}] still running (or the run that owns it ended): {command}")
             continue
         errors = "; ".join(
             dict.fromkeys(str(record[key]) for key in ("error", "capture_error") if record.get(key))
@@ -132,11 +148,11 @@ def roster_from_dir(root: pathlib.Path) -> list[str]:
         code = record.get("returncode")
         if isinstance(code, int):
             detail = f" -- {errors}" if errors else ""
-            lines.append(f"[{d.name}] exited {code}: {command}{detail}")
+            lines.append(f"[{name}] exited {code}: {command}{detail}")
         elif record.get("stopped"):
             # Historical records can carry a stop without an observed exit code.
-            lines.append(f"[{d.name}] stopped: {command}")
+            lines.append(f"[{name}] stopped: {command}")
         else:
             ending = f"outcome unknown ({errors})" if errors else "ended without a result"
-            lines.append(f"[{d.name}] {ending}: {command}")
+            lines.append(f"[{name}] {ending}: {command}")
     return lines

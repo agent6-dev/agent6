@@ -48,6 +48,7 @@ Use `Up` if your terminal sends `Shift+Enter` as `Enter`.
 `Esc` closes find and returns to the previous control without changing your draft.
 `Esc` or `Ctrl+K` returns to the hub if you opened the run there; otherwise it closes the view.
 The composer takes [slash commands](slash-commands.md).
+Tab completes model ids in a `/parallel` spec.
 Tab accepts a [path completion](usage.md#path-completion) in the session and new-session composers.
 On an ended child, and on an ended run whose worktree is gone or whose manifest cannot be read, the composer says why, as `agent6 sessions show` does; Enter resumes nothing and **Run > Resume this session** is dimmed.
 **Run > Fork this session** continues a child in a worktree of its own.

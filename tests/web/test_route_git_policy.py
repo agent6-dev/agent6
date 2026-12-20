@@ -185,6 +185,8 @@ def _requests(sha: str, draft_sha: str) -> list[tuple[str, str, dict[str, Any] |
         *("/api/meta", "/api/hub", "/api/questions", "/api/refs?q=a", "/api/routes?mode=run"),
         *("/api/config", "/api/config/entry_tables", "/api/config/reviewer_choices"),
         "/api/config/suggest/model",
+        "/api/directive/suggest/models",
+        f"/api/directive/suggest/running?session={RUN}",
         "/api/files/text?path=README.md",
         "/api/git/blame?rev=HEAD&path=README.md",
         "/api/git/blob?rev=HEAD&path=README.md",

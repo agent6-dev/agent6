@@ -20,6 +20,7 @@ import sys
 from collections.abc import Callable
 
 from agent6 import terminal
+from agent6.ui import directive_completion
 from agent6.ui.cli import terminal_guard
 
 try:
@@ -194,6 +195,9 @@ class _Reader:
         self.line = ""
         self.cur = 0  # the cursor's index into the line
         self.menu: list[str] | None = None
+        self.arguments: Callable[[str], tuple[str, ...]] | None = None
+        self.fragment: directive_completion.Fragment | None = None
+        self.stem_cur = 0
         self.sel = 0
         self.stem = ""  # what was typed before the menu opened; Esc restores it
         self.hist_idx = len(history)
@@ -248,6 +252,9 @@ class _Reader:
                 rows.append(("", f"… {self.more} more (type to narrow)"))
             return rows, self.sel
         if self.menu is not None:
+            if self.fragment:
+                start = self.sel // _SEARCH_ROWS * _SEARCH_ROWS
+                return [(v, "") for v in self.menu[start : start + _SEARCH_ROWS]], self.sel - start
             return [(cmd, self.commands[cmd]) for cmd in self.menu], self.sel
         return [], -1
 
@@ -256,35 +263,42 @@ class _Reader:
         write(f"\r\x1b[J{self.prompt}{self.line}\r\n")
 
     def open_menu(self, write: Callable[[str], None]) -> None:
-        """Open the completion menu for a lone command word; inside steer text Tab is inert."""
-        if " " in self.line or (self.line and not self.line.startswith("/")):
-            write("\a")
-            return
-        matches = [c for c in self.commands if c.startswith(self.line)]
+        """Complete the command word or the argument under the caret."""
+        fragment = directive_completion.argument_fragment(self.line, self.cur, "pause")
+        if fragment and self.arguments:
+            matches = fragment.matches(self.arguments(fragment.kind))
+        else:
+            matches = [c for c in self.commands if c.startswith(self.line)]
         if not matches:
             write("\a")
             return
-        if len(matches) == 1:
-            self.line = matches[0]
-            self.cur = len(self.line)
-            return
+        self.fragment = fragment
         self.stem = self.line
+        self.stem_cur = self.cur
         self.menu = matches
         self.select(0)
+        if len(matches) == 1:
+            self.dismiss_menu(restore=False)
 
     def select(self, i: int) -> None:
         """Select the i-th menu entry, wrapping, and put it on the line."""
         assert self.menu is not None
         self.sel = i % len(self.menu)
-        self.line = self.menu[self.sel]
-        self.cur = len(self.line)
+        value = self.menu[self.sel]
+        if f := self.fragment:
+            self.line = self.stem[: f.start] + value + self.stem[f.end :]
+            self.cur = f.start + len(value)
+        else:
+            self.line = value
+            self.cur = len(value)
 
     def dismiss_menu(self, *, restore: bool) -> None:
         """Close the menu, restoring the typed stem when asked."""
         if restore:
             self.line = self.stem
-            self.cur = len(self.line)
+            self.cur = self.stem_cur
         self.menu = None
+        self.fragment = None
 
     def open_search(self, write: Callable[[str], None]) -> None:
         """Start a history search with the line as the live query."""
@@ -453,6 +467,7 @@ def read_line(
     commands: dict[str, str],
     history: list[str],
     *,
+    arguments: Callable[[str], tuple[str, ...]] | None = None,
     read_key: Callable[[], str] | None = None,
     write: Callable[[str], None] | None = None,
     until: Callable[[], bool] | None = None,
@@ -462,6 +477,7 @@ def read_line(
     Args:
         prompt: The prompt.
         commands: The slash commands and their descriptions.
+        arguments: The values for a registered completion kind.
         history: The recallable lines; an accepted non-empty line is appended, deduped
             against the last entry.
         read_key: Reads one key; the real terminal, put in cbreak mode, when None.
@@ -509,6 +525,7 @@ def read_line(
         write = _stdout_write
 
     r = _Reader(prompt, commands, history)
+    r.arguments = arguments
     try:
         r.render(write)
         while True:

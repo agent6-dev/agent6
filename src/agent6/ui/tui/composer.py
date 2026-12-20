@@ -13,6 +13,7 @@ import pathlib
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol, cast, override
 
+import textual.widgets.text_area as textual_text_area
 from rich import markup
 from rich import text as rich_text
 from textual import app, binding, containers, content, events, geometry, widget, widgets
@@ -24,7 +25,7 @@ from textual.css import query
 from agent6 import directive
 from agent6.config import validation
 from agent6.sessions import ipc
-from agent6.ui import keymap, parallel_preview, path_completion
+from agent6.ui import directive_completion, keymap, parallel_preview, path_completion
 from agent6.ui.tui import forms, menubar, modals, screen_chrome
 from agent6.viewmodel import tail, transcript
 from agent6.viewmodel.session import records as state_types
@@ -146,16 +147,20 @@ class SteerSuggest(widgets.Static):
         *,
         mode: ComposerMode,
         preview: parallel_preview.ParallelPreview | None = None,
+        arguments: rich_text.Text | None = None,
         refs: path_completion.RefSuggestions | None = None,
     ) -> None:
         """Show the rows matching the composer's text, or hide the line."""
         if preview is not None:
-            self.show_text(rich_text.Text(preview.text))
+            body = rich_text.Text(preview.text)
+            if arguments:
+                body.append("\n").append(arguments)
+            self.show_text(body)
             return
         rows = steer_suggestion_rows(
             text, mode=mode, context=mode != "steer" or self.app.check_action("clear", ()) is True
         )
-        body: rich_text.Text | None = ref_suggestion_line(refs) if refs is not None else None
+        body = ref_suggestion_line(refs) if refs is not None else arguments
         if rows:
             body = rich_text.Text()
             for i, (cmd, help_) in enumerate(rows):
@@ -444,15 +449,84 @@ class SteerInput(widgets.TextArea):
             self.text = text
             super().__init__()
 
-    def __init__(self, *, workspace: WorkspaceSource | None = None, **kwargs: Any) -> None:
+    def __init__(
+        self,
+        *,
+        workspace: WorkspaceSource | None = None,
+        config_paths: tuple[pathlib.Path, ...] = (),
+        session: Callable[[], pathlib.Path] | None = None,
+        models: tuple[str, ...] | None = None,
+        **kwargs: Any,
+    ) -> None:
         """Build the bar.
 
         Args:
             workspace: Where an `@path` completes; None completes none.
+            config_paths: The invocation's `--config` files.
+            session: The attached directory, absent for new work.
+            models: Routes already loaded by the model picker.
             **kwargs: The widget's own arguments.
         """
         super().__init__(**kwargs)
         self._workspace = workspace
+        self._config_paths = config_paths
+        self._session = session
+        self._models = models
+
+    def argument_suggestions(self) -> tuple[directive_completion.Fragment, list[str]] | None:
+        """Return the argument under the caret and the choices matching it."""
+        if self.mode == "draft":
+            return None
+        caret = len(self.get_text_range((0, 0), self.cursor_location))
+        fragment = directive_completion.argument_fragment(self.text, caret, self.mode)
+        if fragment is None:
+            return None
+        if fragment.kind == "models" and self._models is not None:
+            values = self._models
+        else:
+            values = directive_completion.suggest_arguments(
+                fragment.kind,
+                cwd=pathlib.Path.cwd(),
+                config_paths=self._config_paths,
+                session_dir=self._session() if self._session else None,
+            )
+            if fragment.kind == "models":
+                self._models = values
+        return (fragment, fragment.matches(values)) if values else None
+
+    def argument_hint(self) -> rich_text.Text | None:
+        """Return matching ids for the hint above the bar."""
+        if not (found := self.argument_suggestions()):
+            return None
+        fragment, matches = found
+        if not matches:
+            return rich_text.Text(
+                "no matching model ids" if fragment.kind == "models" else "no matching ids",
+                style="dim",
+            )
+        shown = matches[:8]
+        more = (
+            f"  (+{len(matches) - len(shown)} more, keep typing)"
+            if len(matches) > len(shown)
+            else ""
+        )
+        return rich_text.Text.assemble(
+            (f"{fragment.kind}: ", "dim"), "  ".join(shown), (more, "dim")
+        )
+
+    def _complete_argument(self) -> bool:
+        """Return whether Tab completed an argument or held an ambiguous prefix."""
+        if not (found := self.argument_suggestions()):
+            return False
+        fragment, matches = found
+        if not matches:
+            return False
+        value = path_completion.common_prefix(matches)
+        if len(matches) == 1 or len(value) > len(fragment.text):
+            locate = cast(textual_text_area.Document, self.document).get_location_from_index
+            self.replace(value, locate(fragment.start), locate(fragment.end))
+            self.move_cursor(locate(fragment.start + len(value)))
+        return True
 
     def ref_suggestions(self) -> path_completion.RefSuggestions | None:
         """Return the files the `@path` under the caret completes to; None outside one."""
@@ -565,6 +639,9 @@ class SteerInput(widgets.TextArea):
                 event.prevent_default()
                 event.stop()
                 self._complete_ref(found)
+            elif self._complete_argument():
+                event.prevent_default()
+                event.stop()
 
     def on_text_area_changed(self, _event: widgets.TextArea.Changed) -> None:
         """Grow or shrink with the content."""

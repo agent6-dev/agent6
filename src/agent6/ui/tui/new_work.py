@@ -22,7 +22,7 @@ from textual import app as textual_app
 from textual import containers, screen, widgets
 from textual.css import query
 
-from agent6 import directive, kinds
+from agent6 import kinds
 from agent6.models import choices
 from agent6.ui import parallel_preview, path_completion, spawn
 from agent6.ui.tui import composer, forms, menubar, screen_chrome
@@ -39,32 +39,6 @@ _INTRO = (
     "A run from a plan needs no task."
 )
 _WORKTREE = "worktree"
-
-
-def model_suggestions(models: list[str], text: str, *, limit: int = 8) -> rich_text.Text | None:
-    """Return the suggestion line for a `/parallel` spec fragment under the caret.
-
-    Args:
-        models: The routes the config can run.
-        text: The composer's text.
-        limit: How many matches to show.
-
-    Returns:
-        The matching routes, prefix matches first; None when the caret is not in a
-        spec or there is nothing to offer.
-    """
-    frag = directive.spec_fragment(text)
-    if frag is None or not models:
-        return None
-    q = frag.lower()
-    starts = [m for m in models if m.lower().startswith(q)]
-    rest = [m for m in models if q in m.lower() and not m.lower().startswith(q)]
-    shown = (starts + rest)[:limit]
-    if not shown:
-        return rich_text.Text("no matching model ids", style="dim")
-    total = len(starts) + len(rest)
-    more = f"  (+{total - len(shown)} more, keep typing)" if total > len(shown) else ""
-    return rich_text.Text.assemble(("models: ", "dim"), "  ".join(shown), (more, "dim"))
 
 
 def plan_choices(summaries: Iterable[listing.SessionSummary]) -> list[tuple[str, str]]:
@@ -240,6 +214,7 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
                 classes="picker-input",
             )
         yield composer.SteerInput(
+            models=tuple(self._routes),
             id="draft-input",
             workspace=lambda: path_completion.session_workspace(self.repo_cwd, self.config_paths),
         )
@@ -297,7 +272,7 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
             self.query_one("#draft-suggest", composer.SteerSuggest).show_text(None)
             return
         text = bar.text
-        hint = model_suggestions(self._routes, text)
+        hint = bar.argument_hint()
         if hint is None and (refs := bar.ref_suggestions()) is not None:
             hint = composer.ref_suggestion_line(refs)
         if self.query_one("#draft-mode", widgets.Select).value == "run":

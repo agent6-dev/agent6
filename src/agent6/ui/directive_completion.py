@@ -1,0 +1,130 @@
+"""Complete the argument under the caret according to the command registry."""
+
+from __future__ import annotations
+
+import dataclasses
+import pathlib
+import re
+
+from agent6 import directive
+from agent6.config import layer, layer_data, validation
+from agent6.models import choices
+from agent6.sessions import lineage, process, shells
+
+
+def running_ids(session_dir: pathlib.Path) -> tuple[str, ...]:
+    """Return live descendant ids followed by this session's unfinished command ids."""
+    children = tuple(
+        child.name
+        for child in lineage.descendants_of(session_dir)
+        if process.read_live_worker_identity(child) is not None
+    )
+    return children + shells.unfinished_ids(session_dir / shells.SHELLS_DIR)
+
+
+def model_ids(effective: layer_data.EffectiveConfig) -> tuple[str, ...]:
+    """Return configured routes without contacting a provider."""
+    return tuple(choices.config_value_choices(effective, "parallel.models"))
+
+
+def suggest_arguments(
+    kind: str,
+    *,
+    cwd: pathlib.Path,
+    config_paths: tuple[pathlib.Path, ...],
+    session_dir: pathlib.Path | None,
+) -> tuple[str, ...]:
+    """Return the choices for a completion kind.
+
+    Args:
+        kind: The registry's completion kind.
+        cwd: The repository.
+        config_paths: The invocation's `--config` files.
+        session_dir: The attached session, absent for new work.
+
+    Returns:
+        The choices before filtering, empty for an unknown kind.
+    """
+    if kind == "running" and session_dir is not None:
+        return running_ids(session_dir)
+    if kind == "models":
+        try:
+            return model_ids(layer.load_effective(cwd, config_paths))
+        except validation.ConfigError:
+            return ()
+    return ()
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Fragment:
+    """The replacement range and its prefix up to the caret."""
+
+    kind: directive.Completes
+    start: int
+    end: int
+    text: str
+
+    def matches(self, values: tuple[str, ...]) -> list[str]:
+        """Return matching values with prefix matches first."""
+        query = self.text.lower()
+        return sorted(
+            (v for v in values if query in v.lower()), key=lambda v: not v.lower().startswith(query)
+        )
+
+
+def argument_fragment(text: str, caret: int, mode: directive.Surface) -> Fragment | None:
+    """Find the argument under the caret, keeping any effort prefix outside the edit.
+
+    Args:
+        text: The full composer line.
+        caret: Character offset in the line.
+        mode: Which registry rows apply.
+
+    Returns:
+        The fragment to replace, or None outside a completable argument.
+    """
+    first = re.match(r"\s*(/\S+)\s", text)
+    if not first or caret < first.end():
+        return None
+    word = first[1].lower()
+    kind = next((c.completes for c in directive.commands_for(mode) if c.name == word), None)
+    if not kind:
+        return None
+    if kind == "models":
+        bounds = _model_item(text, caret, word)
+        if bounds is None:
+            return None
+        start, end = bounds
+    else:
+        start, end = first.end(), len(text)
+        if len(text[start:].split()) > 1:
+            return None
+    while start < end and text[start].isspace():
+        start += 1
+    while end > start and text[end - 1].isspace():
+        end -= 1
+    if kind == "models" and (effort := re.match(r"[^/:]*:", text[start:end])):
+        start += effort.end()
+    if caret < start:
+        return None
+    return Fragment(kind, start, end, text[start : min(caret, end)])
+
+
+def _model_item(text: str, caret: int, word: str) -> tuple[int, int] | None:
+    """Return the current comma item's bounds before the task separator."""
+    start, end = 0, len(text)
+    for marker in re.finditer(rf"(?<!\S){re.escape(word)}(?=\s|$)", text, re.I):
+        if marker.end() < caret:
+            start = marker.end()
+        elif marker.start() >= caret:
+            end = marker.start()
+            break
+        else:
+            return None
+    if separator := re.search(r"(?<!\S)--(?!\S)", text[start:end]):
+        end = start + separator.start()
+    if caret > end or text[start:end].strip().isdecimal():
+        return None
+    start = max(start, text.rfind(",", start, caret) + 1)
+    end = caret + len(text[caret:end].partition(",")[0])
+    return start, end

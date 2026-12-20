@@ -23,7 +23,7 @@ from agent6.ui.web import page
 from tests.web import client_assets
 
 # sha256 of PAGE_HTML; an edit to page.py or an asset file moves it in the same commit.
-PAGE_SHA256 = "772398f1523c433f3c4d500785d8cbcc36905449c402253e4c2ef5269231fef9"
+PAGE_SHA256 = "fad98718e48b257da3ec496e6b63becbcaac51725db4a6f5a9fea587da6a38d1"
 
 
 def test_rendered_page_bytes_are_pinned() -> None:
@@ -381,7 +381,7 @@ async function check(text, wanted, caret = text.length, replacement = null) {
     focus() {}, setAttribute() {}, getAttribute() {}, removeAttribute() {},
   };
   const root = el('div');
-  attachParallelSuggest(task, root);
+  attachDirectiveSuggest(task, root, () => composerCommands.start);
   listeners.input();
   await Promise.resolve();
   const rows = root.children.filter(box => !box.removed).flatMap(box => box.children);

@@ -3641,3 +3641,34 @@ def test_failed_pick_prefers_recorded_reason(
         "bad object",
     )
     assert "timed out" in model.commit_diff_payload(tmp_path, tmp_path, sha, cumulative=True)[1]
+
+
+def test_directive_suggestions(
+    server: tuple[web_server.WebServer, int], tmp_path: pathlib.Path
+) -> None:
+    """Only a session has running ids. Model suggestions use the config picker's list."""
+    from tests.web import session_logs
+
+    _, port = server
+    root = session_logs.write_run(tmp_path, "sample", [], live=True)
+    command = root / shells.SHELLS_DIR / "bg1"
+    command.mkdir(parents=True)
+    (command / shells.META_NAME).write_text("{}")
+    home = paths.global_config_dir()
+    home.mkdir(exist_ok=True, parents=True)
+    (home / "config.toml").write_text(
+        '[providers.o]\nbackend="openai"\nbase_url="http://localhost"\n[models.worker]\nmodel="o/alpha"\n'
+    )
+
+    def values(path: str) -> list[str]:
+        status, body, _ = _get(port, path)
+        assert status == 200
+        return json.loads(body)["values"]
+
+    assert (
+        values("/api/directive/suggest/models")
+        == values("/api/config/suggest/parallel.models")
+        == ["o/alpha"]
+    )
+    assert values("/api/directive/suggest/running") == []
+    assert values("/api/directive/suggest/running?session=sample") == ["bg1"]

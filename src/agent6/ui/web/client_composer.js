@@ -99,7 +99,7 @@ function makeComposer(id) {
       (command !== '/compact' || actions?.compact === true));
   };
   const suggest = attachCommandSuggest(ta, root, commandRows);
-  const models = attachParallelSuggest(ta, root);
+  const args = attachDirectiveSuggest(ta, root, commandRows, () => id);
   const refs = attachRefSuggest(ta, root, () => id);
   const attached = attachImages(ta, root, () => sendBtn.sync());
   const apply = () => {
@@ -163,7 +163,7 @@ function makeComposer(id) {
   }
   ta.onkeydown = (e) => {
     if (composing(e)) return;
-    if (suggest.onKeyDown(e) || models.onKeyDown(e) || refs.onKeyDown(e)) return;
+    if (suggest.onKeyDown(e) || args.onKeyDown(e) || refs.onKeyDown(e)) return;
     if (e.key === 'r' && e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
       e.preventDefault();
       if (!busy) openHistorySearch(id, (text) => fillAsEdit(ta, text));

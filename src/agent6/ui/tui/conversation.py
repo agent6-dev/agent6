@@ -318,6 +318,8 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
             self._presets, self._routes, id="conv-resume"
         )  # while resuming
         yield composer.SteerInput(
+            config_paths=self._host.config_paths,
+            session=lambda: self._logs_path.parent,
             id="conv-input",
             workspace=lambda: path_completion.session_workspace(
                 pathlib.Path.cwd(), self._host.config_paths, self._logs_path.parent
@@ -734,6 +736,7 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
                 )
                 if self._host.mode == "run"
                 else None,
+                arguments=cast(composer.SteerInput, event.text_area).argument_hint(),
                 refs=cast(composer.SteerInput, event.text_area).ref_suggestions(),
             )
 

@@ -1197,7 +1197,7 @@ def test_the_parallel_model_popup_is_a_listbox_the_entry_points_into(
         route.fulfill(json={"values": ["prov/one", "prov/two"]})
 
     page, errors = open_page(port)
-    page.route("**/api/config/suggest/parallel.models", models)
+    page.route("**/api/directive/suggest/models", models)
     page.goto(f"http://127.0.0.1:{port}/#/")
     entry = page.locator(".dock textarea")
     entry.fill("/parallel ")
@@ -1216,6 +1216,14 @@ def test_the_parallel_model_popup_is_a_listbox_the_entry_points_into(
     entry.press("Escape")
     expect(popup).to_have_count(0)
     assert entry.get_attribute("aria-activedescendant") is None
+    entry.fill("/parallel prov/one, low:prov/t")
+    expect(options).to_have_text(["prov/two"])
+    entry.press("Tab")
+    expect(entry).to_have_value("/parallel prov/one, low:prov/two")
+    expect(popup).to_have_count(0)
+    for text in ("/parallel 2", "/parallel -- prov/t"):
+        entry.fill(text)
+        expect(popup).to_have_count(0)
     assert not errors
 
 
@@ -1233,12 +1241,11 @@ def test_the_directive_popup_is_a_listbox_the_entry_points_into(
         route.fulfill(json={"values": ["prov/one", "prov/two"]})
 
     page, errors = open_page(port)
-    page.route("**/api/config/suggest/parallel.models", models)
+    page.route("**/api/directive/suggest/models", models)
     page.goto(f"http://127.0.0.1:{port}/#/")
     entry = page.locator(".dock textarea")
     popup = page.locator(".ac-pop")
     expect(entry).to_have_attribute("aria-autocomplete", "list")
-    # The second pass finds the models fetched: the /parallel popup opens before the other closes.
     for _ in range(2):
         entry.fill("/")
         options = popup.get_by_role("option")

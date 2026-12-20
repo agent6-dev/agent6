@@ -112,9 +112,9 @@ function newWorkDock(presets, presetDefault, sessions) {
     else forget('a6-draft-new');
   };
   root.addEventListener('input', save); root.addEventListener('change', save);
-  const ac = attachParallelSuggest(task, root);
   const commandRows = () => mode.value === 'run' ? composerCommands.start : composerCommands['plan/ask'];
   const commands = attachCommandSuggest(task, root, commandRows);
+  const ac = attachDirectiveSuggest(task, root, commandRows);
   const refs = attachRefSuggest(task, root);
   task.onkeydown = (e) => {
     if (composing(e)) return;

@@ -22,7 +22,7 @@ from agent6.config import layer
 from agent6.graph import order
 from agent6.sessions import ipc, layout, manifest, shells
 from agent6.tools import schema, skill_tools
-from agent6.ui import directive_actions
+from agent6.ui import directive_actions, directive_completion
 from agent6.ui.cli import menu_input
 from agent6.viewmodel import format, tail, transcript
 from agent6.viewmodel.session import records as state_types
@@ -48,8 +48,10 @@ def _offered(session_dir: pathlib.Path, btw_runner: BtwRunner | None) -> dict[st
     return offered
 
 
-def skill_menu_table(config_paths: tuple[pathlib.Path, ...] = ()) -> dict[str, tuple[str, str]]:
-    """Return `/name` to (description, SKILL.md text) for the enabled agent6_skills.
+def menu_choices(
+    config_paths: tuple[pathlib.Path, ...] = (),
+) -> tuple[dict[str, tuple[str, str]], tuple[str, ...]]:
+    """Load skills and model choices from the same effective config.
 
     A built-in command wins a name collision. A broken config or store degrades to
     no skill commands, loudly.
@@ -58,19 +60,21 @@ def skill_menu_table(config_paths: tuple[pathlib.Path, ...] = ()) -> dict[str, t
         config_paths: The invocation's `--config`.
 
     Returns:
-        The skill commands.
+        The skill commands with descriptions and text, then the model ids.
     """
+    models: tuple[str, ...] = ()
     try:
-        cfg = layer.load_effective(pathlib.Path.cwd(), config_paths).config
-        resolved = skill_tools.configured_skills(cfg)
+        effective = layer.load_effective(pathlib.Path.cwd(), config_paths)
+        models = directive_completion.model_ids(effective)
+        resolved = skill_tools.configured_skills(effective.config)
     except Exception as exc:  # the pause prompt survives any config error
         print(f"[agent6] skill commands unavailable: {exc}")
-        return {}
+        return {}, models
     return {
         f"/{s.name}": (s.description, s.text)
         for s in (*resolved.enabled, *resolved.always)
         if f"/{s.name}" not in BARE_MENU_COMMANDS
-    }
+    }, models
 
 
 @dataclasses.dataclass(slots=True)
@@ -287,7 +291,10 @@ def _run_info_command(
 
 
 def _line_reader(
-    session_dir: pathlib.Path, offered: dict[str, str], skills: dict[str, tuple[str, str]]
+    session_dir: pathlib.Path,
+    offered: dict[str, str],
+    skills: dict[str, tuple[str, str]],
+    models: tuple[str, ...],
 ) -> Callable[[str], str]:
     """Return the terminal's line reader: the menu, polling the session's steer file.
 
@@ -295,6 +302,7 @@ def _line_reader(
         session_dir: The run's dir.
         offered: The commands and their help.
         skills: The skill commands.
+        models: The configured model ids.
 
     Returns:
         Reads one line for a prompt; raises `LineSuperseded` once a steer answer is on disk.
@@ -304,9 +312,18 @@ def _line_reader(
     def arrived() -> bool:
         return stop.interrupted() or ipc.steer_answer_written(session_dir)
 
+    def arguments(kind: str) -> tuple[str, ...]:
+        if kind == "models":
+            return models
+        return directive_completion.suggest_arguments(
+            kind, cwd=pathlib.Path.cwd(), config_paths=(), session_dir=session_dir
+        )
+
     _RECALL.seed(session_dir)
     display = {**offered, **{c: d[:70] for c, (d, _t) in skills.items()}}
-    return lambda p: menu_input.read_line(p, display, _RECALL.lines, until=arrived)
+    return lambda p: menu_input.read_line(
+        p, display, _RECALL.lines, arguments=arguments, until=arrived
+    )
 
 
 def pause_menu(
@@ -330,11 +347,11 @@ def pause_menu(
         The steer action: "" or None returns to the loop, "exit" stops and leaves,
         "detach" backgrounds, anything else is the instruction sent verbatim.
     """
-    skills = skill_menu_table(config_paths)
+    skills, models = menu_choices(config_paths)
     # A surface that cannot spawn a sibling session never offers `/btw`.
     offered = _offered(session_dir, btw_runner)
     if input_fn is None:
-        input_fn = _line_reader(session_dir, offered, skills)
+        input_fn = _line_reader(session_dir, offered, skills, models)
     while True:
         try:
             line = input_fn(PROMPT)
@@ -443,5 +460,5 @@ def pause_line(
     """
     if line is None:
         return None
-    answer = _answer_line(line, session_dir, btw_runner, skill_menu_table(config_paths))
+    answer = _answer_line(line, session_dir, btw_runner, menu_choices(config_paths)[0])
     return "" if isinstance(answer, _Again) else answer

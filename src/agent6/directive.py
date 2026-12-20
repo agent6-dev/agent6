@@ -361,29 +361,6 @@ def parse_now(text: str) -> str | None:
     return text[m.end() :].strip()
 
 
-def spec_fragment(text: str) -> str | None:
-    """Return the model fragment being typed at the end of a `/parallel` spec, a completion key.
-
-    Args:
-        text: The composer text.
-
-    Returns:
-        The fragment after the last comma and effort, or None when the text is not a directive,
-        the segment contains `--`, or the spec is a child count.
-    """
-    body = text.lstrip()
-    matches = list(_SEPARATOR.finditer(body))
-    if not matches or matches[0].start() != 0:
-        return None
-    raw = body[matches[-1].end() :]
-    if not raw or _SPEC_SEPARATOR.search(raw) is not None:
-        return None
-    spec = raw.strip()
-    if spec.isdecimal():
-        return None
-    return split_selector(spec.rsplit(",", 1)[-1].strip())[1]
-
-
 def stray_directive(text: str) -> str | None:
     """Return the first directive token sitting somewhere other than the start, or None.
 
@@ -500,6 +477,9 @@ Surface = Literal[
 ]
 
 
+Completes = Literal["", "models", "running"]
+
+
 @dataclasses.dataclass(frozen=True, slots=True)
 class SlashCommand:
     """Describe one slash command without importing its handler.
@@ -511,6 +491,7 @@ class SlashCommand:
         accepts: Where a well-formed command acts rather than travelling as text.
         handler: The dotted path of a function that carries out the command.
         refuses: Where a task or steer explicitly refuses this command word.
+        completes: What to offer after the command word.
     """
 
     usage: str
@@ -519,6 +500,7 @@ class SlashCommand:
     accepts: frozenset[Surface]
     handler: str
     refuses: frozenset[Surface] = frozenset()
+    completes: Completes = ""
 
     @property
     def name(self) -> str:
@@ -593,6 +575,7 @@ COMMANDS: tuple[SlashCommand, ...] = (
         "starts children",
         _STEER | _at("start", "acp start", "run -i"),
         "agent6.harness.operator_bridge.Steering.directive",
+        completes="models",
     ),
     SlashCommand(
         "/restate",

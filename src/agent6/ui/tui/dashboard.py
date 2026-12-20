@@ -292,6 +292,8 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
             self._presets, self._routes, id="dash-resume"
         )  # while resuming
         yield composer.SteerInput(
+            config_paths=self._tui.config_paths,
+            session=lambda: self._tui.session_dir,
             id="dash-input",
             workspace=lambda: path_completion.session_workspace(
                 pathlib.Path.cwd(), self._tui.config_paths, self._tui.session_dir
@@ -368,6 +370,7 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
             self.query_one("#dash-suggest", composer.SteerSuggest).show_for(
                 event.text_area.text,
                 mode="steer" if self._tui.session_controllable() else "resume",
+                arguments=cast(composer.SteerInput, event.text_area).argument_hint(),
                 refs=cast(composer.SteerInput, event.text_area).ref_suggestions(),
             )
 

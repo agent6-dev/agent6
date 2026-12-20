@@ -297,61 +297,6 @@ def test_steer_problem_names_a_malformed_directive_and_passes_the_rest() -> None
     assert directive.steer_problem("focus on the parser") is None
 
 
-# --- spec_fragment: the /parallel autocomplete key --------------------------
-
-
-def test_spec_fragment_first_segment() -> None:
-    assert directive.spec_fragment("/parallel gp") == "gp"
-    assert directive.spec_fragment("/parallel ") == ""
-    assert (
-        directive.spec_fragment("/parallel 2") is None
-    )  # a bare child count, not a model fragment
-
-
-def test_spec_fragment_later_segment_under_construction() -> None:
-    """A later `/parallel` segment's spec fragment completes like the first one's."""
-    assert directive.spec_fragment("/parallel 2 -- task A /parallel gp") == "gp"
-    assert directive.spec_fragment("/parallel 2 -- task A /parallel gpt-5,op") == "op"
-    assert directive.spec_fragment("/parallel low:helper,max:p/model:free") == "p/model:free"
-    assert directive.spec_fragment("/parallel p/a,off:rev") == "rev"
-
-
-@pytest.mark.parametrize(
-    ("text", "fragment"),
-    [
-        ("/parallel gp ", "gp"),
-        ("  /PARALLEL gp", "gp"),
-        ("/parallel gpt-5, ", ""),
-        ("/parallel gpt-5,\n op", "op"),
-        ("/parallel 2 -- task A /parallel gpt-5, op ", "op"),
-    ],
-)
-def test_spec_fragment_keeps_completing_until_separator(text: str, fragment: str) -> None:
-    """Spaces in a comma-separated spec do not end model completion."""
-    assert directive.spec_fragment(text) == fragment
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "/parallel gp --",
-        "/parallel gp -- op",
-        "/parallel 2 -- task A /parallel 3 -- fix it",
-        "/parallel --",
-        "/parallel 2 ",
-    ],
-)
-def test_spec_fragment_none_after_separator_or_for_child_count(text: str) -> None:
-    assert directive.spec_fragment(text) is None
-
-
-def test_spec_fragment_none_without_a_leading_directive() -> None:
-    # a message not starting with /parallel is not a directive at all
-    assert directive.spec_fragment("do this /parallel 2") is None
-    # /parallel embedded in a path is not whitespace-delimited: not a directive
-    assert directive.spec_fragment("edit src/parallel foo") is None
-
-
 def test_parse_now_carries_the_steer_and_the_urgency() -> None:
     """`steer --now` was a CLI-only word; the composers say `/now <text>`."""
     assert directive.parse_now("/now focus on the tests") == "focus on the tests"
