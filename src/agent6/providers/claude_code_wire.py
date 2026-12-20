@@ -18,6 +18,7 @@ from urllib import parse
 
 from agent6 import budget
 from agent6 import child_env as agent6_child_env
+from agent6.prompts import compaction
 
 # Above this size Claude Code persists a tool result to disk and hands the model a 2 KB preview.
 CLAUDE_CODE_PERSIST_BYTES = 50_000
@@ -276,11 +277,12 @@ def render_history(messages: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]
     opening = [{"type": "text", "text": first}, *message_images(messages[0])]
     if len(messages) == 1:
         return opening
-    parts = [_HARNESS_REPLAY]
+    # A truncated history opens with its own notice, not an earlier session's transcript.
+    parts = [] if first.startswith(compaction.TRUNCATED) else [_HARNESS_REPLAY]
     content: list[dict[str, Any]] = opening
     if len(opening) == 1:
         # Without images the task and the replay stay one text block.
-        parts = [first, _HARNESS_REPLAY]
+        parts.insert(0, first)
         content = []
     names: dict[str, str] = {}
     for message in messages[1:]:

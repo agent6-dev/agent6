@@ -311,6 +311,7 @@ depends_on = [
   "agent6.net_safety",  # resolve_public: an MCP sign-in dials a remote-named host at a public address
   "agent6.paths",
   "agent6.portable",
+  "agent6.prompts",
   "agent6.sandbox",  # die_with_parent ties the claude_code child to the agent
   "agent6.sessions.objects",
   "agent6.sessions.retention",

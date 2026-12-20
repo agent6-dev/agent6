@@ -7,6 +7,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Literal
 
+TRUNCATED = "[harness context restart] The earlier history was left out without a summary."
+
 CONTEXT_SUMMARY_SYSTEM_PROMPT = (
     "You are compacting a long autonomous-coding-agent transcript so the agent"
     " can keep working with a smaller context window. Produce a dense, factual"
@@ -137,7 +139,7 @@ def context_restart_notice(
         The restart notice with a label only when a prose summary follows.
     """
     if truncated:
-        parts = ["[harness context restart] The earlier history was left out without a summary."]
+        parts = [TRUNCATED]
     elif endpoint_task is not None:
         parts = [
             "[harness context restart] Continue from the endpoint summary above.",

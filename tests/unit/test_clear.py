@@ -411,6 +411,7 @@ def test_claude_code_respawns_after_a_clear(tmp_path: pathlib.Path) -> None:
         before, after = claude._user_texts(cap)
         assert "Old evidence" in before and "Old " not in after
         assert _NOTICE in after and "Unread evidence" in after
+        assert "This session continues an earlier one" not in after
     finally:
         provider.close()
 
