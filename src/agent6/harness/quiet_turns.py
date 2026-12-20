@@ -17,6 +17,7 @@ from agent6.harness import (
     advice,
     finish_gates,
     loop_conversation,
+    loop_finish,
     loop_snapshot,
     loop_state,
     loop_steer,
@@ -208,7 +209,7 @@ def handle_silent_finish(
         wf.tell(conversation, asked)
         return None
     summary = text if wf.mode == "ask" else task_text.clip_title(text, 1000)
-    if wf.handover(state, turn, conversation, summary):
+    if loop_finish.handover(wf, state, turn, conversation, summary):
         return None
     # A standing goal re-enters, else an interactive run parks for a steer; ask mode ends.
     cont = loop_steer.quiet_continuation(
@@ -223,7 +224,8 @@ def handle_silent_finish(
     else:
         wf.log(f"LOOP: silent_finish at turn {turn.number} - agent emitted text but no tool_use")
     # Run and plan ground on the verify state as finish_session does; ask keeps the answer.
-    return wf.finish(
+    return loop_finish.finish(
+        wf,
         state,
         loop_snapshot.End(
             reason,
@@ -296,7 +298,8 @@ def handle_went_quiet(
     cont = loop_steer.quiet_continuation(wf, conversation, state, turn=turn, reason="went_quiet")
     if cont is not None:
         return None if isinstance(cont, loop_state.NextTurn) else cont
-    return wf.finish(
+    return loop_finish.finish(
+        wf,
         state,
         loop_snapshot.End("went_quiet", "(agent emitted no text and no tool_use)"),
         turn=turn,

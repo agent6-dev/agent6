@@ -45,7 +45,7 @@ class Stop:
     """An advisor's decision to end the run.
 
     The loop honours it once the turn's results and snapshot are on disk
-    (`Harness._turn_stop_checks`); the event is emitted when the stop is decided.
+    (`loop_finish.turn_stop_checks`); the event is emitted when the stop is decided.
 
     Attributes:
         end: Composes what `finish` records, called at the stop so it reads the run

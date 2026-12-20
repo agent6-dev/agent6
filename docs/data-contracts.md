@@ -140,7 +140,7 @@ The loop-owned conversation: typed messages over the provider wire.
 **`Conversation`:** The history as frozen messages plus the rolling cache-mark pair.
 
 - **Written by:** harness/loop
-- **Other importers:** app/fork, harness/{agents_md, loop_opening, loop_resume, loop_snapshot, loop_state, loop_steer, operator_bridge, provider_call, quiet_turns, tool_effects}, harness/compaction/{calls, driver, retention, rules, strategy, window, writers}, harness/parallel/{dispatch, merge_request, recovery}, harness/tasks/standing, harness/verify/gate
+- **Other importers:** app/fork, harness/{agents_md, loop_finish, loop_opening, loop_resume, loop_snapshot, loop_state, loop_steer, operator_bridge, provider_call, quiet_turns, tool_effects}, harness/compaction/{calls, driver, retention, rules, strategy, window, writers}, harness/parallel/{dispatch, merge_request, recovery}, harness/tasks/standing, harness/verify/gate
 - **Guarded by:** [golden_loop_wire.json](https://github.com/agent6-dev/agent6/blob/master/tests/unit/data/golden_loop_wire.json)
 
 ## SessionManifest
@@ -168,7 +168,7 @@ The file bridge between the harness process and a front-end.
 Serialized fields: [Formats](formats.md#stoprequest).
 
 - **Written by:** sessions/ipc
-- **Other importers:** app/{execution_finish, execution_harness, frontend, preflight, resume_record, resume_setup, resume_tree, run_open, stop}, app/machine/{agent, run}, app/parallel/{children, launch, relay}, app/review/actions, harness/{loop, loop_steer, operator_bridge}, harness/parallel/work, harness/tasks/operator_tasks, tools/{dispatch, fetch, host_gate, mcp_client, operator_prompts}, ui/{directive_actions, spawn, steer}, ui/acp/{frontend, prompt, review, runner, session}, ui/cli/{answer_cmd, child_agent, interact, plan_watch, repl, run, steer_menu, steer_tty}, ui/tui/{app, composer, dashboard_children, machines, modals, prompts, questions}, ui/web/{actions, page, question_sets}, viewmodel/{events, listing, policy, questions}, viewmodel/session/{records, status, view}
+- **Other importers:** app/{execution_finish, execution_harness, frontend, preflight, resume_record, resume_setup, resume_tree, run_open, stop}, app/machine/{agent, run}, app/parallel/{children, launch, relay}, app/review/actions, harness/{loop, loop_finish, loop_steer, operator_bridge}, harness/parallel/work, harness/tasks/operator_tasks, tools/{dispatch, fetch, host_gate, mcp_client, operator_prompts}, ui/{directive_actions, spawn, steer}, ui/acp/{frontend, prompt, review, runner, session}, ui/cli/{answer_cmd, child_agent, interact, plan_watch, repl, run, steer_menu, steer_tty}, ui/tui/{app, composer, dashboard_children, machines, modals, prompts, questions}, ui/web/{actions, page, question_sets}, viewmodel/{events, listing, policy, questions}, viewmodel/session/{records, status, view}
 - **Guarded by:** [test_execution_stop.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_execution_stop.py)
 
 ## SessionSnapshot
@@ -218,7 +218,7 @@ Hold a session's end and the snapshot a resume re-enters.
 | `base_sha` | `str` | `''` |
 
 - **Written by:** harness/loop
-- **Other importers:** app/{execution, execution_finish, finalize, fork, frontend, resume, resume_record, resume_setup, resume_tree, undo}, app/parallel/resume, harness/{advice, finish_gates, guards, loop_resume, loop_state, loop_steer, metric_rules, quiet_turns, tool_effects}, ui/acp/frontend, ui/cli/ask
+- **Other importers:** app/{execution, execution_finish, finalize, fork, frontend, resume, resume_record, resume_setup, resume_tree, undo}, app/parallel/resume, harness/{advice, finish_gates, guards, loop_finish, loop_resume, loop_state, loop_steer, metric_rules, quiet_turns, tool_effects}, ui/acp/frontend, ui/cli/ask
 - **Guarded by:** [golden_loop_wire.json](https://github.com/agent6-dev/agent6/blob/master/tests/unit/data/golden_loop_wire.json)
 
 ## ToolResult family
@@ -313,7 +313,7 @@ The task-graph nodes and the intents that mutate them.
 | `awaiting_mark` | `bool` | `False` |
 
 - **Written by:** graph/{curator, storage}
-- **Other importers:** app/merge, graph/{order, replay}, harness/{advice, guards, loop, loop_opening}, harness/compaction/driver, harness/parallel/{merge, tasks}, harness/tasks/{focus, operator_tasks}, sessions/journal, tools/{dag_tools, schema}, viewmodel/session/state
+- **Other importers:** app/merge, graph/{order, replay}, harness/{advice, guards, loop, loop_finish, loop_opening}, harness/compaction/driver, harness/parallel/{merge, tasks}, harness/tasks/{focus, operator_tasks}, sessions/journal, tools/{dag_tools, schema}, viewmodel/session/state
 - **Guarded by:** [test_graph_storage.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_graph_storage.py)
 
 ## Run/machine wire snapshot

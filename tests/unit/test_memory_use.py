@@ -19,6 +19,7 @@ from agent6.harness import (
     guards,
     loop,
     loop_conversation,
+    loop_finish,
     loop_snapshot,
     loop_state,
     run_chain,
@@ -265,7 +266,7 @@ def test_the_execution_end_drops_a_deleted_fact_and_starts_a_recreated_one_afres
     wf = _wf(tmp_path)
     state = _state()
     state.memory = guards.MemoryState(wrote=["again"], created=["again"], deleted=["gone", "again"])
-    wf._record_memory_use(state)
+    loop_finish.record_memory_use(wf, state)
     use = memory.read_use(tmp_path)
     assert "gone" not in use
     assert use["again"].created is not None and use["again"].created.session == "run-a"
@@ -319,7 +320,7 @@ def test_the_execution_end_persists_what_it_wrote_and_read(tmp_path: pathlib.Pat
     state.memory = guards.MemoryState(
         wrote=["quirk", "edited"], created=["quirk"], read={"quirk": 2, "other": 1}
     )
-    wf._record_memory_use(state)
+    loop_finish.record_memory_use(wf, state)
     use = memory.read_use(tmp_path)
     assert use["quirk"].writers == ("run-a",)
     assert use["quirk"].created is not None and use["quirk"].created.session == "run-a"
@@ -333,7 +334,7 @@ def test_the_execution_end_persists_what_it_wrote_and_read(tmp_path: pathlib.Pat
 
 def test_a_execution_that_touched_nothing_writes_no_record(tmp_path: pathlib.Path) -> None:
     wf = _wf(tmp_path)
-    wf._record_memory_use(_state())
+    loop_finish.record_memory_use(wf, _state())
     assert not memory.use_path(tmp_path).exists()
 
 
@@ -366,7 +367,7 @@ def test_finish_records_the_use(tmp_path: pathlib.Path) -> None:
     end = loop_snapshot.End(
         reason="finish_session", summary="done", completed=True, verdict="passed"
     )
-    result = wf.finish(state, end, turn=3)
+    result = loop_finish.finish(wf, state, end, turn=3)
     assert result.completed is True
     assert memory.read_use(tmp_path)["quirk"].reads == 1
 
@@ -406,7 +407,7 @@ def test_a_record_that_cannot_be_written_logs_and_lets_the_end_stand(
         end = loop_snapshot.End(
             reason="finish_session", summary="done", completed=True, verdict="passed"
         )
-        result = wf.finish(state, end, turn=1)
+        result = loop_finish.finish(wf, state, end, turn=1)
     finally:
         tmp_path.chmod(stat.S_IRWXU)
     assert result.completed is True

@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Literal
 
 from agent6 import child_records, directive, terminal
-from agent6.harness import loop_conversation, loop_resume, loop_snapshot, loop_state, metric_rules
+from agent6.harness import loop_finish, loop_resume, loop_snapshot, loop_state, metric_rules
 from agent6.harness.parallel import merge as parallel_merge
 from agent6.harness.parallel import recovery as parallel_recovery
 from agent6.harness.parallel import tasks as child_tasks
@@ -19,7 +19,7 @@ from agent6.tools import operator_prompts, tool_errors, waits
 from agent6.vcs.git import ops as git_ops
 
 if TYPE_CHECKING:
-    from agent6.harness import loop
+    from agent6.harness import loop, loop_conversation
 
 
 def opening_steers(
@@ -175,11 +175,12 @@ def finish_stop(
         summary = f"operator stopped the run {when}{cut}"
         boundary = f"{when}{cut}" if immediate else f"at the turn boundary (turn {turn})"
         harness.log(f"LOOP: operator stop {boundary}")
-    return harness.finish(
+    return loop_finish.finish(
+        harness,
         state,
         loop_snapshot.End(
             "steer_abort",
-            f"{summary}{harness.dirty_tree_note()}",
+            f"{summary}{loop_finish.dirty_tree_note(harness)}",
             checkpoint=False,
             fields={"stopped_by": by} if by else {},
         ),
@@ -197,9 +198,8 @@ def ranked_opening(
     """Run the dispatch a run opens with, merged by rank, and end the run on what merged.
 
     The run waits for its children and then for their judges, as no turn of its own runs
-    meanwhile. The run applies its gate policy to the merged tree. No model call is made
-    unless the operator steered: the run then goes on
-    with that steer, as a resume with a steer does later. Without one, agent6 marks the tasks.
+    meanwhile. The run applies its gate policy to the merged tree. A steer continues the run
+    as on resume. Without one, agent6 marks the tasks and ends the run without a model call.
 
     Args:
         harness: The execution's harness, built with an opening.
@@ -266,13 +266,16 @@ def ranked_opening(
             if spent
             else "no_child_result"
         )
-        return harness.finish(state, loop_snapshot.End(reason, summary, roots=False), turn=turn)
+        return loop_finish.finish(
+            harness, state, loop_snapshot.End(reason, summary, roots=False), turn=turn
+        )
     if any(c.merge and c.merge.status == "merged" for r in records for c in r.children):
         try:
             harness.gate.after_rank_merge(state)
         except tool_errors.OperatorCommandUnexecutableError as exc:
-            return harness.unexecutable_abort(exc, turn=turn, state=state)
-    return harness.finish(
+            return loop_finish.unexecutable_abort(harness, exc, turn=turn, state=state)
+    return loop_finish.finish(
+        harness,
         state,
         loop_snapshot.End("children_ranked", summary, completed=True, verdict="grounded"),
         turn=turn,
@@ -551,11 +554,13 @@ def steer_outcome(
     if harness.bridge.stop_now():
         return finish_stop(harness, turn, state)
     if steer_result == "exit":
-        return harness.finish(
+        return loop_finish.finish(
+            harness,
             state,
             loop_snapshot.End(
                 "steer_exit",
-                f"operator exited at turn {turn} via steering prompt{harness.dirty_tree_note()}",
+                f"operator exited at turn {turn} via steering prompt"
+                f"{loop_finish.dirty_tree_note(harness)}",
                 checkpoint=False,
             ),
             turn=turn,
@@ -569,7 +574,8 @@ def steer_outcome(
         new_id, undone_text = forked
         harness.emit(journal.SessionUndone(new_session_id=new_id, undone_text=undone_text))
         # An undo is the operator's own end; without a session.stop the run reads dead.
-        return harness.finish(
+        return loop_finish.finish(
+            harness,
             state,
             loop_snapshot.End(
                 "undone",
@@ -580,7 +586,8 @@ def steer_outcome(
         )
     if steer_result == "detach":
         # No session.stop: the caller respawns a detached `resume` that appends to this log.
-        return harness.finish(
+        return loop_finish.finish(
+            harness,
             state,
             loop_snapshot.End(
                 "detached",

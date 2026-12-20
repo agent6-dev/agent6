@@ -19,14 +19,10 @@ import pathlib
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any
 
-import pydantic
-
 from agent6 import budget as agent6_budget
 from agent6 import (
     directive,
     errors,
-    grammar,
-    json_shape,
     kinds,
     media,
     operator_input,
@@ -36,15 +32,15 @@ from agent6 import (
     unicode_text,
 )
 from agent6.config import model as config_model
-from agent6.context import memory as agent6_memory
 from agent6.graph import curator as graph_curator
-from agent6.graph import models, order
+from agent6.graph import models
 from agent6.harness import (
     advice,
     agents_md,
     finish_gates,
     guards,
     loop_conversation,
+    loop_finish,
     loop_opening,
     loop_resume,
     loop_snapshot,
@@ -72,14 +68,13 @@ from agent6.harness.review import history as review_history
 from agent6.harness.tasks import focus as dag_focus
 from agent6.harness.tasks import operator_tasks as harness_operator_tasks
 from agent6.harness.tasks import standing as harness_standing_goal
-from agent6.harness.verify import child as child_verify
 from agent6.harness.verify import gate as verify_gate
 from agent6.models import registry as models_registry
 from agent6.prompts import compaction as compaction_prompts
 from agent6.prompts import notices
 from agent6.prompts import review as review_prompts
 from agent6.providers import provider_calls, provider_types
-from agent6.sessions import budget_events, completion, ipc, journal
+from agent6.sessions import budget_events, ipc, journal
 from agent6.tools import dispatch, operator_prompts, schema, tool_errors, waits
 from agent6.vcs.git import ops as git_ops
 
@@ -205,8 +200,8 @@ class Harness:
     snapshot_write_failed: bool = dataclasses.field(default=False, init=False)
     turns_reached: int = dataclasses.field(default=0, init=False)
     # What a contract's ceiling cut, for its completion record.
-    _contract_diagnostics: list[str] = dataclasses.field(default_factory=list, init=False)
-    _contract_response: provider_types.ProviderResponse | None = dataclasses.field(
+    contract_diagnostics: list[str] = dataclasses.field(default_factory=list, init=False)
+    contract_response: provider_types.ProviderResponse | None = dataclasses.field(
         default=None, init=False
     )
     execution_started: bool = dataclasses.field(default=False, init=False)
@@ -553,7 +548,7 @@ class Harness:
                 loop_snapshot.clear_turn_marker(
                     self.resume_state_path.parent / loop_snapshot.TURN_IN_FLIGHT_NAME
                 )
-            result = self._turn_stop_checks(state, turn_state, conversation)
+            result = loop_finish.turn_stop_checks(self, state, turn_state, conversation)
             if result is not None:
                 return result
             outcome = loop_steer.operator_boundary(self, conversation, turn, state)
@@ -561,7 +556,8 @@ class Harness:
                 return outcome
 
         self.log(f"LOOP: max_turns={self.max_turns} reached")
-        return self.finish(
+        return loop_finish.finish(
+            self,
             state,
             loop_snapshot.End(
                 "max_turns",
@@ -593,7 +589,7 @@ class Harness:
                 for notice in self.gate.start_baseline(state):
                     conversation.notice(notice.text)
             except tool_errors.OperatorCommandUnexecutableError as exc:
-                return self.unexecutable_abort(exc, turn=start_turn, state=state)
+                return loop_finish.unexecutable_abort(self, exc, turn=start_turn, state=state)
         # The start gate is the harness's time: the stagnation window opens at the first turn.
         state.stagnation = guards.StagnationGuard(wait_at_start=self.dispatcher.operator_wait_s)
         if notice := self.review_gate.target_notice(state, self.review_target):
@@ -790,7 +786,8 @@ class Harness:
             remedy = f"plan.md unreadable: {exc}; fix it and `agent6 resume {session_id}`"
             self.log(f"LOOP: {remedy}")
             self.emit(journal.PlanReadFailed(path=str(self.plan_output_path), error=str(exc)))
-            return self.finish(
+            return loop_finish.finish(
+                self,
                 state,
                 loop_snapshot.End("plan_unreadable", remedy, checkpoint=False),
                 turn=turn,
@@ -1077,7 +1074,8 @@ class Harness:
             return response
         except agent6_budget.BudgetExceededError as exc:
             self.log(f"LOOP: budget exhausted at turn {turn}")
-            return self.finish(
+            return loop_finish.finish(
+                self,
                 state,
                 loop_snapshot.End("budget_exhausted", f"{exc} (at turn {turn})"),
                 turn=turn,
@@ -1095,7 +1093,7 @@ class Harness:
             return loop_state.NEXT_TURN  # "continue" or an injected instruction -> re-do the turn
         except provider_types.ProviderError as exc:
             if self.contract is not None:
-                self._contract_diagnostics.append(f"provider: {exc}")
+                self.contract_diagnostics.append(f"provider: {exc}")
             hint = provider_call.provider_error_hint(exc.status_code, exc.provider)
             attempts = f" after {exc.attempts} attempts" if exc.attempts > 1 else ""
             # The upstream body lands in this one log line; the summary below stays short.
@@ -1103,7 +1101,8 @@ class Harness:
             status = f" (HTTP {exc.status_code})" if exc.status_code else ""
             # A fatal error or a transport failure has no other reason to name.
             detail = f": {exc}" if exc.fatal or exc.status_code is None else ""
-            return self.finish(
+            return loop_finish.finish(
+                self,
                 state,
                 loop_snapshot.End(
                     "provider_error",
@@ -1137,11 +1136,12 @@ class Harness:
         """
         if self.contract is None:
             return None
-        self._contract_response = resp
+        self.contract_response = resp
         text = (resp.text or "").strip()
         if not assistant.tool_uses:
             self.log(f"LOOP: answered at turn {turn}")
-            return self.finish(
+            return loop_finish.finish(
+                self,
                 state,
                 loop_snapshot.End(
                     "answered", text, completed=True, verdict="passed", checkpoint=False
@@ -1150,12 +1150,12 @@ class Harness:
             )
         if turn >= self.contract.max_turns:
             names = ", ".join(tu.name for tu in assistant.tool_uses)
-            self._contract_diagnostics.append(
+            self.contract_diagnostics.append(
                 f"not executed, the turn limit {self.contract.max_turns} was reached: {names}"
             )
             self.log(f"LOOP: max_turns={self.contract.max_turns} reached")
-            return self.finish(
-                state, loop_snapshot.End("max_turns", text, checkpoint=False), turn=turn
+            return loop_finish.finish(
+                self, state, loop_snapshot.End("max_turns", text, checkpoint=False), turn=turn
             )
         return None
 
@@ -1281,7 +1281,7 @@ class Harness:
                 content = tool_effects.note_tool_error(self, state, name, tool_input, exc)
                 self._take(state, turn, ctx, guards.tool_error_ladder(turn, state, ctx))
             except tool_errors.OperatorCommandUnexecutableError as exc:
-                return self.unexecutable_abort(exc, turn=turn.number, state=state)
+                return loop_finish.unexecutable_abort(self, exc, turn=turn.number, state=state)
             # The AGENTS.md files this call's touch gives ride after its bounded answer.
             turn.tool_results.append(
                 agents_md.give(
@@ -1304,7 +1304,7 @@ class Harness:
         try:
             self.gate.harness_verify(state, turn)
         except tool_errors.OperatorCommandUnexecutableError as exc:
-            return self.unexecutable_abort(exc, turn=turn.number, state=state)
+            return loop_finish.unexecutable_abort(self, exc, turn=turn.number, state=state)
         return None
 
     def _turn_auto_commit_and_metric(
@@ -1368,11 +1368,13 @@ class Harness:
             if directive == "stop":
                 self.log(f"LOOP: interactive stop at turn {turn.number}")
                 # An operator stop reads "stopped", never "passed".
-                return self.finish(
+                return loop_finish.finish(
+                    self,
                     state,
                     loop_snapshot.End(
                         "interactive_stop",
-                        f"stopped interactively after turn {turn.number}{self.dirty_tree_note()}",
+                        f"stopped interactively after turn {turn.number}"
+                        f"{loop_finish.dirty_tree_note(self)}",
                         completed=True,
                         checkpoint=False,
                         roots=True,
@@ -1406,7 +1408,7 @@ class Harness:
         try:
             turn.metric_feedback = self.metrics.auto_feedback(state, turn=turn.number, sha=sha)
         except tool_errors.OperatorCommandUnexecutableError as exc:
-            return self.unexecutable_abort(exc, turn=turn.number, state=state)
+            return loop_finish.unexecutable_abort(self, exc, turn=turn.number, state=state)
         turn.metric_plateau_finish = self.metrics.plateau_finish(state.metric.history)
         return None
 
@@ -1497,7 +1499,7 @@ class Harness:
         try:
             self.gate.harness_verify(state, turn, ending=True)
         except tool_errors.OperatorCommandUnexecutableError as exc:
-            return self.unexecutable_abort(exc, turn=turn.number, state=state)
+            return loop_finish.unexecutable_abort(self, exc, turn=turn.number, state=state)
         turn.ending = ending
         for gate in gates:
             if self._refuse(state, turn, gate(turn, state, ctx)):
@@ -1637,360 +1639,6 @@ class Harness:
             self.emit(answer.event)
         if answer.log:
             self.log(answer.log)
-
-    # ---- stop checks, silent finish, went-quiet ------------------------------
-
-    def handover(
-        self,
-        state: loop_state.LoopState,
-        turn: loop_state.TurnState,
-        conversation: loop_conversation.Conversation,
-        summary: str,
-    ) -> bool:
-        """Continue an accepted finish with the operator's waiting work.
-
-        Args:
-            state: The execution's state.
-            turn: The turn that finished the opening job.
-            conversation: The conversation the notice enters.
-            summary: The finish summary to leave on the opening job.
-
-        Returns:
-            True when the queue needs another turn.
-        """
-        if self.mode != "run":
-            return False
-        silent = turn.ending == "silent_finish"
-        notice = self.operator_tasks.handover(
-            state.root_task_id, summary, parking=silent and self.interactive
-        )
-        if notice is None:
-            return False
-        state.settled.restart()
-        conversation.notice(notice)
-        # A tool turn has already snapshotted. Its next call may be on resume.
-        if not silent and self.resume_state_path is not None:
-            loop_resume.save_resume_snapshot(
-                self, state, conversation.to_wire(snapshot=True), next_turn=turn.number + 1
-            )
-        return True
-
-    def _turn_stop_checks(
-        self,
-        state: loop_state.LoopState,
-        turn: loop_state.TurnState,
-        conversation: loop_conversation.Conversation,
-    ) -> loop_snapshot.SessionResult | None:
-        """End the execution on an advisor's stop, else on a finish that passed the gates.
-
-        Runs after the turn's tool results are in the conversation and snapshotted.
-
-        Args:
-            state: The execution's state.
-            turn: This turn's state.
-            conversation: The conversation so far.
-
-        Returns:
-            The end, or None when the execution goes on.
-        """
-        self.standing.absorb_soft_stop(state, turn, conversation)
-        for stop in turn.stops:
-            end = stop.end()
-            if stop.declared and self.handover(state, turn, conversation, end.summary):
-                return None
-            if stop.log:
-                self.log(stop.log)
-            return self.finish(state, end, turn=turn.number)
-        finish = turn.finish
-        if finish is not None:
-            if finish.kind == "finish_session" and loop_steer.operator_state(
-                self, conversation, state, boundary=False
-            ):
-                turn.finish = None
-                state.settled.restart()
-                conversation.notice(
-                    notices.render(
-                        notices.Topic.FINISH,
-                        "finish_session deferred: an operator answer arrived."
-                        " Read it before finishing.",
-                    )
-                )
-                return None
-            if finish.kind == "finish_session" and self.handover(
-                state, turn, conversation, finish.summary
-            ):
-                return None
-            self.log(f"LOOP: {finish.kind} called at turn {turn.number}")
-            self.checkpoints.final(turn=turn.number, task_id=state.focus.surfaced_task_id)
-            # A finish_session over a red or stale verify reads "finished", not "passed".
-            reason = finish_gates.finish_reason(
-                finish.kind,
-                stale_gate=finish.stale_gate,
-                tree_green=self.gate.tree_green(state.verify),
-                verify=state.verify,
-            )
-            self._check_decisions_recorded(state)
-            return self.finish(
-                state,
-                loop_snapshot.End(
-                    reason,
-                    finish.summary,
-                    list_open_tasks=True,
-                    completed=True,
-                    verdict="grounded" if finish.kind == "finish_session" else "passed",
-                    checkpoint=False,
-                    finish_payload=finish.payload,
-                    plan_markdown=finish.plan_markdown,
-                ),
-                turn=turn.number,
-            )
-        return None
-
-    # ---- the end -------------------------------------------------------------
-
-    def child_verification(
-        self, state: loop_state.LoopState, tree: str
-    ) -> journal.ChildVerification | None:
-        """Find a child's full pass unless the local gate judged this tree or was withheld.
-
-        Args:
-            state: The execution's verification state.
-            tree: The parent's worktree content id.
-
-        Returns:
-            The child proof when the parent's gate and tree match it.
-        """
-        if not self.resume_state_path or not self.gate.present(state.verify):
-            return None
-        self.gate.sync_evidence(state.verify)
-        if state.verify.final_verify_id and state.verify.verify_tree in (None, tree):
-            return None
-        return child_verify.covering_pass(
-            self.resume_state_path.parent, tree, self.gate.command(state.verify)
-        )
-
-    def finish(
-        self,
-        state: loop_state.LoopState,
-        end: loop_snapshot.End,
-        *,
-        turn: int,
-        stop: ipc.StopRequest | None = None,
-    ) -> loop_snapshot.SessionResult:
-        """Record the end and return the execution's result.
-
-        Every stop carries the gate's word for the final tree.
-
-        Args:
-            state: The execution's state.
-            end: The end declared.
-            turn: The turn it ended on.
-            stop: The request with the stop command's live count, if any.
-
-        Returns:
-            The execution's result.
-        """
-        # Verification and checkpointing can outlive the call that asked to finish.
-        if end.completed and self.bridge.stop_now():
-            return loop_steer.finish_stop(self, turn, state)
-        tool_effects.write_plan(self, state, end)
-        # Children end with the execution that started them; a stopped child never merges.
-        stopped, ended = self.children.close(turn) if self.children is not None else ((), ())
-        stop = stop or ipc.StopRequest(execution=self.execution_id)
-        ended = tuple(child for child in ended if child not in (stop.live_children or ()))
-        counted = stop.live_children if stop.live_children is not None else stopped
-        if counted:
-            notice = stop.live_notice or f"stopped with the run: {', '.join(counted)}"
-            self.log(f"LOOP: {len(counted)} child(ren) {notice}")
-            end = dataclasses.replace(end, summary=f"{end.summary}; {notice}")
-        if ended:
-            self.log(f"LOOP: {len(ended)} child(ren) ended with pending tasks: {', '.join(ended)}")
-            end = dataclasses.replace(
-                end,
-                summary=f"{end.summary}; {len(ended)} child(ren) ended, their dispatches complete"
-                " when the run resumes",
-            )
-        open_tasks = loop_opening.open_subtasks(self, awaiting_mark_only=not end.list_open_tasks)
-        end = dataclasses.replace(end, summary=advice.with_open_tasks(end.summary, open_tasks))
-        if end.checkpoint:
-            self.checkpoints.final(turn=turn, task_id=state.focus.surfaced_task_id)
-        # An end the loop declares is no death: the next resume re-enters at the snapshot.
-        if self.resume_state_path is not None:
-            loop_snapshot.clear_turn_marker(
-                self.resume_state_path.parent / loop_snapshot.TURN_IN_FLIGHT_NAME
-            )
-        roots = end.roots if end.roots is not None else end.verdict != "failed"
-        if roots:
-            self._pass_pending_root_tasks()
-        tree, staged = self.chain.tree_ids() if end.event and self.mode == "run" else ("", "")
-        verification = self.gate.verification(state.verify)
-        child_pass = (
-            self.child_verification(state, tree)
-            if tree and end.completed and verification != "passed"
-            else None
-        )
-        if child_pass:
-            verification = "passed"
-        final_verify_id = None if child_pass else state.verify.final_verify_id
-        left: dict[str, Any] = {"final_verify_id": final_verify_id}
-        if child_pass:
-            left["child_verification"] = child_pass
-        if tree:
-            left["tree"] = tree
-            if staged:
-                left["index_tree"] = staged
-        if end.event:
-            self.emit(
-                journal.SessionStop(
-                    execution_id=self.execution_id,
-                    reason=end.reason,
-                    summary=end.summary,
-                    turns=turn,
-                    verification=verification,
-                    scoped=not child_pass
-                    and (state.verify.scoped if end.verdict == "grounded" else end.scoped),
-                    **left,
-                    **end.fields,
-                )
-            )
-        self._record_memory_use(state)
-        if self.contract is not None and self.resume_state_path is not None:
-            completion.write_completion(
-                self.resume_state_path.parent,
-                completion.CompletionRecord(
-                    text=end.summary,
-                    stop_reason=end.reason,
-                    output_tokens=self.caller.counter.output_tokens,
-                    calls=self.caller.counter.attempts,
-                    diagnostics=tuple(self._contract_diagnostics),
-                    session_id=self.session_id,
-                    review_binding=self.contract.review_binding,
-                    response_stop_reason=self._contract_response.stop_reason
-                    if self._contract_response
-                    else "",
-                    response_output_tokens=self._contract_response.output_tokens
-                    if self._contract_response
-                    else 0,
-                    reasoning_chars=sum(
-                        len(str(b.get("thinking") or ""))
-                        for b in (self._contract_response.raw.get("content") or [])
-                        if json_shape.is_object(b) and b.get("type") == "thinking"
-                    )
-                    if self._contract_response
-                    else 0,
-                    asked_for_tools=bool(
-                        self._contract_response and self._contract_response.tool_uses
-                    ),
-                ),
-            )
-        return loop_snapshot.SessionResult(
-            completed=end.completed,
-            verification=verification,
-            reason=end.reason,
-            summary=end.summary,
-            turns=turn,
-            tool_calls=state.tool_calls,
-            finish_payload=end.finish_payload,
-            stale_gate=state.gates.stale_gate,
-            final_verify_id=final_verify_id,
-            child_verification=child_pass,
-        )
-
-    def _pass_pending_root_tasks(self) -> None:
-        """Mark the open root tasks passed at a completed end.
-
-        The worker finishes without touching the root it was seeded, so a completed
-        execution would otherwise read `tasks 0/1`; open subtasks stay as they are.
-        """
-        if self.curator is None:
-            return
-        changed = False
-        for nid, node in self.curator.nodes().items():
-            if node.parent_id is None and node.status in order.OPEN_STATUSES:
-                try:
-                    self.curator.update_status(
-                        models.UpdateStatusIntent(id=nid, new_status="passed")
-                    )
-                    changed = True
-                except graph_curator.CuratorError as exc:  # this root refused; the next may not
-                    self.log(f"LOOP: auto-pass root {nid} refused: {exc}")
-                except (
-                    OSError,
-                    pydantic.ValidationError,
-                ) as exc:  # a write fault must not break finish
-                    self.log(f"LOOP: auto-pass root {nid} failed: {exc}")
-                    break  # a curator write failure fails for every remaining node too
-        if changed:
-            loop_opening.emit_graph_snapshot(self)
-
-    def _record_memory_use(self, state: loop_state.LoopState) -> None:
-        """Persist the memory facts this execution wrote and read; a write fault logs.
-
-        Args:
-            state: The execution's state.
-        """
-        memory = state.memory
-        if self.state_dir is None or not (memory.wrote or memory.read or memory.deleted):
-            return
-        try:
-            agent6_memory.record_use(
-                self.state_dir,
-                session=self.session_id or "?",
-                wrote=tuple(state.memory.wrote),
-                created=tuple(state.memory.created),
-                deleted=tuple(state.memory.deleted),
-                read=dict(state.memory.read),
-            )
-        except OSError as exc:
-            self.log(f"LOOP: memory use record failed: {exc}")
-
-    def unexecutable_abort(
-        self,
-        exc: tool_errors.OperatorCommandUnexecutableError,
-        *,
-        turn: int,
-        state: loop_state.LoopState,
-    ) -> loop_snapshot.SessionResult:
-        """End the execution when the operator's verify or metric command cannot run.
-
-        The model cannot fix operator config, so the end is loud rather than a gate that
-        never executes.
-
-        Args:
-            exc: The error naming the command.
-            turn: The current turn.
-            state: The execution's state.
-
-        Returns:
-            The execution's result.
-        """
-        self.log(f"LOOP: aborting -- {exc}")
-        # Verify never went green, so the edits may exist only in the worktree.
-        return self.finish(
-            state, loop_snapshot.End("verify_command_unexecutable", str(exc)), turn=turn
-        )
-
-    def dirty_tree_note(self) -> str:
-        """Return the summary suffix naming an uncommitted worktree, or "" outside run mode."""
-        return self.chain.dirty_note() if self.mode == "run" else ""
-
-    def _check_decisions_recorded(self, state: loop_state.LoopState) -> None:
-        """Report a recorded ruling missing from decisions.md at the finish; never a block.
-
-        Args:
-            state: The execution's state.
-        """
-        if self.state_dir is None or not state.decisions_recorded:
-            return
-        try:
-            text = agent6_memory.decisions_path(self.state_dir).read_text(encoding="utf-8")
-        except OSError:
-            text = ""
-        missing = [e for e in state.decisions_recorded if e.strip() not in text]
-        if missing:
-            count = grammar.plural(len(missing), "recorded decision")
-            self.log(f"LOOP: {count} missing from decisions.md")
-            self.emit(journal.DecisionUnrecorded(missing=len(missing)))
 
     # ---- the run's helpers ---------------------------------------------------
 

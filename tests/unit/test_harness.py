@@ -30,6 +30,7 @@ from agent6.harness import (
     guards,
     loop,
     loop_conversation,
+    loop_finish,
     loop_opening,
     loop_resume,
     loop_snapshot,
@@ -2743,7 +2744,7 @@ def test_session_stop_journals_its_summary_and_execution_id() -> None:
     ):
         ev = _EventCapture()
         wf = _wf(mode="run", events=ev)
-        result = wf.finish(_state(), end, turn=4)
+        result = loop_finish.finish(wf, _state(), end, turn=4)
         (recorded,) = [e for e in ev.events if e["type"] == "session.stop"]
         assert recorded["execution_id"] == wf.execution_id
         assert recorded["reason"] == end.reason
@@ -2766,13 +2767,13 @@ def test_session_end_carries_the_gates_word_for_the_final_tree() -> None:
     for word, verdict in verdicts.items():
         ev = _EventCapture()
         wf = _wf(mode="run", config=_cfg_with_verify(), events=ev)
-        result = wf.finish(_state(verify=verdict), stop, turn=4)
+        result = loop_finish.finish(wf, _state(verify=verdict), stop, turn=4)
         (end,) = [e for e in ev.events if e["type"] == "session.stop"]
         assert end["verification"] == result.verification == word
     ev = _EventCapture()
     gateless = _wf(mode="run", events=ev)
     done = loop_snapshot.End("finish_session", "done", completed=True, verdict="grounded")
-    gateless.finish(_state(), done, turn=2)
+    loop_finish.finish(gateless, _state(), done, turn=2)
     (end,) = [e for e in ev.events if e["type"] == "session.stop"]
     assert end["verification"] == "not_applicable"
 
@@ -5472,7 +5473,7 @@ def test_drive_loop_summarizes_midrun_then_completes(tmp_path: pathlib.Path) -> 
 
 
 def test_pass_pending_root_tasks_passes_only_pending_roots() -> None:
-    """`_pass_pending_root_tasks` passes pending root tasks and leaves everything else alone.
+    """`loop_finish.pass_pending_root_tasks` passes only pending and in-progress roots.
 
     A finish_session-only ask or run then reads N/N, not 0/1.
     """
@@ -5501,14 +5502,14 @@ def test_pass_pending_root_tasks_passes_only_pending_roots() -> None:
     }
     fake = _FakeClient(nodes)
     wf = _wf(curator=fake)
-    wf._pass_pending_root_tasks()
+    loop_finish.pass_pending_root_tasks(wf)
     assert set(fake.passed) == {"root1", "root3"}
 
 
 def test_pass_pending_root_tasks_noop_without_curator() -> None:
     """No curator wired (e.g. ask without a DAG) -> the auto-pass is a no-op."""
     wf = _wf(curator=None)
-    wf._pass_pending_root_tasks()  # must not raise
+    loop_finish.pass_pending_root_tasks(wf)  # must not raise
 
 
 def test_drive_loop_gateless_run_is_nudged_after_commit(tmp_path: pathlib.Path) -> None:
@@ -5667,11 +5668,8 @@ def test_run_result_docstring_enumerates_every_loop_reason() -> None:
     import ast
     import inspect
 
-    from agent6.harness import guards
-    from agent6.harness import loop as loopmod
-
     reasons: set[str] = set()
-    source = inspect.getsource(loopmod) + inspect.getsource(guards)
+    source = "\n".join(inspect.getsource(module) for module in (loop, loop_finish, guards))
     for node in ast.walk(ast.parse(source)):
         if not isinstance(node, ast.Call):
             continue
@@ -5683,7 +5681,7 @@ def test_run_result_docstring_enumerates_every_loop_reason() -> None:
         for value in literal:
             if isinstance(value, ast.Constant) and isinstance(value.value, str):
                 reasons.add(value.value)
-    # `reason=finish.kind` is the one non-literal construction; its Literal covers these two.
+    # The two finish kinds reach End through finish_gates.finish_reason, not as literals.
     reasons |= {"finish_session", "finish_planning"}
     assert reasons >= {
         "loop_guard_killed",
@@ -7384,7 +7382,7 @@ def test_metric_plateau_over_a_stale_verify_is_not_passed() -> None:
         verify=verify_verdict.VerifyVerdict(ever_passed=True, last_ok=True, edited_since=True),
     )
     with mock.patch.object(run_chain.RunChain, "is_dirty", return_value=False):
-        result = wf._turn_stop_checks(state, turn, loop_conversation.Conversation())
+        result = loop_finish.turn_stop_checks(wf, state, turn, loop_conversation.Conversation())
     assert result is not None and result.reason == "metric_plateau"
     ends = [e for e in ev.events if e["type"] == "session.stop"]
     assert ends and ends[-1]["verification"] == "unverified"
@@ -7408,7 +7406,7 @@ def test_metric_plateau_over_a_green_tree_stays_passed() -> None:
         verify=verify_verdict.VerifyVerdict(ever_passed=True, last_ok=True, edited_since=False),
     )
     with mock.patch.object(run_chain.RunChain, "is_dirty", return_value=False):
-        result = wf._turn_stop_checks(state, turn, loop_conversation.Conversation())
+        result = loop_finish.turn_stop_checks(wf, state, turn, loop_conversation.Conversation())
     assert result is not None and result.reason == "metric_plateau"
     ends = [e for e in ev.events if e["type"] == "session.stop"]
     assert ends and ends[-1]["verification"] == "passed"
@@ -7456,7 +7454,8 @@ def test_a_red_verify_finish_still_passes_its_root_tasks() -> None:
         {"type": event.TYPE, **event.model_dump(mode="json", exclude_unset=True)}
     )
 
-    wf.finish(
+    loop_finish.finish(
+        wf,
         state,
         loop_snapshot.End(
             "finish_session", "", completed=True, verdict="grounded", checkpoint=False
@@ -7481,11 +7480,11 @@ def test_an_operator_stop_names_the_worktree_it_leaves_dirty(tmp_path: pathlib.P
     subprocess.run(["git", "-C", str(tmp_path), "commit", "-qm", "init"], check=True)
 
     wf = _wf(root=tmp_path, mode="run")
-    assert wf.dirty_tree_note() == ""
+    assert loop_finish.dirty_tree_note(wf) == ""
 
     (tmp_path / "a.txt").write_text("edited\n", encoding="utf-8")
     (tmp_path / "new.txt").write_text("untracked\n", encoding="utf-8")
-    note = wf.dirty_tree_note()
+    note = loop_finish.dirty_tree_note(wf)
     assert "worktree left dirty" in note
     assert "2 file" in note  # the real count, not a capped one
 
@@ -8556,14 +8555,14 @@ def test_operator_answers_become_recorded_rulings(tmp_path: pathlib.Path) -> Non
     # The check reads the file, not the capped injection view.
     with memory.decisions_path(state_dir).open("a", encoding="utf-8") as fh:
         fh.write("- 2026-08-23T00:00:00Z [other] Q: pad\n  A: " + "x" * 5000 + "\n")
-    wf._check_decisions_recorded(st)
+    loop_finish.check_decisions_recorded(wf, st)
     assert not any(
         c.kwargs.get("missing")
         for c in events.emit.call_args_list
         if c.args[:1] == ("decision.unrecorded",)
     )
     memory.decisions_path(state_dir).unlink()
-    wf._check_decisions_recorded(st)
+    loop_finish.check_decisions_recorded(wf, st)
     assert "[agent6] LOOP: 3 recorded decisions missing from decisions.md" in logs
 
 
@@ -9015,7 +9014,7 @@ def test_the_root_passes_with_an_open_child(
         curator=curator,
     )
 
-    wf._pass_pending_root_tasks()
+    loop_finish.pass_pending_root_tasks(wf)
 
     assert curator.nodes()[root.id].status == "passed"
 

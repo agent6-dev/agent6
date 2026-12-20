@@ -7,7 +7,7 @@ import pathlib
 import pytest
 
 from agent6.graph import models, order
-from agent6.harness import loop_opening, loop_snapshot
+from agent6.harness import loop_finish, loop_opening, loop_snapshot
 from agent6.harness.parallel import work as child_work
 from agent6.tools import tool_errors
 from tests.unit import test_children_background as background
@@ -69,5 +69,5 @@ def test_receipt_names_the_unmarked_task_at_a_hard_stop(tmp_path: pathlib.Path) 
     (sid,) = child_work.ChildWork(wf).start("", "", task_id="0002").children
     children.end(sid, report="No such file.")
     wf.parallel.settle(conversation, turn)
-    end = wf.finish(state, loop_snapshot.End("max_turns", "turn limit"), turn=turn)
+    end = loop_finish.finish(wf, state, loop_snapshot.End("max_turns", "turn limit"), turn=turn)
     assert end.summary == "turn limit (1 open task: Listed task)"

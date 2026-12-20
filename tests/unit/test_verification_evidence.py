@@ -12,7 +12,7 @@ import pytest
 from agent6 import budget, kinds
 from agent6.app import finalize, reporter
 from agent6.config import model as config_model
-from agent6.harness import loop, loop_resume, loop_snapshot, loop_state, run_chain
+from agent6.harness import loop, loop_finish, loop_resume, loop_snapshot, loop_state, run_chain
 from agent6.sandbox import jail_session
 from agent6.sessions import event_log
 from agent6.sessions import layout as sessions_layout
@@ -499,8 +499,8 @@ def test_snapshot_and_end_carry_evidence_id(tmp_path: pathlib.Path) -> None:
     snap = loop_snapshot.load_session_snapshot(harness.resume_state_path)
     assert snap.final_verify_id == "verify-1"
     with mock.patch.object(loop.Harness, "emit") as emit:
-        result = harness.finish(
-            state, loop_snapshot.End("finish_session", "done", checkpoint=False), turn=1
+        result = loop_finish.finish(
+            harness, state, loop_snapshot.End("finish_session", "done", checkpoint=False), turn=1
         )
     end = next(
         c.args[0].model_dump(exclude_unset=True)
@@ -553,8 +553,8 @@ def test_unsuccessful_retry_replaces_an_earlier_final_pass(
     harness.resume_state_path = tmp_path / "snapshot.json"
     loop_resume.save_resume_snapshot(harness, state, [], next_turn=1)
     snap = loop_snapshot.load_session_snapshot(harness.resume_state_path)
-    end = harness.finish(
-        state, loop_snapshot.End("finish_session", "done", checkpoint=False), turn=1
+    end = loop_finish.finish(
+        harness, state, loop_snapshot.End("finish_session", "done", checkpoint=False), turn=1
     )
     assert end.verification == "unverified"
     latest = _events(journal)[-1]
@@ -611,7 +611,9 @@ def test_non_run_end_omits_empty_tree(mode: Literal["ask", "plan", "read_only"])
     harness = gate_tests._wf(verify=False, mode=mode)
     state = loop_state.LoopState(original_task="t", tool_calls=0)
     with mock.patch.object(loop.Harness, "emit") as emit:
-        harness.finish(state, loop_snapshot.End("finish_session", "done", checkpoint=False), turn=1)
+        loop_finish.finish(
+            harness, state, loop_snapshot.End("finish_session", "done", checkpoint=False), turn=1
+        )
     end = next(
         c.args[0].model_dump(exclude_unset=True)
         for c in emit.call_args_list

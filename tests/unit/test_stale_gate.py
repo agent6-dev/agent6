@@ -17,6 +17,7 @@ from agent6.config import model as config_model
 from agent6.harness import (
     loop,
     loop_conversation,
+    loop_finish,
     loop_snapshot,
     loop_state,
     loop_steer,
@@ -319,7 +320,7 @@ def test_a_proposal_on_a_returned_finish_reaches_the_end_report(
     assert returned.finish is None and returned.end_returned
     state.gates.verify_retries_used = 2
     stands = _finish_call(wf, state, {"summary": "done"})
-    result = wf._turn_stop_checks(state, stands, loop_conversation.Conversation())
+    result = loop_finish.turn_stop_checks(wf, state, stands, loop_conversation.Conversation())
     assert result is not None and result.stale_gate == "pytest tests/unit"
     # The end is named by its own call, which made no claim.
     assert (result.reason, result.verification) == ("finish_session", "failed")

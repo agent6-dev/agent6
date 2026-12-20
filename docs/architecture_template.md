@@ -53,15 +53,16 @@ An `ask` REPL keeps one budget tracker across its questions, so its cap covers t
 - Text enters the conversation and the session as valid Unicode (`unicode_text.py`): a split surrogate pair joins into its character, and a lone surrogate becomes U+FFFD.
 - Multi-step work is the next tool call in the same conversation: no planner-to-worker handoff, no separate reviewer by default.
 - `harness/loop_opening.py` builds the opening conversation and seeds the task graph.
-- `harness/loop.py` holds the turn: the request, the model call, the tool dispatch, what the tools did, and the ends.
+- `harness/loop.py` drives the turn: the request, the model call, the tool dispatch and what the tools did.
 - The advisors (`guards`, `metric_rules`, `quiet_turns`) and the finish gates (`finish_gates`) run in a declared order, and the loop applies each answer.
 - A run ends through `finish_session` in run mode and `finish_planning` in plan mode.
 - The harness writes `plan.md` only after `finish_planning` passes the final stop check.
 - Ask mode has neither and ends on its final prose.
 - An accepted finish can hand work to the [operator's queue](#the-curator-and-its-locks) in the same conversation by default.
+- `harness/loop_finish.py` checks stops, hands over queued work and records how the run ended.
 - The end of the run emits `session.stop` and returns control to the front-end.
 
-`Harness._drive_loop` checks for queued work after a finish passes the gates:
+`loop_finish.handover` checks for queued work after a finish passes the gates:
 
 ```mermaid
 flowchart TD

@@ -18,6 +18,7 @@ from agent6.config import model as config_model
 from agent6.harness import (
     finish_gates,
     loop,
+    loop_finish,
     loop_resume,
     loop_snapshot,
     loop_state,
@@ -148,7 +149,8 @@ def test_a_gateless_end_and_its_verdict_agree() -> None:
         wf.events.emit = _capture
         state = loop_state.LoopState(original_task="t", tool_calls=0, verify=gate_verdict)
         emitted.clear()
-        wf.finish(
+        loop_finish.finish(
+            wf,
             state,
             loop_snapshot.End(
                 "finish_session", "", completed=True, verdict="grounded", checkpoint=False
@@ -183,7 +185,8 @@ def test_the_end_event_carries_whether_the_certifying_gate_ran_scoped() -> None:
             tool_calls=0,
             verify=verify_verdict.VerifyVerdict(last_ok=True, scoped=scoped),
         )
-        wf.finish(
+        loop_finish.finish(
+            wf,
             state,
             loop_snapshot.End(
                 "finish_session", "", completed=True, verdict="grounded", checkpoint=False
