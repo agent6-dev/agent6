@@ -70,17 +70,20 @@ def test_terminal_first_pick(first_pick: pathlib.Path) -> None:
             bar.load_text("Read the index")
             bar.focus()
             await pilot.press("enter")
+            # The fixture waits for the child to exit before the conversation can open.
+            await app.workers.wait_for_complete()
             await waits.wait_for(
                 pilot, lambda: bool(app.screen.query("#conv-input")), "conversation"
             )
-            await pilot.pause()
             expected = f"Set [models.default] = test/smoke in {paths.global_config_path()}."
-            assert expected in [n.message for n in app._notifications]
             await waits.wait_for(
                 pilot,
-                lambda: any(
-                    "Set [models.default]" in line.text
-                    for line in app.screen._compositor.render_strips()
+                lambda: (
+                    expected in [n.message for n in app._notifications]
+                    and any(
+                        "Set [models.default]" in line.text
+                        for line in app.screen._compositor.render_strips()
+                    )
                 ),
                 "save notice",
             )

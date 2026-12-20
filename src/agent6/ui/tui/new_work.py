@@ -379,7 +379,7 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
     def _started(self, session_dir: pathlib.Path | None, message: str, task: str) -> None:
         self._starting = False
         if session_dir is not None:
-            if message:
+            if message and (self._on_started is not None or not self.is_attached):
                 self.app.notify(message, markup=False)
             if self._on_started is None:
                 if not self.is_attached:
@@ -391,6 +391,9 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
                     session_dir,
                     self.query_one("#draft-input", composer.SteerInput),
                 )
+                if message:
+                    # Start the toast's lifetime after the conversation paints.
+                    host.call_next(host.call_after_refresh, host.notify, message, markup=False)
             else:
                 self._on_started(session_dir)
                 self.dismiss(None)
