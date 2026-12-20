@@ -32,10 +32,10 @@ def _add(number: int, parent: str = "0001") -> provider_types.ProviderResponse:
     )
 
 
-def _run(tmp_path: pathlib.Path, trigger: str = "queued") -> opening._Run:
+def _run(tmp_path: pathlib.Path, trigger: str = "queued", **overrides: bool) -> opening._Run:
     run = opening._Run(tmp_path)
     settings = harness_config.CompactionConfig.model_validate(
-        {"clear_at_task_start": trigger, "keep_recent_turns": 1}
+        {"clear_at_task_start": trigger, "keep_recent_turns": 1, **overrides}
     )
     run.worker.config = run.worker.config.model_copy(update={"compaction": settings})
     helper = mock.MagicMock()
@@ -147,6 +147,33 @@ def test_standing_and_resume(tmp_path: pathlib.Path) -> None:
     run.worker.resume(steer="Keep going")
     assert "Current task (0002): Check the parser" in str(run.provider.call.call_args)
     assert _starts(run) == ["0004"]
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_task_checkoff(tmp_path: pathlib.Path, enabled: bool) -> None:
+    """An unsolicited checkoff block cannot pass or add tasks when check-off is off."""
+    run = _run(tmp_path) if enabled else _run(tmp_path, task_checkoff=False)
+    helper = run.worker.compaction.helper
+    assert isinstance(helper, mock.MagicMock)
+    helper.call.return_value = dataclasses.replace(
+        opening._prose(),
+        text='Progress.\n```checkoff\n{"completed_ids":["0002"],"new_tasks":["Review"]}\n```',
+    )
+    pending = {4: "parser"}
+    run.worker.bridge = dataclasses.replace(
+        run.worker.bridge,
+        compact_requested=lambda: pending.get(len(run.calls)),
+        compact_clear=pending.clear,
+    )
+    run.play(_add(1), *(opening._read(i) for i in range(2, 6)))
+    assert run.events("compact.summarize.done")
+    request = str(helper.call.call_args)
+    assert ("```checkoff" in request) is enabled
+    assert ("The worker is tracking these OPEN tasks:" in request) is enabled
+    assert "Progress." in run.calls[-1] and "```checkoff" not in run.calls[-1]
+    assert run.graph.get("0002").status == ("passed" if enabled else "in_progress")
+    assert ("0003" in run.graph.nodes()) is enabled
+    assert any("0003" in e["nodes"] for e in run.events("graph.update")) is enabled
 
 
 def test_operator_first(tmp_path: pathlib.Path) -> None:

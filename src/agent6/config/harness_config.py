@@ -568,6 +568,10 @@ class CompactionConfig(pydantic.BaseModel):
             "an in-flight tool call"
         ),
     )
+    task_checkoff: bool = pydantic.Field(
+        default=True,
+        description="Request and apply task completions and additions from summaries; `false`: off",
+    )
     summary_max_tokens: int = pydantic.Field(
         gt=0,
         default=2048,

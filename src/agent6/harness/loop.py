@@ -2382,7 +2382,9 @@ class Harness:
             compact_requested=self.bridge.compact_requested,
             compact_clear=self.bridge.compact_clear,
             clear_requested=self.bridge.clear_requested,
-            curator=self.curator,
+            curator=self.curator
+            if self.curator is not None and self.config.compaction.task_checkoff
+            else None,
             root_task_id=state.root_task_id,
             log=self.log,
             emit=self.emit,

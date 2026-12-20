@@ -68,6 +68,8 @@ def test_config_show_uses_compaction_keys(
     settings = json.loads(capsys.readouterr().out)
     assert settings["compaction.summary_max_tokens"]["value"] == 2048
     assert settings["compaction.summary_max_tokens"]["source"] == "default"
+    checkoff = settings["compaction.task_checkoff"]
+    assert (checkoff["value"], checkoff["source"]) == (True, "default")
     cold = settings["compaction.cold_start"]
     assert (cold["value"], cold["source"]) == ("drop", "default")
     assert set(cold["choices"]) == {"resend", "drop", "summarize", "truncate"}
@@ -82,9 +84,12 @@ def test_config_show_uses_compaction_keys(
     assert "[compaction]" in capsys.readouterr().out
 
     path = tmp_path / "tasks.toml"
-    path.write_text('[compaction]\nclear_at_task_start = "queued"\n')
+    path.write_text('[compaction]\nclear_at_task_start = "queued"\ntask_checkoff = false\n')
     assert cli_entry.main(["--config", str(path), "config", "show", "--json"]) == 0
-    start = json.loads(capsys.readouterr().out)["compaction.clear_at_task_start"]
+    settings = json.loads(capsys.readouterr().out)
+    checkoff = settings["compaction.task_checkoff"]
+    assert (checkoff["value"], checkoff["source"]) == (False, f"flag ({path})")
+    start = settings["compaction.clear_at_task_start"]
     assert (start["value"], start["source"]) == ("queued", f"flag ({path})")
 
 
