@@ -460,7 +460,7 @@ def test_cmd_ps_lists_live_sessions_with_decoded_directory(
     repo = short_repo
     live = base / paths.repo_id(repo) / "sessions" / "runs" / "brave-fox-AAAAAA"
     live.mkdir(parents=True)
-    (live / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (live / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     (live / "logs.jsonl").write_text(
         json.dumps({"type": "session.start", "mode": "run", "user_task": "t"}) + "\n",
         encoding="utf-8",
@@ -484,7 +484,7 @@ def test_cmd_ps_lists_live_sessions_with_decoded_directory(
     long_repo.mkdir()
     elided = base / paths.repo_id(long_repo) / "sessions" / "runs" / "long-elm-EEEEEE"
     elided.mkdir(parents=True)
-    (elided / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (elided / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     (elided / "logs.jsonl").write_text(
         json.dumps({"type": "session.start", "mode": "run", "user_task": "t"}) + "\n",
         encoding="utf-8",

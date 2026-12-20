@@ -405,7 +405,7 @@ def _write_run(
     rd.mkdir(parents=True)
     (rd / "logs.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
     if any(e.get("type") in ("session.start", "session.resume") for e in events):
-        (rd / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+        (rd / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     return rd
 
 
@@ -777,7 +777,9 @@ def test_summary_dead_worker_reads_stale_at_once(tmp_path: pathlib.Path) -> None
     # A killed run (worker.pid points at a dead process, no session.stop) must not
     # read "running" for the whole silence window; the pid probe settles it now.
     rd = _write_run(tmp_path, "runs", "r3", [{"type": "session.start", "mode": "run"}])
-    (rd / "worker.pid").write_text("999999999", encoding="utf-8")  # beyond pid_max: never alive
+    (rd / "worker.pid").write_text(
+        "999999999\nturn", encoding="utf-8"
+    )  # beyond pid_max: never alive
     assert listing.summarize_session_dir(rd).status == "stale"
 
 
@@ -787,7 +789,7 @@ def test_summary_live_worker_with_a_silent_log_stays_running(tmp_path: pathlib.P
     import os
 
     rd = _write_run(tmp_path, "runs", "r4", [{"type": "session.start", "mode": "run"}])
-    (rd / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (rd / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     assert listing.summarize_session_dir(rd).status == "running"
 
 
@@ -832,7 +834,7 @@ def test_run_is_live_finished_run_with_lingering_pid_is_not_live(tmp_path: pathl
             {"type": "session.stop", "verification": "passed", "reason": "finish_session"},
         ],
     )
-    (rd / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (rd / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     assert listing.session_is_live(rd) is False
 
 
@@ -848,13 +850,13 @@ def test_run_is_live_waiting_on_an_answer_is_live(tmp_path: pathlib.Path) -> Non
             {"type": "approval.prompt", "id": "a1", "prompt": "Allow run_command: pytest"},
         ],
     )
-    (rd / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (rd / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     assert listing.session_is_live(rd) is True
 
 
 def test_run_is_live_dead_worker_is_not_live(tmp_path: pathlib.Path) -> None:
     rd = _write_run(tmp_path, "runs", "r1", [{"type": "session.start", "mode": "run"}])
-    (rd / "worker.pid").write_text("999999999", encoding="utf-8")  # beyond pid_max
+    (rd / "worker.pid").write_text("999999999\nturn", encoding="utf-8")  # beyond pid_max
     assert listing.session_is_live(rd) is False
 
 
@@ -868,7 +870,7 @@ def test_run_is_live_unstarted_dirs(tmp_path: pathlib.Path) -> None:
     )
     assert listing.session_is_live(rd) is False
     live = _write_run(tmp_path, "runs", "launching", [])
-    (live / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (live / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     assert listing.session_is_live(live) is True
 
 
@@ -1024,7 +1026,7 @@ def test_summary_launching_run_reads_starting(tmp_path: pathlib.Path) -> None:
     (rd / "manifest.json").write_text(
         json.dumps({"mode": "run", "user_task": "refactor the loop"}), encoding="utf-8"
     )
-    (rd / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")  # a live worker
+    (rd / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")  # a live worker
     s = listing.summarize_session_dir(rd)
     assert (s.mode, s.task_label.task, s.status) == ("run", "refactor the loop", "starting")
 
@@ -1041,7 +1043,7 @@ def test_summary_pre_start_dead_worker_says_it_died_launching(tmp_path: pathlib.
     (rd / "manifest.json").write_text(
         json.dumps({"mode": "run", "user_task": "t"}), encoding="utf-8"
     )
-    (rd / "worker.pid").write_text("999999999", encoding="utf-8")  # never alive
+    (rd / "worker.pid").write_text("999999999\nturn", encoding="utf-8")  # never alive
     s = listing.summarize_session_dir(rd)
     assert (s.status, s.detail) == ("stale", "died launching")
 
@@ -1213,12 +1215,12 @@ def test_is_run_husk(tmp_path: pathlib.Path) -> None:
     # pre-manifest preflight window, not a husk -- keep it listed (as "starting").
     launching = tmp_path / "launching"
     launching.mkdir()
-    (launching / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (launching / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     assert not listing.is_session_husk(launching)
     # ... but a dead worker.pid with no files is still a husk.
     dead = tmp_path / "dead-husk"
     dead.mkdir()
-    (dead / "worker.pid").write_text("999999999", encoding="utf-8")
+    (dead / "worker.pid").write_text("999999999\nturn", encoding="utf-8")
     assert listing.is_session_husk(dead)
 
 

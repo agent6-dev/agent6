@@ -24,6 +24,7 @@ from agent6.harness import (
     run_chain,
     tool_effects,
 )
+from agent6.sessions import ipc
 from agent6.tools import results
 from agent6.viewmodel import format
 from agent6.viewmodel.session import status as session_status
@@ -297,7 +298,7 @@ def _red_gated_run(tmp_path: pathlib.Path) -> tuple[loop.Harness, loop_state.Loo
         dispatcher=dispatcher,
         logger=lambda _line: None,
         mode="run",
-        bridge=operator_bridge.OperatorBridge(stop_requested=lambda: True),
+        bridge=operator_bridge.OperatorBridge(stop=lambda: ipc.StopRequest(execution="turn")),
     )
     state = loop_state.LoopState(original_task="t", tool_calls=0)
     state.verify.note_fail("1 failed")

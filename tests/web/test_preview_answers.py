@@ -116,7 +116,7 @@ def live_run(repo: pathlib.Path, session_id: str, worktree: str = "") -> None:
         **({"worktree": worktree} if worktree else {}),
     }
     (run / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
-    (run / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (run / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
 
 
 def test_a_proposal_names_the_live_sessions_in_this_checkout(

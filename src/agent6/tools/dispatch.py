@@ -257,6 +257,7 @@ class ToolDispatcher:
         )
         self._command_access = command_access
         self._session_dir = session_dir
+        self._stop = ipc.StopReader(session_dir, self.execution_id)
         # The loop installs the run's children here; None where no dispatch can happen.
         self.children: child_tools.Children | None = None
         if (
@@ -281,7 +282,12 @@ class ToolDispatcher:
     def execution_id(self, value: str) -> None:
         if value != self._execution_id:
             self._execution_id = value
+            self._stop = ipc.StopReader(self._session_dir, value)
             self._record_target(self.execution_target)
+
+    def stop(self) -> ipc.StopRequest | None:
+        """Return the current execution's stop, including after a REPL rotation."""
+        return self._stop()
 
     def _record_target(self, target: kinds.ExecutionTarget | None) -> None:
         """Assign a host evidence reference, not an inferred launcher instance."""
@@ -813,7 +819,7 @@ class ToolDispatcher:
         Returns:
             The error to raise.
         """
-        if self._session_dir is not None and ipc.stop_request_pending(self._session_dir):
+        if self.stop():
             return tool_errors.ToolDeniedError(_STOPPED_APPROVAL.format(name=name))
         causes = {
             "session": _DENY_ALL,
@@ -1021,26 +1027,13 @@ class ToolDispatcher:
         Returns:
             True for a pending stop, steer or abort; False when no run dir is wired.
         """
-        if self._session_dir is None:
-            return False
-        return (
-            ipc.stop_request_pending(self._session_dir)
-            or ipc.steer_request_pending(self._session_dir)
-            or ipc.steer_answer_is_abort(self._session_dir)
+        return self.stop() is not None or (
+            self._session_dir is not None and ipc.steer_request_pending(self._session_dir)
         )
 
     def _operator_wants_out_now(self) -> bool:
-        """Return whether the operator's stop is immediate: the abort, or a stop marked `now`.
-
-        A stop after the step lets the step's command finish.
-
-        Returns:
-            True while an `abort` steer answer or a `now` stop is pending; False when no run
-            dir is wired.
-        """
-        if self._session_dir is None:
-            return False
-        return ipc.immediate_stop(self._session_dir)
+        """Return whether a stop cuts the current command short."""
+        return bool((stop := self.stop()) and stop.now)
 
     def _background(self) -> background.BackgroundShells:
         """Return the background roster.

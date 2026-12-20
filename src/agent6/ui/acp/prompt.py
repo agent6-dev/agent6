@@ -218,7 +218,7 @@ def steer(
     if (problem := directive.steer_problem(text)) is not None:
         raise rpc.RpcError(rpc.INVALID_PARAMS, problem)
     # Terminal verbs have no ACP meaning; only session/cancel stops the execution.
-    task = f"Task: {text}" if text.strip().lower() in ipc.STEER_VERBS else text
+    task = f"Task: {text}" if text.strip().lower() in ipc.STEER_VERBS | {"abort"} else text
     session_dir = session.layout(state_dir).session_dir
     try:
         message = operator_images.accept(session_dir, task, images)

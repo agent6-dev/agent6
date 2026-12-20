@@ -96,7 +96,7 @@ def test_clear_pending_keeps_a_file_written_within_the_tick_of_the_executions_st
     old = session_dir / "approvals" / "approval-1.answer"
     assert old.is_file()
     os.utime(old, (started_at - 10, started_at - 10))
-    ipc.request_stop(session_dir)
+    ipc.request_stop(session_dir, "turn")
     one_tick = 0.004  # HZ=250
     written_at = started_at - one_tick
     os.utime(session_dir / "stop.request", (written_at, written_at))
@@ -104,9 +104,9 @@ def test_clear_pending_keeps_a_file_written_within_the_tick_of_the_executions_st
     ipc.clear_pending_answers(session_dir, started_at=started_at)
 
     assert not old.exists()
-    assert ipc.stop_request_pending(session_dir)
+    assert ipc.read_stop_request(session_dir) is not None
     ipc.clear_pending_answers(session_dir, started_at=time.time() + 60)
-    assert not ipc.stop_request_pending(session_dir)
+    assert ipc.read_stop_request(session_dir) is not None
 
 
 def test_clear_pending_keeps_a_queued_questions_answer(tmp_path: pathlib.Path) -> None:

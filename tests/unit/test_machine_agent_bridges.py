@@ -237,12 +237,12 @@ def test_away_wait_prompt_stops_with_the_run(tmp_path: pathlib.Path) -> None:
     """A parked prompt does not outlive the operator's Stop: the approval resolves to deny."""
     instance, state, events = _dirs(tmp_path)
     ipc.set_away_mode(instance, "wait")
+    process.write_worker_pid(state, os.getpid(), "machine", shared=True)
     b = agent._build_machine_bridges(instance, state, events)
 
     def _stop_late() -> None:
         time.sleep(0.4)
-        ipc.request_steer(instance)
-        ipc.write_steer_answer(instance, "abort")
+        assert ipc.submit_steer(state, "abort")
 
     t = threading.Thread(target=_stop_late)
     t.start()

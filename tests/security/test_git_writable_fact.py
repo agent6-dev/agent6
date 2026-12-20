@@ -310,6 +310,7 @@ def test_a_container_run_copies_out_of_its_clone_in_the_hosts_jail(
             config_model.Config.model_validate({"sandbox": {"isolation": "container"}}),
             session,
             inputs,
+            execution_id="test",
             frontend=frontend,
             reporter=app_reporter.Reporter(out=lambda _line: None, err=lambda _line: None),
             events=event_log.EventSink(session.logs_path),

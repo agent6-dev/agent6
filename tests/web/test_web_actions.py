@@ -560,7 +560,7 @@ def test_a_queued_question_on_a_live_run_names_the_next_turn(tmp_path: pathlib.P
         '"wait":false}\n',
         encoding="utf-8",
     )
-    (session_dir / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")  # live
+    (session_dir / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")  # live
 
     assert actions.answer_question(tmp_path, "queued-run-A1", "question-1", ["9090"]) == (
         True,
@@ -587,7 +587,7 @@ def test_approve_and_answer_reach_a_run_waiting_at_its_own_terminal(tmp_path: pa
         '{"type":"question.prompt","id":"question-1","questions":[{"question":"port?"}]}\n',
         encoding="utf-8",
     )
-    (session_dir / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")  # live
+    (session_dir / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")  # live
 
     assert actions.approve(tmp_path, "tty-run-A1", "approval-1", "yes") == (True, "answered")
     assert actions.answer_question(tmp_path, "tty-run-A1", "question-1", ["9090"]) == (
@@ -618,7 +618,7 @@ def test_an_approval_the_run_already_journaled_is_refused(tmp_path: pathlib.Path
         '{"type":"approval.answer","id":"approval-1","answer":"yes"}\n',
         encoding="utf-8",
     )
-    (session_dir / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (session_dir / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
 
     ok, reason = actions.approve(tmp_path, "approved-A1", "approval-1", "no")
 
@@ -642,7 +642,7 @@ def test_an_approval_answer_already_on_disk_is_refused(tmp_path: pathlib.Path) -
         '{"type":"approval.prompt","id":"approval-1","prompt":"Allow it?"}\n',
         encoding="utf-8",
     )
-    (session_dir / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (session_dir / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
 
     assert actions.approve(tmp_path, "approving-A1", "approval-1", "yes") == (
         True,
@@ -672,7 +672,7 @@ def test_a_question_answer_already_on_disk_is_refused(tmp_path: pathlib.Path) ->
         '"questions":[{"question":"port?"}]}\n',
         encoding="utf-8",
     )
-    (session_dir / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (session_dir / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
 
     assert actions.answer_question(tmp_path, "asking-A1", "question-1", ["8080"]) == (
         True,
@@ -698,7 +698,7 @@ def test_machine_prompt_answers_already_on_disk_are_refused(tmp_path: pathlib.Pa
     (inst / "machine.asm.toml").write_text(TINY, encoding="utf-8")
     (inst / "journal.jsonl").write_text("", encoding="utf-8")
     for owner in (inst, state):
-        (owner / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+        (owner / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     (state / "logs.jsonl").write_text(
         '{"type":"session.start","mode":"run","user_task":"t"}\n'
         '{"type":"approval.prompt","id":"approval-1","prompt":"Allow it?"}\n'
@@ -743,7 +743,7 @@ def test_machine_prompt_answers_must_match_the_open_prompt(tmp_path: pathlib.Pat
     (inst / "machine.asm.toml").write_text(TINY, encoding="utf-8")
     (inst / "journal.jsonl").write_text("", encoding="utf-8")
     for owner in (inst, state):
-        (owner / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+        (owner / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     (state / "logs.jsonl").write_text(
         '{"type":"session.start","mode":"run","user_task":"t"}\n'
         '{"type":"approval.prompt","id":"approval-2","prompt":"Allow it?"}\n'
@@ -974,6 +974,24 @@ def test_prune_carries_the_squash_opt_in_only_when_asked(
     assert captured[-1][1:] == ["sessions", "prune"]
     actions.prune_sessions(tmp_path, delete_squashed=True)
     assert captured[-1][1:] == ["sessions", "prune", "--delete-squashed"]
+
+
+def test_abort_bypasses_the_web_steer_slot(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An urgent web steer could displace an abort into the next execution's inbox."""
+    import os
+
+    from agent6.ui.web import actions
+
+    monkeypatch.chdir(tmp_path)
+    d = paths.state_dir(tmp_path) / "sessions" / "runs" / "live-one-AAAAAA"
+    d.mkdir(parents=True)
+    (d / "logs.jsonl").write_text('{"type": "session.start", "mode": "run"}\n')
+    process.write_worker_pid(d, os.getpid(), "turn")
+    ok, _ = actions.steer(tmp_path, d.name, "abort")
+    assert ok and ipc.worker_stop(d)() == ipc.StopRequest(execution="turn", now=True)
+    assert not ipc.steer_request_pending(d) and not ipc.steer_answer_written(d)
 
 
 def test_a_now_steer_writes_the_urgent_marker(

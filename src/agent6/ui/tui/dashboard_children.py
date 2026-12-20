@@ -155,7 +155,7 @@ class ChildTable(widgets.DataTable[text.Text]):
 
     def _live_target(
         self, child: children.ChildView
-    ) -> tuple[pathlib.Path, process.ProcessIdentity] | None:
+    ) -> tuple[pathlib.Path, process.WorkerIdentity] | None:
         """Check both the parent's current roster and the child's worker identity.
 
         Args:

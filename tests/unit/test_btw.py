@@ -37,7 +37,7 @@ def _ask_dir(root: pathlib.Path, name: str, *, events: list[dict[str, object]]) 
     (d / "logs.jsonl").write_text("\n".join(json.dumps(e) for e in events) + "\n", encoding="utf-8")
     # A started ask has a live worker.pid on disk; without one the status fold reads it as exited.
     if any(e.get("type") == "session.start" for e in events):
-        (d / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+        (d / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     return d
 
 
@@ -178,11 +178,11 @@ def test_a_btw_is_not_declared_dead_before_its_worker_starts(tmp_path: pathlib.P
 
     assert btw.btw_answer(session) is None, "a dir with no worker yet is not an ending"
 
-    (d / "worker.pid").write_text(f"{os.getpid()}\n", encoding="utf-8")
+    (d / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     assert btw.btw_answer(session) is None, "a live worker mid-preflight is not an ending"
 
     # PID_MAX_LIMIT: no process ever holds it, in a jail's pid namespace either.
-    (d / "worker.pid").write_text("4194304\n", encoding="utf-8")
+    (d / "worker.pid").write_text("4194304\nturn", encoding="utf-8")
     answer = btw.btw_answer(session)
     assert answer is not None and "died launching" in answer
 

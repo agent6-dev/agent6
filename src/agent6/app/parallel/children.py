@@ -471,6 +471,7 @@ def run_child_to_completion(
                 child=spec.session_id, activity="started", detail=task[:200]
             )
         )
+    worker = process.read_live_worker_identity(res.session_dir)
     overdue = over_budget = False
 
     def on_poll(status: str) -> bool:
@@ -493,10 +494,17 @@ def run_child_to_completion(
         )
 
         def ask(*, now: bool) -> bool:
-            if ipc.request_stop(res.session_dir, now=now, by=by):
-                return True
-            reporter.warn(f"could not write the stop request for {spec.session_id}")
-            return False
+            target = process.read_live_worker_identity(res.session_dir)
+            if target is None:
+                return False
+            try:
+                return (
+                    ipc.request_stop(res.session_dir, execution=target.execution, now=now, by=by)
+                    is not None
+                )
+            except ipc.StopError as exc:
+                reporter.warn(f"could not write the stop request for {spec.session_id}: {exc}")
+                return False
 
         def escalate() -> bool:
             # The child finishes its turn; a later `now` or a teardown escalates.
@@ -513,7 +521,15 @@ def run_child_to_completion(
             res, poll_interval_s=poll_interval_s, hard_stop=hard_stop
         ):
             # Not reading its requests: ended by signal. The clone keeps its branch.
-            how = child_wait.stop_child(res.pid)
+            how = child_wait.stop_child(
+                res.pid,
+                current=lambda: (
+                    worker is not None
+                    and not worker.shared
+                    and worker.process[0] == res.pid
+                    and process.read_live_worker_identity(res.session_dir) == worker
+                ),
+            )
             error = (
                 "child "
                 + ("was asked to stop and" if asked else "could not be asked to stop and")
@@ -1274,10 +1290,8 @@ def build_child_spawner(
             # The parent's manifest pins the gate the children's config carries.
             gate_source = ""
             if cfg.harness.verify.argv:
-                try:
+                with contextlib.suppress(sessions_manifest.ManifestError):
                     gate_source = sessions_manifest.read_manifest(parent_dir).harness.gate.source
-                except sessions_manifest.ManifestError:
-                    gate_source = ""
 
             def one(
                 spec: child_records.ChildSpec,
@@ -1285,21 +1299,14 @@ def build_child_spawner(
                 asked: threading.Event,
                 workspace: child_resume.Workspace,
             ) -> child_records.ChildResult:
+                parent_stop = watch.stop if watch else ipc.worker_stop(parent_dir)
+
                 def should_stop() -> bool:
-                    # Both stop channels interrupt the wait; the loop consumes their markers after.
-                    return (
-                        hard_stop.is_set()
-                        or asked.is_set()
-                        or ipc.steer_answer_is_abort(parent_dir)
-                        or ipc.stop_request_pending(parent_dir)
-                    )
+                    return hard_stop.is_set() or asked.is_set() or parent_stop() is not None
 
                 def stop_is_now() -> bool:
-                    return (
-                        hard_stop.is_set()
-                        or ipc.immediate_stop(parent_dir)
-                        or (asked.is_set() and not ipc.stop_request_pending(parent_dir))
-                    )
+                    request = parent_stop()
+                    return hard_stop.is_set() or (request.now if request else asked.is_set())
 
                 with (
                     workspace.attempt.guard(),

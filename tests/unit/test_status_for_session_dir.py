@@ -20,7 +20,7 @@ import pathlib
 import pytest
 
 from agent6 import kinds
-from agent6.sessions import ipc
+from agent6.sessions import ipc, process
 from agent6.viewmodel import format, listing, transcript
 from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import state as viewmodel_state
@@ -51,7 +51,7 @@ def _mk(
             "".join(json.dumps(e) + "\n" for e in events), encoding="utf-8"
         )
     if pid is not None:
-        (d / "worker.pid").write_text(str(pid), encoding="utf-8")
+        process.write_worker_pid(d, pid, "turn")
     return d
 
 
@@ -303,7 +303,7 @@ def test_pending_step_stop_labels_agree_in_the_listing_and_typed_fold(
 ) -> None:
     """A pending after-turn stop is visible on live runs in both status fact producers."""
     d = _mk(tmp_path, "stop-AAAAAA", events, pid=pid)
-    assert ipc.request_stop(d, now=now)
+    assert ipc.request_stop(d, "turn", now=now)
     fold = viewmodel_state.fold_session(events)
     scan = session_log.scan_session_log(d / "logs.jsonl")
     assert session_status.status_for_session_dir(d, scan.status_facts()) == (word, reason)
@@ -336,16 +336,16 @@ def test_a_verify_cut_short_leaves_no_verdict_in_either_producer(tmp_path: pathl
     ) == session_status.status_for_session_dir(d, fold_facts)
 
 
-def test_clearing_a_pending_step_stop_clears_its_label(tmp_path: pathlib.Path) -> None:
+def test_a_new_execution_drops_the_pending_step_stop_label(tmp_path: pathlib.Path) -> None:
     """The stop detail follows the marker, not a cached event or a prior listing."""
     events = [_START, _TOOL]
     d = _mk(tmp_path, "clear-AAAAAA", events, pid=LIVE)
     fold = viewmodel_state.fold_session(events)
-    assert ipc.request_stop(d)
+    assert ipc.request_stop(d, "turn")
     assert state_view.session_state_as_dict(fold, d)["status_label"] == (
         "running · stopping after this turn"
     )
-    ipc.clear_stop_request(d)
+    process.write_worker_pid(d, LIVE)
     assert listing.summarize_session_dir(d).detail == ""
     assert state_view.session_state_as_dict(fold, d)["status_label"] == "running"
 

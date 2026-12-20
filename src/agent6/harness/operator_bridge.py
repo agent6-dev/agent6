@@ -30,7 +30,6 @@ PINS_MAX_CHARS = 4_000
 
 # The steer texts that end or hand over the run: the verb, its event, its log line.
 STEER_VERBS: dict[str, tuple[str, type[journal.Event], str]] = {
-    "abort": ("abort", journal.SteerAborted, "abort - halting the run"),
     "exit": ("exit", journal.SteerExited, "exit - halting the run and leaving the terminal"),
     "/undo": ("undo", journal.SteerUndo, "/undo - forking back before the last message"),
     "detach": (
@@ -111,10 +110,7 @@ class OperatorBridge:
         compact_clear: Consumes the compact request.
         clear_requested: Whether a pending clear supersedes a summary during this turn.
         take_clear: Consume a clear before the next worker call.
-        stop_requested: Polled at each completed-turn boundary; a positive ends the run
-            cleanly there. The mid-turn immediate stop is the steer "abort" answer.
-        stop_clear: Consumes the stop request.
-        should_abort: An immediate stop interrupts the stream, tool dispatch and finish.
+        stop: The strongest request seen for this execution.
         should_interrupt: Polled during a streaming call; True once the operator asked to steer,
             so the watchdog ends the turn and the loop reaches its steer boundary at once.
         take_requests: What the operator queued for the graph or metric
@@ -144,9 +140,7 @@ class OperatorBridge:
     compact_clear: Callable[[], None] = dataclasses.field(default=lambda: None)
     clear_requested: Callable[[], bool] = dataclasses.field(default=lambda: False)
     take_clear: Callable[[], bool] = dataclasses.field(default=lambda: False)
-    stop_requested: Callable[[], bool] = dataclasses.field(default=lambda: False)
-    stop_clear: Callable[[], None] = dataclasses.field(default=lambda: None)
-    should_abort: Callable[[], bool] = dataclasses.field(default=lambda: False)
+    stop: Callable[[], ipc.StopRequest | None] = dataclasses.field(default=lambda: None)
     should_interrupt: Callable[[], bool] = dataclasses.field(default=lambda: False)
     take_requests: Callable[[], list[ipc.OperatorRequest]] = dataclasses.field(default=list)
     after_auto_commit: Callable[[int, str], kinds.AutoCommitDirective] = dataclasses.field(
@@ -161,6 +155,10 @@ class OperatorBridge:
     child_recoverable: Callable[[str, child_dispatch.ChildRecord], bool] = lambda _g, _c: True
     rank_recorder: child_records.RankRecorder | None = None
     review_preparer: Callable[[str], tuple[bool, str]] | None = None
+
+    def stop_now(self) -> bool:
+        """Return whether the operator asked to interrupt work in flight."""
+        return bool((request := self.stop()) and request.now)
 
 
 def review_message(bridge: OperatorBridge, text: str) -> tuple[bool, str] | None:
@@ -258,7 +256,7 @@ class Steering:
             heading: The notice introducing the operator's instruction.
 
         Returns:
-            The verb's name ("abort", "exit", "undo", "detach") when the steer was one; None
+            The verb's name ("exit", "undo", "detach") when the steer was one; None
             otherwise (no request, an empty steer, a directive, a pin, a skill, an injected
             instruction, or a parent's steer).
         """

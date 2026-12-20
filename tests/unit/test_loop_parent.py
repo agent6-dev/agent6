@@ -30,7 +30,7 @@ from agent6.graph import curator, models
 from agent6.harness import loop, operator_bridge, provider_call, run_chain
 from agent6.harness.parallel import merge as parallel_merge
 from agent6.providers import provider_types
-from agent6.sessions import child_dispatch, journal
+from agent6.sessions import child_dispatch, ipc, journal
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import results as tools_results
 from agent6.ui.cli import parallel as cli_parallel
@@ -1308,7 +1308,8 @@ def test_a_stop_asked_while_the_opening_ran_ends_the_run_as_a_stop(
     events = _FakeEvents(tmp_path / "session" / "logs.jsonl")
     wf, provider = _opening_wf(repo, spawner, events, order=(1, 2, 3))
     wf.bridge = dataclasses.replace(
-        wf.bridge, stop_requested=lambda: True, should_abort=lambda: True
+        wf.bridge,
+        stop=lambda: ipc.StopRequest(execution="turn", now=True) if spawner.calls else None,
     )
 
     result = wf.run("add a child file")

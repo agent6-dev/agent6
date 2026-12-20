@@ -311,7 +311,7 @@ def test_a_steer_reaches_a_running_child_through_its_own_steer_channel(
     child_work.steer(dispatcher, one, "abort")
     (queued,) = ipc.queued_steers(runs / one)
     assert queued.text.endswith("this child):\nabort") and not queued.now
-    assert not ipc.steer_answer_is_abort(runs / one)
+    assert ipc.steer_answer_written(runs / one)
     # A model wrote the parent's words: an `@path` in them names a file no operator named.
     child_work.steer(dispatcher, one, "start from @README.md")
     assert ipc.queued_steers(runs / one)[-1].text.endswith("this child):\nstart from @README.md")

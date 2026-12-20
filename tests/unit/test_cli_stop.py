@@ -28,7 +28,7 @@ _ANSWERING_WORKER = """
 import json, sys, time
 from pathlib import Path
 d = Path(sys.argv[1])
-while not (d / "steer.answer").exists():
+while not (d / "stop.request").exists():
     time.sleep(0.05)
 end = {"type": "session.stop", "reason": "steer_abort", "verification": "unverified"}
 with (d / "logs.jsonl").open("a") as fh:
@@ -114,7 +114,9 @@ def test_worker_stop_words_match_the_request(
         if urgency == "abort":
             assert ipc.submit_steer(session_dir, "abort", now=True)
         else:
-            assert ipc.request_stop(session_dir, now=urgency == "now")
+            assert ipc.request_stop(
+                session_dir, ipc.worker_stop(session_dir).execution, now=urgency == "now"
+            )
 
     def call(**_kwargs: Any) -> provider_types.ProviderResponse:
         if not command:
@@ -421,7 +423,7 @@ def test_a_marker_that_cannot_be_written_is_an_error(
     rd.chmod(0o555)
     try:
         assert entry.main(["stop", "live-run-RO1111", "--after-turn"]) == 1
-        assert not ipc.stop_request_pending(rd)
+        assert ipc.read_stop_request(rd) is None
     finally:
         rd.chmod(0o700)
     captured = capsys.readouterr()
@@ -446,7 +448,7 @@ def test_a_finished_run_with_a_lingering_pid_is_already_over(
     # teardown not finished yet
     process.write_worker_pid(rd, os.getpid())
     assert entry.main(["stop", "done-run-CCC333"]) == 0
-    assert not ipc.stop_request_pending(rd)
+    assert ipc.read_stop_request(rd) is None
     err = capsys.readouterr().err
     assert "already passed" in err and "not running" not in err
 
@@ -462,7 +464,7 @@ def test_a_parked_run_says_it_has_not_started(
         encoding="utf-8",
     )
     assert entry.main(["stop", "parked-run-DDD444"]) == 0
-    assert not ipc.stop_request_pending(rd)
+    assert ipc.read_stop_request(rd) is None
     err = capsys.readouterr().err
     assert "is parked" in err and "has not started" in err
 
@@ -475,7 +477,7 @@ def test_a_dead_run_is_not_running(
     # no such process
     process.write_worker_pid(rd, 2**31 - 1)
     assert entry.main(["stop", "dead-run-BBB222"]) == 0
-    assert not ipc.stop_request_pending(rd)
+    assert ipc.read_stop_request(rd) is None
     assert "not running" in capsys.readouterr().err
 
 
@@ -555,10 +557,10 @@ def test_a_now_stop_arrives_with_its_urgency(
 
     def replace(src: pathlib.Path, dst: pathlib.Path) -> pathlib.Path:
         if dst == tmp_path / ipc.STOP_REQUEST_FILE:
-            seen.append(ipc.stop_request_pending(tmp_path))
+            seen.append(ipc.read_stop_request(tmp_path) is not None)
         return rename(src, dst)
 
     monkeypatch.setattr(pathlib.Path, "replace", replace)
-    assert ipc.request_stop(tmp_path, now=True)
+    assert ipc.request_stop(tmp_path, "turn", now=True)
     assert seen == [False]  # the marker arrives whole, by one rename
-    assert ipc.stop_request_is_now(tmp_path)
+    assert bool((request := ipc.read_stop_request(tmp_path)) and request.now)

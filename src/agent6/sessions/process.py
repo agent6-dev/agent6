@@ -5,9 +5,11 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import os
 import pathlib
 import subprocess
+import uuid
 
 from agent6 import paths, portable
 from agent6.sessions import event_log, journal
@@ -208,7 +210,9 @@ def clear_session_netns_pid(session_dir: pathlib.Path) -> None:
         (session_dir / NETNS_PID_FILE).unlink()
 
 
-def write_worker_pid(session_dir: pathlib.Path, pid: int) -> None:
+def write_worker_pid(
+    session_dir: pathlib.Path, pid: int, execution: str | None = None, *, shared: bool = False
+) -> None:
     """Record the worker pid with its start-time identity, so liveness probes need no events.
 
     The identity keeps a recycled pid, after a killed worker left the file behind, from
@@ -217,9 +221,12 @@ def write_worker_pid(session_dir: pathlib.Path, pid: int) -> None:
     Args:
         session_dir: The session directory.
         pid: The worker's pid.
+        execution: The execution id, allocated here for a standalone worker.
+        shared: This process also hosts other executions, so a stop cannot signal it.
     """
     # Atomic: a truncating write would expose a prefix of the pid with the identity stripped.
-    portable.atomic_write(session_dir / WORKER_PID_FILE, pid_record(pid))
+    record = f"{pid_record(pid)}\n{execution or uuid.uuid4().hex}"
+    portable.atomic_write(session_dir / WORKER_PID_FILE, record + ("\nshared" if shared else ""))
 
 
 def emit_session_start(
@@ -240,7 +247,11 @@ def emit_session_start(
         settings: The settings this execution runs under.
     """
     pid = os.getpid()
-    write_worker_pid(session_dir, pid)
+    previous = read_worker_identity(session_dir)
+    if previous is None or previous.process[0] != pid or previous.execution != event.execution_id:
+        write_worker_pid(
+            session_dir, pid, event.execution_id, shared=bool(previous and previous.shared)
+        )
     events.emit(event.model_copy(update={"worker_pid": pid}))
     events.emit(journal.ExecutionSettings(execution_id=event.execution_id, settings=settings))
 
@@ -254,8 +265,8 @@ def clear_worker_pid(session_dir: pathlib.Path) -> None:
     Args:
         session_dir: The session directory.
     """
-    rec = _read_pid_record(session_dir)
-    if rec is not None and rec[0] != os.getpid():
+    rec = read_worker_identity(session_dir)
+    if rec is not None and rec.process[0] != os.getpid():
         return
     with contextlib.suppress(FileNotFoundError):
         (session_dir / WORKER_PID_FILE).unlink()
@@ -290,19 +301,35 @@ def _parse_pid_record(path: pathlib.Path) -> tuple[int, str] | None:
         return None
 
 
-def _read_pid_record(session_dir: pathlib.Path) -> tuple[int, str] | None:
-    """Parse the worker pid record.
+type ProcessIdentity = tuple[int, str]
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class WorkerIdentity:
+    """Bind one execution to the process that hosts it."""
+
+    process: ProcessIdentity
+    execution: str
+    shared: bool
+
+
+def read_worker_identity(session_dir: pathlib.Path) -> WorkerIdentity | None:
+    """Read the worker record, including start times containing spaces.
 
     Args:
         session_dir: The session directory.
 
     Returns:
-        `(pid, start_time)`, or None.
+        The recorded identity even after death, or None without a complete record.
     """
-    return _parse_pid_record(session_dir / WORKER_PID_FILE)
-
-
-type ProcessIdentity = tuple[int, str]
+    try:
+        lines = (session_dir / WORKER_PID_FILE).read_text(encoding="utf-8").splitlines()
+        if len(lines) < 2 or not lines[1].strip() or lines[2:] not in ([], ["shared"]):
+            return None
+        pid, _, start = lines[0].partition(" ")
+        return WorkerIdentity((int(pid), start), lines[1], lines[2:] == ["shared"])
+    except (OSError, ValueError):
+        return None
 
 
 def process_is_alive(identity: ProcessIdentity) -> bool:
@@ -326,11 +353,11 @@ def read_worker_pid(session_dir: pathlib.Path) -> int | None:
     Returns:
         The pid, or None when none is recorded.
     """
-    rec = _read_pid_record(session_dir)
-    return None if rec is None else rec[0]
+    rec = read_worker_identity(session_dir)
+    return None if rec is None else rec.process[0]
 
 
-def read_live_worker_identity(session_dir: pathlib.Path) -> ProcessIdentity | None:
+def read_live_worker_identity(session_dir: pathlib.Path) -> WorkerIdentity | None:
     """Return the live worker's recorded identity, or None.
 
     The identity comes from the same read that validates it, so a caller keeps targeting one
@@ -340,10 +367,10 @@ def read_live_worker_identity(session_dir: pathlib.Path) -> ProcessIdentity | No
         session_dir: The session directory.
 
     Returns:
-        The pid and start time, or None when no live worker is recorded.
+        The process and execution, or None when no live worker is recorded.
     """
-    rec = _read_pid_record(session_dir)
-    if rec is None or not _still_the_process(*rec):
+    rec = read_worker_identity(session_dir)
+    if rec is None or not process_is_alive(rec.process):
         return None
     return rec
 

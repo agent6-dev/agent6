@@ -671,10 +671,13 @@ extra_read_paths = ["/srv/inbox"]
 
 A workflow routes on its recorded step outcome.
 Within a run, [a task dispatched to a child](usage.md#the-parallel-tool) stays open for the parent's model to mark from the report; with no parent model, agent6 marks it.
-`agent6 stop` requests a stop for each live descendant it finds before waiting for any of them.
-The command reports failed writes even if the other stop channel worked.
+`agent6 stop` writes the parent's [stop request](formats.md#execution-stop), then each live descendant's request before waiting for any of them.
+Each request names one execution, including in an agent state.
+The execution keeps the strongest urgency it has seen and the first count of live descendants.
+A resume ignores the previous execution's request.
+The command reports each failed write.
 With `--after-turn`, the parent waits for a running child's turn even if its own turn ends first.
-A later immediate stop, an abort or a forced shutdown can interrupt that wait.
+A later immediate stop or a forced shutdown can interrupt that wait.
 Closing without a pending parent stop requests an immediate stop, as can a deadline or budget limit.
 Before a child reports its start, even a deferred stop can end its process.
 When the parent can read the child's `session.stop`, it takes the end from that event, even if it had to signal the child.

@@ -305,7 +305,6 @@ def test_the_steer_seam_is_inert(tmp_path: pathlib.Path, monkeypatch: pytest.Mon
     steer = front.make_steer_state(None, tmp_path, lambda: None)  # pyrefly: ignore[bad-argument-type]
     assert steer.requested() is False
     assert steer.prompt() is None
-    assert steer.abort_pending() is False
     steer.clear()
     steer.restore()
     steer.reset_stage()

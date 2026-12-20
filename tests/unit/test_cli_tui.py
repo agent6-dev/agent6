@@ -424,9 +424,11 @@ def test_a_stop_request_ends_an_away_wait(
     monkeypatch.setattr(interact, "default_stdin_approver", _stdin_forbidden)
     ipc.set_away_mode(tmp_path, "wait")
 
+    process.write_worker_pid(tmp_path, os.getpid(), "turn")
+
     def stop_it() -> None:
         time.sleep(0.3)
-        ipc.request_stop(tmp_path)
+        ipc.request_stop(tmp_path, "turn")
 
     threading.Thread(target=stop_it, daemon=True).start()
     ask = _prompts(tmp_path, events).ask
@@ -481,10 +483,12 @@ def test_approver_wait_consumes_a_claimless_answer(
     monkeypatch.setattr(portable, "has_controlling_tty", lambda: False)
     monkeypatch.setattr(interact, "default_stdin_approver", _stdin_forbidden)
 
+    process.write_worker_pid(tmp_path, os.getpid(), "turn")
+
     def abort_if_wedged() -> None:
         # A wait loop that never reads a claim-less answer fails fast instead of hanging the suite.
         time.sleep(15)
-        ipc.write_steer_answer(tmp_path, "abort")
+        ipc.request_stop(tmp_path, "turn", now=True)
 
     _when_called(  # no register_frontend
         monkeypatch,
@@ -551,7 +555,6 @@ def test_approval_with_a_pause_armed_opens_the_menu_after_the_answer(
             clear=lambda: None,
             prompt=lambda: None,
             restore=lambda: None,
-            abort_pending=lambda: False,
             interrupt=lambda: False,
             reset_stage=lambda: None,
             armed=lambda: armed,

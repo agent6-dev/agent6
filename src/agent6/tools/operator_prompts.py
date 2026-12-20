@@ -320,7 +320,7 @@ class OperatorPrompts:
             scope=scope,
             answers=answers,
             call_id=call_id,
-            interrupted=interrupted,
+            interrupted=self._interruption(interrupted),
         )
         if (standing := self._standing(request)) is not None:
             return standing
@@ -354,6 +354,13 @@ class OperatorPrompts:
                 )
             )
         return row
+
+    def _interruption(self, interrupted: Callable[[], bool]) -> Callable[[], bool]:
+        """Return a wait predicate bound to the execution that asked the question."""
+        if self._session_dir is None:
+            return interrupted
+        stop = ipc.worker_stop(self._session_dir)
+        return lambda: interrupted() or stop.interrupted()
 
     def _standing(self, request: ApprovalRequest) -> journal.ApprovalAnswer | None:
         """Journal and return the answer the session's markers give the request's scope.
@@ -410,7 +417,7 @@ class OperatorPrompts:
             questions=questions,
             call_id=call_id,
             wait=wait,
-            interrupted=interrupted,
+            interrupted=self._interruption(interrupted),
         )
         if not wait:
             self._open(request)

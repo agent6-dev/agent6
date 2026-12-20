@@ -84,7 +84,7 @@ def test_git_control_gates_session_actions(
     )
     events = [{"type": "session.start", "mode": "run", "user_task": "Own git"}]
     if live:
-        (session / "worker.pid").write_text(str(os.getpid()))
+        (session / "worker.pid").write_text(f"{os.getpid()}\nturn")
     else:
         events.append({"type": "session.stop", "reason": "finish_session"})
     (session / "logs.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))

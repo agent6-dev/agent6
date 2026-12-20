@@ -769,7 +769,7 @@ def test_crash_then_resume_recovers_liveness(tmp_path: pathlib.Path) -> None:
             with (d / "logs.jsonl").open("a", encoding="utf-8") as fh:
                 fh.write(json.dumps({"type": "session.resume", "turn": 2}) + "\n")
                 fh.write(json.dumps({"type": "model.call", "actor": "worker", "model": "m"}) + "\n")
-            (d / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+            (d / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
             await waits.wait_for(
                 pilot, lambda: not app.worker_lost, "liveness to recover after resume"
             )
@@ -867,7 +867,7 @@ def test_conversation_composer_routes_through_the_host_parser(tmp_path: pathlib.
         ),
         encoding="utf-8",
     )
-    (d / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")  # live
+    (d / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")  # live
 
     async def scenario() -> None:
         app = tui_app.Agent6TUI(d)
@@ -897,7 +897,9 @@ def _mk_blocked(d: pathlib.Path, *, alive: bool) -> None:
         {"type": "approval.prompt", "id": "ap1", "prompt": "Allow run_command: pytest"},
     ]
     (d / "logs.jsonl").write_text("".join(json.dumps(e) + "\n" for e in evs), encoding="utf-8")
-    (d / "worker.pid").write_text(str(os.getpid()) if alive else "999999999", encoding="utf-8")
+    (d / "worker.pid").write_text(
+        f"{os.getpid()}\nturn" if alive else "999999999", encoding="utf-8"
+    )
 
 
 def test_dead_run_pops_no_approval_modal(tmp_path: pathlib.Path) -> None:
@@ -1150,7 +1152,7 @@ def test_a_resumed_execution_drops_the_prior_executions_actor_and_finish_story(
                 app._dash.query_one("#stream-body", widgets.Static).render()
             )
 
-            (d / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+            (d / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
             append({"type": "session.resume", "turn": 2, "mode": "run"})
             await waits.wait_for(pilot, lambda: not app.state.finished, "the resumed execution")
             app._tick()
@@ -1209,7 +1211,7 @@ def test_spinners_run_only_during_a_model_call_and_the_composer_follows_liveness
     d.mkdir()
     logs = d / "logs.jsonl"
     logs.write_text("", encoding="utf-8")
-    (d / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (d / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     (d / "manifest.json").write_text(
         json.dumps(
             {
@@ -1339,7 +1341,7 @@ def test_prompt_and_answer_events_update_the_chip_immediately(tmp_path: pathlib.
         {"type": "model.call", "actor": "worker", "model": "m", "provider": "p"},
     ]
     (d / "logs.jsonl").write_text("".join(json.dumps(e) + "\n" for e in evs), encoding="utf-8")
-    (d / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")  # a live worker
+    (d / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")  # a live worker
 
     async def scenario() -> None:
         app = tui_app.Agent6TUI(d)

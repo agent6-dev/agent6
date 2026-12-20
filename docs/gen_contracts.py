@@ -160,6 +160,14 @@ CONTRACTS: tuple[Contract, ...] = (
         pins=("tests/unit/test_sessions_manifest.py",),
     ),
     Contract(
+        title="StopRequest",
+        public_format="stoprequest",
+        module="agent6.sessions.ipc",
+        primary=("StopRequest",),
+        writers=("sessions/ipc.py",),
+        pins=("tests/unit/test_execution_stop.py",),
+    ),
+    Contract(
         title="SessionSnapshot",
         module="agent6.harness.loop_snapshot",
         primary=("SessionSnapshot",),
@@ -595,7 +603,7 @@ These levels describe serialized formats, not Python imports.
 - **Public:** CLI `--json` rows, the web API, the `logs.jsonl` event envelope, and `.asm.toml` machine files.
   This covers [CLI listing rows](#cli-listing-rows), [CLI session status](#cli-session-status), [Live process rows](#live-process-rows), [Web payloads](#web-payloads), [Review read model](#review-read-model), [Review records](#review-records), [Event union](#event-union), [MachineSpec](#machinespec), and [Run/machine wire snapshot](#runmachine-wire-snapshot).
 - **Durable but private:** state agent6 retains for resume, replay and diagnostics, not an integration API.
-  This covers [Conversation](#conversation), [SessionManifest](#sessionmanifest) (`manifest.json`), [SessionSnapshot](#sessionsnapshot) (`loop_state.json` and checkpoints), the [ToolResult family](#toolresult-family) stored in conversations, [JournalEvent](#journalevent) in the machine's `journal.jsonl`, [TaskNode](#tasknode) and the task graph, git chain refs, and [provider transcripts](architecture.md#session-state-on-disk) (retained diagnostic history).
+  This covers [Conversation](#conversation), [StopRequest](#stoprequest) (`stop.request`), [SessionManifest](#sessionmanifest) (`manifest.json`), [SessionSnapshot](#sessionsnapshot) (`loop_state.json` and checkpoints), the [ToolResult family](#toolresult-family) stored in conversations, [JournalEvent](#journalevent) in the machine's `journal.jsonl`, [TaskNode](#tasknode) and the task graph, git chain refs, and [provider transcripts](architecture.md#session-state-on-disk) (retained diagnostic history).
 - **Disposable:** caches, live coordination files, and telemetry export cursors have no format-compatibility or migration guarantee.
 
 Formats are not stable until 1.0.

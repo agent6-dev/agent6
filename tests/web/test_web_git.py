@@ -1324,7 +1324,7 @@ def test_branches_are_created_and_switched_unless_a_session_is_live_here(
     (live / "manifest.json").write_text(
         json.dumps({"session_id": live.name, "mode": "ask"}), encoding="utf-8"
     )
-    (live / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (live / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     status, body = _post(port, "/api/git/switch", {"name": "topic"})
     assert status == 409 and "busy-run-AAAAAA is live in this checkout" in body["error"]
     (path / "b.txt").write_text("changed\n", encoding="utf-8")

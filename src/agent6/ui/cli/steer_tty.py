@@ -297,9 +297,10 @@ def install_steer_sigint(  # noqa: C901, PLR0915  # a closure factory over one s
                     return steer_menu.pause_menu(
                         session_dir, btw_runner=btw_runner, config_paths=config_paths
                     )
+                stop = ipc.worker_stop(session_dir)
                 typed = tty_prompt(
                     "[agent6] paused: [enter] continue · type to steer · /stop · /exit · /detach: ",
-                    until=lambda: ipc.steer_answer_written(session_dir),
+                    until=lambda: stop.interrupted() or ipc.steer_answer_written(session_dir),
                 )
                 if typed is None and ipc.steer_answer_written(session_dir):
                     tty_message("[agent6] a steer arrived from a front-end; taking it\n")
@@ -346,7 +347,6 @@ def install_steer_sigint(  # noqa: C901, PLR0915  # a closure factory over one s
         clear=clear,
         prompt=prompt,
         restore=restore,
-        abort_pending=lambda: ipc.immediate_stop(session_dir),
         interrupt=interrupt,
         reset_stage=reset_stage,
         armed=armed,

@@ -50,7 +50,7 @@ def _relay_command_ask(tmp_path: pathlib.Path, parent: pathlib.Path) -> str:
     events = [{"type": "session.start", "mode": "run", "user_task": "t"}, ask]
     (child / "logs.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
     (child / "manifest.json").write_text(json.dumps({"mode": "run", "session_id": "child"}))
-    (child / "worker.pid").write_text(str(os.getpid()))
+    (child / "worker.pid").write_text(f"{os.getpid()}\nturn")
     prompts = operator_prompts.OperatorPrompts(approver=_never, session_dir=parent)
     relay.ChildWatch(prompts, parent)(child, "child", "waiting")
     return (ipc.approvals_path(child) / "approval-1.answer").read_text()
@@ -263,7 +263,7 @@ def test_a_relayed_answer_answers_the_runs_own_queued_fetch(
     events = [{"type": "session.start", "mode": "run", "user_task": "t"}, ask]
     (child / "logs.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
     (child / "manifest.json").write_text(json.dumps({"mode": "run", "session_id": "child"}))
-    (child / "worker.pid").write_text(str(os.getpid()))
+    (child / "worker.pid").write_text(f"{os.getpid()}\nturn")
     relaying = threading.Thread(
         target=relay.ChildWatch(prompts, parent), args=(child, "child", "waiting")
     )

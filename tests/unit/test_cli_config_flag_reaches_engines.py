@@ -168,7 +168,7 @@ def test_detached_resume_reapplies_the_overlay(
     monkeypatch.setattr(jail, "keep_out_of_the_sweep", _no_sweep)
     run = sessions_layout.bucket_dir(paths.state_dir(tmp_path), "runs") / "run-1"
     run.mkdir(parents=True)
-    (run / "worker.pid").write_text("4242", encoding="utf-8")  # the fake child owns the run
+    (run / "worker.pid").write_text("4242\nturn", encoding="utf-8")  # the fake child owns the run
     cfg = tmp_path / "overlay.toml"
     assert spawn_mod.spawn_detached_resume(tmp_path, "run-1", config_paths=(cfg,)) == ""
     (argv,) = seen

@@ -16,7 +16,6 @@ import dataclasses
 import functools
 import pathlib
 import sys
-import uuid
 from collections.abc import Callable
 
 from agent6 import budget as agent6_budget
@@ -42,7 +41,7 @@ from agent6.config import model as config_model
 from agent6.harness import loop, loop_snapshot, run_chain
 from agent6.providers import provider_types
 from agent6.sandbox import jail
-from agent6.sessions import event_log, ipc, journal, process
+from agent6.sessions import event_log, journal, process
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import (
@@ -180,6 +179,7 @@ def report_end(
         cfg: The config the tools resolved.
         layout: The session's directory layout.
         inputs: What the lifecycle hands the body.
+        execution_id: The id recorded with the worker.
         result: How the run ended, or None when it escaped.
         interrupted: Whether the operator interrupted the run.
         undo_outcome: The `/undo` forks' outcomes, the last one named.
@@ -260,6 +260,7 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
     layout: sessions_layout.SessionLayout,
     inputs: ExecutionInputs,
     *,
+    execution_id: str,
     frontend: app_frontend.SessionFrontend,
     reporter: app_reporter.Reporter,
     events: event_log.EventSink,
@@ -273,6 +274,7 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
         cfg: The resolved config.
         layout: The session's directory layout.
         inputs: What the lifecycle hands the body.
+        execution_id: The id recorded with the worker.
         frontend: The injected front-end.
         reporter: The output channels.
         events: The run's event sink.
@@ -287,7 +289,6 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
         KeyboardInterrupt: An interrupt before the loop, journaled and re-raised.
         Exception: A crash before or after the loop, journaled and re-raised.
     """
-    execution_id = uuid.uuid4().hex
     session_runtime.note_state_disk_space(state_dir, reporter=reporter)
     mode, role = inputs.mode, inputs.role
     preflight.note_unpriced_search(cfg, mode, reporter=reporter)
@@ -491,7 +492,9 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
             if inputs.sandbox_overrides is not None
             else False,
             events,
-            child_watch.ChildWatch(inputs.prompts, layout.session_dir, budget, events.emit),
+            child_watch.ChildWatch(
+                inputs.prompts, layout.session_dir, budget, events.emit, dispatcher.stop
+            ),
         )
         wf = execution_harness.build_harness(
             cfg,
@@ -615,8 +618,6 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
                     cleanup.callback(access.close)
                 cleanup.callback(session.close)
                 cleanup.callback(steer_state.restore)
-                # A stop never read at a boundary would stop the next execution at its first.
-                cleanup.callback(ipc.clear_stop_request, layout.session_dir)
             execution_finish.finish_chain(
                 cfg,
                 layout,

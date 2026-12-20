@@ -154,7 +154,7 @@ def _stopped_run(
 
     def _stop_after_steps(call_index: int) -> None:
         if call_index == len(steps) - 1:
-            ipc.request_stop(session_dir)
+            ipc.request_stop(session_dir, ipc.worker_stop(session_dir).execution)
 
     prov = _Scripted([*steps, _finish()], before_call=_stop_after_steps)
     monkeypatch.setattr(role_providers, "build_role_provider", _use(prov))

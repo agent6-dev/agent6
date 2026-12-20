@@ -374,8 +374,8 @@ def status_for_session_dir(
         reason = " · ".join(_pending_notes(facts.pending_questions, session_dir, ""))
     if (
         word in LIVE_STATUS_WORDS
-        and ipc.stop_request_pending(session_dir)
-        and not ipc.stop_request_is_now(session_dir)
+        and (stop := ipc.worker_stop(session_dir)()) is not None
+        and not stop.now
     ):
         note = "stopping after this turn"
         reason = f"{reason} · {note}" if reason else note

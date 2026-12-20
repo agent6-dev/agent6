@@ -197,7 +197,7 @@ def test_headless_approve_exposes_a_blocking_question_without_answering_it(
         assert snapshot["questions"][-1]["answered"]
         assert not any(not q["answered"] and q["blocking"] for q in snapshot["questions"])
     finally:
-        ipc.request_stop(session_dir, now=True)
+        ipc.request_stop(session_dir, ipc.worker_stop(session_dir).execution, now=True)
         worker.join(timeout=10)
         process.clear_worker_pid(session_dir)
     assert not worker.is_alive()

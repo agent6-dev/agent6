@@ -1149,7 +1149,7 @@ class Harness:
                 ),
             )
             # A reply can beat the stream watchdog's first poll, even with a stop on disk.
-            if self.bridge.should_abort():
+            if self.bridge.stop_now():
                 return loop_steer.finish_stop(self, turn, state, call="discarded")
             tokens = (
                 response.input_tokens + response.cache_read_tokens + response.cache_write_tokens
@@ -1330,7 +1330,7 @@ class Harness:
                     # The provider's front-end refused the input; the same error is the result.
                     raise tool_errors.ToolError(refusal)
                 tree_before = tool_effects.tree_before_command(self, name)
-                if self.bridge.should_abort():
+                if self.bridge.stop_now():
                     raise tool_errors.DispatchStoppedError
                 result = self.dispatcher.dispatch(
                     name,
@@ -1894,11 +1894,11 @@ class Harness:
             The execution's result.
         """
         # Verification and checkpointing can outlive the call that asked to finish.
-        if end.completed and self.bridge.should_abort():
+        if end.completed and self.bridge.stop_now():
             return loop_steer.finish_stop(self, turn, state)
         # Children end with the execution that started them; a stopped child never merges.
         stopped, ended = self.children.close(turn) if self.children is not None else ((), ())
-        stop = stop or ipc.StopRequest()
+        stop = stop or ipc.StopRequest(execution=self.execution_id)
         ended = tuple(child for child in ended if child not in (stop.live_children or ()))
         counted = stop.live_children if stop.live_children is not None else stopped
         if counted:
@@ -2309,7 +2309,7 @@ class Harness:
             state.execution_id,
             state.call_context,
             self.budget.check if self.budget is not None else lambda: None,
-            self.bridge.should_abort,
+            self.bridge.stop_now,
             self.bridge.should_interrupt,
         )
 
@@ -2444,7 +2444,7 @@ class Harness:
             ),
             harness_gate=self.config.harness.verify.when != "never",
             rank_recorder=self.bridge.rank_recorder,
-            stop_pending=lambda: self.bridge.stop_requested() or self.bridge.should_abort(),
+            stop_pending=lambda: self.bridge.stop() is not None,
         )
 
     @functools.cached_property
@@ -2495,7 +2495,7 @@ class Harness:
                 if contract is not None and contract.temperature is not None
                 else self.call.temperature
             ),
-            should_abort=self.bridge.should_abort,
+            should_abort=self.bridge.stop_now,
             should_interrupt=self.bridge.should_interrupt,
             log=self.log,
             emit=self.emit,

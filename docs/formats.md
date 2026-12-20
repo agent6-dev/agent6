@@ -1416,6 +1416,14 @@ Shared fields: `execution_id` (optional), `target_id` (optional), `command`, `ex
 
 - `exec_failed` (`bool`): Whether the setup command could not be executed.
 
+## Execution stop
+
+**Support: durable but private.**
+
+`worker.pid` holds the pid and start time on the first line and `execution_id` on the second. A third line `shared` rules out signalling a process that hosts other executions.
+`stop.request` is a [StopRequest](#stoprequest) JSON object. Only the execution named by `execution` honours it.
+
+
 ## Provider transcripts
 
 **Support: durable but private.**
@@ -2622,6 +2630,17 @@ Source: `sessions.manifest.SessionManifest`.
 - `parallel` (`ParallelLineage | None`): A child's lineage, or None.
 - `placement` (`PlacementStamp | None`): A child's rank and group reference, or None.
 - `comparison` (`ComparisonStamp | None`): The group's ranking and judge spend on its parent, or None.
+
+### StopRequest
+
+**Support: durable but private.** Carry one stop across the worker boundary.
+
+Source: `sessions.ipc.StopRequest`.
+
+- `execution` (`str`): The execution this stop addresses.
+- `now` (`bool`): Interrupt the turn instead of waiting for its end.
+- `by` (`Literal['', 'parent', 'deadline', 'budget']`): What stopped a child, empty for a direct stop.
+- `live_children` (`tuple[str, ...] | None`): The descendants counted by the stop command, None for a local stop.
 
 ### `agent6 ps` JSON row
 

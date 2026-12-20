@@ -33,7 +33,7 @@ def _child(tmp_path: pathlib.Path, *rows: dict[str, object]) -> pathlib.Path:
     events = [{"type": "session.start", "mode": "run", "user_task": "t"}, *rows]
     (child / "logs.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
     (child / "manifest.json").write_text(json.dumps({"mode": "run", "session_id": "child"}))
-    (child / "worker.pid").write_text(str(os.getpid()))
+    (child / "worker.pid").write_text(f"{os.getpid()}\nturn")
     return child
 
 
@@ -213,7 +213,7 @@ def test_a_relay_writes_only_to_the_same_open_slot(tmp_path: pathlib.Path, chang
             with log.open("a") as fh:
                 fh.write('{"type":"session.stop","reason":"interrupted"}\n')
         else:
-            assert ipc.request_stop(child, now=True)
+            assert ipc.request_stop(child, ipc.worker_stop(child).execution, now=True)
         assert request.interrupted()
         if change == "consumed":
             assert ipc.read_answer(child, "approval-1", timeout_s=0) == "no"

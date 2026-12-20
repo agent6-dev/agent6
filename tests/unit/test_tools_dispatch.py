@@ -24,6 +24,7 @@ from agent6.config import model as config_model
 from agent6.harness import loop_conversation, tool_effects
 from agent6.harness.compaction import elision as compaction_elision
 from agent6.sandbox import jail_session
+from agent6.sessions import process
 from agent6.tools import (
     arguments,
     command_tools,
@@ -1866,11 +1867,12 @@ def test_command_hand_back_distinguishes_operator_stop_from_checkin(
     ) -> kinds.BackgroundHandoff:
         assert argv == ("sleep", "40") and timeout_s == 0.0 and checkin_s == 10.0
         if reason == "abort":
-            ipc.submit_steer(session_dir, "abort", now=True)
+            process.write_worker_pid(session_dir, os.getpid(), d.execution_id)
+            assert ipc.submit_steer(session_dir, "abort", now=True)
         elif reason == "stop now":
-            ipc.request_stop(session_dir, now=True)
+            ipc.request_stop(session_dir, d.execution_id, now=True)
         elif reason == "after turn":
-            ipc.request_stop(session_dir)
+            ipc.request_stop(session_dir, d.execution_id)
         elif reason in ("plain steer", "now steer"):
             ipc.submit_steer(session_dir, "inspect the output", now=reason == "now steer")
         assert interrupted() is stopped
@@ -1941,7 +1943,8 @@ def test_an_operator_stop_that_fails_stays_reachable_for_teardown(
     session_dir = tmp_path / "session"
     cfg = config_model.Config.model_validate({"sandbox": {"run_commands": "allow"}})
     d = build_dispatcher(root=tmp_path, config=cfg, session_dir=session_dir)
-    ipc.request_stop(session_dir, now=True)
+    session_dir.mkdir(exist_ok=True)
+    ipc.request_stop(session_dir, d.execution_id, now=True)
     session = mock.Mock(spec=jail_session.JailSession)
     session.run.return_value = kinds.BackgroundHandoff(
         argv=("sleep", "40"),

@@ -754,6 +754,7 @@ The knob neither authorizes nor disables `run --parallel`, the `/parallel` steer
 
 A `run --parallel` run made no model call: `agent6 resume <id> --steer "..."` continues it with the worker model from the parent's tree, including any merged child work.
 `agent6 stop ID` requests a stop for the session and its live descendants, including reviewers behind a worker that already ended.
+The [request](formats.md#execution-stop) names the current execution and cannot stop a later resume.
 An immediate stop can interrupt running commands and model streams.
 HTTP calls waiting for response headers and non-streaming calls can run until the response or a signal.
 If the run sees an immediate stop when the call returns, it discards the reply.
@@ -780,7 +781,8 @@ The end summary splits this execution's fresh input and output tokens between th
 The receipt shows the same counts across all executions; `unreported` means an older record lacks the count.
 The refusal names the child session IDs.
 While a steer waits on disk, `sessions show`, the TUI header and the web session status show `steer queued, not yet delivered` with its text and the count waiting behind it.
-Steers sent while one waits queue in order, one per subsequent step; `abort`, `exit`, `/undo` and `detach` take the slot at once.
+Steers sent while one waits queue in order, one per subsequent step; `exit`, `/undo` and `detach` take the slot at once.
+`abort` requests an immediate stop without taking a steer slot.
 The pending label clears when the worker consumes the last steer.
 
 ## Compaction

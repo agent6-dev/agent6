@@ -165,7 +165,7 @@ For [`@` path completion](usage.md#path-completion), use the TUI or web composer
   Up recalls past messages and Ctrl-R searches them.
   A steer from another surface answers the open prompt.
 - `/detach` hands the run to the background after its current turn (`agent6 attach` reattaches); Ctrl-Z prints the run's state and never suspends it
-- `/exit` and `/stop` leave the run resumable; `/stop`, or Ctrl-C at a pause, approval or question prompt, stops it now, as `agent6 stop ID` does
+- `/exit` and `/stop` leave the run resumable; `/stop`, `abort` or Ctrl-C at a pause, approval or question prompt stops it now, as `agent6 stop ID` does
 - `run -i` prompts after every commit.
   Enter continues the run.
   A [`/parallel` line](usage.md#parallel-directive) previews first.
@@ -194,7 +194,7 @@ agent6 steer ID "focus on X"  # queue an instruction; --now interrupts the call 
 agent6 steer ID /compact      # restart with a summary
 agent6 steer ID /clear        # restart without a summary before the next model call
 agent6 answer ID "yes"        # answer a pending question or approval (bare: list them and any draft; --question QID picks a question set)
-agent6 stop ID                # request an immediate stop, signal an unresponsive worker; --all
+agent6 stop ID                # stop this execution now; signal only a dedicated worker; --all
 agent6 stop ID --after-turn   # request a stop at the turn boundary
 agent6 ps                     # live sessions of every repository on the machine; --children, --json
 ```

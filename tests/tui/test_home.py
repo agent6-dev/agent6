@@ -861,7 +861,7 @@ def test_hub_repaints_a_dying_run_without_a_keypress(
     monkeypatch.setattr(home_mod, "_HUB_POLL_S", 0.2)
     a6 = tmp_path / ".agent6"
     rd = _write_run(a6, "runs", "r1", [{"type": "session.start", "mode": "run"}])
-    (rd / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (rd / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
 
     async def scenario() -> None:
         app = tui_home.Agent6HomeApp(a6, tmp_path)
@@ -928,7 +928,7 @@ def test_the_hub_announces_a_run_that_starts_waiting(
     monkeypatch.setattr(tui_home.notify, "desktop_notify", record)
     a6 = tmp_path / ".agent6"
     rd = _write_run(a6, "runs", "r1", [{"type": "session.start", "mode": "run", "user_task": "t"}])
-    (rd / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (rd / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
 
     async def scenario() -> None:
         app = tui_home.Agent6HomeApp(a6, tmp_path)
@@ -1151,7 +1151,7 @@ def test_merge_is_greyed_out_for_a_live_run(tmp_path: pathlib.Path) -> None:
     live = _write_run(
         a6, "runs", "r-live", [{"type": "session.start", "mode": "run", "user_task": "x"}]
     )
-    (live / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (live / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
 
     async def scenario() -> None:
         app = tui_home.Agent6HomeApp(a6, tmp_path)
@@ -1286,7 +1286,7 @@ def test_delete_is_greyed_out_for_a_live_run(tmp_path: pathlib.Path) -> None:
     live = _write_run(
         a6, "runs", "r-live", [{"type": "session.start", "mode": "run", "user_task": "x"}]
     )
-    (live / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (live / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
 
     async def scenario() -> None:
         app = tui_home.Agent6HomeApp(a6, tmp_path)

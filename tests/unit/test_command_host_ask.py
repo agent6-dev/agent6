@@ -81,6 +81,7 @@ def command(
             config=cfg,
             session_dir=session_dir,
             prompts=prompts,
+            execution_id="turn",
             events=event_log.EventSink(session_dir / "logs.jsonl"),
         )
         access = d._jail_access("run_command")
@@ -268,7 +269,8 @@ def test_an_immediate_stop_skips_the_ask(
 ) -> None:
     """A stop marked `now` asks nothing and records nothing; a stop after the turn still asks."""
     session_dir = tmp_path / "run"
-    assert ipc.request_stop(session_dir, now=now)
+    session_dir.mkdir(exist_ok=True)
+    assert ipc.request_stop(session_dir, "turn", now=now)
     operator = _Operator("session")
     got = command(_unlisted("pypi.org"), approver=operator)
     assert len(operator.asked) == asked

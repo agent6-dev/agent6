@@ -461,7 +461,7 @@ def test_answer_releases_a_headless_approval(
             assert cli_answer_cmd._cmd_answer("curious-fox", (option,)) == 0
             assert waiting.result(timeout=5).approved is (option in ("yes", "session"))
         finally:
-            ipc.write_steer_answer(layout.session_dir, "abort")
+            ipc.submit_steer(layout.session_dir, "abort")
 
 
 @pytest.mark.parametrize("answers", [("maybe",), ("yes", "no")])

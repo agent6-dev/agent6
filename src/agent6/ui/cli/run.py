@@ -13,6 +13,7 @@ import pathlib
 import shutil
 import sys
 import time
+import uuid
 from collections.abc import Sequence
 
 from agent6 import directive, errors, kinds, paths, portable
@@ -434,6 +435,7 @@ def _cmd_run(  # noqa: PLR0911
             task,
             frontend=session_frontend(config_paths),
             started_at=time.time(),
+            execution_id=uuid.uuid4().hex,
             operator_task=operator_task,
             session_id=session_id,
             source_session_id=source_session_id or None,

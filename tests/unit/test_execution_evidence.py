@@ -177,7 +177,6 @@ def resumed(
 ) -> layout.SessionLayout:
     """Run and resume through the console frontend, real command sessions and a saved snapshot."""
     import dataclasses
-    import types
     import uuid
 
     from agent6.app import execution, reporter, role_providers
@@ -230,7 +229,6 @@ def resumed(
 
     monkeypatch.setattr(role_providers, "build_role_provider", provider_factory)
     execution_ids = iter((uuid.UUID(int=1), uuid.UUID(int=2)))
-    monkeypatch.setattr(execution, "uuid", types.SimpleNamespace(uuid4=lambda: next(execution_ids)))
     monkeypatch.setenv("AGENT6_FORCE_STREAM", "1")
     monkeypatch.delenv("AGENT6_STREAM_TO_LOG", raising=False)
     inputs = execution.ExecutionInputs(
@@ -288,6 +286,7 @@ def resumed(
                     resuming=resuming,
                     resume_steer="Check again" if resuming else "",
                 ),
+                execution_id=next(execution_ids).hex,
                 frontend=surface,
                 reporter=reporter.Reporter(out=lambda _line: None, err=lambda _line: None),
                 events=event_log.EventSink(saved.logs_path),

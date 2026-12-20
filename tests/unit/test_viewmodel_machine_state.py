@@ -141,7 +141,7 @@ def test_machine_word_for_dir_pairs_the_dir_probes(tmp_path: pathlib.Path) -> No
     )
     assert machine_state.machine_word_for_dir(live, d) == "waiting"  # armed wait, no worker
     machine_journal.MachineJournal(d).clear_pending_wait()
-    (d / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (d / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     assert machine_state.machine_word_for_dir(live, d) == "running"
     ended = machine_state.fold_machine(
         spec,
@@ -174,7 +174,7 @@ def test_the_wire_form_carries_every_verb_refusal(tmp_path: pathlib.Path) -> Non
     live = machine_state.fold_machine(spec, [])
     d = tmp_path / "inst"
     d.mkdir()
-    (d / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (d / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
 
     refusals = machine_state.machine_state_as_dict(live, d)["refusals"]
 
@@ -200,7 +200,7 @@ def test_a_live_machine_without_an_open_agent_wait_refuses_by_name(tmp_path: pat
     d.mkdir()
     (d / "machine.asm.toml").write_text(TINY, encoding="utf-8")
     machine_journal.MachineJournal(d).begin(machine="tiny", version=1)
-    (d / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (d / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
 
     assert machine_state.machine_verb_refusal(d, "tiny", "steer") == (
         "machine 'tiny' has no open agent state to steer"
@@ -220,7 +220,7 @@ def test_the_wire_form_reads_the_journal_once(tmp_path: pathlib.Path) -> None:
     live = machine_state.fold_machine(spec, [])
     d = tmp_path / "inst"
     d.mkdir()
-    (d / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (d / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     reads = 0
     real_read = machine_journal.MachineJournal.read
 
@@ -359,7 +359,7 @@ def test_machine_verb_refusal_is_one_reading_per_state_and_verb(tmp_path: pathli
     )
     # Live in an armed wait: stop and poke reach it; answer has no prompt and
     # steer has no agent loop.
-    (d / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (d / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     journal.write_pending_wait(machine_journal.PendingWait(state="route", wake_epoch=None))
     assert machine_state.machine_verb_refusal(d, "tiny", "stop") == ""
     assert machine_state.machine_verb_refusal(d, "tiny", "poke") == ""
@@ -374,7 +374,7 @@ def test_machine_verb_refusal_is_one_reading_per_state_and_verb(tmp_path: pathli
         '{"type":"question.prompt","id":"q1","questions":[{"question":"Which?"}]}\n',
         encoding="utf-8",
     )
-    (log.parent / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (log.parent / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     assert machine_state.machine_verb_refusal(d, "tiny", "poke")
     assert all(
         machine_state.machine_verb_refusal(d, "tiny", v) == "" for v in ("stop", "steer", "answer")
@@ -397,7 +397,7 @@ def test_an_open_prompt_in_the_newest_state_blocks_the_machine(tmp_path: pathlib
     log = states / "0001-attempt" / "logs.jsonl"
     prompt = {"type": "approval.prompt", "id": "a1", "prompt": "Allow run_command: pytest"}
     log.write_text(json.dumps(prompt) + "\n", encoding="utf-8")
-    (log.parent / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (log.parent / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     assert machine_logs.newest_agent_execution(tmp_path).blocked_in == "0001-attempt"
     answer = {"type": "approval.answer", "id": "a1", "approved": True}
     log.write_text(json.dumps(prompt) + "\n" + json.dumps(answer) + "\n", encoding="utf-8")
@@ -422,7 +422,7 @@ def test_a_blocked_summary_names_an_answer_whichever_prompt_waits(tmp_path: path
     prompt = {"type": "question.prompt", "id": "q1", "questions": [{"question": "Which?"}]}
     log.write_text(json.dumps(prompt) + "\n", encoding="utf-8")
     for owner in (tmp_path, log.parent):
-        (owner / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+        (owner / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
 
     blocked = machine_state.summarize_machine_dir(tmp_path)
     label = format.status_label(blocked.status, blocked.reason)
@@ -450,7 +450,7 @@ def test_a_status_label_quotes_a_reason_and_spaces_only_a_bare_stop_reason(
     prompt = {"type": "question.prompt", "id": "q1", "questions": [{"question": "Which?"}]}
     (state / "logs.jsonl").write_text(json.dumps(prompt) + "\n", encoding="utf-8")
     for owner in (tmp_path, state):
-        (owner / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+        (owner / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
 
     blocked = machine_state.summarize_machine_dir(tmp_path)
     label = format.status_label(blocked.status, blocked.reason)
@@ -494,7 +494,7 @@ def test_a_wait_record_of_another_occurrence_is_not_an_open_wait(
     (d / "machine.asm.toml").write_text(TINY, encoding="utf-8")
     journal = machine_journal.MachineJournal(d)
     journal.begin(machine="tiny", version=1)
-    (d / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (d / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
 
     journal.write_pending_wait(stale)
     assert "no open wait" in machine_state.machine_verb_refusal(d, "tiny", "poke")
@@ -529,7 +529,7 @@ def test_verb_refusals_fold_no_state_log_unless_a_live_execution_could_read(
     try:
         machine_state.machine_verb_refusals(d, "tiny")  # stopped: no worker
         assert folds == 0
-        (d / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+        (d / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
         machine_state.machine_verb_refusals(d, "tiny")  # live
         assert folds == 1
         journal.append(
@@ -554,7 +554,7 @@ def test_an_agent_state_whose_worker_died_takes_no_steer(tmp_path: pathlib.Path)
     d.mkdir()
     (d / "machine.asm.toml").write_text(TINY, encoding="utf-8")
     machine_journal.MachineJournal(d).begin(machine="tiny", version=1)
-    (d / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")  # the supervisor lives
+    (d / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")  # the supervisor lives
     state = d / "states" / "0000-route"
     state.mkdir(parents=True)
     start = {"type": "session.start", "mode": "run", "user_task": "t"}
@@ -568,7 +568,7 @@ def test_an_agent_state_whose_worker_died_takes_no_steer(tmp_path: pathlib.Path)
     assert refusals["steer"] == "machine 'tiny' has no open agent state to steer"
     assert refusals["answer"] == "machine 'tiny' has no open prompt to answer"
     assert machine_state.summarize_machine_dir(d).status == "running"
-    (state / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (state / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     assert machine_state.machine_verb_refusal(d, "tiny", "steer") == ""
     assert machine_state.machine_verb_refusal(d, "tiny", "answer") == ""
     assert machine_state.summarize_machine_dir(d).status == "waiting"
@@ -584,7 +584,7 @@ def test_a_parked_summary_with_no_worker_says_so(tmp_path: pathlib.Path) -> None
     parked = machine_state.summarize_machine_dir(tmp_path)
     assert (parked.status, parked.reason) == ("waiting", "no worker")
 
-    (tmp_path / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (tmp_path / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     live = machine_state.summarize_machine_dir(tmp_path)
     assert (live.status, live.reason) == ("waiting", "")
 
@@ -657,7 +657,7 @@ def test_the_wire_form_carries_the_rows_label_and_when_a_parked_machine_wakes(
         "parked in 'route' with no worker running (due at 2100-01-01T00:00:00+00:00):"
         " resume with `agent6 machine run inst`"
     )
-    (d / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (d / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     live = machine_state.machine_state_as_dict(ms, d)
     assert live["status_label"] == "waiting"
     assert live["wait_line"] == "waiting in 'route': wakes at 2100-01-01T00:00:00+00:00"
@@ -674,7 +674,7 @@ def test_the_newest_execution_fold_reads_only_what_the_log_gained(tmp_path: path
     log = d / "states" / "0000-route" / "logs.jsonl"
     log.parent.mkdir(parents=True)
     log.write_text('{"type":"session.start","mode":"run","user_task":"t"}\n', encoding="utf-8")
-    (log.parent / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (log.parent / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     fold = machine_logs.NewestExecutionFold()
     assert fold.refresh(d) == log
     assert fold.execution() == machine_logs.AgentExecution(open=True, blocked_in="")
@@ -695,7 +695,7 @@ def test_the_newest_execution_fold_reads_only_what_the_log_gained(tmp_path: path
         newer.write_text(
             '{"type":"session.start","mode":"run","user_task":"t"}\n', encoding="utf-8"
         )
-        (newer.parent / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+        (newer.parent / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
         assert fold.refresh(d) == newer
         assert fold.execution() == machine_logs.AgentExecution(open=True, blocked_in="")
         # A rewritten (shorter) log: the fold starts over rather than folding
@@ -720,5 +720,5 @@ def test_the_wire_form_names_a_stopped_machine_as_resumable(tmp_path: pathlib.Pa
     stopped = machine_state.machine_state_as_dict(live, d)
     assert stopped["status"] == "stopped"
     assert stopped["worker_lost"] == {"reason": "no worker running", "state": "route"}
-    (d / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (d / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     assert "worker_lost" not in machine_state.machine_state_as_dict(live, d)

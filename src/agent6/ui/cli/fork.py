@@ -11,6 +11,7 @@ import os
 import pathlib
 import sys
 import time
+import uuid
 
 from agent6 import kinds
 from agent6.app import fork, preflight, resume
@@ -119,6 +120,7 @@ def _cmd_fork(
         frontend=frontend,
         force=False,
         started_at=time.time(),
+        execution_id=uuid.uuid4().hex,
         tui=tui,
         budget_overrides=budget_overrides,
         sandbox_overrides=sandbox_overrides,

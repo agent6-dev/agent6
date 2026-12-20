@@ -2,17 +2,7 @@
 # Copyright 2026 Eric Lesiuta
 """Stop a session, for `agent6 stop`, the TUI and web Stop entries, `/stop` and an ACP cancel.
 
-A stop now writes both bridges the loop reads (the abort steer cuts a model call in flight,
-the stop marker, written with its `now` urgency, breaks a command or approval wait), then
-waits for the run to end. A worker that has not ended by then is not reading requests: it and
-the background commands it started on the host get SIGTERM, then SIGKILL after a grace, and
-the jail's children die with it. A run's worker and a group's parent take the
-SIGTERM as a Ctrl-C stop and journal their end; resume continues a run.
-A request-only stop writes both bridges without waiting for or signalling the worker.
-ACP cancel uses this form because its server is the worker. A stop after the step writes
-the stop marker alone, so the step's command finishes and its tool results and auto-commit
-land first.
-
+A request names one execution. Only a blocked, dedicated worker takes a signal.
 A parent's stop also stops its live children.
 The parent gets a longer wait to collect their results.
 """
@@ -63,6 +53,7 @@ def stop_session(
     *,
     after_turn: bool = False,
     request_only: bool = False,
+    execution: str | None = None,
     by_parent: bool = False,
     wait_s: float | None = None,
     grace_s: float | None = None,
@@ -72,6 +63,7 @@ def stop_session(
     Args:
         session_dir: The session to stop.
         after_turn: Let the current turn finish first.
+        execution: The execution an in-process caller already owns, including at startup.
         request_only: Write the requests without waiting for or signalling the worker.
         by_parent: The parent is stopping this child, including during recovery.
         wait_s: How long to wait for the run to end; None takes `STOP_WAIT_S`.
@@ -83,42 +75,54 @@ def stop_session(
     rid = session_dir.name
     wait_s = STOP_WAIT_S if wait_s is None else wait_s
     grace_s = KILL_GRACE_S if grace_s is None else grace_s
-    # Children are found by lineage, so a dead parent's count too.
-    children = _live_children(session_dir)
-    live = listing.session_is_live(session_dir)
-    if not live and not children:
-        return StopOutcome(
-            rid, False, "not_live", f"{rid} {_not_live_state(session_dir)}; nothing to stop"
-        )
-    resumable = live and not listing.resume_blocker(session_dir)
-    worker = process.read_live_worker_identity(session_dir) if live else None
-    counted = tuple(child.name for child in children)
-    failed: list[str] = []
-    # A parent reads its stop as its children end. Publish its count first.
-    if live:
-        request = ipc.request_stop(
-            session_dir, now=not after_turn, by="parent" if by_parent else "", live_children=counted
-        )
-        if request is None:
-            failed.append(rid)
-        else:
+    worker = process.read_live_worker_identity(session_dir)
+    try:
+        if execution is None and worker is not None and listing.session_is_live(session_dir):
+            execution = worker.execution
+        workers = _live_children(session_dir)
+        if execution is None and not workers:
+            return StopOutcome(
+                rid, False, "not_live", f"{rid} {_not_live_state(session_dir)}; nothing to stop"
+            )
+        counted = tuple(child.name for child in workers)
+        resumable = execution is not None and not listing.resume_blocker(session_dir)
+        if execution is not None:
+            request = ipc.request_stop(
+                session_dir,
+                execution=execution,
+                now=not after_turn,
+                by="parent" if by_parent else "",
+                live_children=counted,
+            )
+            if request is None:
+                return StopOutcome(rid, True, "stopped", f"{rid} stopped", resumable=resumable)
             after_turn = not request.now
             counted = request.live_children or ()
-    # Send every stop before waiting: one blocked child must not keep its siblings running.
-    workers = {child: process.read_live_worker_identity(child) for child in children}
-    failed.extend(
-        child.name
-        for child in children
-        if not ipc.request_stop(child, now=not after_turn, by="parent")
-    )
-    if not (after_turn or request_only):
-        for child, identity in workers.items():
-            if not _ended_within(child, identity, wait_s):
-                _kill(child, identity, grace_s)
+    except ipc.StopError as exc:
+        return StopOutcome(
+            rid, False, "failed", f"could not write the stop request for {rid}: {exc}"
+        )
     child_count = f"{len(counted)} live {'children' if len(counted) > 1 else 'child'}"
     with_children = f" with its {child_count}" if counted else ""
-    # A failed child write must not skip the parent's normal wait and signal fallback.
-    if live and rid not in failed and not (after_turn or request_only):
+    wait = not (after_turn or request_only or (worker and worker.shared))
+    failed = _ask_children(
+        workers, after_turn=after_turn, wait_s=wait_s if wait else None, grace_s=grace_s
+    )
+    if execution is None:
+        outcome = StopOutcome(
+            rid,
+            True,
+            "children_stopped",
+            f"{rid} {_not_live_state(session_dir)}; its {child_count} stopped",
+        )
+    elif worker and (
+        process.read_live_worker_identity(session_dir) != worker
+        or not listing.session_is_live(session_dir)
+    ):
+        outcome = StopOutcome(
+            rid, True, "stopped", f"{rid} stopped{with_children}", resumable=resumable
+        )
+    elif wait:
         outcome = _ended(
             session_dir,
             worker,
@@ -127,40 +131,56 @@ def stop_session(
             resumable=resumable,
             with_children=with_children,
         )
-        if not failed:
-            return outcome
-    if failed:
-        what = f"{rid}{with_children}: " if counted else ""
-        return StopOutcome(
-            rid, False, "failed", f"{what}could not write the stop request for {', '.join(failed)}"
-        )
-    if not live:
-        return StopOutcome(
-            rid,
-            True,
-            "children_stopped",
-            f"{rid} {_not_live_state(session_dir)}; its {child_count} stopped",
-        )
-    if after_turn:
+    elif after_turn:
         when = "their current turns" if counted else "its current turn"
-        return StopOutcome(
+        outcome = StopOutcome(
             rid, True, "after_turn", f"{rid} stops{with_children} after {when}", resumable=resumable
         )
-    return StopOutcome(
-        rid, True, "requested", f"{rid} stop requested{with_children}", resumable=resumable
-    )
+    else:
+        outcome = StopOutcome(
+            rid, True, "requested", f"{rid} stop requested{with_children}", resumable=resumable
+        )
+    if failed:
+        return StopOutcome(
+            rid,
+            False,
+            "failed",
+            f"{rid}{with_children}: could not write the stop request for {', '.join(failed)}",
+        )
+    return outcome
+
+
+def _ask_children(
+    workers: dict[pathlib.Path, process.WorkerIdentity],
+    *,
+    after_turn: bool,
+    wait_s: float | None,
+    grace_s: float,
+) -> list[str]:
+    """Return failures after asking every child before waiting on any of them."""
+    failed: list[str] = []
+    for child, identity in workers.items():
+        try:
+            ipc.request_stop(child, execution=identity.execution, now=not after_turn, by="parent")
+        except ipc.StopError as exc:
+            failed.append(f"{child.name}: {exc}")
+    if wait_s is not None:
+        for child, identity in workers.items():
+            if not _ended_within(child, identity, wait_s):
+                _kill(child, identity, grace_s)
+    return failed
 
 
 def _ended(
     session_dir: pathlib.Path,
-    worker: process.ProcessIdentity | None,
+    worker: process.WorkerIdentity | None,
     *,
     wait_s: float,
     grace_s: float,
     resumable: bool,
     with_children: str,
 ) -> StopOutcome:
-    """Return the outcome once both bridges are written: ended in time, or what the kill did."""
+    """Return the outcome once the stop is written: ended in time, or what the kill did."""
     rid = session_dir.name
     if _ended_within(session_dir, worker, wait_s):
         return StopOutcome(
@@ -199,15 +219,17 @@ def _not_live_state(session_dir: pathlib.Path) -> str:
     return f"is not running ({summary.status})"
 
 
-def _live_children(session_dir: pathlib.Path) -> list[pathlib.Path]:
-    """Return live descendants across buckets and clone links, including dead intermediaries."""
-    return [
-        child for child in lineage.descendants_of(session_dir) if listing.session_is_live(child)
-    ]
+def _live_children(session_dir: pathlib.Path) -> dict[pathlib.Path, process.WorkerIdentity]:
+    """Return each live descendant with the identity captured before the liveness test."""
+    return {
+        child: worker
+        for child in lineage.descendants_of(session_dir)
+        if (worker := process.read_live_worker_identity(child)) and listing.session_is_live(child)
+    }
 
 
 def _ended_within(
-    session_dir: pathlib.Path, worker: process.ProcessIdentity | None, wait_s: float
+    session_dir: pathlib.Path, worker: process.WorkerIdentity | None, wait_s: float
 ) -> bool:
     """Return whether the run ended, or its worker changed, within the wait."""
     deadline = time.monotonic() + wait_s
@@ -221,11 +243,11 @@ def _ended_within(
 
 
 def _kill(
-    session_dir: pathlib.Path, worker: process.ProcessIdentity | None, grace_s: float
+    session_dir: pathlib.Path, worker: process.WorkerIdentity | None, grace_s: float
 ) -> tuple[bool, int]:
     """SIGTERM the live worker and its host-side background commands, then SIGKILL the rest.
 
-    Never this process: a front-end that is the worker stops through the bridges alone.
+    Never this process: a front-end that is the worker stops through the request alone.
 
     Args:
         session_dir: The session being stopped.
@@ -235,26 +257,30 @@ def _kill(
     Returns:
         Whether the worker was signalled, and how many commands were.
     """
+    if worker is None or worker.shared:
+        return False, 0
     me = os.getpid()
-    targets: list[process.ProcessIdentity] = []
-    worker_live = worker is not None and worker[0] != me and process.process_is_alive(worker)
-    if worker is not None and worker_live:
-        targets.append(worker)
-    commands = [
-        identity
-        for identity in shells.shell_host_processes(session_dir / shells.SHELLS_DIR)
-        if identity[0] != me and process.process_is_alive(identity)
-    ]
-    targets.extend(commands)
+    signalled: list[process.ProcessIdentity] = []
+    targets = [worker.process, *shells.shell_host_processes(session_dir / shells.SHELLS_DIR)]
     for identity in targets:
+        if identity[0] == me or not process.process_is_alive(identity):
+            continue
+        if process.read_worker_identity(session_dir) != worker:
+            break
         jail.signal_group(identity[0], signal.SIGTERM)
+        signalled.append(identity)
     deadline = time.monotonic() + grace_s
     while (
-        any(process.process_is_alive(identity) for identity in targets)
+        any(process.process_is_alive(identity) for identity in signalled)
         and time.monotonic() < deadline
+        and process.read_worker_identity(session_dir) == worker
     ):
         time.sleep(_POLL_S)
-    for identity in targets:
-        if process.process_is_alive(identity):
+    for identity in signalled:
+        if (
+            process.process_is_alive(identity)
+            and process.read_worker_identity(session_dir) == worker
+        ):
             jail.signal_group(identity[0], signal.SIGKILL)
-    return worker_live, len(commands)
+    worker_live = worker.process in signalled
+    return worker_live, len(signalled) - int(worker_live)

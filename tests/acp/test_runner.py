@@ -89,7 +89,11 @@ class _Wire:
 
 
 def _ignore(
-    path: pathlib.Path, *, after_turn: bool = False, request_only: bool = False
+    path: pathlib.Path,
+    *,
+    after_turn: bool = False,
+    request_only: bool = False,
+    execution: str | None = None,
 ) -> stop.StopOutcome:
     """A cancel whose requests landed (nothing here reads the session dir)."""
     return stop.StopOutcome(path.name, True, "requested", f"{path.name} stop requested")
@@ -163,7 +167,11 @@ def test_a_cancel_reaches_the_run_it_names(
     how: list[tuple[bool, bool]] = []
 
     def _record(
-        path: pathlib.Path, *, after_turn: bool = False, request_only: bool = False
+        path: pathlib.Path,
+        *,
+        after_turn: bool = False,
+        request_only: bool = False,
+        execution: str | None = None,
     ) -> stop.StopOutcome:
         stopped.append(path)
         how.append((after_turn, request_only))
@@ -175,6 +183,15 @@ def test_a_cancel_reaches_the_run_it_names(
     started, release = threading.Event(), threading.Event()
 
     def _blocking_run(*_a: object, **kw: object) -> int:
+        from agent6 import paths
+
+        directory = (
+            paths.state_dir(pathlib.Path(str(kw["cwd"])))
+            / "sessions"
+            / "runs"
+            / str(kw["session_id"])
+        )
+        directory.mkdir(parents=True, exist_ok=True)
         started.set()
         release.wait(timeout=5.0)
         return 0
@@ -2081,7 +2098,7 @@ def test_an_internal_error_keeps_its_reason(monkeypatch: pytest.MonkeyPatch) -> 
 def test_a_cancel_before_the_execution_starts_leaves_no_marker_for_the_next(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A queued cancel leaves neither a stop marker nor an abort steer for the next prompt."""
+    """A queued cancel must not clear a different execution's request."""
     from agent6.sessions import ipc
 
     monkeypatch.chdir(tmp_path)
@@ -2094,12 +2111,12 @@ def test_a_cancel_before_the_execution_starts_leaves_no_marker_for_the_next(
     bridge = runner.RunBridge(server=acp_server.ACPServer(stdin=io.BytesIO(), stdout=io.BytesIO()))
     session = session_mod.Session(acp_id="s", cwd=tmp_path, session_id="run-AAAA11")
     session_dir = sessions_layout.SessionLayout(tmp_path / "state", "run-AAAA11").session_dir
-    assert ipc.request_stop(session_dir, now=True)
-    assert ipc.submit_steer(session_dir, "abort", now=True)
+    session_dir.mkdir(parents=True)
+    assert ipc.request_stop(session_dir, "first", now=True)
     session.cancelled = True
 
     assert bridge.run(session, "never starts") == "cancelled"
-    assert not ipc.stop_request_pending(session_dir)
+    assert ipc.StopReader(session_dir, "first")()
     assert not ipc.steer_request_pending(session_dir)
     assert not ipc.steer_answer_written(session_dir)
 
@@ -2199,7 +2216,7 @@ def test_an_edits_journaled_paths_reach_the_editor_as_locations(tmp_path: pathli
 def test_a_cancel_during_the_lifecycles_startup_stops_the_execution(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Startup keeps an execution's cancel marker and abort steer instead of sweeping them away."""
+    """Startup keeps only the execution-bound cancel."""
     from agent6 import paths
     from agent6.app import execution
     from agent6.sessions import ipc
@@ -2226,7 +2243,7 @@ def test_a_cancel_during_the_lifecycles_startup_stops_the_execution(
 
     def _cancelled_while_starting(cfg: config_model.Config, text: str, **kw: Any) -> int:
         bridge.sessions().cancel(session)
-        time.sleep(2 * ipc.TIMESTAMP_SLACK_S)  # the lifecycle's entry is not the execution's start
+        assert not session.layout(paths.state_dir(repo)).session_dir.exists()
         return real_run_task(cfg, text, **kw)
 
     def _execution(*_a: object, **_k: object) -> execution.ExecutionEnd:
@@ -2235,8 +2252,8 @@ def test_a_cancel_during_the_lifecycles_startup_stops_the_execution(
         session_dir = session.layout(paths.state_dir(repo)).session_dir
         seen.append(
             (
-                ipc.stop_request_is_now(session_dir),
-                ipc.steer_answer_is_abort(session_dir),
+                bool((request := ipc.read_stop_request(session_dir)) and request.now),
+                ipc.steer_answer_written(session_dir),
                 ipc.steer_interrupt_pending(session_dir),
             )
         )
@@ -2247,7 +2264,7 @@ def test_a_cancel_during_the_lifecycles_startup_stops_the_execution(
     bridge = runner.RunBridge(server=acp_server.ACPServer(stdin=io.BytesIO(), stdout=io.BytesIO()))
 
     assert bridge.run(session, "do the thing") == "end_turn"
-    assert seen == [(True, True, True)]
+    assert seen == [(True, False, False)]
 
 
 def test_a_missing_provider_key_refuses_the_prompt_before_any_state(

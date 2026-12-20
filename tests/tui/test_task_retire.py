@@ -48,7 +48,7 @@ def test_confirm_retirement_of_the_selected_task(tmp_path: pathlib.Path) -> None
                 ("retire", "0002")
             ]
             assert not ipc.steer_request_pending(run.session_dir)
-            assert not ipc.stop_request_pending(run.session_dir)
+            assert ipc.read_stop_request(run.session_dir) is None
             await pilot.press("down", "enter", "r")
             assert tui.screen is page
 

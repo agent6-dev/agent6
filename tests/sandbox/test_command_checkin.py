@@ -32,7 +32,7 @@ from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.sandbox import jail, jail_session
-from agent6.sessions import ipc
+from agent6.sessions import ipc, process
 from agent6.tools import dispatch
 
 
@@ -275,7 +275,7 @@ def test_an_operator_stop_cuts_a_wait_short(tmp_path: pathlib.Path) -> None:
     session_dir = tmp_path / "session"
     try:
         d.dispatch("run_command", {"argv": ["/bin/sh", "-c", "sleep 60"], "background": True})
-        ipc.request_stop(session_dir)
+        ipc.request_stop(session_dir, d.execution_id)
         started = time.monotonic()
         d.dispatch("read_background", {"id": "bg1", "wait_s": 10})
         waited = time.monotonic() - started
@@ -345,9 +345,10 @@ def test_an_immediate_stop_ends_a_running_command_at_once(
     session_dir = tmp_path / "session"
     try:
         if stop == "stop now":
-            ipc.submit_steer(session_dir, "abort", now=True)
+            process.write_worker_pid(session_dir, os.getpid(), d.execution_id)
+            assert ipc.submit_steer(session_dir, "abort", now=True)
         else:
-            ipc.request_stop(session_dir, now=True)
+            ipc.request_stop(session_dir, d.execution_id, now=True)
         started = time.monotonic()
         out = _run(d, "sleep 30")
         waited = time.monotonic() - started
@@ -371,7 +372,7 @@ def test_a_stop_after_the_step_lets_the_command_finish(tmp_path: pathlib.Path) -
     d = _dispatcher(tmp_path, checkin=900.0)
     session_dir = tmp_path / "session"
     try:
-        ipc.request_stop(session_dir)
+        ipc.request_stop(session_dir, d.execution_id)
         out = _run(d, "sleep 1; echo done")
         assert out["returncode"] == 0
         assert "done" in out["stdout"]

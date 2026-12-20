@@ -258,7 +258,9 @@ def _stub_execution_internals(
     )
     tools = types.SimpleNamespace(
         curator=None,
-        dispatcher=types.SimpleNamespace(settle_background=lambda: None, close=lambda: None),
+        dispatcher=types.SimpleNamespace(
+            stop=lambda: None, settle_background=lambda: None, close=lambda: None
+        ),
         compact_drop_at_chars=1,
         compact_summarize_at_chars=1,
         keep_recent_chars=1,
@@ -317,6 +319,7 @@ def test_a_loop_crash_prints_the_end_that_it_journals(
                 prompts=operator_prompts.OperatorPrompts(session_dir=layout.session_dir),
                 ask_transcript_task=None,
             ),
+            execution_id="test",
             frontend=front,
             reporter=reporter.Reporter(out=said.append, err=said.append),
             events=event_log.EventSink(layout.logs_path),
@@ -389,6 +392,7 @@ def test_a_detached_ask_execution_hands_the_run_over_instead_of_answering_with_i
             prompts=operator_prompts.OperatorPrompts(session_dir=layout.session_dir),
             ask_transcript_task="what does this repo do?",
         ),
+        execution_id="test",
         frontend=dataclasses.replace(front, save_ask_transcript=_save),
         reporter=reporter.Reporter(out=said.append, err=said.append),
         events=event_log.EventSink(layout.logs_path),
@@ -461,6 +465,7 @@ def test_an_undone_ask_execution_names_the_fork_instead_of_answering_with_it(
             prompts=operator_prompts.OperatorPrompts(session_dir=layout.session_dir),
             ask_transcript_task="what does this repo do?",
         ),
+        execution_id="test",
         frontend=dataclasses.replace(front, save_ask_transcript=_save),
         reporter=reporter.Reporter(out=said.append, err=said.append),
         events=event_log.EventSink(layout.logs_path),
@@ -539,6 +544,7 @@ def test_an_answer_streamed_to_the_terminal_is_not_printed_on_it_again(
             prompts=operator_prompts.OperatorPrompts(session_dir=layout.session_dir),
             ask_transcript_task="name the class",
         ),
+        execution_id="test",
         frontend=front,
         reporter=reporter.Reporter(out=out.append, err=lambda _s: None),
         events=event_log.EventSink(layout.logs_path),

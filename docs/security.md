@@ -977,6 +977,9 @@ Every `agent6` command applies it as it starts, with the same move and warning, 
 A run's preflight applies it to each pack its walk finds.
 
 - A session is live while its `worker.pid` names a running process.
+  A stop checks the [execution id](formats.md#execution-stop) before writing `stop.request` in the session directory under the hidden state base.
+  The jail cannot write that file.
+  Before signalling, the fallback checks the worker record again and skips shared workers.
   It died without an end when that process is gone and its journal shows no `session.stop` for its last execution, as after a kill.
 - A machine counts by its own `worker.pid`.
   A session in another checkout does not count.
@@ -1163,7 +1166,7 @@ These two commands are the only place agent6 discovers a host: a run never signs
       A session without `run_command` keeps these tools if it can start a child or already has children.
       It can stop only its children.
     - `merge_child` accepts only stopped or continued work from the parent's own dispatch records, never a supplied git ref; it is offered only under `git.control = "agent6"`, records the request before answering, and merges at a clean turn boundary with the ordinary chain merge; model-owned git never runs this merge
-    - `steer_child` rides the same knob and the same two gates, and reaches only a child the run's dispatch records name that runs or has unmerged work; the text enters that child's conversation as one notice headed as its parent's and is never read as a steer verb (`abort`, `exit`, `/undo`, `detach`), a directive (`/parallel`, `/pin`, `/review`, a skill) or an answer to a question, so it grants the child nothing its config does not; the child journals it as `steer.parent`, and a child is offered neither tool, so depth stays 1
+    - `steer_child` rides the same knob and the same two gates, and reaches only a child the run's dispatch records name that runs or has unmerged work; the text enters that child's conversation as one notice headed as its parent's and is never read as a stop (`abort`), a steer verb (`exit`, `/undo`, `detach`), a directive (`/parallel`, `/pin`, `/review`, a skill) or an answer to a question, so it grants the child nothing its config does not; the child journals it as `steer.parent`, and a child is offered neither tool, so depth stays 1
     - only the parent can continue an unmerged child, under its remaining allowance and approval policy
     - the private launch binds the child, parent and group to the kept or restored clone, its git directory and its state
     - a child clone must have its own Git common directory; a `commondir` pointer is refused without following it

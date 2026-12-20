@@ -18,47 +18,65 @@ import signal
 import sys
 import threading
 import time
+import uuid
 from collections.abc import Callable
 
-from agent6 import kinds
+from agent6 import kinds, paths
 from agent6.app import preflight, resume, stop
 from agent6.app import run as app_run
 from agent6.app.parallel import launch as child_launch
 from agent6.app.session import setup as session_setup
 from agent6.config import validation
 from agent6.harness import operator_bridge
-from agent6.sessions import ipc
+from agent6.sessions import ipc, process
 from agent6.sessions import layout as sessions_layout
 from agent6.ui.cli import common, entry, run
+from agent6.viewmodel.session import log as session_log
 
 
 def arm_deadline(
     session_dir: pathlib.Path,
     deadline_at: float,
+    execution: str,
     *,
     grace_s: float = stop.KILL_GRACE_S,
     clock: Callable[[], float] = time.time,
 ) -> tuple[threading.Timer, threading.Timer]:
-    """Arm the child's own backstop: the stop bridges at the deadline, SIGTERM a grace later.
-
-    The run reads the abort steer and the `now` stop marker as `agent6 stop` writes them;
-    a run that is not reading them takes the SIGTERM as a Ctrl-C stop and journals its end.
+    """Arm the child's own backstop: a stop at the deadline, SIGTERM a grace later.
 
     Args:
-        session_dir: The child's session dir, which may not exist yet.
+        session_dir: The child's session dir.
+        execution: The id the child will publish.
         deadline_at: The wall-clock second the child must have ended by.
-        grace_s: From the bridges to the signal.
+        grace_s: From the request to the signal.
         clock: The wall clock.
 
     Returns:
         The two daemon timers, for a caller that cancels them.
     """
 
+    def ended() -> bool:
+        scan = session_log.scan_session_log(session_dir / "logs.jsonl")
+        return scan.execution_id == execution and scan.finished
+
     def ask() -> None:
-        ipc.request_stop(session_dir, now=True, by="deadline")
+        if ended():
+            return
+        try:
+            ipc.request_stop(session_dir, execution=execution, now=True, by="deadline")
+        except ipc.StopError as exc:
+            common.error(f"could not write the stop request for {session_dir.name}: {exc}")
 
     def term() -> None:
-        os.kill(os.getpid(), signal.SIGTERM)
+        worker = process.read_live_worker_identity(session_dir)
+        if (
+            worker
+            and not worker.shared
+            and worker.process[0] == os.getpid()
+            and worker.execution == execution
+            and not ended()
+        ):
+            os.kill(os.getpid(), signal.SIGTERM)
 
     delay = max(0.0, deadline_at - clock())
     timers = (threading.Timer(delay, ask), threading.Timer(delay + grace_s, term))
@@ -138,39 +156,50 @@ def main() -> int:
     cfg = child_launch.apply_limits(effective.config, launch.limits)
     bucket = sessions_layout.bucket_dir(launch.record_state, kinds.session_bucket(mode))
     session_dir = bucket / launch.session_id
+    started_at = time.time()
+    execution = uuid.uuid4().hex
+    timers = ()
     if launch.limits is not None and launch.limits.deadline_at is not None:
-        arm_deadline(session_dir, launch.limits.deadline_at)
-    if launch.standing_dir is not None:
-        ipc.share_standing_answers(session_dir, launch.standing_dir)
-    if launch.continuation:
-        return resume.resume_task(
-            (launch.config,),
-            launch.session_id,
+        paths.mkdir_for_real_user(session_dir)
+        timers = arm_deadline(session_dir, launch.limits.deadline_at, execution)
+    try:
+        if launch.standing_dir is not None:
+            ipc.share_standing_answers(session_dir, launch.standing_dir)
+        if launch.continuation:
+            return resume.resume_task(
+                (launch.config,),
+                launch.session_id,
+                frontend=run.session_frontend((launch.config,)),
+                cwd=launch.worktree,
+                force=False,
+                started_at=started_at,
+                execution_id=execution,
+                budget_overrides=budget,
+                sandbox_overrides=sandbox,
+                steer=f"{operator_bridge.PARENT_STEERING}\n{launch.continuation}",
+            )
+        return app_run.run_task(
+            cfg,
+            launch.task,
             frontend=run.session_frontend((launch.config,)),
             cwd=launch.worktree,
-            force=False,
-            started_at=time.time(),
+            started_at=started_at,
+            execution_id=execution,
+            operator_task=launch.operator_task if launch.operator_task is not None else launch.task,
+            session_id=launch.session_id,
+            mode=mode,
+            contract=launch.contract,
             budget_overrides=budget,
             sandbox_overrides=sandbox,
-            steer=f"{operator_bridge.PARENT_STEERING}\n{launch.continuation}",
+            pins=launch.pins,
+            explicit_leaves=effective.explicit_leaves,
+            config_paths=(launch.config,),
+            effective=effective,
         )
-    return app_run.run_task(
-        cfg,
-        launch.task,
-        frontend=run.session_frontend((launch.config,)),
-        cwd=launch.worktree,
-        started_at=time.time(),
-        operator_task=launch.operator_task if launch.operator_task is not None else launch.task,
-        session_id=launch.session_id,
-        mode=mode,
-        contract=launch.contract,
-        budget_overrides=budget,
-        sandbox_overrides=sandbox,
-        pins=launch.pins,
-        explicit_leaves=effective.explicit_leaves,
-        config_paths=(launch.config,),
-        effective=effective,
-    )
+    finally:
+        for timer in timers:
+            timer.cancel()
+            timer.join()
 
 
 if __name__ == "__main__":

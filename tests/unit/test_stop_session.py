@@ -27,7 +27,7 @@ _ANSWERING_WORKER = """
 import json, sys, time
 from pathlib import Path
 d = Path(sys.argv[1])
-while not (d / "steer.answer").exists():
+while not (d / "stop.request").exists():
     time.sleep(0.05)
 end = {"type": "session.stop", "reason": "steer_abort", "verification": "unverified"}
 with (d / "logs.jsonl").open("a") as fh:
@@ -84,26 +84,28 @@ def test_after_turn_writes_the_marker_alone(tmp_path: pathlib.Path) -> None:
     out = stop.stop_session(d, after_turn=True)
     assert (out.ok, out.how) == (True, "after_turn") and "after its current turn" in out.message
     assert (d / ipc.STOP_REQUEST_FILE).exists() and not (d / ipc.STEER_ANSWER_FILE).exists()
-    assert not ipc.stop_request_is_now(d)  # the step's running command is left to finish
+    assert not bool(
+        (request := ipc.read_stop_request(d)) and request.now
+    )  # the step's running command is left to finish
 
 
 @pytest.mark.parametrize("stale", [True, False])
-def test_resuming_after_failed_setup_keeps_only_a_current_stop(
+def test_resuming_after_failed_setup_leaves_the_stop_alone(
     tmp_path: pathlib.Path, stale: bool
 ) -> None:
-    """Keeping unread instructions also kept a stale Stop's abort and steer request."""
+    """The sweep must not remove a stop or manufacture a steer."""
     d = _live_run(tmp_path, "setup-run-AAAAAA")
     process.write_worker_pid(d, os.getpid())
     assert stop.stop_session(d, request_only=True).ok
 
     ipc.clear_pending_answers(d, started_at=time.time() + (60 if stale else -60), keep_steer=True)
 
-    assert ipc.stop_request_pending(d) is not stale
-    assert ipc.steer_request_pending(d) is not stale
-    assert ipc.take_steer_answer(d) == (None if stale else "abort")
+    assert ipc.worker_stop(d)()
+    assert not ipc.steer_request_pending(d)
+    assert ipc.take_steer_answer(d) is None
 
 
-def test_request_only_writes_both_bridges_without_waiting_or_signalling(
+def test_request_only_writes_only_the_stop_without_waiting_or_signalling(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A request-only stop aborts model calls and hands commands back without touching workers."""
@@ -123,8 +125,8 @@ def test_request_only_writes_both_bridges_without_waiting_or_signalling(
         out = stop.stop_session(d, request_only=True)
         assert (out.ok, out.how) == (True, "requested")
         assert "stop requested" in out.message
-        assert ipc.stop_request_is_now(d)
-        assert ipc.steer_answer_is_abort(d) and ipc.steer_interrupt_pending(d)
+        assert bool((request := ipc.read_stop_request(d)) and request.now)
+        assert not ipc.steer_answer_written(d) and not ipc.steer_request_pending(d)
         assert worker.poll() is None
     finally:
         worker.kill()
@@ -132,15 +134,17 @@ def test_request_only_writes_both_bridges_without_waiting_or_signalling(
 
 
 def test_a_run_that_answers_stops_and_is_not_killed(tmp_path: pathlib.Path) -> None:
-    """On the cooperative path the worker reads the abort and ends the run itself."""
+    """On the cooperative path the worker reads the stop and ends the run itself."""
     d = _live_run(tmp_path, "kind-run-AAAAAA")
     proc = _spawn(_ANSWERING_WORKER, str(d))
     process.write_worker_pid(d, proc.pid)
     try:
         out = stop.stop_session(d, wait_s=5.0, grace_s=0.5)
         assert (out.ok, out.how) == (True, "stopped"), out
-        assert (d / ipc.STEER_ANSWER_FILE).read_text(encoding="utf-8").strip() == "abort"
-        assert ipc.steer_request_pending(d) and ipc.stop_request_is_now(d)
+        assert not ipc.steer_answer_written(d)
+        assert not ipc.steer_request_pending(d) and bool(
+            (request := ipc.read_stop_request(d)) and request.now
+        )
         assert _gone(proc)
     finally:
         proc.kill()
@@ -389,12 +393,15 @@ def test_a_runs_own_stop_markers_land_before_its_children_are_stopped(
     parent, child = tmp_path / "fan", tmp_path / "fan-l1"
     for d in (parent, child):
         d.mkdir()
+        process.write_worker_pid(d, os.getpid())
 
     def _live(_d: pathlib.Path) -> bool:
         return True
 
-    def _children(d: pathlib.Path) -> list[pathlib.Path]:
-        return [child] if d == parent else []
+    def _children(d: pathlib.Path) -> dict[pathlib.Path, process.WorkerIdentity]:
+        worker = process.read_live_worker_identity(child)
+        assert worker is not None
+        return {child: worker} if d == parent else {}
 
     monkeypatch.setattr(listing, "session_is_live", _live)
     monkeypatch.setattr(stop, "_live_children", _children)
@@ -403,7 +410,7 @@ def test_a_runs_own_stop_markers_land_before_its_children_are_stopped(
 
     def _recording(session_dir: pathlib.Path, **kw: object) -> ipc.StopRequest | None:
         if session_dir == child:
-            pending_when_child_stopped.append(ipc.stop_request_pending(parent))
+            pending_when_child_stopped.append(ipc.read_stop_request(parent) is not None)
         return real(session_dir, **kw)  # pyrefly: ignore[bad-argument-type]
 
     monkeypatch.setattr(ipc, "request_stop", _recording)
@@ -440,7 +447,9 @@ def test_an_ordinary_parents_stop_reaches_its_children_by_lineage(tmp_path: path
     out = stop.stop_session(parent, request_only=True)
     assert (out.ok, out.how) == (True, "requested")
     assert "with its 1 live child" in out.message and "ranked" not in out.message
-    assert ipc.stop_request_is_now(child) and ipc.steer_answer_is_abort(child)
+    assert bool(
+        (request := ipc.read_stop_request(child)) and request.now
+    ) and not ipc.steer_answer_written(child)
 
 
 def test_a_dead_parents_live_children_are_still_stopped(tmp_path: pathlib.Path) -> None:
@@ -452,7 +461,7 @@ def test_a_dead_parents_live_children_are_still_stopped(tmp_path: pathlib.Path) 
     out = stop.stop_session(parent, request_only=True)
     assert (out.ok, out.how) == (True, "children_stopped"), out
     assert "1 live child" in out.message and "stopped" in out.message
-    assert ipc.stop_request_is_now(child)
+    assert bool((request := ipc.read_stop_request(child)) and request.now)
     # Nothing live and no children: the refusal stands.
     alone = _live_run(tmp_path, "alone-run-AAAAAA")
     with (alone / "logs.jsonl").open("a", encoding="utf-8") as fh:

@@ -706,7 +706,7 @@ def test_a_viewer_checks_its_linked_checkout_for_a_pack(
     _git(repo, "worktree", "add", "--detach", str(linked))
     session = _run_dir(repo, "writer")
     session.mkdir(parents=True)
-    (session / "worker.pid").write_text(str(os.getpid()))
+    (session / "worker.pid").write_text(f"{os.getpid()}\nturn")
     (session / "logs.jsonl").write_text(
         '{"type":"session.start","user_task":"work","mode":"run"}\n'
     )

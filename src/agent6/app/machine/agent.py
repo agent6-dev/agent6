@@ -287,15 +287,23 @@ def _build_machine_bridges(
 
     def approve(request: operator_prompts.ApprovalRequest, /) -> operator_prompts.ApprovalAnswer:
         if process.frontend_is_live(instance_dir):
-            answer = ipc.read_answer(agent_state, request.id, live_dir=instance_dir)
+            answer = ipc.read_answer(
+                agent_state, request.id, live_dir=instance_dir, interrupted=request.interrupted
+            )
             if answer is not None:
                 return operator_prompts.ApprovalAnswer(answer, "frontend")
         if ipc.away_mode(instance_dir) == "wait":
             reply = ipc.await_frontend_reply(
                 instance_dir,
                 lambda: ipc.read_answer(
-                    agent_state, request.id, timeout_s=20.0, dead_grace_s=8.0, live_dir=instance_dir
+                    agent_state,
+                    request.id,
+                    timeout_s=20.0,
+                    dead_grace_s=8.0,
+                    live_dir=instance_dir,
+                    interrupted=request.interrupted,
                 ),
+                interrupted=request.interrupted,
             )
             return operator_prompts.ApprovalAnswer(reply or "no", "await-frontend")
         return operator_prompts.ApprovalAnswer("no", "headless")  # no operator to ask
@@ -303,7 +311,9 @@ def _build_machine_bridges(
     def ask(request: operator_prompts.QuestionRequest, /) -> operator_prompts.QuestionAnswer:
         empty = tuple("" for _ in request.questions)
         if process.frontend_is_live(instance_dir):
-            answers = ipc.read_question_answers(agent_state, request.id, live_dir=instance_dir)
+            answers = ipc.read_question_answers(
+                agent_state, request.id, live_dir=instance_dir, interrupted=request.interrupted
+            )
             if answers is not None:
                 return operator_prompts.QuestionAnswer(answers, "frontend")
         if ipc.away_mode(instance_dir) == "wait":
@@ -311,8 +321,14 @@ def _build_machine_bridges(
             reply = ipc.await_frontend_reply(
                 instance_dir,
                 lambda: ipc.read_question_answers(
-                    agent_state, request.id, timeout_s=20.0, dead_grace_s=8.0, live_dir=instance_dir
+                    agent_state,
+                    request.id,
+                    timeout_s=20.0,
+                    dead_grace_s=8.0,
+                    live_dir=instance_dir,
+                    interrupted=request.interrupted,
                 ),
+                interrupted=request.interrupted,
             )
             if isinstance(reply, tuple):
                 return operator_prompts.QuestionAnswer(reply, "frontend")
@@ -502,6 +518,10 @@ def run_one(
         access.close()
         raise
     try:
+        if req.events_log is not None and r.state_name:
+            process.write_worker_pid(
+                req.events_log.parent, os.getpid(), dispatcher.execution_id, shared=True
+            )
         return _drive_state(
             req,
             r,
@@ -518,6 +538,8 @@ def run_one(
             events=events_sink if r.state_name else None,
         )
     finally:
+        if req.events_log is not None and r.state_name:
+            process.clear_worker_pid(req.events_log.parent)
         dispatcher.close()
 
 
@@ -622,6 +644,7 @@ def _drive_state(
             idle=role_providers.idle_compaction(cfg, rm),
         ),
         bridge=operator_bridge.OperatorBridge(
+            stop=dispatcher.stop,
             steer_requested=bridges.steer_requested,
             steer_clear=bridges.steer_clear,
             steer_prompt=bridges.steer_prompt,

@@ -28,7 +28,7 @@ from tests.tui import waits
 def _live_run(d: pathlib.Path) -> None:
     d.mkdir(parents=True, exist_ok=True)
     (d / "approvals").mkdir(exist_ok=True)
-    (d / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (d / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     evs = [
         {"type": "session.start", "session_id": d.name, "mode": "run", "user_task": "add it"},
         {"type": "model.call", "actor": "worker", "model": "m"},

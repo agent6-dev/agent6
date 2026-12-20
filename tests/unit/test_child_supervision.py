@@ -270,6 +270,7 @@ def test_a_child_past_its_deadline_is_stopped_and_reported_failed(
     )
     d = _live_forever(tmp_path, "late-l1")
     deaf = _child(_DEAF, tmp_path)
+    process.write_worker_pid(d, deaf.pid)
     spec = _spec(tmp_path, "late-l1")
 
     def spawner(spec: child_records.ChildSpec, task: str) -> child_records.Launched:
@@ -291,9 +292,9 @@ def test_a_child_past_its_deadline_is_stopped_and_reported_failed(
         workspace=child_env.workspace_unopened(spec, tmp_path / "origin-state"),
     )
     assert (res.end.status, res.end.stopped_by) == ("failed", "")
-    assert ipc.read_stop_request(d).by == "deadline"
+    assert (request := ipc.read_stop_request(d)) and request.by == "deadline"
     assert "killed" in res.import_error and "not imported" in res.import_error
-    assert ipc.stop_request_is_now(d)
+    assert bool((request := ipc.read_stop_request(d)) and request.now)
     assert not process.pid_alive(deaf.pid) and _reaped(deaf.pid)
 
 
@@ -310,6 +311,7 @@ def test_a_child_is_stopped_once_the_runs_budget_is_spent(
     )
     d = _live_forever(tmp_path, "spent-l1")
     deaf = _child(_DEAF, tmp_path)
+    process.write_worker_pid(d, deaf.pid)
     spec = _spec(tmp_path, "spent-l1")
     polled: list[tuple[pathlib.Path, str]] = []
 
@@ -342,9 +344,9 @@ def test_a_child_is_stopped_once_the_runs_budget_is_spent(
     )
     assert polled == [(d, "attempt 1 spent-l1")]
     assert (res.end.status, res.end.stopped_by) == ("failed", "")
-    assert ipc.read_stop_request(d).by == "budget"
+    assert (request := ipc.read_stop_request(d)) and request.by == "budget"
     assert "killed" in res.import_error and "not imported" in res.import_error
-    assert ipc.stop_request_is_now(d)
+    assert bool((request := ipc.read_stop_request(d)) and request.now)
     assert not process.pid_alive(deaf.pid) and _reaped(deaf.pid)
 
 
@@ -470,7 +472,7 @@ def test_stop_does_not_wait_for_a_preflight_approval(
 import json, os, sys, time
 from pathlib import Path
 child = Path(sys.argv[1]); child.mkdir()
-(child / 'worker.pid').write_text(str(os.getpid()))
+(child / 'worker.pid').write_text(f"{os.getpid()}\\nstartup")
 row = {'type': 'approval.prompt', 'id': 'approval-1', 'prompt': 'Allow setup?', 'scope': 'command'}
 (child / 'logs.jsonl').write_text(json.dumps(row) + '\\n')
 time.sleep(60)
@@ -552,14 +554,13 @@ def test_arm_deadline_writes_the_stop_at_the_deadline(tmp_path: pathlib.Path) ->
     """The child's own backstop asks itself to stop at the deadline; the kill waits the grace."""
     d = tmp_path / "sessions" / "runs" / "armed-l1"
     d.mkdir(parents=True)
-    timers = child_agent.arm_deadline(d, time.time() + 0.2, grace_s=60.0)
+    timers = child_agent.arm_deadline(d, time.time() + 0.2, "startup", grace_s=60.0)
     try:
         deadline = time.monotonic() + 5.0
-        # The abort steer is the stop's second write, after the marker.
-        while not ipc.steer_answer_is_abort(d) and time.monotonic() < deadline:
+        while not ipc.read_stop_request(d) and time.monotonic() < deadline:
             time.sleep(0.02)
-        assert ipc.stop_request_is_now(d)
-        assert ipc.steer_answer_is_abort(d)
+        assert bool((request := ipc.read_stop_request(d)) and request.now)
+        assert ipc.StopReader(d, "startup")() and not ipc.steer_answer_written(d)
         assert all(t.daemon for t in timers)
     finally:
         for t in timers:

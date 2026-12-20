@@ -286,7 +286,7 @@ def test_a_childs_host_ask_reaches_the_run_and_its_answer_covers_a_sibling(
         events = [{"type": "session.start", "mode": "run", "user_task": "t"}, ask]
         (child / "logs.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
         (child / "manifest.json").write_text(json.dumps({"mode": "run", "session_id": name}))
-        (child / "worker.pid").write_text(str(os.getpid()))
+        (child / "worker.pid").write_text(f"{os.getpid()}\nturn")
         relay.ChildWatch(prompts, parent_dir)(child, f"child {name}", "waiting")
         assert (ipc.approvals_path(child) / "approval-1.answer").read_text() == "session"
     (asked,) = operator.asked
@@ -319,7 +319,7 @@ def test_a_childs_deny_unlisted_answers_the_next_childs_host_ask(tmp_path: pathl
         events = [{"type": "session.start", "mode": "run", "user_task": "t"}, ask]
         (child / "logs.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
         (child / "manifest.json").write_text(json.dumps({"mode": "run", "session_id": name}))
-        (child / "worker.pid").write_text(str(os.getpid()))
+        (child / "worker.pid").write_text(f"{os.getpid()}\nturn")
         relay.ChildWatch(prompts, parent_dir)(child, f"child {name}", "waiting")
         written.append((ipc.approvals_path(child) / "approval-1.answer").read_text())
     assert written == ["deny-unlisted", "deny-unlisted", "yes"]
@@ -380,7 +380,7 @@ def test_a_childs_literal_host_ask_after_deny_unlisted_is_not_put_to_the_operato
     events = [{"type": "session.start", "mode": "run", "user_task": "t"}, ask]
     (child / "logs.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
     (child / "manifest.json").write_text(json.dumps({"mode": "run", "session_id": "child"}))
-    (child / "worker.pid").write_text(str(os.getpid()))
+    (child / "worker.pid").write_text(f"{os.getpid()}\nturn")
     relay.ChildWatch(prompts, parent_dir)(child, "child", "waiting")
     assert (ipc.approvals_path(child) / "approval-1.answer").read_text() == "deny-unlisted"
     assert operator.asked == []
@@ -395,7 +395,7 @@ def _child(
     start = {"type": "session.start", "mode": "run", "user_task": "t"}
     (child / "logs.jsonl").write_text(json.dumps(start) + "\n")
     (child / "manifest.json").write_text(json.dumps({"mode": "run", "session_id": name}))
-    (child / "worker.pid").write_text(str(os.getpid()))
+    (child / "worker.pid").write_text(f"{os.getpid()}\nturn")
 
     def approver(request: operator_prompts.ApprovalRequest, /) -> operator_prompts.ApprovalAnswer:
         watch(child, f"child {name}", "waiting")

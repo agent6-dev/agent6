@@ -113,10 +113,10 @@ def journal_escape(
     left: dict[str, Any] = {"tree": tree} if tree else {}
     # A blocked call can take the stop's SIGTERM before it reads the request.
     if reason == "interrupted":
-        request = ipc.read_stop_request(events.path.parent)
-        if request.by:
+        request = ipc.StopReader(events.path.parent, execution_id)()
+        if request and request.by:
             left["stopped_by"] = request.by
-        if notice := request.live_notice:
+        if request and (notice := request.live_notice):
             left["summary"] = notice
     with contextlib.suppress(event_log.EventWriteError):
         events.emit(

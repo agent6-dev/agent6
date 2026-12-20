@@ -5,7 +5,7 @@ tests/unit/test_data_contracts_doc.py fails if this file drifts. -->
 
 # Data contracts
 
-Each of the 15 typed contracts owns a set of facts, with one writer set, a known reader set, and byte-level pins over the frozen surface.
+Each of the 16 typed contracts owns a set of facts, with one writer set, a known reader set, and byte-level pins over the frozen surface.
 
 ## Support levels
 
@@ -14,7 +14,7 @@ These levels describe serialized formats, not Python imports.
 - **Public:** CLI `--json` rows, the web API, the `logs.jsonl` event envelope, and `.asm.toml` machine files.
   This covers [CLI listing rows](#cli-listing-rows), [CLI session status](#cli-session-status), [Live process rows](#live-process-rows), [Web payloads](#web-payloads), [Review read model](#review-read-model), [Review records](#review-records), [Event union](#event-union), [MachineSpec](#machinespec), and [Run/machine wire snapshot](#runmachine-wire-snapshot).
 - **Durable but private:** state agent6 retains for resume, replay and diagnostics, not an integration API.
-  This covers [Conversation](#conversation), [SessionManifest](#sessionmanifest) (`manifest.json`), [SessionSnapshot](#sessionsnapshot) (`loop_state.json` and checkpoints), the [ToolResult family](#toolresult-family) stored in conversations, [JournalEvent](#journalevent) in the machine's `journal.jsonl`, [TaskNode](#tasknode) and the task graph, git chain refs, and [provider transcripts](architecture.md#session-state-on-disk) (retained diagnostic history).
+  This covers [Conversation](#conversation), [StopRequest](#stoprequest) (`stop.request`), [SessionManifest](#sessionmanifest) (`manifest.json`), [SessionSnapshot](#sessionsnapshot) (`loop_state.json` and checkpoints), the [ToolResult family](#toolresult-family) stored in conversations, [JournalEvent](#journalevent) in the machine's `journal.jsonl`, [TaskNode](#tasknode) and the task graph, git chain refs, and [provider transcripts](architecture.md#session-state-on-disk) (retained diagnostic history).
 - **Disposable:** caches, live coordination files, and telemetry export cursors have no format-compatibility or migration guarantee.
 
 Formats are not stable until 1.0.
@@ -34,7 +34,7 @@ Public fields: [Formats](formats.md#cli-json).
 
 - **Written by:** ui/cli/sessions_list, ui/web/model
 - **Read by:** pack, app/{btw, compare, finalize, fork, fork_worktrees, merge_plan, preflight, resume_record, run_preflight, stop}, app/parallel/{children, wait}, app/review/recap, ui/{mcp_server, spawn}, ui/acp/session, ui/cli/{answer_cmd, ask, common, completers, entry, fork, net_cmds, plan_watch, ps_cmd, run, sessions_children, sessions_cmds, sessions_compare, sessions_show, steer_cmd, stop_cmd}, ui/telemetry/export, ui/tui/{app, home, new_work, questions}, ui/web/{actions, files_preview, git_model, review_routes, sse}, viewmodel/{children, questions, wire}, viewmodel/session/view
-- **Guarded by:** [test_cli_sessions_list.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_cli_sessions_list.py) (35 test files exercise it)
+- **Guarded by:** [test_cli_sessions_list.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_cli_sessions_list.py) (36 test files exercise it)
 
 ## CLI session status
 
@@ -157,6 +157,20 @@ Public fields: [Formats](formats.md#sessionmanifest).
 - **Written by:** app/stamps
 - **Read by:** pack, app/{compare, execution, finalize, fork, fork_worktrees, merge, merge_message, merge_plan, preflight, resume, resume_chain, resume_record, resume_setup, resume_tree, run_open, run_preflight, undo, worktree_setup, worktrees}, app/parallel/{children, launch, results, resume, trees, wait}, app/review/actions, app/session/{prepare, setup}, harness/parallel/repo, models/choices, sessions/{ipc, layout, lineage}, tools/sessions, ui/{mcp_server, parallel_preview, path_completion}, ui/cli/{ask, entry, net_cmds, sessions_children, sessions_cmds, sessions_compare, sessions_prune, sessions_show, steer_menu, stop_cmd}, ui/tui/{app, dashboard_children, dashboard_header, diff_pane, home}, ui/web/{actions, model}, viewmodel/{children, comparison, format, listing, merges, policy, questions, receipt, wire}, viewmodel/session/{patches, status, view}
 - **Guarded by:** [test_sessions_manifest.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_sessions_manifest.py) (58 test files exercise it)
+
+## StopRequest
+
+[`agent6.sessions.ipc`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/sessions/ipc.py) &middot; pydantic model + 1 nested models
+
+The file bridge between the harness process and a front-end.
+
+**StopRequest** &mdash; Carry one stop across the worker boundary.
+
+Public fields: [Formats](formats.md#stoprequest).
+
+- **Written by:** sessions/ipc
+- **Read by:** app/{execution_finish, execution_harness, frontend, preflight, resume_record, resume_setup, resume_tree, run_open, stop}, app/machine/agent, app/parallel/{children, launch, relay}, app/review/actions, harness/{loop, loop_steer, operator_bridge}, harness/parallel/work, harness/tasks/operator_tasks, tools/{dispatch, fetch, host_gate, operator_prompts}, ui/{directive_actions, spawn, steer}, ui/acp/{frontend, prompt, review, runner}, ui/cli/{answer_cmd, child_agent, interact, plan_watch, repl, run, steer_menu, steer_tty}, ui/tui/{app, composer, dashboard_children, machines, prompts, questions}, ui/web/{actions, page, question_sets}, viewmodel/{events, listing, questions}, viewmodel/session/{records, status, view}
+- **Guarded by:** [test_execution_stop.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_execution_stop.py) (106 test files exercise it)
 
 ## SessionSnapshot
 

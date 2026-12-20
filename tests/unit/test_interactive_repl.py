@@ -94,7 +94,6 @@ def _steer(*, armed: bool) -> steer.SteerState:
         clear=lambda: None,
         prompt=lambda: None,
         restore=lambda: None,
-        abort_pending=lambda: False,
         interrupt=lambda: False,
         reset_stage=lambda: None,
         armed=lambda: armed,

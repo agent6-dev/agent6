@@ -38,11 +38,13 @@ def test_stop_after_turn_writes_no_request_until_confirmed(
     cancel = question.get_by_role("button", name="Cancel")
     sync_api.expect(cancel).to_be_focused()
     cancel.click()
-    assert not ipc.stop_request_pending(session)
+    assert ipc.read_stop_request(session) is None
     stop.click()
     question.get_by_role("button", name="Stop", exact=True).click()
     sync_api.expect(page.locator("#toasts")).to_contain_text("stops after its current turn")
-    assert ipc.stop_request_pending(session) and not ipc.stop_request_is_now(session)
+    assert (ipc.read_stop_request(session) is not None) and not bool(
+        (request := ipc.read_stop_request(session)) and request.now
+    )
     assert not errors
 
 
@@ -174,7 +176,7 @@ def test_retire_queues_only_the_chosen_live_task(
     )
     assert [(r.kind, r.text) for r in ipc.drain_requests(run.session_dir)] == [("retire", "0002")]
     assert not ipc.steer_request_pending(run.session_dir)
-    assert not ipc.stop_request_pending(run.session_dir)
+    assert ipc.read_stop_request(run.session_dir) is None
     retire.click()
     event_log.EventSink(run.logs_path).emit(
         journal.SessionStop(execution_id="first", reason="finish_session", turns=1)

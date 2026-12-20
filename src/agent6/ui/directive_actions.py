@@ -221,9 +221,16 @@ def submit_composer_line(
         return False, f"not sent: {exc}"
     sent, refs = message.text, message.images
     ahead = int(ipc.steer_request_pending(session_dir)) + len(ipc.queued_steers(session_dir))
+    stop = sent.strip().lower() == "abort"
     if not ipc.submit_steer(session_dir, sent, now=now, images=refs):
-        return False, "could not write the steer request"
-    if now:
+        return False, (
+            f"could not write the stop request for {session_dir.name}"
+            if stop
+            else "could not write the steer request"
+        )
+    if stop:
+        said = f"{session_dir.name} stop requested"
+    elif now:
         said = "steering now, interrupting the call in flight" + (
             "; the steer that waited follows it" if ahead else ""
         )
@@ -241,7 +248,9 @@ def _takes_no_image(text: str) -> str:
     """Return the directive or verb a line is, which takes no image; "" for an ordinary steer."""
     sent = agent6_directive.parse_now(text) or text
     word = sent.split(maxsplit=1)[0] if sent.strip() else ""
-    return word if word.startswith("/") or sent.strip().lower() in ipc.STEER_VERBS else ""
+    return (
+        word if word.startswith("/") or sent.strip().lower() in ipc.STEER_VERBS | {"abort"} else ""
+    )
 
 
 def act_on_directive(

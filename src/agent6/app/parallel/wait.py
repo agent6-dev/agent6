@@ -109,12 +109,15 @@ def await_child(
         time.sleep(poll_interval_s)
 
 
-def stop_child(pid: int, *, grace_s: float = stop.KILL_GRACE_S) -> str:
+def stop_child(
+    pid: int, *, grace_s: float = stop.KILL_GRACE_S, current: Callable[[], bool] | None = None
+) -> str:
     """Stop a child process the parent spawned: TERM its group, KILL after the grace, reap.
 
     Args:
         pid: The child's pid; 0 for none.
         grace_s: SIGTERM to SIGKILL.
+        current: Whether the captured worker still owns the execution, after startup.
 
     Returns:
         `gone` (nothing alive to stop), `stopped` (ended on TERM) or `killed`.
@@ -122,9 +125,13 @@ def stop_child(pid: int, *, grace_s: float = stop.KILL_GRACE_S) -> str:
     if pid <= 0 or not process.pid_alive(pid):
         _reap(pid)
         return "gone"
+    if current is not None and not current():
+        return "gone"
     jail.signal_group(pid, signal.SIGTERM)
     if _ended(pid, grace_s):
         return "stopped"
+    if current is not None and not current():
+        return "gone"
     jail.signal_group(pid, signal.SIGKILL)
     _ended(pid, stop.KILL_GRACE_S)
     return "killed"

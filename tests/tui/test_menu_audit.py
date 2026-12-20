@@ -230,7 +230,7 @@ def test_a_menu_item_the_footer_greys_out_is_not_clickable_either() -> None:
         json.dumps({"type": "session.start", "mode": "run", "user_task": "x"}) + "\n",
         encoding="utf-8",
     )
-    (live / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (live / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
 
     async def scenario() -> None:
         app = home.Agent6HomeApp(a6, repo)

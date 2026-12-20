@@ -45,7 +45,7 @@ class _PromptJournal:
     """Fold complete rows for one worker, starting at the launch boundary."""
 
     def __init__(
-        self, directory: pathlib.Path, worker: process.ProcessIdentity, start_at: int
+        self, directory: pathlib.Path, worker: process.WorkerIdentity, start_at: int
     ) -> None:
         self.binding = directory, worker, start_at
         self.log = directory / layout.LOGS_NAME
@@ -103,6 +103,7 @@ class ChildWatch:
             standing answers.
         parent_dir: The parent's session dir, where its standing answers live.
         budget: The parent execution's tracker; None counts nothing.
+        stop: The parent execution's stop reader.
         emit: Journals on the parent; with it the meter is journaled as the running children's
             spend moves, so the parent's own parent reads the whole subtree.
     """
@@ -113,9 +114,11 @@ class ChildWatch:
         parent_dir: pathlib.Path,
         budget: agent6_budget.BudgetTracker | None = None,
         emit: Callable[[journal.Event], None] | None = None,
+        stop: Callable[[], ipc.StopRequest | None] | None = None,
     ) -> None:
         self._prompts = prompts
         self.parent_dir = parent_dir
+        self.stop = stop or ipc.worker_stop(parent_dir)
         self._budget = budget
         self._emit = emit
         self._thread = _WatchThread()
@@ -142,7 +145,7 @@ class ChildWatch:
         """
         startup = status if isinstance(status, ChildStartup) else None
         worker = process.read_live_worker_identity(child_dir)
-        owned = startup is None or (worker is not None and worker[0] == startup.pid)
+        owned = startup is None or (worker is not None and worker.process[0] == startup.pid)
         if self._budget is not None:
             if owned:
                 self._budget.note_running(child_dir.name, running_usage(child_dir))
@@ -195,6 +198,7 @@ class ChildWatch:
         if prompt is None:
             return
         ended = False
+        stop = ipc.StopReader(child_dir, worker.execution)
 
         def cancelled() -> bool:
             nonlocal ended
@@ -203,7 +207,7 @@ class ChildWatch:
                 or reader.pending() is not prompt
                 or process.read_live_worker_identity(child_dir) != worker
                 or interrupted()
-                or ipc.stop_request_pending(child_dir)
+                or stop.interrupted()
                 or (self._budget is not None and self._budget.is_exhausted())
             )
             return ended

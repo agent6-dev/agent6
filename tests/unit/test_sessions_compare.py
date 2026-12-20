@@ -344,7 +344,7 @@ def test_compare_excludes_a_run_that_never_finished(
     )
     # A recorded-but-dead worker pid is what makes an unfinished run read "stale".
     layout = sessions_layout.SessionLayout(state_dir=paths.state_dir(repo), session_id="run-FFFF66")
-    (layout.session_dir / "worker.pid").write_text("999999999", encoding="utf-8")
+    (layout.session_dir / "worker.pid").write_text("999999999\nturn", encoding="utf-8")
 
     assert entry.main(["sessions", "compare", "run-EEEE55", "run-FFFF66"]) == 0
     out = capsys.readouterr().out
@@ -383,7 +383,7 @@ def test_compare_excludes_a_run_that_is_still_live(
     )
     layout = sessions_layout.SessionLayout(state_dir=paths.state_dir(repo), session_id="run-HHHH88")
     (layout.session_dir / "worker.pid").write_text(
-        str(os.getpid()), encoding="utf-8"
+        f"{os.getpid()}\nturn", encoding="utf-8"
     )  # ...but LIVE
 
     assert entry.main(["sessions", "compare", "run-GGGG77", "run-HHHH88"]) == 0

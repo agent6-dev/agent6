@@ -409,7 +409,7 @@ def test_a_parked_quiet_turn_is_not_re_sent_after_the_steer(tmp_path: pathlib.Pa
     events = event_log.EventSink(tmp_path / "logs.jsonl")
     # Steer only once the run has parked: at any earlier boundary the steer
     # handler would take it and the park would wait forever.
-    steers = ["carry on", "abort"]
+    steers = ["carry on", "exit"]
     parked: list[str] = []
     events.subscribe(lambda e: parked.append("x") if e["type"] == "loop.parked" else None)
 

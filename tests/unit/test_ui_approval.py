@@ -125,14 +125,18 @@ def test_stop_interrupts_a_live_frontend_answer_poll(tmp_path: pathlib.Path) -> 
 
     def stop() -> None:
         time.sleep(0.05)
-        sessions_ipc.request_stop(tmp_path)
+        sessions_ipc.request_stop(tmp_path, "turn")
 
     thread = threading.Thread(target=stop)
     thread.start()
     started = time.monotonic()
+    stop_reader = sessions_ipc.StopReader(tmp_path, "turn")
     reply = sessions_ipc.await_frontend_reply(
         tmp_path,
-        lambda: sessions_ipc.read_answer(tmp_path, "g3", timeout_s=1.0, poll_s=0.01),
+        lambda: sessions_ipc.read_answer(
+            tmp_path, "g3", timeout_s=1.0, poll_s=0.01, interrupted=stop_reader.interrupted
+        ),
+        interrupted=stop_reader.interrupted,
     )
     elapsed = time.monotonic() - started
     thread.join()
@@ -246,17 +250,17 @@ def test_worker_pid_recycled_pid_reads_dead(tmp_path: pathlib.Path) -> None:
     """
     process.write_worker_pid(tmp_path, os.getpid())
     assert process.worker_is_alive(tmp_path) is True
-    pid_s, start = (tmp_path / "worker.pid").read_text(encoding="utf-8").split()
+    pid_s, start, execution = (tmp_path / "worker.pid").read_text(encoding="utf-8").split()
     # Same pid, different process: simulate the recycle by shifting the
     # recorded start time.
-    (tmp_path / "worker.pid").write_text(f"{pid_s} {int(start) - 7}", encoding="utf-8")
+    (tmp_path / "worker.pid").write_text(f"{pid_s} {int(start) - 7}\n{execution}", encoding="utf-8")
     assert process.read_worker_pid(tmp_path) == os.getpid()
     assert process.worker_is_alive(tmp_path) is False
 
 
 def test_worker_pid_without_start_time_probes_pid_only(tmp_path: pathlib.Path) -> None:
     """A record with no start time degrades to the plain pid probe."""
-    (tmp_path / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (tmp_path / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     assert process.worker_is_alive(tmp_path) is True
     (tmp_path / "worker.pid").write_text("999999999", encoding="utf-8")
     assert process.worker_is_alive(tmp_path) is False
@@ -278,5 +282,5 @@ def test_worker_pid_identity_via_ps_where_proc_is_absent(
     assert process.read_worker_pid(tmp_path) == os.getpid()
     assert process.worker_is_alive(tmp_path) is True
     # Same pid, different start time = a recycled pid: reads dead.
-    (tmp_path / "worker.pid").write_text(f"{os.getpid()} Sun Jan  4 00:00:00 1970")
+    (tmp_path / "worker.pid").write_text(f"{os.getpid()} Sun Jan  4 00:00:00 1970\nturn")
     assert process.worker_is_alive(tmp_path) is False

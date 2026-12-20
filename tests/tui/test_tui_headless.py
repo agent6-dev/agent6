@@ -481,7 +481,7 @@ def test_the_tool_call_modal_keeps_the_widget_name_textual_gave_it() -> None:
 
 def test_render_and_modals(tmp_path: pathlib.Path) -> None:
     # These drive a live run, so its pid belongs on disk as it would be.
-    (tmp_path / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (tmp_path / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     (tmp_path / "logs.jsonl").write_text("", encoding="utf-8")
 
     async def scenario() -> None:
@@ -601,7 +601,7 @@ def test_start_question_before_session_start_is_answerable(tmp_path: pathlib.Pat
 
     The TUI shows the question and answers over the bridge, the ask_user channel.
     """
-    (tmp_path / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (tmp_path / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     (tmp_path / "manifest.json").write_text(
         json.dumps({"mode": "run", "session_id": tmp_path.name, "user_task": "t"}),
         encoding="utf-8",
@@ -657,7 +657,7 @@ def test_a_question_answered_from_another_front_end_closes_the_modal(
     The modal stayed up over a run that had moved on, and its later submit wrote an answer
     file for a prompt already closed.
     """
-    (tmp_path / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (tmp_path / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     (tmp_path / "manifest.json").write_text(
         json.dumps({"mode": "run", "session_id": tmp_path.name, "user_task": "t"}),
         encoding="utf-8",
@@ -1000,7 +1000,7 @@ def test_dead_peer_claim_does_not_mask_the_live_dashboard(tmp_path: pathlib.Path
 def test_resume_reopens_the_approval_for_a_reused_prompt_id(tmp_path: pathlib.Path) -> None:
     """A dashboard held across a resume pops the new session's modal, whose ids restart at 1."""
     # These drive a live run, so its pid belongs on disk as it would be.
-    (tmp_path / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (tmp_path / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     (tmp_path / "logs.jsonl").write_text("", encoding="utf-8")
 
     async def scenario() -> None:
@@ -1040,7 +1040,8 @@ def test_steer_request_marker_round_trip(tmp_path: pathlib.Path) -> None:
     assert not ipc.steer_request_pending(tmp_path)
 
 
-def test_dashboard_bar_is_default_focus_and_steers(tmp_path: pathlib.Path) -> None:
+@pytest.mark.parametrize("text", ["go", "abort"])
+def test_dashboard_bar_is_default_focus_and_steers(tmp_path: pathlib.Path, text: str) -> None:
     """The dashboard opens with the composer focused, and Enter drops the steer marker and text.
 
     The run must be live: a dir with no worker routes the composer to resume instead.
@@ -1057,9 +1058,15 @@ def test_dashboard_bar_is_default_focus_and_steers(tmp_path: pathlib.Path) -> No
             await _settle_focus(pilot, bar)
             assert app.focused is bar  # default focus: type at once, no popup
             assert not ipc.steer_request_pending(tmp_path)
-            await pilot.press("g", "o")
+            await pilot.press(*text)
             await pilot.press("enter")
             await pilot.pause()
+            if text == "abort":
+                assert (stop := ipc.worker_stop(tmp_path)()) and stop.now
+                assert not ipc.steer_request_pending(tmp_path) and not ipc.steer_answer_written(
+                    tmp_path
+                )
+                return
             assert ipc.steer_request_pending(tmp_path)  # marker dropped for the run
             assert (tmp_path / "steer.answer").read_text(encoding="utf-8") == "go"
 
@@ -1141,7 +1148,7 @@ def test_end_hold_follows_the_resumed_execution(tmp_path: pathlib.Path, monkeypa
         config_paths: object = (),
     ) -> str:
         spawned.append((rid, steer))
-        (tmp_path / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+        (tmp_path / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
         with (tmp_path / "logs.jsonl").open("a", encoding="utf-8") as log:
             log.write(json.dumps(_ev(type="session.resume", turn=2)) + "\n")
             log.write(json.dumps(_ev(type="model.call", actor="worker", model="m")) + "\n")
@@ -1180,7 +1187,7 @@ def _no_kill(_session_dir: pathlib.Path, _worker: object, _grace_s: float) -> tu
 def test_stop_now_aborts_via_bridge(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Run > Stop now… on a live run confirms, then lands the abort steer and the stop marker."""
+    """Run > Stop now… on a live run confirms, then lands only the stop record."""
     import os
 
     from agent6.app import stop as stop_mod
@@ -1200,10 +1207,12 @@ def test_stop_now_aborts_via_bridge(
             await pilot.press("y")  # confirm
             for _ in range(50):  # the stop runs on a thread
                 await pilot.pause()
-                if ipc.steer_request_pending(tmp_path) and ipc.stop_request_pending(tmp_path):
+                if ipc.read_stop_request(tmp_path) is not None:
                     break
-            assert (tmp_path / "steer.answer").read_text(encoding="utf-8") == "abort"
-            assert ipc.steer_request_pending(tmp_path) and ipc.stop_request_pending(tmp_path)
+            assert not ipc.steer_answer_written(tmp_path) and not ipc.steer_request_pending(
+                tmp_path
+            )
+            assert ipc.read_stop_request(tmp_path) is not None
             await app.workers.wait_for_complete()
             notes = [n.message for n in app._notifications]
             assert any("did not answer" in note for note in notes)
@@ -1357,16 +1366,16 @@ def test_stop_after_turn_drops_the_marker(tmp_path: pathlib.Path) -> None:
         app = tui_app.Agent6TUI(tmp_path)
         async with app.run_test(size=(100, 30)) as pilot:
             await pilot.pause()
-            assert not ipc.stop_request_pending(tmp_path)
+            assert ipc.read_stop_request(tmp_path) is None
             app.action_stop_turn()
             await pilot.pause()
             assert isinstance(app.screen, modals.ConfirmModal)  # confirms before stopping
             await pilot.press("y")  # confirm
             for _ in range(50):  # the stop runs on a thread
                 await pilot.pause()
-                if ipc.stop_request_pending(tmp_path):
+                if ipc.read_stop_request(tmp_path) is not None:
                     break
-            assert ipc.stop_request_pending(tmp_path)  # marker for the boundary stop
+            assert ipc.read_stop_request(tmp_path) is not None  # marker for the boundary stop
             assert not (tmp_path / "steer.answer").exists()  # no mid-turn abort
 
     asyncio.run(scenario())
@@ -1820,7 +1829,7 @@ def test_dashboard_detects_a_dead_worker_and_tells_the_truth(
     (tmp_path / "logs.jsonl").write_text(
         "".join(json.dumps(e) + "\n" for e in events), encoding="utf-8"
     )
-    (tmp_path / "worker.pid").write_text("999999999", encoding="utf-8")  # dead pid
+    (tmp_path / "worker.pid").write_text("999999999\nturn", encoding="utf-8")  # dead pid
 
     spawned: list[tuple[str, str]] = []
 
@@ -1874,7 +1883,7 @@ def test_dashboard_heartbeat_ticks_while_active(tmp_path: pathlib.Path) -> None:
         "".join(json.dumps(e) + "\n" for e in events), encoding="utf-8"
     )
     # A run with no worker.pid is one whose worker exited, and it shows no ticking heartbeat.
-    (tmp_path / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (tmp_path / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
 
     import re
 
@@ -1982,7 +1991,7 @@ def test_composer_compact_directive_routes_to_compact_request(tmp_path: pathlib.
     (tmp_path / "logs.jsonl").write_text(
         "".join(json.dumps(e) + "\n" for e in events), encoding="utf-8"
     )
-    (tmp_path / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")  # live
+    (tmp_path / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")  # live
 
     async def scenario() -> None:
         app = tui_app.Agent6TUI(tmp_path)
@@ -2111,7 +2120,7 @@ def test_dashboard_names_the_manifests_driver_before_the_first_call(tmp_path: pa
     )
     logs = tmp_path / "logs.jsonl"
     logs.write_text("", encoding="utf-8")
-    (tmp_path / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (tmp_path / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
 
     async def scenario() -> None:
         app = tui_app.Agent6TUI(tmp_path)
@@ -2159,7 +2168,7 @@ def test_dashboard_does_not_call_a_dead_driverless_run_idle(
         encoding="utf-8",
     )
     (tmp_path / "logs.jsonl").write_text("", encoding="utf-8")
-    (tmp_path / "worker.pid").write_text("999999999", encoding="utf-8")
+    (tmp_path / "worker.pid").write_text("999999999\nturn", encoding="utf-8")
     real = manifest.read_manifest
     reads: list[int] = []
 

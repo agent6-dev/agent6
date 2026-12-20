@@ -296,6 +296,12 @@ class MachineWatchScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
             if refusal:
                 self.app.notify(refusal, severity="warning", timeout=6.0)
                 return
+            if answer and answer.strip().lower() == "abort":
+                if not ipc.submit_steer(state_dir, answer):
+                    self.app.notify(
+                        f"could not write the stop request for {state_dir.name}", severity="warning"
+                    )
+                return
             ipc.write_steer_answer(state_dir, answer or "")
 
         return cb

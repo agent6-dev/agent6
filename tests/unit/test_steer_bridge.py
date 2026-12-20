@@ -79,28 +79,15 @@ def test_make_steer_state_without_tty_uses_bridge(
     assert steer.requested() is True
 
 
-def test_steer_answer_is_abort_peeks_without_consuming(tmp_path: pathlib.Path) -> None:
-    """The non-blocking stop peek is True only for abort or stop and never consumes the answer."""
-    assert not sessions_ipc.steer_answer_is_abort(tmp_path)  # no answer file yet
-    sessions_ipc.write_steer_answer(tmp_path, "focus on the parser")
-    assert not sessions_ipc.steer_answer_is_abort(tmp_path)  # a steering instruction is not a stop
-    sessions_ipc.write_steer_answer(tmp_path, "stop")
-    # Even "stop" is a steer instruction, not a stop -- the Stop button writes
-    # "abort", and the between-turn boundary stops only on "abort". Consistency.
-    assert not sessions_ipc.steer_answer_is_abort(tmp_path)
-    sessions_ipc.write_steer_answer(tmp_path, "  ABORT  ")
-    assert sessions_ipc.steer_answer_is_abort(
-        tmp_path
-    )  # exactly the Stop contract, case/space-insensitive
-    assert (tmp_path / "steer.answer").exists()  # peek did not consume it
-    # A non-UTF-8 answer must read as "no abort", never raise -- a raising peek
-    # would kill the streaming watchdog thread (and its idle-hang detection).
-    (tmp_path / "steer.answer").write_bytes(b"\xff\xfe not utf8")
-    assert not sessions_ipc.steer_answer_is_abort(tmp_path)
+def test_a_steer_is_not_a_stop(tmp_path: pathlib.Path) -> None:
+    """The word stop is an instruction, not a stop request."""
+    assert sessions_ipc.submit_steer(tmp_path, "stop")
+    assert sessions_ipc.read_stop_request(tmp_path) is None
+    assert sessions_ipc.take_steer_answer(tmp_path) == "stop"
 
 
 def _silent_banner(text: str) -> None:
-    """tty_message stand-in: keep test output off the developer's terminal."""
+    """Keep terminal messages off the test runner's console."""
 
 
 def test_sigint_escalates_boundary_interrupt_stop(

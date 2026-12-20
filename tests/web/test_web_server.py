@@ -65,7 +65,7 @@ _STOP_WORKER = """
 import json, sys, time
 from pathlib import Path
 d = Path(sys.argv[1])
-while not (d / "steer.answer").exists():
+while not (d / "stop.request").exists():
     time.sleep(0.02)
 with (d / "logs.jsonl").open("a") as fh:
     fh.write(json.dumps({"type": "session.stop", "reason": "steer_abort"}) + "\\n")
@@ -376,7 +376,7 @@ def test_resume_refused_while_the_worker_is_alive(
     _srv, port = server
     _make_run(tmp_path, "run-l", [{"type": "session.start"}])
     runs = paths.state_dir(tmp_path) / "sessions" / "runs" / "run-l"
-    (runs / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (runs / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     status, data = _post(port, "/api/session/run-l/resume", {"text": ""})
     assert status == 422
     assert "still live" in str(data["error"])
@@ -391,7 +391,7 @@ def test_stop_after_turn_and_compact_drop_markers_on_a_live_run(
     _make_run(tmp_path, "run-m", [{"type": "session.start"}])
     runs = paths.state_dir(tmp_path) / "sessions" / "runs" / "run-m"
     (runs / "manifest.json").write_text("{}")
-    (runs / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (runs / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     status, data = _post(port, "/api/session/run-m/stop", {"after_turn": True})
     assert status == 200 and data["ok"] is True
     assert "after its current turn" in str(data["message"])
@@ -401,7 +401,7 @@ def test_stop_after_turn_and_compact_drop_markers_on_a_live_run(
     assert (runs / "compact.request").exists()
 
 
-def test_stop_now_lands_both_bridges_and_reports_the_run_stopped(
+def test_stop_now_lands_only_the_request_and_reports_the_run_stopped(
     server: tuple[web_server.WebServer, int], tmp_path: pathlib.Path
 ) -> None:
     """The Stop now button posted a steer text; it is the one stop `agent6 stop` is.
@@ -419,7 +419,7 @@ def test_stop_now_lands_both_bridges_and_reports_the_run_stopped(
         status, data = _post(port, "/api/session/run-n/stop", {})
         assert status == 200 and data["ok"] is True
         assert str(data["message"]) == "run-n stopped"
-        assert (runs / "steer.answer").read_text(encoding="utf-8").strip() == "abort"
+        assert not (runs / "steer.answer").exists()
         assert (runs / "stop.request").exists()
         worker.wait(timeout=3.0)
     finally:
@@ -457,7 +457,7 @@ def test_stop_that_cannot_write_the_marker_is_refused(
     _srv, port = server
     _make_run(tmp_path, "run-ro", [{"type": "session.start"}])
     runs = paths.state_dir(tmp_path) / "sessions" / "runs" / "run-ro"
-    (runs / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (runs / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     runs.chmod(0o555)
     try:
         status, data = _post(port, "/api/session/run-ro/stop", {"after_turn": True})
@@ -821,7 +821,7 @@ def test_steer_writes_answer_and_request(
     session_dir = paths.state_dir(tmp_path) / "sessions" / "runs" / "steer-run"
     session_dir.mkdir(parents=True)
     (session_dir / "logs.jsonl").write_text("", encoding="utf-8")
-    (session_dir / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (session_dir / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     status, body = _post(port, "/api/session/steer-run/steer", {"text": "focus on tests"})
     assert status == 200 and body["ok"] is True
     assert (session_dir / "steer.answer").read_text(encoding="utf-8") == "focus on tests"
@@ -2129,7 +2129,7 @@ def test_clear_button_and_composer_share_the_live_marker(
     session.mkdir(parents=True)
     (session / "manifest.json").write_text("{}")
     (session / "logs.jsonl").write_text("")
-    (session / "worker.pid").write_text(str(os.getpid()))
+    (session / "worker.pid").write_text(f"{os.getpid()}\nturn")
     requests: dict[str, dict[str, object]] = {"clear": {}, "steer": {"text": "/clear"}}
     for verb, payload in requests.items():
         status, body = _post(port, f"/api/session/clear-run/{verb}", payload)
@@ -2148,7 +2148,7 @@ def test_steer_compact_directive_routes_to_compact_request(
     session_dir.mkdir(parents=True)
     (session_dir / "manifest.json").write_text("{}")
     (session_dir / "logs.jsonl").write_text("", encoding="utf-8")
-    (session_dir / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (session_dir / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     status, body = _post(
         port, "/api/session/compact-run/steer", {"text": "/compact keep the auth decisions"}
     )
@@ -2226,7 +2226,7 @@ def test_steer_btw_opens_a_side_ask(
     session_dir = paths.state_dir(tmp_path) / "sessions" / "runs" / "btw-run"
     session_dir.mkdir(parents=True)
     (session_dir / "logs.jsonl").write_text("", encoding="utf-8")
-    (session_dir / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (session_dir / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     asks = paths.state_dir(tmp_path) / "sessions" / "asks"
 
     def launch(cwd: pathlib.Path, argv: list[str], env: dict[str, str]) -> str:
@@ -2631,7 +2631,7 @@ def test_idle_session_frames_only_follow_changed_state(
         [{"type": "session.stop" if finished else "session.start", "ts": time.time()}],
     )
     d = paths.state_dir(tmp_path) / "sessions" / "runs" / sid
-    (d / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (d / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     shell = d / shells.SHELLS_DIR / "bg1"
     shell.mkdir(parents=True)
     (shell / "meta.json").write_text('{"command": "sleep 60"}', encoding="utf-8")

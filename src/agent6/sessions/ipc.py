@@ -20,6 +20,7 @@ import math
 import os
 import pathlib
 import tempfile
+import threading
 import time
 from collections.abc import Callable, Collection, Sequence
 from typing import Literal, cast
@@ -217,7 +218,7 @@ def clear_pending_answers(
     """Drop the bridge state an execution inherits, at its start; best-effort.
 
     The `*.answer` files, the question drafts, the steer answer and marker (a phantom prompt
-    no front-end answers), and the stop, compact and clear markers go; only files
+    no front-end answers), and the compact and clear markers go; only files
     older than the start, less `TIMESTAMP_SLACK_S`: one written since belongs to the execution
     that is starting. The answer and the draft of a question still pending in the journal stay:
     the new execution delivers the answer. `keep_steer` preserves an unread instruction, not a
@@ -233,7 +234,7 @@ def clear_pending_answers(
         keep_steer: Preserve an unread steer after setup failed before the loop started.
     """
     answer_dirs = (session_dir / APPROVAL_DIR_NAME, session_dir / QUESTION_DIR_NAME)
-    markers = (STOP_REQUEST_FILE, COMPACT_REQUEST_FILE, CLEAR_REQUEST_FILE)
+    markers = (COMPACT_REQUEST_FILE, CLEAR_REQUEST_FILE)
     if keep_steer:
         try:
             answer = (session_dir / STEER_ANSWER_FILE).read_text(encoding="utf-8").strip()
@@ -309,11 +310,11 @@ def _await_answer(
 
     Args:
         target: The answer file.
-        live: The dir whose front-end claims and stop markers gate the wait.
+        live: The dir whose front-end claims gate the wait.
         timeout_s: The most to wait.
         poll_s: The poll interval.
         dead_grace_s: How long the front-end may stay dead before the wait ends.
-        interrupted: Ends a relayed child prompt without waiting for its answer.
+        interrupted: Ends the wait without an answer.
 
     Returns:
         The text; None on a stop, a dead front-end past the grace, or the timeout.
@@ -321,11 +322,9 @@ def _await_answer(
     deadline = time.monotonic() + timeout_s
     dead_since: float | None = None
     while time.monotonic() < deadline:
-        if interrupted is not None and interrupted():
-            return None
         if (txt := _consume_answer(target)) is not None:
             return txt
-        if steer_answer_is_abort(live) or stop_request_pending(live):
+        if interrupted is not None and interrupted():
             return None
         if process.frontend_is_live(live):
             dead_since = None
@@ -354,17 +353,13 @@ def await_frontend_reply[T](
     Args:
         session_dir: The session directory.
         read_once: One bounded read of the answer, None when none arrived.
-        interrupted: Ends a relayed child prompt without waiting for its answer.
+        interrupted: Ends the wait without an answer.
 
     Returns:
-        The reply; None on a steer abort or a stop marker.
+        The reply; None on interruption.
     """
     while True:
-        if (
-            (interrupted is not None and interrupted())
-            or steer_answer_is_abort(session_dir)
-            or stop_request_pending(session_dir)
-        ):
+        if interrupted is not None and interrupted():
             return None
         reply = read_once()
         if reply is not None:
@@ -799,7 +794,7 @@ def read_answer(
         live_dir: The dir the liveness gate probes for claims; a machine agent state reads
             answers from its per-state dir while the front-end registers on the instance dir.
         dead_grace_s: How long the front-end may stay dead before the wait ends.
-        interrupted: Ends a relayed child prompt without waiting for its answer.
+        interrupted: Ends the wait without an answer.
 
     Returns:
         The lower-cased choice; None on a stop, a dead front-end, or a timeout given.
@@ -1061,7 +1056,7 @@ def read_question_reply(
         poll_s: The poll interval.
         live_dir: The dir the liveness gate probes, as in `read_answer`.
         dead_grace_s: How long the front-end may stay dead before the wait ends.
-        interrupted: Ends a relayed child prompt without waiting for its answer.
+        interrupted: Ends the wait without an answer.
 
     Returns:
         The operator's answers, or the note that nobody will answer. None on a stop, a
@@ -1089,6 +1084,7 @@ def read_question_answers(
     timeout_s: float = math.inf,
     poll_s: float = 0.2,
     live_dir: pathlib.Path | None = None,
+    interrupted: Callable[[], bool] | None = None,
     dead_grace_s: float = FRONTEND_DEAD_GRACE_S,
 ) -> tuple[str, ...] | None:
     """Wait for the operator's answers to a question prompt, from the harness.
@@ -1098,6 +1094,7 @@ def read_question_answers(
         question_id: The question id.
         timeout_s: The most to wait; by default as long as the front-end lives.
         poll_s: The poll interval.
+        interrupted: Ends the wait without an answer.
         live_dir: The dir the liveness gate probes, as in `read_answer`.
         dead_grace_s: How long the front-end may stay dead before the wait ends.
 
@@ -1114,6 +1111,7 @@ def read_question_answers(
         timeout_s=timeout_s,
         poll_s=poll_s,
         live_dir=live_dir,
+        interrupted=interrupted,
         dead_grace_s=dead_grace_s,
     )
     return None if reply is None else reply.answers
@@ -1124,7 +1122,7 @@ def read_question_answers(
 
 STEERS_DIR_NAME = "steers"
 # The steer words the loop acts on instead of injecting; a verb preempts a queued instruction.
-STEER_VERBS: frozenset[str] = frozenset({"abort", "exit", "/undo", "detach"})
+STEER_VERBS: frozenset[str] = frozenset({"exit", "/undo", "detach"})
 
 
 class QueuedSteer(pydantic.BaseModel, frozen=True, extra="forbid"):
@@ -1238,7 +1236,7 @@ def write_steer_answer(session_dir: pathlib.Path, answer: str) -> None:
 
     Args:
         session_dir: The session directory.
-        answer: "" to continue, `abort` to stop, else the instruction.
+        answer: "" to continue, else the instruction.
     """
     portable.atomic_write(session_dir / STEER_ANSWER_FILE, answer)
 
@@ -1278,26 +1276,6 @@ def steer_answer_written(session_dir: pathlib.Path) -> bool:
         True when the answer file exists.
     """
     return (session_dir / STEER_ANSWER_FILE).exists()
-
-
-def steer_answer_is_abort(session_dir: pathlib.Path) -> bool:
-    """Return whether a pending steer answer is a stop; a peek, nothing consumed.
-
-    A streaming model turn bails on it at once instead of at the boundary, which still
-    handles the answer if the stream ends first.
-
-    Args:
-        session_dir: The session directory.
-
-    Returns:
-        True for `abort` exactly, the word every front-end's Stop writes; a typed instruction,
-        even "stop", is an instruction.
-    """
-    try:
-        answer = (session_dir / STEER_ANSWER_FILE).read_text(encoding="utf-8").strip().lower()
-    except (OSError, ValueError):  # missing, unreadable, or non-UTF-8
-        return False
-    return answer == "abort"
 
 
 # A front-end's steer request; decoupled from signals so a watcher process can make one.
@@ -1364,7 +1342,7 @@ def submit_steer(
 
     The loop finds the slot's answer the moment it notices the request and never waits on a
     modal; the worker promotes the inbox's oldest entry when the slot clears. A verb
-    (`abort`, `exit`, `/undo`, `detach`) takes the slot whatever it holds; an urgent steer
+    (`exit`, `/undo`, `detach`) takes the slot whatever it holds; an urgent steer
     takes it too, and the instruction it displaces moves to the head of the inbox. A steer
     with images or a message id always enters the inbox, since only the worker pairs the
     slot with them. Ordinary instructions join any waiting entries at the tail.
@@ -1383,6 +1361,12 @@ def submit_steer(
     answer = session_dir / STEER_ANSWER_FILE
     text = unicode_text.valid_unicode(text)
     try:
+        if text.strip().lower() == "abort":
+            worker = process.read_live_worker_identity(session_dir)
+            return (
+                worker is not None
+                and request_stop(session_dir, execution=worker.execution, now=True) is not None
+            )
         if images or message_id:
             entry = QueuedSteer(
                 text=text, now=now, findings=findings, images=images, message_id=message_id
@@ -1402,10 +1386,10 @@ def submit_steer(
             return queue_steer(session_dir, QueuedSteer(text=text, now=now, findings=findings))
     except OSError:
         return False
-    if request_steer(session_dir, now=now):
-        return True
-    clear_steer_answer(session_dir)
-    return False
+    sent = request_steer(session_dir, now=now)
+    if not sent:
+        clear_steer_answer(session_dir)
+    return sent
 
 
 def queue_steer(session_dir: pathlib.Path, entry: QueuedSteer) -> bool:
@@ -1641,11 +1625,13 @@ class StopRequest(pydantic.BaseModel, frozen=True, extra="forbid"):
     """Carry one stop across the worker boundary.
 
     Attributes:
+        execution: The execution this stop addresses.
         now: Interrupt the turn instead of waiting for its end.
         by: What stopped a child, empty for a direct stop.
         live_children: The descendants counted by the stop command, None for a local stop.
     """
 
+    execution: str = pydantic.Field(min_length=1)
     now: bool = False
     by: child_records.StoppedBy = ""
     live_children: tuple[str, ...] | None = None
@@ -1656,106 +1642,108 @@ class StopRequest(pydantic.BaseModel, frozen=True, extra="forbid"):
         return f"live at stop: {', '.join(self.live_children)}" if self.live_children else ""
 
 
+class StopError(OSError):
+    """A stop request could not be read or published."""
+
+
+def read_stop_request(session_dir: pathlib.Path) -> StopRequest | None:
+    """Read the saved request, distinguishing absence from a broken record.
+
+    Args:
+        session_dir: The session directory.
+
+    Returns:
+        The saved request, or None when absent.
+
+    Raises:
+        StopError: The record is malformed or unreadable.
+    """
+    path = session_dir / STOP_REQUEST_FILE
+    try:
+        return StopRequest.model_validate_json(path.read_bytes(), strict=True)
+    except FileNotFoundError:
+        return None
+    except (OSError, pydantic.ValidationError) as exc:
+        raise StopError(f"{path}: {exc}") from exc
+
+
 def request_stop(
     session_dir: pathlib.Path,
+    execution: str,
     *,
     now: bool = False,
     by: child_records.StoppedBy = "",
     live_children: tuple[str, ...] | None = None,
 ) -> StopRequest | None:
-    """Publish a stop, preserving the first count and the strongest urgency.
-
-    The finished turn's tool results and auto-commit land first: a command the turn is running
-    finishes. The session dir is created here: ACP can cancel after assigning the id but
-    before the lifecycle creates the layout.
+    """Publish one execution's strongest stop and first count under the same lock.
 
     Args:
-        session_dir: The session directory.
-        now: Interrupt the turn through both the marker and the abort steer.
+        session_dir: The existing session directory.
+        execution: The captured execution, known even before its worker registers.
+        now: Interrupt the turn instead of waiting for its end.
         by: For a child, who requested the stop.
         live_children: The live descendants the stop message counts, if known.
 
     Returns:
-        The published request, or None if either write failed.
+        The published request, or None if a different worker took over.
+
+    Raises:
+        StopError: Locking, parsing or writing failed.
     """
-    request = None
     path = session_dir / STOP_REQUEST_FILE
+    if not session_dir.is_dir():
+        raise StopError(str(session_dir))
     try:
-        paths.mkdir_for_real_user(session_dir)
-        with portable.locked_file(path):
-            if path.exists():
-                pending = read_stop_request(session_dir)
+        with portable.locked_file(path) as held:
+            if not held:
+                raise StopError(str(path))
+            worker = process.read_worker_identity(session_dir)
+            if worker is not None and worker.execution != execution:
+                return None
+            pending = read_stop_request(session_dir)
+            if pending is not None and pending.execution == execution:
                 if pending.live_children is not None:
                     live_children = pending.live_children
                 if pending.now or not now:
                     now, by = pending.now, pending.by
-            request = StopRequest(now=now, by=by, live_children=live_children)
+            request = StopRequest(execution=execution, now=now, by=by, live_children=live_children)
             portable.atomic_write(path, request.model_dump_json())
-    except OSError:
-        request = None
-    # Publish the cause before waking a prompt. Try both channels even if one fails.
-    if now and not submit_steer(session_dir, "abort", now=True):
-        return None
-    return request
+            return request
+    except StopError:
+        raise
+    except OSError as exc:
+        raise StopError(f"{path}: {exc}") from exc
 
 
-def stop_request_pending(session_dir: pathlib.Path) -> bool:
-    """Return whether a stop request is pending.
+class StopReader:
+    """Keep the strongest request seen by one execution across all its polling threads."""
 
-    Args:
-        session_dir: The session directory.
+    def __init__(self, session_dir: pathlib.Path | None, execution: str) -> None:
+        self.directory = session_dir
+        self.execution = execution
+        self._lock = threading.Lock()
+        self._seen: StopRequest | None = None
 
-    Returns:
-        True when the marker exists.
-    """
-    return (session_dir / STOP_REQUEST_FILE).exists()
+    def __call__(self) -> StopRequest | None:
+        """Return the strongest matching request seen, or None until one arrives."""
+        if self.directory is None:
+            return None
+        with self._lock:
+            if self._seen is None or not self._seen.now:
+                request = read_stop_request(self.directory)
+                if request is not None and request.execution == self.execution:
+                    self._seen = request
+            return self._seen
 
-
-def read_stop_request(session_dir: pathlib.Path | None) -> StopRequest:
-    """Read the stop marker, including plain `now` and after-turn markers.
-
-    Args:
-        session_dir: The run's directory, if it has one.
-
-    Returns:
-        The request, or no urgency, cause or count if none is readable.
-    """
-    if session_dir is None:
-        return StopRequest()
-    try:
-        marker = (session_dir / STOP_REQUEST_FILE).read_text(encoding="utf-8").strip()
-        if marker in ("", "now"):
-            return StopRequest(now=marker == "now")
-        return StopRequest.model_validate_json(marker)
-    except (OSError, UnicodeError, pydantic.ValidationError):
-        return StopRequest()
+    def interrupted(self) -> bool:
+        """Return whether a stop of either urgency ends an operator wait."""
+        return self() is not None
 
 
-def stop_request_is_now(session_dir: pathlib.Path) -> bool:
-    """Return whether a pending stop carries the `now` urgency.
-
-    Args:
-        session_dir: The session directory.
-
-    Returns:
-        True when the marker reads `now`.
-    """
-    return read_stop_request(session_dir).now
-
-
-def immediate_stop(session_dir: pathlib.Path) -> bool:
-    """Return whether either channel asks to interrupt, including a plain `now` marker."""
-    return stop_request_is_now(session_dir) or steer_answer_is_abort(session_dir)
-
-
-def clear_stop_request(session_dir: pathlib.Path) -> None:
-    """Drop a stop request.
-
-    Args:
-        session_dir: The session directory.
-    """
-    with contextlib.suppress(FileNotFoundError):
-        (session_dir / STOP_REQUEST_FILE).unlink()
+def worker_stop(session_dir: pathlib.Path) -> StopReader:
+    """Return a reader bound to the worker at the start of a prompt or status read."""
+    worker = process.read_live_worker_identity(session_dir)
+    return StopReader(session_dir, worker.execution if worker else "")
 
 
 CLEAR_REQUEST_FILE = "clear.request"
@@ -1859,12 +1847,16 @@ def clear_compact_request(session_dir: pathlib.Path) -> None:
 
 
 def read_steer_answer(
-    session_dir: pathlib.Path, *, live_dir: pathlib.Path | None = None
+    session_dir: pathlib.Path,
+    *,
+    live_dir: pathlib.Path | None = None,
+    interrupted: Callable[[], bool] | None = None,
 ) -> str | None:
     """Wait for the steer answer while a front-end is live, from the harness.
 
     Args:
         session_dir: The session directory.
+        interrupted: Ends the wait without an answer.
         live_dir: The dir the liveness gate probes, as in `read_answer`.
 
     Returns:
@@ -1874,6 +1866,7 @@ def read_steer_answer(
     return _await_answer(
         session_dir / STEER_ANSWER_FILE,
         live_dir or session_dir,
+        interrupted=interrupted or worker_stop(session_dir).interrupted,
         timeout_s=600.0,
         poll_s=0.2,
         dead_grace_s=FRONTEND_DEAD_GRACE_S,

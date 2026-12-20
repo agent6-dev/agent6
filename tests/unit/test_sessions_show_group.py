@@ -990,8 +990,8 @@ def test_steer_and_stop_address_only_the_named_child(child_roster: pathlib.Path)
     assert ipc.take_steer_answer(child_roster.parent / sid) == "keep the change small"
     assert not ipc.steer_answer_written(child_roster)
     assert entry.main(["stop", sid, "--after-turn"]) == 0
-    assert ipc.stop_request_pending(child_roster.parent / sid)
-    assert not ipc.stop_request_pending(child_roster)
+    assert ipc.read_stop_request(child_roster.parent / sid) is not None
+    assert ipc.read_stop_request(child_roster) is None
 
 
 def test_list_counts_recorded_children_and_nests_their_reviewers(

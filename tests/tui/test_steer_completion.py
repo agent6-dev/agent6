@@ -84,7 +84,7 @@ def test_typing_slash_shows_hints_and_tab_completes(tmp_path: pathlib.Path) -> N
         json.dumps({"type": "session.start", "mode": "run", "user_task": "t"}) + "\n",
         encoding="utf-8",
     )
-    (run / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")  # live
+    (run / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")  # live
 
     async def scenario() -> None:
         app = tui_app.Agent6TUI(run)
@@ -109,7 +109,7 @@ def test_unsent_parallel_shows_each_task_in_the_conversation(tmp_path: pathlib.P
     run = tmp_path / "run"
     run.mkdir()
     (run / "logs.jsonl").write_text('{"type":"session.start","mode":"run","user_task":"t"}\n')
-    (run / "worker.pid").write_text(str(os.getpid()))
+    (run / "worker.pid").write_text(f"{os.getpid()}\nturn")
 
     async def scenario() -> None:
         app = tui_app.Agent6TUI(run)
@@ -143,7 +143,7 @@ def test_an_at_reference_lists_files_and_tab_accepts_one(
     run = tmp_path / "run"
     run.mkdir()
     (run / "logs.jsonl").write_text('{"type":"session.start","mode":"run","user_task":"t"}\n')
-    (run / "worker.pid").write_text(str(os.getpid()))
+    (run / "worker.pid").write_text(f"{os.getpid()}\nturn")
 
     async def scenario() -> None:
         app = tui_app.Agent6TUI(run)

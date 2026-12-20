@@ -12,6 +12,7 @@ from __future__ import annotations
 import dataclasses
 import datetime
 import json
+import os
 import pathlib
 import subprocess
 import types
@@ -4440,8 +4441,7 @@ def test_stop_request_ends_the_run_at_the_step_boundary(tmp_path: pathlib.Path) 
         dispatcher=DispatcherStub(),
         events=event_log.EventSink(tmp_path / "logs.jsonl"),
         bridge=operator_bridge.OperatorBridge(
-            stop_requested=lambda: pending["stop"],
-            stop_clear=lambda: pending.__setitem__("stop", False),
+            stop=lambda: ipc.StopRequest(execution="turn") if pending["stop"] else None,
         ),
         max_turns=30,
     )
@@ -4459,7 +4459,7 @@ def test_stop_request_ends_the_run_at_the_step_boundary(tmp_path: pathlib.Path) 
     assert result.reason == "steer_abort"  # the resumable stopped shape
     assert "stopped the run after turn 1" in result.summary
     assert provider.calls == 1  # the step completed; no second turn started
-    assert pending["stop"] is False  # the marker was consumed
+    assert pending["stop"] is True
 
 
 def test_drive_loop_resurfaces_current_task_after_compaction(tmp_path: pathlib.Path) -> None:
@@ -4812,27 +4812,13 @@ def test_steer_bare_pin_answers_with_feedback() -> None:
     assert messages and "nothing pinned" in messages[0]["content"][0]["text"]
 
 
-def test_steer_abort_signal() -> None:
-    """Operator typed 'abort' (case-insensitive) -> returns 'abort'."""
-    for typed in ("abort", "ABORT", "Abort"):
-        cleared: list[bool] = []
-
-        def _record(c: list[bool] = cleared) -> None:
-            c.append(True)
-
-        def _typed(t: str = typed) -> str:
-            return t
-
-        wf = _wf(
-            bridge=operator_bridge.OperatorBridge(
-                steer_requested=lambda: True, steer_clear=_record, steer_prompt=_typed
-            ),
-        )
-        messages: list[dict[str, Any]] = []
-        result = _steer_via_wire(wf, messages, turn=5, state=_state())
-        assert result == "abort", f"typed={typed!r}"
-        assert cleared == [True]
-        assert messages == [], "abort must not inject a message"
+@pytest.mark.parametrize("typed", ["abort", "ABORT", "Abort"])
+def test_abort_requests_a_stop(tmp_path: pathlib.Path, typed: str) -> None:
+    """The operator's abort is case insensitive and cannot become an instruction."""
+    process.write_worker_pid(tmp_path, os.getpid(), "turn")
+    assert ipc.submit_steer(tmp_path, typed)
+    assert ipc.worker_stop(tmp_path)() == ipc.StopRequest(execution="turn", now=True)
+    assert not ipc.steer_answer_written(tmp_path)
 
 
 def test_steer_detach_signal() -> None:
@@ -7310,7 +7296,6 @@ def test_stop_request_honored_after_a_prose_turn(tmp_path: pathlib.Path) -> None
                 raw={"content": [{"type": "text", "text": "still thinking about the approach"}]},
             )
 
-    cleared = {"n": 0}
     config = types.SimpleNamespace(
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
@@ -7338,8 +7323,7 @@ def test_stop_request_honored_after_a_prose_turn(tmp_path: pathlib.Path) -> None
         ),
         max_turns=5,
         bridge=operator_bridge.OperatorBridge(
-            stop_requested=lambda: True,
-            stop_clear=lambda: cleared.__setitem__("n", cleared["n"] + 1),
+            stop=lambda: ipc.StopRequest(execution="turn"),
         ),
     )
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\ngo"}]}]
@@ -7354,7 +7338,6 @@ def test_stop_request_honored_after_a_prose_turn(tmp_path: pathlib.Path) -> None
     assert result.reason == "steer_abort"
     assert result.completed is False
     assert calls["n"] == 1  # stopped at the FIRST boundary; no further provider calls
-    assert cleared["n"] == 1  # the marker was consumed, not left pending
 
 
 def test_metric_plateau_over_a_stale_verify_is_not_passed() -> None:
@@ -7616,7 +7599,10 @@ def test_steer_abort_names_the_dirty_worktree_like_its_siblings(tmp_path: pathli
     (tmp_path / "a.txt").write_text("edited after the last checkpoint\n", encoding="utf-8")
 
     wf = _wf(root=tmp_path, mode="run")
-    res = loop_steer.steer_outcome(wf, "abort", 4, _state())
+    wf.bridge = operator_bridge.OperatorBridge(
+        stop=lambda: ipc.StopRequest(execution="turn", now=True)
+    )
+    res = loop_steer.operator_stop(wf, 4, _state())
     assert res is not None
     assert res.reason == "steer_abort"
     assert "worktree left dirty" in res.summary
@@ -7865,7 +7851,7 @@ def test_session_start_carries_the_operators_words_under_a_seed() -> None:
 def test_interactive_quiet_turn_parks_and_a_steer_continues_the_conversation() -> None:
     """Interactively, going quiet is a turn boundary: the run parks and a steer continues it.
 
-    An "abort" steer ends it as steer_abort.
+    An immediate stop ends it as steer_abort.
     """
     steers = iter(["keep going: also cover sub()"])
     wf = _wf(
@@ -7884,12 +7870,11 @@ def test_interactive_quiet_turn_parks_and_a_steer_continues_the_conversation() -
     wire = conv.to_wire()
     assert "keep going: also cover sub()" in wire[-1]["content"][0]["text"]
 
-    aborts = iter(["abort"])
     wf2 = _wf(
         mode="run",
         interactive=True,
         bridge=operator_bridge.OperatorBridge(
-            steer_requested=lambda: True, steer_prompt=lambda: next(aborts)
+            stop=lambda: ipc.StopRequest(execution="turn", now=True)
         ),
     )
     ended = quiet_turns.handle_silent_finish(

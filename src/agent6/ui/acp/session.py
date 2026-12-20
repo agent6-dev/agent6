@@ -25,7 +25,7 @@ from agent6 import kinds
 from agent6.app import preflight, stop
 from agent6.app.session import setup as session_setup
 from agent6.config import layer, validation
-from agent6.sessions import id, ipc, process
+from agent6.sessions import id, process
 from agent6.sessions import layout as sessions_layout
 from agent6.ui import operator_images
 from agent6.ui.acp import model, options, prompt, rpc, updates
@@ -52,6 +52,7 @@ class Session:
             resume it, following an undo to its continuation.
         thread: The execution's worker.
         cancelled: The operator cancelled the execution.
+        execution_id: The running prompt's execution, empty while queued or idle.
         execution_live: Cleared before the prompt answers, since the thread is still alive
             while `finish` runs and an editor may prompt again the instant it reads
             the reply.
@@ -77,6 +78,7 @@ class Session:
     session_id: str = ""
     thread: threading.Thread | None = None
     cancelled: bool = False
+    execution_id: str = ""
     execution_live: bool = False
     require_resume: bool = False
     images: tuple[operator_images.EncodedImage, ...] = ()
@@ -531,21 +533,19 @@ class Sessions:
         Args:
             session: The session to cancel; nothing happens when no execution is in flight.
         """
-        if not session.is_running():
-            return
-        session.cancelled = True
-        if not session.session_id:
-            return
-        session_dir = session.layout(self.state_dir_for(session.cwd)).session_dir
-        out = stop.stop_session(session_dir, request_only=True)
-        if not out.ok:
-            # Live before the lifecycle records its worker; the marker survives startup.
-            if (
-                out.how == "not_live"
-                and session.is_running()
-                and ipc.request_stop(session_dir, now=True)
-            ):
+        with self._ending:
+            if not session.is_running():
                 return
+            session.cancelled = True
+            execution = session.execution_id
+            if not execution:
+                return
+            session_dir = session.layout(self.state_dir_for(session.cwd)).session_dir
+            # The runner rechecks cancellation on registration. A cancel creates no state.
+            if not session_dir.is_dir():
+                return
+        out = stop.stop_session(session_dir, execution=execution, request_only=True)
+        if not out.ok:
             # A notification has no reply: stderr is the one channel left.
             print(f"[agent6] {out.message}", file=sys.stderr)
 

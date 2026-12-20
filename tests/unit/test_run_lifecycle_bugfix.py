@@ -316,14 +316,10 @@ def test_an_unset_key_variable_refuses_the_start_on_every_backend(
     assert session_setup.check_provider_keys(cfg(api_key_env="UNSET_KEY")) is None
 
 
-def test_a_execution_discards_a_stop_it_never_honored(
+def test_the_finish_turn_leaves_its_after_turn_stop_inert(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """An execution discards a stop it never honoured.
-
-    A stop that lands after the last boundary poll (here, during the finish turn) is never honoured
-    by the ending execution; its teardown discards it, so it cannot leak into and abort the next.
-    """
+    """An after-turn stop cannot undo an accepted finish or reach the next execution."""
     from agent6.sessions import ipc
 
     repo = _setup(tmp_path, monkeypatch)
@@ -331,15 +327,14 @@ def test_a_execution_discards_a_stop_it_never_honored(
 
     def _stop_on_finish(call_index: int) -> None:
         if call_index == 1:  # the second call is the finish turn
-            ipc.request_stop(sd)
+            ipc.request_stop(sd, ipc.worker_stop(sd).execution)
 
     prov = _Scripted([_edit("a.txt", "1\n"), _finish("done")], before_call=_stop_on_finish)
     monkeypatch.setattr(role_providers, "build_role_provider", _use(prov))
     assert cli_entry.cli_main(["run", "--session-id", "pin-STOP01", "task"]) == 0
     capsys.readouterr()
-    assert not ipc.stop_request_pending(sd), (
-        "a stop the execution never honored must not survive it"
-    )
+    assert ipc.read_stop_request(sd) is not None
+    assert not ipc.worker_stop(sd).interrupted()
 
 
 def test_a_resumed_plan_execution_makes_no_commit_notes(

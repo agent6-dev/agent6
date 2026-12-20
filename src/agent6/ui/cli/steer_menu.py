@@ -14,7 +14,6 @@ instruction, so no quoting is needed. Info commands print and re-prompt.
 from __future__ import annotations
 
 import dataclasses
-import functools
 import pathlib
 from collections.abc import Callable
 
@@ -249,7 +248,6 @@ def _start_btw(cmd: str, session_dir: pathlib.Path, runner: BtwRunner | None) ->
 # Commands that end the menu, mapped to the canonical steer action.
 _ACTIONS: dict[str, str] = {
     "/continue": "",
-    "/stop": "abort",
     "/exit": "exit",
     "/detach": "detach",
     # Verbatim: the harness parses the directive itself.
@@ -302,7 +300,11 @@ def _line_reader(
     Returns:
         Reads one line for a prompt; raises `LineSuperseded` once a steer answer is on disk.
     """
-    arrived = functools.partial(ipc.steer_answer_written, session_dir)
+    stop = ipc.worker_stop(session_dir)
+
+    def arrived() -> bool:
+        return stop.interrupted() or ipc.steer_answer_written(session_dir)
+
     _RECALL.seed(session_dir)
     display = {**offered, **{c: d[:70] for c, (d, _t) in skills.items()}}
     return lambda p: menu_input.read_line(p, display, _RECALL.lines, until=arrived)
@@ -326,7 +328,7 @@ def pause_menu(
         config_paths: The invocation's `--config`.
 
     Returns:
-        The steer action: "" or None continues, "abort" stops, "exit" stops and leaves,
+        The steer action: "" or None returns to the loop, "exit" stops and leaves,
         "detach" backgrounds, anything else is the instruction sent verbatim.
     """
     skills = skill_menu_table(config_paths)
@@ -340,6 +342,8 @@ def pause_menu(
         except EOFError:
             return None
         except menu_input.LineSuperseded:
+            if not ipc.steer_answer_written(session_dir):
+                return None
             print("[agent6] a steer arrived from a front-end; taking it")
             return ipc.take_steer_answer(session_dir) or ""
         answer = _answer_line(line, session_dir, btw_runner, skills)
@@ -366,6 +370,10 @@ def _answer_line(  # noqa: PLR0911, PLR0912
     """Return one typed line's answer, the same at both prompts; `pause_menu` has the contract."""
     stripped = line.strip()
     if not stripped:
+        return ""
+    if stripped.lower() in ("abort", "/stop"):
+        if not ipc.submit_steer(session_dir, "abort"):
+            print(f"[agent6] could not write the stop request for {session_dir.name}")
         return ""
     if not stripped.startswith("/"):
         return stripped

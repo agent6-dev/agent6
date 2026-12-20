@@ -47,7 +47,7 @@ def test_after_turn_survives_parent_close(
         if "PARENT:" not in children_cli._first_task(body):
             calling.set()
             assert sent.wait(45)
-            immediate.append(ipc.stop_request_is_now(child))
+            immediate.append(bool((request := ipc.read_stop_request(child)) and request.now))
             return launch_env.FINISH
         if not children_cli._turn(body):
             return "parallel", {"task": "LIVE"}

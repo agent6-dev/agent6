@@ -1008,7 +1008,7 @@ def test_resume_drops_a_stop_written_between_executions(
     os.utime(layout.logs_path, (execution_end, execution_end))
     (layout.session_dir / "steer.request").write_text("", encoding="utf-8")
     os.utime(layout.session_dir / "steer.request", (execution_end - 10, execution_end - 10))
-    ipc.request_stop(layout.session_dir)
+    ipc.request_stop(layout.session_dir, "turn")
     os.utime(layout.session_dir / "stop.request", (execution_end + 10, execution_end + 10))
     holder_fd = lock.acquire_repo_writer(state, repo, "run-A")
     try:
@@ -1019,7 +1019,7 @@ def test_resume_drops_a_stop_written_between_executions(
         lock.release_single_writer(holder_fd)
     assert rc == 2  # the checkout is busy: refused after the sweep
     assert "run-A" in capsys.readouterr().err
-    assert not ipc.stop_request_pending(layout.session_dir)
+    assert ipc.read_stop_request(layout.session_dir) is not None
     assert not (layout.session_dir / "steer.request").exists()
 
 
@@ -1052,12 +1052,12 @@ def test_a_reused_ask_dir_drops_the_previous_executions_markers_and_keeps_this_e
     (layout.session_dir / "steer.request").write_text("", encoding="utf-8")
     os.utime(layout.session_dir / "steer.request", (execution_end + 10, execution_end + 10))
     started_at = time.time() - 5
-    ipc.request_stop(layout.session_dir)  # the cancel, after the execution began
+    ipc.request_stop(layout.session_dir, "turn")  # the cancel, after the execution began
     seen: list[tuple[bool, bool]] = []
 
     def _execution(*_a: object, **_k: object) -> execution.ExecutionEnd:
         d = layout.session_dir
-        seen.append((ipc.steer_request_pending(d), ipc.stop_request_pending(d)))
+        seen.append((ipc.steer_request_pending(d), ipc.worker_stop(d).interrupted()))
         return execution.ExecutionEnd(rc=0)
 
     monkeypatch.setattr(execution, "run_execution", _execution)
@@ -1065,6 +1065,7 @@ def test_a_reused_ask_dir_drops_the_previous_executions_markers_and_keeps_this_e
         _load_cfg(),
         "again?",
         started_at=started_at,
+        execution_id="turn",
         frontend=mock.MagicMock(),
         session_id="chat",
         mode="ask",

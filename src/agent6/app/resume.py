@@ -12,6 +12,7 @@ import contextlib
 import functools
 import os
 import pathlib
+import uuid
 from collections.abc import Callable
 
 from agent6 import budget, kinds, unicode_text
@@ -182,6 +183,8 @@ def resume_task(
     cwd: pathlib.Path | None = None,
     force: bool,
     started_at: float,
+    execution_id: str | None = None,
+    shared_worker: bool = False,
     tui: bool = False,
     budget_overrides: session_setup.BudgetOverrides | None = None,
     sandbox_overrides: session_setup.SandboxOverrides | None = None,
@@ -206,6 +209,8 @@ def resume_task(
         frontend: The surface's seam: console, confirms, approvals, questions.
         cwd: The repository directory; None uses the process cwd.
         force: Whether to resume onto a chain tip that diverged from the snapshot.
+        execution_id: The execution the caller started, allocated here if omitted.
+        shared_worker: The worker also serves other executions.
         started_at: The instant this execution began; the stale-state clear keeps
             bridge markers written since.
         tui: Whether `--tui` was asked for.
@@ -290,7 +295,14 @@ def resume_task(
             held.untracked_at_start = tree.untracked_at_start
             # Written once the preflight passed: a refused resume never had a live worker, and
             # the question the settle asks reaches `agent6 answer`.
-            process.write_worker_pid(layout.session_dir, os.getpid())
+            execution_id = execution_id or uuid.uuid4().hex
+            process.write_worker_pid(
+                layout.session_dir,
+                os.getpid(),
+                execution_id,
+                shared=shared_worker or (interactive and target.mode == "ask"),
+            )
+            frontend.worker_registered()
             kept = resume_setup.settle_tree(target, start, tree, held, reporter=reporter)
             base_sha = resume_chain.move_base(
                 target.cwd,
@@ -333,6 +345,7 @@ def resume_task(
                     sandbox_overrides=sandbox_overrides,
                     reporter=reporter,
                 ),
+                execution_id=execution_id,
                 frontend=frontend,
                 reporter=reporter,
                 events=start.channels.events,

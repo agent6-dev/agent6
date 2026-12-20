@@ -49,8 +49,8 @@ def test_steers_behind_the_one_in_flight_queue_in_order_and_promote_one_at_a_tim
 def test_a_verb_takes_the_slot_whatever_it_holds(tmp_path: pathlib.Path) -> None:
     """A Stop must not wait behind a queued instruction."""
     assert ipc.submit_steer(tmp_path, "keep going")
-    assert ipc.submit_steer(tmp_path, "abort", now=True)
-    assert _slot(tmp_path) == "abort" and ipc.steer_answer_is_abort(tmp_path)
+    assert ipc.submit_steer(tmp_path, "exit", now=True)
+    assert _slot(tmp_path) == "exit" and ipc.steer_interrupt_pending(tmp_path)
     assert ipc.queued_steers(tmp_path) == ()
 
 
@@ -81,9 +81,9 @@ def test_a_demoted_steer_goes_back_to_the_head_of_the_inbox(tmp_path: pathlib.Pa
 
 def test_a_demotion_leaves_a_verb_in_the_slot(tmp_path: pathlib.Path) -> None:
     """A Stop that ended a start is for that worker: the next start must not read it."""
-    assert ipc.submit_steer(tmp_path, "abort", now=True)
+    assert ipc.submit_steer(tmp_path, "exit", now=True)
     ipc.demote_steer(tmp_path)
-    assert _slot(tmp_path) == "abort" and ipc.steer_request_pending(tmp_path)
+    assert _slot(tmp_path) == "exit" and ipc.steer_request_pending(tmp_path)
     assert ipc.queued_steers(tmp_path) == ()
 
 

@@ -346,6 +346,7 @@ def test_run_execution_prepares_before_inference_and_reuses_the_session(
                 cfg,
                 session_layout,
                 inputs,
+                execution_id="test",
                 frontend=frontend,
                 reporter=app_reporter.Reporter(out=lambda _line: None, err=lambda _line: None),
                 events=event_log.EventSink(session_layout.logs_path),

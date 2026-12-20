@@ -66,7 +66,7 @@ def _hosted(
     if events is not None:
         _write(run / "logs.jsonl", events)
     if live:
-        (run / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+        (run / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     return tui_app.Agent6TUI(run)
 
 
@@ -301,7 +301,7 @@ def test_resumed_execution_is_live_and_steers_over_the_bridge(tmp_path: pathlib.
             with logs.open("a", encoding="utf-8") as fh:
                 fh.write(json.dumps({"type": "session.resume", "turn": 1}) + "\n")
                 fh.write(json.dumps({"type": "model.call", "actor": "worker"}) + "\n")
-            (run / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+            (run / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
             await waits.wait_for(
                 pilot, app.session_controllable, "the resumed execution to read live"
             )
@@ -577,7 +577,7 @@ def test_live_pane_moves_only_while_a_model_call_is_in_flight(tmp_path: pathlib.
     ]
     logs = d / "logs.jsonl"
     logs.write_text("".join(json.dumps(e) + "\n" for e in evs), encoding="utf-8")
-    (d / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (d / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
 
     async def scenario() -> None:
         app = tui_app.Agent6TUI(d)

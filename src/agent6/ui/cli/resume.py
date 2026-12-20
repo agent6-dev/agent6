@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import pathlib
 import time
+import uuid
 
 from agent6.app import resume
 from agent6.app.session import setup as session_setup
@@ -56,6 +57,7 @@ def _cmd_resume(
         frontend=run.session_frontend(config_paths),
         force=force,
         started_at=time.time(),
+        execution_id=uuid.uuid4().hex,
         tui=tui,
         budget_overrides=budget_overrides,
         sandbox_overrides=sandbox_overrides,

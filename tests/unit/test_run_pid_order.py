@@ -47,7 +47,7 @@ def test_run_writes_its_worker_pid_before_it_asks_the_operator(
     monkeypatch.chdir(repo)
     order: list[str] = []
 
-    def _pid(_session_dir: pathlib.Path, _pid: int) -> None:
+    def _pid(_session_dir: pathlib.Path, _pid: int, _execution: str, *, shared: bool) -> None:
         order.append("pid")
 
     def _isolation(*_a: object, **_k: object) -> str:

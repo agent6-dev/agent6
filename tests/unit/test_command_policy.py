@@ -242,7 +242,7 @@ def test_a_stop_during_the_approval_wait_is_named_as_such(tmp_path: pathlib.Path
     def _wait_broken(
         _request: operator_prompts.ApprovalRequest, /
     ) -> operator_prompts.ApprovalAnswer:
-        ipc.request_stop(tmp_path)  # the stop lands while the approval waits
+        ipc.request_stop(tmp_path, d.execution_id)  # the stop lands while the approval waits
         return operator_prompts.ApprovalAnswer("no", "stdin")
 
     prompts = operator_prompts.OperatorPrompts(approver=_wait_broken, session_dir=tmp_path)

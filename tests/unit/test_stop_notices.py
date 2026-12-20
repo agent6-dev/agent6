@@ -118,7 +118,7 @@ def test_live_list(
     flags = ["--interactive"] if case == "parked" else []
     assert runs.run(parent, reply, *flags) == 130
     assert requested.is_set()
-    assert not ipc.stop_request_pending(parent)
+    assert ipc.read_stop_request(parent)
     if case == "signal":
         assert f"live at stop: {child.name}" in capsys.readouterr().err
     if case == "failed":

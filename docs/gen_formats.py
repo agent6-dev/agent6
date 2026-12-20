@@ -470,6 +470,7 @@ MODELS = (
     ("sessions.completion", "CompletionRecord"),
     ("sessions.child_dispatch", "DispatchRecord"),
     ("sessions.manifest", "SessionManifest"),
+    ("sessions.ipc", "StopRequest"),
     ("ui.cli.ps_cmd", "_Row"),
     ("viewmodel.session.records", "SessionState"),
     ("viewmodel.machine.state", "MachineState"),
@@ -493,6 +494,7 @@ PRIVATE_MODELS = (
     ("sessions.child_dispatch", "DispatchRecord"),
     ("sessions.completion", "CompletionRecord"),
     ("sessions.manifest", "SessionManifest"),
+    ("sessions.ipc", "StopRequest"),
 )
 
 
@@ -727,6 +729,12 @@ def build_markdown() -> str:
     sections = [
         _HEADER,
         _journal(),
+        "## Execution stop\n\n**Support: durable but private.**\n\n"
+        "`worker.pid` holds the pid and start time on the first line and `execution_id` on "
+        "the second. A third line `shared` rules out signalling a process that hosts other "
+        "executions.\n"
+        "`stop.request` is a [StopRequest](#stoprequest) JSON object. Only the execution "
+        "named by `execution` honours it.\n",
         "## Provider transcripts\n\n**Support: durable but private.**\n\n"
         "`transcripts/<timestamp>-<seq>.json` holds one record per model attempt.\n"
         "The sequence is padded to six digits in the filename.\n"

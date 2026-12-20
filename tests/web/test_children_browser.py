@@ -295,7 +295,7 @@ def test_read_and_message_a_child_in_place(
     with page.expect_response(lambda r: r.url.endswith(f"/{CHILD}/stop")) as stopped:
         dialog.get_by_role("button", name="Stop now").click()
         deadline = time.monotonic() + 4
-        while not ipc.stop_request_is_now(child):
+        while not bool((request := ipc.read_stop_request(child)) and request.now):
             assert time.monotonic() < deadline, "the stop did not reach the child"
             time.sleep(0.01)
         append(child, {"type": "session.stop", "reason": "steer_abort", "ts": time.time()})

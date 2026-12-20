@@ -12,6 +12,7 @@ from __future__ import annotations
 import functools
 import os
 import pathlib
+import uuid
 from collections.abc import Callable, Sequence
 
 from agent6 import budget as agent6_budget
@@ -176,6 +177,8 @@ def run_task(
     frontend: app_frontend.SessionFrontend,
     cwd: pathlib.Path | None = None,
     started_at: float,
+    execution_id: str | None = None,
+    shared_worker: bool = False,
     operator_task: str | None = None,
     session_id: str = "",
     source_session_id: str | None = None,
@@ -214,6 +217,8 @@ def run_task(
         operator_task: The words before composition; None means `task` is uncomposed.
         frontend: The surface's seam: console, confirms, approvals, questions.
         cwd: The repository directory; None uses the process cwd.
+        execution_id: The execution the caller started, allocated here if omitted.
+        shared_worker: The worker also serves other executions.
         started_at: The instant this execution began; the stale-state clear keeps
             bridge markers written since.
         session_id: An explicit id; empty allocates one.
@@ -296,7 +301,14 @@ def run_task(
             )
             # A live worker from here, so the start questions the settle asks reach
             # `agent6 answer`.
-            process.write_worker_pid(start.layout.session_dir, os.getpid())
+            execution_id = execution_id or uuid.uuid4().hex
+            process.write_worker_pid(
+                start.layout.session_dir,
+                os.getpid(),
+                execution_id,
+                shared=shared_worker or (interactive and mode == "ask"),
+            )
+            frontend.worker_registered()
             run_open.settle_run_tree(start, held, opened, reporter=reporter)
             end = execution.run_execution(
                 start.cfg,
@@ -318,6 +330,7 @@ def run_task(
                     contract=contract,
                     opening=opening,
                 ),
+                execution_id=execution_id,
                 frontend=frontend,
                 reporter=reporter,
                 events=opened.channels.events,

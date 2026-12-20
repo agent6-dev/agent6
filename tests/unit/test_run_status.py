@@ -239,7 +239,7 @@ def test_status_crashed_when_pid_dead_and_no_run_end(
             {"ts": _ts(30), "type": "tool.call", "turn": 1},
         ],
     )
-    (d / "worker.pid").write_text("999999")  # almost certainly not a live pid
+    (d / "worker.pid").write_text("999999\nturn")  # almost certainly not a live pid
     assert not process.worker_is_alive(d)
     sessions_show._cmd_status("winsome-dawn-YWH5ZS")
     out = capsys.readouterr().out
@@ -298,7 +298,7 @@ def test_status_words_lead_with_the_listing_word_in_every_state(
     assert state_word() == "starting"
     # A dead pid file with no session.start: a worker died LAUNCHING (the pid
     # survives a kill; a clean refusal clears it) -- not the never-ran word.
-    (d / "worker.pid").write_text("999999999", encoding="utf-8")
+    (d / "worker.pid").write_text("999999999\nturn", encoding="utf-8")
     assert state_word() == "stale"
     (d / "worker.pid").unlink()
     assert state_word() == "created"
@@ -311,7 +311,7 @@ def test_status_words_lead_with_the_listing_word_in_every_state(
     )
     process.write_worker_pid(d, os.getpid())
     assert state_word() == "waiting"
-    (d / "worker.pid").write_text("999999999", encoding="utf-8")
+    (d / "worker.pid").write_text("999999999\nturn", encoding="utf-8")
     assert state_word() == "stale"
 
 

@@ -260,7 +260,7 @@ class _FakeSpawner:
             base_sha=git_read.status(self.origin).head_sha,
         )
         if spec.number in self.pid_children:
-            (session_dir / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+            (session_dir / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
         return child_records.Launched(spec=spec, session_dir=session_dir, branch=branch)
 
 
@@ -471,6 +471,7 @@ def test_parent_dispatch_wait_honors_a_stop_request(
     origin_state = tmp_path / "ostate"
     parent_dir = origin_state / "sessions" / "runs" / "parent"
     parent_dir.mkdir(parents=True)
+    process.write_worker_pid(parent_dir, os.getpid())
     observed: list[bool] = []
 
     def fake_child(
@@ -478,7 +479,7 @@ def test_parent_dispatch_wait_honors_a_stop_request(
     ) -> child_records.ChildResult:
         del task
 
-        assert ipc.request_stop(parent_dir)
+        assert ipc.request_stop(parent_dir, ipc.worker_stop(parent_dir).execution)
         should_stop = kwargs["should_stop"]
         assert callable(should_stop)
         stopped = should_stop()
@@ -1942,7 +1943,9 @@ def test_run_child_to_completion_interrupted_stops_child_and_skips_import(
     assert res.import_error.startswith(
         "child was asked to stop and did not end within the grace; its process "
     )
-    assert ipc.stop_request_is_now(child_dir) is True  # the child was asked to stop at once
+    assert (
+        bool((request := ipc.read_stop_request(child_dir)) and request.now) is True
+    )  # the child was asked to stop at once
     assert child_dir.is_dir()  # nothing was moved/imported
 
 
@@ -2540,10 +2543,14 @@ def test_a_plain_stop_escalates_to_now_when_the_operator_stops_again(
     real_request = ipc.request_stop
 
     def recording_request(
-        session_dir: pathlib.Path, *, now: bool = False, by: child_records.StoppedBy = ""
+        session_dir: pathlib.Path,
+        execution: str,
+        *,
+        now: bool = False,
+        by: child_records.StoppedBy = "",
     ) -> ipc.StopRequest | None:
         asked.append(now)
-        return real_request(session_dir, now=now, by=by)
+        return real_request(session_dir, execution, now=now, by=by)
 
     monkeypatch.setattr(ipc, "request_stop", recording_request)
     monkeypatch.setattr(child_wait, "STOP_GRACE_S", 0.0)
@@ -2564,11 +2571,11 @@ def test_a_plain_stop_escalates_to_now_when_the_operator_stops_again(
         workspace=child_env.workspace_unopened(spec, tmp_path / "ostate"),
     )
     assert asked == [False, True]
-    assert ipc.steer_answer_is_abort(child_dir)
-    assert ipc.read_stop_request(child_dir).by == "parent"
+    assert not ipc.steer_answer_written(child_dir)
+    assert (request := ipc.read_stop_request(child_dir)) and request.by == "parent"
     assert (res.end.status, res.end.stopped_by) == ("failed", "")
     assert "not imported" in res.import_error
-    assert ipc.stop_request_is_now(child_dir)
+    assert bool((request := ipc.read_stop_request(child_dir)) and request.now)
 
 
 def test_a_relative_worktree_base_resolves_to_an_absolute_path(

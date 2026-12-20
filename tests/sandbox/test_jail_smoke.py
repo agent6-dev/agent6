@@ -948,6 +948,33 @@ def test_ordinary_chmod_still_works(
     assert res.stdout.strip() == "640"
 
 
+def test_jail_cannot_write_stop_request(
+    jail_bin: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A broad grant must not let a command forge a stop or change its urgency."""
+    from agent6 import paths
+    from agent6.sessions import ipc
+
+    workspace = tmp_path / "repo"
+    workspace.mkdir()
+    home = tmp_path / "home"
+    monkeypatch.setenv("XDG_STATE_HOME", str(home / "state"))
+    directory = paths.state_dir(workspace) / "sessions" / "runs" / "run-AAAAAA"
+    directory.mkdir(parents=True)
+    request = ipc.request_stop(directory, "turn")
+    target = directory / ipc.STOP_REQUEST_FILE
+    result = jail.run_in_jail(
+        kinds.JailPolicy(
+            cwd=workspace,
+            argv=("/bin/sh", "-c", f"echo granted > {home}/visible && echo now > {target}"),
+            extra_rw_paths=(home,),
+            timeout_s=10.0,
+        )
+    )
+    assert (home / "visible").read_text().strip() == "granted"
+    assert result.returncode != 0 and ipc.read_stop_request(directory) == request
+
+
 def test_jail_hidden_paths_mask_secrets_under_a_broad_grant(
     jail_bin: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

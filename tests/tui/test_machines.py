@@ -852,7 +852,7 @@ def test_watch_header_reads_a_corrupt_wait_as_waiting(tmp_path: pathlib.Path) ->
     instance.mkdir(parents=True)
     (instance / "journal.jsonl").write_text("", encoding="utf-8")  # started, not ended
     (instance / "wait.json").write_text("{ not json", encoding="utf-8")
-    (instance / "worker.pid").write_text("999999999", encoding="utf-8")  # dead
+    (instance / "worker.pid").write_text("999999999\nturn", encoding="utf-8")  # dead
 
     class _WaitHost(textual_app.App[None]):
         def on_mount(self) -> None:
@@ -893,7 +893,7 @@ def test_watch_header_names_the_reason_and_when_a_parked_machine_wakes(
     journal.begin(machine="tiny", version=1)
     wait = machine_journal.PendingWait(state="route", wake_epoch=4102444800.0)
     journal.write_pending_wait(wait)
-    (instance / "worker.pid").write_text("999999999", encoding="utf-8")  # dead
+    (instance / "worker.pid").write_text("999999999\nturn", encoding="utf-8")  # dead
 
     class _WaitHost(textual_app.App[None]):
         def on_mount(self) -> None:
@@ -935,8 +935,8 @@ def test_watch_footer_steer_key_follows_liveness(tmp_path: pathlib.Path) -> None
     log = instance / "states" / "0000-route" / "logs.jsonl"
     log.parent.mkdir(parents=True)
     log.write_text('{"type":"session.start","mode":"run","user_task":"t"}\n', encoding="utf-8")
-    (log.parent / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
-    (instance / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")  # live
+    (log.parent / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
+    (instance / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")  # live
 
     class _LiveHost(textual_app.App[None]):
         def on_mount(self) -> None:
@@ -949,7 +949,7 @@ def test_watch_footer_steer_key_follows_liveness(tmp_path: pathlib.Path) -> None
             screen = app.screen
             assert isinstance(screen, machmod.MachineWatchScreen)
             assert screen.check_action("steer", ()) is True  # live: the key is real
-            (instance / "worker.pid").write_text("999999999", encoding="utf-8")  # dies
+            (instance / "worker.pid").write_text("999999999\nturn", encoding="utf-8")  # dies
             for _ in range(4):  # let the 0.5s poll observe the flip
                 await pilot.pause(0.3)
             assert all(screen.check_action(a, ()) is None for a in ("steer", "poke", "stop"))
@@ -976,7 +976,7 @@ def _blocked_machine(
     instance.joinpath("journal.jsonl").write_text("", encoding="utf-8")  # started, not ended
     for owner in (instance, state):
         owner.joinpath("worker.pid").write_text(
-            str(os.getpid()) if alive else "999999999", encoding="utf-8"
+            f"{os.getpid()}\nturn" if alive else "999999999\nturn", encoding="utf-8"
         )
     (state / "logs.jsonl").write_text(
         json.dumps({"type": "session.start", "mode": "run", "user_task": "t"})
@@ -1416,8 +1416,8 @@ reason = "done"
         ]
     evs.append({"type": "model.call", "actor": "worker", "model": "m1"})  # in flight
     (sd / "logs.jsonl").write_text("".join(json.dumps(e) + "\n" for e in evs), encoding="utf-8")
-    (sd / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
-    (root / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")  # live
+    (sd / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
+    (root / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")  # live
 
     class WatchApp(textual_app.App[int]):
         @override
@@ -1537,7 +1537,7 @@ def test_a_steer_refused_while_its_modal_is_open_writes_nothing(tmp_path: pathli
     (instance / "machine.asm.toml").write_text(TINY, encoding="utf-8")
     machine_journal.MachineJournal(instance).begin(machine="tiny", version=1)
     for owner in (instance, state):
-        (owner / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
+        (owner / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     (state / "logs.jsonl").write_text(
         json.dumps({"type": "session.start", "mode": "run", "user_task": "t"})
         + "\n"
@@ -1558,7 +1558,7 @@ def test_a_steer_refused_while_its_modal_is_open_writes_nothing(tmp_path: pathli
             await pilot.pause()
             assert isinstance(app.screen, modals.SteerModal)
             app.screen.query_one(widgets.TextArea).insert("turn left")
-            (instance / "worker.pid").write_text("999999999", encoding="utf-8")
+            (instance / "worker.pid").write_text("999999999\nturn", encoding="utf-8")
             refusal = machine_state.machine_verb_refusal(instance, "tiny", "steer")
             await pilot.press("ctrl+s")
             await pilot.pause()
@@ -1632,7 +1632,7 @@ def test_an_answer_submitted_after_the_worker_died_writes_nothing(tmp_path: path
             # The next poll would withdraw the dead machine's row; the answer lands first.
             assert screen._poll_timer is not None
             screen._poll_timer.pause()
-            (instance / "worker.pid").write_text("999999999", encoding="utf-8")  # dies
+            (instance / "worker.pid").write_text("999999999\nturn", encoding="utf-8")  # dies
             await pilot.press("y")
             await pilot.pause()
             assert not (state / "approvals").exists()
@@ -1658,7 +1658,7 @@ def test_the_watch_poll_folds_the_machine_and_its_execution_once(tmp_path: pathl
     log = instance / "states" / "0000-route" / "logs.jsonl"
     log.parent.mkdir(parents=True)
     log.write_text('{"type":"session.start","mode":"run","user_task":"t"}\n', encoding="utf-8")
-    (instance / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")  # live
+    (instance / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")  # live
     counts = {"fold": 0, "execution": 0}
     real_fold, real_execution = machine_state.fold_machine, machine_logs.newest_agent_execution
 

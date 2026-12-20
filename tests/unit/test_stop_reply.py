@@ -67,7 +67,7 @@ def run(
         )
 
 
-@pytest.mark.parametrize("when", ["reply", "legacy", "write_error", "list_dir", "finish_session"])
+@pytest.mark.parametrize("when", ["reply", "write_error", "list_dir", "finish_session"])
 def test_stop_preempts_tools_and_finish(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, when: str
 ) -> None:
@@ -92,9 +92,7 @@ def test_stop_preempts_tools_and_finish(
         return result
 
     def reply(_body: dict[str, Any]) -> launch_env.Reply:
-        if when == "legacy":
-            (parent / ipc.STOP_REQUEST_FILE).write_text("now")
-        elif when in ("reply", "write_error"):
+        if when in ("reply", "write_error"):
             assert stop.stop_session(parent, request_only=True).ok == (when == "reply")
         if when == "finish_session":
             return [("list_dir", {}), launch_env.FINISH]
@@ -108,6 +106,10 @@ def test_stop_preempts_tools_and_finish(
         monkeypatch.setattr(portable, "atomic_write", fail_marker)
     monkeypatch.setattr(dispatch.ToolDispatcher, "dispatch", record)
     code = run(parent, reply)
+    if when == "write_error":
+        assert code == 0 and pathlib.Path("late").exists()
+        assert not ipc.steer_answer_written(parent)
+        return
     expected = {"list_dir": ["list_dir"], "finish_session": ["list_dir", "finish_session"]}
     assert called == expected.get(when, [])
     assert not pathlib.Path("late").exists()

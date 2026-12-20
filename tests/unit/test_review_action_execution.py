@@ -56,7 +56,9 @@ def test_live_fix_crosses_the_real_execution_steer_boundary(
             assert result.status == "queued"
             delivered.append(str(saved.session_dir))
         elif len(calls) == 2:
-            ipc.request_stop(pathlib.Path(delivered[0]))
+            ipc.request_stop(
+                pathlib.Path(delivered[0]), ipc.worker_stop(pathlib.Path(delivered[0])).execution
+            )
         tool = {
             "type": "tool_use",
             "id": f"t{len(calls)}",

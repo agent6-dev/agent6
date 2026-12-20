@@ -18,6 +18,7 @@ import sys
 import threading
 import time
 import traceback
+import uuid
 from collections.abc import Callable, Generator
 from typing import Any, BinaryIO
 
@@ -293,7 +294,7 @@ class RunBridge:
         self, session: acp_session.Session, announced: Announced
     ) -> frontend.SessionFrontend:
         """Return the front-end for one turn."""
-        return acp_frontend.acp_frontend(
+        surface = acp_frontend.acp_frontend(
             say=lambda line: self.server.update(session.acp_id, updates.notice(line)),
             ask=lambda prompt, options, standing, call_id, until=None: self.ask(
                 session, announced, prompt, options, standing, call_id, until
@@ -305,6 +306,12 @@ class RunBridge:
                 cwd, sid, config_paths=self.config_paths, flags=flags
             ),
         )
+
+        def registered() -> None:
+            if session.cancelled:
+                self.sessions().cancel(session)
+
+        return dataclasses.replace(surface, worker_registered=registered)
 
     def _resumable(self, session: acp_session.Session) -> bool:
         """Follow undo continuations and return whether the run has a resume snapshot.
@@ -341,21 +348,6 @@ class RunBridge:
             return False
         return session.layout(agent6_paths.state_dir(session.cwd)).manifest_path.exists()
 
-    def _cancelled_unstarted(self, session: acp_session.Session) -> acp_session.StopReason:
-        """Clear a queued cancel's requests so the next execution starts without them.
-
-        Args:
-            session: The cancelled session.
-
-        Returns:
-            The stop reason "cancelled".
-        """
-        session_dir = session.layout(agent6_paths.state_dir(session.cwd)).session_dir
-        ipc.clear_stop_request(session_dir)
-        ipc.clear_steer_answer(session_dir)
-        ipc.clear_steer_request(session_dir)
-        return "cancelled"
-
     def had_journal(self, session: acp_session.Session) -> bool:
         """Return whether the turn got far enough to write a journal."""
         if not session.session_id:
@@ -376,7 +368,6 @@ class RunBridge:
         Raises:
             RpcError: The run failed, or agent6 refused the prompt.
         """
-        started_at = time.time()  # this execution honors a cancel written from here on
         # The id is minted before the queue, so a cancel during the wait has a run to address.
         with self._telling_faults(session):  # an unreadable config raises here, before any journal
             resuming = self._resumable(session)
@@ -413,17 +404,22 @@ class RunBridge:
             )
             while not self._runs.acquire(timeout=QUEUE_POLL_S):
                 if session.cancelled:
-                    return self._cancelled_unstarted(session)
+                    return "cancelled"
         try:
             self._running = session
             if session.cancelled:
-                return self._cancelled_unstarted(session)
+                return "cancelled"
+            started_at = time.time()
+            session.execution_id = uuid.uuid4().hex
+            if session.cancelled:
+                return "cancelled"
             with self._telling_faults(session):
                 # Terminal verbs have no ACP meaning; only session/cancel stops the execution.
                 if resuming and text.strip().lower() in ("abort", "exit", "detach", "/undo"):
                     text = f"Task: {text}"
                 return self._run(session, text, resuming=resuming, started_at=started_at)
         finally:
+            session.execution_id = ""
             self._running = None
             self._runs.release()
 
@@ -516,6 +512,8 @@ class RunBridge:
                     cwd=session.cwd,
                     force=False,
                     started_at=started_at,
+                    execution_id=session.execution_id,
+                    shared_worker=True,
                     steer=text,
                     model=session.model,
                     effort=session.effort,
@@ -541,6 +539,8 @@ class RunBridge:
                     frontend=self._frontend(session, announced),
                     cwd=session.cwd,
                     started_at=started_at,
+                    execution_id=session.execution_id,
+                    shared_worker=True,
                     session_id=session.session_id,
                     model=session.model or None,
                     config_paths=self.config_paths,

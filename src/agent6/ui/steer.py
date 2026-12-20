@@ -28,7 +28,6 @@ class SteerState:
         clear: Drop the pending request and its answer.
         prompt: Read the steer text, or None when the front-end abandoned the prompt.
         restore: Put the terminal back.
-        abort_pending: Polled during a streaming call, so a Stop interrupts a long turn.
         interrupt: Polled during a streaming call; True aborts it so the prompt runs now.
         reset_stage: Called at each execution entry, so a stage armed in a finished
             execution cannot open a phantom pause; the marker files stay for `--steer`.
@@ -41,7 +40,6 @@ class SteerState:
     clear: Callable[[], None]
     prompt: Callable[[], str | None]
     restore: Callable[[], None]
-    abort_pending: Callable[[], bool]
     interrupt: Callable[[], bool]
     reset_stage: Callable[[], None]
     armed: Callable[[], bool] = dataclasses.field(default=lambda: False)
@@ -100,7 +98,6 @@ def file_bridge_steer(session_dir: pathlib.Path) -> SteerState:
         clear=clear,
         prompt=prompt,
         restore=stop_on_sigterm(),
-        abort_pending=lambda: ipc.immediate_stop(session_dir),
         interrupt=lambda: ipc.steer_interrupt_pending(session_dir),
         reset_stage=lambda: None,
     )

@@ -362,9 +362,9 @@ def test_resume_writes_its_worker_pid_only_after_the_preflight_passed(
     order: list[str] = []
     real_write = process.write_worker_pid
 
-    def _write(session_dir: pathlib.Path, pid: int) -> None:
+    def _write(session_dir: pathlib.Path, pid: int, execution: str, *, shared: bool) -> None:
         order.append("pid")
-        real_write(session_dir, pid)
+        real_write(session_dir, pid, execution, shared=shared)
 
     monkeypatch.setattr(process, "write_worker_pid", _write)
 
