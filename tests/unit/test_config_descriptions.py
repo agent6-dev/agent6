@@ -31,7 +31,7 @@ _ROOT = pathlib.Path(__file__).resolve().parents[2]
             "command_checkin_s",
             (
                 "also caps each `read_background` wait",
-                "`0`: no hand-back, and a foreground command dies at 600 s",
+                "`0`: no hand-back, no wait cap, and a foreground command dies at 600 s",
             ),
         ),
         (

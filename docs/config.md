@@ -496,7 +496,7 @@ The default is `clone`.
 | `stagnation_notice_after_s` | `300.0` | Seconds from the first turn after the start gate with no edit or verify before the model gets one notice against a recall spiral (few calls, long reasoning); `0`: off; operator wait does not count |
 | `memory` | `"write"` | Access to repository memory; agent6 reads and records operator rulings even when facts are read-only; `off` limits `read_session` to this session and its direct children<ul><li><code>write</code>: Read facts and let a run write</li><li><code>read</code>: Read facts without writing</li><li><code>off</code>: Skip facts and operator rulings</li></ul> |
 | `memory_advisory` | `true` | With `harness.memory = "write"`, one notice per run at the first red-to-green verify with no memory write, asking the model to save a lasting repository fact; costs about two turns per short fix; `false`: no notice |
-| `command_checkin_s` | `900.0` | Seconds before the model's `run_command` comes back as a still-running background job; also caps each `read_background` wait; `0`: no hand-back, and a foreground command dies at 600 s |
+| `command_checkin_s` | `900.0` | Seconds before the model's `run_command` comes back as a still-running background job; also caps each `read_background` wait; `0`: no hand-back, no wait cap, and a foreground command dies at 600 s |
 | `standing_patience` | `-1` | Fruitless standing-goal re-entries in a row (no tool call ran) before a soft end stands; `-1`: never, so only the budget, turn cap or operator ends the run; `0`: the first one ends it |
 
 For a continuous score beside the pass/fail gate, [give the run a metric](usage.md#measure-a-run).

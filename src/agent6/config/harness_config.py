@@ -443,8 +443,8 @@ class HarnessConfig(pydantic.BaseModel):
         default=900.0,
         description=(
             "Seconds before the model's `run_command` comes back as a still-running background "
-            "job; also caps each `read_background` wait; `0`: no hand-back, and a foreground "
-            "command dies at 600 s"
+            "job; also caps each `read_background` wait; `0`: no hand-back, no wait cap, and a "
+            "foreground command dies at 600 s"
         ),
     )
     standing_patience: int = pydantic.Field(
