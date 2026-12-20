@@ -7043,38 +7043,24 @@ def test_drive_loop_repl_undo_takes_the_steer_undo_path(tmp_path: pathlib.Path) 
     assert ends and ends[-1]["reason"] == "undone" and ends[-1]["verification"] == "not_applicable"
 
 
+@pytest.mark.parametrize(
+    ("when", "runs", "verification"),
+    [("never", 0, "unverified"), ("finish", 1, "passed"), ("turn", 1, "passed")],
+)
 def test_drive_loop_gateless_run_adopts_verify_when_the_repo_materializes(
-    tmp_path: pathlib.Path,
+    tmp_path: pathlib.Path, when: str, runs: int, verification: str
 ) -> None:
-    """A verify inferred at a later auto-commit is adopted by config, dispatcher and model.
-
-    Preflight on an empty repo finds nothing; the run then creates a recognizable project.
-    """
-    from agent6.config import model as config_model
-
-    # What the run "just created" before its first commit.
-    (tmp_path / "pyproject.toml").write_text('[project]\nname = "x"\n', encoding="utf-8")
-
-    class ProviderStub:
-        def __init__(self) -> None:
-            self.calls = 0
-            self.adoption_notices = 0
-
-        def call(self, **kwargs: Any) -> provider_types.ProviderResponse:
-            self.calls += 1
-            if "verify command was adopted" in _turn_input(kwargs["messages"]):
-                self.adoption_notices += 1
-            if self.calls == 1:
-                return _tool_resp(
-                    "apply_edit",
-                    {"path": "pyproject.toml", "edits": [{"kind": "create", "new_string": "x"}]},
-                    tool_id="e1",
-                )
-            if self.calls == 5:
-                return _tool_resp("finish_session", {"summary": "built"}, tool_id="fin")
-            return _tool_resp(
-                "read_file", {"path": f"f{self.calls}.toml"}, tool_id=f"r{self.calls}"
-            )
+    """Adopting a command reports the run's verify setting even when no gate runs."""
+    manifest = '[project]\nname = "x"\n'
+    provider = mock.MagicMock()
+    provider.call.side_effect = [
+        _tool_resp(
+            "apply_edit",
+            {"path": "pyproject.toml", "edits": [{"kind": "create", "new_string": manifest}]},
+            tool_id="e1",
+        ),
+        _tool_resp("finish_session", {"summary": "built"}, tool_id="fin"),
+    ]
 
     class DispatcherStub(_StubDispatcher):
         def __init__(self) -> None:
@@ -7088,9 +7074,10 @@ def test_drive_loop_gateless_run_adopts_verify_when_the_repo_materializes(
         def dispatch(
             self, name: str, raw_input: dict[str, Any], *, origin: object = None
         ) -> tools_results.ToolResult:
-            return tools_results.ExecResult(
-                returncode=0, stdout="ok", stderr="", duration_s=0.1, exec_failed=False
-            )
+            if name == "apply_edit":
+                (tmp_path / "pyproject.toml").write_text(manifest, encoding="utf-8")
+                return tools_results.RawResult({"path": "pyproject.toml"})
+            return tools_results.RawResult({"acknowledged": True})
 
         def run_verify(self, extra_argv: tuple[str, ...] = ()) -> tools_results.ExecResult:
             self.gate_runs += 1
@@ -7098,22 +7085,13 @@ def test_drive_loop_gateless_run_adopts_verify_when_the_repo_materializes(
                 returncode=0, stdout="ok", stderr="", duration_s=0.1, exec_failed=False
             )
 
-    provider = ProviderStub()
     dispatcher = DispatcherStub()
     wf = _wf(
         root=tmp_path,
-        # A real config, gateless; `finish` so the finish runs the gate it adopts.
-        config=config_model.Config.model_validate(
-            {
-                "harness": {
-                    "verify": {"when": "finish"},
-                }
-            }
-        ),
+        config=config_model.Config.model_validate({"harness": {"verify": {"when": when}}}),
         mode="run",
         provider=provider,
         dispatcher=dispatcher,
-        max_turns=40,
     )
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\nbuild"}]}]
     with mock.patch("agent6.vcs.git.ops.chain_commit", return_value="sha1"):
@@ -7125,13 +7103,17 @@ def test_drive_loop_gateless_run_adopts_verify_when_the_repo_materializes(
             root_task_id=None,
             original_task="t",
         )
-    assert dispatcher.adopted is not None  # the dispatcher gates run_verify now
-    assert provider.adoption_notices >= 1  # the gate flip was said to the model
+    assert dispatcher.adopted == ("python3", "-m", "pytest", "-q")
+    edit, notice = provider.call.call_args.kwargs["messages"][-1]["content"]
+    assert (edit["type"], edit["tool_use_id"]) == ("tool_result", "e1")
+    assert notice["text"] == (
+        '<harness topic="verify">A verify command was adopted: `python3 -m pytest -q`. '
+        f'`harness.verify.when` is `"{when}"`.</harness>'
+    )
     assert result.completed is True
-    # The finish runs the adopted verify the worker never ran, so the run ends verified.
-    assert dispatcher.gate_runs == 1
+    assert dispatcher.gate_runs == runs
     assert result.reason == "finish_session"
-    assert result.verification == "passed"
+    assert result.verification == verification
 
 
 def test_drive_loop_gateless_adoption_declines_an_unexecutable_verify(

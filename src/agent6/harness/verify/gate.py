@@ -370,9 +370,8 @@ class VerifyGate:
             loop_conversation.Notice(
                 notices.render(
                     notices.Topic.VERIFY,
-                    "The repo now has a recognizable project, so a verify"
-                    f" command was adopted and gates the rest of this run: `{cmd}`."
-                    " Run run_verify_command to check your work.",
+                    f"A verify command was adopted: `{cmd}`. "
+                    f'`harness.verify.when` is `"{self.when}"`.',
                 )
             )
         )
