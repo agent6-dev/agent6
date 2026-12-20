@@ -123,6 +123,7 @@ def _req(seq: int, mode: str = "run") -> contracts.AgentRequest:
     )
 
 
+@pytest.mark.needs_namespaces
 def test_run_states_continue_the_machine_branch_and_never_touch_the_checkout(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

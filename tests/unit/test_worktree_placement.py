@@ -84,6 +84,7 @@ def test_the_container_base_must_stay_under_the_project_root(value: str) -> None
     assert container_config.ContainerConfig().worktree_base_dir == ".agent6/worktrees"
 
 
+@pytest.mark.needs_grammar(language="python")
 def test_the_symbol_index_skips_the_directory_as_it_skips_git(tmp_path: pathlib.Path) -> None:
     """A parent's index read every child's copy of the repository."""
     (tmp_path / "mod.py").write_text("def kept():\n    pass\n", encoding="utf-8")
