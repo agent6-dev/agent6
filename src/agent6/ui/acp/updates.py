@@ -14,7 +14,7 @@ import uuid
 from collections.abc import Callable, Iterable
 from typing import Any
 
-from agent6 import directive, evidence, kinds
+from agent6 import directive, evidence, json_shape, kinds
 from agent6.app.parallel import launch as child_launch
 from agent6.sessions import journal
 from agent6.ui.acp import model
@@ -359,7 +359,7 @@ def operator_stopped(event: dict[str, Any]) -> bool:
 def result_paths(event: dict[str, Any]) -> tuple[str, ...]:
     """Return the paths a tool.result journaled, for the editor's follow-along."""
     raw = event.get("paths")
-    if not isinstance(raw, list):
+    if not json_shape.is_array(raw):
         return ()
     return tuple(path for path in raw if isinstance(path, str) and path.strip())
 
