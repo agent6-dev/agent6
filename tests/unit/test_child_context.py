@@ -58,7 +58,7 @@ def test_stopped_context_survives_completion_and_resume(
     text = json.dumps(resumed.to_wire())
     assert "can continue with steer_child" in text
     assert "last ran 10m ago" in text
-    assert "1234 tokens" in text and f"agent6/{sid} holds 1 commit(s)" in text
+    assert "1234 tokens" in text and f"agent6/{sid} holds 1 commit;" in text
     assert "cache" not in text
 
 
@@ -71,5 +71,5 @@ def test_missing_context_is_not_reported_as_zero() -> None:
             child_records.ChildMerge("retained"),
         )
     )
-    assert "agent6/child holds 0 commit(s)" in words
+    assert "agent6/child holds 0 commits;" in words
     assert "conversation at last call: unknown; last ran: unknown" in words

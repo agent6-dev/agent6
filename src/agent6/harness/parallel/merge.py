@@ -82,11 +82,7 @@ def _held(end: child_records.ChildEnd) -> str:
 
 def _stop_held(end: child_records.ChildEnd) -> str:
     """Return what holds a stopped child's work, as its notice and its note say it."""
-    if not end.ref:
-        return "no commit imported"
-    if end.commits is None:
-        return f"{end.ref} holds its work"
-    return f"{end.ref} holds {end.commits} commit(s)"
+    return _held(end) if end.ref else "no commit imported"
 
 
 def stopped_words(end: child_records.ChildEnd) -> str:

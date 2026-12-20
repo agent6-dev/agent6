@@ -398,13 +398,13 @@ def test_an_end_stops_the_children_still_running_and_a_resume_merges_nothing_of_
     # The resumed model reads what it resumed into: the child, its branch, its commits.
     assert (
         f'<harness topic=\\"parallel\\">child {child} stopped by its parent, not merged;'
-        f" agent6/{child} holds 1 commit(s); conversation at last call: unknown; last ran: unknown."
+        f" agent6/{child} holds 1 commit; conversation at last call: unknown; last ran: unknown."
         in resumed.seen[0]
     )
     assert (
         '<harness topic=\\"parallel\\">group run-p1 complete (1 child(ren)):\\n'
         f"  - {child}: stopped by its parent, not merged; agent6/{child} holds"
-        " 1 commit(s); conversation at last call: unknown; last ran: unknown."
+        " 1 commit; conversation at last call: unknown; last ran: unknown."
         "\\nEvery child stopped: nothing merged." in resumed.seen[0]
     )
     assert not (repo / f"{child}.txt").exists()
@@ -907,7 +907,7 @@ def test_a_task_whose_every_child_stopped_merges_nothing_and_says_so(
     assert record.message == (
         "[parallel] group root-p1 complete (2 child(ren)):\n"
         "  - root-p1-l1: stopped by its parent, not merged; agent6/root-p1-l1"
-        " holds 1 commit(s); conversation at last call: unknown; last ran: unknown.\n"
+        " holds 1 commit; conversation at last call: unknown; last ran: unknown.\n"
         "  - root-p1-l2: stopped by its parent with no changes to merge.\n"
         "Every child stopped: nothing merged."
     )
@@ -1032,7 +1032,7 @@ def test_the_model_reads_a_running_child_waits_for_it_and_stops_another(
     assert children.stopped == [two]
     stopped = _tool_answers(provider.seen[3])[-1]
     words = (
-        f"stopped by its parent, not merged; agent6/{two} holds 1 commit(s);"
+        f"stopped by its parent, not merged; agent6/{two} holds 1 commit;"
         " conversation at last call: unknown; last ran: unknown"
     )
     # The stop names one child, so its answer carries that child's row alone.

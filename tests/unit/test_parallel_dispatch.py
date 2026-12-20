@@ -217,7 +217,7 @@ def test_the_end_notice_gives_the_childs_report_and_the_merge_notice_gives_its_o
     stopped = _res("stopped", stopped_by="budget", commits=2)
     assert parallel_merge.end_notice(stopped) == (
         "[parallel] child child-1 stopped at the run's budget, not merged;"
-        " agent6/child-1 holds 2 commit(s); conversation at last call: unknown; last ran: unknown."
+        " agent6/child-1 holds 2 commits; conversation at last call: unknown; last ran: unknown."
     )
     assert parallel_merge.end_notice(_res("failed", error="failed", ref="", commits=0)) == (
         "[parallel] child child-1 ended without a result (failed);"
@@ -278,7 +278,7 @@ def test_summary_text_says_a_stopped_child_did_not_merge() -> None:
     assert text.splitlines() == [
         "[parallel] group p1 complete (2 child(ren)):",
         "  - a: stopped at the run's budget with no changes to merge.",
-        "  - b: stopped by its parent, not merged; agent6/b holds 3 commit(s);"
+        "  - b: stopped by its parent, not merged; agent6/b holds 3 commits;"
         " conversation at last call: unknown; last ran: unknown.",
         "Every child stopped: nothing merged.",
     ]
@@ -287,7 +287,7 @@ def test_summary_text_says_a_stopped_child_did_not_merge() -> None:
         "Review what merged and continue."
     )
     assert parallel_merge.merge_words(busy) == (
-        "stopped by its parent, not merged; agent6/b holds 3 commit(s);"
+        "stopped by its parent, not merged; agent6/b holds 3 commits;"
         " conversation at last call: unknown; last ran: unknown"
     )
 
