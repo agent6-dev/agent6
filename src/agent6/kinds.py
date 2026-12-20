@@ -12,6 +12,7 @@ import dataclasses
 import hashlib
 import pathlib
 import uuid
+from collections.abc import Mapping
 from typing import Any, Literal
 
 from agent6 import review_records
@@ -647,6 +648,12 @@ class ToolCallOrigin:
         return fields
 
 
+def _serving_text(frame: Mapping[object, object], key: str) -> str | None:
+    """Return a text field reported by the endpoint."""
+    value = frame.get(key)
+    return value if isinstance(value, str) else None
+
+
 @dataclasses.dataclass(frozen=True, slots=True)
 class Serving:
     """The serving facts the endpoint reported for this attempt."""
@@ -666,12 +673,10 @@ class Serving:
         """
         if not isinstance(response, dict):
             return self
-        model = response.get("model")
-        tier = response.get("service_tier")
         return dataclasses.replace(
             self,
-            model=model if isinstance(model, str) and model else self.model,
-            tier=tier if isinstance(tier, str) and tier else self.tier,
+            model=_serving_text(response, "model") or self.model,
+            tier=_serving_text(response, "service_tier") or self.tier,
         )
 
     @property

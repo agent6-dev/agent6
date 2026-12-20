@@ -19,6 +19,13 @@ from agent6.sessions import event_log
 from tests import price_env, provider_endpoint
 
 
+def test_serving_reads_fields_even_with_unrelated_non_text_keys() -> None:
+    """A mixed-key frame still reports its tier and keeps the last nonempty model."""
+    serving = kinds.Serving(model="served")
+    frame = {0: "ignored", "model": "", "service_tier": "fast"}
+    assert serving.observe(frame) == kinds.Serving(model="served", tier="fast")
+
+
 def _reply(
     backend: str, stream: bool, facts: dict[str, str]
 ) -> dict[str, Any] | list[dict[str, Any]]:
