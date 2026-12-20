@@ -388,13 +388,9 @@ def one_run(
     env["AGENT6_FORCE_STREAM"] = "1"
     env["HOME"] = os.environ["HOME"]  # keep ~/.config/agent6 providers+secrets
 
-    budget_flags: list[str]
+    budget_flags = ["--max-usd", str(budget)]
     if provider == "anthropic":
-        # Anthropic is unpriced, so max_usd cannot bound it: cap the token
-        # ledger that prices-unknown calls count against instead.
-        budget_flags = ["--max-tokens-fallback", "4400000"]
-    else:
-        budget_flags = ["--max-usd", str(budget)]
+        budget_flags.extend(["--max-tokens-fallback", "4400000"])
 
     cmd = [
         AGENT6_BIN,

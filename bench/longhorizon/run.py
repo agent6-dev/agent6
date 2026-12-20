@@ -598,15 +598,9 @@ def one_sequence(
                     capture_output=True,
                 )
 
-        budget_flags: list[str]
+        budget_flags = ["--max-usd", str(round(session.max_usd * budget_scale, 2))]
         if provider == "anthropic":
-            # Anthropic has no price data, so the token ledger bounds these sessions.
-            # 2.2M in+out per session is generous for these tasks yet caps a haiku session
-            # near $3 worst-case ($1/M in + $5/M out); prompt caching and early
-            # finishes land well under. budget_scale dials the wave.
-            budget_flags = ["--max-tokens-fallback", str(int(2_200_000 * budget_scale))]
-        else:
-            budget_flags = ["--max-usd", str(round(session.max_usd * budget_scale, 2))]
+            budget_flags.extend(["--max-tokens-fallback", str(int(2_200_000 * budget_scale))])
 
         mem_before = _memory_files(state_home)
         cmd = [
