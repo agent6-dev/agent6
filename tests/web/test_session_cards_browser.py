@@ -813,3 +813,26 @@ def test_details_and_resolve_say_whether_what_they_open_shows(
     expect(finding.locator(".finding-form")).to_be_hidden()
     expect(resolve).to_have_attribute("aria-expanded", "false")
     assert not errors
+
+
+def test_latest_commit_card_shows_recorded_reason_without_fetching(
+    open_page: Callable[[int], tuple[Page, list[str]]], port: int, tmp_path: pathlib.Path
+) -> None:
+    """A failed preview is final for the latest card, not a reason to ask local git."""
+    from playwright.sync_api import expect
+
+    sha = "5" * 40
+    rows = [
+        {"type": "checkpoint.committed", "turn": 1, "sha": sha, "subject": "change"},
+        {"type": "diff.updated", "patch": "", "sha": sha, "error": "fatal: bad object"},
+        {"type": "session.stop", "reason": "finish_session", "verification": "passed"},
+    ]
+    session = session_logs.write_run(tmp_path, "missing-AAA111", rows)
+    (session / "manifest.json").write_text(json.dumps({"version": 0, "mode": "run"}))
+    page, errors = open_page(port)
+    requests: list[str] = []
+    page.on("request", lambda request: requests.append(request.url))
+    page.goto(f"http://127.0.0.1:{port}/#/session/missing-AAA111")
+    expect(page.locator(".card-diff .card-body")).to_contain_text("fatal: bad object")
+    assert not any("/diff?sha=" in url for url in requests)
+    assert not errors

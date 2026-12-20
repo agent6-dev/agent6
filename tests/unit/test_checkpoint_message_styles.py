@@ -196,3 +196,20 @@ def test_checkpoint_failure_omits_partial_patch(tmp_path: pathlib.Path, stderr: 
     with mock.patch.object(git_command, "spawn", return_value=result):
         reason = run_checkpoint.diff_event(tmp_path, "f" * 40).error
     assert reason == ("a" * 1999 + "…" if len(stderr) > 2000 else stderr or "exit 1")
+
+
+def test_gitoxide_failure_reaches_the_checkpoint_log(tmp_path: pathlib.Path) -> None:
+    """A missing object from the helper must not turn into a successful empty patch."""
+    from agent6.vcs.git import policy
+    from agent6.vcs.gitoxide import helper
+
+    if not helper.HELPER.is_file():
+        pytest.skip("the agent6-gitoxide helper is not built")
+    git_ops.init_repo(tmp_path)
+    logs = tmp_path / "logs.jsonl"
+    sha = "f" * 40
+    with policy.use(policy.GitPolicy(backend="gitoxide")):
+        event_log.EventSink(logs).emit(run_checkpoint.diff_event(tmp_path, sha))
+    row = json.loads(logs.read_text())
+    assert row["patch"] == "" and row["truncated"] is False
+    assert sha in row["error"] and "gitoxide" in row["error"]
