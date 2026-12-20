@@ -1643,6 +1643,8 @@ A fixed set of modules also shells out directly with `subprocess.run` / `Popen`,
 - `sandbox/jail.py`: the jail launcher, and the plain spawn under `sandbox.isolation = "none"`.
   An MCP server spawns through the same launcher and `JailPolicy` a jailed command gets (`spawn_in_jail`); one the operator opted out takes the `none` `sandbox.isolation` level.
   The sending side of an import, of a clone by transfer and of a fetch from a recorded repository spawns through it too (`vcs/git/upload_pack.py`, which git starts as `python -P -E -m`).
+- `sandbox/jail_network.py`: starts the [session network holder](architecture.md#session-network-holder) with `agent6-jail --hold-netns` and an empty environment.
+  For the listed-hosts proxy it adds `--listen 3128 --send-fd N`, where `N` is the holder's end of a socket pair.
 - `sandbox/jail_session.py`: the serving launcher transport at every local isolation level; `sandbox/jail_jobs.py` persists its responses without spawning command processes.
 - `sandbox/jail_protocol.py`: process type annotations match the audit; a separate pin forbids process-spawning references outside annotations and calls even inside annotations.
 - `providers/token_command.py`: the `[providers.*].token_command` that mints a provider bearer.

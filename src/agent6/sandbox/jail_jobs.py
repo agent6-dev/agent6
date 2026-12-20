@@ -10,7 +10,7 @@ import os
 import pathlib
 
 from agent6 import kinds, paths
-from agent6.sandbox import jail, jail_launcher, jail_session
+from agent6.sandbox import jail, jail_launcher, jail_network, jail_session
 
 
 class SessionJob:
@@ -150,7 +150,7 @@ def start_in_jail(
     policy: kinds.JailPolicy,
     *,
     outcome_dir: pathlib.Path,
-    session_net: jail.SessionNetwork | None = None,
+    session_net: jail_network.SessionNetwork | None = None,
     session: jail_session.JailSession | None = None,
 ) -> SessionJob:
     """Start a background job through a prepared or private local command session.

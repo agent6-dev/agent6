@@ -21,7 +21,7 @@ import pytest
 from agent6 import kinds
 from agent6.app.session import runtime as session_runtime
 from agent6.config import model as config_model
-from agent6.sandbox import jail, jail_launcher
+from agent6.sandbox import jail, jail_launcher, jail_network
 from agent6.tools import dispatch, results
 from agent6.tools import policy as tools_policy
 
@@ -75,7 +75,7 @@ def test_a_self_connect_reads_as_refused() -> None:
 
 
 def _net_of(
-    cwd: pathlib.Path, network: kinds.NetworkMode, session_net: jail.SessionNetwork | None
+    cwd: pathlib.Path, network: kinds.NetworkMode, session_net: jail_network.SessionNetwork | None
 ) -> str:
     """The network namespace a child with this policy lands in."""
     argv = ("/usr/bin/python3", "-c", "import os;print(os.readlink('/proc/self/ns/net'))")
@@ -95,7 +95,7 @@ def test_private_children_share_one_network_and_none_children_do_not(
     tmp_path: pathlib.Path,
 ) -> None:
     """`private` is one namespace for every child that asks; `none` is a fresh one each time."""
-    net = jail.SessionNetwork.open()
+    net = jail_network.SessionNetwork.open()
     try:
         first = _net_of(tmp_path, "session", net)
         second = _net_of(tmp_path, "session", net)
@@ -113,7 +113,7 @@ def test_private_children_share_one_network_and_none_children_do_not(
 
 def test_a_private_child_reaches_a_sibling_and_never_the_internet(tmp_path: pathlib.Path) -> None:
     """The dev-server case in the jail: one child listens, one connects, neither leaves the box."""
-    net = jail.SessionNetwork.open()
+    net = jail_network.SessionNetwork.open()
     listener = None
     try:
         script = (
@@ -172,7 +172,7 @@ def test_an_isolated_child_cannot_reach_the_private_network(tmp_path: pathlib.Pa
 
     A server left on the default does not see the dev server the tools are sharing.
     """
-    net = jail.SessionNetwork.open()
+    net = jail_network.SessionNetwork.open()
     listener = None
     try:
         script = (
@@ -220,7 +220,7 @@ def test_a_private_child_cannot_re_enter_a_network_after_the_run_drops_it(
     Nothing is inherited, and seccomp blocks setns anyway, so a child cannot rejoin or reach
     sideways.
     """
-    net = jail.SessionNetwork.open()
+    net = jail_network.SessionNetwork.open()
     try:
         probe = (
             "import os\n"
@@ -253,7 +253,7 @@ def test_a_private_child_cannot_re_enter_a_network_after_the_run_drops_it(
 
 def test_the_network_is_the_runs_and_dies_with_it() -> None:
     """Closing the run's descriptors releases the namespace; nothing else holds it open."""
-    net = jail.SessionNetwork.open()
+    net = jail_network.SessionNetwork.open()
     userns, netns = net.fds()
     assert pathlib.Path(f"/proc/self/fd/{userns}").exists()
     net.close()
@@ -366,11 +366,11 @@ def test_a_launcher_that_never_reports_ready_is_refused_not_waited_on(
     fake.write_text("#!/bin/sh\ncat > /dev/null\n", encoding="utf-8")
     fake.chmod(0o755)
     monkeypatch.setenv("AGENT6_JAIL_BIN", str(fake))
-    monkeypatch.setattr("agent6.sandbox.jail._HOLDER_READY_TIMEOUT_S", 1.0)
+    monkeypatch.setattr("agent6.sandbox.jail_network.HOLDER_READY_TIMEOUT_S", 1.0)
 
     started = time.monotonic()
     with pytest.raises(jail_launcher.JailUnavailableError, match="stale AGENT6_JAIL_BIN"):
-        jail.SessionNetwork.open()
+        jail_network.SessionNetwork.open()
     assert time.monotonic() - started < 20.0, "the run hung on the handshake"
 
 
@@ -385,7 +385,7 @@ def test_a_launcher_that_exits_at_once_is_named_by_its_code(
     with pytest.raises(
         jail_launcher.JailUnavailableError, match="exited with code 3 before reporting"
     ):
-        jail.SessionNetwork.open()
+        jail_network.SessionNetwork.open()
 
 
 def test_a_private_server_gets_one_even_when_the_commands_are_on_the_host(
@@ -486,7 +486,11 @@ def test_an_mcp_server_reaches_the_dev_server_only_on_the_private_network(
     host_port = httpd.server_address[1]
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
 
-    net = jail.SessionNetwork.open() if session_setup.wants_session_network(cfg, "full") else None
+    net = (
+        jail_network.SessionNetwork.open()
+        if session_setup.wants_session_network(cfg, "full")
+        else None
+    )
     srv = cfg.mcp.servers["browser"]
     mgr = mcp_client.MCPManager.start(
         [
@@ -544,7 +548,7 @@ def test_members_of_the_private_network_cannot_see_or_signal_each_other(
     Sharing a network means sharing a user namespace (entering one needs capabilities in its
     owner); each member still unshares its own PID namespace.
     """
-    net = jail.SessionNetwork.open()
+    net = jail_network.SessionNetwork.open()
     victim = None
     try:
         argv = ("/usr/bin/python3", "-u", "-c", "import time;print('UP',flush=True);time.sleep(60)")
@@ -643,7 +647,7 @@ def test_a_member_cannot_retune_the_network_everyone_shares(tmp_path: pathlib.Pa
 
     Sharing a network namespace shares its sysctls, so tampering would hurt every sibling.
     """
-    net = jail.SessionNetwork.open()
+    net = jail_network.SessionNetwork.open()
     try:
         probe = (
             "import pathlib\n"
@@ -683,7 +687,7 @@ def test_joining_a_network_costs_no_other_layer(tmp_path: pathlib.Path) -> None:
     """
     from agent6 import paths
 
-    net = jail.SessionNetwork.open()
+    net = jail_network.SessionNetwork.open()
     try:
         probe = (
             "import os, pathlib\n"
@@ -729,7 +733,7 @@ def test_closing_a_network_releases_every_descriptor(tmp_path: pathlib.Path) -> 
         return len(list(pathlib.Path("/proc/self/fd").iterdir()))
 
     baseline = open_fds()
-    held = [jail.SessionNetwork.open() for _ in range(8)]
+    held = [jail_network.SessionNetwork.open() for _ in range(8)]
     assert open_fds() > baseline, "the probe is not measuring anything"
     for net in held:
         net.close()
@@ -746,7 +750,7 @@ def test_one_runs_network_cannot_reach_another_runs(tmp_path: pathlib.Path) -> N
     agent6 and the same user.
     """
     port = _PORT + 5
-    first, second = jail.SessionNetwork.open(), jail.SessionNetwork.open()
+    first, second = jail_network.SessionNetwork.open(), jail_network.SessionNetwork.open()
     listener = None
     try:
         script = (

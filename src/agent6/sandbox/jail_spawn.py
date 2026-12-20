@@ -19,7 +19,7 @@ from typing import IO
 import pydantic
 
 from agent6 import kinds
-from agent6.sandbox import jail, jail_launcher, jail_protocol, jail_session
+from agent6.sandbox import jail_launcher, jail_network, jail_protocol, jail_session
 
 # An end frame holds an exit code and a list of pids, or an error text.
 _END_LIMIT = 1024 * 1024
@@ -345,7 +345,7 @@ class Spawner:
         cls,
         policy: kinds.JailPolicy,
         *,
-        session_net: jail.SessionNetwork | None = None,
+        session_net: jail_network.SessionNetwork | None = None,
         controls: tuple[kinds.EffectiveControl, ...] = (),
     ) -> Spawner:
         """Start a serving launcher with a spawn socket; the policy's argv is ignored.

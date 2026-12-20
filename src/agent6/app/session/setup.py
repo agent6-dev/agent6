@@ -35,7 +35,7 @@ from agent6.config import model as config_model
 from agent6.harness import run_chain
 from agent6.models import cache, pricing
 from agent6.providers import claude_code, oauth, oauth_mcp, provider_types
-from agent6.sandbox import detect, jail
+from agent6.sandbox import detect, jail_network
 from agent6.sessions import event_log, journal_tools, manifest
 from agent6.tools import (
     git_jail,
@@ -508,7 +508,7 @@ def open_session_network(
     isolation: kinds.IsolationLevel,
     noted: host_gate.Noted,
     session_dir: pathlib.Path | None,
-) -> jail.SessionNetwork:
+) -> jail_network.SessionNetwork:
     """Open the run's session network; under `listed`, with the listed-hosts proxy as its door.
 
     Args:
@@ -525,8 +525,8 @@ def open_session_network(
         JailUnavailableError: The network or its door could not be made.
     """
     if target_policy.resolve_network(cfg, isolation) != "listed":
-        return jail.SessionNetwork.open()
-    return jail.SessionNetwork.open(door=host_gate.door(cfg.sandbox, noted, session_dir))
+        return jail_network.SessionNetwork.open()
+    return jail_network.SessionNetwork.open(door=host_gate.door(cfg.sandbox, noted, session_dir))
 
 
 def mcp_server_grants(
@@ -674,7 +674,7 @@ def start_mcp_manager_if_enabled(
     editor_servers: tuple[mcp_roster.EditorEntry, ...] = (),
     reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER,
     events: event_log.EventSink | None = None,
-    session_net: jail.SessionNetwork | None = None,
+    session_net: jail_network.SessionNetwork | None = None,
 ) -> mcp_client.MCPManager | None:
     """Spawn every enabled MCP server; a server that fails is skipped and its tools absent.
 

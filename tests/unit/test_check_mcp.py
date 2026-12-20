@@ -12,7 +12,7 @@ import pathlib
 import pytest
 
 from agent6.config import model as config_model
-from agent6.sandbox import detect, jail, jail_launcher
+from agent6.sandbox import detect, jail_launcher, jail_network
 from agent6.tools import mcp_catalog, mcp_client
 from agent6.ui.cli import check_cmds
 
@@ -65,18 +65,20 @@ def test_an_http_only_mcp_check_does_not_create_a_command_network(
         return "full"
 
     def _start(
-        _specs: list[mcp_client.MCPServerSpec], *, session_net: jail.SessionNetwork | None = None
+        _specs: list[mcp_client.MCPServerSpec],
+        *,
+        session_net: jail_network.SessionNetwork | None = None,
     ) -> _Manager:
         assert session_net is None
         return _Manager()
 
-    def _unexpected_network() -> jail.SessionNetwork:
+    def _unexpected_network() -> jail_network.SessionNetwork:
         raise AssertionError("HTTP-only check created a command session network")
 
     monkeypatch.setattr(detect, "probed_environment", object)
     monkeypatch.setattr(detect, "resolve_isolation", _full)
     monkeypatch.setattr(mcp_client.MCPManager, "start", staticmethod(_start))
-    monkeypatch.setattr(jail.SessionNetwork, "open", staticmethod(_unexpected_network))
+    monkeypatch.setattr(jail_network.SessionNetwork, "open", staticmethod(_unexpected_network))
     cfg = config_model.Config.model_validate(
         {"mcp": {"enabled": True, "servers": {"remote": {"url": "https://mcp.example"}}}}
     )
@@ -126,12 +128,12 @@ def test_mcp_check_reports_a_session_network_refusal(
     def _full(_requested: str, _env: object) -> str:
         return "full"
 
-    def _refuse_network() -> jail.SessionNetwork:
+    def _refuse_network() -> jail_network.SessionNetwork:
         raise jail_launcher.JailUnavailableError("the session network could not be created: denied")
 
     monkeypatch.setattr(detect, "probed_environment", object)
     monkeypatch.setattr(detect, "resolve_isolation", _full)
-    monkeypatch.setattr(jail.SessionNetwork, "open", staticmethod(_refuse_network))
+    monkeypatch.setattr(jail_network.SessionNetwork, "open", staticmethod(_refuse_network))
     cfg = config_model.Config.model_validate(
         {
             "mcp": {
@@ -207,7 +209,9 @@ def test_a_server_whose_every_tool_is_skipped_reads_no_usable_tools(
             return None
 
     def _start(
-        _specs: list[mcp_client.MCPServerSpec], *, session_net: jail.SessionNetwork | None = None
+        _specs: list[mcp_client.MCPServerSpec],
+        *,
+        session_net: jail_network.SessionNetwork | None = None,
     ) -> _Manager:
         return _Manager()
 

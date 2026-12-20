@@ -47,6 +47,7 @@ ALLOWED = {
     "sandbox/container.py",  # discovery and fixed bootstrap; model argv uses JailSession
     "sandbox/detect.py",
     "sandbox/jail.py",
+    "sandbox/jail_network.py",  # session network holder (--hold-netns)
     "sandbox/jail_protocol.py",  # Popen annotations only, pinned below
     "sandbox/jail_session.py",
     "sessions/process.py",

@@ -21,7 +21,7 @@ import time
 from collections.abc import Callable
 
 from agent6 import kinds, paths, terminal
-from agent6.sandbox import jail, jail_jobs, jail_launcher, jail_session
+from agent6.sandbox import jail_jobs, jail_launcher, jail_network, jail_session
 from agent6.sessions import shells
 
 # Host records are not granted to commands. Reads and writes retain the opened descriptor.
@@ -34,7 +34,7 @@ _TAIL_BYTES = 1 << 20
 # (argv, extra read-write paths) -> the sandbox policy; the dispatcher owns policy construction.
 PolicyFor = Callable[[tuple[str, ...], tuple[pathlib.Path, ...]], kinds.JailPolicy]
 # The network a policy's command joins: the run's for `session`, None for every other mode.
-NetFor = Callable[[kinds.JailPolicy], jail.SessionNetwork | None]
+NetFor = Callable[[kinds.JailPolicy], jail_network.SessionNetwork | None]
 
 
 class BackgroundError(Exception):

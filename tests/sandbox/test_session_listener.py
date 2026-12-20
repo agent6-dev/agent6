@@ -17,7 +17,7 @@ import pytest
 
 from agent6 import net_safety
 from agent6.config import model as config_model
-from agent6.sandbox import jail, jail_launcher, proxy
+from agent6.sandbox import jail, jail_launcher, jail_network, proxy
 from agent6.tools import policy as tools_policy
 
 _PORT = proxy.LISTEN_PORT
@@ -77,7 +77,7 @@ class _Door:
         return self._near
 
 
-def _jailed(cwd: pathlib.Path, net: jail.SessionNetwork, host: str) -> str:
+def _jailed(cwd: pathlib.Path, net: jail_network.SessionNetwork, host: str) -> str:
     """Run the client in a jailed child joined to `net`; return what it printed."""
     argv = ("/usr/bin/python3", "-c", _CLIENT.format(port=_PORT, host=host))
     policy = tools_policy.jail_policy(cwd, config_model.Config(), "full", argv, network="session")
@@ -95,7 +95,7 @@ def _jailed(cwd: pathlib.Path, net: jail.SessionNetwork, host: str) -> str:
 @pytest.mark.needs_namespaces
 def test_the_holder_hands_over_a_loopback_tcp_listener() -> None:
     """It arrives close-on-exec, which `socket.recv_fds` cannot give: it drops its flags."""
-    net = jail.SessionNetwork.open(door=_Door().policy())
+    net = jail_network.SessionNetwork.open(door=_Door().policy())
     try:
         assert net.door is not None
         listener = net.door.socket
@@ -111,7 +111,7 @@ def test_the_holder_hands_over_a_loopback_tcp_listener() -> None:
 def test_a_listed_host_is_tunnelled_from_a_jailed_command(tmp_path: pathlib.Path) -> None:
     """The far side gets the command's TLS hello, dialled at the checked address."""
     door = _Door()
-    net = jail.SessionNetwork.open(door=door.policy())
+    net = jail_network.SessionNetwork.open(door=door.policy())
     try:
         printed = _jailed(tmp_path, net, "listed.test")
         door.far.settimeout(10)
@@ -127,8 +127,8 @@ def test_a_listed_host_is_tunnelled_from_a_jailed_command(tmp_path: pathlib.Path
 def test_the_door_answers_its_own_network_and_nothing_else(tmp_path: pathlib.Path) -> None:
     """Inside, an unlisted host is refused before any lookup; elsewhere there is no door."""
     door = _Door()
-    net = jail.SessionNetwork.open(door=door.policy())
-    other = jail.SessionNetwork.open()
+    net = jail_network.SessionNetwork.open(door=door.policy())
+    other = jail_network.SessionNetwork.open()
     try:
         inside = _jailed(tmp_path, net, "other.test")
         elsewhere = _jailed(tmp_path, other, "other.test")
@@ -151,7 +151,7 @@ def test_the_door_answers_its_own_network_and_nothing_else(tmp_path: pathlib.Pat
 
 @pytest.mark.needs_namespaces
 def test_closing_the_network_closes_the_door() -> None:
-    net = jail.SessionNetwork.open(door=_Door().policy())
+    net = jail_network.SessionNetwork.open(door=_Door().policy())
     assert net.door is not None
     listener = net.door.socket
     net.close()
@@ -171,7 +171,7 @@ def test_a_holder_that_cannot_send_its_listener_refuses_the_start(
 
     monkeypatch.setattr(socket, "socketpair", _pair)
     with pytest.raises(jail_launcher.JailUnavailableError, match=f"listener on 127.0.0.1:{_PORT}"):
-        jail.SessionNetwork.open(door=_Door().policy())
+        jail_network.SessionNetwork.open(door=_Door().policy())
 
 
 _FAKE_HOLDER = """#!{python}
@@ -214,7 +214,7 @@ def test_a_listener_that_is_not_the_one_asked_for_refuses_the_start(
         free = probe.getsockname()[1]
     monkeypatch.setattr(proxy, "LISTEN_PORT", free)
     with pytest.raises(jail_launcher.JailUnavailableError) as refused:
-        jail.SessionNetwork.open(door=_Door().policy())
+        jail_network.SessionNetwork.open(door=_Door().policy())
     assert str(refused.value) == (
         "the session network could not be created: the holder sent no TCP socket"
         f" listening on 127.0.0.1:{free}"

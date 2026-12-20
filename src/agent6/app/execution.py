@@ -42,7 +42,7 @@ from agent6.config import model as config_model
 from agent6.context import skills
 from agent6.harness import loop, loop_snapshot, run_chain
 from agent6.providers import provider_types
-from agent6.sandbox import jail
+from agent6.sandbox import jail, jail_network
 from agent6.sessions import event_log, journal, process
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
@@ -301,7 +301,7 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
     label = "resume" if inputs.resuming else "run"
     session: session_runtime.SessionProviders | None = None
     access: command_tools.JailAccess | None = None
-    session_net: jail.SessionNetwork | None = None
+    session_net: jail_network.SessionNetwork | None = None
     noted = host_gate.Noted()
     mirror: run_chain.MirrorTarget | None = None
     hidden = git_read.hidden_in_repo(cwd, cfg.sandbox.hide_paths)

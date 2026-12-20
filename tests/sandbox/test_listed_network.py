@@ -29,7 +29,7 @@ from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.harness import loop, loop_snapshot
 from agent6.machine import contracts
-from agent6.sandbox import jail, proxy
+from agent6.sandbox import jail, jail_network, proxy
 from agent6.sessions import ipc, process
 from agent6.tools import dispatch, host_gate, operator_prompts, results
 from agent6.tools import policy as tools_policy
@@ -41,7 +41,7 @@ _CFG = config_model.Config.model_validate(
 )
 
 
-def _jailed(cwd: pathlib.Path, net: jail.SessionNetwork, script: str) -> str:
+def _jailed(cwd: pathlib.Path, net: jail_network.SessionNetwork, script: str) -> str:
     """Run a Python script as a `listed` command joined to `net`; return what it printed."""
     policy = tools_policy.jail_policy(cwd, _CFG, "full", ("/usr/bin/python3", "-c", script))
     assert policy.network == "listed"

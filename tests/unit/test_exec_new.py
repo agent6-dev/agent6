@@ -14,7 +14,7 @@ import pytest
 
 from agent6 import child_env, kinds
 from agent6.config import model as config_model
-from agent6.sandbox import detect, jail, jail_launcher, tool_paths
+from agent6.sandbox import detect, jail, jail_launcher, jail_network, tool_paths
 from agent6.sessions import lock
 from agent6.tools import policy as tools_policy
 from agent6.ui.cli import entry, exec_cmds
@@ -238,7 +238,7 @@ def host(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.delenv("AGENT6_DISABLE_SANDBOX", raising=False)
     monkeypatch.setattr(detect, "probed_environment", _env)
     monkeypatch.setattr(exec_cmds, "run_attached", _run)
-    monkeypatch.setattr(jail.SessionNetwork, "open", staticmethod(_open))
+    monkeypatch.setattr(jail_network.SessionNetwork, "open", staticmethod(_open))
     return seen
 
 

@@ -21,7 +21,7 @@ import pytest
 
 from agent6.app.session import runtime as session_runtime
 from agent6.config import model as config_model
-from agent6.sandbox import jail
+from agent6.sandbox import jail_network
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import process
 from agent6.tools import dispatch
@@ -34,14 +34,14 @@ _PORT = 28411  # below the ephemeral range, like test_session_network's
 
 def _serving(
     tmp_path: pathlib.Path, port: int, session_id: str
-) -> tuple[dispatch.ToolDispatcher, jail.SessionNetwork, sessions_layout.SessionLayout]:
+) -> tuple[dispatch.ToolDispatcher, jail_network.SessionNetwork, sessions_layout.SessionLayout]:
     """A live session holding a dev server on the port, laid out as a run so the CLI finds it."""
     layout = sessions_layout.SessionLayout(state_dir=tmp_path, session_id=session_id, subdir="runs")
     session_dir = layout.session_dir
     session_dir.mkdir(parents=True, exist_ok=True)
     # exec joins a live run only
     process.write_worker_pid(session_dir, os.getpid())
-    net = jail.SessionNetwork.open()
+    net = jail_network.SessionNetwork.open()
     process.write_session_netns_pid(session_dir, net.holder_pid)
     dispatcher = dispatch.ToolDispatcher(
         root=tmp_path,
@@ -176,7 +176,7 @@ def test_forward_stops_when_its_session_ends(tmp_path: pathlib.Path) -> None:
         state_dir=tmp_path, session_id="ends-mid-forward", subdir="runs"
     )
     layout.session_dir.mkdir(parents=True)
-    net = jail.SessionNetwork.open()
+    net = jail_network.SessionNetwork.open()
     process.write_session_netns_pid(layout.session_dir, net.holder_pid)
     out = io.StringIO()
     result: list[int] = []

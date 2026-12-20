@@ -29,7 +29,7 @@ from typing import Any, Literal
 
 from agent6 import child_env, kinds, portable
 from agent6.mcp import names, protocol, redaction
-from agent6.sandbox import jail, jail_launcher
+from agent6.sandbox import jail, jail_launcher, jail_network
 from agent6.sessions import ipc
 from agent6.tools import mcp_calls, mcp_catalog, mcp_handshake, mcp_http, mcp_rpc, mcp_wire
 
@@ -49,7 +49,7 @@ def _spawn_server(
     command: tuple[str, ...],
     policy: kinds.JailPolicy | None,
     pass_env: tuple[str, ...],
-    session_net: jail.SessionNetwork | None = None,
+    session_net: jail_network.SessionNetwork | None = None,
 ) -> jail.JailedProcess:
     """Start one stdio server through the jail, or at the `none` level when opted out.
 
@@ -160,7 +160,7 @@ class _MCPServer:
     call_timeout_s: float
     pass_env: tuple[str, ...] = ()
     policy: kinds.JailPolicy | None = None
-    session_net: jail.SessionNetwork | None = None
+    session_net: jail_network.SessionNetwork | None = None
     http: mcp_http.HttpTransport | None = None
     version_setting: str = "auto"
     protocol_version: str = ""
@@ -442,7 +442,7 @@ class MCPManager:
         configs: Iterable[MCPServerSpec],
         *,
         logger: Callable[[str], None] | None = None,
-        session_net: jail.SessionNetwork | None = None,
+        session_net: jail_network.SessionNetwork | None = None,
     ) -> MCPManager:
         """Start every configured server, recording the ones that fail.
 

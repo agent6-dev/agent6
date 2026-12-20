@@ -22,7 +22,7 @@ from typing import Any, cast
 import pytest
 
 from agent6 import kinds
-from agent6.sandbox import jail, jail_jobs, jail_launcher, jail_session
+from agent6.sandbox import jail, jail_jobs, jail_launcher, jail_network, jail_session
 from agent6.sessions import shells as session_shells
 from agent6.tools import background
 
@@ -731,7 +731,7 @@ def test_a_background_command_without_a_session_joins_the_runs_network(
     Under `full` its launcher refused with "network = session needs --userns-fd and --netns-fd",
     while the same command in the foreground joined the run's network.
     """
-    net = jail.SessionNetwork.open()
+    net = jail_network.SessionNetwork.open()
     try:
 
         def build(argv: tuple[str, ...], rw: tuple[pathlib.Path, ...]) -> kinds.JailPolicy:

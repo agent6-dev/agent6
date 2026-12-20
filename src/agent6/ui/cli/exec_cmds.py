@@ -28,7 +28,7 @@ from agent6 import kinds, pack, paths
 from agent6.app import confine
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
-from agent6.sandbox import detect, jail, jail_launcher, tool_paths
+from agent6.sandbox import detect, jail, jail_launcher, jail_network, tool_paths
 from agent6.sessions import lock
 from agent6.tools import host_gate, skill_folders, skill_tools
 from agent6.tools import policy as tools_policy
@@ -184,7 +184,9 @@ def exec_policy(
         )
 
 
-def run_attached(policy: kinds.JailPolicy, session_net: jail.SessionNetwork | None = None) -> int:
+def run_attached(
+    policy: kinds.JailPolicy, session_net: jail_network.SessionNetwork | None = None
+) -> int:
     """Run the policy's command on the operator's stdio and return its exit code.
 
     With stdin and stdout both on a terminal the command gets a pty of its own and this process

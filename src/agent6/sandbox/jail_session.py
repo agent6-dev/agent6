@@ -15,7 +15,7 @@ from collections.abc import Callable
 import pydantic
 
 from agent6 import kinds
-from agent6.sandbox import jail, jail_launcher, jail_protocol
+from agent6.sandbox import jail, jail_launcher, jail_network, jail_protocol
 
 _PROTOCOL_VERSION = 5
 READ_LIMIT = 65536
@@ -190,7 +190,7 @@ class JailSession:
         cls,
         policy: kinds.JailPolicy,
         *,
-        session_net: jail.SessionNetwork | None = None,
+        session_net: jail_network.SessionNetwork | None = None,
         controls: tuple[kinds.EffectiveControl, ...] = (),
         spawn_fd: int | None = None,
     ) -> JailSession:
@@ -214,7 +214,7 @@ class JailSession:
             raise jail_launcher.JailUnavailableError(refusal)
         native = jail_launcher.macos_supervisor() if policy.isolation == "none" else None
         binary = native or jail_launcher.require_jail_binary()
-        join_args, join_fds = jail.network_join_args(policy, session_net)
+        join_args, join_fds = jail_network.network_join_args(policy, session_net)
         if spawn_fd is not None:
             join_args = [*join_args, "--spawn-fd", str(spawn_fd)]
             join_fds = (*join_fds, spawn_fd)

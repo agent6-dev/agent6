@@ -40,8 +40,8 @@ from agent6.providers import provider_calls, provider_types
 from agent6.sandbox import (
     container,
     detect,
-    jail,
     jail_launcher,
+    jail_network,
     jail_session,
     jail_spawn,
     tool_paths,
@@ -443,7 +443,7 @@ def prepare_local_execution(
     isolation: kinds.IsolationLevel,
     *,
     name: str = "run",
-    session_net: jail.SessionNetwork | None = None,
+    session_net: jail_network.SessionNetwork | None = None,
     noted: host_gate.Noted | None = None,
     session_dir: pathlib.Path | None = None,
     worktree_git_dir: pathlib.Path | None = None,
@@ -810,7 +810,7 @@ def build_session_tools(
     rm_role: harness_config.RoleModel,
     command_access: command_tools.JailAccess | None = None,
     execution_id: str | None = None,
-    session_net: jail.SessionNetwork | None = None,
+    session_net: jail_network.SessionNetwork | None = None,
     worktree_git_dir: pathlib.Path | None = None,
 ) -> SessionTools:
     """Build the curator, the dispatcher and the model-derived loop knobs.

@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from agent6 import kinds, terminal
 from agent6.context import skills
-from agent6.sandbox import jail, jail_launcher, jail_session
+from agent6.sandbox import jail_launcher, jail_network, jail_session
 from agent6.sessions import journal_gates, journal_tools
 from agent6.tools import (
     background,
@@ -47,7 +47,7 @@ class JailAccess:
     policy: kinds.JailPolicy
     session: jail_session.JailSession
     grants: policy.Grants
-    network: jail.SessionNetwork | None = None
+    network: jail_network.SessionNetwork | None = None
     temp: tempfile.TemporaryDirectory[str] | None = None
     owns_network: bool = False
     # Settles the environment's lifecycle after the session closed; None means agent6 manages none.

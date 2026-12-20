@@ -27,7 +27,7 @@ from typing import TextIO
 
 from agent6 import kinds
 from agent6.config import model as config_model
-from agent6.sandbox import detect, jail, jail_launcher
+from agent6.sandbox import detect, jail_launcher, jail_network
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest, process
 from agent6.ui.cli import common, exec_cmds
@@ -357,7 +357,7 @@ def exec_in_session(  # noqa: PLR0911  # one refusal per check, in order
             userns_fd = -1
             try:
                 userns_fd = os.open(f"/proc/{pid}/ns/user", os.O_RDONLY)
-                borrowed = jail.SessionNetwork(
+                borrowed = jail_network.SessionNetwork(
                     userns_fd=userns_fd,
                     netns_fd=os.open(f"/proc/{pid}/ns/net", os.O_RDONLY),
                     holder_pid=pid or 0,
