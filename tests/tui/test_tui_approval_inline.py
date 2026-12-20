@@ -231,7 +231,8 @@ def test_focused_answer_paints_readable_theme_text(
             (style,) = await waits.painted(pilot, label, str(label.render()))
             variables = app.get_css_variables()
             foreground = label.rich_style.color
-            background = textual_color.Color.parse(variables["primary"])
+            ground = "surface" if answer in ("no", "session-deny") else "primary"
+            background = textual_color.Color.parse(variables[ground])
             assert style.color == foreground
             assert style.bgcolor == background.rich_color
             assert style.color is not None and style.bgcolor is not None
