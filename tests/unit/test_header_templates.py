@@ -406,9 +406,14 @@ def test_a_call_outside_a_conversation_keeps_its_model_and_body_facts() -> None:
     assert rendered["x-init"] == "user"
 
 
-def test_a_malformed_conversation_file_starts_empty(tmp_path: pathlib.Path) -> None:
+@pytest.mark.parametrize("count", ['"x"', "null", "1e400"])
+def test_a_malformed_conversation_file_starts_empty(tmp_path: pathlib.Path, count: str) -> None:
+    """One unreadable count discards every route, including those already read."""
     path = tmp_path / conversation_state.FILE_NAME
-    path.write_text('{"routes": {"worker@work": {"id": "abc", "completed": "x"}}}')
+    path.write_text(
+        '{"routes": {"worker@work": {"id": "abc", "completed": 1}, '
+        '"other@work": {"id": "def", "completed": ' + count + "}}}"
+    )
     ctx = conversation_state.Conversations(path=path).context("worker", "work", initiator="agent")
     assert ctx.is_first_turn and ctx.conversation_id != "abc"
 

@@ -70,7 +70,7 @@ class Conversations:
                     for k, v in routes.items()
                     if isinstance(v, dict) and v.get("id")
                 }
-        except (OSError, ValueError, TypeError):
+        except (OSError, ValueError, TypeError, OverflowError):
             self._routes = {}
 
     def context(
