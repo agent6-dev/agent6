@@ -649,7 +649,7 @@ Under `sandbox.network = "listed"` the run's network has one way out: a proxy ag
     1. the host is on `sandbox.hosts`, matched as `fetch` matches it, or the session allows it (below), before anything is looked up;
     2. every address the name resolves to is public;
     3. the connection goes to the first checked address, by number;
-    4. the TLS server name the client sends equals the `CONNECT` host, read through OpenSSL; then bytes are copied both ways, never decrypted.
+    4. the visible TLS server name OpenSSL reads from the client's hello matches the `CONNECT` host; then bytes are copied both ways, never decrypted.
 - A host not on `sandbox.hosts` is refused at once unless the session allows it; the proxy's thread never asks.
     - Under `sandbox.hosts_unlisted = "ask"` the proxy passes a host whose standing answer for `host.<name>` is "allow host".
       A deny of the host, or "deny unlisted", wins over an allow.
@@ -671,6 +671,8 @@ Under `sandbox.network = "listed"` the run's network has one way out: a proxy ag
 
 Limits:
 
+- With Encrypted Client Hello (ECH), the proxy cannot read the inner name.
+  The proxy closes the tunnel if there is no visible name or the outer name differs from the `CONNECT` host.
 - A listed host gets whatever a command sends it, so a host that stores uploads (a code forge, a package index, a storage bucket) can carry data out; agent6 does not read inside TLS, so on a CDN that serves many sites from one address a command can ask for another site inside the encrypted session.
 - Only https on port 443 goes through; the run's network has no route and no DNS, so a tool that ignores the proxy variables, or speaks UDP, QUIC, ssh or plain http, fails and leaks nothing.
 - A name is looked up only after the list or the operator allows it, so a wildcard entry (`.example.com`, `*`) lets a command show any name under it to that domain's name servers.

@@ -124,6 +124,15 @@ def test_security_docs_scope_escalation_and_install_claims_to_confined_levels() 
         assert line.startswith("- Under `partial` or `full` `sandbox.isolation`, ")
 
 
+def test_security_docs_explain_the_visible_name_check_with_ech() -> None:
+    """A listed host still needs a matching visible TLS name."""
+    doc = (REPO / "docs/security.md").read_text(encoding="utf-8")
+    proxy = doc.split("#### The listed-hosts proxy")[1].split("### Ingress")[0]
+    assert "visible TLS server name" in proxy
+    assert "Encrypted Client Hello (ECH)" in proxy
+    assert "no visible name" in proxy and "outer name differs from the `CONNECT` host" in proxy
+
+
 def test_security_holds_has_one_line_per_boundary() -> None:
     """Keep the six promises flat and the enforcement details in Sandbox."""
     doc = (REPO / "docs/security.md").read_text()
