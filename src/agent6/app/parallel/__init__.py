@@ -3,7 +3,8 @@
 """A group's child sessions: their launch files, spawning, relay, waiting, resume and import.
 
 The dispatcher the loop runs is `harness.parallel`.
-Main modules: `children`, `launch`, `relay`, `wait`, `results`, `resume`.
+Main modules: `children`, `child_runtime`, `child_results`, `launch`, `relay`, `wait`, `results`,
+`resume`.
 """
 
 from __future__ import annotations

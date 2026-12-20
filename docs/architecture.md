@@ -70,7 +70,7 @@ graph TD
 - **[`app`](https://github.com/agent6-dev/agent6/tree/master/src/agent6/app)**: Compose executions into the run, resume, fork and machine lifecycles.
     - App owns what spans executions: the manifest, the writer lock and the providers.
     - The loop and every primitive it calls in a turn belong to `harness`.
-    - A front-end injects what app cannot do itself: `frontend.SessionFrontend` and `parallel.children.ChildRuntime`.
+    - A front-end injects what app cannot do itself: `frontend.SessionFrontend` and `parallel.child_runtime.ChildRuntime`.
     - Output goes through the injected `reporter.Reporter`, never a direct `print`.
     - Main modules: `run`, `resume`, `fork`, `execution`, `parallel`, `merge`, `finalize`, `stop`.
 - **[`app/machine`](https://github.com/agent6-dev/agent6/tree/master/src/agent6/app/machine)**: Compose the machine engine behind `agent6 machine run` and `create`.
@@ -81,7 +81,7 @@ graph TD
     - Main modules: `run`, `create`, `agent`, `check`, `state_configs`, `scriptcheck`.
 - **[`app/parallel`](https://github.com/agent6-dev/agent6/tree/master/src/agent6/app/parallel)**: A group's child sessions: their launch files, spawning, relay, waiting, resume and import.
     - The dispatcher the loop runs is `harness.parallel`.
-    - Main modules: `children`, `launch`, `relay`, `wait`, `results`, `resume`.
+    - Main modules: `children`, `child_runtime`, `child_results`, `launch`, `relay`, `wait`, `results`, `resume`.
 - **[`app/review`](https://github.com/agent6-dev/agent6/tree/master/src/agent6/app/review)**: The reviews an operator starts or acts on: finding actions, `/review` and `sessions review`.
     - The panel the loop runs itself is `harness.review`.
     - Main modules: `actions`, `directive`, `recap`.
@@ -589,7 +589,10 @@ Each child runs in its own clone.
 Work starts through `run --parallel`, a composer's `/parallel` directive, a live `/parallel` steer or the model's `parallel` tool.
 `harness` and `ui` share the selector parser `directive.parse_specs`.
 
-- `child_records.py` holds the `ChildSpawner` and `GroupChildSpawner` protocols, and `app/parallel/children.py` implements them over the front-end's `ChildRuntime`.
+- `child_records.py` holds the `GroupChildSpawner` and `ChildSpawner` protocols.
+- `app/parallel/children.py` implements `GroupChildSpawner` and starts a watch thread for each child.
+- `app/parallel/child_runtime.py` runs one child on its watch thread, from launch through import.
+  It builds the default `ChildSpawner` by binding `bridge_spawner` to the launch settings and the front-end's `ChildRuntime`.
 - `harness/parallel/repo.py` is the git plumbing: `clone_worktree` and `import_run`, with no LLM and no process spawning.
   Its `copies_objects` decides whether a clone copies its repository's object files ([Git](security.md#7-git)).
 - `ParallelDispatcher` in `harness/parallel/dispatch.py` holds the run's open groups in acceptance order.

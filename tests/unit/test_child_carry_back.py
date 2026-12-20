@@ -9,7 +9,7 @@ import pytest
 
 from agent6 import child_records, kinds, paths
 from agent6.app import reporter, worktrees
-from agent6.app.parallel import child_results, children, launch, results
+from agent6.app.parallel import child_results, child_runtime, launch, results
 from agent6.config import model as config_model
 from agent6.context import memory
 from agent6.vcs.git import read as git_read
@@ -111,7 +111,7 @@ def test_a_worker_carries_review_memory_into_its_own_store(
         (cwd / ".git").rename(cwd / "moved")
         return record, 1, ""
 
-    result = children.run_child_to_completion(
+    result = child_runtime.run_child_to_completion(
         spec,
         "review",
         cfg=cfg,
@@ -120,7 +120,7 @@ def test_a_worker_carries_review_memory_into_its_own_store(
         record_state=record_state,
         group=group,
         parent=parent.session_id,
-        runtime=children.ChildRuntime(spawn=spawn),
+        runtime=child_runtime.ChildRuntime(spawn=spawn),
         contract=kinds.ConversationContract(system="Review.", opening="Read.", max_turns=2),
         workspace=child_env.workspace(cfg, worker, spec, group, record_state=record_state),
     )

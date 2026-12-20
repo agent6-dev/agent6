@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""A child's life under its parent: spawn, wait, import and cleanup (app/parallel/children.py).
+"""A child's life under its parent: spawn, wait, import and cleanup in `app.parallel`.
 
 Driven with a fake spawner that, for each ChildSpec, really clones the origin,
 commits on the child's `agent6/<id>` branch, and fabricates a finished session dir
@@ -29,7 +29,7 @@ import pytest
 
 from agent6 import child_records, directive, kinds, paths, portable
 from agent6.app import compare, reporter, role_providers, stamps, worktrees
-from agent6.app.parallel import child_results
+from agent6.app.parallel import child_results, child_runtime
 from agent6.app.parallel import children as app_children
 from agent6.app.parallel import launch as child_launch
 from agent6.app.parallel import relay as child_watch
@@ -276,12 +276,8 @@ def origin(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.P
 
 
 @pytest.fixture
-def runtime() -> app_children.ChildRuntime:
-    """The real front-end ChildRuntime the pipeline drives: detached spawn, reviewer and judging.
-
-    A test faking one primitive uses `dataclasses.replace` on it (a fake `spawn`), or monkeypatches
-    the module-level `worker_is_alive` (the session-dir bridge, imported directly).
-    """
+def runtime() -> child_runtime.ChildRuntime:
+    """Return the CLI's child runtime so tests can replace only its spawn callable."""
     return parallel_cmd.child_runtime()
 
 
@@ -289,7 +285,7 @@ def _specs(
     tmp_path: pathlib.Path, cfg: config_model.Config, group: str, spec: str
 ) -> list[child_records.ChildSpec]:
     """Plan a group's children as the dispatcher does: one per selector, numbered from 1."""
-    settings = app_children.child_settings(cfg, directive.parse_spec(spec))
+    settings = child_runtime.child_settings(cfg, directive.parse_spec(spec))
     return [
         child_records.ChildSpec(
             number=i,
@@ -307,14 +303,14 @@ def _run_children(
     *,
     cfg: config_model.Config,
     origin: pathlib.Path,
-    runtime: app_children.ChildRuntime,
+    runtime: child_runtime.ChildRuntime,
     group: str,
     spawner: child_records.ChildSpawner | None = None,
 ) -> list[child_records.ChildResult]:
     """Run each child to its end under one group, in child order."""
     state = paths.state_dir(origin)
     return [
-        app_children.run_child_to_completion(
+        child_runtime.run_child_to_completion(
             spec,
             task,
             cfg=cfg,
@@ -434,7 +430,7 @@ def test_parent_dispatch_refuses_unknown_model(
     origin: pathlib.Path,
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
-    runtime: app_children.ChildRuntime,
+    runtime: child_runtime.ChildRuntime,
 ) -> None:
     """The ui-built group dispatcher validates before cloning.
 
@@ -482,7 +478,7 @@ def test_parent_dispatch_wait_honors_a_stop_request(
     origin: pathlib.Path,
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
-    runtime: app_children.ChildRuntime,
+    runtime: child_runtime.ChildRuntime,
 ) -> None:
     """The in-run parent's child wait honours a stop request.
 
@@ -513,7 +509,7 @@ def test_parent_dispatch_wait_honors_a_stop_request(
             child_records.ChildEnd("failed", stopped_by="parent"),
         )
 
-    monkeypatch.setattr(app_children, "run_child_to_completion", fake_child)
+    monkeypatch.setattr(child_runtime, "run_child_to_completion", fake_child)
     dispatch = app_children.build_child_spawner(
         _provider_cfg(),
         origin,
@@ -531,7 +527,7 @@ def test_a_watch_that_raises_fails_its_own_child_and_close_ends_the_rest(
     origin: pathlib.Path,
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
-    runtime: app_children.ChildRuntime,
+    runtime: child_runtime.ChildRuntime,
 ) -> None:
     """A watch that raises resolves its own child's result with the fault, at once.
 
@@ -558,7 +554,7 @@ def test_a_watch_that_raises_fails_its_own_child_and_close_ends_the_rest(
             )
         raise RuntimeError("child thread blew up")
 
-    monkeypatch.setattr(app_children, "run_child_to_completion", fake_child)
+    monkeypatch.setattr(child_runtime, "run_child_to_completion", fake_child)
     dispatch = app_children.build_child_spawner(
         _provider_cfg(),
         origin,
@@ -585,7 +581,7 @@ def test_a_watch_that_raises_fails_its_own_child_and_close_ends_the_rest(
 
 
 def test_bridge_spawner_keeps_the_task_out_of_the_argv(
-    origin: pathlib.Path, tmp_path: pathlib.Path, runtime: app_children.ChildRuntime
+    origin: pathlib.Path, tmp_path: pathlib.Path, runtime: child_runtime.ChildRuntime
 ) -> None:
     """The child's argv is the fixed bootstrap; the task and the cap go in the launch file.
 
@@ -617,7 +613,7 @@ def test_bridge_spawner_keeps_the_task_out_of_the_argv(
         worktree=tmp_path / "work" / "child-1",
         settings=None,
     )
-    app_children.bridge_spawner(
+    child_runtime.bridge_spawner(
         spec,
         "--allow-root pwn",
         operator_task=words,
@@ -642,7 +638,7 @@ def test_bridge_spawner_keeps_the_task_out_of_the_argv(
 
 @pytest.mark.parametrize("value", ["write", "read", "off"])
 def test_a_child_is_seeded_with_the_repos_memory(
-    origin: pathlib.Path, tmp_path: pathlib.Path, runtime: app_children.ChildRuntime, value: str
+    origin: pathlib.Path, tmp_path: pathlib.Path, runtime: child_runtime.ChildRuntime, value: str
 ) -> None:
     """A child clones the repo, so its state dir is new and its memory empty.
 
@@ -666,7 +662,7 @@ def test_a_child_is_seeded_with_the_repos_memory(
         worktree=tmp_path / "work" / "child-1",
         settings=None,
     )
-    app_children.bridge_spawner(
+    child_runtime.bridge_spawner(
         spec, "task", explicit_leaves=frozenset({"harness.memory"}), cfg=cfg, origin=origin,
         record_state=paths.state_dir(origin),
         max_usd=None,
@@ -690,7 +686,7 @@ def test_a_child_is_seeded_with_the_repos_memory(
 
 
 def test_bridge_spawner_launch_carries_auto_approve_when_set(
-    origin: pathlib.Path, tmp_path: pathlib.Path, runtime: app_children.ChildRuntime
+    origin: pathlib.Path, tmp_path: pathlib.Path, runtime: child_runtime.ChildRuntime
 ) -> None:
     """A parent or group started with `--auto-approve` forwards it to the child.
 
@@ -713,7 +709,7 @@ def test_bridge_spawner_launch_carries_auto_approve_when_set(
         worktree=tmp_path / "work" / "child-1",
         settings=None,
     )
-    app_children.bridge_spawner(
+    child_runtime.bridge_spawner(
         spec, "do it", cfg=cfg, origin=origin,
         record_state=paths.state_dir(origin),
         max_usd=None, auto_approve=True,
@@ -729,7 +725,7 @@ def test_bridge_spawner_launch_carries_auto_approve_when_set(
 
 
 def test_bridge_spawner_launch_omits_auto_approve_by_default(
-    origin: pathlib.Path, tmp_path: pathlib.Path, runtime: app_children.ChildRuntime
+    origin: pathlib.Path, tmp_path: pathlib.Path, runtime: child_runtime.ChildRuntime
 ) -> None:
     captured: list[child_launch.ChildLaunch] = []
 
@@ -748,7 +744,7 @@ def test_bridge_spawner_launch_omits_auto_approve_by_default(
         worktree=tmp_path / "work" / "child-1",
         settings=None,
     )
-    app_children.bridge_spawner(
+    child_runtime.bridge_spawner(
         spec, "do it", explicit_leaves=frozenset(), cfg=cfg, origin=origin,
         record_state=paths.state_dir(origin),
         max_usd=None,
@@ -766,7 +762,7 @@ def test_run_child_to_completion_forwards_auto_approve_and_pins_to_the_default_s
     origin: pathlib.Path,
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
-    runtime: app_children.ChildRuntime,
+    runtime: child_runtime.ChildRuntime,
 ) -> None:
     """`run_child_to_completion` forwards auto_approve and the pins to the spawner it builds.
 
@@ -783,7 +779,7 @@ def test_run_child_to_completion_forwards_auto_approve_and_pins_to_the_default_s
             spec, spec.worktree, "agent6/x", child_records.ChildEnd("never_started", error="stub")
         )
 
-    monkeypatch.setattr(app_children, "bridge_spawner", fake_bridge)
+    monkeypatch.setattr(child_runtime, "bridge_spawner", fake_bridge)
     cfg = config_model.Config()
     spec = child_records.ChildSpec(
         number=1,
@@ -792,7 +788,7 @@ def test_run_child_to_completion_forwards_auto_approve_and_pins_to_the_default_s
         settings=None,
     )
 
-    app_children.run_child_to_completion(
+    child_runtime.run_child_to_completion(
         spec,
         "do it",
         explicit_leaves=frozenset(),
@@ -825,7 +821,7 @@ def test_run_child_to_completion_forwards_auto_approve_and_pins_to_the_default_s
 def test_child_setup_output_survives_import_and_a_failed_one_reaches_the_operator(
     origin: pathlib.Path,
     tmp_path: pathlib.Path,
-    runtime: app_children.ChildRuntime,
+    runtime: child_runtime.ChildRuntime,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     exit_code: int,
@@ -960,7 +956,7 @@ def test_child_setup_output_survives_import_and_a_failed_one_reaches_the_operato
 def test_a_children_memory_files_are_carried_into_the_origin_at_import(
     origin: pathlib.Path,
     tmp_path: pathlib.Path,
-    runtime: app_children.ChildRuntime,
+    runtime: child_runtime.ChildRuntime,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A child's memory files are carried into the origin at import.
@@ -1007,7 +1003,7 @@ def test_a_children_memory_files_are_carried_into_the_origin_at_import(
 
 
 def test_compare_stamp_records_judge_rationale_truncated(
-    origin: pathlib.Path, tmp_path: pathlib.Path, runtime: app_children.ChildRuntime
+    origin: pathlib.Path, tmp_path: pathlib.Path, runtime: child_runtime.ChildRuntime
 ) -> None:
     """The parent holds the ranking and judge cost once; children hold only placement."""
     origin_state = paths.state_dir(origin)
@@ -1069,7 +1065,7 @@ def test_compare_stamp_records_judge_rationale_truncated(
 
 
 def test_imported_children_remove_their_emptied_group(
-    origin: pathlib.Path, tmp_path: pathlib.Path, runtime: app_children.ChildRuntime
+    origin: pathlib.Path, tmp_path: pathlib.Path, runtime: child_runtime.ChildRuntime
 ) -> None:
     """A group's clones sit at `<base>/<repo>/<group>/child-N`.
 
@@ -1097,7 +1093,7 @@ def test_imported_children_remove_their_emptied_group(
 def test_the_ranked_table_spells_a_children_cost_and_outcome_as_the_listing_does(
     origin: pathlib.Path,
     tmp_path: pathlib.Path,
-    runtime: app_children.ChildRuntime,
+    runtime: child_runtime.ChildRuntime,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """The ranked table prints each child's cost cell and status label, the listing's own.
@@ -1148,7 +1144,7 @@ def test_the_ranked_table_spells_a_children_cost_and_outcome_as_the_listing_does
 
 
 def test_a_child_with_no_commit_does_not_claim_a_branch_was_imported(
-    origin: pathlib.Path, tmp_path: pathlib.Path, runtime: app_children.ChildRuntime
+    origin: pathlib.Path, tmp_path: pathlib.Path, runtime: child_runtime.ChildRuntime
 ) -> None:
     """A setup-failed child imports its record but claims no branch that git lacks."""
     state = paths.state_dir(origin)
@@ -1178,7 +1174,7 @@ def test_stamp_failures_are_reported_for_every_child_and_parent(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    runtime: app_children.ChildRuntime,
+    runtime: child_runtime.ChildRuntime,
 ) -> None:
     """A disk-full or read-only mount at a ranking's stamps is noted per manifest, never raised."""
     origin_state = paths.state_dir(origin)
@@ -1230,7 +1226,7 @@ def test_await_waits_for_worker_pid_to_clear(
     origin: pathlib.Path,
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
-    runtime: app_children.ChildRuntime,
+    runtime: child_runtime.ChildRuntime,
 ) -> None:
     """session.stop is written in logs.jsonl before the child's teardown clears worker.pid.
 
@@ -1270,7 +1266,7 @@ def test_await_waits_for_worker_pid_to_clear(
 
 
 def test_cleanup_preserves_unimported_child(
-    origin: pathlib.Path, tmp_path: pathlib.Path, runtime: app_children.ChildRuntime
+    origin: pathlib.Path, tmp_path: pathlib.Path, runtime: child_runtime.ChildRuntime
 ) -> None:
     """A child whose import is refused keeps its clone; its record stays where it was.
 
@@ -1317,7 +1313,7 @@ def test_run_child_to_completion_imports_and_stamps(
     origin: pathlib.Path,
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
-    runtime: app_children.ChildRuntime,
+    runtime: child_runtime.ChildRuntime,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """One child runs end to end: spawn, await, import and the lineage stamp.
@@ -1347,7 +1343,7 @@ def test_run_child_to_completion_imports_and_stamps(
 
     monkeypatch.setattr(listing, "summarize_session_dir", observe)
 
-    res = app_children.run_child_to_completion(
+    res = child_runtime.run_child_to_completion(
         spec,
         "do it",
         explicit_leaves=frozenset(),
@@ -1377,7 +1373,7 @@ def test_run_child_to_completion_imports_and_stamps(
 
 @pytest.mark.parametrize("shape", ["committed", "record_only", "branch_at_base"])
 def test_run_child_to_completion_records_what_the_import_retained(
-    origin: pathlib.Path, tmp_path: pathlib.Path, runtime: app_children.ChildRuntime, shape: str
+    origin: pathlib.Path, tmp_path: pathlib.Path, runtime: child_runtime.ChildRuntime, shape: str
 ) -> None:
     """The result names the imported ref, its tip and whether it holds commits past the base.
 
@@ -1396,7 +1392,7 @@ def test_run_child_to_completion_records_what_the_import_retained(
     spec = child_records.ChildSpec(
         number=1, session_id="co-p1-l1", worktree=tmp_path / "work" / "co-p1-l1", settings=None
     )
-    res = app_children.run_child_to_completion(
+    res = child_runtime.run_child_to_completion(
         spec,
         "do it",
         explicit_leaves=frozenset(),
@@ -1425,7 +1421,7 @@ def test_run_child_to_completion_records_what_the_import_retained(
 
 
 def test_run_child_to_completion_failed_spawn_imports_nothing(
-    origin: pathlib.Path, tmp_path: pathlib.Path, runtime: app_children.ChildRuntime
+    origin: pathlib.Path, tmp_path: pathlib.Path, runtime: child_runtime.ChildRuntime
 ) -> None:
     origin_state = paths.state_dir(origin)
     cfg = config_model.Config()
@@ -1437,7 +1433,7 @@ def test_run_child_to_completion_failed_spawn_imports_nothing(
         settings=None,
     )
 
-    res = app_children.run_child_to_completion(
+    res = child_runtime.run_child_to_completion(
         spec,
         "do it",
         explicit_leaves=frozenset(),
@@ -1456,7 +1452,7 @@ def test_run_child_to_completion_failed_spawn_imports_nothing(
 
 
 def test_a_failed_child_never_merges_into_the_parent(
-    origin: pathlib.Path, tmp_path: pathlib.Path, runtime: app_children.ChildRuntime
+    origin: pathlib.Path, tmp_path: pathlib.Path, runtime: child_runtime.ChildRuntime
 ) -> None:
     """A failed child never merges into the parent.
 
@@ -1476,7 +1472,7 @@ def test_a_failed_child_never_merges_into_the_parent(
         settings=None,
     )
 
-    res = app_children.run_child_to_completion(
+    res = child_runtime.run_child_to_completion(
         spec,
         "do it",
         explicit_leaves=frozenset(),
@@ -1500,7 +1496,7 @@ def test_a_failed_child_never_merges_into_the_parent(
 
 
 def test_a_crashed_child_never_merges_into_the_parent(
-    origin: pathlib.Path, tmp_path: pathlib.Path, runtime: app_children.ChildRuntime
+    origin: pathlib.Path, tmp_path: pathlib.Path, runtime: child_runtime.ChildRuntime
 ) -> None:
     """The died-without-end half of the same gate (a child with no session.stop folds "dead").
 
@@ -1518,7 +1514,7 @@ def test_a_crashed_child_never_merges_into_the_parent(
         settings=None,
     )
 
-    res = app_children.run_child_to_completion(
+    res = child_runtime.run_child_to_completion(
         spec,
         "do it",
         explicit_leaves=frozenset(),
@@ -1540,7 +1536,7 @@ def test_a_crashed_child_never_merges_into_the_parent(
 
 
 def test_build_child_spawner_over_cap_refused(
-    origin: pathlib.Path, monkeypatch: pytest.MonkeyPatch, runtime: app_children.ChildRuntime
+    origin: pathlib.Path, monkeypatch: pytest.MonkeyPatch, runtime: child_runtime.ChildRuntime
 ) -> None:
     """The spawner refuses an oversized launch batch even when called without admission."""
     cfg = config_model.Config.model_validate({"harness": {"parallel": {"max_children": 2}}})
@@ -1554,7 +1550,7 @@ def test_build_child_spawner_over_cap_refused(
             spec, spec.worktree, "b", child_records.ChildEnd("finished")
         )
 
-    monkeypatch.setattr(app_children, "run_child_to_completion", fake_rltc)
+    monkeypatch.setattr(child_runtime, "run_child_to_completion", fake_rltc)
     dispatch = app_children.build_child_spawner(
         cfg,
         origin,
@@ -1571,7 +1567,7 @@ def test_build_child_spawner_over_cap_refused(
 def test_run_child_to_completion_imports_under_the_group_lock(
     origin: pathlib.Path,
     tmp_path: pathlib.Path,
-    runtime: app_children.ChildRuntime,
+    runtime: child_runtime.ChildRuntime,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The group's *import_lock* is held ACROSS import_run.
@@ -1611,7 +1607,7 @@ def test_run_child_to_completion_imports_under_the_group_lock(
         worktree=tmp_path / "work" / "co-p1-l1",
         settings=None,
     )
-    res = app_children.run_child_to_completion(
+    res = child_runtime.run_child_to_completion(
         spec,
         "do it",
         explicit_leaves=frozenset(),
@@ -1631,7 +1627,7 @@ def test_run_child_to_completion_imports_under_the_group_lock(
 
 
 def test_run_child_to_completion_cleans_up_imported_clone(
-    origin: pathlib.Path, tmp_path: pathlib.Path, runtime: app_children.ChildRuntime
+    origin: pathlib.Path, tmp_path: pathlib.Path, runtime: child_runtime.ChildRuntime
 ) -> None:
     """The parent path tears down an imported child's clone and state.
 
@@ -1650,7 +1646,7 @@ def test_run_child_to_completion_cleans_up_imported_clone(
         worktree=per_repo / "grp" / "child-1",
         settings=None,
     )
-    res = app_children.run_child_to_completion(
+    res = child_runtime.run_child_to_completion(
         spec,
         "do it",
         explicit_leaves=frozenset(),
@@ -1679,7 +1675,7 @@ def test_run_child_to_completion_cleans_up_imported_clone(
         worktree=tmp_path / "work" / "grp8" / "child-1",
         settings=None,
     )
-    res2 = app_children.run_child_to_completion(
+    res2 = child_runtime.run_child_to_completion(
         spec2,
         "do it",
         explicit_leaves=frozenset(),
@@ -1702,7 +1698,7 @@ def test_build_child_spawner_builds_specs_and_preserves_order(
     origin: pathlib.Path,
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
-    runtime: app_children.ChildRuntime,
+    runtime: child_runtime.ChildRuntime,
 ) -> None:
     """The group dispatcher names children `<parent>-<group>-l<i>` and returns results in order.
 
@@ -1723,7 +1719,7 @@ def test_build_child_spawner_builds_specs_and_preserves_order(
             spec, spec.worktree, f"agent6/{spec.session_id}", child_records.ChildEnd("finished")
         )
 
-    monkeypatch.setattr(app_children, "run_child_to_completion", fake_rltc)
+    monkeypatch.setattr(child_runtime, "run_child_to_completion", fake_rltc)
     dispatch = app_children.build_child_spawner(
         cfg,
         origin,
@@ -1764,7 +1760,7 @@ def test_build_child_spawner_builds_specs_and_preserves_order(
 
 
 def test_build_child_spawner_keeps_child_order_when_children_finish_out_of_order(
-    origin: pathlib.Path, monkeypatch: pytest.MonkeyPatch, runtime: app_children.ChildRuntime
+    origin: pathlib.Path, monkeypatch: pytest.MonkeyPatch, runtime: child_runtime.ChildRuntime
 ) -> None:
     """Child 2 finishes before child 1; the results still come back in child order.
 
@@ -1785,7 +1781,7 @@ def test_build_child_spawner_keeps_child_order_when_children_finish_out_of_order
             spec, spec.worktree, f"agent6/{spec.session_id}", child_records.ChildEnd("finished")
         )
 
-    monkeypatch.setattr(app_children, "run_child_to_completion", fake_rltc)
+    monkeypatch.setattr(child_runtime, "run_child_to_completion", fake_rltc)
     dispatch = app_children.build_child_spawner(
         config_model.Config(),
         origin,
@@ -1805,7 +1801,7 @@ def test_build_child_spawner_forwards_auto_approve(
     origin: pathlib.Path,
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
-    runtime: app_children.ChildRuntime,
+    runtime: child_runtime.ChildRuntime,
 ) -> None:
     origin_state = paths.state_dir(origin)
     cfg = config_model.Config()
@@ -1819,7 +1815,7 @@ def test_build_child_spawner_forwards_auto_approve(
             spec, spec.worktree, "agent6/x", child_records.ChildEnd("finished")
         )
 
-    monkeypatch.setattr(app_children, "run_child_to_completion", fake_rltc)
+    monkeypatch.setattr(child_runtime, "run_child_to_completion", fake_rltc)
     dispatch = app_children.build_child_spawner(
         cfg,
         origin,
@@ -1838,7 +1834,7 @@ def test_build_parent_spawner_forwards_auto_approve(
     origin: pathlib.Path,
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
-    runtime: app_children.ChildRuntime,
+    runtime: child_runtime.ChildRuntime,
 ) -> None:
     """A parent started with `--auto-approve` dispatches children that inherit it.
 
@@ -1885,7 +1881,7 @@ def test_build_parent_spawner_forwards_auto_approve(
 
 
 def test_await_child_returns_when_should_stop_fires(
-    tmp_path: pathlib.Path, runtime: app_children.ChildRuntime
+    tmp_path: pathlib.Path, runtime: child_runtime.ChildRuntime
 ) -> None:
     """The single-child await honors should_stop.
 
@@ -1918,7 +1914,7 @@ def test_await_child_returns_when_should_stop_fires(
 
 
 def test_run_child_to_completion_interrupted_stops_child_and_skips_import(
-    origin: pathlib.Path, tmp_path: pathlib.Path, runtime: app_children.ChildRuntime
+    origin: pathlib.Path, tmp_path: pathlib.Path, runtime: child_runtime.ChildRuntime
 ) -> None:
     """Skipping the grace records a missed import, not a confirmed stop by the parent."""
     import os
@@ -1940,7 +1936,7 @@ def test_run_child_to_completion_interrupted_stops_child_and_skips_import(
 
     hard_stop = threading.Event()
     hard_stop.set()
-    res = app_children.run_child_to_completion(
+    res = child_runtime.run_child_to_completion(
         spec,
         "do it",
         explicit_leaves=frozenset(),
@@ -2021,7 +2017,7 @@ def test_child_config_carries_the_child_route(tmp_path: pathlib.Path) -> None:
 
 
 def test_an_unattended_group_does_not_park_its_children_on_a_question(
-    origin: pathlib.Path, tmp_path: pathlib.Path, runtime: app_children.ChildRuntime
+    origin: pathlib.Path, tmp_path: pathlib.Path, runtime: child_runtime.ChildRuntime
 ) -> None:
     """An unattended group does not park its children on a question.
 
@@ -2045,7 +2041,7 @@ def test_an_unattended_group_does_not_park_its_children_on_a_question(
             worktree=tmp_path / "work" / f"child-{child}",
             settings=None,
         )
-        result = app_children.bridge_spawner(
+        result = child_runtime.bridge_spawner(
             spec, "do it", cfg=config_model.Config(), origin=origin,
             record_state=paths.state_dir(origin),
             max_usd=None, child_away=away,
@@ -2064,7 +2060,7 @@ def test_a_run_never_dispatches_a_child_under_approve(
     origin: pathlib.Path,
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
-    runtime: app_children.ChildRuntime,
+    runtime: child_runtime.ChildRuntime,
 ) -> None:
     """A child the run watches runs `wait`, never the `approve` its parent's environment names."""
     given: list[object] = []
@@ -2078,7 +2074,7 @@ def test_a_run_never_dispatches_a_child_under_approve(
             spec, spec.worktree, f"agent6/{spec.session_id}", child_records.ChildEnd("failed")
         )
 
-    monkeypatch.setattr(app_children, "run_child_to_completion", fake_child)
+    monkeypatch.setattr(child_runtime, "run_child_to_completion", fake_child)
     origin_state = tmp_path / "ostate"
     origin_state.mkdir()
     dispatch = app_children.build_child_spawner(
@@ -2101,7 +2097,7 @@ def test_a_run_never_dispatches_a_child_under_approve(
 def test_child_is_self_describing_from_birth(
     origin: pathlib.Path,
     tmp_path: pathlib.Path,
-    runtime: app_children.ChildRuntime,
+    runtime: child_runtime.ChildRuntime,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A child is self-describing from birth.
@@ -2128,7 +2124,7 @@ def test_child_is_self_describing_from_birth(
         worktree=tmp_path / "work" / "child-2",
         settings=None,
     )
-    app_children.bridge_spawner(
+    child_runtime.bridge_spawner(
         spec, "do it", explicit_leaves=frozenset(), cfg=config_model.Config(), origin=origin,
         record_state=paths.state_dir(origin),
         max_usd=None,
@@ -2177,7 +2173,7 @@ def test_child_is_self_describing_from_birth(
 def test_unset_child_temperature_survives_import_without_a_loss_note(
     origin: pathlib.Path,
     tmp_path: pathlib.Path,
-    runtime: app_children.ChildRuntime,
+    runtime: child_runtime.ChildRuntime,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -2255,7 +2251,7 @@ def test_unset_child_temperature_survives_import_without_a_loss_note(
         assert "models.worker.temperature" not in capsys.readouterr().out
         return layout.session_dir, 1, ""
 
-    result = app_children.bridge_spawner(
+    result = child_runtime.bridge_spawner(
         spec,
         "t",
         cfg=cfg,
@@ -2342,7 +2338,7 @@ def test_sweep_keeps_a_clone_holding_unmerged_commits(
 def test_prune_names_a_failed_start_clones_missing_record_and_removal(
     origin: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
-    runtime: app_children.ChildRuntime,
+    runtime: child_runtime.ChildRuntime,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Only the launcher knows a missing record means the worker never started."""
@@ -2377,7 +2373,7 @@ def test_prune_names_a_failed_start_clones_missing_record_and_removal(
     def spawn_child(
         spec: child_records.ChildSpec, task: str
     ) -> child_records.Launched | child_records.ChildResult:
-        return app_children.bridge_spawner(
+        return child_runtime.bridge_spawner(
             spec,
             task,
             cfg=cfg,
@@ -2558,7 +2554,7 @@ def test_carry_back_names_the_kept_dir_only_when_it_holds_something(
 def test_a_plain_stop_escalates_to_now_when_the_operator_stops_again(
     origin: pathlib.Path,
     tmp_path: pathlib.Path,
-    runtime: app_children.ChildRuntime,
+    runtime: child_runtime.ChildRuntime,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The in-run parent lets a child finish its turn; a second stop hands its command back."""
@@ -2588,7 +2584,7 @@ def test_a_plain_stop_escalates_to_now_when_the_operator_stops_again(
 
     monkeypatch.setattr(ipc, "request_stop", recording_request)
     monkeypatch.setattr(child_wait, "STOP_GRACE_S", 0.0)
-    res = app_children.run_child_to_completion(
+    res = child_runtime.run_child_to_completion(
         spec,
         "do it",
         explicit_leaves=frozenset(),
@@ -2626,7 +2622,7 @@ def test_a_relative_worktree_base_resolves_to_an_absolute_path(
 def test_model_parallel_import_keeps_child_commits(
     origin: pathlib.Path,
     tmp_path: pathlib.Path,
-    runtime: app_children.ChildRuntime,
+    runtime: child_runtime.ChildRuntime,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     head_kind: str,
@@ -2790,7 +2786,7 @@ def test_the_spawner_returns_while_its_children_run_and_stops_one_by_its_handle(
     origin: pathlib.Path,
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
-    runtime: app_children.ChildRuntime,
+    runtime: child_runtime.ChildRuntime,
 ) -> None:
     """A group starts in the background: the call returns at once, and `stop` ends one child."""
     origin_state = tmp_path / "ostate"
@@ -2807,7 +2803,7 @@ def test_the_spawner_returns_while_its_children_run_and_stops_one_by_its_handle(
         end = child_records.ChildEnd("stopped" if should_stop() else "failed")
         return child_records.ChildResult(spec, spec.worktree, f"agent6/{spec.session_id}", end)
 
-    monkeypatch.setattr(app_children, "run_child_to_completion", fake_child)
+    monkeypatch.setattr(child_runtime, "run_child_to_completion", fake_child)
     dispatch = app_children.build_child_spawner(
         _provider_cfg(),
         origin,
@@ -2836,7 +2832,7 @@ def test_the_spawner_returns_while_its_children_run_and_stops_one_by_its_handle(
 def test_parent_sink_observes_confirmed_starts_and_individual_ends(
     origin: pathlib.Path,
     tmp_path: pathlib.Path,
-    runtime: app_children.ChildRuntime,
+    runtime: child_runtime.ChildRuntime,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A failed launch has no start. Every terminal fact precedes its future's result."""
@@ -2857,7 +2853,7 @@ def test_parent_sink_observes_confirmed_starts_and_individual_ends(
                 log.write(json.dumps({"type": "session.stop", "reason": "steer_abort"}) + "\n")
         return res
 
-    monkeypatch.setattr(app_children, "bridge_spawner", spawn)
+    monkeypatch.setattr(child_runtime, "bridge_spawner", spawn)
     spawner = app_children.build_parent_spawner(
         _provider_cfg(),
         origin,
@@ -2889,7 +2885,7 @@ def test_parent_sink_observes_confirmed_starts_and_individual_ends(
 )
 def test_a_stopped_childs_activity_line_says_its_cause_once(
     origin: pathlib.Path,
-    runtime: app_children.ChildRuntime,
+    runtime: child_runtime.ChildRuntime,
     monkeypatch: pytest.MonkeyPatch,
     cause: child_records.StoppedBy,
     said: str,
@@ -2907,7 +2903,7 @@ def test_a_stopped_childs_activity_line_says_its_cause_once(
         end = child_records.ChildEnd("stopped", stopped_by=cause)
         return child_records.ChildResult(spec, spec.worktree, f"agent6/{spec.session_id}", end)
 
-    monkeypatch.setattr(app_children, "bridge_spawner", spawn)
+    monkeypatch.setattr(child_runtime, "bridge_spawner", spawn)
     spawner = app_children.build_parent_spawner(
         _provider_cfg(),
         origin,
@@ -2929,12 +2925,12 @@ def test_a_stopped_childs_activity_line_says_its_cause_once(
 
 
 def test_a_parent_stop_during_import_preserves_the_childs_finish(
-    origin: pathlib.Path, tmp_path: pathlib.Path, runtime: app_children.ChildRuntime
+    origin: pathlib.Path, tmp_path: pathlib.Path, runtime: child_runtime.ChildRuntime
 ) -> None:
     """A stop observed before import relabelled a finished child and kept its clone."""
     state = paths.state_dir(origin)
     spec = child_records.ChildSpec(1, "parent-p1-l1", tmp_path / "clone", None)
-    result = app_children.run_child_to_completion(
+    result = child_runtime.run_child_to_completion(
         spec,
         "work",
         cfg=config_model.Config(),
@@ -2955,12 +2951,12 @@ def test_a_parent_stop_during_import_preserves_the_childs_finish(
 
 
 def test_a_child_that_failed_under_a_pending_stop_loses_its_clone(
-    origin: pathlib.Path, tmp_path: pathlib.Path, runtime: app_children.ChildRuntime
+    origin: pathlib.Path, tmp_path: pathlib.Path, runtime: child_runtime.ChildRuntime
 ) -> None:
     """A child the dispatch records `failed` kept its clone because a stop was pending."""
     state = paths.state_dir(origin)
     spec = child_records.ChildSpec(1, "parent-p1-l1", tmp_path / "clone", None)
-    result = app_children.run_child_to_completion(
+    result = child_runtime.run_child_to_completion(
         spec,
         "work",
         cfg=config_model.Config(),
@@ -2990,7 +2986,7 @@ def test_a_child_that_failed_under_a_pending_stop_loses_its_clone(
 def test_parent_reads_commits_beyond_start_while_the_child_runs(
     origin: pathlib.Path,
     tmp_path: pathlib.Path,
-    runtime: app_children.ChildRuntime,
+    runtime: child_runtime.ChildRuntime,
     monkeypatch: pytest.MonkeyPatch,
     control: str,
 ) -> None:
@@ -3058,7 +3054,7 @@ def test_parent_reads_commits_beyond_start_while_the_child_runs(
     monkeypatch.setenv("GIT_AUTHOR_EMAIL", "t@t")
     monkeypatch.setenv("GIT_COMMITTER_NAME", "t")
     monkeypatch.setenv("GIT_COMMITTER_EMAIL", "t@t")
-    app_children.run_child_to_completion(
+    child_runtime.run_child_to_completion(
         spec,
         "work",
         cfg=config_model.Config.model_validate({"git": {"control": control}}),

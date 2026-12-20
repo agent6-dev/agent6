@@ -25,7 +25,8 @@ depends_on = []
 # resume reopens the snapshot with resume_record and prepares the checkout with resume_setup.
 # execution builds the harness with execution_harness and settles the chain with execution_finish.
 # run and resume hand a detach to execution_finish after releasing the writer lock.
-# parallel.children and execution_harness use child_results for completion and recovery.
+# parallel.children runs each child through child_runtime on its watch thread.
+# child_runtime and execution_harness use child_results for completion and recovery.
 path = "agent6.app"
 depends_on = [
   "agent6",

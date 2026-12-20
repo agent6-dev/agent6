@@ -371,7 +371,10 @@ Each child runs in its own clone.
 Work starts through `run --parallel`, a composer's `/parallel` directive, a live `/parallel` steer or the model's `parallel` tool.
 `harness` and `ui` share the selector parser `directive.parse_specs`.
 
-- `child_records.py` holds the `ChildSpawner` and `GroupChildSpawner` protocols, and `app/parallel/children.py` implements them over the front-end's `ChildRuntime`.
+- `child_records.py` holds the `GroupChildSpawner` and `ChildSpawner` protocols.
+- `app/parallel/children.py` implements `GroupChildSpawner` and starts a watch thread for each child.
+- `app/parallel/child_runtime.py` runs one child on its watch thread, from launch through import.
+  It builds the default `ChildSpawner` by binding `bridge_spawner` to the launch settings and the front-end's `ChildRuntime`.
 - `harness/parallel/repo.py` is the git plumbing: `clone_worktree` and `import_run`, with no LLM and no process spawning.
   Its `copies_objects` decides whether a clone copies its repository's object files ([Git](security.md#7-git)).
 - `ParallelDispatcher` in `harness/parallel/dispatch.py` holds the run's open groups in acceptance order.

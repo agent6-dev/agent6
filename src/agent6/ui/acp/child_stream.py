@@ -10,7 +10,7 @@ from typing import Any
 
 from agent6 import child_records, token_usage
 from agent6.app import reporter
-from agent6.app.parallel import children, relay
+from agent6.app.parallel import child_runtime, children, relay
 from agent6.config import model as config_model
 from agent6.sessions import event_log, journal_model
 from agent6.ui import spawn
@@ -87,7 +87,7 @@ def parent_spawner(
         explicit_leaves=explicit_leaves,
         mode=mode,
         session_id=session_id,
-        runtime=children.ChildRuntime(spawn=spawn.spawn_child, observe=observe),
+        runtime=child_runtime.ChildRuntime(spawn=spawn.spawn_child, observe=observe),
         max_usd=max_usd,
         auto_approve=auto_approve,
         watch=watch,

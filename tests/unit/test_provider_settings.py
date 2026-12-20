@@ -12,7 +12,7 @@ import pytest
 
 from agent6 import kinds
 from agent6.app import role_providers
-from agent6.app.parallel import children
+from agent6.app.parallel import child_runtime
 from agent6.app.session import setup
 from agent6.config import model, validation
 from agent6.harness import loop_snapshot, provider_call
@@ -127,7 +127,7 @@ def test_child_dispatch_refuses_worker_temperature_on_a_plan_route() -> None:
         }
     )
     with pytest.raises(validation.ConfigError) as error:
-        children.child_settings(cfg, ["plan/example"])
+        child_runtime.child_settings(cfg, ["plan/example"])
     assert str(error.value) == (
         'models.worker.temperature = 0.2 reaches plan/example on backend "chatgpt", which has no '
         "temperature field; remove it, or set it only on roles whose provider takes it"

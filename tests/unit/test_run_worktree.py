@@ -33,7 +33,7 @@ from agent6.app import (
 )
 from agent6.app import reporter as app_reporter
 from agent6.app import run as run_lifecycle
-from agent6.app.parallel import children as app_children
+from agent6.app.parallel import child_runtime
 from agent6.app.parallel import launch as child_launch
 from agent6.app.session import runtime as session_runtime
 from agent6.config import layer
@@ -587,7 +587,7 @@ def test_a_budget_stopped_child_continues_with_the_fork_command_its_record_names
         session_dir = state / "sessions" / "runs" / spec.session_id
         return child_records.Launched(spec, session_dir, f"agent6/{spec.session_id}")
 
-    result = app_children.run_child_to_completion(
+    result = child_runtime.run_child_to_completion(
         child,
         "task",
         cfg=cfg,

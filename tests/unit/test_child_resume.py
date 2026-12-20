@@ -15,7 +15,7 @@ import pytest
 
 from agent6 import child_records, paths
 from agent6.app import worktrees
-from agent6.app.parallel import children as app_children
+from agent6.app.parallel import child_runtime
 from agent6.app.parallel import launch as child_launch
 from agent6.app.parallel import relay as child_watch
 from agent6.app.parallel import resume as child_resume
@@ -343,7 +343,7 @@ def test_parent_does_not_rebind_a_continuation_to_a_replaced_clone(
     def unexpected_spawn(*_args: object, **_kwargs: object) -> tuple[None, int, str]:
         pytest.fail("a replaced clone cannot start")
 
-    result = app_children.bridge_spawner(
+    result = child_runtime.bridge_spawner(
         retained_child,
         "work",
         cfg=cfg,
@@ -354,7 +354,7 @@ def test_parent_does_not_rebind_a_continuation_to_a_replaced_clone(
         group_id="root-p1",
         parent="root",
         continuation="finish",
-        runtime=app_children.ChildRuntime(spawn=unexpected_spawn),
+        runtime=child_runtime.ChildRuntime(spawn=unexpected_spawn),
         workspace=bound,
     )
     assert isinstance(result, child_records.ChildResult)
@@ -377,7 +377,7 @@ def test_a_continuation_skips_complete_history_with_bounded_reads(
 
     tracemalloc.start()
     try:
-        app_children.bridge_spawner(
+        child_runtime.bridge_spawner(
             retained_child,
             "work",
             cfg=config_model.Config(),
@@ -388,7 +388,7 @@ def test_a_continuation_skips_complete_history_with_bounded_reads(
             group_id="root-p1",
             parent="root",
             continuation="finish",
-            runtime=app_children.ChildRuntime(spawn=finished),
+            runtime=child_runtime.ChildRuntime(spawn=finished),
             workspace=child_env.workspace(
                 config_model.Config(),
                 repo,
@@ -464,7 +464,7 @@ def test_continuation_readiness_distinguishes_executions(
             process.clear_worker_pid(directory)
 
     cfg = config_model.Config.model_validate({"git": {"control": control}})
-    result = app_children.bridge_spawner(
+    result = child_runtime.bridge_spawner(
         spec,
         "work",
         cfg=cfg,
@@ -475,7 +475,7 @@ def test_continuation_readiness_distinguishes_executions(
         group_id="root-p1",
         parent="root",
         continuation="finish",
-        runtime=app_children.ChildRuntime(spawn=spawn),
+        runtime=child_runtime.ChildRuntime(spawn=spawn),
         workspace=child_env.workspace(
             cfg, repo, spec, "root-p1", record_state=state, parent="root"
         ),
@@ -530,7 +530,7 @@ def test_only_the_current_workers_preflight_can_receive_an_answer(
         assert not stop_reason(pid)
         return None, pid, "exited before start"
 
-    result = app_children.run_child_to_completion(
+    result = child_runtime.run_child_to_completion(
         retained_child,
         "work",
         cfg=config_model.Config(),
@@ -540,7 +540,7 @@ def test_only_the_current_workers_preflight_can_receive_an_answer(
         group="root-p1",
         parent="root",
         continuation="finish",
-        runtime=app_children.ChildRuntime(spawn=spawn),
+        runtime=child_runtime.ChildRuntime(spawn=spawn),
         watch=child_watch.ChildWatch(prompts, parent),
         workspace=child_env.workspace(
             config_model.Config(),

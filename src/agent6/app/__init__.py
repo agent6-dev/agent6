@@ -5,7 +5,7 @@
 App owns what spans executions: the manifest, the writer lock and the providers.
 The loop and every primitive it calls in a turn belong to `harness`.
 A front-end injects what app cannot do itself: `frontend.SessionFrontend` and
-`parallel.children.ChildRuntime`.
+`parallel.child_runtime.ChildRuntime`.
 Output goes through the injected `reporter.Reporter`, never a direct `print`.
 Main modules: `run`, `resume`, `fork`, `execution`, `parallel`, `merge`, `finalize`, `stop`.
 """

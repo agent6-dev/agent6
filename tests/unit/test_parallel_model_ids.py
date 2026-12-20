@@ -14,6 +14,7 @@ import pytest
 
 from agent6 import budget as agent6_budget
 from agent6 import child_records
+from agent6.app.parallel import child_runtime
 from agent6.app.parallel import children as app_children
 from agent6.config import model as config_model
 from agent6.graph import curator as graph_curator
@@ -79,7 +80,7 @@ def _answer(
         end = child_records.ChildEnd("failed", error="not run")
         return child_records.ChildResult(spec, spec.worktree, f"agent6/{spec.session_id}", end)
 
-    monkeypatch.setattr(app_children, "run_child_to_completion", fake_child)
+    monkeypatch.setattr(child_runtime, "run_child_to_completion", fake_child)
     cfg = config_model.Config.model_validate(
         {
             "providers": {

@@ -12,7 +12,7 @@ import pytest
 
 from agent6 import child_records, kinds, paths
 from agent6.app import stop
-from agent6.app.parallel import children
+from agent6.app.parallel import child_runtime
 from agent6.app.parallel import wait as child_wait
 from agent6.config import harness_config
 from agent6.config import model as config_model
@@ -78,7 +78,7 @@ def test_detached_child_leaves_snapshot_temperature_unset(
     # The child's record is in the dispatching repository's state from its first event.
     session_dir = paths.state_dir(short_repo) / "sessions" / "runs" / spec.session_id
     try:
-        result = children.bridge_spawner(
+        result = child_runtime.bridge_spawner(
             spec,
             "Finish immediately without edits.",
             cfg=cfg,

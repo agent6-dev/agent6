@@ -13,7 +13,7 @@ import pytest
 
 from agent6 import child_records, paths
 from agent6.app import stop
-from agent6.app.parallel import children
+from agent6.app.parallel import child_runtime
 from agent6.app.parallel import results as parallel_results
 from agent6.config import layer
 from agent6.config import model as config_model
@@ -31,9 +31,9 @@ def prepare(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.
     background._init_repo(repo)
     monkeypatch.chdir(repo)
     monkeypatch.setattr(
-        children,
+        child_runtime,
         "run_child_to_completion",
-        functools.partial(children.run_child_to_completion, poll_interval_s=0.01),
+        functools.partial(child_runtime.run_child_to_completion, poll_interval_s=0.01),
     )
     return paths.state_dir(repo) / "sessions" / "runs" / "parent-AAAAAA"
 

@@ -18,7 +18,7 @@ from agent6 import child_records, evidence, kinds, paths
 from agent6.app import confine, reporter
 from agent6.app.machine import agent, state_configs
 from agent6.app.machine import run as machine_run
-from agent6.app.parallel import children
+from agent6.app.parallel import child_runtime
 from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
@@ -264,7 +264,7 @@ def test_a_child_s_clone_follows_its_config(
         return cwd, 1, ""
 
     cfg = config_model.Config.model_validate({"sandbox": {"isolation": isolation}})
-    children.bridge_spawner(
+    child_runtime.bridge_spawner(
         spec,
         "task",
         cfg=cfg,

@@ -21,6 +21,7 @@ from typing import Any
 import pytest
 
 from agent6 import child_records, paths
+from agent6.app.parallel import child_runtime
 from agent6.app.parallel import children as app_children
 from agent6.app.parallel import launch as child_launch
 from agent6.app.parallel import relay as child_watch
@@ -277,7 +278,7 @@ def test_a_child_past_its_deadline_is_stopped_and_reported_failed(
     def spawner(spec: child_records.ChildSpec, task: str) -> child_records.Launched:
         return child_records.Launched(spec, d, "agent6/x", pid=deaf.pid)
 
-    res = app_children.run_child_to_completion(
+    res = child_runtime.run_child_to_completion(
         spec,
         "t",
         explicit_leaves=frozenset(),
@@ -315,7 +316,7 @@ def test_supervisor_refuses_to_stop_a_child_without_an_execution(tmp_path: pathl
         def spawner(spec: child_records.ChildSpec, task: str) -> child_records.Launched:
             return child_records.Launched(spec, child.session_dir, "agent6/x", pid=worker.pid)
 
-        result = app_children.run_child_to_completion(
+        result = child_runtime.run_child_to_completion(
             spec,
             "t",
             explicit_leaves=frozenset(),
@@ -364,7 +365,7 @@ def test_a_child_is_stopped_once_the_runs_budget_is_spent(
         polled.append((child_dir, label))
         return True
 
-    res = app_children.run_child_to_completion(
+    res = child_runtime.run_child_to_completion(
         spec,
         "t",
         explicit_leaves=frozenset(),

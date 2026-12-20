@@ -3,7 +3,7 @@
 """Clone a child's workspace and import its finished branch.
 
 Git plumbing over `agent6.vcs.git.ops`, with no model, UI or process spawning;
-`app.parallel.children` drives a `ChildSpawner` over it.
+`app.parallel.child_runtime` drives a `ChildSpawner` over it.
 """
 
 from __future__ import annotations

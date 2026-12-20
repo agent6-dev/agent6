@@ -2,9 +2,9 @@
 # Copyright 2026 Eric Lesiuta
 """The child records every group shares: what a child runs, what it returned, how it merged.
 
-`run --parallel`, the `/parallel` steer and the import plumbing read and write these; the
-code that clones, spawns and merges lives in `harness.parallel.repo`, `app.parallel.children` and
-`harness.parallel.dispatch`.
+`run --parallel`, the `/parallel` steer and the import plumbing read and write these.
+`harness.parallel.repo` clones, `app.parallel.child_runtime` spawns and `harness.parallel.dispatch`
+drives the merge.
 """
 
 from __future__ import annotations
@@ -417,8 +417,9 @@ class ResolvingSpawner(Protocol):
 class GroupChildSpawner(Protocol):
     """Start a group of sibling children, each imported into the parent's repo at its end.
 
-    One call returns at once; `app.parallel.children` clones, spawns, awaits and imports every child
-    behind it, and the parent supplies the tasks and the group id (`p<seq>`). A child that
+    The parent supplies the tasks and the group id (`p<seq>`). The call returns at once.
+    `app.parallel.children` starts a watch thread per child. On that thread,
+    `app.parallel.child_runtime` clones, spawns, awaits and imports the child. A child that
     failed to start, outlived the teardown or was refused at import leaves the parent's repo
     untouched, and its end says so.
     """
