@@ -107,27 +107,24 @@ class ContainerConfig(pydantic.BaseModel):
     worktree_base_dir: ProjectPath = pydantic.Field(
         default=".agent6/worktrees",
         description=(
-            "base directory, under the project root, for the worktrees agent6 makes while "
-            "commands run in the container, in place of `git.worktree.base_dir`; kept out of "
-            "git through the repository's `.git/info/exclude`; an absolute path or one with "
-            "`..` is refused"
+            "Where agent6 makes worktrees while commands run in the container, in place of "
+            "`git.worktree.base_dir`: a relative path under the project root, which the container "
+            "mounts"
         ),
     )
     start: validation.Argv = pydantic.Field(
         default=(),
         description=(
-            "operator command that starts the container, as argv without a shell; empty: "
-            "agent6 starts nothing and refuses when no dev container runs; run once when no "
-            "container runs, before discovery runs again; separate from "
-            "`git.worktree.setup_command`, which runs inside the prepared workspace"
+            "Command (argv, no shell) that starts the dev container when discovery finds none, "
+            "before agent6 looks again; with `container.exec` set, it runs at every run start; "
+            "empty: a run refuses when none runs"
         ),
     )
     stop: validation.Argv = pydantic.Field(
         default=(),
         description=(
-            "operator command that stops a container the run started, as argv without a shell; "
-            "runs after the run and every run attached to the container settled their jobs and "
-            "records; empty: the container is left running; attaching alone grants no stop"
+            "Command (argv, no shell) that stops a container this run's `container.start` started, "
+            "once every run using it has ended; empty: the container keeps running"
         ),
     )
 

@@ -47,9 +47,12 @@ This page is the reference for the command-line surface; the patterns behind the
 
 Set `sandbox.isolation = "container"` to run setup, verification and the model's commands in your dev container.
 agent6 finds the running Docker or Podman dev container of this workspace by its labels, without Node or the devcontainers CLI; start it in VS Code, with your own CLI, or with `container.start`.
+`git.worktree.setup_command` runs later, inside the prepared workspace.
 `container.exec` names another container, `container.workspace` another path inside it, and `container.runtime` the runtime CLI (`["sudo", "-n", "docker"]` where docker needs sudo).
 File tools, credentials and session records stay on the host; the start block shows the container, both roots, the user, HOME, who owns the container and every control the container does not enforce.
-The receipt names the environment each check ran in and whether the container was left running; `container.stop` runs only for a container the run started, after every attached run ended.
+The receipt names the environment each check ran in and whether the container was left running.
+Only the run that started the container can run `container.stop`, and only if every attached run has released it when that run ends.
+With `container.exec`, agent6 cannot tell who started the container and leaves it running.
 Children, reviewers, forks and `--worktree` runs get their worktrees under `container.worktree_base_dir` (`.agent6/worktrees` in the project), which the container mounts; agent6 keeps that directory out of git through `.git/info/exclude`.
 With `git.worktree.kind = "linked"`, a fork or a `--worktree` run refuses when the container mounts the workspace at another path than the host's, because a linked worktree names its repository by the host path; a clone, the default, runs at any path.
 `agent6 exec`, `agent6 mcp serve`, `agent6 machine run` and `agent6 machine create` refuse under container isolation, and a run refuses a spawned MCP server without `unconfined = true`.
