@@ -567,6 +567,16 @@ def test_typeless_file_data_is_plain_data(block_type: str | None) -> None:
     assert media.omit_payloads(value) == value
 
 
+def test_media_walk_keeps_non_text_keys_and_scrubs_their_values() -> None:
+    """Checking all keys would skip both the payload and its echo."""
+    source = {1: None, "type": "base64", "media_type": "image/png", "data": "aGVsbG8="}
+    value = {2: ["aGVsbG8="], "block": {"type": "image", "source": source}}
+    assert media.input_modalities(value) == {"image"}
+    clean = media.omit_payloads(value)
+    assert clean[2] == ["[media payload omitted]"]
+    assert clean["block"]["source"]["payload_omitted"] is True
+
+
 def test_payload_echo_replacement_changes_values_not_keys() -> None:
     """Echo omission walks string values without rewriting JSON object keys."""
     encoded = base64.b64encode(b"x" * 66).decode()

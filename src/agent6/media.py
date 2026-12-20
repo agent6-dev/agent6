@@ -6,7 +6,7 @@ import base64
 import dataclasses
 import hashlib
 import json
-from typing import Any, Literal
+from typing import Any, Literal, TypeIs
 
 from agent6 import json_input, kinds
 from agent6.prompts import notices
@@ -15,7 +15,16 @@ from agent6.prompts import notices
 MEDIA_CONTEXT_CHARS = 6_400
 
 
-def _source(block: dict[str, Any]) -> tuple[str, str] | None:
+def _is_dict(value: object) -> TypeIs[dict[object, object]]:
+    # An unrelated non-text key must not hide media from the scrubber.
+    return isinstance(value, dict)
+
+
+def _is_list(value: object) -> TypeIs[list[object]]:
+    return isinstance(value, list)
+
+
+def _source(block: dict[object, object]) -> tuple[str, str] | None:
     if block.get("type") not in (
         "image",
         "document",
@@ -28,18 +37,18 @@ def _source(block: dict[str, Any]) -> tuple[str, str] | None:
         return None
     source = block.get("source")
     if block.get("type") in ("image", "document"):
-        if isinstance(source, dict) and source.get("type") == "base64":
+        if _is_dict(source) and source.get("type") == "base64":
             return str(source.get("media_type", "")), str(source.get("data", ""))
         if "data" in block and "mimeType" in block:
             return str(block["mimeType"]), str(block["data"])
     resource = block.get("resource")
-    if block.get("type") == "resource" and isinstance(resource, dict) and "blob" in resource:
+    if block.get("type") == "resource" and _is_dict(resource) and "blob" in resource:
         return str(resource.get("mimeType", "")), str(resource["blob"])
     file = block.get("file")
-    url = file.get("file_data") if isinstance(file, dict) else block.get("file_data")
+    url = file.get("file_data") if _is_dict(file) else block.get("file_data")
     if block.get("type") in ("image_url", "input_image"):
         url = block.get("image_url")
-        if isinstance(url, dict):
+        if _is_dict(url):
             url = url.get("url")
     if isinstance(url, str) and url.startswith("data:") and ";base64," in url:
         media_type, data = url[5:].split(";base64,", 1)
@@ -49,13 +58,16 @@ def _source(block: dict[str, Any]) -> tuple[str, str] | None:
 
 def _source_path(text: str) -> str:
     try:
-        obj = json_input.loads(text)
+        obj: object = json_input.loads(text)
     except (ValueError, TypeError):
         obj = None
-    if isinstance(obj, dict) and isinstance(obj.get("attachment"), dict):
-        return str(obj["attachment"].get("source_path", ""))
-    if isinstance(obj, dict) and isinstance(obj.get("content"), str):
-        text = obj["content"]
+    if _is_dict(obj):
+        attachment = obj.get("attachment")
+        if _is_dict(attachment):
+            return str(attachment.get("source_path", ""))
+        content = obj.get("content")
+        if isinstance(content, str):
+            text = content
     label = text.split("; ", 1)[0]
     if label.startswith(("image: ", "document: ")) and label.endswith(" KiB"):
         return label.split(": ", 1)[1].rsplit(", ", 1)[0]
@@ -70,7 +82,7 @@ def _flatten(content: list[object]) -> str | list[object]:
     """Return tool result text, keeping the scrubbed list if a block is malformed."""
     lines: list[str] = []
     for block in content:
-        if not isinstance(block, dict):
+        if not _is_dict(block):
             return content
         if block.get("type") == "text":
             if "text" not in block:
@@ -84,7 +96,7 @@ def _flatten(content: list[object]) -> str | list[object]:
     return "\n".join(lines)
 
 
-def omit_payloads(value: Any) -> Any:
+def omit_payloads(value: object) -> Any:
     """Copy a wire value with media metadata and scrub echoes of its payloads.
 
     Args:
@@ -95,19 +107,20 @@ def omit_payloads(value: Any) -> Any:
     """
     payloads: set[str] = set()
 
-    def walk(obj: Any, path: str = "") -> Any:
-        if isinstance(obj, list):
-            items: list[Any] = []
+    def walk(obj: object, path: str = "") -> object:
+        if _is_list(obj):
+            items: list[object] = []
             for item in obj:
-                if isinstance(item, dict) and isinstance(item.get("text"), str):
-                    path = _source_path(item["text"]) or path
+                text = item.get("text") if _is_dict(item) else None
+                if isinstance(text, str):
+                    path = _source_path(text) or path
                 items.append(walk(item, path))
             return items
-        if not isinstance(obj, dict):
+        if not _is_dict(obj):
             return obj
         if source := _source(obj):
             media_type, encoded = source
-            metadata: dict[str, Any] = {
+            metadata: dict[str, object] = {
                 "source_path": path,
                 "media_type": media_type,
                 "payload_omitted": True,
@@ -121,12 +134,15 @@ def omit_payloads(value: Any) -> Any:
                 payloads.add(encoded)
             return {"type": obj["type"], "source": metadata}
         out = {key: walk(item, path) for key, item in obj.items()}
+        content = obj.get("content")
         if (
             obj.get("type") == "tool_result"
-            and isinstance(obj.get("content"), list)
-            and any(isinstance(b, dict) and _source(b) for b in obj["content"])
+            and _is_list(content)
+            and any(_is_dict(b) and _source(b) for b in content)
         ):
-            out["content"] = _flatten(out["content"])
+            cleaned = out["content"]
+            assert _is_list(cleaned)
+            out["content"] = _flatten(cleaned)
         return out
 
     clean = walk(value)
@@ -135,14 +151,14 @@ def omit_payloads(value: Any) -> Any:
     # A provider may quote a request's base64 outside a structured media block.
     ordered = sorted(payloads, key=len, reverse=True)
 
-    def scrub_echoes(obj: Any) -> Any:
+    def scrub_echoes(obj: object) -> object:
         if isinstance(obj, str):
             for encoded in ordered:
                 obj = obj.replace(encoded, "[media payload omitted]")
             return obj
-        if isinstance(obj, list):
+        if _is_list(obj):
             return [scrub_echoes(item) for item in obj]
-        if isinstance(obj, dict):
+        if _is_dict(obj):
             return {key: scrub_echoes(item) for key, item in obj.items()}
         return obj
 
@@ -215,7 +231,7 @@ class InputCapabilities:
     document: Support = "unknown"
 
 
-def input_modalities(value: Any) -> frozenset[Literal["image", "document"]]:
+def input_modalities(value: object) -> frozenset[Literal["image", "document"]]:
     """Return the media modalities present in a serialized request.
 
     Args:
@@ -225,12 +241,12 @@ def input_modalities(value: Any) -> frozenset[Literal["image", "document"]]:
         The modalities whose inline payloads the request contains.
     """
     found: set[Literal["image", "document"]] = set()
-    if isinstance(value, dict):
+    if _is_dict(value):
         if source := _source(value):
             found.add("document" if source[0] == "application/pdf" else "image")
         for item in value.values():
             found.update(input_modalities(item))
-    elif isinstance(value, list):
+    elif _is_list(value):
         for item in value:
             found.update(input_modalities(item))
     return frozenset(found)
