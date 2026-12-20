@@ -3,6 +3,7 @@ from __future__ import annotations
 import pathlib
 from collections.abc import Callable
 from typing import TYPE_CHECKING
+from urllib import parse
 
 import pytest
 
@@ -11,7 +12,7 @@ from tests.unit import test_git_history
 from tests.web import captures, signin, test_files_preview_browser, test_web_browser
 
 if TYPE_CHECKING:
-    from playwright.sync_api import Browser, Page
+    from playwright.sync_api import Browser, Page, Request
 
 pytestmark = pytest.mark.browser
 browser = test_files_preview_browser.browser
@@ -256,9 +257,14 @@ def test_a_heading_link_in_the_open_file_scrolls_in_place(
     port, _ = markdown_repo
     page, errors = open_page(port)
     reads: list[str] = []
-    page.on(
-        "request", lambda request: reads.append(request.url) if "/api/" in request.url else None
-    )
+
+    def read(request: Request) -> None:
+        """Keep the view's reads: the Questions count and the preview lease poll on timers."""
+        path = parse.urlsplit(request.url).path
+        if path.startswith("/api/") and path not in {"/api/questions", "/api/files/preview/renew"}:
+            reads.append(request.url)
+
+    page.on("request", read)
     page.goto(f"http://127.0.0.1:{port}/#/files/HEAD/docs/guide%20%23%25.md")
     expect(page.frame_locator(".files-preview iframe").locator(".md-view h1")).to_have_text(
         "Workspace guide"
