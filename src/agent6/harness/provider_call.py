@@ -223,17 +223,9 @@ class MediaRecovery:
                 if not reason:
                     continue
                 detail = _REFUSAL_DETAIL[reason].format(modality=modality)
-                suggestion = (
-                    "Extract the text with a jailed command."
-                    if modality == "document"
-                    else (
-                        "Describe the page through its DOM or accessibility tree, "
-                        "or read the test output."
-                    )
-                )
                 refusal = (
                     f"Cannot deliver {modality} {attachment.source_path!r} to "
-                    f"{self.capabilities.route.spec}: {detail}. {suggestion}"
+                    f"{self.capabilities.route.spec}: {detail}."
                 )
                 conversation.set_result_content(mi, ii, refusal, drop_attachment=True)
                 changed = True

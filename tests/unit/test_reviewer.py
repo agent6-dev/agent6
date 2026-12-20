@@ -7,7 +7,7 @@ from __future__ import annotations
 import itertools
 import json
 import time
-from typing import Any, cast
+from typing import Any, Literal, cast
 from unittest import mock
 
 import pytest
@@ -775,23 +775,39 @@ def test_reviewer_preserves_image_result() -> None:
     assert reply["content"][1]["source"]["data"] == "eHh4" * 30000
 
 
-def test_reviewer_uses_shared_media_recovery_without_rerunning_tools() -> None:
-    """A reviewer retries its delivery rather than repeating read_file."""
-    from agent6 import kinds, media
+@pytest.mark.parametrize(
+    ("modality", "media_type", "path"),
+    [("document", "application/pdf", "page.pdf"), ("image", "image/png", "page.png")],
+)
+@pytest.mark.parametrize(
+    ("reason", "detail"),
+    [
+        ("invalid", "the provider rejected the {modality} as malformed"),
+        ("too_large", "the {modality} exceeds the provider's size limit"),
+        ("unsupported", "{modality} input is unsupported"),
+    ],
+)
+def test_reviewer_uses_shared_media_recovery_without_rerunning_tools(
+    modality: Literal["image", "document"],
+    media_type: str,
+    path: str,
+    reason: Literal["unsupported", "invalid", "too_large"],
+    detail: str,
+) -> None:
+    """The retry replaces the attachment with the refusal without repeating read_file."""
+    from agent6 import media
     from agent6.harness import provider_call
-    from agent6.providers import provider_types
-    from agent6.tools import results
 
-    tu = {"name": "read_file", "id": "t1", "input": {"path": "page.png"}}
+    tu = {"name": "read_file", "id": "t1", "input": {"path": path}}
     provider = mock.MagicMock()
     provider.call.side_effect = [
         _ReviewerResp(tool_uses=(tu,), raw={"content": [{"type": "tool_use", **tu}]}),
-        provider_types.MediaInputError(modality="image", reason="unsupported"),
+        provider_types.MediaInputError(modality=modality, reason=reason),
         _ReviewerResp(text=_BLOCK_JSON),
     ]
-    dispatch = mock.Mock(
-        return_value=results.ReadMediaResult(kinds.MediaAttachment(b"x", "image/png", "page.png"))
-    )
+    attachment = kinds.MediaAttachment(b"x", media_type, path)
+    dispatch = mock.Mock(return_value=results.ReadMediaResult(attachment))
+    recovery = provider_call.MediaRecovery(media.InputCapabilities(kinds.ModelRoute("p", "m")))
     emit = mock.Mock()
     verdict = review_env.single_verdict(
         provider,
@@ -801,18 +817,22 @@ def test_reviewer_uses_shared_media_recovery_without_rerunning_tools() -> None:
         model_route="p/m",
         dispatch=dispatch,
         max_turns=3,
-        recovery=provider_call.MediaRecovery(media.InputCapabilities(kinds.ModelRoute("p", "m"))),
+        recovery=recovery,
         emit=emit,
     )
     assert verdict.error is None
     assert provider.call.call_count == 3 and dispatch.call_count == 1
     # The last message is the reply count; the result is the one before it.
-    text = provider.call.call_args.kwargs["messages"][-2]["content"][0]["content"]
-    assert text == (
-        "Cannot deliver image 'page.png' to p/m: image input is unsupported. "
-        "Describe the page through its DOM or accessibility tree, or read the test output."
-    )
-    assert emit.call_args.args[0].provider_tool_call_id == "t1"
+    sent = provider.call.call_args_list[1].kwargs["messages"][-2]["content"][0]
+    assert sent["tool_use_id"] == "t1"
+    assert sent["content"][1]["type"] == modality
+    retry = provider.call.call_args.kwargs["messages"][-2]["content"][0]
+    text = f"Cannot deliver {modality} {path!r} to p/m: {detail.format(modality=modality)}."
+    assert retry == {**sent, "content": text}
+    assert recovery.unsupported == ({modality} if reason == "unsupported" else set())
+    emit.assert_called_once()
+    refused = emit.call_args.args[0]
+    assert refused.provider_tool_call_id == "t1" and refused.reason == reason
 
 
 def test_panel_media_refusals_follow_the_reviewer_not_the_shared_dispatch() -> None:
