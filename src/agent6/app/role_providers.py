@@ -29,6 +29,7 @@ from agent6.providers import (
     request_headers,
     responses,
     token_command,
+    transport,
 )
 from agent6.sessions import budget_events, event_log, journal
 
@@ -213,6 +214,13 @@ def build_role_provider(
         entry,
         model,
         rm.level,
+        setting_keys=transport.SettingKeys(
+            temperature=f"models.{cfg.models.source_role(role, 'temperature')}.temperature",
+            effort=f"models.{cfg.models.source_role(role, 'effort')}.effort",
+            reviewers=tuple(frozenset(r.model_fields_set) for r in cfg.review.reviewers)
+            if role == "reviewer"
+            else (),
+        ),
         transcript_sink=transcript_sink.for_actor(actor or role)
         if transcript_sink is not None
         else None,
@@ -242,6 +250,7 @@ def _provider_from_entry(
     model: str,
     effort: kinds.EffortLevel | None,
     *,
+    setting_keys: transport.SettingKeys,
     transcript_sink: provider_types.TranscriptRecorder | None,
     budget: agent6_budget.BudgetTracker,
     events: event_log.EventSink | None = None,
@@ -253,6 +262,7 @@ def _provider_from_entry(
         entry: The parsed entry.
         model: The model id.
         effort: The default reasoning effort, or None.
+        setting_keys: The sampling keys that supply the role and any panel overrides.
         transcript_sink: The recorder the provider's round-trips go to.
         budget: The tracker the provider bills.
         events: The run's journal sink; None emits no authentication events.
@@ -313,6 +323,7 @@ def _provider_from_entry(
             transcript_sink=transcript_sink,
             budget=budget,
             provider_name=provider_name,
+            setting_keys=setting_keys,
             reasoning_effort=effort,
         )
     key = secret_store.resolve_api_key(provider_name, entry.api_key_env)
@@ -343,6 +354,7 @@ def _provider_from_entry(
             transcript_sink=transcript_sink,
             budget=budget,
             provider_name=provider_name,
+            setting_keys=setting_keys,
             effort=effort,
             extra_headers=extra_headers,
             extra_body=extra_body,
@@ -363,6 +375,7 @@ def _provider_from_entry(
             transcript_sink=transcript_sink,
             budget=budget,
             provider_name=provider_name,
+            setting_keys=setting_keys,
             reasoning_effort=effort,
             service_tier=entry.wire_tier,
             credential=credential,
@@ -381,6 +394,7 @@ def _provider_from_entry(
         transcript_sink=transcript_sink,
         budget=budget,
         provider_name=provider_name,
+        setting_keys=setting_keys,
         reasoning_effort=effort,
         service_tier=entry.wire_tier,
         credential=credential,

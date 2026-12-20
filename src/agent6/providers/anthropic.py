@@ -353,6 +353,7 @@ class AnthropicProvider:
         auth_observer: Receives settled authentication outcomes; None observes nothing.
         transcript_sink: Where each round-trip is recorded.
         provider_name: The configured provider entry; empty for an unnamed direct client.
+        setting_keys: The typed keys to name on a sampling refusal.
         budget: The run's tracker; None skips metering.
         effort: The reasoning level; an explicit level other than "off" enables thinking.
         extra_headers: The entry's extra headers, rendered per request.
@@ -372,6 +373,9 @@ class AnthropicProvider:
     auth_observer: provider_types.AuthObserver | None = None
     budget: agent6_budget.BudgetTracker | None = None
     provider_name: str = ""
+    setting_keys: transport.SettingKeys = dataclasses.field(
+        default_factory=transport.SettingKeys, kw_only=True
+    )
     effort: str | None = None
     extra_headers: request_headers.HeaderSet = dataclasses.field(
         default_factory=request_headers.HeaderSet
@@ -533,6 +537,7 @@ class AnthropicProvider:
             api_key=self.api_key,
             credential=self.credential,
             auth_observer=self.auth_observer,
+            settings=self.setting_keys.sent(context, taken, effort=level, temperature=temperature),
             transcript_sink=self.transcript_sink,
             budget=self.budget,
             route=kinds.ModelRoute(self.provider_name, self.model),

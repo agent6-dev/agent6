@@ -10,12 +10,13 @@ from unittest import mock
 import httpx2
 import pytest
 
+from agent6 import kinds
 from agent6.app import role_providers
 from agent6.app.parallel import children
 from agent6.app.session import setup
 from agent6.config import model, validation
 from agent6.harness import loop_snapshot, provider_call
-from agent6.providers import transport
+from agent6.providers import provider_types, request_headers, transport
 from agent6.sessions import event_log
 from agent6.tools import dispatch
 from tests.unit import test_harness
@@ -131,3 +132,72 @@ def test_child_dispatch_refuses_worker_temperature_on_a_plan_route() -> None:
         'models.worker.temperature = 0.2 reaches plan/example on backend "chatgpt", which has no '
         "temperature field; remove it, or set it only on roles whose provider takes it"
     )
+
+
+@pytest.mark.parametrize("status", [400, 422])
+@pytest.mark.parametrize(
+    ("setting", "value", "field", "sent"),
+    [("temperature", 0.2, "temperature", 0.2), ("effort", "high", "reasoning", {"effort": "high"})],
+)
+def test_endpoint_refusal_ends_the_run_with_the_key_and_reason(
+    tmp_path: pathlib.Path, status: int, setting: str, value: float | str, field: str, sent: object
+) -> None:
+    reason = f"Unsupported parameter: {field}"
+    failure = httpx2.Response(status, json={"error": {"message": reason}})
+    result, (body,) = _run(tmp_path, _config(**{setting: value}), [failure, _success()])
+    assert body[field] == sent
+    assert result.reason == "provider_error"
+    assert result.summary.startswith(
+        f"provider error at turn 1 (HTTP {status}): "
+        f"request sent {value!r} for models.default.{setting}: "
+    )
+    assert reason in result.summary
+
+
+def test_reviewer_refusal_names_the_explicit_panel_entry() -> None:
+    cfg = model.Config.model_validate(
+        {
+            "providers": {"p": {"backend": "openai", "base_url": "http://localhost:1/v1"}},
+            "models": {"default": {"model": "p/m", "temperature": 0.2}},
+            "review": {"reviewers": [{"focus": "tests", "temperature": 0.0}]},
+        }
+    )
+    reviewer = role_providers.resolve_reviewers(cfg)[0]
+    child = cfg.with_model_settings("reviewer", reviewer.settings)
+    provider = role_providers.build_role_provider(
+        child, "reviewer", transcript_sink=None, budget=setup.budget_tracker(child)
+    )
+    with (
+        mock.patch.object(
+            transport, "http_post", return_value=httpx2.Response(400, text="temperature")
+        ),
+        pytest.raises(provider_types.ProviderError) as error,
+    ):
+        provider.call(
+            system="s",
+            messages=[{"role": "user", "content": "test"}],
+            temperature=reviewer.temperature,
+            context=request_headers.RequestContext.initiated_by(
+                "user", call_context=kinds.CallContext(reviewer_index=0)
+            ),
+        )
+    assert str(error.value).startswith("request sent 0.0 for review.reviewers.0.temperature: ")
+    assert error.value.fatal
+
+
+def test_extra_body_refusal_does_not_blame_the_replaced_key(tmp_path: pathlib.Path) -> None:
+    cfg = model.Config.model_validate(
+        {
+            "providers": {
+                "p": {
+                    "backend": "openai",
+                    "base_url": "http://localhost:1/v1",
+                    "extra_body": {"temperature": 0.8},
+                }
+            },
+            "models": {"default": {"model": "p/m", "temperature": 0.2}},
+        }
+    )
+    result, (body,) = _run(tmp_path, cfg, [httpx2.Response(400, text="unsupported temperature")])
+    assert body["temperature"] == 0.8
+    assert result.reason == "provider_error" and "request sent" not in result.summary

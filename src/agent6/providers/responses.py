@@ -75,6 +75,7 @@ class ResponsesProvider:
         auth_observer: Receives settled authentication outcomes; None observes nothing.
         transcript_sink: Where each round-trip is recorded; None records nothing.
         provider_name: The configured provider entry; empty for an unnamed direct client.
+        setting_keys: The typed keys to name on a sampling refusal.
         budget: The run's tracker; None skips metering.
         reasoning_effort: The default effort; `off` sends `none`, None sends nothing.
         credential: A short-lived bearer source; a 401 re-mints it once.
@@ -94,6 +95,9 @@ class ResponsesProvider:
     auth_observer: provider_types.AuthObserver | None = None
     budget: agent6_budget.BudgetTracker | None = None
     provider_name: str = ""
+    setting_keys: transport.SettingKeys = dataclasses.field(
+        default_factory=transport.SettingKeys, kw_only=True
+    )
     reasoning_effort: str | None = None
     service_tier: str | None = None
     credential: provider_types.BearerCredential | None = None
@@ -229,6 +233,7 @@ class ResponsesProvider:
             api_key=self.api_key,
             credential=self.credential,
             auth_observer=self.auth_observer,
+            settings=self.setting_keys.sent(context, taken, effort=effort, temperature=temperature),
             transcript_sink=self.transcript_sink,
             budget=self.budget,
             route=kinds.ModelRoute(self.provider_name, self.model),

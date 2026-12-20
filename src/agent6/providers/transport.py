@@ -381,6 +381,53 @@ def meter_completion(
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
+class SettingKeys:
+    """The role's sampling keys and the keys each panel entry overrides."""
+
+    temperature: str = ""
+    effort: str = ""
+    reviewers: tuple[frozenset[str], ...] = ()
+
+    def sent(
+        self,
+        context: request_headers.RequestContext | None,
+        taken: frozenset[str],
+        *,
+        temperature: float | None = None,
+        effort: str | None,
+    ) -> dict[str, tuple[str, float | str]]:
+        """Pair each setting the typed keys wrote with its source key and requested value.
+
+        Args:
+            context: The call's identity, including its panel index when reviewing.
+            taken: The settings written by `extra_body` instead.
+            temperature: The requested temperature.
+            effort: The requested effort, before translation into the backend's fields.
+
+        Returns:
+            Only settings that contributed to the request.
+        """
+        call = context.call_context if context else None
+        index = call.reviewer_index if call else None
+        sent: dict[str, tuple[str, float | str]] = {}
+        for name, key, value in (
+            ("temperature", self.temperature, temperature),
+            ("effort", self.effort, effort),
+        ):
+            if not key or value is None or name in taken:
+                continue
+            if (
+                index is not None
+                and 0 <= index < len(self.reviewers)
+                and name in self.reviewers[index]
+            ):
+                sent[name] = f"review.reviewers.{index}.{name}", value
+            else:
+                sent[name] = key, value
+        return sent
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
 class ProviderCall:
     """One provider API call: the attempt loop around a built request body.
 
@@ -404,6 +451,7 @@ class ProviderCall:
         adapt_attempts: One extra attempt per adaptation possible for this body.
         require_metered: Refuses a 2xx body that lacks usage when a budget is set.
         parse: Parses a 2xx body.
+        settings: The typed keys and values that wrote the request's sampling fields.
         stream: Replaces the non-streaming POST when set; receives the attempt's headers
             and facts, and its errors flow through the same adapt and refresh logic.
     """
@@ -429,6 +477,7 @@ class ProviderCall:
         | None
     ) = None
     auth_observer: provider_types.AuthObserver | None = None
+    settings: dict[str, tuple[str, float | str]] = dataclasses.field(default_factory=dict)
 
     def _attempt_headers(self, token: str) -> dict[str, str]:
         """Return the attempt's headers and report its facts to the caller."""
@@ -473,7 +522,7 @@ class ProviderCall:
                     self._observe_recovery(recovery_pending, exc.status_code)
                     recovery_pending = False
                     exc.args = (self._safe_text(str(exc), headers),)
-                    self._refuse_tier(exc, exc.serving)
+                    self._refuse_settings(exc, exc.error_body or str(exc), exc.serving)
                     # The checks read the error body; the message carries only an excerpt.
                     media_errors.raise_rejection(
                         exc.status_code, exc.error_body or str(exc), self.body
@@ -591,28 +640,42 @@ class ProviderCall:
             tier_refused=provider_types.refuses_service_tier(detail, resp.status_code),
             retry_after_s=provider_types.parse_retry_after(resp.headers),
         )
-        self._refuse_tier(exc)
+        self._refuse_settings(exc, detail)
         return exc
 
-    def _refuse_tier(
-        self, exc: provider_types.ProviderError, serving: kinds.Serving = kinds.UNREPORTED
+    def _refuse_settings(
+        self,
+        exc: provider_types.ProviderError,
+        detail: str,
+        serving: kinds.Serving = kinds.UNREPORTED,
     ) -> None:
-        """Keep a tier refusal out of the credential and sampling retry paths.
+        """Name a refused setting and end the call with the endpoint's reason.
 
         Args:
             exc: The upstream error, with secrets removed.
+            detail: The error body before clipping the displayed excerpt.
             serving: The facts observed before the error.
 
         Raises:
-            ProviderError: The endpoint named the tier in its refusal.
+            ProviderError: The endpoint refused a typed setting.
         """
-        tier = provider_types.requested_tier(self.backend, self.body)
-        if tier is None or exc.fatal:
+        if exc.fatal:
             return
-        if reason := _tier_mismatch(self.route, serving):
+        tier = provider_types.requested_tier(self.backend, self.body)
+        if tier is not None and (reason := _tier_mismatch(self.route, serving)):
             exc.args = (f"{reason}: {exc}",)
             exc.fatal = True
             raise exc
+        if exc.status_code in (400, 422) and not exc.tier_refused:
+            fields = set(re.findall(r"\w+", detail.lower()))
+            for name, (key, value) in self.settings.items():
+                paths = kinds.SETTING_WIRE_PATHS[self.backend][name]
+                if any(path.partition(".")[0] in fields for path in paths):
+                    exc.args = (f"request sent {value!r} for {key}: {exc}",)
+                    exc.fatal = True
+                    raise exc
+        if tier is None:
+            return
         if exc.tier_refused or exc.status_code in (400, 422):
             exc.args = (
                 f"request sent {tier!r} for providers.{self.route.provider}.service_tier: {exc}",
@@ -718,7 +781,7 @@ class ProviderCall:
                 and exc.usage is None
             ):
                 self.budget.record_unreported(self.route)
-            self._refuse_tier(exc, transcript.serving)
+            self._refuse_settings(exc, exc.error_body or str(exc), transcript.serving)
             raise
         parsed = dataclasses.replace(parsed, serving=transcript.serving)
         transcript.usage = parsed.usage if data.get("usage") else None

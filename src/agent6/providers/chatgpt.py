@@ -190,6 +190,7 @@ class ChatGPTProvider:
         auth_observer: Receives settled authentication outcomes; None observes nothing.
         transcript_sink: Where each round-trip is recorded.
         provider_name: The configured provider entry; empty for an unnamed direct client.
+        setting_keys: The typed keys to name on a sampling refusal.
         budget: The run's tracker; None skips metering and the preflight.
         reasoning_effort: The role's effort; unset takes the model's default, and
             "off" sends the wire's explicit "none".
@@ -209,6 +210,9 @@ class ChatGPTProvider:
     auth_observer: provider_types.AuthObserver | None = None
     budget: agent6_budget.BudgetTracker | None = None
     provider_name: str = ""
+    setting_keys: transport.SettingKeys = dataclasses.field(
+        default_factory=transport.SettingKeys, kw_only=True
+    )
     reasoning_effort: str | None = None
     # One usage preflight per provider; a list, since the dataclass is frozen.
     _preflighted: list[bool] = dataclasses.field(default_factory=lambda: [False])
@@ -346,6 +350,7 @@ class ChatGPTProvider:
             api_key="",
             credential=self.credential,
             auth_observer=self.auth_observer,
+            settings=self.setting_keys.sent(context, taken, effort=effort),
             transcript_sink=self.transcript_sink,
             budget=self.budget,
             route=kinds.ModelRoute(self.provider_name, self.model),
