@@ -9,8 +9,8 @@ At or under a checkout with a `.git` access record, git starts in that checkout'
 There, agent6 opens no file by name in the checkout, its `.git` or the jail's temp folder:
 fixed `/bin/sh` scripts do that work in the jail (`command.file_command`).
 Both backends return the merge results defined in `commit_data`.
-Main modules: `command`, `policy`, `ops`, `index_ops`, `worktree_ops`, `read`, `history`,
-`files`, `fetch`, `snapshots`.
+Main modules: `command`, `policy`, `ops`, `index_ops`, `merge_ops`, `worktree_ops`, `read`,
+`history`, `files`, `fetch`, `snapshots`.
 """
 
 from __future__ import annotations

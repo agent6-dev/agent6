@@ -16,7 +16,7 @@ from agent6.graph import models as graph_models
 from agent6.harness.tasks import focus as dag_focus
 from agent6.prompts import notices
 from agent6.sessions import child_dispatch
-from agent6.vcs.git import ops as git_ops
+from agent6.vcs.git import merge_ops
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel import format
 
@@ -47,7 +47,7 @@ def merge_ref(
         `merged` with the sha, `conflict` naming the files, or `failed` with git's error.
     """
     try:
-        sha = git_ops.chain_merge(
+        sha = merge_ops.chain_merge(
             root,
             work,
             f"merge {work}",
@@ -61,7 +61,7 @@ def merge_ref(
     if sha is None:
         try:
             tip = git_read.chain_tip(root, ref) or fallback_parent
-            paths = git_ops.merge_conflicts(root, tip, work) if tip else ()
+            paths = merge_ops.merge_conflicts(root, tip, work) if tip else ()
         except (errors.GitError, OSError):
             paths = ()  # the conflict stands, its files unnamed
         names = tuple(terminal.printable_name(path) for path in paths)

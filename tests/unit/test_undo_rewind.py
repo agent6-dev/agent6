@@ -19,10 +19,9 @@ from agent6.app import fork_worktrees, reporter, stamps, undo
 from agent6.harness import loop_snapshot
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import lock, process
-from agent6.vcs.git import ops as git_ops
+from agent6.vcs.git import merge_ops, worktree_ops
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import worktree_ops
 from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import status as session_status
 
@@ -110,7 +109,7 @@ def _run_that_moved_on(
     _checkpoint(layout, 1, head_sha=c1, ops=1)
     (repo / "a.txt").write_text("two\n", encoding="utf-8")
     (repo / "gen.txt").write_text("generated\n", encoding="utf-8")
-    c2 = git_ops.chain_commit(
+    c2 = merge_ops.chain_commit(
         repo,
         "step",
         ref=git_read.chain_ref_for("run-AAAA11"),

@@ -33,7 +33,7 @@ from agent6.sessions import child_dispatch, ipc, journal
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import results as tools_results
 from agent6.ui.cli import parallel as cli_parallel
-from agent6.vcs.git import ops as git_ops
+from agent6.vcs.git import merge_ops
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel import transcript as viewmodel_transcript
 from tests import child_env
@@ -1045,7 +1045,7 @@ def test_dirty_tree_that_cannot_be_cleaned_refuses(
     def _noop_commit(*_a: object, **_k: object) -> None:
         return None
 
-    monkeypatch.setattr(git_ops, "chain_commit", _noop_commit)
+    monkeypatch.setattr(merge_ops, "chain_commit", _noop_commit)
 
     repo = tmp_path / "repo"
     _init_repo(repo)

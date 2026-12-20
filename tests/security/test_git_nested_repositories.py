@@ -23,7 +23,7 @@ from agent6 import errors, kinds, path_safety
 from agent6.vcs import review_submodules
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import history as git_history
-from agent6.vcs.git import index_ops, worktree_ops
+from agent6.vcs.git import index_ops, merge_ops, worktree_ops
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
@@ -280,7 +280,7 @@ def test_automatic_staging_skips_only_unborn_nested_repositories(
     monkeypatch.setenv("GIT_TRACE", str(trace))
 
     if snapshot == "commit":
-        tip = git_ops.chain_commit(
+        tip = merge_ops.chain_commit(
             root, "turn", ref="refs/agent6/s/head", fallback_parent=base, exclude=exclude
         )
         assert tip is not None
@@ -308,13 +308,13 @@ def test_a_checkpoint_runs_no_git_inside_the_nested_repository_it_recorded(
     _arm(nested, program)
     ref = "refs/agent6/s/head"
 
-    first = git_ops.chain_commit(root, "turn 1", ref=ref, fallback_parent=base)
+    first = merge_ops.chain_commit(root, "turn 1", ref=ref, fallback_parent=base)
     assert first is not None
     recorded = f"160000 commit {_git(nested, 'rev-parse', 'HEAD')}"
     assert git_read.tree_entry(root, first, "vendor") == recorded
     (nested / "f.txt").write_text("edited\n", encoding="utf-8")
     (root / "other.txt").write_text("x\n", encoding="utf-8")
-    second = git_ops.chain_commit(root, "turn 2", ref=ref, fallback_parent=base)
+    second = merge_ops.chain_commit(root, "turn 2", ref=ref, fallback_parent=base)
     assert second is not None
     assert git_read.tree_paths(root, second) == {"f.txt", "other.txt", "vendor"}
     assert git_read.tree_entry(root, second, "vendor") == recorded

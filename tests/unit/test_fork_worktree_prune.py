@@ -11,7 +11,7 @@ from agent6.harness import loop_snapshot
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.ui.cli import entry
-from agent6.vcs.git import ops as git_ops
+from agent6.vcs.git import merge_ops
 from agent6.vcs.git import read as git_read
 
 pytestmark = pytest.mark.usefixtures("linked_worktrees")
@@ -83,7 +83,7 @@ def merged_fork(
     assert worktree is not None
     assert paths.state_dir(worktree) == paths.state_dir(tmp_path)
     (worktree / "fork.txt").write_text("fork work\n", encoding="utf-8")
-    tip = git_ops.chain_commit(
+    tip = merge_ops.chain_commit(
         worktree,
         "fork work",
         ref=git_read.chain_ref_for("fork"),
@@ -167,7 +167,7 @@ def test_prune_keeps_work_committed_after_the_merge(
         _git(worktree, "commit", "-qm", "post-merge work")
     else:
         manifest = sessions_manifest.read_manifest(child.session_dir)
-        assert git_ops.chain_commit(
+        assert merge_ops.chain_commit(
             worktree,
             "post-merge work",
             ref=git_read.chain_ref_for("fork"),

@@ -27,7 +27,7 @@ from agent6.harness import loop_snapshot
 from agent6.sessions import event_log, journal, lock, process
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
-from agent6.vcs.git import index_ops
+from agent6.vcs.git import index_ops, merge_ops
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
@@ -348,7 +348,7 @@ def undo_fork(  # noqa: PLR0911 - each refusal names its own reason
         exclude = sessions_layout.read_untracked_at_start(undone.session_dir)
         left_alone = exclude | git_read.hidden_in_repo(checkout, cfg.sandbox.hide_paths)
         try:
-            kept = git_ops.chain_commit(
+            kept = merge_ops.chain_commit(
                 checkout,
                 f"agent6 undo: the tree before turn {target.turn} was taken back",
                 ref=ref,

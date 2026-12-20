@@ -16,7 +16,7 @@ from agent6.app.parallel import child_results
 from agent6.harness.parallel import dispatch as parallel_dispatch
 from agent6.harness.parallel import merge as parallel_merge
 from agent6.sessions import child_dispatch
-from agent6.vcs.git import ops as git_ops
+from agent6.vcs.git import merge_ops
 
 
 def _res(
@@ -82,7 +82,7 @@ def test_merge_ref_never_raises(monkeypatch: pytest.MonkeyPatch) -> None:
         merges.append(work)
         return None
 
-    monkeypatch.setattr(git_ops, "chain_merge", _conflict)
+    monkeypatch.setattr(merge_ops, "chain_merge", _conflict)
     work = "refs/agent6/child-1"
     assert parallel_merge.merge_ref(pathlib.Path("/r"), work, **kw).status == "conflict"
     assert merges == [work]
@@ -90,14 +90,14 @@ def test_merge_ref_never_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     def _boom(*_a: Any, **_k: Any) -> str | None:
         raise errors.GitError("fetch failed")
 
-    monkeypatch.setattr(git_ops, "chain_merge", _boom)
+    monkeypatch.setattr(merge_ops, "chain_merge", _boom)
     merge = parallel_merge.merge_ref(pathlib.Path("/r"), work, **kw)
     assert (merge.status, merge.error) == ("failed", "fetch failed")
 
     def _clean(*_a: Any, **_k: Any) -> str | None:
         return "a" * 40
 
-    monkeypatch.setattr(git_ops, "chain_merge", _clean)
+    monkeypatch.setattr(merge_ops, "chain_merge", _clean)
     assert parallel_merge.merge_ref(pathlib.Path("/r"), work, **kw) == child_records.ChildMerge(
         "merged", sha="a" * 40
     )

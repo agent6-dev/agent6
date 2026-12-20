@@ -24,8 +24,7 @@ import pytest
 
 from agent6 import errors
 from agent6.vcs.git import command as git_command
-from agent6.vcs.git import index_ops
-from agent6.vcs.git import ops as git_ops
+from agent6.vcs.git import index_ops, merge_ops
 from agent6.vcs.git import policy as git_policy
 
 
@@ -75,7 +74,7 @@ def test_the_auto_commit_does_not_run_a_repo_clean_filter(tmp_path: pathlib.Path
     base = _git(root, "rev-parse", "HEAD").stdout.strip()
     _poison_clean_filter(root, marker)
     git_policy.set_policy(git_policy.GitPolicy())
-    sha = git_ops.chain_commit(root, "step", ref="refs/agent6/t", fallback_parent=base)
+    sha = merge_ops.chain_commit(root, "step", ref="refs/agent6/t", fallback_parent=base)
     assert sha is not None, "the commit did not happen"
     assert not marker.exists(), "the repo's clean filter ran a host command"
 
@@ -89,7 +88,7 @@ def test_run_repo_drivers_true_honors_the_driver(tmp_path: pathlib.Path) -> None
     root = _repo(tmp_path / "r")
     _poison_clean_filter(root, marker)
     git_policy.set_policy(git_policy.GitPolicy(honor_repo_drivers=True))
-    git_ops.chain_commit(root, "step", ref="refs/agent6/t", fallback_parent=None)
+    merge_ops.chain_commit(root, "step", ref="refs/agent6/t", fallback_parent=None)
     assert marker.exists(), "the driver was neutralized even though the operator opted in"
 
 
@@ -117,7 +116,7 @@ def test_the_chain_merge_does_not_run_a_repo_merge_driver(tmp_path: pathlib.Path
     _git(root, "commit", "-qm", "m")
     mine = _git(root, "rev-parse", "HEAD").stdout.strip()
     git_policy.set_policy(git_policy.GitPolicy())
-    result = git_ops.chain_merge(root, other, "merge", ref="refs/agent6/t", fallback_parent=mine)
+    result = merge_ops.chain_merge(root, other, "merge", ref="refs/agent6/t", fallback_parent=mine)
     assert not marker.exists(), "the repo's merge driver ran a host command"
     assert result is None, "a conflicting neutralized merge should not produce a merge commit"
 
@@ -130,7 +129,7 @@ def test_a_clean_repo_commits_normally_with_drivers_off(tmp_path: pathlib.Path) 
     root = _repo(tmp_path / "r")
     (root / "new.txt").write_text("hello\n", encoding="utf-8")
     git_policy.set_policy(git_policy.GitPolicy())
-    sha = git_ops.chain_commit(root, "c", ref="refs/agent6/t", fallback_parent=None)
+    sha = merge_ops.chain_commit(root, "c", ref="refs/agent6/t", fallback_parent=None)
     assert sha is not None
 
 
@@ -176,7 +175,7 @@ def test_a_driver_hidden_behind_an_include_is_still_neutralized(tmp_path: pathli
     (root / "f.txt").write_text("v2\n", encoding="utf-8")
     git_policy.set_policy(git_policy.GitPolicy())
     assert _blank("filter.pwn.clean") in git_policy.git_hardening_flags(root)
-    git_ops.chain_commit(root, "step", ref="refs/agent6/t", fallback_parent=base)
+    merge_ops.chain_commit(root, "step", ref="refs/agent6/t", fallback_parent=base)
     assert not marker.exists(), "an include-hidden clean filter ran a host command"
 
 
@@ -194,7 +193,7 @@ def test_a_driver_in_a_worktrees_own_config_is_neutralized(tmp_path: pathlib.Pat
     (root / "f.txt").write_text("v2\n", encoding="utf-8")
     git_policy.set_policy(git_policy.GitPolicy())
     assert _blank("filter.pwn.clean") in git_policy.git_hardening_flags(root)
-    git_ops.chain_commit(root, "step", ref="refs/agent6/t", fallback_parent=base)
+    merge_ops.chain_commit(root, "step", ref="refs/agent6/t", fallback_parent=base)
     assert not marker.exists(), "a clean filter in config.worktree ran a host command"
 
 
@@ -240,7 +239,7 @@ def test_no_driver_runs_where_git_cannot_list_the_config(
     with pytest.raises(
         errors.GitError, match=re.escape(f"agent6 runs no git in {root}: ")
     ) as caught:
-        git_ops.chain_commit(root, "step", ref="refs/agent6/t", fallback_parent=base)
+        merge_ops.chain_commit(root, "step", ref="refs/agent6/t", fallback_parent=base)
     assert not marker.exists(), "the repo's clean filter ran a host command"
     said = {"timed out": "no answer within 10s", "failed": "fatal: its own words"}.get(
         failure, os.strerror(errno.EMFILE)
@@ -332,7 +331,7 @@ def test_the_per_turn_tree_runs_no_filter_whose_name_holds_an_equals_sign(
     base = _git(root, "rev-parse", "HEAD").stdout.strip()
     _arm_equals_filter(root, marker)
     git_policy.set_policy(git_policy.GitPolicy())
-    sha = git_ops.chain_commit(root, "step", ref="refs/agent6/t", fallback_parent=base)
+    sha = merge_ops.chain_commit(root, "step", ref="refs/agent6/t", fallback_parent=base)
     assert not marker.exists(), "the repo's clean filter ran a host command"
     assert _git(root, "show", f"{sha}:f.txt").stdout == "v2\n"
 
@@ -351,7 +350,7 @@ def test_the_per_turn_tree_runs_no_filter_whose_name_is_not_utf8(tmp_path: pathl
     (root / "f.txt").write_text("v2\n", encoding="utf-8")
     git_policy.set_policy(git_policy.GitPolicy())
 
-    sha = git_ops.chain_commit(root, "step", ref="refs/agent6/t", fallback_parent=base)
+    sha = merge_ops.chain_commit(root, "step", ref="refs/agent6/t", fallback_parent=base)
 
     assert not marker.exists(), "the repo's clean filter ran a host command"
     assert _git(root, "show", f"{sha}:f.txt").stdout == "v2\n"
@@ -366,7 +365,7 @@ def test_a_driver_name_supplies_no_command_to_its_own_override(tmp_path: pathlib
     (root / ".gitattributes").write_text("* filter=x\n", encoding="utf-8")
     (root / "f.txt").write_text("v2\n", encoding="utf-8")
     git_policy.set_policy(git_policy.GitPolicy())
-    sha = git_ops.chain_commit(root, "step", ref="refs/agent6/t", fallback_parent=base)
+    sha = merge_ops.chain_commit(root, "step", ref="refs/agent6/t", fallback_parent=base)
     assert not marker.exists(), "agent6's own override ran a host command"
     assert _git(root, "show", f"{sha}:f.txt").stdout == "v2\n"
 
@@ -401,7 +400,7 @@ def test_a_merge_runs_no_merge_driver_whose_name_holds_an_equals_sign(
     _git(root, "commit", "-qam", "target")
     _git(root, "checkout", "-q", "--detach")
     git_policy.set_policy(git_policy.GitPolicy())
-    outcome = git_ops.plumb_merge(root, target, "run", method="merge", message="merge")
+    outcome = merge_ops.plumb_merge(root, target, "run", method="merge", message="merge")
     assert not marker.exists(), "the repo's merge driver ran a host command"
     assert outcome.conflicted and outcome.conflicts == ("f.txt",)
 

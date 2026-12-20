@@ -963,7 +963,8 @@ There is no auto-update or remote control plane.
 - On macOS, agent6's own git runs on the host, outside any jail, under both `none` and `container`.
   Even when commands run in a Linux container, a change to the mounted checkout's `.git` can affect git on the Mac.
 - agent6 commits selected paths or the index through `vcs/git/index_ops.py`.
-  Checkouts, stashes and refs go through `vcs/git/worktree_ops.py`, chain commits and merges through `vcs/git/ops.py`.
+  `vcs/git/worktree_ops.py` handles checkouts, stashes and refs, and `vcs/git/merge_ops.py` handles chain commits and merges.
+  `vcs/git/ops.py` holds the private helpers, worktree sync and the squash-merged branch deletion below.
   Queries go through `vcs/git/read.py`, and the web Git and Files tabs' reads through `vcs/git/history.py` and `vcs/git/files.py`.
   Only the `vcs` package's modules may import the private runner, `vcs/git/command.py`, enforced by `test_only_the_vcs_package_imports_the_runner`.
     - the package spells no destructive verb at all: `push`, `reset --hard`, `commit --amend`, `rebase`, `filter-branch` / `filter-repo` and any `--force` / `-f` appear nowhere in it, so there is nothing to enable.
@@ -1472,7 +1473,8 @@ These two commands are the only place agent6 discovers a host: a run never signs
 - A child's config carries key references, never secret values
     - the parent writes each child's config snapshot beside its launch file (the resolved `Config`: provider `base_url`, `api_key_env` names)
     - the child reads the same `secrets.toml` or provider env var as any other run
-- Child clones and fetches go through `vcs/git/worktree_ops.py` and merges through `vcs/git/ops.py`, all with the same private runner.
+- Child clones and fetches go through `vcs/git/worktree_ops.py` and merges through `vcs/git/merge_ops.py`.
+  Both modules use the same private runner under `git.backend = "git"`.
   Child spawning goes through `ui/spawn.py` (see the [subprocess allowlist](#12-host-side-subprocess-allowlist)).
     - the clone's side of a child's import runs under the child's jail ([Git](#7-git))
 - A child starts from committed state only
@@ -1631,7 +1633,7 @@ A fixed set of modules also shells out directly with `subprocess.run` / `Popen`,
 - `vcs/git/policy.py`: starts agent6's own git operations ([Git](#7-git)) with shared hardening flags and hook/driver policy, on the host or, at or under a checkout with a `.git` access record, in that checkout's jail through `sandbox/jail_spawn.py`.
   On the host, git starts in a session of its own, so neither git nor ssh can ask a question on the operator's terminal:
     - the runner's commands (`vcs/git/command.py`)
-    - the checkpoint commit (`chain_commit` in `vcs/git/ops.py`), whose message holds model text and reaches `git commit-tree` on stdin (`-F -`), never in argv
+    - the checkpoint commit (`chain_commit` in `vcs/git/merge_ops.py`), whose message holds model text and reaches `git commit-tree` on stdin (`-F -`), never in argv
     - the runner's fixed `/bin/sh` scripts on a repository's own files (`file_command` in `vcs/git/command.py`): the index copy, a start's copy of each object file that has another hard link, the removal of `.git/index.lock` after it kills git, the `.git/info/exclude` edit, the `.git/shallow` read and the copy of fetched packs
     - the fixed git queries that enumerate repo content drivers and `core.worktree`, and find the checkout a call names
     - signed-in Files content searches (`vcs/git/grep.py`), with the same hardened argv and environment.

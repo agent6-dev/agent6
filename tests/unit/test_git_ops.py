@@ -18,7 +18,7 @@ import pytest
 from agent6 import errors, kinds
 from agent6.vcs import commit_message, review
 from agent6.vcs.git import command as git_command
-from agent6.vcs.git import index_ops, worktree_ops
+from agent6.vcs.git import index_ops, merge_ops, worktree_ops
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
@@ -1052,7 +1052,7 @@ def test_plumb_merge_preserves_the_checkout_medium(tmp_path: pathlib.Path) -> No
     )
     (tmp_path / "feat.txt").write_text("x\n", encoding="utf-8")  # worktree carries the work
 
-    res = git_ops.plumb_merge(
+    res = merge_ops.plumb_merge(
         tmp_path,
         "main",
         "refs/agent6/r1",
@@ -1139,7 +1139,7 @@ def test_plumb_merge_names_the_files_the_checkout_kept_its_own_version_of(
     )
     (tmp_path / "feat.txt").write_text("a third version, the operator's\n", encoding="utf-8")
 
-    res = git_ops.plumb_merge(tmp_path, "main", "refs/agent6/r1", method="squash", message="m")
+    res = merge_ops.plumb_merge(tmp_path, "main", "refs/agent6/r1", method="squash", message="m")
 
     assert res.left_behind == ("feat.txt",)
     assert (tmp_path / "feat.txt").read_text(
@@ -1153,7 +1153,7 @@ def test_plumb_merge_names_the_files_the_checkout_kept_its_own_version_of(
     )
     (tmp_path / "next.txt").write_text("y\n", encoding="utf-8")
     assert (
-        git_ops.plumb_merge(
+        merge_ops.plumb_merge(
             tmp_path, "main", "refs/agent6/r2", method="squash", message="m"
         ).left_behind
         == ()
@@ -1182,7 +1182,7 @@ def test_add_worktree_is_detached_shares_refs_and_is_removed_alone(tmp_path: pat
     assert (wt / "README.md").read_text(encoding="utf-8") == "hi\n"
     assert git_read.git_common_dir(wt) == (repo / ".git").resolve()
     (wt / "new.txt").write_text("n\n", encoding="utf-8")
-    sha = git_ops.chain_commit(wt, "step", ref="refs/agent6/w/head", fallback_parent=base)
+    sha = merge_ops.chain_commit(wt, "step", ref="refs/agent6/w/head", fallback_parent=base)
     assert sha is not None and _rev(repo, "refs/agent6/w/head") == sha
     assert (
         _rev(repo, "HEAD") != base and git_read.status(repo).is_clean
@@ -1225,7 +1225,7 @@ def test_plumb_merge_from_a_linked_worktree_brings_the_main_checkout_forward(
     wt = tmp_path / "wt"
     worktree_ops.add_worktree(repo, wt, base)
 
-    res = git_ops.plumb_merge(wt, "main", "refs/agent6/r1", method="merge", message="Merge")
+    res = merge_ops.plumb_merge(wt, "main", "refs/agent6/r1", method="merge", message="Merge")
     assert not res.conflicted
     assert _rev(repo, "main") == res.merged_sha
     assert (repo / "feat.txt").read_text(encoding="utf-8") == "x\n"
@@ -1239,7 +1239,7 @@ def test_plumb_merge_conflict_moves_nothing(tmp_path: pathlib.Path) -> None:
     theirs = _child_commit(tmp_path, base, "README.md", "run change\n")
     _commit_file(tmp_path, "README.md", "main change\n", "main edit")  # same line
     main_tip = git_read.status(tmp_path).head_sha
-    res = git_ops.plumb_merge(tmp_path, "main", theirs, method="merge", message=None)
+    res = merge_ops.plumb_merge(tmp_path, "main", theirs, method="merge", message=None)
     assert res.conflicted
     # The conflicted paths only; merge-tree's informational lines follow a blank line and stay out.
     assert res.conflicts == ("README.md",)
@@ -1252,13 +1252,13 @@ def test_plumb_merge_ff_only_moves_the_ref_and_refuses_divergence(tmp_path: path
     base = git_read.status(tmp_path).head_sha
     theirs = _child_commit(tmp_path, base, "feat.txt", "x\n")
     (tmp_path / "feat.txt").write_text("x\n", encoding="utf-8")
-    res = git_ops.plumb_merge(tmp_path, "main", theirs, method="ff_only")
+    res = merge_ops.plumb_merge(tmp_path, "main", theirs, method="ff_only")
     assert res.merged_sha == theirs == _rev(tmp_path, "main")
     assert git_read.status(tmp_path).is_clean
 
     diverged = _child_commit(tmp_path, base, "other.txt", "y\n")
     with pytest.raises(errors.GitError):
-        git_ops.plumb_merge(tmp_path, "main", diverged, method="ff_only")
+        merge_ops.plumb_merge(tmp_path, "main", diverged, method="ff_only")
     assert _rev(tmp_path, "main") == theirs  # a refused ff_only moves nothing
 
 
@@ -1269,7 +1269,7 @@ def test_plumb_merge_squash_is_one_commit_and_noop_when_contained(tmp_path: path
     step2 = _child_commit(tmp_path, step1, "b.txt", "b\n")
     for name, content in (("a.txt", "a\n"), ("b.txt", "b\n")):
         (tmp_path / name).write_text(content, encoding="utf-8")
-    res = git_ops.plumb_merge(
+    res = merge_ops.plumb_merge(
         tmp_path,
         "main",
         step2,
@@ -1287,7 +1287,7 @@ def test_plumb_merge_squash_is_one_commit_and_noop_when_contained(tmp_path: path
     assert parents == [base]  # ONE commit, single parent
     assert git_read.status(tmp_path).is_clean
     # Merging the same rev again is a clean no-op returning the unchanged tip.
-    again = git_ops.plumb_merge(tmp_path, "main", step2, method="squash", message="again")
+    again = merge_ops.plumb_merge(tmp_path, "main", step2, method="squash", message="again")
     assert again.merged_sha == res.merged_sha and not again.conflicted
 
 
@@ -1299,7 +1299,7 @@ def test_plumb_merge_preserves_the_operators_own_staging(tmp_path: pathlib.Path)
     (tmp_path / "feat.txt").write_text("x\n", encoding="utf-8")
     (tmp_path / "README.md").write_text("operator wip\n", encoding="utf-8")
     subprocess.run(["git", "-C", str(tmp_path), "add", "README.md"], check=True)
-    res = git_ops.plumb_merge(tmp_path, "main", theirs, method="squash", message="merge")
+    res = merge_ops.plumb_merge(tmp_path, "main", theirs, method="squash", message="merge")
     assert not res.conflicted
     staged = subprocess.run(
         ["git", "-C", str(tmp_path), "diff", "--cached", "--name-only"],
@@ -1337,7 +1337,7 @@ def test_plumb_merge_on_a_sparse_checkout_moves_only_the_files_it_changed(
     base = _sparse_checkout_with_a_file_put_back(tmp_path, patterns)
     theirs = _child_commit(tmp_path, base, "README.md", "run edit\n")
 
-    res = git_ops.plumb_merge(tmp_path, "main", theirs, method="squash", message="merge")
+    res = merge_ops.plumb_merge(tmp_path, "main", theirs, method="squash", message="merge")
 
     assert res.left_behind == ()
     assert (tmp_path / "README.md").read_text(encoding="utf-8") == "run edit\n"
@@ -1672,7 +1672,7 @@ def test_chain_commit_touches_no_head_index_or_checkout(tmp_path: pathlib.Path) 
     (tmp_path / "README.md").write_text("edited\n", encoding="utf-8")
     subprocess.run(["git", "-C", str(tmp_path), "add", "README.md"], check=True)
 
-    sha = git_ops.chain_commit(
+    sha = merge_ops.chain_commit(
         tmp_path,
         "agent6 turn 1",
         ref="refs/agent6/t1",
@@ -1706,7 +1706,7 @@ def test_chain_commit_brings_a_checked_out_run_branch_index_forward(tmp_path: pa
     worktree_ops.create_branch(tmp_path, "agent6/r1")
     (tmp_path / "README.md").write_text("run\n", encoding="utf-8")
 
-    sha = git_ops.chain_commit(
+    sha = merge_ops.chain_commit(
         tmp_path,
         "step",
         ref="refs/agent6/r1/head",
@@ -1728,7 +1728,7 @@ def test_chain_merge_adds_a_child_to_a_checked_out_run_branch(tmp_path: pathlib.
     base = _rev(tmp_path, "HEAD")
     worktree_ops.create_branch(tmp_path, "agent6/r1")
     (tmp_path / "README.md").write_text("run\n", encoding="utf-8")
-    tip = git_ops.chain_commit(
+    tip = merge_ops.chain_commit(
         tmp_path, "step", ref="refs/agent6/r1/head", fallback_parent=base, also_branch="agent6/r1"
     )
     assert tip is not None
@@ -1742,7 +1742,7 @@ def test_chain_merge_adds_a_child_to_a_checked_out_run_branch(tmp_path: pathlib.
     subprocess.run(["git", "-C", str(child_dir), "commit", "-q", "-m", "child"], check=True)
     merge_rev = _rev(child_dir, "HEAD")
 
-    sha = git_ops.chain_merge(
+    sha = merge_ops.chain_merge(
         tmp_path, merge_rev, "merge child", ref="refs/agent6/r1/head", also_branch="agent6/r1"
     )
 
@@ -1759,18 +1759,22 @@ def test_chain_commit_skips_identical_trees_and_survives_branch_switches(
     _init_repo(tmp_path)
     head0 = _rev(tmp_path, "HEAD")
     (tmp_path / "b.txt").write_text("two\n", encoding="utf-8")
-    s1 = git_ops.chain_commit(
+    s1 = merge_ops.chain_commit(
         tmp_path, "agent6 turn 1", ref="refs/agent6/t1", fallback_parent=head0
     )
     assert s1 is not None
     assert (
-        git_ops.chain_commit(tmp_path, "agent6 turn 2", ref="refs/agent6/t1", fallback_parent=None)
+        merge_ops.chain_commit(
+            tmp_path, "agent6 turn 2", ref="refs/agent6/t1", fallback_parent=None
+        )
         is None
     )
 
     subprocess.run(["git", "-C", str(tmp_path), "checkout", "-q", "-b", "model-branch"], check=True)
     (tmp_path / "c.txt").write_text("three\n", encoding="utf-8")
-    s2 = git_ops.chain_commit(tmp_path, "agent6 turn 3", ref="refs/agent6/t1", fallback_parent=None)
+    s2 = merge_ops.chain_commit(
+        tmp_path, "agent6 turn 3", ref="refs/agent6/t1", fallback_parent=None
+    )
     assert s2 is not None
     assert _rev(tmp_path, f"{s2}^") == s1
     branch = subprocess.run(
@@ -1786,7 +1790,7 @@ def test_chain_commit_root_and_trailer(tmp_path: pathlib.Path) -> None:
     """No ref and no fallback makes a root commit, and the identity trailer appears once."""
     _init_repo(tmp_path)
     (tmp_path / "b.txt").write_text("two\n", encoding="utf-8")
-    sha = git_ops.chain_commit(
+    sha = merge_ops.chain_commit(
         tmp_path,
         "agent6 turn 1",
         ref="refs/agent6/t2",
@@ -1840,13 +1844,13 @@ def test_chain_merge_records_the_child_and_syncs_the_worktree(tmp_path: pathlib.
     _init_repo(tmp_path)
     head0 = _rev(tmp_path, "HEAD")
     (tmp_path / "b.txt").write_text("two\n", encoding="utf-8")
-    s1 = git_ops.chain_commit(
+    s1 = merge_ops.chain_commit(
         tmp_path, "agent6 turn 1", ref="refs/agent6/t3", fallback_parent=head0
     )
     assert s1 is not None
     child = _child_commit(tmp_path, head0, "c.txt", "child\n")
 
-    merged = git_ops.chain_merge(tmp_path, child, "merge child", ref="refs/agent6/t3")
+    merged = merge_ops.chain_merge(tmp_path, child, "merge child", ref="refs/agent6/t3")
     assert merged is not None and merged not in (s1, child)
     assert _rev(tmp_path, "refs/agent6/t3") == merged
     parents = subprocess.run(
@@ -1859,7 +1863,7 @@ def test_chain_merge_records_the_child_and_syncs_the_worktree(tmp_path: pathlib.
     assert (tmp_path / "c.txt").read_text(encoding="utf-8") == "child\n"
     assert (tmp_path / "b.txt").read_text(encoding="utf-8") == "two\n"
     assert _rev(tmp_path, "HEAD") == head0
-    assert git_ops.chain_merge(tmp_path, head0, "again", ref="refs/agent6/t3") == merged
+    assert merge_ops.chain_merge(tmp_path, head0, "again", ref="refs/agent6/t3") == merged
 
 
 def test_chain_merge_syncs_a_file_the_child_modified(tmp_path: pathlib.Path) -> None:
@@ -1871,13 +1875,13 @@ def test_chain_merge_syncs_a_file_the_child_modified(tmp_path: pathlib.Path) -> 
     _init_repo(tmp_path)
     head0 = _rev(tmp_path, "HEAD")
     (tmp_path / "b.txt").write_text("two\n", encoding="utf-8")
-    s1 = git_ops.chain_commit(
+    s1 = merge_ops.chain_commit(
         tmp_path, "agent6 turn 1", ref="refs/agent6/t5", fallback_parent=head0
     )
     assert s1 is not None
     child = _child_commit(tmp_path, head0, "README.md", "hi\nchild edit\n")
 
-    merged = git_ops.chain_merge(tmp_path, child, "merge child", ref="refs/agent6/t5")
+    merged = merge_ops.chain_merge(tmp_path, child, "merge child", ref="refs/agent6/t5")
     assert merged is not None
     assert (tmp_path / "README.md").read_text(encoding="utf-8") == "hi\nchild edit\n"
     assert (tmp_path / "b.txt").read_text(encoding="utf-8") == "two\n"
@@ -1888,12 +1892,12 @@ def test_chain_merge_conflict_leaves_chain_and_worktree_alone(tmp_path: pathlib.
     _init_repo(tmp_path)
     head0 = _rev(tmp_path, "HEAD")
     (tmp_path / "b.txt").write_text("ours\n", encoding="utf-8")
-    s1 = git_ops.chain_commit(
+    s1 = merge_ops.chain_commit(
         tmp_path, "agent6 turn 1", ref="refs/agent6/t4", fallback_parent=head0
     )
     child = _child_commit(tmp_path, head0, "b.txt", "theirs\n")
 
-    assert git_ops.chain_merge(tmp_path, child, "merge child", ref="refs/agent6/t4") is None
+    assert merge_ops.chain_merge(tmp_path, child, "merge child", ref="refs/agent6/t4") is None
     assert _rev(tmp_path, "refs/agent6/t4") == s1
     assert (tmp_path / "b.txt").read_text(encoding="utf-8") == "ours\n"
 
@@ -1903,15 +1907,15 @@ def test_merge_conflicts_names_the_paths_and_moves_nothing(tmp_path: pathlib.Pat
     _init_repo(tmp_path)
     head0 = _rev(tmp_path, "HEAD")
     (tmp_path / "b.txt").write_text("ours\n", encoding="utf-8")
-    s1 = git_ops.chain_commit(
+    s1 = merge_ops.chain_commit(
         tmp_path, "agent6 turn 1", ref="refs/agent6/t4", fallback_parent=head0
     )
     assert s1 is not None
     child = _child_commit(tmp_path, head0, "b.txt", "theirs\n")
     clean = _child_commit(tmp_path, head0, "c.txt", "new\n")
 
-    assert git_ops.merge_conflicts(tmp_path, s1, child) == ("b.txt",)
-    assert git_ops.merge_conflicts(tmp_path, s1, clean) == ()
+    assert merge_ops.merge_conflicts(tmp_path, s1, child) == ("b.txt",)
+    assert merge_ops.merge_conflicts(tmp_path, s1, clean) == ()
     assert _rev(tmp_path, "refs/agent6/t4") == s1
     assert (tmp_path / "b.txt").read_text(encoding="utf-8") == "ours\n"
     assert not (tmp_path / "c.txt").exists()
@@ -1924,13 +1928,13 @@ def test_chain_merge_with_markers_commits_the_conflict_for_the_run_to_resolve(
     _init_repo(tmp_path)
     head0 = _rev(tmp_path, "HEAD")
     (tmp_path / "b.txt").write_text("ours\n", encoding="utf-8")
-    s1 = git_ops.chain_commit(
+    s1 = merge_ops.chain_commit(
         tmp_path, "agent6 turn 1", ref="refs/agent6/t6", fallback_parent=head0
     )
     assert s1 is not None
     child = _child_commit(tmp_path, head0, "b.txt", "theirs\n")
 
-    merged = git_ops.chain_merge_with_markers(
+    merged = merge_ops.chain_merge_with_markers(
         tmp_path, child, "merge child", ref="refs/agent6/t6", also_branch=None
     )
     assert merged.merged and merged.conflicts == ("b.txt",) and merged.branch == child
@@ -1947,7 +1951,7 @@ def test_chain_merge_with_markers_commits_the_conflict_for_the_run_to_resolve(
     assert len(merged.notes) == 1 and merged.notes[0].startswith("CONFLICT (add/add)")
     assert "b.txt" in merged.notes[0]
     # The chain now holds the child: merging it again is nothing new.
-    again = git_ops.chain_merge_with_markers(tmp_path, child, "again", ref="refs/agent6/t6")
+    again = merge_ops.chain_merge_with_markers(tmp_path, child, "again", ref="refs/agent6/t6")
     assert not again.merged and again.sha == merged.sha and again.conflicts == ()
 
 
@@ -1958,20 +1962,22 @@ def test_a_chain_merge_moves_no_ref_when_the_worktree_cannot_follow(
     _init_repo(tmp_path)
     head0 = _rev(tmp_path, "HEAD")
     (tmp_path / "b.txt").write_text("ours\n", encoding="utf-8")
-    s1 = git_ops.chain_commit(
+    s1 = merge_ops.chain_commit(
         tmp_path, "agent6 turn 1", ref="refs/agent6/t7", fallback_parent=head0, also_branch="run"
     )
     assert s1 is not None
     child = _child_commit(tmp_path, head0, "README.md", "hi\nchild\n")
     (tmp_path / "README.md").write_text("hi\nuncommitted\n", encoding="utf-8")
     with pytest.raises(errors.GitError):
-        git_ops.chain_merge_with_markers(
+        merge_ops.chain_merge_with_markers(
             tmp_path, child, "merge child", ref="refs/agent6/t7", also_branch="run"
         )
     assert _rev(tmp_path, "refs/agent6/t7") == s1 and _rev(tmp_path, "run") == s1
     assert (tmp_path / "README.md").read_text(encoding="utf-8") == "hi\nuncommitted\n"
     with pytest.raises(errors.GitError):
-        git_ops.chain_merge(tmp_path, child, "merge child", ref="refs/agent6/t7", also_branch="run")
+        merge_ops.chain_merge(
+            tmp_path, child, "merge child", ref="refs/agent6/t7", also_branch="run"
+        )
     assert _rev(tmp_path, "refs/agent6/t7") == s1
 
 
@@ -1980,7 +1986,7 @@ def test_a_modify_delete_conflict_is_kept_with_its_note(tmp_path: pathlib.Path) 
     _init_repo(tmp_path)
     head0 = _rev(tmp_path, "HEAD")
     (tmp_path / "README.md").write_text("hi\nours\n", encoding="utf-8")
-    s1 = git_ops.chain_commit(
+    s1 = merge_ops.chain_commit(
         tmp_path, "agent6 turn 1", ref="refs/agent6/t8", fallback_parent=head0
     )
     assert s1 is not None
@@ -2004,12 +2010,12 @@ def test_a_modify_delete_conflict_is_kept_with_its_note(tmp_path: pathlib.Path) 
         text=True,
         check=True,
     ).stdout.strip()
-    merged = git_ops.chain_merge_with_markers(tmp_path, deleted, "merge", ref="refs/agent6/t8")
+    merged = merge_ops.chain_merge_with_markers(tmp_path, deleted, "merge", ref="refs/agent6/t8")
     assert merged.conflicts == ("README.md",)
     assert len(merged.notes) == 1 and merged.notes[0].startswith("CONFLICT (modify/delete)")
     assert (tmp_path / "README.md").read_text(encoding="utf-8") == "hi\nours\n"
     assert (
-        git_ops.chain_merge(tmp_path, deleted, "merge", ref="refs/agent6/t9", fallback_parent=s1)
+        merge_ops.chain_merge(tmp_path, deleted, "merge", ref="refs/agent6/t9", fallback_parent=s1)
         is None
     )
 
@@ -2030,7 +2036,7 @@ def test_chain_commit_keeps_tracked_but_ignored_files(tmp_path: pathlib.Path) ->
 
     (repo / "code.py").write_text("print('v2')\n", encoding="utf-8")
     assert git_read.chain_dirty_paths(repo, ref, head, 10) == ["code.py"]
-    sha = git_ops.chain_commit(repo, "step", ref=ref, fallback_parent=head)
+    sha = merge_ops.chain_commit(repo, "step", ref=ref, fallback_parent=head)
     assert sha is not None
     files = _run_git(repo, "ls-tree", "-r", "--name-only", sha).splitlines()
     assert "results.log" in files, files
@@ -2053,7 +2059,7 @@ def test_chain_commit_leaves_the_operators_untracked_files_out(tmp_path: pathlib
     assert git_read.chain_dirty(tmp_path, ref, head, exclude=mine) is False
     assert git_read.chain_dirty(tmp_path, ref, head) is True  # the same tree, unscoped
     assert (
-        git_ops.chain_commit(tmp_path, "nothing", ref=ref, fallback_parent=head, exclude=mine)
+        merge_ops.chain_commit(tmp_path, "nothing", ref=ref, fallback_parent=head, exclude=mine)
         is None
     )
 
@@ -2063,7 +2069,7 @@ def test_chain_commit_leaves_the_operators_untracked_files_out(tmp_path: pathlib
         "README.md",
         "sub/made.py",
     ]
-    sha = git_ops.chain_commit(
+    sha = merge_ops.chain_commit(
         tmp_path / "sub", "step", ref=ref, fallback_parent=head, exclude=mine
     )
     assert sha is not None
@@ -2358,7 +2364,7 @@ def test_plumb_merge_survives_a_recorded_but_missing_worktree(tmp_path: pathlib.
     subprocess.run(["git", "-C", str(repo), "worktree", "add", "-q", str(gone), "side"], check=True)
     shutil.rmtree(gone)
 
-    res = git_ops.plumb_merge(repo, "side", "refs/agent6/r1", method="merge", message="Merge")
+    res = merge_ops.plumb_merge(repo, "side", "refs/agent6/r1", method="merge", message="Merge")
     assert not res.conflicted
     assert _rev(repo, "side") == res.merged_sha
 
@@ -2371,7 +2377,7 @@ def test_a_chain_commit_never_rewinds_the_run_branch(tmp_path: pathlib.Path) -> 
     _init_repo(tmp_path)
     head0 = _rev(tmp_path, "HEAD")
     (tmp_path / "a.txt").write_text("one\n", encoding="utf-8")
-    first = git_ops.chain_commit(
+    first = merge_ops.chain_commit(
         tmp_path,
         "agent6 turn 1",
         ref="refs/agent6/t2",
@@ -2392,7 +2398,7 @@ def test_a_chain_commit_never_rewinds_the_run_branch(tmp_path: pathlib.Path) -> 
     )
 
     (tmp_path / "b.txt").write_text("two\n", encoding="utf-8")
-    second = git_ops.chain_commit(
+    second = merge_ops.chain_commit(
         tmp_path,
         "agent6 turn 2",
         ref="refs/agent6/t2",
@@ -2433,7 +2439,9 @@ def test_a_merge_tree_this_git_cannot_run_names_the_floor(
     monkeypatch.setattr(git_command, "run", old_git)
     monkeypatch.setattr(git_policy, "installed_version", lambda: (2, 39, 0))
     with pytest.raises(errors.GitError) as caught:
-        git_ops.plumb_merge(tmp_path, "main", theirs, method="merge", message=None, merge_base=base)
+        merge_ops.plumb_merge(
+            tmp_path, "main", theirs, method="merge", message=None, merge_base=base
+        )
     assert str(caught.value).startswith(
         "unsupported git version 2.39.0: agent6 needs git 2.47 or newer\ngit merge-tree "
     )
@@ -2751,7 +2759,7 @@ def test_a_checkpoint_message_reaches_git_on_stdin(tmp_path: pathlib.Path) -> No
     (tmp_path / "README.md").write_text("changed\n", encoding="utf-8")
     subject = "Fix zebra parser --quartz"
     with mock.patch.object(git_command, "run", wraps=git_command.run) as run:
-        sha = git_ops.chain_commit(
+        sha = merge_ops.chain_commit(
             tmp_path,
             f"{subject}\n\nbody line",
             ref=git_read.chain_ref_for("argv1"),

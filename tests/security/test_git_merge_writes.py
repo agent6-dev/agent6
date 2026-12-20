@@ -15,7 +15,7 @@ import subprocess
 
 import pytest
 
-from agent6.vcs.git import ops as git_ops
+from agent6.vcs.git import merge_ops
 from agent6.vcs.git import read as git_read
 
 
@@ -73,7 +73,7 @@ def test_a_merge_follows_no_link_out_of_the_checkout(tmp_path: pathlib.Path, pla
         (root / "d").rmdir()
         (root / "d").symlink_to(outside, target_is_directory=True)
 
-    merged = git_ops.plumb_merge(root, "main", "feature", method="merge")
+    merged = merge_ops.plumb_merge(root, "main", "feature", method="merge")
 
     assert merged.merged_sha == git_read.branch_tip_sha(root, "main")
     assert {p.name: p.read_text(encoding="utf-8") for p in outside.iterdir()} == {
@@ -93,7 +93,7 @@ def test_a_merge_writes_no_path_git_would_not_check_out(tmp_path: pathlib.Path, 
     commit = _git(root, "commit-tree", tree, "-p", "HEAD", "-m", "planted")
     _git(root, "update-ref", "refs/heads/feature", commit)
 
-    merged = git_ops.plumb_merge(root, "main", "feature", method="ff_only")
+    merged = merge_ops.plumb_merge(root, "main", "feature", method="ff_only")
 
     assert not (root / name / "planted").exists(), f"the merge wrote {name}/planted"
     assert merged.left_behind == (f"{name}/planted",)
@@ -110,7 +110,7 @@ def test_a_merge_brings_bytes_modes_and_deletions_to_the_checkout(tmp_path: path
     (root / "d" / "f.txt").unlink()
     _commit_and_return_to_main(root)
 
-    merged = git_ops.plumb_merge(root, "main", "feature", method="squash", message="m")
+    merged = merge_ops.plumb_merge(root, "main", "feature", method="squash", message="m")
 
     assert merged.left_behind == ()
     assert (root / "bin.dat").read_bytes() == data

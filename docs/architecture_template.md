@@ -111,7 +111,7 @@ flowchart TD
 
 ## Commits and the working tree
 
-- Per-turn commits go through `vcs/git/ops.py`, outside the worker's jail, onto the run's detached chain `refs/agent6/<id>/head` (`harness/run_chain.py`, `harness/run_checkpoint.py`).
+- Per-turn commits go through `vcs/git/merge_ops.py`, outside the worker's jail, onto the run's detached chain `refs/agent6/<id>/head` (`harness/run_chain.py`, `harness/run_checkpoint.py`).
 - Git runs from the agent's own process, so the read-only bind of `.git` stops the worker without stopping the harness's commits.
 - Where the worker's commands can write `.git`, agent6's git runs in that checkout's own jail.
 - Each commit is staged through a temp index, so the operator's HEAD never moves during a run.

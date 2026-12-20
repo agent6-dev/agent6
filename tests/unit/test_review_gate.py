@@ -392,7 +392,7 @@ def test_periodic_panel_fires_every_n_turns() -> None:
     # Each verify pass commits real progress (the normal success path); all 5 turns run.
     with (
         mock.patch.object(review_gate.ReviewGate, "critique", panel),
-        mock.patch("agent6.vcs.git.ops.chain_commit", return_value="sha"),
+        mock.patch("agent6.vcs.git.merge_ops.chain_commit", return_value="sha"),
     ):
         result = loop_drive.drive_loop(
             wf,

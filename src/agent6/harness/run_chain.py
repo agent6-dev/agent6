@@ -12,10 +12,9 @@ import pathlib
 
 from agent6 import errors, kinds, review_records
 from agent6.config import git_config
-from agent6.vcs.git import ops as git_ops
+from agent6.vcs.git import merge_ops, worktree_ops
 from agent6.vcs.git import read as git_read
 from agent6.vcs.git import snapshots as git_snapshots
-from agent6.vcs.git import worktree_ops
 
 _DIRTY_NOTE_CAP = 500  # paths a dirty-worktree note counts before it says "+"
 
@@ -121,7 +120,7 @@ class RunChain:
         """
         if self.ref is None:
             return ""
-        sha = git_ops.chain_commit(
+        sha = merge_ops.chain_commit(
             self.root,
             subject,
             ref=self.ref,
@@ -300,7 +299,7 @@ class RunChain:
         """Return the run's cumulative change: the base commit against the working tree.
 
         Committed and uncommitted edits alike, the run's new untracked files as
-        additions, the operator's excluded. Routed through git_ops so a poisoned
+        additions, the operator's excluded. Routed through `git_read` so a poisoned
         `.git/config` (fsmonitor, diff.external, hooks) runs nothing on the host.
 
         Returns:

@@ -18,9 +18,9 @@ from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.sessions import process
 from agent6.ui.cli import common
+from agent6.vcs.git import merge_ops, worktree_ops
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import worktree_ops
 from agent6.viewmodel.session import log as session_log
 
 _UNSTARTED_FORK = "unmerged; fork has not started"
@@ -116,7 +116,7 @@ def _squash_unconfirmed(cwd: pathlib.Path, stamp: sessions_manifest.MergeStamp) 
     if git_read.is_ancestor(cwd, named, stamp.into):
         return ""
     with contextlib.suppress(errors.GitError):
-        if git_ops.holds_content(cwd, stamp.into, stamp.tip):
+        if merge_ops.holds_content(cwd, stamp.into, stamp.tip):
             return ""
     return lost
 

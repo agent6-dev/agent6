@@ -1290,7 +1290,7 @@ def test_a_green_verdict_survives_a_resume_after_the_run_committed(tmp_path: pat
     """The snapshot's `head_sha` is the run's chain tip; the carry asks for dirt relative to it."""
     import subprocess
 
-    from agent6.vcs.git import ops as git_ops
+    from agent6.vcs.git import merge_ops
     from agent6.vcs.git import read as git_read
 
     repo = tmp_path / "repo"
@@ -1322,7 +1322,7 @@ def test_a_green_verdict_survives_a_resume_after_the_run_committed(tmp_path: pat
     )
     # Execution one: the worker edits, the gate goes green, the harness chain-commits.
     (repo / "x.txt").write_text("the run's work\n", encoding="utf-8")
-    assert git_ops.chain_commit(repo, "turn 1", ref=chain, fallback_parent=base) is not None
+    assert merge_ops.chain_commit(repo, "turn 1", ref=chain, fallback_parent=base) is not None
     snap = loop_snapshot.SessionSnapshot.model_validate(
         {
             "system": "s",

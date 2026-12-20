@@ -361,7 +361,7 @@ def test_runs_list_marks_a_branchless_chain_unmerged(
     """A branch_per_run-off run's hidden chain carries the unmerged mark like a visible branch."""
     import subprocess
 
-    from agent6.vcs.git import ops as git_ops
+    from agent6.vcs.git import merge_ops
     from agent6.vcs.git import read as git_read
 
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
@@ -383,7 +383,7 @@ def test_runs_list_marks_a_branchless_chain_unmerged(
     base = git("rev-parse", "HEAD")
     session_id = "branchless-run-AAAAAA"
     (repo / "b.txt").write_text("b\n", encoding="utf-8")
-    git_ops.chain_commit(
+    merge_ops.chain_commit(
         repo,
         "agent6 turn 1: work",
         ref=git_read.chain_ref_for(session_id),
@@ -416,7 +416,7 @@ def test_a_merge_names_the_unmerged_runs_that_changed_the_same_paths(
 
     A listing flagged every such pair on every read, at one tree diff per unmerged run.
     """
-    from agent6.vcs.git import ops as git_ops
+    from agent6.vcs.git import merge_ops
     from agent6.vcs.git import read as git_read
     from tests import review_helpers
 
@@ -442,7 +442,7 @@ def test_a_merge_names_the_unmerged_runs_that_changed_the_same_paths(
         branch = f"agent6/{session_id}"
         for name, body in files.items():
             (repo / name).write_text(body, encoding="utf-8")
-        sha = git_ops.chain_commit(
+        sha = merge_ops.chain_commit(
             repo,
             f"agent6 turn 1: {session_id}",
             ref=git_read.chain_ref_for(session_id),
@@ -514,7 +514,7 @@ def test_a_merge_note_leaves_out_the_runs_own_ranked_out_attempt(
     """
     from agent6 import child_records
     from agent6.sessions import child_dispatch
-    from agent6.vcs.git import ops as git_ops
+    from agent6.vcs.git import merge_ops
     from agent6.vcs.git import read as git_read
     from tests import review_helpers
 
@@ -565,7 +565,7 @@ def test_a_merge_note_leaves_out_the_runs_own_ranked_out_attempt(
         """Commit a child's b.txt on its own chain and branch, as the parent's import leaves it."""
         session_id = f"{owner}-p{group}-l{number}"
         (repo / "b.txt").write_text(f"{session_id}\n", encoding="utf-8")
-        tip = git_ops.chain_commit(
+        tip = merge_ops.chain_commit(
             repo,
             f"agent6 turn 1: {session_id}",
             ref=git_read.chain_ref_for(session_id),
@@ -643,7 +643,7 @@ def test_a_merge_stamped_on_a_diverged_branch_reads_merged_everywhere(
     """
     import subprocess
 
-    from agent6.vcs.git import ops as git_ops
+    from agent6.vcs.git import merge_ops
     from agent6.vcs.git import read as git_read
     from agent6.viewmodel import listing
 
@@ -667,7 +667,7 @@ def test_a_merge_stamped_on_a_diverged_branch_reads_merged_everywhere(
     session_id = "diverged-run-AAAAAA"
     branch = f"agent6/{session_id}"
     (repo / "b.txt").write_text("b\n", encoding="utf-8")
-    chain = git_ops.chain_commit(
+    chain = merge_ops.chain_commit(
         repo,
         "agent6 turn 1: work",
         ref=git_read.chain_ref_for(session_id),

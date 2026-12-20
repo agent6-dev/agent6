@@ -30,8 +30,7 @@ from agent6.config import model as config_model
 from agent6.harness import loop_snapshot
 from agent6.sessions import ipc, journal, lock
 from agent6.sessions import manifest as sessions_manifest
-from agent6.vcs.git import commit_data, worktree_ops
-from agent6.vcs.git import ops as git_ops
+from agent6.vcs.git import commit_data, merge_ops, worktree_ops
 from agent6.vcs.git import read as git_read
 
 
@@ -409,7 +408,7 @@ def merge_in(
         reporter.refuse(f"--merge continues a run's work; {session_id} is a {target.mode}")
         raise preflight.SessionRefusedError(2)
     try:
-        merged_in = git_ops.chain_merge_with_markers(
+        merged_in = merge_ops.chain_merge_with_markers(
             cwd,
             merge_from,
             f"agent6: merge {merge_from} into the run's work",

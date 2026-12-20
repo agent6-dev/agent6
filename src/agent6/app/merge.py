@@ -2,7 +2,7 @@
 # Copyright 2026 Eric Lesiuta
 """Merge a run's branch for `sessions merge` and `git.auto_merge`.
 
-The merge uses ref plumbing (`git_ops.plumb_merge`): no checkout and no clean-tree requirement,
+The merge uses ref plumbing (`merge_ops.plumb_merge`): no checkout and no clean-tree requirement,
 so the worktree carrying the run's own work is never an obstacle. Both callers share the
 method dispatch and the manifest record.
 """
@@ -29,8 +29,7 @@ from agent6.sessions import event_log, lock, process
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs import commit_message
-from agent6.vcs.git import commit_data
-from agent6.vcs.git import ops as git_ops
+from agent6.vcs.git import commit_data, merge_ops
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel import tail, transcript
@@ -252,7 +251,7 @@ def dispatch_merge(
         method = "squash"
     if message is None and method == "merge":
         message = f"Merge {run_branch}"
-    return git_ops.plumb_merge(
+    return merge_ops.plumb_merge(
         cwd,
         target,
         run_branch,
@@ -301,7 +300,7 @@ def merge_tasks(
     for task_id, range_tip in ranges:
         node = tasks.get(task_id) if task_id else None
         message = range_message(previous, range_tip, node)
-        made = git_ops.merge_commit(
+        made = merge_ops.merge_commit(
             cwd,
             squash_tip,
             range_tip,
@@ -315,7 +314,7 @@ def merge_tasks(
         squash_tip, previous = made.merged_sha, range_tip
     if squash_tip == start:
         return commit_data.MergeResult(start, False, ())
-    return git_ops.plumb_merge(cwd, target, squash_tip, method="ff_only", identity=identity)
+    return merge_ops.plumb_merge(cwd, target, squash_tip, method="ff_only", identity=identity)
 
 
 def task_commit_message(node: graph_models.TaskNode) -> str:
@@ -402,7 +401,7 @@ def record_if_merged(
             manifest.merged is None
             and tip != manifest.base_sha
             and target_tip is not None
-            and git_ops.holds_content(
+            and merge_ops.holds_content(
                 cwd, target_tip, tip, merge_base=merged_base(cwd, layout, manifest, target, tip)
             )
         )

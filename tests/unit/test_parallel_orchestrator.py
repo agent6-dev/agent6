@@ -46,9 +46,8 @@ from agent6.tools import operator_prompts
 from agent6.ui import parallel_preview
 from agent6.ui.cli import child_agent, entry, interact
 from agent6.ui.cli import parallel as parallel_cmd
-from agent6.vcs.git import ops as git_ops
+from agent6.vcs.git import merge_ops, worktree_ops
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import worktree_ops
 from agent6.viewmodel import children as vm_children
 from agent6.viewmodel import listing, transcript
 from tests import child_env
@@ -3041,7 +3040,7 @@ def test_parent_reads_commits_beyond_start_while_the_child_runs(
                 )
             else:
                 (spec.worktree / "work").write_text(str(len(seen)))
-                git_ops.chain_commit(
+                merge_ops.chain_commit(
                     spec.worktree, "work", ref=git_read.chain_ref_for(sid), fallback_parent=base
                 )
         else:

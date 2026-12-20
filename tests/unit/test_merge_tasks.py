@@ -20,7 +20,7 @@ from agent6.sessions import journal
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.ui.cli import entry
-from agent6.vcs.git import ops as git_ops
+from agent6.vcs.git import merge_ops
 from agent6.vcs.git import read as git_read
 
 
@@ -44,7 +44,7 @@ def _repo(tmp_path: pathlib.Path) -> str:
 def _checkpoint(repo: pathlib.Path, ref: str, base: str, name: str, task: str | None) -> str:
     """Write one file and commit the worktree on the chain, naming the task."""
     (repo / name).write_text(f"{name}\n", encoding="utf-8")
-    sha = git_ops.chain_commit(
+    sha = merge_ops.chain_commit(
         repo,
         f"agent6 turn: {name}",
         ref=ref,
@@ -257,7 +257,7 @@ def test_a_conflict_in_a_later_task_range_leaves_the_target_unchanged(
     ref = git_read.chain_ref_for("run-TASK04")
     _checkpoint(tmp_path, ref, base, "added.txt", first.id)
     (tmp_path / "README.md").write_text("the run's README\n", encoding="utf-8")
-    sha = git_ops.chain_commit(
+    sha = merge_ops.chain_commit(
         tmp_path, "agent6 turn: readme", ref=ref, fallback_parent=base,
         trailers={git_read.TASK_TRAILER: second.id},
     )  # fmt: skip

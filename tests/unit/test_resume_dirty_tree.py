@@ -26,9 +26,8 @@ from agent6.sessions import ipc
 from agent6.tools import operator_prompts, schema
 from agent6.ui.cli import entry as cli_entry
 from agent6.ui.cli import run
-from agent6.vcs.git import ops as git_ops
+from agent6.vcs.git import merge_ops, worktree_ops
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import worktree_ops
 
 _CONFIG = """
 [sandbox]
@@ -840,7 +839,7 @@ def test_a_killed_runs_own_edit_to_a_committed_file_is_not_stashed(
     # A file a run command wrote and the run committed: no tool result names it.
     (repo / "w.txt").write_text("1\n", encoding="utf-8")
     ref = git_read.chain_ref_for("tree-KILL02")
-    assert git_ops.chain_commit(
+    assert merge_ops.chain_commit(
         repo, "agent6 turn 2: w", ref=ref, fallback_parent=None, also_branch="agent6/tree-KILL02"
     )
     logs = _session_dir(repo, "tree-KILL02") / "logs.jsonl"

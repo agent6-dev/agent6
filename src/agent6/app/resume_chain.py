@@ -20,8 +20,7 @@ from agent6.app import merge, preflight, stamps
 from agent6.app import reporter as app_reporter
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
-from agent6.vcs.git import commit_data
-from agent6.vcs.git import ops as git_ops
+from agent6.vcs.git import commit_data, merge_ops
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel import wire
 
@@ -101,7 +100,7 @@ def continue_from_head(
     """
     if merged.tip is None:
         return merged.head
-    return git_ops.chain_continue_from(
+    return merge_ops.chain_continue_from(
         cwd,
         merged.head,
         f"agent6: continue from {merged.into} after the merge",

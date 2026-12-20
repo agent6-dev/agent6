@@ -17,7 +17,7 @@ from agent6.providers import provider_calls
 from agent6.sessions import event_log, process
 from agent6.sessions import layout as sessions_layout
 from agent6.ui.cli import entry
-from agent6.vcs.git import ops as git_ops
+from agent6.vcs.git import merge_ops
 from agent6.vcs.git import read as git_read
 from tests.unit import test_child_tree_cleanup as cleanup
 
@@ -925,7 +925,7 @@ def test_diff_of_a_branch_per_run_off_run_reads_the_chain(
     _setup_run(tmp_path, "run-HEADF1", commits=[], run_branch=None)
     _set_manifest_field(tmp_path, "run-HEADF1", mode="run")
     (tmp_path / "work.txt").write_text("w\n", encoding="utf-8")
-    git_ops.chain_commit(
+    merge_ops.chain_commit(
         tmp_path,
         "agent6 turn 1: work",
         ref=git_read.chain_ref_for("run-HEADF1"),
@@ -947,7 +947,7 @@ def test_commits_of_a_branch_per_run_off_run_lists_the_chain_like_diff(
     _setup_run(tmp_path, "run-HEADF2", commits=[], run_branch=None)
     _set_manifest_field(tmp_path, "run-HEADF2", mode="run")
     (tmp_path / "work.txt").write_text("w\n", encoding="utf-8")
-    git_ops.chain_commit(
+    merge_ops.chain_commit(
         tmp_path,
         "agent6 turn 1: work",
         ref=git_read.chain_ref_for("run-HEADF2"),

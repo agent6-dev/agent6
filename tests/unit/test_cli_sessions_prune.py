@@ -15,9 +15,8 @@ from agent6.harness import loop_snapshot
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import process
 from agent6.ui.cli import entry
-from agent6.vcs.git import ops as git_ops
+from agent6.vcs.git import merge_ops, worktree_ops
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import worktree_ops
 
 pytestmark = pytest.mark.usefixtures("linked_worktrees")
 
@@ -1175,7 +1174,7 @@ def test_prune_removes_a_worktree_whose_content_the_run_committed(
     (worktree / "README.md").write_text("the run's edit\n", encoding="utf-8")
     (worktree / "new.md").write_text("added by the run\n", encoding="utf-8")
     base = _git(tmp_path, "rev-parse", "HEAD")
-    tip = git_ops.chain_commit(
+    tip = merge_ops.chain_commit(
         worktree,
         "the run's commit",
         ref=git_read.chain_ref_for("fork-merged11"),

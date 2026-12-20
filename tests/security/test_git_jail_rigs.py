@@ -32,7 +32,7 @@ from agent6.harness import run_chain
 from agent6.tools import git_jail
 from agent6.vcs.git import files as git_files
 from agent6.vcs.git import history as git_history
-from agent6.vcs.git import ops as git_ops
+from agent6.vcs.git import merge_ops
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
 from tests import jail_cases
@@ -329,7 +329,7 @@ def _surfaces(world: World) -> Answers:
     call(f"blame {_SECRET}", blame)
     call("worktree_tree", functools.partial(git_read.worktree_tree, repo, base, ()))
     commit = functools.partial(
-        git_ops.chain_commit, repo, "turn", ref=_CHAIN, fallback_parent=base, also_branch=_BRANCH
+        merge_ops.chain_commit, repo, "turn", ref=_CHAIN, fallback_parent=base, also_branch=_BRANCH
     )
     call("chain_commit", commit)
     call("log chain", functools.partial(git_history.log_commits, repo, [_CHAIN], limit=10))
@@ -482,7 +482,9 @@ def test_a_hidden_tracked_file_keeps_its_commit_in_the_jail(
     status = git_read.status(checkout, exclude=chain.excluded)
     sha = chain.commit("turn")
     unexcluded = git_read.status(checkout)
-    bare = git_ops.chain_commit(checkout, "turn", ref="refs/agent6/bare/head", fallback_parent=head)
+    bare = merge_ops.chain_commit(
+        checkout, "turn", ref="refs/agent6/bare/head", fallback_parent=head
+    )
 
     masked = isolation == "full"
     assert (status.modified_count, unexcluded.modified_count) == (1, 2 if masked else 1)

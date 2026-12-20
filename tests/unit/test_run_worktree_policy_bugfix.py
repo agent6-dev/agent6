@@ -37,7 +37,7 @@ from agent6.sessions import layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import operator_prompts, schema
 from agent6.ui.cli import run
-from agent6.vcs.git import ops as git_ops
+from agent6.vcs.git import merge_ops
 from agent6.vcs.git import read as git_read
 
 
@@ -329,7 +329,7 @@ def test_the_last_runs_unmerged_work_is_named_as_such(
     (prior / "logs.jsonl").write_text('{"type": "session.start", "user_task": "t"}\n')
     (repo / "seed.txt").write_text("edited by the prior run\n", encoding="utf-8")
     head = _git(repo, "rev-parse", "HEAD").strip()
-    assert git_ops.chain_commit(
+    assert merge_ops.chain_commit(
         repo, "agent6 turn 1", ref=git_read.chain_ref_for(prior.name), fallback_parent=head
     )
     _patch_common(monkeypatch, _runnable_cfg(git_config.GitConfig()), stop_after_policy=True)
