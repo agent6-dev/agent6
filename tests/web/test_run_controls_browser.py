@@ -97,7 +97,8 @@ def test_arrows_reveal_the_active_directive(
     entry.fill("/")
     popup = page.get_by_role("listbox", name="Directives")
     options = popup.get_by_role("option")
-    sync_api.expect(options.last).to_contain_text("/shells")
+    sync_api.expect(options.nth(-2)).to_contain_text("/shells")
+    sync_api.expect(options.last).to_contain_text("/help")
     for _ in range(options.count()):
         entry.press("ArrowDown")
     sync_api.expect(options.last).to_have_attribute("aria-selected", "true")
