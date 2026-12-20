@@ -21,7 +21,7 @@ import re
 from collections.abc import Iterator
 from typing import Any
 
-from agent6 import json_input, kinds
+from agent6 import json_input, json_shape, kinds
 from agent6.providers import claude_code_wire, responses_codec
 from agent6.sessions import objects
 from agent6.viewmodel import format
@@ -249,11 +249,13 @@ def _openai_messages(m: dict[str, Any], names: dict[str, str]) -> list[Message]:
     if role == "assistant":
         calls: list[tuple[str, str]] = []
         for tc in m.get("tool_calls") or []:
-            fn = tc.get("function", {}) if isinstance(tc, dict) else {}
+            call: dict[str, object] = tc if json_shape.is_object(tc) else {}
+            raw = call.get("function")
+            fn: dict[str, object] = raw if json_shape.is_object(raw) else {}
             name = str(fn.get("name", ""))
             calls.append((name, _pretty_args(fn.get("arguments", ""))))
-            if isinstance(tc, dict) and tc.get("id"):
-                names[str(tc["id"])] = name
+            if call.get("id"):
+                names[str(call["id"])] = name
         return [
             Message(
                 role="assistant",
