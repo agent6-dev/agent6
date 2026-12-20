@@ -1020,6 +1020,82 @@ def test_watch_screen_offers_no_approval_on_a_dead_machine(tmp_path: pathlib.Pat
     asyncio.run(scenario())
 
 
+def test_watch_approval_follows_the_state_even_when_prompt_ids_repeat(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A machine approval lacked its sandbox and kept the first state's row on a reused id."""
+    from agent6 import kinds
+    from agent6.sessions import event_log, ipc, journal
+
+    instance, spec = _blocked_machine(tmp_path, alive=True)
+
+    def ask(name: str, isolation: str, network: str) -> pathlib.Path:
+        state = instance / "states" / name
+        state.mkdir(exist_ok=True)
+        (state / "worker.pid").write_bytes((instance / "worker.pid").read_bytes())
+        log = state / "logs.jsonl"
+        log.unlink(missing_ok=True)
+        events = event_log.EventSink(log)
+        events.emit(journal.SessionStart(user_task="check", mode="run", execution_id=name))
+        target = kinds.ExecutionTargetStamp(
+            transport="local",
+            host_root=tmp_path,
+            command_root=tmp_path,
+            user=None,
+            home=None,
+            environment=kinds.ExecutionEnvironmentPolicy(inherit=False, variable_names=()),
+            controls=(
+                kinds.EffectiveControl("sandbox.isolation", "auto", isolation, "", "agent6"),
+                kinds.EffectiveControl("sandbox.network", "auto", network, "", "agent6"),
+            ),
+        )
+        events.emit(journal.ExecutionTarget(target_id=name, execution_id=name, target=target))
+        events.emit(
+            journal.ApprovalPrompt(
+                id="ap1",
+                prompt="Allow run_command: pwd",
+                answers=ipc.SCOPE_ANSWERS,
+                scope=ipc.COMMAND_SCOPE,
+            )
+        )
+        return state
+
+    class _Host(textual_app.App[None]):
+        def on_mount(self) -> None:
+            self.push_screen(machmod.MachineWatchScreen(instance, spec))
+
+    async def scenario() -> None:
+        app = _Host()
+        ask("0000-route", "full", "session")
+        async with app.run_test(size=(80, 24)) as pilot:
+            screen = await waits.mounted(pilot, machmod.MachineWatchScreen)
+
+            def lines() -> list[str]:
+                return [strip.text.strip() for strip in screen._compositor.render_strips()]
+
+            first = "runs under isolation full · network session"
+            second = "runs unsandboxed on this machine · network host"
+            await waits.wait_for(pilot, lambda: waits.answerable(screen), "the approval row")
+            await pilot.pause()
+            shown = lines()
+            assert shown.count(first) == 1
+            assert shown[shown.index("pwd") + 1] == first
+            assert shown[shown.index(first) + 1].startswith("[y] allow")
+            assert app.focused is screen.query_one("#mw-states")
+            await waits.focus_answers(screen, pilot)
+            state = ask("0001-next", "none", "host")
+            await waits.wait_for(pilot, lambda: second in lines(), "the next state's sandbox")
+            assert first not in lines() and lines().count(second) == 1
+            assert not screen.query_one(composer.ApprovalRow).holds_focus()
+            await waits.focus_answers(screen, pilot)
+            await pilot.press("n")
+            assert await waits.answer_written(state, pilot) == "no"
+            assert await waits.row_gone(screen, pilot)
+            assert second not in lines()
+
+    asyncio.run(scenario())
+
+
 @pytest.mark.parametrize("key", ["y", "enter"])
 def test_watch_approval_needs_focus_for_each_answer(tmp_path: pathlib.Path, key: str) -> None:
     """Neither a stray letter on arrival nor Enter after the last answer grants approval."""

@@ -41,7 +41,7 @@ from agent6.ui import keymap, notify, spawn
 from agent6.ui.tui import composer, forms, menubar, modals, screen_chrome, theme
 from agent6.ui.tui import prompts as tui_prompts
 from agent6.viewmodel import events as viewmodel_events
-from agent6.viewmodel import format, transcript
+from agent6.viewmodel import format, policy, transcript
 from agent6.viewmodel.machine import state as machine_state
 
 _VERB_ACTIONS: dict[str, machine_state.MachineVerb] = {
@@ -402,7 +402,9 @@ class MachineWatchScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
 
         # One probe per poll feeds the header, the footer and the keys; a park or a worker death
         # flips a verb with no MachineEnd, so the footer follows every verb's edge.
-        self._execution_fold.refresh(self._root)
+        previous_log = self._execution_fold.log
+        if self._execution_fold.refresh(self._root) != previous_log:
+            self.sync_approval(None)  # Prompt ids are local to a state.
         probes = machine_state.probe_instance(
             self._root, ms, execution=self._execution_fold.execution()
         )
@@ -491,10 +493,17 @@ class MachineWatchScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         if not live or state_log is None:
             self.sync_approval(None)
             return
-        self.sync_approval(self.open_approval(self._execution_fold.state))
+        state = self._execution_fold.state
+        current = self.open_approval(state)
+        line = (
+            policy.approval_line(state.targets.current, current.scope, current.prompt)
+            if current is not None
+            else ""
+        )
+        self.sync_approval(current, policy_line=line)
         prompts = self._prompts
         if prompts is not None:
-            prompts.dispatch(state_log.parent, self._execution_fold.state)
+            prompts.dispatch(state_log.parent, state)
 
     @override
     def approval_dir(self) -> pathlib.Path:

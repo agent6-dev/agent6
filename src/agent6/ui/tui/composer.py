@@ -350,14 +350,14 @@ class ApprovalKeys:
             state, taken=lambda aid: prompts.seen(session_dir, aid)
         )
 
-    def sync_approval(self, current: state_types.ApprovalPrompt | None) -> None:
+    def sync_approval(
+        self, current: state_types.ApprovalPrompt | None, *, policy_line: str = ""
+    ) -> None:
         """Dock one row for the open approval, or none.
-
-        A new id gets a fresh row, since a resumed execution reuses prompt ids and the
-        old row may still be unmounting.
 
         Args:
             current: The open approval; None for none, or a run that takes no answer.
+            policy_line: The command sandbox on screens without a composer policy.
         """
         screen = cast(textual_screen.Screen[Any], self)
         if current is None:
@@ -365,14 +365,15 @@ class ApprovalKeys:
                 self._row.remove()
                 self._row, self._row_id = None, ""
             return
-        if self._row is not None and self._row_id == current.id:
-            return
         if self._row is not None:
+            if self._row_id == current.id and self._row.policy_line == policy_line:
+                return
             self._row.remove()
         prompt = current.prompt if self.APPROVAL_ROW_SHOWS_PROMPT else ""
         self._row = ApprovalRow(
             choices=keymap.offered(current.answers, host=ipc.is_host_scope(current.scope)),
             prompt=prompt,
+            policy_line=policy_line,
         )
         self._row_id = current.id
         screen.mount(self._row, before=screen.query_one(self.APPROVAL_DOCK_BEFORE))
@@ -749,10 +750,13 @@ class ApprovalRow(containers.Vertical):
             super().__init__()
             self.answer = answer
 
-    def __init__(self, *, choices: tuple[keymap.Answer, ...], prompt: str = "") -> None:
+    def __init__(
+        self, *, choices: tuple[keymap.Answer, ...], prompt: str = "", policy_line: str = ""
+    ) -> None:
         super().__init__()  # no fixed id: a superseded row may still be unmounting
         self._choices = choices
         self._prompt = prompt
+        self.policy_line = policy_line
         self._hint = widgets.Static(classes="answer-hint")
 
     @override
@@ -760,6 +764,8 @@ class ApprovalRow(containers.Vertical):
         """Yield the command, when carried, and the answers the prompt offers."""
         if self._prompt:
             yield widgets.Static(approval_text(self._prompt))
+        if self.policy_line:
+            yield widgets.Static(rich_text.Text(self.policy_line))
         yield _Answers(*(_AnswerLabel(e) for e in self._choices), id="approval-answers")
         # Under the answers: beside five of them an 80-column row leaves it seven columns.
         yield self._hint
