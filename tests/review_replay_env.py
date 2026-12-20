@@ -9,7 +9,7 @@ from agent6.sessions import completion, layout
 
 SYSTEM = " Recorded reviewer prompt.\n"
 OPENING = "TASK:\nReview π\n\nREVIEW RULES (base tree):\nKeep the trailing space. \n\nDIFF:\n+x\n"
-NOTICE = "[harness] reply 1 of 7."
+NOTICE = '<harness topic="reply">reply 1 of 7.</harness>'
 SCHEMA = {"type": "object", "properties": {"argv": {"type": "array"}}}
 
 

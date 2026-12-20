@@ -49,10 +49,7 @@ def test_other_http_wires_keep_the_recorded_message_boundaries(
     tmp_path: pathlib.Path, wire: str
 ) -> None:
     """The tree uses this reviewer's focus and cap even when commands were not offered."""
-    last = (
-        '<harness topic="reply">reply 1 of 1, the last: reply with your verdict now.'
-        " A tool call in this reply is not run."
-    )
+    last = review.reply_notice(1, 1, panel=True)
     messages: list[dict[str, Any]] = [{"role": "user", "content": t} for t in (env.OPENING, last)]
     tool = {"name": "read_file", "description": "Read the cited line."}
     if wire == "chat":
