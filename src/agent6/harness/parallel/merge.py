@@ -247,8 +247,8 @@ def summary_text(
         task_id: The attached task awaiting the parent's mark, if any.
 
     Returns:
-        One line per child, how the attempts were ranked, then what to do; a dispatch
-        whose every child stopped says nothing merged.
+        One line per child, any ranking, a note if agent6 made no merge and any task
+        awaiting a mark.
     """
     ranking = record.ranking
     lines = [f"[parallel] group {record.identity} complete ({len(children)} child(ren)):"]
@@ -256,14 +256,14 @@ def summary_text(
     if ranking is not None and ranking.order:
         lines.append(ranked_by(ranking))
     statuses = {child.merge.status for child in children if child.merge is not None}
-    if "merged" in statuses:
-        lines.append("Review what merged and continue.")
-    elif children and all(c.end is not None and c.end.status == "stopped" for c in children):
-        lines.append("Every child stopped: nothing merged.")
-    else:
-        lines.append("Agent6 made no merge." if "retained" in statuses else "Nothing merged.")
-    waiting = f"\nTask {task_id} awaits your mark." if task_id else ""
-    return "\n".join(lines) + waiting
+    if "merged" not in statuses:
+        if children and all(c.end is not None and c.end.status == "stopped" for c in children):
+            lines.append("Every child stopped: nothing merged.")
+        else:
+            lines.append("Agent6 made no merge." if "retained" in statuses else "Nothing merged.")
+    if task_id:
+        lines.append(f"Task {task_id} awaits your mark.")
+    return "\n".join(lines)
 
 
 def _summary_line(child: child_records.ReturnedChild, rank: str) -> str:

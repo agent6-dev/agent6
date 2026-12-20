@@ -627,7 +627,7 @@ def test_attempts_are_ranked_by_a_reviewer_in_the_background_and_merge_after_it_
         True,
     )
     said = json.dumps(conversation.to_wire())
-    assert "Ranked by the judges: two is tidier\\nReview what merged and continue." in said
+    assert "\\nRanked by the judges: two is tidier</harness>" in said
     assert "root-rp1" not in said, "a judge's own record is never a notice"
     assert dispatcher.open == {} and dispatcher.running() == 0
     # The judge's spend is the run's: three attempts and one reviewer.
@@ -662,8 +662,8 @@ def test_a_judge_with_no_usable_order_leaves_the_mechanical_order_and_the_notice
         "no judge gave a usable order (reviewer: no verdict within 20 replies)"
     )
     assert (
-        "Ranked by verify result, then cost: no judge gave a usable order (reviewer: no verdict"
-        " within 20 replies).\\nReview what merged and continue."
+        "\\nRanked by verify result, then cost: no judge gave a usable order (reviewer: no verdict"
+        " within 20 replies).</harness>"
     ) in json.dumps(conversation.to_wire())
     assert (repo / "a.txt").read_text(encoding="utf-8") == "child 2\n"
 

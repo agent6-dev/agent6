@@ -878,8 +878,16 @@ def test_a_stopped_attempt_is_no_candidate_and_the_others_are_ranked(
     (record,) = child_dispatch.read_records(repo.parent / "root")
     assert record.ranking is not None
     assert record.ranking.order == ("root-p1-l2", "root-p1-l3")
-    said = json.dumps(conversation.to_wire())
-    assert "Review what merged and continue." in said
+    sha = _git(repo, "rev-parse", "refs/agent6/root")
+    notice = (
+        '<harness topic="parallel">group root-p1 complete (3 child(ren)):\n'
+        "  - root-p1-l1: stopped by its parent, not merged; agent6/root-p1-l1"
+        " holds 1 commit; conversation at last call: unknown; last ran: unknown.\n"
+        f"  - root-p1-l2 (agent6/root-p1-l2): merged into parent chain at {sha[:12]}\n"
+        "  - root-p1-l3: rank 2 of 2; retained on agent6/root-p1-l3 (1 commit).\n"
+        "Ranked by verify result, then cost: no judge is configured.</harness>"
+    )
+    assert json.dumps(notice) in json.dumps(conversation.to_wire())
 
 
 def test_a_task_whose_every_child_stopped_merges_nothing_and_says_so(

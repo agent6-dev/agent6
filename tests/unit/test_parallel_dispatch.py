@@ -126,12 +126,14 @@ def test_summary_text_names_every_outcome() -> None:
             _merge("no_changes", "d"),
         ],
     )
-    assert "group p1 complete (4 child(ren))" in text
-    assert "a (agent6/a): merged into parent chain at abc123def456" in text
-    assert "d: finished with no changes to merge." in text
-    assert "CONFLICT" in text and "git merge agent6/b" in text
-    assert "FAILED -- boom; nothing merged." in text
-    assert text.endswith("Review what merged and continue.")
+    assert text == (
+        "[parallel] group p1 complete (4 child(ren)):\n"
+        "  - a (agent6/a): merged into parent chain at abc123def456\n"
+        "  - b (agent6/b): CONFLICT -- merge conflict; nothing merged. The branch holds its"
+        " work (`git merge agent6/b` for the operator); continue without it.\n"
+        "  - c (agent6/c): FAILED -- boom; nothing merged.\n"
+        "  - d: finished with no changes to merge."
+    )
 
 
 def test_retained_notice_names_the_ref_without_claiming_a_merge() -> None:
@@ -237,13 +239,14 @@ def test_the_end_notice_gives_the_childs_report_and_the_merge_notice_gives_its_o
             _merge("merged", "b", sha="abc123def4567"),
             _merge("failed", "c"),
         ],
+        task_id="0002",
     )
     assert text.splitlines() == [
         "[parallel] group p1 complete (3 child(ren)):",
         "  - a: finished with no changes to merge.",
         "  - b (agent6/b): merged into parent chain at abc123def456",
         "  - c (agent6/c): FAILED -- boom; nothing merged.",
-        "Review what merged and continue.",
+        "Task 0002 awaits your mark.",
     ]
 
 
@@ -283,8 +286,8 @@ def test_summary_text_says_a_stopped_child_did_not_merge() -> None:
         "Every child stopped: nothing merged.",
     ]
     merged = _merge("merged", "c", sha="abc123def4567")
-    assert parallel_merge.summary_text(_dispatch(), [busy, merged]).splitlines()[-1] == (
-        "Review what merged and continue."
+    assert parallel_merge.summary_text(_dispatch(), [busy, merged]).endswith(
+        "\n  - c (agent6/c): merged into parent chain at abc123def456"
     )
     assert parallel_merge.merge_words(busy) == (
         "stopped by its parent, not merged; agent6/b holds 3 commits;"
@@ -300,7 +303,7 @@ def test_summary_hands_a_conflicted_child_to_the_operator() -> None:
     """
     text = parallel_merge.summary_text(_dispatch(), [_merge("conflict")])
     assert "(`git merge agent6/child-1` for the operator)" in text
-    assert "nothing merged" in text and "continue without it" in text
+    assert "nothing merged" in text and text.endswith("continue without it.\nNothing merged.")
     assert "resolve" not in text
     conflict = child_records.ChildMerge("conflict", conflicts=("a.py", "b.py"))
     named = dataclasses.replace(_merge("conflict"), merge=conflict)
