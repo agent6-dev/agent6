@@ -33,8 +33,8 @@ def copies_objects(
     A hard-linked object file is the repository's own file, so a write to it in the clone
     changes the repository. A copy keeps that write in the clone where a sandbox confines
     the commands that can write the clone's `.git`. Under `none` nothing confines them, and
-    the clone shares. A clone of a recorded repository holds a pack of its own whatever this
-    returns (`git_ops.clone_repo`).
+    the clone shares. A clone of a recorded repository whose git jail confines holds a pack
+    of its own whatever this returns (`git_ops.clone_repo`).
 
     Args:
         config: The config the clone's session runs under.

@@ -82,7 +82,7 @@ class Attempt:
             self._handles, self.group.worktrees.fd, root, reserve="exclusive"
         )
         self._created.append(self._clone)
-        # Both clones run on the host: only its procfs exposes the launcher's descriptor.
+        # Either backend writes dest on the host: only its procfs exposes the launcher's descriptor.
         dest = self._clone.destination()
         try:
             child_repo.clone_worktree(origin, dest, holding=holding, copy_objects=copy_objects)

@@ -433,10 +433,10 @@ def clone_repo(
     """Clone one local repository into a destination, with git on the host as the receiver.
 
     git runs from "/", so a missing origin fails as a GitError from git itself. A recorded
-    origin (`paths.git_exposure_record`) is cloned by git's transfer protocol
-    (`git clone --no-local`): its `git upload-pack` runs in its git jail, so the clone holds
-    only what that jail can read. Any other origin is cloned locally: git takes its object
-    files as they are, unreachable objects included.
+    origin (`paths.git_exposure_record`) whose git jail confines is cloned by git's transfer
+    protocol (`git clone --no-local`): its `git upload-pack` runs in that jail, so the clone
+    holds only what that jail can read. Any other origin, a recorded one at `none` included,
+    is cloned locally: git takes its object files as they are, unreachable objects included.
 
     Args:
         origin: The repository to clone.
@@ -566,7 +566,7 @@ def copy_shared_objects(repo: pathlib.Path, objects: pathlib.Path) -> CopiedObje
 
     Raises:
         OSError: A file could not be copied or moved; the reason is the failed step's.
-        GitTimeoutError: The copy got no answer within `GIT_TIMEOUT_S`.
+        GitTimeoutError: The copy ran past `GIT_TIMEOUT_S`.
         GitError: The jail cannot open or run the copy.
         GitJailMissingError: A record covers the repository, and this process set up no jail.
     """
@@ -1295,7 +1295,9 @@ def fetch_branch(
         refspec: What to fetch.
         sender: The policy the commands of the workspace at `remote_path` run under: its side
             of the fetch runs under it. None names no sender: that side runs in the git jail
-            of a recorded `remote_path`, else on the host (`git_fetch.scratch_fetch`).
+            of a recorded `remote_path`, else on the host (`git_fetch.scratch_fetch`). The
+            fetch refuses where no record covers `remote_path` and one covers
+            `<remote_path>.git` whose git jail confines: git can send from that path instead.
     """
     _fetch_local(path, remote_path, [refspec], sender=sender)
 
