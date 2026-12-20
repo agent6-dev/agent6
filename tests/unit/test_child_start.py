@@ -9,13 +9,14 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterator
 from unittest import mock
 
 import pytest
 
 from agent6 import child_records, errors, paths
 from agent6.app import worktrees
-from agent6.app.parallel import children, launch, preparation, resume, wait
+from agent6.app.parallel import children, directories, launch, preparation, resume, wait
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.context import memory
@@ -44,6 +45,27 @@ def cfg(request: pytest.FixtureRequest, tmp_path: pathlib.Path) -> config_model.
     )
     session_setup.apply_git_ops_policy(config)
     return config
+
+
+@pytest.fixture
+def operator_disk(tmp_path: pathlib.Path) -> Iterator[pathlib.Path]:
+    """Provide a directory outside host /tmp, which only the operator's links reach."""
+    if not tmp_path.resolve().is_relative_to(policy.HOST_TMP):
+        yield tmp_path
+        return
+    shm = pathlib.Path("/dev/shm")
+    if not os.access(shm, os.W_OK):
+        pytest.skip("needs a writable directory outside /tmp: pass --basetemp outside /tmp")
+    with tempfile.TemporaryDirectory(prefix="agent6-disk-", dir=shm) as directory:
+        yield pathlib.Path(directory)
+
+
+def _repo_on(disk: pathlib.Path) -> pathlib.Path:
+    """Return the fixture's repository, or a new one when the disk lies elsewhere."""
+    repo = disk / "repo"
+    if not repo.exists():
+        background._init_repo(repo)
+    return repo
 
 
 def _dispatch(
@@ -353,20 +375,23 @@ clone.mkdir()
     assert not (paths.state_base() / paths.repo_id(clone)).exists()
 
 
+# A child that calls the model and writes into its checkout, without a start report.
+_STARTED = r"""import sys
+from pathlib import Path
+directory = Path(sys.argv[1]); directory.mkdir()
+(directory / 'logs.jsonl').write_text('{"type":"model.call"}\n')
+Path('work').write_text('keep')
+"""
+
+
 def test_model_call_survives_a_lost_start(
     cfg: config_model.Config, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A worker can leave a model call but no matching start report."""
     repo = tmp_path / "repo"
     directory = wait.child_dir(paths.state_dir(repo), "co-p1-l1", mode="run")
-    script = r"""import sys
-from pathlib import Path
-directory = Path(sys.argv[1]); directory.mkdir()
-(directory / 'logs.jsonl').write_text('{"type":"model.call"}\n')
-Path('work').write_text('keep')
-"""
     monkeypatch.setattr(
-        launch, "bootstrap_argv", lambda: [sys.executable, "-c", script, str(directory)]
+        launch, "bootstrap_argv", lambda: [sys.executable, "-c", _STARTED, str(directory)]
     )
     result = _dispatch(cfg, repo)
     assert result.end.status == "failed" and result.import_error
@@ -505,15 +530,19 @@ def _check_failed_archive(
     ],
 )
 def test_continuation_start_failure(
-    cfg: config_model.Config, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, case: str
+    cfg: config_model.Config,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+    case: str,
 ) -> None:
     """A restored checkout is disposable, unlike the earlier execution and its files."""
     repo = tmp_path / "repo"
     state = paths.state_dir(repo)
     sid = "co-p1-l1"
     if case == "cache":
-        monkeypatch.setattr(policy, "HOST_TMP", tmp_path / "host-tmp")
-        monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+        cache = request.getfixturevalue("operator_disk") / "cache"
+        monkeypatch.setenv("XDG_CACHE_HOME", str(cache))
         cfg = cfg.model_copy(
             update={
                 "git": cfg.git.model_copy(update={"worktree": config_model.Config().git.worktree})
@@ -655,13 +684,16 @@ def test_continuation_start_failure(
 
 @pytest.mark.parametrize("link", ["state", "worktrees", "group", "repo"])
 def test_launch_links(
-    cfg: config_model.Config, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, link: str
+    cfg: config_model.Config,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    operator_disk: pathlib.Path,
+    link: str,
 ) -> None:
     """Only the operator's bases can point to a different disk."""
     repo = tmp_path / "repo"
-    monkeypatch.setattr(policy, "HOST_TMP", tmp_path / "host-tmp")
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(operator_disk / "state"))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(operator_disk / "cache"))
     base = str(repo / "inside") if link == "repo" else "auto"
     cfg = cfg.model_copy(
         update={
@@ -691,19 +723,21 @@ def test_launch_links(
 
 @pytest.mark.parametrize("anchor", ["container", "checkout", "tmp", "grant", "mcp", "state"])
 def test_link_above_base(
-    cfg: config_model.Config, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, anchor: str
+    cfg: config_model.Config,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    operator_disk: pathlib.Path,
+    anchor: str,
 ) -> None:
     """A link inside a writable root must not relocate a host clone or its state."""
-    repo = tmp_path / "repo"
+    repo = _repo_on(operator_disk)
     outside = tmp_path / "outside"
     outside.mkdir()
     monkeypatch.setattr(
         launch, "bootstrap_argv", lambda: [sys.executable, "-c", "raise SystemExit(2)"]
     )
     with tempfile.TemporaryDirectory(dir=policy.HOST_TMP) as temp:
-        root = pathlib.Path(temp) if anchor == "tmp" else tmp_path / "grant"
-        if anchor != "tmp":
-            monkeypatch.setattr(policy, "HOST_TMP", tmp_path / "host-tmp")
+        root = pathlib.Path(temp) if anchor == "tmp" else operator_disk / "grant"
         if anchor in {"container", "checkout"}:
             root = repo
         root.mkdir(exist_ok=True)
@@ -727,12 +761,41 @@ def test_link_above_base(
         if anchor in {"grant", "mcp", "state"}:
             grants = policy.write_grants(cfg, repo, policy.resolve_grants(cfg, repo))
             assert [grant.real for grant in grants] == [root]
+        held = policy.HOST_TMP if anchor == "tmp" else root
+        assert directories.location(cfg, repo, link)[0] == held
         result = _dispatch(cfg, repo, prepared=True)
         assert result.pid == 0, result.end.error
         assert not result.spec.worktree.exists()
         if anchor != "state":
             assert not list(outside.iterdir())
         assert link.is_symlink()
+
+
+@pytest.mark.parametrize("anchor", ["checkout", "grant"])
+def test_child_starts_below_an_anchor(
+    cfg: config_model.Config,
+    monkeypatch: pytest.MonkeyPatch,
+    operator_disk: pathlib.Path,
+    anchor: str,
+) -> None:
+    """A clone opened from the checkout or a write grant runs its child there."""
+    repo = _repo_on(operator_disk)
+    root = repo if anchor == "checkout" else operator_disk / "grant"
+    root.mkdir(exist_ok=True)
+    data = cfg.model_dump()
+    data["git"]["worktree"]["base_dir"] = str(root / "wt")
+    if anchor == "grant":
+        data["sandbox"] = {"extra_write_paths": [str(root)]}
+    cfg = config_model.Config.model_validate(data)
+    assert directories.location(cfg, repo, root / "wt")[0] == root
+    directory = wait.child_dir(paths.state_dir(repo), "co-p1-l1", mode="run")
+    monkeypatch.setattr(
+        launch, "bootstrap_argv", lambda: [sys.executable, "-c", _STARTED, str(directory)]
+    )
+    result = _dispatch(cfg, repo, prepared=True)
+    assert result.pid > 0 and result.end.status == "failed", result.end.error
+    assert result.spec.worktree.is_relative_to(root / "wt")
+    assert (result.spec.worktree / "work").read_text() == "keep"
 
 
 @pytest.mark.parametrize("rename", ["clone", "group"])
