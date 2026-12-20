@@ -636,7 +636,7 @@ Headless surfaces without a dispatcher answer "not available".
 | Field | Default | Meaning |
 |---|---|---|
 | `tool` | `false` | Offer a run's model the `parallel` tool, which runs one task in isolated children, and `steer_child`; `run --parallel`, the `/parallel` steer and the review panel work either way |
-| `max_children` | `4` | The most children a run executes at once, `1` to `1024`. Additional children wait in order. One request accepts at most 1024 children |
+| `max_children` | `4` | The most children a run executes at once, `1` to `1024`; additional children wait in order; at most 1024 children per request |
 | `judges` | `["reviewer"]` | Who ranks attempts at one task and the candidates of `sessions compare`: per entry a role, a `provider/model` or a reviewer count such as `"2"`; `[]`: a passed gate first, then the lower known cost |
 
 ### `[harness.prompt]`
@@ -644,7 +644,7 @@ Headless surfaces without a dispatcher answer "not available".
 | Field | Default | Meaning |
 |---|---|---|
 | `system_prompt_file` | `""` | A file that replaces run mode's built-in base system prompt, tool contracts included; agent6 still appends its dynamic blocks and warns at start when a core tool goes unnamed |
-| `decompose` | `"off"` | `on` adds the `<decompose-first>` block to the run prompt, asking the model to plan subtasks before editing. `bench/coreagent` measured a gain on `mistral-small-3.2`<ul><li><code>off</code>: Add nothing</li><li><code>on</code>: Use the decompose-first block in place of dag-rules, with a plan-first line in the first message and the focus banner</li></ul> |
+| `decompose` | `"off"` | `on` replaces `<dag-rules>` with `<decompose-first>` in the run prompt, with planning hints in the first message and the focus banner; `bench/coreagent` measured a gain on `mistral-small-3.2`<ul><li><code>off</code>: Add nothing</li><li><code>on</code>: Ask the model to plan subtasks before editing</li></ul> |
 
 ### `[harness.verify]`
 
@@ -654,7 +654,7 @@ Headless surfaces without a dispatcher answer "not available".
 |---|---|---|
 | `command` | `"auto"` | Command (argv, no shell) that checks whether a step passed; `auto` on resume reuses the recorded gate; `[]`: no gate on a run or resume, none inferred or adopted<ul><li><code>auto</code>: Inferred and printed per run, else gateless</li></ul> |
 | `timeout_s` | `600.0` | Seconds before agent6 stops a verify or metric command, leaving no verdict; pytest may retry fewer tests (harness call or model's `run_verify_command`); `run_command` uses `harness.command_checkin_s` |
-| `when` | `"never"` | When the harness runs the gate. The model can still call `run_verify_command`. If the last gate times out, agent6 records `unverified` for the uncovered final tree but can show `gate timed out`<ul><li><code>finish</code>: Verify uncovered final tree at finish</li><li><code>turn</code>: Also verify uncovered trees after editing turns</li><li><code>never</code>: Model calls only, plus scoped retries</li></ul> |
+| `when` | `"never"` | When the harness runs the gate; the model can still call `run_verify_command`; if the last gate times out, agent6 records `unverified` for the uncovered final tree but can show `gate timed out`<ul><li><code>finish</code>: Verify uncovered final tree at finish</li><li><code>turn</code>: Also verify uncovered trees after editing turns</li><li><code>never</code>: Model calls only, plus scoped retries</li></ul> |
 | `at_start` | `false` | Run the gate once before the first turn of a fresh run to check for existing failures; needs `harness.verify.when = "finish"` or `"turn"` and `sandbox.run_commands` other than `"deny"` |
 | `retries` | `2` | How many times the harness returns a failed gate at finish to the model; `0`: end on the first failure; a gate that failed at the start gets no retries unless it passed during the run |
 

@@ -36,12 +36,11 @@ def test_decompose_describes_a_prompt_not_a_gate() -> None:
     assert "bench/coreagent" in description and "mistral-small-3.2" in description
     assert field["choice_meanings"] == {
         "off": "Add nothing",
-        "on": (
-            "Use the decompose-first block in place of dag-rules, with a plan-first line in the"
-            " first message and the focus banner"
-        ),
+        "on": "Ask the model to plan subtasks before editing",
     }
-    assert "<decompose-first>" in description and "require" not in str(field).lower()
+    assert "replaces `<dag-rules>` with `<decompose-first>`" in description
+    assert "first message" in description and "focus banner" in description
+    assert "require" not in str(field).lower()
 
 
 @pytest.mark.parametrize(

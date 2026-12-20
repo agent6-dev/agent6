@@ -174,8 +174,8 @@ class ParallelConfig(pydantic.BaseModel):
         le=1024,
         default=4,
         description=(
-            "The most children a run executes at once, `1` to `1024`. "
-            "Additional children wait in order. One request accepts at most 1024 children"
+            "The most children a run executes at once, `1` to `1024`; additional children "
+            "wait in order; at most 1024 children per request"
         ),
     )
 
@@ -240,16 +240,14 @@ class PromptConfig(pydantic.BaseModel):
         json_schema_extra={
             "choice_meanings": {
                 "off": "Add nothing",
-                "on": (
-                    "Use the decompose-first block in place of dag-rules, with a plan-first line in"
-                    " the first message and the focus banner"
-                ),
+                "on": "Ask the model to plan subtasks before editing",
             }
         },
         default="off",
         description=(
-            "`on` adds the `<decompose-first>` block to the run prompt, asking the model to plan "
-            "subtasks before editing. `bench/coreagent` measured a gain on `mistral-small-3.2`"
+            "`on` replaces `<dag-rules>` with `<decompose-first>` in the run prompt, with "
+            "planning hints in the first message and the focus banner; `bench/coreagent` "
+            "measured a gain on `mistral-small-3.2`"
         ),
     )
 
@@ -313,8 +311,8 @@ class VerifyConfig(pydantic.BaseModel):
         },
         default="never",
         description=(
-            "When the harness runs the gate. The model can still call `run_verify_command`. "
-            "If the last gate times out, agent6 records `unverified` for the uncovered final "
+            "When the harness runs the gate; the model can still call `run_verify_command`; "
+            "if the last gate times out, agent6 records `unverified` for the uncovered final "
             "tree but can show `gate timed out`"
         ),
     )
