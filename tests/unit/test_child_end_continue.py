@@ -311,8 +311,8 @@ def test_parent_resumes_then_steers_its_ended_child(
     assert cli._turn(child_calls[0]) > 0
     read = cli._text(next(m for m in reversed(child_calls[1]["messages"]) if m["role"] == "tool"))
     assert "first commit" in read and "ready" in read
-    # The restored clone shares object files only where the edit tools refuse its `.git`.
-    assert ("shared-object" in read) is (control == "agent6")
+    # Under `none` isolation the restored clone shares object files at either `git.control`.
+    assert "shared-object" in read
     _check_draft(control, ending, read, answer, clones)
     assert setup_log.read_text().splitlines() == ["setup"] * (3 if ending == "ranked" else 2)
     assert not list(clones.rglob("child-*"))
