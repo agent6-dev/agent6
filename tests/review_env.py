@@ -14,7 +14,7 @@ from agent6.harness.parallel import dispatch as parallel_dispatch
 from agent6.harness.review import gate as review_gate
 from agent6.harness.review import panel as review_panel
 from agent6.providers import provider_types
-from agent6.sessions import event_log, journal
+from agent6.sessions import event_log, journal_tools
 from agent6.tools import dispatch as tools_dispatch
 from agent6.tools import results
 from tests import child_env
@@ -152,7 +152,7 @@ def run_panel(
                     def media_event(row: dict[str, Any]) -> None:
                         if row.get("type") == "media.refused":
                             emit(
-                                journal.MediaRefused(
+                                journal_tools.MediaRefused(
                                     provider_tool_call_id=row["provider_tool_call_id"],
                                     reason=row["reason"],
                                 )

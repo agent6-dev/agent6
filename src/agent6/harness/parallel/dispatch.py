@@ -27,7 +27,7 @@ from agent6.harness.parallel import admission
 from agent6.harness.parallel import merge as parallel_merge
 from agent6.harness.parallel import merge_request as child_merge
 from agent6.harness.parallel import rank as parallel_rank
-from agent6.sessions import budget_events, child_dispatch, journal, journal_operator
+from agent6.sessions import budget_events, child_dispatch, journal_operator, journal_tools
 from agent6.vcs.git import read as git_read
 
 if TYPE_CHECKING:
@@ -985,7 +985,9 @@ class ParallelDispatcher:
                 sha = self.chain.commit(subject)
                 if sha:
                     self.log(f"  checkpoint before {what}: {sha[:12]}")
-                    self.emit(journal.CheckpointCommitted(turn=turn, sha=sha, subject=subject))
+                    self.emit(
+                        journal_tools.CheckpointCommitted(turn=turn, sha=sha, subject=subject)
+                    )
                     self.emit(run_checkpoint.diff_event(self.chain.root, sha))
             except (errors.GitError, OSError) as exc:
                 self.log(f"PARALLEL: checkpoint before {what} failed: {exc}")

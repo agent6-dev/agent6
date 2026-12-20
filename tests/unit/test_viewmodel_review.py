@@ -10,7 +10,7 @@ import pydantic
 import pytest
 
 from agent6 import review_records
-from agent6.sessions import event_log, journal, journal_types
+from agent6.sessions import event_log, journal, journal_tools, journal_types
 from agent6.viewmodel import log_line, review, telemetry, transcript
 from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import state
@@ -296,7 +296,9 @@ def test_submitted_fixes_survive_completed_resume(tmp_path: pathlib.Path) -> Non
             reason="",
         )
     )
-    sink.emit(journal.CheckpointCommitted(turn=2, sha="a" * 40, subject="fix: handle empty input"))
+    sink.emit(
+        journal_tools.CheckpointCommitted(turn=2, sha="a" * 40, subject="fix: handle empty input")
+    )
     sink.emit(
         journal.SessionStop(
             execution_id="resumed",

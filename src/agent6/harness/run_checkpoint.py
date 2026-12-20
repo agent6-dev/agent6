@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 from agent6 import errors
 from agent6.harness import run_chain
 from agent6.providers import provider_calls, provider_types
-from agent6.sessions import journal
+from agent6.sessions import journal_tools
 from agent6.vcs import commit_message
 from agent6.vcs.git import read as git_read
 
@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from agent6.harness import loop_state
 
 
-def diff_event(repo: pathlib.Path, sha: str) -> journal.DiffUpdated:
+def diff_event(repo: pathlib.Path, sha: str) -> journal_tools.DiffUpdated:
     """Capture the checkpoint patch with one extra character to detect a cut.
 
     Args:
@@ -34,15 +34,17 @@ def diff_event(repo: pathlib.Path, sha: str) -> journal.DiffUpdated:
     Returns:
         The bounded patch and whether it was cut, or the reason the read failed.
     """
-    cap = journal.DiffUpdated.MAX_CHARS
+    cap = journal_tools.DiffUpdated.MAX_CHARS
     try:
         patch = git_read.commit_diff(repo, sha, max_chars=cap + 1, check=True)
     except (errors.GitError, OSError) as exc:
         reason = exc.reason if isinstance(exc, errors.GitError) else str(exc)
         if len(reason) > 2000:
             reason = reason[:1999] + "…"
-        return journal.DiffUpdated(sha=sha, patch="", truncated=False, error=reason)
-    return journal.DiffUpdated(sha=sha, patch=patch[:cap], truncated=len(patch) > cap, error="")
+        return journal_tools.DiffUpdated(sha=sha, patch="", truncated=False, error=reason)
+    return journal_tools.DiffUpdated(
+        sha=sha, patch=patch[:cap], truncated=len(patch) > cap, error=""
+    )
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -130,7 +132,9 @@ class Checkpoints:
             return ""
         self.log(f"  {label}: {sha[:12]}")
         self.emit(
-            journal.CheckpointCommitted(turn=turn, sha=sha, subject=subject, task_id=task_id or "")
+            journal_tools.CheckpointCommitted(
+                turn=turn, sha=sha, subject=subject, task_id=task_id or ""
+            )
         )
         # Every fold tallies commits and the latest diff from diff.updated alone.
         self.emit(diff_event(self.chain.root, sha))
@@ -173,7 +177,7 @@ class Checkpoints:
         except (errors.GitError, OSError):
             pass  # the status itself failed: the event goes without the snapshot
         self.emit(
-            journal.CheckpointFailed(
+            journal_tools.CheckpointFailed(
                 turn=turn,
                 error=str(exc)[:2000],
                 worktree_status=worktree_status,

@@ -20,7 +20,7 @@ from agent6.providers import (
     provider_types,
     responses_codec,
 )
-from agent6.sessions import attachments, ipc, journal, journal_operator
+from agent6.sessions import attachments, ipc, journal, journal_operator, journal_tools
 from tests.unit import test_claude_code_provider, test_harness, test_operator_images
 
 png = test_operator_images.png
@@ -124,7 +124,7 @@ def test_a_route_without_image_input_gets_the_refusal_in_words() -> None:
         {"type": "text", "text": f'look\n<harness topic="media">{line}</harness>'}
     ]
     (refused,) = events
-    assert isinstance(refused, journal.MediaRefused)
+    assert isinstance(refused, journal_tools.MediaRefused)
     assert (refused.provider_tool_call_id, refused.reason, refused.text) == (
         "",
         "unsupported",

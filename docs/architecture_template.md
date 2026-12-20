@@ -464,6 +464,7 @@ A fork clones a source run's state as of a checkpoint into a new session dir wit
   `sessions/journal_model.py` defines the records for model calls, provider requests and budgets.
   `sessions/journal_context.py` defines the records for conversation context, compaction and nudges.
   `sessions/journal_operator.py` defines the records for operator presence, approvals, questions, steers, tasks and parallel children.
+  `sessions/journal_tools.py` defines the records for tool calls and results, attachments, checkpoints and MCP servers.
 - [Formats](formats.md#journal) owns the journal envelope, event names and payload fields.
 - One gate (`tools/operator_prompts.py`, held by the dispatcher) mints the prompt ids and journals every prompt and answer pair, whichever front-end answers.
 - After the front-end stays dead 30 consecutive seconds, the answer poll follows the [away mode](security.md#6-approvals) or falls back to stdin in an interactive terminal run.

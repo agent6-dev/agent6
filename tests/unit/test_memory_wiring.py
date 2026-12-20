@@ -18,7 +18,7 @@ from agent6.config import model as config_model
 from agent6.context import memory as agent6_memory
 from agent6.harness import tool_effects
 from agent6.harness.prompt import blocks as prompt_blocks
-from agent6.sessions import journal
+from agent6.sessions import journal_tools
 from agent6.tools import dispatch, tool_errors
 
 
@@ -288,7 +288,7 @@ def test_mixed_patch_records_memory_and_workspace_effects(
         " run's commits leave it out."
     )
     events.emit.assert_called_once_with(
-        journal.CheckpointLeftOut(turn=1, ignored=[], untracked=["notes.txt"])
+        journal_tools.CheckpointLeftOut(turn=1, ignored=[], untracked=["notes.txt"])
     )
 
 

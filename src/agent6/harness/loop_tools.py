@@ -19,7 +19,7 @@ from agent6.harness import (
     loop_steer,
     tool_effects,
 )
-from agent6.sessions import journal
+from agent6.sessions import journal_tools
 from agent6.tools import schema, tool_errors
 
 if TYPE_CHECKING:
@@ -126,7 +126,7 @@ def turn_dispatch_tools(
             attachment = result.attachment
             if attachment is not None and (reason := media_budget.refusal(attachment)):
                 attachment = None
-                harness.emit(journal.MediaRefused(provider_tool_call_id=tu.id, reason=reason))
+                harness.emit(journal_tools.MediaRefused(provider_tool_call_id=tu.id, reason=reason))
                 raise tool_errors.ToolError(reason)
             wire_result = result.to_wire()
             if note := tool_effects.left_out_note(harness, turn, result):

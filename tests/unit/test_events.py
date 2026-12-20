@@ -13,7 +13,7 @@ import pytest
 
 from agent6 import kinds
 from agent6 import paths as agent6_paths
-from agent6.sessions import event_log, journal, journal_model, journal_operator
+from agent6.sessions import event_log, journal, journal_model, journal_operator, journal_tools
 from agent6.viewmodel import tail
 
 
@@ -131,7 +131,7 @@ def test_a_listener_gets_the_row_the_journal_holds(tmp_path: pathlib.Path) -> No
     sink.subscribe(seen.append)
     image = kinds.MediaAttachment(b"pixels", "image/png", "page.png")
     sink.emit(
-        journal.ToolResult(
+        journal_tools.ToolResult(
             name="read_file",
             ok=True,
             summary="caf\udce9",
@@ -153,7 +153,7 @@ def test_emit_reprs_non_serializable_fields(tmp_path: pathlib.Path) -> None:
     bad = Bad()
     bad.self_ref = bad  # pyrefly: ignore[missing-attribute]
     sink.emit(
-        journal.ToolCall(
+        journal_tools.ToolCall(
             name="example", args_preview={"x": 1, "p": tmp_path / "a", "weird": bad}, call_id=1
         )
     )
@@ -218,7 +218,7 @@ def test_delta_events_flush_but_do_not_fsync(
     sink.emit(journal_model.ModelTextDelta(actor="worker", text="answer"))
     assert synced == []  # no fsync for the deltas
 
-    sink.emit(journal.ToolCall(name="read_file", args_preview={}, call_id=1))
+    sink.emit(journal_tools.ToolCall(name="read_file", args_preview={}, call_id=1))
     assert len(synced) == 1  # a durable event fsyncs
 
     # all three are on disk regardless (flush, not fsync, makes them readable)
@@ -239,7 +239,9 @@ def test_emit_survives_lone_surrogate(tmp_path: pathlib.Path) -> None:
     sink = event_log.EventSink(tmp_path / "logs.jsonl")
     sink.emit(journal.LoopNote(text="caf\udce9"))
     sink.emit(
-        journal.ToolCall(name="finish_session", args_preview={"summary": "done \ud83d"}, call_id=1)
+        journal_tools.ToolCall(
+            name="finish_session", args_preview={"summary": "done \ud83d"}, call_id=1
+        )
     )
     lines = [
         json.loads(line)

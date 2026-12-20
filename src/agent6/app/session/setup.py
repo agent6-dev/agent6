@@ -36,7 +36,7 @@ from agent6.harness import run_chain
 from agent6.models import cache, pricing
 from agent6.providers import claude_code, oauth, oauth_mcp, provider_types
 from agent6.sandbox import detect, jail
-from agent6.sessions import event_log, journal, manifest
+from agent6.sessions import event_log, journal_tools, manifest
 from agent6.tools import git_jail, host_gate, mcp_client, mcp_http, policy, target_policy
 from agent6.vcs.git import policy as git_policy
 
@@ -688,7 +688,7 @@ def start_mcp_manager_if_enabled(
     for skip in roster.skips:
         reporter.err(f"[mcp] {skip.error}")
         if events is not None:
-            events.emit(journal.McpServerUnavailable(server=skip.name, error=skip.error))
+            events.emit(journal_tools.McpServerUnavailable(server=skip.name, error=skip.error))
     if not roster.starts:
         return None
     configs = [
@@ -701,15 +701,18 @@ def start_mcp_manager_if_enabled(
     manager = mcp_client.MCPManager.start(configs, logger=reporter.err, session_net=session_net)
     if events is not None:
         for failure in manager.failures:
-            events.emit(journal.McpServerUnavailable(server=failure.name, error=failure.error))
+            events.emit(
+                journal_tools.McpServerUnavailable(server=failure.name, error=failure.error)
+            )
         for server, skips in manager.skipped().items():
             shown = skips[: mcp_client.SKIPS_SHOWN]
             events.emit(
-                journal.McpToolsSkipped(
+                journal_tools.McpToolsSkipped(
                     server=server,
                     count=len(skips),
                     tools=tuple(
-                        journal.McpSkippedTool(tool=s.tool_name, reason=s.reason) for s in shown
+                        journal_tools.McpSkippedTool(tool=s.tool_name, reason=s.reason)
+                        for s in shown
                     ),
                 )
             )

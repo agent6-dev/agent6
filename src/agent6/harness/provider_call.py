@@ -17,7 +17,7 @@ from typing import Any, Literal
 from agent6 import json_shape, kinds, media
 from agent6.harness import loop_conversation
 from agent6.providers import provider_calls, provider_types, request_headers
-from agent6.sessions import journal, journal_model
+from agent6.sessions import journal_model, journal_tools
 
 # A timeout (408), a conflict (409), too early (425), a rate limit (429) and every 5xx retry.
 NON_RETRYABLE_HTTP_STATUSES = frozenset(set(range(300, 500)) - {408, 409, 425, 429})
@@ -233,7 +233,7 @@ class MediaRecovery:
                     self.unsupported.add(modality)
                 if emit is not None:
                     emit(
-                        journal.MediaRefused(
+                        journal_tools.MediaRefused(
                             provider_tool_call_id=item.tool_use_id,
                             route=self.capabilities.route.spec,
                             reason=reason,
@@ -278,7 +278,7 @@ class MediaRecovery:
         if emit is not None:
             for image, line in zip(images, lines, strict=True):
                 emit(
-                    journal.MediaRefused(
+                    journal_tools.MediaRefused(
                         provider_tool_call_id="",
                         route=route,
                         reason=reason,
@@ -316,7 +316,7 @@ def call_with_media_recovery(
     limited = conversation.limit_attachments(append_only=recovery.append_only)
     for call_id, reason in limited:
         if emit is not None:
-            emit(journal.MediaRefused(provider_tool_call_id=call_id, reason=reason))
+            emit(journal_tools.MediaRefused(provider_tool_call_id=call_id, reason=reason))
     if (recovery.replace(conversation, None, emit) or limited) and changed is not None:
         changed()
     try:

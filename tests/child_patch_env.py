@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from agent6.sessions import journal
+from agent6.sessions import journal_tools
 from agent6.vcs.git import command as git_command
 from tests import child_env
 
@@ -58,7 +58,7 @@ def recorded_child(repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> Child
                     "patch": f"+preview {turn}\n",
                 }
                 if turn in (2, 3):
-                    row["patch"] = "é" * journal.DiffUpdated.MAX_CHARS
+                    row["patch"] = "é" * journal_tools.DiffUpdated.MAX_CHARS
                 if turn in (5, 31):
                     row.update(patch="", error=f"bad object {commit}")
                 if turn not in (2, 4):

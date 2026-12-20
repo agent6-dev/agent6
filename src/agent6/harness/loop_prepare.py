@@ -28,7 +28,7 @@ from agent6.prompts import compaction as compaction_prompts
 from agent6.prompts import notices
 from agent6.prompts import review as review_prompts
 from agent6.providers import provider_types
-from agent6.sessions import budget_events, journal, journal_context, journal_operator
+from agent6.sessions import budget_events, journal_context, journal_operator, journal_tools
 from agent6.tools import schema
 
 if TYPE_CHECKING:
@@ -108,7 +108,7 @@ def turn_pre_call(
         starting_task = turn_before_call(harness, conversation, state, ctx)
     endpoint = harness.compaction.endpoint.writes_summary
     for call_id, reason in conversation.limit_attachments(append_only=endpoint):
-        harness.emit(journal.MediaRefused(provider_tool_call_id=call_id, reason=reason))
+        harness.emit(journal_tools.MediaRefused(provider_tool_call_id=call_id, reason=reason))
     if not endpoint:
         conversation.unsign(compaction_prompts.unsigned_summary_notice)
     conversation.roll_cache_marks()

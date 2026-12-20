@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from agent6.sessions import journal, journal_context, journal_model, journal_operator
+from agent6.sessions import journal, journal_context, journal_model, journal_operator, journal_tools
 
 EVENT_TYPES: dict[str, type[journal.Event]] = {
     "agents_md.loaded": journal_context.AgentsMdLoaded,
@@ -12,10 +12,10 @@ EVENT_TYPES: dict[str, type[journal.Event]] = {
     "btw.opened": journal_operator.BtwOpened,
     "budget.turn": journal_model.BudgetTurn,
     "budget.update": journal_model.BudgetUpdate,
-    "checkpoint.committed": journal.CheckpointCommitted,
-    "checkpoint.failed": journal.CheckpointFailed,
-    "checkpoint.left_out": journal.CheckpointLeftOut,
-    "command.backgrounded": journal.CommandBackgrounded,
+    "checkpoint.committed": journal_tools.CheckpointCommitted,
+    "checkpoint.failed": journal_tools.CheckpointFailed,
+    "checkpoint.left_out": journal_tools.CheckpointLeftOut,
+    "command.backgrounded": journal_tools.CommandBackgrounded,
     "compact.cleared": journal_context.CompactCleared,
     "compact.cold_start": journal_context.CompactColdStart,
     "compact.deduped": journal_context.CompactDeduped,
@@ -34,7 +34,7 @@ EVENT_TYPES: dict[str, type[journal.Event]] = {
     "compact.too_long": journal_context.CompactTooLong,
     "decision.recorded": journal_context.DecisionRecorded,
     "decision.unrecorded": journal_context.DecisionUnrecorded,
-    "diff.updated": journal.DiffUpdated,
+    "diff.updated": journal_tools.DiffUpdated,
     "environment.acquired": journal.EnvironmentAcquired,
     "environment.starting": journal.EnvironmentStarting,
     "execution.environment": journal.ExecutionEnvironment,
@@ -53,9 +53,9 @@ EVENT_TYPES: dict[str, type[journal.Event]] = {
     "loop.note": journal.LoopNote,
     "loop.parked": journal.LoopParked,
     "loop.parked.resumed": journal.LoopParkedResumed,
-    "mcp.server_unavailable": journal.McpServerUnavailable,
-    "mcp.tools_skipped": journal.McpToolsSkipped,
-    "media.refused": journal.MediaRefused,
+    "mcp.server_unavailable": journal_tools.McpServerUnavailable,
+    "mcp.tools_skipped": journal_tools.McpToolsSkipped,
+    "media.refused": journal_tools.MediaRefused,
     "metric.auto_call": journal.MetricAutoCall,
     "metric.auto_failed": journal.MetricAutoFailed,
     "metric.ceiling_reached": journal.MetricCeilingReached,
@@ -83,7 +83,7 @@ EVENT_TYPES: dict[str, type[journal.Event]] = {
     "nudge.verify_settled": journal_context.NudgeVerifySettled,
     "nudge.went_quiet": journal_context.NudgeWentQuiet,
     "operator.presence": journal_operator.OperatorPresence,
-    "output.write_failed": journal.OutputWriteFailed,
+    "output.write_failed": journal_tools.OutputWriteFailed,
     "pack.quarantined": journal.PackQuarantined,
     "parallel.child_activity": journal_operator.ParallelChildActivity,
     "parallel.child_continued": journal_operator.ParallelChildContinued,
@@ -140,8 +140,8 @@ EVENT_TYPES: dict[str, type[journal.Event]] = {
     "task.request_refused": journal_operator.TaskRequestRefused,
     "task.retired": journal_operator.TaskRetired,
     "task.surfaced": journal_operator.TaskSurfaced,
-    "tool.call": journal.ToolCall,
-    "tool.result": journal.ToolResult,
+    "tool.call": journal_tools.ToolCall,
+    "tool.result": journal_tools.ToolResult,
     "verify.baseline": journal.VerifyBaseline,
     "verify.end": journal.VerifyEnd,
     "verify.inferred": journal.VerifyInferred,

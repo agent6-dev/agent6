@@ -14,7 +14,7 @@ from agent6.harness import loop_conversation
 from agent6.harness.review import panel as review_panel
 from agent6.prompts import notices
 from agent6.providers import claude_code_wire
-from agent6.sessions import journal, outputs
+from agent6.sessions import journal, journal_tools, outputs
 from agent6.tools import output_copies, result_format, results
 
 TOOL_RESULT_CAP_BYTES = 60_000
@@ -98,7 +98,9 @@ class OutputStore:
     def _failed(self, call_id: str, path: str, error: str) -> None:
         if self.emit is not None:
             self.emit(
-                journal.OutputWriteFailed(provider_tool_call_id=call_id, path=path, error=error)
+                journal_tools.OutputWriteFailed(
+                    provider_tool_call_id=call_id, path=path, error=error
+                )
             )
 
 

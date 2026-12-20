@@ -24,7 +24,7 @@ from agent6.app import reporter as app_reporter
 from agent6.app.session import setup as session_setup
 from agent6.config import layer_data, validation
 from agent6.config import model as config_model
-from agent6.sessions import id, journal, journal_model
+from agent6.sessions import id, journal, journal_model, journal_tools
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import operator_prompts
 from agent6.ui.acp import rpc, runner, stream, updates
@@ -1040,10 +1040,12 @@ def test_cancelled_permission_replies_are_ignored_over_stdio(
             )
         )
         events.emit(
-            journal.ToolCall(name="run_command", args_preview={"argv": ["true"]}, call_id=1)
+            journal_tools.ToolCall(name="run_command", args_preview={"argv": ["true"]}, call_id=1)
         )
         answers.append(prompts.approve("Allow true?", scope="command", call_id=1).approved)
-        events.emit(journal.ToolResult(name="run_command", ok=False, summary="denied", call_id=1))
+        events.emit(
+            journal_tools.ToolResult(name="run_command", ok=False, summary="denied", call_id=1)
+        )
         events.emit(
             journal.SessionStop(
                 execution_id="execution",
@@ -1428,9 +1430,13 @@ def test_a_gated_call_reads_pending_on_the_wire(
                 execution_id="execution",
             )
         )
-        events.emit(journal.ToolCall(name="run_command", args_preview={"argv": ["ls"]}, call_id=1))
+        events.emit(
+            journal_tools.ToolCall(name="run_command", args_preview={"argv": ["ls"]}, call_id=1)
+        )
         approved = prompts.approve("Allow run_command: ls", scope="command", call_id=1).approved
-        events.emit(journal.ToolResult(name="run_command", ok=approved, summary="ok", call_id=1))
+        events.emit(
+            journal_tools.ToolResult(name="run_command", ok=approved, summary="ok", call_id=1)
+        )
         events.emit(
             journal.SessionStop(
                 execution_id="execution",
@@ -1591,8 +1597,10 @@ def test_a_tool_call_id_is_unique_across_a_runs_executions(
                 execution_id="execution",
             )
         )
-        events.emit(journal.ToolCall(name="run_command", args_preview={"argv": ["ls"]}, call_id=1))
-        events.emit(journal.ToolResult(name="run_command", ok=False, summary="no", call_id=1))
+        events.emit(
+            journal_tools.ToolCall(name="run_command", args_preview={"argv": ["ls"]}, call_id=1)
+        )
+        events.emit(journal_tools.ToolResult(name="run_command", ok=False, summary="no", call_id=1))
         events.emit(
             journal.SessionStop(
                 execution_id="execution",
@@ -1617,8 +1625,10 @@ def test_a_tool_call_id_is_unique_across_a_runs_executions(
                 execution_id="resumed",
             )
         )
-        events.emit(journal.ToolCall(name="run_command", args_preview={"argv": ["ls"]}, call_id=1))
-        events.emit(journal.ToolResult(name="run_command", ok=True, summary="ok", call_id=1))
+        events.emit(
+            journal_tools.ToolCall(name="run_command", args_preview={"argv": ["ls"]}, call_id=1)
+        )
+        events.emit(journal_tools.ToolResult(name="run_command", ok=True, summary="ok", call_id=1))
         events.emit(
             journal.SessionStop(
                 execution_id="execution",
@@ -1673,7 +1683,7 @@ def test_a_late_tail_keeps_its_own_execution(tmp_path: pathlib.Path) -> None:
     )
     tail.start()
     event_log.EventSink(log).emit(
-        journal.ToolCall(name="run_command", args_preview={"argv": ["ls"]}, call_id=1)
+        journal_tools.ToolCall(name="run_command", args_preview={"argv": ["ls"]}, call_id=1)
     )
     for _ in range(100):
         if sent:
@@ -1749,7 +1759,7 @@ def test_a_dead_workers_open_tool_call_is_settled(tmp_path: pathlib.Path) -> Non
     session = session_mod.Session(acp_id="s", cwd=tmp_path, session_id="run-x")
     log = tmp_path / "logs.jsonl"
     event_log.EventSink(log).emit(
-        journal.ToolCall(name="run_command", args_preview={"argv": ["false"]}, call_id=1)
+        journal_tools.ToolCall(name="run_command", args_preview={"argv": ["false"]}, call_id=1)
     )
 
     stream.project(
@@ -2016,11 +2026,15 @@ def test_a_request_names_the_call_it_gates_not_the_newest(
                 execution_id="execution",
             )
         )
-        events.emit(journal.ToolCall(name="run_command", args_preview={"argv": ["ls"]}, call_id=1))
-        events.emit(journal.ToolCall(name="read_file", args_preview={"path": "x"}, call_id=2))
+        events.emit(
+            journal_tools.ToolCall(name="run_command", args_preview={"argv": ["ls"]}, call_id=1)
+        )
+        events.emit(journal_tools.ToolCall(name="read_file", args_preview={"path": "x"}, call_id=2))
         approved = prompts.approve("Allow run_command: ls", scope="command", call_id=1).approved
-        events.emit(journal.ToolResult(name="read_file", ok=True, summary="ok", call_id=2))
-        events.emit(journal.ToolResult(name="run_command", ok=approved, summary="ok", call_id=1))
+        events.emit(journal_tools.ToolResult(name="read_file", ok=True, summary="ok", call_id=2))
+        events.emit(
+            journal_tools.ToolResult(name="run_command", ok=approved, summary="ok", call_id=1)
+        )
         events.emit(
             journal.SessionStop(
                 execution_id="execution",
@@ -2134,8 +2148,12 @@ def test_the_lifecycles_lines_take_their_place_in_journal_order(tmp_path: pathli
     session = session_mod.Session(acp_id="s", cwd=tmp_path, session_id="run-x")
     log = tmp_path / "logs.jsonl"
     events = event_log.EventSink(log)
-    events.emit(journal.ToolCall(name="run_command", args_preview={"argv": ["ls"]}, call_id=1))
-    events.emit(journal.ToolCall(name="run_command", args_preview={"argv": ["true"]}, call_id=2))
+    events.emit(
+        journal_tools.ToolCall(name="run_command", args_preview={"argv": ["ls"]}, call_id=1)
+    )
+    events.emit(
+        journal_tools.ToolCall(name="run_command", args_preview={"argv": ["true"]}, call_id=2)
+    )
     order = stream.ProseOrder(server, "s", log)
     said: list[str] = []
     reporter = runner.forwarding_reporter(server, "s", said, order=order)
@@ -2302,9 +2320,11 @@ def test_an_edits_journaled_paths_reach_the_editor_as_locations(tmp_path: pathli
     session = session_mod.Session(acp_id="s", cwd=tmp_path, session_id="run-x")
     log = tmp_path / "logs.jsonl"
     sink = event_log.EventSink(log)
-    sink.emit(journal.ToolCall(name="apply_edit", args_preview={"path": "src/x.py"}, call_id=1))
     sink.emit(
-        journal.ToolResult(
+        journal_tools.ToolCall(name="apply_edit", args_preview={"path": "src/x.py"}, call_id=1)
+    )
+    sink.emit(
+        journal_tools.ToolResult(
             name="apply_edit",
             call_id=1,
             ok=True,
@@ -2636,7 +2656,7 @@ def test_the_tail_stamps_calls_with_the_execution_id_it_reads(tmp_path: pathlib.
     tail.start()
     sink = event_log.EventSink(log)
     sink.emit(journal.SessionStart(user_task="t", mode="run", execution_id="exec-a"))
-    sink.emit(journal.ToolCall(name="run_command", args_preview={"argv": ["ls"]}, call_id=1))
+    sink.emit(journal_tools.ToolCall(name="run_command", args_preview={"argv": ["ls"]}, call_id=1))
     for _ in range(100):
         if any("toolCallId" in body["params"]["update"] for body in sent):
             break

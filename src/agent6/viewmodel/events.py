@@ -18,7 +18,14 @@ from collections.abc import Iterable, Mapping
 from typing import Any, cast, get_args
 
 from agent6 import child_records, evidence, json_shape, kinds
-from agent6.sessions import ipc, journal, journal_context, journal_model, journal_operator
+from agent6.sessions import (
+    ipc,
+    journal,
+    journal_context,
+    journal_model,
+    journal_operator,
+    journal_tools,
+)
 
 # The calls that end a session rather than work on it; literals, so no tools import.
 FINISH_TOOLS = frozenset({"finish_session", "finish_planning"})
@@ -350,14 +357,14 @@ def _parse_known(raw: dict[str, Any]) -> Event:  # noqa: C901, PLR0911, PLR0912 
             )
         case "diff.updated":
             cut = raw.get("truncated")
-            return journal.DiffUpdated(
+            return journal_tools.DiffUpdated(
                 patch=_text(raw, "patch"),
                 sha=_text(raw, "sha"),
                 truncated=cut if isinstance(cut, bool) else None,
                 error=_text(raw, "error"),
             )
         case "checkpoint.committed":
-            return journal.CheckpointCommitted(
+            return journal_tools.CheckpointCommitted(
                 # Journals written before the turn rename stamp `iteration`.
                 turn=as_int(raw.get("turn", raw.get("iteration"))),
                 sha=_text(raw, "sha"),
@@ -420,7 +427,7 @@ def _parse_known(raw: dict[str, Any]) -> Event:  # noqa: C901, PLR0911, PLR0912 
             )
         case "tool.call":
             # The call happened even with garbled args, and the preview is display-only downstream.
-            return journal.ToolCall(
+            return journal_tools.ToolCall(
                 name=_text(raw, "name"),
                 args_preview=call_args(raw),
                 call_id=_call_id(raw),
@@ -428,7 +435,7 @@ def _parse_known(raw: dict[str, Any]) -> Event:  # noqa: C901, PLR0911, PLR0912 
                 **_call_identity(raw),
             )
         case "tool.result":
-            return journal.ToolResult(
+            return journal_tools.ToolResult(
                 name=_text(raw, "name"),
                 ok=tool_result_ok(raw.get("ok")),
                 summary=readable_summary(raw.get("summary", "")),

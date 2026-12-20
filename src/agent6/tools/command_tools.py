@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 from agent6 import kinds, terminal
 from agent6.context import skills
 from agent6.sandbox import jail, jail_session
-from agent6.sessions import journal
+from agent6.sessions import journal, journal_tools
 from agent6.tools import (
     background,
     child_tools,
@@ -199,7 +199,7 @@ def run_model_command(
             raise tool_errors.ToolError(f"operator's stop could not end the command: {view.detail}")
     else:
         emit(
-            journal.CommandBackgrounded(
+            journal_tools.CommandBackgrounded(
                 background_id=view.id, handle=outcome.handle, elapsed_s=outcome.duration_s
             )
         )

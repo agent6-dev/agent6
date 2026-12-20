@@ -10,7 +10,7 @@ import re
 from collections.abc import Iterator
 from typing import Any
 
-from agent6.sessions import child_dispatch, journal, layout, manifest
+from agent6.sessions import child_dispatch, journal_tools, layout, manifest
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel import events, tail
 
@@ -54,13 +54,13 @@ def child_commit_note(
 
 def _preview(row: dict[str, Any]) -> RecordedPatch:
     event = events.parse_event(row)
-    assert isinstance(event, journal.DiffUpdated)
+    assert isinstance(event, journal_tools.DiffUpdated)
     if event.error:
         return RecordedPatch("", error=event.error)
     note = ""
     if event.truncated:
         note = "Recorded patch truncated"
-    elif event.truncated is None and len(event.patch) == journal.DiffUpdated.MAX_CHARS:
+    elif event.truncated is None and len(event.patch) == journal_tools.DiffUpdated.MAX_CHARS:
         note = "Recorded patch possibly truncated"
     return RecordedPatch(event.patch, note)
 
@@ -77,7 +77,7 @@ def recorded_patches(session_dir: pathlib.Path) -> Iterator[tuple[str, RecordedP
     for row in tail.tail_events(session_dir / layout.LOGS_NAME, follow=False):
         sha = row.get("sha")
         if (
-            row.get("type") == journal.DiffUpdated.TYPE
+            row.get("type") == journal_tools.DiffUpdated.TYPE
             and isinstance(sha, str)
             and _SHA.fullmatch(sha)
         ):

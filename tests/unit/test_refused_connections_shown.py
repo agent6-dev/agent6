@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from agent6.sessions import journal
+from agent6.sessions import journal_tools
 from agent6.tools import result_format, results
 from agent6.ui.acp import updates
 from agent6.ui.web import model as web_model
@@ -29,7 +29,7 @@ def _result(network: tuple[str, ...]) -> dict[str, Any]:
         exec_failed=False,
         network=network,
     )
-    event = journal.ToolResult(
+    event = journal_tools.ToolResult(
         name="run_command",
         ok=True,
         summary=exec_result.summary(),
@@ -61,7 +61,7 @@ def test_the_event_carries_the_lines_and_omits_none() -> None:
     assert _result((_ALLOWED, _DENIED))["network"] == [_ALLOWED, _DENIED]
     assert "network" not in _result(())
     parsed = viewmodel_events.parse_event(_result((_DENIED,)))
-    assert isinstance(parsed, journal.ToolResult) and parsed.network == (_DENIED,)
+    assert isinstance(parsed, journal_tools.ToolResult) and parsed.network == (_DENIED,)
 
 
 def test_the_transcript_shows_the_lines_under_the_command() -> None:

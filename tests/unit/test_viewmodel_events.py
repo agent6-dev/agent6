@@ -11,7 +11,7 @@ degrades to RawEvent so the fold drops it instead of crashing.
 
 from __future__ import annotations
 
-from agent6.sessions import journal, journal_model, journal_operator
+from agent6.sessions import journal, journal_model, journal_operator, journal_tools
 from agent6.viewmodel import events as ev
 
 
@@ -78,10 +78,10 @@ def test_coercion_matches_the_folds_historical_defaults() -> None:
     assert isinstance(ev.parse_event({"type": "verify.end", "exit_code": "x"}), ev.RawEvent)
     # A tool call without an id reads None, so the fold matches its result by name.
     call = ev.parse_event({"type": "tool.call", "name": "read_file", "args_preview": {}})
-    assert isinstance(call, journal.ToolCall) and call.call_id is None
+    assert isinstance(call, journal_tools.ToolCall) and call.call_id is None
     # A journal written before the rename keys the preview `args`.
     old = ev.parse_event({"type": "tool.call", "name": "read_file", "args": {"path": "a"}})
-    assert isinstance(old, journal.ToolCall) and old.args_preview == {"path": "a"}
+    assert isinstance(old, journal_tools.ToolCall) and old.args_preview == {"path": "a"}
     # A command's outcome rides along; a row without one leaves the fields unset.
     done = ev.parse_event(
         {
@@ -92,7 +92,11 @@ def test_coercion_matches_the_folds_historical_defaults() -> None:
             "exit_code": 1,
         }
     )
-    assert isinstance(done, journal.ToolResult) and done.exit_code == 1 and done.duration_s is None
+    assert (
+        isinstance(done, journal_tools.ToolResult)
+        and done.exit_code == 1
+        and done.duration_s is None
+    )
 
 
 def test_tool_rows_and_deltas_read_their_call_identity() -> None:
@@ -110,7 +114,7 @@ def test_tool_rows_and_deltas_read_their_call_identity() -> None:
             "provider_tool_call_id": "toolu_1",
         }
     )
-    assert isinstance(call, journal.ToolCall)
+    assert isinstance(call, journal_tools.ToolCall)
     assert (call.execution_id, call.model_call_id, call.panel_id, call.reviewer_index) == (
         "e1",
         "c1",

@@ -20,6 +20,7 @@ from agent6.sessions import (
     journal_context,
     journal_model,
     journal_operator,
+    journal_tools,
     journal_types,
 )
 from agent6.tools import target_policy
@@ -30,6 +31,7 @@ _RECORD_MODULES = {
     "journal_context": journal_context,
     "journal_model": journal_model,
     "journal_operator": journal_operator,
+    "journal_tools": journal_tools,
 }
 
 
@@ -229,11 +231,11 @@ def _writer_payloads() -> list[Any]:
             },
         ),
         (
-            journal.MediaRefused,
+            journal_tools.MediaRefused,
             {"provider_tool_call_id": "t1", "reason": "too large", "attachment": image.metadata()},
         ),
         (
-            journal.ToolResult,
+            journal_tools.ToolResult,
             {"name": "read_file", "ok": True, "summary": "image", "attachment": image.metadata()},
         ),
         (journal.VerifyEnd, dataclasses.asdict(gate)),

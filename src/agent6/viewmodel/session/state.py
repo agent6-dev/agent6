@@ -20,6 +20,7 @@ from agent6.sessions import (
     journal_context,
     journal_model,
     journal_operator,
+    journal_tools,
     layout,
     process,
 )
@@ -138,13 +139,13 @@ def apply_event(  # noqa: C901, PLR0911, PLR0912, PLR0915  # one branch per even
                 cursor_task_id=cursor,
             )
 
-        case journal.CheckpointCommitted(turn=turn, sha=sha, subject=subject):
+        case journal_tools.CheckpointCommitted(turn=turn, sha=sha, subject=subject):
             if not sha:
                 return state
             commit = state_types.RunCommit(turn=turn, sha=sha, subject=subject)
             return dataclasses.replace(state, commits=(*state.commits, commit))
 
-        case journal.DiffUpdated(patch=patch, sha=sha, error=error, truncated=cut):
+        case journal_tools.DiffUpdated(patch=patch, sha=sha, error=error, truncated=cut):
             entry = state_types.DiffView(
                 patch=patch, task_id=state.cursor_task_id, sha=sha, error=error, truncated=cut
             )
@@ -204,7 +205,7 @@ def apply_event(  # noqa: C901, PLR0911, PLR0912, PLR0915  # one branch per even
                 ),
             )
 
-        case journal.ToolCall(name=name, args_preview=raw_args, call_id=cid):
+        case journal_tools.ToolCall(name=name, args_preview=raw_args, call_id=cid):
             tc = state_types.ToolCallView(
                 name=name,
                 args_preview=log_line.render_args(raw_args),
@@ -222,7 +223,7 @@ def apply_event(  # noqa: C901, PLR0911, PLR0912, PLR0915  # one branch per even
                 tool_count=state.tool_count + (0 if name in events.FINISH_TOOLS else 1),
             )
 
-        case journal.ToolResult(name=name, ok=ok, summary=summary, call_id=cid):
+        case journal_tools.ToolResult(name=name, ok=ok, summary=summary, call_id=cid):
             execution_id = record.execution_id or state.execution_id or None
             for index, call in reversed(list(enumerate(state.tool_calls))):
                 if call.execution_id != execution_id or call.call_id != cid:

@@ -17,7 +17,7 @@ from agent6.harness.review import gate as review_gate
 from agent6.harness.review import panel as review_panel
 from agent6.harness.review import verdict as review_verdict
 from agent6.providers import provider_calls, provider_types
-from agent6.sessions import journal
+from agent6.sessions import journal_tools
 from agent6.tools import results
 from tests import review_env
 
@@ -920,7 +920,7 @@ def test_reviewer_records_attachment_limit_refusals(cross_turn: bool) -> None:
     assert verdict.error is None
     emit.assert_called_once()
     refused = emit.call_args.args[0]
-    assert isinstance(refused, journal.MediaRefused)
+    assert isinstance(refused, journal_tools.MediaRefused)
     assert refused.provider_tool_call_id == "one"
     assert ("4 MiB" if cross_turn else "2 MiB") in refused.reason
 

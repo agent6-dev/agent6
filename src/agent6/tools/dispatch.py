@@ -28,7 +28,7 @@ from agent6.config import model as config_model
 from agent6.context import memory, skills
 from agent6.graph import curator as graph_curator
 from agent6.sandbox import tool_paths
-from agent6.sessions import event_log, ipc, journal, journal_operator, shells
+from agent6.sessions import event_log, ipc, journal, journal_operator, journal_tools, shells
 from agent6.tools import (
     arguments,
     background,
@@ -462,34 +462,34 @@ class ToolDispatcher:
             "call_id": cid,
             "execution_id": self.execution_id,
         }
-        self._emit(journal.ToolCall(name=name, args_preview=preview, **identity))
+        self._emit(journal_tools.ToolCall(name=name, args_preview=preview, **identity))
         outer = self._gating_call_id()
         self._gating.call_id = cid
         self._gating.origin = origin
         try:
             result = self._dispatch_inner(name, raw_input)
         except tool_errors.ToolError as exc:
-            self._emit(journal.ToolResult(name=name, ok=False, summary=str(exc), **identity))
+            self._emit(journal_tools.ToolResult(name=name, ok=False, summary=str(exc), **identity))
             raise
         except path_safety.ContainmentError as exc:
             # The boundary's refusal reaches the model as the tool's.
-            self._emit(journal.ToolResult(name=name, ok=False, summary=str(exc), **identity))
+            self._emit(journal_tools.ToolResult(name=name, ok=False, summary=str(exc), **identity))
             raise tool_errors.ToolError(str(exc)) from exc
         except tool_errors.OperatorCommandUnexecutableError as exc:
-            self._emit(journal.ToolResult(name=name, ok=False, summary=str(exc), **identity))
+            self._emit(journal_tools.ToolResult(name=name, ok=False, summary=str(exc), **identity))
             raise
         except pydantic.ValidationError as exc:
             message = arguments.invalid_arguments(exc)
-            self._emit(journal.ToolResult(name=name, ok=False, summary=message, **identity))
+            self._emit(journal_tools.ToolResult(name=name, ok=False, summary=message, **identity))
             raise tool_errors.ToolError(message) from exc
         except Exception as exc:
-            self._emit(journal.ToolResult(name=name, ok=False, summary=str(exc), **identity))
+            self._emit(journal_tools.ToolResult(name=name, ok=False, summary=str(exc), **identity))
             raise tool_errors.ToolInternalError(f"failed: {exc}") from exc
         finally:
             self._gating.call_id = outer
         objects_dir = self._session_dir / "objects" if self._session_dir is not None else None
         self._emit(
-            journal.ToolResult(
+            journal_tools.ToolResult(
                 name=name,
                 ok=True,
                 summary=result.summary(),

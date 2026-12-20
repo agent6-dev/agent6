@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from agent6 import budget, credit_usage, kinds, token_usage
-from agent6.sessions import journal, journal_context, journal_model, journal_operator
+from agent6.sessions import journal, journal_context, journal_model, journal_operator, journal_tools
 from agent6.viewmodel import events
 from agent6.viewmodel.session import records as state_types
 from agent6.viewmodel.session import status as session_status
@@ -100,7 +100,7 @@ def apply(  # noqa: PLR0911, PLR0912  # one branch per family
             return dataclasses.replace(core, lifecycle=dataclasses.replace(life, stranded=True))
         case journal.SessionUndone(new_session_id=new_id):
             return dataclasses.replace(core, lifecycle=dataclasses.replace(life, undone_to=new_id))
-        case journal.ToolCall(name=name, args_preview=args) if name in events.FINISH_TOOLS:
+        case journal_tools.ToolCall(name=name, args_preview=args) if name in events.FINISH_TOOLS:
             summary = str(args.get("summary", "")).strip() or life.finish_summary
             return dataclasses.replace(
                 core, lifecycle=dataclasses.replace(life, finish_summary=summary)

@@ -23,7 +23,7 @@ from agent6.harness import (
     result_fit,
 )
 from agent6.harness.tasks import focus as dag_focus
-from agent6.sessions import journal, journal_context
+from agent6.sessions import journal_context, journal_tools
 from agent6.tools import mcp_client, results, tool_errors
 
 if TYPE_CHECKING:
@@ -106,7 +106,7 @@ def left_out_note(wf: loop.Harness, turn: loop_state.TurnState, result: results.
     if not (ignored or untracked):
         return ""
     wf.emit(
-        journal.CheckpointLeftOut(
+        journal_tools.CheckpointLeftOut(
             turn=turn.number,
             ignored=list(ignored),
             untracked=list(untracked),
