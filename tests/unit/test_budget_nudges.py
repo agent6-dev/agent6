@@ -33,7 +33,11 @@ def test_the_planner_is_told_once_on_a_low_budget_or_too_many_turns() -> None:
     low = turn_context(mode="plan", budget_remaining=lambda: nudges.PLAN_BUDGET_NUDGE_BELOW)
     state = _state()
     nudge = guards.plan_budget_nudge(state, low)
-    assert nudge is not None and nudge.text == nudges.PLAN_BUDGET_NUDGE
+    assert nudge is not None and nudge.text == (
+        "[harness budget] finish_planning has not been called, with 35% of the budget left; "
+        "the loop halts when a cap is crossed, and the plan exists only once finish_planning "
+        "writes it."
+    )
     assert nudge.event == journal.NudgePlanFinish(
         turn=1, budget_remaining=nudges.PLAN_BUDGET_NUDGE_BELOW
     )
@@ -46,6 +50,24 @@ def test_the_planner_is_told_once_on_a_low_budget_or_too_many_turns() -> None:
     early = turn_context(mode="plan", turn=nudges.PLAN_NUDGE_AFTER_TURNS, execution_start=2)
     assert guards.plan_budget_nudge(_state(), early) is None
     assert guards.plan_budget_nudge(_state(), turn_context(budget_remaining=lambda: 0.1)) is None
+
+
+def test_plan_finish_notice_reports_completed_turns_and_the_budget_reading() -> None:
+    ctx = turn_context(mode="plan", turn=20, execution_start=6, budget_remaining=lambda: 0.3)
+    nudge = guards.plan_budget_nudge(_state(), ctx)
+    assert nudge is not None
+    assert nudge.text == (
+        "[harness budget] finish_planning has not been called after 14 turns, with 30% of the "
+        "budget left; the loop halts when a cap is crossed, and the plan exists only once "
+        "finish_planning writes it."
+    )
+    no_budget = turn_context(mode="plan", turn=18, execution_start=6)
+    nudge = guards.plan_budget_nudge(_state(), no_budget)
+    assert nudge is not None
+    assert nudge.text == (
+        "[harness budget] finish_planning has not been called after 12 turns; "
+        "the plan exists only once finish_planning writes it."
+    )
 
 
 def _tracker(

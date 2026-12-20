@@ -12,7 +12,7 @@ import hashlib
 import re
 from collections.abc import Sequence
 
-from agent6 import budget
+from agent6 import budget, grammar
 
 # No-progress guard (run mode): consecutive verify failures sharing one normalized signature.
 # A green verify or a different failure resets the streak (evidence: bench/coreagent/FINDINGS.md).
@@ -57,6 +57,21 @@ def loop_guard_words(tool: str, streak: int) -> str:
         " tool, commit to an edit, or call `finish_session` if"
         " you have already done what the task requires."
     )
+
+
+def plan_finish_words(turns: int, remaining: float | None) -> str:
+    """Return the plan pass's finish notice: the turns completed, and the budget left once spent."""
+    words = "[harness budget] finish_planning has not been called"
+    if turns:
+        words += f" after {grammar.plural(turns, 'turn')}"
+    # A full reading is an unspent budget or a tracker with no cap: neither is a fact to report.
+    if remaining is not None and remaining < 1:
+        words += (
+            f", with {remaining:.0%} of the budget left; the loop halts when a cap is crossed, and"
+        )
+    else:
+        words += ";"
+    return words + " the plan exists only once finish_planning writes it."
 
 
 def unreachable_tool_notice(binary: str) -> str:
@@ -266,13 +281,6 @@ PLAN_ON_DISK_HEADER = (
     " `**A:**`, new constraints, deletions). The plan_markdown passed to"
     " finish_planning overwrites the file."
 )
-
-PLAN_BUDGET_NUDGE = (
-    "[harness budget] finish_planning has not been called, and the pass is"
-    " past its turn allowance or low on budget; the loop halts when a cap is"
-    " crossed, and the plan exists only once finish_planning writes it."
-)
-
 
 # Silent finish before any work (run mode): an early prose turn on an untouched tree is a stall.
 # A later prose finish stays honored as the implicit-finish path.

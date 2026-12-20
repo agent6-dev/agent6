@@ -728,12 +728,13 @@ def plan_budget_nudge(state: loop_state.LoopState, ctx: advice.TurnContext) -> a
         return None
     remaining = ctx.budget_remaining()
     low_budget = remaining is not None and remaining <= nudges.PLAN_BUDGET_NUDGE_BELOW
-    too_many_turns = ctx.turn - ctx.execution_start + 1 >= nudges.PLAN_NUDGE_AFTER_TURNS
+    completed_turns = ctx.turn - ctx.execution_start
+    too_many_turns = completed_turns + 1 >= nudges.PLAN_NUDGE_AFTER_TURNS
     if not (low_budget or too_many_turns):
         return None
     state.budget_nudges.plan_finish = True
     return advice.Nudge(
-        nudges.PLAN_BUDGET_NUDGE,
+        nudges.plan_finish_words(completed_turns, remaining),
         event=journal.NudgePlanFinish(turn=ctx.turn, budget_remaining=remaining),
         log=(
             f"LOOP: plan finish-nudge at turn {ctx.turn}"

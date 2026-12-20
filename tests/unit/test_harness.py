@@ -2486,11 +2486,10 @@ def test_drive_loop_plateau_final_nudge_fires_in_final_budget_slice(tmp_path: pa
     assert dispatcher.metric_count >= 12
 
 
-def test_drive_loop_plan_finish_nudge_fires_once_at_iter_cap(tmp_path: pathlib.Path) -> None:
-    """A planner that never calls finish_planning gets one finish nudge at the plan turn cap.
-
-    Pins the off-by-one (turn - start + 1 >= cap) and the one-shot latch.
-    """
+def test_drive_loop_plan_finish_nudge_fires_once_at_the_turn_threshold(
+    tmp_path: pathlib.Path,
+) -> None:
+    """The planner sees one finish nudge before making the threshold turn's call."""
     from agent6.harness import nudges
 
     class ProviderStub:
@@ -2500,7 +2499,7 @@ def test_drive_loop_plan_finish_nudge_fires_once_at_iter_cap(tmp_path: pathlib.P
 
         def call(self, **kwargs: Any) -> provider_types.ProviderResponse:
             self.calls += 1
-            if nudges.PLAN_BUDGET_NUDGE[:24] in _turn_input(kwargs["messages"]):
+            if "[harness budget] finish_planning" in _turn_input(kwargs["messages"]):
                 self.nudged_on.append(self.calls)
             # never finish on our own -> the loop must force the issue
             return _tool_resp("read_file", {"path": f"f{self.calls}.py"}, tool_id=f"r-{self.calls}")
@@ -2529,16 +2528,14 @@ def test_drive_loop_plan_finish_nudge_fires_once_at_iter_cap(tmp_path: pathlib.P
         root_task_id=None,
         original_task="t",
     )
-    # Injected exactly once, on the turn that reaches the cap; the latch keeps it to one.
     assert provider.nudged_on == [nudges.PLAN_NUDGE_AFTER_TURNS]
 
 
 def test_drive_loop_plan_finish_nudge_fires_on_low_budget(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The finish nudge also fires early when the token budget runs low."""
+    """The finish nudge also fires early when a budget cap is close."""
     from agent6.harness import loop as loopmod
-    from agent6.harness import nudges
 
     def _low_budget(_self: object) -> float:
         return 0.2
@@ -2552,7 +2549,7 @@ def test_drive_loop_plan_finish_nudge_fires_on_low_budget(
 
         def call(self, **kwargs: Any) -> provider_types.ProviderResponse:
             self.calls += 1
-            if nudges.PLAN_BUDGET_NUDGE[:24] in _turn_input(kwargs["messages"]):
+            if "[harness budget] finish_planning" in _turn_input(kwargs["messages"]):
                 self.nudged_on.append(self.calls)
             return _tool_resp("read_file", {"path": f"f{self.calls}.py"}, tool_id=f"r-{self.calls}")
 
