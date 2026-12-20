@@ -112,7 +112,8 @@ def checked_identity(name: str, email: str, *, gitoxide: bool = False) -> tuple[
         )
         raise errors.GitError(
             f"Git identity not configured: missing {' and '.join(missing)}.{note}"
-            " For commits, set name and email under [git.commit] in your agent6 config."
+            " For commits and new child clones, set name and email under [git.commit]"
+            " in your agent6 config."
         )
     return name, email
 

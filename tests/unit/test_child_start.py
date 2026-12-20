@@ -137,6 +137,7 @@ def test_missing_identity_does_not_suggest_configuring_a_disposable_clone(
     assert "user.name" in reason and "user.email" in reason
     assert "git -C" not in reason
     assert "[git.commit]" in reason
+    assert "new child clones" in reason
     assert not result.spec.worktree.exists()
 
 
