@@ -186,6 +186,36 @@ class Attempt:
         except child_repo.ChildRepoError as exc:
             raise child_repo.ChildRepoError(str(exc).replace(str(dest), str(root))) from exc
 
+    def checkout(self) -> pathlib.Path:
+        """Check the checkout name before passing it to Git.
+
+        Returns:
+            The reserved worktree path.
+
+        Raises:
+            LaunchError: A sibling replaced the checkout.
+        """
+        root = self.spec.worktree
+        if not os.path.samestat(root.lstat(), os.fstat(self._dirs[root])):
+            raise launch.LaunchError(f"reserved checkout was replaced: {root}")
+        return root
+
+    def receipt(self) -> launch.CloneReceipt:
+        """Bind the worker's receipt to the reservation.
+
+        Returns:
+            The receipt for the reserved checkout.
+
+        Raises:
+            LaunchError: The receipt describes a different checkout.
+        """
+        root = self.spec.worktree
+        clone = launch.CloneReceipt.capture(root)
+        held = os.fstat(self._dirs[root])
+        if clone.directory != (held.st_dev, held.st_ino):
+            raise launch.LaunchError(f"reserved checkout was replaced: {root}")
+        return clone
+
     def prepare_private(self, directory: pathlib.Path, *, reuse: bool) -> None:
         """Save a validated continuation's old launch pair until the next start."""
         self._directory(directory.parent)

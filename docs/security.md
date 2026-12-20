@@ -1120,6 +1120,7 @@ These two commands are the only place agent6 discovers a host: a run never signs
     - `mkdir` returns no descriptor, so the launcher checks that a new checkout or state directory is empty on open
     - cleanup descends from the open checkout or state directory, not from a replacement at its path
     - only the last launch using a shared parent can remove it, and only when empty
+    - the launcher checks the checkout identity before Git operations and against the worker receipt, but cannot exclude a rename during an operation
     - a reviewer also enforces its deadline inside its own process
     - a work child runs while its parent takes turns and ends with the parent's execution at the latest: the execution's end stops it and charges what it used; a child's commits merge automatically only when its first execution ended by itself and its parent, or its parent's resume, merges its task, and a stopped child's commits stay on its branch
 - A child whose launch file carries a conversation contract is a `reviewer` session: the same bootstrap and jail over its own clone of the reviewed snapshot, with the tool surface cut at both boundaries

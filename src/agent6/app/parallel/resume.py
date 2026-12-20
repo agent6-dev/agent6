@@ -332,17 +332,17 @@ def prepare(
             attempt.keep(archive, "earlier checkout")
         try:
             attempt.clone(origin, copy_objects=copy_objects)
-            git_ops.checkout_detached(spec.worktree, end.tip)
+            git_ops.checkout_detached(attempt.checkout(), end.tip)
             if end.record.git_control != "model" and end.tip != end.record.base_sha:
                 tip = end.tip
                 chain = git_read.chain_ref_for(spec.session_id)
                 ref = git_read.run_branch_for(spec.session_id)
                 # The parent's repository is the sender: the clone step read it on the host already.
-                git_ops.fetch_branch(spec.worktree, origin, f"{tip}:{chain}", sender=None)
-                git_ops.create_branch_at(spec.worktree, ref, tip)
+                git_ops.fetch_branch(attempt.checkout(), origin, f"{tip}:{chain}", sender=None)
+                git_ops.create_branch_at(attempt.checkout(), ref, tip)
             if end.end_tree:
-                git_ops.restore_child_trees(spec.worktree, end.end_tree, end.index_tree)
-            clone = child_launch.CloneReceipt.capture(spec.worktree)
+                git_ops.restore_child_trees(attempt.checkout(), end.end_tree, end.index_tree)
+            clone = attempt.receipt()
             stamps.write_manifest(
                 directory / manifest.MANIFEST_NAME,
                 end.record.model_copy(update={"worktree_set_up": False}),
