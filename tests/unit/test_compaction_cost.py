@@ -10,7 +10,7 @@ from agent6 import budget
 from agent6.app import finalize, reporter, role_providers
 from agent6.providers import openai_parse, responses_codec
 from agent6.sessions import layout
-from agent6.viewmodel import receipt
+from agent6.viewmodel import cache_usage, receipt
 from agent6.viewmodel.session import log as session_log
 
 
@@ -67,13 +67,29 @@ def test_each_history_rewrite_counts_once_across_resumes(
 
 
 @pytest.mark.parametrize("cached", [None, 0])
-def test_unreported_cache_is_not_a_measured_zero(
+def test_a_cache_that_nothing_read_prints_no_line(
     tmp_path: pathlib.Path, cached: int | None
 ) -> None:
+    """An unread cache printed `0.0%`, and a session that never compacted `0 worker calls`."""
     _write(tmp_path / "logs.jsonl", _call("one", input_tokens=100, cache_read_tokens=cached))
     text = receipt.render(receipt.read_receipt(tmp_path, tmp_path))
-    assert ("Worker input cache" in text) is (cached is not None)
-    assert ("After compaction" in text) is (cached is not None)
+    assert "Worker input cache" not in text and "After compaction" not in text
+
+
+@pytest.mark.parametrize("compacted", [0, 2])
+@pytest.mark.parametrize("read", [0, 30])
+def test_each_cache_line_prints_only_for_what_happened(read: int, compacted: int) -> None:
+    usage = cache_usage.CacheUsage(
+        calls=4,
+        reported_calls=4,
+        input_tokens=70,
+        cache_read_tokens=read,
+        post_compaction_calls=compacted,
+        post_compaction_uncached_tokens=10 * compacted,
+    )
+    share = ["Worker input cache (session): 30.0% (30/100 tokens)"] if read else []
+    after = "After compaction (session): 2 worker calls, 20 uncached input tokens"
+    assert list(usage.lines()) == share + ([after] if compacted else [])
 
 
 def test_partial_usage_and_failed_calls_do_not_transfer_compaction_cost(
@@ -88,7 +104,7 @@ def test_partial_usage_and_failed_calls_do_not_transfer_compaction_cost(
     _write(tmp_path / "logs.jsonl", rows)
     text = receipt.render(receipt.read_receipt(tmp_path, tmp_path))
     assert "86.4% (950/1,100 tokens); 2/3 calls reported" in text
-    assert "0 worker calls, 0 uncached input tokens (reported calls only)" in text
+    assert "After compaction" not in text  # the call after it reported no usage to count
 
 
 def test_run_end_uses_the_same_journal_summary(tmp_path: pathlib.Path) -> None:

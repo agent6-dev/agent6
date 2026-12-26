@@ -79,31 +79,33 @@ class CacheUsage:
         """Render measured cache use, omitting unreported usage.
 
         Returns:
-            Cache share and post-compaction input, with partial coverage named.
+            The cache share once the cache was read and the input after a compaction once a
+            worker call followed one, with partial coverage named; then each summary attempt
+            and what the endpoint dropped.
         """
-        total = self.input_tokens + self.cache_read_tokens + self.cache_write_tokens
-        attempts = tuple(s.line(i) for i, s in enumerate(self.summaries, start=1))
-        if self.thinking_blocks_dropped or self.tool_results_cleared:
-            attempts += (
-                f"Endpoint (most on one request): {self.thinking_blocks_dropped:,} thinking blocks"
-                f" dropped, {self.tool_results_cleared:,} tool results cleared",
+        lines: list[str] = []
+        partial = self.reported_calls != self.calls
+        if self.cache_read_tokens:
+            total = self.input_tokens + self.cache_read_tokens + self.cache_write_tokens
+            lines.append(
+                f"Worker input cache (session): {100 * self.cache_read_tokens / total:.1f}% "
+                f"({self.cache_read_tokens:,}/{total:,} tokens)"
+                + (f"; {self.reported_calls}/{self.calls} calls reported" if partial else "")
             )
-        if not self.reported_calls or not total:
-            return attempts
-        partial = (
-            f"; {self.reported_calls}/{self.calls} calls reported"
-            if self.reported_calls != self.calls
-            else ""
-        )
-        noun = "call" if self.post_compaction_calls == 1 else "calls"
-        return (
-            f"Worker input cache (session): {100 * self.cache_read_tokens / total:.1f}% "
-            f"({self.cache_read_tokens:,}/{total:,} tokens){partial}",
-            f"After compaction (session): {self.post_compaction_calls} worker {noun}, "
-            f"{self.post_compaction_uncached_tokens:,} uncached input tokens"
-            + (" (reported calls only)" if partial else ""),
-            *attempts,
-        )
+        if self.post_compaction_calls:
+            noun = "call" if self.post_compaction_calls == 1 else "calls"
+            lines.append(
+                f"After compaction (session): {self.post_compaction_calls} worker {noun}, "
+                f"{self.post_compaction_uncached_tokens:,} uncached input tokens"
+                + (" (reported calls only)" if partial else "")
+            )
+        lines.extend(s.line(i) for i, s in enumerate(self.summaries, start=1))
+        if self.thinking_blocks_dropped or self.tool_results_cleared:
+            lines.append(
+                f"Endpoint (most on one request): {self.thinking_blocks_dropped:,} thinking blocks"
+                f" dropped, {self.tool_results_cleared:,} tool results cleared"
+            )
+        return tuple(lines)
 
 
 @dataclasses.dataclass(slots=True)

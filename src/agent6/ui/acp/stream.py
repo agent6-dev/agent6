@@ -147,7 +147,7 @@ def project(  # noqa: PLR0912
     refusals = updates.Refusals()
     ids = updates.MessageIds()
     streamed: set[str] = set()
-    # The last message streamed: an end summary repeating it is not sent again.
+    # The last message streamed: an end that repeats it needs its trailing line breaks.
     spoken: list[str] = []
     consumed = [0]
 
@@ -253,20 +253,10 @@ def send_item(
     wire_id = (
         updates.wire_call_id(session.session_id, announced.execution_id, within) if within else ""
     )
-    wire_item = item
-    spoken = sending.spoken
-    if item.kind == "done" and spoken.strip() and item.body.strip() == spoken.strip():
-        wire_item = dataclasses.replace(item, body="")
-        trailing = len(spoken) - len(spoken.rstrip("\n"))
-        if pad := "\n" * max(0, 2 - trailing):
-            for update in updates.updates_for(
-                transcript_items.TranscriptItem("text", body=pad),
-                streamed=True,
-                message_id=sending.call_message_id,
-            ):
-                server.update(session.acp_id, update)
+    for update in updates.end_break(sending.spoken, sending.call_message_id) if item.said else ():
+        server.update(session.acp_id, update)
     for update in updates.updates_for(
-        wire_item,
+        item,
         wire_id=wire_id,
         announced=within in announced,
         cwd=session.cwd,

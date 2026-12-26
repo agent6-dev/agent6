@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from agent6 import budget, budget_children, budget_summary, budget_usage, token_usage
 
 
@@ -50,3 +52,28 @@ def test_recovery_charges_only_the_unaccounted_child_execution() -> None:
         replay, "child", budget_usage.UsageSettlement(usd=3, usd_partial=False, tokens=150)
     )
     assert replay.available().usd == 10
+
+
+@pytest.mark.parametrize(
+    ("children", "unknown", "ran"),
+    [
+        (token_usage.ZERO, 0, False),
+        (token_usage.TokenCounts(1, 0), 0, True),
+        (token_usage.TokenCounts(0, 1), 0, True),
+        (token_usage.UNKNOWN, 0, True),
+        (token_usage.TokenCounts(0, None), 0, True),
+        (token_usage.ZERO, 1, True),
+    ],
+)
+def test_the_parent_and_its_children_print_apart_only_once_a_child_ran(
+    children: token_usage.TokenCounts, unknown: int, ran: bool
+) -> None:
+    """Every session ended on `Parent` with the total's own counts and `Children: in=0 out=0`.
+
+    An unreported count is not zero, and neither is a child whose usage is unknown.
+    """
+    counts = token_usage.TokenBreakdown(token_usage.TokenCounts(30, 15), children)
+    lines = counts.lines(unknown=unknown)
+    names = [line.partition(":")[0] for line in lines]
+    assert names == ["Parent", "Children", "Total"][0 if ran else 2 :]
+    assert lines[-1] == f"Total: {counts.total.label()}"

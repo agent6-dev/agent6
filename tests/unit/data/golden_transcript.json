@@ -12,7 +12,8 @@
     "args_detail": "",
     "changes": [],
     "sha": "",
-    "finding_spans": []
+    "finding_spans": [],
+    "said": false
   },
   {
     "kind": "thinking",
@@ -27,7 +28,8 @@
     "args_detail": "",
     "changes": [],
     "sha": "",
-    "finding_spans": []
+    "finding_spans": [],
+    "said": false
   },
   {
     "kind": "text",
@@ -42,7 +44,8 @@
     "args_detail": "",
     "changes": [],
     "sha": "",
-    "finding_spans": []
+    "finding_spans": [],
+    "said": false
   },
   {
     "kind": "tool",
@@ -57,7 +60,8 @@
     "args_detail": "",
     "changes": [],
     "sha": "",
-    "finding_spans": []
+    "finding_spans": [],
+    "said": false
   },
   {
     "kind": "tool",
@@ -72,7 +76,8 @@
     "args_detail": "",
     "changes": [],
     "sha": "",
-    "finding_spans": []
+    "finding_spans": [],
+    "said": false
   },
   {
     "kind": "tool",
@@ -87,7 +92,8 @@
     "args_detail": "",
     "changes": [],
     "sha": "",
-    "finding_spans": []
+    "finding_spans": [],
+    "said": false
   },
   {
     "kind": "verify",
@@ -102,7 +108,8 @@
     "args_detail": "",
     "changes": [],
     "sha": "",
-    "finding_spans": []
+    "finding_spans": [],
+    "said": false
   },
   {
     "kind": "commit",
@@ -117,7 +124,8 @@
     "args_detail": "",
     "changes": [],
     "sha": "29251c4be62e06bd4de05693aeff4472db5c5626",
-    "finding_spans": []
+    "finding_spans": [],
+    "said": false
   },
   {
     "kind": "marker",
@@ -132,7 +140,8 @@
     "args_detail": "",
     "changes": [],
     "sha": "",
-    "finding_spans": []
+    "finding_spans": [],
+    "said": false
   },
   {
     "kind": "operator",
@@ -147,7 +156,8 @@
     "args_detail": "",
     "changes": [],
     "sha": "",
-    "finding_spans": []
+    "finding_spans": [],
+    "said": false
   },
   {
     "kind": "marker",
@@ -162,7 +172,8 @@
     "args_detail": "",
     "changes": [],
     "sha": "",
-    "finding_spans": []
+    "finding_spans": [],
+    "said": false
   },
   {
     "kind": "marker",
@@ -177,7 +188,8 @@
     "args_detail": "",
     "changes": [],
     "sha": "",
-    "finding_spans": []
+    "finding_spans": [],
+    "said": false
   },
   {
     "kind": "done",
@@ -192,6 +204,7 @@
     "args_detail": "",
     "changes": [],
     "sha": "",
-    "finding_spans": []
+    "finding_spans": [],
+    "said": false
   }
 ]

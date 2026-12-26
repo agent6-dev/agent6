@@ -15,6 +15,7 @@ from typing import Any, cast
 import pytest
 
 from agent6 import directive
+from agent6.ui.acp import model as acp_model
 from agent6.ui.acp import updates as acp_updates
 from agent6.ui.acp import wire
 from agent6.viewmodel import transcript, transcript_items
@@ -809,3 +810,22 @@ def test_a_wire_id_carries_the_execution_id_from_the_start_row() -> None:
     """`<run>:<execution id>:<call>`; a bare stamp when the run has no id."""
     assert acp_updates.wire_call_id("run-x", "exec-a", "7") == "run-x:exec-a:7"
     assert acp_updates.wire_call_id("", "exec-a", "7") == "7"
+
+
+def test_a_replayed_end_does_not_repeat_the_answer_above_it(tmp_path: pathlib.Path) -> None:
+    """A loaded session showed its last answer twice; the status keeps its own paragraph."""
+    rows: list[dict[str, Any]] = [
+        {"type": "session.start", "user_task": "Is the parser fine?", "mode": "ask"},
+        {"type": "model.call", "actor": "worker", "event_id": "c1"},
+        {"type": "model.result", "actor": "worker", "ok": True, "text": "It is fine."},
+        {"type": "session.stop", "reason": "answered", "summary": "It is fine."},
+    ]
+    sent: list[acp_model.Update] = []
+    acp_updates.replay(rows, session_id="s", cwd=tmp_path, objects_dir=tmp_path, notify=sent.append)
+    said = [
+        (update.message_id, update.text)
+        for update in sent
+        if isinstance(update, acp_model.Message | acp_model.MessageChunk) and update.role == "agent"
+    ]
+    assert said[:2] == [("c1", "It is fine."), ("c1", "\n\n")]
+    assert [text.split(" - ")[0] for _id, text in said[2:]] == ["[agent6] Session answered"]

@@ -2669,7 +2669,7 @@ def test_the_tail_sends_the_title_the_commands_and_the_usage(tmp_path: pathlib.P
 
 
 def test_a_streamed_final_answer_is_not_sent_again_as_the_end_summary(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A text-only ending streams its answer, and the end's summary repeats it: once on the wire.
 
@@ -2726,6 +2726,8 @@ def test_a_streamed_final_answer_is_not_sent_again_as_the_end_summary(
     joined = "".join(texts)
     assert joined.count("Appended the line.") == 1, texts
     assert "DONE\n\n[agent6] Session" in joined, texts  # the status line keeps its own paragraph
+    # Nothing on standard error showed the answer before the ending.
+    assert "Appended the line.\n\nDONE\n\nSession passed" in capsys.readouterr().err
 
 
 def test_the_editors_own_prompt_is_not_echoed_back_as_a_user_message(

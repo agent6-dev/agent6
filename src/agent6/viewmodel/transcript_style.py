@@ -226,7 +226,7 @@ def item_lines(item: transcript_items.TranscriptItem, *, detail: DetailLevel) ->
                 "done-ok" if item.ok else "done-fail" if item.ok is False else "done-neutral",
             )
         ]
-        body_lines = item.body.split("\n") if item.body else []
+        body_lines = item.body.split("\n") if item.body and not item.said else []
         if body_lines:
             badge.append((f"  {body_lines[0]}", "body"))
         lines.append([])

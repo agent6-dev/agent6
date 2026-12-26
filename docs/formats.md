@@ -1649,7 +1649,7 @@ The run-end block also prints session-wide worker cache use from `CacheUsage`, s
 Source: `budget_summary.format_summary`.
 
 - `route` (`text`): Each usage line starts with the provider/model route, such as `chatgpt/gpt-6-astra`.
-- `in` (`text`): Fresh input tokens. The total includes the parent and its settled children.
+- `in` (`text`): Fresh input tokens. The total includes the parent and its settled children, which print apart as `Parent` and `Children` when a child ran.
 - `out` (`text`): Output tokens over the same calls as `in`.
 - `cache_r` (`text`): Cache-read tokens for the route.
 - `cache_w` (`text`): Cache-write tokens for the route.

@@ -225,6 +225,25 @@ def test_a_view_that_streams_stays_on_standard_error(
     assert _CALL not in written["stdout"] and "Token + cost summary:" in written["stdout"]
 
 
+def test_a_session_of_one_answer_closes_on_that_answer_and_its_total(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It closed on the answer a second time, and on four lines of counts for one route."""
+    closing = "The parser is fine; nothing to change."
+    with _served(tmp_path, monkeypatch, (closing,)):
+        lines = _plain(_to_files("plan")["stdout"])
+    assert lines[lines.index(f"  {closing}") + 1 :] == [
+        "",
+        "  ● finished · no finish call",
+        "  0pt + $? · Ns · 0 tool calls · 0 commits",
+        "",
+        "Token + cost summary:",
+        "  stub/m: in=1 out=1 cache_r=0 cache_w=0 calls=1 $? (unknown price)",
+        "  Total: in=1 out=1 cost~$? (unmetered: 2/2,000,000 fallback tokens)"
+        " (some calls unpriced)",
+    ]
+
+
 def test_a_session_written_to_a_file_sends_no_desktop_notice(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

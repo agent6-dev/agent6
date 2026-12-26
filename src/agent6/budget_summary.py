@@ -90,7 +90,8 @@ def format_summary(tracker: budget.BudgetTracker, *, include_stop_reason: bool =
     Attributes:
         route: Each usage line starts with the provider/model route, such as
             `chatgpt/gpt-6-astra`.
-        in: Fresh input tokens. The total includes the parent and its settled children.
+        in: Fresh input tokens. The total includes the parent and its settled children, which
+            print apart as `Parent` and `Children` when a child ran.
         out: Output tokens over the same calls as `in`.
         cache_r: Cache-read tokens for the route.
         cache_w: Cache-write tokens for the route.
@@ -137,10 +138,10 @@ def format_summary(tracker: budget.BudgetTracker, *, include_stop_reason: bool =
         usd_cap = "unlimited" if snap.max_usd == -1 else budget_usage.format_usd(snap.max_usd)
         cap = f" of {usd_cap}"
     own = token_usage.TokenCounts(snap.input_total, snap.output_total)
-    parent, children, totals = token_usage.TokenBreakdown(own, snap.child_model_tokens).lines(
+    *split, totals = token_usage.TokenBreakdown(own, snap.child_model_tokens).lines(
         unknown=len(snap.unknown_children)
     )
-    lines.extend((f"  {parent}", f"  {children}"))
+    lines.extend(f"  {line}" for line in split)
     budget_line = f"  {totals} cost{approx}{total}{cap}"
     if snap.unmetered_tokens:
         fb_cap = (

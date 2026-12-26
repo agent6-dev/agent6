@@ -404,6 +404,8 @@ def replay(
         paths = result_paths(event) if event_type == "tool.result" else ()
         for index, item in enumerate(refusals.feed(event, fold.feed(event))):
             wire_item = item
+            for update in end_break("", ids.call) if item.said else ():
+                notify(update)
             if item.kind == "task":
                 # The fold's task is a headline; a loaded conversation keeps the full prompt.
                 wire_item = dataclasses.replace(item, body=str(event.get("user_task", "")))
@@ -474,7 +476,7 @@ def updates_for(
         An unmapped kind becomes an agent message naming its kind.
     """
     if item.kind == "done":
-        summary = item.body.strip()
+        summary = "" if item.said else item.body.strip()
         result: list[model.Update] = []
         if summary and item.arg in session_status.MODEL_ENDS:
             result.append(
@@ -523,6 +525,20 @@ def updates_for(
         else model.Message(role, message_id, printable(body))
     )
     return [message] if body else []
+
+
+def end_break(spoken: str, message_id: str) -> list[model.Update]:
+    """Return the blank line that parts an end's status from the answer right above it.
+
+    Args:
+        spoken: The answer as the editor got it, its trailing line breaks included.
+        message_id: The id of the message the break ends.
+
+    Returns:
+        The line breaks the answer lacks, none when it ends on a blank line.
+    """
+    missing = 2 - (len(spoken) - len(spoken.rstrip("\n")))
+    return [model.MessageChunk("agent", message_id, "\n" * missing)] if missing > 0 else []
 
 
 def status_line(item: transcript_items.TranscriptItem) -> str:

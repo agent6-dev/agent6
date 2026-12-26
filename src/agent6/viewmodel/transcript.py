@@ -110,6 +110,7 @@ class TranscriptFold:
         self._text: list[str] = []
         # The call in flight already emitted streamed text, so its result adds none.
         self._spoke = False
+        self._last_text = ""  # the last text this execution emitted
         self._calls = transcript_items.PendingItems(escape_questions=escape_questions)
         # The last gate verdict (ok, timed out), kept past the tool result that consumed it.
         self._gate: tuple[bool, bool] | None = None
@@ -166,6 +167,7 @@ class TranscriptFold:
             self._gate = None
             self._stranded = False
             self._ended = False
+            self._last_text = ""
             self._finish = ""
             self._provider_error = ""
             self._panel = review.ReviewView()
@@ -353,17 +355,19 @@ class TranscriptFold:
         reason = str(event.get("reason", ""))
         verification = viewmodel_events.verification_word(event.get("verification"))
         word, detail = self.end_status(event)
-        body = session_status.end_text(reason, str(event.get("summary", "")), self._finish)
+        said = session_status.end_text(reason, str(event.get("summary", "")), self._finish)
+        body = session_status.display_end(reason, said, self._provider_error)
         self._ended = True
         out.append(
             transcript_items.TranscriptItem(
                 "done",
-                body=session_status.display_end(reason, body, self._provider_error),
+                body=body,
                 # The gate's tri-state: a stop or a gateless finish is neither pass nor fail.
                 ok=(verification == "passed") if verification in ("passed", "failed") else None,
                 detail=counts,
                 name=format.status_label(word, detail),
                 arg=reason,
+                said=bool(body) and body == self._last_text,
             )
         )
         return out
@@ -434,6 +438,7 @@ class TranscriptFold:
         self._text.clear()
         self._spoke = self._spoke or bool(streamed)
         if text := streamed or settled.strip():
+            self._last_text = text
             out.append(transcript_items.TranscriptItem("text", body=text))
         return out
 
@@ -524,7 +529,7 @@ def restate(events: list[dict[str, Any]], *, worker_dead: bool = False) -> str:
             detail = f": {transcript_text.clip(item.detail, 80)}" if item.detail else ""
             lines.append(f"  [{_outcome_word(item)}] {item.name}{arg}{detail}")
         else:
-            body = (item.body or item.detail).strip()
+            body = (item.detail if item.said else item.body or item.detail).strip()
             if body:
                 lines.append(f"  {body}")
     if len(lines) == 1:

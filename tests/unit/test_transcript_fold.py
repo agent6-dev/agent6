@@ -9,6 +9,8 @@ import io
 import pathlib
 from typing import Any
 
+import pytest
+
 from agent6 import child_records
 from agent6.sessions import event_log, journal_operator, journal_tools
 from agent6.tools import result_format, results
@@ -16,7 +18,7 @@ from agent6.ui.acp import model as acp_model
 from agent6.ui.acp import updates as acp_updates
 from agent6.ui.cli import console_render
 from agent6.ui.web import model as web_model
-from agent6.viewmodel import cache_usage, log_line, transcript, transcript_text
+from agent6.viewmodel import cache_usage, log_line, transcript, transcript_style, transcript_text
 from agent6.viewmodel.session import state as viewmodel_state
 from agent6.viewmodel.session import status as session_status
 
@@ -1605,3 +1607,43 @@ def test_an_unknown_child_merge_outcome_is_not_reported_as_a_failure() -> None:
         [{"type": "parallel.child_merged", "child": "c", "status": "other", "sha": "abc"}]
     )
     assert item.body == "child c: unsupported merge outcome 'other'"
+
+
+_CLOSING = "The parser is fine; nothing to change."
+
+
+@pytest.mark.parametrize(
+    ("reason", "summary", "between", "said"),
+    [
+        ("silent_finish", _CLOSING, [], True),
+        ("silent_finish", f" {_CLOSING}\n", [], True),
+        ("answered", _CLOSING, [], True),
+        ("finish_session", _CLOSING, [], True),
+        ("answered", f"{_CLOSING} See calc.py.", [], False),
+        ("silent_finish", f"{_CLOSING}\n\nOpen tasks: 2", [], False),
+        ("provider_error", "provider error at turn 2 (HTTP 401)", [], False),
+        ("silent_finish", _CLOSING, [{"type": "model.result", "text": "One more thing."}], False),
+        ("finish_session", _CLOSING, [{"type": "session.resume", "mode": "run"}], False),
+        ("finish_session", "", [], False),
+    ],
+)
+def test_an_end_line_leaves_out_the_sentence_the_last_text_already_shows(
+    reason: str, summary: str, between: list[dict[str, Any]], said: bool
+) -> None:
+    """`● finished · no finish call` repeated the model's own words right under them."""
+    events: list[dict[str, Any]] = [
+        {"type": "session.start", "mode": "run", "user_task": "Is the parser fine?"},
+        {"type": "model.result", "text": _CLOSING},
+        *between,
+        {"type": "session.stop", "reason": reason, "summary": summary},
+    ]
+    done = transcript.fold_transcript(events)[-1]
+    assert (done.body, done.said) == (summary.strip(), said)
+    shown = "\n".join(
+        "".join(text for text, _style in line)
+        for line in transcript_style.item_lines(done, detail="expanded")
+    )
+    assert (summary.strip().splitlines()[-1] in shown if summary else True) is not said
+    assert (_CLOSING in transcript.restate(events).split(_CLOSING, 1)[1]) is (
+        not said and _CLOSING in summary
+    )
