@@ -114,12 +114,13 @@ def _add_sessions_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser
         default=None,
         help="Use this method. Default: git.merge_method from the active config.",
     )
-    sessions_merge.add_argument(
+    merge_into = sessions_merge.add_argument(
         "--into",
         default=None,
         metavar="BRANCH",
         help="Merge into BRANCH. Default: the branch where the session started.",
     )
+    common.bind_completer(merge_into, completers._complete_branches)
     sessions_merge.add_argument(
         "--message",
         "-m",

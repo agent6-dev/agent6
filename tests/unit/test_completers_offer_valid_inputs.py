@@ -7,14 +7,20 @@ Offering less hides a valid input; offering more completes to one refused on Ent
 
 from __future__ import annotations
 
+import argparse
 import json
 import pathlib
+import subprocess
+from collections.abc import Callable
 
 import pytest
 
 from agent6 import paths
+from agent6.context import memory
 from agent6.sessions import layout, process
 from agent6.ui.cli import completers
+from agent6.ui.cli import parser as cli_parser
+from tests import jail_cases
 
 _TINY_MACHINE = """
 machine = "tiny"
@@ -624,3 +630,93 @@ def test_answer_offers_the_sessions_holding_a_pending_question(
     target = next(a for a in subs.choices["answer"]._actions if a.dest == "target")
     completer = getattr(target, "completer", None)
     assert callable(completer) and completer("") == offered
+
+
+def _completer(verb: str, dest: str) -> Callable[..., list[str]]:
+    """Return the completer of one argument of a verb; argcomplete offers files without one."""
+    parser = cli_parser.build_parser()
+    for word in verb.split():
+        subs = next(a for a in parser._actions if isinstance(a, argparse._SubParsersAction))
+        parser = subs.choices[word]
+    completer = getattr(next(a for a in parser._actions if a.dest == dest), "completer", None)
+    assert callable(completer), f"`{verb}` completes files for {dest}"
+    return completer
+
+
+_BRANCH_FLAGS = [("sessions merge", "into"), ("resume", "merge_from")]
+
+
+def _repo_with_branches(root: pathlib.Path) -> None:
+    for args in (
+        ("init", "-q", "-b", "main"),
+        ("commit", "-q", "--allow-empty", "-m", "seed"),
+        ("branch", "feature/x"),
+        ("branch", "agent6/run-AAAAAA"),
+        ("tag", "v1"),
+        ("update-ref", "refs/remotes/origin/theirs", "HEAD"),
+    ):
+        subprocess.run(["git", *args], cwd=root, check=True)
+
+
+@pytest.mark.parametrize("verb", ["memory show", "memory remove"])
+def test_memory_verbs_offer_the_stores_facts(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, verb: str
+) -> None:
+    """Tab listed files where a memory's name goes."""
+    monkeypatch.chdir(tmp_path)
+    state = paths.state_dir(tmp_path)
+    for name in ("build-notes", "ci"):
+        memory.add(state, name, "a fact")
+    (memory.memory_dir(state) / "README.txt").write_text("no fact\n", encoding="utf-8")
+    complete = _completer(verb, "name")
+    assert complete("") == ["build-notes", "ci"]
+    assert complete("b") == ["build-notes"]
+
+
+@pytest.mark.parametrize(("verb", "dest"), _BRANCH_FLAGS)
+def test_branch_flags_offer_the_local_branches(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, verb: str, dest: str
+) -> None:
+    """Tab listed files where a branch goes. Both flags refuse a tag and a remote's branch."""
+    monkeypatch.chdir(tmp_path)
+    _repo_with_branches(tmp_path)
+    complete = _completer(verb, dest)
+    assert complete("") == ["agent6/run-AAAAAA", "feature/x", "main"]
+    assert complete("fea") == ["feature/x"]
+
+
+@pytest.mark.parametrize("broken", ["no repository", "config"])
+@pytest.mark.parametrize(("verb", "dest"), _BRANCH_FLAGS)
+def test_a_branch_that_cannot_be_read_completes_to_nothing_in_silence(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    verb: str,
+    dest: str,
+    broken: str,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    if broken == "config":
+        _repo_with_branches(tmp_path)
+        path = paths.global_config_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("[git\n", encoding="utf-8")
+    assert _completer(verb, dest)("") == []
+    assert capfd.readouterr() == ("", "")
+
+
+@pytest.mark.parametrize("isolation", [jail_cases.PARTIAL])
+def test_branches_of_a_recorded_checkout_are_read_in_its_jail_which_is_closed(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, isolation: str
+) -> None:
+    """A Tab leaves no jail folder: argcomplete ends the process without its exit handlers."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    monkeypatch.chdir(repo)
+    _repo_with_branches(repo)
+    path = paths.global_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f'[sandbox]\nisolation = "{isolation}"\n', encoding="utf-8")
+    paths.write_git_exposure(repo, paths.GitExposure(isolation, None))
+    assert "main" in _completer("resume", "merge_from")("")
+    assert list((paths.state_base() / "git-jail").iterdir()) == []

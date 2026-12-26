@@ -621,7 +621,8 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915
     mem_list.add_argument("--json", action="store_true", help="Print facts as a JSON array.")
     mem_show = common._sub(mem_sub, "show", help="Print one memory file.")
     mem_show.add_argument("--json", action="store_true", help="Print the fact as a JSON object.")
-    mem_show.add_argument("name", help="Memory name.")
+    mem_show_name = mem_show.add_argument("name", help="Memory name.")
+    common.bind_completer(mem_show_name, completers._complete_memory_names)
     mem_remove = common._sub(
         mem_sub,
         "remove",
@@ -630,7 +631,8 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915
             " asks [y/N] first; with no terminal it deletes without asking."
         ),
     )
-    mem_remove.add_argument("name", help="Memory name.")
+    mem_remove_name = mem_remove.add_argument("name", help="Memory name.")
+    common.bind_completer(mem_remove_name, completers._complete_memory_names)
     mem_remove.add_argument("-y", "--yes", action="store_true", help="Delete without asking.")
     common._sub(
         mem_sub,

@@ -131,6 +131,32 @@ def _complete_skills(prefix: str, **_kw: object) -> list[str]:
 
 
 @_never_raises
+def _complete_memory_names(prefix: str, **_kw: object) -> list[str]:
+    """Return the names of this repository's memory facts."""
+    from agent6.context import memory  # noqa: PLC0415
+
+    facts = memory.index_entries(paths.state_dir(pathlib.Path.cwd()))
+    return [name for name, _first in facts if name.startswith(prefix)]
+
+
+@_never_raises
+def _complete_branches(prefix: str, **kw: object) -> list[str]:
+    """Return the local branches, read by agent6's git under the config the command loads."""
+    from agent6.app.session import setup as session_setup  # noqa: PLC0415
+    from agent6.tools import git_jail  # noqa: PLC0415
+    from agent6.vcs.git import history  # noqa: PLC0415
+
+    cwd = pathlib.Path.cwd()
+    session_setup.defer_git_ops_policy(cwd, _explicit_config(kw))
+    try:
+        refs = history.list_refs(cwd)
+    finally:
+        # argcomplete ends the process without the exit handler that closes a git jail.
+        git_jail.close_all()
+    return sorted(r.name for r in refs if r.kind == "branch" and r.name.startswith(prefix))
+
+
+@_never_raises
 def _complete_installed_machines(prefix: str, **_kw: object) -> list[str]:
     """Return the installed machine names."""
     return [f.parent.name for f in installed.machine_files() if f.parent.name.startswith(prefix)]

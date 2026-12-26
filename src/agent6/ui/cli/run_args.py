@@ -187,7 +187,7 @@ def _add_resume_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser])
         metavar="TEXT",
         help=("Give TEXT to the resumed agent before it next starts work."),
     )
-    resume_p.add_argument(
+    resume_merge = resume_p.add_argument(
         "--merge",
         default="",
         metavar="BRANCH",
@@ -197,6 +197,7 @@ def _add_resume_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser])
             " stay in the files for the session to resolve."
         ),
     )
+    common.bind_completer(resume_merge, completers._complete_branches)
     resume_p.add_argument(
         "--force",
         action="store_true",

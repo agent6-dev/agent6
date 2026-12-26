@@ -253,6 +253,7 @@ depends_on = [
   "agent6.ui.telemetry",
   "agent6.ui.tui",
   "agent6.ui.web",
+  "agent6.vcs.git.history",
   "agent6.vcs.git.index_ops",
   "agent6.vcs.git.jailed",
   "agent6.vcs.git.merge_ops",
