@@ -10,26 +10,27 @@ gate is `machine_check`.
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import difflib
 import json
 import pathlib
 import sys
 import time
-from typing import Any
+from typing import Any, TextIO
 
-from agent6 import budget_usage, grammar, json_input, paths, terminal
+from agent6 import budget_usage, grammar, json_input, json_shape, paths, terminal
 from agent6.app.machine import listing
 from agent6.machine import contracts, schema, semantics
 from agent6.machine import engine as machine_engine
 from agent6.machine import journal as machine_journal
 from agent6.sessions import id, layout, process
 from agent6.ui import notify
-from agent6.ui.cli import common, machine_check, plan_watch
-from agent6.viewmodel import events as viewmodel_events
+from agent6.ui.cli import answer_cmd, common, console_render, machine_check
 from agent6.viewmodel import format
 from agent6.viewmodel.machine import logs as machine_logs
 from agent6.viewmodel.machine import state as machine_state
 from agent6.viewmodel.machine import watch as machine_watch
+from agent6.viewmodel.session import status as session_status
 
 
 def _cmd_machine_list(config_paths: tuple[pathlib.Path, ...]) -> int:
@@ -396,8 +397,8 @@ def _render_overview(ms: machine_state.MachineState) -> str:
 
 def _watch_liveness_exit(
     root: pathlib.Path, machine_id: str, ms: machine_state.MachineState
-) -> int | None:
-    """Return the watch's exit code when nothing will ever append to the journal.
+) -> tuple[int, str, TextIO] | None:
+    """Return the watch's exit code and last line when nothing will ever append to the journal.
 
     Parked (an armed `--exit-on-wait` wait, no worker) or stopped (no live worker, no end,
     no wait: an operator stop and a crash leave the same dir, since the worker clears its
@@ -410,30 +411,148 @@ def _watch_liveness_exit(
         ms: The machine state.
 
     Returns:
-        The exit code, or None while a live worker may still write, one blocked in a
-        foreground wait included.
+        The exit code, the line and its stream, or None while a live worker may still write,
+        one blocked in a foreground wait included.
     """
     word = machine_state.machine_word_for_dir(ms, root)
     current = next((st.name for st in ms.states if st.is_current), "?")
     if word == "waiting" and not process.worker_is_alive(root):
-        print(
+        line = (
             f"\nWAITING in {current!r} with no worker running: resume with"
             f" `agent6 machine run {machine_id}`; a poke wakes it on that run:"
             f" agent6 machine poke {machine_id} [--message TEXT]"
         )
-        return 0
+        return 0, line, sys.stdout
     if word == "stopped":
-        print(
+        line = (
             f"\nSTOPPED in {current!r}: no worker is running and the machine has not ended;"
-            f" resume with `agent6 machine run {machine_id}`",
-            file=sys.stderr,
+            f" resume with `agent6 machine run {machine_id}`"
         )
-        return 1
+        return 1, line, sys.stderr
     return None
 
 
-def _cmd_machine_watch(machine_id: str) -> int:  # noqa: PLR0911, PLR0912
-    """Follow a running machine: the overview, each transition, the live reasoning.
+@dataclasses.dataclass(slots=True)
+class _Follower:
+    """What a machine watch prints as it follows an instance.
+
+    Attributes:
+        machine_id: The instance.
+        root: The instance dir.
+        cursor: What was printed already.
+        view: The conversation of the newest agent state; None before the machine enters one.
+    """
+
+    machine_id: str
+    root: pathlib.Path
+    cursor: machine_watch.MachineWatchCursor
+    view: console_render.ConsoleView | None = None
+
+    def show(self, ms: machine_state.MachineState) -> None:
+        """Print what happened since the last poll.
+
+        An agent state's last words come before the transition they led to: the journal holds
+        the transition only once they are in the state's log.
+
+        Args:
+            ms: The machine state, folded before the log is read.
+        """
+        self._converse()
+        for t in self.cursor.new_transitions(ms):
+            self._say(f"  {t.line}")
+        for n in self.cursor.new_notifications(ms):
+            # The bell and a desktop notification, so an operator watching over ssh is alerted.
+            bell = "\a" if sys.stdout.isatty() else ""
+            message = terminal.escape_unprintable(f"[{n.level}] {n.state}: {n.message}")
+            self._say(f"{bell}  {message}")
+            notify.desktop_notify(f"agent6: {ms.machine}", n.message)
+        newest, switched = self.cursor.advance_log(self.root)
+        if switched and newest is not None:
+            self.close()
+            name = newest.parent.name
+            print(f"  -- agent state: {name} --", file=sys.stderr)
+            self.view = console_render.ConsoleView(
+                sys.stdout, session_id=f"{self.machine_id} · {name.split('-', 1)[-1]}"
+            )
+            self._converse()
+
+    def _say(self, line: str) -> None:
+        """Print a line of the machine's own, clear of the conversation's spinner."""
+        if self.view is not None:
+            self.view.notice(line)
+        else:
+            print(line, flush=True)
+
+    def _converse(self) -> None:
+        """Show what the state's log gained, then the prompts it left without an answer."""
+        log, view = self.cursor.log_path, self.view
+        if log is None or view is None:
+            return
+        asked: dict[str, dict[str, object]] = {}
+        for line in self.cursor.read_log_lines():
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            if not json_shape.is_object(event):
+                continue
+            kind = event.get("type")
+            if kind in session_status.OPERATOR_PROMPT_EVENTS:
+                asked[str(event.get("id"))] = event
+                if event.get("wait") is False:
+                    continue  # the view would name `agent6 answer`, which takes no machine
+            elif kind in session_status.OPERATOR_ANSWER_EVENTS:
+                asked.pop(str(event.get("id")), None)
+            elif kind == "session.stop":
+                # Without its time the view announces no end: the machine goes on.
+                event = {k: v for k, v in event.items() if k != "ts"}
+            view.feed(event)
+        for event in asked.values() if process.worker_is_alive(log.parent) else ():
+            view.notice(answer_cmd.prompt_text(log.parent, event, machine=self.machine_id))
+
+    def close(self) -> None:
+        """End the conversation's spinner, so what prints next has the line to itself."""
+        if self.view is not None:
+            self.view.close()
+
+
+def _follow(
+    follower: _Follower, spec: schema.MachineSpec, journal: machine_journal.MachineJournal
+) -> tuple[int, str, TextIO]:
+    """Print what a machine does until it ends, stalls or the operator leaves.
+
+    Args:
+        follower: The printer, its cursor past what the overview showed.
+        spec: The machine.
+        journal: Its journal.
+
+    Returns:
+        The exit code, the last line and its stream.
+    """
+    try:
+        while True:
+            ms = machine_state.fold_machine(spec, journal.read())
+            follower.show(ms)
+            if ms.ended is not None:
+                line = (
+                    f"\n{ms.ended.status.upper()}: ended in {ms.ended.state!r} after"
+                    f" {ms.ended.transitions} transitions ({ms.ended.reason})"
+                )
+                return (0 if ms.ended.status == "ok" else 1), line, sys.stdout
+            if (end := _watch_liveness_exit(follower.root, follower.machine_id, ms)) is not None:
+                if end[0] and follower.view is not None:
+                    # No session.stop settled the call the worker died on.
+                    follower.view.settle_dead("the worker died")
+                return end
+            time.sleep(0.5)
+    except KeyboardInterrupt:
+        return 0, "\n[agent6] watch: stopped.", sys.stderr
+    finally:
+        follower.close()
+
+
+def _cmd_machine_watch(machine_id: str) -> int:
+    """Follow a running machine: the overview, each transition, each agent state's conversation.
 
     Read-only. Exits when the worker is dead (parked or crashed), when the instance ended,
     or on Ctrl-C.
@@ -444,8 +563,7 @@ def _cmd_machine_watch(machine_id: str) -> int:  # noqa: PLR0911, PLR0912
     Returns:
         The exit code.
     """
-    cwd = pathlib.Path.cwd()
-    root = _existing_machine_root(machine_id, cwd)
+    root = _existing_machine_root(machine_id, pathlib.Path.cwd())
     if root is None:
         return 2
     spec = _recorded_spec(root)
@@ -454,66 +572,24 @@ def _cmd_machine_watch(machine_id: str) -> int:  # noqa: PLR0911, PLR0912
     journal = machine_journal.MachineJournal(root)
     try:
         ms = machine_state.fold_machine(spec, journal.read())
+        print(_render_overview(ms), flush=True)
+        if ms.ended is not None:
+            print(f"\n{ms.ended.status.upper()}: ended in {ms.ended.state!r} ({ms.ended.reason})")
+            return 0 if ms.ended.status == "ok" else 1
+        if (end := _watch_liveness_exit(root, machine_id, ms)) is None:
+            print("\n[agent6] watching (Ctrl-C to stop)...", file=sys.stderr)
+            print(
+                "[agent6] poke a waiting machine from another shell: "
+                f"agent6 machine poke {machine_id} [--message TEXT]",
+                file=sys.stderr,
+            )
+            cursor = machine_watch.MachineWatchCursor(seen_steps=len(ms.transitions))
+            cursor.seed_notifications(ms)  # history already rendered by the overview
+            end = _follow(_Follower(machine_id, root, cursor), spec, journal)
     except machine_journal.JournalError as exc:
+        # The same degradation `machine status` gives a corrupt journal, never a traceback.
         common.error(f"{exc}")
         return 1
-    print(_render_overview(ms), flush=True)
-    if ms.ended is not None:
-        print(f"\n{ms.ended.status.upper()}: ended in {ms.ended.state!r} ({ms.ended.reason})")
-        return 0 if ms.ended.status == "ok" else 1
-    code = _watch_liveness_exit(root, machine_id, ms)
-    if code is not None:
-        return code
-
-    print("\n[agent6] watching (Ctrl-C to stop)...", file=sys.stderr)
-    print(
-        "[agent6] poke a waiting machine from another shell: "
-        f"agent6 machine poke {machine_id} [--message TEXT]",
-        file=sys.stderr,
-    )
-    cursor = machine_watch.MachineWatchCursor(seen_steps=len(ms.transitions))
-    cursor.seed_notifications(ms)  # history already rendered by the overview
-    anchor: float | None = None
-    try:
-        while True:
-            try:
-                ms = machine_state.fold_machine(spec, journal.read())
-            except machine_journal.JournalError as exc:
-                # The same degradation `machine status` gives a corrupt journal, never a traceback.
-                common.error(f"{exc}")
-                return 1
-            for t in cursor.new_transitions(ms):
-                print(f"  {t.line}", flush=True)
-            for n in cursor.new_notifications(ms):
-                # The bell and a desktop notification, so an operator watching over ssh is alerted.
-                bell = "\a" if sys.stdout.isatty() else ""
-                message = terminal.escape_unprintable(f"[{n.level}] {n.state}: {n.message}")
-                print(f"{bell}  {message}", flush=True)
-                notify.desktop_notify(f"agent6: {ms.machine}", n.message)
-            newest, switched = cursor.advance_log(root)
-            if switched:
-                # Each state log re-derives its elapsed-time base, else states 2..N read inflated.
-                anchor = None
-                if newest is not None:
-                    print(f"  -- agent state: {newest.parent.name} --", file=sys.stderr)
-            for line in cursor.read_log_lines():
-                if anchor is None:
-                    with contextlib.suppress(json.JSONDecodeError):
-                        anchor = viewmodel_events.event_epoch(json.loads(line).get("ts"))
-                print(
-                    "    " + plan_watch.format_plain_event(line, session_start_ts=anchor),
-                    flush=True,
-                )
-            if ms.ended is not None:
-                print(
-                    f"\n{ms.ended.status.upper()}: ended in {ms.ended.state!r} after"
-                    f" {ms.ended.transitions} transitions ({ms.ended.reason})"
-                )
-                return 0 if ms.ended.status == "ok" else 1
-            code = _watch_liveness_exit(root, machine_id, ms)
-            if code is not None:
-                return code
-            time.sleep(0.5)
-    except KeyboardInterrupt:
-        print("\n[agent6] watch: stopped.", file=sys.stderr)
-        return 0
+    code, line, stream = end
+    print(line, file=stream)
+    return code

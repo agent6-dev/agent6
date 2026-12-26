@@ -23,6 +23,7 @@ from agent6.machine import installed
 from agent6.machine import journal as machine_journal
 from agent6.sandbox import detect, jail
 from agent6.sessions import ipc_approvals, process
+from agent6.ui import notify
 from agent6.ui.cli import entry
 from tests import provider_endpoint
 
@@ -636,6 +637,109 @@ def test_watch_follows_a_live_machine_in_a_wait(
     t.join(timeout=5.0)
     assert result == [0]
     assert "WAITING" in capsys.readouterr().out
+
+
+def test_attach_shows_each_agent_state_as_a_conversation(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """It printed one line per journal event, and dropped what a state said last.
+
+    A state's last words come before the transition they led to. A prompt is named with the
+    command that answers it; `agent6 answer` takes no machine. A state's end sends no notice.
+    """
+    monkeypatch.chdir(tmp_path)
+    _stalled_instance(tmp_path, parked=False)
+    inst = paths.state_dir(tmp_path) / "machines" / "tiny"
+    process.write_worker_pid(inst, os.getpid())
+    first, second = inst / "states" / "0000-route", inst / "states" / "0001-work"
+    notices: list[str] = []
+
+    def noticed(title: str, _body: str) -> None:
+        notices.append(title)
+
+    monkeypatch.setattr(notify, "desktop_notify", noticed)
+
+    def log(state: pathlib.Path, *events: dict[str, object]) -> None:
+        state.mkdir(parents=True, exist_ok=True)
+        with (state / "logs.jsonl").open("a", encoding="utf-8") as fh:
+            fh.writelines(json.dumps({"ts": time.time(), **e}) + "\n" for e in events)
+
+    def one_ends_and_the_next_asks() -> None:
+        log(
+            first,
+            {"type": "model.result", "text": "Both routes hold."},
+            {"type": "session.stop", "reason": "finish_session"},
+        )
+        fact = machine_journal.ToolFact(exit_code=0, stdout="", timed_out=False)
+        machine_journal.MachineJournal(inst).append(
+            machine_journal.StepEvent(
+                ts="t", seq=0, state="route", label="ok", goto="work", fact=fact
+            )
+        )
+        process.write_worker_pid(second, os.getpid())
+        answers = ["yes", "no"]
+        asked = {"id": "approval-1", "prompt": "Allow run_command: make", "answers": answers}
+        log(
+            second,
+            {"type": "session.start", "mode": "run", "user_task": "Build it."},
+            {"type": "approval.prompt", **asked},
+        )
+
+    def the_answer_and_a_queued_question() -> None:
+        questions = [{"question": "Keep the cache?"}]
+        log(
+            second,
+            {"type": "approval.answer", "id": "approval-1", "approved": True, "source": "stdin"},
+            {"type": "question.prompt", "id": "question-1", "questions": questions, "wait": False},
+        )
+
+    def next_poll(_delay: float) -> None:
+        next(polls)()
+
+    call = {"name": "read_file", "call_id": 1}
+    answered = {"id": "approval-0", "ts": 1.0}
+    log(
+        first,
+        {"type": "session.start", "mode": "run", "user_task": "Check the routes."},
+        {"type": "approval.prompt", **answered, "prompt": "Allow x", "answers": ["no"]},
+        {"type": "approval.answer", **answered, "approved": False, "source": "stdin"},
+        {"type": "tool.call", **call, "args": {"path": "routes.py"}},
+        {"type": "tool.result", **call, "ok": True, "summary": "read"},
+    )
+    process.write_worker_pid(first, os.getpid())
+    polls = iter(
+        [
+            one_ends_and_the_next_asks,
+            the_answer_and_a_queued_question,
+            lambda: process.clear_worker_pid(inst),
+        ]
+    )
+    monkeypatch.setattr(time, "sleep", next_poll)
+
+    assert entry.main(["attach", "tiny"]) == 1
+    shown = capsys.readouterr()
+    assert "session.start" not in shown.out and "tool.call" not in shown.out
+    assert "Allow x" not in shown.out, "an answered prompt waits for nobody"
+    said = (
+        "Check the routes.",
+        "read_file",
+        "Both routes hold.",
+        "[0] route",
+        "Build it.",
+        "machine tiny · state work approval-1 (approval): Allow run_command: make\n"
+        "  options: yes (allow), no (deny)\n"
+        "  answer with: agent6 attach --tui tiny\n",
+        "machine tiny · state work question-1 (queued): 1 question\n"
+        "  1. Keep the cache?\n"
+        "  answer with: agent6 attach --tui tiny\n",
+    )
+    places = [shown.out.find(text) for text in said]
+    assert -1 not in places and places == sorted(places), shown.out
+    assert [n for n in shown.err.splitlines() if "agent state" in n] == [
+        "  -- agent state: 0000-route --",
+        "  -- agent state: 0001-work --",
+    ]
+    assert notices == ["agent6: tiny · work needs you"]
 
 
 @pytest.mark.parametrize("tty", [False, True])

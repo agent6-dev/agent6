@@ -23,7 +23,7 @@ def _set_text(
     head: str,
     answer_dir: pathlib.Path,
     prompt: state_types.QuestionPrompt,
-    session_id: str,
+    command: str = "",
     note: str = "",
 ) -> str:
     """Return a set under its head line: each question, its options and draft, and its command.
@@ -32,7 +32,7 @@ def _set_text(
         head: The line naming the set.
         answer_dir: The dir holding the set's draft.
         prompt: The set.
-        session_id: The run, for the command that answers it; "" names none.
+        command: The command that answers it; "" names none.
         note: A line under the head, such as when an ended run reads the answer.
 
     Returns:
@@ -48,34 +48,41 @@ def _set_text(
             lines.append(f"     options: {terminal.escape_unprintable(', '.join(q.options))}")
         if draft is not None and draft[i - 1]:
             lines.append(f"     draft: {terminal.escape_unprintable(draft[i - 1])}")
-    if session_id:
-        texts = " ".join(["TEXT"] * len(prompt.questions))
-        lines.append(f"  answer with: agent6 answer {session_id} --question {prompt.id} {texts}")
+    if command:
+        lines.append(f"  answer with: {command}")
     return "\n".join(lines)
 
 
-def _pending_text(session_dir: pathlib.Path, prompt: state_types.QuestionPrompt) -> str:
-    """Return a run's pending question set, its draft, and the command that answers it."""
-    draft = ipc_questions.read_question_draft(session_dir, prompt.id, len(prompt.questions))
+def _answer_command(session_id: str, prompt: state_types.QuestionPrompt) -> str:
+    """Return the `agent6 answer` command that takes a run's question set."""
+    texts = " ".join(["TEXT"] * len(prompt.questions))
+    return f"agent6 answer {session_id} --question {prompt.id} {texts}"
+
+
+def _pending_text(
+    answer_dir: pathlib.Path, prompt: state_types.QuestionPrompt, asker: str, command: str
+) -> str:
+    """Return a pending question set, its draft, and the command that answers it."""
+    draft = ipc_questions.read_question_draft(answer_dir, prompt.id, len(prompt.questions))
     note = ""
-    if ipc_questions.question_answers_written(session_dir, prompt.id):
+    if ipc_questions.question_answers_written(answer_dir, prompt.id):
         kind = "answer saved"
-    elif listing.session_is_live(session_dir):
+    elif listing.session_is_live(answer_dir):
         kind = prompt.kind()
     else:
         kind, note = questions.ENDED, questions.ENDED_NOTE
     if draft is not None:
         kind += f"; {ipc_questions.DRAFT_SAVED}"
-    head = f"{session_dir.name} {prompt.id} ({kind})"
-    return _set_text(head, session_dir, prompt, session_dir.name, note)
+    return _set_text(f"{asker} {prompt.id} ({kind})", answer_dir, prompt, command, note)
 
 
 def _print_pending(
     layout: sessions_layout.SessionLayout, prompts: tuple[state_types.QuestionPrompt, ...]
 ) -> None:
     """Print each pending question set, its draft, and the command that answers it."""
+    name = layout.session_id
     for prompt in prompts:
-        print(_pending_text(layout.session_dir, prompt))
+        print(_pending_text(layout.session_dir, prompt, name, _answer_command(name, prompt)))
 
 
 def _choices(prompt: state_types.ApprovalPrompt) -> tuple[keymap.Answer, ...]:
@@ -98,20 +105,27 @@ def _approval_text(asker: str, prompt: state_types.ApprovalPrompt, command: str)
     )
 
 
-def prompt_text(session_dir: pathlib.Path, event: dict[str, object]) -> str:
+def prompt_text(answer_dir: pathlib.Path, event: dict[str, object], *, machine: str = "") -> str:
     """Return the prompt a journal row asks, as `agent6 answer ID` prints it.
 
     Args:
-        session_dir: The session's state dir.
+        answer_dir: The session's state dir, or that of a machine's agent state.
         event: An `approval.prompt` or `question.prompt` row.
+        machine: The machine whose agent state asks; "" for a session.
 
     Returns:
         The prompt, its options, and the command that answers it.
     """
-    asked, name = session_state.fold_session([event]), session_dir.name
+    asked, name = session_state.fold_session([event]), answer_dir.name
+    asker = questions.machine_asker(machine, name) if machine else name
+    # `agent6 answer` takes a session id, which an agent state has not.
+    view = f"agent6 attach --tui {machine}" if machine else ""
     return "\n".join(
-        [_approval_text(name, p, f"agent6 answer {name} OPTION") for p in asked.approvals]
-        + [_pending_text(session_dir, p) for p in asked.questions]
+        [_approval_text(asker, p, view or f"agent6 answer {name} OPTION") for p in asked.approvals]
+        + [
+            _pending_text(answer_dir, p, asker, view or _answer_command(name, p))
+            for p in asked.questions
+        ]
     )
 
 
@@ -141,7 +155,8 @@ def _cmd_answer_open(question_id: str | None) -> int:
         age = s.age(now)
         when = f", asked {age} ago" if age else ""
         head = f"{n}) {s.asker} {s.prompt.id} ({kind}{when})"
-        print(_set_text(head, s.answer_dir, s.prompt, s.session_id, s.note))
+        command = _answer_command(s.session_id, s.prompt) if s.session_id else ""
+        print(_set_text(head, s.answer_dir, s.prompt, command, s.note))
     if not sets or not (sys.stdin.isatty() and sys.stdout.isatty()):
         return 0
     return _answer_picked(sets)

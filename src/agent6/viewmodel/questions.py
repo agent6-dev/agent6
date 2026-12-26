@@ -65,7 +65,7 @@ class OpenSet:
     @property
     def asker(self) -> str:
         """Return the run's id, or the machine and its agent state."""
-        return _machine_asker(self.machine, self.state) if self.machine else self.session_id
+        return machine_asker(self.machine, self.state) if self.machine else self.session_id
 
     def status(self) -> str:
         """Return the word every surface shows: the prompt's own word, or `ended`."""
@@ -99,7 +99,7 @@ class OpenApproval:
     prompt: state_types.ApprovalPrompt
 
 
-def _machine_asker(machine: str, state: str) -> str:
+def machine_asker(machine: str, state: str) -> str:
     """Return a machine and the agent state that asked, its dir name's number left out."""
     return f"machine {machine} · state {state.split('-', 1)[-1]}"
 
@@ -246,7 +246,7 @@ def open_approvals(cwd: pathlib.Path) -> tuple[OpenApproval, ...]:
         if not process.worker_is_alive(agent_state):
             continue
         if (prompt := _unanswered_approval(agent_state)) is not None:
-            asker = _machine_asker(machine, agent_state.name)
+            asker = machine_asker(machine, agent_state.name)
             found.append(OpenApproval(asker=asker, session_id="", machine=machine, prompt=prompt))
     return tuple(sorted(found, key=lambda a: a.prompt.asked_at or 0.0))
 
