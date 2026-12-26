@@ -47,7 +47,10 @@ def review_url(tmp_path: pathlib.Path, port: int) -> str:
 def test_only_review_ids_copy_the_full_value(
     open_page: Callable[[int], tuple[Page, list[str]]], port: int, review_url: str
 ) -> None:
-    """Finding, folded and disposition IDs copy, but identical prose stays plain."""
+    """Finding, folded and disposition IDs copy, but identical prose stays plain.
+
+    Each ID showed in full; it shows its first 7 characters, as the Git page shows a commit.
+    """
     from playwright.sync_api import expect
 
     page, errors = open_page(port)
@@ -55,18 +58,18 @@ def test_only_review_ids_copy_the_full_value(
     page.goto(review_url)
     conv = page.locator(".card-conv .conv:not(.conv-live)")
     expect(conv).to_contain_text("Panel 123412341234: complete")
-    expect(conv).to_contain_text(f"Also reported: {_FOLDED} · warn")
-    expect(conv).to_contain_text(f"resolved as duplicate (duplicate of {_KEPT})")
+    expect(conv).to_contain_text(f"Also reported: {_FOLDED[:7]} · warn")
+    expect(conv).to_contain_text(f"resolved as duplicate (duplicate of {_KEPT[:7]})")
     buttons = conv.locator("button")
     ids = [_KEPT, _FOLDED, _FOLDED, _KEPT]
-    expect(buttons).to_have_text(ids)
+    expect(buttons).to_have_text([fid[:7] for fid in ids])
     for button, fid in zip(buttons.all(), ids, strict=True):
         expect(button).to_have_attribute("title", "Copy finding ID")
         button.click()
         expect(page.locator('[aria-live="polite"] .toast').last).to_have_text("Copied")
         assert test_copy_browser.clipboard(page) == fid
     buttons.nth(1).evaluate("e => { getSelection().selectAllChildren(e); e.click(); }")
-    assert page.evaluate("getSelection().toString()") == _FOLDED
+    assert page.evaluate("getSelection().toString()") == _FOLDED[:7]
     assert test_copy_browser.clipboard(page) == _KEPT
     assert not errors
 
@@ -74,13 +77,14 @@ def test_only_review_ids_copy_the_full_value(
 def test_finding_ids_stay_selectable_without_a_clipboard(
     open_page: Callable[[int], tuple[Page, list[str]]], port: int, review_url: str
 ) -> None:
-    """Without the clipboard API, each ID stays visible as plain text."""
+    """Without the clipboard API, each ID's first 7 characters stay visible as plain text."""
     from playwright.sync_api import expect
 
     page, errors = open_page(port)
     page.add_init_script("delete Navigator.prototype.clipboard")
     page.goto(review_url)
     conv = page.locator(".card-conv .conv:not(.conv-live)")
-    expect(conv.locator("span.s-finding-id")).to_have_text([_KEPT, _FOLDED, _FOLDED, _KEPT])
+    shown = [fid[:7] for fid in (_KEPT, _FOLDED, _FOLDED, _KEPT)]
+    expect(conv.locator("span.s-finding-id")).to_have_text(shown)
     expect(conv.locator("button")).to_have_count(0)
     assert not errors

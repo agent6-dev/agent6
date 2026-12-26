@@ -80,7 +80,8 @@ function makeConv(url, box, body, empty = {}) {
           // A commit's line copies its full hash, which the line shows cut.
           let span;
           if (it.sha && style === 'commit') span = copyText('commit hash', it.sha, text);
-          else if (style === 'finding-id') span = copyText('finding ID', text);
+          // A finding ID shows 7 characters, as the Git page shows a commit, and copies in full.
+          else if (style === 'finding-id') span = copyText('finding ID', text, text.slice(0, 7));
           else {
             span = el('span');
             span.append(technical ? text : prose(text));
