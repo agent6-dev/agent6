@@ -320,7 +320,7 @@ class ClaudeCodeProvider:
         """Spawn one child through its handshake and the history's `system/init`.
 
         Args:
-            system: The system prompt, written to a 0600 file in the private cwd.
+            system: agent6's system prompt; a 0600 file in the private cwd holds it as sent.
             tools: The tools offered.
             messages: The history, rendered as one user message.
             watch: The wait loop's checks.
@@ -334,7 +334,8 @@ class ClaudeCodeProvider:
         """
         private_dir = pathlib.Path(tempfile.mkdtemp(prefix="agent6-claude-"))
         prompt_file = private_dir / "system_prompt.txt"
-        portable.atomic_write(prompt_file, system)  # a new file lands 0600
+        # A new file lands 0600.
+        portable.atomic_write(prompt_file, claude_code_wire.system_text(system))
         try:
             proc = subprocess.Popen(
                 claude_code_wire.claude_argv(self.binary, self.model, self.effort, prompt_file),
@@ -625,7 +626,7 @@ class ClaudeCodeProvider:
             request_headers={},
             request_body={
                 "model": self.model,
-                "system": system,
+                "system": claude_code_wire.system_text(system),
                 "messages": messages,
                 "stdin": list(s.stdin_log),
             },

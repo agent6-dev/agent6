@@ -177,7 +177,7 @@ def test_argv_is_operator_config_only_and_the_private_dir_is_removed_on_close(
         binary, "claude-haiku-4-5", "low", prompt_file
     )
     assert all("SECRET_SYS" not in a and "SECRET_TASK" not in a for a in argv)
-    assert spawn["system_prompt"] == system
+    assert spawn["system_prompt"] == claude_code_wire.system_text(system)
     assert spawn["system_prompt_mode"] == 0o600
     assert spawn["cwd_entries"] == ["system_prompt.txt"]
     assert pathlib.Path(spawn["cwd"]).name.startswith("agent6-claude-")
@@ -186,6 +186,44 @@ def test_argv_is_operator_config_only_and_the_private_dir_is_removed_on_close(
     provider.close()
     assert not _alive(spawn["pid"])
     assert not pathlib.Path(spawn["cwd"]).exists()
+
+
+def test_the_prompt_file_tells_claude_codes_directory_from_the_workspace(
+    tmp_path: pathlib.Path,
+) -> None:
+    """The prompt file ends with a paragraph on the directory Claude Code's own note names.
+
+    Claude Code tells the model that its private cwd is the primary working directory and is not
+    a git repository; a model took that directory for the workspace.
+    """
+    binary, cap = _install(tmp_path, {"turns": [[_round(text="one")], [_round(text="two")]]})
+    sink = provider_types.TranscriptSink(tmp_path / "transcripts", objects_dir=tmp_path / "objects")
+    provider = _provider(binary, transcript_sink=sink)
+    first = provider.call(system="WORKER PROMPT", messages=USER0, tools=TOOLS)
+    history = [
+        *USER0,
+        {"role": "assistant", "content": first.raw["content"]},
+        {"role": "user", "content": [{"type": "text", "text": "go on"}]},
+    ]
+    assert provider.call(system="WORKER PROMPT", messages=history, tools=TOOLS).text == "two"
+    provider.call(system="SIDE PROMPT", messages=USER0, tools=None)
+    provider.close()
+
+    worker, side = _spawns(cap)  # the worker's second round continued its process
+    paragraph = (
+        "This run's working directory is the workspace. The environment note that Claude Code adds"
+        " to this conversation names another directory as the primary working directory: a"
+        " temporary directory that agent6 starts Claude Code in. Whether that temporary directory"
+        " is a git repository says nothing about the workspace."
+    )
+    assert worker["system_prompt"] == f"WORKER PROMPT\n\n{paragraph}"
+    assert side["system_prompt"] == f"SIDE PROMPT\n\n{paragraph}"
+    recorded = transcript_render.load_transcripts(tmp_path / "transcripts")
+    assert [t["request"]["body"]["system"] for t in recorded] == [
+        worker["system_prompt"],
+        worker["system_prompt"],
+        side["system_prompt"],
+    ]
 
 
 def test_claude_argv_requests_summarized_thinking_only_when_omitted() -> None:

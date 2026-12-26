@@ -2,9 +2,9 @@
 # Copyright 2026 Eric Lesiuta
 """The claude_code provider's wire vocabulary, independent of a live process.
 
-The child's argv and environment, the plan reading off a `rate_limit_event`, the
-history rendered for a replay, the stdin line shapes and the helpers over
-Anthropic-shaped messages; `claude_code` owns the process.
+The child's argv and environment, the system prompt as sent, the plan reading off a
+`rate_limit_event`, the history rendered for a replay, the stdin line shapes and the
+helpers over Anthropic-shaped messages; `claude_code` owns the process.
 """
 
 from __future__ import annotations
@@ -51,6 +51,18 @@ _HARNESS_REPLAY = notices.render(
     " session recorded for it (older ones elided to a placeholder"
     " or a gist). Continue from the end of it; do not redo finished steps.",
 )
+# CLI 2.1.354 adds an `# Environment` note to every call: its cwd, as `Primary working directory`.
+_WORKING_DIRECTORY = (
+    "This run's working directory is the workspace. The environment note that Claude Code adds"
+    " to this conversation names another directory as the primary working directory: a temporary"
+    " directory that agent6 starts Claude Code in. Whether that temporary directory is a git"
+    " repository says nothing about the workspace."
+)
+
+
+def system_text(system: str) -> str:
+    """Return the system prompt as sent: agent6's own, then which directory the run works in."""
+    return f"{system}\n\n{_WORKING_DIRECTORY}"
 
 
 def claude_argv(

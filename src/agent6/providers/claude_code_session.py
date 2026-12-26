@@ -68,7 +68,7 @@ class Session:
     Attributes:
         proc: The child.
         private_dir: The child's cwd, holding the system prompt file.
-        system: The system prompt the child was spawned with.
+        system: agent6's system prompt at the spawn, without what `system_text` adds.
         tools: The tools the child was spawned with.
         lines: The reader thread's queue; None marks stdout's EOF.
         stderr_drain: Fills `stderr_tail`; joined before an exit is reported.
