@@ -655,10 +655,13 @@ def test_confirmed_resume_displays_shared_receipt(
 def test_merge_refusal_keeps_the_finding_ids_visible(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The hub displays the merge command's refusal without dropping finding IDs."""
+    """A refusal that comes only at the click, as of findings reopened meanwhile, shows whole."""
     saved = review_helpers.reviewed_session(tmp_path)
     notices: list[str] = []
     refusal = "merge refused: open block findings f1, f2"
+
+    def permitted(*_args: object, **_kwargs: object) -> merge_plan.MergePreview:
+        return merge_plan.MergePreview()
 
     def merge_refusal(*_args: object) -> tuple[merge_plan.MergeEnd, str]:
         return merge_plan.MergeEnd(2), refusal
@@ -666,6 +669,7 @@ def test_merge_refusal_keeps_the_finding_ids_visible(
     def notify(message: object, **_kwargs: object) -> None:
         notices.append(str(message))
 
+    monkeypatch.setattr(merge_plan, "merge_preview", permitted)
     monkeypatch.setattr(home, "_merge_run", merge_refusal)
 
     async def scenario() -> None:
