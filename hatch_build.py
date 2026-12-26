@@ -9,6 +9,9 @@ Mac wheel also carries two static Linux launchers for container transfer.
 
 AGENT6_SKIP_JAIL_BUILD=1 or missing Cargo skips compilation. Without a host
 binary the wheel stays pure Python. If Cargo fails, no wheel is built.
+
+A wheel with a host binary also carries sandbox/_ripgrep/ if ripgrep_fetch.py
+has put rg there.
 """
 
 from __future__ import annotations
@@ -25,6 +28,7 @@ from hatchling.builders.hooks.plugin.interface import BuildHookInterface
 from hatchling.builders.wheel import WheelBuilderConfig
 
 _BIN = Path("src/agent6/sandbox/_bin")
+_RIPGREP = Path("src/agent6/sandbox/_ripgrep")
 _MACOS_MINIMUM = "11.0"
 
 
@@ -87,7 +91,12 @@ class JailBuildHook(BuildHookInterface[WheelBuilderConfig]):
 
         if dest.is_file():
             # Only the host's artifacts can override the wheel's _bin exclusion.
-            build_data.setdefault("artifacts", []).extend(str(_BIN / name) for name in names)
+            artifacts = build_data.setdefault("artifacts", [])
+            artifacts.extend(str(_BIN / name) for name in names)
+            if (root / _RIPGREP / "rg").is_file():
+                artifacts.append(str(_RIPGREP))
+            else:
+                print(f"[hatch_build] no {_RIPGREP}/rg, bundling no ripgrep", file=sys.stderr)
             build_data["pure_python"] = False
             build_data["infer_tag"] = False
             build_data["tag"] = f"py3-none-{tag}"

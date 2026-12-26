@@ -19,7 +19,18 @@ from hatchling import build
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _CRATE = pathlib.Path("src/agent6/jail")
 _BIN = "agent6/sandbox/_bin/"
+_RIPGREP = "agent6/sandbox/_ripgrep/"
+_LICENCES = {"COPYING": 0o644, "LICENSE-MIT": 0o644, "UNLICENSE": 0o644}
+_FETCHED = _LICENCES | {"rg": 0o755}
 _MAC = "py3-none-macosx_11_0_arm64"
+_SKIPPED = "[hatch_build] AGENT6_SKIP_JAIL_BUILD=1, skipping cargo build\n"
+_PREBUILT = pytest.mark.parametrize(
+    ("system", "arch", "name", "tag"),
+    [
+        ("linux", "x86_64", "agent6-jail", "py3-none-linux_x86_64"),
+        ("darwin", "arm64", "agent6-launcher", _MAC),
+    ],
+)
 
 
 def test_sdist_includes_name_files_at_the_project_root() -> None:
@@ -73,7 +84,18 @@ printf '%s:%s' "${7:-native}" "${MACOSX_DEPLOYMENT_TARGET:-}" > "$output/release
 """
 
 
-def _check_wheel(tag: str, binaries: dict[str, bytes]) -> None:
+def _write_ripgrep(modes: dict[str, int]) -> None:
+    """Write a folder like the one `ripgrep_fetch.py` leaves for a release build."""
+    directory = pathlib.Path("src") / _RIPGREP
+    directory.mkdir()
+    for name, mode in modes.items():
+        (directory / name).write_text(name, encoding="utf-8")
+        (directory / name).chmod(mode)
+
+
+def _check_wheel(
+    tag: str, binaries: dict[str, bytes], ripgrep: dict[str, int] | None = None
+) -> None:
     name = build.build_wheel("dist")
     assert name.endswith(f"-{tag}.whl")
     with zipfile.ZipFile(pathlib.Path("dist") / name) as archive:
@@ -87,6 +109,12 @@ def _check_wheel(tag: str, binaries: dict[str, bytes]) -> None:
         for binary, data in binaries.items():
             assert archive.read(_BIN + binary) == data
             assert (archive.getinfo(_BIN + binary).external_attr >> 16) & 0o777 == 0o755
+        modes = {
+            f.removeprefix(_RIPGREP): (archive.getinfo(f).external_attr >> 16) & 0o777
+            for f in files
+            if f.startswith(_RIPGREP)
+        }
+        assert modes == (ripgrep or {})
 
 
 @pytest.mark.parametrize("published", [False, True])
@@ -158,13 +186,7 @@ def test_unsupported_hosts_never_run_cargo_or_ship_stale_binaries(
     _check_wheel("py3-none-any", {})
 
 
-@pytest.mark.parametrize(
-    ("system", "arch", "name", "tag"),
-    [
-        ("linux", "x86_64", "agent6-jail", "py3-none-linux_x86_64"),
-        ("darwin", "arm64", "agent6-launcher", _MAC),
-    ],
-)
+@_PREBUILT
 def test_skip_uses_the_prebuilt_host_binary_for_the_platform_tag(
     bundle: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -182,6 +204,48 @@ def test_skip_uses_the_prebuilt_host_binary_for_the_platform_tag(
     (bundle / name).write_bytes(b"prebuilt")
     (bundle / name).chmod(0o755)
     _check_wheel(tag, {name: b"prebuilt"})
+
+
+@_PREBUILT
+@pytest.mark.parametrize(
+    ("folder", "notice"),
+    [
+        (_FETCHED, ""),
+        (_LICENCES, "[hatch_build] no src/agent6/sandbox/_ripgrep/rg, bundling no ripgrep\n"),
+    ],
+    ids=["rg", "no rg"],
+)
+def test_platform_wheel_carries_the_ripgrep_folder_only_with_rg_in_it(
+    bundle: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    system: str,
+    arch: str,
+    name: str,
+    tag: str,
+    folder: dict[str, int],
+    notice: str,
+) -> None:
+    """Hatch leaves out what git ignores, unless the hook names it."""
+    _host(monkeypatch, system, arch)
+    monkeypatch.setenv("AGENT6_SKIP_JAIL_BUILD", "1")
+    shutil.copyfile(_ROOT / ".gitignore", ".gitignore")
+    (bundle / name).write_bytes(b"prebuilt")
+    (bundle / name).chmod(0o755)
+    _write_ripgrep(folder)
+    _check_wheel(tag, {name: b"prebuilt"}, {} if notice else folder)
+    assert capsys.readouterr().err == _SKIPPED + notice
+
+
+def test_pure_python_wheel_carries_no_ripgrep(
+    bundle: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A wheel for every platform must not carry one platform's program."""
+    _host(monkeypatch, "linux", "x86_64")
+    monkeypatch.setenv("AGENT6_SKIP_JAIL_BUILD", "1")
+    _write_ripgrep(_FETCHED)
+    _check_wheel("py3-none-any", {})
+    assert capsys.readouterr().err == _SKIPPED
 
 
 def test_failed_mac_build_does_not_reuse_an_old_supervisor(
@@ -212,9 +276,10 @@ def test_sdist_carries_both_rust_backends_without_build_products(bundle: pathlib
     target = _CRATE / "target/release"
     target.mkdir(parents=True)
     (target / "agent6-jail").touch()
+    _write_ripgrep(_FETCHED)
     with tarfile.open(pathlib.Path("dist") / build.build_sdist("dist")) as archive:
         files = {name.split("/", 1)[-1] for name in archive.getnames()}
     assert {"src/agent6/jail/Cargo.lock", "src/agent6/jail/Cargo.toml"} <= files
     for source in (_CRATE / "src").rglob("*.rs"):
         assert str(source) in files
-    assert not any("/_bin/" in f or "/target/" in f for f in files)
+    assert not any("/_bin/" in f or "/_ripgrep/" in f or "/target/" in f for f in files)

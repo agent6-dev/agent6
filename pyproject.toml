@@ -33,7 +33,12 @@ path = "src/agent6/__init__.py"
 [tool.hatch.build.targets.wheel]
 packages = ["src/agent6"]
 # The hook names the host's artifacts explicitly so other platforms' launchers stay out.
-exclude = ["src/agent6/jail", "src/agent6/sandbox/_bin", "src/agent6/vcs/gitoxide/crate"]
+exclude = [
+    "src/agent6/jail",
+    "src/agent6/sandbox/_bin",
+    "src/agent6/sandbox/_ripgrep",
+    "src/agent6/vcs/gitoxide/crate",
+]
 
 # Bundle the reference docs into the wheel (agent6/_docs/) for the
 # agent6_docs tool.
@@ -87,8 +92,19 @@ include = [
 exclude = [
     "src/agent6/jail/target",
     "src/agent6/sandbox/_bin",
+    "src/agent6/sandbox/_ripgrep",
     "src/agent6/vcs/gitoxide/crate/target",
 ]
+
+# Bump: set version, then each hash from that release's page.
+[tool.agent6.ripgrep]
+url = "https://github.com/BurntSushi/ripgrep/releases/download/{version}/ripgrep-{version}-{target}.tar.gz"
+version = "16.0.0"
+
+[tool.agent6.ripgrep.sha256]
+aarch64-apple-darwin = "5a145656d5067144001bfce6648767fd3254599aa736f1ffdb7fb907760b8ca1"
+aarch64-unknown-linux-musl = "374f1886be881e8e8683d7107278f7af1b6017fda75eb97de71f5783f42b0110"
+x86_64-unknown-linux-musl = "54268ab4643c00a290a29b0086066d64b3f56236dd805ec64629a86f9bd29fd0"
 
 [dependency-groups]
 dev = [
@@ -231,7 +247,7 @@ banned-from = [
 "tests/**" = ["ANN", "B017", "D1", "D401", "DOC", "PLC0415", "PLR0915", "PLR2004", "S"]
 
 [tool.pyrefly]
-project-includes = ["bench", "docs/*.py", "docs/screenshots", "hatch_build.py", "src", "tests"]
+project-includes = ["bench", "docs/*.py", "docs/screenshots", "hatch_build.py", "ripgrep_fetch.py", "src", "tests"]
 # Fixture repositories the bench tasks and the screenshots copy, and bench output git ignores: not tooling.
 project-excludes = [
     "bench/*/tasks",

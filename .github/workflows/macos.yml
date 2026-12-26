@@ -59,6 +59,10 @@ jobs:
               launcher.chmod(0o755)
           PY
 
+      - name: Fetch the pinned ripgrep
+        run: |
+          "$WHEEL_PYTHON" -I ripgrep_fetch.py aarch64-apple-darwin
+
       - name: Build the wheel and check its metadata
         env:
           MACOSX_DEPLOYMENT_TARGET: "11.0"

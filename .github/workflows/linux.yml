@@ -45,11 +45,14 @@ jobs:
         # arch, so this is a NATIVE (not cross) build: no cross-linker needed.
         run: rustup target add ${{ matrix.rust_target }}
 
+      - name: Fetch the pinned ripgrep
+        run: python3 ripgrep_fetch.py ${{ matrix.rust_target }}
+
       - name: Build the wheel (and the sdist on amd64)
         # AGENT6_JAIL_TARGET tells hatch_build.py to build the static musl
         # binary instead of a host-glibc one. --sdist is added on amd64 only
         # (it is arch-independent); arm64 builds the wheel alone. uv builds the
-        # sdist first (from the clean tree), so it never bundles the binary.
+        # sdist first, so it never bundles the binary.
         env:
           AGENT6_JAIL_TARGET: ${{ matrix.rust_target }}
         run: uv build --wheel ${{ matrix.sdist && '--sdist' || '' }} --out-dir dist/
