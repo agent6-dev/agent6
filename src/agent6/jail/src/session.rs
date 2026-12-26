@@ -279,6 +279,7 @@ pub fn serve(
     #[cfg(target_os = "linux")]
     let mut children = system::Children::own().unwrap_or_else(|e| crate::die(e.to_string()));
     let mut jobs = HashMap::new();
+    let mut unreaped = Vec::new();
     #[cfg(target_os = "linux")]
     let mut spawns = spawn.map(|socket| Spawns {
         socket,
@@ -287,14 +288,18 @@ pub fn serve(
     #[cfg(target_os = "linux")]
     let outcome = session
         .validate()
-        .and_then(|_| serve_requests(cwd, session, &mut jobs, spawns.as_mut()));
+        .and_then(|_| serve_requests(cwd, session, &mut jobs, &mut unreaped, spawns.as_mut()));
     #[cfg(target_os = "macos")]
-    let outcome = serve_requests(cwd, session, &mut jobs);
+    let outcome = serve_requests(cwd, session, &mut jobs, &mut unreaped);
     let mut confirmed = true;
     for job in jobs.values_mut() {
         confirmed &= job.stop()["stopped"] == true;
     }
+    for job in &mut unreaped {
+        confirmed &= job.reap();
+    }
     drop(jobs);
+    drop(unreaped);
     #[cfg(target_os = "linux")]
     let cleanup = children.stop();
     #[cfg(target_os = "linux")]
@@ -318,6 +323,7 @@ fn serve_requests(
     cwd: &Path,
     session: &system::Session,
     jobs: &mut HashMap<String, jobs::Job>,
+    unreaped: &mut Vec<jobs::Job>,
     #[cfg(target_os = "linux")] mut spawns: Option<&mut Spawns>,
 ) -> io::Result<()> {
     // No second descriptor or reader: the active command polls this same stream.
@@ -389,6 +395,9 @@ fn serve_requests(
                     let handle = format!("{instance}:{id}");
                     answer["handle"] = handle.clone().into();
                     jobs.insert(handle, job);
+                } else if cfg!(target_os = "macos") && job.fd().is_some() {
+                    // Its worker outlived the reap deadline: the shutdown reaps it again.
+                    unreaped.push(job);
                 }
                 answer
             }

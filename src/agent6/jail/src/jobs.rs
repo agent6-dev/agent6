@@ -208,10 +208,8 @@ impl Job {
     }
 
     fn close(&mut self, answer: &mut Value) {
-        let Some(process) = self.process.take() else {
-            return;
-        };
-        if process.shutdown() || cfg!(target_os = "linux") {
+        if self.reap() || cfg!(target_os = "linux") {
+            self.process = None;
             return;
         }
         answer["stopped"] = false.into();
@@ -250,6 +248,15 @@ impl Job {
         )
     }
 
+    /// Shut the channel and reap the worker. An unreaped worker stays held for a later try.
+    pub fn reap(&mut self) -> bool {
+        let reaped = self.process.as_mut().is_none_or(Process::shutdown);
+        if reaped {
+            self.process = None;
+        }
+        reaped
+    }
+
     fn exchange(&mut self, command: &[u8]) -> io::Result<Value> {
         self.channel()?.get_mut().write_all(command)?;
         self.receive()
@@ -267,14 +274,12 @@ impl Job {
 
 impl Drop for Job {
     fn drop(&mut self) {
-        if let Some(process) = self.process.take() {
-            process.shutdown();
-        }
+        self.reap();
     }
 }
 
 impl Process {
-    fn shutdown(mut self) -> bool {
+    fn shutdown(&mut self) -> bool {
         // EOF tells the worker to clean up, even after the session supervisor dies.
         let _ = self.channel.get_mut().shutdown(std::net::Shutdown::Both);
         let deadline = Instant::now() + Duration::from_secs(1);
@@ -482,5 +487,32 @@ mod tests {
             job.status()["capture_error"],
             "output capture failed: File too large"
         );
+    }
+
+    /// A worker that answers and outlives the reap deadline marks the answer and stays held.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_unreaped_worker_marks_its_answer_and_stays_held_for_a_later_reap() {
+        let (channel, _worker_end) = UnixStream::pair().unwrap();
+        let mut worker = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let log = File::open("/dev/null").unwrap();
+        let mut job = Job::from_worker(worker.id() as i32, channel, log).unwrap();
+        let mut answer = json!({"returncode": 0, "stderr": ""});
+        job.close(&mut answer);
+        assert_eq!(answer["returncode"], 0);
+        assert_eq!(answer["stopped"], false);
+        assert_eq!(
+            answer["error"],
+            "job cleanup unconfirmed: could not reap worker"
+        );
+        assert!(job.fd().is_some());
+        worker.kill().unwrap();
+        assert!(job.reap());
+        assert!(job.fd().is_none());
+        // The job reaped it already: this wait answers ECHILD.
+        assert!(worker.wait().is_err());
     }
 }
