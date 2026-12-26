@@ -14,6 +14,9 @@ from agent6.config import model as config_model
 from agent6.config import provider_config, secret_store
 from agent6.models import cache
 from agent6.providers import claude_code as providers_claude_code
+from agent6.ui.cli import entry
+from tests import launch_env
+from tests.unit import test_ask_followup
 
 
 def _cfg(model: str, provider_block: dict[str, object]) -> config_model.Config:
@@ -217,6 +220,35 @@ def test_budget_notices_name_every_configured_role(capsys: pytest.CaptureFixture
     notices = capsys.readouterr().err
     assert "'plan-model' (planner, worker) draws on a subscription plan" in notices
     assert "'local/unpriced-model' (reviewer) has no price data" in notices
+
+
+@pytest.mark.parametrize(
+    ("flags", "named"),
+    [
+        ([], "'stub/m' (default) has"),
+        (["--model", "stub/m"], "'stub/m' (default) has"),
+        (["--model", "stub/own"], "'stub/m' (default), 'stub/own' (worker) have"),
+    ],
+)
+def test_a_start_and_its_resume_name_the_same_roles(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    flags: list[str],
+    named: str,
+) -> None:
+    """A resume sets the recorded route on `worker`, and named it beside the start's `default`."""
+    with launch_env.scripted_provider() as (url, _calls):
+        test_ask_followup._prepare(tmp_path, monkeypatch, url)
+        test_ask_followup._commit_the_notes(tmp_path / "work")
+        for command in (
+            ["run", *flags, "--session-id", "priced-AAAAAA", "look around"],
+            ["resume", "priced-AAAAAA", "--steer", "look again"],
+        ):
+            assert entry.cli_main(command) == 0
+            err = capsys.readouterr().err
+            (note,) = [line for line in err.splitlines() if "no price data" in line]
+            assert note.startswith(f"[agent6] {named} no price data."), command
 
 
 def test_plan_metered_routes_skip_the_fallback_note(

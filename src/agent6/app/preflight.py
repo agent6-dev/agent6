@@ -73,8 +73,8 @@ def budget_preflight(
 
     A zero `max_tokens_fallback` refuses an unpriced model, a zero `max_usd` refuses a
     priced one, a zero `max_plan_points` refuses a plan-metered one; otherwise each unpriced
-    or plan-metered model gets a notice naming its configured role and bound. A model chosen
-    later (a `/parallel` child spec) is caught by the tracker's runtime backstop.
+    or plan-metered model gets a notice naming its bound and the roles that bring its route. A
+    model chosen later (a `/parallel` child spec) is caught by the tracker's runtime backstop.
 
     Args:
         cfg: The run's config.
@@ -86,7 +86,13 @@ def budget_preflight(
         The refusal, or None when the budget admits every route.
     """
     if routes is None:
-        reachable = {(role, rm.provider, rm.model) for role, rm in cfg.models.configured().items()}
+        own = {role: (rm.provider, rm.model) for role, rm in cfg.models.configured().items()}
+        reachable = {
+            (role, *route)
+            for role, route in own.items()
+            # A role on `default`'s route goes unnamed: a resume sets the recorded route on its role.
+            if role == "default" or route != own.get("default")
+        }
         for entry in cfg.review.reviewers:
             if route := entry.resolve(None):
                 reachable.add((f"reviewer {entry.focus}", route.provider, route.model))
