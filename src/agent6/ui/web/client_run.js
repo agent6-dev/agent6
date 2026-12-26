@@ -836,7 +836,9 @@ function paintCommits(cards, s) {
         return;
       }
       const latest = recorded && preview.patch;
-      if (latest) body.appendChild(renderDiff({patch: latest}));
+      // The journal caps its preview; the full diff replaces the preview and this note.
+      const cut = latest && preview.truncated ? el('div', 'muted', 'Recorded patch truncated') : null;
+      if (latest) body.append(renderDiff({patch: latest}), ...(cut ? [cut] : []));
       else body.appendChild(loading);
       const url = cards._base + '/diff?sha=' + encodeURIComponent(sha) + '&cumulative=' + (cum.checked ? '1' : '0');
       try {
@@ -854,7 +856,8 @@ function paintCommits(cards, s) {
         cards._commitState = st; paintDetails(cards, st, st.as_of);
       } catch (e) {
         loading.remove();
-        if (current() && !latest) body.appendChild(el('div', 'muted', e.message));
+        // Only a whole preview stands in for the full diff.
+        if (current() && (!latest || cut)) body.appendChild(el('div', 'muted', e.message));
       }
     };
     sel.onchange = show; cum.onchange = show;

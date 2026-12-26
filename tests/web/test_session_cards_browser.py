@@ -836,3 +836,32 @@ def test_latest_commit_card_shows_recorded_reason_without_fetching(
     expect(page.locator(".card-diff .card-body")).to_contain_text("fatal: bad object")
     assert not any("/diff?sha=" in url for url in requests)
     assert not errors
+
+
+def test_a_cut_latest_preview_says_so_and_keeps_the_full_diffs_failure(
+    open_page: Callable[[int], tuple[Page, list[str]]], port: int, tmp_path: pathlib.Path
+) -> None:
+    """A cut latest-commit preview read as the whole diff when the full diff failed to load."""
+    from playwright.sync_api import Route, expect
+
+    sha = "6" * 40
+    patch = "diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n-old\n+new\n"
+    rows = [
+        {"type": "checkpoint.committed", "turn": 1, "sha": sha, "subject": "change"},
+        {"type": "diff.updated", "patch": patch, "sha": sha, "truncated": True},
+        {"type": "session.stop", "reason": "finish_session", "verification": "passed"},
+    ]
+    session = session_logs.write_run(tmp_path, "cut-AAA111", rows)
+    (session / "manifest.json").write_text(json.dumps({"version": 0, "mode": "run"}))
+    page, errors = open_page(port)
+
+    def fail(route: Route) -> None:
+        route.fulfill(status=500, json={"error": "git is gone"})
+
+    page.route(f"**/diff?sha={sha}*", fail)
+    page.goto(f"http://127.0.0.1:{port}/#/session/cut-AAA111")
+    body = page.locator(".card-diff .card-body")
+    expect(body).to_contain_text("new")
+    expect(body).to_contain_text("Recorded patch truncated")
+    expect(body).to_contain_text("git is gone")
+    assert [error for error in errors if "Failed to load resource" not in error] == []
