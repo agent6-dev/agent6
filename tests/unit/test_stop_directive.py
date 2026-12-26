@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import pathlib
 from unittest import mock
@@ -57,8 +58,8 @@ def test_every_offered_id_is_accepted_and_only_that_target_stops(tmp_path: pathl
             assert ok, said
             if typed.startswith("bg"):
                 assert said == (
-                    f"stop requested for background command {typed}: it stops at once if the model "
-                    "is waiting on a command, otherwise when the model's current reply ends"
+                    f"stop requested for background command {typed}:"
+                    " it stops when the model's current reply ends"
                 )
                 assert typed in ipc.read_background_stops(run)
             else:
@@ -68,6 +69,41 @@ def test_every_offered_id_is_accepted_and_only_that_target_stops(tmp_path: pathl
                 assert request and request.now
                 stopped.reset_mock()
     assert not ipc.read_stop_request(run) and not ipc_steer.steer_request_pending(run)
+
+
+def _call(name: str, call_id: int, **args: object) -> dict[str, object]:
+    return {"type": "tool.call", "name": name, "args_preview": args, "call_id": call_id}
+
+
+_RETURNED = {"type": "tool.result", "name": "read_background", "ok": True, "call_id": 7}
+_AT_ONCE = "at once, because the model is waiting on a background command"
+_AFTER_REPLY = "when the model's current reply ends"
+
+
+@pytest.mark.parametrize(
+    ("events", "when"),
+    [
+        ([_call("read_background", 7, id="bg10")], _AT_ONCE),
+        ([_call("read_background", 7, id="bg10"), _call("grep", 8) | {"panel_id": "p"}], _AT_ONCE),
+        ([_call("read_background", 7, id="bg10"), _RETURNED], _AFTER_REPLY),
+        ([_call("read_background", 7, id=stop_env.IDS[0])], _AFTER_REPLY),
+        ([_call("run_command", 7, argv=["sleep", "60"])], _AFTER_REPLY),
+        ([_call("read_background", 7, id="bg10"), {"type": "session.start"}], _AFTER_REPLY),
+        ([], _AFTER_REPLY),
+    ],
+    ids=["waiting", "reviewer-call", "returned", "child", "foreground", "resumed", "replying"],
+)
+def test_the_answer_states_the_one_time_the_command_stops(
+    tmp_path: pathlib.Path, events: list[dict[str, object]], when: str
+) -> None:
+    """The answer gave both times a command can stop at, whichever of the two applied."""
+    run = stop_env.family(tmp_path)
+    with (run / layout.LOGS_NAME).open("a", encoding="utf-8") as log:
+        log.writelines(json.dumps(event) + "\n" for event in events)
+    assert directive_actions.submit_composer_line(run, "/stop bg2") == (
+        True,
+        f"stop requested for background command bg2: it stops {when}",
+    )
 
 
 def test_no_stop_outside_the_live_roster(tmp_path: pathlib.Path) -> None:

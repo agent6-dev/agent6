@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import threading
+import time
 from collections.abc import Callable
 from typing import Any
 from unittest import mock
@@ -18,8 +20,10 @@ from agent6.config import model as config_model
 from agent6.providers import provider_types
 from agent6.sessions import ipc, ipc_approvals, ipc_steer, process
 from agent6.tools import dispatch, results
+from agent6.ui import directive_actions
 from agent6.ui.cli import entry
-from tests import launch_env
+from tests import launch_env, stop_env
+from tests.unit import test_children_cli as children_cli
 from tests.unit import test_claude_code_provider as claude
 from tests.unit import test_parent_stop as parent_stop
 
@@ -172,6 +176,47 @@ def test_stop_while_approving_a_command(
     assert result["ok"] is after_turn, result["summary"]
     assert pathlib.Path("approved").exists() is after_turn
     assert code == 130
+
+
+def test_a_command_stop_answers_with_the_one_time_it_takes_effect(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The answer gave both times a command can stop at, during a wait and during a reply."""
+    parent = parent_stop.prepare(tmp_path, monkeypatch)
+    said: list[tuple[bool, str]] = []
+
+    def waits_on_bg1() -> bool:
+        lines = (parent / "logs.jsonl").read_text(encoding="utf-8").splitlines()
+        calls = [json.loads(line) for line in lines if '"tool.call"' in line]
+        return any(call["name"] == "read_background" for call in calls)
+
+    def stop_the_awaited_command() -> None:
+        deadline = time.monotonic() + 45
+        while not waits_on_bg1() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        said.append(directive_actions.submit_composer_line(parent, "/stop bg1"))
+
+    surface = threading.Thread(target=stop_the_awaited_command)
+
+    def reply(body: dict[str, Any]) -> launch_env.Reply:
+        turn = children_cli._turn(body)
+        if turn == 0:
+            return [("run_command", {"argv": ["sleep", "60"], "background": True})] * 2
+        if turn == 1:
+            surface.start()
+            return "read_background", {"id": "bg1"}
+        surface.join(45)
+        said.append(directive_actions.submit_composer_line(parent, "/stop bg2"))
+        return ("list_dir", {}) if turn == 2 else launch_env.FINISH
+
+    assert run(parent, reply) == 0
+    stopped = "stop requested for background command"
+    at_once = "it stops at once, because the model is waiting on a background command"
+    assert said == [
+        (True, f"{stopped} bg1: {at_once}"),
+        (True, f"{stopped} bg2: it stops when the model's current reply ends"),
+        (False, stop_env.refusal("bg2")),
+    ]
 
 
 def test_stop_cuts_a_busy_stream(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

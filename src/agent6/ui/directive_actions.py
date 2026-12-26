@@ -22,7 +22,7 @@ from agent6.app import stop
 from agent6.graph import order, storage
 from agent6.sessions import id, ipc, ipc_requests, ipc_steer, layout, process
 from agent6.ui import btw, directive_completion, operator_images
-from agent6.viewmodel import format
+from agent6.viewmodel import events, format
 from agent6.viewmodel.session import log as session_log
 
 
@@ -150,6 +150,32 @@ def stop_refusal(typed: str) -> str:
     )
 
 
+_EXECUTION_BOUNDARIES = frozenset({"session.start", "session.resume", "session.stop"})
+
+
+def _waits_on_command(session_dir: pathlib.Path) -> bool:
+    """Return whether the worker's newest tool call is an unreturned wait on a background command.
+
+    A pending command stop ends that wait; any other call runs to its own end first.
+    """
+    returned: set[object] = set()
+    for event in session_log.events_backward(session_dir / layout.LOGS_NAME):
+        kind = event.get("type")
+        if kind in _EXECUTION_BOUNDARIES:
+            break
+        if event.get("panel_id") is not None:
+            continue  # a reviewer's call, beside the worker's own
+        if kind == "tool.result":
+            returned.add(event.get("call_id"))
+        elif kind == "tool.call":
+            return (
+                event.get("call_id") not in returned
+                and event.get("name") == "read_background"
+                and _COMMAND_ID.fullmatch(str(events.call_args(event).get("id"))) is not None
+            )
+    return False
+
+
 def _stop(
     session_dir: pathlib.Path, typed: str, _config_paths: tuple[pathlib.Path, ...]
 ) -> tuple[bool, str]:
@@ -158,15 +184,18 @@ def _stop(
         return False, NOT_LIVE
     running = directive_completion.running_ids(session_dir)
     if typed in running and _COMMAND_ID.fullmatch(typed):
+        # Read before the request lands: the request itself ends the wait.
+        when = (
+            "at once, because the model is waiting on a background command"
+            if _waits_on_command(session_dir)
+            else "when the model's current reply ends"
+        )
         try:
             requested = ipc.request_background_stop(session_dir, typed)
         except ipc.StopError as exc:
             return False, str(exc)
-        timing = (
-            f"stop requested for background command {typed}: it stops at once if the model "
-            "is waiting on a command, otherwise when the model's current reply ends"
-        )
-        return requested, timing if requested else NOT_LIVE
+        said = f"stop requested for background command {typed}: it stops {when}"
+        return requested, said if requested else NOT_LIVE
     try:
         child = id.resolve_session(layout.layout_of(session_dir).state_dir, typed)
     except id.SessionIdError as exc:
