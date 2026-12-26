@@ -31,6 +31,16 @@ function refocus(held, scope, fallback) {
 }
 
 // Whether a field of the box holds text or the focus, which removing the box would take away.
+// Keep a box's unsent text under a key, across a reload and in every box with that key. The function
+// it returns empties the box once a text is sent, unless the box holds other text by then.
+function keepTyped(field, key) {
+  field.value = recall(key, '');
+  field.addEventListener('input', () => { if (field.value) remember(key, field.value); else forget(key); });
+  return sent => {
+    if (recall(key, '') === sent) forget(key);
+    if (field.value === sent) field.value = '';
+  };
+}
 function typedIn(box) { return [...box.querySelectorAll('input,textarea')].some(f => f.value || f === document.activeElement); }
 // A closed field is read-only, not disabled: it keeps the focus, and its text to select and copy.
 function closeField(field, closed) { field.readOnly = closed; setBusy(field, closed); }

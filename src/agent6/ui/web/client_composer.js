@@ -48,9 +48,8 @@ function makeComposer(id) {
   sendBtn.innerHTML = SEND_ICON;
   const verb = sendBtn.appendChild(el('span'));
   sendBtn.onmousedown = (e) => e.preventDefault(); // a click or a tap leaves the focus, and a phone's keyboard, in the entry
-  const draftKey = 'a6-draft-' + id;
-  ta.value = recall(draftKey, '');
-  ta.oninput = () => { if (ta.value) remember(draftKey, ta.value); else forget(draftKey); sendBtn.sync(); };
+  keepTyped(ta, 'a6-draft-' + id);
+  ta.oninput = () => sendBtn.sync();
   const clearDraft = () => { ta.value = ''; ta.dispatchEvent(new Event('input')); };
   const hint = el('div', 'hint');
   const refusal = el('div', 'refusal');

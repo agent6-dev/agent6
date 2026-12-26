@@ -57,16 +57,19 @@ async function renderMachine(name, gen) {
   const dock = el('div', 'composer dock');
   const drow = el('div', 'row');
   const din = el('textarea', 'field');
+  const sent = keepTyped(din, 'a6-machine-message-' + name);
   const steerBtn = el('button', null, 'Steer');
   steerBtn.onclick = async () => {
     // cards._state is set each frame to the agent state currently rendered, so
     // the steer routes to that state, not whichever is newest at click time.
-    const body = cards._state ? { text: din.value, state: cards._state } : { text: din.value };
-    try { await postJSON(base + '/steer', body); toast('steer sent'); din.value = ''; } catch (e) { toast(e.message, true); }
+    const text = din.value;
+    const body = cards._state ? { text, state: cards._state } : { text };
+    try { await postJSON(base + '/steer', body); toast('steer sent'); sent(text); } catch (e) { toast(e.message, true); }
   };
   const msgBtn = el('button', null, 'Message');
   msgBtn.onclick = async () => {
-    try { await postJSON(base + '/poke', { message: din.value }); toast('message sent'); din.value = ''; } catch (e) { toast(e.message, true); }
+    const message = din.value;
+    try { await postJSON(base + '/poke', { message }); toast('message sent'); sent(message); } catch (e) { toast(e.message, true); }
   };
   din.onkeydown = (e) => {
     if (enterSends(e)) {

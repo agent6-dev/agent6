@@ -23,7 +23,7 @@ from agent6.ui.web import page
 from tests.web import client_assets
 
 # sha256 of PAGE_HTML; an edit to page.py or an asset file moves it in the same commit.
-PAGE_SHA256 = "354cf904211ed8b5cb3fa236648bed381d9c13f3cff99025b1f8a454db976865"
+PAGE_SHA256 = "633761656f178d93bea8ce50f7472a623648c25104ed429357d8cafd8a4e594f"
 
 
 def test_rendered_page_bytes_are_pinned() -> None:
@@ -226,8 +226,7 @@ def test_ctrl_k_opens_the_session_switcher_and_drafts_wait_in_the_composer() -> 
     assert "if (titles) await postMerge(r, titles);" in switcher
     assert "e.key.toLowerCase() === 'k' && (e.ctrlKey || e.metaKey)" in switcher
     composer = client_assets.script("composer")
-    assert "const draftKey = 'a6-draft-' + id;" in composer
-    assert "ta.value = recall(draftKey, '');" in composer
+    assert "keepTyped(ta, 'a6-draft-' + id);" in composer
     assert composer.count("ta.value = '';") == 1  # inside clearDraft: every clear forgets too
     dock = client_assets.script("docks")
     assert "recall('a6-draft-new', '{}')" in dock and "forget('a6-draft-new')" in dock

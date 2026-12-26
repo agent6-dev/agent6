@@ -38,6 +38,7 @@ function childRow(sid, card, readOnly, parent) {
   const controls = el('div');
   const entry = el('textarea', 'field');
   entry.rows = 2;
+  const sent = keepTyped(entry, 'a6-draft-' + sid); // the key of the child's own message box
   const send = el('button', 'primary', 'Send');
   const stop = el('button', 'danger', 'Stop…');
   stop.onclick = () => stopRun(parent, sid, child.status === 'queued');
@@ -74,7 +75,7 @@ function childRow(sid, card, readOnly, parent) {
     if (!draft.trim()) return;
     try {
       const d = await postJSON(base + '/steer', { text: draft });
-      if (entry.value === draft) entry.value = '';
+      sent(draft);
       toast(d.message || 'message sent');
     } catch (err) { toast(err.message, true); }
     if (entry.readOnly) offer(false); // the child ended meanwhile

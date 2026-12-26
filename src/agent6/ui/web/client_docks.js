@@ -153,20 +153,18 @@ function createMachineDock() {
   const root = el('div', 'composer dock');
   const row = el('div', 'row');
   const ct = el('textarea', 'field');
-  const key = 'a6-machine-description';
-  ct.value = recall(key, '');
+  const sent = keepTyped(ct, 'a6-machine-description');
   const cbtn = el('button', 'primary', 'Create machine');
   runOnce(cbtn, async () => {
     ct.readOnly = true;
     try {
       const d = await postJSON('/api/machine/create', { task: ct.value });
-      if (recall(key, '') === ct.value) forget(key);
-      ct.value = '';
+      sent(ct.value);
       if (root.isConnected && d.draft) location.hash = '#/draft/' + encodeURIComponent(d.draft);
     } catch (e) { toast(e.message, true); }
     finally { ct.readOnly = false; }
   }, () => !!ct.value.trim());
-  ct.oninput = () => { if (ct.value) remember(key, ct.value); else forget(key); cbtn.sync(); };
+  ct.oninput = () => cbtn.sync();
   ct.onkeydown = (e) => { if (enterSends(e)) { e.preventDefault(); cbtn.click(); } };
   row.appendChild(ct); row.appendChild(cbtn);
   root.appendChild(fieldLabel(ct, 'Machine description'));
