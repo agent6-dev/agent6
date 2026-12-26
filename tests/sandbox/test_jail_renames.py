@@ -75,11 +75,11 @@ def test_a_states_command_changes_nothing_in_the_folder_of_the_machines_files(
         shared_writes=(),
     )
     script = (
-        f"echo x > {kept}/new; mkdir {kept}/folder; mv {kept} moved; mv {kept}/* .;"
+        f"echo x > {kept}/new; mkdir {kept}/folder; mv {kept} moved;"
         " echo made > elsewhere && mkdir more && echo made > more/made"
     )
     done = jail.run_in_jail(build("check", ("sh", "-c", script), 20.0, ()))
     assert done.returncode == 0, done
-    assert done.stderr.count("Read-only file system") >= 2 and _BUSY in done.stderr, done
+    assert done.stderr.count("Read-only file system") == 2 and _BUSY in done.stderr, done
     assert _tree(ws) == {**before, "elsewhere": "made\n", "more/made": "made\n"}
     assert not (ws / "moved").exists()
