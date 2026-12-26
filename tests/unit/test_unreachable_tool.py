@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""The sandbox-reachability note fires on the second consecutive jail exec failure of a host binary.
+"""The reachability note fires on the second consecutive exec failure of a host binary.
 
 A nonzero exit, an absent binary, a different binary or a later call draws none.
 """
@@ -26,7 +26,7 @@ def _exec(*, exec_failed: bool) -> results.ExecResult:
 
 
 def test_the_second_exec_failure_of_a_host_binary_draws_one_note(tmp_path: pathlib.Path) -> None:
-    """An executable outside PATH says nothing about the cause of the sandbox failures."""
+    """Finding an executable on the host says nothing about why run_command failed to start it."""
     state = loop_state.LoopState(original_task="t", tool_calls=0)
     binary = tmp_path / "local-tool"
     binary.write_text("#!/bin/sh\nexit 0\n")
@@ -36,11 +36,13 @@ def test_the_second_exec_failure_of_a_host_binary_draws_one_note(tmp_path: pathl
     note = guards.unreachable_tool(state, "run_command", argv, _exec(exec_failed=True))
     assert note is not None
     assert note.text == (
-        f'<harness topic="tool">`{binary}` is an executable file on this machine, and the sandbox'
-        " has failed to execute it twice in a row.</harness>"
+        f'<harness topic="tool">`{binary}` is an executable file on this machine.'
+        " `run_command` failed to start it twice in a row.</harness>"
     )
     assert note.event == journal.JailToolUnreachable(binary=str(binary))
-    assert note.log == f"LOOP: sandbox tool unreachable: {binary} exists on host, fails in jail"
+    assert note.log == (
+        f"LOOP: {binary} is executable on the host; run_command failed to start it twice in a row"
+    )
     assert state.reach.warned is True
     assert guards.unreachable_tool(state, "run_command", argv, _exec(exec_failed=True)) is None
 

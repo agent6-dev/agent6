@@ -79,11 +79,11 @@ def plan_finish_words(turns: int, remaining: float | None) -> str:
 
 
 def unreachable_tool_notice(binary: str) -> str:
-    """Return the notice for two sandbox exec failures."""
+    """Return the notice for two consecutive launch failures."""
     return notices.render(
         notices.Topic.TOOL,
-        f"`{binary}` is an executable file on this machine, and the sandbox has failed"
-        " to execute it twice in a row.",
+        f"`{binary}` is an executable file on this machine."
+        " `run_command` failed to start it twice in a row.",
     )
 
 

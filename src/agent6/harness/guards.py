@@ -496,13 +496,12 @@ class StandingGoal:
 
 @dataclasses.dataclass(slots=True)
 class ReachabilityGuard:
-    """The sandbox reachability counters.
+    """The run_command reachability counters.
 
-    Only executed commands feed it; a validation error or a denial never entered
-    the jail.
+    A validation error or a denial tells us nothing about reachability.
 
     Attributes:
-        binary: argv[0] of the run_command the jail failed to exec.
+        binary: argv[0] of the command run_command failed to start.
         streak: Its consecutive exec failures.
         warned: The notice went out.
     """
@@ -516,7 +515,7 @@ class ReachabilityGuard:
 
         Args:
             binary: The command's argv[0].
-            exec_failed: The jail failed to exec it, as opposed to a nonzero exit.
+            exec_failed: The command failed to start, as opposed to a nonzero exit.
 
         Returns:
             True at the second consecutive exec failure, once; the caller still
@@ -537,12 +536,9 @@ class ReachabilityGuard:
 def unreachable_tool(
     state: loop_state.LoopState, name: str, tool_input: object, result: results.ToolResult
 ) -> advice.Nudge | None:
-    """Note a binary present on the host but broken in the jail, after each call.
+    """Note two consecutive launch failures for an executable found on the host.
 
-    The signal is a run_command the jail failed to exec (a nonzero exit is the
-    command's own result) for a binary on the host, even on a dropped PATH entry. The
-    second consecutive failure tells the model once and emits the event the
-    session's finalize reads for its operator warning.
+    The host check includes dropped PATH entries and does not establish the cause.
 
     Args:
         state: The run's loop state.
@@ -565,7 +561,10 @@ def unreachable_tool(
     return advice.Nudge(
         nudges.unreachable_tool_notice(binary),
         event=journal.JailToolUnreachable(binary=binary),
-        log=f"LOOP: sandbox tool unreachable: {binary} exists on host, fails in jail",
+        log=(
+            f"LOOP: {binary} is executable on the host;"
+            " run_command failed to start it twice in a row"
+        ),
     )
 
 
