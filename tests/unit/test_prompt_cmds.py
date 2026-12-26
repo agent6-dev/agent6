@@ -289,9 +289,12 @@ def test_the_preview_reads_the_override_file_and_the_git_link_that_a_start_reads
     from agent6.harness.prompt import preview as prompt_preview
     from agent6.prompts import loop
 
+    def shown(_config: config_model.Config) -> str:
+        return "partial"
+
     repo, linked = _git_repo(tmp_path), tmp_path / "linked"
     subprocess.run(["git", "worktree", "add", "-q", "--detach", linked], cwd=repo, check=True)
-    monkeypatch.setattr(prompt_preview, "_shown_isolation", lambda _config: "partial")
+    monkeypatch.setattr(prompt_preview, "_shown_isolation", shown)
     assert loop.GIT_PROTECT_RULE not in prompt_preview.system_prompt_for(
         config_model.Config(), repo
     )
