@@ -403,7 +403,7 @@ def resume_run(
     if not (text.strip() or merge or images) and listing.finished_needs_new_work(session_dir):
         return False, (
             f"session {session_id!r} already finished (the agent called finish_session);"
-            " type what to do next (Enter resumes it with the instruction)"
+            " type what to do next (Enter sends it)"
         )
     err = spawn.spawn_detached_resume(
         cwd,

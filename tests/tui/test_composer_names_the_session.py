@@ -25,10 +25,13 @@ def test_a_live_session_invites_a_message_without_listing_directives() -> None:
 
 
 def test_a_finished_run_asks_for_new_work() -> None:
-    """A run finished green has nothing to continue: the TUI asks what it should do next."""
-    assert composer.composer_labels("resume", needs_new_work=True)[0] == "what should it do next"
-    assert composer.composer_labels("resume")[0] == "continue this session"
-    assert (
-        composer.composer_labels("resume", continue_as="f", needs_new_work=True)[0]
-        == "continue as f"
-    )
+    """The hint said Enter resumes on a finished run, where it sends the typed follow-up.
+
+    A bare resume has nothing to continue there; it continues every other ended session and
+    an undone run's fork, whose hint says so.
+    """
+    sends, resumes = "Enter sends · Ctrl-J newline", "Enter resumes · Ctrl-J newline"
+    labels = composer.composer_labels
+    assert labels("resume", needs_new_work=True) == ("what should it do next", sends)
+    assert labels("resume") == ("continue this session", resumes)
+    assert labels("resume", continue_as="f", needs_new_work=True) == ("continue as f", resumes)

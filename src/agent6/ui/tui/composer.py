@@ -49,7 +49,8 @@ def composer_labels(
     Args:
         mode: The composer's mode.
         continue_as: The fork an undone run continues as; Enter resumes that session.
-        needs_new_work: The agent finished green, so a bare resume has nothing to do.
+        needs_new_work: The agent finished green, so a bare resume has nothing to do and
+            Enter sends a message.
         refusal: Why every resume of this session refuses; the title says it cannot and
             Enter resumes nothing.
 
@@ -65,8 +66,10 @@ def composer_labels(
             title = f"continue as {continue_as}"
         elif refusal:
             return ("cannot resume", "Ctrl-J newline")
+        elif needs_new_work:
+            return ("what should it do next", "Enter sends · Ctrl-J newline")
         else:
-            title = "what should it do next" if needs_new_work else "continue this session"
+            title = "continue this session"
         return (title, "Enter resumes · Ctrl-J newline")
     return ("new session", "Enter starts · Ctrl-J newline")
 

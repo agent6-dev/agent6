@@ -323,7 +323,9 @@ def test_resume_of_a_finished_run_refuses_here_and_points_at_the_composer(
             app.action_resume()
             await pilot.pause()
             assert spawned == []
-            assert any("type what to do next" in n for n in notes)
+            assert notes == ["this session finished; type what to do next below (Enter sends it)"]
+            bar = app._conv.query_one("#conv-input", composer.SteerInput)
+            assert "Enter sends" in str(bar.border_subtitle)
             # Stopped by the operator: resume is the continuation.
             (run / "logs.jsonl").write_text(
                 "".join(

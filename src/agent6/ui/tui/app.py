@@ -828,8 +828,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         target = self.continue_as or self.session_dir.name
         if not self.continue_as and listing.finished_needs_new_work(self.session_dir):
             self.notify(
-                "this session finished; type what to do next below (Enter resumes it with the"
-                " instruction)",
+                "this session finished; type what to do next below (Enter sends it)",
                 severity="warning",
             )
             self._focus_composer()

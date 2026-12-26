@@ -860,7 +860,8 @@ def test_the_composer_refuses_an_empty_resume_of_a_finished_run(
 
     ok, msg = actions.resume_run(tmp_path, "done-WEB111")
     assert ok is False
-    assert "already finished" in msg and "type what to do next" in msg
+    assert "already finished" in msg
+    assert msg.endswith("; type what to do next (Enter sends it)")
     assert spawned == []
 
     ok, _ = actions.resume_run(tmp_path, "done-WEB111", "do more")
