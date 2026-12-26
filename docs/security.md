@@ -247,7 +247,7 @@ The next jailed run there can execute files left by the last one; the operator's
 Outside writable paths, the operator's `.bashrc` and cron files have the same protection as other files.
 Under `partial` a command can still pass work to a host daemon ([threat model](#threat-model)).
 
-A folder below your home that `sandbox.extra_read_paths` or `sandbox.extra_write_paths` grants is linked at the same place in this HOME: `$HOME/.rustup` leads to `/home/you/.rustup`.
+Under `full` and `partial`, a folder below your home that `sandbox.extra_read_paths` or `sandbox.extra_write_paths` grants is linked at the same place in this HOME: `$HOME/.rustup` leads to `/home/you/.rustup`.
 In a persistent HOME, an empty folder there is replaced; anything else stays, and the start warns.
 
 - A linked worktree takes the repository identity from the recorded git directory, not the checkout's writable pointer.
