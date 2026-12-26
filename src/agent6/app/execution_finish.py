@@ -212,7 +212,7 @@ def _copy_last_commits(
     end_block: bool,
     reporter: app_reporter.Reporter,
     cwd: pathlib.Path,
-) -> fork_worktrees.UncopiedCommits | None:
+) -> str:
     """Copy a clone's commits into its repository once more, and warn of what git refused.
 
     A merge taken in or an undo moves the chain with no commit; under `git.control = "model"`
@@ -224,12 +224,13 @@ def _copy_last_commits(
         inputs: What the lifecycle hands the body.
         mirror: The repository the session copies its commits into.
         wf: The harness, or None when the execution escaped before it was built.
-        end_block: The run ends in the block that names the commits returned.
+        end_block: The run ends in the block that names the commits only the clone holds.
         reporter: The output channels.
         cwd: The workspace.
 
     Returns:
-        The commits that only the clone holds, or None.
+        Why the repository's copy is not to be merged: the commits that only the clone holds, or
+        that this copy failed; "" for neither.
     """
     failed = ""
     try:
@@ -256,7 +257,10 @@ def _copy_last_commits(
             f"the session's commits could not be copied into {inputs.mirror_into}: {failed};"
             f" they are in its worktree {cwd}"
         )
-    return lost
+    if lost:
+        return lost.text
+    into = inputs.mirror_into
+    return f"the last copy of the session's commits into {into} failed" if failed else ""
 
 
 def finish_chain(
@@ -291,20 +295,20 @@ def finish_chain(
         cwd: The workspace.
     """
     mode = inputs.mode
-    lost = None
+    uncopied = ""
     if mirror is not None and mode == "run":
         # An undone, a detached and a crashed run end without the block.
         end_block = interrupted or (
             result is not None and result.unrecorded is None and result.reason != "undone"
         )
-        lost = _copy_last_commits(
+        uncopied = _copy_last_commits(
             cfg, layout, inputs, mirror, wf=wf, end_block=end_block, reporter=reporter, cwd=cwd
         )
     # A child's base branch belongs to its throwaway clone. Its parent owns the merge.
     auto_merge = cfg.git.auto_merge and mode == "run" and not child_launch.is_child()
     if interrupted or result is None or not auto_merge:
         return
-    if finalize.auto_merge_eligible(result) and lost is None:
+    if finalize.auto_merge_eligible(result) and not uncopied:
         finalize.finalize_auto_merge(
             # The merge target is the repository's branch, not the clone's.
             inputs.mirror_into or cwd,
@@ -321,8 +325,8 @@ def finish_chain(
     elif result.child_verification:
         child_id = result.child_verification.session_id
         reason = f"only child {child_id} verified the final tree"
-    elif lost is not None:
-        reason = lost.text
+    elif uncopied:
+        reason = uncopied
     else:
         reason = f"the gate on the final tree is {result.verification}"
     reporter.note(f"auto_merge skipped: {reason}")

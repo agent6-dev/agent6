@@ -15,8 +15,9 @@ from typing import Any
 
 import pytest
 
-from agent6 import paths
-from agent6.app import fork_worktrees
+from agent6 import errors, paths
+from agent6.app import execution_finish, fork_worktrees
+from agent6.harness import run_chain
 from agent6.providers import provider_types
 from agent6.sessions import manifest as sessions_manifest
 from agent6.sessions import process
@@ -108,6 +109,38 @@ def test_auto_merge_takes_the_chain_where_the_branch_was_refused(
     assert clones._git(repo, "show", "main:new.txt") == "made by the run\n"
     # `git.auto_prune` deletes branches: the chain ref stays as the session's record.
     assert ref_read.chain_tip(repo, chain) is not None
+
+
+def test_a_last_copy_that_failed_skips_the_automatic_merge(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    backend: str,
+) -> None:
+    """Every checkpoint was copied, so the merge followed the warning of the failed last copy."""
+    repo = _repo(tmp_path, monkeypatch, backend, "auto_merge = true", "auto_prune = true")
+    copy = execution_finish._copy_last_commits
+
+    def full(_self: run_chain.RunChain) -> str:
+        raise errors.GitError("disk full")
+
+    def last_copy(*args: Any, **kwargs: Any) -> object:
+        monkeypatch.setattr(run_chain.RunChain, "mirror", full)
+        return copy(*args, **kwargs)
+
+    monkeypatch.setattr(execution_finish, "_copy_last_commits", last_copy)
+    before = ref_read.branch_tip_sha(repo, "main")
+    worktree = clones._run(repo, monkeypatch, "cl-DISK01")
+    said = capfd.readouterr().err
+
+    failed = f"the session's commits could not be copied into {repo}: disk full;"
+    assert f"WARNING: {failed} they are in its worktree {worktree}\n" in said
+    skipped = f"the last copy of the session's commits into {repo} failed"
+    assert f"[agent6] auto_merge skipped: {skipped}\n" in said
+    assert "auto_merged" not in said and ref_read.branch_tip_sha(repo, "main") == before
+    # `git.auto_prune` deletes only after a merge.
+    chain = ref_read.chain_tip(repo, ref_read.chain_ref_for("cl-DISK01"))
+    assert chain is not None and chain == ref_read.branch_tip_sha(repo, "agent6/cl-DISK01")
 
 
 def test_a_resume_refuses_a_clone_that_cannot_hold_the_branch(
