@@ -506,8 +506,9 @@ def test_scalar_model_editor_saves_one_key_and_preserves_siblings(
     cfg.write_text(
         cfg.read_text().replace(
             'model = "anthropic/claude-sonnet-4-5"',
-            'model = "anthropic/claude-sonnet-4-5"\neffort = "high"\ntemperature = 0.4',
+            'model = "a/original"\neffort = "high"\ntemperature = 0.4',
         )
+        + '\n[providers.a]\nbackend = "openai"\nbase_url = "http://localhost:1"\n'
         + '\n[providers.b]\nbackend = "openai"\nbase_url = "http://localhost:2"\n'
     )
     repo_cfg = paths.repo_config_path(repo)
@@ -1348,11 +1349,16 @@ def test_reviewer_form_and_positional_removal(repo: pathlib.Path) -> None:
             modal.query_one("#reviewer-target", forms.ChoiceField).select_value("repo config")
             modal.action_add()
             await pilot.pause()
+            assert app.screen is modal
+            assert len(layer.load_effective(repo).config.review.reviewers) == 2
+            modal.query_one("#reviewer-effort", forms.ChoiceField).select_value("off")
+            modal.action_add()
+            await pilot.pause()
             assert app.screen is screen
             roster = layer.load_effective(repo).config.review.reviewers
             assert [reviewer.focus for reviewer in roster] == ["tests", "tests", "security"]
             assert roster[2].model == "anthropic/claude-sonnet-4-5"
-            assert roster[2].effort == "high" and roster[2].temperature == 0.5
+            assert roster[2].effort == "off" and roster[2].temperature == 0.5
             table = screen.query_one("#tbl-review", widgets.DataTable)
             row = next(
                 i for i in range(table.row_count) if str(table.get_row_at(i)[0]) == "reviewers"
