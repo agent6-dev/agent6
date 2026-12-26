@@ -569,6 +569,29 @@ def test_stop_offers_a_command_started_after_the_entry_first_asked(
     assert not errors
 
 
+def test_an_ended_session_resumes_under_a_picked_preset(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path
+) -> None:
+    """The picker held no preset: the page asked for `agent6.preset` by its old name, `preset`."""
+    from playwright.sync_api import expect
+
+    session_logs.write_run(tmp_path, "ended-AAA111", [STOP])
+    page, errors = open_page(port)
+    page.route("**/api/session/*/resume", lambda route: route.fulfill(json={}))
+    page.goto(f"http://127.0.0.1:{port}/#/session/ended-AAA111")
+    preset = page.locator(".composer select").first
+    expect(preset.locator("option:not([value=''])")).to_have_text(
+        ["deep_review", "no_review", "none", "review"]
+    )
+    preset.select_option("no_review")
+    page.locator(".composer textarea").fill("check the tests")
+    with page.expect_request("**/api/session/ended-AAA111/resume") as request:
+        page.get_by_role("button", name="Send", exact=True).click()
+    sent = {"text": "check the tests", "preset": "no_review", "model": ""}
+    assert request.value.post_data_json == sent
+    assert not errors
+
+
 def test_targeted_stop_never_resumes_an_ended_run(
     open_page: OpenPage, port: int, tmp_path: pathlib.Path
 ) -> None:

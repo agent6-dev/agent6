@@ -79,7 +79,7 @@ function makeComposer(id) {
   const fillPresets = () => {
     if (presetsFilled) return;
     presetsFilled = true;
-    getJSON('/api/config/completion/preset').then(d => {
+    getJSON('/api/config/completion/agent6.preset').then(d => {
       for (const p of (d.values || [])) { const o = el('option', null, p); o.value = p; preset.appendChild(o); }
     }).catch(() => {});
     getJSON('/api/model_routes').then(d => {
