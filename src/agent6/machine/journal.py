@@ -10,11 +10,25 @@ status only.
 Layout under the per-repo state dir, `machines/<id>/`::
 
     machine.asm.toml     # the source the run started from, for replay
+    scripts/             # the bundle's scripts the run started from
     journal.jsonl        # append-only, fsync'd, one event per line
     snapshots/<n>.json   # blackboard and current state, written atomically
+    agent_transcripts/   # one request and response per file
+    states/<seq>-<state>/logs.jsonl   # one agent state's events; <seq> has four digits
+    states/<seq>-<state>/worker.pid   # that execution's worker
+    states/<seq>-<state>/approvals/, questions/   # its answer bridge
+    data/                # writable scratch ($AGENT6_MACHINE_DATA_DIR)
     machine.lock         # the flock single-writer guard
+    worker.pid           # the live worker
     signal               # an operator poke, consumed by a `wait` state
+    signal.consuming     # a claimed poke, until the wake's step is acked
+    stop                 # a stop request, read at the next transition
     wait.json            # the persisted next wake, for --exit-on-wait
+    frontends/<pid>      # live front-end claims
+    approvals/away.mode  # `wait` or `deny`, from the first start that set one
+
+A `wait` line takes about 200 bytes, so three transitions every ten minutes add about 158,000 lines
+a year to the journal, which has no rotation.
 """
 
 from __future__ import annotations
