@@ -20,15 +20,6 @@ from agent6.tools import policy as tools_policy
 from agent6.tools import skill_folders, skill_tools, target_policy
 
 # tests/security pins these grants to jail/src/linux/plan.rs.
-FULL_SYSTEM_BINDS = (
-    "/usr",
-    "/bin",
-    "/sbin",
-    "/lib",
-    "/lib64",
-    "/etc/alternatives",
-    "/etc/fonts",
-)
 PARTIAL_SYSTEM_RO = ("/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc")
 PARTIAL_SYSTEM_RW = ("/tmp",)  # noqa: S108 - a granted path, never opened
 PARTIAL_DEVICE_NODES = ("/dev/null", "/dev/zero", "/dev/urandom", "/dev/random", "/dev/full")
@@ -120,10 +111,10 @@ def _grant_rows(grants: tools_policy.Grants, *, bound: bool = False) -> list[Row
             note = f"sandbox.{key}"
             # A full jail binds a linked grant's target at its configured name; Landlock and the
             # file tools check the target itself.
-            if path == real:
+            if path == real or not bound:
+                name = grants.configured(note, path)
+                note += f", configured as {name}" if name != real else ""
                 rows.append(Row(mode, real, note))
-            elif not bound:
-                rows.append(Row(mode, real, f"{note}, configured as {path}"))
             elif link_in_grant(path, grants) is None:
                 rows.append(Row(mode, path, f"{note}, bound from {real}"))
             else:
@@ -171,6 +162,8 @@ def _tool_rows(grants: tools_policy.Grants, *, bound: bool = False) -> list[Row]
     rows: list[Row] = []
     for folder in dict.fromkeys((*listed, *launched)):
         notes = ["sandbox.tool_paths"] if folder in listed else []
+        name = grants.configured("sandbox.tool_paths", folder)
+        notes += [f"configured as {name}"] if name != folder else []
         notes += ["on the jail's PATH"] if folder in on_path else []
         # No mode: the launcher binds nothing there, so the other rows say what commands see.
         row = Row("ro" if folder in launched else "", folder, "; ".join(notes), "tool")
@@ -331,11 +324,11 @@ def _system_rows(
         rows = [
             Row(
                 "ro",
-                pathlib.Path(p),
-                "the rest of /etc is empty" if p == "/etc/fonts" and net != "host" else "",
+                p,
+                "the rest of /etc is empty" if str(p) == "/etc/fonts" and net != "host" else "",
                 "system",
             )
-            for p in FULL_SYSTEM_BINDS
+            for p in tool_paths.SYSTEM_BINDS
         ]
         rows += [
             Row(

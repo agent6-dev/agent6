@@ -20,7 +20,7 @@ from agent6 import kinds, paths
 from agent6.app import sandbox_paths
 from agent6.config import model as config_model
 from agent6.config import sandbox_config
-from agent6.sandbox import detect, jail, landlock
+from agent6.sandbox import detect, jail, landlock, tool_paths
 from agent6.tools import policy as tools_policy
 from agent6.ui.cli import check_sandbox
 from tests import link_env, tool_env
@@ -68,7 +68,7 @@ def _bind_paths(table: str) -> tuple[str, ...]:
 
 
 def test_full_system_binds_mirror_the_launcher() -> None:
-    assert _bind_paths("SYSTEM_BINDS") == sandbox_paths.FULL_SYSTEM_BINDS
+    assert _bind_paths("SYSTEM_BINDS") == tuple(map(str, tool_paths.SYSTEM_BINDS))
 
 
 def test_partial_ro_base_mirrors_the_launcher() -> None:
@@ -172,7 +172,7 @@ def test_boundaries_report_covers_every_actor(
         f"    ro           {pathlib.Path.cwd() / '.git'}  "
         "(sandbox.protect_git: configured auto, read-only under full)" in out
     )
-    for p in sandbox_paths.FULL_SYSTEM_BINDS:
+    for p in tool_paths.SYSTEM_BINDS:
         assert f"    ro  system   {p}" in out
     assert "rw           /tmp/agent6-home  (HOME" in out
     assert f"    ro  tool     {_TOOL_DIR}  (sandbox.tool_paths)" in out

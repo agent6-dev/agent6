@@ -10,7 +10,7 @@ import pytest
 
 from agent6 import kinds, path_safety, paths
 from agent6.config import model as config_model
-from agent6.sandbox import jail_launcher
+from agent6.sandbox import jail_launcher, tool_paths
 from agent6.tools import policy
 from tests import link_env
 
@@ -491,3 +491,162 @@ def test_a_shared_region_this_run_writes_is_its_own(tmp_path: pathlib.Path) -> N
     (dropped,) = grants.dropped
     assert not dropped.shared
     assert "which jailed commands write" in dropped.line()
+
+
+@pytest.fixture
+def system(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+    """Stand a folder in for `/usr`, with the system's link `local -> ../var/local` in it."""
+    usr = tmp_path / "usr"
+    usr.mkdir()
+    (tmp_path / "var" / "local" / "data").mkdir(parents=True)
+    (usr / "local").symlink_to("../var/local", target_is_directory=True)
+    link_env.system_links(monkeypatch, usr / "local")
+    monkeypatch.setattr(tool_paths, "SYSTEM_BINDS", (usr,))
+    # No entry of these tests lies in a region a session writes, wherever pytest keeps its files.
+    monkeypatch.setattr(policy, "HOST_TMP", tmp_path / "host-tmp")
+    return usr
+
+
+_SERVER = "mcp.servers.notes."
+
+
+def _entry_cfg(
+    key: str, *entries: pathlib.Path, isolation: str = "full", **sandbox: object
+) -> config_model.Config:
+    """Return a config that lists the entries under a sandbox key, or that of server `notes`."""
+    listed = {key.rpartition(".")[2]: [str(entry) for entry in entries]}
+    base: dict[str, object] = {"isolation": isolation, "tool_paths": [], **sandbox}
+    if not key.startswith(_SERVER):
+        return config_model.Config.model_validate({"sandbox": {**base, **listed}})
+    server = {"command": ["notes-server"], "sandbox": listed}
+    mcp = {"enabled": True, "servers": {"notes": server}}
+    return config_model.Config.model_validate({"sandbox": base, "mcp": mcp})
+
+
+def _entry_grants(cfg: config_model.Config, root: pathlib.Path) -> policy.Grants:
+    """Resolve the config's grants, with those of server `notes` where the config has it."""
+    if (server := cfg.mcp.servers.get("notes")) is None or server.sandbox is None:
+        return policy.resolve_grants(cfg, root)
+    own = server.sandbox
+    return policy.resolve_grants(
+        cfg, root, server=("notes", own.extra_read_paths, own.extra_write_paths)
+    )
+
+
+@pytest.mark.parametrize("isolation", ["full", "partial", "none"])
+@pytest.mark.parametrize(
+    ("key", "held"),
+    [
+        ("sandbox.tool_paths", "tools"),
+        ("sandbox.extra_read_paths", "read"),
+        ("sandbox.extra_write_paths", "write"),
+        (f"{_SERVER}sandbox.extra_read_paths", "read"),
+        (f"{_SERVER}sandbox.extra_write_paths", "write"),
+    ],
+)
+def test_an_entry_in_a_system_folder_that_leads_out_is_granted_where_it_leads(
+    tmp_path: pathlib.Path,
+    system: pathlib.Path,
+    key: str,
+    held: str,
+    isolation: kinds.IsolationLevel,
+) -> None:
+    """The mount or the rule was due at a name that lies behind a link in `/usr`.
+
+    A tool folder was in no jail, a read grant opened by neither path, and a write grant failed
+    the start at `full`.
+    """
+    repo, entry, real = tmp_path / "repo", system / "local" / "data", tmp_path / "var/local/data"
+    repo.mkdir()
+    cfg = _entry_cfg(key, entry, isolation=isolation)
+    grants = _entry_grants(cfg, repo)
+    assert getattr(grants, held) == ((real, real),)
+    assert (grants.names, grants.dropped, grants.stopped) == (((key, real, entry),), (), ())
+    built = policy.jail_policy(repo, cfg, isolation, ("true",), grants=grants)
+    launched = {
+        "tools": built.tool_paths,
+        "read": built.extra_ro_paths,
+        "write": built.extra_rw_paths,
+    }
+    assert real in launched[held]
+    assert entry not in {path for paths in launched.values() for path in paths}
+    assert not {entry, real} & dict(built.grant_sources).keys()
+
+
+def test_a_servers_write_folder_behind_a_link_of_the_systems_stays_among_the_write_grants(
+    tmp_path: pathlib.Path, system: pathlib.Path
+) -> None:
+    """The start's warnings and refusals are made from this list, by the entry as configured."""
+    repo, entry, real = tmp_path / "repo", system / "local" / "data", tmp_path / "var/local/data"
+    repo.mkdir()
+    for key in ("sandbox.extra_write_paths", f"{_SERVER}sandbox.extra_write_paths"):
+        cfg = _entry_cfg(key, entry)
+        grants = policy.resolve_grants(cfg, repo)
+        assert policy.write_grants(cfg, repo, grants) == (policy.WriteGrant(key, entry, real),)
+    # The config lists the folder by its own path: each key keeps the name it lists.
+    cfg = _entry_cfg(f"{_SERVER}sandbox.extra_write_paths", entry, extra_write_paths=[str(real)])
+    assert policy.write_grants(cfg, repo, policy.resolve_grants(cfg, repo)) == (
+        policy.WriteGrant("sandbox.extra_write_paths", real, real),
+        policy.WriteGrant(f"{_SERVER}sandbox.extra_write_paths", entry, real),
+    )
+
+
+@pytest.mark.parametrize("key", ["sandbox.extra_read_paths", "sandbox.extra_write_paths"])
+def test_an_entry_in_a_system_folder_that_leads_below_the_home_keeps_its_link_there(
+    tmp_path: pathlib.Path, system: pathlib.Path, monkeypatch: pytest.MonkeyPatch, key: str
+) -> None:
+    """The links are made for the config's own entries, found by their configured paths."""
+    repo, home = tmp_path / "repo", tmp_path / "var"
+    repo.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    built = policy.jail_policy(repo, _entry_cfg(key, system / "local" / "data"), "full", ("true",))
+    assert built.home_links == ((pathlib.Path("local/data"), home / "local" / "data"),)
+
+
+def test_an_entry_that_stays_in_the_system_folders_or_is_spelled_elsewhere_keeps_its_name(
+    tmp_path: pathlib.Path, system: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The jail shows the first with the system folder, and mounts the second at its name."""
+    repo, lib, opt = tmp_path / "repo", tmp_path / "lib", tmp_path / "opt"
+    for made in (repo, lib / "x", opt):
+        made.mkdir(parents=True)
+    monkeypatch.setattr(tool_paths, "SYSTEM_BINDS", (system, lib))
+    (system / "x").symlink_to(lib / "x", target_is_directory=True)
+    (opt / "tool").symlink_to(tmp_path / "var" / "local", target_is_directory=True)
+    link_env.system_links(monkeypatch, system / "x", opt / "tool")
+    key = "sandbox.extra_read_paths"
+    grants = policy.resolve_grants(_entry_cfg(key, system / "x", opt / "tool"), repo)
+    assert grants.read == ((system / "x", lib / "x"), (opt / "tool", tmp_path / "var" / "local"))
+    assert grants.names == ()
+
+
+def test_a_link_in_a_system_folder_that_the_user_can_change_is_still_refused(
+    tmp_path: pathlib.Path, system: pathlib.Path
+) -> None:
+    """The rule on links comes first: whoever changes such a link would decide the grant."""
+    repo, real = tmp_path / "repo", tmp_path / "var" / "local"
+    repo.mkdir()
+    mine = system / "share"
+    mine.mkdir()
+    (mine / "mine").symlink_to(real, target_is_directory=True)
+    key = "sandbox.extra_read_paths"
+    grants = policy.resolve_grants(_entry_cfg(key, mine / "mine"), repo)
+    assert (grants.read, grants.names) == ((), ())
+    assert grants.stopped == (
+        policy.StoppedGrant(key, str(mine / "mine"), mine / "mine", real, real),
+    )
+
+
+@pytest.mark.parametrize("key", ["sandbox.extra_read_paths", "sandbox.extra_write_paths"])
+def test_the_file_tools_hold_the_same_folder_for_either_spelling(
+    tmp_path: pathlib.Path, system: pathlib.Path, key: str
+) -> None:
+    """The file tools always checked the resolved path."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    spelled, real = (
+        policy.workspace_for(_entry_cfg(key, entry), repo)
+        for entry in (system / "local" / "data", tmp_path / "var" / "local" / "data")
+    )
+    assert spelled == real
+    assert tmp_path / "var" / "local" / "data" in spelled.read_roots

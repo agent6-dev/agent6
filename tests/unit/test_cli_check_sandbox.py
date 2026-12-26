@@ -53,8 +53,8 @@ def _fake_result(argv: tuple[str, ...], rc: int) -> kinds.CommandResult:
 
 
 @pytest.fixture
-def stub_jail(monkeypatch: pytest.MonkeyPatch) -> list[kinds.JailPolicy]:
-    """Stub landlock_abi, run_in_jail and the tool folders; record every policy the check builds."""
+def probed_jail(monkeypatch: pytest.MonkeyPatch) -> list[kinds.JailPolicy]:
+    """Stub landlock_abi and run_in_jail; record every policy the check builds."""
     seen: list[kinds.JailPolicy] = []
     monkeypatch.setattr(landlock, "landlock_abi", lambda: 8)
 
@@ -74,8 +74,16 @@ def stub_jail(monkeypatch: pytest.MonkeyPatch) -> list[kinds.JailPolicy]:
         return _fake_result(policy.argv, rc)
 
     monkeypatch.setattr(jail, "run_in_jail", fake_run)
-    tool_env.tool_folders(monkeypatch, *_TOOL_FOLDERS)
     return seen
+
+
+@pytest.fixture
+def stub_jail(
+    probed_jail: list[kinds.JailPolicy], monkeypatch: pytest.MonkeyPatch
+) -> list[kinds.JailPolicy]:
+    """Stub the jail as `probed_jail` does, with two tool folders in place of the config's."""
+    tool_env.tool_folders(monkeypatch, *_TOOL_FOLDERS)
+    return probed_jail
 
 
 def _force_profile(
@@ -1358,6 +1366,39 @@ def test_a_grant_behind_a_link_inside_another_shows_the_access_of_its_target(
         f"    {mode}  tool     {folder}  (sandbox.tool_paths)"
         if key == "tool_paths"
         else f"    {mode}           {folder}  (sandbox.extra_read_paths, leads to {target})"
+    ]
+
+
+@pytest.mark.usefixtures("probed_jail")
+@pytest.mark.parametrize("isolation", ["full", "partial"])
+@pytest.mark.parametrize("key", ["extra_read_paths", "tool_paths"])
+def test_an_entry_in_a_system_folder_that_leads_out_has_the_row_of_its_target(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    key: str,
+    isolation: str,
+) -> None:
+    """The row named the entry's own path, `ro`, where the jail had no mount."""
+    _force_profile(monkeypatch, isolation)
+    monkeypatch.setattr(policy, "HOST_TMP", tmp_path / "host-tmp")
+    monkeypatch.setattr(sandbox_paths, "PARTIAL_SYSTEM_RW", ())
+    usr, target = tmp_path / "usr", tmp_path / "var" / "bin"
+    usr.mkdir()
+    target.mkdir(parents=True)
+    (usr / "local").symlink_to("../var", target_is_directory=True)
+    link_env.system_links(monkeypatch, usr / "local")
+    monkeypatch.setattr(tool_paths, "SYSTEM_BINDS", (usr,))
+    entry = usr / "local" / "bin"
+    cfg = config_model.Config.model_validate({"sandbox": {"tool_paths": [], key: [str(entry)]}})
+
+    check_sandbox.check_sandbox_section(cfg)
+
+    rows = _commands_block(capsys.readouterr().out)
+    assert [line for line in rows if f" {entry} " in line or f" {target} " in line] == [
+        f"    ro  tool     {target}  (sandbox.tool_paths; configured as {entry})"
+        if key == "tool_paths"
+        else f"    ro           {target}  (sandbox.extra_read_paths, configured as {entry})"
     ]
 
 

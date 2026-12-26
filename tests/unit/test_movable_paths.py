@@ -17,9 +17,10 @@ from agent6 import paths
 from agent6.app import confine
 from agent6.app import reporter as app_reporter
 from agent6.config import model as config_model
-from agent6.sandbox import detect
+from agent6.sandbox import detect, tool_paths
 from agent6.tools import policy as tools_policy
 from agent6.ui.cli import exec_cmds
+from tests import link_env
 
 _KEY = "sandbox.extra_write_paths"
 
@@ -394,6 +395,29 @@ def test_a_write_grant_two_levels_above_a_private_folder_warns_once(
         _private_moves(private / ".config", config, private, key),
         _private_moves(private / ".local", state, private, key),
     ]
+
+
+@pytest.mark.parametrize("key", [_KEY, "mcp.servers.notes.sandbox.extra_write_paths"])
+def test_a_grant_behind_a_link_in_a_system_folder_is_named_as_configured(
+    private: pathlib.Path, monkeypatch: pytest.MonkeyPatch, key: str
+) -> None:
+    """The jail has the grant at the path it leads to, which no key lists."""
+    usr, ws = private.parent / "usr", private.parent / "ws"
+    usr.mkdir()
+    entry = usr / "local"
+    entry.symlink_to(private, target_is_directory=True)
+    link_env.system_links(monkeypatch, entry)
+    monkeypatch.setattr(tool_paths, "SYSTEM_BINDS", (usr,))
+    cfg = _cfg(extra_write_paths=[str(entry)]) if key == _KEY else _served(entry)
+    config, state = paths.private_dirs()
+    assert _warned(cfg, ws) == [
+        _private_moves(private / ".config", config, entry, key),
+        _private_moves(private / ".local", state, entry, key),
+    ]
+    if key == _KEY:
+        said = confine.check_write_grants_outside_git_dir(cfg, ws, private)
+        assert said is not None
+        assert said.startswith(f"{key} entry {entry} lies inside the repository git dir {private},")
 
 
 def test_a_private_folder_that_keeps_its_name_draws_no_warning(private: pathlib.Path) -> None:

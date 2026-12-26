@@ -21,7 +21,7 @@ from agent6.app import confine, sandbox_paths
 from agent6.app import reporter as app_reporter
 from agent6.config import model as config_model
 from agent6.config import sandbox_config
-from agent6.sandbox import detect, jail
+from agent6.sandbox import detect, jail, tool_paths
 from agent6.tools import policy
 from agent6.ui.cli import check_cmds
 from tests import jail_cases, link_env
@@ -643,3 +643,44 @@ def test_a_path_folder_that_is_a_link_to_an_ungranted_folder_stays_out(
     folder = disk / "mine"
     folder.symlink_to(_tool(disk / "opt" / "bin").parent, target_is_directory=True)
     assert _look(level, folder, _config(level), monkeypatch) == _unshown(folder)
+
+
+@pytest.fixture
+def system(bins: pathlib.Path, disk: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+    """Stand a folder in for `/usr`, whose system link `local` leads to the gate's `var/bin`."""
+    _tool(disk / "var" / "bin")
+    usr = disk / "usr"
+    usr.mkdir()
+    (usr / "local").symlink_to("../var", target_is_directory=True)
+    link_env.system_links(monkeypatch, usr / "local")
+    monkeypatch.setattr(tool_paths, "SYSTEM_BINDS", (usr,))
+    return usr
+
+
+def test_a_tool_folder_behind_a_link_in_a_system_folder_is_granted_where_it_leads(
+    level: kinds.IsolationLevel,
+    disk: pathlib.Path,
+    system: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The launcher got no such folder, and its program started neither by name nor by path."""
+    if level == "full":
+        pytest.skip("a `full` jail has the host's own /usr, not this stand-in")
+    folder = system / "local" / "bin"
+    cfg = _config(level, tools=[folder])
+    assert _look(level, folder, cfg, monkeypatch) == _SHOWN
+    for spelled in (folder, disk / "var" / "bin"):
+        assert _run(level, cfg, str(spelled / "gate-tool")) == "ran\n", spelled
+
+
+def test_a_path_folder_beside_a_granted_one_behind_the_same_link_stays_out(
+    level: kinds.IsolationLevel,
+    disk: pathlib.Path,
+    system: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The link was taken for a folder that `full` makes, and the row under PATH turned `ro`."""
+    (disk / "var" / "data").mkdir()
+    folder = system / "local" / "bin"
+    cfg = _config(level, reads=[system / "local" / "data"], tools=[])
+    assert _look(level, folder, cfg, monkeypatch) == _unshown(folder)

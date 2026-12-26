@@ -14,9 +14,8 @@ from collections.abc import Callable, Iterator
 import pytest
 
 from agent6 import kinds
-from agent6.app import sandbox_paths
 from agent6.config import model as config_model
-from agent6.sandbox import jail, jail_launcher, jail_session
+from agent6.sandbox import jail, jail_launcher, jail_session, tool_paths
 from agent6.tools import dispatch
 from agent6.tools import policy as tools_policy
 from tests import jail_cases, link_env
@@ -81,7 +80,7 @@ def test_a_grant_on_the_root_or_on_dev_fails_the_launch_by_name(
 
 def _read_only_submount() -> tuple[pathlib.Path, pathlib.Path] | None:
     """Return a directory this host can grant and a read-only mount nested in it, or None."""
-    unbindable = ("/", "/dev", *sandbox_paths.FULL_SYSTEM_BINDS)
+    unbindable = ("/", "/dev", *tool_paths.SYSTEM_BINDS)
     for line in pathlib.Path("/proc/self/mountinfo").read_text(encoding="utf-8").splitlines():
         fields = line.split()
         mount_point, options = pathlib.Path(fields[4]), fields[5].split(",")
@@ -277,3 +276,49 @@ def test_a_hidden_path_is_masked_under_a_grants_spelled_name_too(
     res = jail.run_in_jail(built)
     assert "HIDDEN" not in res.stdout + res.stderr, res
     assert res.stdout.splitlines() == ["1.2", "0"], res
+
+
+# Debian and Ubuntu keep the folder of the certificates in /etc, behind a link in /usr.
+_CERTS_LINK, _CERTS = pathlib.Path("/usr/lib/ssl/certs"), pathlib.Path("/etc/ssl/certs")
+
+
+def _certs_config(**sandbox: object) -> config_model.Config:
+    """Return a config that grants the certificates by the link; skip where none leads there."""
+    if tools_policy.walk_links(_CERTS_LINK) != _CERTS or not _CERTS.is_dir():
+        pytest.skip(f"{_CERTS_LINK} is no link of the system's to {_CERTS} on this host")
+    granted = {"isolation": "full", "extra_read_paths": [str(_CERTS_LINK)], **sandbox}
+    return config_model.Config.model_validate({"sandbox": granted})
+
+
+def _said(repo: pathlib.Path, cfg: config_model.Config, *argv: str) -> str:
+    """Return what a command prints in a `full` jail of the config."""
+    built = tools_policy.jail_policy(repo, cfg, "full", argv, network="none", timeout_s=10.0)
+    res = jail.run_in_jail(built)
+    assert res.returncode == 0, res
+    return res.stdout
+
+
+@pytest.mark.needs_namespaces
+def test_a_read_grant_behind_a_link_in_usr_opens_by_both_paths(tmp_path: pathlib.Path) -> None:
+    """The launcher mounts no read grant below `/usr`, and the grant opened by neither path."""
+    cfg = _certs_config()
+    names = sorted(path.name for path in _CERTS.iterdir() if not path.name.startswith("."))
+    for folder in (_CERTS_LINK, _CERTS):
+        assert sorted(_said(tmp_path, cfg, "ls", f"{folder}/").splitlines()) == names, folder
+
+
+@pytest.mark.needs_namespaces
+@pytest.mark.parametrize("spelled", [_CERTS_LINK, _CERTS])
+def test_a_hidden_file_behind_a_link_in_usr_reads_empty_by_both_paths(
+    tmp_path: pathlib.Path, spelled: pathlib.Path
+) -> None:
+    """The grant's mount stands at the path the link leads to, and so does the mask in it."""
+    hidden = "ca-certificates.crt"
+    cfg = _certs_config(hide_paths=[str(spelled / hidden)])
+    others = (path for path in sorted(_CERTS.glob("*.pem")) if os.access(path, os.R_OK))
+    other = next(others, None)
+    if (_CERTS / hidden).is_symlink() or not (_CERTS / hidden).is_file() or other is None:
+        pytest.skip(f"{_CERTS} lacks {hidden} or a second file")
+    for folder in (_CERTS_LINK, _CERTS):
+        assert _said(tmp_path, cfg, "cat", str(folder / hidden)) == ""
+        assert _said(tmp_path, cfg, "cat", str(folder / other.name)) == other.read_text()

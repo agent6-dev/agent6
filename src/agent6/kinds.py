@@ -472,8 +472,8 @@ class JailPolicy:
         grant_sources: For each path of those two and of `tool_paths` whose resolved path
             differs from the path itself, (the path, the resolved path): the launcher binds the
             resolved tree at the path and puts the Landlock rule on it, following no link.
-        home_links: For each granted path below the operator's home, (its place there, the path
-            as configured): before the first command the launcher makes a link to the path at
+        home_links: For each granted path below the operator's home, (its place there, its path
+            in the jail): before the first command the launcher makes a link to the path at
             that place in the jail's HOME, which `env` names.
         extra_device_paths: Device nodes bound into the jail's `/dev`; each must be a
             char or block device on the host or the launcher refuses.

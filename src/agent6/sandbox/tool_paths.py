@@ -29,12 +29,20 @@ _PROGRAM_ROOTS = (
     pathlib.Path("/lib"),
     pathlib.Path("/lib64"),
 )
-_SYSTEM_ROOTS = (*_PROGRAM_ROOTS, pathlib.Path("/etc"), pathlib.Path("/dev"))
+# The folders a `full` jail shows whole. tests/security pins them to the launcher's SYSTEM_BINDS.
+SYSTEM_BINDS = (*_PROGRAM_ROOTS, pathlib.Path("/etc/alternatives"), pathlib.Path("/etc/fonts"))
+# The folders a `full` jail builds itself: it shows a part of the host's alone.
+_BUILT_ROOTS = (pathlib.Path("/etc"), pathlib.Path("/dev"))
+
+
+def in_system_bind(p: pathlib.Path) -> bool:
+    """Return whether the path lies in a folder that a `full` jail shows whole."""
+    return any(p.is_relative_to(d) for d in SYSTEM_BINDS)
 
 
 def _under_system_root(p: pathlib.Path) -> bool:
     """Return whether the path lies under a root the jail already mounts."""
-    return any(p.is_relative_to(r) for r in _SYSTEM_ROOTS)
+    return in_system_bind(p) or any(p.is_relative_to(r) for r in _BUILT_ROOTS)
 
 
 def _never_mounted(p: pathlib.Path) -> bool:

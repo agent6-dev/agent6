@@ -895,18 +895,23 @@ def jail_writes(
     if home is not None:
         own.append(tools_policy.WriteGrant("the jail's HOME", home, home.resolve()))
     key = "sandbox.extra_write_paths"
-    grants = tools_policy.resolve_grants(cfg, root).write
-    jails = [(*own, *(tools_policy.WriteGrant(key, path, real) for path, real in grants))]
+    grants = tools_policy.resolve_grants(cfg, root)
+    held = [
+        tools_policy.WriteGrant(key, grants.configured(key, path), real)
+        for path, real in grants.write
+    ]
+    jails = [(*own, *held)]
     for name, srv in sorted(cfg.mcp.enabled_servers.items()):
         if not srv.jailed or srv.sandbox is None:
             continue
+        theirs = f"mcp.servers.{name}.{key}"
         listed = {pathlib.Path(p).expanduser() for p in srv.sandbox.extra_write_paths}
-        grants = session_setup.mcp_server_grants(cfg, root, srv, name).write
-        keyed = [
-            (f"mcp.servers.{name}.{key}" if path in listed else key, path, real)
-            for path, real in grants
-        ]
-        jails.append((*own, *(tools_policy.WriteGrant(*grant) for grant in keyed)))
+        grants = session_setup.mcp_server_grants(cfg, root, srv, name)
+        held = []
+        for path, real in grants.write:
+            source = theirs if grants.configured(theirs, path) in listed else key
+            held.append(tools_policy.WriteGrant(source, grants.configured(source, path), real))
+        jails.append((*own, *held))
     return tuple(jails)
 
 
@@ -1369,10 +1374,11 @@ def check_write_grants_outside_git_dir(
     if worktree_git_dir is None:
         return None
     git_dir = worktree_git_dir.resolve()
-    for path, real in tools_policy.resolve_grants(cfg, workspace).write:
+    key, grants = "sandbox.extra_write_paths", tools_policy.resolve_grants(cfg, workspace)
+    for path, real in grants.write:
         if real == git_dir or git_dir in real.parents:
             return (
-                f"sandbox.extra_write_paths entry {path} lies inside the repository git dir"
+                f"{key} entry {grants.configured(key, path)} lies inside the repository git dir"
                 f" {worktree_git_dir}, which this linked worktree's jail grants read-only;"
                 " remove the entry, or run from the repository itself."
             )

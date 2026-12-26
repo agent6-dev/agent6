@@ -26,6 +26,8 @@ JAIL_TMP_HOME = pathlib.Path("/tmp/agent6-home")  # noqa: S108 - resolved inside
 # Commands write the host's /tmp at every level but `full`, so a link there can be re-pointed.
 HOST_TMP = pathlib.Path("/tmp").resolve()  # noqa: S108
 _TOOL_PATHS = "sandbox.tool_paths"
+_READ_PATHS = "sandbox.extra_read_paths"
+_WRITE_PATHS = "sandbox.extra_write_paths"
 
 # What a TLS client reads to verify a server.
 _CA_STORE = ("/etc/ssl", "/etc/pki", "/etc/ca-certificates")
@@ -344,6 +346,9 @@ class Grants:
         stopped: The entries in no grant, which a start refuses.
         skipped: The default `sandbox.tool_paths` entries left out for a link the user can
             change, which a start warns of.
+        names: For each entry in a system folder that leads out of these folders, its key, its
+            resolved path and its configured path. The pair of such a grant holds the resolved
+            path twice.
     """
 
     read: tuple[tuple[pathlib.Path, pathlib.Path], ...] = ()
@@ -352,6 +357,19 @@ class Grants:
     dropped: tuple[DroppedGrant, ...] = ()
     stopped: tuple[StoppedGrant, ...] = ()
     skipped: tuple[StoppedGrant, ...] = ()
+    names: tuple[tuple[str, pathlib.Path, pathlib.Path], ...] = ()
+
+    def configured(self, key: str, path: pathlib.Path) -> pathlib.Path:
+        """Return the configured path of a grant.
+
+        Args:
+            key: The dotted config key that lists it.
+            path: The first path of its pair.
+
+        Returns:
+            The path under which the key lists the grant.
+        """
+        return next((name for k, real, name in self.names if (k, real) == (key, path)), path)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -385,7 +403,10 @@ def write_grants(
     Returns:
         The `sandbox.extra_write_paths` grants, then each enabled jailed server's, by name.
     """
-    out = [WriteGrant("sandbox.extra_write_paths", path, real) for path, real in grants.write]
+    out = [
+        WriteGrant(_WRITE_PATHS, grants.configured(_WRITE_PATHS, path), real)
+        for path, real in grants.write
+    ]
     for name, srv in sorted(config.mcp.enabled_servers.items()):
         if not srv.jailed or srv.sandbox is None:
             continue
@@ -393,10 +414,11 @@ def write_grants(
         listed = {pathlib.Path(p).expanduser() for p in sb.extra_write_paths}
         kept = resolve_grants(
             config, root, server=(name, sb.extra_read_paths, sb.extra_write_paths)
-        ).write
-        key = f"mcp.servers.{name}.sandbox.extra_write_paths"
-        out += [WriteGrant(key, path, real) for path, real in kept if path in listed]
-    return tuple(out)
+        )
+        key = f"mcp.servers.{name}.{_WRITE_PATHS}"
+        named = ((kept.configured(key, path), real) for path, real in kept.write)
+        out += [WriteGrant(key, path, real) for path, real in named if path in listed]
+    return tuple(dict.fromkeys(out))
 
 
 def startup_isolation(requested: str) -> kinds.IsolationLevel | None:
@@ -451,6 +473,10 @@ def resolve_grants(
     commands plant links there too; the region itself stays grantable, because replacing it
     needs a write on its parent.
 
+    A jail shows a system folder as the host has it, links included, and nothing is mounted behind
+    such a link. An entry spelled there that leads out of these folders is granted at its resolved
+    path.
+
     Args:
         config: The run's config.
         root: The workspace root.
@@ -464,14 +490,14 @@ def resolve_grants(
     sb = config.sandbox
     # Each group: the dotted key that lists it, whether it grants writes, its entries.
     groups: list[tuple[str, bool, Sequence[str]]] = [
-        ("sandbox.extra_read_paths", False, sb.extra_read_paths),
-        ("sandbox.extra_write_paths", True, sb.extra_write_paths),
+        (_READ_PATHS, False, sb.extra_read_paths),
+        (_WRITE_PATHS, True, sb.extra_write_paths),
     ]
     if server is not None:
         name, reads, writes = server
         groups += [
-            (f"mcp.servers.{name}.sandbox.extra_read_paths", False, reads),
-            (f"mcp.servers.{name}.sandbox.extra_write_paths", True, writes),
+            (f"mcp.servers.{name}.{_READ_PATHS}", False, reads),
+            (f"mcp.servers.{name}.{_WRITE_PATHS}", True, writes),
         ]
     fixed = (root.resolve(),)
     if resolved_isolation(sb.isolation) != "full":
@@ -490,14 +516,20 @@ def resolve_grants(
     kept: dict[bool, list[tuple[pathlib.Path, pathlib.Path]]] = {False: [], True: []}
     tools: list[tuple[pathlib.Path, pathlib.Path]] = []
     dropped: list[DroppedGrant] = []
+    names: list[tuple[str, pathlib.Path, pathlib.Path]] = []
     for key, writes, path, inside in walked:
+        real = inside[0]
         if key == _TOOL_PATHS:
-            if is_folder(inside[0]) and dropped_by(path, inside, False, own) is None:
-                tools.append((path, inside[0]))
+            if not is_folder(real) or dropped_by(path, inside, False, own) is not None:
+                continue
         elif (drop := dropped_by(path, inside, writes, regions, shared=shared)) is not None:
             dropped.append(dataclasses.replace(drop, key=key))
-        else:
-            kept[writes].append((path, inside[0]))
+            continue
+        leaves = tool_paths.in_system_bind(path) and not tool_paths.in_system_bind(real)
+        if leaves:
+            names.append((key, real, path))
+        held = tools if key == _TOOL_PATHS else kept[writes]
+        held.append((real if leaves else path, real))
     return Grants(
         read=tuple(kept[False]),
         write=tuple(kept[True]),
@@ -505,6 +537,7 @@ def resolve_grants(
         dropped=tuple(dropped),
         stopped=tuple(stopped),
         skipped=tuple(skipped),
+        names=tuple(names),
     )
 
 
@@ -708,8 +741,8 @@ def _home_links(
         grants: The grants the jail holds.
 
     Returns:
-        Per grant, its place below the home, found by its configured path or else by the path it
-        resolved to, and its configured path. The home itself has none, nor has a grant below
+        Per grant, its place below the home, found by its path in the jail or else by the path it
+        resolved to, and its path in the jail. The home itself has none, nor has a grant below
         another one, which that one's link shows. Empty at `none` and in the operator's own HOME.
     """
     if isolation == "none" or target_policy.jail_home_kind(config, isolation) == "host":
@@ -719,8 +752,9 @@ def _home_links(
     home = pathlib.Path.home()
     real_home = home.resolve()
     places: dict[pathlib.Path, pathlib.Path] = {}
-    for path, real in (*grants.read, *grants.write):
-        if path not in listed:
+    keyed = ((_READ_PATHS, grants.read), (_WRITE_PATHS, grants.write))
+    for key, path, real in ((key, *pair) for key, pairs in keyed for pair in pairs):
+        if grants.configured(key, path) not in listed:
             continue
         if path.is_relative_to(home):
             places.setdefault(path.relative_to(home), path)
