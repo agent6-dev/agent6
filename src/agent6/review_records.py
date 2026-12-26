@@ -302,17 +302,17 @@ class RepeatGroup(pydantic.BaseModel, frozen=True, extra="forbid"):
     Attributes:
         kept: The finding ID the panel shows.
         folded: The other IDs in the group.
-        reviewers: The number of distinct roster entries that reported the defect.
+        reviewer_count: The number of distinct roster entries that reported the defect.
     """
 
     kept: str
     folded: tuple[str, ...]
-    reviewers: int = pydantic.Field(ge=1)
+    reviewer_count: int = pydantic.Field(ge=1)
 
     @property
     def label(self) -> str:
         """Return the panel-local attribution beside the finding."""
-        return f" ({self.reviewers} reviewer{'s' if self.reviewers != 1 else ''})"
+        return f" ({self.reviewer_count} reviewer{'s' if self.reviewer_count != 1 else ''})"
 
 
 class RepeatMerge(pydantic.BaseModel, frozen=True, extra="forbid"):

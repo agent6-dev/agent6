@@ -154,7 +154,7 @@ class ParallelDispatched(journal.Event):
 
     TYPE: ClassVar[str] = "parallel.dispatched"
     group: str = pydantic.Field(description="Parallel dispatch group identifier.")
-    children: int = pydantic.Field(description="Number of children in the group.")
+    child_count: int = pydantic.Field(description="Number of children in the group.")
     tasks: tuple[str, ...] = pydantic.Field(
         description=(
             "Task previews (up to 200 characters each, `…` marking a cut): one per work group or"

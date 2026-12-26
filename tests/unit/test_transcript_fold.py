@@ -369,7 +369,7 @@ def test_a_panel_dispatch_reads_as_review_reviewers_not_children() -> None:
             {
                 "type": "parallel.dispatched",
                 "group": "rpanel",
-                "children": 2,
+                "child_count": 2,
                 "tasks": ["Review: security", "Review: tests"],
                 "source": "panel",
             },
@@ -1408,11 +1408,11 @@ def test_parallel_dispatched_counts_children_when_the_event_carries_them() -> No
     The task count alone said "dispatched 1 parallel task" over two children.
     """
     (item,) = transcript.fold_transcript(
-        [{"type": "parallel.dispatched", "group": "fan", "children": 2, "tasks": ["t"]}]
+        [{"type": "parallel.dispatched", "group": "fan", "child_count": 2, "tasks": ["t"]}]
     )
     assert "dispatched 2 children (group fan)" in item.body
     (item,) = transcript.fold_transcript(
-        [{"type": "parallel.dispatched", "group": "p1", "children": 3, "tasks": ["a", "b"]}]
+        [{"type": "parallel.dispatched", "group": "p1", "child_count": 3, "tasks": ["a", "b"]}]
     )
     assert "dispatched 3 children for 2 tasks (group p1)" in item.body
 
@@ -1426,7 +1426,9 @@ def test_a_live_dispatch_marker_names_its_tasks(tmp_path: pathlib.Path) -> None:
     rows: list[dict[str, Any]] = []
     sink.subscribe(rows.append)
     sink.emit(
-        journal_operator.ParallelDispatched(group="p1", children=2, tasks=["fix it", "add tests"])
+        journal_operator.ParallelDispatched(
+            group="p1", child_count=2, tasks=["fix it", "add tests"]
+        )
     )
     (item,) = transcript.fold_transcript(rows)
     assert item.body.splitlines()[1:] == ["• fix it", "• add tests"]

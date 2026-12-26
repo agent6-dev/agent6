@@ -519,7 +519,7 @@ class ReviewGate:
                 target=pydantic.TypeAdapter(review_records.ReviewTarget).dump_python(
                     prior.target, mode="json"
                 ),
-                findings=len(prior.findings),
+                finding_count=len(prior.findings),
             )
         )
         self.log(f"  review panel {prior.panel_id[:12]} reused: the reviewed trees are unchanged")

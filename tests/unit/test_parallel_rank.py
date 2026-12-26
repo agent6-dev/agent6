@@ -549,8 +549,8 @@ def test_dispatch_journals_the_work_task_once_but_lists_each_reviewer(
 
     rows = [json.loads(line) for line in sink.path.read_text().splitlines()]
     work, panel = [row for row in rows if row["type"] == "parallel.dispatched"]
-    assert (work["children"], work["tasks"]) == (2, ["rewrite a.txt"])
-    assert (panel["children"], panel["tasks"]) == (2, ["Rank 2 attempts", "Rank 2 attempts"])
+    assert (work["child_count"], work["tasks"]) == (2, ["rewrite a.txt"])
+    assert (panel["child_count"], panel["tasks"]) == (2, ["Rank 2 attempts", "Rank 2 attempts"])
     dispatched, reviewers = transcript.fold_transcript([work, panel])
     assert dispatched.body.splitlines() == [
         "dispatched 2 children (group root-p1); children run detached, listed under this session",

@@ -346,7 +346,7 @@ class ParallelDispatcher:
         self.emit(
             journal_operator.ParallelDispatched(
                 group=record.identity,
-                children=len(children),
+                child_count=len(children),
                 tasks=[task_text.clip_title(child.task) for child in tasks],
                 source=record.source,
             )

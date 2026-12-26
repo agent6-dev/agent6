@@ -89,7 +89,7 @@ def _groups(
             review_records.RepeatGroup(
                 kept=kept,
                 folded=tuple(fid for fid in members if fid != kept),
-                reviewers=len({i for fid in members for i in by_id[fid].reviewer_indexes}),
+                reviewer_count=len({i for fid in members for i in by_id[fid].reviewer_indexes}),
             )
         )
     return review_records.RepeatMerge(groups=tuple(result))

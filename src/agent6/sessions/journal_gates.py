@@ -244,7 +244,7 @@ class ReviewReused(journal.Event):
     target: review_records.ReviewTarget = pydantic.Field(
         description="The immutable review target both panels share.",
     )
-    findings: int = pydantic.Field(description="How many findings the reused panel recorded.")
+    finding_count: int = pydantic.Field(description="How many findings the reused panel recorded.")
 
 
 class ReviewSkipped(journal.Event):

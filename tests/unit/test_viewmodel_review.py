@@ -67,7 +67,7 @@ def _reused(panel_id: str = "p2", reused: str = "p1") -> dict[str, Any]:
         "trigger": "finish",
         "reused_panel_id": reused,
         "target": dataclasses.asdict(_target()),
-        "findings": 1,
+        "finding_count": 1,
     }
 
 

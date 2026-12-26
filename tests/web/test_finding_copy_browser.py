@@ -31,7 +31,7 @@ def review_url(tmp_path: pathlib.Path, port: int) -> str:
         observation.update(panel_id=panel["panel_id"], finding_id=fid)
     prose = f"Finding {_KEPT} · example\nAlso reported: {_FOLDED} · example"
     panel["findings"][0]["finding"]["detail"] = prose
-    panel["repeat_merge"] = dict(groups=[dict(kept=_KEPT, folded=[_FOLDED], reviewers=2)])
+    panel["repeat_merge"] = dict(groups=[dict(kept=_KEPT, folded=[_FOLDED], reviewer_count=2)])
     resolved = dict(
         type="review.finding.resolved",
         request_id="resolve",

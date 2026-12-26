@@ -128,7 +128,7 @@ def test_a_panel_over_unchanged_trees_is_reused_not_sat_again(tmp_path: pathlib.
     assert again is not None and provider.call.call_count == 1
     (reused,) = [row for row in rows if row["type"] == "review.reused"]
     assert reused["reused_panel_id"] == panel["panel_id"] != reused["panel_id"]
-    assert reused["turn"] == 2 and reused["findings"] == 1
+    assert reused["turn"] == 2 and reused["finding_count"] == 1
     assert again.text == (
         "Review panel reused: the reviewed trees are unchanged since panel"
         f" {str(panel['panel_id'])[:12]} sat at turn 1; its 1 recorded finding stands, and"

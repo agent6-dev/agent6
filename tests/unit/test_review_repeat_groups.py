@@ -53,7 +53,7 @@ def test_repeat_count_counts_reviewers_not_reports() -> None:
         '[{"id":"lock","repeat_of":"loop"}]',
         (_LOOP, _LOCK, dataclasses.replace(_LOCK, finding_id="another")),
     )
-    assert [(g.kept, g.folded, g.reviewers) for g in result.groups] == [
+    assert [(g.kept, g.folded, g.reviewer_count) for g in result.groups] == [
         ("loop", ("lock",), 2),
         ("another", (), 1),
     ]

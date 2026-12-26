@@ -395,7 +395,7 @@ def test_a_finish_retried_on_unchanged_trees_reuses_the_panel(
     assert kinds.index("finish.refused.review") < kinds.index("review.reused")
     reused = next(row for row in rows if row["type"] == "review.reused")
     panel = next(row for row in rows if row["type"] == "review.panel")
-    assert reused["reused_panel_id"] == panel["panel_id"] and reused["findings"] == 1
+    assert reused["reused_panel_id"] == panel["panel_id"] and reused["finding_count"] == 1
     feedback = [
         b["text"]
         for m in messages

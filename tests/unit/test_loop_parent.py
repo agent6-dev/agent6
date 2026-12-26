@@ -508,8 +508,8 @@ def test_two_tasks_merge_in_the_order_written_and_record_their_commits(
     assert len(graph.commit_calls) == 2
     # The dispatch and merge rows name the same group.
     assert events.of("parallel.dispatched") == [
-        {"group": "run-abc-p1", "children": 1, "tasks": ["task one"], "source": "operator"},
-        {"group": "run-abc-p2", "children": 1, "tasks": ["task two"], "source": "operator"},
+        {"group": "run-abc-p1", "child_count": 1, "tasks": ["task one"], "source": "operator"},
+        {"group": "run-abc-p2", "child_count": 1, "tasks": ["task two"], "source": "operator"},
     ]
     merged = events.of("parallel.returned")
     assert [(row["group"], _merged(row)) for row in merged] == [

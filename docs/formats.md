@@ -1089,7 +1089,7 @@ Parallel children were dispatched.
 
 Shared fields: `group`.
 
-- `children` (`int`): Number of children in the group.
+- `child_count` (`int`): Number of children in the group.
 - `tasks` (`list`): Task previews (up to 200 characters each, `…` marking a cut): one per work group or reviewer.
 - `source` (`str, optional`): Who dispatched: operator (a steer), model (the tool) or panel.
 
@@ -1217,7 +1217,7 @@ Shared fields: `target.base_commit`, `target.base_tree`, `target.head_commit`, `
 - `repeat_merge.groups` (`list, optional`): One group per kept finding, including singletons.
 - `repeat_merge.groups[].kept` (`str`): The finding ID the panel shows.
 - `repeat_merge.groups[].folded` (`list`): The other IDs in the group.
-- `repeat_merge.groups[].reviewers` (`int`): The number of distinct roster entries that reported the defect.
+- `repeat_merge.groups[].reviewer_count` (`int`): The number of distinct roster entries that reported the defect.
 - `repeat_merge.skipped` (`str, optional`): The reason the original findings stand, empty on success.
 - `injected_finding_ids` (`list`): Findings supplied to the worker as feedback.
 - `block_on` (`Literal['none', 'any', 'all', 'model_quorum']`): The configured worker-finish blocking rule.
@@ -1242,7 +1242,7 @@ Shared fields: `panel_id`, `execution_id`, `turn`, `trigger`, `target.base_commi
 
 - `reused_panel_id` (`str`): The complete panel whose verdict stood in.
 - `target` (`object`): The immutable review target both panels share.
-- `findings` (`int`): How many findings the reused panel recorded.
+- `finding_count` (`int`): How many findings the reused panel recorded.
 
 ### review.skipped
 A review panel could not run.
@@ -2284,4 +2284,4 @@ Group matching reports in a panel.
 
 - `kept` (`str`): The finding ID the panel shows.
 - `folded` (`tuple[str, ...]`): The other IDs in the group.
-- `reviewers` (`int`): The number of distinct roster entries that reported the defect.
+- `reviewer_count` (`int`): The number of distinct roster entries that reported the defect.

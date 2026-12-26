@@ -209,7 +209,7 @@ def _writer_payloads() -> list[Any]:
         ),
         (
             journal_gates.ReviewReused,
-            {**panel, "reused_panel_id": "p0", "target": target_json, "findings": 1},
+            {**panel, "reused_panel_id": "p0", "target": target_json, "finding_count": 1},
         ),
         (
             journal_gates.ReviewStart,
