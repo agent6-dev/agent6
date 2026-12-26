@@ -327,7 +327,8 @@ PY
 
   # The session's end reason separates provider failures from agent failures.
   # Plan points are what a subscription run costs.
-  sid=$( { cat $combined 2>/dev/null | grep -oE 'session id: [^ ]+' | head -1 | sed 's/session id: //'; } || true)
+  # agent6 writes the id to stderr; the conversation on stdout can quote another one.
+  sid=$( { grep -oE 'session id: [^ ]+' "$logdir/agent6.stderr" | head -1 | sed 's/session id: //'; } || true)
   : > "$logdir/session.json"
   if [ -n "$sid" ]; then
     ( cd "$dir" && "$AGENT6_BIN" --config agent6.toml sessions show "$sid" --json ) \

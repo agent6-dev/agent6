@@ -39,6 +39,7 @@ if args[0] == 'run':
     if os.environ.get('STUB_EXIT') == '2':
         sys.exit(2)
     print('[agent6] session id: stub-1', file=sys.stderr, flush=True)
+    print(os.environ.get('STUB_TALK', ''), flush=True)
     sign = os.environ.get('STUB_COST_SIGN', '=')
     partial = '+' if sign == '~' else ''
     print(f'Total: in=10 out=5 cost{sign}$0.4200{partial} of $1.00', flush=True)
@@ -142,6 +143,16 @@ def test_cost_summary_accepts_exact_and_estimated_spend(
     result = _run_bench(bench_repo)
     assert result.row["cost_usd"] == 0.42
     assert "$0.4200" in result.markdown
+
+
+def test_the_session_id_is_the_one_agent6_writes_on_standard_error(
+    bench_repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The conversation is on standard output, and another id that it quoted was read first."""
+    monkeypatch.setenv("STUB_TALK", "  The log says session id: other")
+    result = _run_bench(bench_repo)
+    assert result.row["session_id"] == "stub-1"
+    assert result.row["model"] == "stub-provider/stub-model"
 
 
 @pytest.mark.parametrize("plan", ["1.5", "null", '"unreadable"'])
