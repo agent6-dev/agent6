@@ -84,7 +84,7 @@ The seeded TUI and web tours render saved sessions without running a model.
 
 Outputs under `out/` (built by Pages unless marked on demand):
 
-- `cli-demo.webm`: terminal bug-fix run followed by `sessions diff`, `attach --since` and `sessions show`; on demand, not in CI.
+- `cli-demo.webm`: terminal bug-fix run followed by `sessions diff`, `attach --raw --since 14` and `sessions show`; on demand, not in CI.
 - `hero-cli.gif`: CLI hero for GitHub's image proxy, built by `hero.sh`.
 - `hero-cli.webm`: CLI hero for the site, built by `hero.sh`.
 - `hero-src-cli.webm`: CLI hero source from `hero_cli.sh`.
@@ -111,6 +111,8 @@ Still images under `out/` (all built by Pages):
 - `03-config.png`: TUI configuration from `generate.sh`.
 - `04-config-search.png`: TUI configuration search from `generate.sh`.
 - `05-transcript.png`: TUI conversation from `generate.sh`.
+- `06-findings.png`: TUI review findings from `generate.sh`.
+- `07-receipt.png`: TUI review receipt from `generate.sh`.
 - `08-help.png`: TUI help from `generate.sh`.
 - `09-logs.png`: TUI log from `generate.sh`.
 - `cover.png`: 1600x900 README cover from `make_cover.py`.
