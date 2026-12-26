@@ -85,6 +85,18 @@ def _editor(root: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> str:
             " http(s) URL with a host\n",
             id="telemetry",
         ),
+        pytest.param(
+            '[telemetry]\nendpoint = "http://ana:made-up-pw@127.0.0.1:4318"\n',
+            f"telemetry.endpoint: [telemetry].endpoint = 'http://127.0.0.1:4318' {_NO_USERINFO}:"
+            " name a header in telemetry.headers and keep its value under [telemetry.headers] in"
+            " secrets.toml\n",
+            id="telemetry-userinfo",
+        ),
+        pytest.param(
+            '[telemetry]\nendpoint = "https://ana:made/up-pw@telemetry.example.com"\n',
+            "telemetry.endpoint: [telemetry].endpoint is not a URL with a valid port\n",
+            id="telemetry-no-port",
+        ),
     ],
 )
 def test_a_refused_config_names_the_key_and_the_host_and_no_password(
@@ -101,7 +113,7 @@ def test_a_refused_config_names_the_key_and_the_host_and_no_password(
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(config, encoding="utf-8")
     text = surface(tmp_path, capsys)
-    assert "made-up-pw" not in text and "ana" not in text.split("set in the")[0], text
+    assert "up-pw" not in text and "ana" not in text.split("set in the")[0], text
     assert f"  - {said}" in text
 
 

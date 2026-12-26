@@ -308,8 +308,8 @@ class TelemetryConfig(pydantic.BaseModel):
             pydantic.ValidationError: Refused at the key that asks for it: each signal that
                 selects OTLP without an endpoint, and `metrics = "prometheus"` without its
                 textfile; whether or not a signal uses it, an endpoint that is not an http(s)
-                URL or is plaintext off loopback, a relative textfile, and a header name the
-                transport owns.
+                URL, is plaintext off loopback, has no valid port or carries userinfo, a
+                relative textfile, and a header name the transport owns.
         """
         if self.otlp and not self.endpoint:
             signals = ("traces", "metrics", "logs")
@@ -335,6 +335,16 @@ class TelemetryConfig(pydantic.BaseModel):
                 validation.refuse_at(
                     self,
                     f"{said} is plaintext to a non-loopback host; use https://",
+                    "endpoint",
+                )
+            if shown is None:
+                validation.refuse_at(self, f"{said} is not a URL with a valid port", "endpoint")
+            if parts.username is not None or parts.password is not None:
+                validation.refuse_at(
+                    self,
+                    f"{said} carries userinfo (not shown); credentials never ride a URL: name a"
+                    " header in telemetry.headers and keep its value under [telemetry.headers] in"
+                    " secrets.toml",
                     "endpoint",
                 )
         if self.prometheus_file and not pathlib.PurePosixPath(self.prometheus_file).is_absolute():

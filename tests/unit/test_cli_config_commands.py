@@ -1329,6 +1329,18 @@ _MCP = '[mcp.servers.s]\ncommand = ["x"]\nenabled = false\n\n'
             {"telemetry": {"capture": "content"}},
         ),
         (
+            '[telemetry]\ntraces = "none"\nendpoint = "http://ana:made-up-pw@127.0.0.1:4318"\n'
+            'headers = ["X-Key"]\n',
+            ("telemetry.endpoint",),
+            {"telemetry": {"traces": "none", "headers": ["X-Key"]}},
+        ),
+        (  # the signal goes with the endpoint it needs
+            '[telemetry]\ntraces = "otlp"\nendpoint = "https://ana:made/up-pw@otel.example"\n'
+            'headers = ["X-Key"]\n',
+            ("telemetry.endpoint",),
+            {"telemetry": {"headers": ["X-Key"]}},
+        ),
+        (
             '[telemetry]\nheaders = ["Host"]\nendpoint = "https://otel.example"\n',
             ("telemetry.headers",),
             {"telemetry": {"endpoint": "https://otel.example"}},
@@ -1422,11 +1434,34 @@ def test_set_quotes_no_telemetry_endpoint_that_cannot_be_parsed(
         )
 
 
+def test_set_refuses_a_telemetry_endpoint_that_carries_a_credential(
+    iso: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The endpoint was taken, and `config show` printed its password."""
+    for value, why in (
+        (
+            "http://ana:made-up-pw@127.0.0.1:4318",
+            " = 'http://127.0.0.1:4318' carries userinfo (not shown); credentials never ride a URL:"
+            " name a header in telemetry.headers and keep its value under [telemetry.headers] in"
+            " secrets.toml",
+        ),
+        ("https://ana:made/up-pw@otel.example", " is not a URL with a valid port"),
+        ("https://otel.example:99999", " is not a URL with a valid port"),
+    ):
+        assert _run(["config", "set", "telemetry.endpoint", value]) == 2
+        assert capsys.readouterr() == (
+            "",
+            f"ERROR: telemetry.endpoint: [telemetry].endpoint{why}\n",
+        )
+    assert not paths.global_config_path().exists()
+
+
 def test_set_takes_a_telemetry_destination_before_its_signal(iso: pathlib.Path) -> None:
     for key, value in (
         ("endpoint", ""),
         ("endpoint", "http://127.0.0.1:4318"),
         ("endpoint", "https://otel.example"),
+        ("endpoint", "https://otel.example:4318/@team"),
         ("prometheus_file", ""),
         ("prometheus_file", "/var/lib/node/agent6.prom"),
     ):
