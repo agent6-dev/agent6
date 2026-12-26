@@ -150,12 +150,18 @@ fn grant_rw_carved(
 
 /// Scope `scopes` (abstract sockets, signals) to this launcher's Landlock domain and its jobs.
 /// A kernel below Landlock ABI 6 enforces none.
+/// The layer is apart from the file rules, which each job applies to itself: every job shares
+/// this one, so a later command can stop an earlier one's server.
+/// It grants `Refer` on `/`: a layer without that rule refuses every move between folders.
 pub fn scope_to_jail(scopes: BitFlags<Scope>) -> io::Result<()> {
-    Ruleset::default()
+    let ruleset = Ruleset::default()
+        .handle_access(AccessFs::Refer)
+        .map_err(io_err)?
         .scope(scopes)
         .map_err(io_err)?
         .create()
-        .map_err(io_err)?
+        .map_err(io_err)?;
+    grant(ruleset, Path::new("/"), AccessFs::Refer.into(), "Refer /")?
         .restrict_self()
         .map_err(io_err)?;
     Ok(())
@@ -169,4 +175,66 @@ pub fn restrict(ruleset: &RulesetCreated, required: bool) -> io::Result<()> {
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    /// The scope layer had no rule for `Refer`, so every move between folders failed.
+    /// A hard link out of a folder with read rights only stays refused.
+    #[test]
+    fn the_file_rules_alone_decide_where_a_move_may_go() {
+        // Flag 1 asks for the ABI (-1: no Landlock). ABI 1 refuses every move between folders.
+        let null = std::ptr::null::<libc::c_void>();
+        let abi = unsafe { libc::syscall(libc::SYS_landlock_create_ruleset, null, 0usize, 1u32) };
+        if abi < 2 {
+            return;
+        }
+        let base = std::env::temp_dir().join(format!("agent6-jail-moves-{}", std::process::id()));
+        let (workspace, held) = (base.join("workspace"), base.join("held"));
+        for folder in [&workspace.join("a"), &workspace.join("b"), &held] {
+            fs::create_dir_all(folder).unwrap();
+        }
+        fs::write(workspace.join("a/made"), "").unwrap();
+        fs::write(held.join("kept"), "").unwrap();
+        let policy: Policy = serde_json::from_value(json!({
+            "isolation": "partial", "cwd": workspace, "argv": [], "memory_limit_mib": 0,
+            "extra_ro_paths": [held],
+        }))
+        .unwrap();
+        let sets = plan::landlock_sets();
+        let protected = HashSet::new();
+        let mut rules = sets.partial_rules(&policy, &protected);
+        // The write rule on /tmp would cover both folders.
+        rules.retain(
+            |rule| matches!(rule, FsRule::OptionalWithPath(path, ..) if path.starts_with(&base)),
+        );
+        assert_eq!(rules.len(), 2, "{rules:?}");
+        let files = apply(create(&sets).unwrap(), rules).unwrap();
+        // Landlock binds the calling thread for life.
+        let (moved, linked) = std::thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    scope_to_jail(Scope::AbstractUnixSocket | Scope::Signal).unwrap();
+                    restrict(&files, true).unwrap();
+                    (
+                        fs::rename(workspace.join("a/made"), workspace.join("b/moved")),
+                        fs::hard_link(held.join("kept"), workspace.join("b/linked")),
+                    )
+                })
+                .join()
+                .unwrap()
+        });
+        let names: Vec<_> = fs::read_dir(workspace.join("b"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        fs::remove_dir_all(&base).unwrap();
+        moved.unwrap();
+        assert!(linked.is_err());
+        assert_eq!(names, ["moved"]);
+    }
 }

@@ -141,7 +141,8 @@ def test_both_levels_build_their_landlock_rules_from_the_one_set_owner() -> None
     set narrower than the full ABI turns a lock off without any rule changing; and
     `AccessFs::from_read` carries Execute, so a read grant on /proc would let a jailed
     command execve files there. The behaviour pins cannot see either: seccomp refuses mknod
-    first, and nothing under /proc is executable on a stock kernel.
+    first, and nothing under /proc is executable on a stock kernel. The one other ruleset, the
+    scope layer's, handles `Refer` alone.
     """
     plan = (_LINUX / "plan.rs").read_text(encoding="utf-8")
     assert plan.count("let handled = AccessFs::from_all(ABI::V3);") == 1
@@ -149,7 +150,8 @@ def test_both_levels_build_their_landlock_rules_from_the_one_set_owner() -> None
     assert plan.count("read_noexec: read & !AccessFs::Execute,") == 1
     assert re.findall(r'fixed\("/proc", (.*?)\)', _rules("full")) == ["self.read_noexec"]
     src = (_LINUX / "landlock.rs").read_text(encoding="utf-8")
-    assert src.count(".handle_access(") == src.count(".handle_access(sets.handled)") == 1
+    handled = re.findall(r"\.handle_access\((.*?)\)", src)
+    assert handled == ["sets.handled", "AccessFs::Refer"]
     for level in ("full", "partial"):
         body = src.split(f"fn landlock_{level}(", 1)[1].split("\n}", 1)[0]
         assert "let sets = plan::landlock_sets();" in body
