@@ -11,6 +11,7 @@ from __future__ import annotations
 import dataclasses
 import os
 import pathlib
+import shlex
 import shutil
 import socket
 import subprocess
@@ -20,13 +21,18 @@ from collections.abc import Iterator
 
 import pytest
 
-from agent6 import kinds, paths
+from agent6 import errors, kinds, paths
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.sandbox import jail, jail_launcher
 from agent6.tools import git_jail, policy
 from agent6.vcs.git import command as git_command
+from agent6.vcs.git import merge_ops, worktree_ops
 from tests import jail_cases
+from tests.unit import test_child_start as child_start
+
+# `partial` grants the host's /tmp whole: a folder no grant covers lies on this disk.
+operator_disk = child_start.operator_disk
 
 # Keys as `git config --list` prints them. Off the list: secrets, then two keys beside listed ones.
 _UNLISTED = {
@@ -271,6 +277,79 @@ def test_a_driver_planted_in_the_repository_writes_nothing_outside(
         made.close()
     assert added.returncode == 0, added.stderr
     assert not marker.exists(), "the planted driver wrote outside the checkout"
+
+
+@pytest.mark.parametrize("key", ["clean", "smudge", "process", "driver"])
+@pytest.mark.parametrize("level", jail_cases.CONFINED)
+def test_an_operators_carried_driver_runs_in_the_checkouts_jail(
+    tmp_path: pathlib.Path,
+    operator_disk: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    level: kinds.IsolationLevel,
+    key: str,
+) -> None:
+    """The four carried keys that name a program are the operator's drivers, run in the jail.
+
+    Each driver appends to a file in the checkout's `.git`, which shows it ran, and to one in a
+    folder no grant covers, which stays absent. agent6's per-turn commit runs `clean` and
+    `process`, its detached checkout `smudge`, and its chain merge `merge.<n>.driver`.
+    """
+    checkout = _repo(tmp_path / "repo")
+    (checkout / ".gitattributes").write_text("*.txt filter=op merge=op\n", encoding="utf-8")
+    (checkout / "a.txt").write_text("base\n", encoding="utf-8")
+    _git(checkout, "add", "-A")
+    _git(checkout, "commit", "-qm", "add a.txt")
+    base = _git(checkout, "rev-parse", "HEAD")
+    chain = "refs/agent6/chains/s1"
+    # Two commits on the base that change `a.txt` apart: a branch, and the chain to merge it.
+    for side, text in (("refs/heads/side", "side\n"), (chain, "chain\n")):
+        (checkout / "a.txt").write_text(text, encoding="utf-8")
+        _git(checkout, "add", "a.txt")
+        made = _git(checkout, "commit-tree", _git(checkout, "write-tree"), "-p", base, "-m", text)
+        _git(checkout, "update-ref", side, made)
+    _git(checkout, "reset", "-q", "--hard", base)
+    outside = operator_disk / "outside"
+    outside.mkdir()
+    ran, escaped = checkout / ".git" / f"{key}-ran", outside / f"{key}-ran"
+    write = f"echo ran >> {shlex.quote(str(ran))}; echo ran >> {shlex.quote(str(escaped))}"
+    program = {
+        "clean": f"sh -c {shlex.quote(write + '; cat')}",
+        "smudge": f"sh -c {shlex.quote(write + '; cat')}",
+        "process": f"sh -c {shlex.quote(write + '; exit 1')}",
+        "driver": f"sh -c {shlex.quote(write)} driver %O %A %B",
+    }[key]
+    # agent6's git reads the operator's global config under HOME, never GIT_CONFIG_GLOBAL.
+    gitconfig = tmp_path / "home" / ".gitconfig"
+    gitconfig.parent.mkdir()
+    section = "merge" if key == "driver" else "filter"
+    for name, value in (
+        ("user.name", "t"),
+        ("user.email", "t@t"),
+        (f"{section}.op.{key}", program),
+    ):
+        subprocess.run(["git", "config", "--file", str(gitconfig), name, value], check=True)
+    monkeypatch.setenv("HOME", str(gitconfig.parent))
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    paths.write_git_exposure(checkout, paths.GitExposure(level, None))
+    session_setup.apply_git_ops_policy(_config(level, protect_git="off"))
+
+    if key == "clean":
+        (checkout / "a.txt").write_text("turn\n", encoding="utf-8")
+        merge_ops.chain_commit(checkout, "turn", ref="refs/agent6/chains/s2", fallback_parent=base)
+    elif key == "process":
+        (checkout / "a.txt").write_text("turn\n", encoding="utf-8")
+        # The program speaks no filter protocol, so git's add stops once it has run.
+        with pytest.raises(errors.GitError):
+            merge_ops.chain_commit(
+                checkout, "turn", ref="refs/agent6/chains/s2", fallback_parent=base
+            )
+    elif key == "smudge":
+        worktree_ops.checkout_detached(checkout, "side")
+    else:
+        merge_ops.chain_merge(checkout, "side", "merge", ref=chain)
+
+    assert ran.read_text(encoding="utf-8").startswith("ran"), "the operator's driver never ran"
+    assert not escaped.exists(), "the operator's driver wrote outside the checkout"
 
 
 @pytest.mark.needs_namespaces
