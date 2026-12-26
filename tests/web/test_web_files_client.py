@@ -465,16 +465,24 @@ assert.equal(asked.length, 3);
 
 
 def test_the_empty_diff_of_a_listed_file_does_not_deny_its_row() -> None:
-    """A file restored after the list was read has no diff left, beside a row that says `M`."""
+    """The row says `M` in a commit and in a comparison, and no sentence stands beside it.
+
+    The row of the working tree is what the list read before: a file restored since says that it
+    has no diff, where it opened an empty pane. A binary file and an image have their own lines.
+    """
     _run(
         _CUT_VIEWS
         + """
 patch = '';
-for (const view_ in views) {
-  await open(view_ + '?path=a.txt');
-  assert.ok(asked.pop()?.includes('&path=a.txt&'), view_ + ': no diff was read');
+files.push({...files[0], path:'c.bin', binary:true}, {...files[0], path:'d.png'});
+for (const view_ in views) for (const {path} of files) {
+  await open(view_ + '?path=' + path);
+  assert.ok(asked.pop()?.includes('&path=' + path + '&'), view_ + ': no diff was read');
   assert.equal(view.querySelector('.git-diff-head').querySelector('.gf-st').textContent, 'M');
-  assert.equal(view.querySelector('.git-diff-body').querySelectorAll('.err').length, 0, view_);
+  const said = view.querySelector('.git-diff-body').children.filter(e => e.cls.has('err'));
+  const restored = view_ === '#/git/worktree' && path.endsWith('.txt');
+  assert.deepEqual(said.map(e => e.textContent),
+    restored ? ['The working tree has no diff for ' + path] : [], view_ + ' ' + path);
 }
 """
     )
