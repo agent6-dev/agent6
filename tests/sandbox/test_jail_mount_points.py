@@ -191,24 +191,32 @@ def test_a_hidden_name_that_a_grant_shows_as_a_link_fails_the_start(host: _Host)
     assert refused == f"hidden path {host.shown / 'link'}: {_REMOVE}"
 
 
-def test_a_device_behind_a_link_fails_the_start_and_leaves_the_file_there(host: _Host) -> None:
-    """The launcher opened the mount point for writing, which emptied the file the link led to."""
+def _device(host: _Host) -> kinds.JailPolicy:
+    """Return a policy with a device whose mount point lies in a tool folder bound from `held`."""
     if not _PTMX.is_char_device():
         pytest.skip(f"{_PTMX} is no device here")
-    (host.held / "ptmx").symlink_to(host.outside / "file")
-    refused = _refusal(
-        host,
-        dataclasses.replace(
-            host.policy(),
-            extra_ro_paths=(),
-            tool_paths=(_PTMX.parent,),
-            grant_sources=((_PTMX.parent, host.held),),
-            extra_device_paths=(_PTMX,),
-        ),
+    return dataclasses.replace(
+        host.policy(),
+        extra_ro_paths=(),
+        tool_paths=(_PTMX.parent,),
+        grant_sources=((_PTMX.parent, host.held),),
+        extra_device_paths=(_PTMX,),
     )
+
+
+def test_a_device_behind_a_link_fails_the_start_and_leaves_the_file_there(host: _Host) -> None:
+    """The launcher opened the mount point for writing, which emptied the file the link led to."""
+    (host.held / "ptmx").symlink_to(host.outside / "file")
     remedy = "Name the device the link leads to."
-    assert refused == f"extra_device path {_PTMX}: {_LINK}, {_NO_MOUNT} {remedy}"
+    said = f"extra_device path {_PTMX}: {_LINK}, {_NO_MOUNT} {remedy}"
+    assert _refusal(host, _device(host)) == said
     host.assert_outside_untouched()
+
+
+def test_a_device_over_a_folder_is_refused_as_before(host: _Host) -> None:
+    """The words are those of the file that the launcher cannot make there."""
+    (host.held / "ptmx").mkdir()
+    assert _refusal(host, _device(host)) == "Is a directory (os error 21)"
 
 
 @pytest.mark.parametrize("end", ["", "in", "absent"], ids=["at-the-link", "present", "absent"])
@@ -363,7 +371,7 @@ def test_mount_points_inside_a_nested_mount_of_a_grant_work(host: _Host) -> None
         folder.mkdir()
     inner = textwrap.dedent(
         """
-        import ctypes, dataclasses, pathlib, sys
+        import ctypes, pathlib, sys
         from agent6 import kinds
         from agent6.sandbox import jail
 
