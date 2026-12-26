@@ -222,6 +222,61 @@ def test_the_task_count_credits_an_obsolete_task_as_done(tmp_path: pathlib.Path)
     asyncio.run(scenario())
 
 
+def test_the_dashboard_and_the_conversation_count_the_same_tool_calls(
+    tmp_path: pathlib.Path,
+) -> None:
+    """The end line said `6 tool calls` and the table `tools: 7`: it counted the finish.
+
+    The table holds a window of the calls, so its rows are no count of a longer run's either.
+    """
+    run = tmp_path / "counted"
+    run.mkdir()
+    nodes = {
+        tid: {"title": tid, "status": "passed", "parent_id": None, "children": list[str]()}
+        for tid in ("t1", "t2")
+    }
+    calls: list[dict[str, Any]] = [
+        {"type": "tool.call", "name": "read_file", "call_id": n, "args_preview": {"path": "a"}}
+        for n in range(60)
+    ]
+    finish = {"type": "tool.call", "name": "finish_session", "args_preview": {"summary": "ok"}}
+    rows: list[dict[str, Any]] = [
+        {"type": "session.start", "user_task": "t", "mode": "run"},
+        {"type": "graph.update", "nodes": nodes, "cursor": "t1"},
+        *calls[:58],
+        {"type": "graph.update", "nodes": nodes, "cursor": "t2"},
+        *calls[58:],
+        {**finish, "call_id": 60},
+        {"type": "session.stop", "reason": "finish_session", "verification": "passed"},
+    ]
+    (run / "logs.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+
+    async def scenario() -> None:
+        app = tui_app.Agent6TUI(run)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await pilot.pause()
+            assert "60 tool calls" in app._conv._content.plain
+            table = app._dash.query_one("#tools", widgets.DataTable)
+            app._dash.render_state()
+            assert table.border_title == "tools: 60"
+            # A selected task counts its own, the finish made during it apart.
+            app._dash._selected_task_id = "t2"
+            app._dash.render_state()
+            assert str(table.border_title).startswith("tools: 2 ")
+            app._dash._selected_task_id = None
+            # Each execution counts its own calls, in both views.
+            with (run / "logs.jsonl").open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps({"type": "session.resume", "mode": "run"}) + "\n")
+            await waits.wait_for(
+                pilot,
+                lambda: table.border_title == "tools: 0",
+                "the new execution's count",
+                pump=app._dash.render_state,
+            )
+
+    asyncio.run(scenario())
+
+
 def test_a_finished_plans_deliverable_is_in_the_stream_pane(tmp_path: pathlib.Path) -> None:
     """A plan's end story shows plan.md, as the CLI and the web do."""
     d = tmp_path / "plan2"

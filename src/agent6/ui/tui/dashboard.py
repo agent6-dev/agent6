@@ -47,6 +47,7 @@ from agent6.ui.tui import (
     theme,
 )
 from agent6.ui.tui import prompts as tui_prompts
+from agent6.viewmodel import events as viewmodel_events
 from agent6.viewmodel import format, tail, transcript, transcript_style
 from agent6.viewmodel.session import records, state
 
@@ -652,6 +653,14 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
         self.refresh_bindings()
 
         table = self.query_one("#tools", textual_widgets.DataTable)
+        tools = [tc for tc in s.tool_calls if sel is None or tc.task_id == sel]
+        # The state holds the last calls alone; its count is the one the conversation ends with.
+        count = (
+            s.tool_count
+            if sel is None
+            else sum(tc.name not in viewmodel_events.FINISH_TOOLS for tc in tools)
+        )
+        table.border_title = f"tools: {count}{filt}"
         if self._rendered_tools is None or not (
             self._rendered_tools[0] is s.tool_calls and self._rendered_tools[1] == sel
         ):
@@ -659,7 +668,6 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
             follow = table.cursor_row >= table.row_count - 1
             selected = table.cursor_row
             table.clear()
-            tools = [tc for tc in s.tool_calls if sel is None or tc.task_id == sel]
             self._visible_tools = tuple(tools[-_TOOL_TABLE_ROWS:])
             for tc in self._visible_tools:
                 ok = "…" if tc.ok is None else ("✓" if tc.ok else "✗")
@@ -671,7 +679,6 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
                 )
             if table.row_count:
                 table.move_cursor(row=table.row_count - 1 if follow else selected, animate=False)
-            table.border_title = f"tools: {len(tools)}{filt}"
 
         # The diff is on the monotonic log_count: log_tail is a sliding window, so a length diff
         # freezes once it saturates. The bottom is kept only when the operator was there.
