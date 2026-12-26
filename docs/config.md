@@ -260,7 +260,7 @@ Every model call requires a `models.default.model` route.
 | Field | Default | Meaning |
 |---|---|---|
 | `model` | `""` | The `provider/model` route: a `[providers.<name>]` entry, a slash, then the model id as written; required in `models.default`, inherited by the other roles |
-| `temperature` | none | Sampling temperature, `0.0` to `2.0`; unset sends none; refused at load on `chatgpt` and `claude_code` |
+| `temperature` | none | Sampling temperature, `0.0` to `2.0`; unset sends none; refused at load on `chatgpt` and `claude_code`, and on `anthropic` when `effort` enables thinking |
 | `effort` | `"auto"` | Reasoning effort; an unsupported explicit level refuses the call; `auto`: `low` on openai-compatible reasoning models, the model's own default elsewhere<ul><li><code>auto</code>: Use the backend&#x27;s level for the model</li><li><code>off</code>: Disable reasoning effort</li><li><code>low</code>: Use low reasoning effort</li><li><code>medium</code>: Use medium reasoning effort</li><li><code>high</code>: Use high reasoning effort</li><li><code>xhigh</code>: Use extra-high reasoning effort where supported</li><li><code>max</code>: Use maximum reasoning effort where supported</li></ul> |
 
 ## `[notify]` (optional)

@@ -11,6 +11,11 @@ A renamed or removed config key stops the config from loading with a message tha
 
 - `/clear` drops earlier turns and summaries before a live run's next model call.
 
+### Changed
+
+- Config load refuses `temperature` on Anthropic when `effort` enables thinking.
+  Remove `temperature` or set `effort = "off"`.
+
 ## [0.0.47] - 2026-12-08
 
 ### Added

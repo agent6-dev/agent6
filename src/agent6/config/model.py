@@ -29,6 +29,7 @@ from agent6.config import (
     surface_config,
     validation,
 )
+from agent6.providers import wire
 
 _EFFORTS: tuple[kinds.EffortSetting, ...] = get_args(kinds.EffortSetting)
 
@@ -316,7 +317,7 @@ class Config(pydantic.BaseModel):
                 continue
             source = self.models.source_role(role, "temperature")
             if refusal := self._temperature_refusal(
-                rm.provider, rm.temperature, ("models", source), f"models.{role}"
+                rm.provider, rm.temperature, rm.level, ("models", source), f"models.{role}"
             ):
                 refusals.append(refusal)
         reviewer = self.models.resolve("reviewer")
@@ -331,7 +332,7 @@ class Config(pydantic.BaseModel):
                 else ("models", self.models.source_role("reviewer", "temperature"))
             )
             if refusal := self._temperature_refusal(
-                rm.provider, rm.temperature, holder, f"review.reviewers.{index}"
+                rm.provider, rm.temperature, rm.level, holder, f"review.reviewers.{index}"
             ):
                 # An entry's own value at the root: the reviewers array is one entry in the
                 # file, so dropping that value would drop every reviewer.
@@ -340,20 +341,34 @@ class Config(pydantic.BaseModel):
         return self
 
     def _temperature_refusal(
-        self, provider: str, value: float | None, holder: tuple[str | int, ...], target: str
+        self,
+        provider: str,
+        value: float | None,
+        effort: kinds.EffortLevel | None,
+        holder: tuple[str | int, ...],
+        target: str,
     ) -> validation.Refusal | None:
         if value is None or provider not in self.providers:
             return None
-        backend = self.providers[provider].backend
-        if "temperature" in kinds.SETTING_WIRE_PATHS.get(backend, {}):
-            return None
+        entry = self.providers[provider]
+        backend = entry.backend
         path = (*holder, "temperature")
-        why = (
-            f'{".".join(map(str, path))} = {value} reaches {target} on backend "{backend}", '
-            "which has no temperature field; remove it, or set it only on roles whose "
-            "provider takes it"
-        )
-        return path, value, why
+        source = f'{".".join(map(str, path))} = {value} reaches {target} on backend "{backend}"'
+        if "temperature" not in kinds.SETTING_WIRE_PATHS.get(backend, {}):
+            why = (
+                f"{source}, which has no temperature field; remove it, or set it only on roles "
+                "whose provider takes it"
+            )
+            return path, value, why
+        if entry.backend == "anthropic" and effort not in (None, "off"):
+            taken = wire.taken_settings(backend, entry.extra_body)
+            if taken.isdisjoint(("effort", "temperature")):
+                why = (
+                    f'{source}, where effort = "{effort}" enables thinking. '
+                    'Remove temperature or set effort = "off".'
+                )
+                return path, value, why
+        return None
 
     @pydantic.model_validator(mode="after")
     def _model_git_control_needs_git_writes(self) -> Config:
@@ -563,21 +578,23 @@ class Config(pydantic.BaseModel):
             )
         if name in kinds.MODEL_ROLES:
             settings = self.role_settings(name)
+            source = self.models.source_role(name, "temperature")
         else:
             worker = self.models.resolve("worker")
             route = self.model_route(name)
-            temperature = worker.temperature if worker is not None else None
-            holder = ("models", self.models.source_role("worker", "temperature"))
-            if refusal := self._temperature_refusal(route.provider, temperature, holder, text):
-                raise validation.ConfigError(refusal[2])
+            source = self.models.source_role("worker", "temperature")
             settings = kinds.ModelSettings(
                 route,
                 effort=worker.level if worker is not None else None,
-                temperature=temperature,
+                temperature=worker.temperature if worker is not None else None,
             )
-        if effort is None:
-            return settings
-        return dataclasses.replace(settings, effort=None if effort == "auto" else effort)
+        if effort is not None:
+            settings = dataclasses.replace(settings, effort=None if effort == "auto" else effort)
+        if refusal := self._temperature_refusal(
+            settings.route.provider, settings.temperature, settings.effort, ("models", source), text
+        ):
+            raise validation.ConfigError(refusal[2])
+        return settings
 
     def with_model_settings(
         self, role: kinds.RoleName, settings: kinds.ModelSettings | None

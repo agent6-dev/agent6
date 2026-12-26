@@ -52,7 +52,7 @@ class RoleModel(pydantic.BaseModel):
         le=2.0,
         description=(
             "Sampling temperature, `0.0` to `2.0`; unset sends none; refused at load on "
-            "`chatgpt` and `claude_code`"
+            "`chatgpt` and `claude_code`, and on `anthropic` when `effort` enables thinking"
         ),
     )
     # Per wire: `reasoning.effort` on OpenAI-family models, `output_config.effort` or a thinking

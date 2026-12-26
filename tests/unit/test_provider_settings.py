@@ -119,6 +119,50 @@ def test_load_refuses_temperature_at_its_source(
     ) in str(error.value)
 
 
+@pytest.mark.parametrize(
+    ("settings", "target"),
+    [
+        ('model = "a/claude-test"\neffort = "high"', "models.default"),
+        (
+            'model = "p/m"\neffort = "low"\n[models.worker]\nmodel = "a/claude-opus-4-8"',
+            "models.worker",
+        ),
+        (
+            'model = "a/claude-test"\n[[review.reviewers]]\nfocus = "tests"\neffort = "high"',
+            "review.reviewers.0",
+        ),
+        ('model = "p/m"\neffort = "high"\n[harness.parallel]\njudges = ["a/m"]', "a/m"),
+    ],
+)
+def test_load_refuses_anthropic_thinking_with_temperature(
+    tmp_path: pathlib.Path, settings: str, target: str
+) -> None:
+    """The first call failed instead of identifying the incompatible settings at load."""
+    path = tmp_path / "config.toml"
+    path.write_text(
+        '[providers.a]\nbackend = "anthropic"\n[providers.p]\nbackend = "openai"\n'
+        f"[models.default]\ntemperature = 0.0\n{settings}\n"
+    )
+    with pytest.raises(validation.ConfigError) as error:
+        model.load_config(path)
+    assert f'models.default.temperature = 0.0 reaches {target} on backend "anthropic"' in str(
+        error.value
+    )
+    assert 'effort = "off"' in str(error.value)
+
+
+def test_anthropic_child_checks_the_selected_effort() -> None:
+    cfg = model.validate_config(
+        {
+            "providers": {"a": {"backend": "anthropic"}},
+            "models": {"default": {"model": "a/m", "temperature": 0.2, "effort": "off"}},
+        }
+    )
+    for selector in ("high:a/m", "high:worker"):
+        with pytest.raises(validation.ConfigError, match=r"models\.default\.temperature"):
+            cfg.child_settings(selector)
+
+
 def test_load_refuses_a_judge_route_that_cannot_take_the_worker_temperature() -> None:
     """Such a judge loaded, then ranked nothing: ranking logged that it names no model."""
     with pytest.raises(validation.ConfigError) as error:
