@@ -123,11 +123,18 @@ def test_config_show_prints_the_list_with_its_origin(tmp_path: pathlib.Path) -> 
 
 @pytest.mark.parametrize("level", _LEVELS)
 def test_a_jail_binds_each_entry_that_exists_and_the_file_tools_read_none(
-    tmp_path: pathlib.Path, home: pathlib.Path, level: kinds.IsolationLevel
+    tmp_path: pathlib.Path,
+    home: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    level: kinds.IsolationLevel,
 ) -> None:
     """An entry that does not exist has no grant, no row and no warning."""
     (home / ".local" / "bin").mkdir(parents=True)
     (home / ".cargo" / "bin").mkdir(parents=True)
+    # A resolver file of the test's own: a host has several, and a jail without a network none.
+    resolver = tmp_path / "resolv.conf"
+    resolver.touch()
+    monkeypatch.setattr(policy, "_HOST_NETWORK_FILES", (str(resolver),))
     cfg = _cfg(level)
     grants = policy.resolve_grants(cfg, tmp_path / "ws")
     bound = [home / ".cargo" / "bin", home / ".local" / "bin"]
@@ -135,7 +142,9 @@ def test_a_jail_binds_each_entry_that_exists_and_the_file_tools_read_none(
     assert (grants.read, grants.dropped, grants.stopped, grants.skipped) == ((), (), (), ())
     built = policy.jail_policy(tmp_path / "ws", cfg, level, ("true",), grants=grants)
     assert _own(built.tool_paths, home) == bound
-    assert not built.extra_ro_paths and not built.grant_sources
+    # No tool folder is a read grant. A `partial` jail is on the host's network, and reads the file.
+    assert built.extra_ro_paths == ((resolver,) if level == "partial" else ())
+    assert built.grant_sources == ()
     assert policy.workspace_for(cfg, tmp_path / "ws", grants=grants).read_roots == ()
     rows = [row.path for row in sandbox_paths._tool_rows(grants)]
     assert _own(tuple(rows), home) == bound
