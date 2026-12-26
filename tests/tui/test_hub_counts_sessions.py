@@ -152,7 +152,7 @@ def test_the_hub_title_drops_a_part_whole(tmp_path: pathlib.Path) -> None:
     repo = tmp_path / "r14"
     repo.mkdir()
     short = "agent6 · r14 · no sessions yet"
-    whole = f'{short} · n starts one, or: agent6 run "<task>"'
+    whole = f'{short} · New session: n or agent6 run "<task>"'
     _title_rows(tmp_path / "state", repo, (80, short), (120, whole), (80, short))
 
 

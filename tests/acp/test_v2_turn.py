@@ -898,7 +898,7 @@ def test_a_queue_that_cannot_be_written_still_ends_the_cancelled_prompt(
         executions.end.release()
         frames += wire.collect(_idle(session))
         _settled(wire, session)
-        assert "no waiting prompt goes on: the queue is read-only" in capsys.readouterr().err
+        assert "no queued prompt started: the queue is read-only" in capsys.readouterr().err
         assert len(executions.begun) == 1 and executions.queued(session) == ["then this"]
         monkeypatch.setattr(ipc_steer, "withdraw_steer", withdraw)
         frames += _send(wire, session, "go on", 5) + wire.collect(_idle(session))

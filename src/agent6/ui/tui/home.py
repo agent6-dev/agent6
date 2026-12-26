@@ -406,7 +406,7 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
         count = len(listing)
         # The empty state says what to do next, as the CLI and the web do.
         tally = (
-            'no sessions yet · n starts one, or: agent6 run "<task>"'
+            'no sessions yet · New session: n or agent6 run "<task>"'
             if not count
             else f"{count} session{'' if count == 1 else 's'}"
         )

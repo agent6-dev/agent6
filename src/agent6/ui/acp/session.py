@@ -777,7 +777,7 @@ class Sessions:
             ipc_steer.withdraw_steer(session_dir, session.waiting[index].turn.message_id)
             return session.waiting.pop(index)
         except OSError as exc:  # the cancelled prompt must still be answered
-            print(f"[agent6] no waiting prompt goes on: {exc}", file=sys.stderr)
+            print(f"[agent6] no queued prompt started: {exc}", file=sys.stderr)
             return None
 
     def steer(
