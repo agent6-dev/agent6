@@ -967,6 +967,16 @@ def test_tree_lists_the_files_at_a_revision_or_in_the_working_tree(
     assert "a revision is required" in _refused(port, "/api/git/tree?rev=")
 
 
+@pytest.mark.parametrize("rev", ["main", "WORKTREE"])
+def test_a_cut_tree_counts_every_file(port: int, monkeypatch: pytest.MonkeyPatch, rev: str) -> None:
+    """A tree of 25,000 files read `20000+ files`: the payload did not hold the total."""
+    whole = _ok(port, f"/api/git/tree?rev={rev}")
+    assert (len(whole["files"]), whole["total"], whole["truncated"]) == (4, 4, False)
+    monkeypatch.setattr(git_model, "TREE_MAX", 2)
+    cut = _ok(port, f"/api/git/tree?rev={rev}")
+    assert (len(cut["files"]), cut["total"], cut["truncated"]) == (2, 4, True)
+
+
 def test_ignored_tree_and_file_routes_require_explicit_worktree_opt_in(
     repo: tuple[pathlib.Path, dict[str, str]], port: int
 ) -> None:

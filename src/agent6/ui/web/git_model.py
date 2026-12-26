@@ -1147,6 +1147,7 @@ def tree_payload(repo: pathlib.Path, rev: str, *, ignored: bool = False) -> dict
     Attributes:
         files: TreeFile records in the selected tree.
         ignored: Whether the working-tree listing includes Git's ignored files.
+        total: The number of files, those past the cap included.
         truncated: Whether the file list reached its cap.
 
         rev: The resolved revision, or WORKTREE.
@@ -1158,8 +1159,8 @@ def tree_payload(repo: pathlib.Path, rev: str, *, ignored: bool = False) -> dict
         ignored: Permit working-tree files matched by any of Git's exclude sources.
 
     Returns:
-        `rev` resolved, `files` as `{path, size, kind, state, target}` cut at `TREE_MAX`, and
-        `truncated`.
+        `rev` resolved, `files` as `{path, size, kind, state, target}` cut at `TREE_MAX`,
+        `total` and `truncated`.
 
     Raises:
         GitRequestError: The revision is malformed or unknown.
@@ -1172,4 +1173,10 @@ def tree_payload(repo: pathlib.Path, rev: str, *, ignored: bool = False) -> dict
     else:
         rows = git_files.tree_files(repo, sha)
     files = [dataclasses.asdict(f) for f in rows[:TREE_MAX]]
-    return {"rev": sha, "files": files, "ignored": ignored, "truncated": len(rows) > TREE_MAX}
+    return {
+        "rev": sha,
+        "files": files,
+        "ignored": ignored,
+        "total": len(rows),
+        "truncated": len(rows) > TREE_MAX,
+    }

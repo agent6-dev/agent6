@@ -389,7 +389,7 @@ async function renderFiles(gen, revision, path = '', query = new URLSearchParams
   bar.insertBefore(toggle, pick.root);
 
   // -- the tree ----------------------------------------------------------------------
-  let entries = [], truncated = false, rev = '', ignored = false, loading = 0, shown = null;
+  let entries = [], total = 0, truncated = false, rev = '', ignored = false, loading = 0, shown = null;
   filesState.workingTree = () => app.isConnected && rev === GIT_WORKTREE && {files: entries, truncated};
   // The count heads the tree it counts, so its arrival neither moves nor narrows a field on the bar.
   const counts = el('div', 'muted files-counts');
@@ -428,9 +428,10 @@ async function renderFiles(gen, revision, path = '', query = new URLSearchParams
     const q = filter.value.trim().toLowerCase();
     const kept = q ? entries.filter(f => f.path.toLowerCase().includes(q)) : entries;
     unopened.hidden = !kept.length;
-    counts.textContent = (q ? kept.length + ' of ' : '') + plural(truncated ? entries.length + '+' : entries.length, 'file');
+    // A filter reads the listed files alone, so its count is out of those.
+    counts.textContent = (q ? kept.length + ' of ' : '') + plural(q && truncated ? entries.length + '+' : total, 'file');
     if (entries.length) tree.appendChild(counts);
-    if (truncated) tree.appendChild(el('div', 'err gf-note', 'the list is cut: more files than are shown'));
+    if (truncated) tree.appendChild(el('div', 'err gf-note', 'the list is cut: the first ' + entries.length + ' files are shown'));
     // A large tree starts folded and keeps the folders opened by hand; a filter opens every folder holding a match.
     if (!kept.length) tree.appendChild(el('div', 'empty', entries.length ? 'no file matches' : 'no files'));
     else tree.appendChild(treeView(buildTree(kept), fileRow, folderNote, !q && kept.length > 200, d => stateMark(treeFiles(d)), q ? null : filesState.folders));
@@ -452,13 +453,13 @@ async function renderFiles(gen, revision, path = '', query = new URLSearchParams
     closeFilePreview();
     const n = ++loading;
     ignoredToggle.hidden = filesState.rev.rev !== GIT_WORKTREE;
-    pane.dataset.key = ''; shown = null; rev = ''; ignored = false; entries = [];
+    pane.dataset.key = ''; shown = null; rev = ''; ignored = false; entries = []; total = 0; truncated = false;
     if (!relisting) closeFile();
     tree.innerHTML = ''; tree.appendChild(el('div', 'empty', 'loading…'));
     try {
       const d = await readFileTree(filesState.rev.rev, showIgnored);
       if (n !== loading || !app.isConnected) return;
-      entries = d.files; truncated = d.truncated; rev = d.rev; ignored = !!d.ignored;
+      entries = d.files; total = d.total; truncated = d.truncated; rev = d.rev; ignored = !!d.ignored;
     } catch (e) { if (n === loading && app.isConnected) { closeFile(); tree.innerHTML = ''; tree.appendChild(failure('empty err', e, () => loadTree(openPath, relisting))); } return; }
     if (!relisting && isFolder(openPath)) { showFolder(openPath); return; }
     const file = entries.find(f => f.path === openPath) || (openPath && !relisting ? { path: openPath, kind: 'file', size: null } : null);
@@ -472,7 +473,7 @@ async function renderFiles(gen, revision, path = '', query = new URLSearchParams
     try {
       const d = await readFileTree(filesState.rev.rev, showIgnored);
       if (n !== loading || !app.isConnected) return;
-      entries = d.files; truncated = d.truncated; paintTree();
+      entries = d.files; total = d.total; truncated = d.truncated; paintTree();
     } catch (e) { if (n === loading && app.isConnected) toast(e.message, true); }
   };
   filter.oninput = paintTree;

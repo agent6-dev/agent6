@@ -454,21 +454,46 @@ def test_a_cut_tree_says_that_its_counts_are_not_whole(
     big_tree: int,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A cut tree's head read `5 files+`; a folder's note gave the listed files as all of them."""
+    """A cut tree's head read `5+ files`; a folder's note gave the listed files as all of them."""
     from playwright.sync_api import expect
 
     page, errors = open_page(big_tree)
     page.goto(f"http://127.0.0.1:{big_tree}/#/files/HEAD")
     counts, note = page.locator(".files-counts"), page.locator(_row("dir") + " .gtree-note")
-    expect(counts).to_have_text(re.compile(r"^\d+ files$"))
+    cut = page.locator(".files-tree > .gf-note")
+    expect(counts).to_have_text("216 files")
+    expect(cut).to_have_count(0)
     expect(note).to_have_text("1 file · 7B")
     monkeypatch.setattr(git_model, "TREE_MAX", 5)
     page.reload()
-    expect(counts).to_have_text("5+ files")
+    expect(cut).to_have_text("the list is cut: the first 5 files are shown")
+    expect(counts).to_have_text("216 files")
     expect(note).to_have_text("1+ files")
     page.get_by_role("searchbox", name="filter files").fill("dir/")
     expect(counts).to_have_text("1 of 5+ files")
     expect(note).to_have_text("1+ files")
+    assert not errors
+
+
+def test_a_file_saved_into_a_cut_tree_updates_its_total(
+    open_page: Callable[[int], tuple[Page, list[str]]],
+    git_port: int,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from playwright.sync_api import expect
+
+    form = '<form method="post"><input name="t" value="1"><button>Send</button></form>'
+    (tmp_path / "ask.html").write_text(form, encoding="utf-8")
+    monkeypatch.setattr(git_model, "TREE_MAX", 2)
+    page, errors = open_page(git_port)
+    page.goto(f"http://127.0.0.1:{git_port}/#/files/WORKTREE/ask.html?view=preview")
+    counts = page.locator(".files-counts")
+    expect(counts).to_have_text("5 files")
+    page.frame_locator(".files-preview iframe").get_by_role("button", name="Send").click()
+    dialog = page.get_by_role("dialog", name="Save form answers?")
+    dialog.get_by_role("button", name="Save", exact=True).click()
+    expect(counts).to_have_text("6 files")
     assert not errors
 
 

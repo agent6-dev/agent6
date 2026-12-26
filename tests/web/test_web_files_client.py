@@ -465,6 +465,39 @@ assert.equal(toggle['aria-expanded'], 'true');
 """)
 
 
+def test_a_cut_tree_gives_its_total_and_a_saved_file_updates_it() -> None:
+    """The head read `2+ files`, and the note said that there are more files than are shown."""
+    _run("""
+let total = 25000, failing = false, afterSave;
+const files = ['page.html', 'z.txt'].map(path => ({path, kind:'file', size:5}));
+getJSON = async url => {
+  if (url === '/api/git/refs') return {head:{sha:'tip'}, refs:[], remotes:[]};
+  if (url.startsWith('/api/git/text')) return {text:'<p>', lines:1, spans:[], truncated:false};
+  if (failing) throw new Error('busy');
+  return {rev:'WORKTREE', files, total, truncated:true};
+};
+openFilePreview = async (host, rev, path, ignored, options) => { afterSave = options.afterSave; };
+await renderFiles(1, 'WORKTREE', 'page.html', new URLSearchParams('view=preview'));
+const tree = view.querySelector('.files-tree');
+const head = () => tree.querySelector('.files-counts')?.textContent;
+const note = () => tree.querySelector('.gf-note')?.textContent;
+assert.equal(head(), '25000 files');
+assert.equal(note(), 'the list is cut: the first 2 files are shown');
+total++;
+await afterSave();
+assert.equal(head(), '25001 files');
+const filter = view.querySelectorAll('input').find(i => i['aria-label'] === 'filter files');
+filter.value = 'z'; filter.oninput();
+assert.equal(head(), '1 of 2+ files');
+assert.equal(note(), 'the list is cut: the first 2 files are shown');
+failing = true;
+await view.querySelector('.files-refresh').onclick();
+filter.oninput();
+assert.equal(head(), undefined);
+assert.equal(note(), undefined, 'a listing that failed reads as a cut one');
+""")
+
+
 def test_ignored_toggle_is_worktree_only_and_remembers_the_listing_and_read_option() -> None:
     """Ignored rows need a remembered opt-in; the same choice reaches file reads and badges."""
     _run(r"""
