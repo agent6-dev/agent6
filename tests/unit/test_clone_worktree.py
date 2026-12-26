@@ -8,18 +8,21 @@ kind is in `test_run_worktree.py`.
 
 from __future__ import annotations
 
+import dataclasses
 import pathlib
 import subprocess
-from typing import Any
+from collections.abc import Callable
+from typing import Any, override
 
 import pytest
 
 from agent6 import paths
 from agent6.app import fork_worktrees, role_providers, worktrees
+from agent6.app.parallel import launch as child_launch
 from agent6.config import layer
 from agent6.providers import provider_types
 from agent6.sessions import manifest as sessions_manifest
-from agent6.ui.cli import entry
+from agent6.ui.cli import child_agent, entry, parallel
 from agent6.vcs.git import ref_read, tree_read
 
 _CONFIG = """
@@ -41,6 +44,9 @@ api_key_env = "PROBE_KEY"
 [review]
 when = "never"
 """
+
+# The model commits for itself, and a resume keeps what the last execution left uncommitted.
+_MODEL_GIT = '\n[git]\ncontrol = "model"\ndirty_tree = "include"\n'
 
 _FINISH: tuple[dict[str, Any], ...] = (
     {"type": "tool_use", "id": "t1", "name": "finish_session", "input": {"summary": "done"}},
@@ -94,6 +100,98 @@ def _script(monkeypatch: pytest.MonkeyPatch, *turns: tuple[dict[str, Any], ...])
         return prov
 
     monkeypatch.setattr(role_providers, "build_role_provider", factory)
+
+
+def _works(
+    monkeypatch: pytest.MonkeyPatch,
+    repo: pathlib.Path,
+    session_id: str,
+    work: Callable[[pathlib.Path], object],
+) -> None:
+    """Script one execution whose model runs commands in its worktree, then finishes."""
+
+    class Model(_Scripted):
+        @override
+        def call(self, **kw: Any) -> provider_types.ProviderResponse:
+            if not self.calls:
+                worktree = _manifest(repo, session_id).worktree
+                assert worktree is not None
+                work(worktree)
+            return super().call(**kw)
+
+    model = Model([_FINISH])
+
+    def factory(*_a: object, **_k: object) -> _Scripted:
+        return model
+
+    monkeypatch.setattr(role_providers, "build_role_provider", factory)
+
+
+def _commits(name: str, branch: str = "") -> Callable[[pathlib.Path], None]:
+    """Return a model's commit of one file, on a new branch when one is named."""
+
+    def work(worktree: pathlib.Path) -> None:
+        if branch:
+            _git(worktree, "switch", "-qc", branch)
+        (worktree / name).write_text("x\n", encoding="utf-8")
+        _git(worktree, "add", name)
+        _git(worktree, "commit", "-qm", f"add {name}")
+
+    return work
+
+
+def _child_works(monkeypatch: pytest.MonkeyPatch, work: Callable[[pathlib.Path], object]) -> None:
+    """Run a dispatched child in this process: its model works in the child's clone, then finishes.
+
+    The parent's own model only finishes.
+    """
+    worked: set[str] = set()
+
+    class Model(_Scripted):
+        @override
+        def call(self, **kw: Any) -> provider_types.ProviderResponse:
+            launch = child_launch.read()
+            if launch is not None and launch.session_id not in worked:
+                worked.add(launch.session_id)
+                work(pathlib.Path.cwd())
+            return super().call(**kw)
+
+    def factory(*_a: object, **_k: object) -> _Scripted:
+        return Model([_FINISH])
+
+    def spawn(argv: list[str], cwd: pathlib.Path, **kw: Any) -> tuple[pathlib.Path, int, str]:
+        assert argv == child_launch.bootstrap_argv()
+        with monkeypatch.context() as child:
+            child.chdir(cwd)
+            for key, value in kw["env"].items():
+                if key.startswith("AGENT6_"):
+                    child.setenv(key, value)
+            launch = child_launch.read()
+            assert launch is not None and child_agent.main() == 0
+        return launch.record_state / "sessions/runs" / launch.session_id, 1, ""
+
+    runtime = dataclasses.replace(parallel.child_runtime(), spawn=spawn)
+    monkeypatch.setattr(role_providers, "build_role_provider", factory)
+    monkeypatch.setattr(parallel, "child_runtime", lambda: runtime)
+
+
+def _edits(worktree: pathlib.Path) -> None:
+    """Leave a tracked file changed and a new file untracked, as a model that commits neither."""
+    (worktree / "a.py").write_text("x = 3\n", encoding="utf-8")
+    (worktree / "left.txt").write_text("x\n", encoding="utf-8")
+
+
+def _aside(worktree: pathlib.Path) -> None:
+    """Commit on a branch, then leave it: HEAD is back at the start."""
+    start = _git(worktree, "rev-parse", "HEAD").strip()
+    _commits("side.txt", "side")(worktree)
+    _git(worktree, "switch", "-q", "--detach", start)
+
+
+def _places(out: str) -> list[str]:
+    """Return where each end block in the output says its work is."""
+    lead = "its work is "
+    return [line.partition(lead)[2] for line in out.splitlines() if lead in line]
 
 
 def _git(repo: pathlib.Path, *args: str) -> str:
@@ -477,6 +575,198 @@ def test_a_model_that_commits_itself_has_its_head_copied_as_the_chain(
 
     head = _git(worktree, "rev-parse", "HEAD").strip()
     assert ref_read.chain_tip(repo, ref_read.chain_ref_for("cl-MODL01")) == head
+
+
+@pytest.mark.parametrize("branch", ["work", ""])
+def test_a_models_end_names_the_ref_the_repository_holds_its_commits_on(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    branch: str,
+) -> None:
+    """The end named the clone's branch, which the repository has not.
+
+    After a resume it named the session's ref as the clone holds it: the commit the resume
+    started from.
+    """
+    repo = _repo(tmp_path, monkeypatch, _MODEL_GIT)
+    ref = ref_read.chain_ref_for("cl-ENDS01")
+    _works(monkeypatch, repo, "cl-ENDS01", _commits("one.txt", branch))
+    assert entry.cli_main(["run", "--worktree", "--session-id", "cl-ENDS01", "add it"]) == 0
+    worktree = _manifest(repo, "cl-ENDS01").worktree
+    assert worktree is not None
+
+    assert _places(capsys.readouterr().out) == [f"on {ref} in {repo}"]
+    first = _git(worktree, "rev-parse", "HEAD").strip()
+    assert ref_read.chain_tip(repo, ref) == first
+
+    _works(monkeypatch, repo, "cl-ENDS01", _commits("two.txt"))
+    assert entry.cli_main(["resume", "cl-ENDS01", "--steer", "add another"]) == 0
+
+    assert _places(capsys.readouterr().out) == [f"on {ref} in {repo}"]
+    assert ref_read.chain_tip(repo, ref) == _git(worktree, "rev-parse", "HEAD").strip()
+    assert ref_read.chain_tip(worktree, ref) == first
+
+
+@pytest.mark.parametrize("work", [_edits, _aside], ids=["uncommitted", "on another branch"])
+def test_a_models_end_names_the_worktree_for_work_its_head_does_not_hold(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    work: Callable[[pathlib.Path], None],
+) -> None:
+    """The repository's ref is then at the start commit, and a resume's end named it.
+
+    The first end said nothing at all of a commit on a branch that is not checked out.
+    """
+    repo = _repo(tmp_path, monkeypatch, _MODEL_GIT)
+    ref = ref_read.chain_ref_for("cl-HELD01")
+    _works(monkeypatch, repo, "cl-HELD01", work)
+    assert entry.cli_main(["run", "--worktree", "--session-id", "cl-HELD01", "try it"]) == 0
+    manifest = _manifest(repo, "cl-HELD01")
+    in_worktree = f"in the worktree {manifest.worktree}"
+
+    out = capsys.readouterr().out
+    assert _places(out) == [in_worktree]
+    assert ("tracked files with uncommitted changes: 1" in out) is (work is _edits)
+    assert ("new untracked files: 1" in out) is (work is _edits)
+
+    _script(monkeypatch)
+    assert entry.cli_main(["resume", "cl-HELD01", "--steer", "look again"]) == 0
+    assert ref_read.chain_tip(repo, ref) == manifest.base_sha
+    assert _places(capsys.readouterr().out) == [in_worktree]
+
+    _works(monkeypatch, repo, "cl-HELD01", _commits("one.txt"))
+    assert entry.cli_main(["resume", "cl-HELD01", "--steer", "commit one file"]) == 0
+    assert _places(capsys.readouterr().out) == [f"on {ref} in {repo}, with more {in_worktree}"]
+
+
+def test_a_models_end_names_the_worktree_when_its_commits_were_not_copied(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A resume whose copy failed named the ref, left at the last execution's commit."""
+    repo = _repo(tmp_path, monkeypatch, _MODEL_GIT)
+    ref = ref_read.chain_ref_for("cl-FAIL01")
+    lock = repo / ".git" / f"{ref}.lock"
+    lock.parent.mkdir(parents=True)
+    lock.touch()
+    _works(monkeypatch, repo, "cl-FAIL01", _commits("one.txt", "work"))
+    assert entry.cli_main(["run", "--worktree", "--session-id", "cl-FAIL01", "add it"]) == 0
+    in_worktree = f"in the worktree {_manifest(repo, 'cl-FAIL01').worktree}"
+
+    said = capsys.readouterr()
+    assert "could not be copied" in said.err
+    assert ref_read.chain_tip(repo, ref) is None
+    assert _places(said.out) == [in_worktree]
+
+    lock.unlink()
+    _works(monkeypatch, repo, "cl-FAIL01", _commits("two.txt"))
+    assert entry.cli_main(["resume", "cl-FAIL01", "--steer", "add another"]) == 0
+    copied = ref_read.chain_tip(repo, ref)
+    assert _places(capsys.readouterr().out) == [f"on {ref} in {repo}"]
+
+    lock.touch()
+    _works(monkeypatch, repo, "cl-FAIL01", _commits("three.txt"))
+    assert entry.cli_main(["resume", "cl-FAIL01", "--steer", "add a third"]) == 0
+    assert ref_read.chain_tip(repo, ref) == copied
+    assert _places(capsys.readouterr().out) == [in_worktree]
+
+
+def test_a_models_end_after_a_resume_typed_in_the_worktree_names_the_worktree(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """No commit is copied from there, and the end named the ref, two executions old.
+
+    `--force` is what the refusal asks for: the clone's own ref is behind the snapshot.
+    """
+    repo = _repo(tmp_path, monkeypatch, _MODEL_GIT)
+    for command, name in (
+        (["run", "--worktree", "--session-id", "cl-INWT01", "add it"], "one.txt"),
+        (["resume", "cl-INWT01", "--steer", "add another"], "two.txt"),
+    ):
+        _works(monkeypatch, repo, "cl-INWT01", _commits(name))
+        assert entry.cli_main(command) == 0
+    worktree = _manifest(repo, "cl-INWT01").worktree
+    assert worktree is not None
+    capsys.readouterr()
+
+    monkeypatch.chdir(worktree)
+    _works(monkeypatch, repo, "cl-INWT01", _commits("three.txt"))
+    assert entry.cli_main(["resume", "cl-INWT01", "--force", "--steer", "add a third"]) == 0
+
+    assert _places(capsys.readouterr().out) == [f"in the worktree {worktree}"]
+
+
+def test_a_model_that_left_nothing_in_its_clone_gets_no_place(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A resume that changed nothing said the work was on the ref, which held the start commit."""
+    _repo(tmp_path, monkeypatch, _MODEL_GIT)
+    _script(monkeypatch)
+    assert entry.cli_main(["run", "--worktree", "--session-id", "cl-IDLE01", "look around"]) == 0
+    assert entry.cli_main(["resume", "cl-IDLE01", "--steer", "look again"]) == 0
+
+    assert _places(capsys.readouterr().out) == []
+
+
+@pytest.mark.parametrize(
+    "command",
+    [("commit", "-q", "--amend", "-m", "reworded"), ("switch", "-q", "--detach", "HEAD~1")],
+    ids=["amended its commit", "left its branch"],
+)
+def test_a_models_end_after_a_resume_that_took_head_off_its_commit(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: tuple[str, ...],
+) -> None:
+    """A branch that HEAD left holds work the repository's ref lost.
+
+    The clone's own ref holds the same commit after an amend, and that is no work left over.
+    """
+    repo = _repo(tmp_path, monkeypatch, _MODEL_GIT)
+    on_ref = f"on {ref_read.chain_ref_for('cl-MOVE01')} in {repo}"
+    _works(monkeypatch, repo, "cl-MOVE01", _commits("one.txt", "work"))
+    assert entry.cli_main(["run", "--worktree", "--session-id", "cl-MOVE01", "add it"]) == 0
+    _works(monkeypatch, repo, "cl-MOVE01", lambda worktree: _git(worktree, *command))
+    assert entry.cli_main(["resume", "cl-MOVE01", "--steer", "change it"]) == 0
+
+    in_worktree = f"in the worktree {_manifest(repo, 'cl-MOVE01').worktree}"
+    ends = [on_ref, on_ref if command[0] == "commit" else in_worktree]
+    assert _places(capsys.readouterr().out) == ends
+
+
+def test_a_models_end_names_the_worktree_for_its_childs_commits(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A child's commits go into its parent's clone alone, and the parent's end named no place.
+
+    The child's own end names its commit, as for a parent in the checkout.
+    """
+    repo = _repo(tmp_path, monkeypatch, _MODEL_GIT)
+    _child_works(monkeypatch, _commits("child.txt"))
+    run = ["run", "--worktree", "--session-id", "cl-PARE01", "/parallel add it"]
+    assert entry.cli_main(run) == 0
+
+    worktree = _manifest(repo, "cl-PARE01").worktree
+    assert worktree is not None
+    made = ref_read.chain_tip(worktree, ref_read.chain_ref_for("cl-PARE01-p1-l1"))
+    assert made is not None and not ref_read.object_exists(repo, made)
+    assert _places(capsys.readouterr().out) == [
+        f"on commit {made[:12]} (detached HEAD)",
+        f"in the worktree {worktree}",
+    ]
+
+
+def test_a_models_end_in_a_linked_worktree_names_its_branch(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A linked worktree shares the repository's branches: the name is found in either."""
+    repo = _repo(tmp_path, monkeypatch, f'{_MODEL_GIT}\n[git.worktree]\nkind = "linked"\n')
+    _works(monkeypatch, repo, "cl-LINK01", _commits("one.txt", "work"))
+    assert entry.cli_main(["run", "--worktree", "--session-id", "cl-LINK01", "add it"]) == 0
+
+    assert _places(capsys.readouterr().out) == ["on work"]
 
 
 def test_a_marker_the_repository_does_not_confirm_names_no_repository(

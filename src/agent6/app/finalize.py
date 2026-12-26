@@ -16,16 +16,16 @@ import shlex
 from collections.abc import Callable, Collection
 
 from agent6 import budget as agent6_budget
-from agent6 import budget_summary, errors, terminal
-from agent6.app import merge
+from agent6 import budget_summary, errors, paths, terminal
+from agent6.app import fork_worktrees, merge
 from agent6.app import reporter as app_reporter
 from agent6.config import model as config_model
 from agent6.harness import loop_snapshot
-from agent6.sessions import budget_events, event_log
+from agent6.sessions import budget_events, child_dispatch, event_log
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
+from agent6.vcs.git import history, ref_read, status_read, tree_read, worktree_ops
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import ref_read, status_read, tree_read, worktree_ops
 from agent6.viewmodel import format, listing, wire
 from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import status as session_status
@@ -212,6 +212,12 @@ def _print_red_gate(
     )
 
 
+def _own_clone(manifest: sessions_manifest.SessionManifest) -> pathlib.Path | None:
+    """Return the session's own worktree when it is a clone, whose refs are not the repository's."""
+    worktree = manifest.worktree
+    return worktree if worktree is not None and fork_worktrees.is_clone(worktree) else None
+
+
 def _left_no_tree_of_its_own(
     manifest: sessions_manifest.SessionManifest | None,
     layout: sessions_layout.SessionLayout,
@@ -231,8 +237,10 @@ def _left_no_tree_of_its_own(
     """
     if manifest is None or not manifest.base_sha:
         return False
+    # Under model control the session's ref in a clone is a resume's copy: HEAD has the commits.
+    head_only = manifest.git_control == "model" and _own_clone(manifest) is not None
     try:
-        if wire.commits_ref(manifest, cwd):
+        if not head_only and wire.commits_ref(manifest, cwd):
             return False
         exclude = sessions_layout.read_untracked_at_start(layout.session_dir) | hidden
         st = status_read.status(cwd, exclude=exclude)
@@ -520,6 +528,8 @@ def _print_model_git_footer(
 ) -> None:
     """Say where a model-controlled run's work is: an imported child's ref, else the checkout.
 
+    A session in a clone gets the repository's ref, the clone's path, or both.
+
     Args:
         manifest: The session's manifest.
         layout: The session's layout.
@@ -527,19 +537,70 @@ def _print_model_git_footer(
         reporter: Receives the lines.
         hidden: The run's hidden paths inside the repository.
     """
-    if _left_no_tree_of_its_own(manifest, layout, cwd, hidden):
+    clone = _own_clone(manifest)
+    if clone is None and _left_no_tree_of_its_own(manifest, layout, cwd, hidden):
         return
     st: status_read.GitStatus | None = None
     with contextlib.suppress(errors.GitError):
         exclude = sessions_layout.read_untracked_at_start(layout.session_dir) | hidden
         st = status_read.status(cwd, exclude=exclude)
-    where = wire.commits_ref(manifest, cwd) or _checkout_name(st, manifest.worktree)
-    reporter.out(f'\ngit was model-controlled ([git].control = "model"); its work is on {where}')
+    if clone is None:
+        where = f"on {wire.commits_ref(manifest, cwd) or _checkout_name(st, manifest.worktree)}"
+    elif not (where := _place_of_clone_work(manifest, st, clone, layout.session_dir)):
+        return
+    reporter.out(f'\ngit was model-controlled ([git].control = "model"); its work is {where}')
     if st is not None and st.modified_count:
         reporter.out(f"  tracked files with uncommitted changes: {st.modified_count}")
     if st is not None and st.untracked_count:
         reporter.out(f"  new untracked files: {st.untracked_count}")
     reporter.out("  inspect it with plain git (status/log/diff); sessions merge does not apply")
+
+
+def _place_of_clone_work(
+    manifest: sessions_manifest.SessionManifest,
+    st: status_read.GitStatus | None,
+    clone: pathlib.Path,
+    session_dir: pathlib.Path,
+) -> str:
+    """Say where a model-controlled session in a clone left its work, checked against git.
+
+    An execution ends by copying the clone's HEAD, and nothing else, onto the session's ref in
+    the repository. The clone's own ref of that name is as old as the last resume.
+
+    Args:
+        manifest: The session's manifest.
+        st: The clone's status, or None when git could not read it.
+        clone: The session's own worktree.
+        session_dir: The session's directory, whose dispatch records name its children's refs.
+
+    Returns:
+        The place, worded to follow "its work is": the repository's ref while it holds the
+        clone's HEAD, the clone's path for what that ref does not hold, or both; "" when the
+        session left nothing.
+    """
+    in_clone = f"in the worktree {clone}"
+    ref, origin = ref_read.chain_ref_for(manifest.session_id), paths.session_clone_origin(clone)
+    if st is None or origin is None:
+        return in_clone
+    committed = st.head_sha != manifest.base_sha
+    try:
+        copied = committed and ref_read.chain_tip(origin, ref) == st.head_sha
+        children = {
+            child.end.ref
+            for record in child_dispatch.read_records(session_dir)
+            for child in record.children
+            if child.end is not None
+        }
+        more = not st.is_clean or any(
+            not ref_read.commit_is_reachable(origin, held.sha)
+            for held in history.list_refs(clone)
+            if held.kind == "branch" or held.full in children
+        )
+    except (errors.GitError, child_dispatch.DispatchRecordError):
+        return in_clone
+    if copied:
+        return f"on {ref} in {origin}" + (f", with more {in_clone}" if more else "")
+    return in_clone if committed or more else ""
 
 
 def _checkout_name(st: status_read.GitStatus | None, worktree: pathlib.Path | None) -> str:
