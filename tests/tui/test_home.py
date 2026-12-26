@@ -1323,6 +1323,78 @@ def test_tui_hub_is_pointed_at_the_state_dir_not_the_sessions_root(
     assert seen == [paths.state_dir(tmp_path)]
 
 
+def test_the_hub_opens_the_fork_that_its_own_view_has_started(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The hub's app shows a session it started itself; a message there can start a fork.
+
+    The fork opens with its message, and Esc from it leads back to the hub, where a row opens
+    its session without one.
+    """
+    import functools
+
+    from agent6.ui.cli import live, plan_watch
+    from agent6.ui.tui import app as tui_app
+    from agent6.ui.tui import composer, home
+
+    monkeypatch.chdir(tmp_path)
+    root = paths.state_dir(tmp_path)
+    undone: list[dict[str, Any]] = [
+        {"type": "session.start", "mode": "run", "user_task": "x"},
+        {"type": "session.undone", "new_session_id": "fork-BBBBBB", "undone_text": "x"},
+        {"type": "session.stop", "reason": "undone"},
+    ]
+    source = root / "sessions" / "runs" / "source-AAAAAA"
+
+    def start(*_a: object, **_k: object) -> tuple[pathlib.Path, str]:
+        return _write_run(root, "runs", source.name, undone), ""
+
+    def resume(*_a: object, **_k: object) -> str:
+        return ""
+
+    monkeypatch.setattr(live, "tui_has_terminal", lambda: True)
+    monkeypatch.setattr(spawn, "spawn_new_work", start)
+    monkeypatch.setattr(spawn, "spawn_detached_resume", resume)
+    hubs: list[str] = []
+
+    async def drive(pilot: Any) -> None:
+        app = pilot.app
+        await waits.mounted(pilot, home.HomeScreen)
+        if hubs:  # Esc from the fork's view: the hub again
+            hubs.append("back")
+            await pilot.press("enter")
+            return
+        hubs.append("first")
+        await pilot.press("n", "x", "enter")
+        await waits.wait_for(pilot, lambda: app._session_dir is not None, "the session's view")
+        await waits.wait_for(pilot, lambda: app.screen is app._conv, "the conversation")
+        bar = app._conv.query_one("#conv-input", composer.SteerInput)
+        await waits.wait_for(pilot, lambda: app.continue_as == "fork-BBBBBB", "the undo")
+        bar.load_text("y")
+        await pilot.press("enter")
+        await waits.wait_for(pilot, lambda: app.return_value is not None, "the view to close")
+
+    monkeypatch.setattr(
+        home.Agent6HomeApp,
+        "run",
+        functools.partialmethod(home.Agent6HomeApp.run, headless=True, auto_pilot=drive),
+    )
+    opened: list[tuple[pathlib.Path, object, object]] = []
+
+    def view(session_dir: pathlib.Path, **options: object) -> tui_app.TuiExit:
+        opened.append((session_dir, options["sent"], options["draft"]))
+        return tui_app.TuiExit(quit_hub=len(opened) == 2)
+
+    monkeypatch.setattr(tui_app, "run_tui", view)
+    assert plan_watch._cmd_tui() == 0
+    fork = source.with_name("fork-BBBBBB")
+    assert opened == [
+        (fork, tui_app._Sent(choices.Picks(), fork, before="", text="y"), ""),
+        (source, None, ""),
+    ]
+    assert hubs == ["first", "back"]
+
+
 def test_a_wide_hub_names_the_branch_and_r_opens_the_review_composer(
     tmp_path: pathlib.Path,
 ) -> None:

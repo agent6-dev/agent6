@@ -8,8 +8,11 @@ The fold's `undone_to` and this view's own `undo_fork` both route the composer t
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
+import os
 import pathlib
+import threading
 import time
 from typing import Any
 
@@ -23,7 +26,7 @@ from agent6.sessions import layout as sessions_layout
 from agent6.sessions import process
 from agent6.ui import spawn
 from agent6.ui.tui import app as app_mod
-from agent6.ui.tui import composer, new_work
+from agent6.ui.tui import composer, logview, modals, new_work
 from tests import child_env
 from tests.tui import waits
 
@@ -43,13 +46,11 @@ def _undone_run(d: pathlib.Path) -> None:
     (d / "logs.jsonl").write_text("".join(json.dumps(e) + "\n" for e in evs), encoding="utf-8")
 
 
-def test_a_live_undo_hands_both_resumes_to_the_fork_under_the_picks(
-    tmp_path: pathlib.Path, monkeypatch: Any
-) -> None:
-    """The composer holds the undone text, its title names the fork, and Enter continues it."""
-    spawned: list[tuple[str, str, str, str]] = []
+def _started(monkeypatch: pytest.MonkeyPatch, *, refusal: str = "") -> list[tuple[str, ...]]:
+    """Stand in for the detached resume: record each start's id, message and picks."""
+    spawned: list[tuple[str, ...]] = []
 
-    def _fake_resume(
+    def start(
         _cwd: pathlib.Path,
         rid: str,
         *,
@@ -61,9 +62,28 @@ def test_a_live_undo_hands_both_resumes_to_the_fork_under_the_picks(
         flags: object = (),
     ) -> str:
         spawned.append((rid, steer, preset, model))
-        return ""
+        return refusal
 
-    monkeypatch.setattr(spawn, "spawn_detached_resume", _fake_resume)
+    monkeypatch.setattr(spawn, "spawn_detached_resume", start)
+    return spawned
+
+
+async def _closed(app: app_mod.Agent6TUI, pilot: Any) -> app_mod.TuiExit:
+    """Return how the view ended, once it has."""
+    await waits.wait_for(pilot, lambda: app.return_value is not None, "the view to close")
+    assert app.return_value is not None
+    return app.return_value
+
+
+@pytest.mark.parametrize("text", ["name it much better", ""], ids=["a message", "a bare resume"])
+def test_a_live_undo_hands_the_resume_to_the_fork_under_the_picks(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
+    """The composer holds the undone text, its title names the fork, and Enter continues it.
+
+    The view stayed on the undone run, while the fork ran, edited and committed out of sight.
+    """
+    spawned = _started(monkeypatch)
     run = tmp_path / "undone-run-AAAAAA"
     _undone_run(run)
     config = tmp_path / "flag.toml"
@@ -71,6 +91,7 @@ def test_a_live_undo_hands_both_resumes_to_the_fork_under_the_picks(
         '[providers.o]\nbackend = "openai"\nbase_url = "https://x/v1"\n'
         '[models.default]\nmodel = "o/m"\n'
     )
+    picks = choices.Picks(preset="no_review", model="o/m")
 
     async def scenario() -> None:
         app = app_mod.Agent6TUI(run, config_paths=(config,))
@@ -81,13 +102,6 @@ def test_a_live_undo_hands_both_resumes_to_the_fork_under_the_picks(
             assert app.continue_as == "fork-child-AAAAAA"
             assert bar.text == "name it better"
             assert "continue as fork-child-AAAAAA" in str(bar.border_title)
-            app.resume_picks = choices.Picks(preset="no_review", model="o/m")
-            app.submit_instruction("name it much better")
-            await app.workers.wait_for_complete()
-            assert spawned == [("fork-child-AAAAAA", "name it much better", "no_review", "o/m")]
-            app.action_resume()
-            await app.workers.wait_for_complete()
-            assert spawned[-1] == ("fork-child-AAAAAA", "", "no_review", "o/m")
             # The dashboard's bar agrees.
             await pilot.press("ctrl+d")
             await pilot.pause()
@@ -97,8 +111,163 @@ def test_a_live_undo_hands_both_resumes_to_the_fork_under_the_picks(
             dash_bar = app._dash.query_one("#dash-input", composer.SteerInput)
             assert "continue as fork-child-AAAAAA" in str(dash_bar.border_title)
             assert isinstance(app._dash.query_one("#top", widgets.Static), widgets.Static)
+            await pilot.press("ctrl+d")
+            app.resume_picks = picks
+            if text:
+                bar.load_text(text)
+                bar.focus()
+                await pilot.press("enter")
+            else:
+                app.action_resume()
+            closed = await _closed(app, pilot)
+        fork_dir = run.with_name("fork-child-AAAAAA")
+        assert closed == app_mod.TuiExit(
+            open_next=fork_dir,
+            sent=app_mod._Sent(picks, fork_dir, before="", text=text),
+            draft="" if text else "name it better",
+        )
 
     asyncio.run(scenario())
+    assert spawned == [("fork-child-AAAAAA", text, "no_review", "o/m")]
+
+
+def test_a_refused_start_of_a_fork_keeps_the_view_and_the_message(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spawned = _started(monkeypatch, refusal="cannot resume: no")
+    run = tmp_path / "undone-run-AAAAAA"
+    _undone_run(run)
+
+    async def scenario() -> None:
+        app = app_mod.Agent6TUI(run)
+        async with app.run_test(size=(120, 40)) as pilot:
+            bar = app._conv.query_one("#conv-input", composer.SteerInput)
+            await waits.wait_for(pilot, lambda: bar.text == "name it better", "the undone text")
+            bar.focus()
+            await pilot.press("enter")
+            await app.workers.wait_for_complete()
+            await waits.wait_for(pilot, lambda: bar.text == "name it better", "the message")
+            app._heartbeat_at = 0.0
+            await pilot.pause(0.6)  # past the tick that would close the view
+            assert "cannot resume: no" in [n.message for n in app._notifications]
+            assert app.return_value is None and app.continue_as == "fork-child-AAAAAA"
+
+    asyncio.run(scenario())
+    assert len(spawned) == 1
+
+
+def test_a_start_of_the_views_own_session_keeps_the_view(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spawned = _started(monkeypatch)
+    run = tmp_path / "stopped-run-AAAAAA"
+    run.mkdir()
+    evs = [
+        {"type": "session.start", "session_id": run.name, "mode": "run", "user_task": "t"},
+        {"type": "session.stop", "reason": "steer_abort"},
+    ]
+    (run / "logs.jsonl").write_text("".join(json.dumps(e) + "\n" for e in evs), encoding="utf-8")
+
+    async def scenario() -> None:
+        app = app_mod.Agent6TUI(run)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await waits.wait_for(pilot, lambda: app.screen is app._conv, "the conversation")
+            app.resume_with_instruction("go on")
+            await app.workers.wait_for_complete()
+            await pilot.pause(0.6)  # past the tick that closes the view for a fork
+            assert app.return_value is None
+
+    asyncio.run(scenario())
+    assert spawned == [(run.name, "go on", "", "")]
+
+
+@pytest.mark.parametrize("cover", ["a dialog", "the log"])
+def test_a_covered_view_waits_to_open_the_fork(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, cover: str
+) -> None:
+    """The start lands while the operator reads something else; closing that opens the fork."""
+    _started(monkeypatch)
+    run = tmp_path / "undone-run-AAAAAA"
+    _undone_run(run)
+
+    async def scenario() -> None:
+        app = app_mod.Agent6TUI(run)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await waits.wait_for(pilot, lambda: app.screen is app._conv, "the conversation")
+            covering = (
+                modals.TextModal("notes", "text")
+                if cover == "a dialog"
+                else logview.LogScreen(run / "logs.jsonl", title=lambda: "logs")
+            )
+            await app.push_screen(covering)
+            app.resume_with_instruction("name it much better")
+            await app.workers.wait_for_complete()
+            app._heartbeat_at = 0.0  # a heartbeat settles the messages of this view
+            await pilot.pause(0.6)
+            assert app.return_value is None and app.screen is covering
+            await pilot.press("escape")
+            closed = await _closed(app, pilot)
+        assert closed.sent is not None
+        assert (closed.open_next, closed.sent.text) == (
+            run.with_name("fork-child-AAAAAA"),
+            "name it much better",
+        )
+
+    asyncio.run(scenario())
+
+
+def test_the_forks_view_takes_the_message_the_picks_and_the_draft(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`run_tui` opens the fork after the view that started it, and nothing typed is lost."""
+    gate = threading.Event()
+    run = tmp_path / "undone-run-AAAAAA"
+    _undone_run(run)
+    fork_dir = run.with_name("fork-child-AAAAAA")
+    fork_dir.mkdir()
+    (fork_dir / "logs.jsonl").touch()
+    picks = choices.Picks(preset="no_review", effort="high")
+
+    def start(*_a: object, **_k: object) -> str:
+        assert gate.wait(10)
+        process.write_worker_pid(fork_dir, os.getpid())  # the start waits at a question
+        return ""
+
+    monkeypatch.setattr(spawn, "spawn_detached_resume", start)
+    views: list[pathlib.Path] = []
+
+    async def drive(pilot: Any) -> None:
+        app: app_mod.Agent6TUI = pilot.app
+        views.append(app.session_dir)
+        await waits.wait_for(pilot, lambda: app.screen is app._conv, "the conversation")
+        bar = app._conv.query_one("#conv-input", composer.SteerInput)
+        if app.session_dir == run:
+            await waits.wait_for(pilot, lambda: bar.text == "name it better", "the undone text")
+            app.resume_picks = picks
+            bar.focus()
+            await pilot.press("enter", *"next")
+            gate.set()
+            await _closed(app, pilot)
+            return
+        await waits.wait_for(pilot, lambda: bar.text == "next", "the draft")
+        assert app._dash.query_one("#dash-input", composer.SteerInput).text == "next"
+        sent = app._sent_message
+        assert sent is not None and (sent.text, sent.bar) == ("name it better", bar)
+        assert app.resume_picks == picks
+        # An execution took the message: its picks go, as in the view it was sent from.
+        row = {"type": "session.resume", "mode": "run", "execution_id": "e1", "steer": sent.text}
+        (fork_dir / "logs.jsonl").write_text(json.dumps(row) + "\n", encoding="utf-8")
+        await waits.wait_for(pilot, lambda: app.resume_picks == choices.Picks(), "the start")
+        assert bar.text == "next"
+        app.action_quit_hub()
+
+    monkeypatch.setattr(
+        app_mod.Agent6TUI,
+        "run",
+        functools.partialmethod(app_mod.Agent6TUI.run, headless=True, auto_pilot=drive),
+    )
+    assert app_mod.run_tui(run) == app_mod.TuiExit()
+    assert views == [run, fork_dir]
 
 
 def test_a_forks_conversation_holds_its_sources_turns_above_its_own(
@@ -163,22 +332,8 @@ def test_undo_of_a_finished_run_fills_the_composer_and_routes_to_the_child(
 
     The fork is stamped under the view's `--config`, so it records the models the view runs on.
     """
-    spawned: list[tuple[str, str]] = []
+    spawned = _started(monkeypatch)
     forked_under: list[object] = []
-
-    def _fake_resume(
-        _cwd: pathlib.Path,
-        rid: str,
-        *,
-        steer: str = "",
-        preset: str = "",
-        model: str = "",
-        effort: str = "",
-        config_paths: object = (),
-        flags: object = (),
-    ) -> str:
-        spawned.append((rid, steer))
-        return ""
 
     def _fake_undo_fork(config_paths: object, *_a: object, **_k: object) -> tuple[str, str]:
         forked_under.append(config_paths)
@@ -187,7 +342,6 @@ def test_undo_of_a_finished_run_fills_the_composer_and_routes_to_the_child(
         rep.note("put 2 paths back to turn 1 (abc123): a.txt (HEAD and the index are untouched)")
         return ("fork-child-BBBBBB", "the message taken back")
 
-    monkeypatch.setattr(spawn, "spawn_detached_resume", _fake_resume)
     monkeypatch.setattr(undo, "undo_fork", _fake_undo_fork)
     run = tmp_path / "done-run-AAAAAA"
     run.mkdir()
@@ -211,9 +365,13 @@ def test_undo_of_a_finished_run_fills_the_composer_and_routes_to_the_child(
             # The rewind notice reaches the screen, as it reaches a `run -i` terminal.
             shown = [n.message for n in app._notifications]
             assert any("put 2 paths back to turn 1" in m for m in shown), shown
-            app.submit_instruction("the message, edited")
-            await app.workers.wait_for_complete()
-            assert spawned == [("fork-child-BBBBBB", "the message, edited")]
+            bar.load_text("the message, edited")
+            bar.focus()
+            await pilot.press("enter")
+            closed = await _closed(app, pilot)
+        assert spawned == [("fork-child-BBBBBB", "the message, edited", "", "")]
+        assert closed.open_next == run.with_name("fork-child-BBBBBB")
+        assert closed.sent is not None and closed.sent.text == "the message, edited"
 
     asyncio.run(scenario())
 
@@ -265,26 +423,11 @@ def test_fork_of_a_finished_run_hands_the_composer_to_the_unstarted_fork(
 
     A fork continued at once with no direction re-read a done conversation and ended silently.
     """
-    spawned: list[tuple[str, str]] = []
-
-    def _fake_resume(
-        _cwd: pathlib.Path,
-        rid: str,
-        *,
-        steer: str = "",
-        preset: str = "",
-        model: str = "",
-        effort: str = "",
-        config_paths: object = (),
-        flags: object = (),
-    ) -> str:
-        spawned.append((rid, steer))
-        return ""
+    spawned = _started(monkeypatch)
 
     def _fake_create_fork(*_a: object, **_k: object) -> tuple[str, int]:
         return ("fork-child-CCCCCC", 0)
 
-    monkeypatch.setattr(spawn, "spawn_detached_resume", _fake_resume)
     monkeypatch.setattr(fork, "create_fork", _fake_create_fork)
     run = tmp_path / "done-run-AAAAAA"
     run.mkdir()
@@ -304,9 +447,13 @@ def test_fork_of_a_finished_run_hands_the_composer_to_the_unstarted_fork(
             assert app.continue_as == "fork-child-CCCCCC"
             bar = app._conv.query_one("#conv-input", composer.SteerInput)
             assert "continue as fork-child-CCCCCC" in str(bar.border_title)
-            app.submit_instruction("try the other design")
-            await app.workers.wait_for_complete()
-            assert spawned == [("fork-child-CCCCCC", "try the other design")]
+            assert app.return_value is None
+            bar.load_text("try the other design")
+            await pilot.press("enter")
+            closed = await _closed(app, pilot)
+        assert spawned == [("fork-child-CCCCCC", "try the other design", "", "")]
+        assert closed.open_next == run.with_name("fork-child-CCCCCC")
+        assert closed.sent is not None and closed.sent.text == "try the other design"
 
     asyncio.run(scenario())
 
@@ -315,7 +462,6 @@ def test_fork_of_a_live_run_leaves_the_composer_steering_this_run(
     tmp_path: pathlib.Path, monkeypatch: Any
 ) -> None:
     """The live composer steers this run; a fork made while live is created unstarted."""
-    import os
 
     def _fake_create_fork(*_a: object, **_k: object) -> tuple[str, int]:
         return ("fork-child-DDDDDD", 0)

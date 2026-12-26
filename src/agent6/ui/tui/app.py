@@ -69,10 +69,15 @@ class TuiExit:
     Attributes:
         quit_hub: The operator quit the hub, not just the view.
         open_next: The session to open next, such as a child or a plan's new run.
+        sent: The message that started `open_next`, without its composer; None for a session
+            that no message of the view started.
+        draft: The text in the view's composer as it closed for `sent`.
     """
 
     quit_hub: bool = False
     open_next: pathlib.Path | None = None
+    sent: _Sent | None = None
+    draft: str = ""
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -129,9 +134,13 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         from_hub: bool = False,
         config_paths: tuple[pathlib.Path, ...] = (),
         budget_flags: Sequence[str] = (),
+        sent: _Sent | None = None,
+        draft: str = "",
     ) -> None:
         super().__init__()
         self._session_dir = session_dir
+        # What the view that started this session handed over: its message and its composer's text.
+        self._handed_over = (sent, draft)
         self._dash: dashboard.DashboardScreen
         self._conv: conversation.ConversationScreen
         self.dir_status: tuple[str, format.StatusReason] = ("", "")
@@ -354,10 +363,21 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         if self.state.undone_to:
             # After an /undo folded at open, the operator can edit the message it took back.
             self.call_after_refresh(self._fill_composers, self.state.undone_text)
+        self.call_after_refresh(self._take_over, *self._handed_over)
         # The exit condition is polled from a timer: exit() from a call_from_thread callback
         # does not take effect, from a timer callback it does.
         self.set_interval(0.2, self._tick)
         threading.Thread(target=self._reader_loop, daemon=True).start()
+
+    def _take_over(self, sent: _Sent | None, draft: str) -> None:
+        """Go on with the message that started this session, and with the text typed since."""
+        if sent is not None:
+            # Not before the pickers mount: each one then writes its first entry to the picks.
+            self.resume_picks = sent.picks
+            bar = self._conv.query_one("#conv-input", composer.SteerInput)
+            self._sent_message = dataclasses.replace(sent, bar=bar)
+        if draft:
+            self._fill_composers(draft)
 
     def _seed_from_disk(self) -> None:
         """Fold the log already on disk, before the reader thread starts.
@@ -575,6 +595,11 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
                 self._light_dirty = False
                 with contextlib.suppress(query.NoMatches):
                     self._dash.render_heartbeat()
+        # A fork that a message has started goes on in a view of its own, once nothing covers this.
+        sent, bar = self._sent_message, self._visible_composer()
+        if sent is not None and sent.session != self.session_dir and bar is not None:
+            handed = dataclasses.replace(sent, bar=None)
+            self.exit(TuiExit(open_next=sent.session, sent=handed, draft=bar.text))
         # Once the run ended and no modal is open, hold on the payoff instead of tearing down.
         if (
             self.exit_on_end
@@ -756,31 +781,30 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         picked = ", ".join(f"{name} {value}" for name, value in picks.items() if value)
         return f" under {picked}" if picked else ""
 
-    def _last_execution(self, session_dir: pathlib.Path) -> str:
-        """Return the last started execution of this session or of its fork, "" for none."""
-        if session_dir == self.session_dir:
-            return self.state.execution_id
-        return session_log.scan_session_log(session_dir / layout.LOGS_NAME).execution_id or ""
-
     def _sent_now(self, text: str = "", bar: composer.SteerInput | None = None) -> _Sent:
         """Return a message sent now, with what it takes along."""
         record = self._resumed_dir
-        return _Sent(self.resume_picks, record, self._last_execution(record), text, bar)
+        before = (
+            self.state.execution_id
+            if record == self.session_dir
+            else session_log.scan_session_log(record / layout.LOGS_NAME).execution_id or ""
+        )
+        return _Sent(self.resume_picks, record, before, text, bar)
 
     def _settle_sent(self) -> None:
         """Clear the picks that an execution has started with, or take back a message none took.
 
         A pick made after the send stays. A start can still end once its worker is up: at a
-        question about the changed tree, or at a refusal behind it.
+        question about the changed tree, or at a refusal behind it. The fork's own view settles
+        a message that started a fork.
         """
         sent = self._sent_message
-        if sent is None:
+        if sent is None or sent.session != self.session_dir:
             return
-        if sent.before == self._last_execution(sent.session):
+        if sent.before == self.state.execution_id:
             # From disk, the worker first: the fold of this view runs behind the journal.
-            logs = sent.session / layout.LOGS_NAME
-            if process.read_live_worker_identity(sent.session) is not None or sent.before != (
-                session_log.scan_session_log(logs).execution_id or ""
+            if process.read_live_worker_identity(self.session_dir) is not None or sent.before != (
+                session_log.scan_session_log(self.logs_path).execution_id or ""
             ):
                 return
             self._sent_message = None
@@ -832,16 +856,18 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         if started:
             self.call_from_thread(self.notify, started)
 
+    def _visible_composer(self) -> composer.SteerInput | None:
+        """Return the composer of the run view on top; None while a viewer or a modal covers it."""
+        stack = self.screen_stack
+        # The stack is empty for a tick after the last screen popped.
+        if not stack or (stack[-1] is not self._conv and stack[-1] is not self._dash):
+            return None
+        return next(iter(stack[-1].query(composer.SteerInput)), None)
+
     def _focus_composer(self) -> None:
         """Focus the visible composer bar; under a viewer or modal the notice points at it."""
-        stack = self.screen_stack
-        if not stack:  # a tick after the last screen popped
-            return
-        if stack[-1] is self._conv:
-            self._conv.focus_bar()
-        elif stack[-1] is self._dash:
-            with contextlib.suppress(query.NoMatches):
-                self._dash.query_one("#dash-input", composer.SteerInput).focus()
+        if (bar := self._visible_composer()) is not None:
+            bar.focus()
 
     def action_compact(self) -> None:
         """Submit `/compact` to a live run; a finished one has nothing to compact."""
@@ -1289,6 +1315,8 @@ def run_tui(
     from_hub: bool = False,
     config_paths: tuple[pathlib.Path, ...] = (),
     budget_flags: Sequence[str] = (),
+    sent: _Sent | None = None,
+    draft: str = "",
 ) -> TuiExit:
     """Run the views over a session and print the reattach hint after a detach.
 
@@ -1298,6 +1326,8 @@ def run_tui(
         from_hub: The hub loop opened the view.
         config_paths: The invocation's `--config`.
         budget_flags: The invocation's budget flags.
+        sent: The message that started the session, from the `TuiExit` that names it.
+        draft: The text for the composers, from the same exit.
 
     Returns:
         How the view ended.
@@ -1308,12 +1338,19 @@ def run_tui(
         from_hub=from_hub,
         config_paths=config_paths,
         budget_flags=budget_flags,
+        sent=sent,
+        draft=draft,
     )
     result = run_view(app) or TuiExit()
     while result.open_next is not None and not from_hub:
         session_dir = result.open_next
         app = Agent6TUI(
-            session_dir, from_hub=from_hub, config_paths=config_paths, budget_flags=budget_flags
+            session_dir,
+            from_hub=from_hub,
+            config_paths=config_paths,
+            budget_flags=budget_flags,
+            sent=result.sent,
+            draft=result.draft,
         )
         result = run_view(app) or TuiExit()
     app.print_detach_hint()

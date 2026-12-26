@@ -725,11 +725,6 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         with contextlib.suppress(query.NoMatches):
             self._render_live()
 
-    def focus_bar(self) -> None:
-        """Focus the composer bar."""
-        with contextlib.suppress(query.NoMatches):
-            self.query_one("#conv-input", composer.SteerInput).focus()
-
     def _focus_default(self) -> None:
         """Focus the composer bar, or the scrollback when there is none."""
         with contextlib.suppress(query.NoMatches):

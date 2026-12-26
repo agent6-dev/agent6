@@ -253,16 +253,20 @@ def _cmd_tui(config_paths: tuple[pathlib.Path, ...] = ()) -> int:
     cwd = pathlib.Path.cwd()
     # Every bucket lookup goes through `bucket_dir`, which appends `sessions/` itself.
     agent6_dir = paths.state_dir(cwd)
-    session_dir: pathlib.Path | None = None
-    while True:
+    result = app.TuiExit()
+    while not result.quit_hub:
         # Esc in a run view reopens home, Run this plan… hands the new run back, Ctrl+Q quits.
-        session_dir = session_dir or home.run_home(agent6_dir, cwd, config_paths)
-        if session_dir is None:
-            return 0
-        result = app.run_tui(session_dir, from_hub=True, config_paths=config_paths)
-        if result.quit_hub:
-            return 0
-        session_dir = result.open_next
+        chosen = result if result.open_next else home.run_home(agent6_dir, cwd, config_paths)
+        if chosen is None or chosen.open_next is None:
+            break
+        result = app.run_tui(
+            chosen.open_next,
+            from_hub=True,
+            config_paths=config_paths,
+            sent=chosen.sent,
+            draft=chosen.draft,
+        )
+    return 0
 
 
 def format_plain_event(line: str, *, session_start_ts: float | None) -> str:

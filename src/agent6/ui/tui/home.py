@@ -846,13 +846,15 @@ def _run_clear_asks_cli(
 
 def run_home(
     agent6_dir: pathlib.Path, repo_cwd: pathlib.Path, config_paths: tuple[pathlib.Path, ...] = ()
-) -> pathlib.Path | None:
-    """Return the session dir the hub chose to open, or None to quit."""
+) -> tui_app.TuiExit | None:
+    """Return the exit that names the session to open next, or None to quit."""
     while True:
         hub = Agent6HomeApp(agent6_dir, repo_cwd, config_paths)
         result = tui_app.run_view(hub)
         hub.print_detach_hint()
-        if not isinstance(result, tui_app.TuiExit):
+        if result is not None and not isinstance(result, tui_app.TuiExit):
+            result = tui_app.TuiExit(open_next=result)  # a session picked on a screen of the hub
+        if result is None or result.quit_hub:
+            return None
+        if result.open_next is not None:
             return result
-        if result.quit_hub or result.open_next is not None:
-            return result.open_next

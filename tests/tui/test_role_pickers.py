@@ -272,7 +272,10 @@ def test_a_pick_made_after_the_send_waits_for_the_next_message(
 def test_a_fork_takes_the_picks_and_the_row_then_shows_its_record(
     repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The row went on naming the source's model after the fork had recorded another."""
+    """The row went on naming the source's model after the fork had recorded another.
+
+    The fork's own view shows the row from the start of the fork on.
+    """
     session = _ended(repo, "own-AAA111", "chatgpt/gpt-6.3-astra", "worker")
     fork = _ended(repo, "fork-AAA111", "chatgpt/gpt-6.3-astra", "worker")
     flags: list[list[str]] = []
@@ -285,7 +288,7 @@ def test_a_fork_takes_the_picks_and_the_row_then_shows_its_record(
 
     monkeypatch.setattr(spawn, "spawn_and_confirm", _confirm)
 
-    async def scenario() -> None:
+    async def start() -> tui_app.TuiExit:
         app = tui_app.Agent6TUI(session)
         async with app.run_test(size=(140, 40)) as pilot:
             row = await _resume_row(app, pilot)
@@ -293,6 +296,14 @@ def test_a_fork_takes_the_picks_and_the_row_then_shows_its_record(
             _picker(row, "model").value = "small"
             await pilot.pause()
             await _send(app, pilot, "go on")
+            await waits.wait_for(pilot, lambda: app.return_value is not None, "the view to close")
+        assert app.return_value is not None and app.return_value.open_next == fork
+        return app.return_value
+
+    async def go_on(started: tui_app.TuiExit) -> None:
+        app = tui_app.Agent6TUI(started.open_next, sent=started.sent, draft=started.draft)
+        async with app.run_test(size=(140, 40)) as pilot:
+            row = await _resume_row(app, pilot)
             await waits.wait_for(
                 pilot,
                 lambda: (
@@ -304,7 +315,7 @@ def test_a_fork_takes_the_picks_and_the_row_then_shows_its_record(
             await _send(app, pilot, "and the tests")
             assert flags == [["--model=small"], []]
 
-    asyncio.run(scenario())
+    asyncio.run(go_on(asyncio.run(start())))
 
 
 def test_a_role_only_the_picked_preset_has_leaves_with_it(repo: pathlib.Path) -> None:
