@@ -193,10 +193,7 @@ def stop(dispatcher: dispatch.ParallelDispatcher, child: str, cause: str) -> boo
 
 
 def _take_stops(dispatcher: dispatch.ParallelDispatcher) -> None:
-    """Stop each child the operator asked to, then drop its request.
-
-    A child that started since the request stops as a running one.
-    """
+    """Cancel or stop each child the operator asked to stop, and only then drop its request."""
     if dispatcher.session_dir is None:
         return
     for child in sorted(ipc.read_background_stops(dispatcher.session_dir)):
@@ -365,11 +362,9 @@ def _launch(
 
 
 def fill(dispatcher: dispatch.ParallelDispatcher) -> None:
-    """Fill free places oldest eligible first, including narrower panel rosters.
-
-    The operator's stops are read before each launch: a free place starts no child with one.
-    """
+    """Fill free places oldest eligible first, including narrower panel rosters."""
     while True:
+        # Before each launch, so a free place never starts a child with a pending stop.
         _take_stops(dispatcher)
         occupancy = {key: collect(dispatcher, group) for key, group in dispatcher.open.items()}
         free = dispatcher.max_children - sum(occupancy.values())
