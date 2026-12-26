@@ -143,8 +143,8 @@ def live_elsewhere(query: str, kind: Literal["session", "machine"] = "session") 
         kind: What the command takes.
 
     Returns:
-        The refusal, naming the directory; "" when no directory `agent6 ps` can name has a
-        live match, or several do.
+        The refusal, naming each directory; "" when no directory `agent6 ps` can name has a
+        live match. A full id wins over the longer ids that start with it.
     """
 
     def matches(state: pathlib.Path) -> list[pathlib.Path]:
@@ -152,16 +152,19 @@ def live_elsewhere(query: str, kind: Literal["session", "machine"] = "session") 
             return [d for d in layout.machines_root(state).glob("*") if d.name == query]
         return [match.session_dir for match in layout.session_matches(state, query)]
 
-    roots = {
-        root
+    live = [
+        (root, found.name)
         for state in paths.state_base().glob("*")
         if (root := paths.repo_root_of_id(state.name)) is not None
-        and any(process.worker_is_alive(found) for found in matches(state))
-    }
-    if len(roots) != 1:
+        for found in matches(state)
+        if process.worker_is_alive(found)
+    ]
+    roots = {root for root, name in live if name == query} or {root for root, _ in live}
+    if not roots:
         return ""
-    directory = paths.home_contracted(str(roots.pop()))
-    return f"{kind} {query!r} is live in {directory}: run this command there"
+    where = ", ".join(sorted(paths.home_contracted(str(root)) for root in roots))
+    there = "there" if len(roots) == 1 else "in one of them"
+    return f"{kind} {query!r} is live in {where}: run this command {there}"
 
 
 def resolve_session(

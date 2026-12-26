@@ -324,7 +324,7 @@ def resolve_session_layout(
 
     Raises:
         SessionIdError: No session matches, several do, or the match is a husk. A miss that is
-            live in another directory names that directory.
+            live in other directories names them.
     """
     try:
         layout = id.resolve_session(paths.state_dir(repo_root), query)

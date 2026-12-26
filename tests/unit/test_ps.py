@@ -291,26 +291,48 @@ def test_a_live_session_of_another_directory_is_refused_with_its_directory(
     assert err == f"ERROR: session {typed!r} is live in ~/b: run this command there\n"
 
 
-def test_a_refused_id_names_only_the_one_directory_that_has_it_live(
+def test_a_refused_id_names_no_directory_that_has_nothing_live(
     tmp_path: pathlib.Path,
     short_repo: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """An ended session, an unknown directory or a prefix two directories share names none."""
+    """An ended session, or a live one whose directory is unknown, reads as no match."""
     monkeypatch.chdir(tmp_path)
     ended = paths.state_dir(short_repo / "b") / "sessions/runs/ended-AAAAAA"
     _live(ended, {"mode": "run"})
     process.clear_worker_pid(ended)
     _live(paths.state_base() / "a-lost-000000/sessions/runs/lost-AAAAAA", {"mode": "run"})
-    for name in ("a", "b"):
-        shared = paths.state_dir(short_repo / name) / f"sessions/runs/shared-{name}"
-        _live(shared, {"mode": "run"})
 
-    for typed in ("ended-AAAAAA", "lost-AAAAAA", "shared"):
+    for typed in ("ended-AAAAAA", "lost-AAAAAA"):
         assert entry.main(["attach", typed]) == 2
         err = capsys.readouterr().err
         assert err.startswith(f"ERROR: no session or machine matches {typed!r} (looked under ")
+
+
+def test_an_id_live_in_several_directories_is_refused_with_each_of_them(
+    tmp_path: pathlib.Path,
+    short_repo: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """It read as an id that no session has.
+
+    A full id names its own directory, though a longer id elsewhere starts with it.
+    """
+    monkeypatch.setenv("HOME", str(short_repo))
+    monkeypatch.chdir(tmp_path)
+    for name, session in (("b", "same"), ("a", "same"), ("a", "one"), ("b", "one-more")):
+        _live(paths.state_dir(short_repo / name) / "sessions/runs" / session, {"mode": "run"})
+
+    both = "is live in ~/a, ~/b: run this command in one of them"
+    for argv, said in (
+        (["stop", "same"], f"session 'same' {both}"),
+        (["attach", "sa"], f"session 'sa' {both}"),
+        (["resume", "one"], "session 'one' is live in ~/a: run this command there"),
+    ):
+        assert entry.main(argv) == 2
+        assert capsys.readouterr().err == f"ERROR: {said}\n"
 
 
 @pytest.mark.parametrize(
@@ -336,17 +358,18 @@ def test_a_live_machine_of_another_directory_is_refused_with_its_directory(
     err = capsys.readouterr().err
     assert err == "ERROR: machine 'waiter-demo' is live in ~/b: run this command there\n"
 
-    # A second live one of that name, then none: no single directory to send the operator to.
+    # A second live one of that name, then none.
     other = paths.state_dir(short_repo / "a") / "machines/waiter-demo"
     other.mkdir(parents=True)
     process.write_worker_pid(other, os.getpid())
     assert entry.main([*argv, "waiter-demo"]) == 2
-    several = capsys.readouterr().err
+    several = "machine 'waiter-demo' is live in ~/a, ~/b: run this command in one of them"
+    assert capsys.readouterr().err == f"ERROR: {several}\n"
     process.clear_worker_pid(there)
     process.clear_worker_pid(other)
     assert entry.main([*argv, "waiter-demo"]) == 2
-    assert capsys.readouterr().err == several
-    assert several.startswith("ERROR: no ") and "waiter-demo" in several
+    err = capsys.readouterr().err
+    assert err.startswith("ERROR: no ") and "waiter-demo" in err
 
 
 def test_a_session_command_names_no_live_machine(
