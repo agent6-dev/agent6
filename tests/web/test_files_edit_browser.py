@@ -17,6 +17,13 @@ served = test_files_edit.served
 open_page = test_web_browser.open_page
 
 
+def _wait_for_preview(page: Page) -> None:
+    """Wait for the preview behind the dialog: the server refuses one whose file changed first."""
+    from playwright.sync_api import expect
+
+    expect(page.locator('iframe[title="Preview of plan.md"]')).to_be_attached()
+
+
 @pytest.mark.parametrize("width", [390, 1440])
 @pytest.mark.parametrize("choice", ["load", "overwrite", "copy"])
 def test_edit_keeps_the_draft_and_offers_three_conflict_choices(
@@ -39,6 +46,7 @@ def test_edit_keeps_the_draft_and_offers_three_conflict_choices(
     editor.fill("# My plan\n\n- [ ] Review the result\n")
     if choice == "load":
         captures.save(page, "files-edit")
+    _wait_for_preview(page)
     (repo / "plan.md").write_text("# Disk version\n", encoding="utf-8")
     expect(dialog.get_by_text("The file changed on disk.", exact=True)).to_be_visible(timeout=8000)
     expect(editor).to_have_value("# My plan\n\n- [ ] Review the result\n")
@@ -94,6 +102,7 @@ def test_editor_grows_with_the_viewport_and_keeps_actions_visible(
     assert large and large["height"] - small["height"] > 200
     editor.fill("# My plan\n\n- [ ] Review the result\n" + "More details\n" * 80)
     captures.save(page, "files-edit-tall")
+    _wait_for_preview(page)
     (repo / "plan.md").write_text("# Disk version\n" + "Other edits\n" * 80)
     sync_api.expect(dialog.get_by_text("The file changed on disk.", exact=True)).to_be_visible(
         timeout=8000
@@ -127,6 +136,7 @@ def test_overwrite_refuses_a_second_disk_change(
     editor = dialog.get_by_role("textbox", name="File text", exact=True)
     expect(editor).to_have_value("# Plan\n")
     editor.fill("mine\n")
+    _wait_for_preview(page)
     (repo / "plan.md").write_text("second\n", encoding="utf-8")
     expect(dialog.get_by_role("textbox", name="Disk version")).to_have_value(
         "second\n", timeout=8000
@@ -177,6 +187,7 @@ def test_a_conflicting_save_moves_the_focus_to_the_disk_version(
     editor = dialog.get_by_role("textbox", name="File text", exact=True)
     expect(editor).to_have_value("# Plan\n")
     editor.fill("mine\n")
+    _wait_for_preview(page)
     if disk is None:
         (repo / "plan.md").unlink()
     else:
@@ -205,6 +216,7 @@ def test_a_disk_change_the_poll_finds_keeps_the_focus_save_held(
     expect(editor).to_have_value("# Plan\n")
     editor.fill("mine\n")
     dialog.get_by_role("button", name="Save", exact=True).focus()
+    _wait_for_preview(page)
     (repo / "plan.md").write_text("theirs\n", encoding="utf-8")
     expect(dialog.get_by_text("The file changed on disk.", exact=True)).to_be_visible(timeout=8000)
     expect(dialog.get_by_role("textbox", name="Disk version", exact=True)).to_be_focused()
