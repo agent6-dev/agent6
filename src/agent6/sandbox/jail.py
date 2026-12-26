@@ -57,7 +57,7 @@ def _run_unsandboxed(policy: kinds.JailPolicy) -> kinds.CommandResult:
         env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        preexec_fn=jail_launcher.tied_to_agent(False, policy.memory_limit_mib),  # noqa: PLW1509
+        preexec_fn=jail_launcher.unconfined_command(policy.memory_limit_mib),  # noqa: PLW1509
     ) as proc:
         try:
             _read_to_end(proc, kept, deadline)
@@ -334,8 +334,8 @@ def spawn_in_jail(
                 env=dict(policy.env),
                 cwd=policy.cwd,
                 start_new_session=True,
-                preexec_fn=jail_launcher.tied_to_agent(  # noqa: PLW1509
-                    controlling_terminal, policy.memory_limit_mib
+                preexec_fn=jail_launcher.unconfined_command(  # noqa: PLW1509
+                    policy.memory_limit_mib, controlling_terminal=controlling_terminal
                 ),
             )
             # In its own session, so unregistered a sibling handle's close would sweep it.

@@ -7,10 +7,13 @@ On Linux every level uses private job subreapers; cleanup does not depend on PID
 
 from __future__ import annotations
 
+import dataclasses
+import functools
 import itertools
 import json
 import os
 import pathlib
+import re
 import signal
 import subprocess
 import time
@@ -92,6 +95,48 @@ def _session(cwd: pathlib.Path, isolation: kinds.IsolationLevel) -> jail_session
             cwd=cwd, argv=("true",), isolation=isolation, network="host", timeout_s=30.0
         )
     )
+
+
+def _ignores_ctrl_c(pid: int) -> bool:
+    """Return whether a process ignores SIGINT or SIGQUIT."""
+    status = pathlib.Path(f"/proc/{pid}/status").read_text(encoding="utf-8")
+    mask = re.search(r"^SigIgn:\s*([0-9a-f]+)$", status, re.MULTILINE)
+    assert mask is not None, status
+    return bool(int(mask[1], 16) & (1 << signal.SIGINT - 1 | 1 << signal.SIGQUIT - 1))
+
+
+@jail_cases.needs_procfs
+@pytest.mark.parametrize("isolation", jail_cases.LOCAL)
+def test_a_command_takes_ctrl_c_where_agent6_was_started_with_it_ignored(
+    tmp_path: pathlib.Path, request: pytest.FixtureRequest, isolation: kinds.IsolationLevel
+) -> None:
+    """A command kept SIGINT and SIGQUIT ignored where agent6's own parent ignores them.
+
+    The launcher keeps what it inherited: only the commands start at the default.
+    """
+    for signum in (signal.SIGINT, signal.SIGQUIT):
+        before = signal.signal(signum, signal.SIG_IGN)
+        request.addfinalizer(functools.partial(signal.signal, signum, before))
+    policy = kinds.JailPolicy(
+        cwd=tmp_path, argv=("cat",), isolation=isolation, network="host", timeout_s=30.0
+    )
+    pipes = {"stdin": subprocess.PIPE, "stdout": subprocess.PIPE, "stderr": subprocess.DEVNULL}
+    session = _session(tmp_path, isolation)
+    request.addfinalizer(session.close)
+    for name in ("INT", "QUIT"):
+        # The shell that survives its own signal says so.
+        argv = ("sh", "-c", f"ulimit -c 0; kill -{name} $$; echo ignored")
+        said = dataclasses.replace(policy, argv=argv)
+        assert jail.run_in_jail(said).stdout == "", name
+        served = session.run(argv)
+        assert isinstance(served, kinds.CommandResult) and served.stdout == "", name
+        child = jail.spawn_in_jail(said, **pipes)
+        request.addfinalizer(child.close)
+        assert child.popen.stdout is not None and child.popen.stdout.read() == b"", name
+    child = jail.spawn_in_jail(policy, **pipes)
+    request.addfinalizer(child.close)
+    # Without a launcher the child is the command itself.
+    assert _ignores_ctrl_c(child.popen.pid) is (isolation != "none")
 
 
 def _running(pid: int) -> bool:

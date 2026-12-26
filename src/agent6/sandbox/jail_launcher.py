@@ -47,25 +47,49 @@ def die_with_parent(parent_pid: int, sig: int = signal.SIGTERM) -> Callable[[], 
     return _setup
 
 
-def tied_to_agent(controlling_terminal: bool, memory_limit_mib: int = -1) -> Callable[[], None]:
-    """Return the `preexec_fn` of an unconfined child: the parent tie and the memory cap.
+def tied_to_agent(controlling_terminal: bool) -> Callable[[], None]:
+    """Return the `preexec_fn` that ties a child to this process.
 
     Args:
         controlling_terminal: Make the terminal on stdin the child's new session's
             controlling terminal, so its signals and job control reach the foreground group.
-        memory_limit_mib: The RLIMIT_DATA cap in MiB; -1 is no cap.
 
     Returns:
         The function to run in the child before exec.
     """
     tie = die_with_parent(os.getpid(), sig=signal.SIGKILL)
+
+    def _setup() -> None:
+        tie()
+        if controlling_terminal:
+            fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+
+    return _setup
+
+
+def unconfined_command(
+    memory_limit_mib: int, *, controlling_terminal: bool = False
+) -> Callable[[], None]:
+    """Return the `preexec_fn` of a command that no launcher starts.
+
+    It does what the launcher does for its commands: the tie, the memory cap, and SIGINT and
+    SIGQUIT at their default, since exec keeps a signal ignored that agent6's parent ignores.
+
+    Args:
+        memory_limit_mib: The RLIMIT_DATA cap in MiB; -1 is no cap.
+        controlling_terminal: As `tied_to_agent` takes it.
+
+    Returns:
+        The function to run in the child before exec.
+    """
+    tie = tied_to_agent(controlling_terminal)
     cap = memory_cap(memory_limit_mib)
 
     def _setup() -> None:
         tie()
         cap()
-        if controlling_terminal:
-            fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+        for signum in (signal.SIGINT, signal.SIGQUIT):
+            signal.signal(signum, signal.SIG_DFL)
 
     return _setup
 

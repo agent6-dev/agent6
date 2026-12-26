@@ -9,7 +9,6 @@ use std::os::fd::AsRawFd;
 #[cfg(target_os = "linux")]
 use std::os::fd::{FromRawFd, OwnedFd, RawFd};
 use std::os::unix::net::UnixStream;
-#[cfg(target_os = "linux")]
 use std::os::unix::process::CommandExt;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
@@ -343,6 +342,18 @@ fn build_command(spec: &ChildSpec<'_>, cwd: &Path, owner: &impl CommandOwner) ->
     cmd.envs(spec.environment());
     cmd.current_dir(cwd);
     owner.prepare_child(&mut cmd, spec.memory_limit_mib);
+    // exec keeps an ignored signal ignored, and this launcher inherits what agent6's own parent
+    // ignores: Ctrl-C would end no command.
+    unsafe {
+        cmd.pre_exec(|| {
+            for signal in [libc::SIGINT, libc::SIGQUIT] {
+                if libc::signal(signal, libc::SIG_DFL) == libc::SIG_ERR {
+                    return Err(io::Error::last_os_error());
+                }
+            }
+            Ok(())
+        });
+    }
     cmd
 }
 
