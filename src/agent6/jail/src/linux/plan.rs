@@ -1114,7 +1114,8 @@ mod invariants {
         }
     }
 
-    /// docs/security.md, Secrets and `connect`: "a jailed command's environment is built from its policy".
+    /// docs/security.md, Secrets and `connect`: "The jail sets `HOME`, `PATH`, `PYTHONDONTWRITEBYTECODE`,
+    /// `UV_NO_SYNC` and any configured git identity."
     #[test]
     fn child_environment_preserves_every_pair_and_defaults_only_missing_keys() {
         use std::ffi::OsStr;
