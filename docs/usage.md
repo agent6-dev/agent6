@@ -222,7 +222,7 @@ With a pattern, the first capture group supplies the score; without one, agent6 
 `/review A..B` compares the endpoints; `/review A...B` compares their merge base to B.
 The argument always names the reviewed side: use `/review main...HEAD` for the current branch against main, or `/review SHA^..SHA` for one commit (a root commit uses the empty tree).
 
-To record findings, set `review.when` to a value other than its default (`"never"`) before starting `agent6 ask "/review main...HEAD"` (no edit tools) or `agent6 run "/review feature-x"` (allows fixes too).
+Start a review with `agent6 ask "/review main...HEAD"` (no edit tools) or `agent6 run "/review feature-x"` (allows fixes too): to record findings, first set `review.when` to a value other than its default (`"never"`).
 
 A finding grounds on the path, side and lines it cites against the diff; an ungrounded finding is dropped.
 Findings injected in an earlier round or execution neither repeat nor count toward a later panel's gate while the blob they cite is unchanged.

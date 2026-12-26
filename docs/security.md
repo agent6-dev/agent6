@@ -617,7 +617,7 @@ Agent6 does not screen its argv.
 - `git.control = "agent6"` is enforced where `.git` is read-only to jailed commands; under `sandbox.isolation = "none"` the run warns that `git commit` run by the model commits directly to the checkout's branch.
 - The jail limits which files git can read, but does not verify the history or content git shows you.
   Where a command can write `.git`, it can change what you see.
-- For git at or below the checkout, agent6 uses the checkout's jail (`tools/git_jail.py`) when jailed commands can write `.git` (`sandbox.isolation = "partial"`, `sandbox.protect_git = "off"` or `git.control = "model"`), but runs git on the host when only a write grant allows writing or replacing `.git` (`sandbox.protect_git = "auto"` warns about the grant).
+- For git at or below the checkout, agent6 uses the checkout's jail (`tools/git_jail.py`) when jailed commands can write `.git` (`sandbox.isolation` resolves to `partial`, `sandbox.protect_git = "off"` or `git.control = "model"`), but runs git on the host when only a write grant allows writing or replacing `.git` (`sandbox.protect_git = "auto"` warns about the grant).
   agent6 lists the repository's content drivers and then runs its git command: a driver written into `.git/config` between the two steps is not blanked, and runs in that jail.
     - under `none` `sandbox.isolation`, and under `container` on a host with no jail, that git runs on the host, where such a driver runs a program
 - A `.git` a jailed command can write is as untrusted as a script the model wrote: it can name another repository's objects (an alternate, a `gitdir:` file, a `commondir`, a symlinked ref).
@@ -667,7 +667,7 @@ The [workspace transfer flow](usage.md#carry-your-state-with-the-workspace) expl
 ## MCP sign-in
 
 - **What a sign-in dials, in order:**
-    - the configured `url` for the same startup requests as a run, without a token, then the server's metadata on the same origin (`http_trust_env` applies to both)
+    - the configured `url` for a run's startup requests without a token, then the server's metadata on the same origin: agent6 dials both as a run dials the server (`http_trust_env` applies)
     - after the operator answers `y` to `Continue? [y/N]`: the sign-in service's metadata, its registration endpoint (when agent6 registers itself) and its token endpoint
     - the operator's browser opens the authorization address; agent6 does not dial it
 - **The guard** (`oauth_guard`) holds every address a remote names:

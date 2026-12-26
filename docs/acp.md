@@ -149,7 +149,7 @@ An editor that requests `protocolVersion: 2` gets the same runs through v2's mes
 - a run that fails after its message is in ends with `stopReason: "error"` and the JSON-RPC error object in `error`.
   A run that fails before that carries the error in both its `idle` and the prompt's reply.
 - a prompt that arrives while the session runs joins the run's steer queue, as [a message typed during a run](usage.md#follow-and-steer-a-run) does on every other surface
-  The server returns `{messageId}` when it queues the prompt for the next turn boundary (`session/cancel` ends earlier prompts and delays later ones until the run ends).
+  The server returns `{messageId}` when it queues the prompt for the next turn boundary (`session/cancel` ends prompts sent before it, while prompts sent after it proceed once the run ends).
 - a prompt whose `idempotencyKey` names a message the conversation holds answers that `messageId` and adds nothing, after a restart too
 - a tool call is created by its first `tool_call_update`, which carries its `title`, `name` and `kind`; there is no `tool_call`
 - a call waiting on an approval or an answer reads `paused`, a denied one stays `paused` until its `failed` result, and a call the operator's stop cut short reads `cancelled`
