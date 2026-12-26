@@ -53,24 +53,14 @@ function paintQuestionHead(card, set) {
   card.classList.toggle('waits', set.waits);
 }
 
-// A form the operator is in, or typed into here, stays when its set closes elsewhere, disabled
-// and saying so; any other leaves the list.
-function closeQuestionCard(card, why) {
-  const box = card.querySelector('.prompt-box');
-  const typed = card.contains(document.activeElement) || card.dataset.typed !== undefined;
-  if (box.dataset.sent !== undefined || !typed) { card.remove(); return; }
-  card.classList.add('closed');
-  setPromptBusy(box, true);
-  const note = box.querySelector('[role=status]'); // the draft's note, beside Send
-  note.textContent = why;
-  note.classList.replace('muted', 'err');
-}
-
 // Reconcile by set so a poll cannot replace a half-typed answer; a new card lands after the one before it.
 function paintQuestions(host, data) {
   const want = new Map(data.sets.map(set => [questionKey(set), set]));
   const have = new Map(Array.from(host.querySelectorAll(':scope > .qset:not(.closed)'), card => [card.dataset.key, card]));
-  for (const [key, card] of have) if (!want.has(key)) closeQuestionCard(card, data.answered_elsewhere);
+  for (const [key, card] of have) {
+    // A form the operator is in, or typed into here, stays when its set closes elsewhere.
+    if (!want.has(key)) closePrompt(card, data.answered_elsewhere, card.contains(document.activeElement) || card.dataset.typed !== undefined);
+  }
   let prev = null;
   for (const [key, set] of want) {
     let card = have.get(key);

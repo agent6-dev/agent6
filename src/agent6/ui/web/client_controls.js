@@ -30,6 +30,24 @@ function refocus(held, scope, fallback) {
   fallback?.focus();
 }
 
+// Whether a field of the box holds text or the focus, which removing the box would take away.
+function typedIn(box) { return [...box.querySelectorAll('input,textarea')].some(f => f.value || f === document.activeElement); }
+// Close a box that stays, with the reason in its status line; an empty reason opens it again.
+// Its fields are read-only, not disabled: they keep the focus, and their text to select and copy.
+function closeBox(box, why) {
+  const fields = [...box.querySelectorAll('input,textarea')], buttons = [...box.querySelectorAll('button')];
+  for (const field of fields) {
+    field.readOnly = !!why;
+    if (why) field.setAttribute('aria-disabled', 'true'); else field.removeAttribute('aria-disabled');
+  }
+  // Disabling the focused button would drop the focus to the page.
+  if (why && buttons.includes(document.activeElement)) fields[0].focus({ preventScroll: true });
+  for (const button of buttons) button.disabled = !!why;
+  const note = box.querySelector('[role=status]');
+  note.textContent = why;
+  note.classList.toggle('err', !!why); note.classList.toggle('muted', !why);
+}
+
 // A busy button stays focusable while its action is in flight.
 function runOnce(button, action, ready = () => true, home = null) {
   let busy = false;

@@ -88,6 +88,7 @@ Paste or drop an image there, or press **Image…** on the entry's label line, t
 On the run, machine and **Questions** pages, answers stay in a [draft](usage.md#answer-questions-and-approvals) until **Send**.
 The page saves after 600 milliseconds without input or when a field loses focus, then shows **Draft saved** beside **Send**.
 Sending an empty set opens a confirmation on **Cancel**.
+An answer or a child's **Message** you are typing stays when the question closes or the child ends: its box turns read-only and says why.
 The **Questions** link counts the repository's open sets.
 Answer each in place, including [queued questions and those from ended runs](usage.md#answer-questions-and-approvals).
 

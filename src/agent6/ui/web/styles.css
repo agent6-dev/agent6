@@ -344,6 +344,7 @@ textarea.field { min-height: 4.5rem; padding-block: 0.375rem; line-height: 1.5; 
 /* A placeholder, often a field's only label, reads at 4.5:1 in either theme: the browsers' greys do not. */
 ::placeholder { color: var(--muted); opacity: 1; }
 .field:disabled, input.filter:disabled, input[type=checkbox]:disabled { opacity: var(--disabled); cursor: not-allowed; }
+.field[aria-disabled=true] { opacity: var(--disabled); } /* a closed box's: its text still selects */
 select, select.field {
   appearance: none; font: inherit; color: var(--text); background-color: var(--bg);
   border: 1px solid var(--edge); border-radius: var(--r); min-height: var(--ctl-h);

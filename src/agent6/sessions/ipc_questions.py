@@ -174,6 +174,8 @@ def question_answers_written(session_dir: pathlib.Path, question_id: str) -> boo
 
 # Every surface's mark for a question set with a draft on disk.
 DRAFT_SAVED = "draft saved"
+# The refusal for a question set that is not pending, and the web's reason on a form it closes.
+NO_LONGER_OPEN = "that question is no longer open"
 
 
 def draft_path(directory: pathlib.Path, question_id: str) -> pathlib.Path:

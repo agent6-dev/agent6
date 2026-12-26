@@ -187,7 +187,7 @@ async function renderRun(id, opts, gen) {
   // A prompt waiting in the conversation while another widget shows dots the button and the Conversation entry; the button's name and title say so.
   const markPrompt = () => {
     const conv = wmenu.querySelector('[data-w="conv"]');
-    const away = cc.conv.prompts.childElementCount > 0 && !conv.hasAttribute('aria-current');
+    const away = !!cc.conv.prompts.querySelector(':scope > :not(.closed)') && !conv.hasAttribute('aria-current');
     wbtn.classList.toggle('prompt-waits', away); conv.classList.toggle('prompt-waits', away);
     wbtn.title = away ? 'Widgets: a prompt waits in Conversation' : 'Widgets'; // titled as the theme button beside it
     wbtn.setAttribute('aria-label', wbtn.title);
@@ -206,7 +206,7 @@ async function renderRun(id, opts, gen) {
     wmenu.appendChild(mb);
   }
   const promptObserver = new MutationObserver(markPrompt);
-  promptObserver.observe(cc.conv.prompts, { childList: true });
+  promptObserver.observe(cc.conv.prompts, { childList: true, subtree: true, attributeFilter: ['class'] });
   // The menu offers only the widgets this run has: paintRun hides a card it has nothing for.
   wmenu.addEventListener('beforetoggle', (e) => {
     if (e.newState !== 'open') return;
@@ -298,15 +298,16 @@ function markPicked(inp) {
 const DRAFT_PAUSE_MS = 600;
 // Fill a question box from its saved draft, and save each change after a pause and when a
 // field loses focus. `extra` names a machine's agent state. Returns `settle`, which a Send
-// awaits so no save lands after it.
+// awaits so no save lands after it. A closed box saves nothing and keeps its reason.
 function keepDraft(inputs, row, url, id, extra) {
   const note = row.appendChild(el('span', 'sub muted'));
   note.setAttribute('role', 'status');
   let timer = 0, dirty = false, typed = false, inflight = Promise.resolve();
-  const said = (text, failed) => { note.textContent = text; note.classList.toggle('err', failed); note.classList.toggle('muted', !failed); };
+  const closed = () => !!row.closest('.closed');
+  const said = (text, failed) => { if (closed()) return; note.textContent = text; note.classList.toggle('err', failed); note.classList.toggle('muted', !failed); };
   const save = () => {
     clearTimeout(timer);
-    if (!dirty) return inflight;
+    if (!dirty || closed()) return inflight;
     dirty = false;
     const draft = inputs.map(i => i.value);
     inflight = inflight.then(() => postJSON(url, { id, draft, ...extra })).then(() => said('Draft saved', false), e => said(e.message, true));
@@ -328,7 +329,8 @@ let promptLines = 0;
 // One question set's box, on the run and machine pages and the Questions page: one or more
 // related questions answered together. An option fills its question's field, the answers are
 // a draft until Send, in the run's or the agent state's dir (`extra` names the state), and one
-// Send posts them all; a sent box says so with a bubbling `prompt-sent` event.
+// Send posts them all; a sent box says so with a bubbling `prompt-sent` event. `sent` promises
+// whether the last Send landed.
 function questionBox(q, base, extra, note) {
   const box = el('div', 'prompt-box');
   // agent6's own start question (the fold says so): name the asker, since the
@@ -367,12 +369,29 @@ function questionBox(q, base, extra, note) {
     if (answers.every(a => a === '') && !await confirmDialog(many ? 'Skip these questions?' : 'Skip this question?',
       many ? 'The agent gets empty answers. agent6 cannot take them back.' : 'The agent gets an empty answer. agent6 cannot take it back.',
       'Skip', true)) return;
-    await draft.settle();
-    try { await postPrompt(box, base + '/answer', { id: q.id, answers, ...extra }); } catch (e) { toast(e.message, true); return; }
-    box.dataset.sent = '';
-    box.dispatchEvent(new Event('prompt-sent', { bubbles: true }));
+    if (send.disabled) return; // the question closed while the dialog asked
+    setPromptBusy(box, true); // from the draft's save on, so a second click sends nothing
+    box.sent = draft.settle().then(() => postPrompt(box, base + '/answer', { id: q.id, answers, ...extra }))
+      .then(() => true, e => { toast(e.message, true); return false; });
+    if (await box.sent) box.dispatchEvent(new Event('prompt-sent', { bubbles: true }));
   };
   return box;
+}
+
+// Take a prompt that is no longer open off the page, or `keep` its box, closed and saying `why`.
+// `shell` is the box, or the Questions page's card around it. A frame can close a question before
+// the reply to this box's own Send: an answer that landed takes the box with it.
+async function closePrompt(shell, why, keep) {
+  if (!keep) { shell.remove(); return; }
+  shell.classList.add('closed');
+  const box = shell.closest('.prompt-box') || shell.querySelector('.prompt-box');
+  if (await box.sent) shell.remove(); else closeBox(box, why);
+}
+
+// Whether somebody answered the question. A stop, and nobody to ask, close one too: with empty
+// answers, from a source other than the two that only a person's Send leaves.
+function somebodyAnswered(q) {
+  return !!q?.answered && (q.answers.some(Boolean) || q.source === 'frontend' || q.source === 'late');
 }
 
 // The drawer shows launch settings. Only an exact match describes this execution.
@@ -474,12 +493,20 @@ function paintPrompts(cards, s) {
   // The prompts the run waits on come last, nearest the composer, where the conversation's tail shows them.
   const keys = Object.keys(build);
   const want = [...keys.filter(key => queued.has(key)), ...keys.filter(key => !queued.has(key))];
-  const have = new Map(Array.from(host.children, box => [box.dataset.key, box]));
-  for (const [key, box] of have) if (!build[key]) box.remove(); // resolved / gone
+  const asked = new Map((s.questions || []).map(q => [pfx + 'q:' + q.id, q]));
+  const have = new Map(Array.from(host.querySelectorAll(':scope > :not(.closed)'), box => [box.dataset.key, box]));
+  for (const [key, box] of have) {
+    if (!build[key]) closePrompt(box, somebodyAnswered(asked.get(key)) ? answeredElsewhere : noLongerOpen, typedIn(box));
+  }
   let prev = null;
   for (const key of want) {
     let box = have.get(key); // a live box keeps its input and focus; a new one lands after the one before it
-    if (!box) { box = build[key](); box.dataset.key = key; host.insertBefore(box, prev ? prev.nextSibling : host.firstChild); }
+    if (!box) {
+      box = build[key](); box.dataset.key = key;
+      let next = prev ? prev.nextSibling : host.firstChild;
+      while (next?.classList.contains('closed')) next = next.nextSibling; // and after any closed there
+      host.insertBefore(box, next);
+    }
     prev = box;
   }
   paintApprovalPolicy(cards, policy);

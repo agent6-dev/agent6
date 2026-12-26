@@ -14,7 +14,7 @@ import json
 from importlib import resources
 
 from agent6 import directive
-from agent6.sessions import ipc_approvals
+from agent6.sessions import ipc, ipc_approvals, ipc_questions
 from agent6.ui import keymap
 from agent6.ui.web import files_preview
 
@@ -99,7 +99,9 @@ def client_script(name: str) -> str:
         ]
         return (
             f"const approvalAnswers = {json.dumps(answers)};\n"
-            f"const hostScopePrefix = {json.dumps(ipc_approvals.HOST_SCOPE_PREFIX)};\n" + source
+            f"const hostScopePrefix = {json.dumps(ipc_approvals.HOST_SCOPE_PREFIX)};\n"
+            f"const answeredElsewhere = {json.dumps(ipc.ANSWERED_ELSEWHERE)};\n"
+            f"const noLongerOpen = {json.dumps(ipc_questions.NO_LONGER_OPEN)};\n" + source
         )
     if name == "client_review.js":
         labels = {value: label for label, value in keymap.REVIEW_DISPOSITIONS}

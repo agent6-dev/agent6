@@ -116,6 +116,8 @@ def test_the_page_answers_each_set_in_place_and_drops_one_answered_elsewhere(
     closed = page.locator(".qset.closed")
     expect(closed.get_by_role("status")).to_have_text(ipc.ANSWERED_ELSEWHERE, timeout=10_000)
     expect(port_field).to_be_disabled()
+    # Disabling the field itself dropped the focus to the page.
+    expect(port_field).to_be_focused()
     expect(page.locator(".qset:not(.closed)")).to_have_count(0)
     expect(page.get_by_text(questions.NONE_OPEN)).to_be_visible()
     expect(page.get_by_role("link", name="Questions", exact=True)).to_be_visible()

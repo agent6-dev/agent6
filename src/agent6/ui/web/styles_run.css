@@ -54,6 +54,7 @@
 .child-body > * { min-width: 0; }
 .child-prompt { font: inherit; }
 .child-body textarea { display: block; width: 100%; margin-block: 0.25rem; resize: vertical; }
+.child-body .field-label { margin: 0; } /* the entry keeps its own distance */
 
 /* conversation: the folded transcript, the same items (and semantic span
    styles) the CLI stream and the TUI conversation view render. */
@@ -129,8 +130,8 @@
 .qset-title { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; color: var(--muted); }
 .qset-status { color: var(--muted); font-size: var(--fs-m); }
 .qset.waits .qset-status { color: var(--warn); font-weight: 600; }
-/* The bar marks a set a run waits on; the run page's box is a waiting question. */
-.qset:not(.waits) .prompt-box { border-left-color: transparent; }
+/* The bar marks a set a run waits on; the run page's box is a waiting question until it closes. */
+.qset:not(.waits) .prompt-box, .prompt-box.closed { border-left-color: transparent; }
 /* An answer field shares its options' row while it keeps 210px, room for its whole placeholder. */
 .prompt-box .form-row > input.field { flex: 1 1 13.125rem; min-width: 0; }
 /* The next question, or the row that sends the answers, stands 14px under a field. */

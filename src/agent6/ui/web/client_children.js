@@ -43,7 +43,25 @@ function childRow(sid, card, readOnly) {
   stop.onclick = () => stopRun(base, sid);
   const buttons = el('div', 'row wrap');
   buttons.append(send, stop);
-  controls.append(fieldLabel(entry, 'Message'), entry, buttons);
+  // Over the entry: lines that land above the box can push its foot out of sight.
+  const note = el('span', 'sub muted');
+  note.setAttribute('role', 'status');
+  const head = el('div', 'row wrap');
+  head.append(fieldLabel(entry, 'Message'), note);
+  controls.append(head, entry, buttons);
+  // The box shows while the child takes a message. Typed text or the focus keeps it, closed, past
+  // the child's end: the same box takes messages again once the child continues.
+  const offer = takes => {
+    if (takes) {
+      if (entry.readOnly) closeBox(controls, '');
+      if (!controls.isConnected) body.appendChild(controls);
+    } else if (!typedIn(controls)) controls.remove();
+    else if (!entry.readOnly) {
+      closeBox(controls, 'not sent: this session has ended');
+      // The ended conversation's last lines push the box down.
+      if (entry === document.activeElement) controls.scrollIntoView({ block: 'nearest' });
+    }
+  };
   send.onclick = async () => {
     const draft = entry.value;
     if (!draft.trim() || send.disabled) return;
@@ -53,7 +71,7 @@ function childRow(sid, card, readOnly) {
       if (entry.value === draft) entry.value = '';
       toast(d.message || 'message sent');
     } catch (err) { toast(err.message, true); }
-    finally { send.disabled = false; }
+    finally { if (entry.readOnly) offer(false); else send.disabled = false; } // the child can end meanwhile
   };
   entry.onkeydown = e => { if (enterSends(e)) { e.preventDefault(); send.click(); } };
 
@@ -89,7 +107,7 @@ function childRow(sid, card, readOnly) {
     }
     const meta = childFacts(c);
     if (facts.textContent !== meta) facts.textContent = meta;
-    if (!c.launched) { live = false; seenStatus = null; controls.remove(); }
+    if (!c.launched) { live = false; seenStatus = null; offer(false); }
     link.hidden = conversation.hidden = !c.launched;
     identity.hidden = c.launched;
   };
@@ -105,13 +123,11 @@ function childRow(sid, card, readOnly) {
       live = d.live;
       const text = d.text || (live ? 'No conversation yet.' : 'No conversation recorded.');
       if (recent.textContent !== text) recent.textContent = text;
-      if (live && !readOnly) {
-        if (!controls.isConnected) body.appendChild(controls);
-      } else controls.remove();
+      offer(live && !readOnly);
     } catch (err) {
       recent.textContent = err.message;
       seenStatus = null;
-      controls.remove();
+      if (!typedIn(controls)) controls.remove(); // the read failed: whether the child ended is unknown
     } finally { busy = false; }
   };
   row.ontoggle = async () => {

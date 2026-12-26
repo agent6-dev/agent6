@@ -260,7 +260,7 @@ def _pending_set(
         (q for q in session_state.pending_questions(session_dir) if q.id == question_id), None
     )
     if prompt is None:
-        return "that question is no longer open"
+        return ipc_questions.NO_LONGER_OPEN
     if count != len(prompt.questions):
         # The asking side raises on a mismatch after consuming the file, losing the text.
         return f"that prompt has {grammar.plural(len(prompt.questions), 'question')}"
@@ -610,7 +610,7 @@ def machine_answer(
         return target
     prompt = next((q for q in session_state.pending_questions(target) if q.id == question_id), None)
     if prompt is None:
-        return False, "that question is no longer open"
+        return False, ipc_questions.NO_LONGER_OPEN
     if len(answers) != len(prompt.questions):
         return False, f"that prompt has {grammar.plural(len(prompt.questions), 'question')}"
     if not ipc_questions.write_question_answers(target, question_id, answers):
