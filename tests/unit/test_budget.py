@@ -828,6 +828,59 @@ def test_a_reset_time_within_a_minute_is_the_same_window() -> None:
     assert tracker.snapshot().plan_observed_points == 1.0
 
 
+def _read(
+    tracker: budget.BudgetTracker, used: float, second: float, resets_at: float = 2e9
+) -> None:
+    """Fold a reading agent6 received at that second."""
+    tracker.record_plan_preflight(
+        "m", budget_usage.PlanUsage.single(used, 10080, resets_at, observed_ns=int(second * 1e9))
+    )
+
+
+def test_a_plan_reset_in_place_starts_a_new_baseline() -> None:
+    """A percent that fell under an unmoved reset time counted nothing until it passed its peak."""
+    tracker = _t()
+    for reading, used in enumerate((90.0, 99.0, 0.0, 10.0, 20.0)):
+        _read(tracker, used, 300 * reading)
+    assert tracker.snapshot().plan_observed_points == 29.0
+
+
+@pytest.mark.parametrize("used", [10.0, 60.0], ids=["lower", "higher"])
+def test_a_newer_reading_with_an_earlier_reset_time_starts_a_new_baseline(used: float) -> None:
+    """A reset in place that moved the reset time earlier stopped the meter for the new window."""
+    tracker = _t()
+    _read(tracker, 50.0, 0)
+    _read(tracker, used, 120, resets_at=2e9 - 86400)
+    assert tracker.snapshot().plan_observed_points == 0.0
+    _read(tracker, used + 4, 240, resets_at=2e9 - 86400)
+    assert tracker.snapshot().plan_observed_points == 4.0
+
+
+@pytest.mark.parametrize("resets_at", [2e9, 2e9 - 86400], ids=["same-reset", "earlier-reset"])
+@pytest.mark.parametrize(("dropped_at", "points"), [(60, 2.0), (61, 12.0)], ids=["within", "past"])
+def test_a_drop_is_a_reset_once_a_minute_has_passed_since_the_last_reading(
+    dropped_at: int, points: float, resets_at: float
+) -> None:
+    """Two answers out of order within a minute, read as a reset, would count one rise twice."""
+    tracker = _t()
+    _read(tracker, 99.0, 0)
+    _read(tracker, 0.0, dropped_at, resets_at)
+    _read(tracker, 10.0, 62, resets_at)
+    _read(tracker, 12.0, 63, resets_at)
+    assert tracker.snapshot().plan_observed_points == points
+
+
+@pytest.mark.parametrize("resets_at", [2e9, 2e9 + 86400], ids=["same-reset", "later-reset"])
+def test_an_older_reading_counts_nothing_and_replaces_nothing(resets_at: float) -> None:
+    """An older reading's higher percent or later reset time counted as movement."""
+    tracker = _t()
+    _read(tracker, 0.0, 600)
+    _read(tracker, 99.0, 0, resets_at)
+    assert tracker.snapshot().plan_observed_points == 0.0
+    _read(tracker, 5.0, 900)
+    assert tracker.snapshot().plan_observed_points == 5.0
+
+
 @pytest.mark.parametrize("anchored_at", [2e9 + 150, 2e9 + 7200], ids=["within", "beyond"])
 def test_an_unanchored_window_slides_with_the_clock_and_counts_nothing(anchored_at: float) -> None:
     """A window's reset time slides with the clock until its first use anchors it."""
@@ -841,7 +894,7 @@ def test_an_unanchored_window_slides_with_the_clock_and_counts_nothing(anchored_
 def test_settle_reads_each_metered_plan_once_more() -> None:
     """A reading came from a header or the preflight, so a run's last calls never counted."""
     tracker = _t()
-    metered = mock.Mock(side_effect=[_window(25.0, 2e9)])
+    metered = mock.Mock(side_effect=lambda: _window(25.0, 2e9))
     idle = mock.Mock(return_value=_window(99.0, 2e9))
     tracker.register_plan_reader("m", metered)
     tracker.register_plan_reader("idle", idle)

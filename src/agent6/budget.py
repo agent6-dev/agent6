@@ -15,7 +15,7 @@ against `max_tokens_fallback`. Each cap: -1 unlimited, 0 refuse that ledger, >
 0 the cap.
 
 Running children share the remaining allowance. Settlement charges each child once, with its
-plan readings folded through the same high-water rule as the parent's own.
+plan readings folded through the same rule as the parent's own.
 """
 
 from __future__ import annotations
@@ -33,13 +33,28 @@ from agent6.models import pricing
 # No static price table: an unknown price is honest, an outdated hardcoded one is wrong.
 
 
-# A reported reset time that moves later by more than this is a new window; the backend's
-# times jitter by a second between readings.
+# Reset times this close are one window's: the backend's times jitter by a second.
+# Readings received this close can be out of order: calls in flight answer in any order.
 RESET_SLACK_S = 60.0
 
 
 class BudgetExceededError(Exception):
     """A configured limit is exceeded; raised by `BudgetTracker.check`."""
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _WindowMeter:
+    """One plan window's last reading and the movement observed on it this run.
+
+    Attributes:
+        reading: The window as last read.
+        observed_ns: When agent6 received that reading, in Unix nanoseconds.
+        points: The movement, in percentage points.
+    """
+
+    reading: budget_usage.PlanWindow
+    observed_ns: int
+    points: float = 0.0
 
 
 @dataclasses.dataclass(slots=True)
@@ -49,11 +64,13 @@ class BudgetTracker:
     The call that brings a ledger to or over its cap trips `BudgetExceededError` on
     the next `check`, so one call may cross the line and no further call is issued.
     `max_plan_points` meters observed movement: the rise in the account's reported used percent
-    across this run's readings, accumulated across window resets; a window counts as reset
-    when its reported reset time moves later by more than `RESET_SLACK_S`, and a lower
-    reading whose reset time has not moved is out of order and counts nothing. The reading
-    is account-global, so it includes other runs' spend. The sum can pass 100 and belongs to
-    no single window, so every surface prints it in points (`3pt`), never as a percent of the plan.
+    across this run's readings, in the order agent6 received them, accumulated across window
+    resets. A reset time later by more than `RESET_SLACK_S` is a new window. A lower percent,
+    or a reset time earlier by that much, is a plan reset in place, and the count goes on from
+    there; within `RESET_SLACK_S` of the last reading it is an answer out of order and counts
+    nothing. The reading is account-global, so it includes other runs' spend. The sum can pass
+    100 and belongs to no single window, so every surface prints it in points (`3pt`), never as
+    a percent of the plan.
     `settle` reads each metered plan once more, so the run's last calls count.
 
     Attributes:
@@ -89,11 +106,8 @@ class BudgetTracker:
     _exceeded_reason: str = ""
     # Provider entry to its latest plan reading, the most recently reported last.
     _plans: dict[str, budget_usage.PlanUsage] = dataclasses.field(default_factory=dict)
-    # Per (provider entry, window): the high-water reading, and the movement observed this run.
-    _plan_last_window: dict[tuple[str, str], budget_usage.PlanWindow] = dataclasses.field(
-        default_factory=dict
-    )
-    _plan_observed_by_window: dict[tuple[str, str], float] = dataclasses.field(default_factory=dict)
+    # Provider entry and window name to the window's last reading and observed movement.
+    _plan_windows: dict[tuple[str, str], _WindowMeter] = dataclasses.field(default_factory=dict)
     # Provider entry to its plan reader, the request the preflight makes.
     _plan_readers: dict[str, Callable[[], budget_usage.PlanUsage | None]] = dataclasses.field(
         default_factory=dict
@@ -279,8 +293,8 @@ class BudgetTracker:
         """Return the provider entry, window and observed points nearest the cap."""
         return max(
             (
-                (entry, window, points)
-                for (entry, window), points in self._plan_observed_by_window.items()
+                (entry, window, meter.points)
+                for (entry, window), meter in self._plan_windows.items()
                 if not route or entry == route
             ),
             key=lambda row: row[2],
@@ -290,10 +304,13 @@ class BudgetTracker:
     def _note_plan_usage(self, route: str, plan: budget_usage.PlanUsage) -> None:
         """Fold one reading into the window's observed movement and the credits into the USD meter.
 
-        A window's first reading is its baseline. A rise within the window is movement. A
-        reset time later by more than `RESET_SLACK_S` is a new window, whose reading counts
-        whole. A reading out of order (another reviewer read the account first) counts nothing:
-        a lower percent on the same window, or any reading from a window already left.
+        A window's first reading is its baseline. One older than the last (a continued child's)
+        counts nothing and replaces nothing. A rise within the window is movement. A reset time
+        later by more than `RESET_SLACK_S` is a new window, whose reading counts whole. A fall
+        is a lower percent, or a reset time earlier by more than `RESET_SLACK_S`. More than
+        `RESET_SLACK_S` after the last reading, a fall is a plan reset in place: the reading is
+        the new baseline and counts nothing itself. Sooner, it is two calls in flight that
+        answered out of order: it counts nothing and replaces nothing.
         The USD cap counts credit declines in observation order. The provider's latest reading
         is the one agent6 received last: a settled child's older reading does not replace it.
         The lock is held.
@@ -304,20 +321,22 @@ class BudgetTracker:
         """
         for w in plan.windows:
             key = (route, w.name)
-            last = self._plan_last_window.get(key)
+            last = self._plan_windows.get(key)
             if last is None:
-                self._plan_last_window[key] = w
+                self._plan_windows[key] = _WindowMeter(w, plan.observed_ns)
                 continue
-            if last.resets_at - w.resets_at > RESET_SLACK_S:
+            newer_s = (plan.observed_ns - last.observed_ns) / 1e9
+            reset_moved_s = w.resets_at - last.reading.resets_at
+            rise = w.used_percent - last.reading.used_percent
+            if newer_s < 0:
                 continue
-            if w.resets_at - last.resets_at > RESET_SLACK_S:
-                delta = w.used_percent
-            elif w.used_percent >= last.used_percent:
-                delta = w.used_percent - last.used_percent
-            else:
-                continue
-            self._plan_observed_by_window[key] = self._plan_observed_by_window.get(key, 0.0) + delta
-            self._plan_last_window[key] = w
+            if reset_moved_s > RESET_SLACK_S:
+                rise = w.used_percent
+            elif reset_moved_s < -RESET_SLACK_S or rise < 0:
+                if newer_s <= RESET_SLACK_S:
+                    continue
+                rise = 0.0
+            self._plan_windows[key] = _WindowMeter(w, plan.observed_ns, last.points + rise)
         balance = plan.credits_usd
         if balance is not None:
             account = f"provider:{route}"
@@ -361,8 +380,8 @@ class BudgetTracker:
             )
         elif self.max_plan_points > 0.0 and self._plan_observed_points() >= self.max_plan_points:
             route, window, observed = self._plan_observation_binding()
-            reading = self._plan_last_window[(route, window)]
-            windows = tuple(w for (r, _), w in self._plan_last_window.items() if r == route)
+            reading = self._plan_windows[(route, window)].reading
+            windows = tuple(m.reading for (r, _), m in self._plan_windows.items() if r == route)
             self._exceeded_reason = (
                 f"plan budget exhausted: the plan moved ~{observed:.1f}"
                 f" percentage points >= max_plan_points {self.max_plan_points:g}"
@@ -410,7 +429,7 @@ class BudgetTracker:
             if self._settled:
                 return False
             self._settled = True
-            metered = {route for route, _window in self._plan_last_window}
+            metered = {route for route, _window in self._plan_windows}
             readers = [
                 (provider, reader)
                 for provider, reader in self._plan_readers.items()

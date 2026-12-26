@@ -414,3 +414,26 @@ def test_a_settled_childs_older_plan_reading_leaves_the_parents_newer_one(
     account = budget_events.budget_update(parent).account
     assert account is not None
     assert (account.used_percent, account.observed_ns) == (70, 2_000_000_000)
+
+
+@pytest.mark.parametrize("state", ["running", "settled"])
+def test_a_continued_childs_reading_from_before_a_plan_reset_counts_nothing(
+    tmp_path: pathlib.Path, state: str
+) -> None:
+    """A continued child's old 99% spent its parent's cap, and the real 5% then counted nothing."""
+    plan = budget_usage.PlanUsage.single
+    child = budget.BudgetTracker(max_usd=-1, max_tokens_fallback=-1, max_plan_points=-1)
+    child.record_plan_preflight("p", plan(99, 10080, 2e9, observed_ns=1_000_000_000))
+    budget_events.emit_budget_update(child, event_log.EventSink(tmp_path / "logs.jsonl").emit)
+    parent = budget.BudgetTracker(max_usd=-1, max_tokens_fallback=-1, max_plan_points=100)
+    parent.record_plan_preflight("p", plan(0, 10080, 2e9, observed_ns=2_000_000_000))
+    prior = child_results.child_usage(tmp_path)
+    assert prior is not None
+    budget_children.child_execution(parent, "child", "child:next", prior=prior)
+    if state == "running":
+        budget_children.note_running(parent, "child", child_watch.running_usage(tmp_path))
+    else:
+        budget_children.settle_child(parent, "child", child_results.child_usage(tmp_path))
+    assert parent.available().plan_points == 100
+    parent.record_plan_preflight("p", plan(5, 10080, 2e9, observed_ns=3_000_000_000))
+    assert parent.snapshot().plan_observed_points == 5
