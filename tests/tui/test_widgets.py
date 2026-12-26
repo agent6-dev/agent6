@@ -11,7 +11,9 @@ from textual import app as textual_app
 from textual import containers, widgets
 from textual.widgets._select import SelectCurrent, SelectOverlay
 
-from agent6.ui.tui import forms
+from agent6.ui.tui import dashboard_tasks, forms
+from agent6.viewmodel.session import records
+from tests.tui import waits
 
 
 class _ChoiceScrollHost(textual_app.App[None]):
@@ -354,5 +356,44 @@ def test_a_picker_at_the_top_of_a_pane_opens_its_list_downward() -> None:
             field = picker.query_one(SelectCurrent).region
             overlay = picker.query_one(SelectOverlay).region
             assert (overlay.y, overlay.x) == (field.bottom, field.x - 1)
+
+    asyncio.run(scenario())
+
+
+class _TaskHost(textual_app.App[None]):
+    CSS = "#plan { width: 32; height: 6; border: round; }"
+
+    @override
+    def compose(self) -> textual_app.ComposeResult:
+        yield dashboard_tasks.TaskTree()
+
+
+def test_a_task_line_that_goes_on_past_its_pane_ends_in_an_ellipsis() -> None:
+    """A long note ended mid-word at the edge of the pane, and one of two lines lost the second."""
+    note = "waits for the parser fix\nand for the release notes"
+    tasks = (
+        records.TaskNodeView(id="a", short_id="1", title="Short", note="in focus"),
+        records.TaskNodeView(id="b", short_id="2", title="Port the caller", note=note),
+    )
+
+    async def scenario() -> None:
+        app = _TaskHost()
+        async with app.run_test(size=(40, 10)) as pilot:
+            tree = app.query_one(dashboard_tasks.TaskTree)
+            tree.show_tasks(tasks, None, "")
+
+            def rows() -> list[str]:
+                return [tree.render_line(y).text for y in range(2)]
+
+            await waits.wait_for(pilot, lambda: "Port" in rows()[1], "the tasks")
+            width = tree.scrollable_content_region.width
+            assert rows()[0].rstrip() == "  1 · Short  in focus"
+            assert rows()[1] == "  2 · Port the caller  waits for the"[: width - 1] + "…"
+            await waits.wait_for(
+                pilot,
+                lambda: rows()[1].rstrip().endswith("and for the release notes"),
+                "the note's end",
+                pump=tree.scroll_right,  # what the right arrow does
+            )
 
     asyncio.run(scenario())

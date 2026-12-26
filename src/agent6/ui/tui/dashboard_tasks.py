@@ -4,8 +4,10 @@
 
 from __future__ import annotations
 
-from rich import text
-from textual import widgets
+from typing import override
+
+from rich import segment, text
+from textual import strip, widgets
 
 from agent6 import terminal
 from agent6.graph import order
@@ -39,7 +41,8 @@ class TaskTree(widgets.Tree[str]):
             title = terminal.scrub_terminal_controls(task.title)
             label = text.Text(f"{task.short_id:>3} {indent}{task.glyph} {title}")
             if task.note:
-                label.append(f"  {task.note}", style="dim italic")
+                # A tree shows the first line of a label alone.
+                label.append(f"  {' '.join(task.note.split())}", style="dim italic")
             if task.id == selected:
                 label.stylize("bold reverse")
             self.root.add_leaf(label, data=task.id)
@@ -47,3 +50,17 @@ class TaskTree(widgets.Tree[str]):
                 cursor_line = line
         if cursor_line is not None:
             self.move_cursor_to_line(cursor_line)
+
+    @override
+    def render_line(self, y: int) -> strip.Strip:
+        """Return a row of the pane, ending in an ellipsis where its line goes on past the edge.
+
+        The label stays whole: the pane scrolls sideways to the rest of it.
+        """
+        row = super().render_line(y)
+        left, top = self.scroll_offset
+        node, width = self.get_node_at_line(y + top), self.scrollable_content_region.width
+        if node is None or self.get_label_width(node) <= left + width:
+            return row
+        edge = [segment.Segment("…", cell.style) for cell in row.crop(width - 1, width)]
+        return strip.Strip.join([row.crop(0, width - 1), strip.Strip(edge)])
