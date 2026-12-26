@@ -362,7 +362,9 @@ class SessionManifest(pydantic.BaseModel):
         forked_from_turn: The turn the fork rolled back to, or None.
         forked_from_sha: The commit the fork started on, or None.
         forked_from_journal_size: How much of the source's journal the fork's conversation holds,
-            in bytes; None when unknown.
+            in bytes; None when unknown, or once a new first message replaced it.
+        opening_undone: Whether /undo took back the session's first message, and no text has taken
+            its place.
         worktree: The absolute path of the linked worktree `agent6 fork` or `run --worktree`
             added; None for a session in the operator's checkout. An `/undo` fork names its
             source's.
@@ -404,6 +406,7 @@ class SessionManifest(pydantic.BaseModel):
     forked_from_turn: int | None = None
     forked_from_sha: str | None = None
     forked_from_journal_size: int | None = None
+    opening_undone: bool = False
     worktree: pathlib.Path | None = None
     worktree_git_dir: pathlib.Path | None = None
     worktree_set_up: bool = False

@@ -271,6 +271,7 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         self._ending = ("", "")
         # Whether anything but the task came, and whether any of it rendered at this detail level.
         self._has_items = self._has_reply = False
+        self._shows_sources = False  # whether turns of a fork's sources stand above its own
         # Tool calls in flight by call_id; the live pane shows them until the settled item lands.
         self._pending: dict[str, transcript_items.TranscriptItem] = {}
         self._approval: tuple[str, str] | None = None  # (id, prompt)
@@ -641,7 +642,9 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         self._live_think.clear()
         self._live_text.clear()
         # A fork's sources are read, never tracked: a prompt that one left open is not the fork's.
-        for source in fork_history.source_rows(self._logs_path.parent):
+        sources = fork_history.source_rows(self._logs_path.parent)
+        self._shows_sources = bool(sources)
+        for source in sources:
             for event in source.rows:
                 for item in self._fold.feed(event):
                     self._append(item)
@@ -672,6 +675,10 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
             self._spin += 1
         self._render_prompt()
         new_events = self._tail.read()
+        if self._shows_sources and any(e.get("type") == "session.start" for e in new_events):
+            # A fork starts, rather than resumes, once a text replaced the opening its source held.
+            self._reload()
+            return
         if not new_events:
             self._settle_dead()
             # The host's fold may have advanced; the composer must agree with it within one poll.

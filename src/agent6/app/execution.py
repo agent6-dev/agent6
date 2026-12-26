@@ -75,7 +75,8 @@ class ExecutionInputs:
         resolved_skills: The checkout's discovery, or None to discover at command preparation.
         tui_enabled: Whether the TUI owns the terminal.
         interactive: Whether `-i` was given, or the question was typed at `ask>`.
-        task: The task a fresh execution runs; None resumes the snapshot.
+        task: The task a fresh execution runs, or a resumed one whose steer replaced an undone
+            first message; None resumes the snapshot.
         effective: The config origins before execution policy.
         operator_task: The words before composition; None means `task` is uncomposed.
         gate: The gate step: a fresh execution infers one, a resumed one reuses the snapshot's;

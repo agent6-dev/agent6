@@ -460,6 +460,7 @@ def stamp_resume(
     base_sha: str,
     *,
     steer: str,
+    starts_over: bool,
     effort: kinds.EffortPick | None,
     reporter: app_reporter.Reporter,
 ) -> None:
@@ -471,6 +472,7 @@ def stamp_resume(
         tree: Whose the working tree's changes are.
         base_sha: The run's base.
         steer: The `--steer` text.
+        starts_over: Whether the steer takes the place of an undone first message.
         effort: The effort this resume picked, or None.
         reporter: Receives the notes.
     """
@@ -483,7 +485,9 @@ def stamp_resume(
     ):
         noun = "pick" if len(dropped.typed) == 1 else "picks"
         reporter.note(f"dropped the typed {noun}: {', '.join(dropped.typed)}")
-    if steer.strip() and manifest.forked_from_session_id:
+    if starts_over:
+        stamps.stamp_opening(layout.session_dir, steer.strip())
+    elif steer.strip() and manifest.forked_from_session_id:
         stamps.stamp_fork_task(
             layout.session_dir,
             steer.strip(),

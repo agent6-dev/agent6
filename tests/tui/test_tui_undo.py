@@ -325,6 +325,48 @@ def test_a_forks_conversation_holds_its_sources_turns_above_its_own(
     asyncio.run(scenario())
 
 
+def test_a_view_drops_the_undone_opening_once_the_fork_starts_on_another(
+    tmp_path: pathlib.Path,
+) -> None:
+    """The open view kept the message taken back above the one that took its place."""
+    source, fork_dir = tmp_path / "source-run-AAAAAA", tmp_path / "fork-run-BBBBBB"
+    opening = json.dumps({"type": "session.start", "mode": "run", "user_task": "add ten()"}) + "\n"
+    source.mkdir()
+    (source / "logs.jsonl").write_text(opening, encoding="utf-8")
+    fork_dir.mkdir()
+    lineage = {"mode": "run", "forked_from_session_id": source.name}
+
+    def record(held: int | None) -> None:
+        manifest = {**lineage, "forked_from_journal_size": held}
+        (fork_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    def journal(*rows: dict[str, Any]) -> None:
+        with (fork_dir / "logs.jsonl").open("a", encoding="utf-8") as log:
+            log.write("".join(json.dumps(row) + "\n" for row in rows))
+
+    record(len(opening))
+
+    async def scenario() -> None:
+        app = app_mod.Agent6TUI(fork_dir)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await waits.wait_for(pilot, lambda: app.screen is app._conv, "the conversation")
+
+            def shown() -> str:
+                return str(app._conv.query_one("#conv-tail", widgets.Static).content)
+
+            assert "add ten()" in shown()
+            # The resume records the new task before its start row.
+            record(None)
+            journal({"type": "session.start", "mode": "run", "user_task": "add nine()"})
+            await waits.wait_for(pilot, lambda: "add nine()" in shown(), "the new first message")
+            assert "add ten()" not in shown()
+            journal({"type": "model.result", "actor": "worker", "text": "I added nine()."})
+            await waits.wait_for(pilot, lambda: "I added nine()." in shown(), "the next turn")
+            assert "add ten()" not in shown() and shown().count("add nine()") == 1
+
+    asyncio.run(scenario())
+
+
 def test_undo_of_a_finished_run_fills_the_composer_and_routes_to_the_child(
     tmp_path: pathlib.Path, monkeypatch: Any
 ) -> None:

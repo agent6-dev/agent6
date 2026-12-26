@@ -61,12 +61,14 @@ class UndoTarget:
         at_turn: The checkpoint file.
         turn: The turn the checkpoint stands before.
         undone_text: The message taken back, refilled into the composer.
+        opening: Whether that message is the session's first, with no turn before the checkpoint.
     """
 
     source_session_id: str
     at_turn: int
     turn: int
     undone_text: str
+    opening: bool
 
 
 def _snapshot_at(
@@ -92,7 +94,7 @@ def undo_target(  # noqa: PLR0911 - each refusal names its own reason
 
     Args:
         src: The session to undo.
-        user_task: The manifest's opening message, or None to use the checkpoint's.
+        user_task: The manifest's opening message, clipped, for a checkpoint without the words.
         reporter: Where a refusal is printed.
 
     Returns:
@@ -117,14 +119,15 @@ def undo_target(  # noqa: PLR0911 - each refusal names its own reason
         if first is None:
             reporter.error(f"cannot read checkpoint {turns[0]} of {src.session_id}.")
             return None
-        if user_task is None:
-            user_task = snap.operator_task or task_text.operator_task_text(snap.original_task)
-        return UndoTarget(src.session_id, turns[0], first.next_turn, user_task)
+        words = snap.operator_task or user_task or task_text.operator_task_text(snap.original_task)
+        return UndoTarget(
+            src.session_id, turns[0], first.next_turn, words, opening=first.next_turn == 1
+        )
     target = _newest_checkpoint_below(src, count)
     if target is None:
         reporter.err(f"nothing to undo: no state before the last message of {src.session_id}.")
         return None
-    return UndoTarget(target.session_id, target.at_turn, target.turn, last_text)
+    return UndoTarget(target.session_id, target.at_turn, target.turn, last_text, opening=False)
 
 
 def _newest_checkpoint_below(
@@ -381,6 +384,7 @@ def undo_fork(  # noqa: PLR0911 - each refusal names its own reason
                 at_turn=target.at_turn,
                 cwd=cwd,
                 record=manifest,
+                opening_undone=target.opening,
                 reporter=reporter,
             )
         except fork.ForkRefusedError:

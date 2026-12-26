@@ -44,6 +44,7 @@ def _checkpoint(
     messages: list[dict[str, Any]],
     *,
     delivery: tuple[int, str] | None = None,
+    seed: bool = False,
 ) -> None:
     steers = [
         b["text"].removeprefix(_WRAP)
@@ -62,7 +63,8 @@ def _checkpoint(
         original_task="do the thing",
         verify_command=(),
     )
-    layout.checkpoint_path(turn).write_text(snap.model_dump_json(), encoding="utf-8")
+    path = layout.checkpoint_path(0 if seed else turn)
+    path.write_text(snap.model_dump_json(), encoding="utf-8")
 
 
 def test_undo_walks_back_one_operator_message(tmp_path: pathlib.Path) -> None:
@@ -87,7 +89,7 @@ def test_undo_walks_back_one_operator_message(tmp_path: pathlib.Path) -> None:
     target = undo.undo_target(layout)
     assert target is not None
     assert (target.source_session_id, target.at_turn) == ("run-a", 1)
-    assert target.undone_text == "focus the parser"
+    assert (target.undone_text, target.opening) == ("focus the parser", False)
 
 
 def test_undo_finds_the_last_message_across_a_compacted_checkpoint(tmp_path: pathlib.Path) -> None:
@@ -130,7 +132,18 @@ def test_undo_with_only_the_task_restarts_from_the_first_checkpoint(tmp_path: pa
     target = undo.undo_target(layout)
     assert target is not None
     assert (target.source_session_id, target.at_turn) == ("run-b", 1)
-    assert target.undone_text == "do the thing"
+    assert (target.undone_text, target.opening) == ("do the thing", True)
+
+
+def test_a_seed_that_holds_earlier_turns_is_no_opening(tmp_path: pathlib.Path) -> None:
+    """A fork's file 0 holds its source's turn 5: a new first message would drop turns 1 to 4."""
+    layout = _layout(tmp_path, "run-d")
+    held = [_task("do the thing"), _assistant("four turns of work")]
+    _checkpoint(layout, 5, held, seed=True)
+    _checkpoint(layout, 5, held)
+    target = undo.undo_target(layout)
+    assert target is not None
+    assert (target.at_turn, target.turn, target.opening) == (0, 5, False)
 
 
 def test_undo_refuses_at_the_opening_message(tmp_path: pathlib.Path) -> None:

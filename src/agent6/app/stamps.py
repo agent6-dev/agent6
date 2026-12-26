@@ -159,6 +159,7 @@ def write_session_manifest(
     forked_from_turn: int | None = None,
     forked_from_sha: str | None = None,
     forked_from_journal_size: int | None = None,
+    opening_undone: bool = False,
     worktree: pathlib.Path | None = None,
     worktree_git_dir: pathlib.Path | None = None,
     review: manifest.ReviewStamp | None = None,
@@ -188,6 +189,7 @@ def write_session_manifest(
         forked_from_sha: The workspace sha at that turn.
         forked_from_journal_size: How much of the source's journal the fork's conversation holds,
             in bytes; None when unknown.
+        opening_undone: Whether the fork is an `/undo` of the session's first message.
         worktree: The session's own checkout, a fork's or a `run --worktree`'s.
         worktree_git_dir: The repository git dir the worktree points into.
         worktree_set_up: Whether the checkout already ran its setup command (an `/undo`
@@ -226,6 +228,7 @@ def write_session_manifest(
         forked_from_turn=forked_from_turn,
         forked_from_sha=forked_from_sha,
         forked_from_journal_size=forked_from_journal_size,
+        opening_undone=opening_undone,
         worktree=worktree,
         worktree_git_dir=worktree_git_dir,
         review=review,
@@ -323,6 +326,7 @@ def stamp_execution(
     """Re-stamp what an execution owns: the models driving it and the policy it runs under.
 
     `agent6 exec` joins the recorded policy's jail and `sessions show` reads the recorded model.
+    It also settles an undone first message: a text replaced it, or the execution goes on from it.
 
     Args:
         session_dir: The session directory.
@@ -345,6 +349,7 @@ def stamp_execution(
                 "models": _models_brief(cfg, mode, config_sources or {}, effort_source),
                 "harness": harness,
                 "policy": _policy_stamp(cfg, isolation),
+                "opening_undone": False,
             }
         ),
     )
@@ -388,6 +393,29 @@ def stamp_continued_from(session_dir: pathlib.Path, sha: str, branch: str) -> No
     write_manifest(
         session_dir / manifest.MANIFEST_NAME,
         m.model_copy(update={"base_sha": sha, "base_branch": branch, "merged": merged}),
+    )
+
+
+def stamp_opening(session_dir: pathlib.Path, text: str) -> None:
+    """Record the text that takes the place of an undone first message as the session's task.
+
+    The fork's conversation then holds nothing of its source's; the lineage stays.
+
+    Args:
+        session_dir: The fork's session directory.
+        text: The new first message.
+    """
+    m = manifest.read_manifest(session_dir)
+    write_manifest(
+        session_dir / manifest.MANIFEST_NAME,
+        m.model_copy(
+            update={
+                "user_task": task_text.operator_task_text(text)[:4000],
+                "continued_task": "",
+                "opening_undone": False,
+                "forked_from_journal_size": None,
+            }
+        ),
     )
 
 

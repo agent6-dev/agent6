@@ -108,6 +108,7 @@ def resume_inputs(
     kept: tuple[str, ...],
     config_paths: tuple[pathlib.Path, ...],
     steer: str,
+    task: str | None,
     interactive: bool,
     budget_overrides: session_setup.BudgetOverrides | None,
     sandbox_overrides: session_setup.SandboxOverrides | None,
@@ -125,6 +126,8 @@ def resume_inputs(
         kept: The outside paths left in the tree for the run.
         config_paths: The `--config` files an `/undo` fork is stamped under.
         steer: The `--steer` text.
+        task: The task the session starts over on, composed from `steer`; None continues the
+            snapshot.
         interactive: Whether `-i` was given, or the question was typed at `ask>`.
         budget_overrides: The budget flags.
         sandbox_overrides: The sandbox flags.
@@ -153,7 +156,9 @@ def resume_inputs(
         resolved_skills=start.selection.resolved_skills,
         tui_enabled=start.tui_enabled,
         interactive=interactive,
-        task=None,
+        task=task,
+        operator_task=steer if task is not None else None,
+        pins=snapshot.pins if task is not None else (),
         gate=functools.partial(
             replay_gate,
             layout=layout,
@@ -172,7 +177,7 @@ def resume_inputs(
         prompts=start.channels.prompts,
         # The question this execution answers: without a steer, the last one the conversation holds.
         ask_transcript_task=steer.strip() or snapshot.last_steer[1] or manifest.user_task,
-        resume_steer=steer,
+        resume_steer=steer if task is None else "",
         operator_edits=kept,
         merged_in=chain.merged_in,
         budget_overrides=budget_overrides,
@@ -213,6 +218,7 @@ def resume_task(
 
     The budget is a fresh ceiling per execution.
     A fork's execution drives the fork's own worktree.
+    A steer that replaces a first message `/undo` took back starts the session over on it.
     Each stage reports its refusal and raises it; the stages run in preflight order, and
     `hold` releases what they took.
 
@@ -336,15 +342,20 @@ def resume_task(
             resume_chain.move_chain(
                 target.cwd, layout, target.manifest, chain, start.identity, reporter=reporter
             )
-            resume_record.queue_resume_steer(
-                layout, steer, allow_task=allow_task, reporter=reporter
-            )
+            task = resume_record.new_opening(target, snapshot, steer, merge_from=merge_from)
+            if task is None:
+                resume_record.queue_resume_steer(
+                    layout, steer, allow_task=allow_task, reporter=reporter
+                )
+            else:
+                resume_record.drop_opening(target, steer)
             resume_setup.stamp_resume(
                 target,
                 start,
                 tree,
                 chain.base_sha,
                 steer=steer,
+                starts_over=task is not None,
                 effort=effort,
                 reporter=reporter,
             )
@@ -361,6 +372,7 @@ def resume_task(
                     kept=kept,
                     config_paths=config_paths,
                     steer=steer,
+                    task=task,
                     interactive=interactive,
                     budget_overrides=budget_overrides,
                     sandbox_overrides=sandbox_overrides,

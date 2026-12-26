@@ -169,6 +169,7 @@ The manifest.json shape and its one reader; `app.stamps` is the writer.
 | `forked_from_turn` | `int \| None` | `None` |
 | `forked_from_sha` | `str \| None` | `None` |
 | `forked_from_journal_size` | `int \| None` | `None` |
+| `opening_undone` | `bool` | `False` |
 | `worktree` | `pathlib.Path \| None` | `None` |
 | `worktree_git_dir` | `pathlib.Path \| None` | `None` |
 | `worktree_set_up` | `bool` | `False` |

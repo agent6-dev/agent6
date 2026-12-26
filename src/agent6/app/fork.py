@@ -238,6 +238,7 @@ class ForkPlan:
         forked_from_sha: The committed HEAD at that turn.
         forked_from_journal_size: How much of the source's journal the fork's conversation holds,
             in bytes; None when unknown.
+        opening_undone: An `/undo` took back the first message, which the snapshot still holds.
         base_sha: The source's base commit, carried forward.
         base_branch: The source's base branch, carried forward.
         user_task: The source's task, carried forward.
@@ -261,6 +262,7 @@ class ForkPlan:
     from_seed: bool
     forked_from_sha: str
     forked_from_journal_size: int | None
+    opening_undone: bool
     base_sha: str
     base_branch: str
     user_task: str
@@ -287,6 +289,7 @@ def plan_fork(
     model: str = "",
     effort: kinds.EffortSetting | None = None,
     record: sessions_manifest.SessionManifest | None = None,
+    opening_undone: bool = False,
     reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER,
 ) -> ForkPlan:
     """Resolve a fork of a source session at a checkpoint.
@@ -308,6 +311,7 @@ def plan_fork(
         effort: The `--effort` value; None keeps the source's, or the picked role's.
         record: The manifest of the session an `/undo` was typed in, whose role, model, effort
             and preset the fork keeps and whose id a refusal names; None for the source's.
+        opening_undone: Whether that `/undo` took back the session's first message.
         reporter: Receives each refusal's reason.
 
     Returns:
@@ -403,6 +407,7 @@ def plan_fork(
         forked_from_journal_size=checkpoint.journal_size
         if at_turn is not None
         else _newest_state_end(src, checkpoint.journal_size, src_mode),
+        opening_undone=opening_undone,
         base_sha=forked_from_sha if moved else sm.base_sha,
         base_branch=sm.base_branch,
         user_task=sm.user_task,
@@ -702,6 +707,7 @@ def _materialize_fork(
         forked_from_turn=plan.forked_from_turn,
         forked_from_sha=plan.forked_from_sha,
         forked_from_journal_size=plan.forked_from_journal_size,
+        opening_undone=plan.opening_undone,
         gate=plan.gate,
         isolation=detect.resolve_isolation(plan.cfg.sandbox.isolation, detect.probed_environment()),
         worktree=checkout.worktree if checkout is not None else None,

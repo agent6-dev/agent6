@@ -8,8 +8,9 @@ import contextlib
 import dataclasses
 import json
 import pathlib
+import shutil
 
-from agent6 import __version__, directive, errors, json_shape, kinds
+from agent6 import __version__, directive, errors, json_shape, kinds, task_text
 from agent6.app import (
     fork_worktrees,
     preflight,
@@ -21,6 +22,7 @@ from agent6.app.parallel import launch as child_launch
 from agent6.app.parallel import resume as child_resume
 from agent6.app.session import prepare as session_prepare
 from agent6.config import model as config_model
+from agent6.graph import storage
 from agent6.harness import loop_snapshot
 from agent6.sessions import child_dispatch, id, ipc, ipc_questions, ipc_requests, ipc_steer
 from agent6.sessions import layout as sessions_layout
@@ -445,6 +447,66 @@ def queue_resume_steer(
     ):
         reporter.error("could not write the initial steer request")
         raise preflight.SessionRefusedError(2)
+
+
+def new_opening(
+    target: ResumeTarget,
+    snapshot: loop_snapshot.SessionSnapshot,
+    steer: str,
+    *,
+    merge_from: str,
+) -> str | None:
+    """Return the task of a session whose first message `/undo` took back, once a text replaces it.
+
+    What the first start put before its words (a skill, a seed, a file) stays before the new ones.
+
+    Args:
+        target: The session.
+        snapshot: The run's last snapshot, which holds the message taken back.
+        steer: The `--steer` text.
+        merge_from: The `--merge` branch.
+
+    Returns:
+        The composed task; None for a resume that goes on from the snapshot. That is one without a
+        text, with a slash command or `--merge`, of a review, or of more tasks than the first.
+    """
+    manifest = target.manifest
+    if (
+        not manifest.opening_undone
+        or not steer.strip()
+        or steer.lstrip().startswith("/")
+        or merge_from
+        or manifest.review is not None
+        or len(storage.load_graph(target.layout)) > 1
+    ):
+        return None
+    composed = snapshot.original_task
+    words = snapshot.operator_task or task_text.operator_task_text(composed)
+    return composed.removesuffix(words) + steer if composed.endswith(words) else steer
+
+
+def drop_opening(target: ResumeTarget, steer: str) -> None:
+    """Hand the new first message to the start, then delete the state that holds the undone one.
+
+    Args:
+        target: The session.
+        steer: The `--steer` text.
+    """
+    layout = target.layout
+    # A front-end recorded the message as a steer; a start takes its images and its id as a task's.
+    launch = ipc_steer.take_launch_input(layout.session_dir, steer, follow_up=True)
+    if launch.images or launch.message_id:
+        ipc_steer.write_launch_input(layout.session_dir, launch)
+    with contextlib.suppress(FileNotFoundError):
+        shutil.rmtree(layout.graph_dir)
+    # The snapshot goes last: without it nothing resumes the session until its new first turn.
+    for path in (
+        layout.journal_path,
+        layout.cursor_path,
+        layout.checkpoint_path(0),
+        target.snapshot_path,
+    ):
+        path.unlink(missing_ok=True)
 
 
 def _older_shape(target: ResumeTarget, what: str, fields: str) -> str:
