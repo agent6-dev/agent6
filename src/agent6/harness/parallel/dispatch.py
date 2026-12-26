@@ -700,9 +700,9 @@ class ParallelDispatcher:
             log=self.log,
         )
         message = parallel_merge.summary_text(record, returned, task_id=task_id)
-        self.record_return(record, message, returned)
+        record = self.record_return(record, message, returned)
         return child_records.DispatchResult(
-            record.identity, True, tuple(returned), message, base=record.base
+            record.identity, True, tuple(returned), record.message, base=record.base
         )
 
     def record_return(
@@ -736,6 +736,10 @@ class ParallelDispatcher:
         ]
         if failures:
             self.emit(journal_operator.ParallelFailed(group=record.identity, children=failures))
+        if record.node_id and all(
+            not c.detached and c.end and c.end.status == "never_started" for c in record.children
+        ):
+            message += f" Task {record.node_id} stays open."
         record = record.advanced("complete", message=message)
         self.write(record)
         if record.node_id:

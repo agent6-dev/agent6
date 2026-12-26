@@ -1536,6 +1536,7 @@ def test_a_child_whose_clone_failed_leaves_its_task_available(
     (child,) = child_dispatch.read_records(graph.layout.session_dir)[0].children
     assert child.end == child_records.ChildEnd("never_started", error="git clone failed: disk full")
     assert "awaits your mark" not in str(conversation.to_wire())
+    assert "Task 0002 stays open." in str(conversation.to_wire())
     # The watch can report the clone failure before dispatch reads the child's state.
     assert result.message.startswith(
         (
@@ -1689,6 +1690,32 @@ def test_handoff_resets_the_stuck_count_and_refuses_a_second_owner(tmp_path: pat
     with pytest.raises(tool_errors.ToolError, match=f"held by {retry}"):
         work.steer(child, "Continue the old attempt")
     assert graph.nodes()["0002"].held_by == (retry,)
+
+
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_unstarted_text_dispatch_names_its_open_task(
+    tmp_path: pathlib.Path, interrupted: bool
+) -> None:
+    """A launch failure left an unnamed open node blocking finish."""
+    wf, _, graph = _listed_task(tmp_path)
+    work = child_work.ChildWork(wf)
+    if interrupted:
+        wf.parallel.save_snapshot = mock.Mock(side_effect=InterruptedError)
+        with pytest.raises(InterruptedError):
+            work.start("Inventory", "")
+        conversation = loop_conversation.Conversation()
+        state = loop_state.LoopState(original_task="t", tool_calls=0)
+        wf.parallel.child_recoverer = lambda group, children: []
+        parallel_recovery.reconcile(wf.parallel, state, conversation, turn=1)
+        message = str(conversation.to_wire())
+    else:
+        wf.parallel.child_spawner = mock.Mock(side_effect=OSError("no clone"))
+        message = work.start("Inventory", "").message
+    (task,) = graph.get("0002").children
+    node = graph.nodes()[task]
+    assert (node.status, node.held_by, node.awaiting_mark) == ("pending", (), False)
+    notice = f"Task {task} stays open."
+    assert notice in message and notice in wf.parallel.record("run-p1").message
 
 
 def test_a_text_dispatch_keeps_its_place_under_an_unheld_parent(tmp_path: pathlib.Path) -> None:

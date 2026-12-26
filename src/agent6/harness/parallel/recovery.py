@@ -334,10 +334,12 @@ def reconcile(  # noqa: PLR0912  # each durable dispatch state has its recovery 
             )
             record = dispatcher.charged(record, {})
             dispatcher.emit_budget(record.turn)
-            dispatcher.record_return(record, message)
+            record = dispatcher.record_return(record, message)
             dispatcher.deliver(
                 conversation,
-                child_records.DispatchResult(record.identity, True, (), message, base=record.base),
+                child_records.DispatchResult(
+                    record.identity, True, (), record.message, base=record.base
+                ),
             )
             continue
         if record.state == "complete" or record.source == "panel":
