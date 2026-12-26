@@ -57,6 +57,16 @@ def _next_run(root: pathlib.Path, machine: pathlib.Path, *log: dict[str, Any]) -
     fresh.rename(machine)
 
 
+def _heard(page: Page) -> Callable[[], list[str]]:
+    """Record each text that a message or the line of a lost stream shows, from the page's start."""
+    page.add_init_script("""window.heard = [];
+      new MutationObserver(() => {
+        for (const {textContent: text} of document.querySelectorAll('.toast, .stale'))
+          if (text && text !== window.heard.at(-1)) window.heard.push(text);
+      }).observe(document, {childList: true, subtree: true, characterData: true});""")
+    return lambda: page.evaluate("window.heard")
+
+
 def _until(holds: Callable[[], bool]) -> None:
     """Wait for something the page does not show."""
     deadline = time.monotonic() + 10
@@ -152,3 +162,70 @@ def test_leaving_a_machines_page_closes_its_stream(
     expect(page.get_by_role("button", name="Create machine")).to_be_visible()
     _until(lambda: not process.frontend_is_live(machines / name))
     assert not errors
+
+
+@pytest.mark.parametrize("was", ["ended", "stopped"])
+def test_a_restart_shows_no_error_and_the_page_goes_on(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path, was: str
+) -> None:
+    """The page said `machine file not found` and stopped there.
+
+    A restart empties the name while it checks the next run, then writes the machine file before
+    the journal. A machine read then has no worker and no end: a stop that never was.
+    """
+    from playwright.sync_api import expect
+
+    if was == "ended":
+        test_machine_browser._ended(tmp_path)
+    else:
+        step = test_machine_browser._step(0, "work", "ok", "check", test_machine_browser.AGENT)
+        spec, talk = test_machine_browser.LOOP, test_machine_browser._talk(1)
+        test_machine_browser._machine(tmp_path, was, spec, [step], talk)
+    machine = paths.state_dir(tmp_path) / "machines" / was
+    page, errors = open_page(port)
+    heard = _heard(page)
+    page.goto(f"http://127.0.0.1:{port}/#/machine/{was}")
+    pill = page.locator(".machine-grid .pill")
+    expect(pill).to_have_text("ok" if was == "ended" else "stopped")
+    _until(lambda: process.frontend_is_live(machine))
+
+    _next_run(tmp_path, machine.with_name("checked"))
+    _move_away(machine)
+    page.wait_for_timeout(2500)
+    machine.mkdir()
+    for part in sorted(machine.with_name("checked").iterdir(), key=lambda p: p.suffix == ".jsonl"):
+        part.rename(machine / part.name)
+        page.wait_for_timeout(600)  # past a read
+    expect(pill).to_have_text("running")
+    assert process.frontend_is_live(machine)
+    assert heard() == []
+    # The conversation's own read meets the empty name, and the page keeps what it shows.
+    assert [e for e in errors if not e.startswith("Failed to load resource")] == []
+
+
+def test_a_machine_that_is_gone_says_so_once_and_its_page_goes_on_when_it_is_back(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A refused restart leaves no run under the name, and the page had stopped for good."""
+    from playwright.sync_api import expect
+
+    monkeypatch.setattr(sse, "RESTART_GAP_S", 1.0)
+    test_machine_browser._ended(tmp_path)
+    machine = paths.state_dir(tmp_path) / "machines" / "ended"
+    page, _errors = open_page(port)
+    heard = _heard(page)
+    page.goto(f"http://127.0.0.1:{port}/#/machine/ended")
+    pill, line = page.locator(".machine-grid .pill"), page.locator("#view > .stale")
+    expect(pill).to_have_text("ok")
+    _until(lambda: process.frontend_is_live(machine))
+    _move_away(machine)
+    expect(line).to_contain_text("no machine 'ended' · not updated since ")
+    page.wait_for_timeout(4000)  # past two more tries
+    first, last = heard()
+    assert first.startswith("machine file not found: ")
+    assert last == line.text_content()
+    expect(pill).to_have_text("ok")
+    _next_run(tmp_path, machine)
+    expect(pill).to_have_text("running")
+    expect(line).to_have_text("")
+    expect(page.locator(".toast")).to_have_count(0)

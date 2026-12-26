@@ -241,9 +241,7 @@ async function renderRun(id, opts, gen) {
   // Only stream_dead (transport: nothing more will come) closes.
   let sawEnd = false;
   let statuses = seedStatuses([snap]);
-  const stream = openStream(base + '/events', data => {
-    let s; try { s = JSON.parse(data); } catch (_) { return; }
-    if (s.type === 'error') { closeLive(); toast('stream error: ' + s.error, true); return; }
+  const stream = openStream(base + '/events', s => {
     if (s.undone_to) {
       // /undo landed: follow the fork with the undone text back to edit.
       toast('undone: forked to ' + s.undone_to);

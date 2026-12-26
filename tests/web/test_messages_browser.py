@@ -8,12 +8,13 @@ import pathlib
 import re
 import threading
 from collections.abc import Callable, Iterator
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING, Any, override
 
 import pytest
 
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
+from agent6.viewmodel import wire
 from tests import browser_env
 from tests.unit import test_cli_sessions_list
 from tests.web import (
@@ -416,6 +417,43 @@ def test_a_stream_without_agent6s_git_says_why_and_goes_on_once_it_runs(
     expect(stale).to_have_text("", timeout=5000)
     test_children_browser.append(session, test_hub_browser.STOP)
     expect(page.locator("#crumb .pill")).to_have_text("passed")
+    assert [e for e in errors if not e.startswith("Failed to load resource")] == []
+
+
+def test_a_stream_that_fails_midway_says_why_and_goes_on(
+    open_page: Callable[[int], tuple[Page, list[str]]],
+    port: int,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An error frame stopped a run's page until a reload, under a message that was dismissed."""
+    from playwright.sync_api import expect
+
+    read, broken = wire.manifest_header, threading.Event()
+
+    def fail_while_broken(session_dir: pathlib.Path, **known: Any) -> dict[str, Any]:
+        if broken.is_set():
+            raise RuntimeError("the disk is slow")
+        return read(session_dir, **known)
+
+    monkeypatch.setattr(wire, "manifest_header", fail_while_broken)
+    session = session_logs.write_run(tmp_path, "alpha-AAAAAA", [], live=True)
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/session/alpha-AAAAAA")
+    pill = page.locator("#crumb .pill")
+    expect(pill).to_have_text("running")
+    page.wait_for_timeout(300)
+    broken.set()
+    stale = page.locator("#view > .stale")
+    expect(stale).to_have_text(
+        re.compile(r"^the disk is slow · not updated since \d\d:\d\d · retrying every 1\.5s$")
+    )
+    expect(pill).to_have_text("running")
+    broken.clear()
+    expect(stale).to_have_text("", timeout=5000)
+    test_children_browser.append(session, test_hub_browser.STOP)
+    expect(pill).to_have_text("passed")
+    expect(page.locator("#toasts .toast")).to_have_count(0)
     assert [e for e in errors if not e.startswith("Failed to load resource")] == []
 
 

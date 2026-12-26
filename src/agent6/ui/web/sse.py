@@ -36,6 +36,8 @@ DELTA_COALESCE_S = 0.15
 HEARTBEAT_S = 15.0
 SESSION_POLL_S = 1.0
 MACHINE_POLL_S = 0.5
+# A restart empties a machine's name while it checks the next run; a container probe takes seconds.
+RESTART_GAP_S = 10.0
 STREAMING_DELTAS = frozenset({"model.text_delta", "model.thinking_delta"})
 
 
@@ -245,7 +247,7 @@ def stream_machine(chan: SseChannel, machine_dir: pathlib.Path) -> None:
 
     Each poll folds the journal and pushes the snapshot when it changed, heartbeats
     when it did not. The client asks again after a restart, which makes this server
-    the new instance's front-end.
+    the new instance's front-end. While a restart leaves the name empty, the stream is silent.
 
     Attributes:
         machine: The machine snapshot with its cumulative spend.
@@ -261,30 +263,38 @@ def stream_machine(chan: SseChannel, machine_dir: pathlib.Path) -> None:
     payload: dict[str, Any] = {}
     prev = blob = ""
     over = False
-    idle = 0.0
+    idle = gone = 0.0
     fold = (
         machine_logs.NewestExecutionFold()
     )  # the newest state log, read once per poll for both halves
     while True:
-        if not over:
+        problem = ""
+        if not over or gone:
             try:
                 reasoning = model.machine_reasoning_snapshot(machine_dir, fold=fold)
                 payload = {
                     "machine": wire.machine_snapshot(machine_dir, execution=fold.execution()),
                     "reasoning": reasoning,
                 }
+                blob = json.dumps(payload, sort_keys=True)
+                # An ended instance changes no more once its worker is gone.
+                over = payload["machine"]["ended"] is not None and not process.worker_is_alive(
+                    machine_dir
+                )
             except schema.MachineError as exc:
-                chan.send({"type": "error", "error": "; ".join(exc.problems)})
-                return
-            blob = json.dumps(payload, sort_keys=True)
-            # An ended instance changes no more once its worker is gone.
-            over = payload["machine"]["ended"] is not None and not process.worker_is_alive(
-                machine_dir
-            )
+                problem = "; ".join(exc.problems)
+            except FileNotFoundError as exc:
+                problem = str(exc)
         # After the read: a restart can move the instance away in the middle of it.
-        if _instance(machine_dir) != instance:
+        found = _instance(machine_dir)
+        if found and (gone or found != instance):
             return
-        if blob != prev:
+        if instance and not found and gone < RESTART_GAP_S:
+            gone += MACHINE_POLL_S
+        elif problem:
+            chan.send({"type": "error", "error": problem})
+            return
+        elif blob != prev:
             # The age is added after the comparison: it changes every poll, the epoch does not.
             if not chan.send(_with_idle_age(payload)):
                 return

@@ -1761,6 +1761,84 @@ def test_sse_machine_stream_spans_a_stop_and_its_resume(
         conn.close()
 
 
+def test_sse_machine_stream_rides_out_a_real_restart(
+    server: tuple[web_server.WebServer, int],
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`machine run --restart` empties the machine's name for a moment: the stream sent an error.
+
+    It ends without one, once the next run stands there. The next connection reads that run and
+    claims its prompts.
+    """
+    from agent6.ui.web import sse
+
+    monkeypatch.setattr(sse, "MACHINE_POLL_S", 0.002)  # a read falls in every step of the restart
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "tiny.asm.toml").write_text(TINY, encoding="utf-8")
+    run = ["machine", "run", str(tmp_path / "tiny.asm.toml")]
+    assert cli_entry.main(run) == 0
+    inst = paths.state_dir(tmp_path) / "machines" / "tiny"
+    # Without its end the machine reads stopped, and the stream reads it on every poll.
+    journal = inst / "journal.jsonl"
+    *kept, _end = journal.read_text(encoding="utf-8").splitlines(keepends=True)
+    journal.write_text("".join(kept), encoding="utf-8")
+    _srv, port = server
+    conn = signin.SignedIn(port, timeout=10)
+    try:
+        conn.request("GET", "/api/machine/tiny/events")
+        resp = conn.getresponse()
+        first = cast("dict[str, Any]", _read_until(resp, lambda _frame: True)["machine"])
+        assert first["status"] == "stopped"
+        assert cli_entry.main([*run, "--restart"]) == 0
+        rest = resp.read()
+        assert b"data:" not in rest, rest
+        assert not process.frontend_is_live(inst)
+        conn.request("GET", "/api/machine/tiny/events")
+        machine = cast(
+            "dict[str, Any]", _read_until(conn.getresponse(), lambda _f: True)["machine"]
+        )
+        assert machine["status"] == "ok"
+        assert process.frontend_is_live(inst)
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize("found", ["no journal", "no file"])
+def test_a_machine_moved_away_in_the_middle_of_a_read_never_reads_stopped(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, found: str
+) -> None:
+    """A read that held the machine file and then no journal was a stop that never was.
+
+    One that lost a file of the instance ended the stream with that file's name.
+    """
+    from agent6.ui.web import sse
+
+    monkeypatch.setattr(sse, "MACHINE_POLL_S", 0.01)
+    monkeypatch.setattr(sse, "RESTART_GAP_S", 0.05)
+    inst, _ = _make_machine_with_state(tmp_path, "moved", "0000-review")
+    machine_journal.MachineJournal(inst).begin(machine="moved", version=1)
+    process.write_worker_pid(inst, os.getpid())
+    read, reads = machine_journal.MachineJournal.read, 0
+
+    def read_as_it_moves(self: machine_journal.MachineJournal) -> list[Any]:
+        nonlocal reads
+        reads += 1
+        if reads == 2:
+            inst.rename(tmp_path / "archived")
+            if found == "no file":
+                (inst / "states").stat()
+        return read(self)
+
+    monkeypatch.setattr(machine_journal.MachineJournal, "read", read_as_it_moves)
+    sent: list[dict[str, Any]] = []
+    chan = sse.SseChannel(send=lambda frame: sent.append(frame) or True, ping=lambda: True)
+    sse.stream_machine(chan, inst)
+    first, last = sent
+    assert first["machine"]["status"] == "running"
+    assert last["type"] == "error" and "machine file not found" in last["error"]
+
+
 # --- POST hardening -----------------------------------------------------------
 
 

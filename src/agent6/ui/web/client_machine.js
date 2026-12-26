@@ -99,9 +99,7 @@ async function renderMachine(name, gen) {
   paintMachine(structBody, pathBody, cards, ctx, { machine: initial, reasoning: {} });
 
   let opened = false;
-  live = openStream(base + '/events', raw => {
-    let data; try { data = JSON.parse(raw); } catch (_) { return; }
-    if (data.type === 'error') { closeLive(); toast('stream error: ' + data.error, true); return; }
+  live = openStream(base + '/events', data => {
     paintMachine(structBody, pathBody, cards, ctx, data);
     // The view opens at the conversation's end while the first frame's prompt waits there; else a phone opens on States.
     if (!opened) {
@@ -156,7 +154,6 @@ function pathToEnd(pathBody, ctx) {
 }
 
 function paintMachine(structBody, pathBody, cards, ctx, data) {
-  if (data.error) { structBody.innerHTML=''; structBody.appendChild(el('div', 'err', data.error)); return; }
   const m = data.machine || {};
   // Pending approval/question/steer come from the current agent state's SessionState.
   // Track which per-state dir this frame rendered so prompt answers + steer route

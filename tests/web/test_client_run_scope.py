@@ -97,17 +97,6 @@ def test_the_machine_snapshot_gates_controls_before_the_stream_arrives() -> None
     assert body.index("paintMachine(") < body.index("openStream(")
 
 
-def test_worker_loss_leaves_the_machine_event_source_ready_for_a_resume() -> None:
-    """EOF reconnects to a resumed machine; only a journaled end closes the stream."""
-    start = page.CLIENT_JS.index(
-        "live = openStream(", page.CLIENT_JS.index("async function renderMachine")
-    )
-    body = page.CLIENT_JS[start : page.CLIENT_JS.index("if (!hbTimer)", start)]
-    close_line = next(line for line in body.splitlines() if "data.machine &&" in line)
-    assert ".ended" in close_line
-    assert "worker_lost" not in close_line
-
-
 def test_enter_submits_the_available_machine_composer_verb() -> None:
     """Enter sends the one enabled verb; Shift+Enter remains a textarea newline."""
     start = page.CLIENT_JS.index("async function renderMachine")
@@ -182,21 +171,6 @@ def test_the_in_flight_mark_needs_a_live_run() -> None:
     """
     body = _paint_run_body()
     assert "r.in_flight && s.live" in body, "the in-flight mark must read liveness too"
-
-
-def test_a_typed_stream_error_is_not_replayed_on_reconnect() -> None:
-    """A server-side stream error closes that stream after showing its reason.
-
-    Automatic reconnect would replay the same terminal frame forever.
-    """
-    from importlib import resources
-
-    web = resources.files("agent6.ui.web")
-    for name in ("client_run.js", "client_machine.js"):
-        source = web.joinpath(name).read_text(encoding="utf-8")
-        error_branch = next(line for line in source.splitlines() if "type === 'error'" in line)
-        assert "closeLive()" in error_branch, name
-        assert "toast(" in error_branch and ", true)" in error_branch, name
 
 
 def test_a_submitted_prompt_disables_its_controls_until_repaint() -> None:

@@ -40,7 +40,6 @@ function openStream(url, onData) {
     try { r = await serverFetch(url, { signal: stream.ctrl.signal }); } catch (e) { reason = e.message; }
     if (stream.closed) return;
     if (r && r.ok && r.body) {
-      answered();
       const reader = r.body.getReader();
       const dec = new TextDecoder();
       let buf = '';
@@ -54,11 +53,14 @@ function openStream(url, onData) {
             const frame = buf.slice(0, cut);
             buf = buf.slice(cut + 2);
             const data = frame.split('\n').filter(l => l.startsWith('data:')).map(l => l.slice(5).trimStart()).join('\n');
-            if (data) onData(data);
+            const payload = data ? JSON.parse(data) : {}; // a heartbeat carries none
+            if (payload.type === 'error') { reason = payload.error; continue; } // the stream's last frame
+            answered();
+            if (data) onData(payload);
           }
         }
       } catch (_) { /* aborted, or the connection dropped */ }
-      if (!stream.closed) answered(); // the paint was current until the connection dropped
+      if (!stream.closed && !reason) answered(); // the paint was current until the connection dropped
     } else if (r) {
       reason = (await r.json().catch(() => ({}))).error || r.statusText || 'HTTP ' + r.status; // HTTP/2 has no reason phrase
     }
