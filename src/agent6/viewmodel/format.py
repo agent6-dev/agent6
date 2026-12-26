@@ -484,6 +484,12 @@ def numbered_answers(answers: Sequence[str]) -> list[str]:
     """Return each answer, in question order, on its own numbered line.
 
     Joined on one line, an answer holding a comma would read as two.
+
+    Args:
+        answers: One answer per question, in order.
+
+    Returns:
+        The lines, numbered from 1.
     """
     return [f"{n}. {answer}" for n, answer in enumerate(answers, start=1)]
 
