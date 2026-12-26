@@ -27,6 +27,7 @@ from agent6 import (
     directive,
     errors,
     grammar,
+    kinds,
     task_text,
     token_usage,
 )
@@ -109,8 +110,7 @@ class ParallelDispatcher:
             resolved; empty for the mechanical order alone.
         reviewer_turns: A judge's reply cap, `review.max_turns`.
         reviewer_tools: The tools the run's own model is offered now, which a judge inherits.
-        harness_gate: Whether the harness runs the verify gate, which decides what an
-            unverified attempt may win.
+        worker_verify: The worker's `verify`, which an attempt with no recorded settings ran.
         rank_recorder: Stamps and prints a ranking outside the dispatch record; None records
             it on the dispatch record alone.
         stop_pending: Whether the operator asked the run to stop.
@@ -139,7 +139,7 @@ class ParallelDispatcher:
     judges: Sequence[parallel_rank.Judge] = ()
     reviewer_turns: int = 20
     reviewer_tools: Callable[[], Sequence[str]] = tuple
-    harness_gate: bool = True
+    worker_verify: kinds.VerifyWhen = "never"
     rank_recorder: child_records.RankRecorder | None = None
     stop_pending: Callable[[], bool] = lambda: False
     authority: child_records.DispatchAuthority = dataclasses.field(

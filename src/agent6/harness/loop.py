@@ -517,7 +517,7 @@ class Harness:
             reviewer_tools=lambda: tuple(
                 d.name for d in toolset.tool_definitions(self.dispatcher, mode=self.mode)
             ),
-            harness_gate=self.driver.verify != "never",
+            worker_verify=self.config.models.effective("worker").verify,
             rank_recorder=self.bridge.rank_recorder,
             stop_pending=lambda: self.bridge.stop() is not None,
         )

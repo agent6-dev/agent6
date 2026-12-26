@@ -463,6 +463,8 @@ class CandidateBrief:
         diff: Its change from the commit it started at; "" when there is none or git could
             not read it.
         verification: Its own gate's word; None when it never said.
+        gated: Whether its own role had the harness run the gate, so `unverified` is a verdict
+            the harness owed; False where nothing crowns a winner.
         cost: What it spent; None when no usage record came back, so the cost is unknown.
         ref: The branch or ref that holds its work; "" when none does.
         tip: That ref's commit; "" when none.
@@ -479,6 +481,7 @@ class CandidateBrief:
     tip: str = ""
     summary: str = ""
     diff_error: str = ""
+    gated: bool = False
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

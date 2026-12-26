@@ -111,21 +111,28 @@ def configured_judges(cfg: config_model.Config, *, log: Callable[[str], None]) -
 
 
 def candidates(
-    root: pathlib.Path, results: Sequence[child_records.ChildResult], *, base: str, task: str
+    root: pathlib.Path,
+    ended: Sequence[tuple[child_dispatch.ChildRecord, child_records.ChildResult]],
+    *,
+    base: str,
+    task: str,
+    worker_verify: kinds.VerifyWhen,
 ) -> list[child_records.CandidateBrief]:
     """Return a dispatch's attempts as their judges read them.
 
     Args:
         root: The repository the attempts were imported into.
-        results: The attempts that ended with a result by themselves.
+        ended: The attempts that ended with a result by themselves, each with its record. The
+            record holds its settings; a result recovered after a restart does not.
         base: The commit they were cut from.
         task: The task they were given.
+        worker_verify: The worker's `verify`, which an attempt with no recorded settings ran.
 
     Returns:
         One brief per attempt, in child order, with why git could not read a diff.
     """
     briefs: list[child_records.CandidateBrief] = []
-    for res in results:
+    for child, res in ended:
         diff, error = "", ""
         if res.imported_tip and base:
             try:
@@ -143,6 +150,7 @@ def candidates(
                 tip=res.imported_tip,
                 summary=res.report,
                 diff_error=error,
+                gated=(child.settings.verify if child.settings else worker_verify) != "never",
             )
         )
     return briefs
@@ -348,19 +356,16 @@ def combined(
     return child_records.Ranking(order=order, ranked_by="judge", rationale=rationale)
 
 
-def winner(
-    attempts: Sequence[child_records.CandidateBrief], order: Sequence[str], *, harness_gate: bool
-) -> str:
+def winner(attempts: Sequence[child_records.CandidateBrief], order: Sequence[str]) -> str:
     """Return the attempt an order crowns, or "" when it crowns none.
 
     A judge's order is model output: the first wins unless a gate ran red and none passed, and
     only a verified attempt wins when any verified. An unverified finish counts as red only
-    under a harness gate, the rule one run's exit code follows.
+    where the attempt's own role ran the gate, the rule one run's exit code follows.
 
     Args:
         attempts: The ranked attempts.
         order: Their ids, best first.
-        harness_gate: Whether the harness runs the gate (the role's `verify` is not `never`).
 
     Returns:
         The winner's session id, or "".
@@ -368,11 +373,12 @@ def winner(
     if not order:
         return ""
     first = next(a for a in attempts if a.session_id == order[0])
-    verdicts = {a.verification for a in attempts}
-    if "passed" in verdicts:
+    if any(a.verification == "passed" for a in attempts):
         return first.session_id if first.verification == "passed" else ""
-    red = {"failed", "unverified"} if harness_gate else {"failed"}
-    return "" if verdicts & red else first.session_id
+    red = any(
+        a.verification == "failed" or (a.verification == "unverified" and a.gated) for a in attempts
+    )
+    return "" if red else first.session_id
 
 
 def judges_identity(dispatcher: parallel_dispatch.ParallelDispatcher, identity: str) -> str:
@@ -501,7 +507,7 @@ def rank(  # noqa: PLR0912  # each source of an order names its reason
     attempts = candidates(
         dispatcher.chain.root,
         [
-            res
+            (child, res)
             for child in record.children
             if (res := by_id.get(child.session_id)) is not None
             and res.end.status == "finished"
@@ -509,6 +515,7 @@ def rank(  # noqa: PLR0912  # each source of an order names its reason
         ],
         base=record.base,
         task=record.children[0].task if record.children else "",
+        worker_verify=dispatcher.worker_verify,
     )
     ids = [a.session_id for a in attempts]
     told: list[JudgeReply] = []
@@ -548,7 +555,7 @@ def rank(  # noqa: PLR0912  # each source of an order names its reason
     ranking = combined(attempts, told, unasked=unasked)
     ranking = dataclasses.replace(
         ranking,
-        winner=winner(attempts, ranking.order, harness_gate=dispatcher.harness_gate),
+        winner=winner(attempts, ranking.order),
         judge_cost_usd=cost,
         judge_cost_partial=partial,
     )

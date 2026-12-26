@@ -323,3 +323,104 @@ def test_a_continued_child_keeps_its_settings_after_the_config_changed(
     assert (again.settings.verify, again.settings.task_finish_retries) == ("finish", 1)
     assert "p/other" not in {call["model"] for call in calls[first_execution:]}
     assert _harness_gates(runs / again.session_id) == ["finish", "finish"]
+
+
+@pytest.mark.parametrize("opening", [True, False])
+def test_the_parent_s_own_gate_at_finish_covers_the_commits_it_merged(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, opening: bool
+) -> None:
+    """A child at `never` owes no verdict, so its work merges; the parent's gate then judges it.
+
+    Only the child writes `answer`, the file the gate looks for.
+    """
+    repo = tmp_path / "repo"
+    child_env.init_repo(repo)
+    monkeypatch.chdir(repo)
+
+    def reply(body: dict[str, Any]) -> launch_env.Reply:
+        if "PARENT:" not in cli._first_task(body):
+            return [launch_env.FINISH] if cli._turn(body) else _edit("answer")
+        if not cli._turn(body):
+            return [("parallel", {"task": "CHILD: write", "spec": "small"})]
+        done = '<harness topic=\\"parallel\\">group' in json.dumps(body["messages"])
+        return [launch_env.FINISH if done else ("read_background", {"wait_s": 30})]
+
+    with launch_env.scripted_provider(reply_for=reply) as (url, _calls):
+        config = tmp_path / "config.toml"
+        models = {"default": {"model": "p/m", "verify": "finish"}, "small": {"verify": "never"}}
+        _write(config, url, tmp_path / "clones", control="agent6", models=models)
+        task = ["--parallel", "small", "write"] if opening else ["PARENT: send work"]
+        assert entry.cli_main(["--config", str(config), "run", "--auto-approve", *task]) == 0
+    runs = paths.state_dir(repo) / "sessions" / "runs"
+    (parent,) = [path for path in runs.iterdir() if (path / "dispatch").is_dir()]
+    (record,) = child_dispatch.read_records(parent)
+    (child,) = record.children
+    assert child.merge is not None and child.merge.status == "merged"
+    assert _harness_gates(runs / child.session_id) == []
+    assert _harness_gates(parent) == ["finish"]
+    rows = [json.loads(line) for line in (parent / "logs.jsonl").read_text().splitlines()]
+    (verified,) = [row for row in rows if row["type"] == "verify.end"]
+    tree = cli._git(repo, "rev-parse", f"{child.merge.sha}^{{tree}}")
+    assert (verified["outcome"], verified["tree_after"]) == ("passed", tree)
+    assert "answer" in cli._git(repo, "ls-tree", "--name-only", tree)
+    (stop,) = [row for row in rows if row["type"] == "session.stop"]
+    assert stop["verification"] == "passed"
+
+
+@pytest.mark.parametrize(
+    ("parent_verify", "spec_text", "crowned"),
+    [
+        ("never", "small,quick", False),
+        ("never", "quick,small", False),
+        ("finish", "small,quick", False),
+        ("finish", "quick,quick", True),
+    ],
+)
+def test_ranking_judges_each_attempt_by_its_own_gate(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    parent_verify: str,
+    spec_text: str,
+    crowned: bool,
+) -> None:
+    """No attempt has a verdict: `small` owes one, so it is red, and `quick` does not.
+
+    A red attempt with none passed leaves no winner, in either order and whatever the parent's
+    own gate. Without a red one the first wins, and the parent's gate judges what it merged.
+    """
+    repo = tmp_path / "repo"
+    child_env.init_repo(repo)
+    monkeypatch.chdir(repo)
+
+    def reply(body: dict[str, Any]) -> launch_env.Reply:
+        return [launch_env.FINISH] if cli._turn(body) else _edit("answer")
+
+    with launch_env.scripted_provider(reply_for=reply) as (url, _calls):
+        config = tmp_path / "config.toml"
+        _write(
+            config,
+            url,
+            tmp_path / "clones",
+            control="agent6",
+            models={
+                "default": {"model": "p/m", "verify": parent_verify},
+                "small": {"verify": "finish"},
+                "quick": {"verify": "never"},
+            },
+            # The gate outlasts its limit, so the attempt that runs it ends with no verdict.
+            harness={
+                "verify": {"command": ["sleep", "30"], "timeout_s": 0.5, "retries": 0},
+                "parallel": {"judges": []},
+            },
+        )
+        argv = ["--config", str(config), "run", "--auto-approve", "--parallel", spec_text, "write"]
+        code = entry.cli_main(argv)
+    runs = paths.state_dir(repo) / "sessions" / "runs"
+    (parent,) = [path for path in runs.iterdir() if (path / "dispatch").is_dir()]
+    (record,) = child_dispatch.read_records(parent)
+    gates = [_harness_gates(runs / child.session_id) for child in record.children]
+    assert gates == [["finish"] if role == "small" else [] for role in spec_text.split(",")]
+    assert record.ranking is not None and len(record.ranking.order) == 2
+    assert record.ranking.winner == (record.ranking.order[0] if crowned else "")
+    assert _harness_gates(parent) == (["finish"] if crowned else [])
+    assert code == 4  # no winner, or the parent's own gate timed out

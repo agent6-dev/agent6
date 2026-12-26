@@ -209,27 +209,66 @@ def test_with_no_usable_order_the_mechanical_order_ranks_and_says_why() -> None:
 
 
 @pytest.mark.parametrize(
-    ("gates", "order", "harness_gate", "crowned"),
+    ("gates", "order", "gated", "crowned"),
     [
-        (("passed", "failed"), ("a", "b"), True, "a"),
-        (("passed", "failed"), ("b", "a"), True, ""),
-        (("failed", "failed"), ("a", "b"), True, ""),
-        (("unverified", "unverified"), ("a", "b"), True, ""),
-        (("unverified", "unverified"), ("a", "b"), False, "a"),
-        (("not_applicable", "not_applicable"), ("b", "a"), True, "b"),
-        (("failed", "unverified"), ("b", "a"), False, ""),
+        (("passed", "failed"), ("a", "b"), (True, True), "a"),
+        (("passed", "failed"), ("b", "a"), (True, True), ""),
+        (("failed", "failed"), ("a", "b"), (True, True), ""),
+        (("unverified", "unverified"), ("a", "b"), (True, True), ""),
+        (("unverified", "unverified"), ("a", "b"), (False, False), "a"),
+        (("not_applicable", "not_applicable"), ("b", "a"), (True, True), "b"),
+        (("failed", "unverified"), ("b", "a"), (False, False), ""),
+        # Each attempt's own gate decides: `a` owes no verdict, `b` does.
+        (("unverified", "unverified"), ("a", "b"), (False, True), ""),
+        (("unverified", "unverified"), ("b", "a"), (False, True), ""),
+        (("unverified", "passed"), ("a", "b"), (False, True), ""),
+        (("unverified", "passed"), ("b", "a"), (False, True), "b"),
+        (("unverified", "not_applicable"), ("a", "b"), (False, True), "a"),
     ],
 )
 def test_the_winner_is_a_verified_attempt_or_nobody(
     gates: tuple[kinds.Verification, kinds.Verification],
     order: tuple[str, ...],
-    harness_gate: bool,
+    gated: tuple[bool, bool],
     crowned: str,
 ) -> None:
     """A judge's order is model output: it cannot crown a red attempt over a green one."""
-    briefs = [_brief(sid, gate) for sid, gate in zip(("a", "b"), gates, strict=True)]
-    assert parallel_rank.winner(briefs, order, harness_gate=harness_gate) == crowned
-    assert parallel_rank.winner(briefs, (), harness_gate=harness_gate) == ""
+    briefs = [
+        _brief(sid, gate, gated=own) for sid, gate, own in zip("ab", gates, gated, strict=True)
+    ]
+    assert parallel_rank.winner(briefs, order) == crowned
+    assert parallel_rank.winner(briefs, ()) == ""
+
+
+@pytest.mark.parametrize("worker_verify", ["never", "finish"])
+def test_an_attempt_is_judged_by_the_gate_its_record_holds(
+    tmp_path: pathlib.Path, worker_verify: kinds.VerifyWhen
+) -> None:
+    """The parent's gate judged them all; a result recovered after a restart has no settings."""
+    route = kinds.ModelRoute("p", "m")
+    recorded = {
+        "small": kinds.ModelSettings(route, verify="finish"),
+        "quick": kinds.ModelSettings(route),
+        "worker": None,
+    }
+    end = child_records.ChildEnd("finished")
+    ended = [
+        (
+            child_dispatch.ChildRecord(session_id=sid, number=i, task="t", settings=settings),
+            child_records.ChildResult(
+                child_records.ChildSpec(i, sid, tmp_path, None), tmp_path, "", end
+            ),
+        )
+        for i, (sid, settings) in enumerate(recorded.items(), 1)
+    ]
+    briefs = parallel_rank.candidates(
+        tmp_path, ended, base="", task="t", worker_verify=worker_verify
+    )
+    assert {brief.session_id: brief.gated for brief in briefs} == {
+        "small": True,
+        "quick": False,
+        "worker": worker_verify == "finish",
+    }
 
 
 def test_a_judges_opening_lists_each_attempt_with_its_verify_result_cost_and_diff() -> None:
