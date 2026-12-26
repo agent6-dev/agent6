@@ -31,7 +31,7 @@ from agent6.tools import background, policy
 from agent6.ui.cli import check_cmds, check_render, check_sandbox
 from agent6.vcs.git import upload_pack
 from agent6.vcs.gitoxide import helper as gitoxide_helper
-from tests import tool_env
+from tests import link_env, tool_env
 
 # An installed wheel's `rg` changes the report's program row and adds a tool row and a PATH row.
 pytestmark = pytest.mark.usefixtures("ripgrep_dir")
@@ -1321,6 +1321,44 @@ def test_a_default_tool_entry_left_out_for_a_link_has_a_row(
         "    --  tool     /home/you/.local/bin  (sandbox.tool_paths: not granted, it goes through"
         " a link you can change, to /home/you/dotfiles/bin)\n"
     )
+
+
+@pytest.mark.parametrize("shown", [False, True])
+@pytest.mark.parametrize("key", ["extra_read_paths", "tool_paths"])
+def test_a_grant_behind_a_link_inside_another_shows_the_access_of_its_target(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stub_jail: list[kinds.JailPolicy],
+    capsys: pytest.CaptureFixture[str],
+    key: str,
+    shown: bool,
+) -> None:
+    """`full` mounts nothing at such a name, and the row read `ro` with `bound from`."""
+    _force_profile(monkeypatch, "full")
+    outer, target = tmp_path / "a", tmp_path / "b" / "bin"
+    outer.mkdir()
+    target.mkdir(parents=True)
+    (outer / "link").symlink_to(target.parent, target_is_directory=True)
+    link_env.system_links(monkeypatch, outer / "link")
+    folder = outer / "link" / "bin"
+    reads = [outer, target.parent] if shown else [outer]
+    if key == "tool_paths":
+        tool_env.tool_folders(monkeypatch, folder)
+    else:
+        reads.append(folder)
+    cfg = config_model.Config(
+        sandbox=sandbox_config.SandboxConfig(extra_read_paths=tuple(map(str, reads)))
+    )
+
+    check_sandbox.check_sandbox_section(cfg)
+
+    rows = [line for line in _commands_block(capsys.readouterr().out) if f" {folder} " in line]
+    mode = "ro" if shown else "--"
+    assert rows == [
+        f"    {mode}  tool     {folder}  (sandbox.tool_paths)"
+        if key == "tool_paths"
+        else f"    {mode}           {folder}  (sandbox.extra_read_paths, leads to {target})"
+    ]
 
 
 @pytest.mark.parametrize(

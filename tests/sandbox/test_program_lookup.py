@@ -12,7 +12,7 @@ import dataclasses
 import os
 import pathlib
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 
 import pytest
 
@@ -93,6 +93,45 @@ class _Told:
     stdout: str | None
 
 
+def _config(
+    level: kinds.IsolationLevel,
+    word: str = "gate-tool",
+    *,
+    reads: Collection[pathlib.Path] = (),
+    tools: Collection[str | pathlib.Path] = sandbox_config.DEFAULT_TOOL_PATHS,
+) -> config_model.Config:
+    """Return a config of the level with a one-word gate, these read grants and tool folders."""
+    sandbox = {
+        "isolation": level,
+        "extra_read_paths": [str(path) for path in reads],
+        "tool_paths": [str(path) for path in tools],
+    }
+    return config_model.Config.model_validate({"sandbox": sandbox}).with_verify_command((word,))
+
+
+def _warnings(level: kinds.IsolationLevel, cfg: config_model.Config, naming: str) -> list[str]:
+    """Return the warnings of a start in this checkout that hold a text."""
+    said: list[str] = []
+    reporter = app_reporter.Reporter(out=said.append, err=said.append)
+    env, root = detect.probed_environment(), pathlib.Path.cwd()
+    confine.warn_sandbox_gaps(level, env, cfg, root=root, reporter=reporter)
+    return [line.removeprefix("[agent6] WARNING: ") for line in said if naming in line]
+
+
+def _run(
+    level: kinds.IsolationLevel, cfg: config_model.Config, word: str = "gate-tool"
+) -> str | None:
+    """Return what a program prints in a jail of the level; None when it does not start."""
+    root = pathlib.Path.cwd()
+    grants = policy.resolve_grants(cfg, root)
+    search = sandbox_paths.command_search_path(cfg, root, grants, level)
+    built = policy.jail_policy(
+        root, cfg, level, (word,), network="none", search_path=search, grants=grants
+    )
+    result = jail.run_in_jail(built)
+    return None if result.exec_failed else result.stdout
+
+
 def _ask(
     level: kinds.IsolationLevel,
     word: str = "gate-tool",
@@ -110,32 +149,11 @@ def _ask(
     Returns:
         What agent6 and the jail said.
     """
-    env = detect.probed_environment()
-    if level == "partial" and env.landlock_abi < 1:
-        pytest.skip("partial isolation requires Landlock")
-    root = pathlib.Path.cwd()
-    sandbox = {
-        "isolation": level,
-        "extra_read_paths": [str(path) for path in reads],
-        "tool_paths": [*sandbox_config.DEFAULT_TOOL_PATHS, *map(str, tools)],
-    }
-    cfg = config_model.Config.model_validate({"sandbox": sandbox}).with_verify_command((word,))
+    cfg = _config(
+        level, word, reads=reads, tools=[*sandbox_config.DEFAULT_TOOL_PATHS, *map(str, tools)]
+    )
     (row,) = check_cmds._doctor_check_verify(cfg)
-    said: list[str] = []
-    reporter = app_reporter.Reporter(out=said.append, err=said.append)
-    confine.warn_sandbox_gaps(level, env, cfg, root=root, reporter=reporter)
-    grants = policy.resolve_grants(cfg, root)
-    search = sandbox_paths.command_search_path(cfg, root, grants, level)
-    built = policy.jail_policy(
-        root, cfg, level, (word,), network="none", search_path=search, grants=grants
-    )
-    result = jail.run_in_jail(built)
-    return _Told(
-        row.status,
-        row.detail,
-        [line.removeprefix("[agent6] WARNING: ") for line in said if "gate-tool" in line],
-        None if result.exec_failed else result.stdout,
-    )
+    return _Told(row.status, row.detail, _warnings(level, cfg, "gate-tool"), _run(level, cfg, word))
 
 
 def _grantable(link: pathlib.Path, target: pathlib.Path) -> _Told:
@@ -334,3 +352,294 @@ def test_a_path_the_jail_does_not_show_is_not_found(
     assert _ask(level, str(hidden)) == _Told(
         "FAIL", f"not found on the command PATH: {str(hidden)!r}", [], None
     )
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _Folder:
+    """What agent6 and the jail say of a PATH folder that holds the gate.
+
+    Attributes:
+        mode: The mode of its row under PATH.
+        searched: The commands' PATH names it, as the operator's PATH spells it.
+        warnings: The warnings of a start that name it.
+        stdout: What the gate printed when a command started it by name; None when none did.
+    """
+
+    mode: str
+    searched: bool
+    warnings: list[str]
+    stdout: str | None
+
+
+_SHOWN = _Folder("ro", searched=True, warnings=[], stdout="ran\n")
+
+
+def _unshown(folder: pathlib.Path) -> _Folder:
+    """Return what is said of a folder that the level does not show."""
+    warning = (
+        f"Commands cannot run programs from {folder} on PATH; sandbox.extra_read_paths adds it."
+    )
+    return _Folder("--", searched=False, warnings=[warning], stdout=None)
+
+
+def _look(
+    level: kinds.IsolationLevel,
+    folder: pathlib.Path,
+    cfg: config_model.Config,
+    monkeypatch: pytest.MonkeyPatch,
+) -> _Folder:
+    """Put a folder first on PATH, and ask agent6 and a jail of the level about it."""
+    monkeypatch.setenv("PATH", f"{folder}:/usr/bin:/bin")
+    lookup = sandbox_paths.program_lookup(cfg, pathlib.Path.cwd(), selected=level)
+    (row,) = (row for row in lookup.folders if row.path == folder)
+    return _Folder(
+        row.mode,
+        str(folder) in lookup.search_path.split(":"),
+        _warnings(level, cfg, str(folder)),
+        _run(level, cfg),
+    )
+
+
+def _row(level: kinds.IsolationLevel, cfg: config_model.Config, path: pathlib.Path) -> str:
+    """Return the mode of a grant's row in `check sandbox`."""
+    root = pathlib.Path.cwd()
+    grants = policy.resolve_grants(cfg, root)
+    ws = policy.workspace_for(cfg, root, grants=grants)
+    rows = sandbox_paths.command_rows(cfg, ws, grants, level, None, detect.probe_landlock_abi())
+    (row,) = (row for row in rows if row.path == path)
+    return row.mode
+
+
+@pytest.mark.parametrize("linked", [True, False])
+def test_a_home_spelled_through_a_system_link_keeps_its_tool_folder_on_path(
+    level: kinds.IsolationLevel,
+    bins: pathlib.Path,
+    disk: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    linked: bool,
+) -> None:
+    """Both levels showed `~/.local/bin`, and cut it from the PATH where a link led to HOME."""
+    _tool(bins)
+    home = bins.parents[1]
+    if linked:
+        home = disk / "srv" / "you"
+        home.parent.mkdir()
+        home.symlink_to(bins.parents[1], target_is_directory=True)
+        link_env.system_links(monkeypatch, home)
+        monkeypatch.setenv("HOME", str(home))
+    assert _look(level, home / ".local" / "bin", _config(level), monkeypatch) == _SHOWN
+
+
+@pytest.mark.usefixtures("bins")
+def test_a_read_grant_spelled_through_a_system_link_stays_on_path(
+    level: kinds.IsolationLevel, disk: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`partial` has a rule at the folder a grant leads to, and the check asked for its name."""
+    _tool(disk / "opt" / "tool-1.2" / "bin")
+    link = disk / "opt" / "tool"
+    link.symlink_to("tool-1.2", target_is_directory=True)
+    link_env.system_links(monkeypatch, link)
+    folder = link / "bin"
+    cfg = _config(level, reads=[folder], tools=[])
+    assert _look(level, folder, cfg, monkeypatch) == _SHOWN
+
+
+@pytest.mark.usefixtures("bins")
+@pytest.mark.parametrize("key", ["reads", "tools"])
+def test_the_users_own_link_to_a_granted_folder_stays_on_path_at_partial(
+    level: kinds.IsolationLevel,
+    disk: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    key: str,
+) -> None:
+    """A command at `partial` follows a link it cannot read. `full` does not show the link."""
+    granted = _tool(disk / "opt" / "bin").parent
+    folder = disk / "mine"
+    folder.symlink_to(granted, target_is_directory=True)
+    cfg = _config(level, reads=[granted]) if key == "reads" else _config(level, tools=[granted])
+    expected = _SHOWN if level == "partial" else _unshown(folder)
+    assert _look(level, folder, cfg, monkeypatch) == expected
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _Nested:
+    """A folder whose system link leads out of it, to the folder that holds the gate.
+
+    Attributes:
+        outer: The folder that holds the link.
+        link: The link.
+        folder: The gate's folder, spelled through the link.
+        real: The folder the link leads to.
+    """
+
+    outer: pathlib.Path
+    link: pathlib.Path
+    folder: pathlib.Path
+    real: pathlib.Path
+
+
+@pytest.fixture
+def nested(bins: pathlib.Path, disk: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> _Nested:
+    """Make `a/link -> b` with the gate in `b/bin`."""
+    outer, real = disk / "a", disk / "b"
+    outer.mkdir()
+    _tool(real / "bin")
+    link = outer / "link"
+    link.symlink_to(real, target_is_directory=True)
+    link_env.system_links(monkeypatch, link)
+    return _Nested(outer, link, link / "bin", real)
+
+
+@pytest.mark.parametrize(
+    "entries", [("outer", "folder"), ("folder", "outer"), ("outer", "link"), ("link", "outer")]
+)
+def test_a_grant_through_a_link_inside_another_is_not_shown_at_full(
+    level: kinds.IsolationLevel,
+    nested: _Nested,
+    monkeypatch: pytest.MonkeyPatch,
+    entries: tuple[str, str],
+) -> None:
+    """`full` shows the outer folder with its link, and no mount goes through one.
+
+    The folder read `ro` and stayed on the PATH, and `check verify` passed its program.
+    """
+    reads = [getattr(nested, name) for name in entries]
+    told = _look(level, nested.folder, _config(level, reads=reads), monkeypatch)
+    by_path = _ask(level, str(nested.folder / "gate-tool"), *reads)
+    if level == "partial":
+        assert (told, by_path.status, by_path.stdout) == (_SHOWN, "PASS", "ran\n")
+        return
+    assert told == _unshown(nested.folder)
+    gate, target = nested.folder / "gate-tool", nested.real / "bin" / "gate-tool"
+    assert by_path == _grantable(gate, target)
+
+
+@pytest.mark.parametrize("entries", [("outer", "folder", "real"), ("folder",)])
+def test_a_grant_through_a_link_is_shown_by_its_own_mount_or_its_targets(
+    level: kinds.IsolationLevel,
+    nested: _Nested,
+    monkeypatch: pytest.MonkeyPatch,
+    entries: tuple[str, ...],
+) -> None:
+    """The jail's copy of the link leads to a granted folder, or no other grant holds the link."""
+    reads = [getattr(nested, name) for name in entries]
+    assert _look(level, nested.folder, _config(level, reads=reads), monkeypatch) == _SHOWN
+
+
+@pytest.mark.usefixtures("bins")
+def test_a_grant_through_a_link_that_stays_in_the_outer_grant_is_shown(
+    level: kinds.IsolationLevel, disk: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`a/cur -> a/v2`: the outer folder shows where the link leads."""
+    outer = disk / "a"
+    _tool(outer / "v2" / "bin")
+    (outer / "cur").symlink_to("v2", target_is_directory=True)
+    link_env.system_links(monkeypatch, outer / "cur")
+    folder = outer / "cur" / "bin"
+    cfg = _config(level, reads=[outer, folder])
+    assert _look(level, folder, cfg, monkeypatch) == _SHOWN
+
+
+@pytest.mark.usefixtures("bins")
+def test_a_link_met_inside_another_links_target_is_no_name_on_the_way(
+    level: kinds.IsolationLevel, disk: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The launcher walks the entry's own names, and none of them lies in the other grant.
+
+    `link -> t` and `t/m -> b`: the entry `link/m/bin` has its mount beside that of `t`.
+    """
+    _tool(disk / "b" / "bin")
+    (disk / "t").mkdir()
+    (disk / "t" / "m").symlink_to(disk / "b", target_is_directory=True)
+    (disk / "links").mkdir()
+    link = disk / "links" / "link"
+    link.symlink_to(disk / "t", target_is_directory=True)
+    link_env.system_links(monkeypatch, link, disk / "t" / "m")
+    folder = link / "m" / "bin"
+    cfg = _config(level, reads=[folder, disk / "t"])
+    assert _look(level, folder, cfg, monkeypatch) == _SHOWN
+
+
+@pytest.mark.usefixtures("bins")
+def test_a_tool_folder_that_no_jail_mounts_keeps_no_other_grant_out(
+    level: kinds.IsolationLevel,
+    disk: pathlib.Path,
+    shm: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The launcher binds no tool folder below /dev, so no jail shows the link in this one."""
+    _tool(disk / "b" / "bin")
+    outer = shm / "a"
+    outer.mkdir()
+    (outer / "link").symlink_to(disk / "b", target_is_directory=True)
+    link_env.system_links(monkeypatch, outer / "link")
+    folder = outer / "link" / "bin"
+    cfg = _config(level, reads=[folder], tools=[outer])
+    assert _look(level, folder, cfg, monkeypatch) == _SHOWN
+
+
+def test_a_default_tool_folder_that_is_a_link_inside_a_grant_is_not_shown_at_full(
+    level: kinds.IsolationLevel,
+    bins: pathlib.Path,
+    disk: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`~/.cargo` is a read grant and `~/.cargo/bin` a system link: the tool row read `ro`."""
+    _tool(disk / "b" / "bin")
+    cargo = bins.parents[1] / ".cargo"
+    cargo.mkdir()
+    folder = cargo / "bin"
+    folder.symlink_to(disk / "b" / "bin", target_is_directory=True)
+    link_env.system_links(monkeypatch, folder)
+    cfg = _config(level, reads=[cargo])
+    told = _look(level, folder, cfg, monkeypatch)
+    assert (told, _row(level, cfg, folder)) == (
+        (_SHOWN, "ro") if level == "partial" else (_unshown(folder), "--")
+    )
+
+
+def test_a_tool_folder_through_a_link_inside_a_grant_is_not_shown_at_full(
+    level: kinds.IsolationLevel, nested: _Nested, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`check verify` took the entry for a mount, and passed a program no command starts."""
+    cfg = _config(level, reads=[nested.outer], tools=[nested.folder])
+    told = _look(level, nested.folder, cfg, monkeypatch)
+    by_path = _ask(level, str(nested.folder / "gate-tool"), nested.outer, tools=(nested.folder,))
+    if level == "partial":
+        assert (told, by_path.status, by_path.stdout) == (_SHOWN, "PASS", "ran\n")
+        return
+    assert told == _unshown(nested.folder)
+    gate, target = nested.folder / "gate-tool", nested.real / "bin" / "gate-tool"
+    assert by_path == _grantable(gate, target)
+
+
+def test_a_default_tool_folder_behind_the_users_link_is_skipped_with_one_warning(
+    level: kinds.IsolationLevel,
+    bins: pathlib.Path,
+    disk: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No level grants the folder it leads to, and the PATH warning names it no second time."""
+    real = _tool(disk / "dotfiles" / "bin").parent
+    bins.rmdir()
+    bins.symlink_to(real, target_is_directory=True)
+    assert _look(level, bins, _config(level), monkeypatch) == _Folder(
+        "--",
+        searched=False,
+        warnings=[
+            "sandbox.tool_paths default entry ~/.local/bin is not granted: it goes through a link"
+            f" you can change: {bins} -> {real}. To run its programs in the jail, put {real} in"
+            " its place in sandbox.tool_paths, and add it to PATH."
+        ],
+        stdout=None,
+    )
+
+
+@pytest.mark.usefixtures("bins")
+def test_a_path_folder_that_is_a_link_to_an_ungranted_folder_stays_out(
+    level: kinds.IsolationLevel, disk: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Neither level shows where the link leads."""
+    folder = disk / "mine"
+    folder.symlink_to(_tool(disk / "opt" / "bin").parent, target_is_directory=True)
+    assert _look(level, folder, _config(level), monkeypatch) == _unshown(folder)

@@ -45,6 +45,7 @@ class Row:
     """A report path with effective access, purpose tags and provenance.
 
     A rule with no mode opens nothing itself: its row stays only where another rule opens the path.
+    A row with `leads_to` is no rule: it shows the access of the place its path leads to.
     """
 
     mode: str
@@ -53,11 +54,36 @@ class Row:
     tag: str = ""
     warning: bool = False
     exact_only: bool = False
+    leads_to: pathlib.Path | None = None
 
 
 def own_device(path: pathlib.Path) -> pathlib.Path | None:
     """Return the device or folder of its own that a `full` jail has at or above a path, if any."""
     return next((own for own in _OWN_DEVICES if path.is_relative_to(own)), None)
+
+
+def link_in_grant(path: pathlib.Path, grants: tools_policy.Grants) -> pathlib.Path | None:
+    """Return the link that keeps the mount of a grant out of a `full` jail.
+
+    The jail shows a granted folder as the host has it, links included, and no mount goes through
+    a link. A mount made there first is covered by the folder's own.
+
+    Args:
+        path: The configured path of the grant. The launcher walks these names in the jail, so a
+            link met elsewhere on disk, inside the target of another one, is not on the way.
+        grants: The grants of the jail.
+
+    Returns:
+        The first name on the way, the last one included, that is a link inside another granted
+        folder; None where nothing keeps the mount out.
+    """
+    folders = [folder for folder, _real in (*grants.read, *grants.write)]
+    folders += tool_paths.bound(folder for folder, _real in grants.tools)
+    for name in (*reversed(path.parents), path):
+        inside = any(folder in name.parents for folder in folders)
+        if inside and os.path.islink(name):  # noqa: PTH114 - this one never raises
+            return name
+    return None
 
 
 def _merge(rows: list[Row], access: Callable[[pathlib.Path], str]) -> list[Row]:
@@ -66,7 +92,7 @@ def _merge(rows: list[Row], access: Callable[[pathlib.Path], str]) -> list[Row]:
         grouped.setdefault(row.path, []).append(row)
     return [
         Row(
-            access(path),
+            access(next((r.leads_to for r in group if r.leads_to is not None), path)),
             path,
             "; ".join(dict.fromkeys(r.note for r in group if r.note)),
             ",".join(dict.fromkeys(r.tag for r in group if r.tag)),
@@ -85,18 +111,23 @@ def with_defaults(rows: list[Row], *defaults: Row) -> list[Row]:
 
 
 def _grant_rows(grants: tools_policy.Grants, *, bound: bool = False) -> list[Row]:
-    # A full jail binds a linked grant's target at its configured name; Landlock and the file
-    # tools check the target itself.
-    rows = [
-        Row(mode, path, f"sandbox.{key}, bound from {real}")
-        if bound and path != real
-        else Row(mode, real, f"sandbox.{key}" + (f", configured as {path}" if path != real else ""))
-        for mode, key, entries in (
-            ("ro", "extra_read_paths", grants.read),
-            ("rw", "extra_write_paths", grants.write),
-        )
-        for path, real in entries
-    ]
+    rows: list[Row] = []
+    for mode, key, entries in (
+        ("ro", "extra_read_paths", grants.read),
+        ("rw", "extra_write_paths", grants.write),
+    ):
+        for path, real in entries:
+            note = f"sandbox.{key}"
+            # A full jail binds a linked grant's target at its configured name; Landlock and the
+            # file tools check the target itself.
+            if path == real:
+                rows.append(Row(mode, real, note))
+            elif not bound:
+                rows.append(Row(mode, real, f"{note}, configured as {path}"))
+            elif link_in_grant(path, grants) is None:
+                rows.append(Row(mode, path, f"{note}, bound from {real}"))
+            else:
+                rows.append(Row("--", path, f"{note}, leads to {real}", leads_to=real))
     rows += [
         Row(
             "--",
@@ -132,17 +163,20 @@ def _home_row(
     return Row("rw", persistent, f"HOME, persists across runs: {why}", warning=True)
 
 
-def _tool_rows(grants: tools_policy.Grants) -> list[Row]:
+def _tool_rows(grants: tools_policy.Grants, *, bound: bool = False) -> list[Row]:
     """Return a row per tool folder in use, and per default entry left out for a link."""
     on_path = {pathlib.Path(p) for p in tool_paths.jail_search_path().split(os.pathsep)}
-    listed = tuple(path for path, _real in grants.tools)
-    bound = tool_paths.bound(listed)
+    listed = dict(grants.tools)
+    launched = tool_paths.bound(listed)
     rows: list[Row] = []
-    for folder in dict.fromkeys((*listed, *bound)):
+    for folder in dict.fromkeys((*listed, *launched)):
         notes = ["sandbox.tool_paths"] if folder in listed else []
         notes += ["on the jail's PATH"] if folder in on_path else []
         # No mode: the launcher binds nothing there, so the other rows say what commands see.
-        rows.append(Row("ro" if folder in bound else "", folder, "; ".join(notes), "tool"))
+        row = Row("ro" if folder in launched else "", folder, "; ".join(notes), "tool")
+        if bound and link_in_grant(folder, grants) is not None:
+            row = dataclasses.replace(row, mode="--", leads_to=listed.get(folder))
+        rows.append(row)
     rows += [
         Row(
             "--",
@@ -360,8 +394,9 @@ def _command_rules(
 ) -> tuple[list[Row], set[pathlib.Path], Callable[[pathlib.Path], str]]:
     """Return the policy rows, masks and access lookup in launcher order."""
     net = target_policy.resolve_network(cfg, selected)
-    configured = _grant_rows(grants, bound=selected == "full")
-    rows = [*_system_rows(selected, net, abi, proc_ok=proc_ok), *_tool_rows(grants)]
+    bound = selected == "full"
+    configured = _grant_rows(grants, bound=bound)
+    rows = [*_system_rows(selected, net, abi, proc_ok=proc_ok), *_tool_rows(grants, bound=bound)]
     rows += [r for r in configured if r.mode != "rw"]
     rows += _skill_rows(cfg, ws.root, grants, selected, resolved_skills)
     if net == "host":
@@ -383,6 +418,10 @@ def _command_rules(
         for p in map(pathlib.Path, cfg.sandbox.extra_device_paths)
     ]
     rules = [r for r in rows if r.mode not in ("", "--")]
+    if not bound:
+        # Landlock checks the folder a tool folder's path leads to, and its row names the path.
+        launched = tool_paths.bound(path for path, _real in grants.tools)
+        rules += [Row("ro", real) for path, real in grants.tools if path in launched]
     git = ws.root / ".git"
     if selected == "full" and cfg.protects_git and git.resolve().is_relative_to(ws.root):
         rules.append(Row("ro", git.resolve()))
@@ -629,8 +668,10 @@ def program_lookup(
             cfg, ws, grants, level, git_grant, abi, resolved_skills=resolved_skills
         )
         # Names that are no links in a full jail: for a PATH folder the grants', else every mount's.
-        linked = _with_parents(p for p, real in (*grants.read, *grants.write) if p != real)
-        made = _with_parents(r.path for r in rules if r.mode not in ("", "--"))
+        mounts = {r.path for r in rules if r.mode not in ("", "--")}
+        pairs = (*grants.read, *grants.write, *grants.tools)
+        linked = _with_parents(p for p, real in pairs if p != real and p in mounts)
+        made = _with_parents(mounts)
 
     def hidden(path: pathlib.Path) -> pathlib.Path | None:
         return next((step for step in _steps(path, level, made) if access(step) == "--"), None)
@@ -648,8 +689,9 @@ def program_lookup(
         if not path.is_dir():
             notes.append("missing")
         else:
-            # A link needs the entry as searched, each link on its way and its target.
-            modes = [access(step) for step in (path, *_steps(path, level, linked))]
+            # `full` needs the entry as searched, each link on its way and its target; `partial`
+            # the target alone.
+            modes = [access(step) for step in _steps(path, level, linked)]
             mode = "--" if "--" in modes else modes[-1]
             if mode == "--":
                 notes.append("sandbox.extra_read_paths adds it")
