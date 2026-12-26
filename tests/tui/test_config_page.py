@@ -1352,8 +1352,11 @@ def test_reviewer_form_and_positional_removal(repo: pathlib.Path) -> None:
             assert isinstance(modal, config_forms.ReviewerModal)
             assert not modal.query("#reviewer-temperature")
             said = [str(text.render()) for text in modal.query(widgets.Static)]
-            asked = "Focus is required. Set model to a role or provider/model, or leave it blank."
-            assert any(text.startswith(asked) for text in said)
+            assert (
+                "Focus is required. Set model to a role or provider/model, or leave it blank.\n"
+                "A blank model is the reviewer role's. A blank effort is that of the role in model,"
+                " else the reviewer role's."
+            ) in said
             modal.query_one("#reviewer-focus", widgets.Input).value = "security"
             modal.query_one("#reviewer-model", widgets.Input).value = "anthropic/claude-sonnet-4-5"
             modal.query_one("#reviewer-effort", forms.ChoiceField).select_value("high")

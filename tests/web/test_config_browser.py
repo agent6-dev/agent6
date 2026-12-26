@@ -1431,7 +1431,11 @@ def test_add_reviewer_completes_catalog_models(
     page.get_by_role("button", name="Add reviewer…").click()
     dialog = page.get_by_role("dialog")
     dialog.get_by_label("focus").fill("security")
-    said = "Set model to a role or provider/model, or leave it blank."
+    said = (
+        "Focus is required. Set model to a role or provider/model, or leave it blank."
+        " A blank model is the reviewer role's. A blank effort is that of the role in model,"
+        " else the reviewer role's."
+    )
     assert said in dialog.inner_text()
     model = dialog.get_by_role("combobox", name="model")
     model.fill("deep")

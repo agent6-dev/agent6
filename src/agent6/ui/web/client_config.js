@@ -340,7 +340,7 @@ async function addReviewer(refresh) {
   if (gen !== routeGen) return;
   const dialog = openDialog('Add reviewer');
   if (!dialog) return;
-  dialog.appendChild(el('div', 'sub muted', 'Focus is required. Set model to a role or provider/model, or leave it blank. Blank model and effort fields inherit from models.reviewer.'));
+  dialog.appendChild(el('div', 'sub muted', 'Focus is required. Set model to a role or provider/model, or leave it blank. A blank model is the reviewer role\'s. A blank effort is that of the role in model, else the reviewer role\'s.'));
   const fields = {};
   for (const name of ['focus', 'model', 'effort']) {
     const label = el('label', 'muted cfg-label', name === 'focus' ? 'focus (required)' : name);
