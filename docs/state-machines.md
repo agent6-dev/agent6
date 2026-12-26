@@ -214,7 +214,7 @@ on = { ok = "route", failed = "poll", timeout = "poll", budget_exhausted = "halt
 # config.budget.max_usd = 1.5      # this state's metered-spend cap
 
 # [states.classify.config.models.default]  # this state's baseline for all roles
-# model = "anthropic/claude-haiku-4-5"
+# model = "anthropic/claude-haiku-5-5"
 # effort = "high"                  # off | low | medium | high | xhigh | max
 # temperature = 0.2
 

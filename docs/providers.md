@@ -120,7 +120,7 @@ Runs model calls inside the installed, signed-in Claude Code binary: a Claude su
 ```bash
 claude auth login                        # once, in Claude Code itself
 agent6 connect claude                    # writes [providers.claude], checks the sign-in
-agent6 model default claude/claude-sonnet-4-5
+agent6 model default claude/claude-sonnet-5-6
 ```
 
 - agent6's own loop, tools, jail, verify gate, and approvals drive the run; the binary supplies the model.
@@ -129,7 +129,7 @@ agent6 model default claude/claude-sonnet-4-5
   `[budget].max_plan_points` caps the plan movement observed during one run (`--max-plan-points` per run).
   Dollar figures stay an authoritative $0; the binary's own list-price estimate is not recorded.
   Extra usage past the included window does not count toward `[budget].max_usd`: the binary reports no credit balance.
-- Use a full model id (`claude-sonnet-4-5`, not `sonnet`) so the context window is known for compaction sizing.
+- Use a full model id (`claude-sonnet-5-6`, not `sonnet`) so the context window is known for compaction sizing.
 - `agent6 connect claude --logout` is refused: agent6 stores no Claude Code credentials; `claude auth logout` signs out.
 
 ## Anthropic Messages

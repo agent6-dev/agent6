@@ -29,8 +29,8 @@ For subscriptions, use [`agent6 connect chatgpt`](providers.md#chatgpt-subscript
 Every model call requires `[models.default]` with `model = "provider/model"`.
 
 ```sh
-agent6 model default anthropic/claude-sonnet-5
-agent6 model helper anthropic/claude-haiku-4-5
+agent6 model default anthropic/claude-sonnet-5-6
+agent6 model helper anthropic/claude-haiku-5-5
 agent6 model all openrouter/moonshotai/kimi-k2.6   # write the five built-in roles
 ```
 
