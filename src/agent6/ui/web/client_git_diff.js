@@ -18,12 +18,13 @@ function diffBlameRows(host, mode, file) {
 // `query` is that of the address that opened the view, and `linked` the file that it names by its own
 // path, else by a rename's old one. A cut list can lack that file, and a review's finding can name one
 // that did not change: the file then follows the listed ones with its path, all that the page knows,
-// and its `change` is that of its patch, `A` or `D`, once that is read.
+// and its `change` is that of its patch, `A` or `D`, once that is read. `listed` counts the files without it.
 function diffContext(view, {files, truncated}, query) {
   const path = query.get('path');
+  const listed = files.length;
   let linked = path ? files.find(f => f.path === path) || files.find(f => f.old_path === path) : undefined;
   if (path && !linked && (view.panel || truncated)) { linked = {path, old_path: '', change: ''}; files = [...files, linked]; }
-  return {...view, files, query, linked};
+  return {...view, files, listed, query, linked};
 }
 // The sentence for a file that has no diff in the view.
 function noDiff(ctx, path) { return el('div', 'err', ctx.holder + ' has no diff for ' + path); }
@@ -84,7 +85,9 @@ function gitDiffViewer(body) {
     prev.onclick = () => showDiff(ctx, i - 1);
     const next = el('button', 'mini'); next.appendChild(icon('forward')); next.title = 'Next file'; next.setAttribute('aria-label', next.title); next.disabled = i === ctx.files.length - 1;
     next.onclick = () => showDiff(ctx, i + 1);
-    tools.appendChild(prev); tools.appendChild(el('span', 'muted git-diff-pos', (i + 1) + ' / ' + ctx.files.length)); tools.appendChild(next);
+    tools.appendChild(prev);
+    if (i < ctx.listed) tools.appendChild(el('span', 'muted git-diff-pos', (i + 1) + ' / ' + ctx.listed));
+    tools.appendChild(next);
     const fileLink = (side, label, cls) => {
       const rev = side === 'base' ? ctx.base : ctx.head;
       const path = side === 'base' ? f.old_path || f.path : f.path;

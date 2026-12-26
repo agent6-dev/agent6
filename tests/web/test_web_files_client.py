@@ -376,6 +376,26 @@ for (const view_ in views) {
     )
 
 
+def test_the_position_counts_the_listed_files_alone() -> None:
+    """The file that a link added read `3 / 3`, and a listed one counted against it."""
+    _run(
+        _CUT_VIEWS
+        + """
+for (const view_ in views) {
+  await open(view_ + '?path=dir%2Fc.txt');
+  assert.equal(view.querySelector('.git-diff-pos')?.textContent, undefined, view_);
+  view.querySelectorAll('button').find(b => b['aria-label'] === 'Previous file').onclick();
+  await tick();
+  assert.equal(view.querySelector('.git-diff-pos').textContent, '2 / 2', view_);
+  view.querySelectorAll('button').find(b => b['aria-label'] === 'Next file').onclick();
+  await tick();
+  const head = view.querySelector('.git-diff-head');
+  assert.equal(head.querySelector('.gf-path').textContent, 'dir/c.txt', view_);
+}
+"""
+    )
+
+
 def test_the_patch_tells_which_side_a_file_past_a_cut_list_lacks() -> None:
     """An added file with `old` saved, and a deleted one with `new`, showed `no file` in REV.
 
