@@ -2415,7 +2415,7 @@ Find the lines the operator's text or pattern matches at one revision.
 Source: `ui.web.git_model.grep_payload`.
 
 - `rev` (`JSON`): The resolved commit or WORKTREE.
-- `hits` (`JSON`): Matching lines as path, one-based line number and text.
+- `hits` (`JSON`): Matching lines as path, one-based line number and text. The text is the line, or `…` and the line from 26 characters before a match that starts further into it.
 - `truncated` (`JSON`): Whether the hit limit, the output byte limit or a git warning cut the results.
 
 ### `/api/git/tree` payload

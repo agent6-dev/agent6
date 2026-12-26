@@ -133,6 +133,31 @@ def test_a_pattern_opens_its_matching_source_line(
     assert not errors
 
 
+def test_a_match_far_along_its_line_shows_on_a_phone(
+    served: tuple[pathlib.Path, int], open_page: Callable[[int], tuple[Page, list[str]]]
+) -> None:
+    """A result showed the start of a line whose match was 21,000 characters into it."""
+    from playwright import sync_api
+
+    repo, port = served
+    (repo / "data.txt").write_text("m" * 21_000 + "needle" + "m" * 100 + "\n", encoding="utf-8")
+    page, errors = open_page(port)
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto(f"http://127.0.0.1:{port}/#/files/WORKTREE")
+    field = page.get_by_role("searchbox", name="Search file contents")
+    field.fill("needle")
+    field.press("Enter")
+    code = page.locator(".files-matches code")
+    sync_api.expect(code).to_contain_text("needle")
+    match, box = code.evaluate(
+        """c => { const text = c.firstChild, at = text.data.indexOf('needle');
+          const r = document.createRange(); r.setStart(text, at); r.setEnd(text, at + 6);
+          return [r, c].map(x => x.getBoundingClientRect()).map(b => [b.left, b.right]); }"""
+    )
+    assert box[0] < match[0] < match[1] <= box[1], (match, box)
+    assert not errors
+
+
 @pytest.mark.parametrize(("width", "emptied"), [(1280, False), (1440, True)])
 def test_the_files_bar_keeps_room_for_each_fields_text_beside_regex(
     rooms: tuple[pathlib.Path, int],

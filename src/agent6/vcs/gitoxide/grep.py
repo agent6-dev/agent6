@@ -44,10 +44,9 @@ def search(
         rev=None if rev == git_history.WORKTREE else os.fsencode(rev),
         pattern=os.fsencode(pattern),
     )
-    hits = [
-        git_grep.Hit(
-            os.fsdecode(h.path), h.line, h.text.removesuffix(b"\r").decode(errors="replace")
-        )
-        for h in found.hits
-    ]
+    hits: list[git_grep.Hit] = []
+    for h in found.hits:
+        text = h.text.removesuffix(b"\r").decode(errors="replace")
+        cut = git_grep.excerpt(text, max(0, text.find(pattern)))
+        hits.append(git_grep.Hit(os.fsdecode(h.path), h.line, cut))
     return hits, found.truncated

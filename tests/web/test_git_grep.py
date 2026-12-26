@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import pathlib
@@ -15,6 +16,8 @@ import pytest
 
 from agent6 import errors
 from agent6.ui.web import git_model
+from agent6.vcs.gitoxide import grep as gitoxide_grep
+from agent6.vcs.gitoxide import helper as gitoxide_helper
 from tests.unit import test_git_history
 from tests.web import test_web_git
 
@@ -56,7 +59,7 @@ def test_git_grep_uses_one_pattern_and_a_verified_revision(
         "-z",
         "-I",
         "--no-color",
-        "--no-column",
+        "--column",
         "--no-full-name",
         "--no-textconv",
         "--threads=1",
@@ -157,6 +160,57 @@ def test_a_file_search_reads_a_pattern_only_with_regex_1(
         assert _lines(port, r"\d+", off) == []
         assert _lines(port, "a.b", off) == ["a.b"]
         assert _lines(port, "foo(", off) == ["call foo()"]
+
+
+# A line and what its excerpt reads, None for the line itself.
+LINES = [
+    pytest.param("a" * 26 + "needle", None, id="at 26"),
+    pytest.param("ab" * 13 + "cneedle b", "…" + "ba" * 12 + "bcneedle b", id="at 27"),
+    pytest.param("é" * 26 + "needle", None, id="at 26, bytes at 52"),
+    pytest.param("é€" * 20 + "needle", "…" + "é€" * 13 + "needle", id="at 40, bytes at 100"),
+    pytest.param("x" * 21_000 + "needle y", "…" + "x" * 26 + "needle y", id="at 21,000"),
+]
+
+
+@pytest.mark.parametrize("regex", [None, "1"])
+@pytest.mark.parametrize(("line", "excerpt"), LINES)
+def test_a_match_far_along_a_line_is_in_its_excerpt(
+    repo: tuple[pathlib.Path, dict[str, str]],
+    port: int,
+    line: str,
+    excerpt: str | None,
+    regex: str | None,
+) -> None:
+    """A match 21,000 characters into its line was past the end of the one row a result shows."""
+    (repo[0] / "notes").write_text(line + "\r\n", encoding="utf-8", newline="")
+    assert _lines(port, "needle", regex) == [excerpt or line]
+
+
+def test_a_match_in_a_file_whose_path_holds_a_newline_has_its_excerpt(
+    repo: tuple[pathlib.Path, dict[str, str]], port: int
+) -> None:
+    (repo[0] / "a\nb").write_text("one\n" + "x" * 30 + "needle\n", encoding="utf-8")
+    hit = {"path": "a\nb", "line": 2, "text": "…" + "x" * 26 + "needle"}
+    assert test_web_git._ok(port, "/api/git/grep?rev=WORKTREE&q=needle")["hits"] == [hit]
+
+
+@pytest.mark.parametrize(("line", "excerpt"), LINES)
+def test_gitoxide_cuts_a_line_as_git_does(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, line: str, excerpt: str | None
+) -> None:
+    """The helper returns whole lines, and a result's one row did not reach the match."""
+    path, text = (base64.b64encode(raw).decode() for raw in (b"notes", line.encode() + b"\r"))
+    answer = {"hits": [{"path": path, "line": 1, "text": text}], "truncated": False}
+    found = gitoxide_helper.Search.model_validate(answer)
+
+    def run(*_args: object, **_fields: object) -> gitoxide_helper.Search:
+        return found
+
+    monkeypatch.setattr(gitoxide_helper, "run", run)
+    (hit,), _cut = gitoxide_grep.search(tmp_path, "WORKTREE", "needle")
+    assert hit.text == (excerpt or line)
+    (other,), _cut = gitoxide_grep.search(tmp_path, "WORKTREE", "not on this line")
+    assert other.text == line
 
 
 @pytest.mark.parametrize(

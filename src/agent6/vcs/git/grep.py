@@ -19,8 +19,10 @@ from agent6.vcs.git import policy as git_policy
 MAX_HITS = 100
 MAX_BYTES = 256 * 1024
 TIMEOUT_S = 3
-# With -z -n, only the end of the matching text uses a newline. Paths can contain one.
-_ROW = re.compile(rb"([^\0]+)\0([0-9]+)\0([^\n]*)\n")
+# With -z, only the end of the matching text uses a newline. Paths can contain one.
+_ROW = re.compile(rb"([^\0]+)\0([0-9]+)\0([0-9]+)\0([^\n]*)\n")
+# The characters an excerpt keeps before its match: a phone's dialog shows about 40 of a line.
+_LEAD = 26
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -30,12 +32,26 @@ class Hit:
     Attributes:
         path: The path relative to the checkout directory.
         line: The one-based source line number.
-        text: The matching line without its line ending.
+        text: The matching line without its line ending; `…` and the line from 26 characters
+            before the match, when the match starts further than that into the line.
     """
 
     path: str
     line: int
     text: str
+
+
+def excerpt(line: str, start: int) -> str:
+    """Return the line, or its part from `_LEAD` characters before a match further into it.
+
+    Args:
+        line: The matching line.
+        start: How many characters stand before the match.
+
+    Returns:
+        The `text` of a `Hit`.
+    """
+    return line if start <= _LEAD else "…" + line[start - _LEAD :]
 
 
 def _collect(proc: git_policy.Process, prefix: bytes) -> tuple[list[Hit], bool]:
@@ -79,8 +95,9 @@ def _collect(proc: git_policy.Process, prefix: bytes) -> tuple[list[Hit], bool]:
                     if len(hits) == MAX_HITS:
                         return hits, True
                     path = os.fsdecode(row[1].removeprefix(prefix))
-                    text = row[3].removesuffix(b"\r").decode(errors="replace")
-                    hits.append(Hit(path, int(row[2]), text))
+                    text = row[4].removesuffix(b"\r").decode(errors="replace")
+                    before = row[4][: int(row[3]) - 1].decode(errors="replace")
+                    hits.append(Hit(path, int(row[2]), excerpt(text, len(before))))
                     pos = row.end()
                 if len(out) > MAX_BYTES:
                     return hits, True
@@ -121,7 +138,7 @@ def search(
         "-z",
         "-I",
         "--no-color",
-        "--no-column",
+        "--column",
         "--no-full-name",
         "--no-textconv",
         "--threads=1",

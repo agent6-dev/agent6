@@ -1099,7 +1099,8 @@ def grep_payload(
 
     Attributes:
         rev: The resolved commit or WORKTREE.
-        hits: Matching lines as path, one-based line number and text.
+        hits: Matching lines as path, one-based line number and text. The text is the line, or
+            `…` and the line from 26 characters before a match that starts further into it.
         truncated: Whether the hit limit, the output byte limit or a git warning cut the results.
 
     Args:
