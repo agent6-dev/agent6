@@ -311,7 +311,7 @@ def prompt_for_the_next_input(  # noqa: PLR0911
         rc=rc,
         session_id=layout.session_id,
         session_dir=layout.session_dir,
-        ask=input,
+        ask=common.prompt_input,
         config_paths=args.config,
         budget_overrides=session_setup.BudgetOverrides.from_args(args),
         sandbox_overrides=session_setup.SandboxOverrides.from_args(args),

@@ -34,7 +34,7 @@ def confirm_run_on_run_branch(base_branch: str) -> bool:
         return True
     print(warning, file=sys.stderr)
     try:
-        answer = common.prompt_choice("  Start a new run here anyway? [y/N]: ", read=input)
+        answer = common.prompt_choice("  Start a new run here anyway? [y/N]: ")
     except KeyboardInterrupt:
         return False
     return answer == "yes"

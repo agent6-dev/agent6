@@ -95,6 +95,20 @@ def test_free_text_becomes_the_next_execution_then_exit(monkeypatch: pytest.Monk
     assert calls == [("runny-one-AAAAAA", "now add the tests")]
 
 
+def test_one_input_with_newlines_is_one_follow_up(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A first line of `/exit` in a longer message does not end the prompt."""
+    layout = _seed_session(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(session_prompt, "prompting_is_possible", lambda: True)
+    calls = _seen_resumes(monkeypatch)
+    answers = iter(["  /exit\n/stop\nExplain both.  ", "/exit"])
+    monkeypatch.setattr("builtins.input", lambda _prompt="": next(answers))
+    assert entry_work.prompt_for_the_next_input(_run_args(), 0, layout.session_id) == 0
+    assert calls == [(layout.session_id, "/exit\n/stop\nExplain both.")]
+
+
 @pytest.mark.parametrize(
     ("malformed", "why", "sent"),
     [

@@ -404,6 +404,19 @@ class _Commands:
         return tracker
 
 
+def test_one_input_with_newlines_is_one_question(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A first line of `/exit` or `/reset` in a longer question does not run the command."""
+    commands = _Commands(monkeypatch, tmp_path)
+    commands.typed(monkeypatch, "  /exit\n/stop\nExplain both.  ", "/reset\nAnd this?", "/exit")
+    assert session_prompt.ask_prompt((), None, session_id="X") == 0
+    assert commands.calls == [
+        ("start", "/exit\n/stop\nExplain both.", "X", ""),
+        ("resume", "/reset\nAnd this?", "X"),
+    ]
+
+
 def test_the_ask_prompt_starts_a_session_then_resumes_it(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

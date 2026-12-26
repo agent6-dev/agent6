@@ -233,7 +233,6 @@ def prompt_backend(name: str, template_format: str, current_format: str) -> str:
     known = default if default in _BACKENDS else None
     choice = common.prompt_choice(
         f"Backend for {name!r} ({'/'.join(_BACKENDS)}){f' [{known}]' if known else ''}: ",
-        read=input,
         default=known,
         words=_BACKENDS,
     )

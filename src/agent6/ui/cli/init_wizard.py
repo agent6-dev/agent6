@@ -147,7 +147,7 @@ def _ask(prompt: str, default: bool) -> bool:
         The answer: the default for an empty line, no at the end of input.
     """
     word, suffix = ("yes", "[Y/n]") if default else ("no", "[y/N]")
-    return common.prompt_choice(f"{prompt} {suffix}: ", read=input, default=word) == "yes"
+    return common.prompt_choice(f"{prompt} {suffix}: ", default=word) == "yes"
 
 
 def _accept_default(_prompt: str, default: bool) -> bool:

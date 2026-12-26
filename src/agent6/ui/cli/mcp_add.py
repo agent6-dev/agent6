@@ -131,7 +131,7 @@ def _cleartext_token_go_ahead(url: str, token_env: str) -> bool:
     )
     if not sys.stdin.isatty():
         return True
-    return common.prompt_choice("Add anyway? [y/N]: ", read=input) == "yes"
+    return common.prompt_choice("Add anyway? [y/N]: ") == "yes"
 
 
 def _describe(spec: mcp_client.MCPServerSpec) -> str:

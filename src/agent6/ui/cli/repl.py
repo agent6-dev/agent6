@@ -19,7 +19,7 @@ from agent6.sessions import id, ipc_steer, layout
 from agent6.tools import mcp_catalog, mcp_client
 from agent6.ui import directive_actions, parallel_preview
 from agent6.ui import steer as ui_steer
-from agent6.ui.cli import init_wizard, interact, plan_watch, sessions_cmds, steer_tty
+from agent6.ui.cli import common, init_wizard, interact, plan_watch, sessions_cmds, steer_tty
 from agent6.viewmodel import events
 from agent6.viewmodel.session import state
 
@@ -142,7 +142,7 @@ def _read_command(
     directory = layout.SessionLayout(paths.state_dir(root), session_id, subdir="runs").session_dir
     pending = ""
     while True:
-        raw = input("agent6> ").strip()
+        raw = common.prompt_input("agent6> ").strip()
         draft = parallel_preview.describe(raw, root, config_paths, session_dir=directory)
         if draft is None:
             return raw

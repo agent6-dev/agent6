@@ -132,7 +132,7 @@ def tty_prompt(
             return None
         try:
             if until is None:
-                return input(text if plain is None else plain)
+                return common.prompt_input(text if plain is None else plain)
             sys.stdout.write(text if plain is None else plain)
             sys.stdout.flush()
             return menu_input.read_line_until(sys.stdin.fileno(), until)

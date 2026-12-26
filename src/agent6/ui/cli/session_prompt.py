@@ -219,7 +219,7 @@ def _read_question() -> str | None:
     try:
         while True:
             with steer_tty.idle_prompt_sigint():
-                if typed := input("\nask> ").strip():
+                if typed := common.prompt_input("\nask> ").strip():
                     return typed
     except (EOFError, KeyboardInterrupt):
         print(file=sys.stderr)

@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import contextvars
 import getpass
 import os
@@ -213,10 +214,19 @@ def _add_sandbox_flags(parser: argparse.ArgumentParser, *, approvals: bool = Tru
     )
 
 
+def prompt_input(prompt: str) -> str:
+    """Return a non-secret line from `input()` with terminal editing where available."""
+    if sys.stdin.isatty():
+        with contextlib.suppress(ImportError):
+            import readline  # noqa: F401, PLC0415
+
+    return input(prompt)
+
+
 def safe_input(prompt: str) -> str | None:
     """Return the stripped input, or None on EOF or an unreadable stdin; an interrupt propagates."""
     try:
-        return input(prompt).strip()
+        return prompt_input(prompt).strip()
     except (EOFError, OSError):
         return None
 
@@ -241,7 +251,7 @@ def read_line(prompt: str) -> str:
 def prompt_choice(
     prompt: str,
     *,
-    read: Callable[[str], str | None],
+    read: Callable[[str], str | None] = prompt_input,
     default: str | None = "no",
     words: tuple[str, ...] = (),
 ) -> str | None:

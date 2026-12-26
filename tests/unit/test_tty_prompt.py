@@ -676,6 +676,65 @@ def _type_at_prompts(
 
 
 @pytest.mark.needs_pty
+def test_left_edits_the_question_and_up_recalls_it_not_the_secret(tmp_path: pathlib.Path) -> None:
+    """The arrow keys put escape bytes in the question instead of editing and recalling it."""
+    pytest.importorskip(
+        "readline",
+        reason="This Python cannot load readline for terminal editing.",
+        exc_type=ImportError,
+    )
+
+    def child() -> int:
+        # A fresh interpreter has neither pytest's streams nor its imports.
+        script = (
+            "import sys\n"
+            "from agent6.ui.cli import common, session_prompt\n"
+            "assert 'readline' not in sys.modules\n"
+            "first = session_prompt._read_question()\n"
+            "assert common.read_secret('Key: ') == 'hidden'\n"
+            "second = session_prompt._read_question()\n"
+            "print('answers:', repr((first, second)))\n"
+        )
+        env = dict(os.environ, HOME=str(tmp_path), INPUTRC=os.devnull, TERM="xterm")
+        os.execle(sys.executable, sys.executable, "-c", script, env)
+
+    code, shown = _type_at_prompts(
+        child, (b"ask> ", b"ac\x1b[Db\n"), (b"Key: ", b"hidden\n"), (b"ask> ", b"\x1b[A\n")
+    )
+    assert code == 0, shown
+    assert b"answers: ('abc', 'abc')" in shown
+    assert b"hidden" not in shown
+
+
+@pytest.mark.needs_pty
+def test_a_terminal_without_readline_still_takes_a_line() -> None:
+    """A Python built without readline can still prompt on a terminal."""
+
+    def child() -> int:
+        script = (
+            "import sys\n"
+            "sys.modules['readline'] = None\n"
+            "from agent6.ui.cli import common\n"
+            "assert common.read_line('Name: ') == 'example'\n"
+        )
+        os.execl(sys.executable, sys.executable, "-c", script)
+
+    code, shown = _type_at_prompts(child, (b"Name: ", b"example\n"))
+    assert code == 0, shown
+
+
+def test_a_pipe_does_not_load_readline() -> None:
+    """A prompt that reads a pipe needs no terminal editor."""
+    script = (
+        "import sys\n"
+        "from agent6.ui.cli import session_prompt\n"
+        "assert session_prompt._read_question() == 'hello'\n"
+        "assert 'readline' not in sys.modules\n"
+    )
+    subprocess.run([sys.executable, "-c", script], input=b"hello\n", timeout=60, check=True)
+
+
+@pytest.mark.needs_pty
 @pytest.mark.parametrize("menu", [True, False], ids=["menu", "plain"])
 @pytest.mark.parametrize("damaged", ["now", "", "{}"], ids=["word", "empty", "object"])
 def test_a_damaged_stop_request_ends_the_pause_prompt_with_its_own_error(
