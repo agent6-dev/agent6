@@ -123,7 +123,7 @@ def test_allow_root_help_names_only_the_writes_handed_back() -> None:
             (
                 "A planning session asks before running commands even when the config approves"
                 " them, unless sandbox.protect_workspace keeps the workspace read-only to them;"
-                " --auto-approve approves them for the session.",
+                " --auto-approve approves them for this invocation.",
             ),
         ),
         (
@@ -131,7 +131,7 @@ def test_allow_root_help_names_only_the_writes_handed_back() -> None:
             (
                 "An ask asks before running commands even when the config approves them, unless"
                 " sandbox.protect_workspace keeps the workspace read-only to them; --auto-approve"
-                " approves them for the session.",
+                " approves them for this invocation.",
             ),
         ),
         (

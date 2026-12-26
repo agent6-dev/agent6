@@ -198,7 +198,7 @@ def _add_sandbox_flags(parser: argparse.ArgumentParser, *, approvals: bool = Tru
         "--auto-approve",
         action="store_true",
         help=(
-            "Approve every sandboxed command and MCP tool call for this session without"
+            "Approve every sandboxed command and MCP tool call for this invocation without"
             " prompting; sandbox.run_commands = `deny` still refuses commands."
             " With --disable-sandbox, this gives the agent unprompted host access."
         ),

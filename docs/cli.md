@@ -8,7 +8,7 @@ To connect a provider and start your first run, see [Usage](usage.md).
 `agent6 run` streams in your terminal; `--tui` opens the full-screen view ([terminal UI](terminal.md)) and `-i` pauses for input after each automatic commit.
 
 - `--disable-sandbox`: run commands on the host without filesystem, syscall or namespace confinement; use only on a disposable or already-isolated machine.
-- `--auto-approve`: approve every sandboxed command and MCP tool call for the session; `sandbox.run_commands = "deny"` still refuses commands.
+- `--auto-approve`: approve every sandboxed command and MCP tool call; `sandbox.run_commands = "deny"` still refuses commands.
 - `--no-commands`: set `sandbox.run_commands` to `deny`, with no `run_command`, verify gate or background commands.
 - `--preset <name>`: a [strategy preset](config.md#presets) (`no_review`, `review`, `deep_review`, or your own; `none` selects no preset), fixed for the execution.
   Flags, including budget caps, last one command, but even a parked session keeps the work you give it.
