@@ -618,6 +618,7 @@ Zero refuses calls on that meter.
 | `hide_paths` | every entry of yours, or a directory above it, plus more |
 | `network`, `isolation` | yours or tighter, compared by what the value resolves to on this host |
 | `run_commands` | yours or tighter (`allow`, then `ask`, then `deny`) |
+| `hosts_unlisted` | yours or tighter (`ask`, then `deny`) |
 | `pass_env` | your exact list, in the same order |
 | `protect_git`, `home` | yours, or a tighter value (`on` over `auto` over `off`; `tmp` over `auto` over `cache` over `host`); `protect_git` is compared by what it resolves to, so `git.control = "model"` under your `auto` is wider |
 | `memory_limit_mib` | a cap no larger than yours; any value when you set none |
