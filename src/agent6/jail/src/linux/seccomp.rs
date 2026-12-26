@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use std::io;
 
 use seccompiler::{
-    BpfProgram, SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter,
-    SeccompRule, TargetArch,
+    BpfProgram, BpfProgramRef, SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition,
+    SeccompFilter, SeccompRule, TargetArch,
 };
 
 use super::plan;
@@ -37,7 +37,10 @@ pub fn apply_seccomp() -> io::Result<()> {
     // One filter has one answer.
     refuse(denied()?, libc::EPERM, arch)?;
     let missing = BTreeMap::from([(plan::MISSING_SYSCALL, vec![])]);
-    refuse(missing, libc::ENOSYS, arch)
+    refuse(missing, libc::ENOSYS, arch)?;
+    #[cfg(target_arch = "x86_64")]
+    refuse_x32()?;
+    Ok(())
 }
 
 /// The calls that answer `EPERM`. One without rules is refused whole, else where a rule matches.
@@ -91,7 +94,31 @@ fn refuse(rules: Rules, errno: i32, arch: TargetArch) -> io::Result<()> {
     let program: BpfProgram = filter
         .try_into()
         .map_err(|e| io::Error::other(format!("seccomp compile: {e}")))?;
-    seccompiler::apply_filter(&program).map_err(|e| io::Error::other(format!("seccomp apply: {e}")))
+    install(&program)
+}
+
+/// Refuse each call under its second number, the one with bit 30 set. A kernel built with x32
+/// runs the call and reports the same architecture, and the other filters match exact numbers.
+#[cfg(target_arch = "x86_64")]
+fn refuse_x32() -> io::Result<()> {
+    let step = |code, jt, jf, k| seccompiler::sock_filter {
+        code: code as u16,
+        jt,
+        jf,
+        k,
+    };
+    let refusal = libc::SECCOMP_RET_ERRNO | libc::EPERM as u32;
+    install(&[
+        // The number of the call, at offset 0 of what a filter reads.
+        step(libc::BPF_LD | libc::BPF_W | libc::BPF_ABS, 0, 0, 0),
+        step(libc::BPF_JMP | libc::BPF_JSET | libc::BPF_K, 0, 1, 1 << 30),
+        step(libc::BPF_RET | libc::BPF_K, 0, 0, refusal),
+        step(libc::BPF_RET | libc::BPF_K, 0, 0, libc::SECCOMP_RET_ALLOW),
+    ])
+}
+
+fn install(program: BpfProgramRef) -> io::Result<()> {
+    seccompiler::apply_filter(program).map_err(|e| io::Error::other(format!("seccomp apply: {e}")))
 }
 
 #[cfg(test)]
@@ -250,6 +277,16 @@ mod tests {
             [clone(user), clone(mounts), errno(libc::SYS_clone3, [0, 0])]
         });
         assert_eq!(answers, [libc::EPERM, libc::EINVAL, libc::ENOSYS]);
+    }
+
+    /// docs/security.md, Devices and processes, Seccomp: "On `x86_64` a call under its x32
+    /// number returns `EPERM`."
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn a_call_under_its_x32_number_answers_eperm() {
+        // Without the filter a kernel without x32 answers ENOSYS, and one with it the pid.
+        let answer = under_filter(|| errno(libc::SYS_getpid | 0x4000_0000, []));
+        assert_eq!(answer, libc::EPERM);
     }
 
     #[test]

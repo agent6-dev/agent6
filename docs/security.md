@@ -362,6 +362,7 @@ The filter returns `EPERM` for 37 syscalls:
 - `mount`, `umount2`, `pivot_root`, `mount_setattr`, `open_tree`, `open_tree_attr`, `move_mount`, `fsopen`, `fsconfig`, `fsmount`, `fspick`, `setns` and `unshare`
 - kernel replacement, `bpf`, `perf_event_open`, keyring operations (`keyctl`, `add_key`, `request_key`), module loading and removal, `reboot`, swap and clock setting
 
+On `x86_64` a call under its x32 number returns `EPERM`.
 Other calls pass the filter except for three argument checks that also return `EPERM`:
 
 - `mknod` and `mknodat` cannot create character or block devices.

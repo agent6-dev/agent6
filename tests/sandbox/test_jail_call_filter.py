@@ -54,6 +54,20 @@ def test_a_command_makes_no_user_namespace(
     assert (done.returncode, done.stdout) == (0, "EPERM ENOSYS\n"), done
 
 
+def test_a_call_under_its_x32_number_is_refused(
+    tmp_path: pathlib.Path, level: kinds.IsolationLevel
+) -> None:
+    """A kernel built with x32 ran each refused call under that second number.
+
+    A kernel without x32 answers ENOSYS by itself, so EPERM comes from the filter.
+    """
+    if platform.machine() != "x86_64":
+        pytest.skip("x32 numbers are a second table of x86_64")
+    getpid, x32 = 39, 0x4000_0000
+    done = _run(tmp_path, level, "python3", "-c", _CALL + f"print(call({getpid | x32}))")
+    assert (done.returncode, done.stdout) == (0, "EPERM\n"), done
+
+
 def test_threads_forks_and_programs_start(
     tmp_path: pathlib.Path, level: kinds.IsolationLevel
 ) -> None:
