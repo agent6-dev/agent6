@@ -229,7 +229,7 @@ def test_a_resume_resolves_a_conflict_by_merging_the_target_branch_in(
 
     assert rc == 0
     out = capfd.readouterr().err
-    assert "merged main into the run's work" in out and "conflicts left in a.py" in out
+    assert "merged main into the session's work" in out and "conflicts left in a.py" in out
     chain = ref_read.chain_ref_for("merge-MERGEIN")
     log = _git(repo, "rev-list", "--parents", chain).splitlines()
     merge_commit = next(line for line in log if len(line.split()) == 3)

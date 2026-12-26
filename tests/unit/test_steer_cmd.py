@@ -247,7 +247,7 @@ def test_steer_notes_an_unanswered_prompt_park(
 
     assert entry.main(["steer", "tiny-run-CCCC33", "hello"]) == 0
     out = capsys.readouterr().out
-    assert "the run is waiting (approval" in out
+    assert "the session is waiting (approval" in out
     assert "agent6 attach tiny-run-CCCC33" in out
 
 
@@ -280,7 +280,7 @@ def test_steer_names_the_answer_verb_for_a_question(
     # answer file, so the verb delivers there too.
     assert entry.main(["steer", "tiny-run-DDDD44", "hello"]) == 0
     out = capsys.readouterr().out
-    assert "the run is waiting (question" in out
+    assert "the session is waiting (question" in out
     assert "agent6 answer tiny-run-DDDD44" in out
 
     # Detached on "wait": the same verb.
@@ -300,7 +300,7 @@ def test_steer_refuses_a_view_only_word(
 
     assert entry.main(["steer", "tiny-run", "/shells"]) == 2
     err = capsys.readouterr().err
-    assert "acts on a view of the run" in err
+    assert "acts on a view of the session" in err
     # The surfaces that own a composer or menu, not the transcript reader `agent6 attach`.
     assert "pause menu" in err
     assert "agent6 attach" not in err
