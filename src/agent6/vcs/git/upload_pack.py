@@ -19,8 +19,9 @@ import sys
 import pydantic
 
 from agent6 import kinds
-from agent6.sandbox import jail, jail_launcher
+from agent6.sandbox import jail, jail_launcher, tool_paths
 from agent6.vcs.git import command as git_command
+from agent6.vcs.git import policy as git_policy
 
 _RECORD = pydantic.TypeAdapter(kinds.JailPolicy)
 
@@ -37,10 +38,14 @@ def command(sender: kinds.JailPolicy, repository: pathlib.Path, record: pathlib.
         The command line git runs through `sh -c`, with the repository's path appended. The
         shell hands the module its own parent, the fetch, as `$PPID`.
     """
+    # agent6's own git, which `check sandbox` probes: the jail's PATH can name another.
+    git = git_policy.git()
+    if sender.isolation != "none" and tool_paths.unshown_folders(sender, pathlib.Path(git)):
+        git = "git"  # a jail that does not show that git can still send with one it shows
     served = dataclasses.replace(
         sender,
         # The jail mounts a workspace at its resolved path.
-        argv=("git", "upload-pack", str(repository.resolve())),
+        argv=(git, "upload-pack", str(repository.resolve())),
         # upload-pack reaches no network, and only the run itself joins its session network.
         network="none" if sender.isolation == "full" else sender.network,
         # The receiver stops at the transfer limit; this deadline, a minute later, is a backstop.

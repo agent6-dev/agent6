@@ -29,6 +29,10 @@ from agent6.config import model as config_model
 from agent6.harness.parallel import repo as child_repo
 from agent6.vcs.git import ref_read, worktree_ops
 from tests import jail_cases
+from tests.unit import test_child_start as child_start
+
+# `partial` grants the host's /tmp whole: a folder it does not show lies on this disk.
+operator_disk = child_start.operator_disk
 
 _SESSION = "kid1"
 _BRANCH = "agent6/kid1"
@@ -260,6 +264,40 @@ def test_a_sender_that_never_answers_ends_with_its_fetch(
         pytest.fail("the fetch's caller never returned after the fetch timed out")
     said = f"fetch from {child} took longer than the transfer limit of 3s and was stopped"
     assert said in out, out + err
+
+
+@pytest.mark.parametrize("granted", [True, False])
+@pytest.mark.parametrize("isolation", jail_cases.LOCAL)
+def test_a_sender_runs_agent6_s_own_git_where_its_jail_shows_it(
+    operator_disk: pathlib.Path, monkeypatch: pytest.MonkeyPatch, isolation: str, granted: bool
+) -> None:
+    """The sender ran the first git on its jail's PATH, not the one `check sandbox` probes.
+
+    A git the jail does not show cannot serve: there the one on the jail's PATH still does.
+    """
+    from agent6.tools import policy
+
+    origin, child, _session = _child(operator_disk)
+    system = shutil.which("git")
+    own = operator_disk / "opt" / "git" / "bin" / "git"
+    own.parent.mkdir(parents=True)
+    # The sender runs in its clone, where every level lets it write.
+    marks = f'#!/bin/sh\n[ "$1" != upload-pack ] || : >served\nexec {system} "$@"\n'
+    own.write_text(marks, encoding="utf-8")
+    own.chmod(0o755)
+    monkeypatch.setenv("PATH", str(own.parent), prepend=os.pathsep)
+    if shutil.which("git") != str(own):
+        pytest.skip("the disk outside /tmp is mounted noexec")
+    grants = [str(own.parent)] if granted else []
+    config = config_model.Config.model_validate(
+        {"sandbox": {"isolation": isolation, "extra_read_paths": grants}}
+    )
+    sender = policy.workspace_jail(child, config, ran_under=isolation)
+
+    worktree_ops.fetch_branch(origin, child, f"{_BRANCH}:{_BRANCH}", sender=sender)
+
+    assert _git(origin, "rev-parse", _BRANCH) == _git(child, "rev-parse", "HEAD")
+    assert (child / "served").exists() == (granted or isolation == "none")
 
 
 def test_a_sender_s_jail_outlasts_the_transfer_limit(tmp_path: pathlib.Path) -> None:
