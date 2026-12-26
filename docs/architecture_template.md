@@ -360,7 +360,7 @@ On Linux a spawn starts one command on the caller's own descriptors.
 - Retention never moves the operator's index, HEAD, visible branches or run chain.
 - `app/review/actions.py` owns Fix, Resolve and Reopen for every front-end.
 - `app.merge.execute_merge` enforces the merge guard for the CLI, the web, the TUI and auto-merge: an open grounded block refuses the merge unless `review.block_on = "none"`.
-- [Review and findings](usage.md#review-and-findings), [`[review]`](config.md#review) and the [finding actions API](web.md#finding-actions-api) state the behaviour.
+- [Review and findings](usage.md#review-and-findings) and [`[review]`](config.md#review) state the behaviour.
 
 ## Parallel runs
 

@@ -209,7 +209,7 @@ def test_the_sessions_card_folds_a_groups_children() -> None:
 
 
 def test_a_session_row_shows_its_mode() -> None:
-    """The Sessions page lists each session's mode, as docs/web.md promises."""
+    """The Sessions page lists each session's mode."""
     client = client_assets.script("hub")
     paint = client[client.index("function paintSession") : client.index("function sessionsCard")]
     assert "esc(r.mode)" in paint

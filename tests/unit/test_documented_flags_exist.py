@@ -8,7 +8,6 @@ Scanning the file rather than the line catches a flag named on a continuation li
 from __future__ import annotations
 
 import argparse
-import inspect
 import pathlib
 import re
 import tomllib
@@ -16,7 +15,6 @@ import tomllib
 import pytest
 
 from agent6.ui.cli import parser as cli_parser
-from agent6.ui.web import server_files, server_post
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 DOCS = [*sorted((ROOT / "docs").glob("*.md")), ROOT / "README.md"]
@@ -105,42 +103,3 @@ def test_documented_toml_examples_parse(doc: pathlib.Path) -> None:
             tomllib.loads(body)
         except tomllib.TOMLDecodeError as exc:  # pragma: no cover - the failure IS the message
             pytest.fail(f"{doc.name}:{line} toml block does not parse: {exc}")
-
-
-def _documented_routes(page: str) -> set[str]:
-    """Expand `{a,b}` groups on POST lines, excluding routes named only as reads."""
-    routes: set[str] = set()
-    writes = "\n".join(line for line in page.splitlines() if "POST" in line)
-    for span in re.findall(r"`(?:POST )?(/api/[^`]+)`", writes):
-        head, _, rest = span.partition("{")
-        if rest:
-            routes.update(head + alt for alt in rest.split("}")[0].split(","))
-        else:
-            routes.add(span)
-    return routes
-
-
-def test_docs_name_every_web_write_route() -> None:
-    """docs/web.md enumerates the browser UI's write surface, so a reader can audit every POST."""
-    post = inspect.getsource(server_post.route_post)
-    paths = set(re.findall(r'"(/api/[a-z0-9_/]*[a-z_])"', post))
-    for group, prefix, route in (
-        ("session", "session/<id>", server_post.route_session_post),
-        ("machine", "machine/<name>", server_post.route_machine_post),
-        ("git", "git", server_files.route_git_post),
-    ):
-        body = inspect.getsource(route)
-        verbs = set(re.findall(r'(?:verb|sub) == "([a-z_]+)"', body))
-        assert verbs, f"no POST verbs found for {group}"
-        if group == "session":
-            verbs.update(server_post.SESSION_GIT_VERBS)
-            for group_verbs in re.findall(r"verb in \(([^)]+)\)", body):
-                verbs.update(re.findall(r'"(\w+)"', group_verbs))
-        paths.update(f"/api/{prefix}/{verb}" for verb in verbs)
-    paths.add("/api/session/<id>/findings/fix")
-    paths.update(f"/api/session/<id>/findings/<fid>/{v}" for v in ("fix", "resolve", "reopen"))
-    page = (ROOT / "docs" / "web.md").read_text(encoding="utf-8")
-    api = page.split("## The HTTP API")[1].split("</details>")[0]
-    assert "`POST /preview/<key>/<page>`" in api
-    missing = sorted(paths - _documented_routes(api))
-    assert not missing, f"docs/web.md does not name web POST route(s): {missing}"

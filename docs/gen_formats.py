@@ -912,7 +912,6 @@ def build_markdown() -> str:
     sections.append(_notify())
     sections.append("## Web API\n\n**Support: public.**")
     sections.append(
-        "[Web UI](web.md#the-http-api) describes authentication, routes, limits and status codes.\n"
         "Conditional keys can be absent.\n"
         "Request bodies use the typed `Body` records below.\n"
         "Git blob responses carry bytes rather than JSON."

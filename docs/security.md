@@ -794,7 +794,7 @@ For remote access use [the web UI behind `tailscale serve`](web.md#remote-access
 |---|---|
 | None | Page shell, static assets and sign-in, no stored state |
 | Web secret | Exchange for a sign-in token; scrape `/metrics` on the same listener only with `web.metrics_route = true` (off by default), using `Authorization: Bearer <web-secret>`, never a cookie or sign-in token |
-| Sign-in token | Read folded state and perform operator actions through the [HTTP API](web.md#the-http-api), including changing config, reading transcripts and granting previews |
+| Sign-in token | Read folded state and perform operator actions through the HTTP API, including changing config, reading transcripts and granting previews |
 | Live preview key | Read scoped files and submit a form proposal where allowed, never save a file or grant access |
 
 Local processes and commands sharing the host network can reach the listener.
@@ -833,7 +833,7 @@ A save matches the SHA-256 digest against the opened bytes and writes through th
 A null digest requires exclusive creation without creating parents.
 Web saves serialize; an external writer to the inode does not share the lock.
 
-**Findings** use the same authenticated session lookup and body limits ([finding actions](web.md#finding-actions-api)).
+**Findings** use the same authenticated session lookup and body limits.
 Only the live worker appends actions to its journal.
 `sessions.ipc_requests` publishes whole requests and replies under the private session's `review-actions/`; request IDs cannot escape it.
 Without a live worker the writer takes `worker.lock` and rechecks liveness and review version before appending.
@@ -1675,7 +1675,7 @@ A fixed set of modules also shells out directly with `subprocess.run` / `Popen`,
     - the fixed git queries that enumerate repo content drivers and `core.worktree`, and find the checkout a call names
     - signed-in Files content searches (`vcs/git/grep.py`), with the same hardened argv and environment.
       `git grep` reads the operator's pattern after `-e` without text conversion.
-      The reader kills git at its deadline or when its results are cut ([Files limits](web.md#the-http-api)).
+      The reader kills git at its deadline or when its results are cut.
     - `git --version`, which reads no repository
 - `vcs/gitoxide/helper.py`: the agent6-gitoxide helper under `git.backend = "gitoxide"`, with no argument, an empty environment and `/` as its working directory.
   Paths and names travel in the JSON request on stdin, never in argv.

@@ -165,16 +165,13 @@ def test_jail_instructions_and_protocol_have_linked_owners() -> None:
     assert "command_checkin_s" not in sandbox and "nonblocking reader" not in sandbox
 
 
-def test_ingress_distinguishes_credentials_and_links_the_write_surface() -> None:
+def test_ingress_distinguishes_credentials() -> None:
     """Preview keys and scrape credentials do not grant API writes."""
-    docs = REPO / "docs"
-    ingress = (docs / "security.md").read_text().split("### Ingress")[1].split("### 6.")[0]
-    for term in ("web.md#the-http-api", "HMAC-SHA256", "web.metrics_route", "256-bit", "4 MiB"):
+    doc = (REPO / "docs/security.md").read_text()
+    ingress = doc.split("### Ingress")[1].split("### 6.")[0]
+    for term in ("HMAC-SHA256", "web.metrics_route", "256-bit", "4 MiB"):
         assert term in ingress
     assert "/api/session/" not in ingress and "/api/machine/" not in ingress
-    api = (docs / "web.md").read_text().split("## The HTTP API")[1].split("</details>")[0]
-    for term in ("fixed argv", "signal file", "stored evidence", "one path component"):
-        assert term in api
 
 
 def _registered_tool_names() -> set[str]:

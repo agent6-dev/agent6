@@ -1843,7 +1843,6 @@ Source: `app.machine.host_preflight.build_machine_notify_hook`.
 
 **Support: public.**
 
-[Web UI](web.md#the-http-api) describes authentication, routes, limits and status codes.
 Conditional keys can be absent.
 Request bodies use the typed `Body` records below.
 Git blob responses carry bytes rather than JSON.
