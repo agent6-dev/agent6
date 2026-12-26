@@ -147,7 +147,7 @@ class SessionSummary:
         branch: The run's branch while the caller's branch-tips snapshot holds it; "" without
             a snapshot, a branch or a commit on it.
         base_sha: The commit the run started from, as the manifest recorded it; "" unknown.
-        source_tip: The run's last diff checkpoint commit; "" before one.
+        source_tip: The last commit the run made or merged from a child; "" before one.
         retained_ref: The imported model-owned ref when present in the tips snapshot.
         open_findings: The open grounded findings by severity, from the journal's review fold.
     """

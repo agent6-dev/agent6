@@ -2743,7 +2743,7 @@ Source: `viewmodel.receipt.ReceiptView`.
 
 - `session_id` (`str`): The session identifier.
 - `execution_id` (`str | None`): The last execution identifier, or null when unrecorded.
-- `source_tip` (`str | None`): The source checkpoint commit, or null when unrecorded.
+- `source_tip` (`str | None`): The last checkpoint commit or merged child's commit, or null when unrecorded.
 - `end_tree` (`str | None`): The final observed tree, or null when unrecorded.
 - `verifications` (`tuple[VerificationEvidence, ...]`): The recorded VerificationEvidence attempts.
 - `final_verify_id` (`str | None`): The attempt covering the final tree, or null when absent.

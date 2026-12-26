@@ -110,6 +110,56 @@ def _merged(sha: str = "b" * 40) -> _Outcome:
 _NEVER: _Outcome = (child_records.ChildEnd("never_started"), child_records.ChildMerge("no_changes"))
 
 
+def _checkpoint(sha: str) -> dict[str, object]:
+    return {"type": "diff.updated", "sha": sha * 40, "patch": ""}
+
+
+def _requested(child: str, sha: str) -> dict[str, object]:
+    row = {"type": "parallel.child_merged", "group": "g", "child": child, "ref": "agent6/x"}
+    return {**row, "status": "merged" if sha else "conflict", "sha": sha * 40}
+
+
+def _returned(**children: tuple[str, str] | None) -> dict[str, object]:
+    """Return a dispatch's row; each child has its merge's status and commit, or no merge."""
+    rows = [
+        {"session_id": sid, "end": None, "merge": m and {"status": m[0], "sha": m[1] * 40}}
+        for sid, m in children.items()
+    ]
+    return {"type": "parallel.returned", "group": "g", "children": rows}
+
+
+@pytest.mark.parametrize(
+    ("rows", "tip"),
+    [
+        ([_returned(kid=("merged", "b"))], "b" * 40),
+        ([_requested("kid", "b")], "b" * 40),
+        ([_checkpoint("a"), _returned(one=("merged", "b"), two=("merged", "c"))], "c" * 40),
+        ([_returned(kid=("merged", "b")), _checkpoint("c")], "c" * 40),
+        # A merge recorded again names its old commit.
+        ([_requested("kid", "b"), _checkpoint("c"), _returned(kid=("merged", "b"))], "c" * 40),
+        (
+            [_requested("two", "b"), _returned(one=("merged", "c"), two=("merged", "b"))],
+            "c" * 40,
+        ),
+        (
+            [_requested("kid", ""), _returned(kid=("conflict", ""), two=("no_changes", ""))],
+            "unknown",
+        ),
+        ([_returned(reviewer=None)], "unknown"),
+    ],
+    ids=["returned", "requested", "two", "checkpoint", "again", "earlier", "none", "panel"],
+)
+def test_a_receipts_source_tip_counts_a_merged_childs_commit(
+    tmp_path: pathlib.Path, rows: list[dict[str, object]], tip: str
+) -> None:
+    """A run whose only work was a merged child read `Source tip: unknown`."""
+    parent = _session(tmp_path, "parent", finished=False)
+    with (parent / "logs.jsonl").open("a", encoding="utf-8") as log:
+        log.writelines(json.dumps(row) + "\n" for row in rows)
+    text = receipt.render(receipt.read_receipt(parent, tmp_path))
+    assert f"\nSource tip: {tip}\n" in text
+
+
 @pytest.mark.parametrize(
     ("saved", "shown"),
     [

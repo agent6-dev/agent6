@@ -78,7 +78,7 @@ class LogScan:
         review: The shared fold of panel evidence and finding history.
         end_ep: The latest execution's end time as epoch seconds; None while it runs.
         execution_id: The current execution's recorded id, if present.
-        source_tip: The most recent diff checkpoint's commit.
+        source_tip: The last commit the session made or merged from a child, None when unrecorded.
         verifications: Every recorded verification, including baseline observations.
         final_verify_id: The end event's verification id, absent if evidence is damaged.
         child_verification: The child's full gate pass covering this end, when recorded.
@@ -404,6 +404,7 @@ def scan_session_log(logs: pathlib.Path) -> LogScan:  # noqa: C901, PLR0912, PLR
     left_out: dict[str, str] = {}
     review_view = viewmodel_review.ReviewView()
     source_tip: str | None = None
+    commits: set[str] = set()
     final_verify_id: str | None = None
     end_ep: float | None = None
     verifications: list[evidence.VerificationEvidence] = []
@@ -448,6 +449,12 @@ def scan_session_log(logs: pathlib.Path) -> LogScan:  # noqa: C901, PLR0912, PLR
                     child_verification = None
                 elif etype == "diff.updated" and isinstance(sha := ev.get("sha"), str) and sha:
                     source_tip = sha
+                    commits.add(sha)
+                for sha in events.merged_children(ev).values():
+                    # A merge recorded again names its old commit, which later ones can follow.
+                    if sha and sha not in commits:
+                        source_tip = sha
+                        commits.add(sha)
                 ep = events.event_epoch(ev.get("ts"))
                 if ep is not None:
                     last_ep = ep

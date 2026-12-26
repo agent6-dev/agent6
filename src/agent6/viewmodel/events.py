@@ -225,8 +225,8 @@ def network_lines(raw: Mapping[str, Any]) -> tuple[str, ...]:
     return _strings(raw.get("network"))
 
 
-def merged_children(raw: Mapping[str, Any]) -> tuple[str, ...]:
-    """Return the children whose work a row says the run's chain took.
+def merged_children(raw: Mapping[str, Any]) -> dict[str, str]:
+    """Return the children whose work a row says the run's chain took, in merge order.
 
     A requested merge reports one child at the top level, a completed dispatch each of its own.
 
@@ -234,17 +234,21 @@ def merged_children(raw: Mapping[str, Any]) -> tuple[str, ...]:
         raw: The row as read from the journal.
 
     Returns:
-        The children's session ids; () for a row of any other type.
+        The merge commit by child's session id; empty for a row of any other type.
     """
-    merges: list[tuple[object, object]] = []
+    merges: list[tuple[object, Mapping[str, object]]] = []
     children = raw.get("children")
     if raw.get("type") == "parallel.child_merged":
-        merges.append((raw.get("child"), raw.get("status")))
+        merges.append((raw.get("child"), raw))
     elif raw.get("type") == "parallel.returned" and json_shape.is_array(children):
         for child in children:
             if json_shape.is_object(child) and json_shape.is_object(merge := child.get("merge")):
-                merges.append((child.get("session_id"), merge.get("status")))
-    return tuple(who for who, status in merges if isinstance(who, str) and status == "merged")
+                merges.append((child.get("session_id"), merge))
+    return {
+        who: str(merge.get("sha") or "")
+        for who, merge in merges
+        if isinstance(who, str) and merge.get("status") == "merged"
+    }
 
 
 def call_args(raw: Mapping[str, object]) -> dict[str, object]:

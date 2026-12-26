@@ -131,7 +131,7 @@ class ReceiptView:
     Attributes:
         session_id: The session identifier.
         execution_id: The last execution identifier, or null when unrecorded.
-        source_tip: The source checkpoint commit, or null when unrecorded.
+        source_tip: The last checkpoint commit or merged child's commit, or null when unrecorded.
         end_tree: The final observed tree, or null when unrecorded.
         verifications: The recorded VerificationEvidence attempts.
         final_verify_id: The attempt covering the final tree, or null when absent.

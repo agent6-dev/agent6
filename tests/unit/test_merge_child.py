@@ -11,6 +11,7 @@ from agent6.harness.parallel import recovery as parallel_recovery
 from agent6.harness.parallel import work as child_work
 from agent6.sessions import child_dispatch
 from agent6.tools import tool_errors
+from agent6.viewmodel import receipt
 from tests.unit import test_children_background as background
 
 
@@ -50,6 +51,32 @@ def test_a_stopped_child_merges_only_after_the_requested_boundary(tmp_path: path
     assert not child_work.unmerged(dispatcher)
     assert not dispatcher.settle(conversation, 4)
     assert len(background._events(graph.layout.session_dir, "parallel.child_merged")) == 1
+
+
+def test_a_receipts_source_tip_is_the_chain_tip_after_each_merge(tmp_path: pathlib.Path) -> None:
+    """The rows of a finished child's merge and of a requested one each name the chain's tip."""
+    repo = tmp_path / "repo"
+    background._init_repo(repo)
+    children = background._Children(repo, "parent")
+    harness = background._harness(repo, tmp_path / "parent", None, children, max_turns=10)
+    dispatcher = harness.parallel
+    conversation = loop_conversation.Conversation()
+    state = loop_state.LoopState(original_task="work", tool_calls=0)
+    one, two = (
+        dispatcher.dispatch(
+            conversation, 1, state, [directive.Segment(task=task, spec="")]
+        ).children[0]
+        for task in ("one", "two")
+    )
+    children.stop(two, path="two.txt")
+    children.end(one, path="one.txt")
+    dispatcher.settle(conversation, 2)
+    finished = receipt.read_receipt(tmp_path / "parent", repo).source_tip
+    assert finished == dispatcher.chain.tip()
+    harness.dispatcher.dispatch("merge_child", {"id": two})
+    dispatcher.settle(conversation, 3)
+    requested = receipt.read_receipt(tmp_path / "parent", repo).source_tip
+    assert requested == dispatcher.chain.tip() != finished
 
 
 @pytest.mark.parametrize("conflict", [False, True])
