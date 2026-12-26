@@ -12,7 +12,7 @@ echo "$sha256  aeneas.tar.gz" | sha256sum --check
 mkdir -p aeneas
 tar -C aeneas -xzf aeneas.tar.gz
 
-rustup toolchain install "$nightly" --profile minimal -c rustc-dev,llvm-tools,rust-src
+rustup toolchain install "$nightly" --profile minimal --no-self-update -c rustc-dev,llvm-tools,rust-src
 
 # elan installs the Lean that lean-toolchain names.
 curl -fsSL -o elan.tar.gz \
