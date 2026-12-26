@@ -242,6 +242,7 @@ def check_result(s: claude_code_session.Session, line: Mapping[str, Any]) -> Non
     Raises:
         ProviderError: The turn failed; a signed-out login is fatal, and an API
             status carried by the line keeps its retry class.
+        RequestTooLongError: The API refused the length of the prompt.
     """
     subtype = str(line.get("subtype") or "")
     if not line.get("is_error") and not subtype.startswith("error"):
@@ -253,18 +254,19 @@ def check_result(s: claude_code_session.Session, line: Mapping[str, Any]) -> Non
         )
     status = line.get("api_error_status")
     status = status if isinstance(status, int) else None
+    # The CLI calls a result it marks as an error `success` when its own loop ran to the end.
+    what = subtype if subtype.startswith("error") else "error"
+    where = f" (HTTP {status})" if status else ""
+    error = f"claude result {what}{where}: {text[:500]}"
+    if text.lower().startswith("prompt is too long"):
+        raise provider_types.RequestTooLongError(error, status_code=status)
     if status == 404:
         # The command comes first: a `provider.fatal` row keeps the first 200 characters.
         raise provider_types.ProviderError(
             f"Claude Code did not accept the model. Set one with: {s.set_model}. {text[:500]}",
             status_code=status,
         )
-    # The CLI calls a result it marks as an error `success` when its own loop ran to the end.
-    what = subtype if subtype.startswith("error") else "error"
-    where = f" (HTTP {status})" if status else ""
-    raise provider_types.ProviderError(
-        f"claude result {what}{where}: {text[:500]}", status_code=status
-    )
+    raise provider_types.ProviderError(error, status_code=status)
 
 
 def next_line(

@@ -67,8 +67,9 @@ Scenario keys (all optional):
 - `die_in_round`: exit 3 with `die_message` (default `boom`) on stderr after
   that round's `message_start` (rounds count across turns).
 - `die_after_delta`: exit 3 after the first text or thinking delta.
-- `synthetic_error`: `{"text"}`: the signed-out shape, a synthetic
-  assistant line then a `result` with `is_error` true and subtype success.
+- `synthetic_error`: `{"text", "over_chars"}`: the signed-out shape, a synthetic
+  assistant line then a `result` with `is_error` true and subtype success; with
+  `over_chars`, only after a user line whose text is longer.
 - `exit_code`: the exit status on stdin EOF between turns; EOF while a
   `tools/call` awaits its answer is ignored, as the CLI does.
 - `term_marker`: a file created at start and removed by the SIGTERM handler
@@ -642,7 +643,8 @@ class _Fake:
                 self.hear(msg)
             self.system_init()
             synthetic = self.scenario.get("synthetic_error")
-            if synthetic:
+            said = "".join(b.get("text", "") for b in msg["message"]["content"])
+            if synthetic and len(said) > synthetic.get("over_chars", 0):
                 self.assistant_line("msg_synth", {"type": "text", "text": synthetic["text"]}, {})
                 _emit(
                     {

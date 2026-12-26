@@ -13,20 +13,28 @@ import pytest
 from agent6 import budget, kinds
 from agent6.app import execution_harness, role_providers
 from agent6.graph import curator, models
-from agent6.harness import loop_conversation, loop_drive, operator_bridge
+from agent6.harness import loop_conversation, loop_drive, operator_bridge, provider_call
 from agent6.harness.compaction import driver, window
-from agent6.providers import anthropic, openai, provider_types, stream_lifecycle, transport
+from agent6.providers import (
+    anthropic,
+    claude_code,
+    openai,
+    provider_types,
+    stream_lifecycle,
+    transport,
+)
 from agent6.sessions import event_log, ipc, journal_context
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import results
 from agent6.viewmodel import events, log_line, transcript
-from tests.unit import test_compaction_writers as writers
 from tests.unit import (
+    test_claude_code_provider,
     test_harness,
     test_openai_provider,
     test_openai_streaming,
     test_responses_provider,
 )
+from tests.unit import test_compaction_writers as writers
 
 _LENGTH = {"code": "context_length_exceeded", "message": "context full"}
 _PROMPT = {"type": "invalid_request_error", "message": "prompt is too long: 9000 tokens"}
@@ -212,6 +220,67 @@ def test_worker_compacts_once_without_repeating_tools(
     assert "context compacted:" in logged[1]
     if again:
         assert logged[2] == f"[agent6] {lines[1]}"
+
+
+@pytest.mark.parametrize("review", [False, True])
+def test_a_refused_claude_code_session_is_summarized_and_resent_once(
+    tmp_path: pathlib.Path, review: bool
+) -> None:
+    """Each retry sent the whole history to a new Claude Code session."""
+    finish = {"name": "finish_session", "input": {"summary": "done"}}
+    refusal = {"text": "Prompt is too long", "over_chars": 5000}
+    (tmp_path / "helper").mkdir()
+    binary, worker = test_claude_code_provider._install(
+        tmp_path, {"synthetic_error": refusal, "turns": [[{"tool_uses": [finish]}]]}
+    )
+    summarizer, helper = test_claude_code_provider._install(
+        tmp_path / "helper", {"turns": [[{"text": "short handoff"}]]}
+    )
+    provider = test_claude_code_provider._provider(binary)
+    sink = event_log.EventSink(tmp_path / "logs.jsonl")
+    harness = test_harness._wf(
+        root=tmp_path,
+        provider=provider,
+        dispatcher=_Dispatcher(),
+        max_turns=2,
+        events=sink,
+        call=provider_call.CallSettings(retry_count=1, retry_delay_s=0),
+        contract=kinds.ConversationContract("s", "task", 2) if review else None,
+        mode="reviewer" if review else "run",
+        compaction=window.CompactionSettings(
+            helper=test_claude_code_provider._provider(summarizer),
+            helper_context_tokens=200000,
+            keep_recent_turns=0,
+            endpoint=claude_code.ENDPOINT_COMPACTION,
+        ),
+    )
+    result = loop_drive.drive_loop(
+        harness,
+        system="s",
+        conversation=writers.history(),
+        tool_calls=0,
+        start_turn=1,
+        root_task_id=None,
+        original_task="task",
+    )
+    provider.close()
+    rows = [json.loads(line) for line in sink.path.read_text().splitlines()]
+    assert not [e for e in rows if e["type"] in ("provider.fatal", "provider.retry")]
+    refused = [e for e in rows if e["type"] == "compact.too_long"]
+    done = [e for e in rows if e["type"] == "compact.summarize.done"]
+    sent = test_claude_code_provider._user_texts(worker)
+    assert "EARLY" in sent[0]
+    if review:
+        assert result.reason == "provider_error" and "Prompt is too long" in result.summary
+        assert len(sent) == 1 and not refused and not done
+        return
+    assert result.reason == "finish_session"
+    assert [e["error"] for e in refused] == ["claude result error: Prompt is too long"]
+    assert [(e["reason"], e["writer"]) for e in done] == [("too_long", "helper")]
+    assert rows.index(refused[0]) < rows.index(done[0])
+    assert "EARLY" in test_claude_code_provider._user_texts(helper)[0]
+    assert len(test_claude_code_provider._spawns(worker)) == len(sent) == 2
+    assert "EARLY" not in sent[1] and "short handoff" in sent[1]
 
 
 @pytest.mark.parametrize(

@@ -534,12 +534,13 @@ def test_tool_round_returns_at_message_stop_with_bare_names_and_plan_metered_bud
 
 
 def _two_calls(
-    tmp_path: pathlib.Path, *results: str
+    tmp_path: pathlib.Path, *results: str, **scenario: Any
 ) -> tuple[claude_code.ClaudeCodeProvider, pathlib.Path, list[dict[str, Any]]]:
     """Run a round of two tool calls; return the history that answers them with the results."""
     ids = ("toolu_1", "toolu_2")
     calls = [{"id": i, "name": "read_file", "input": {"path": "a"}} for i in ids]
-    binary, cap = _install(tmp_path, {"turns": [[_round(tool_uses=calls), _round(text="after")]]})
+    turns = [[_round(tool_uses=calls), _round(text="after")]]
+    binary, cap = _install(tmp_path, {"turns": turns, **scenario})
     provider = _provider(binary)
     first = provider.call(system="s", messages=USER0, tools=TOOLS)
     answers = [
@@ -1762,6 +1763,41 @@ def test_a_result_with_an_api_error_status_carries_it(
         provider.call(system="s", messages=USER0, tools=None)
     assert str(exc.value) == error
     assert exc.value.status_code == status and not exc.value.fatal
+
+
+@pytest.mark.parametrize(
+    ("said", "status"),
+    [
+        ("Prompt is too long", None),
+        ("PROMPT IS TOO LONG: 1,000,200 tokens", None),
+        ("Prompt is too long", 400),
+    ],
+)
+def test_a_refusal_of_the_prompts_length_ends_the_session_as_a_length_refusal(
+    tmp_path: pathlib.Path, said: str, status: int | None
+) -> None:
+    """The retry loop sent the refused history again, each time to a new session."""
+    result = {"is_error": True, "text": said, "api_error_status": status}
+    provider, cap, history = _two_calls(tmp_path, "R1", "R2", result=result)
+    assert provider._cell[0] is not None
+    with pytest.raises(provider_types.RequestTooLongError) as exc:
+        provider.call(system="s", messages=history, tools=TOOLS)
+    where = f" (HTTP {status})" if status else ""
+    assert str(exc.value) == f"claude result error{where}: {said}"
+    assert exc.value.status_code == status and exc.value.fatal
+    assert provider._cell[0] is None and not _alive(_spawns(cap)[0]["pid"])
+
+
+def test_only_an_error_that_starts_with_the_refusal_is_a_length_refusal(
+    tmp_path: pathlib.Path,
+) -> None:
+    said = "Prompt is too long: the user saw this error."
+    binary, _ = _install(tmp_path, {"turns": [[_round(text=said)]]})
+    assert _provider(binary).call(system="s", messages=USER0, tools=None).text == said
+    _rescenario(tmp_path, {"result": {"is_error": True, "text": "The prompt is too long"}})
+    with pytest.raises(provider_types.ProviderError) as exc:
+        _provider(binary).call(system="s", messages=USER0, tools=None)
+    assert type(exc.value) is provider_types.ProviderError and not exc.value.fatal
 
 
 def test_an_mcp_ping_is_answered_with_an_empty_result(
