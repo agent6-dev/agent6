@@ -23,7 +23,7 @@ from agent6.ui.web import page
 from tests.web import client_assets
 
 # sha256 of PAGE_HTML; an edit to page.py or an asset file moves it in the same commit.
-PAGE_SHA256 = "fbe4fb01af0a90c8d7fbd371261dba8e55fc84775e937052bd4c93de4d837699"
+PAGE_SHA256 = "846d7ee88340bdf40cf02992079543a0e501791c40c8498841705ab1c49f6190"
 
 
 def test_rendered_page_bytes_are_pinned() -> None:
@@ -412,6 +412,75 @@ async function check(text, wanted, caret = text.length, replacement = null) {
   const counts = ['/parallel 2|,o/alpha -- fix', '/parallel o/a,2|,o/b -- fix'];
   counts.push('/parallel o/alpha,2| -- fix');
   for (const text of counts) await check(text.replace('|', ''), [], text.indexOf('|'));
+})().catch(error => { console.error(error); process.exitCode = 1; });
+"""
+    result = subprocess.run(
+        [node, "-"], input=completions + scenario, check=False, capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_stop_completion_asks_again_for_the_running_ids() -> None:
+    """The running ids were asked for once per fragment.
+
+    A command started after an empty answer was never offered, and an ended one stayed on offer.
+    """
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is needed to exercise the web composer")
+    completions = client_assets.script("completions")
+    scenario = r"""
+const assert = require('node:assert/strict');
+let roster = [], asked = [];
+const getJSON = async (url) => { asked.push(url); return {values: [...roster]}; };
+const composing = () => false;
+function el(tag, cls, text = '') {
+  return {
+    text, children: [], removed: false,
+    set textContent(value) { this.text = value; this.children = []; },
+    appendChild(child) { this.children.push(child); },
+    remove() { this.removed = true; },
+    setAttribute() {},
+  };
+}
+const listeners = {};
+const task = {
+  value: '', selectionStart: 0,
+  addEventListener(name, fn) { listeners[name] = fn; },
+  dispatchEvent(e) { listeners[e.type]?.(e); },
+  setSelectionRange(start) { this.selectionStart = start; },
+  focus() {}, setAttribute() {}, getAttribute() {}, removeAttribute() {},
+};
+const root = el('div');
+const rows = [['/stop', 'stop', 'running'], ['/parallel', 'fan out', 'models']];
+const keys = attachDirectiveCompletion(task, root, () => rows, () => 'root');
+const offered = () =>
+  root.children.filter(box => !box.removed).flatMap(box => box.children).map(row => row.text);
+const settled = () => new Promise(resolve => setTimeout(resolve, 150));
+const type = async (text) => {
+  task.value = text; task.selectionStart = text.length;
+  listeners.input();
+  await settled();
+};
+(async () => {
+  await type('/stop ');
+  assert.deepEqual(offered(), []);
+  roster = ['bg1'];
+  await type('/stop b');
+  assert.deepEqual(offered(), ['bg1']);
+  roster = ['bg2'];
+  listeners.click();
+  await settled();
+  assert.deepEqual(offered(), ['bg2']);
+  assert.equal(keys.onKeyDown({key: 'Tab', preventDefault() {}}), true);
+  assert.equal(task.value, '/stop bg2');
+  assert.ok(asked.every(url => url === '/api/directive/completion/running?session=root'), asked);
+  asked = []; roster = ['o/alpha'];
+  await type('/parallel ');
+  await type('/parallel o');
+  await type('/parallel o/');
+  assert.deepEqual(offered(), ['o/alpha']);
+  assert.deepEqual(asked, ['/api/directive/completion/models']);
 })().catch(error => { console.error(error); process.exitCode = 1; });
 """
     result = subprocess.run(

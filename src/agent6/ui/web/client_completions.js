@@ -49,7 +49,7 @@ function unpointPopup(entry, box) {
 }
 // The fragment matches directive_completion.argument_fragment.
 function attachDirectiveCompletion(task, root, offered, session = () => '') {
-  let request = null, box = null, items = [], active = -1;
+  let request = null, box = null, items = [], active = -1, timer;
   task.setAttribute('aria-autocomplete', 'list');
   const frag = () => {
     const v = task.value, caret = task.selectionStart;
@@ -89,10 +89,11 @@ function attachDirectiveCompletion(task, root, offered, session = () => '') {
     }
     return { kind, fragStart, fragEnd, text: v.slice(fragStart, Math.min(caret, fragEnd)) };
   };
-  const close = () => {
+  const hide = () => {
     if (box) { unpointPopup(task, box); box.remove(); box = null; }
-    request = null; items = []; active = -1;
+    items = []; active = -1;
   };
+  const close = () => { clearTimeout(timer); hide(); request = null; };
   const insert = (value) => {
     const f = frag(); if (!f) { close(); return; }
     const v = task.value;
@@ -102,26 +103,34 @@ function attachDirectiveCompletion(task, root, offered, session = () => '') {
     task.dispatchEvent(new Event('input', {bubbles: true}));
     close();
   };
+  // The last answer stays painted until the next one arrives.
+  const load = (url) => {
+    const current = request = {url, values: request?.values || []};
+    getJSON(url).then(d => {
+      if (current !== request) return;
+      current.values = d.values || [];
+      paint();
+    }).catch(() => { if (current === request) close(); });
+  };
   const render = () => {
+    clearTimeout(timer);
     const f = frag();
     if (!f) { close(); return; }
     const id = f.kind === 'running' ? session() : '';
     const url = '/api/directive/completion/' + f.kind + (id ? '?session=' + encodeURIComponent(id) : '');
-    if (request?.url !== url) {
-      close();
-      const current = request = {url, values: []};
-      getJSON(url).then(d => {
-        if (current !== request) return;
-        current.values = d.values || [];
-        render();
-      }).catch(() => { if (current === request) close(); });
-      return;
-    }
+    if (request?.url !== url) { close(); load(url); return; }
+    // The running ids change while the entry holds the fragment; the model ids do not.
+    if (f.kind === 'running') timer = setTimeout(load, 100, url);
+    paint();
+  };
+  const paint = () => {
+    const f = frag();
+    if (!f) { close(); return; }
     const values = request.values;
     const q = f.text.toLowerCase();
     const hit = m => m.toLowerCase();
     items = values.filter(m => hit(m).startsWith(q)).concat(values.filter(m => hit(m).includes(q) && !hit(m).startsWith(q))).slice(0, 8);
-    if (!items.length) { if (box) close(); return; }
+    if (!items.length) { hide(); return; }
     if (active >= items.length) active = -1;
     if (!box) {
       box = el('div', 'ac-pop'); box.id = 'completion-' + ++completionLists; box.setAttribute('role', 'listbox');
@@ -143,8 +152,8 @@ function attachDirectiveCompletion(task, root, offered, session = () => '') {
   task.addEventListener('blur', () => setTimeout(close, 120));
   return { onKeyDown(e) {
     if (!box || !items.length || composing(e)) return false;
-    if (e.key === 'ArrowDown') { e.preventDefault(); active = (active + 1) % items.length; render(); return true; }
-    if (e.key === 'ArrowUp') { e.preventDefault(); active = (active - 1 + items.length) % items.length; render(); return true; }
+    if (e.key === 'ArrowDown') { e.preventDefault(); active = (active + 1) % items.length; paint(); return true; }
+    if (e.key === 'ArrowUp') { e.preventDefault(); active = (active - 1 + items.length) % items.length; paint(); return true; }
     if (e.key === 'Tab') { e.preventDefault(); insert(items[active >= 0 ? active : 0]); return true; }
     if (e.key === 'Enter' && active >= 0) { e.preventDefault(); insert(items[active]); return true; }
     if (e.key === 'Escape') { e.preventDefault(); close(); return true; }
