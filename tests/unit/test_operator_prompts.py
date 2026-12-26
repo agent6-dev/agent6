@@ -704,3 +704,22 @@ def test_the_review_reads_only_a_short_number_as_an_answer_to_change(
     monkeypatch.setattr(steer_tty, "tty_prompt", _typed(*lines))
     questions = (schema.UserQuestion(question="first?"), schema.UserQuestion(question="second?"))
     assert interact.default_stdin_questioner(questions) == answers
+
+
+def test_enter_at_an_answer_reopened_from_the_review_keeps_it(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Choosing an answer to change at the review, then Enter, emptied it and saved the draft."""
+    asked: list[str] = []
+    lines = iter(["x", "y", "2", "", ""])
+
+    def prompt(text: str, **_kwargs: object) -> str:
+        asked.append(text)
+        return next(lines)
+
+    monkeypatch.setattr(steer_tty, "tty_prompt", prompt)
+    questions = (schema.UserQuestion(question="first?"), schema.UserQuestion(question="second?"))
+    got = interact.default_stdin_questioner(questions, session_dir=tmp_path, question_id="q1")
+    assert got == ("x", "y")
+    assert "draft: y (Enter keeps it)" in asked[3]
+    assert ipc_questions.read_question_draft(tmp_path, "q1", 2) == ("x", "y")

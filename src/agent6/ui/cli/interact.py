@@ -532,7 +532,7 @@ def _answer_series(
         if not pick.strip():
             break
         if (j := operator_prompts.chosen_index(pick.strip(), len(questions))) is not None:
-            revised = ask_one_stdin(questions[j], until=until)
+            revised = ask_one_stdin(questions[j], until=until, drafted=answers[j])
             if revised is None:
                 return None
             answers[j] = revised
