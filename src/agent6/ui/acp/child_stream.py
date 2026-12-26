@@ -62,7 +62,12 @@ def parent_spawner(
             elif kind == "budget.update":
                 usage = events.parse_event(row)
                 if isinstance(usage, journal_model.BudgetUpdate):
-                    tokens = token_usage.TokenCounts(usage.input_total, usage.output_total)
+                    tokens = token_usage.TokenBreakdown(
+                        token_usage.TokenCounts(usage.input_total, usage.output_total),
+                        token_usage.TokenCounts(
+                            usage.input_settled_children, usage.output_settled_children
+                        ),
+                    ).total
                     spend = session_status.usage_cell(
                         usage.usd_total,
                         partial=bool(usage.usd_partial),
