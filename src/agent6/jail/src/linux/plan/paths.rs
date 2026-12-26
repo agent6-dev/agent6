@@ -156,11 +156,11 @@ fn write_name(f: &mut fmt::Formatter<'_>, kind: &str, name: &Path, source: &Path
 }
 
 pub fn grant_source<'a>(policy: &'a Policy, grant: &'a Path) -> &'a Path {
-    policy
-        .grant_sources
-        .iter()
-        .find(|(name, _)| name == grant)
-        .map_or(grant, |(_, real)| real)
+    let sources = &policy.grant_sources;
+    match sources.iter().position(|(name, _)| name == grant) {
+        Some(at) => &sources[at].1,
+        None => grant,
+    }
 }
 
 /// What a bind that the jail holds shows.
@@ -312,33 +312,44 @@ impl GrantPass {
         order
             .into_iter()
             .flat_map(|(names, access)| names.iter().map(move |name| (name, access)))
-            .filter_map(move |(name, access)| {
-                if !self.includes(policy, masks, name) {
-                    return None;
-                }
-                let source = grant_source(policy, name);
-                if !exists(source) {
-                    return None;
-                }
-                // A mask can cover a read that a system bind normally supplies.
-                if self != Self::ThroughMasks
-                    && SYSTEM_BINDS.iter().any(|dir| name.starts_with(dir))
-                {
-                    return match access {
-                        Read => None,
-                        Write => Some(Err(format!(
-                            "write grant {} sits under a read-only system mount",
-                            name.display()
-                        ))),
-                    };
-                }
-                Some(Ok(Grant {
-                    name,
-                    source,
-                    access,
-                }))
-            })
+            .filter_map(move |(name, access)| self.grant(policy, masks, &mut exists, name, access))
     }
+
+    fn grant<'a>(
+        &self,
+        policy: &'a Policy,
+        masks: &[PathBuf],
+        exists: &mut impl FnMut(&Path) -> bool,
+        name: &'a Path,
+        access: GrantAccess,
+    ) -> Option<Result<Grant<'a>, String>> {
+        if !self.includes(policy, masks, name) {
+            return None;
+        }
+        let source = grant_source(policy, name);
+        if !exists(source) {
+            return None;
+        }
+        // A mask can cover a read that a system bind normally supplies.
+        if *self != Self::ThroughMasks && under_system_bind(name) {
+            return match access {
+                GrantAccess::Read => None,
+                GrantAccess::Write => Some(Err(format!(
+                    "write grant {} sits under a read-only system mount",
+                    name.display()
+                ))),
+            };
+        }
+        Some(Ok(Grant {
+            name,
+            source,
+            access,
+        }))
+    }
+}
+
+fn under_system_bind(name: &Path) -> bool {
+    SYSTEM_BINDS.iter().any(|dir| name.starts_with(dir))
 }
 
 impl fmt::Display for Grant<'_> {
