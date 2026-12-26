@@ -758,6 +758,33 @@ def test_a_models_end_names_the_worktree_for_its_childs_commits(
     ]
 
 
+@pytest.mark.parametrize("command", [["list", "--children"], ["show"], ["receipt"]])
+def test_a_listing_says_which_worktree_holds_a_childs_ref(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: list[str],
+) -> None:
+    """The child's row read `finished · retained` and named neither the ref nor a place."""
+    repo = _repo(tmp_path, monkeypatch, _MODEL_GIT)
+    _child_works(monkeypatch, _commits("child.txt"))
+    run = ["run", "--worktree", "--session-id", "cl-PARE02", "/parallel add it"]
+    assert entry.cli_main(run) == 0
+    worktree = _manifest(repo, "cl-PARE02").worktree
+    assert worktree is not None
+    capsys.readouterr()
+
+    assert (
+        entry.cli_main(["sessions", *command, *(["cl-PARE02"] if len(command) == 1 else [])]) == 0
+    )
+
+    out = capsys.readouterr().out
+    ref = ref_read.chain_ref_for("cl-PARE02-p1-l1")
+    assert f"finished · retained · ref in its parent's worktree {worktree}" in out
+    assert f"ref: {ref}" in out
+    assert ref_read.chain_tip(worktree, ref) and ref_read.chain_tip(repo, ref) is None
+
+
 def test_a_models_end_in_a_linked_worktree_names_its_branch(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

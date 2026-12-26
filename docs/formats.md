@@ -2792,8 +2792,8 @@ Source: `viewmodel.children.ChildView`.
 - `model` (`str | None`): Its selector, None for the worker's own settings.
 - `route` (`str`): The `provider/model` its manifest records, or its dispatch until a manifest does; "" when neither names one.
 - `status` (`str`): The child's own session or launch status; `never started` when its end says so. `unreported` means the child's status is unknown, even when its merge failed.
-- `status_label` (`str`): One line with the child's status and reason, then what stopped it and what its parent did with its work, or the branch a later merge put the work on.
-- `end` (`ChildEnd | None`): How its latest execution ended, as its parent recorded it; None until then. A child that a dead parent never started has the end the parent's next resume will record. `ref` is "" once the repository has no such ref.
+- `status_label` (`str`): One line with the child's status and reason, then what stopped it and what its parent did with its work, or the branch a later merge put the work on. For unmerged work whose ref only the parent's own clone holds, it ends with that clone.
+- `end` (`ChildEnd | None`): How its latest execution ended, as its parent recorded it; None until then. A child that a dead parent never started has the end the parent's next resume will record. `ref` is "" once the repository has no such ref, unless `status_label` names the clone that holds it.
 - `merge` (`ChildMerge | None`): What its parent did with its work; None until the merge step handled it.
 - `error` (`str`): A launch, verdict, end or merge diagnostic, or an empty string.
 - `spend_usd` (`float | None`): The cumulative child spend, None while queued.

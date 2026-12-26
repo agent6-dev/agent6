@@ -9,6 +9,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import time
 
@@ -409,6 +410,141 @@ def test_every_surface_reads_a_retained_childs_later_merge_and_its_ref(
     # Without a snapshot of the refs, the records' word stands.
     (unread,) = vm_children.children_of(parent)
     assert unread.end == end
+
+
+def _in_worktree(parent: pathlib.Path, worktree: pathlib.Path) -> None:
+    """Record that the session works in its own worktree."""
+    path = parent / "manifest.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "worktree": str(worktree)}))
+
+
+@pytest.mark.parametrize("case", ["clone", "repository too", "clone gone", "linked"])
+def test_every_surface_names_the_worktree_that_alone_holds_a_childs_ref(
+    tmp_path: pathlib.Path, case: str
+) -> None:
+    """A child of a session in its own clone read `retained`, with no ref and no place.
+
+    The import puts the ref in the clone alone. A linked worktree has the repository's refs, so
+    one missing there is gone.
+    """
+    repo, worktree = tmp_path / "repo", tmp_path / "worktrees" / "root"
+    git = ["git", "-C", str(repo)]
+    subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "work"], check=True)
+    parent = _session(tmp_path, "root")
+    _in_worktree(parent, worktree)
+    child = _session(tmp_path, "root-p1-l1", parent="root", number=1, group="root-p1")
+    ref = f"refs/agent6/{child.name}/head"
+    if case == "linked":
+        subprocess.run([*git, "worktree", "add", "-q", "--detach", str(worktree)], check=True)
+    else:
+        subprocess.run(["git", "clone", "-q", str(repo), str(worktree)], check=True)
+        subprocess.run(["git", "-C", str(worktree), "update-ref", ref, "HEAD"], check=True)
+    if case == "repository too":
+        subprocess.run([*git, "update-ref", ref, "HEAD"], check=True)
+    if case == "clone gone":
+        shutil.rmtree(worktree)
+    outcome = (
+        child_records.ChildEnd("finished", ref=ref, commits=1),
+        child_records.ChildMerge("retained"),
+    )
+    child_dispatch.write_record(parent, _record("root-p1", [(child.name, outcome, 0.0)]), now=1)
+    label = "finished · unverified · retained"
+    if case == "clone":
+        label += f" · ref in its parent's worktree {worktree}"
+    ref_named = case in ("clone", "repository too")
+
+    (web,) = wire.manifest_header(parent, repo=repo)["children"]
+    assert (web["status_label"], web["end"]["ref"]) == (label, ref if ref_named else "")
+    (row,) = sessions_children.read_children(parent, tips=ref_read.run_ref_tips(repo))
+    listed = "\n".join(row.lines())
+    assert f"  {label}  " in listed and (f"ref: {ref}" in listed) is ref_named
+    cells = [cell.plain for cell in dashboard_children.child_cells(row.view)]
+    assert label in cells and (ref in cells[-1]) is ref_named
+    shown = receipt.render(receipt.read_receipt(parent, repo))
+    assert f"{child.name} (reviewer): {label}{f'; ref: {ref}' if ref_named else ''}, $0" in shown
+
+
+_PLACE = " · ref in its parent's worktree "
+
+
+@pytest.mark.parametrize(
+    ("end", "merge", "label", "placed"),
+    [
+        (child_records.ChildEnd("finished"), None, "finished · unverified", True),
+        (
+            child_records.ChildEnd("stopped", stopped_by="parent", kept_clone="/clone"),
+            child_records.ChildMerge("retained"),
+            "stopped by its parent · not merged; retained; kept clone: /clone",
+            True,
+        ),
+        (
+            child_records.ChildEnd("finished"),
+            child_records.ChildMerge("conflict", conflicts=("a.py",)),
+            "finished · unverified · conflict",
+            True,
+        ),
+        (
+            child_records.ChildEnd("finished"),
+            child_records.ChildMerge("merged", sha="b" * 40),
+            f"finished · unverified · merged into root's chain at {'b' * 12}",
+            False,
+        ),
+        (
+            child_records.ChildEnd("finished"),
+            child_records.ChildMerge("no_changes"),
+            "finished · unverified · no changes",
+            False,
+        ),
+    ],
+    ids=["no merge yet", "stopped", "conflict", "merged", "no changes"],
+)
+@pytest.mark.parametrize("tips", [{}, None], ids=["refs read", "refs unread"])
+def test_only_unmerged_work_names_the_parents_worktree(
+    tmp_path: pathlib.Path,
+    end: child_records.ChildEnd,
+    merge: child_records.ChildMerge | None,
+    label: str,
+    placed: bool,
+    tips: dict[str, str] | None,
+) -> None:
+    """The parent's chain holds merged work, so its child's row names no ref in the clone."""
+    parent, worktree = _session(tmp_path, "root"), tmp_path / "worktree"
+    (worktree / ".git").mkdir(parents=True)
+    _in_worktree(parent, worktree)
+    child = _session(tmp_path, "root-p1-l1", parent="root", finished=end.status != "stopped")
+    if end.status == "stopped":
+        with (child / "logs.jsonl").open("a") as log:
+            log.write('{"type":"session.stop","reason":"steer_abort"}\n')
+    outcome = (dataclasses.replace(end, ref="agent6/root-p1-l1"), merge)
+    child_dispatch.write_record(parent, _record("root-p1", [(child.name, outcome, 0.0)]), now=1)
+
+    (row,) = vm_children.children_of(parent, branch_tips=tips)
+
+    assert row.status_label == label + (f"{_PLACE}{worktree}" if placed else "")
+    assert row.end is not None and row.end.ref == ("agent6/root-p1-l1" if placed else "")
+
+
+@pytest.mark.parametrize("merge", [None, child_records.ChildMerge("no_changes")])
+def test_a_reviewer_names_no_ref_in_the_parents_worktree(
+    tmp_path: pathlib.Path, merge: child_records.ChildMerge | None
+) -> None:
+    """Under model-controlled git a reviewer's end names a ref too, and it holds no work."""
+    parent, worktree = _session(tmp_path, "root"), tmp_path / "worktree"
+    (worktree / ".git").mkdir(parents=True)
+    _in_worktree(parent, worktree)
+    reviewer = _session(tmp_path, "root-rpanel-l1", parent="root", number=1, group="root-rpanel")
+    bucket = tmp_path / "sessions" / "reviewers"
+    bucket.mkdir()
+    reviewer.rename(bucket / reviewer.name)
+    end = child_records.ChildEnd("finished", ref=f"refs/agent6/{reviewer.name}/head")
+    record = _record("root-rpanel", [(reviewer.name, (end, merge), 0.0)])
+    child_dispatch.write_record(parent, record.model_copy(update={"source": "panel"}), now=1)
+
+    (row,) = vm_children.children_of(parent, branch_tips={})
+
+    assert "worktree" not in row.status_label
+    assert row.end is not None and row.end.ref == ""
 
 
 @pytest.mark.parametrize(

@@ -14,7 +14,7 @@ import pathlib
 import time
 from collections.abc import Mapping
 
-from agent6 import child_records, json_shape, llm_json
+from agent6 import child_records, json_shape, llm_json, terminal
 from agent6.sessions import child_dispatch, completion, layout, lineage, process
 from agent6.sessions import manifest as sessions_manifest
 from agent6.viewmodel import format, listing, merges
@@ -38,10 +38,12 @@ class ChildView:
         status: The child's own session or launch status; `never started` when its end says
             so. `unreported` means the child's status is unknown, even when its merge failed.
         status_label: One line with the child's status and reason, then what stopped it and what
-            its parent did with its work, or the branch a later merge put the work on.
+            its parent did with its work, or the branch a later merge put the work on. For
+            unmerged work whose ref only the parent's own clone holds, it ends with that clone.
         end: How its latest execution ended, as its parent recorded it; None until then. A child
             that a dead parent never started has the end the parent's next resume will record.
-            `ref` is "" once the repository has no such ref.
+            `ref` is "" once the repository has no such ref, unless `status_label` names the
+            clone that holds it.
         merge: What its parent did with its work; None until the merge step handled it.
         merged_into_parent: The parent session whose chain received the merge, "" without a merge.
         error: A launch, verdict, end or merge diagnostic, or an empty string.
@@ -166,6 +168,10 @@ def dispatches_of(
         return ()
     state_dir = layout.layout_of(session_dir).state_dir
     parent_live = process.worker_is_alive(session_dir)
+    # A child's work goes into the checkout its parent works in: a clone's refs are its own.
+    own = _read_manifest(session_dir)
+    worktree = own.worktree if own is not None else None
+    clone = worktree if worktree is not None and (worktree / ".git").is_dir() else None
     views: list[DispatchView] = []
     unreadable: list[DispatchView] = []
     records: list[child_dispatch.DispatchRecord] = []
@@ -205,6 +211,7 @@ def dispatches_of(
                         parent_live=parent_live,
                         interrupted=record.state == "settling" and bool(parent_stopped),
                         branch_tips=branch_tips,
+                        clone=clone,
                     )
                     for child in record.children
                     if not only or child.session_id == only
@@ -370,6 +377,7 @@ def _recorded_child(
     parent_live: bool,
     interrupted: bool,
     branch_tips: Mapping[str, str] | None,
+    clone: pathlib.Path | None,
 ) -> ChildView:
     row = ChildView(
         child.session_id,
@@ -408,9 +416,7 @@ def _recorded_child(
         if manifest and child.end.status != "never_started" and not child.import_error:
             checkout = merges.merged_into_checkout(manifest, branch_tips)
         row = _ended_child(row, record, child, child.end, parent, checkout, interrupted=interrupted)
-        if row.end and branch_tips is not None and row.end.ref not in branch_tips:
-            row = dataclasses.replace(row, end=dataclasses.replace(row.end, ref=""))
-        return row
+        return _with_ref_place(row, checkout, branch_tips=branch_tips, clone=clone)
     if record.state == "complete" and not row.launched:
         # Submitted to a launch that failed: the group's message says what happened.
         return dataclasses.replace(row.with_status("unreported"), error=record.message)
@@ -421,6 +427,38 @@ def _recorded_child(
     elif record.state == "running" and not row.launched and record.source != "panel":
         row = row.with_status("unreported" if child.reported else "starting")
     return row
+
+
+def _with_ref_place(
+    row: ChildView,
+    checkout: str | None,
+    *,
+    branch_tips: Mapping[str, str] | None,
+    clone: pathlib.Path | None,
+) -> ChildView:
+    """Return an ended child's row with its ref only where a reader can find it.
+
+    Args:
+        row: The row, with its end and merge.
+        checkout: The branch its own merge stamp names, or None.
+        branch_tips: The repository's run refs, or None when they were not read.
+        clone: The parent's own clone, or None when it has none.
+
+    Returns:
+        The row as it is for a ref the repository holds, or where nothing says which one does.
+        Unmerged work in the clone alone has a label that names the clone. Any other ref is
+        blank: it is gone, or it holds merged work or a reviewer's checkout.
+    """
+    end, merge = row.end, row.merge
+    if end is None or not end.ref or end.ref in (branch_tips or ()):
+        return row
+    if clone is None and branch_tips is None:
+        return row
+    settled = merge is not None and merge.status in ("merged", "no_changes")
+    if clone is None or checkout or settled or row.source == "panel":
+        return dataclasses.replace(row, end=dataclasses.replace(end, ref=""))
+    place = f"ref in its parent's worktree {terminal.printable_name(str(clone))}"
+    return dataclasses.replace(row, status_label=f"{row.status_label} · {place}")
 
 
 def _ended_child(
