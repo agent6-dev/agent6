@@ -157,13 +157,14 @@ fn each_grant_pass_checks_sources_in_order_before_deciding_on_system_binds() {
     /// Pass 0 is `Outside`, 1 `Inside` and 2 `ThroughMasks`; bit `k` of `answers` says whether
     /// the source of the `k`th check exists.
     fn violation(policy: &Policy, pass: usize, answers: u32) -> Result<(), String> {
-        const SYSTEM: [&str; 6] = [
+        const SYSTEM: [&str; 7] = [
             "/usr",
             "/bin",
             "/sbin",
             "/lib",
             "/lib64",
             "/etc/alternatives",
+            "/etc/fonts",
         ];
         let reads = (&policy.extra_ro_paths, Read);
         let writes = (&policy.extra_rw_paths, Write);

@@ -178,13 +178,14 @@ pub fn remount_flags(floor: MsFlags, observed: Option<FsFlags>) -> MsFlags {
     flags
 }
 
-const SYSTEM_BINDS: [&str; 6] = [
+const SYSTEM_BINDS: [&str; 7] = [
     "/usr",
     "/bin",
     "/sbin",
     "/lib",
     "/lib64",
     "/etc/alternatives",
+    "/etc/fonts",
 ];
 
 #[derive(Debug, PartialEq)]
@@ -1256,6 +1257,7 @@ mod invariants {
                     read("/lib"),
                     read("/lib64"),
                     read("/etc/alternatives"),
+                    read("/etc/fonts"),
                     read("/tmp/bin"),
                     read("/opt/tool"),
                     (Path::new("/ws"), None, RW)
@@ -1623,6 +1625,7 @@ mod invariants {
                 "/lib",
                 "/lib64",
                 "/etc/alternatives",
+                "/etc/fonts",
             ] {
                 for (suffix, covered) in [("", true), ("/child", true), ("2/child", false)] {
                     let name = format!("{dir}{suffix}");

@@ -16,6 +16,7 @@ from collections.abc import Callable, Iterator
 import pytest
 
 from agent6 import kinds
+from agent6.app import sandbox_paths
 from agent6.config import model as config_model
 from agent6.sandbox import jail, jail_launcher, jail_session
 from agent6.tools import dispatch
@@ -122,7 +123,7 @@ def test_a_grant_on_the_root_or_on_dev_fails_the_launch_by_name(
 
 def _read_only_submount() -> tuple[pathlib.Path, pathlib.Path] | None:
     """Return a directory this host can grant and a read-only mount nested in it, or None."""
-    unbindable = ("/", "/dev", "/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc/alternatives")
+    unbindable = ("/", "/dev", *sandbox_paths.FULL_SYSTEM_BINDS)
     for line in pathlib.Path("/proc/self/mountinfo").read_text(encoding="utf-8").splitlines():
         fields = line.split()
         mount_point, options = pathlib.Path(fields[4]), fields[5].split(",")

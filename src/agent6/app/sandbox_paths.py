@@ -19,7 +19,15 @@ from agent6.tools import policy as tools_policy
 from agent6.tools import skill_folders, skill_tools, target_policy
 
 # tests/security pins these grants to jail/src/linux/plan.rs.
-FULL_SYSTEM_BINDS = ("/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc/alternatives")
+FULL_SYSTEM_BINDS = (
+    "/usr",
+    "/bin",
+    "/sbin",
+    "/lib",
+    "/lib64",
+    "/etc/alternatives",
+    "/etc/fonts",
+)
 PARTIAL_SYSTEM_RO = ("/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc")
 PARTIAL_SYSTEM_RW = ("/tmp",)  # noqa: S108 - a granted path, never opened
 PARTIAL_DEVICE_NODES = ("/dev/null", "/dev/zero", "/dev/urandom", "/dev/random", "/dev/full")
@@ -249,7 +257,7 @@ def _system_rows(
             Row(
                 "ro",
                 pathlib.Path(p),
-                "the rest of /etc is empty" if p == "/etc/alternatives" and net != "host" else "",
+                "the rest of /etc is empty" if p == "/etc/fonts" and net != "host" else "",
                 "sys",
             )
             for p in FULL_SYSTEM_BINDS

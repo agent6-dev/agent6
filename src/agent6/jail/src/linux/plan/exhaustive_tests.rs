@@ -395,6 +395,7 @@ fn only_the_workspace_tree_is_writable_and_remounts_from_null() {
             "/lib",
             "/lib64",
             "/etc/alternatives",
+            "/etc/fonts",
         ];
         let mut want: Vec<_> = system
             .iter()

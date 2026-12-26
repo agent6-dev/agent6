@@ -265,6 +265,7 @@ fn root_mounts_keep_real_paths_and_only_the_workspace_remount_has_a_null_source(
             system("/lib"),
             system("/lib64"),
             system("/etc/alternatives"),
+            system("/etc/fonts"),
             Mount(spec("", "/stage/root/tmp", "tmpfs", rw, "size=1g")),
             Home(root.join("tmp/agent6-home")),
             Tree(bind("/tmp/bin", recursive), Some(""), ro, SkipOrDetach),

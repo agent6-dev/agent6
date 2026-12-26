@@ -320,7 +320,8 @@ def test_boundaries_report_lists_what_the_host_network_reads(
     check_sandbox.check_sandbox_section(config_model.Config())
     out = capsys.readouterr().out
     assert "    ro  net   /etc/" not in out
-    assert "    ro  sys   /etc/alternatives  (the rest of /etc is empty)" in out
+    assert "    ro  sys   /etc/alternatives\n" in out
+    assert "    ro  sys   /etc/fonts  (the rest of /etc is empty)" in out
     _force(monkeypatch, "partial")
     check_sandbox.check_sandbox_section(config_model.Config())
     partial = capsys.readouterr().out

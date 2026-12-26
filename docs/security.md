@@ -225,7 +225,7 @@ The Linux launcher inside a container enforces the configured cap even on a Mac 
 If the selected launcher cannot start, execution fails ([supervisor protocol](architecture.md#jail-supervisor-protocol)).
 See [Command check-in](config.md#harness) for deadlines and background jobs.
 
-The read-only system set is `/usr`, `/bin`, `/sbin`, `/lib`, `/lib64` and `/etc/alternatives` under `full`; `partial` grants all of `/etc` instead of just `/etc/alternatives`.
+The read-only system set is `/usr`, `/bin`, `/sbin`, `/lib`, `/lib64`, `/etc/alternatives` and `/etc/fonts` under `full`; `partial` grants all of `/etc` instead.
 Host networking adds `/etc/resolv.conf`, `/etc/hosts` and `/etc/nsswitch.conf` for name resolution.
 Both `host` and `listed` add the CA store (`/etc/ssl`, `/etc/pki`, `/etc/ca-certificates`) for TLS.
 These grants include existing names and their symlink targets; ordinary permissions still exclude non-root readers from root-only private keys.
