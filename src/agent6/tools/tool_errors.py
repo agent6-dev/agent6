@@ -37,7 +37,7 @@ class DispatchStoppedError(Exception):
 class OperatorCommandUnexecutableError(Exception):
     """An operator-configured verify or metric command cannot run in the jail.
 
-    Raised for a command not found on PATH (/usr/bin:/bin) or a path that escapes the sandbox.
+    Raised for a command not found on the commands' PATH or a path that escapes the sandbox.
     Distinct from ToolError, which the loop surfaces to the model and continues: the model
     cannot fix the operator's config, so the loop aborts loudly.
     """
