@@ -153,6 +153,8 @@ See [Command check-in](config.md#harness) for deadlines and background jobs.
 `agent6 config show` lists configured path grants.
 `agent6 check sandbox` shows the resolved set, memory access and command `HOME`.
 
+[Proofs about the sandbox launcher](sandbox/proofs.md) states what is proved about its planning code, and what is not.
+
 ### Command HOME
 
 Under `full`, the default `HOME` is `/tmp/agent6-home` on the run's private tmpfs.
