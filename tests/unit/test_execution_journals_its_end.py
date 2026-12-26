@@ -132,7 +132,6 @@ def test_gate_setup_failure_closes_the_providers_it_already_built(
     closed: list[str] = []
     session = types.SimpleNamespace(
         budget=mock.MagicMock(),
-        rm_role=types.SimpleNamespace(model="m", provider="p"),
         provider=mock.MagicMock(),
         summarizer_provider=None,
         reviewers=[],
@@ -195,7 +194,6 @@ def test_mcp_setup_failure_journals_session_end(
     events = event_log.EventSink(layout.logs_path)
     session = types.SimpleNamespace(
         budget=mock.MagicMock(),
-        rm_role=types.SimpleNamespace(model="m", provider="p"),
         provider=mock.MagicMock(),
         summarizer_provider=None,
         reviewers=[],
@@ -278,7 +276,6 @@ def test_a_cleanup_failure_does_not_skip_the_rest_of_the_execution_teardown(
 
     session = types.SimpleNamespace(
         budget=mock.MagicMock(),
-        rm_role=types.SimpleNamespace(model="m", provider="p"),
         provider=mock.MagicMock(),
         summarizer_provider=None,
         reviewers=[],
@@ -451,7 +448,6 @@ def test_a_resume_error_journals_session_end_before_the_tui_is_waited_on(
 
     session = types.SimpleNamespace(
         budget=mock.MagicMock(),
-        rm_role=types.SimpleNamespace(model="m", provider="p"),
         provider=mock.MagicMock(),
         summarizer_provider=None,
         reviewers=[],
@@ -524,7 +520,6 @@ def _wired_frontend(
     """An execution whose providers, tools and merge are recorders; `order` names the teardown."""
     session = types.SimpleNamespace(
         budget=session_setup.budget_tracker(cfg),
-        rm_role=types.SimpleNamespace(model="m", provider="p"),
         provider=mock.MagicMock(),
         summarizer_provider=None,
         reviewers=[],

@@ -100,11 +100,11 @@ def left_out_note(wf: loop.Harness, turn: loop_state.TurnState, result: results.
     # A write under a grant or the memory store has an absolute path, none of the repository's.
     rels = tuple(p for p in written if not pathlib.PurePath(p).is_absolute())
     try:
-        ignored, untracked, nested = wf.chain.left_out(rels)
+        ignored, untracked, nested = wf.parts.chain.left_out(rels)
     except (errors.GitError, OSError) as exc:
-        wf.checkpoints.report_failure(exc, "", turn=turn.number, label="ignore check")
+        wf.parts.checkpoints.report_failure(exc, "", turn=turn.number, label="ignore check")
         ignored, nested = (), ()
-        untracked = tuple(p for p in rels if p in wf.chain.untracked_at_start)
+        untracked = tuple(p for p in rels if p in wf.parts.chain.untracked_at_start)
     if ignored or untracked:
         wf.emit(
             journal_tools.CheckpointLeftOut(
@@ -136,7 +136,7 @@ def tree_before_command(wf: loop.Harness, name: str) -> str:
     """
     if name != "run_command" and not name.startswith(mcp_catalog.MCP_TOOL_PREFIX):
         return ""
-    return wf.chain.tree_sha()
+    return wf.parts.chain.tree_sha()
 
 
 def _left_the_tree_dirty(wf: loop.Harness, tree_before: str) -> bool:
@@ -154,7 +154,7 @@ def _left_the_tree_dirty(wf: loop.Harness, tree_before: str) -> bool:
     """
     if not tree_before:
         return False
-    after = wf.chain.tree_sha()
+    after = wf.parts.chain.tree_sha()
     return bool(after) and after != tree_before
 
 
@@ -190,16 +190,16 @@ def note(
             wf.mode == "run"
             and result.timed_out
             and not state.verify.scoped
-            and wf.gate.scoped_followup(state, turn) is not None
+            and wf.parts.gate.scoped_followup(state, turn) is not None
         ):
             if result.returncode == 0:
                 # The model's call runs the full argv, so its green is a full pass.
                 state.verify.scoped = False
-            wf.gate.note_result(state, turn, result)
+            wf.parts.gate.note_result(state, turn, result)
     elif name == "run_metric_command" and isinstance(result, results.MetricResult):
         turn.metric_sampled = True
         # The tree this reading covers, so the auto path does not sample it again.
-        state.metric.tree = wf.chain.tree_sha()
+        state.metric.tree = wf.parts.chain.tree_sha()
         turn.metric_feedback = wf.metrics.record(
             state.metric.history,
             result,

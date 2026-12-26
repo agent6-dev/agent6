@@ -18,7 +18,6 @@ import pytest
 
 from agent6 import kinds
 from agent6.app.session import runtime as session_runtime
-from agent6.config import harness_config
 from agent6.config import model as config_model
 from agent6.sandbox import detect
 from agent6.sessions import event_log, layout
@@ -93,7 +92,6 @@ def _session_tools(
         prompts=operator_prompts.OperatorPrompts(approver=lambda _request: approve),
         loop_log=lambda _line: None,
         mcp_manager=None,
-        rm_role=harness_config.RoleModel(provider="test", model="test"),
     )
 
 

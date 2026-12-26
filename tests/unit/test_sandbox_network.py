@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import pathlib
 from typing import Any
+from unittest import mock
 
 import pytest
 
@@ -255,7 +256,7 @@ def test_run_one_hands_the_commit_identity_to_the_chain_and_the_jail_not_the_pro
     out = agent.run_one(req)
     assert out.reason == "finish_session"
     assert not any(key in os.environ for key in _GIT_IDENTITY_KEYS)
-    chain = captured["harness"]["chain"]
+    chain = captured["harness"]["build_parts"](mock.MagicMock(mode="run", contract=None)).chain
     assert (chain.identity.name, chain.identity.email) == ("Machine Bot", "bot@example.com")
     # The dispatcher's config is what the jail policy reads its GIT_* env from.
     commit = captured["config"].git.commit

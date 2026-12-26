@@ -404,7 +404,9 @@ def test_the_pause_banner_spells_a_plan_runs_points() -> None:
             cache_write_tokens=0,
             plan_usage=budget_usage.PlanUsage.single(used, 10080, 0.0),
         )
-    facts = runtime.session_facts_provider(tracker, "gpt-6-astra", "ask", "full", "session")()
+    facts = runtime.session_facts_provider(
+        tracker, lambda: "gpt-6-astra", "ask", "full", "session"
+    )()
     assert steer_tty.format_session_facts(facts).startswith("2pt · gpt-6-astra · ")
 
 

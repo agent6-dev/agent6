@@ -235,7 +235,7 @@ def test_machine_agent_wires_the_summarizer_actor(
     )
     out = agent.run_one(req)
     assert out.reason == "finish_session"
-    assert wf_kwargs["compaction"].helper is summarizer
+    assert wf_kwargs["build_parts"].keywords["helper"] is summarizer
     assert sinks["worker"] is sinks["helper:summarizer"]  # one sink, one seq counter
 
 

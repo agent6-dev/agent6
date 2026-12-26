@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import pathlib
 import subprocess
@@ -16,14 +17,14 @@ import pytest
 from agent6 import directive, kinds
 from agent6.config import model as config_model
 from agent6.config import validation
+from agent6.harness import driver_parts, loop_prepare, loop_state, provider_call, run_chain, toolset
 from agent6.harness import loop as loopmod
-from agent6.harness import loop_prepare, loop_state, provider_call, run_chain, toolset
 from agent6.harness.prompt import blocks as prompt_blocks
 from agent6.harness.tasks import focus as dag_focus
 from agent6.providers import provider_types
 from agent6.tools import dispatch, mcp_client, results, schema, tool_errors
 from agent6.ui.cli import entry, parser
-from tests import launch_env
+from tests import harness_env, launch_env
 from tests.unit import turn_context
 
 _VALID_TOML = """
@@ -737,7 +738,7 @@ def _wf(
         "call": provider_call.CallSettings(retry_delay_s=0.01),
     }
     defaults.update(kw)
-    return loopmod.Harness(**defaults)
+    return harness_env.build(**defaults)
 
 
 def test_workflow_plan_mode_without_output_path_raises() -> None:
@@ -783,25 +784,28 @@ def _plan_wf(
     repo: pathlib.Path, provider: Any, plan_path: pathlib.Path, state_path: pathlib.Path
 ) -> loopmod.Harness:
     return loopmod.Harness(
-        chain=run_chain.RunChain(repo),
-        config=mock.MagicMock(
-            budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
-            models=turn_context.role_models(),
-            harness=mock.MagicMock(
-                standing_patience=-1,
-                **turn_context.GUARD_DEFAULTS,
-                verify=mock.MagicMock(command=(), at_start=True, retries=2),
-                prompt=mock.MagicMock(system_prompt_file="", decompose="off"),
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(repo),
+            config=mock.MagicMock(
+                budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+                models=turn_context.role_models(),
+                harness=mock.MagicMock(
+                    standing_patience=-1,
+                    **turn_context.GUARD_DEFAULTS,
+                    verify=mock.MagicMock(command=(), at_start=True, retries=2),
+                    prompt=mock.MagicMock(system_prompt_file="", decompose="off"),
+                ),
             ),
+            provider=provider,
+            call=provider_call.CallSettings(retry_count=0, retry_delay_s=0.0),
         ),
-        provider=provider,
         dispatcher=mock.MagicMock(
             execution_id="execution",
             last_verification=None,
             dispatch=mock.MagicMock(return_value=results.RawResult({"acknowledged": True})),
         ),
         logger=_silent,
-        call=provider_call.CallSettings(retry_count=0, retry_delay_s=0.0),
         max_turns=5,
         mode="plan",
         plan_output_path=plan_path,
@@ -889,9 +893,12 @@ def test_an_unreadable_plan_parks_the_execution(tmp_path: pathlib.Path) -> None:
     plan.chmod(0o000)
     try:
         wf = loopmod.Harness(
-            chain=run_chain.RunChain(tmp_path),
-            config=mock.MagicMock(),
-            provider=mock.MagicMock(),
+            build_parts=functools.partial(
+                driver_parts.assemble,
+                chain=run_chain.RunChain(tmp_path),
+                config=mock.MagicMock(),
+                provider=mock.MagicMock(),
+            ),
             dispatcher=mock.MagicMock(
                 last_verification=None, execution_id="execution", verify_withheld=False
             ),

@@ -430,6 +430,7 @@ def start(
     dispatcher: parallel_dispatch.ParallelDispatcher,
     task: child_dispatch.DispatchRecord,
     attempts: Sequence[child_records.CandidateBrief],
+    judges: Sequence[Judge],
     *,
     turn: int,
 ) -> admission.OpenDispatch | str:
@@ -439,6 +440,7 @@ def start(
         dispatcher: The run's dispatcher.
         task: The task's record.
         attempts: The attempts to rank.
+        judges: The judges, in config order.
         turn: The turn the judges start after.
 
     Returns:
@@ -448,7 +450,7 @@ def start(
     assert dispatcher.child_spawner is not None
     identity = judges_identity(dispatcher, task.identity)
     children = judge_tasks(
-        dispatcher.judges,
+        judges,
         attempts,
         base=task.base,
         max_turns=dispatcher.reviewer_turns,
@@ -519,9 +521,11 @@ def rank(  # noqa: PLR0912  # each source of an order names its reason
         ],
         base=record.base,
         task=record.children[0].task if record.children else "",
-        worker_verify=dispatcher.worker_verify,
+        worker_verify=dispatcher.worker_verify(),
     )
     ids = [a.session_id for a in attempts]
+    # Resolved once, so a judge that names no model is logged once for this ranking.
+    judges = dispatcher.judges() if task.judging is None and len(attempts) > 1 else ()
     told: list[JudgeReply] = []
     unasked = ""
     cost, partial = 0.0, False
@@ -535,7 +539,7 @@ def rank(  # noqa: PLR0912  # each source of an order names its reason
         task.judging = None
     elif len(attempts) < 2:
         unasked = "one candidate" if attempts else "no candidate"
-    elif not dispatcher.judges:
+    elif not judges:
         unasked = "no judge is configured"
     elif (earlier := _earlier(dispatcher, record.identity)) is not None:
         # An earlier execution's judges: they are never started twice.
@@ -546,7 +550,7 @@ def rank(  # noqa: PLR0912  # each source of an order names its reason
         dispatcher.log(f"PARALLEL: group {record.identity} stopped before its ranking")
         return record
     else:
-        started = start(dispatcher, record, attempts, turn=turn)
+        started = start(dispatcher, record, attempts, judges, turn=turn)
         if isinstance(started, admission.OpenDispatch):
             task.judging = started
             record = record.advanced("ranking")

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import json
 import pathlib
 import subprocess
@@ -12,7 +13,15 @@ from agent6 import paths
 from agent6.app import role_providers
 from agent6.app.session import runtime as session_runtime
 from agent6.config import model as config_model
-from agent6.harness import guards, loop, loop_conversation, loop_state, run_chain, tool_effects
+from agent6.harness import (
+    driver_parts,
+    guards,
+    loop,
+    loop_conversation,
+    loop_state,
+    run_chain,
+    tool_effects,
+)
 from agent6.providers import provider_types
 from agent6.tools import dispatch, results
 from agent6.ui.cli import entry
@@ -58,9 +67,12 @@ def test_settled_accounting_follows_the_actual_command_result(
     """A command restarts the streak, a live poll holds it, a roster or ended-job read counts."""
     d = _dispatcher(tmp_path, checkin=0.1 if action == "handback" else 30.0)
     wf = loop.Harness(
-        chain=run_chain.RunChain(tmp_path / "repo"),
-        config=config_model.Config(),
-        provider=mock.MagicMock(),
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(tmp_path / "repo"),
+            config=config_model.Config(),
+            provider=mock.MagicMock(),
+        ),
         dispatcher=d,
         logger=lambda _line: None,
     )

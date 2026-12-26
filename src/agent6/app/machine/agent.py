@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import functools
 import os
 import pathlib
 import shutil
@@ -32,7 +33,13 @@ import pydantic
 
 from agent6 import budget as agent6_budget
 from agent6 import errors, host_path, kinds, paths
-from agent6.app import confine, resume_questions, role_providers, worktree_setup
+from agent6.app import (
+    confine,
+    execution_harness,
+    resume_questions,
+    role_providers,
+    worktree_setup,
+)
 from agent6.app import reporter as app_reporter
 from agent6.app.machine import crash_spend, state_configs
 from agent6.app.session import runtime as session_runtime
@@ -40,7 +47,6 @@ from agent6.app.session import setup as session_setup
 from agent6.config import layer, layer_data, validation
 from agent6.config import model as config_model
 from agent6.harness import loop, operator_bridge, run_chain
-from agent6.harness.compaction import window as compaction_window
 from agent6.harness.parallel import repo as child_repo
 from agent6.machine import contracts, semantics
 from agent6.machine import journal as machine_journal
@@ -57,7 +63,6 @@ from agent6.sessions import (
 )
 from agent6.tools import dispatch, git_jail, operator_prompts
 from agent6.tools import policy as tools_policy
-from agent6.vcs import commit_message
 from agent6.vcs.git import read as git_read
 from agent6.vcs.git import ref_read, status_read, worktree_ops
 from agent6.viewmodel import execution_settings
@@ -633,59 +638,38 @@ def _drive_state(
         if prepared.ran:
             # What the command left untracked is the environment, never the state's work.
             setup_left = status_read.untracked_paths(req.root)
-    rm = cfg.models.resolve("worker")
-    assert rm is not None
-    compact_drop, compact_summarize, keep_recent = role_providers.resolve_compaction_thresholds(
-        cfg, rm, log=reporter.err
-    )
     wf = loop.Harness(
-        settings=req.settings(cfg, base_config),
-        media_input=role_providers.input_capabilities(cfg, rm),
-        # A run-mode state commits on its own chain, named by the instance dir.
-        chain=run_chain.RunChain(
-            req.root,
-            ref=ref_read.machine_chain_ref_for(req.transcript_dir.parent.name)
-            if not read_only
-            else None,
-            fallback_parent=_machine_head_sha(req.root) if not read_only else None,
-            untracked_at_start=setup_left,
-            hidden=status_read.hidden_in_repo(req.root, cfg.sandbox.hide_paths),
-            identity=run_chain.commit_identity(
-                cfg.git.commit,
-                commit_message.render_commit_trailer(cfg.git.commit.trailer, models=(rm.model,)),
+        build_parts=functools.partial(
+            execution_harness.build_driver_parts,
+            cfg=cfg,
+            role="worker",
+            provider=provider,
+            helper=summarizer_provider,
+            # A run-mode state commits on its own chain, named by the instance dir.
+            chain=run_chain.RunChain(
+                req.root,
+                ref=ref_read.machine_chain_ref_for(req.transcript_dir.parent.name)
+                if not read_only
+                else None,
+                fallback_parent=_machine_head_sha(req.root) if not read_only else None,
+                untracked_at_start=setup_left,
+                hidden=status_read.hidden_in_repo(req.root, cfg.sandbox.hide_paths),
+                per_turn=cfg.git.commit_per_turn,
             ),
-            per_turn=cfg.git.commit_per_turn,
+            settings=req.settings(cfg, base_config),
+            web_search=False,
+            spawner=None,
+            log=reporter.err,
         ),
-        config=cfg,
         max_turns=cfg.harness.max_turns,
-        provider=provider,
         budget=budget,
         dispatcher=dispatcher,
-        call=role_providers._call_settings(cfg, "worker"),
         task_source="operator" if r.operator_task is not None else "harness",
         prompts=prompts,
         logger=reporter.err,
         events=events,
         mode="read_only" if mode == "read_only" else "run",
         state_dir=paths.state_dir(req.cwd),
-        compaction=compaction_window.CompactionSettings(
-            cold_start=cfg.compaction.cold_start,
-            drop_at_chars=compact_drop,
-            summarize_at_chars=compact_summarize,
-            tool_result_cap_bytes=session_runtime.tool_result_cap_bytes(cfg, "worker"),
-            keep_recent_chars=keep_recent,
-            keep_operator_messages=cfg.compaction.keep_operator_messages,
-            keep_recent_turns=cfg.compaction.keep_recent_turns,
-            keep_thinking_turns=cfg.compaction.keep_thinking_turns,
-            elision_gists=cfg.compaction.elision_gists,
-            summary_max_tokens=cfg.compaction.summary_max_tokens,
-            summarizer=cfg.compaction.summarizer,
-            helper=summarizer_provider,
-            helper_temperature=role_providers.role_temperature(cfg, "helper"),
-            helper_context_tokens=role_providers.helper_context_window(cfg),
-            endpoint=role_providers.endpoint_compaction(cfg, rm),
-            idle=role_providers.idle_compaction(cfg, rm),
-        ),
         bridge=operator_bridge.OperatorBridge(
             stop=dispatcher.stop,
             steer_requested=bridges.steer_requested,

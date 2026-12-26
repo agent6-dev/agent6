@@ -287,14 +287,14 @@ def test_resumes_match_findings_by_the_cited_git_blob(tmp_path: pathlib.Path) ->
         )
 
     wf = harness()
-    first_tip = wf.chain.commit("add key")
+    first_tip = wf.parts.chain.commit("add key")
     first_blob = git(root, "rev-parse", f"{first_tip}:foo.py").strip()
     result = _drive(wf, _begin())
     assert json.loads(snapshot.read_text())["review_rejections_total"] == 1
     assert result.reason == "finish_session" and result.turns == 2
 
     (root / "other.txt").write_text("unrelated edit\n", encoding="utf-8")
-    second_tip = wf.chain.commit("edit another file")
+    second_tip = wf.parts.chain.commit("edit another file")
     assert second_tip != first_tip
     assert git(root, "rev-parse", f"{second_tip}:foo.py").strip() == first_blob
     resumed = harness().resume()
@@ -302,7 +302,7 @@ def test_resumes_match_findings_by_the_cited_git_blob(tmp_path: pathlib.Path) ->
     assert resumed.reason == "finish_session" and resumed.turns == 3
 
     source.write_text(prefix + 'API_KEY = "sk-replaced"\n', encoding="utf-8")
-    third_tip = wf.chain.commit("change cited blob")
+    third_tip = wf.parts.chain.commit("change cited blob")
     assert git(root, "rev-parse", f"{third_tip}:foo.py").strip() != first_blob
     changed = harness().resume()
     assert json.loads(snapshot.read_text())["review_rejections_total"] == 2

@@ -111,7 +111,7 @@ def test_in_loop_subdirectory_panel_uses_repository_relative_evidence(
         settings=review_gate.ReviewSettings(
             reviewers=[review_env.reviewer("security", "model", provider)], block_on="any"
         ),
-        chain=chain,
+        chain=lambda: chain,
         hide=hide,
         executor=mock.MagicMock,
         tools=lambda: review_env.READING_TOOLS,
@@ -290,7 +290,7 @@ def test_panel_classifies_immutable_bytes_before_its_single_record(
         settings=review_gate.ReviewSettings(
             reviewers=[review_env.reviewer("security", "model", provider)], block_on="any"
         ),
-        chain=chain,
+        chain=lambda: chain,
         hide=hide,
         executor=mock.MagicMock,
         tools=lambda: review_env.READING_TOOLS,

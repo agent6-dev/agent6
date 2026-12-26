@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import dataclasses
+import functools
 import json
 import pathlib
 from typing import Any
@@ -14,6 +15,7 @@ import pytest
 from agent6.config import model as config_model
 from agent6.graph import curator
 from agent6.harness import (
+    driver_parts,
     loop,
     loop_conversation,
     loop_snapshot,
@@ -90,16 +92,19 @@ class _Run:
             }
         )
         self.worker = loop.Harness(
-            chain=run_chain.RunChain(repo, ref="refs/agent6/run", fallback_parent=head),
-            config=config,
-            provider=self.provider,
+            build_parts=functools.partial(
+                driver_parts.assemble,
+                chain=run_chain.RunChain(repo, ref="refs/agent6/run", fallback_parent=head),
+                config=config,
+                provider=self.provider,
+                call=provider_call.CallSettings(retry_count=0),
+            ),
             dispatcher=dispatch.ToolDispatcher(
                 root=repo, config=config, curator=self.graph, events=events, isolation="none"
             ),
             logger=lambda _msg: None,
             events=events,
             curator=self.graph,
-            call=provider_call.CallSettings(retry_count=0),
             bridge=operator_bridge.OperatorBridge(
                 take_requests=lambda: ipc_requests.drain_requests(self.session.session_dir)
             ),

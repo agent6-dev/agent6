@@ -20,6 +20,7 @@ from agent6.harness import loop_prepare, loop_state
 from agent6.harness.compaction import driver
 from agent6.providers import provider_types
 from agent6.sessions import ipc_requests, layout
+from tests import harness_env
 from tests.unit import test_children_background as background
 from tests.unit import test_claude_code_provider as claude
 from tests.unit import test_cold_start_rule as cold
@@ -39,15 +40,20 @@ def _run(tmp_path: pathlib.Path, trigger: str = "queued", **role: bool) -> openi
     settings = harness_config.CompactionConfig.model_validate(
         {"clear_at_task_start": trigger, "keep_recent_turns": 1}
     )
-    run.worker.config = run.worker.config.model_copy(update={"compaction": settings})
+    harness_env.rebuild(
+        run.worker, config=run.worker.parts.config.model_copy(update={"compaction": settings})
+    )
     helper = mock.MagicMock()
     helper.call.return_value = opening._prose()
-    run.worker.compaction = dataclasses.replace(
-        run.worker.compaction,
-        keep_recent_turns=settings.keep_recent_turns,
-        summarizer="helper",
-        helper=helper,
-        helper_context_tokens=128000,
+    harness_env.rebuild(
+        run.worker,
+        compaction=dataclasses.replace(
+            run.worker.parts.compaction,
+            keep_recent_turns=settings.keep_recent_turns,
+            summarizer="helper",
+            helper=helper,
+            helper_context_tokens=128000,
+        ),
     )
     return run
 
@@ -155,7 +161,7 @@ def test_standing_and_resume(tmp_path: pathlib.Path) -> None:
 def test_task_checkoff(tmp_path: pathlib.Path, enabled: bool) -> None:
     """An unsolicited checkoff block cannot pass or add tasks when check-off is off."""
     run = _run(tmp_path) if enabled else _run(tmp_path, task_checkoff=False)
-    helper = run.worker.compaction.helper
+    helper = run.worker.parts.compaction.helper
     assert isinstance(helper, mock.MagicMock)
     helper.call.return_value = dataclasses.replace(
         opening._prose(),
@@ -231,8 +237,11 @@ def test_size_and_cold_resume(tmp_path: pathlib.Path) -> None:
 
     def take_requests() -> list[ipc_requests.OperatorRequest]:
         if len(run.calls) == 4:
-            run.worker.compaction = dataclasses.replace(
-                run.worker.compaction, drop_at_chars=1, summarize_at_chars=2
+            harness_env.rebuild(
+                run.worker,
+                compaction=dataclasses.replace(
+                    run.worker.parts.compaction, drop_at_chars=1, summarize_at_chars=2
+                ),
             )
         return ipc_requests.drain_requests(run.session.session_dir)
 
@@ -249,8 +258,13 @@ def test_size_and_cold_resume(tmp_path: pathlib.Path) -> None:
     assert not run.events("compact.dropped")
     with run.session.logs_path.open("a") as stream:
         print(json.dumps(cold.request()), file=stream)
-    run.worker.media_input = media.InputCapabilities(kinds.ModelRoute("other", "route"))
-    run.worker.compaction = dataclasses.replace(run.worker.compaction, cold_start="truncate")
+    harness_env.rebuild(
+        run.worker, media_input=media.InputCapabilities(kinds.ModelRoute("other", "route"))
+    )
+    harness_env.rebuild(
+        run.worker,
+        compaction=dataclasses.replace(run.worker.parts.compaction, cold_start="truncate"),
+    )
     run.worker.max_turns = 1
     run.provider.call.side_effect = [opening._read(6)]
     run.worker.resume(steer="Continue")
@@ -265,11 +279,14 @@ def test_refusal_keeps_history(tmp_path: pathlib.Path, endpoint: bool) -> None:
     finish = opening._finish(4)
     run = _run(tmp_path)
     if endpoint:
-        run.worker.compactor = driver.Endpoint()
-        run.worker.compaction = dataclasses.replace(
-            run.worker.compaction,
-            endpoint=provider_types.EndpointCompaction(True, True),
-            drop_at_chars=1,
+        harness_env.rebuild(run.worker, compactor=driver.Endpoint())
+        harness_env.rebuild(
+            run.worker,
+            compaction=dataclasses.replace(
+                run.worker.parts.compaction,
+                endpoint=provider_types.EndpointCompaction(True, True),
+                drop_at_chars=1,
+            ),
         )
     thinking = {"type": "thinking", "thinking": "Reasoning", "signature": "bound"}
     finish.raw["content"].insert(0, thinking)
@@ -279,8 +296,10 @@ def test_refusal_keeps_history(tmp_path: pathlib.Path, endpoint: bool) -> None:
     cfg = config_model.Config.model_validate(
         {"providers": {"p": {"backend": "anthropic", "extra_body": extra}}}
     )
-    run.worker.config = run.worker.config.model_copy(update={"providers": cfg.providers})
-    run.worker.media_input = media.InputCapabilities(kinds.ModelRoute("p", "m"))
+    harness_env.rebuild(
+        run.worker, config=run.worker.parts.config.model_copy(update={"providers": cfg.providers})
+    )
+    harness_env.rebuild(run.worker, media_input=media.InputCapabilities(kinds.ModelRoute("p", "m")))
     run.play(
         opening._read(1),
         opening._read(2),
@@ -302,10 +321,13 @@ def test_refusal_keeps_history(tmp_path: pathlib.Path, endpoint: bool) -> None:
 def test_empty_clear(tmp_path: pathlib.Path) -> None:
     """An endpoint retains the task and unread results. Nothing else means no marker."""
     run = _run(tmp_path, "all")
-    run.worker.compaction = dataclasses.replace(
-        run.worker.compaction, endpoint=provider_types.EndpointCompaction(True, True)
+    harness_env.rebuild(
+        run.worker,
+        compaction=dataclasses.replace(
+            run.worker.parts.compaction, endpoint=provider_types.EndpointCompaction(True, True)
+        ),
     )
-    run.worker.compactor = driver.Endpoint()
+    harness_env.rebuild(run.worker, compactor=driver.Endpoint())
     conversation = endpoint_strategy._reads(1)
     state = loop_state.LoopState(original_task="task", tool_calls=1)
     context = loop_prepare.compaction_context(run.worker, conversation, state, [])
@@ -321,15 +343,21 @@ def test_empty_clear(tmp_path: pathlib.Path) -> None:
 def test_endpoint(tmp_path: pathlib.Path) -> None:
     """An endpoint must neither clear tools nor summarize for size in the clear turn."""
     run = _run(tmp_path)
-    run.worker.compactor = driver.Endpoint()
-    run.worker.compaction = dataclasses.replace(
-        run.worker.compaction, endpoint=provider_types.EndpointCompaction(True, True)
+    harness_env.rebuild(run.worker, compactor=driver.Endpoint())
+    harness_env.rebuild(
+        run.worker,
+        compaction=dataclasses.replace(
+            run.worker.parts.compaction, endpoint=provider_types.EndpointCompaction(True, True)
+        ),
     )
 
     def take_requests() -> list[ipc_requests.OperatorRequest]:
         if run.provider.call.call_count == 4:
-            run.worker.compaction = dataclasses.replace(
-                run.worker.compaction, drop_at_chars=1, summarize_at_chars=2
+            harness_env.rebuild(
+                run.worker,
+                compaction=dataclasses.replace(
+                    run.worker.parts.compaction, drop_at_chars=1, summarize_at_chars=2
+                ),
             )
         return ipc_requests.drain_requests(run.session.session_dir)
 
@@ -378,7 +406,9 @@ def test_delegated(tmp_path: pathlib.Path) -> None:
         repo, session.session_dir, script, children, max_turns=8, curator=graph
     )
     settings = harness_config.CompactionConfig.model_validate({"clear_at_task_start": "all"})
-    worker.config = worker.config.model_copy(update={"compaction": settings})
+    harness_env.rebuild(
+        worker, config=worker.parts.config.model_copy(update={"compaction": settings})
+    )
     worker.standing_goal = "Check the inventory"
     worker.run("Inventory")
     assert "A child returned. This task awaits a status from its parent." in script.seen[5]
@@ -391,10 +421,12 @@ def test_delegated(tmp_path: pathlib.Path) -> None:
 def test_attempt(tmp_path: pathlib.Path, trigger: str) -> None:
     """A parallel attempt reads the child snapshot and starts only its own work."""
     run = _run(tmp_path, trigger)
-    parent = background._config().model_copy(update={"compaction": run.worker.config.compaction})
+    parent = background._config().model_copy(
+        update={"compaction": run.worker.parts.config.compaction}
+    )
     path = tmp_path / "child.toml"
     path.write_text(child_snapshot.build(parent, explicit_leaves=frozenset()))
-    run.worker.config = child_snapshot.load(tmp_path / "repo", path).config
+    harness_env.rebuild(run.worker, config=child_snapshot.load(tmp_path / "repo", path).config)
     run.worker.task_source = "model"
     run.worker.standing_goal = "Check the parser"
     run.play(
@@ -450,11 +482,14 @@ def test_claude(tmp_path: pathlib.Path) -> None:
     ]
     binary, capture = claude._install(tmp_path, {"turns": [turns]})
     worker = claude._provider(binary)
-    run.worker.provider = worker
-    run.worker.compaction = dataclasses.replace(
-        run.worker.compaction,
-        summarizer="worker",
-        endpoint=provider_types.EndpointCompaction(keeps_session=True),
+    harness_env.rebuild(run.worker, provider=worker)
+    harness_env.rebuild(
+        run.worker,
+        compaction=dataclasses.replace(
+            run.worker.parts.compaction,
+            summarizer="worker",
+            endpoint=provider_types.EndpointCompaction(keeps_session=True),
+        ),
     )
     ipc_requests.queue_request(run.session.session_dir, "task", "Write a test")
     run.worker.max_turns = 4

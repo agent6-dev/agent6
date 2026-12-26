@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import dataclasses
+import functools
 import json
 import pathlib
 from collections.abc import Callable, Iterable
@@ -12,7 +13,15 @@ import pytest
 from agent6 import budget, kinds
 from agent6.app import finalize, reporter
 from agent6.config import model as config_model
-from agent6.harness import loop, loop_finish, loop_resume, loop_snapshot, loop_state, run_chain
+from agent6.harness import (
+    driver_parts,
+    loop,
+    loop_finish,
+    loop_resume,
+    loop_snapshot,
+    loop_state,
+    run_chain,
+)
 from agent6.sandbox import jail_session
 from agent6.sessions import event_log
 from agent6.sessions import layout as sessions_layout
@@ -87,9 +96,12 @@ def _gate_harness(
         repo, ref=ref_read.chain_ref_for(layout.session_id), fallback_parent=head, base_sha=head
     )
     harness = loop.Harness(
-        chain=chain,
-        config=cfg,
-        provider=provider,
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=chain,
+            config=cfg,
+            provider=provider,
+        ),
         dispatcher=build(root=repo, config=cfg, events=events),
         events=events,
         logger=lambda _: None,
@@ -140,7 +152,7 @@ def test_finish_distinguishes_a_gate_timeout_from_a_red_gate(
     assert finalize.session_exit_code(result, harness_gate=when != "never") == exit_code
 
     label = "finished · gate timed out" if timeout else "finished · gate red"
-    _assert_gate_end(harness.chain.root, layout, result, label, outcome)
+    _assert_gate_end(harness.parts.chain.root, layout, result, label, outcome)
 
 
 @pytest.mark.parametrize(
@@ -182,7 +194,7 @@ def test_a_timeout_after_a_red_base_keeps_the_reason_and_names_the_last_gate(
         (reason, "unverified")
     ]
     assert finalize.session_exit_code(result, harness_gate=False) == 0
-    _assert_gate_end(harness.chain.root, layout, result, label, "timed_out", limit="1")
+    _assert_gate_end(harness.parts.chain.root, layout, result, label, "timed_out", limit="1")
 
 
 def _assert_gate_end(
@@ -415,16 +427,19 @@ def test_a_verifying_command_cannot_certify_its_own_edit(
     gate_tests._git_seed(repo)
     dispatcher = _dispatcher(build_dispatcher, repo, tmp_path / "logs.jsonl")
     harness = loop.Harness(
-        chain=run_chain.RunChain(repo),
-        config=config_model.Config.model_validate(
-            {
-                "harness": {
-                    "verify": {"command": ["true"]},
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(repo),
+            config=config_model.Config.model_validate(
+                {
+                    "harness": {
+                        "verify": {"command": ["true"]},
+                    }
                 }
-            }
+            ),
+            provider=mock.MagicMock(),
         ),
         dispatcher=dispatcher,
-        provider=mock.MagicMock(),
         logger=lambda _: None,
     )
     state = loop_state.LoopState(original_task="t", tool_calls=0)
@@ -438,10 +453,10 @@ def test_a_verifying_command_cannot_certify_its_own_edit(
     with mock.patch.object(command_tools, "run_argv_in_jail", side_effect=edit):
         result = dispatcher.run_verify()
     turn = gate_tests._turn()
-    harness.gate.note_result(state, turn, result)
+    harness.parts.gate.note_result(state, turn, result)
     notices = str(turn.tool_results)
     assert "changed the tree" in notices and "does not certify" in notices
-    assert harness.gate.verification(state.verify) == "unverified"
+    assert harness.parts.gate.verification(state.verify) == "unverified"
     assert not state.verify.judged_and_untouched
 
 
@@ -500,7 +515,7 @@ def test_snapshot_and_end_carry_evidence_id(tmp_path: pathlib.Path) -> None:
     harness.resume_state_path = tmp_path / "snapshot.json"
     state = loop_state.LoopState(original_task="t", tool_calls=0)
     state.verify.final_verify_id = "verify-1"
-    state.verify.verify_tree = harness.chain.tree_sha()
+    state.verify.verify_tree = harness.parts.chain.tree_sha()
     state.verify.note_pass()
     loop_resume.save_resume_snapshot(harness, state, [], next_turn=1)
     snap = loop_snapshot.load_session_snapshot(harness.resume_state_path)
@@ -530,16 +545,19 @@ def test_unsuccessful_retry_replaces_an_earlier_final_pass(
     answers = ["yes", "no" if denied else "yes"]
     dispatcher = _dispatcher(build_dispatcher, repo, journal, "ask", answers=answers)
     harness = loop.Harness(
-        chain=run_chain.RunChain(repo),
-        config=config_model.Config.model_validate(
-            {
-                "harness": {
-                    "verify": {"command": ["true"]},
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(repo),
+            config=config_model.Config.model_validate(
+                {
+                    "harness": {
+                        "verify": {"command": ["true"]},
+                    }
                 }
-            }
+            ),
+            provider=mock.MagicMock(),
         ),
         dispatcher=dispatcher,
-        provider=mock.MagicMock(),
         logger=lambda _: None,
     )
     state = loop_state.LoopState(original_task="t", tool_calls=0)
@@ -548,7 +566,7 @@ def test_unsuccessful_retry_replaces_an_earlier_final_pass(
     )
     with mock.patch.object(command_tools, "run_argv_in_jail", return_value=result):
         result = dispatcher.run_verify()
-    harness.gate.note_result(state, gate_tests._turn(), result)
+    harness.parts.gate.note_result(state, gate_tests._turn(), result)
     error = tool_errors.ToolDeniedError if denied else tool_errors.ToolError
     with (
         mock.patch.object(
@@ -632,6 +650,8 @@ def test_non_run_end_omits_empty_tree(mode: Literal["ask", "plan", "read_only"])
 def test_dispatcher_evidence_is_a_required_field() -> None:
     """An incomplete dispatcher fake cannot silently drop verification evidence."""
     harness = gate_tests._wf(verify=False)
-    harness.gate.dispatcher = mock.MagicMock(spec=[])
+    harness.parts.gate.dispatcher = mock.MagicMock(spec=[])
     with pytest.raises(AttributeError, match="last_verification"):
-        harness.gate.sync_evidence(loop_state.LoopState(original_task="t", tool_calls=0).verify)
+        harness.parts.gate.sync_evidence(
+            loop_state.LoopState(original_task="t", tool_calls=0).verify
+        )

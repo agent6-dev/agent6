@@ -117,12 +117,12 @@ def turn_stop_checks(
         ):
             return None
         harness.log(f"LOOP: {finish_call.kind} called at turn {turn.number}")
-        harness.checkpoints.final(turn=turn.number, task_id=state.focus.surfaced_task_id)
+        harness.parts.checkpoints.final(turn=turn.number, task_id=state.focus.surfaced_task_id)
         # A finish_session over a red or stale verify reads "finished", not "passed".
         reason = finish_gates.finish_reason(
             finish_call.kind,
             stale_gate=finish_call.stale_gate,
-            tree_green=harness.gate.tree_green(state.verify),
+            tree_green=harness.parts.gate.tree_green(state.verify),
             verify=state.verify,
         )
         return finish(
@@ -156,13 +156,13 @@ def child_verification(
     Returns:
         The child proof when the parent's gate and tree match it.
     """
-    if not harness.resume_state_path or not harness.gate.present(state.verify):
+    if not harness.resume_state_path or not harness.parts.gate.present(state.verify):
         return None
-    harness.gate.sync_evidence(state.verify)
+    harness.parts.gate.sync_evidence(state.verify)
     if state.verify.final_verify_id and state.verify.verify_tree in (None, tree):
         return None
     return child_verify.covering_pass(
-        harness.resume_state_path.parent, tree, harness.gate.command(state.verify)
+        harness.resume_state_path.parent, tree, harness.parts.gate.command(state.verify)
     )
 
 
@@ -211,7 +211,7 @@ def finish(
     open_tasks = loop_opening.open_subtasks(harness, awaiting_mark_only=not end.list_open_tasks)
     end = dataclasses.replace(end, summary=advice.with_open_tasks(end.summary, open_tasks))
     if end.checkpoint:
-        harness.checkpoints.final(turn=turn, task_id=state.focus.surfaced_task_id)
+        harness.parts.checkpoints.final(turn=turn, task_id=state.focus.surfaced_task_id)
     # An end the loop declares is no death: the next resume re-enters at the snapshot.
     if harness.resume_state_path is not None:
         loop_snapshot.clear_turn_marker(
@@ -220,8 +220,8 @@ def finish(
     roots = end.roots if end.roots is not None else end.verdict != "failed"
     if roots:
         pass_pending_root_tasks(harness)
-    tree, staged = harness.chain.tree_ids() if harness.mode == "run" else ("", "")
-    verification = harness.gate.verification(state.verify)
+    tree, staged = harness.parts.chain.tree_ids() if harness.mode == "run" else ("", "")
+    verification = harness.parts.gate.verification(state.verify)
     child_pass = (
         child_verification(harness, state, tree)
         if tree and end.completed and verification != "passed"
@@ -257,8 +257,8 @@ def finish(
             completion.CompletionRecord(
                 text=end.summary,
                 stop_reason=end.reason,
-                output_tokens=harness.caller.counter.output_tokens,
-                calls=harness.caller.counter.attempts,
+                output_tokens=harness.calls.output_tokens,
+                calls=harness.calls.attempts,
                 diagnostics=tuple(harness.contract_diagnostics),
                 session_id=harness.session_id,
                 review_binding=harness.contract.review_binding,
@@ -379,4 +379,4 @@ def unexecutable_abort(
 
 def dirty_tree_note(harness: loop.Harness) -> str:
     """Return the summary suffix naming an uncommitted worktree, or "" outside run mode."""
-    return harness.chain.dirty_note() if harness.mode == "run" else ""
+    return harness.parts.chain.dirty_note() if harness.mode == "run" else ""

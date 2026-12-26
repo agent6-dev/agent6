@@ -11,6 +11,7 @@ exercised end to end.
 
 from __future__ import annotations
 
+import functools
 import json
 import pathlib
 import subprocess
@@ -19,7 +20,7 @@ from typing import Any
 from unittest import mock
 
 from agent6.graph import curator as graph_curator
-from agent6.harness import loop, operator_bridge, run_chain
+from agent6.harness import driver_parts, loop, operator_bridge, run_chain
 from agent6.providers import provider_types
 from agent6.sessions import event_log, ipc_requests
 from agent6.sessions import layout as sessions_layout
@@ -90,19 +91,22 @@ def test_a_running_turn_takes_the_task_the_retirement_and_the_goal(tmp_path: pat
     provider.call.side_effect = _turn
 
     wf = loop.Harness(
-        chain=run_chain.RunChain(repo, ref="refs/agent6/bridges", fallback_parent=head),
-        config=mock.MagicMock(
-            budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
-            models=turn_context.role_models(),
-            harness=mock.MagicMock(
-                standing_patience=-1,
-                **turn_context.GUARD_DEFAULTS,
-                verify=mock.MagicMock(command=(), at_start=True, retries=2),
-                prompt=mock.MagicMock(system_prompt_file="", decompose="off"),
-                parallel=types.SimpleNamespace(max_children=4),
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(repo, ref="refs/agent6/bridges", fallback_parent=head),
+            config=mock.MagicMock(
+                budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+                models=turn_context.role_models(),
+                harness=mock.MagicMock(
+                    standing_patience=-1,
+                    **turn_context.GUARD_DEFAULTS,
+                    verify=mock.MagicMock(command=(), at_start=True, retries=2),
+                    prompt=mock.MagicMock(system_prompt_file="", decompose="off"),
+                    parallel=types.SimpleNamespace(max_children=4),
+                ),
             ),
+            provider=provider,
         ),
-        provider=provider,
         dispatcher=dispatcher,
         logger=lambda _m: None,
         events=events,

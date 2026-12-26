@@ -232,7 +232,7 @@ def _reviewer_for(
     chain.commit("edit")
     return review_gate.ReviewGate(
         review_gate.ReviewSettings(reviewers=[review_env.reviewer("s", "m", provider)]),
-        chain,
+        lambda: chain,
         (),
         mock.MagicMock,
         lambda: review_env.READING_TOOLS,
@@ -260,7 +260,7 @@ def test_in_loop_records_base_rules_and_sends_exact_text(repo: pathlib.Path, lin
     rows: list[dict[str, Any]] = []
     sink.subscribe(rows.append)
     reviewer = _reviewer_for(repo, provider, sink)
-    target = reviewer.chain.review_target()
+    target = reviewer.chain().review_target()
     assert target is not None
     diff = tree_read.diff_range(repo, target.base_tree, target.head_tree)
     result = reviewer.critique(
@@ -477,7 +477,7 @@ def test_prepared_review_freezes_rules_findings_and_failed_verification(repo: pa
     assert reviewer.critique(state, trigger="periodic", turn=1) is not None
     (repo / "unrelated.py").write_text("more work\n")
     (repo / "AGENTS.md").write_text("changed rules must not govern\n")
-    target = reviewer.chain.review_target()
+    target = reviewer.chain().review_target()
     assert target is not None
     diff = tree_read.diff_range(repo, target.base_tree, target.head_tree)
     state.verify.last_ok = False
@@ -490,7 +490,7 @@ def test_prepared_review_freezes_rules_findings_and_failed_verification(repo: pa
     assert prepared.context.rules == repo_context.review_rules(repo, tree)
     assert prepared.context.verification == "failed"
     assert prepared.context.verify_output == "failed verify evidence"
-    assert prepared.excluded_paths == tuple(sorted(reviewer.chain.excluded))
+    assert prepared.excluded_paths == tuple(sorted(reviewer.chain().excluded))
     assert prepared.context.prior_findings == (state.review_panels[0].findings[0].finding,)
     with pytest.raises(dataclasses.FrozenInstanceError):
         prepared.panel_id = "forged"  # pyrefly: ignore[read-only]

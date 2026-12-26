@@ -29,7 +29,6 @@ from agent6.app import fork as app_fork
 from agent6.app import resume as app_resume
 from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
-from agent6.config import harness_config
 from agent6.config import model as config_model
 from agent6.graph import curator, storage
 from agent6.harness import (
@@ -51,6 +50,7 @@ from agent6.ui.cli import entry, fork, resume
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import merge_ops, ref_read, tree_read, worktree_ops
 from agent6.viewmodel.session import view as state_view
+from tests import harness_env
 from tests.unit import test_opening_task, test_operator_images, turn_context
 
 pytestmark = pytest.mark.usefixtures("linked_worktrees")
@@ -110,7 +110,7 @@ def _wf(
         "logger": _silent,
     }
     defaults.update(kw)
-    return loop.Harness(**defaults)
+    return harness_env.build(**defaults)
 
 
 # --- checkpoint store -------------------------------------------------------
@@ -129,6 +129,7 @@ def test_save_snapshot_writes_per_turn_checkpoint(tmp_path: pathlib.Path, with_i
     curator.graph_version = 7
     config = types.SimpleNamespace(
         sandbox=types.SimpleNamespace(hide_paths=()),
+        git=types.SimpleNamespace(commit=types.SimpleNamespace(checkpoint_message="agent6")),
         models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
@@ -189,6 +190,7 @@ def test_checkpoints_are_append_only(tmp_path: pathlib.Path) -> None:
     snap = session_dir / "loop_state.json"
     config = types.SimpleNamespace(
         sandbox=types.SimpleNamespace(hide_paths=()),
+        git=types.SimpleNamespace(commit=types.SimpleNamespace(checkpoint_message="agent6")),
         models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
@@ -228,6 +230,7 @@ def test_only_the_pre_call_save_writes_the_numbered_checkpoint(tmp_path: pathlib
     snap = session_dir / "loop_state.json"
     config = types.SimpleNamespace(
         sandbox=types.SimpleNamespace(hide_paths=()),
+        git=types.SimpleNamespace(commit=types.SimpleNamespace(checkpoint_message="agent6")),
         models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
@@ -1622,7 +1625,6 @@ def test_a_forks_findings_description_names_the_child_session(
         prompts=operator_prompts.OperatorPrompts(session_dir=child.session_dir),
         loop_log=_silent,
         mcp_manager=None,
-        rm_role=harness_config.RoleModel(provider="openrouter", model="m"),
     )
     definitions = {tool.name: tool for tool in toolset.tool_definitions(tools.dispatcher)}
     description = definitions["list_findings"].description

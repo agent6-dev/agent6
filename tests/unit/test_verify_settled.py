@@ -9,6 +9,7 @@ finish_session ends it.
 from __future__ import annotations
 
 import dataclasses
+import functools
 import pathlib
 from unittest import mock
 
@@ -18,6 +19,7 @@ from agent6 import directive
 from agent6.config import model as config_model
 from agent6.harness import (
     advice,
+    driver_parts,
     finish_gates,
     guards,
     loop,
@@ -125,9 +127,12 @@ def test_a_turn_that_ran_a_command_restarts_the_settled_streak(
 ) -> None:
     """A finished, failed, stopped or background command restarts the streak and the nudge."""
     wf = loop.Harness(
-        chain=run_chain.RunChain(tmp_path),
-        config=config_model.Config(),
-        provider=mock.MagicMock(),
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(tmp_path),
+            config=config_model.Config(),
+            provider=mock.MagicMock(),
+        ),
         dispatcher=mock.MagicMock(
             last_verification=None, execution_id="execution", verify_withheld=False
         ),
@@ -179,9 +184,12 @@ def test_a_background_read_counts_only_the_selected_jobs_returned_state(
         interrupted=lambda: False,
     )
     wf = loop.Harness(
-        chain=run_chain.RunChain(tmp_path),
-        config=config_model.Config(),
-        provider=mock.MagicMock(),
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(tmp_path),
+            config=config_model.Config(),
+            provider=mock.MagicMock(),
+        ),
         dispatcher=mock.MagicMock(
             last_verification=None, execution_id="execution", verify_withheld=False
         ),
@@ -206,9 +214,12 @@ def test_waits_accumulate_within_a_turn_but_progress_restarts_the_streak(
     tmp_path: pathlib.Path, wait_first: bool, edited: bool
 ) -> None:
     wf = loop.Harness(
-        chain=run_chain.RunChain(tmp_path),
-        config=config_model.Config(),
-        provider=mock.MagicMock(),
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(tmp_path),
+            config=config_model.Config(),
+            provider=mock.MagicMock(),
+        ),
         dispatcher=mock.MagicMock(
             last_verification=None, execution_id="execution", verify_withheld=False
         ),
@@ -256,9 +267,12 @@ def test_progress_restarts_the_streak_and_a_verify_run_is_neutral() -> None:
 def test_a_memory_store_write_restarts_the_idle_streak() -> None:
     """Writing to the store counts as progress even though the workspace stays clean."""
     wf = loop.Harness(
-        chain=run_chain.RunChain(pathlib.Path("/tmp")),
-        config=config_model.Config(),
-        provider=mock.MagicMock(),
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(pathlib.Path("/tmp")),
+            config=config_model.Config(),
+            provider=mock.MagicMock(),
+        ),
         dispatcher=mock.MagicMock(
             last_verification=None, execution_id="execution", verify_withheld=False
         ),
@@ -312,9 +326,12 @@ def test_a_finish_call_a_metric_run_or_an_unseeded_run_disarms_it() -> None:
 def _steered(tmp_path: pathlib.Path, text: str | None) -> loop_state.LoopState:
     """Return a nudged state eleven idle turns in, after the operator's steer landed."""
     wf = loop.Harness(
-        chain=run_chain.RunChain(tmp_path),
-        config=config_model.Config(),
-        provider=mock.MagicMock(),
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(tmp_path),
+            config=config_model.Config(),
+            provider=mock.MagicMock(),
+        ),
         dispatcher=mock.MagicMock(
             last_verification=None, execution_id="execution", verify_withheld=False
         ),
@@ -359,9 +376,12 @@ def test_only_command_free_turns_in_a_row_reach_the_settled_nudge(
 ) -> None:
     """Idle turns before a command do not add to the idle turns after it."""
     wf = loop.Harness(
-        chain=run_chain.RunChain(tmp_path),
-        config=config_model.Config(),
-        provider=mock.MagicMock(),
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(tmp_path),
+            config=config_model.Config(),
+            provider=mock.MagicMock(),
+        ),
         dispatcher=mock.MagicMock(
             last_verification=None, execution_id="execution", verify_withheld=False
         ),

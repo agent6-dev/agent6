@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import dataclasses
 import datetime
+import functools
 import json
 import os
 import pathlib
@@ -27,6 +28,7 @@ from agent6 import child_records, directive, kinds, path_safety
 from agent6.config import model as config_model
 from agent6.harness import (
     advice,
+    driver_parts,
     finish_gates,
     guards,
     loop,
@@ -70,7 +72,7 @@ from agent6.tools import policy as tools_policy
 from agent6.tools import results as tools_results
 from agent6.tools import schema as tools_schema
 from agent6.viewmodel.session import status as session_status
-from tests import child_env
+from tests import child_env, harness_env
 from tests.unit import test_instrumented_provider, test_verification_evidence, turn_context
 
 # The `[git]` surface the loop reads, empty as a real Config carries it unset.
@@ -255,7 +257,7 @@ def _wf(
     if not isinstance(getattr(defaults["dispatcher"], "execution_id", None), str):
         defaults["dispatcher"].execution_id = "test-execution"
     metric = defaults.pop("metric", None)
-    wf = loop.Harness(**defaults)
+    wf = harness_env.build(**defaults)
     wf.dispatcher.metric = metric if wf.mode == "run" else None
     return wf
 
@@ -944,7 +946,7 @@ def test_call_with_retry_default_rides_out_multiple_flaps() -> None:
     disconnect = provider_types.ProviderError("Server disconnected without sending a response")
     provider.call.side_effect = [disconnect, disconnect, disconnect, _resp("recovered")]
     wf = _wf(provider=provider)  # uses the default retry_count
-    out = wf.caller.call(system="s", messages=[], tools=[], max_tokens=16384)
+    out = wf.parts.caller.call(system="s", messages=[], tools=[], max_tokens=16384)
     assert out.text == "recovered"
     assert provider.call.call_count == 4
 
@@ -955,7 +957,7 @@ def test_call_with_retry_zero_retries_no_retry() -> None:
     provider.call.side_effect = [provider_types.ProviderError("nope")]
     wf = _wf(provider=provider, call=provider_call.CallSettings(retry_count=0, retry_delay_s=0.01))
     with pytest.raises(provider_types.ProviderError, match="nope"):
-        wf.caller.call(system="s", messages=[], tools=[], max_tokens=16384)
+        wf.parts.caller.call(system="s", messages=[], tools=[], max_tokens=16384)
     assert provider.call.call_count == 1
 
 
@@ -965,7 +967,7 @@ def test_call_with_retry_does_not_swallow_non_provider_errors() -> None:
     provider.call.side_effect = [RuntimeError("not a provider error")]
     wf = _wf(provider=provider, call=provider_call.CallSettings(retry_count=3, retry_delay_s=0.01))
     with pytest.raises(RuntimeError, match="not a provider error"):
-        wf.caller.call(system="s", messages=[], tools=[], max_tokens=16384)
+        wf.parts.caller.call(system="s", messages=[], tools=[], max_tokens=16384)
     assert provider.call.call_count == 1
 
 
@@ -978,7 +980,7 @@ def test_call_with_retry_skips_retry_on_permanent_status() -> None:
     ]
     wf = _wf(provider=provider, call=provider_call.CallSettings(retry_count=3, retry_delay_s=0.01))
     with pytest.raises(provider_types.ProviderError, match="402"):
-        wf.caller.call(system="s", messages=[], tools=[], max_tokens=16384)
+        wf.parts.caller.call(system="s", messages=[], tools=[], max_tokens=16384)
     assert provider.call.call_count == 1
 
 
@@ -991,7 +993,7 @@ def test_call_with_retry_never_retries_a_fatal_error() -> None:
     ]
     wf = _wf(provider=provider, call=provider_call.CallSettings(retry_count=3, retry_delay_s=0.01))
     with pytest.raises(provider_types.ProviderError, match="not signed in"):
-        wf.caller.call(system="s", messages=[], tools=[], max_tokens=16384)
+        wf.parts.caller.call(system="s", messages=[], tools=[], max_tokens=16384)
     assert provider.call.call_count == 1
 
 
@@ -1008,7 +1010,7 @@ def test_call_with_retry_skips_retry_on_all_permanent_statuses(status: int) -> N
     ]
     wf = _wf(provider=provider, call=provider_call.CallSettings(retry_count=3, retry_delay_s=0.01))
     with pytest.raises(provider_types.ProviderError, match=str(status)):
-        wf.caller.call(system="s", messages=[], tools=[], max_tokens=16384)
+        wf.parts.caller.call(system="s", messages=[], tools=[], max_tokens=16384)
     assert provider.call.call_count == 1
 
 
@@ -1021,7 +1023,10 @@ def test_call_with_retry_keeps_anthropic_transient_client_statuses(status: int) 
         _resp("recovered"),
     ]
     wf = _wf(provider=provider, call=provider_call.CallSettings(retry_count=1, retry_delay_s=0.01))
-    assert wf.caller.call(system="s", messages=[], tools=[], max_tokens=16384).text == "recovered"
+    assert (
+        wf.parts.caller.call(system="s", messages=[], tools=[], max_tokens=16384).text
+        == "recovered"
+    )
     assert provider.call.call_count == 2
 
 
@@ -1033,7 +1038,7 @@ def test_call_with_retry_still_retries_transient_5xx() -> None:
         _resp("recovered"),
     ]
     wf = _wf(provider=provider, call=provider_call.CallSettings(retry_count=1, retry_delay_s=0.01))
-    out = wf.caller.call(system="s", messages=[], tools=[], max_tokens=16384)
+    out = wf.parts.caller.call(system="s", messages=[], tools=[], max_tokens=16384)
     assert out.text == "recovered"
     assert provider.call.call_count == 2
 
@@ -1060,7 +1065,7 @@ def test_call_with_retry_exponential_backoff() -> None:
         mock.patch("time.sleep", side_effect=sleep_calls.append),
         mock.patch("random.uniform", return_value=0.75),
     ):
-        out = wf.caller.call(system="s", messages=[], tools=[], max_tokens=16384)
+        out = wf.parts.caller.call(system="s", messages=[], tools=[], max_tokens=16384)
     assert out.text == "success"
     assert provider.call.call_count == 4
     assert sleep_calls[0] == pytest.approx(1.5)  # 2.0 * 2**0 * 0.75
@@ -1088,7 +1093,7 @@ def test_call_with_retry_backoff_capped_at_max_delay() -> None:
         mock.patch("time.sleep", side_effect=sleep_calls.append),
         mock.patch("random.uniform", return_value=1.0),
     ):
-        out = wf.caller.call(system="s", messages=[], tools=[], max_tokens=16384)
+        out = wf.parts.caller.call(system="s", messages=[], tools=[], max_tokens=16384)
     assert out.text == "success"
     assert provider.call.call_count == 5
     assert sleep_calls[0] == pytest.approx(2.0)  # min(2.0 * 2**0, 5.0)
@@ -1112,7 +1117,7 @@ def test_default_retry_waits_about_ten_minutes_on_a_transient_status(status: int
         mock.patch("random.uniform", return_value=0.75),
         pytest.raises(provider_types.ProviderError, match=str(status)) as raised,
     ):
-        wf.caller.call(system="s", messages=[], tools=[], max_tokens=16384)
+        wf.parts.caller.call(system="s", messages=[], tools=[], max_tokens=16384)
     assert raised.value.attempts == provider.call.call_count == 31
     assert sleep_calls[:5] == [1.5, 3.0, 6.0, 12.0, 22.5]  # 2, 4, 8, 16, 30 at the mean jitter
     assert sum(sleep_calls) == pytest.approx(607.5)
@@ -1122,7 +1127,9 @@ def test_default_retry_re_asks_an_empty_tool_call_response_within_five_attempts(
     """An empty tool-call response is re-asked within five attempts, not the error retry's 31."""
     provider = mock.MagicMock()
     provider.call.return_value = _empty_tool_call_resp()
-    out = _wf(provider=provider).caller.call(system="s", messages=[], tools=[], max_tokens=16384)
+    out = _wf(provider=provider).parts.caller.call(
+        system="s", messages=[], tools=[], max_tokens=16384
+    )
     assert out.stop_reason == "tool_calls" and not out.tool_uses
     assert provider.call.call_count == 5
 
@@ -1139,7 +1146,7 @@ def test_call_with_retry_backoff_skips_sleep_on_permanent_status() -> None:
         mock.patch("time.sleep", side_effect=sleep_calls.append),
         pytest.raises(provider_types.ProviderError, match="Insufficient credits"),
     ):
-        wf.caller.call(system="s", messages=[], tools=[], max_tokens=16384)
+        wf.parts.caller.call(system="s", messages=[], tools=[], max_tokens=16384)
     assert provider.call.call_count == 1
     assert sleep_calls == []
 
@@ -1151,7 +1158,7 @@ def test_call_with_retry_leaves_temperature_unset_by_default() -> None:
     provider = mock.MagicMock()
     provider.call.return_value = _resp("ok")
     wf = _wf(provider=provider)
-    wf.caller.call(system="s", messages=[], tools=[], max_tokens=16384)
+    wf.parts.caller.call(system="s", messages=[], tools=[], max_tokens=16384)
     assert provider.call.call_args.kwargs["temperature"] is None
 
 
@@ -1162,7 +1169,7 @@ def test_call_with_retry_honours_overridden_temperature() -> None:
     wf = _wf(
         provider=provider, call=provider_call.CallSettings(temperature=0.7, retry_delay_s=0.01)
     )
-    wf.caller.call(system="s", messages=[], tools=[], max_tokens=16384)
+    wf.parts.caller.call(system="s", messages=[], tools=[], max_tokens=16384)
     assert provider.call.call_args.kwargs["temperature"] == 0.7
 
 
@@ -1173,7 +1180,7 @@ def test_call_with_retry_passes_through_none_temperature() -> None:
     wf = _wf(
         provider=provider, call=provider_call.CallSettings(temperature=None, retry_delay_s=0.01)
     )
-    wf.caller.call(system="s", messages=[], tools=[], max_tokens=16384)
+    wf.parts.caller.call(system="s", messages=[], tools=[], max_tokens=16384)
     assert provider.call.call_args.kwargs["temperature"] is None
 
 
@@ -1478,7 +1485,7 @@ def test_abnormal_end_keeps_an_observed_red_verdict(
         dispatcher=DispatcherStub(),
         max_turns=1 if ending == "turns" else 3,
     )
-    wf.config = _knobs(wf.config, went_quiet_max_nudges=0)
+    harness_env.rebuild(wf, config=_knobs(wf.parts.config, went_quiet_max_nudges=0))
     result = loop_drive.drive_loop(
         wf,
         system="s",
@@ -1670,8 +1677,9 @@ def test_the_first_model_call_carries_the_red_start_gate(
         dispatcher=dispatcher,
         call=provider_call.CallSettings(retry_count=0, retry_delay_s=0),
     )
-    wf.config.harness.verify.command = ("pytest",)
-    wf.config.models = turn_context.role_models(verify="finish")
+    wf.parts.config.harness.verify.command = ("pytest",)
+    wf.parts.config.models = turn_context.role_models(verify="finish")
+    harness_env.rebuild(wf)
 
     result = loop_drive.drive_loop(
         wf,
@@ -2240,6 +2248,8 @@ def test_worker_max_tokens_starvation_backoff() -> None:
     A one-off quiet keeps the full recovery room; non-metric runs are unaffected.
     """
     metric_cfg = types.SimpleNamespace(
+        sandbox=types.SimpleNamespace(hide_paths=()),
+        git=_GIT_STUB,
         models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
@@ -2253,7 +2263,7 @@ def test_worker_max_tokens_starvation_backoff() -> None:
         ),
     )
     wf = _wf(metric=directive.parse_metric_spec(r"minimize -- score"), config=metric_cfg)
-    full = max(wf.call.per_call_max_tokens, wf.call.metric_task_max_tokens)
+    full = max(wf.parts.call.per_call_max_tokens, wf.parts.call.metric_task_max_tokens)
     assert (
         loop_drive.worker_max_tokens(
             wf, _state(quiet=quiet_turns.QuietGuard(went_quiet_nudges_used=0))
@@ -2270,18 +2280,19 @@ def test_worker_max_tokens_starvation_backoff() -> None:
         loop_drive.worker_max_tokens(
             wf, _state(quiet=quiet_turns.QuietGuard(went_quiet_nudges_used=2))
         )
-        == wf.call.per_call_max_tokens
+        == wf.parts.call.per_call_max_tokens
     )  # spiral: back off
     assert (
         loop_drive.worker_max_tokens(
             wf, _state(quiet=quiet_turns.QuietGuard(went_quiet_nudges_used=3))
         )
-        == wf.call.per_call_max_tokens
+        == wf.parts.call.per_call_max_tokens
     )
 
     # Non-metric run: always per_call, regardless of the quiet streak.
     plain = _wf(
         config=types.SimpleNamespace(
+            sandbox=types.SimpleNamespace(hide_paths=()),
             git=_GIT_STUB,
             budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
             models=turn_context.role_models(),
@@ -2301,13 +2312,13 @@ def test_worker_max_tokens_starvation_backoff() -> None:
         loop_drive.worker_max_tokens(
             plain, _state(quiet=quiet_turns.QuietGuard(went_quiet_nudges_used=0))
         )
-        == plain.call.per_call_max_tokens
+        == plain.parts.call.per_call_max_tokens
     )
     assert (
         loop_drive.worker_max_tokens(
             plain, _state(quiet=quiet_turns.QuietGuard(went_quiet_nudges_used=2))
         )
-        == plain.call.per_call_max_tokens
+        == plain.parts.call.per_call_max_tokens
     )
 
 
@@ -3168,7 +3179,7 @@ def test_a_batch_count_on_the_score_line_cannot_end_a_plateau_with_budget_left(
         budget=budget,
         max_turns=max_turns,
     )
-    wf.config = _knobs(wf.config, loop_guard_kill_threshold=-1)
+    harness_env.rebuild(wf, config=_knobs(wf.parts.config, loop_guard_kill_threshold=-1))
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\noptimize"}]}]
 
     with mock.patch(
@@ -3246,7 +3257,7 @@ def test_drive_loop_rejects_early_finish_while_budget_high(tmp_path: pathlib.Pat
         budget=budget,
         max_turns=20,
     )
-    wf.config = _knobs(wf.config, loop_guard_kill_threshold=-1)
+    harness_env.rebuild(wf, config=_knobs(wf.parts.config, loop_guard_kill_threshold=-1))
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\noptimize"}]}]
 
     result = loop_drive.drive_loop(
@@ -3313,7 +3324,7 @@ def test_drive_loop_honors_finish_without_budget_signal(tmp_path: pathlib.Path) 
         budget=None,
         max_turns=20,
     )
-    wf.config = _knobs(wf.config, loop_guard_kill_threshold=-1)
+    harness_env.rebuild(wf, config=_knobs(wf.parts.config, loop_guard_kill_threshold=-1))
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\noptimize"}]}]
 
     result = loop_drive.drive_loop(
@@ -3394,7 +3405,7 @@ def test_tool_calls_after_finish_session_are_not_executed(tmp_path: pathlib.Path
         budget=None,
         max_turns=20,
     )
-    wf.config = _knobs(wf.config, loop_guard_kill_threshold=-1)
+    harness_env.rebuild(wf, config=_knobs(wf.parts.config, loop_guard_kill_threshold=-1))
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\noptimize"}]}]
     result = loop_drive.drive_loop(
         wf,
@@ -3482,7 +3493,7 @@ def test_only_a_typed_target_allows_an_early_finish(
         budget=budget,
         max_turns=20,
     )
-    wf.config = _knobs(wf.config, loop_guard_kill_threshold=-1)
+    harness_env.rebuild(wf, config=_knobs(wf.parts.config, loop_guard_kill_threshold=-1))
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK:\noptimize"}]}]
 
     with mock.patch(
@@ -3697,8 +3708,8 @@ def _compact_via_wire(
     wf: loop.Harness, messages: list[dict[str, Any]], *, state: Any = None
 ) -> bool:
     conversation = loop_conversation.Conversation.from_wire(messages)
-    assert wf.compactor is not None
-    out = wf.compactor.compact(
+    assert wf.parts.compactor is not None
+    out = wf.parts.compactor.compact(
         loop_prepare.compaction_context(
             wf, conversation, state if state is not None else _state(), []
         )
@@ -3998,7 +4009,7 @@ def test_task_finish_gate_nudges_open_subtasks_then_caps() -> None:
     }
     wf = _wf(curator=_FakeGraph(nodes))
     st = _state()
-    for i in range(1, wf.driver.task_finish_retries + 1):
+    for i in range(1, wf.parts.driver.task_finish_retries + 1):
         nudge = finish_gates.task_finish_nudge(
             wf.operator_tasks.at_finish(None).blocking, st.gates, 3
         )
@@ -4222,6 +4233,8 @@ def test_graph_update_snapshot_payload_is_wire_stable(tmp_path: pathlib.Path) ->
     captured: list[tuple[str, dict[str, Any]]] = []
 
     class _Events:
+        path = tmp_path / "logs.jsonl"
+
         def emit(self, event: journal.Event) -> None:
             captured.append((event.TYPE, event.model_dump(mode="json", exclude_unset=True)))
 
@@ -4402,7 +4415,7 @@ def test_surface_current_task_stuck_nudge_fires_periodically_then_caps() -> None
         }
     )
     wf = _wf(curator=cur)
-    interval = wf.driver.task_stuck_notice_after_turns
+    interval = wf.parts.driver.task_stuck_notice_after_turns
     st = _state()
     messages: list[dict[str, Any]] = []
     # One nudge after the first period, but not before it.
@@ -4426,7 +4439,7 @@ def test_surface_current_task_stuck_nudge_resets_on_progress() -> None:
         "b": {"parent_id": "root", "status": "pending", "title": "b"},
     }
     wf = _wf(curator=_FakeCurator(nodes))
-    interval = wf.driver.task_stuck_notice_after_turns
+    interval = wf.parts.driver.task_stuck_notice_after_turns
     st = _state()
     messages: list[dict[str, Any]] = []
     for _ in range(interval - 1):  # grind almost to the threshold on a
@@ -4545,9 +4558,9 @@ def test_a_restart_does_not_re_fire_on_the_next_turn() -> None:
     prefix = 100_000
 
     conversation = loop_conversation.Conversation.from_wire(msgs)
-    assert wf.compactor is not None
+    assert wf.parts.compactor is not None
     assert (
-        wf.compactor.compact(
+        wf.parts.compactor.compact(
             dataclasses.replace(
                 loop_prepare.compaction_context(wf, conversation, st, []), prefix_chars=prefix
             )
@@ -4558,7 +4571,7 @@ def test_a_restart_does_not_re_fire_on_the_next_turn() -> None:
 
     # Same conversation, one turn later, nothing added.
     assert (
-        wf.compactor.compact(
+        wf.parts.compactor.compact(
             dataclasses.replace(
                 loop_prepare.compaction_context(wf, conversation, st, []), prefix_chars=prefix
             )
@@ -4658,7 +4671,7 @@ def test_stop_request_ends_the_run_at_the_step_boundary(tmp_path: pathlib.Path) 
         ),
         max_turns=30,
     )
-    wf.config = _knobs(wf.config, loop_guard_kill_threshold=-1)
+    harness_env.rebuild(wf, config=_knobs(wf.parts.config, loop_guard_kill_threshold=-1))
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK: x"}]}]
     with mock.patch("agent6.vcs.git.merge_ops.chain_commit", return_value="abc1234567890"):
         result = loop_drive.drive_loop(
@@ -4766,7 +4779,7 @@ def test_drive_loop_resurfaces_current_task_after_compaction(tmp_path: pathlib.P
         budget=None,
         max_turns=30,
     )
-    wf.config = _knobs(wf.config, loop_guard_kill_threshold=-1)
+    harness_env.rebuild(wf, config=_knobs(wf.parts.config, loop_guard_kill_threshold=-1))
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK: review"}]}]
     with mock.patch("agent6.vcs.git.merge_ops.chain_commit", return_value="abc1234567890"):
         loop_drive.drive_loop(
@@ -5226,7 +5239,8 @@ def test_a_commands_disabled_resume_keeps_the_withheld_gate_correction_pending(
     dispatcher.set_run_root_node_id = mock.MagicMock()
     dispatcher.command_policy.return_value = "deny"
     wf = _wf(provider=provider, dispatcher=dispatcher, resume_state_path=snap_path)
-    wf.config.harness.verify.command = ("true",)
+    wf.parts.config.harness.verify.command = ("true",)
+    harness_env.rebuild(wf)
     wf.resume()
     assert json.loads(snap_path.read_text(encoding="utf-8"))["verify_withheld"] is True
 
@@ -5535,7 +5549,7 @@ def test_drive_loop_summarizes_midrun_then_completes(tmp_path: pathlib.Path) -> 
         budget=None,
         max_turns=30,
     )
-    wf.config = _knobs(wf.config, loop_guard_kill_threshold=-1)
+    harness_env.rebuild(wf, config=_knobs(wf.parts.config, loop_guard_kill_threshold=-1))
     messages = [{"role": "user", "content": [{"type": "text", "text": "TASK: optimize"}]}]
 
     with mock.patch("agent6.vcs.git.merge_ops.chain_commit", return_value="abc1234567890"):
@@ -6753,7 +6767,7 @@ def test_a_test_module_import_error_is_not_a_dead_verify(
     )
     st = _state()
     turn = _turn(number=1)
-    wf.gate.note_result(
+    wf.parts.gate.note_result(
         st,
         turn,
         tools_results.ExecResult(
@@ -7190,7 +7204,7 @@ def test_drive_loop_gateless_adoption_declines_an_unexecutable_verify(
             root_task_id=None,
             original_task="t",
         )
-    assert wf.config.harness.verify.argv == ()  # still gateless
+    assert wf.parts.config.harness.verify.argv == ()  # still gateless
     assert provider.adoption_notices == 0  # no false gate-flip message
     assert (result.reason, result.verification) == ("finish_session", "not_applicable")
 
@@ -7740,6 +7754,7 @@ def test_steer_abort_names_the_dirty_worktree_like_its_siblings(tmp_path: pathli
     wf.bridge = operator_bridge.OperatorBridge(
         stop=lambda: ipc.StopRequest(execution="turn", now=True)
     )
+    harness_env.rebuild(wf)
     res = loop_steer.operator_stop(wf, 4, _state())
     assert res is not None
     assert res.reason == "steer_abort"
@@ -7883,7 +7898,7 @@ def test_standing_patience_bounds_fruitless_reentries() -> None:
     curator.nodes.return_value = _standing_nodes()
     curator.cursor.return_value = None
     wf = _wf(mode="run", curator=curator, budget=None)
-    wf.config.harness.standing_patience = 1
+    wf.parts.config.harness.standing_patience = 1
     conv = loop_conversation.Conversation()
     state = _state(ever_edited=True, verify=verify_verdict.VerifyVerdict(ever_passed=True))
     ctx = _ctx(wf, state)
@@ -7893,7 +7908,7 @@ def test_standing_patience_bounds_fruitless_reentries() -> None:
     assert ended is not None and ended.reason == "silent_finish"
 
     wf0 = _wf(mode="run", curator=curator, budget=None)
-    wf0.config.harness.standing_patience = 0
+    wf0.parts.config.harness.standing_patience = 0
     state0 = _state(ever_edited=True, verify=verify_verdict.VerifyVerdict(ever_passed=True))
     ctx0 = _ctx(wf0, state0)
     quiet = _turn(number=3)
@@ -8138,10 +8153,10 @@ def test_auto_commit_failure_surface_tells_the_truth(tmp_path: pathlib.Path) -> 
     from agent6 import errors
 
     for benign in ("nothing to commit, working tree clean", "no changes added to commit"):
-        wf.checkpoints.report_failure(errors.GitError(benign), "s", turn=1)
+        wf.parts.checkpoints.report_failure(errors.GitError(benign), "s", turn=1)
     assert events == []  # a non-failure never claims to be one
 
-    wf.checkpoints.report_failure(
+    wf.parts.checkpoints.report_failure(
         errors.GitError("fatal: unable to write new index file"),
         "agent6 turn 2: fix",
         turn=2,
@@ -8569,7 +8584,7 @@ def test_an_adopted_gate_that_cannot_run_is_un_adopted(tmp_path: pathlib.Path) -
     st = _state()
     st.verify.adopted = argv
     turn = _turn(number=4)
-    wf.gate.note_result(
+    wf.parts.gate.note_result(
         st,
         turn,
         tools_results.ExecResult(
@@ -8580,7 +8595,7 @@ def test_an_adopted_gate_that_cannot_run_is_un_adopted(tmp_path: pathlib.Path) -
             exec_failed=False,
         ),
     )
-    assert wf.gate.command(st.verify) == ()
+    assert wf.parts.gate.command(st.verify) == ()
     dispatcher.drop_verify_command.assert_called_once()
     assert st.verify.adopted == () and argv in st.verify.unadoptable
     texts = [it.text for it in turn.tool_results if isinstance(it, loop_conversation.Notice)]
@@ -8604,7 +8619,7 @@ def test_an_adopted_gate_that_cannot_run_is_un_adopted(tmp_path: pathlib.Path) -
     )
     st2 = _state()
     turn2 = _turn(number=2)
-    wf2.gate.note_result(
+    wf2.parts.gate.note_result(
         st2,
         turn2,
         tools_results.ExecResult(
@@ -8615,7 +8630,7 @@ def test_an_adopted_gate_that_cannot_run_is_un_adopted(tmp_path: pathlib.Path) -
             exec_failed=False,
         ),
     )
-    assert wf2.config.harness.verify.command == argv and st2.verify.broken_warned
+    assert wf2.parts.config.harness.verify.command == argv and st2.verify.broken_warned
 
 
 def test_a_skill_command_steer_expands_in_the_loop(tmp_path: pathlib.Path) -> None:
@@ -8685,11 +8700,17 @@ def _metric_wf(
 ) -> loop.Harness:
     """A gateless run with an operator metric on a chain."""
     wf = loop.Harness(
-        chain=run_chain.RunChain(
-            repo, ref="refs/agent6/metric-run/head", fallback_parent=base, per_turn=commit_per_turn
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(
+                repo,
+                ref="refs/agent6/metric-run/head",
+                fallback_parent=base,
+                per_turn=commit_per_turn,
+            ),
+            config=config_model.Config(),
+            provider=mock.MagicMock(),
         ),
-        config=config_model.Config(),
-        provider=mock.MagicMock(),
         dispatcher=dispatcher,
         logger=_silent,
         mode="run",
@@ -8823,20 +8844,23 @@ def test_the_settled_nudge_still_comes_without_per_turn_commits(
 
     def wf_for(repo: pathlib.Path, base: str, *, commit_per_turn: bool) -> loop.Harness:
         return loop.Harness(
-            chain=run_chain.RunChain(
-                repo,
-                ref="refs/agent6/settled-run/head",
-                fallback_parent=base,
-                per_turn=commit_per_turn,
-            ),
-            config=config_model.Config.model_validate(
-                {
-                    "harness": {
-                        "verify": {"command": ["true"] if gated else []},
+            build_parts=functools.partial(
+                driver_parts.assemble,
+                chain=run_chain.RunChain(
+                    repo,
+                    ref="refs/agent6/settled-run/head",
+                    fallback_parent=base,
+                    per_turn=commit_per_turn,
+                ),
+                config=config_model.Config.model_validate(
+                    {
+                        "harness": {
+                            "verify": {"command": ["true"] if gated else []},
+                        }
                     }
-                }
+                ),
+                provider=mock.MagicMock(),
             ),
-            provider=mock.MagicMock(),
             dispatcher=mock.MagicMock(
                 last_verification=None, execution_id="execution", verify_withheld=False
             ),
@@ -8892,9 +8916,12 @@ def test_the_root_passes_with_an_open_child(
         )
     )
     wf = loop.Harness(
-        chain=run_chain.RunChain(tmp_path),
-        config=config_model.Config(),
-        provider=mock.MagicMock(),
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(tmp_path),
+            config=config_model.Config(),
+            provider=mock.MagicMock(),
+        ),
         dispatcher=mock.MagicMock(
             last_verification=None, execution_id="execution", verify_withheld=False
         ),
@@ -8932,9 +8959,12 @@ def test_the_focus_surface_fits_a_standing_task(tmp_path: pathlib.Path) -> None:
         )
     )
     wf = loop.Harness(
-        chain=run_chain.RunChain(tmp_path),
-        config=config_model.Config(),
-        provider=mock.MagicMock(),
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(tmp_path),
+            config=config_model.Config(),
+            provider=mock.MagicMock(),
+        ),
         dispatcher=mock.MagicMock(
             last_verification=None, execution_id="execution", verify_withheld=False
         ),
@@ -8946,7 +8976,7 @@ def test_the_focus_surface_fits_a_standing_task(tmp_path: pathlib.Path) -> None:
     conversation = loop_conversation.Conversation()
     conversation.notice("TASK: keep the fleet green")
 
-    for _ in range(wf.driver.task_stuck_notice_after_turns + 2):
+    for _ in range(wf.parts.driver.task_stuck_notice_after_turns + 2):
         loop_prepare.maybe_surface_current_task(wf, conversation, state)
 
     texts = [
@@ -9251,7 +9281,7 @@ def test_a_denied_gate_is_never_replaced_by_an_adopted_one(tmp_path: pathlib.Pat
         )
     assert result.reason == "finish_session"
     assert dispatcher.adopted == []
-    assert wf.config.harness.verify.command == ("configured-gate",)
+    assert wf.parts.config.harness.verify.command == ("configured-gate",)
     assert "verify.inferred" not in events_path.read_text(encoding="utf-8")
 
 
@@ -9447,6 +9477,7 @@ def test_presence_flips_in_a_park_coalesce_at_the_turn_boundary(
     wf.bridge = operator_bridge.OperatorBridge(
         steer_requested=lambda: bool(steers), steer_prompt=lambda: steers.pop(0)
     )
+    harness_env.rebuild(wf)
     polls = 0
 
     def flip_tabs_then_wake(_seconds: float) -> None:
@@ -9799,7 +9830,7 @@ def test_a_subject_that_cannot_read_git_reports_the_failed_commit(tmp_path: path
     turn = _turn(number=3)
     turn.edited = True
     fault = errors.GitError("unable to read tree")
-    with mock.patch.object(type(wf.chain), "name_status", side_effect=fault):
+    with mock.patch.object(type(wf.parts.chain), "name_status", side_effect=fault):
         loop_tools.turn_auto_commit_and_metric(wf, _state(), turn)
     (evt,) = [e for e in events if e["type"] == "checkpoint.failed"]
     assert evt["commit_subject"] == "checkpoint" and "unable to read tree" in evt["error"]

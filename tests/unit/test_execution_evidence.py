@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import pathlib
 import subprocess
@@ -13,9 +14,8 @@ from agent6 import evidence, kinds, paths
 from agent6.app import stamps
 from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
-from agent6.config import harness_config
 from agent6.config import model as config_model
-from agent6.harness import loop, run_chain
+from agent6.harness import driver_parts, loop, run_chain
 from agent6.sandbox import jail, jail_session
 from agent6.sessions import event_log, journal, layout, manifest
 from agent6.tools import operator_prompts
@@ -84,7 +84,6 @@ def _tools(
         prompts=operator_prompts.OperatorPrompts(),
         loop_log=lambda _line: None,
         mcp_manager=None,
-        rm_role=harness_config.RoleModel(provider="test", model="test"),
     )
 
 
@@ -108,15 +107,18 @@ def test_setup_baseline_and_repeated_executions_keep_their_target(
                 test_harness._tool_resp("finish_session", {"summary": "checked"}, tool_id="done"),
             ]
             harness = loop.Harness(
-                chain=run_chain.RunChain(
-                    pathlib.Path.cwd(),
-                    per_turn=False,
-                    base_sha=subprocess.check_output(
-                        ("git", "rev-parse", "HEAD"), text=True
-                    ).strip(),
+                build_parts=functools.partial(
+                    driver_parts.assemble,
+                    chain=run_chain.RunChain(
+                        pathlib.Path.cwd(),
+                        per_turn=False,
+                        base_sha=subprocess.check_output(
+                            ("git", "rev-parse", "HEAD"), text=True
+                        ).strip(),
+                    ),
+                    config=dispatcher.config,
+                    provider=provider,
                 ),
-                config=dispatcher.config,
-                provider=provider,
                 dispatcher=dispatcher,
                 events=event_log.EventSink(saved.logs_path),
                 max_turns=2,

@@ -180,7 +180,7 @@ def test_missing_reviewers_reach_the_worker_and_the_stop(
             settings=review_gate.ReviewSettings(
                 when="finish", reviewers=[reviewer, reviewer], block_on="all"
             ),
-            chain=executor.chain,
+            chain=lambda: executor.chain,
             hide=(),
             executor=lambda: executor,
             tools=lambda: review_env.READING_TOOLS,

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import copy
 import datetime
+import functools
 import json
 import pathlib
 import types
@@ -24,6 +25,7 @@ from unittest import mock
 
 from agent6.config import model as config_model
 from agent6.harness import (
+    driver_parts,
     guards,
     loop,
     loop_conversation,
@@ -308,18 +310,21 @@ def _run_scenario(tmp_dir: pathlib.Path) -> dict[str, Any]:
         compact_flag[0] = False
 
     wf = loop.Harness(
-        chain=_NoRepoChain(tmp_dir),
-        config=_config(),
-        provider=worker,
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=_NoRepoChain(tmp_dir),
+            config=_config(),
+            provider=worker,
+            compaction=compaction_window.CompactionSettings(
+                summarizer="helper",
+                helper_context_tokens=200000,
+                helper=summarizer,
+                drop_at_chars=2_000,
+                keep_recent_turns=0,
+            ),
+        ),
         dispatcher=_Dispatcher(compact_flag),  # pyrefly: ignore[bad-argument-type]
         logger=lambda _msg: None,
-        compaction=compaction_window.CompactionSettings(
-            summarizer="helper",
-            helper_context_tokens=200000,
-            helper=summarizer,
-            drop_at_chars=2_000,
-            keep_recent_turns=0,
-        ),
         resume_state_path=snap_path,
         bridge=operator_bridge.OperatorBridge(
             steer_requested=steer.requested,
@@ -357,12 +362,15 @@ def _run_scenario(tmp_dir: pathlib.Path) -> dict[str, Any]:
         resume_snap,
     )
     wf2 = loop.Harness(
-        chain=_NoRepoChain(tmp_dir),
-        config=_config(),
-        provider=resume_worker,
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=_NoRepoChain(tmp_dir),
+            config=_config(),
+            provider=resume_worker,
+            compaction=compaction_window.CompactionSettings(drop_at_chars=2_000),
+        ),
         dispatcher=_Dispatcher([False]),  # pyrefly: ignore[bad-argument-type]
         logger=lambda _msg: None,
-        compaction=compaction_window.CompactionSettings(drop_at_chars=2_000),
         resume_state_path=resume_snap,
     )
     resumed = wf2.resume()

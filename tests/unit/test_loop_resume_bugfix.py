@@ -38,6 +38,7 @@ from agent6.harness.compaction import driver as compaction_driver
 from agent6.harness.compaction import elision as compaction_elision
 from agent6.sessions import event_log, journal, journal_gates
 from agent6.tools import dispatch, results, tool_errors
+from tests import harness_env
 from tests.unit import turn_context
 
 # The `[git]` surface the loop reads, empty as a real Config carries it unset.
@@ -97,7 +98,7 @@ def _wf(
     }
     defaults.update(kw)
     metric = defaults.pop("metric", None)
-    wf = loop.Harness(**defaults)
+    wf = harness_env.build(**defaults)
     wf.dispatcher.metric = metric if wf.mode == "run" else None
     return wf
 
@@ -783,6 +784,8 @@ def test_final_checkpoint_commits_dirty_worktree_on_gated_run(tmp_path: pathlib.
     emitted: list[tuple[str, dict[str, Any]]] = []
 
     class _Sink:
+        path = tmp_path / "logs.jsonl"
+
         def emit(self, event: journal.Event) -> None:
             emitted.append((event.TYPE, event.model_dump(mode="json", exclude_unset=True)))
 
@@ -793,7 +796,7 @@ def test_final_checkpoint_commits_dirty_worktree_on_gated_run(tmp_path: pathlib.
         ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
     ).stdout.strip()
 
-    wf.checkpoints.final(turn=5)
+    wf.parts.checkpoints.final(turn=5)
 
     head_after = subprocess.run(
         ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
@@ -853,7 +856,7 @@ def test_final_checkpoint_noop_when_clean_or_not_run_mode(tmp_path: pathlib.Path
     ).stdout.strip()
 
     wf_clean = _wf(root=repo, config=config, mode="run")
-    wf_clean.checkpoints.final(turn=1)
+    wf_clean.parts.checkpoints.final(turn=1)
     assert (
         subprocess.run(
             ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
@@ -864,7 +867,7 @@ def test_final_checkpoint_noop_when_clean_or_not_run_mode(tmp_path: pathlib.Path
     # Dirty tree, but plan mode -> still no commit.
     (repo / "edit.txt").write_text("plan-mode edit\n")
     wf_plan = _wf(root=repo, config=config, mode="plan")
-    wf_plan.checkpoints.final(turn=1)
+    wf_plan.parts.checkpoints.final(turn=1)
     assert (
         subprocess.run(
             ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
@@ -1327,7 +1330,7 @@ def test_a_green_verdict_survives_a_resume_after_the_run_committed(tmp_path: pat
             "verify_command": ("true",),
             "last_verify_ok": True,
             "edited_since_verify": False,
-            "head_sha": wf.chain.checkpoint_head_sha(),
+            "head_sha": wf.parts.chain.checkpoint_head_sha(),
         }
     )
     assert snap.head_sha == ref_read.chain_tip(repo, chain) != status_read.status(repo).head_sha
@@ -1467,7 +1470,7 @@ def test_a_baseline_verdict_carries_only_onto_the_base_it_describes(
             }
         ),
     )
-    wf.chain = dataclasses.replace(wf.chain, base_sha="a" * 40)
+    harness_env.rebuild(wf, chain=dataclasses.replace(wf.parts.chain, base_sha="a" * 40))
     fields: dict[str, Any] = {
         "system": "s",
         "messages": [],
@@ -1688,7 +1691,7 @@ def test_baseline_denial_is_saved_as_execution_local_withholding(tmp_path: pathl
         resume_state_path=path,
     )
     state = loop_state.LoopState(original_task="tidy", tool_calls=0)
-    notices = wf.gate.start_baseline(state)
+    notices = wf.parts.gate.start_baseline(state)
     assert len(notices) == 1
     assert dispatcher.verify_withheld is True
     loop_resume.save_resume_snapshot(wf, state, [], next_turn=1)
@@ -1696,4 +1699,4 @@ def test_baseline_denial_is_saved_as_execution_local_withholding(tmp_path: pathl
     assert saved.verify_withheld is True
     restored = loop_state.LoopState(original_task="tidy", tool_calls=0)
     loop_state.restore_completion_state(restored, saved)
-    assert not dispatch.ToolDispatcher(root=tmp_path, config=wf.config).verify_withheld
+    assert not dispatch.ToolDispatcher(root=tmp_path, config=wf.parts.config).verify_withheld

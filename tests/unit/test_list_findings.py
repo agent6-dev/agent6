@@ -12,7 +12,6 @@ import pytest
 from agent6 import paths, review_records
 from agent6.app.review import actions as review_actions
 from agent6.app.session import runtime as session_runtime
-from agent6.config import harness_config
 from agent6.config import model as config_model
 from agent6.harness import toolset
 from agent6.sessions import event_log, journal
@@ -126,7 +125,6 @@ def test_the_run_lifecycle_wires_the_session_journal_to_the_tool(tmp_path: pathl
         prompts=operator_prompts.OperatorPrompts(session_dir=saved.session_dir),
         loop_log=lambda _line: None,
         mcp_manager=None,
-        rm_role=harness_config.RoleModel(provider="openrouter", model="m"),
     )
     listed = tools.dispatcher.dispatch("list_findings", {})
     assert isinstance(listed, results.FindingsResult)

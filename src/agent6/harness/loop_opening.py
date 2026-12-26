@@ -38,12 +38,14 @@ def open_task(
         id (None without a curator), and the AGENTS.md files the system prompt holds.
     """
     harness.log("LOOP: LOAD_CONTEXT")
-    repo = repo_context.load_repo_summary(harness.chain.root, harness.config.sandbox.hide_paths)
+    repo = repo_context.load_repo_summary(
+        harness.parts.chain.root, harness.parts.config.sandbox.hide_paths
+    )
     if harness.base_rules is not None:
         # The checkout is the reviewed head: its rules are evidence, the base's bind.
         repo = dataclasses.replace(repo, agents_md=harness.base_rules, agents_md_files=())
     system = prompt_blocks.build_system_prompt(
-        config=harness.config,
+        config=harness.parts.config,
         repo=repo,
         mode=harness.mode,
         memory_index=load_memory_index(harness),
@@ -57,7 +59,7 @@ def open_task(
         protected_paths=bool(harness.dispatcher.extra_protect_paths),
         dag_available=harness.dispatcher.dag_available,
         container_roots=container_roots(harness),
-        web_search=harness.web_search,
+        web_search=harness.parts.web_search,
         is_child=harness.is_child,
     )
 
@@ -75,7 +77,9 @@ def open_task(
         f"LOOP: mode={harness.mode} system={len(system)} chars, task={len(user_task)} chars"
     )
 
-    dag_hint = dag_focus.initial_dag_hint(root_id, harness.mode, harness.driver.decompose == "on")
+    dag_hint = dag_focus.initial_dag_hint(
+        root_id, harness.mode, harness.parts.driver.decompose == "on"
+    )
     instructions = prompt_blocks.initial_instructions(harness.mode)
     loaded, unshown = operator_bridge.stored_images(
         harness.session_dir, images, harness.steering.tell_operator
@@ -130,7 +134,9 @@ def verify_fact(harness: loop.Harness, state: loop_state.LoopState) -> str:
         `VerifyVerdict.fact`, or "" when no gate can judge the run and none has.
     """
     verdict = state.verify
-    if not (harness.gate.present(verdict) or verdict.verify_tree or verdict.last_ok is not None):
+    if not (
+        harness.parts.gate.present(verdict) or verdict.verify_tree or verdict.last_ok is not None
+    ):
         return ""
     return verdict.fact()
 
@@ -268,13 +274,13 @@ def load_skills(harness: loop.Harness) -> skills.ResolvedSkills | None:
 
 def emit_start(harness: loop.Harness, event: journal.SessionStart | journal.SessionResume) -> None:
     """Emit a start-family record through the emitter that stamps the worker pid."""
-    harness.dispatcher.verify_tree = harness.chain.tree_sha
+    harness.dispatcher.verify_tree = harness.parts.chain.tree_sha
     if harness.ancestors:
         # Only an execution that another one launched names any.
         event = event.model_copy(update={"ancestors": harness.ancestors})
     if harness.events is not None:
         process.emit_session_start(
-            harness.events, harness.events.path.parent, event, settings=harness.settings
+            harness.events, harness.events.path.parent, event, settings=harness.parts.settings
         )
 
 

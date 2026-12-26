@@ -7,6 +7,7 @@ A red finish returns `harness.verify.retries` times; both ground on VerifyGate.t
 
 from __future__ import annotations
 
+import functools
 import pathlib
 from collections.abc import Callable
 from typing import Any, Literal
@@ -16,6 +17,7 @@ import pytest
 
 from agent6.config import model as config_model
 from agent6.harness import (
+    driver_parts,
     finish_gates,
     loop,
     loop_advice,
@@ -49,9 +51,12 @@ def _wf(
         else {}
     )
     return loop.Harness(
-        chain=run_chain.RunChain(root),
-        config=config_model.Config.model_validate(data),
-        provider=mock.MagicMock(),
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(root),
+            config=config_model.Config.model_validate(data),
+            provider=mock.MagicMock(),
+        ),
         dispatcher=mock.MagicMock(
             last_verification=None, execution_id="execution", verify_withheld=False
         ),
@@ -64,7 +69,7 @@ def _green(wf: loop.Harness, **verdict_kw: Any) -> bool | None:
     state = loop_state.LoopState(
         original_task="t", tool_calls=0, verify=verify_verdict.VerifyVerdict(**verdict_kw)
     )
-    return wf.gate.tree_green(state.verify)
+    return wf.parts.gate.tree_green(state.verify)
 
 
 def test_no_verify_command_is_not_gated() -> None:
@@ -99,11 +104,11 @@ def test_a_red_gate_at_the_untouched_base_is_not_returned_to_the_worker() -> Non
         verify=verify_verdict.VerifyVerdict(last_ok=False, baseline_ok=False),
     )
     assert not finish_gates.red_gate_returns(
-        wf.gate.when,
-        wf.config.harness.verify.retries,
+        wf.parts.gate.when,
+        wf.parts.config.harness.verify.retries,
         state.verify,
         state.gates.verify_retries_used,
-        gate_present=wf.gate.present(state.verify),
+        gate_present=wf.parts.gate.present(state.verify),
     )
     assert "untouched base" in prompts_loop.V2_VERIFY_RUNS["finish"]
 
@@ -112,7 +117,7 @@ def _verified(wf: loop.Harness, **verdict_kw: Any) -> str:
     state = loop_state.LoopState(
         original_task="t", tool_calls=0, verify=verify_verdict.VerifyVerdict(**verdict_kw)
     )
-    return wf.gate.verification(state.verify)
+    return wf.parts.gate.verification(state.verify)
 
 
 def test_verification_carries_the_same_verdict_the_event_does() -> None:
@@ -161,10 +166,10 @@ def test_a_gateless_end_and_its_verdict_agree() -> None:
             turn=1,
         )
         assert emitted and emitted[-1]["verification"] == verification
-        assert wf.gate.verification(state.verify) == verification
+        assert wf.parts.gate.verification(state.verify) == verification
         # The invariant the docstring promises: the event and the result agree.
         assert (emitted[-1]["verification"] == "passed") == (
-            wf.gate.verification(state.verify) == "passed"
+            wf.parts.gate.verification(state.verify) == "passed"
         )
 
 
@@ -276,7 +281,7 @@ def test_a_read_only_command_over_uncommitted_work_keeps_the_verify_pass(
     _git_seed(tmp_path)
     (tmp_path / "a.txt").write_text("uncommitted\n", encoding="utf-8")
     wf = _wf(verify=True, root=tmp_path)
-    assert wf.chain.is_dirty() is True
+    assert wf.parts.chain.is_dirty() is True
     state = loop_state.LoopState(original_task="t", tool_calls=0)
     state.verify.note_edit()
     state.verify.note_pass()
@@ -344,7 +349,7 @@ def test_a_resumed_execution_carries_the_verify_verdict_over_an_unmoved_tree(
     assert state.verify.last_ok is True
     assert state.verify.edited_since is False
     assert state.verify.baseline_ok is False
-    assert wf.gate.verification(state.verify) == "passed"
+    assert wf.parts.gate.verification(state.verify) == "passed"
     # A red observation carries the same way: the resumed execution stays answerable.
     red = _resumed_state(wf, _snap(head_sha=head, last_verify_ok=False))
     assert red.verify.last_ok is False
@@ -415,9 +420,12 @@ def _harness_wf(
     )
     dispatcher.command_policy.return_value = policy
     wf = loop.Harness(
-        chain=run_chain.RunChain(pathlib.Path("/tmp")),
-        config=config_model.Config.model_validate(data),
-        provider=mock.MagicMock(),
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(pathlib.Path("/tmp")),
+            config=config_model.Config.model_validate(data),
+            provider=mock.MagicMock(),
+        ),
         dispatcher=dispatcher,
         logger=lambda _m: None,
         mode="run",
@@ -457,7 +465,7 @@ def test_finish_mode_runs_the_gate_when_a_finish_arrives_over_an_unverified_tree
     state = loop_state.LoopState(original_task="t", tool_calls=0)
     turn = _turn(finishing=True, edited=True)
 
-    assert wf.gate.harness_verify(state, turn) is None
+    assert wf.parts.gate.harness_verify(state, turn) is None
 
     dispatcher.run_verify.assert_called_once_with(extra_argv=())
     assert state.verify.green_and_untouched and turn.verify_just_passed
@@ -477,13 +485,13 @@ def test_a_red_finish_certification_returns_to_the_model_verify_retries_times() 
     notices: list[str] = []
     for _ in range(3):
         turn = _turn(finishing=True, edited=True)
-        wf.gate.harness_verify(state, turn)
+        wf.parts.gate.harness_verify(state, turn)
         _verify_gate(wf, state, turn)
         seen.append(turn.finish.summary if turn.finish is not None else None)
         notices.extend(_notices(turn))
     assert seen == [None, None, "done"]
     assert state.gates.verify_retries_used == 2
-    assert wf.gate.tree_green(state.verify) is False
+    assert wf.parts.gate.tree_green(state.verify) is False
     assert any("(return 1 of 2); 1 more red finish returns" in n for n in notices)
     assert any("(return 2 of 2); the next red finish ends the run" in n for n in notices)
 
@@ -493,10 +501,10 @@ def test_zero_retries_lets_the_first_red_finish_stand() -> None:
     dispatcher.run_verify.return_value = _exec(1)
     state = loop_state.LoopState(original_task="t", tool_calls=0)
     turn = _turn(finishing=True, edited=True)
-    wf.gate.harness_verify(state, turn)
+    wf.parts.gate.harness_verify(state, turn)
     _verify_gate(wf, state, turn)
     assert turn.finish == finish_gates.FinishCall("finish_session", "done")
-    assert wf.gate.verification(state.verify) == "failed"
+    assert wf.parts.gate.verification(state.verify) == "failed"
 
 
 def test_a_tree_the_model_already_certified_is_not_judged_twice() -> None:
@@ -508,7 +516,7 @@ def test_a_tree_the_model_already_certified_is_not_judged_twice() -> None:
     state = loop_state.LoopState(original_task="t", tool_calls=0)
     state.verify.note_pass()
     turn = _turn(finishing=True)
-    wf.gate.harness_verify(state, turn)
+    wf.parts.gate.harness_verify(state, turn)
     dispatcher.run_verify.assert_not_called()
 
     # And a RED verdict the run already holds for this tree is not re-run
@@ -518,7 +526,7 @@ def test_a_tree_the_model_already_certified_is_not_judged_twice() -> None:
     state2 = loop_state.LoopState(original_task="t", tool_calls=0)
     state2.verify.note_edit()
     state2.verify.note_fail("sig")  # the model's own red verify, tree untouched since
-    wf2.gate.harness_verify(state2, _turn(finishing=True))
+    wf2.parts.gate.harness_verify(state2, _turn(finishing=True))
     dispatcher2.run_verify.assert_not_called()
 
 
@@ -527,7 +535,7 @@ def test_turn_mode_judges_every_editing_turn_and_finish_mode_does_not() -> None:
         wf, dispatcher = _harness_wf(when)
         dispatcher.run_verify.return_value = _exec(0)
         state = loop_state.LoopState(original_task="t", tool_calls=0)
-        wf.gate.harness_verify(state, _turn(edited=True))
+        wf.parts.gate.harness_verify(state, _turn(edited=True))
         assert dispatcher.run_verify.call_count == calls, when
 
 
@@ -540,18 +548,18 @@ def test_never_mode_leaves_a_finish_over_an_unverified_tree_alone() -> None:
     wf, dispatcher = _harness_wf("never")
     state = loop_state.LoopState(original_task="t", tool_calls=0)
     turn = _turn(finishing=True, edited=True)
-    wf.gate.harness_verify(state, turn)
+    wf.parts.gate.harness_verify(state, turn)
     _verify_gate(wf, state, turn)
     dispatcher.run_verify.assert_not_called()
     assert turn.finish == finish_gates.FinishCall("finish_session", "done")
-    assert wf.gate.verification(state.verify) == "unverified"
+    assert wf.parts.gate.verification(state.verify) == "unverified"
 
 
 def test_run_commands_deny_withholds_the_gate_from_the_harness_too() -> None:
     wf, dispatcher = _harness_wf("finish", policy="deny")
     state = loop_state.LoopState(original_task="t", tool_calls=0)
     turn = _turn(finishing=True, edited=True)
-    wf.gate.harness_verify(state, turn)
+    wf.parts.gate.harness_verify(state, turn)
     _verify_gate(wf, state, turn)
     dispatcher.run_verify.assert_not_called()
     assert turn.finish == finish_gates.FinishCall("finish_session", "done")
@@ -578,9 +586,12 @@ def test_denied_verify_is_withheld_from_harness_and_model(
     prompts.approve.return_value = operator_prompts.ApprovalAnswer("no", "stdin")
     dispatcher = dispatch.ToolDispatcher(root=tmp_path, config=cfg, prompts=prompts)
     wf = loop.Harness(
-        chain=run_chain.RunChain(tmp_path),
-        config=cfg,
-        provider=mock.MagicMock(),
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(tmp_path),
+            config=cfg,
+            provider=mock.MagicMock(),
+        ),
         dispatcher=dispatcher,
         logger=lambda _m: None,
     )
@@ -589,12 +600,14 @@ def test_denied_verify_is_withheld_from_harness_and_model(
         t.name for t in toolset.tool_definitions(dispatcher, mode="run")
     }
     if caller == "baseline":
-        wf.gate.start_baseline(state)
+        wf.parts.gate.start_baseline(state)
     elif caller == "finish":
-        wf.gate.harness_verify(state, _turn(finishing=True))
+        wf.parts.gate.harness_verify(state, _turn(finishing=True))
     elif caller == "scoped":
-        with mock.patch.object(type(wf.gate), "scope_paths", return_value=("tests/test_demo.py",)):
-            wf.gate.scoped_followup(state, _turn())
+        with mock.patch.object(
+            type(wf.parts.gate), "scope_paths", return_value=("tests/test_demo.py",)
+        ):
+            wf.parts.gate.scoped_followup(state, _turn())
     else:
         with pytest.raises(tool_errors.ToolDeniedError):
             dispatcher.dispatch("run_verify_command", {})
@@ -602,12 +615,12 @@ def test_denied_verify_is_withheld_from_harness_and_model(
     assert "run_verify_command" not in {
         t.name for t in toolset.tool_definitions(dispatcher, mode="run")
     }
-    assert not wf.gate.present(state.verify)
-    assert wf.gate.verification(state.verify) == "unverified"
+    assert not wf.parts.gate.present(state.verify)
+    assert wf.parts.gate.verification(state.verify) == "unverified"
     prompts.approve.return_value = operator_prompts.ApprovalAnswer("yes", "stdin", approved=True)
     with pytest.raises(tool_errors.ToolDeniedError, match="withheld"):
         dispatcher.dispatch("run_verify_command", {})
-    wf.gate.harness_verify(state, _turn(finishing=True))
+    wf.parts.gate.harness_verify(state, _turn(finishing=True))
     assert prompts.approve.call_count == 1
 
 
@@ -625,7 +638,7 @@ def test_a_denied_gate_is_withheld_for_the_run_and_the_finish_stands() -> None:
     )
     state = loop_state.LoopState(original_task="t", tool_calls=0)
     turn = _turn(finishing=True, edited=True)
-    wf.gate.harness_verify(state, turn)
+    wf.parts.gate.harness_verify(state, turn)
     assert _notices(turn) == [
         '<harness topic="verify">finish: not run: run_verify_command not approved.'
         " The gate is withheld for the rest of the run; the run ends unverified.</harness>"
@@ -633,11 +646,11 @@ def test_a_denied_gate_is_withheld_for_the_run_and_the_finish_stands() -> None:
     _verify_gate(wf, state, turn)
     assert turn.finish == finish_gates.FinishCall("finish_session", "done")  # no bounce
     assert state.gates.verify_retries_used == 0
-    assert wf.gate.verification(state.verify) == "unverified"
+    assert wf.parts.gate.verification(state.verify) == "unverified"
 
     # A later end never re-asks: the withheld gate stays withheld.
     turn2 = _turn(finishing=True, edited=True)
-    wf.gate.harness_verify(state, turn2)
+    wf.parts.gate.harness_verify(state, turn2)
     assert dispatcher.run_verify.call_count == 1
     assert _notices(turn2) == []
 
@@ -695,7 +708,7 @@ def test_a_verify_followed_by_an_edit_in_one_turn_is_judged_again() -> None:
     turn = _turn(edited=True)
     turn.verify_just_passed = True  # the model's own green, then the edit
     turn.edit_since_verify_pass = True
-    wf.gate.harness_verify(state, turn)
+    wf.parts.gate.harness_verify(state, turn)
     dispatcher.run_verify.assert_called_once_with(extra_argv=())
 
 
@@ -717,9 +730,12 @@ def _scoped_wf(
     )
     dispatcher.command_policy.return_value = "allow"
     wf = loop.Harness(
-        chain=run_chain.RunChain(root),
-        config=config_model.Config.model_validate(data),
-        provider=mock.MagicMock(),
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(root),
+            config=config_model.Config.model_validate(data),
+            provider=mock.MagicMock(),
+        ),
         dispatcher=dispatcher,
         logger=lambda _m: None,
         mode="run",
@@ -750,7 +766,7 @@ def test_a_timed_out_gate_reruns_scoped_to_the_nearest_tests(
     dispatcher.run_verify.side_effect = [_exec(124, timed_out=True), _exec(0)]
     state = loop_state.LoopState(original_task="t", tool_calls=0)
     turn = _turn(finishing=True)
-    wf.gate.harness_verify(state, turn)
+    wf.parts.gate.harness_verify(state, turn)
     assert [c.kwargs["extra_argv"] for c in dispatcher.run_verify.call_args_list] == [
         (),
         ("tests/test_mod.py",),
@@ -766,7 +782,7 @@ def test_a_timed_out_gate_reruns_scoped_to_the_nearest_tests(
     dispatcher.run_verify.return_value = _exec(0)
     state.verify.note_edit()
     turn2 = _turn(finishing=True, edited=True)
-    wf.gate.harness_verify(state, turn2)
+    wf.parts.gate.harness_verify(state, turn2)
     dispatcher.run_verify.assert_called_once_with(extra_argv=("tests/test_mod.py",))
 
 
@@ -776,7 +792,7 @@ def test_exit_124_does_not_trigger_a_scoped_retry(tmp_path: pathlib.Path, monkey
     wf, dispatcher = _scoped_wf(tmp_path, ["python", "-m", "pytest", "-q"])
     dispatcher.run_verify.return_value = _exec(124)
     state = loop_state.LoopState(original_task="t", tool_calls=0)
-    wf.gate.harness_verify(state, _turn(finishing=True))
+    wf.parts.gate.harness_verify(state, _turn(finishing=True))
     assert not state.verify.scoped
     assert state.verify.last_ok is False
 
@@ -790,7 +806,7 @@ def test_a_timed_out_non_pytest_gate_stays_a_plain_timeout(
     dispatcher.run_verify.return_value = _exec(124, timed_out=True)
     state = loop_state.LoopState(original_task="t", tool_calls=0)
     turn = _turn(finishing=True)
-    wf.gate.harness_verify(state, turn)
+    wf.parts.gate.harness_verify(state, turn)
     dispatcher.run_verify.assert_called_once_with(extra_argv=())
     assert state.verify.scoped is False
     assert "scoped" not in turn.tool_results[-1].text
@@ -817,7 +833,7 @@ def test_a_gate_that_cannot_take_appended_paths_stays_a_plain_timeout(
     dispatcher.run_verify.return_value = _exec(124, timed_out=True)
     state = loop_state.LoopState(original_task="t", tool_calls=0)
     turn = _turn(finishing=True)
-    wf.gate.harness_verify(state, turn)
+    wf.parts.gate.harness_verify(state, turn)
     dispatcher.run_verify.assert_called_once_with(extra_argv=())
     assert state.verify.scoped is False
     assert _notices(turn) == [
@@ -839,9 +855,12 @@ def test_a_timeout_with_no_nearby_tests_stands(
         }
     )
     wf = loop.Harness(
-        chain=run_chain.RunChain(tmp_path, base_sha=head),
-        config=cfg,
-        provider=mock.MagicMock(),
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(tmp_path, base_sha=head),
+            config=cfg,
+            provider=mock.MagicMock(),
+        ),
         dispatcher=build_dispatcher(root=tmp_path, config=cfg),
         logger=lambda _: None,
     )
@@ -850,12 +869,12 @@ def test_a_timeout_with_no_nearby_tests_stands(
     with mock.patch.object(
         command_tools, "run_argv_in_jail", return_value=_exec(124, timed_out=True)
     ) as run:
-        wf.gate.harness_verify(state, turn)
+        wf.parts.gate.harness_verify(state, turn)
     run.assert_called_once()
     assert run.call_args.args[0] == ("pytest",)
     assert state.verify.scoped is False
     assert turn.verify_just_failed is False
-    assert wf.gate.verification(state.verify) == "unverified"
+    assert wf.parts.gate.verification(state.verify) == "unverified"
 
 
 def test_a_models_own_timed_out_gate_gets_the_scoped_followup(
@@ -931,14 +950,14 @@ def test_a_denied_scoped_rerun_withholds_the_gate_for_the_run(
     ]
     state = loop_state.LoopState(original_task="t", tool_calls=0)
     turn = _turn(finishing=True)
-    wf.gate.harness_verify(state, turn)
+    wf.parts.gate.harness_verify(state, turn)
     assert dispatcher.verify_withheld is True
     assert (
         '<harness topic="verify">scoped re-run: not run: run_verify_command not approved.'
         " The gate is withheld for the rest of the run; the run ends unverified.</harness>"
     ) in _notices(turn)
     turn2 = _turn(finishing=True, edited=True)
-    wf.gate.harness_verify(state, turn2)
+    wf.parts.gate.harness_verify(state, turn2)
     assert dispatcher.run_verify.call_count == 2
     _verify_gate(wf, state, turn2)
     assert turn2.finish == finish_gates.FinishCall("finish_session", "done")
@@ -961,16 +980,19 @@ def test_a_silent_finish_over_a_standing_red_is_handed_back() -> None:
         returncode=1, stdout="1 failed", stderr="", duration_s=1.0, exec_failed=False
     )
     wf = loop.Harness(
-        chain=run_chain.RunChain(pathlib.Path("/tmp")),
-        config=config_model.Config.model_validate(
-            {
-                "models": {"default": {"verify": "finish"}},
-                "harness": {
-                    "verify": {"command": ["true"], "retries": 2},
-                },
-            }
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(pathlib.Path("/tmp")),
+            config=config_model.Config.model_validate(
+                {
+                    "models": {"default": {"verify": "finish"}},
+                    "harness": {
+                        "verify": {"command": ["true"], "retries": 2},
+                    },
+                }
+            ),
+            provider=mock.MagicMock(),
         ),
-        provider=mock.MagicMock(),
         dispatcher=dispatcher,
         logger=lambda _m: None,
         mode="run",
@@ -1007,16 +1029,19 @@ def test_a_silent_end_is_not_handed_back_over_a_gate_the_model_cannot_run(
     )
     dispatcher.command_policy.return_value = policy
     wf = loop.Harness(
-        chain=run_chain.RunChain(pathlib.Path("/tmp")),
-        config=config_model.Config.model_validate(
-            {
-                "models": {"default": {"verify": "turn"}},
-                "harness": {
-                    "verify": {"command": ["true"], "retries": 2},
-                },
-            }
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(pathlib.Path("/tmp")),
+            config=config_model.Config.model_validate(
+                {
+                    "models": {"default": {"verify": "turn"}},
+                    "harness": {
+                        "verify": {"command": ["true"], "retries": 2},
+                    },
+                }
+            ),
+            provider=mock.MagicMock(),
         ),
-        provider=mock.MagicMock(),
         dispatcher=dispatcher,
         logger=lambda _m: None,
         mode="run",
@@ -1044,11 +1069,11 @@ def test_a_silent_end_is_not_handed_back_over_a_gate_the_model_cannot_run(
 def test_scope_paths_passes_hide_set(tmp_path: pathlib.Path) -> None:
     """The scoped gate picked tests under the gate's hidden paths."""
     wf, _ = _scoped_wf(tmp_path, ["pytest"])
-    wf.gate.hide = (str(tmp_path / "tests"),)
+    wf.parts.gate.hide = (str(tmp_path / "tests"),)
     with mock.patch.object(
         run_chain.RunChain, "diff_since_base", return_value="diff --git a/pkg/mod.py b/pkg/mod.py\n"
     ):
-        assert wf.gate.scope_paths(verify_verdict.VerifyVerdict()) == ()
+        assert wf.parts.gate.scope_paths(verify_verdict.VerifyVerdict()) == ()
 
 
 def test_edits_made_and_undone_leave_the_verified_tree_green(tmp_path: pathlib.Path) -> None:
@@ -1060,13 +1085,13 @@ def test_edits_made_and_undone_leave_the_verified_tree_green(tmp_path: pathlib.P
     _git_seed(tmp_path)
     wf = _wf(verify=True, root=tmp_path)
     state = loop_state.LoopState(original_task="t", tool_calls=0)
-    state.verify.verify_tree = wf.chain.tree_sha()
+    state.verify.verify_tree = wf.parts.chain.tree_sha()
     state.verify.note_pass()
-    assert wf.gate.tree_green(state.verify) is True
+    assert wf.parts.gate.tree_green(state.verify) is True
     probe = tmp_path / "probe.txt"
     probe.write_text("probe\n", encoding="utf-8")
     state.verify.note_edit()
-    assert wf.gate.tree_green(state.verify) is False
+    assert wf.parts.gate.tree_green(state.verify) is False
     probe.unlink()
-    assert wf.gate.tree_green(state.verify) is True
-    assert wf.gate.verification(state.verify) == "passed"
+    assert wf.parts.gate.tree_green(state.verify) is True
+    assert wf.parts.gate.verification(state.verify) == "passed"

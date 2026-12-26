@@ -123,11 +123,11 @@ def drive_loop(  # noqa: PLR0911, PLR0912
         if (ended := contract_turn(harness, state, got, assistant, turn=turn)) is not None:
             return ended
         if not state.skip_remaining_compaction and isinstance(
-            harness.compactor, strategy.IdleStrategy
+            harness.parts.compactor, strategy.IdleStrategy
         ):
-            state.idle_deadline = harness.compactor.idle(
+            state.idle_deadline = harness.parts.compactor.idle(
                 loop_prepare.compaction_context(harness, conversation, state, tools),
-                harness.caller.counter.request_started,
+                harness.calls.request_started,
             )
         if not assistant.tool_uses:
             with waits.bind(state.idle_deadline):
@@ -219,7 +219,7 @@ def start_fresh(
     # A run that opens with a ranked dispatch leaves the baseline to its children.
     if harness.contract is None and not harness.opening:
         try:
-            for notice in harness.gate.start_baseline(state):
+            for notice in harness.parts.gate.start_baseline(state):
                 conversation.notice(notice.text, outputs=notice.outputs)
         except tool_errors.OperatorCommandUnexecutableError as exc:
             return loop_finish.unexecutable_abort(harness, exc, turn=start_turn, state=state)
@@ -264,7 +264,7 @@ def _send_worker_request(
             panel_id=binding.panel_id if binding else None,
             reviewer_index=binding.reviewer_index if binding else None,
         )
-        return harness.caller.call(
+        return harness.parts.caller.call(
             system,
             messages,
             tools,
@@ -272,14 +272,14 @@ def _send_worker_request(
             initiator=conversation.initiator,
             call_context=state.call_context,
             compaction=(
-                harness.compactor.clearing(
+                harness.parts.compactor.clearing(
                     loop_prepare.compaction_context(harness, conversation, state, tools)
                 )
                 if not state.skip_remaining_compaction
-                and isinstance(harness.compactor, strategy.ClearingStrategy)
+                and isinstance(harness.parts.compactor, strategy.ClearingStrategy)
                 else None
             ),
-            web_search=harness.web_search,
+            web_search=harness.parts.web_search,
         )
 
     compacted = False
@@ -289,12 +289,12 @@ def _send_worker_request(
                 _logical_call,
                 conversation,
                 provider_call.MediaRecovery(
-                    harness.media_input,
-                    harness.media_rejections.setdefault(harness.media_input.route, set()),
-                    append_only=harness.compaction.endpoint.writes_summary,
+                    harness.parts.media_input,
+                    harness.media_rejections.setdefault(harness.parts.media_input.route, set()),
+                    append_only=harness.parts.compaction.endpoint.writes_summary,
                 ),
                 # The one provider that keeps a session, Claude Code, marks the texts no user wrote.
-                origins=harness.compaction.endpoint.keeps_session,
+                origins=harness.parts.compaction.endpoint.keeps_session,
                 emit=harness.emit,
                 changed=lambda: loop_resume.save_resume_snapshot(
                     harness,
@@ -305,7 +305,7 @@ def _send_worker_request(
             )
         except provider_types.RequestTooLongError as exc:
             if harness.contract is not None or not isinstance(
-                harness.compactor, strategy.TooLongStrategy
+                harness.parts.compactor, strategy.TooLongStrategy
             ):
                 raise
             harness.emit(journal_context.CompactTooLong(error=str(exc), compacted=compacted))
@@ -313,7 +313,7 @@ def _send_worker_request(
                 raise
             context = loop_prepare.compaction_context(harness, conversation, state, tools)
             before = compaction_window.context_chars(conversation)
-            compacted = harness.compactor.too_long(context)
+            compacted = harness.parts.compactor.too_long(context)
             if compacted:
                 state.skip_remaining_compaction = True
                 loop_prepare.maybe_surface_current_task(harness, conversation, state, replay=True)
@@ -376,7 +376,7 @@ def turn_provider_call(  # noqa: PLR0911
             return loop_steer.finish_stop(harness, turn, state, call="discarded")
         tokens = (
             response.input_tokens + response.cache_read_tokens + response.cache_write_tokens
-            if harness.context_window
+            if harness.parts.context_window
             else 0
         )
         state.last_prompt = (
@@ -384,16 +384,16 @@ def turn_provider_call(  # noqa: PLR0911
         )
         # A signed summary covers the request that produced this reply, not a future request.
         if (
-            harness.compaction.endpoint.writes_summary
+            harness.parts.compaction.endpoint.writes_summary
             and not state.skip_remaining_compaction
             and not harness.bridge.clear_requested()
         ):
-            assert harness.compactor is not None
+            assert harness.parts.compactor is not None
             summary_context = dataclasses.replace(
                 loop_prepare.compaction_context(harness, conversation, state, tools),
                 awaiting_reply=True,
             )
-            state.skip_remaining_compaction = harness.compactor.compact(summary_context)
+            state.skip_remaining_compaction = harness.parts.compactor.compact(summary_context)
             if state.skip_remaining_compaction:
                 state.focus.surfaced_task_id = None
         return response
@@ -503,5 +503,7 @@ def worker_max_tokens(harness: loop.Harness, state: loop_state.LoopState) -> int
         harness.metrics.active
         and state.quiet.went_quiet_nudges_used < STARVATION_BACKOFF_AFTER_QUIETS
     ):
-        return max(harness.call.per_call_max_tokens, harness.call.metric_task_max_tokens)
-    return harness.call.per_call_max_tokens
+        return max(
+            harness.parts.call.per_call_max_tokens, harness.parts.call.metric_task_max_tokens
+        )
+    return harness.parts.call.per_call_max_tokens

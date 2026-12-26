@@ -315,7 +315,8 @@ class ReviewGate:
 
     Attributes:
         settings: The panel's settings.
-        chain: The run's chain: the diff the panel grounds on and the AGENTS.md it reads.
+        chain: Returns the run's chain: the diff the panel grounds on and the AGENTS.md it
+            reads.
         hide: `[sandbox].hide_paths`, which no AGENTS.md is read from.
         executor: The common child dispatcher, resolved lazily.
         tools: The tools the run's own model is offered now, which a reviewer inherits.
@@ -325,7 +326,7 @@ class ReviewGate:
     """
 
     settings: ReviewSettings
-    chain: run_chain.RunChain
+    chain: Callable[[], run_chain.RunChain]
     hide: tuple[str, ...]
     executor: Callable[[], parallel_dispatch.ParallelDispatcher]
     tools: Callable[[], Sequence[str]]
@@ -358,13 +359,13 @@ class ReviewGate:
             OSError: The repository cannot be read.
         """
         if self.session_id:
-            target = self.chain.retain_review_target(target, self.session_id)
+            target = self.chain().retain_review_target(target, self.session_id)
         known, prior_findings = review_history.matching_findings(
-            self.chain.root, target, state.review_panels
+            self.chain().root, target, state.review_panels
         )
         context = review_panel.ReviewContext(
             task=state.original_task,
-            rules=repo_context.review_rules(self.chain.root, target.base_tree, self.hide),
+            rules=repo_context.review_rules(self.chain().root, target.base_tree, self.hide),
             diff=diff,
             verification=(
                 "passed"
@@ -377,7 +378,7 @@ class ReviewGate:
             prior_findings=prior_findings,
         )
         return ReviewInput(
-            panel_id, target, context, tuple(known.items()), tuple(sorted(self.chain.excluded))
+            panel_id, target, context, tuple(known.items()), tuple(sorted(self.chain().excluded))
         )
 
     def triggers(self, state: loop_state.LoopState, turn: loop_state.TurnState) -> None:
@@ -476,9 +477,9 @@ class ReviewGate:
     ) -> tuple[review_records.ReviewTarget, str] | None:
         """Return the run's review target and diff, recording a skip when there is none."""
         try:
-            target = self.chain.review_target()
+            target = self.chain().review_target()
             diff = (
-                tree_read.diff_range(self.chain.root, target.base_tree, target.head_tree)
+                tree_read.diff_range(self.chain().root, target.base_tree, target.head_tree)
                 if target
                 else ""
             )
@@ -734,7 +735,7 @@ class ReviewGate:
             prepared.panel_id,
             result.per_reviewer,
             dict(prepared.known_findings),
-            root=self.chain.root,
+            root=self.chain().root,
             target=target,
             hide=self.hide,
         )

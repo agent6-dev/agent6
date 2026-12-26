@@ -118,7 +118,7 @@ def end_gates(
         The end when the operator's command cannot execute, else None.
     """
     try:
-        harness.gate.harness_verify(state, turn, ending=True)
+        harness.parts.gate.harness_verify(state, turn, ending=True)
     except tool_errors.OperatorCommandUnexecutableError as exc:
         return loop_finish.unexecutable_abort(harness, exc, turn=turn.number, state=state)
     turn.ending = ending
@@ -149,13 +149,13 @@ def turn_context(
         mode=harness.mode,
         turn=turn,
         execution_start=execution_start,
-        went_quiet_max_nudges=harness.config.harness.went_quiet_max_nudges,
-        loop_guard_kill_threshold=harness.config.harness.loop_guard_kill_threshold,
-        stagnation_notice_after_s=harness.driver.stagnation_notice_after_s,
-        task_finish_retries=harness.driver.task_finish_retries,
-        settled_notice_after_turns=harness.driver.settled_notice_after_turns,
-        verify=harness.gate.when,
-        verify_retries=harness.gate.retries,
+        went_quiet_max_nudges=harness.parts.config.harness.went_quiet_max_nudges,
+        loop_guard_kill_threshold=harness.parts.config.harness.loop_guard_kill_threshold,
+        stagnation_notice_after_s=harness.parts.driver.stagnation_notice_after_s,
+        task_finish_retries=harness.parts.driver.task_finish_retries,
+        settled_notice_after_turns=harness.parts.driver.settled_notice_after_turns,
+        verify=harness.parts.gate.when,
+        verify_retries=harness.parts.gate.retries,
         finish_validator=harness.finish_validator,
         metric=harness.dispatcher.metric if harness.metrics.active else None,
         end_rejected=lambda turn, ending: harness.review_gate.end_rejected(
@@ -164,10 +164,10 @@ def turn_context(
         standing_absorb=lambda reason, turn: harness.standing.absorb(
             state, reason=reason, turn=turn
         ),
-        gate_present=lambda: harness.gate.present(state.verify),
-        tree_sha=harness.chain.tree_sha,
-        head_sha=harness.chain.head_sha,
-        tree_green=lambda: harness.gate.tree_green(state.verify),
+        gate_present=lambda: harness.parts.gate.present(state.verify),
+        tree_sha=harness.parts.chain.tree_sha,
+        head_sha=harness.parts.chain.head_sha,
+        tree_green=lambda: harness.parts.gate.tree_green(state.verify),
         budget_remaining=functools.partial(loop_opening.budget_fraction_remaining, harness),
         operator_wait_s=lambda: harness.dispatcher.operator_wait_s,
         open_subtasks=lambda: harness.operator_tasks.at_finish(state.root_task_id).blocking,

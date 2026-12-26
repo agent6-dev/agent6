@@ -7,6 +7,7 @@ The next model call sees the queue count even before the opening job ends.
 
 from __future__ import annotations
 
+import functools
 import json
 import pathlib
 from typing import Any
@@ -18,6 +19,7 @@ from agent6 import paths
 from agent6.graph import curator as graph_curator
 from agent6.graph import models
 from agent6.harness import (
+    driver_parts,
     loop,
     loop_conversation,
     loop_prepare,
@@ -31,6 +33,7 @@ from agent6.sessions import event_log, ipc_requests
 from agent6.sessions import layout as sessions_layout
 from agent6.ui import directive_actions
 from agent6.ui.cli import entry
+from tests import harness_env
 
 SPEC = "Add a --json flag\n\nSame fields as the table, keyed by name."
 
@@ -38,11 +41,14 @@ SPEC = "Add a --json flag\n\nSame fields as the table, keyed by name."
 def _workflow(curator: graph_curator.GraphCurator, sink: event_log.EventSink) -> loop.Harness:
     """A loop with only what the drain reads wired: the graph and the journal."""
     return loop.Harness(
-        chain=run_chain.RunChain(
-            pathlib.Path("/tmp"), ref=None, branch=None, fallback_parent=None, per_turn=False
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(
+                pathlib.Path("/tmp"), ref=None, branch=None, fallback_parent=None, per_turn=False
+            ),
+            config=mock.MagicMock(),
+            provider=mock.MagicMock(),
         ),
-        config=mock.MagicMock(),
-        provider=mock.MagicMock(),
         dispatcher=mock.MagicMock(
             last_verification=None, execution_id="execution", verify_withheld=False
         ),
@@ -210,6 +216,7 @@ def test_a_parked_run_takes_a_queued_task_and_continues(tmp_path: pathlib.Path) 
         )
 
     wf.bridge = operator_bridge.OperatorBridge(take_requests=_take)
+    harness_env.rebuild(wf)
 
     result = loop_steer.park_for_steer(
         wf,

@@ -37,7 +37,7 @@ from agent6.harness.review import gate as review_gate
 from agent6.providers import provider_types
 from agent6.sessions import event_log
 from agent6.tools import results
-from tests import review_env
+from tests import harness_env, review_env
 from tests.unit import turn_context
 
 # The `[git]` surface the loop reads: the checkpoint message and the commit
@@ -95,7 +95,7 @@ def _wf(
     stub = defaults["dispatcher"]
     if isinstance(stub, mock.Mock) and isinstance(stub.running_commands.return_value, mock.Mock):
         stub.running_commands.return_value = 0  # A truthy mock would send a queue notice.
-    return loop.Harness(**defaults)
+    return harness_env.build(**defaults)
 
 
 def _resp(text: str) -> provider_types.ProviderResponse:
@@ -787,9 +787,10 @@ def _target_reviewer(
         )
 
     monkeypatch.setattr(review_gate.review_history, "observations", observations)
+    chain = mock.MagicMock(root=tmp_path)
     return review_gate.ReviewGate(
         settings=review_gate.ReviewSettings(when="finish", reviewers=[reviewer]),
-        chain=mock.MagicMock(root=tmp_path),
+        chain=lambda: chain,
         hide=(),
         executor=mock.MagicMock,
         tools=lambda: review_env.READING_TOOLS,
@@ -923,7 +924,7 @@ def test_a_run_diff_git_cannot_read_is_skipped_with_the_reason(
     reviewer = _target_reviewer(tmp_path, monkeypatch, events)
     missing = "0" * 40
     target = review_records.ReviewTarget("b", missing, "h", missing, "h", (), "revisions")
-    monkeypatch.setattr(reviewer.chain, "review_target", lambda: target)
+    monkeypatch.setattr(reviewer.chain(), "review_target", lambda: target)
     assert reviewer.critique(_state(), trigger="finish", turn=1) is None
     (skipped,) = events
     assert skipped.reason == "target_unreadable"
@@ -952,7 +953,7 @@ def test_a_run_diff_that_fails_part_way_keeps_the_patch_out_of_the_skip(
     events: list[Any] = []
     reviewer = _target_reviewer(tmp_path, monkeypatch, events)
     target = review_records.ReviewTarget("b", base, "h", head, "h", (), "revisions")
-    monkeypatch.setattr(reviewer.chain, "review_target", lambda: target)
+    monkeypatch.setattr(reviewer.chain(), "review_target", lambda: target)
     assert reviewer.critique(_state(), trigger="finish", turn=1) is None
     (skipped,) = events
     assert skipped.reason == "target_unreadable"

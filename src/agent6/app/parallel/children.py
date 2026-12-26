@@ -45,14 +45,30 @@ class GroupSpawner:
     """Start groups of children in the background, and end what still runs at teardown.
 
     Attributes:
-        start: Starts one group and returns its children at once.
-        resolve: Resolve and validate a submission before any clone.
+        cfg: The parent's config, which each new child starts from.
+        launch: Starts one group under a config and returns its children at once.
         teardown: Set to end every child's watch now, without the stop's grace.
+        reporter: Where a submission's model warnings go.
     """
 
-    start: child_records.GroupChildSpawner
+    cfg: config_model.Config
+    launch: Callable[..., list[child_records.StartedChild]]
     teardown: threading.Event
-    resolve: Callable[[list[child_records.ChildTask]], list[child_records.ChildTask]]
+    reporter: app_reporter.Reporter
+
+    def under(self, cfg: config_model.Config) -> GroupSpawner:
+        """Return this spawner for children that start from another config of the parent."""
+        return dataclasses.replace(self, cfg=cfg)
+
+    def start(
+        self, children: list[child_records.ChildTask], group: str, *, at: str | None = None
+    ) -> list[child_records.StartedChild]:
+        """Return the children of one resolved group, started in the background."""
+        return self.launch(self.cfg, children, group, at=at)
+
+    def resolve(self, children: list[child_records.ChildTask]) -> list[child_records.ChildTask]:
+        """Return a submission with its selectors resolved and checked, before any clone."""
+        return resolve(self.cfg, self.reporter, children)
 
     def __call__(
         self, children: list[child_records.ChildTask], group: str, *, at: str | None = None
@@ -354,8 +370,19 @@ def driver_role(cfg: config_model.Config, child: child_records.ChildTask) -> str
     return child.role or cfg.child_role(child.model)
 
 
+def _verified_identity(
+    origin: pathlib.Path, name: str | None, email: str | None
+) -> tuple[str, str] | None:
+    """Return the name and email the repository commits as under a config's, or None."""
+    try:
+        return git_read.verify_git_identity(origin, git_read.CommitIdentity(name=name, email=email))
+    except errors.GitError:
+        return None
+
+
 def _identified(
-    cfg: config_model.Config, origin: pathlib.Path
+    cfg: config_model.Config,
+    verified: Callable[[str | None, str | None], tuple[str, str] | None],
 ) -> tuple[config_model.Config, git_policy.GitPolicy]:
     """Return the config and the git policy that name the identity the parent commits as.
 
@@ -364,17 +391,16 @@ def _identified(
 
     Args:
         cfg: The parent's config.
-        origin: The repository.
+        verified: Returns the identity the repository commits as under a name and an email.
 
     Returns:
         The config the children start from, and the policy of the parent's git in their clones.
     """
     policy, commit = git_policy.current_policy(), cfg.git.commit
-    identity = git_read.CommitIdentity(name=commit.name, email=commit.email)
-    try:
-        name, email = git_read.verify_git_identity(origin, identity)
-    except errors.GitError:
+    found = verified(commit.name, commit.email)
+    if found is None:
         return cfg, policy
+    name, email = found
     commit = commit.model_copy(update={"name": name, "email": email})
     identity = git_read.CommitIdentity(name=name, email=email)
     return (
@@ -436,10 +462,14 @@ def build_child_spawner(
     # One fetch into the repository at a time, across every group this execution starts.
     import_lock = threading.Lock()
     hard_stop = threading.Event()
-    identified = functools.cache(functools.partial(_identified, cfg, origin))
+    verified = functools.cache(functools.partial(_verified_identity, origin))
 
     def dispatch(
-        children: list[child_records.ChildTask], group: str, *, at: str | None = None
+        cfg: config_model.Config,
+        children: list[child_records.ChildTask],
+        group: str,
+        *,
+        at: str | None = None,
     ) -> list[child_records.StartedChild]:
         if len(children) > cfg.harness.parallel.max_children:
             raise ParallelError("launch batch exceeds harness.parallel.max_children")
@@ -473,7 +503,7 @@ def build_child_spawner(
             / parent_session_id
         )
         specs = _specs_with_siblings(parent_dir, specs, children)
-        child_cfg, clone_policy = identified()
+        child_cfg, clone_policy = _identified(cfg, verified)
 
         with (
             git_policy.use(clone_policy),
@@ -593,7 +623,7 @@ def build_child_spawner(
                 )
         return started
 
-    return GroupSpawner(dispatch, hard_stop, functools.partial(resolve, cfg, reporter))
+    return GroupSpawner(cfg, dispatch, hard_stop, reporter)
 
 
 def build_parent_spawner(

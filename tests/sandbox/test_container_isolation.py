@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import json
 import pathlib
 import subprocess
@@ -11,9 +12,8 @@ from agent6 import paths
 from agent6.app import environment_lease, stamps
 from agent6.app import reporter as app_reporter
 from agent6.app.session import runtime as session_runtime
-from agent6.config import harness_config
 from agent6.config import model as config_model
-from agent6.harness import loop, run_chain
+from agent6.harness import driver_parts, loop, run_chain
 from agent6.sandbox import container
 from agent6.sessions import event_log, layout, manifest
 from agent6.tools import operator_prompts
@@ -78,7 +78,6 @@ def test_a_prepared_container_run_settles_its_lease_through_the_dispatcher(
         prompts=operator_prompts.OperatorPrompts(session_dir=saved.session_dir),
         loop_log=lambda _line: None,
         mcp_manager=None,
-        rm_role=harness_config.RoleModel(provider="test", model="test"),
         command_access=access,
     )
     try:
@@ -167,7 +166,6 @@ def test_a_container_run_copies_no_command_output(
         prompts=operator_prompts.OperatorPrompts(session_dir=saved.session_dir),
         loop_log=lambda _line: None,
         mcp_manager=None,
-        rm_role=harness_config.RoleModel(provider="test", model="test"),
         command_access=access,
     )
     rows, text = copies.seq("row", 30_000)
@@ -177,9 +175,12 @@ def test_a_container_run_copies_no_command_output(
         test_harness._tool_resp("finish_session", {"summary": "read"}, tool_id="finish"),
     ]
     harness = loop.Harness(
-        chain=run_chain.RunChain(root, per_turn=False, base_sha=head),
-        config=cfg,
-        provider=provider,
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(root, per_turn=False, base_sha=head),
+            config=cfg,
+            provider=provider,
+        ),
         dispatcher=tools.dispatcher,
         events=events,
         max_turns=3,

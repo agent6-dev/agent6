@@ -275,7 +275,7 @@ def ranked_opening(
         )
     if any(c.merge and c.merge.status == "merged" for r in records for c in r.children):
         try:
-            harness.gate.after_rank_merge(state)
+            harness.parts.gate.after_rank_merge(state)
         except tool_errors.OperatorCommandUnexecutableError as exc:
             return loop_finish.unexecutable_abort(harness, exc, turn=turn, state=state)
     return loop_finish.finish(

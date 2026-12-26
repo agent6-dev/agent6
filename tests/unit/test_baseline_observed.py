@@ -8,49 +8,82 @@ in the teardown.
 
 from __future__ import annotations
 
+import functools
 import pathlib
 import types
+from typing import Any
 from unittest import mock
 
 import pytest
 
-from agent6.harness import finish_gates, loop, loop_state, nudges, run_chain
+from agent6 import kinds
+from agent6.harness import (
+    driver_parts,
+    finish_gates,
+    loop,
+    loop_state,
+    nudges,
+    run_chain,
+)
 from agent6.sessions import journal
 from agent6.tools import results
 from agent6.viewmodel.session import status as session_status
+from tests import harness_env
 from tests.unit import turn_context
 
 _BASE = "b" * 40
 
 
-def _wf(*, head: str = _BASE, clean: bool = True) -> loop.Harness:
-    wf = loop.Harness.__new__(loop.Harness)
-    wf.chain = run_chain.RunChain(pathlib.Path("/nonexistent"), base_sha=_BASE)
-    object.__setattr__(
-        wf, "_git_status", lambda: types.SimpleNamespace(is_clean=clean, head_sha=head)
-    )
-    object.__setattr__(wf, "emit", _quiet)
-    wf.config = types.SimpleNamespace(  # pyrefly: ignore[bad-assignment]
+def _config(
+    *, when: str = "finish", command: tuple[str, ...] = ("pytest",), at_start: bool = True
+) -> Any:
+    return types.SimpleNamespace(
         sandbox=types.SimpleNamespace(hide_paths=()),
-        models=turn_context.role_models(verify="finish"),
+        git=types.SimpleNamespace(commit=types.SimpleNamespace(checkpoint_message="agent6")),
+        models=turn_context.role_models(verify=when),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                command=("pytest",),
-                at_start=True,
+                command=command,
+                at_start=at_start,
                 retries=2,
                 timeout_s=60.0,
             ),
         ),
     )
+
+
+def _wf(
+    *,
+    head: str = _BASE,
+    clean: bool = True,
+    mode: kinds.LoopMode = "run",
+    chain: run_chain.RunChain | None = None,
+    dispatcher: Any = None,
+    **config: Any,
+) -> loop.Harness:
     # Gate presence reads the command policy first: a gate someone may run.
-    wf.dispatcher = types.SimpleNamespace(  # pyrefly: ignore[bad-assignment]
+    allowing: Any = types.SimpleNamespace(
         last_verification=None,
         verify_withheld=False,
         command_policy=lambda: "allow",
         output_copier=None,
     )
+    wf = loop.Harness(
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            config=_config(**config),
+            provider=mock.MagicMock(),
+            chain=chain or run_chain.RunChain(pathlib.Path("/nonexistent"), base_sha=_BASE),
+        ),
+        dispatcher=dispatcher or allowing,
+        mode=mode,
+    )
+    object.__setattr__(
+        wf, "_git_status", lambda: types.SimpleNamespace(is_clean=clean, head_sha=head)
+    )
+    object.__setattr__(wf, "emit", _quiet)
     return wf
 
 
@@ -91,7 +124,7 @@ def test_a_verify_at_the_base_commit_is_the_baseline(
     state, turn = _state(), _turn()
     wf = _wf()
     _patch_git(monkeypatch, wf)
-    wf.gate.note_result(state, turn, _verify(rc))
+    wf.parts.gate.note_result(state, turn, _verify(rc))
     assert state.verify.baseline_ok is (rc == 0)
 
 
@@ -100,23 +133,19 @@ def test_the_worker_is_told_when_it_inherited_a_red_gate(monkeypatch: pytest.Mon
     state, turn = _state(), _turn()
     wf = _wf()
     _patch_git(monkeypatch, wf)
-    wf.gate.note_result(state, turn, _verify(1))
+    wf.parts.gate.note_result(state, turn, _verify(1))
     assert any("already failing" in str(n) for n in turn.tool_results)
 
 
 def _start_wf(
-    rc: int, *, policy: str = "allow", when: str = "finish"
+    rc: int, *, policy: str = "allow", when: str = "finish", at_start: bool = True
 ) -> tuple[loop.Harness, mock.MagicMock]:
-    wf = _wf()
-    wf.mode = "run"
-    wf.config.models = turn_context.role_models(verify=when)
     dispatcher = mock.MagicMock(
         last_verification=None, execution_id="execution", verify_withheld=False
     )
     dispatcher.command_policy.return_value = policy
     dispatcher.run_verify.return_value = _verify(rc)
-    wf.dispatcher = dispatcher
-    return wf, dispatcher
+    return _wf(when=when, at_start=at_start, dispatcher=dispatcher), dispatcher
 
 
 @pytest.mark.parametrize("rc", [0, 1])
@@ -133,8 +162,9 @@ def test_the_gate_runs_before_the_first_turn_and_records_the_baseline(
     object.__setattr__(wf, "emit", _record)
     lines: list[str] = []
     object.__setattr__(wf, "log", lines.append)
+    harness_env.rebuild(wf)
     _patch_git(monkeypatch, wf)
-    texts = [n.text for n in wf.gate.start_baseline(state)]
+    texts = [n.text for n in wf.parts.gate.start_baseline(state)]
     assert state.verify.baseline_ok is (rc == 0)
     assert state.verify.last_ok is (rc == 0)
     assert ("verify.baseline", {"ok": rc == 0, "turn": 0, "verify_id": None}) in events
@@ -156,7 +186,7 @@ def test_no_gate_runs_at_start_when_the_harness_may_not_run_one(
     """`verify = "never"` and `run_commands = "deny"` keep the harness off the gate."""
     state, (wf, dispatcher) = _state(), _start_wf(1, policy=policy, when=when)
     _patch_git(monkeypatch, wf)
-    assert wf.gate.start_baseline(state) == []
+    assert wf.parts.gate.start_baseline(state) == []
     dispatcher.run_verify.assert_not_called()
     assert state.verify.baseline_ok is None
 
@@ -170,17 +200,14 @@ def test_a_red_start_gate_past_the_base_reaches_the_model_and_records_no_baselin
     again as if nothing had been observed.
     """
     state = _state()
-    wf = _wf(clean=False)
-    wf.mode = "run"
-    wf.config.models = turn_context.role_models(verify="finish")
     dispatcher = mock.MagicMock(
         last_verification=None, execution_id="execution", verify_withheld=False
     )
     dispatcher.command_policy.return_value = "allow"
     dispatcher.run_verify.return_value = _verify(1)
-    wf.dispatcher = dispatcher
+    wf = _wf(clean=False, dispatcher=dispatcher)
     _patch_git(monkeypatch, wf)
-    notices = wf.gate.start_baseline(state)
+    notices = wf.parts.gate.start_baseline(state)
     assert state.verify.baseline_ok is None and state.verify.last_ok is None
     assert [n.text.split(":")[0] for n in notices] == ['<harness topic="verify">start']
 
@@ -189,7 +216,7 @@ def test_a_start_gate_without_a_verdict_records_nothing(monkeypatch: pytest.Monk
     """A timed-out start gate is no red baseline: it would excuse the run's own failures."""
     state, (wf, _) = _state(), _start_wf(124)
     _patch_git(monkeypatch, wf)
-    assert wf.gate.start_baseline(state) == []
+    assert wf.parts.gate.start_baseline(state) == []
     assert state.verify.baseline_ok is None
     assert state.verify.last_ok is None
 
@@ -205,7 +232,7 @@ def test_a_execution_that_moved_past_the_base_claims_nothing(
     state, turn = _state(), _turn()
     wf = _wf(head="c" * 40)
     _patch_git(monkeypatch, wf)
-    wf.gate.note_result(state, turn, _verify(1))
+    wf.parts.gate.note_result(state, turn, _verify(1))
     assert state.verify.baseline_ok is None
 
 
@@ -213,7 +240,7 @@ def test_a_dirty_tree_claims_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     state, turn = _state(), _turn()
     wf = _wf(clean=False)
     _patch_git(monkeypatch, wf)
-    wf.gate.note_result(state, turn, _verify(1))
+    wf.parts.gate.note_result(state, turn, _verify(1))
     assert state.verify.baseline_ok is None
 
 
@@ -229,7 +256,7 @@ def test_an_unreadable_git_claims_nothing(monkeypatch: pytest.MonkeyPatch) -> No
 
     state, turn = _state(), _turn()
     monkeypatch.setattr("agent6.vcs.git.status_read.status", _boom)
-    _wf().gate.note_result(state, turn, _verify(1))
+    _wf().parts.gate.note_result(state, turn, _verify(1))
     assert state.verify.baseline_ok is None
 
 
@@ -239,7 +266,7 @@ def test_a_run_that_already_went_green_owns_its_later_red(monkeypatch: pytest.Mo
     state.verify.ever_passed = True
     wf = _wf()
     _patch_git(monkeypatch, wf)
-    wf.gate.note_result(state, turn, _verify(1))
+    wf.parts.gate.note_result(state, turn, _verify(1))
     assert state.verify.baseline_ok is None
 
 
@@ -248,14 +275,11 @@ def test_a_recovered_red_baseline_does_not_exempt_a_later_regression() -> None:
 
     Later red loses the inherited-failure label.
     """
-    wf = _wf()
-    wf.mode = "run"
-    wf.dispatcher = mock.MagicMock(
+    dispatcher = mock.MagicMock(
         last_verification=None, execution_id="execution", verify_withheld=False
     )
-    wf.dispatcher.command_policy.return_value = "ask"
-    wf.config.models = turn_context.role_models(verify="finish")
-    wf.config.harness.verify.retries = 2
+    dispatcher.command_policy.return_value = "ask"
+    wf = _wf(dispatcher=dispatcher)
     state = _state()
     state.verify.baseline_ok = False
     state.verify.ever_passed = True
@@ -263,17 +287,17 @@ def test_a_recovered_red_baseline_does_not_exempt_a_later_regression() -> None:
     finish = finish_gates.FinishCall("finish_session", "done")
 
     assert finish_gates.red_gate_returns(
-        wf.gate.when,
-        wf.config.harness.verify.retries,
+        wf.parts.gate.when,
+        wf.parts.config.harness.verify.retries,
         state.verify,
         state.gates.verify_retries_used,
-        gate_present=wf.gate.present(state.verify),
+        gate_present=wf.parts.gate.present(state.verify),
     )
     assert (
         finish_gates.finish_reason(
             finish.kind,
             stale_gate=finish.stale_gate,
-            tree_green=wf.gate.tree_green(state.verify),
+            tree_green=wf.parts.gate.tree_green(state.verify),
             verify=state.verify,
         )
         == "finish_session"
@@ -309,35 +333,13 @@ def test_a_gate_that_never_produced_a_verdict_is_not_a_red_baseline(
     state, turn = _state(), _turn()
     wf = _wf()
     _patch_git(monkeypatch, wf)
-    wf.gate.note_result(state, turn, result)
+    wf.parts.gate.note_result(state, turn, result)
     assert state.verify.baseline_ok is None
 
 
 def test_a_plan_pass_is_not_reported_as_a_red_gate() -> None:
     """A plan pass is never relabelled as a red gate: plan mode runs the gate but never edits."""
-    wf = loop.Harness.__new__(loop.Harness)
-    wf.chain = run_chain.RunChain(pathlib.Path("/nonexistent"))
-    wf.mode = "plan"
-    wf.config = types.SimpleNamespace(  # pyrefly: ignore[bad-assignment]
-        sandbox=types.SimpleNamespace(hide_paths=()),
-        models=turn_context.role_models(verify="finish"),
-        harness=types.SimpleNamespace(
-            standing_patience=-1,
-            **turn_context.GUARD_DEFAULTS,
-            verify=types.SimpleNamespace(
-                command=("pytest",),
-                at_start=True,
-                retries=2,
-                timeout_s=60.0,
-            ),
-        ),
-    )
-    wf.dispatcher = types.SimpleNamespace(  # pyrefly: ignore[bad-assignment]
-        last_verification=None,
-        verify_withheld=False,
-        command_policy=lambda: "allow",
-        output_copier=None,
-    )
+    wf = _wf(mode="plan", chain=run_chain.RunChain(pathlib.Path("/nonexistent")))
     state = _state()
     state.verify.baseline_ok = False
     state.verify.last_ok = False
@@ -346,7 +348,7 @@ def test_a_plan_pass_is_not_reported_as_a_red_gate() -> None:
         finish_gates.finish_reason(
             finish.kind,
             stale_gate=finish.stale_gate,
-            tree_green=wf.gate.tree_green(state.verify),
+            tree_green=wf.parts.gate.tree_green(state.verify),
             verify=state.verify,
         )
         == "finish_planning"
@@ -387,22 +389,6 @@ def test_green_is_not_demanded_of_a_run_that_inherited_a_red_gate(tmp_path: path
 
     Whatever the gate looked like at start.
     """
-    wf = _wf()
-    wf.mode = "run"
-    wf.config = types.SimpleNamespace(  # pyrefly: ignore[bad-assignment]
-        sandbox=types.SimpleNamespace(hide_paths=()),
-        models=turn_context.role_models(verify="finish"),
-        harness=types.SimpleNamespace(
-            standing_patience=-1,
-            **turn_context.GUARD_DEFAULTS,
-            verify=types.SimpleNamespace(
-                command=("pytest",),
-                at_start=True,
-                retries=2,
-                timeout_s=60.0,
-            ),
-        ),
-    )
     state = loop_state.LoopState(original_task="t", tool_calls=0)
     state.verify.last_ok = False
     state.verify.baseline_ok = False
@@ -418,7 +404,7 @@ def test_a_green_start_gate_is_not_the_runs_own_pass(monkeypatch: pytest.MonkeyP
     """A green start gate would arm the settled guard and nudge a run before its first edit."""
     state, (wf, _) = _state(), _start_wf(0)
     _patch_git(monkeypatch, wf)
-    wf.gate.start_baseline(state)
+    wf.parts.gate.start_baseline(state)
     assert state.verify.last_ok is True  # the untouched tree is judged
     assert state.verify.ever_passed is False  # the guard waits for a pass of the run's own
 
@@ -435,8 +421,8 @@ def test_a_green_the_model_runs_on_the_untouched_base_is_not_the_runs_own_pass(
     state, (wf, _) = _state(), _start_wf(0)
     _patch_git(monkeypatch, wf)
     if start_gate:
-        wf.gate.start_baseline(state)
-    wf.gate.note_result(state, _turn(), _verify(0))
+        wf.parts.gate.start_baseline(state)
+    wf.parts.gate.note_result(state, _turn(), _verify(0))
     assert state.verify.baseline_ok is True
     assert state.verify.last_ok is True
     assert state.verify.ever_passed is False
@@ -452,7 +438,7 @@ def test_a_red_the_model_runs_on_the_untouched_base_is_not_the_runs_own_failure(
     """
     state, (wf, _) = _state(), _start_wf(1)
     _patch_git(monkeypatch, wf)
-    wf.gate.note_result(state, _turn(), _verify(1))
+    wf.parts.gate.note_result(state, _turn(), _verify(1))
     assert state.verify.baseline_ok is False and state.verify.last_ok is False
     assert state.verify.ever_failed is False and state.verify.fail_streak == 0
 
@@ -461,7 +447,7 @@ def test_a_red_start_gate_is_not_the_runs_own_failure(monkeypatch: pytest.Monkey
     """A red start gate belongs to the baseline, not the run's failure streak."""
     state, (wf, _) = _state(), _start_wf(1)
     _patch_git(monkeypatch, wf)
-    wf.gate.start_baseline(state)
+    wf.parts.gate.start_baseline(state)
     assert state.verify.last_ok is False
     assert state.verify.ever_failed is False
     assert state.verify.fail_streak == 0  # the baseline starts no failure streak of the run's
@@ -469,10 +455,9 @@ def test_a_red_start_gate_is_not_the_runs_own_failure(monkeypatch: pytest.Monkey
 
 def test_verify_at_start_off_runs_no_start_gate(monkeypatch: pytest.MonkeyPatch) -> None:
     """`harness.verify.at_start = false` keeps a slow gate from running before the first turn."""
-    state, (wf, dispatcher) = _state(), _start_wf(1)
-    wf.config.harness.verify.at_start = False
+    state, (wf, dispatcher) = _state(), _start_wf(1, at_start=False)
     _patch_git(monkeypatch, wf)
-    assert wf.gate.start_baseline(state) == []
+    assert wf.parts.gate.start_baseline(state) == []
     dispatcher.run_verify.assert_not_called()
     assert state.verify.baseline_ok is None
 
@@ -485,13 +470,13 @@ def test_the_gate_judges_the_tree_a_rank_merge_left_as_the_runs_own(
     state, (wf, dispatcher) = _state(), _start_wf(rc)
     _patch_git(monkeypatch, wf)
 
-    wf.gate.after_rank_merge(state)
+    wf.parts.gate.after_rank_merge(state)
 
     dispatcher.run_verify.assert_called_once()
     # The tree is the merge's, so the verdict is the run's own and no baseline.
     assert state.verify.baseline_ok is None
     assert state.verify.last_ok is (rc == 0)
-    assert wf.gate.verification(state.verify) == word
+    assert wf.parts.gate.verification(state.verify) == word
 
 
 def test_no_gate_runs_after_a_rank_merge_when_the_harness_may_not_run_one(
@@ -501,7 +486,7 @@ def test_no_gate_runs_after_a_rank_merge_when_the_harness_may_not_run_one(
     state, (wf, dispatcher) = _state(), _start_wf(0, when="never")
     _patch_git(monkeypatch, wf)
 
-    wf.gate.after_rank_merge(state)
+    wf.parts.gate.after_rank_merge(state)
 
     dispatcher.run_verify.assert_not_called()
     assert state.verify.last_ok is None

@@ -29,6 +29,7 @@ from agent6.sessions import layout as sessions_layout
 from agent6.tools import dispatch, results
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import ref_read
+from tests import harness_env
 from tests.unit import test_harness
 from tests.unit.turn_context import turn_context
 
@@ -104,8 +105,11 @@ def _dispatch_edit(
     dispatcher.dispatch.return_value = result
     events = _Events(repo.parent / "events.jsonl")
     wf = test_harness._wf(repo, mode="run", dispatcher=dispatcher, events=events)
-    wf.chain = run_chain.RunChain(
-        repo, ref="refs/agent6/t/head", fallback_parent="HEAD", untracked_at_start=untracked
+    harness_env.rebuild(
+        wf,
+        chain=run_chain.RunChain(
+            repo, ref="refs/agent6/t/head", fallback_parent="HEAD", untracked_at_start=untracked
+        ),
     )
     wf.state_dir = state_dir
     turn = loop_state.TurnState(
@@ -187,11 +191,14 @@ def test_an_edit_whose_ignore_check_fails_says_so_and_the_run_goes_on(
     logged: list[str] = []
     events = _Events(repo.parent / "events.jsonl")
     wf = test_harness._wf(repo, mode="run", events=events, logger=logged.append)
-    wf.chain = run_chain.RunChain(
-        repo,
-        ref="refs/agent6/t/head",
-        fallback_parent="HEAD",
-        untracked_at_start=frozenset({"notes.txt"}),
+    harness_env.rebuild(
+        wf,
+        chain=run_chain.RunChain(
+            repo,
+            ref="refs/agent6/t/head",
+            fallback_parent="HEAD",
+            untracked_at_start=frozenset({"notes.txt"}),
+        ),
     )
     turn = loop_state.TurnState(
         number=3, resp=test_harness._resp(""), assistant=loop_conversation.AssistantMessage((), ())

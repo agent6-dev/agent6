@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import dataclasses
+import functools
 import json
 import pathlib
 import subprocess
@@ -28,7 +29,7 @@ from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
 from agent6.config import layer, layer_data
 from agent6.config import model as config_model
-from agent6.harness import loop_snapshot, run_chain
+from agent6.harness import driver_parts, loop_snapshot, run_chain
 from agent6.harness.prompt import blocks as prompt_blocks
 from agent6.harness.verify import verdict as verify_verdict
 from agent6.prompts import loop as prompts_loop
@@ -214,28 +215,37 @@ def test_a_deny_after_a_red_gate_does_not_turn_the_run_green(tmp_path: pathlib.P
 
     from agent6.harness import loop, loop_state
 
-    wf = loop.Harness.__new__(loop.Harness)
-    wf.chain = run_chain.RunChain(tmp_path)
-    wf.config = types.SimpleNamespace(  # pyrefly: ignore[bad-assignment]
-        sandbox=types.SimpleNamespace(hide_paths=()),
-        models=turn_context.role_models(verify="finish"),
-        harness=types.SimpleNamespace(
-            standing_patience=-1,
-            **turn_context.GUARD_DEFAULTS,
-            verify=types.SimpleNamespace(
-                command=("pytest", "-q"),
-                at_start=True,
-                retries=2,
-                timeout_s=60.0,
+    dispatcher = mock.MagicMock()
+    dispatcher.command_policy.return_value = "deny"  # denied mid-run
+    wf = loop.Harness(
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(tmp_path),
+            config=types.SimpleNamespace(  # pyrefly: ignore[bad-argument-type]
+                git=types.SimpleNamespace(
+                    commit=types.SimpleNamespace(checkpoint_message="agent6")
+                ),
+                sandbox=types.SimpleNamespace(hide_paths=()),
+                models=turn_context.role_models(verify="finish"),
+                harness=types.SimpleNamespace(
+                    standing_patience=-1,
+                    **turn_context.GUARD_DEFAULTS,
+                    verify=types.SimpleNamespace(
+                        command=("pytest", "-q"),
+                        at_start=True,
+                        retries=2,
+                        timeout_s=60.0,
+                    ),
+                ),
             ),
+            provider=mock.MagicMock(),
         ),
+        dispatcher=dispatcher,
     )
-    wf.dispatcher = mock.MagicMock()
-    wf.dispatcher.command_policy.return_value = "deny"  # denied mid-run
     state = mock.MagicMock(spec=loop_state.LoopState)
     state.verify = verify_verdict.VerifyVerdict(last_ok=False, edited_since=False)
 
-    assert wf.gate.tree_green(state.verify) is False
+    assert wf.parts.gate.tree_green(state.verify) is False
 
 
 def test_a_deny_mid_run_takes_the_gate_with_it(tmp_path: pathlib.Path) -> None:
@@ -853,22 +863,25 @@ def test_an_empty_verify_command_pins_gatelessness_at_adoption(tmp_path: pathlib
         last_verification=None, execution_id="execution", verify_withheld=False
     )
     wf = loop.Harness(
-        chain=run_chain.RunChain(tmp_path),
-        config=config_model.Config.model_validate(
-            {
-                "harness": {
-                    "verify": {"command": []},
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(tmp_path),
+            config=config_model.Config.model_validate(
+                {
+                    "harness": {
+                        "verify": {"command": []},
+                    }
                 }
-            }
+            ),
+            provider=mock.MagicMock(),
         ),
-        provider=mock.MagicMock(),
         dispatcher=dispatcher,
         logger=lambda _line: None,
     )
     turn = loop_state.TurnState(number=1, resp=mock.MagicMock(), assistant=mock.MagicMock())
-    wf.gate.maybe_adopt(mock.MagicMock(), turn)
+    wf.parts.gate.maybe_adopt(mock.MagicMock(), turn)
     dispatcher.adopt_verify_command.assert_not_called()
-    assert wf.gate.command(verify_verdict.VerifyVerdict()) == ()
+    assert wf.parts.gate.command(verify_verdict.VerifyVerdict()) == ()
 
 
 def test_the_decline_line_prints_when_its_reason_changes(
@@ -882,9 +895,12 @@ def test_the_decline_line_prints_when_its_reason_changes(
     (tmp_path / "package.json").write_text('{"scripts": {"test": "jest"}}', encoding="utf-8")
     lines: list[str] = []
     wf = loop.Harness(
-        chain=run_chain.RunChain(tmp_path),
-        config=config_model.Config(),
-        provider=mock.MagicMock(),
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(tmp_path),
+            config=config_model.Config(),
+            provider=mock.MagicMock(),
+        ),
         dispatcher=mock.MagicMock(
             last_verification=None,
             verify_withheld=False,
@@ -897,7 +913,7 @@ def test_the_decline_line_prints_when_its_reason_changes(
     state = loop_state.LoopState(original_task="t", tool_calls=0)
     for i in (1, 2, 3):
         turn = loop_state.TurnState(number=i, resp=mock.MagicMock(), assistant=mock.MagicMock())
-        wf.gate.maybe_adopt(state, turn)
+        wf.parts.gate.maybe_adopt(state, turn)
     declined = [line for line in lines if "verify inference declined" in line]
     assert len(declined) == 1, lines
     assert "the sandbox has no `npm`" in declined[0]
@@ -906,7 +922,7 @@ def test_the_decline_line_prints_when_its_reason_changes(
     (jail_bin / "cargo").unlink()
     (tmp_path / "Cargo.toml").write_text('[package]\nname = "x"\n', encoding="utf-8")
     turn = loop_state.TurnState(number=4, resp=mock.MagicMock(), assistant=mock.MagicMock())
-    wf.gate.maybe_adopt(state, turn)
+    wf.parts.gate.maybe_adopt(state, turn)
     declined = [line for line in lines if "verify inference declined" in line]
     assert len(declined) == 2, lines
     assert "the sandbox has no `cargo`" in declined[1]

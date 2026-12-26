@@ -57,7 +57,7 @@ def test_route_facts_select_the_strategy(
     )
     assert facts == provider_types.EndpointCompaction(writer, writer, session)
     harness = test_harness._wf(compaction=window.CompactionSettings(endpoint=facts))
-    assert isinstance(harness.compactor, driver.Endpoint if writer else driver.Tiered)
+    assert isinstance(harness.parts.compactor, driver.Endpoint if writer else driver.Tiered)
 
 
 def _with_reads(

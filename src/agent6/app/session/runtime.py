@@ -31,8 +31,8 @@ from agent6.app import (
 from agent6.app import reporter as app_reporter
 from agent6.app.review import actions as review_actions
 from agent6.app.session import setup as session_setup
-from agent6.config import harness_config, provider_config
 from agent6.config import model as config_model
+from agent6.config import provider_config
 from agent6.context import skills
 from agent6.graph import curator as graph_curator
 from agent6.harness import result_fit
@@ -236,14 +236,12 @@ class SessionProviders:
 
     Attributes:
         budget: The run's tracker.
-        rm_role: The driving role's resolved model.
         provider: The driving role's instrumented provider.
         summarizer_provider: The summarizer provider, when one is configured.
         reviewers: The in-loop review panel.
     """
 
     budget: agent6_budget.BudgetTracker
-    rm_role: harness_config.RoleModel
     provider: provider_calls.Provider
     summarizer_provider: provider_calls.Provider | None
     reviewers: list[review_gate.Reviewer]
@@ -315,7 +313,6 @@ def build_session_providers(
     reviewers = role_providers.resolve_reviewers(cfg) if cfg.review.when != "never" else []
     return SessionProviders(
         budget=budget,
-        rm_role=rm_role,
         provider=provider,
         summarizer_provider=summarizer_provider,
         reviewers=reviewers,
@@ -335,21 +332,15 @@ def build_session_providers(
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class SessionTools:
-    """Hold the curator and dispatcher pair and the model-derived loop knobs.
+    """Hold the curator and dispatcher pair.
 
     Attributes:
         curator: The run's DAG curator.
         dispatcher: The run's tool dispatcher.
-        compact_drop_at_chars: The compactor's drop threshold.
-        compact_summarize_at_chars: The compactor's summarize threshold.
-        keep_recent_chars: How much recent context the compactor keeps.
     """
 
     curator: graph_curator.GraphCurator
     dispatcher: dispatch.ToolDispatcher
-    compact_drop_at_chars: int
-    compact_summarize_at_chars: int
-    keep_recent_chars: int
 
 
 def record_git_exposure(
@@ -817,13 +808,12 @@ def build_session_tools(
     prompts: operator_prompts.OperatorPrompts,
     loop_log: Callable[[str], None],
     mcp_manager: mcp_client.MCPManager | None,
-    rm_role: harness_config.RoleModel,
     command_access: command_tools.JailAccess | None = None,
     execution_id: str | None = None,
     session_net: jail_network.SessionNetwork | None = None,
     worktree_git_dir: pathlib.Path | None = None,
 ) -> SessionTools:
-    """Build the curator, the dispatcher and the model-derived loop knobs.
+    """Build the curator and the dispatcher.
 
     Args:
         cfg: The resolved config.
@@ -838,18 +828,14 @@ def build_session_tools(
         prompts: The operator prompt gate.
         loop_log: The loop's logger.
         mcp_manager: The MCP servers, when enabled.
-        rm_role: The driving role's resolved model.
         session_net: The session's network namespace, when one exists.
         worktree_git_dir: The linked worktree's git dir, when the run is in one.
 
     Returns:
-        The tools and compaction thresholds.
+        The tools.
     """
     # The curator runs in-process: the run's worker.lock already makes this the sole writer.
     curator = graph_curator.GraphCurator(layout)
-    compact_drop, compact_summarize, keep_recent = role_providers.resolve_compaction_thresholds(
-        cfg, rm_role, log=loop_log
-    )
     access = command_access or prepare_local_execution(
         cfg,
         cwd,
@@ -880,23 +866,17 @@ def build_session_tools(
     except BaseException:
         access.close()
         raise
-    return SessionTools(
-        curator=curator,
-        dispatcher=dispatcher,
-        compact_drop_at_chars=compact_drop,
-        compact_summarize_at_chars=compact_summarize,
-        keep_recent_chars=keep_recent,
-    )
+    return SessionTools(curator=curator, dispatcher=dispatcher)
 
 
 def session_facts_provider(
     budget: agent6_budget.BudgetTracker,
-    model: str,
+    model: Callable[[], str],
     run_commands: str,
     isolation: str,
     network: str,
 ) -> Callable[[], frontend.SessionFacts]:
-    """Return the live-facts thunk the pause banner reads; spend reads live, the rest binds."""
+    """Return the thunk the pause banner reads; the spend and the model read live."""
 
     def facts() -> frontend.SessionFacts:
         usd, partial = budget.estimate_usd()
@@ -909,7 +889,7 @@ def session_facts_provider(
                 plan_observed_points=snap.plan_observed_points,
                 plan_used_percent=plan.used_percent if plan else 0.0,
             ),
-            model=model,
+            model=model(),
             run_commands=run_commands,
             isolation=isolation,
             network=network,

@@ -7,6 +7,7 @@ The operator's surfaces name the same clone without that word: it is on their ma
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import pathlib
@@ -22,7 +23,7 @@ import pytest
 from agent6 import child_records, kinds
 from agent6.config import layer
 from agent6.config import model as config_model
-from agent6.harness import loop, run_chain
+from agent6.harness import driver_parts, loop, run_chain
 from agent6.harness.parallel import merge as parallel_merge
 from agent6.sandbox import detect
 from agent6.tools import command_tools, dispatch, policy
@@ -108,9 +109,12 @@ def test_the_parents_dispatcher_asks_its_prepared_session(host: pathlib.Path) ->
         policy=policy.jail_policy(repo, cfg, "full", ()), session=session, grants=policy.Grants()
     )
     harness = loop.Harness(
-        chain=run_chain.RunChain(repo),
-        config=cfg,
-        provider=mock.Mock(),
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(repo),
+            config=cfg,
+            provider=mock.Mock(),
+        ),
         dispatcher=dispatch.ToolDispatcher(
             root=repo, config=cfg, isolation="full", command_access=access
         ),

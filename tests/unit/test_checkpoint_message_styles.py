@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import dataclasses
+import functools
 import json
 import pathlib
 from typing import Any
@@ -13,7 +14,7 @@ from unittest import mock
 import pytest
 
 from agent6.config import model as config_model
-from agent6.harness import loop, loop_state, run_chain, run_checkpoint
+from agent6.harness import driver_parts, loop, loop_state, run_chain, run_checkpoint
 from agent6.sessions import event_log, journal_tools
 from agent6.tools import dispatch
 from agent6.vcs.git import command as git_command
@@ -28,13 +29,16 @@ def _wf(
     cfg = config_model.Config.model_validate({"git": {"commit": {"checkpoint_message": style}}})
     worktree_ops.init_repo(tmp_path)
     return loop.Harness(
-        chain=run_chain.RunChain(
-            tmp_path,
-            ref="refs/agent6/test/head",
-            identity=git_read.CommitIdentity(name="Test", email="test@example.com"),
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(
+                tmp_path,
+                ref="refs/agent6/test/head",
+                identity=git_read.CommitIdentity(name="Test", email="test@example.com"),
+            ),
+            config=cfg,
+            provider=provider or mock.MagicMock(),
         ),
-        config=cfg,
-        provider=provider or mock.MagicMock(),
         dispatcher=dispatch.ToolDispatcher(root=tmp_path, config=cfg),
         logger=logger,
     )
@@ -48,7 +52,7 @@ def _turn(text: str) -> loop_state.TurnState:
 
 def test_agent6_style_is_the_default_and_unchanged(tmp_path: pathlib.Path) -> None:
     wf = _wf(tmp_path, "agent6")
-    got = wf.checkpoints.subject(
+    got = wf.parts.checkpoints.subject(
         _turn("Add the unified write path.\nmore prose"), fallback="verify passed"
     )
     assert got == "agent6 turn 3: Add the unified write path."
@@ -63,7 +67,9 @@ def test_conventional_style_derives_from_the_chain(tmp_path: pathlib.Path) -> No
     target = tmp_path / "src/agent6/config/write.py"
     target.parent.mkdir(parents=True)
     target.write_text("x = 1\n")
-    got = wf.checkpoints.subject(_turn("I'll add the unified write path."), fallback="checkpoint")
+    got = wf.parts.checkpoints.subject(
+        _turn("I'll add the unified write path."), fallback="checkpoint"
+    )
     assert got == "feat(config): update src/agent6/config/write.py"
 
 
@@ -71,7 +77,7 @@ def test_model_style_uses_the_provider_text(tmp_path: pathlib.Path) -> None:
     provider = mock.MagicMock()
     provider.call.return_value = mock.MagicMock(text=" fix: tighten the resolver \n")
     wf = _wf(tmp_path, "model", provider=provider)
-    got = wf.checkpoints.subject(_turn("prose"), fallback="verify passed")
+    got = wf.parts.checkpoints.subject(_turn("prose"), fallback="verify passed")
     assert got == "fix: tighten the resolver"
 
 
@@ -80,7 +86,7 @@ def test_model_style_degrades_to_agent6_with_a_warning(tmp_path: pathlib.Path) -
     provider.call.side_effect = RuntimeError("no endpoint")
     logged: list[str] = []
     wf = _wf(tmp_path, "model", provider=provider, logger=logged.append)
-    got = wf.checkpoints.subject(_turn("Fix the thing."), fallback="verify passed")
+    got = wf.parts.checkpoints.subject(_turn("Fix the thing."), fallback="verify passed")
     assert got == "agent6 turn 3: Fix the thing."
     assert any("model commit message failed (RuntimeError: no endpoint)" in m for m in logged)
 
@@ -90,14 +96,14 @@ def test_each_checkpoint_subject_names_only_its_delta(tmp_path: pathlib.Path, st
     """The second checkpoint names its one new file, not the run's cumulative changes."""
     wf = _wf(tmp_path, style)
     (tmp_path / "first.py").write_text("first = 1\n")
-    first_subject = wf.checkpoints.subject(_turn(""), fallback="checkpoint")
-    first = wf.checkpoints.commit(first_subject, turn=3)
+    first_subject = wf.parts.checkpoints.subject(_turn(""), fallback="checkpoint")
+    first = wf.parts.checkpoints.commit(first_subject, turn=3)
     assert first
     (tmp_path / "second.py").write_text("second = 2\n")
-    second_subject = wf.checkpoints.subject(
+    second_subject = wf.parts.checkpoints.subject(
         _turn("<thinking>done</thinking>"), fallback="checkpoint"
     )
-    second = wf.checkpoints.commit(second_subject, turn=4)
+    second = wf.parts.checkpoints.commit(second_subject, turn=4)
     assert second
     row = tree_read.list_run_commits(tmp_path, first, second)[0]
     assert "second.py" in row.subject
@@ -110,17 +116,17 @@ def test_empty_prose_names_the_number_of_changed_files(tmp_path: pathlib.Path, s
     wf = _wf(tmp_path, style)
     (tmp_path / "one.py").write_text("one = 1\n")
     (tmp_path / "two.py").write_text("two = 2\n")
-    assert "2 files" in wf.checkpoints.subject(_turn(""), fallback="checkpoint")
+    assert "2 files" in wf.parts.checkpoints.subject(_turn(""), fallback="checkpoint")
 
 
 def test_a_pure_rename_is_a_refactor(tmp_path: pathlib.Path) -> None:
     """An identical blob at a new path is a rename, not a feature or fix."""
     wf = _wf(tmp_path, "conventional")
     (tmp_path / "old.py").write_text("value = 1\n")
-    assert wf.chain.commit("base")
+    assert wf.parts.chain.commit("base")
     (tmp_path / "old.py").rename(tmp_path / "new.py")
-    assert wf.chain.name_status() == (("R100", "new.py"),)
-    assert wf.checkpoints.subject(_turn("Rename the module."), fallback="checkpoint") == (
+    assert wf.parts.chain.name_status() == (("R100", "new.py"),)
+    assert wf.parts.checkpoints.subject(_turn("Rename the module."), fallback="checkpoint") == (
         "refactor: update new.py"
     )
 
@@ -134,12 +140,12 @@ def test_the_checkpoint_records_whether_the_decoded_patch_was_cut(
     repo.mkdir()
     wf = _wf(repo, "agent6")
     (repo / "a").write_text("é\n")
-    sample = wf.chain.commit("sample")
+    sample = wf.parts.chain.commit("sample")
     assert sample
     overhead = len(tree_read.commit_diff(repo, sample)) - 1
     (repo / "b").write_text("é" * (length - overhead) + "\n")
     logs = tmp_path / "logs.jsonl"
-    sha = dataclasses.replace(wf.checkpoints, emit=event_log.EventSink(logs).emit).commit(
+    sha = dataclasses.replace(wf.parts.checkpoints, emit=event_log.EventSink(logs).emit).commit(
         "work", turn=1
     )
     full = tree_read.commit_diff(repo, sha)
@@ -177,12 +183,12 @@ def test_a_commits_size_is_its_added_and_removed_lines(
     wf = _wf(repo, "agent6")
     for name, content in before.items():
         (repo / name).write_bytes(content)
-    wf.chain.commit("before")
+    wf.parts.chain.commit("before")
     for name, content in after.items():
         (repo / name).write_bytes(content)
     if not after:
         (repo / "f.sh").chmod(0o755)
-    sha = wf.chain.commit("after")
+    sha = wf.parts.chain.commit("after")
     assert sha
     logs = tmp_path / "logs.jsonl"
     event_log.EventSink(logs).emit(run_checkpoint.diff_event(repo, sha))
@@ -216,7 +222,7 @@ def test_checkpoint_paths_keep_filename_separators(tmp_path: pathlib.Path, name:
     """Tabs and newlines inside a filename do not split or quote the chain's path."""
     wf = _wf(tmp_path, "conventional")
     (tmp_path / name).write_text("value = 1\n")
-    assert wf.chain.name_status() == (("A", name),)
+    assert wf.parts.chain.name_status() == (("A", name),)
 
 
 def test_checkpoint_timeout_omits_argv(

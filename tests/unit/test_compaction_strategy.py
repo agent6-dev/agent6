@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import pathlib
 
-from agent6.harness import loop, loop_conversation, loop_drive, run_chain
+from agent6.harness import driver_parts, loop, loop_conversation, loop_drive, run_chain
 from agent6.harness.compaction import strategy
 from tests.unit import test_loop_wire_golden as scripted
 
@@ -35,12 +36,15 @@ def test_standalone_strategy_replaces_the_history_the_worker_receives(
     worker = scripted._WorkerScript([scripted._RESPONSES[i] for i in (0, 2, 4)], snap)
     keep = KeepLastExchange()
     harness = loop.Harness(
-        chain=run_chain.RunChain(tmp_path),
-        config=scripted._config(),
-        provider=worker,
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(tmp_path),
+            config=scripted._config(),
+            provider=worker,
+            compactor=keep,
+        ),
         dispatcher=scripted._Dispatcher([False]),  # pyrefly: ignore[bad-argument-type]
         logger=lambda _: None,
-        compactor=keep,
         resume_state_path=snap,
     )
     conversation = loop_conversation.Conversation()

@@ -18,6 +18,7 @@ import pytest
 from agent6 import child_records, directive
 from agent6.config import model as config_model
 from agent6.harness import (
+    driver_parts,
     loop,
     loop_conversation,
     loop_steer,
@@ -415,13 +416,17 @@ def _harness(tmp_path: pathlib.Path, provider: Any, children: _Children, *, turn
     )
     events = event_log.EventSink(session_dir / "logs.jsonl")
     return loop.Harness(
-        chain=run_chain.RunChain(
-            children.repo,
-            ref="refs/agent6/parent",
-            fallback_parent=background._git(children.repo, "rev-parse", "HEAD"),
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(
+                children.repo,
+                ref="refs/agent6/parent",
+                fallback_parent=background._git(children.repo, "rev-parse", "HEAD"),
+            ),
+            config=cfg,
+            provider=provider,
+            call=provider_call.CallSettings(retry_count=0, retry_delay_s=0.0),
         ),
-        config=cfg,
-        provider=provider,
         dispatcher=dispatch.ToolDispatcher(
             root=children.repo,
             config=cfg,
@@ -433,7 +438,6 @@ def _harness(tmp_path: pathlib.Path, provider: Any, children: _Children, *, turn
         events=events,
         resume_state_path=session_dir / "loop_state.json",
         bridge=operator_bridge.OperatorBridge(child_spawner=children),
-        call=provider_call.CallSettings(retry_count=0, retry_delay_s=0.0),
         max_turns=turns,
     )
 

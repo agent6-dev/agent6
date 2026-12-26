@@ -48,7 +48,7 @@ def test_panel_records_the_chain_tree_without_mutating_git(tmp_path: pathlib.Pat
     provider.call.side_effect = reviewer
     gate = review_gate.ReviewGate(
         settings=review_gate.ReviewSettings(reviewers=[review_env.reviewer("s", "m", provider)]),
-        chain=chain,
+        chain=lambda: chain,
         hide=(),
         executor=mock.MagicMock,
         tools=lambda: review_env.READING_TOOLS,
@@ -107,7 +107,7 @@ def test_a_panel_over_unchanged_trees_is_reused_not_sat_again(tmp_path: pathlib.
         settings=review_gate.ReviewSettings(
             reviewers=[review_env.reviewer("s", "m", provider)], block_on="any"
         ),
-        chain=chain,
+        chain=lambda: chain,
         hide=(),
         executor=mock.MagicMock,
         tools=lambda: review_env.READING_TOOLS,
@@ -167,7 +167,7 @@ def test_unborn_panel_records_empty_base_and_no_base_rules(tmp_path: pathlib.Pat
     sink.subscribe(rows.append)
     gate = review_gate.ReviewGate(
         review_gate.ReviewSettings(reviewers=[review_env.reviewer("s", "m", provider)]),
-        chain,
+        lambda: chain,
         (),
         mock.MagicMock,
         lambda: review_env.READING_TOOLS,

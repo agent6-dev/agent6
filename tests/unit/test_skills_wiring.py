@@ -4,12 +4,13 @@
 
 from __future__ import annotations
 
+import functools
 import pathlib
 
 from agent6 import kinds
 from agent6.config import model as config_model
 from agent6.context import skills
-from agent6.harness import loop_opening, run_chain
+from agent6.harness import driver_parts, loop_opening, run_chain
 from agent6.harness.prompt import blocks as prompt_blocks
 
 _VALID_TOML = """
@@ -383,9 +384,12 @@ class TestWorkflowLoadSkills:
         cfg = _config(tmp_path)
         d = dispatch.ToolDispatcher(root=tmp_path, config=cfg)
         wf = loop.Harness(
-            chain=run_chain.RunChain(tmp_path),
-            config=cfg,
-            provider=None,  # pyrefly: ignore[bad-argument-type]
+            build_parts=functools.partial(
+                driver_parts.assemble,
+                chain=run_chain.RunChain(tmp_path),
+                config=cfg,
+                provider=None,  # pyrefly: ignore[bad-argument-type]
+            ),
             dispatcher=d,
             logger=lambda _: None,
         )
@@ -402,9 +406,12 @@ class TestWorkflowLoadSkills:
         cfg = _config(tmp_path)
         d = dispatch.ToolDispatcher(root=tmp_path, config=cfg, mode="plan")
         wf = loop.Harness(
-            chain=run_chain.RunChain(tmp_path),
-            config=cfg,
-            provider=None,  # pyrefly: ignore[bad-argument-type]
+            build_parts=functools.partial(
+                driver_parts.assemble,
+                chain=run_chain.RunChain(tmp_path),
+                config=cfg,
+                provider=None,  # pyrefly: ignore[bad-argument-type]
+            ),
             dispatcher=d,
             logger=lambda _: None,
             mode="plan",

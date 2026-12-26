@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import pathlib
@@ -18,7 +19,7 @@ from agent6.app import worktrees
 from agent6.app.parallel import launch as child_launch
 from agent6.app.parallel import wait as child_wait
 from agent6.config import model as config_model
-from agent6.harness import loop, operator_bridge, provider_call, run_chain
+from agent6.harness import driver_parts, loop, operator_bridge, provider_call, run_chain
 from agent6.harness.compaction import window as compaction_window
 from agent6.providers import provider_types
 from agent6.sessions import completion, journal, layout
@@ -90,19 +91,22 @@ def _harness(
     )
     events: Any = _Events(session_dir / "logs.jsonl")
     wf = loop.Harness(
-        chain=run_chain.RunChain(repo, ref=None, fallback_parent=None, per_turn=False),
-        config=cfg,
-        provider=provider,
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(repo, ref=None, fallback_parent=None, per_turn=False),
+            config=cfg,
+            provider=provider,
+            call=provider_call.CallSettings(retry_count=retries, retry_delay_s=0.0),
+            compaction=compaction or compaction_window.CompactionSettings(),
+        ),
         dispatcher=disp,
         logger=lambda _m: None,
         events=events,
         resume_state_path=session_dir / "loop_state.json",
         bridge=operator_bridge.OperatorBridge(),
-        call=provider_call.CallSettings(retry_count=retries, retry_delay_s=0.0),
         mode="reviewer",
         contract=contract,
         max_turns=50,
-        compaction=compaction or compaction_window.CompactionSettings(),
     )
     return wf, disp
 

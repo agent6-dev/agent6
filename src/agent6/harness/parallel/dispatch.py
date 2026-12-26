@@ -108,11 +108,12 @@ class ParallelDispatcher:
         session_dir: Where the dispatch records live; None for a harness without a session dir.
         child_recoverable: Checks the saved workspace and record before offering continuation.
         child_recoverer: Finds an interrupted dispatch's children on resume; None when none can.
-        judges: The reviewers that rank a task's attempts, `[harness.parallel].judges`
+        judges: Returns the reviewers that rank a task's attempts, `[harness.parallel].judges`
             resolved; empty for the mechanical order alone.
         reviewer_turns: A judge's reply cap, `review.max_turns`.
         reviewer_tools: The tools the run's own model is offered now, which a judge inherits.
-        worker_verify: The worker's `verify`, which an attempt with no recorded settings ran.
+        worker_verify: Returns the worker's `verify`, which an attempt with no recorded
+            settings ran.
         rank_recorder: Stamps and prints a ranking outside the dispatch record; None records
             it on the dispatch record alone.
         stop_pending: Whether the operator asked the run to stop.
@@ -144,10 +145,10 @@ class ParallelDispatcher:
     session_dir: pathlib.Path | None = None
     child_recoverer: child_records.ChildRecoverer | None = None
     child_recoverable: Callable[[str, child_dispatch.ChildRecord], bool] = lambda _g, _c: True
-    judges: Sequence[parallel_rank.Judge] = ()
+    judges: Callable[[], Sequence[parallel_rank.Judge]] = tuple
     reviewer_turns: int = 20
     reviewer_tools: Callable[[], Sequence[str]] = tuple
-    worker_verify: kinds.VerifyWhen = "never"
+    worker_verify: Callable[[], kinds.VerifyWhen] = lambda: "never"
     rank_recorder: child_records.RankRecorder | None = None
     stop_pending: Callable[[], bool] = lambda: False
     answers_children: Callable[[], bool] = lambda: False

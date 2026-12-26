@@ -94,7 +94,9 @@ def turn_dispatch_tools(
     """  # noqa: DOC501  # the refusal's ToolError is caught below
     # A turn with tool calls refills the went-quiet nudge budget.
     state.quiet.went_quiet_nudges_used = 0
-    media_budget = media.AttachmentBudget(append_only=harness.compaction.endpoint.writes_summary)
+    media_budget = media.AttachmentBudget(
+        append_only=harness.parts.compaction.endpoint.writes_summary
+    )
     for tu in turn.assistant.tool_uses:
         name, tool_input = tu.name, tu.input
         if turn.finish is not None:
@@ -150,7 +152,7 @@ def turn_dispatch_tools(
             )
             # A repeated call with an unchanged result serves a stub, so a re-read stays small.
             if (
-                not harness.compaction.endpoint.clears_tool_results
+                not harness.parts.compaction.endpoint.clears_tool_results
                 and attachment is None
                 and state.spiral.stub_repeat(content, min_chars=DEDUPE_MIN_CHARS)
             ):
@@ -184,7 +186,7 @@ def turn_dispatch_tools(
                     served,
                     attachment,
                     result,
-                    harness.compaction.tool_result_cap_bytes,
+                    harness.parts.compaction.tool_result_cap_bytes,
                     harness.output_store,
                 ),
                 result,
@@ -193,7 +195,7 @@ def turn_dispatch_tools(
         loop_resume.mark_turn(harness, turn)
     # The gate run the harness adds to the turn, after the model's calls.
     try:
-        harness.gate.harness_verify(state, turn)
+        harness.parts.gate.harness_verify(state, turn)
     except tool_errors.OperatorCommandUnexecutableError as exc:
         return loop_finish.unexecutable_abort(harness, exc, turn=turn.number, state=state)
     return None
@@ -222,18 +224,20 @@ def turn_auto_commit_and_metric(
     verified_commit = turn.verify_just_passed and not turn.edit_since_verify_pass
     unread: errors.GitError | OSError | None = None
     try:
-        unjudged_changed = not verified_commit and (turn.edited or harness.chain.is_dirty())
+        unjudged_changed = not verified_commit and (turn.edited or harness.parts.chain.is_dirty())
     except (errors.GitError, OSError) as exc:
         # No edit is known: the next turn's read asks for the checkpoint again.
         unjudged_changed, unread = False, exc
     if harness.mode != "run" or not (verified_commit or unjudged_changed or unread is not None):
         return None
     if unread is not None:
-        harness.checkpoints.report_failure(unread, "", turn=turn.number, label="worktree read")
+        harness.parts.checkpoints.report_failure(
+            unread, "", turn=turn.number, label="worktree read"
+        )
     if unjudged_changed:
         # The settled nudge needs this where no green verify fires per step.
         state.settled.gateless_ever_edited = True
-    if unread is not None or not harness.chain.per_turn:
+    if unread is not None or not harness.parts.chain.per_turn:
         # `commit_per_turn` governs the commit only; the metric block is promised regardless.
         return sample_metric(harness, state, turn, sha="")
     fallback = "checkpoint" if unjudged_changed else "verify passed"
@@ -241,16 +245,16 @@ def turn_auto_commit_and_metric(
     sha = ""
     try:
         # The subject reads git too (the chain's delta): a fault there is a failed commit.
-        commit_subject = harness.checkpoints.subject(turn, fallback=fallback)
-        sha = harness.checkpoints.commit(
+        commit_subject = harness.parts.checkpoints.subject(turn, fallback=fallback)
+        sha = harness.parts.checkpoints.commit(
             commit_subject, turn=turn.number, task_id=state.focus.surfaced_task_id
         )
         turn.committed = bool(sha)
         # Adoption fills an absent command; a configured gate nobody may run stays as is.
-        if sha and not harness.gate.command(state.verify) and harness.gate.may_run():
-            harness.gate.maybe_adopt(state, turn)
+        if sha and not harness.parts.gate.command(state.verify) and harness.parts.gate.may_run():
+            harness.parts.gate.maybe_adopt(state, turn)
     except (errors.GitError, OSError) as exc:
-        harness.checkpoints.report_failure(exc, commit_subject, turn=turn.number)
+        harness.parts.checkpoints.report_failure(exc, commit_subject, turn=turn.number)
     # The operator's after-commit hook; the default answers "continue".
     if sha:
         directive = harness.bridge.after_auto_commit(turn.number, sha)
@@ -295,7 +299,7 @@ def sample_metric(
     """
     if turn.metric_sampled or state.metric.denied:
         return None
-    tree = harness.chain.tree_sha()
+    tree = harness.parts.chain.tree_sha()
     if tree and tree == state.metric.tree:
         return None
     state.metric.tree = tree

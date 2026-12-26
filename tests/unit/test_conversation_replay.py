@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import pathlib
 import shutil
@@ -14,6 +15,7 @@ import pytest
 from agent6 import kinds
 from agent6.config import model as config_model
 from agent6.harness import (
+    driver_parts,
     finish_gates,
     loop,
     loop_conversation,
@@ -62,9 +64,12 @@ def test_removed_calls_survive_replay_and_resume(tmp_path: pathlib.Path) -> None
     provider = mock.MagicMock()
     provider.call.return_value = test_harness._resp("all done")
     harness = loop.Harness(
-        chain=run_chain.RunChain(repo),
-        config=config,
-        provider=provider,
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(repo),
+            config=config,
+            provider=provider,
+        ),
         dispatcher=dispatch.ToolDispatcher(root=repo, config=config, session_dir=session),
         resume_state_path=snapshot,
         events=event_log.EventSink(log),

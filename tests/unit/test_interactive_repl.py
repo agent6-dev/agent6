@@ -9,6 +9,7 @@ Empty input and `/continue` continue, `/quit` and EOF stop, `/cost` prints the b
 
 from __future__ import annotations
 
+import functools
 import pathlib
 import subprocess
 from typing import Any
@@ -17,7 +18,7 @@ from unittest import mock
 import pytest
 
 from agent6 import budget, directive, paths
-from agent6.harness import operator_bridge, run_chain
+from agent6.harness import driver_parts, operator_bridge, run_chain
 from agent6.sessions import ipc, ipc_steer, process
 from agent6.ui import steer
 from agent6.ui.cli import entry, repl
@@ -221,17 +222,20 @@ def test_after_auto_commit_default_continues() -> None:
     from agent6.harness import loop
 
     wf = loop.Harness(
-        chain=run_chain.RunChain(pathlib.Path("/tmp")),
-        config=mock.MagicMock(
-            models=turn_context.role_models(),
-            harness=mock.MagicMock(
-                standing_patience=-1,
-                **turn_context.GUARD_DEFAULTS,
-                verify=mock.MagicMock(command=(), at_start=True, retries=2),
-                prompt=mock.MagicMock(system_prompt_file=""),
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(pathlib.Path("/tmp")),
+            config=mock.MagicMock(
+                models=turn_context.role_models(),
+                harness=mock.MagicMock(
+                    standing_patience=-1,
+                    **turn_context.GUARD_DEFAULTS,
+                    verify=mock.MagicMock(command=(), at_start=True, retries=2),
+                    prompt=mock.MagicMock(system_prompt_file=""),
+                ),
             ),
+            provider=mock.MagicMock(),
         ),
-        provider=mock.MagicMock(),
         dispatcher=mock.MagicMock(
             last_verification=None, execution_id="execution", verify_withheld=False
         ),
@@ -252,17 +256,20 @@ def test_after_auto_commit_field_is_overridable() -> None:
         return "stop"
 
     wf = loop.Harness(
-        chain=run_chain.RunChain(pathlib.Path("/tmp")),
-        config=mock.MagicMock(
-            models=turn_context.role_models(),
-            harness=mock.MagicMock(
-                standing_patience=-1,
-                **turn_context.GUARD_DEFAULTS,
-                verify=mock.MagicMock(command=(), at_start=True, retries=2),
-                prompt=mock.MagicMock(system_prompt_file=""),
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(pathlib.Path("/tmp")),
+            config=mock.MagicMock(
+                models=turn_context.role_models(),
+                harness=mock.MagicMock(
+                    standing_patience=-1,
+                    **turn_context.GUARD_DEFAULTS,
+                    verify=mock.MagicMock(command=(), at_start=True, retries=2),
+                    prompt=mock.MagicMock(system_prompt_file=""),
+                ),
             ),
+            provider=mock.MagicMock(),
         ),
-        provider=mock.MagicMock(),
         dispatcher=mock.MagicMock(
             last_verification=None, execution_id="execution", verify_withheld=False
         ),

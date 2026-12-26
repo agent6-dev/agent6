@@ -30,6 +30,7 @@ from agent6.config import model as config_model
 from agent6.graph import curator as graph_curator
 from agent6.graph import models
 from agent6.harness import (
+    driver_parts,
     guards,
     loop,
     loop_conversation,
@@ -223,11 +224,15 @@ def _harness(
     cfg = _config(judges)
     events = event_log.EventSink(session_dir / "logs.jsonl")
     return loop.Harness(
-        chain=run_chain.RunChain(
-            repo, ref="refs/agent6/parent", fallback_parent=_git(repo, "rev-parse", "HEAD")
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(
+                repo, ref="refs/agent6/parent", fallback_parent=_git(repo, "rev-parse", "HEAD")
+            ),
+            config=cfg,
+            provider=provider,
+            call=provider_call.CallSettings(retry_count=0, retry_delay_s=0.0),
         ),
-        config=cfg,
-        provider=provider,
         dispatcher=dispatch.ToolDispatcher(
             root=repo,
             config=cfg,
@@ -244,7 +249,6 @@ def _harness(
         ),
         resume_state_path=session_dir / "loop_state.json",
         bridge=operator_bridge.OperatorBridge(child_spawner=children, child_recoverer=recoverer),
-        call=provider_call.CallSettings(retry_count=0, retry_delay_s=0.0),
         max_turns=max_turns,
     )
 
@@ -1813,7 +1817,7 @@ def test_handoff_resets_the_stuck_count_and_refuses_a_second_owner(tmp_path: pat
         )
     assert not work.start("", "", task_id="0004").children
     state.focus.last_focus_id = "0002"
-    interval = wf.driver.task_stuck_notice_after_turns
+    interval = wf.parts.driver.task_stuck_notice_after_turns
     state.focus.turns_on_task = interval - 1
     (child,) = work.start("", "", task_id="0002").children
     nodes = graph.nodes()

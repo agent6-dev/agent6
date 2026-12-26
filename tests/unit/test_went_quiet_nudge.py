@@ -12,6 +12,7 @@ times PER STREAK; on any non-empty turn the counter resets.
 
 from __future__ import annotations
 
+import functools
 import json
 import pathlib
 import subprocess
@@ -20,7 +21,7 @@ from typing import Any
 from unittest import mock
 
 from agent6 import kinds
-from agent6.harness import loop, operator_bridge, provider_call, run_chain
+from agent6.harness import driver_parts, loop, operator_bridge, provider_call, run_chain
 from agent6.providers import provider_types
 from agent6.sessions import event_log
 from agent6.tools import results
@@ -99,7 +100,7 @@ def _init_repo(repo: pathlib.Path) -> None:
 def _knobs(wf: loop.Harness, **knobs: Any) -> loop.Harness:
     """The harness with `[harness]` guard knobs set on its mocked config."""
     for key, value in knobs.items():
-        setattr(wf.config.harness, key, value)
+        setattr(wf.parts.config.harness, key, value)
     return wf
 
 
@@ -109,21 +110,24 @@ def _build_wf(repo: pathlib.Path, provider: mock.MagicMock, **kwargs: Any) -> lo
     )
     dispatcher.dispatch.return_value = results.RawResult({"content": "hi\n"})
     return loop.Harness(
-        chain=run_chain.RunChain(repo),
-        config=mock.MagicMock(
-            budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
-            models=turn_context.role_models(),
-            harness=mock.MagicMock(
-                standing_patience=-1,
-                **turn_context.GUARD_DEFAULTS,
-                verify=mock.MagicMock(command=(), at_start=True, retries=2),
-                prompt=mock.MagicMock(system_prompt_file=""),
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(repo),
+            config=mock.MagicMock(
+                budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+                models=turn_context.role_models(),
+                harness=mock.MagicMock(
+                    standing_patience=-1,
+                    **turn_context.GUARD_DEFAULTS,
+                    verify=mock.MagicMock(command=(), at_start=True, retries=2),
+                    prompt=mock.MagicMock(system_prompt_file=""),
+                ),
             ),
+            provider=provider,
+            call=provider_call.CallSettings(retry_count=0, retry_delay_s=0.0),
         ),
-        provider=provider,
         dispatcher=dispatcher,
         logger=_silent,
-        call=provider_call.CallSettings(retry_count=0, retry_delay_s=0.0),
         max_turns=10,
         **kwargs,
     )

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import dataclasses
+import functools
 import pathlib
 import tempfile
 from collections.abc import Sequence
@@ -9,7 +10,7 @@ from typing import Any, Protocol
 
 from agent6 import budget_usage, child_records, kinds, media, review_records
 from agent6.config import model as config_model
-from agent6.harness import loop, operator_bridge, provider_call, run_chain
+from agent6.harness import driver_parts, loop, operator_bridge, provider_call, run_chain
 from agent6.harness.parallel import dispatch as parallel_dispatch
 from agent6.harness.review import gate as review_gate
 from agent6.harness.review import panel as review_panel
@@ -130,26 +131,35 @@ def run_panel(
                 if dispatch is not None:
                     dispatcher.dispatch = dispatch  # pyrefly: ignore[bad-assignment, method-assign]
                 harness = loop.Harness(
-                    chain=run_chain.RunChain(repo, ref=None, fallback_parent=None, per_turn=False),
-                    config=cfg,
-                    provider=ResponseAdapter(provider),
+                    build_parts=functools.partial(
+                        driver_parts.assemble,
+                        chain=run_chain.RunChain(
+                            repo, ref=None, fallback_parent=None, per_turn=False
+                        ),
+                        config=cfg,
+                        provider=ResponseAdapter(provider),
+                        call=provider_call.CallSettings(
+                            retry_count=0, temperature=request.settings.temperature
+                        ),
+                        media_input=capabilities
+                        or (
+                            recovery.capabilities
+                            if recovery is not None
+                            else media.InputCapabilities()
+                        ),
+                    ),
                     dispatcher=dispatcher,
                     logger=lambda _m: None,
                     events=event_log.EventSink(child / "logs.jsonl"),
                     resume_state_path=child / "loop_state.json",
                     bridge=operator_bridge.OperatorBridge(),
-                    call=provider_call.CallSettings(
-                        retry_count=0, temperature=request.settings.temperature
-                    ),
                     mode="reviewer",
                     contract=request.contract,
-                    media_input=capabilities
-                    or (
-                        recovery.capabilities if recovery is not None else media.InputCapabilities()
-                    ),
                 )
                 if recovery is not None:
-                    harness.media_rejections = {harness.media_input.route: recovery.unsupported}
+                    harness.media_rejections = {
+                        harness.parts.media_input.route: recovery.unsupported
+                    }
                 if emit is not None:
 
                     def media_event(row: dict[str, Any]) -> None:

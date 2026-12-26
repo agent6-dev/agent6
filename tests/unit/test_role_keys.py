@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import pathlib
 import tomllib
@@ -16,7 +17,15 @@ from agent6 import kinds, paths
 from agent6.config import harness_config, layer, layer_data, validation
 from agent6.config import model as config_model
 from agent6.graph import curator
-from agent6.harness import loop, loop_advice, loop_conversation, loop_prepare, loop_state, run_chain
+from agent6.harness import (
+    driver_parts,
+    loop,
+    loop_advice,
+    loop_conversation,
+    loop_prepare,
+    loop_state,
+    run_chain,
+)
 from agent6.sessions import layout
 from agent6.ui.cli import entry
 from agent6.ui.web import actions
@@ -94,9 +103,12 @@ def test_a_key_needs_no_model_and_a_role_without_one_has_no_route() -> None:
 
 def _harness(cfg: config_model.Config, mode: kinds.LoopMode, tmp_path: pathlib.Path) -> Any:
     return loop.Harness(
-        chain=run_chain.RunChain(tmp_path),
-        config=cfg,
-        provider=mock.MagicMock(),
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(tmp_path),
+            config=cfg,
+            provider=mock.MagicMock(),
+        ),
         dispatcher=mock.MagicMock(last_verification=None, execution_id="e", verify_withheld=False),
         logger=lambda _message: None,
         curator=curator.GraphCurator(layout.SessionLayout(tmp_path / "state", "s")),
@@ -121,14 +133,16 @@ def test_a_session_reads_the_keys_of_the_role_it_runs(
     harness = _harness(cfg, mode, tmp_path)
     state = loop_state.LoopState(original_task="t", tool_calls=0)
     ctx = loop_advice.turn_context(harness, state, turn=1, execution_start=1)
-    assert ctx.verify == harness.gate.when == want["verify"]
+    assert ctx.verify == harness.parts.gate.when == want["verify"]
     for key in ("settled_notice_after_turns", "stagnation_notice_after_s", "task_finish_retries"):
         assert getattr(ctx, key) == want[key]
     context = loop_prepare.compaction_context(harness, loop_conversation.Conversation(), state, [])
     assert (context.curator is not None) is want["task_checkoff"]
     # The banner and the reminder are a run's; both read the same resolved role.
-    assert harness.driver.decompose == want["decompose"]
-    assert harness.driver.task_stuck_notice_after_turns == want["task_stuck_notice_after_turns"]
+    assert harness.parts.driver.decompose == want["decompose"]
+    assert (
+        harness.parts.driver.task_stuck_notice_after_turns == want["task_stuck_notice_after_turns"]
+    )
 
 
 def test_config_set_and_the_web_form_write_a_role_key(

@@ -23,6 +23,7 @@ from agent6.sessions import event_log, ipc_questions, ipc_steer
 from agent6.tools import dispatch, operator_prompts
 from agent6.ui import directive_actions, steer
 from agent6.ui.cli import interact
+from tests import harness_env
 from tests.unit import test_harness
 
 
@@ -290,6 +291,7 @@ def test_an_urgent_steer_reaches_a_run_that_waits_on_its_question_after_the_answ
         steer_clear=hooks.clear,
         should_interrupt=hooks.interrupt,
     )
+    harness_env.rebuild(wf)
     result = loop_drive.drive_loop(
         wf,
         system="s",

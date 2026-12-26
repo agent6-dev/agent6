@@ -7,6 +7,7 @@ A split surrogate pair joins into its character; a lone surrogate reads U+FFFD.
 
 from __future__ import annotations
 
+import functools
 import itertools
 import json
 import os
@@ -22,7 +23,14 @@ from agent6.app import preflight, resume_record, run_preflight
 from agent6.app import resume as app_resume
 from agent6.app import run as app_run
 from agent6.config import model as config_model
-from agent6.harness import loop, loop_conversation, operator_bridge, provider_call, run_chain
+from agent6.harness import (
+    driver_parts,
+    loop,
+    loop_conversation,
+    operator_bridge,
+    provider_call,
+    run_chain,
+)
 from agent6.harness.compaction import window as compaction_window
 from agent6.providers import anthropic, openai, provider_types
 from agent6.sessions import ipc, ipc_questions, ipc_requests, ipc_steer
@@ -61,19 +69,22 @@ def _ask(tmp_path: pathlib.Path, *replies: provider_types.ProviderResponse) -> t
     provider = mock.MagicMock()
     provider.call.side_effect = list(replies)
     wf = loop.Harness(
-        chain=run_chain.RunChain(repo, ref=None, fallback_parent=None, per_turn=False),
-        config=cfg,
-        provider=provider,
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(repo, ref=None, fallback_parent=None, per_turn=False),
+            config=cfg,
+            provider=provider,
+            call=provider_call.CallSettings(retry_count=0, retry_delay_s=0.0),
+            compaction=compaction_window.CompactionSettings(),
+        ),
         dispatcher=dispatch.ToolDispatcher(
             root=repo, config=cfg, isolation="none", mode="ask", session_dir=session
         ),
         logger=lambda _m: None,
         resume_state_path=session / "loop_state.json",
         bridge=operator_bridge.OperatorBridge(),
-        call=provider_call.CallSettings(retry_count=0, retry_delay_s=0.0),
         mode="ask",
         max_turns=5,
-        compaction=compaction_window.CompactionSettings(),
     )
     return wf.run("look around"), provider
 

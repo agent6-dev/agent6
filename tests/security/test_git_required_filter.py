@@ -10,6 +10,7 @@ with `git lfs install --local` does this, and so can a model that can write `.gi
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import pathlib
@@ -26,6 +27,7 @@ from agent6 import errors, kinds, paths
 from agent6.app import fork_worktrees
 from agent6.config import model as config_model
 from agent6.harness import (
+    driver_parts,
     loop,
     loop_conversation,
     loop_state,
@@ -347,14 +349,19 @@ def test_a_scoped_gate_over_an_unreadable_diff_says_why(tmp_path: pathlib.Path) 
     dispatcher = mock.MagicMock(last_verification=None, verify_withheld=False)
     dispatcher.command_policy.return_value = "allow"
     harness = loop.Harness(
-        chain=run_chain.RunChain(root, base_sha=head),
-        config=config_model.Config.model_validate({"harness": {"verify": {"command": ["pytest"]}}}),
-        provider=mock.MagicMock(),
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(root, base_sha=head),
+            config=config_model.Config.model_validate(
+                {"harness": {"verify": {"command": ["pytest"]}}}
+            ),
+            provider=mock.MagicMock(),
+        ),
         dispatcher=dispatcher,
         logger=logged.append,
         mode="run",
     )
-    assert harness.gate.scope_paths(verify_verdict.VerifyVerdict()) == ()
+    assert harness.parts.gate.scope_paths(verify_verdict.VerifyVerdict()) == ()
     assert any(
         "git could not read the run's diff" in line and "filter 'x' is marked required" in line
         for line in logged
@@ -441,9 +448,12 @@ def test_a_turn_over_an_unreadable_worktree_reports_why_it_did_not_commit(
     logged: list[str] = []
     events = mock.MagicMock()
     harness = loop.Harness(
-        chain=_chain(tmp_path, per_turn=per_turn),
-        config=config_model.Config(),
-        provider=mock.MagicMock(),
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=_chain(tmp_path, per_turn=per_turn),
+            config=config_model.Config(),
+            provider=mock.MagicMock(),
+        ),
         dispatcher=mock.MagicMock(last_verification=None, verify_withheld=False, execution_id="e"),
         logger=logged.append,
         events=events,

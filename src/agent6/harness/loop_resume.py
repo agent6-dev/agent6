@@ -97,12 +97,12 @@ def seed_carryover(
     """
     if resume_from is not None:
         loop_state.restore_completion_state(state, resume_from)
-        if harness.events is not None and harness.media_input.route.provider:
-            idle = harness.compaction.idle
+        if harness.events is not None and harness.parts.media_input.route.provider:
+            idle = harness.parts.compaction.idle
             state.cold_start = cold_start.detect(
                 harness.events.path,
                 actor=kinds.session_kind(harness.mode).role,
-                route=harness.media_input.route,
+                route=harness.parts.media_input.route,
                 limit=idle.seconds if idle else -1,
                 now=time.time(),
             )
@@ -160,12 +160,12 @@ def apply_cold_start(
         ProviderAborted: The operator stopped the run.
         ProviderInterrupted: A steer is pending.
     """
-    if harness.compaction.endpoint.writes_summary:
+    if harness.parts.compaction.endpoint.writes_summary:
         return "endpoint"
-    if not isinstance(harness.compactor, strategy.ColdStartStrategy):
+    if not isinstance(harness.parts.compactor, strategy.ColdStartStrategy):
         return "resend"
     try:
-        return harness.compactor.cold_start(context)
+        return harness.parts.compactor.cold_start(context)
     except (provider_types.ProviderAborted, provider_types.ProviderInterrupted):
         raise
     except (provider_types.ProviderError, budget.BudgetExceededError):
@@ -188,7 +188,7 @@ def report_cold_start(
         saved: The reduction in characters in the prepared worker history.
     """
     assert state.cold_start is not None
-    record = state.cold_start.record(harness.compaction.cold_start, action, saved)
+    record = state.cold_start.record(harness.parts.compaction.cold_start, action, saved)
     harness.log(record.message)
     harness.emit(record)
     state.cold_start = None
@@ -209,7 +209,10 @@ def carry_verify_verdict(
         state: The execution's state.
         snap: The snapshot the execution resumes from.
     """
-    if snap.base_sha == harness.chain.base_sha and snap.verify_command == harness.gate.configured:
+    if (
+        snap.base_sha == harness.parts.chain.base_sha
+        and snap.verify_command == harness.parts.gate.configured
+    ):
         state.verify.baseline_ok = snap.baseline_ok
     state.standing.tools_mark = snap.standing_tools_mark
     state.standing.fruitless = snap.standing_fruitless
@@ -217,10 +220,12 @@ def carry_verify_verdict(
     state.verify.final_verify_id = snap.final_verify_id
     if snap.verify_tree:
         try:
-            tree = harness.chain.read_tree_ids()[0]
+            tree = harness.parts.chain.read_tree_ids()[0]
         except (errors.GitError, OSError) as exc:
             # Nothing carries onto a tree git cannot read, and no edit is known.
-            harness.checkpoints.report_failure(exc, "", turn=snap.next_turn, label="worktree read")
+            harness.parts.checkpoints.report_failure(
+                exc, "", turn=snap.next_turn, label="worktree read"
+            )
             return
         # The verified tree is a fact either way; its verdict carries only onto the same tree.
         state.verify.command = tuple(snap.verify_command)
@@ -234,11 +239,13 @@ def carry_verify_verdict(
     if snap.last_verify_ok is None or not snap.head_sha:
         return
     try:
-        if snap.head_sha != harness.chain.checkpoint_head_sha():
+        if snap.head_sha != harness.parts.chain.checkpoint_head_sha():
             return
-        dirty = harness.chain.is_dirty()
+        dirty = harness.parts.chain.is_dirty()
     except (errors.GitError, OSError) as exc:
-        harness.checkpoints.report_failure(exc, "", turn=snap.next_turn, label="worktree read")
+        harness.parts.checkpoints.report_failure(
+            exc, "", turn=snap.next_turn, label="worktree read"
+        )
         return
     if not dirty:
         state.verify.command = tuple(snap.verify_command)
@@ -271,7 +278,7 @@ def save_resume_snapshot(
     """
     if harness.resume_state_path is None:
         return
-    harness.gate.sync_evidence(state.verify)
+    harness.parts.gate.sync_evidence(state.verify)
     goal = harness.metrics.goal
     best = (
         metric_rules.best_metric_sample(state.metric.history, goal=goal)
@@ -288,8 +295,8 @@ def save_resume_snapshot(
         task_source=harness.task_source,
         operator_task=state.operator_task,
         last_steer=state.last_steer,
-        base_sha=harness.chain.base_sha,
-        verify_command=harness.gate.command(state.verify),
+        base_sha=harness.parts.chain.base_sha,
+        verify_command=harness.parts.gate.command(state.verify),
         review_rejections_total=state.gates.review_rejections,
         verify_ever_passed=state.verify.ever_passed,
         verify_ever_failed=state.verify.ever_failed,
@@ -310,7 +317,7 @@ def save_resume_snapshot(
         standing_tools_mark=state.standing.tools_mark,
         standing_fruitless=state.standing.fruitless,
         ok_tool_calls=state.ok_tool_calls,
-        head_sha=harness.chain.checkpoint_head_sha(),
+        head_sha=harness.parts.chain.checkpoint_head_sha(),
         graph_version=loop_opening.checkpoint_graph_version(harness),
     )
     blob = snapshot.model_dump_json()

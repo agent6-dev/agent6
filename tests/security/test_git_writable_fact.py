@@ -18,7 +18,6 @@ from agent6.app.machine import run as machine_run
 from agent6.app.machine import state_configs
 from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
-from agent6.config import harness_config
 from agent6.config import model as config_model
 from agent6.harness import run_chain
 from agent6.sandbox import container, detect, jail_launcher, jail_session
@@ -319,7 +318,7 @@ def test_a_container_run_copies_out_of_its_clone_in_the_hosts_jail(
     (clone / ".git").mkdir(parents=True)
     session = sessions_layout.SessionLayout(tmp_path / "state", "container-clone")
     session.ensure()
-    providers = mock.Mock(rm_role=harness_config.RoleModel(provider="test", model="test"))
+    providers = mock.Mock()
     monkeypatch.setattr(
         session_runtime, "build_session_providers", mock.Mock(return_value=providers)
     )

@@ -465,7 +465,7 @@ def _stub_reviewers(
 
     def spawner(
         cfg: config_model.Config, origin: pathlib.Path, record_state: pathlib.Path, **kw: Any
-    ) -> app_children.GroupSpawner:
+    ) -> child_records.GroupChildSpawner:
         del origin
 
         def start(
@@ -524,7 +524,7 @@ def _stub_reviewers(
                 started.append(child_records.StartedChild(sid, ended))
             return started
 
-        return app_children.GroupSpawner(start, threading.Event(), lambda tasks: tasks)
+        return start
 
     monkeypatch.setattr(app_children, "build_child_spawner", spawner)
 

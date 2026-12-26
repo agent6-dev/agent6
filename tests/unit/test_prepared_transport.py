@@ -14,7 +14,6 @@ import pytest
 
 from agent6 import kinds, paths
 from agent6.app.session import runtime as session_runtime
-from agent6.config import harness_config
 from agent6.config import model as config_model
 from agent6.sandbox import jail, jail_launcher, jail_session
 from agent6.sessions import event_log, layout
@@ -114,7 +113,6 @@ def test_injected_transport_serves_setup_commands_and_verification(
             prompts=operator_prompts.OperatorPrompts(session_dir=session_layout.session_dir),
             loop_log=lambda _line: None,
             mcp_manager=None,
-            rm_role=harness_config.RoleModel(provider="test", model="test"),
             command_access=access,
         ).dispatcher
         cleanup.callback(dispatcher.close)

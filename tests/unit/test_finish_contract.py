@@ -8,6 +8,7 @@ a non-conforming finish with the problems so the retry happens in-execution.
 
 from __future__ import annotations
 
+import functools
 import json
 import pathlib
 from typing import Any
@@ -17,7 +18,15 @@ import pytest
 
 from agent6.app.machine import agent
 from agent6.config import model as config_model
-from agent6.harness import finish_gates, loop, loop_advice, loop_conversation, loop_state, run_chain
+from agent6.harness import (
+    driver_parts,
+    finish_gates,
+    loop,
+    loop_advice,
+    loop_conversation,
+    loop_state,
+    run_chain,
+)
 from agent6.machine import contracts
 from agent6.machine import schema as machine_schema
 from agent6.sessions import journal_gates
@@ -56,9 +65,12 @@ def test_a_schemaless_request_leaves_the_task_alone() -> None:
 
 def _wf(validator: Any) -> loop.Harness:
     wf = loop.Harness(
-        chain=run_chain.RunChain(pathlib.Path("/tmp")),
-        config=config_model.Config.model_validate({}),
-        provider=mock.MagicMock(),
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(pathlib.Path("/tmp")),
+            config=config_model.Config.model_validate({}),
+            provider=mock.MagicMock(),
+        ),
         dispatcher=mock.MagicMock(
             last_verification=None, execution_id="execution", verify_withheld=False
         ),

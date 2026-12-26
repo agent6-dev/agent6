@@ -301,6 +301,7 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
     preflight.note_unpriced_search(cfg, mode, reporter=reporter)
     label = "resume" if inputs.resuming else "run"
     session: session_runtime.SessionProviders | None = None
+    wf: loop.Harness | None = None
     access: command_tools.JailAccess | None = None
     session_net: jail_network.SessionNetwork | None = None
     noted = host_gate.Noted()
@@ -388,7 +389,8 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
             layout.session_dir,
             session_runtime.session_facts_provider(
                 budget,
-                session.rm_role.model,
+                # The harness holds the driver once it is built; the banner opens after that.
+                lambda: (wf.parts.config if wf is not None else cfg).models.effective(role).model,
                 cfg.sandbox.run_commands,
                 inputs.isolation,
                 target_policy.resolve_network(cfg, inputs.isolation),
@@ -422,7 +424,6 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
 
     interrupted = False
     result: loop_snapshot.SessionResult | None = None
-    wf: loop.Harness | None = None
     escape_handled = False
     undo_outcome: list[tuple[str, str]] = []
     dispatcher: dispatch.ToolDispatcher | None = None
@@ -474,7 +475,6 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
             session_net=session_net,
             command_access=access,
             execution_id=execution_id,
-            rm_role=session.rm_role,
             worktree_git_dir=inputs.worktree_git_dir,
         )
         dispatcher = tools.dispatcher

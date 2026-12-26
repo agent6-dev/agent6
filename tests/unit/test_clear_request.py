@@ -19,6 +19,7 @@ from agent6.harness.compaction import driver
 from agent6.providers import anthropic, provider_types, transport
 from agent6.sessions import ipc, ipc_steer
 from agent6.ui import directive_actions
+from tests import harness_env
 from tests.unit import test_opening_task as opening
 from tests.unit import test_operator_images as images
 from tests.unit import test_task_start as start
@@ -40,7 +41,9 @@ def _requests(
         take_clear=lambda: ipc.take_clear_request(directory),
         clear_requested=lambda: ipc.clear_requested(directory),
     )
-    run.worker.provider = anthropic.AnthropicProvider("test", "claude-sonnet-5-5")
+    harness_env.rebuild(
+        run.worker, provider=anthropic.AnthropicProvider("test", "claude-sonnet-5-5")
+    )
     run.worker.max_turns = len(replies)
 
     def post(url: str, *, content: bytes, **kwargs: Any) -> httpx2.Response:
@@ -73,11 +76,14 @@ def test_clear_keeps_opening_images(tmp_path: pathlib.Path, endpoint: bool, word
     message = operator_input.OperatorInput(parts=("Inspect this", ref) if words else (ref,))
     ipc_steer.write_launch_input(directory, message)
     if endpoint:
-        run.worker.compactor = driver.Endpoint()
-    run.worker.compaction = dataclasses.replace(
-        run.worker.compaction,
-        endpoint=provider_types.EndpointCompaction(endpoint, endpoint),
-        keep_operator_messages=0,
+        harness_env.rebuild(run.worker, compactor=driver.Endpoint())
+    harness_env.rebuild(
+        run.worker,
+        compaction=dataclasses.replace(
+            run.worker.parts.compaction,
+            endpoint=provider_types.EndpointCompaction(endpoint, endpoint),
+            keep_operator_messages=0,
+        ),
     )
     bodies = _requests(run, [opening._read(n) for n in range(4)], (2, 3), message.text)
     assert len(run.events("compact.cleared")) == 2
@@ -97,11 +103,14 @@ def test_clear_keeps_current_request(
     """A step belongs to its nearest operator request, even with no room for quotes."""
     run = start._run(tmp_path, "all" if automatic else "off")
     if endpoint:
-        run.worker.compactor = driver.Endpoint()
-    run.worker.compaction = dataclasses.replace(
-        run.worker.compaction,
-        endpoint=provider_types.EndpointCompaction(endpoint, endpoint),
-        keep_operator_messages=0 if automatic else -1,
+        harness_env.rebuild(run.worker, compactor=driver.Endpoint())
+    harness_env.rebuild(
+        run.worker,
+        compaction=dataclasses.replace(
+            run.worker.parts.compaction,
+            endpoint=provider_types.EndpointCompaction(endpoint, endpoint),
+            keep_operator_messages=0 if automatic else -1,
+        ),
     )
     queued = "Inspect " + "the very long line " * 40 + "here.\nKeep this last line intact."
     standing = "Check the parser for regressions"

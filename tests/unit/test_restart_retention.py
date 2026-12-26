@@ -33,6 +33,7 @@ from agent6.providers import (
     responses_codec,
 )
 from agent6.tools import results
+from tests import harness_env
 from tests.unit import test_compaction_writers as writers
 from tests.unit import test_harness
 
@@ -170,9 +171,14 @@ def test_a_task_the_history_lost_returns_from_the_run() -> None:
 def _restart_run(wf: Any, conv: history.Conversation, state: Any, **settings: Any) -> str:
     """Restart a conversation with the pins and facts of its own run."""
     helper = writers.Writer(writers.response("Ready."))
-    wf.compaction = dataclasses.replace(
-        window.CompactionSettings(helper=helper, helper_context_tokens=200000, summarizer="helper"),
-        **settings,
+    harness_env.rebuild(
+        wf,
+        compaction=dataclasses.replace(
+            window.CompactionSettings(
+                helper=helper, helper_context_tokens=200000, summarizer="helper"
+            ),
+            **settings,
+        ),
     )
     assert driver.Tiered().summarize_and_restart(
         loop_prepare.compaction_context(wf, conv, state, [])

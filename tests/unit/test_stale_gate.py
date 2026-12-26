@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import contextlib
+import functools
 import io
 import json
 import pathlib
@@ -15,6 +16,7 @@ import pytest
 from agent6.app import reporter
 from agent6.config import model as config_model
 from agent6.harness import (
+    driver_parts,
     loop,
     loop_advice,
     loop_conversation,
@@ -288,16 +290,19 @@ def _red_gated_run(tmp_path: pathlib.Path) -> tuple[loop.Harness, loop_state.Loo
     )
     dispatcher.command_policy.return_value = "allow"
     wf = loop.Harness(
-        chain=run_chain.RunChain(tmp_path),
-        config=config_model.Config.model_validate(
-            {
-                "models": {"default": {"verify": "finish"}},
-                "harness": {
-                    "verify": {"command": ["true"], "retries": 2},
-                },
-            }
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(tmp_path),
+            config=config_model.Config.model_validate(
+                {
+                    "models": {"default": {"verify": "finish"}},
+                    "harness": {
+                        "verify": {"command": ["true"], "retries": 2},
+                    },
+                }
+            ),
+            provider=mock.MagicMock(),
         ),
-        provider=mock.MagicMock(),
         dispatcher=dispatcher,
         logger=lambda _line: None,
         mode="run",

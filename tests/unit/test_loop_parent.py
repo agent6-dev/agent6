@@ -13,6 +13,7 @@ from __future__ import annotations
 import concurrent.futures
 import dataclasses
 import datetime
+import functools
 import json
 import pathlib
 import subprocess
@@ -28,7 +29,7 @@ from agent6.app import finalize
 from agent6.app.parallel import children, relay
 from agent6.config import model as config_model
 from agent6.graph import curator, models
-from agent6.harness import loop, operator_bridge, provider_call, run_chain
+from agent6.harness import driver_parts, loop, operator_bridge, provider_call, run_chain
 from agent6.harness.parallel import merge as parallel_merge
 from agent6.providers import provider_types
 from agent6.sessions import child_dispatch, event_log, ipc, journal
@@ -39,7 +40,7 @@ from agent6.ui import directive_actions, steer
 from agent6.ui.cli import parallel as cli_parallel
 from agent6.vcs.git import merge_ops, ref_read
 from agent6.viewmodel import transcript as viewmodel_transcript
-from tests import child_env
+from tests import child_env, harness_env
 from tests.unit import test_child_watch
 
 
@@ -325,17 +326,21 @@ def _build_wf(
     if dispatcher is None:
         disp.dispatch.return_value = tools_results.RawResult({"content": "hi\n"})
     return loop.Harness(
-        chain=run_chain.RunChain(repo, ref="refs/agent6/parent", fallback_parent=_head(repo)),
-        config=config_model.Config.model_validate(
-            {
-                "models": {"default": {"verify": verify}},
-                "harness": {
-                    "parallel": {"judges": []},
-                    "verify": {"command": verify_command, "at_start": True},
-                },
-            }
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(repo, ref="refs/agent6/parent", fallback_parent=_head(repo)),
+            config=config_model.Config.model_validate(
+                {
+                    "models": {"default": {"verify": verify}},
+                    "harness": {
+                        "parallel": {"judges": []},
+                        "verify": {"command": verify_command, "at_start": True},
+                    },
+                }
+            ),
+            provider=provider,
+            call=provider_call.CallSettings(retry_count=0, retry_delay_s=0.0),
         ),
-        provider=provider,
         dispatcher=disp,
         logger=_silent,
         events=events,
@@ -346,9 +351,7 @@ def _build_wf(
             steer_prompt=steer.prompt,
             steer_clear=steer.clear,
         ),
-        call=provider_call.CallSettings(retry_count=0, retry_delay_s=0.0),
         max_turns=max_turns,
-        # The dispatch record lives beside the snapshot: a session dir outside the repo.
         resume_state_path=(events.path.parent if events is not None else repo.parent / "session")
         / "loop_state.json",
     )
@@ -1338,6 +1341,7 @@ def test_a_steer_to_an_opening_waits_behind_its_childs_question(
         steer_prompt=hooks.prompt,
         steer_clear=hooks.clear,
     )
+    harness_env.rebuild(wf)
 
     def finish(*_args: Any, **_kwargs: Any) -> provider_types.ProviderResponse:
         called.set()
@@ -1414,6 +1418,7 @@ def test_a_stop_asked_while_the_opening_ran_ends_the_run_as_a_stop(
         wf.bridge,
         stop=lambda: ipc.StopRequest(execution="turn", now=True) if spawner.calls else None,
     )
+    harness_env.rebuild(wf)
 
     result = wf.run("add a child file")
 

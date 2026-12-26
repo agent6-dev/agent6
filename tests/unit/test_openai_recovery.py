@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import pathlib
 from typing import Any, ClassVar
@@ -11,7 +12,7 @@ from typing import Any, ClassVar
 import pytest
 
 from agent6.config import model as config_model
-from agent6.harness import loop, loop_conversation, loop_state, loop_tools, run_chain
+from agent6.harness import driver_parts, loop, loop_conversation, loop_state, loop_tools, run_chain
 from agent6.providers import openai, openai_parse, openai_recovery, provider_types
 from agent6.sessions import event_log
 from agent6.tools import dispatch
@@ -114,9 +115,12 @@ def test_unknown_tagged_call_returns_the_dispatcher_error(tmp_path: pathlib.Path
     assistant = conversation.assistant(response.raw["content"])
     dispatcher = dispatch.ToolDispatcher(root=tmp_path, config=config_model.Config())
     harness = loop.Harness(
-        chain=run_chain.RunChain(tmp_path),
-        config=config_model.Config(),
-        provider=openai.OpenAIProvider(api_key="k", model="weak-model"),
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(tmp_path),
+            config=config_model.Config(),
+            provider=openai.OpenAIProvider(api_key="k", model="weak-model"),
+        ),
         dispatcher=dispatcher,
         logger=lambda _: None,
     )
@@ -223,9 +227,12 @@ def test_recovered_id_and_result_are_echoed_once_on_the_next_turn(
     events = event_log.EventSink(journal)
     dispatcher = dispatch.ToolDispatcher(root=tmp_path, config=config_model.Config(), events=events)
     harness = loop.Harness(
-        chain=run_chain.RunChain(tmp_path),
-        config=config_model.Config(),
-        provider=provider,
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(tmp_path),
+            config=config_model.Config(),
+            provider=provider,
+        ),
         dispatcher=dispatcher,
         events=events,
         logger=lambda _: None,
@@ -289,9 +296,12 @@ def test_malformed_recovered_call_returns_only_its_error(
     assistant = conversation.assistant(response.raw["content"])
     dispatcher = dispatch.ToolDispatcher(root=tmp_path, config=config_model.Config())
     harness = loop.Harness(
-        chain=run_chain.RunChain(tmp_path),
-        config=config_model.Config(),
-        provider=provider,
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(tmp_path),
+            config=config_model.Config(),
+            provider=provider,
+        ),
         dispatcher=dispatcher,
         logger=lambda _: None,
     )

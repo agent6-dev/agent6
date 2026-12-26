@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import functools
 import pathlib
 from typing import Any
 
@@ -13,7 +14,14 @@ from agent6 import budget as agent6_budget
 from agent6.app import role_providers
 from agent6.app.review import recap as review_recap
 from agent6.config import model as config_model
-from agent6.harness import loop, loop_conversation, loop_drive, provider_call, run_chain
+from agent6.harness import (
+    driver_parts,
+    loop,
+    loop_conversation,
+    loop_drive,
+    provider_call,
+    run_chain,
+)
 from agent6.harness.compaction import calls as compaction_calls
 from agent6.harness.compaction import window as compaction_window
 from agent6.harness.prompt import blocks as prompt_blocks
@@ -63,13 +71,16 @@ def test_a_worker_turn_carries_the_offer_to_the_provider(
         inner=inner, actor="worker", model="m", provider_name="p", events=None, budget=budget
     )
     wf = loop.Harness(
-        chain=run_chain.RunChain(tmp_path),
-        config=golden._config(),
-        provider=worker,
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(tmp_path),
+            config=golden._config(),
+            provider=worker,
+            web_search=offered,
+        ),
         dispatcher=golden._Dispatcher([False]),  # pyrefly: ignore[bad-argument-type]
         logger=lambda _msg: None,
         mode="ask",
-        web_search=offered,
     )
     conversation = loop_conversation.Conversation()
     conversation.notice("TASK:\nwhat changed?")

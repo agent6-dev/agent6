@@ -31,6 +31,7 @@ from agent6.app.parallel import relay as child_watch
 from agent6.app.parallel import resume as child_resume
 from agent6.config import model as config_model
 from agent6.harness import (
+    driver_parts,
     loop,
     loop_conversation,
     loop_state,
@@ -183,11 +184,15 @@ def _build_wf(
     disp.dispatch.return_value = tools_results.RawResult({"content": "hi\n"})
     disp.command_policy.return_value = "allow"
     return loop.Harness(
-        chain=run_chain.RunChain(repo, ref="refs/agent6/parent", fallback_parent=_head(repo)),
-        config=config_model.Config.model_validate(
-            {"harness": {"parallel": {"judges": []}, "verify": {"at_start": True}}}
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(repo, ref="refs/agent6/parent", fallback_parent=_head(repo)),
+            config=config_model.Config.model_validate(
+                {"harness": {"parallel": {"judges": []}, "verify": {"at_start": True}}}
+            ),
+            provider=provider,
+            call=provider_call.CallSettings(retry_count=0, retry_delay_s=0.0),
         ),
-        provider=provider,
         dispatcher=disp,
         logger=_silent,
         events=events,
@@ -200,7 +205,6 @@ def _build_wf(
             steer_prompt=steer.prompt,
             steer_clear=steer.clear,
         ),
-        call=provider_call.CallSettings(retry_count=0, retry_delay_s=0.0),
         max_turns=2,
     )
 

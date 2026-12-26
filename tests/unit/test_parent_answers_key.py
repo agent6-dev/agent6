@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import functools
 import pathlib
 import subprocess
 import sys
@@ -16,7 +17,14 @@ from agent6 import child_records, directive
 from agent6.app.parallel import launch as child_launch
 from agent6.config import harness_config
 from agent6.config import model as config_model
-from agent6.harness import loop, loop_conversation, loop_steer, operator_bridge, toolset
+from agent6.harness import (
+    driver_parts,
+    loop,
+    loop_conversation,
+    loop_steer,
+    operator_bridge,
+    toolset,
+)
 from agent6.harness.parallel import dispatch as parallel_dispatch
 from agent6.harness.parallel import work as child_work
 from agent6.tools import dispatch, schema
@@ -157,13 +165,16 @@ def _harness(tmp_path: pathlib.Path, cfg: config_model.Config, **kw: Any) -> loo
     session_dir = tmp_path / "parent"
     session_dir.mkdir()
     return loop.Harness(
-        chain=background.run_chain.RunChain(
-            repo,
-            ref="refs/agent6/parent",
-            fallback_parent=background._git(repo, "rev-parse", "HEAD"),
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=background.run_chain.RunChain(
+                repo,
+                ref="refs/agent6/parent",
+                fallback_parent=background._git(repo, "rev-parse", "HEAD"),
+            ),
+            config=cfg,
+            provider=mock.MagicMock(),
         ),
-        config=cfg,
-        provider=mock.MagicMock(),
         dispatcher=dispatch.ToolDispatcher(
             root=repo, config=cfg, isolation="none", session_dir=session_dir
         ),

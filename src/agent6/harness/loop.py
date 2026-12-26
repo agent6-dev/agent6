@@ -22,16 +22,14 @@ from agent6 import budget as agent6_budget
 from agent6 import (
     directive,
     kinds,
-    media,
     operator_input,
     review_records,
     task_text,
     terminal,
 )
-from agent6.config import harness_config
-from agent6.config import model as config_model
 from agent6.graph import curator as graph_curator
 from agent6.harness import (
+    driver_parts,
     loop_conversation,
     loop_drive,
     loop_opening,
@@ -43,23 +41,16 @@ from agent6.harness import (
     operator_bridge,
     provider_call,
     result_fit,
-    run_chain,
-    run_checkpoint,
     toolset,
 )
-from agent6.harness.compaction import driver as compaction_driver
-from agent6.harness.compaction import strategy
-from agent6.harness.compaction import window as compaction_window
 from agent6.harness.parallel import dispatch as parallel_dispatch
 from agent6.harness.parallel import rank as parallel_rank
 from agent6.harness.parallel import work as child_work
 from agent6.harness.review import gate as harness_review_gate
 from agent6.harness.tasks import operator_tasks as harness_operator_tasks
 from agent6.harness.tasks import standing as harness_standing_goal
-from agent6.harness.verify import gate as verify_gate
-from agent6.models import registry as models_registry
 from agent6.prompts import notices
-from agent6.providers import provider_calls, provider_types
+from agent6.providers import provider_types
 from agent6.sessions import ipc_steer, journal, journal_gates
 from agent6.tools import dispatch, operator_prompts
 from agent6.vcs.git import commit_data
@@ -83,9 +74,7 @@ class Harness:
     measure and stop. The harness keeps the loop bounded and observable.
 
     Attributes:
-        chain: The run's commit chain: the repository root, the per-turn commits, the worktree.
-        config: The effective config.
-        provider: The model provider the worker calls go to.
+        build_parts: Builds what the execution builds from its driver, for this harness.
         dispatcher: The tool dispatcher.
         logger: Where log lines go.
         events: The run's event sink; None emits nothing.
@@ -104,11 +93,8 @@ class Harness:
         sibling_notice: The other children as the parent saw them at launch.
         saved_notice: The commit the parent holds for a continued child, from its launch file.
         parent_may_answer: The launch file says the parent's model answers `ask_user`.
-        settings: The non-default settings written at each execution start.
-        call: The worker call's knobs: retries, temperature, output caps.
-        compactor: The in-process compaction strategy.
-        compaction: The compaction tiers' thresholds, the tail kept, the summarizer.
         review: The in-loop review panel's trigger, reviewers and decision rule.
+        media_rejections: The media each route refused in this execution.
         initial_pins: Pins seeded before the first turn (a child inherits the parent's);
             fresh runs only, a resume restores pins from the snapshot.
         resume_state_path: Where the provider-agnostic resume snapshot is written before
@@ -124,8 +110,6 @@ class Harness:
             checkout's; None outside a review.
         interactive: An operator is watching and can steer live, so a quiet turn parks for a
             steer instead of ending.
-        web_search: Whether the worker's own turns offer the provider's hosted web search;
-            a summary call never does.
         mode: The mode; `plan` uses the planning prompt and tool list, never auto-commits,
             and writes `plan_markdown` to `plan_output_path` on finish_planning.
         plan_output_path: Where a plan is written; required when `mode="plan"`.
@@ -137,11 +121,11 @@ class Harness:
             None for a run that opens with the model.
         turns_reached: The turn being driven, 0 before the loop starts; the app's
             interrupt fallbacks read it for a truthful `session.stop`.
+        calls: The provider attempts of this execution, whichever caller made them.
+        parts: What the execution builds from its driver; every reader goes through it.
     """
 
-    chain: run_chain.RunChain
-    config: config_model.Config
-    provider: provider_calls.Provider
+    build_parts: Callable[[Harness], driver_parts.DriverParts]
     dispatcher: dispatch.ToolDispatcher
     logger: Callable[[str], None] = dataclasses.field(default=print)
     events: event_log.EventSink | None = None
@@ -151,7 +135,6 @@ class Harness:
     sibling_notice: str = ""
     saved_notice: str = ""
     parent_may_answer: bool = False
-    settings: tuple[journal.SettingObservation, ...] = ()
     curator: graph_curator.GraphCurator | None = None
     budget: agent6_budget.BudgetTracker | None = None
     state_dir: pathlib.Path | None = None
@@ -164,16 +147,8 @@ class Harness:
     prompts: operator_prompts.OperatorPrompts = dataclasses.field(
         default_factory=operator_prompts.OperatorPrompts
     )
-    call: provider_call.CallSettings = dataclasses.field(default_factory=provider_call.CallSettings)
-    compaction: compaction_window.CompactionSettings = dataclasses.field(
-        default_factory=compaction_window.CompactionSettings
-    )
-    compactor: strategy.Strategy | None = None
     review: harness_review_gate.ReviewSettings = dataclasses.field(
         default_factory=harness_review_gate.ReviewSettings
-    )
-    media_input: media.InputCapabilities = dataclasses.field(
-        default_factory=media.InputCapabilities
     )
     media_rejections: provider_call.MediaRejections = dataclasses.field(default_factory=dict)
     initial_pins: Sequence[str] = ()
@@ -184,7 +159,6 @@ class Harness:
     base_rules: str | None = None
     review_target: tuple[review_records.ReviewTarget, str] | None = None
     interactive: bool = False
-    web_search: bool = False
     mode: kinds.LoopMode = "run"
     plan_output_path: pathlib.Path | None = None
     contract: kinds.ConversationContract | None = None
@@ -192,6 +166,10 @@ class Harness:
     # A snapshot write fault warns once, not every turn; it disables resume, never the run.
     snapshot_write_failed: bool = dataclasses.field(default=False, init=False)
     turns_reached: int = dataclasses.field(default=0, init=False)
+    calls: provider_call.CallCounter = dataclasses.field(
+        default_factory=provider_call.CallCounter, init=False
+    )
+    parts: driver_parts.DriverParts = dataclasses.field(init=False)
     # What a contract's ceiling cut, for its completion record.
     contract_diagnostics: list[str] = dataclasses.field(default_factory=list, init=False)
     contract_response: provider_types.ProviderResponse | None = dataclasses.field(
@@ -203,11 +181,10 @@ class Harness:
     )
 
     def __post_init__(self) -> None:
-        """Hand the dispatcher the run's children, which the loop owns."""
-        if self.state_dir is not None and self.config.harness.memory == "off":
+        """Build the driver's parts, and hand the dispatcher the run's children."""
+        self.parts = self.build_parts(self)
+        if self.state_dir is not None and self.parts.config.harness.memory == "off":
             self.state_dir = None
-        if self.compactor is None:
-            self.compactor = compaction_driver.default_strategy(self.compaction.endpoint)
         self.dispatcher.metric = None
         self.dispatcher.children = child_work.ChildWork(self)
         self.dispatcher.parent_may_answer = self.parent_may_answer
@@ -350,7 +327,7 @@ class Harness:
             self.log(f"LOOP: DAG root task restored: {snapshot.root_task_id}")
 
         # The system prompt is frozen, so a gate that changed between executions is announced.
-        gate = self.gate.configured
+        gate = self.parts.gate.configured
         withheld = (
             not gate
             and bool(snapshot.verify_command)
@@ -387,7 +364,7 @@ class Harness:
             # The model's last read of these files is stale; said before the steer that
             # started this execution, so the steer stays the operator's last word.
             names = _first_eight(self.operator_edits)
-            uncommitted = self.chain.uncommitted(self.operator_edits)
+            uncommitted = self.parts.chain.uncommitted(self.operator_edits)
             edits = "the edits"
             if len(uncommitted) < len(self.operator_edits):
                 edits += f" to {_first_eight(uncommitted)}"
@@ -415,64 +392,16 @@ class Harness:
     # ---- the run's helpers ---------------------------------------------------
 
     @functools.cached_property
-    def context_window(self) -> int | None:
-        """Return the driving model's window for the worker budget line."""
-        route = self.media_input.route
-        if self.contract is not None or not route.model:
-            return None
-        entry = self.config.providers.get(route.provider)
-        return models_registry.context_window(route.provider, entry, route.model)
-
-    @functools.cached_property
     def output_store(self) -> result_fit.OutputStore:
         """Return the session store for tool results and verify notices."""
         return result_fit.OutputStore(self.session_dir, self.emit, self.dispatcher.output_copier)
-
-    @functools.cached_property
-    def driver(self) -> harness_config.RoleModel:
-        """Return the settings of the role this session runs."""
-        return self.config.models.effective(kinds.session_kind(self.mode).role)
-
-    @functools.cached_property
-    def gate(self) -> verify_gate.VerifyGate:
-        """Return the verify gate over the config's command."""
-        verify = self.config.harness.verify
-        return verify_gate.VerifyGate(
-            store=self.output_store,
-            configured=() if verify.command == "auto" else tuple(verify.command),
-            when=self.driver.verify,
-            role=self.config.models.driver_role(kinds.session_kind(self.mode).role),
-            at_start=verify.at_start,
-            retries=verify.retries,
-            timeout_s=verify.timeout_s,
-            # `[]` pins gatelessness; `auto` or a command leaves mid-run adoption on.
-            infer=verify.command != (),
-            hide=self.config.sandbox.hide_paths,
-            mode=self.mode,
-            chain=self.chain,
-            dispatcher=self.dispatcher,
-            log=self.log,
-            emit=self.emit,
-        )
-
-    @functools.cached_property
-    def checkpoints(self) -> run_checkpoint.Checkpoints:
-        """Return the per-turn commit writer."""
-        return run_checkpoint.Checkpoints(
-            chain=self.chain,
-            style=self.config.git.commit.checkpoint_message,
-            enabled=self.mode == "run",
-            provider=self.provider,
-            log=self.log,
-            emit=self.emit,
-        )
 
     @functools.cached_property
     def standing(self) -> harness_standing_goal.Standing:
         """Return the standing goal, the re-entry a soft end converts into."""
         return harness_standing_goal.Standing(
             curator=self.curator,
-            patience=self.config.harness.standing_patience,
+            patience=self.parts.config.harness.standing_patience,
             budget_remaining=functools.partial(loop_opening.budget_fraction_remaining, self),
             log=self.log,
             emit=self.emit,
@@ -511,10 +440,10 @@ class Harness:
             loop_resume.save_resume_snapshot(self, *args, **kwargs)
 
         return parallel_dispatch.ParallelDispatcher(
-            chain=self.chain,
+            chain=self.parts.chain,
             curator=self.curator,
-            max_children=self.config.harness.parallel.max_children,
-            child_spawner=self.bridge.child_spawner,
+            max_children=self.parts.config.harness.parallel.max_children,
+            child_spawner=self.parts.child_spawner,
             authority=self.bridge.child_authority,
             save_snapshot=save_snapshot,
             log=self.log,
@@ -528,13 +457,13 @@ class Harness:
             ),
             child_recoverer=self.bridge.child_recoverer,
             child_recoverable=self.bridge.child_recoverable,
-            judges=parallel_rank.configured_judges(self.config, log=self.log),
+            judges=lambda: parallel_rank.configured_judges(self.parts.config, log=self.log),
             reviewer_turns=self.review.max_turns,
             # A judge inherits the state of the world its parent has now, tools included.
             reviewer_tools=lambda: tuple(
                 d.name for d in toolset.tool_definitions(self.dispatcher, mode=self.mode)
             ),
-            worker_verify=self.config.models.effective("worker").verify,
+            worker_verify=lambda: self.parts.config.models.effective("worker").verify,
             rank_recorder=self.bridge.rank_recorder,
             stop_pending=lambda: self.bridge.stop() is not None,
             answers_children=self.dispatcher.answer_child_available,
@@ -562,29 +491,14 @@ class Harness:
             if self.mode == "run"
             else dataclasses.replace(self.review, when="never"),
             session_id=self.session_id,
-            chain=self.chain,
-            hide=self.config.sandbox.hide_paths,
+            chain=lambda: self.parts.chain,
+            hide=self.parts.config.sandbox.hide_paths,
             executor=lambda: self.parallel,
             # A reviewer inherits the state of the world its parent has now, tools included.
             tools=lambda: tuple(
                 d.name for d in toolset.tool_definitions(self.dispatcher, mode=self.mode)
             ),
             budget_remaining=functools.partial(loop_opening.budget_fraction_remaining, self),
-            log=self.log,
-            emit=self.emit,
-        )
-
-    @functools.cached_property
-    def caller(self) -> provider_call.ProviderCaller:
-        """Return the provider caller with the driving role's call settings."""
-        return provider_call.ProviderCaller(
-            provider=self.provider,
-            retry_count=self.call.retry_count,
-            retry_delay_s=self.call.retry_delay_s,
-            retry_max_delay_s=self.call.retry_max_delay_s,
-            temperature=self.call.temperature,
-            should_abort=self.bridge.stop_now,
-            should_interrupt=self.bridge.should_interrupt,
             log=self.log,
             emit=self.emit,
         )

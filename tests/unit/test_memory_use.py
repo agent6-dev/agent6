@@ -9,6 +9,7 @@ sees the store), and the execution's end persists them to `<state-dir>/memory-us
 
 from __future__ import annotations
 
+import functools
 import pathlib
 from typing import Any
 from unittest import mock
@@ -16,6 +17,7 @@ from unittest import mock
 from agent6.config import model as config_model
 from agent6.context import memory
 from agent6.harness import (
+    driver_parts,
     guards,
     loop,
     loop_conversation,
@@ -32,9 +34,12 @@ def _wf(state_dir: pathlib.Path | None, **kw: Any) -> loop.Harness:
     events = mock.MagicMock()
     events.path = pathlib.Path("/x/sessions/runs/run-a/logs.jsonl")
     return loop.Harness(
-        chain=run_chain.RunChain(pathlib.Path("/tmp")),
-        config=config_model.Config.model_validate({}),
-        provider=mock.MagicMock(),
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(pathlib.Path("/tmp")),
+            config=config_model.Config.model_validate({}),
+            provider=mock.MagicMock(),
+        ),
         dispatcher=mock.MagicMock(
             last_verification=None, execution_id="execution", verify_withheld=False
         ),
@@ -390,9 +395,12 @@ def test_a_record_that_cannot_be_written_logs_and_lets_the_end_stand(
     events = mock.MagicMock()
     events.path = pathlib.Path("/x/sessions/runs/run-a/logs.jsonl")
     wf = loop.Harness(
-        chain=run_chain.RunChain(pathlib.Path("/tmp")),
-        config=config_model.Config.model_validate({}),
-        provider=mock.MagicMock(),
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(pathlib.Path("/tmp")),
+            config=config_model.Config.model_validate({}),
+            provider=mock.MagicMock(),
+        ),
         dispatcher=mock.MagicMock(
             last_verification=None, execution_id="execution", verify_withheld=False
         ),

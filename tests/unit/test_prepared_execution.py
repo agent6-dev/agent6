@@ -18,8 +18,8 @@ from agent6.app import reporter as app_reporter
 from agent6.app.machine import agent
 from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
-from agent6.config import harness_config, sandbox_config
 from agent6.config import model as config_model
+from agent6.config import sandbox_config
 from agent6.harness import loop_conversation, loop_state, run_chain
 from agent6.harness.verify import gate as verify_gate
 from agent6.machine import contracts
@@ -83,7 +83,6 @@ def _tools(
         ),
         loop_log=lambda _line: None,
         mcp_manager=None,
-        rm_role=harness_config.RoleModel(provider="test", model="test"),
     )
 
 
@@ -372,7 +371,7 @@ def test_run_execution_prepares_before_inference_and_reuses_the_session(
     real_open = jail_session.JailSession.open
     real_prepare = session_runtime.prepare_local_execution
     real_worktree_prepare = worktree_setup.prepare
-    providers = mock.Mock(rm_role=harness_config.RoleModel(provider="test", model="test"))
+    providers = mock.Mock()
     frontend = mock.MagicMock()
     frontend.stream_modes.return_value = (False, False)
     monkeypatch.setattr(

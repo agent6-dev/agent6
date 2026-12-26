@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import functools
 import pathlib
 from typing import Any
 from unittest import mock
@@ -12,7 +13,7 @@ import pydantic
 import pytest
 
 from agent6 import kinds
-from agent6.harness import loop_conversation, loop_prepare, loop_state, run_chain
+from agent6.harness import driver_parts, loop_conversation, loop_prepare, loop_state, run_chain
 from agent6.harness.compaction import driver
 from agent6.harness.compaction import elision as compaction_elision
 from agent6.harness.compaction import rules as compaction_rules
@@ -290,19 +291,22 @@ def test_thinking_is_not_stripped_without_a_tool_result_rewrite(tmp_path: pathli
     from agent6.harness import loop, loop_state
 
     wf = loop.Harness(
-        chain=run_chain.RunChain(tmp_path),
-        config=config_model.Config(),
-        provider=mock.MagicMock(),
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(tmp_path),
+            config=config_model.Config(),
+            provider=mock.MagicMock(),
+            compaction=compaction_window.CompactionSettings(
+                drop_at_chars=3000,
+                summarize_at_chars=10**9,
+                keep_thinking_turns=1,
+                elision_gists=False,
+            ),
+        ),
         dispatcher=mock.MagicMock(
             last_verification=None, execution_id="execution", verify_withheld=False
         ),
         logger=lambda _m: None,
-        compaction=compaction_window.CompactionSettings(
-            drop_at_chars=3000,
-            summarize_at_chars=10**9,
-            keep_thinking_turns=1,
-            elision_gists=False,
-        ),
     )
     conv = loop_conversation.Conversation()
     conv.notice("task")
@@ -310,8 +314,8 @@ def test_thinking_is_not_stripped_without_a_tool_result_rewrite(tmp_path: pathli
         conv.assistant([{"type": "thinking", "thinking": "reasoning" * 1000}])
         _reads(conv, "small")
     before = conv.to_wire()
-    assert wf.compactor is not None
-    wf.compactor.compact(
+    assert wf.parts.compactor is not None
+    wf.parts.compactor.compact(
         loop_prepare.compaction_context(
             wf, conv, loop_state.LoopState(original_task="task", tool_calls=3), []
         )
@@ -826,19 +830,22 @@ def test_tier1_thinking_retention_uses_minus_one_for_unlimited(
         assert cfg.compaction.keep_thinking_turns == -1
         assert compaction_window.CompactionSettings().keep_thinking_turns == -1
     wf = loop.Harness(
-        chain=run_chain.RunChain(tmp_path),
-        config=cfg,
-        provider=mock.MagicMock(),
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(tmp_path),
+            config=cfg,
+            provider=mock.MagicMock(),
+            compaction=compaction_window.CompactionSettings(
+                drop_at_chars=1500,
+                summarize_at_chars=10**9,
+                keep_thinking_turns=cfg.compaction.keep_thinking_turns,
+                elision_gists=False,
+            ),
+        ),
         dispatcher=mock.MagicMock(
             last_verification=None, execution_id="execution", verify_withheld=False
         ),
         logger=lambda _m: None,
-        compaction=compaction_window.CompactionSettings(
-            drop_at_chars=1500,
-            summarize_at_chars=10**9,
-            keep_thinking_turns=cfg.compaction.keep_thinking_turns,
-            elision_gists=False,
-        ),
     )
     conv = loop_conversation.Conversation()
     conv.notice("task")
@@ -857,9 +864,9 @@ def test_tier1_thinking_retention_uses_minus_one_for_unlimited(
             ]
         )
 
-    assert wf.compactor is not None
+    assert wf.parts.compactor is not None
     assert (
-        wf.compactor.compact(
+        wf.parts.compactor.compact(
             loop_prepare.compaction_context(
                 wf, conv, loop_state.LoopState(original_task="task", tool_calls=3), []
             )
@@ -965,9 +972,12 @@ def test_a_refused_checkoff_id_does_not_drop_the_rest(tmp_path: pathlib.Path) ->
     curator.add_subtask(models.AddSubtaskIntent(parent_id=container.id, draft=draft("open child")))
     done = curator.add_subtask(models.AddSubtaskIntent(parent_id=root.id, draft=draft("finished")))
     wf = loop.Harness(
-        chain=run_chain.RunChain(tmp_path),
-        config=config_model.Config(),
-        provider=mock.MagicMock(),
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(tmp_path),
+            config=config_model.Config(),
+            provider=mock.MagicMock(),
+        ),
         dispatcher=mock.MagicMock(
             last_verification=None, execution_id="execution", verify_withheld=False
         ),

@@ -512,7 +512,7 @@ def _dispatcher(
         execution_id="exec-1",
         session_dir=session_dir,
         budget=budget.BudgetTracker(max_usd=10.0, max_tokens_fallback=-1, max_plan_points=-1),
-        judges=judges,
+        judges=lambda: judges,
         reviewer_turns=20,
         reviewer_tools=lambda: ("read_file", "run_command", "apply_edit"),
         rank_recorder=recorder,

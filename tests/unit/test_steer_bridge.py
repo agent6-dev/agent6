@@ -10,6 +10,7 @@ every front-end steer was silently dropped.
 from __future__ import annotations
 
 import builtins
+import functools
 import pathlib
 import types
 from unittest import mock
@@ -17,7 +18,7 @@ from unittest import mock
 import pytest
 
 from agent6 import portable
-from agent6.harness import operator_bridge, provider_call, run_chain
+from agent6.harness import driver_parts, operator_bridge, provider_call, run_chain
 from agent6.sessions import event_log, ipc_steer
 from agent6.sessions import ipc as sessions_ipc
 from agent6.ui import steer as ui_steer
@@ -248,9 +249,12 @@ def test_workflow_run_resets_the_steer_stage_at_execution_entry() -> None:
         resets.append(True)
 
     wf = loop.Harness(
-        chain=run_chain.RunChain(pathlib.Path("/tmp")),
-        config=mock.MagicMock(),
-        provider=mock.MagicMock(),
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(pathlib.Path("/tmp")),
+            config=mock.MagicMock(),
+            provider=mock.MagicMock(),
+        ),
         dispatcher=mock.MagicMock(
             last_verification=None, execution_id="execution", verify_withheld=False
         ),
@@ -289,21 +293,24 @@ def test_the_turn_boundary_settles_background_commands(tmp_path: pathlib.Path) -
         last_verification=None, execution_id="execution", verify_withheld=False
     )
     wf = loop.Harness(
-        chain=run_chain.RunChain(repo),
-        config=mock.MagicMock(
-            budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
-            models=turn_context.role_models(),
-            harness=mock.MagicMock(
-                standing_patience=-1,
-                **turn_context.GUARD_DEFAULTS,
-                verify=mock.MagicMock(command=(), at_start=True, retries=2),
-                prompt=mock.MagicMock(system_prompt_file=""),
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(repo),
+            config=mock.MagicMock(
+                budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+                models=turn_context.role_models(),
+                harness=mock.MagicMock(
+                    standing_patience=-1,
+                    **turn_context.GUARD_DEFAULTS,
+                    verify=mock.MagicMock(command=(), at_start=True, retries=2),
+                    prompt=mock.MagicMock(system_prompt_file=""),
+                ),
             ),
+            provider=provider,
+            call=provider_call.CallSettings(retry_count=0, retry_delay_s=0.0),
         ),
-        provider=provider,
         dispatcher=dispatcher,
         logger=lambda _msg: None,
-        call=provider_call.CallSettings(retry_count=0, retry_delay_s=0.0),
         max_turns=3,
     )
     wf.run("do something")

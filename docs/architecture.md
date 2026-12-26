@@ -389,7 +389,7 @@ The graph is a side store: it never picks the next tool.
 - A successful clear records `compact.cleared`.
 - The task graph survives a restart: the current task re-surfaces.
 - `/pin <text>` survives every restart word for word, under a 4000-character total cap.
-- A custom strategy is an object with `compact(self, context: strategy.Context) -> bool`, passed as `Harness(compactor=...)`.
+- A custom strategy is an object with `compact(self, context: strategy.Context) -> bool`, passed as `driver_parts.assemble(compactor=...)`.
 - `harness/compaction/strategy.py` defines that protocol and its optional siblings.
 - [Compaction](usage.md#compaction), [Anthropic Messages](providers.md#anthropic-messages) and [`[compaction]`](config.md#compaction) state the behaviour.
 

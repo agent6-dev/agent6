@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import functools
 import hashlib
 import json
 import pathlib
@@ -27,7 +28,7 @@ from agent6 import kinds, paths
 from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
-from agent6.harness import loop, run_chain
+from agent6.harness import driver_parts, loop, run_chain
 from agent6.harness.compaction import window as compaction_window
 from agent6.providers import provider_types
 from agent6.sessions import event_log
@@ -211,16 +212,22 @@ def _run(
     )
     provider = mock.MagicMock()
     harness = loop.Harness(
-        chain=run_chain.RunChain(
-            repo, ref=ref_read.chain_ref_for(layout.session_id), fallback_parent=head, base_sha=head
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(
+                repo,
+                ref=ref_read.chain_ref_for(layout.session_id),
+                fallback_parent=head,
+                base_sha=head,
+            ),
+            config=cfg,
+            provider=provider,
+            compaction=compaction or compaction_window.CompactionSettings(),
         ),
-        config=cfg,
-        provider=provider,
         dispatcher=dispatcher,
         events=events,
         logger=lambda _: None,
         max_turns=12,
-        compaction=compaction or compaction_window.CompactionSettings(),
     )
     try:
         yield _Run(harness, provider, access, layout, [])

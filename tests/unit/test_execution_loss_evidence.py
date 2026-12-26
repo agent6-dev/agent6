@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import contextlib
+import functools
 import json
 import pathlib
 import subprocess
@@ -10,7 +11,7 @@ from unittest import mock
 
 import pytest
 
-from agent6.harness import loop, run_chain
+from agent6.harness import driver_parts, loop, run_chain
 from agent6.sessions import event_log, layout
 from agent6.tools import tool_errors
 from agent6.viewmodel import receipt
@@ -117,13 +118,16 @@ def test_launcher_loss_at_finish_replaces_the_passing_baseline(
         test_harness._tool_resp("finish_session", {"summary": "checked"}, tool_id="done"),
     ]
     harness = loop.Harness(
-        chain=run_chain.RunChain(
-            pathlib.Path.cwd(),
-            per_turn=False,
-            base_sha=subprocess.check_output(("git", "rev-parse", "HEAD"), text=True).strip(),
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(
+                pathlib.Path.cwd(),
+                per_turn=False,
+                base_sha=subprocess.check_output(("git", "rev-parse", "HEAD"), text=True).strip(),
+            ),
+            config=dispatcher.config,
+            provider=provider,
         ),
-        config=dispatcher.config,
-        provider=provider,
         dispatcher=dispatcher,
         events=event_log.EventSink(saved.logs_path),
         max_turns=2,

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import functools
 import json
 import os
 import pathlib
@@ -17,9 +18,8 @@ import pytest
 from agent6 import kinds, paths
 from agent6.app import stamps
 from agent6.app.session import runtime as session_runtime
-from agent6.config import harness_config
 from agent6.config import model as config_model
-from agent6.harness import loop, run_chain
+from agent6.harness import driver_parts, loop, run_chain
 from agent6.sandbox import container, jail_launcher, jail_session
 from agent6.sessions import event_log, layout, manifest
 from agent6.tools import command_tools, operator_prompts, policy
@@ -165,7 +165,6 @@ def assert_execution_receipt(session: jail_session.JailSession) -> str:
         prompts=operator_prompts.OperatorPrompts(session_dir=saved.session_dir),
         loop_log=lambda _line: None,
         mcp_manager=None,
-        rm_role=harness_config.RoleModel(provider="test", model="test"),
         command_access=command_tools.JailAccess(
             policy=kinds.JailPolicy(cwd=target.command_root, argv=(), isolation="none"),
             session=session,
@@ -183,15 +182,18 @@ def assert_execution_receipt(session: jail_session.JailSession) -> str:
             test_harness._tool_resp("finish_session", {"summary": "checked"}, tool_id="finish"),
         ]
         harness = loop.Harness(
-            chain=run_chain.RunChain(
-                target.host_root,
-                per_turn=False,
-                base_sha=subprocess.check_output(
-                    ("git", "-C", str(target.host_root), "rev-parse", "HEAD"), text=True
-                ).strip(),
+            build_parts=functools.partial(
+                driver_parts.assemble,
+                chain=run_chain.RunChain(
+                    target.host_root,
+                    per_turn=False,
+                    base_sha=subprocess.check_output(
+                        ("git", "-C", str(target.host_root), "rev-parse", "HEAD"), text=True
+                    ).strip(),
+                ),
+                config=cfg,
+                provider=provider,
             ),
-            config=cfg,
-            provider=provider,
             dispatcher=dispatcher,
             events=events,
             max_turns=3,

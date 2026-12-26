@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import functools
 import itertools
 import json
 import os
@@ -17,6 +18,7 @@ from agent6.app import execution_harness
 from agent6.config import model as config_model
 from agent6.harness import (
     agents_md,
+    driver_parts,
     loop,
     loop_conversation,
     operator_bridge,
@@ -95,9 +97,14 @@ def _drive(
     provider.call.side_effect = [*(_resp(*calls) for calls in turns), end]
     events = _Events(session / "logs.jsonl")
     wf = loop.Harness(
-        chain=run_chain.RunChain(start, ref=None, fallback_parent=None, per_turn=False),
-        config=cfg,
-        provider=provider,
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(start, ref=None, fallback_parent=None, per_turn=False),
+            config=cfg,
+            provider=provider,
+            call=provider_call.CallSettings(retry_count=0, retry_delay_s=0.0),
+            compaction=compaction_window.CompactionSettings(),
+        ),
         dispatcher=dispatch.ToolDispatcher(
             root=start,
             config=cfg,
@@ -109,10 +116,8 @@ def _drive(
         events=events,  # pyrefly: ignore[bad-argument-type]
         resume_state_path=session / "loop_state.json",
         bridge=operator_bridge.OperatorBridge(),
-        call=provider_call.CallSettings(retry_count=0, retry_delay_s=0.0),
         mode=mode,
         max_turns=10,
-        compaction=compaction_window.CompactionSettings(),
     )
     result = wf.resume() if resume else wf.run("look around")
     assert result.reason == ("answered" if mode == "ask" else "finish_session"), result
@@ -271,12 +276,14 @@ def _harness_double(
         mode="ask",
         base_rules=None,
         contract=None,
-        chain=types.SimpleNamespace(root=repo),
-        config=cfg,
+        parts=types.SimpleNamespace(
+            chain=types.SimpleNamespace(root=repo),
+            config=cfg,
+            compaction=compaction_window.CompactionSettings(),
+            compactor=types.SimpleNamespace(cleared=cleared, clearing=_ignore),
+        ),
         dispatcher=dispatch.ToolDispatcher(root=repo, config=cfg),
-        compaction=compaction_window.CompactionSettings(),
         tool_turn=(conversation, None, 1),
-        compactor=types.SimpleNamespace(cleared=cleared, clearing=_ignore),
         emit=_ignore,
     )
 
@@ -401,7 +408,7 @@ def test_a_file_past_the_limit_is_read_with_a_bound_and_not_reopened(
         return reader
 
     wf = _harness_double(repo, loop_conversation.Conversation(), ())
-    wf.compaction = compaction_window.CompactionSettings(tool_result_cap_bytes=600)
+    wf.parts.compaction = compaction_window.CompactionSettings(tool_result_cap_bytes=600)
     loaded: list[journal_context.AgentsMdLoaded] = []
     wf.emit = loaded.append
     state: Any = types.SimpleNamespace(agents_md=agents_md.Given({"AGENTS.md": ""}))

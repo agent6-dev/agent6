@@ -48,10 +48,10 @@ def clear_context(
         starting_task = ""
     elif not starting_task or context.compact_requested() is not None:
         return False
-    if not isinstance(harness.compactor, strategy.ClearContextStrategy):
+    if not isinstance(harness.parts.compactor, strategy.ClearContextStrategy):
         harness.emit(journal_context.CompactRefused(reason="this strategy does not support /clear"))
         return False
-    entry = harness.config.providers.get(harness.media_input.route.provider)
+    entry = harness.parts.config.providers.get(harness.parts.media_input.route.provider)
     strict = False
     if entry is not None and entry.backend == "anthropic":
         match entry.extra_body:
@@ -65,7 +65,7 @@ def clear_context(
         if harness.curator and current
         else None
     )
-    if not harness.compactor.clear_context(
+    if not harness.parts.compactor.clear_context(
         context, strict=strict, starting_task=starting_task, request=request
     ):
         return False
@@ -122,13 +122,13 @@ def turn_pre_call(
         if isinstance(plan_on_disk, loop_snapshot.SessionResult):
             return plan_on_disk
         starting_task = turn_before_call(harness, conversation, state, ctx)
-    endpoint = harness.compaction.endpoint.writes_summary
+    endpoint = harness.parts.compaction.endpoint.writes_summary
     for call_id, reason in conversation.limit_attachments(append_only=endpoint):
         harness.emit(journal_tools.MediaRefused(provider_tool_call_id=call_id, reason=reason))
     if not endpoint:
         conversation.unsign(compaction_prompts.unsigned_summary_notice)
     conversation.roll_cache_marks()
-    assert harness.compactor is not None
+    assert harness.parts.compactor is not None
     context = compaction_context(harness, conversation, state, tools)
     state.skip_remaining_compaction = False
     cleared = clear_context(harness, state, context, starting_task)
@@ -144,7 +144,7 @@ def turn_pre_call(
         )
     # An endpoint summary covers a request already sent, so it follows the reply instead.
     if not endpoint and not cleared and action in (None, "resend", "drop"):
-        restarted = harness.compactor.compact(context)
+        restarted = harness.parts.compactor.compact(context)
     # A request can arrive while a summary writer is running.
     cleared = cleared or (context.clear_requested() and clear_context(harness, state, context))
     restarted = restarted or cleared
@@ -166,7 +166,7 @@ def turn_pre_call(
         _put_launch_notices(harness, conversation)
     meter = compaction_window.context_meter(
         conversation,
-        window=harness.context_window,
+        window=harness.parts.context_window,
         prefix_chars=context.prefix_chars,
         last=state.last_prompt,
     )
@@ -374,7 +374,7 @@ def maybe_surface_current_task(
         not replay
         and state.root_task_id
         and dag_focus.clear_at_start(
-            harness.config.compaction.clear_at_task_start,
+            harness.parts.config.compaction.clear_at_task_start,
             nodes,
             state.root_task_id,
             current_id,
@@ -389,14 +389,14 @@ def maybe_surface_current_task(
         loop_opening.move_cursor(harness, current_id)
     node = nodes[current_id]
     if not replay:
-        interval = harness.driver.task_stuck_notice_after_turns
+        interval = harness.parts.driver.task_stuck_notice_after_turns
         loop_advice.tell(
             harness, conversation, guards.stuck_on_task(state, current_id, node, nodes, interval)
         )
         if current_id == state.focus.surfaced_task_id:
             return ""
     banner = dag_focus.current_task_banner(
-        current_id, node, decompose=harness.driver.decompose == "on"
+        current_id, node, decompose=harness.parts.driver.decompose == "on"
     )
     if cleared and current_id == state.focus.surfaced_task_id:
         if conversation.latest_notice(notices.Topic.FOCUS) != banner:
@@ -431,13 +431,13 @@ def compaction_context(
         The context for one strategy call.
     """
     calls = compaction_calls.Calls(
-        harness.provider,
-        harness.caller,
-        harness.compaction,
+        harness.parts.provider,
+        harness.parts.caller,
+        harness.parts.compaction,
         conversation,
         state.system,
         tools,
-        harness.call.temperature,
+        harness.parts.call.temperature,
         state.execution_id,
         state.call_context,
         harness.budget.check if harness.budget is not None else lambda: None,
@@ -486,7 +486,7 @@ def compaction_context(
         execution_id=state.execution_id,
         store=harness.output_store,
         conversation=conversation,
-        settings=harness.compaction,
+        settings=harness.parts.compaction,
         prefix_chars=compaction_window.request_prefix_chars(state.system, tools),
         task=loop_conversation.Notice(
             state.original_task, harness.task_source, (state.original_task,)
@@ -503,7 +503,7 @@ def compaction_context(
         compact_clear=harness.bridge.compact_clear,
         clear_requested=harness.bridge.clear_requested,
         curator=harness.curator
-        if harness.curator is not None and harness.driver.task_checkoff
+        if harness.curator is not None and harness.parts.driver.task_checkoff
         else None,
         root_task_id=state.root_task_id,
         log=harness.log,

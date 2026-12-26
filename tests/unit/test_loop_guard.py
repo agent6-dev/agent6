@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import dataclasses
+import functools
 import itertools
 import pathlib
 import subprocess
@@ -14,10 +15,19 @@ from unittest import mock
 
 import pytest
 
-from agent6.harness import guards, loop, loop_resume, loop_tools, provider_call, run_chain
+from agent6.harness import (
+    driver_parts,
+    guards,
+    loop,
+    loop_resume,
+    loop_tools,
+    provider_call,
+    run_chain,
+)
 from agent6.providers import provider_types
 from agent6.sessions import journal_context
 from agent6.tools import results
+from tests import harness_env
 from tests.unit import turn_context
 
 
@@ -68,27 +78,34 @@ def _build_wf(
     repo: pathlib.Path, provider: mock.MagicMock, dispatcher: mock.MagicMock
 ) -> loop.Harness:
     return loop.Harness(
-        chain=run_chain.RunChain(
-            repo,
-            ref="refs/agent6/guard",
-            fallback_parent=subprocess.run(
-                ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
-            ).stdout.strip(),
-        ),
-        config=mock.MagicMock(
-            budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
-            models=turn_context.role_models(),
-            harness=mock.MagicMock(
-                standing_patience=-1,
-                **turn_context.GUARD_DEFAULTS,
-                verify=mock.MagicMock(command=(), at_start=True, retries=2),
-                prompt=mock.MagicMock(system_prompt_file=""),
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(
+                repo,
+                ref="refs/agent6/guard",
+                fallback_parent=subprocess.run(
+                    ["git", "rev-parse", "HEAD"],
+                    cwd=repo,
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                ).stdout.strip(),
             ),
+            config=mock.MagicMock(
+                budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+                models=turn_context.role_models(),
+                harness=mock.MagicMock(
+                    standing_patience=-1,
+                    **turn_context.GUARD_DEFAULTS,
+                    verify=mock.MagicMock(command=(), at_start=True, retries=2),
+                    prompt=mock.MagicMock(system_prompt_file=""),
+                ),
+            ),
+            provider=provider,
+            call=provider_call.CallSettings(retry_count=0, retry_delay_s=0.0),
         ),
-        provider=provider,
         dispatcher=dispatcher,
         logger=_silent,
-        call=provider_call.CallSettings(retry_count=0, retry_delay_s=0.0),
         max_turns=10,
     )
 
@@ -174,7 +191,7 @@ def test_polling_a_growing_result_is_not_a_spiral(tmp_path: pathlib.Path) -> Non
     dispatcher.dispatch.side_effect = _growing_tail
 
     wf = _build_wf(repo, provider, dispatcher)
-    wf.config = _knobs(wf.config, loop_guard_kill_threshold=5)
+    harness_env.rebuild(wf, config=_knobs(wf.parts.config, loop_guard_kill_threshold=5))
     result = wf.run("watch the build")
 
     assert result.completed is True, result.reason
@@ -257,7 +274,7 @@ def test_loop_notice_names_only_a_configured_limit(
     dispatcher.dispatch.return_value = results.RawResult({"content": "hi\n"})
 
     wf = _build_wf(repo, provider, dispatcher)
-    wf.config = _knobs(wf.config, loop_guard_kill_threshold=threshold)
+    harness_env.rebuild(wf, config=_knobs(wf.parts.config, loop_guard_kill_threshold=threshold))
     assert wf.run("loop").completed
     assert _loop_guard_blocks(_final_messages(provider)) == [
         '<harness topic="loop">You have called `read_file` with identical arguments '
@@ -285,24 +302,27 @@ def test_loop_guard_kills_run_when_streak_passes_threshold(tmp_path: pathlib.Pat
     dispatcher.dispatch.return_value = results.RawResult({"content": "hi\n"})
 
     wf = loop.Harness(
-        chain=run_chain.RunChain(repo),
-        config=mock.MagicMock(
-            budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
-            models=turn_context.role_models(),
-            harness=mock.MagicMock(
-                standing_patience=-1,
-                **turn_context.GUARD_DEFAULTS,
-                verify=mock.MagicMock(command=(), at_start=True, retries=2),
-                prompt=mock.MagicMock(system_prompt_file=""),
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(repo),
+            config=mock.MagicMock(
+                budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+                models=turn_context.role_models(),
+                harness=mock.MagicMock(
+                    standing_patience=-1,
+                    **turn_context.GUARD_DEFAULTS,
+                    verify=mock.MagicMock(command=(), at_start=True, retries=2),
+                    prompt=mock.MagicMock(system_prompt_file=""),
+                ),
             ),
+            provider=provider,
+            call=provider_call.CallSettings(retry_count=0, retry_delay_s=0.0),
         ),
-        provider=provider,
         dispatcher=dispatcher,
         logger=_silent,
-        call=provider_call.CallSettings(retry_count=0, retry_delay_s=0.0),
         max_turns=20,
     )
-    wf.config = _knobs(wf.config, loop_guard_kill_threshold=5)
+    harness_env.rebuild(wf, config=_knobs(wf.parts.config, loop_guard_kill_threshold=5))
     result = wf.run("loop forever")
 
     assert result.completed is False
@@ -330,24 +350,27 @@ def test_loop_guard_kill_disabled_when_threshold_is_minus_one(tmp_path: pathlib.
     dispatcher.dispatch.return_value = results.RawResult({"content": "hi\n"})
 
     wf = loop.Harness(
-        chain=run_chain.RunChain(repo),
-        config=mock.MagicMock(
-            budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
-            models=turn_context.role_models(),
-            harness=mock.MagicMock(
-                standing_patience=-1,
-                **turn_context.GUARD_DEFAULTS,
-                verify=mock.MagicMock(command=(), at_start=True, retries=2),
-                prompt=mock.MagicMock(system_prompt_file=""),
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(repo),
+            config=mock.MagicMock(
+                budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+                models=turn_context.role_models(),
+                harness=mock.MagicMock(
+                    standing_patience=-1,
+                    **turn_context.GUARD_DEFAULTS,
+                    verify=mock.MagicMock(command=(), at_start=True, retries=2),
+                    prompt=mock.MagicMock(system_prompt_file=""),
+                ),
             ),
+            provider=provider,
+            call=provider_call.CallSettings(retry_count=0, retry_delay_s=0.0),
         ),
-        provider=provider,
         dispatcher=dispatcher,
         logger=_silent,
-        call=provider_call.CallSettings(retry_count=0, retry_delay_s=0.0),
         max_turns=20,
     )
-    wf.config = _knobs(wf.config, loop_guard_kill_threshold=-1)
+    harness_env.rebuild(wf, config=_knobs(wf.parts.config, loop_guard_kill_threshold=-1))
     result = wf.run("loop")
 
     assert result.completed is True
@@ -356,7 +379,8 @@ def test_loop_guard_kill_disabled_when_threshold_is_minus_one(tmp_path: pathlib.
 
 def _role(wf: loop.Harness, **keys: Any) -> None:
     """Run the harness's role with these keys."""
-    wf.config.models = turn_context.role_models(**keys)
+    wf.parts.config.models = turn_context.role_models(**keys)
+    harness_env.rebuild(wf)
 
 
 def _knobs(cfg: Any, **knobs: Any) -> Any:
@@ -375,37 +399,44 @@ def _gated_wf(
     edit reaches git at its turn, and an abnormal end checkpoints whatever is left.
     """
     return loop.Harness(
-        chain=run_chain.RunChain(
-            repo,
-            ref="refs/agent6/guard",
-            fallback_parent=subprocess.run(
-                ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
-            ).stdout.strip(),
-        ),
-        config=mock.MagicMock(
-            budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
-            git=types.SimpleNamespace(
-                control="agent6",
-                commit_per_turn=True,
-                commit=types.SimpleNamespace(
-                    checkpoint_message="agent6",
-                    name="",
-                    email="",
-                    trailer="",
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(
+                repo,
+                ref="refs/agent6/guard",
+                fallback_parent=subprocess.run(
+                    ["git", "rev-parse", "HEAD"],
+                    cwd=repo,
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                ).stdout.strip(),
+            ),
+            config=mock.MagicMock(
+                budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+                git=types.SimpleNamespace(
+                    control="agent6",
+                    commit_per_turn=True,
+                    commit=types.SimpleNamespace(
+                        checkpoint_message="agent6",
+                        name="",
+                        email="",
+                        trailer="",
+                    ),
+                ),
+                models=turn_context.role_models(),
+                harness=mock.MagicMock(
+                    standing_patience=-1,
+                    **turn_context.GUARD_DEFAULTS,
+                    verify=mock.MagicMock(command=("true",), at_start=True, retries=2),
+                    prompt=mock.MagicMock(system_prompt_file=""),
                 ),
             ),
-            models=turn_context.role_models(),
-            harness=mock.MagicMock(
-                standing_patience=-1,
-                **turn_context.GUARD_DEFAULTS,
-                verify=mock.MagicMock(command=("true",), at_start=True, retries=2),
-                prompt=mock.MagicMock(system_prompt_file=""),
-            ),
+            provider=provider,
+            call=provider_call.CallSettings(retry_count=0, retry_delay_s=0.0),
         ),
-        provider=provider,
         dispatcher=dispatcher,
         logger=_silent,
-        call=provider_call.CallSettings(retry_count=0, retry_delay_s=0.0),
         **kw,
     )
 
@@ -458,7 +489,7 @@ def test_loop_guard_kill_checkpoints_the_dirty_worktree(tmp_path: pathlib.Path) 
         _dirtying_dispatcher(repo),
         max_turns=20,
     )
-    wf.config = _knobs(wf.config, loop_guard_kill_threshold=5)
+    harness_env.rebuild(wf, config=_knobs(wf.parts.config, loop_guard_kill_threshold=5))
     result = wf.run("loop forever")
 
     assert result.reason == "loop_guard_killed"
@@ -480,7 +511,7 @@ def test_max_turns_stop_checkpoints_the_dirty_worktree(tmp_path: pathlib.Path) -
         _dirtying_dispatcher(repo),
         max_turns=3,
     )
-    wf.config = _knobs(wf.config, loop_guard_kill_threshold=-1)
+    harness_env.rebuild(wf, config=_knobs(wf.parts.config, loop_guard_kill_threshold=-1))
     result = wf.run("keep going")
 
     assert result.reason == "max_turns"
@@ -538,7 +569,7 @@ def test_went_quiet_checkpoints_the_dirty_worktree(
         _dirtying_dispatcher(repo),
         max_turns=5,
     )
-    wf.config = _knobs(wf.config, went_quiet_max_nudges=0)
+    harness_env.rebuild(wf, config=_knobs(wf.parts.config, went_quiet_max_nudges=0))
     result = wf.run("do the thing")
     assert result.reason == "went_quiet"
     assert _chain_holds(repo, "edit.txt")
@@ -645,7 +676,8 @@ def test_stagnation_notice_fires_once_without_attempts(tmp_path: pathlib.Path) -
     no_commands.dispatch.return_value = results.RawResult({"content": "x"})
     no_commands.command_policy.return_value = "deny"
     wf3 = _build_wf(repo, denied, no_commands)
-    wf3.config.harness.verify.command = ("true",)
+    wf3.parts.config.harness.verify.command = ("true",)
+    harness_env.rebuild(wf3)
     _role(wf3, stagnation_notice_after_s=1e-9)
     wf3.run("investigate")
     denied_notice = _stagnation_blocks(_final_messages(denied))[0]
@@ -659,7 +691,8 @@ def test_stagnation_notice_fires_once_without_attempts(tmp_path: pathlib.Path) -
         itertools.repeat(_resp_text("ok")),
     )
     wf2 = _build_wf(repo, gated, dispatcher)
-    wf2.config.harness.verify.command = ("true",)
+    wf2.parts.config.harness.verify.command = ("true",)
+    harness_env.rebuild(wf2)
     _role(wf2, stagnation_notice_after_s=1e-9)
     wf2.run("investigate")
     assert "no verify has passed or failed" in _stagnation_blocks(_final_messages(gated))[0]
@@ -799,7 +832,8 @@ def test_stagnation_ignores_the_start_gates_time(
     dispatcher.command_policy.return_value = "allow"
     dispatcher.run_verify.side_effect = run_verify
     wf = _build_wf(repo, provider, dispatcher)
-    wf.config.harness.verify.command = ("true",)
+    wf.parts.config.harness.verify.command = ("true",)
+    harness_env.rebuild(wf)
     _role(wf, verify="finish", stagnation_notice_after_s=0.9)
     wf.run("investigate")
     assert gates[0] == 124
@@ -846,8 +880,8 @@ def test_stagnation_ignores_the_finish_gates_time(
     head = subprocess.run(
         ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
     ).stdout.strip()
-    wf.chain = dataclasses.replace(wf.chain, base_sha=head)
-    verify = wf.config.harness.verify
+    harness_env.rebuild(wf, chain=dataclasses.replace(wf.parts.chain, base_sha=head))
+    verify = wf.parts.config.harness.verify
     verify.command, verify.at_start, verify.retries = ("true",), False, 1
     _role(wf, verify="finish", stagnation_notice_after_s=0.9)
     logged: list[str] = []

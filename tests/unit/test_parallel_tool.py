@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import dataclasses
+import functools
 import json
 import os
 import pathlib
@@ -18,7 +19,7 @@ from agent6 import budget as agent6_budget
 from agent6 import budget_usage, child_records, kinds
 from agent6.config import model as config_model
 from agent6.graph import curator as graph_curator
-from agent6.harness import loop, operator_bridge, provider_call, run_chain, toolset
+from agent6.harness import driver_parts, loop, operator_bridge, provider_call, run_chain, toolset
 from agent6.harness.parallel import merge as parallel_merge
 from agent6.providers import provider_types
 from agent6.sessions import child_dispatch, journal
@@ -500,9 +501,13 @@ def test_the_model_starts_attempts_and_the_call_returns_their_ids_at_once(
     budget = agent6_budget.BudgetTracker(max_usd=10.0, max_tokens_fallback=-1, max_plan_points=-1)
     events: Any = _Events(session_dir / "logs.jsonl")
     wf = loop.Harness(
-        chain=run_chain.RunChain(repo, ref="refs/agent6/parent", fallback_parent=base),
-        config=cfg,
-        provider=provider,
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(repo, ref="refs/agent6/parent", fallback_parent=base),
+            config=cfg,
+            provider=provider,
+            call=provider_call.CallSettings(retry_count=0, retry_delay_s=0.0),
+        ),
         dispatcher=disp,
         logger=lambda _m: None,
         events=events,
@@ -510,7 +515,6 @@ def test_the_model_starts_attempts_and_the_call_returns_their_ids_at_once(
         budget=budget,
         resume_state_path=session_dir / "loop_state.json",
         bridge=operator_bridge.OperatorBridge(child_spawner=spawner),
-        call=provider_call.CallSettings(retry_count=0, retry_delay_s=0.0),
         max_turns=2,
     )
     wf.run("start")

@@ -4,12 +4,14 @@
 
 from __future__ import annotations
 
+import functools
 import pathlib
 from typing import Any
 from unittest import mock
 
 from agent6.config import model as config_model
 from agent6.harness import (
+    driver_parts,
     finish_gates,
     loop,
     loop_conversation,
@@ -22,9 +24,12 @@ from agent6.harness import (
 def _wf(**kw: Any) -> loop.Harness:
     kw.setdefault("state_dir", pathlib.Path("/tmp/state"))
     return loop.Harness(
-        chain=run_chain.RunChain(pathlib.Path("/tmp")),
-        config=config_model.Config.model_validate({}),
-        provider=mock.MagicMock(),
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(pathlib.Path("/tmp")),
+            config=config_model.Config.model_validate({}),
+            provider=mock.MagicMock(),
+        ),
         dispatcher=mock.MagicMock(
             last_verification=None, execution_id="execution", verify_withheld=False
         ),

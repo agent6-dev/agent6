@@ -243,7 +243,7 @@ def finish_chain(
                     head=True,
                 )
             elif wf is not None:
-                wf.chain.mirror()
+                wf.parts.chain.mirror()
         except errors.GitError as exc:
             reporter.warn(
                 f"the session's commits could not be copied into {inputs.mirror_into}: {exc};"

@@ -9,13 +9,22 @@ SWE-rebench autopsy, 7 of 8 broke-P2P executions greened a red gate by editing t
 
 from __future__ import annotations
 
+import functools
 import pathlib
 import subprocess
 from typing import Any
 from unittest import mock
 
 from agent6.config import model as config_model
-from agent6.harness import loop, loop_conversation, loop_state, nudges, run_chain, tool_effects
+from agent6.harness import (
+    driver_parts,
+    loop,
+    loop_conversation,
+    loop_state,
+    nudges,
+    run_chain,
+    tool_effects,
+)
 from agent6.sessions import journal
 from agent6.tools import results
 
@@ -61,15 +70,18 @@ Emitted = list[tuple[str, dict[str, Any]]]
 
 def _wf(root: pathlib.Path) -> tuple[loop.Harness, Emitted]:
     wf = loop.Harness(
-        chain=run_chain.RunChain(root),
-        config=config_model.Config.model_validate(
-            {
-                "harness": {
-                    "verify": {"command": ["true"]},
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(root),
+            config=config_model.Config.model_validate(
+                {
+                    "harness": {
+                        "verify": {"command": ["true"]},
+                    }
                 }
-            }
+            ),
+            provider=mock.MagicMock(),
         ),
-        provider=mock.MagicMock(),
         dispatcher=mock.MagicMock(
             last_verification=None, execution_id="execution", verify_withheld=False
         ),
@@ -99,7 +111,7 @@ def _edit(
     wf: loop.Harness, state: loop_state.LoopState, turn: loop_state.TurnState, rel: str
 ) -> None:
     """Apply an edit through the real path: the file changes on disk, then the loop notes it."""
-    (wf.chain.root / rel).write_text("y = 2\n", encoding="utf-8")
+    (wf.parts.chain.root / rel).write_text("y = 2\n", encoding="utf-8")
     tool_effects.note(
         wf,
         state,
@@ -120,7 +132,7 @@ def _command(
     """A run_command edit is on disk when the loop asks git whether the tree moved."""
     before = tool_effects.tree_before_command(wf, "run_command")
     for rel in writes:
-        (wf.chain.root / rel).write_text("z = 3\n", encoding="utf-8")
+        (wf.parts.chain.root / rel).write_text("z = 3\n", encoding="utf-8")
     tool_effects.note(
         wf, state, turn, "run_command", _exec(0), {"command": "ls"}, tree_before=before
     )

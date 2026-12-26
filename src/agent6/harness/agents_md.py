@@ -177,8 +177,8 @@ def _contents(wf: loop.Harness, turn: loop_state.TurnState) -> dict[str, str]:
                 items.extend(message.items)
     items.extend(turn.tool_results)
     cleared = (
-        frozenset(wf.compactor.cleared)
-        if isinstance(wf.compactor, strategy.ClearingStrategy)
+        frozenset(wf.parts.compactor.cleared)
+        if isinstance(wf.parts.compactor, strategy.ClearingStrategy)
         else frozenset()
     )
     return {
@@ -209,10 +209,10 @@ def _due(
     """
     given = state.agents_md
     if given.base is None:
-        base, directories = repo_context.ancestor_directories(wf.chain.root)
+        base, directories = repo_context.ancestor_directories(wf.parts.chain.root)
         given.base, given.start = base, directories[-1]
     assert given.base is not None
-    root = wf.chain.root.resolve()
+    root = wf.parts.chain.root.resolve()
     directories = dict.fromkeys(d for f in folders for d in _below_start(given.start, root, f))
     contents: dict[str, str] | None = None
     loads: list[Load] = []
@@ -332,8 +332,8 @@ def give(
     """
     if result is None or not on_touch(wf):
         return item
-    folders = _touched(wf.chain.root, item.for_call.name, item.for_call.input, result)
-    cap = wf.compaction.tool_result_cap_bytes
+    folders = _touched(wf.parts.chain.root, item.for_call.name, item.for_call.input, result)
+    cap = wf.parts.compaction.tool_result_cap_bytes
     loads = _due(wf, state, turn, folders, cap - len(item.content.encode())) if folders else ()
     if not loads:
         return item

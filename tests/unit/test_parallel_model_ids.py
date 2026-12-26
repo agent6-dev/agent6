@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import pathlib
 import subprocess
@@ -18,7 +19,7 @@ from agent6.app.parallel import child_runtime
 from agent6.app.parallel import children as app_children
 from agent6.config import model as config_model
 from agent6.graph import curator as graph_curator
-from agent6.harness import loop, operator_bridge, provider_call, run_chain
+from agent6.harness import driver_parts, loop, operator_bridge, provider_call, run_chain
 from agent6.providers import provider_types
 from agent6.sessions import journal
 from agent6.sessions import layout as sessions_layout
@@ -120,9 +121,13 @@ def _answer(
         ),
     ]
     loop.Harness(
-        chain=run_chain.RunChain(repo, ref="refs/agent6/parent", fallback_parent=base),
-        config=cfg,
-        provider=provider,
+        build_parts=functools.partial(
+            driver_parts.assemble,
+            chain=run_chain.RunChain(repo, ref="refs/agent6/parent", fallback_parent=base),
+            config=cfg,
+            provider=provider,
+            call=provider_call.CallSettings(retry_count=0, retry_delay_s=0.0),
+        ),
         dispatcher=dispatch.ToolDispatcher(
             root=repo, config=cfg, isolation="none", session_dir=layout.session_dir, events=None
         ),
@@ -134,7 +139,6 @@ def _answer(
         ),
         resume_state_path=layout.session_dir / "loop_state.json",
         bridge=operator_bridge.OperatorBridge(child_spawner=spawner),
-        call=provider_call.CallSettings(retry_count=0, retry_delay_s=0.0),
         max_turns=2,
     ).run("start")
     second = provider.call.call_args_list[1]

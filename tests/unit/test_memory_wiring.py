@@ -20,6 +20,7 @@ from agent6.harness import tool_effects
 from agent6.harness.prompt import blocks as prompt_blocks
 from agent6.sessions import journal_tools
 from agent6.tools import dispatch, tool_errors
+from tests import harness_env
 
 _CFG = config_model.Config.model_validate({"sandbox": {"isolation": "none"}})
 
@@ -267,11 +268,14 @@ def test_mixed_patch_records_memory_and_workspace_effects(
     assert target.read_text() == "A fact.\n"
     events = mock.MagicMock()
     wf = test_harness._wf(repo, mode="run", state_dir=state_dir, events=events)
-    wf.chain = run_chain.RunChain(
-        repo,
-        ref="refs/agent6/t/head",
-        fallback_parent="HEAD",
-        untracked_at_start=frozenset({"notes.txt"}),
+    harness_env.rebuild(
+        wf,
+        chain=run_chain.RunChain(
+            repo,
+            ref="refs/agent6/t/head",
+            fallback_parent="HEAD",
+            untracked_at_start=frozenset({"notes.txt"}),
+        ),
     )
     state = loop_state.LoopState(original_task="t", tool_calls=0)
     state.verify.note_pass()
