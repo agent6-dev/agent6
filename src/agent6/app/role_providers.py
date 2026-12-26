@@ -227,6 +227,7 @@ def build_role_provider(
         else None,
         budget=budget,
         events=events,
+        container=cfg.sandbox.isolation == "container",
     )
 
 
@@ -255,7 +256,8 @@ def _provider_from_entry(
     setting_keys: transport.SettingKeys,
     transcript_sink: provider_types.TranscriptRecorder | None,
     budget: agent6_budget.BudgetTracker,
-    events: event_log.EventSink | None = None,
+    events: event_log.EventSink | None,
+    container: bool,
 ) -> provider_calls.Provider:
     """Build the provider for one `[providers.<name>]` entry, model and effort.
 
@@ -269,6 +271,7 @@ def _provider_from_entry(
         transcript_sink: The recorder the provider's round-trips go to.
         budget: The tracker the provider bills.
         events: The run's journal sink; None emits no authentication events.
+        container: Whether the run's commands run in a container, for Claude Code's prompt.
 
     Returns:
         The provider.
@@ -298,6 +301,7 @@ def _provider_from_entry(
             provider_name=provider_name,
             role=role,
             context_tokens=models_registry.context_window(provider_name, model),
+            container=container,
         )
 
     def observe_auth(event: provider_types.AuthEvent) -> None:

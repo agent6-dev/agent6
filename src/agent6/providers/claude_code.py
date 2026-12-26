@@ -178,6 +178,7 @@ class ClaudeCodeProvider:
         role: The `[models]` entry that names the model.
         budget: The run's tracker; None skips metering.
         context_tokens: The model's window; a live context near it restarts the session.
+        container: Whether the run's commands run in a container; the prompt then says so.
     """
 
     model: str
@@ -189,6 +190,7 @@ class ClaudeCodeProvider:
     provider_name: str = ""
     role: str = "default"
     context_tokens: int | None = None
+    container: bool = False
     # The live session; a list, since the dataclass is frozen.
     _cell: list[claude_code_session.Session | None] = dataclasses.field(
         default_factory=lambda: [None]
@@ -355,7 +357,9 @@ class ClaudeCodeProvider:
         private_dir = claude_code_session.PrivateDir.make()
         prompt_file = private_dir.prompt_file
         # A new file lands 0600.
-        portable.atomic_write(prompt_file, claude_code_wire.system_text(system))
+        portable.atomic_write(
+            prompt_file, claude_code_wire.system_text(system, container=self.container)
+        )
         try:
             proc = subprocess.Popen(
                 claude_code_wire.claude_argv(self.binary, self.model, self.effort, prompt_file),
@@ -647,7 +651,7 @@ class ClaudeCodeProvider:
             request_headers={},
             request_body={
                 "model": self.model,
-                "system": claude_code_wire.system_text(system),
+                "system": claude_code_wire.system_text(system, container=self.container),
                 "messages": messages,
                 "stdin": list(s.stdin_log),
             },

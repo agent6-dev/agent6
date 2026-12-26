@@ -188,7 +188,7 @@ def test_argv_is_operator_config_only_and_the_private_dir_is_removed_on_close(
         binary, "claude-haiku-4-5", "low", prompt_file
     )
     assert all("SECRET_SYS" not in a and "SECRET_TASK" not in a for a in argv)
-    assert spawn["system_prompt"] == claude_code_wire.system_text(system)
+    assert spawn["system_prompt"] == claude_code_wire.system_text(system, container=False)
     assert spawn["system_prompt_mode"] == 0o600
     assert spawn["cwd_entries"] == ["system_prompt.txt"]
     assert pathlib.Path(spawn["cwd"]).name.startswith("agent6-claude-")
@@ -199,17 +199,28 @@ def test_argv_is_operator_config_only_and_the_private_dir_is_removed_on_close(
     assert not pathlib.Path(spawn["cwd"]).exists()
 
 
-def test_the_prompt_file_tells_claude_codes_directory_from_the_workspace(
-    tmp_path: pathlib.Path,
+@pytest.mark.parametrize("isolation", ["full", "container"])
+def test_the_prompt_file_tells_claude_codes_own_note_from_the_run(
+    tmp_path: pathlib.Path, isolation: str
 ) -> None:
-    """The prompt file ends with a paragraph on the directory Claude Code's own note names.
+    """The prompt file ends with a paragraph on Claude Code's own environment note.
 
     Claude Code tells the model that its private cwd is the primary working directory and is not
-    a git repository; a model took that directory for the workspace.
+    a git repository; a model took that directory for the workspace. Its platform, shell and OS
+    version are the host's, where the commands of a container run do not run.
     """
     binary, cap = _install(tmp_path, {"turns": [[_round(text="one")], [_round(text="two")]]})
     sink = provider_types.TranscriptSink(tmp_path / "transcripts", objects_dir=tmp_path / "objects")
-    provider = _provider(binary, transcript_sink=sink)
+    cfg = config_model.Config.model_validate(
+        {
+            "providers": {"claude": {"backend": "claude_code", "binary": binary}},
+            "models": {"default": {"model": "claude/claude-haiku-4-5"}},
+            "sandbox": {"isolation": isolation},
+        }
+    )
+    provider = role_providers.build_role_provider(
+        cfg, "worker", transcript_sink=sink, budget=_budget()
+    )
     first = provider.call(system="WORKER PROMPT", messages=USER0, tools=TOOLS)
     history = [
         *USER0,
@@ -218,7 +229,7 @@ def test_the_prompt_file_tells_claude_codes_directory_from_the_workspace(
     ]
     assert provider.call(system="WORKER PROMPT", messages=history, tools=TOOLS).text == "two"
     provider.call(system="SIDE PROMPT", messages=USER0, tools=None)
-    provider.close()
+    role_providers.close_provider(provider)
 
     worker, side = _spawns(cap)  # the worker's second round continued its process
     paragraph = (
@@ -227,6 +238,11 @@ def test_the_prompt_file_tells_claude_codes_directory_from_the_workspace(
         " temporary directory that agent6 starts Claude Code in. Whether that temporary directory"
         " is a git repository says nothing about the workspace."
     )
+    if isolation == "container":
+        paragraph += (
+            " This run's commands run in a container. The platform, shell and OS version in that"
+            " note describe the host."
+        )
     assert worker["system_prompt"] == f"WORKER PROMPT\n\n{paragraph}"
     assert side["system_prompt"] == f"SIDE PROMPT\n\n{paragraph}"
     recorded = transcript_render.load_transcripts(tmp_path / "transcripts")

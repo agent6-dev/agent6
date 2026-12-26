@@ -58,11 +58,24 @@ _WORKING_DIRECTORY = (
     " directory that agent6 starts Claude Code in. Whether that temporary directory is a git"
     " repository says nothing about the workspace."
 )
+# The note's other lines are read off the host, where agent6 starts Claude Code at every level.
+_CONTAINER = (
+    " This run's commands run in a container. The platform, shell and OS version in that note"
+    " describe the host."
+)
 
 
-def system_text(system: str) -> str:
-    """Return the system prompt as sent: agent6's own, then which directory the run works in."""
-    return f"{system}\n\n{_WORKING_DIRECTORY}"
+def system_text(system: str, *, container: bool) -> str:
+    """Return the system prompt as sent: agent6's own, then what Claude Code's note describes.
+
+    Args:
+        system: agent6's system prompt.
+        container: Whether the run's commands run in a container.
+
+    Returns:
+        The text of the prompt file, which the transcript records.
+    """
+    return f"{system}\n\n{_WORKING_DIRECTORY}{_CONTAINER if container else ''}"
 
 
 def claude_argv(
