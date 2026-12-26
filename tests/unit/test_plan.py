@@ -388,7 +388,7 @@ def test_a_prompt_without_a_level_claims_nothing_that_only_full_makes_true(
     assert "workspace read-only" not in text
     assert "`.git/` is read-only" not in text
     assert "no route off this machine" not in text
-    assert ("a probe's writes land in the workspace" in text) is (mode != "run")
+    assert ("Probes run in the workspace and can write there." in text) is (mode != "run")
 
 
 def _run_prompt(
@@ -622,7 +622,7 @@ def test_read_only_mode_prompts_splice_the_command_note_cleanly(
             config=cfg, repo=repo, mode="ask", skills=None, isolation=isolation
         )
         assert "\n- run_command" not in ask
-        assert ("not exposed. run_command runs jailed" in ask) == (commands == "ask")
+        assert ("not exposed. run_command follows the" in ask) == (commands == "ask")
 
 
 def test_tool_definitions_plan_mode_filters_edit_tools(tmp_path: pathlib.Path) -> None:

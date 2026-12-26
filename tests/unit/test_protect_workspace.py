@@ -452,12 +452,12 @@ def test_the_refusal_of_a_clamped_ask_or_plan_says_where_the_clamp_holds() -> No
 # --- what the model reads ----------------------------------------------------------------------
 
 _COMMAND_NOTE = (
-    "run_command runs jailed in the workspace under the operator's run_commands policy; a"
-    " probe's writes land in the workspace and nothing carries them forward."
+    "run_command follows the operator's sandbox.run_commands policy. Probes run in the workspace"
+    " and can write there."
 )
 _COMMAND_NOTE_PROTECTED = (
-    "run_command runs jailed under the operator's run_commands policy, with the workspace"
-    " read-only; a probe writes in /tmp, and nothing carries it forward."
+    "run_command follows the operator's sandbox.run_commands policy. The jail keeps the workspace"
+    " read-only. Probes share a writable /tmp for this execution only."
 )
 _VERIFY_RULE = (
     "run_verify_command runs the operator's gate; a baseline run records the failures that"
@@ -465,7 +465,7 @@ _VERIFY_RULE = (
 )
 _VERIFY_RULE_PROTECTED = (
     "run_verify_command runs the operator's gate with the workspace read-only. A gate that"
-    " writes into the workspace fails for that reason alone; any other failure predates the"
+    " writes into the workspace can fail for that reason alone; any other failure predates the"
     " execution pass."
 )
 
@@ -522,4 +522,4 @@ def test_the_prompt_says_whether_a_command_can_write_the_workspace(
 
 def test_a_run_prompt_names_no_read_only_workspace(tmp_path: pathlib.Path) -> None:
     prompt = _prompt(tmp_path, "run", "full")
-    assert "with the workspace read-only" not in prompt
+    assert "the workspace read-only" not in prompt

@@ -36,20 +36,19 @@ PLAN_VERIFY_RULE = """- run_verify_command runs the operator's gate; a baseline 
 
 # The same rule where the jail binds the workspace read-only: `sandbox.protect_workspace`.
 PLAN_VERIFY_RULE_PROTECTED = """- run_verify_command runs the operator's gate with the workspace
-  read-only. A gate that writes into the workspace fails for that reason
+  read-only. A gate that writes into the workspace can fail for that reason
   alone; any other failure predates the execution pass.
 """
 
 READONLY_COMMAND_NOTE = (
-    "run_command runs jailed in the workspace under the operator's run_commands"
-    " policy; a probe's writes land in the workspace and nothing carries them"
-    " forward."
+    "run_command follows the operator's sandbox.run_commands policy. Probes run"
+    " in the workspace and can write there."
 )
 # The same note where the jail binds the workspace read-only.
 READONLY_COMMAND_NOTE_PROTECTED = (
-    "run_command runs jailed under the operator's run_commands policy, with the"
-    " workspace read-only; a probe writes in /tmp, and nothing carries it"
-    " forward."
+    "run_command follows the operator's sandbox.run_commands policy. The jail"
+    " keeps the workspace read-only. Probes share a writable /tmp for this"
+    " execution only."
 )
 
 
@@ -179,7 +178,7 @@ def dag_rules_block(decompose: bool, task_finish_retries: int) -> str:
 
 # Plan mode's base; the verify block is appended, the metric block is not (no `run_metric_command`).
 PLAN_SYSTEM_PROMPT_BASE = """<role>
-You are agent6 in PLAN mode, a sandboxed planning agent. The first user
+You are agent6 in PLAN mode, a planning agent. The first user
 message is the task; the deliverable is the plan passed to
 `finish_planning`, which the execution run consumes.
 
@@ -231,7 +230,7 @@ execution; the blank `**A:**` lines are theirs, filled via
 """
 
 ASK_SYSTEM_PROMPT_BASE = """<role>
-You are agent6 in ASK mode, a sandboxed question-answering assistant. The
+You are agent6 in ASK mode, a question-answering assistant. The
 first user message is a question: about this codebase, a file, how to do
 something, a design idea, a bug, or agent6 itself. Your final prose
 message is the answer the user sees.

@@ -4,12 +4,11 @@
 
 Both modes withhold the structured edit tools (apply_edit/apply_patch), commit
 tools, and the task DAG. Below `full` isolation, and under
-`sandbox.protect_workspace = "off"`, a jailed `run_command` can still write the
+`sandbox.protect_workspace = "off"`, `run_command` can still write the
 workspace as a side effect. So an absolute "you CANNOT change anything" or a
-"read-only guarantee" is a lie there; the prompts state the truth: commands run
-jailed, a probe's writes land in the workspace, and nothing carries them
-forward. `tests/unit/test_protect_workspace.py` pins the prompt of a protected
-workspace.
+"read-only guarantee" is a lie there; the prompts state the truth: probes run
+in the workspace and can write there. `tests/unit/test_protect_workspace.py`
+pins the prompt of a protected workspace.
 
 plan is clamped like ask where commands can write the workspace: a standing
 run_commands="allow" becomes "ask", so a write during planning is
@@ -76,25 +75,25 @@ def _norm(tmp_path: pathlib.Path, mode: Literal["plan", "ask"]) -> str:
 def test_plan_and_ask_prompts_do_not_promise_a_read_only_workspace(tmp_path: pathlib.Path) -> None:
     for mode in _INTERACTIVE:
         low = _norm(tmp_path, mode)
-        # A jailed run_command can write the workspace, so no false absolute.
+        # run_command can write the workspace, so no false absolute.
         assert "cannot change anything" not in low, mode
         assert "cannot edit files" not in low, mode
         assert "read-only guarantee" not in low, mode
-        # The truth is stated: commands run jailed and their writes land in
-        # the workspace.
-        assert "jailed" in low, mode
-        assert "land in the workspace" in low, mode
+        assert "probes run in the workspace and can write there" in low, mode
 
 
-def test_plan_and_ask_prompts_state_that_probe_writes_go_nowhere(tmp_path: pathlib.Path) -> None:
-    """Withhold the false guarantee and state the consequence.
-
-    Nothing carries a probe's writes forward, so an edit the answer or plan needs is described or
-    recorded, never applied.
-    """
-    for mode in _INTERACTIVE:
-        low = _norm(tmp_path, mode)
-        assert "nothing carries them forward" in low, mode
+@pytest.mark.parametrize(
+    ("mode", "opening"),
+    [
+        ("plan", "you are agent6 in plan mode, a planning agent. the first user message"),
+        ("ask", "you are agent6 in ask mode, a question-answering assistant. the first user"),
+    ],
+)
+def test_the_role_line_claims_no_sandbox(
+    tmp_path: pathlib.Path, mode: Literal["plan", "ask"], opening: str
+) -> None:
+    """Both called the agent sandboxed at every level, also at `none`, which confines nothing."""
+    assert opening in _norm(tmp_path, mode)
 
 
 def test_plan_clamps_run_commands_like_ask(
