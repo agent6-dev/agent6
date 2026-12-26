@@ -576,6 +576,25 @@ def test_cancel_queued_and_close_without_refilling(tmp_path: pathlib.Path) -> No
     assert not graph.nodes()[node.id].held_by
 
 
+def test_cancel_only_queued_attempt_leaves_task_available(tmp_path: pathlib.Path) -> None:
+    """A cancelled reservation asked for a mark even though the task remained available."""
+    wf, _, graph = _listed_task(tmp_path)
+    wf.parallel.max_children = 1
+    work = child_work.ChildWork(wf)
+    work.start("busy", "")
+    (waiting,) = work.start("waiting", "").children
+    node_id = next(n.id for n in graph.nodes().values() if n.title == "waiting")
+    assert graph.nodes()[node_id].queued == (waiting,)
+    work.stop(waiting)
+    assert wf.tool_turn
+    conversation, _, _ = wf.tool_turn
+    assert wf.parallel.settle(conversation, 2)
+    node = graph.nodes()[node_id]
+    assert (node.status, node.held_by, node.awaiting_mark) == ("pending", (), False)
+    assert "awaits your mark" not in str(conversation.to_wire())
+    wf.parallel.close(3)
+
+
 def test_cancel_waiting_continuation_restores_result(tmp_path: pathlib.Path) -> None:
     repo = tmp_path / "repo"
     _init_repo(repo)
@@ -1426,6 +1445,7 @@ def test_a_child_whose_clone_failed_leaves_its_task_available(
     assert wf.parallel.settle(conversation, 2)
     (child,) = child_dispatch.read_records(graph.layout.session_dir)[0].children
     assert child.end == child_records.ChildEnd("never_started", error="git clone failed: disk full")
+    assert "awaits your mark" not in str(conversation.to_wire())
     assert result.message.startswith("[parallel] dispatched child run-p1-l1 (starting).")
     assert result.summary() == "dispatched 1"
     assert [line.state for line in work.roster()] == ["never started: git clone failed: disk full"]

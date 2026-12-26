@@ -261,7 +261,7 @@ def summary_text(
             lines.append("Every child stopped: nothing merged.")
         else:
             lines.append("Agent6 made no merge." if "retained" in statuses else "Nothing merged.")
-    if task_id:
+    if task_id and any(c.end is not None and c.end.status != "never_started" for c in children):
         lines.append(f"Task {task_id} awaits your mark.")
     return "\n".join(lines)
 
