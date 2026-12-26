@@ -925,7 +925,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         return super().check_action(action, parameters)
 
     def _cannot_take(self, action: str) -> bool:
-        """Return whether a Run menu action would find nothing to do in the session's state."""
+        """Return whether a Run menu action could only refuse, or do nothing, in this state."""
         live = self.session_controllable()
         refused = False
         match action:
