@@ -717,6 +717,34 @@ def test_a_commit_message_can_be_written_before_staging(
     assert not errors
 
 
+def test_a_staged_file_past_a_cut_list_can_be_committed(
+    open_page: OpenPage, git_port: int, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The panel counted the rows it shows: `Nothing staged`, and Commit staged stayed disabled."""
+    from playwright.sync_api import expect
+
+    monkeypatch.setattr(git_model, "FILES_MAX", 1)
+    for name in ("b.txt", "dir/f.txt"):
+        (tmp_path / name).write_text("edited\n", encoding="utf-8")
+    _git(tmp_path, "add", "dir/f.txt")
+    page, errors = open_page(git_port)
+    page.goto(f"http://127.0.0.1:{git_port}/#/git/worktree")
+    side = page.locator(".git-side")
+    message = side.get_by_role("textbox", name="Commit message")
+    commit = side.get_by_role("button", name="Commit staged", exact=True)
+    expect(side.locator(".gf-open")).to_have_count(1)
+    expect(side.locator(".gf-index")).to_have_count(0)
+    expect(message).to_have_attribute("placeholder", "commit message for 1 file staged…")
+    expect(commit).to_be_disabled()
+    expect(commit).not_to_have_attribute("title", "Nothing staged")
+    message.fill("Edit f")
+    commit.click()
+    expect(message).to_have_attribute("placeholder", "commit message…")
+    expect(commit).to_have_attribute("title", "Nothing staged")
+    assert _git(tmp_path, "show", "--format=%s", "--name-only") == "Edit f\n\ndir/f.txt"
+    assert errors == [], errors
+
+
 @pytest.mark.parametrize("width", [1280, 390])
 def test_the_working_tree_of_a_clean_checkout_says_so(
     open_page: OpenPage, git_port: int, width: int

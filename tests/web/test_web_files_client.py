@@ -321,6 +321,39 @@ assert.ok(view.querySelector('.gfiles').textContent.includes(file.path));
 """)
 
 
+def test_the_working_tree_panel_counts_the_staged_files_a_cut_list_leaves_out() -> None:
+    """The panel said `Nothing staged` and refused a commit that git would make."""
+    _run("""
+const file = {path:'a.txt', old_path:'', status:'M', additions:1, deletions:0,
+  staged:false, unstaged:true, untracked:false};
+const wt = {base:'tip', files:[file], staged:1, total:2, truncated:true};
+getJSON = async url => {
+  if (url === '/api/git/refs') return {head:{sha:'tip'}, refs:[], remotes:[]};
+  if (url === '/api/git/worktree') return wt;
+  if (url.startsWith('/api/git/graph')) return {commits:[], tips:[], has_more:false};
+  throw new Error(url);
+};
+async function panel() {
+  location.hash = '#/git/worktree';
+  await route(); await tick();
+  const box = view.querySelector('.git-commit');
+  return [box.querySelector('textarea'), box.querySelector('button')];
+}
+let [message, commit] = await panel();
+assert.equal(message.placeholder, 'commit message for 1 file staged…');
+assert.equal(commit.title, undefined);
+assert.equal(commit.disabled, true, 'no message yet');
+message.value = 'Add b'; message.oninput();
+assert.equal(commit.disabled, false, 'the button waits for more than a message');
+wt.staged = 0;
+[message, commit] = await panel();
+assert.equal(message.placeholder, 'commit message…');
+assert.equal(commit.title, 'Nothing staged');
+message.value = 'Add b'; message.oninput();
+assert.equal(commit.disabled, true);
+""")
+
+
 def test_blame_toggles_a_column_on_existing_numbered_lines() -> None:
     """Blame attaches by data-line without rebuilding highlights and links to its commit."""
     _run(

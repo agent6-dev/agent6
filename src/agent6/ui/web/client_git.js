@@ -848,13 +848,13 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     pad.appendChild(acts);
     // Your own hands on the index: stage and unstage by file, discard one file's unstaged
     // edits after a confirm, commit what is staged. Nothing here touches an untracked file.
-    const staged = wt.files.filter(f => f.staged);
+    const staged = wt.staged;
     const commitBox = el('div', 'row git-commit');
-    msg.placeholder = staged.length ? 'commit message for ' + plural(staged.length, 'file') + ' staged…' : 'commit message…';
+    msg.placeholder = staged ? 'commit message for ' + plural(staged, 'file') + ' staged…' : 'commit message…';
     // Commit staged waits for staged files and a message.
     const commitBtn = el('button', 'primary', 'Commit staged');
-    if (!staged.length) commitBtn.title = 'Nothing staged';
-    const gateCommit = () => { commitBtn.disabled = !staged.length || !msg.value.trim(); };
+    if (!staged) commitBtn.title = 'Nothing staged';
+    const gateCommit = () => { commitBtn.disabled = !staged || !msg.value.trim(); };
     msg.oninput = gateCommit; gateCommit();
     commitBtn.onclick = () => gitWrite('commit', { message: msg.value });
     commitBox.appendChild(msg); commitBox.appendChild(commitBtn);

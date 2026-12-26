@@ -533,6 +533,7 @@ def test_worktree_lists_the_uncommitted_files_against_head(
     assert _ok(port, "/api/git/worktree") == {
         "base": shas["merge"],
         "files": [],
+        "staged": 0,
         "total": 0,
         "truncated": False,
     }
@@ -551,6 +552,37 @@ def test_worktree_lists_the_uncommitted_files_against_head(
     assert by_path["new.txt"]["binary"] is False
     assert (by_path["blob.bin"]["additions"], by_path["blob.bin"]["binary"]) == (None, True)
     assert (by_path["b.txt"]["additions"], by_path["b.txt"]["deletions"]) == (1, 0)
+
+
+def test_a_cut_working_tree_counts_every_staged_file(
+    repo: tuple[pathlib.Path, dict[str, str]], port: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The panel counted the staged rows of the list, and a file past the cap has no row."""
+    path, _ = repo
+    monkeypatch.setattr(git_model, "FILES_MAX", 1)
+    for name in ("b.txt", "dir/f.txt", "untracked.txt"):
+        (path / name).write_text("edited\n", encoding="utf-8")
+    body = _ok(port, "/api/git/worktree")
+    assert (body["staged"], body["total"], body["truncated"]) == (0, 3, True)
+    _git(path, "add", "dir/f.txt")
+    body = _ok(port, "/api/git/worktree")
+    assert (body["staged"], body["total"], body["truncated"]) == (1, 3, True)
+    assert [(f["path"], f["staged"]) for f in body["files"]] == [("b.txt", False)]
+
+
+def test_a_staged_change_that_no_row_shows_is_counted(
+    repo: tuple[pathlib.Path, dict[str, str]], port: int
+) -> None:
+    """A commit holds an edit that the disk has lost, and a removal that keeps the file there."""
+    path, _ = repo
+    before = (path / "b.txt").read_bytes()
+    (path / "b.txt").write_text("edited\n", encoding="utf-8")
+    _git(path, "add", "b.txt")
+    (path / "b.txt").write_bytes(before)
+    body = _ok(port, "/api/git/worktree")
+    assert (body["staged"], body["files"]) == (1, [])
+    _git(path, "rm", "-q", "--cached", "dir/f.txt")
+    assert _ok(port, "/api/git/worktree")["staged"] == 2
 
 
 def test_compare_and_diff_take_the_working_tree_as_head(

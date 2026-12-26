@@ -227,6 +227,11 @@ def _ref_row(r: git_history.RefRow) -> dict[str, Any]:
     return {"name": r.name, "full": r.full, "kind": r.kind, "sha": r.sha, "head": r.head}
 
 
+def _staged(state: str) -> bool:
+    """Return whether a `git status` code says that the index differs from HEAD."""
+    return state not in ("", "??") and state[0] != " "
+
+
 def _file_row(f: git_history.ChangedFile, state: str = "") -> dict[str, Any]:
     """Return one changed file.
 
@@ -255,22 +260,23 @@ def _file_row(f: git_history.ChangedFile, state: str = "") -> dict[str, Any]:
         "additions": f.additions,
         "deletions": f.deletions,
         "binary": f.binary,
-        "staged": bool(state) and state != "??" and state[0] != " ",
+        "staged": _staged(state),
         "unstaged": bool(state) and state != "??" and state[1] != " ",
         "untracked": state == "??",
     }
 
 
-def _files(repo: pathlib.Path, base: str, head: str) -> tuple[list[dict[str, Any]], int, bool]:
-    """Return the first changed files, how many changed and whether the head has local edits."""
+def _files(repo: pathlib.Path, base: str, head: str) -> tuple[list[dict[str, Any]], int, list[str]]:
+    """Return the first changed files, how many changed and a working-tree head's status codes."""
     if head == git_history.WORKTREE:
         rows = git_history.worktree_files(repo, base)
-        states: dict[str, str] = {rel: code for code, rel in git_read.porcelain_entries(repo)}
+        entries = git_read.porcelain_entries(repo)
     else:
         rows = git_history.changed_files(repo, base, head)
-        states = {}
+        entries = []
+    states = {rel: code for code, rel in entries}
     files = [_file_row(f, states.get(f.path, "")) for f in rows[:FILES_MAX]]
-    return files, len(rows), bool(states)
+    return files, len(rows), [code for code, _ in entries]
 
 
 def _log_row(c: git_history.LogCommit) -> dict[str, Any]:
@@ -477,6 +483,7 @@ def worktree_payload(repo: pathlib.Path) -> dict[str, Any]:
     Attributes:
         base: HEAD's commit, or the empty tree on an unborn branch.
         files: Changed-file rows, with tracked changes before untracked files.
+        staged: The number of files with staged changes, those past the cap included.
         total: The number of files that changed, those past the cap included.
         truncated: Whether the file list reached its cap.
 
@@ -484,13 +491,20 @@ def worktree_payload(repo: pathlib.Path) -> dict[str, Any]:
         repo: The repository.
 
     Returns:
-        `base` (HEAD's sha, the empty tree on an unborn branch), `files`, `total` and `truncated`.
+        `base` (HEAD's sha, the empty tree on an unborn branch), `files`, `staged`, `total` and
+        `truncated`.
     """
     _repo(repo)
     sha, _branch = status_read.head_commit(repo)
     base = sha or tree_read.empty_tree(repo)
-    files, total, _ = _files(repo, base, git_history.WORKTREE)
-    return {"base": base, "files": files, "total": total, "truncated": total > len(files)}
+    files, total, states = _files(repo, base, git_history.WORKTREE)
+    return {
+        "base": base,
+        "files": files,
+        "staged": sum(map(_staged, states)),
+        "total": total,
+        "truncated": total > len(files),
+    }
 
 
 def _writable(repo: pathlib.Path) -> None:
@@ -763,7 +777,7 @@ def compare_payload(repo: pathlib.Path, base: str, head: str) -> dict[str, Any]:
     _repo(repo)
     base_sha = _resolve(repo, base, tree_ok=True)
     head_sha = _resolve(repo, head, worktree_ok=True)
-    files, total, worktree_dirty = _files(repo, base_sha, head_sha)
+    files, total, states = _files(repo, base_sha, head_sha)
     empty_tree = tree_read.empty_tree(repo)
     tip = git_history.resolve_commit(repo, "HEAD") if head_sha == git_history.WORKTREE else head_sha
     commit_range = None
@@ -774,7 +788,7 @@ def compare_payload(repo: pathlib.Path, base: str, head: str) -> dict[str, Any]:
         "base": _endpoint(repo, base, base_sha, empty_tree),
         "head": _endpoint(repo, head, head_sha, empty_tree),
         "commit_range": commit_range,
-        "worktree_dirty": worktree_dirty,
+        "worktree_dirty": bool(states),
         "files": files,
         "total": total,
         "truncated": total > len(files),
