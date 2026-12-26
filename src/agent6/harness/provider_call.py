@@ -124,24 +124,32 @@ def is_empty_tool_call_response(resp: Any) -> bool:
     )
 
 
-def reasoning_starvation(resp: provider_types.ProviderResponse) -> int:
-    """Return the reasoning characters of a turn the output cap cut, 0 for any other turn.
+def reasoning_starvation(resp: provider_types.ProviderResponse) -> int | None:
+    """Return the thinking characters of a starved reply: the output cap cut it in its thinking.
+
+    A provider can leave the text of the thinking out, so a reply of nothing but thinking blocks is
+    starved at 0 characters too.
 
     Args:
         resp: The provider response.
 
     Returns:
-        The count, which tells a starved reasoner from a model that gave up.
+        The count, which tells a starved reasoner from a model that gave up; None for any other
+        reply.
     """
     if not provider_types.output_cap_truncated(resp) or resp.output_tokens <= 0:
-        return 0
-    reasoning_chars = 0
-    raw_content = (resp.raw or {}).get("content") or []
-    if json_shape.is_array(raw_content):
-        for block in raw_content:
-            if json_shape.is_object(block) and block.get("type") == "thinking":
-                reasoning_chars += len(str(block.get("thinking") or ""))
-    return reasoning_chars
+        return None
+    content = (resp.raw or {}).get("content")
+    if not json_shape.is_array(content):
+        return None
+    blocks = [block for block in content if json_shape.is_object(block)]
+    chars = sum(
+        len(str(block.get("thinking") or "")) for block in blocks if block.get("type") == "thinking"
+    )
+    only_thinking = len(blocks) == len(content) and all(
+        block.get("type") in ("redacted_thinking", "thinking") for block in blocks
+    )
+    return chars if chars or (content and only_thinking) else None
 
 
 # The registry belongs to one execution, not a dispatcher or a process-global model cache.

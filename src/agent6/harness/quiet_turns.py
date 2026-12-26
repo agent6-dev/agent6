@@ -129,7 +129,7 @@ def went_quiet(
     if quiet.went_quiet_nudges_used >= cap:
         return None
     quiet.went_quiet_nudges_used += 1
-    starved = provider_call.reasoning_starvation(resp) > 0
+    starved = provider_call.reasoning_starvation(resp) is not None
     return advice.Nudge(
         nudges.reasoning_starved_nudge(resp.output_tokens) if starved else nudges.WENT_QUIET_NUDGE,
         event=journal_context.NudgeWentQuiet(
@@ -267,8 +267,7 @@ def handle_went_quiet(
     """
     turn = ctx.turn
     reasoning_chars = provider_call.reasoning_starvation(resp)
-    starved = reasoning_chars > 0
-    if starved:
+    if reasoning_chars is not None:
         setting = wf.parts.call.output_cap_setting
         wf.log(
             f"LOOP: reasoning_starvation at turn {turn}: the reply ended on the output cap after"
@@ -289,7 +288,7 @@ def handle_went_quiet(
     billed = (
         f" ({resp.output_tokens} output tokens {spent_word} on it: reasoning that never"
         " surfaced, or a tool call the provider dropped)"
-        if resp.output_tokens > 0 and not starved
+        if resp.output_tokens > 0 and reasoning_chars is None
         else ""
     )
     wf.log(f"LOOP: went_quiet at turn {turn} - agent emitted no text and no tool_use{billed}")

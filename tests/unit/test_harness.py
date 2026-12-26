@@ -901,7 +901,7 @@ def test_caller_returns_last_empty_after_exhausting() -> None:
 
 
 def test_reasoning_starvation_counts_only_a_cap_cut_turn() -> None:
-    """The count is the thinking a cap-cut, billed turn spent; any other turn counts 0."""
+    """The count is the thinking a cap-cut, billed turn spent; any other turn has none."""
     starved = provider_types.ProviderResponse(
         text="",
         tool_uses=(),
@@ -913,14 +913,13 @@ def test_reasoning_starvation_counts_only_a_cap_cut_turn() -> None:
         raw={"content": [{"type": "thinking", "thinking": "x" * 40}]},
     )
     assert provider_call.reasoning_starvation(starved) == 40
-    assert (
-        provider_call.reasoning_starvation(dataclasses.replace(starved, stop_reason="end_turn"))
-        == 0
-    )
-    assert provider_call.reasoning_starvation(dataclasses.replace(starved, output_tokens=0)) == 0
-    assert (
-        provider_call.reasoning_starvation(dataclasses.replace(starved, raw={"content": []})) == 0
-    )
+    others: list[dict[str, Any]] = [
+        {"stop_reason": "end_turn"},
+        {"output_tokens": 0},
+        {"raw": {"content": list[Any]()}},
+    ]
+    for other in others:
+        assert provider_call.reasoning_starvation(dataclasses.replace(starved, **other)) is None
 
 
 def test_is_empty_tool_call_response_discriminates() -> None:

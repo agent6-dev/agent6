@@ -12,6 +12,7 @@ times PER STREAK; on any non-empty turn the counter resets.
 
 from __future__ import annotations
 
+import dataclasses
 import functools
 import json
 import pathlib
@@ -238,6 +239,30 @@ def test_the_line_of_a_starved_turn_names_the_setting_of_its_cap(
         "[agent6] LOOP: reasoning_starvation at turn 1: the reply ended on the output cap after"
         f" 32768 output tokens, with no text and no tool call.{end}"
     )
+
+
+def test_a_starved_turn_without_thinking_text_is_journaled(tmp_path: pathlib.Path) -> None:
+    """The turn left only `nudge.went_quiet`, as a turn of a model that gave up does."""
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    block = {"type": "thinking", "thinking": "", "signature": "sig"}
+    starved = dataclasses.replace(
+        _starved_resp(), stop_reason="max_tokens", raw={"content": [block]}
+    )
+    provider = mock.MagicMock()
+    provider.call.side_effect = [starved, *[_resp_text("done")] * 3]
+    wf = _knobs(_build_wf(repo, provider), went_quiet_max_nudges=2)
+    lines: list[str] = []
+    wf.logger = lines.append
+    wf.events = event_log.EventSink(tmp_path / "logs.jsonl")
+    wf.run("do something")
+    rows = [json.loads(line) for line in (tmp_path / "logs.jsonl").read_text().splitlines()]
+    (row,) = [row for row in rows if row["type"] == "model.reasoning_starvation"]
+    assert (row["turn"], row["reasoning_chars"], row["output_tokens"]) == (1, 0, 32768)
+    assert row["stop_reason"] == "max_tokens"
+    # The tokens went to thinking, so the turn is no reply that the provider dropped.
+    (quiet,) = [line for line in lines if "went_quiet at turn" in line]
+    assert quiet.endswith("agent emitted no text and no tool_use")
 
 
 def test_went_quiet_drops_empty_assistant_message(tmp_path: pathlib.Path) -> None:

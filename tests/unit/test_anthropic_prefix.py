@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""A change to the text before a signed thinking block ends no call on the `anthropic` route.
+"""Drive the `anthropic` route against an endpoint that checks signed thinking as the API does.
 
-The tests drive `provider_endpoint.messages`. It is a stand-in for the API, and what passes against
-it proves nothing about the real one.
+A change to the text before a signed thinking block ends no call, and a worker turn may use the
+model's maximum output. The endpoint is `provider_endpoint.messages`, a stand-in: what passes
+against it proves nothing about the real API.
 """
 
 from __future__ import annotations
@@ -559,3 +560,20 @@ def test_a_worker_turn_may_use_the_models_maximum_output(
         summary = isinstance(exchange.body["messages"][-1]["content"], str)
         caps[summary].add(exchange.body["max_tokens"])
     assert caps == {False: {cap}, True: {24_576}}
+
+
+def test_a_turn_that_ends_on_the_cap_in_its_thinking_is_named_as_that(
+    sessions: _Sessions, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The model omits its thinking, so the reply held no text at all and read as one left empty."""
+    monkeypatch.setenv("AGENT6_DEBUG", "1")
+    sent = sessions.run(_READ, None, _READ)
+    assert {exchange.status for exchange in sent} == {200}
+    asked = json.dumps(sent[2].body["messages"])
+    assert "Your previous turn spent its whole output budget (32000 tokens) on reasoning" in asked
+    said = capsys.readouterr()
+    assert (
+        "LOOP: reasoning_starvation at turn 2: the reply ended on the output cap after 32000 output"
+        " tokens, with no text and no tool call. providers.anthropic.extra_body.max_tokens sets the"
+        " cap.\n"
+    ) in said.out + said.err

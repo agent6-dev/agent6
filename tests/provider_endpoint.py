@@ -68,8 +68,9 @@ def _running(handler: type[http.server.BaseHTTPRequestHandler]) -> Generator[str
 
 BINDING_BETA = "thinking-binding-controls-2026-08-01"
 
-# One reply of the Messages stand-in after its thinking: a tool call, or the reply's text.
-type Answer = tuple[str, dict[str, Any]] | str
+# One reply of the Messages stand-in after its thinking: a tool call, the reply's text, or None for
+# a reply that ends on the output cap with nothing but thinking, whose text the model omits.
+type Answer = tuple[str, dict[str, Any]] | str | None
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -235,19 +236,28 @@ def messages(
             return 400, bound_elsewhere(*changed[0])
         said = answer(body)
         number = len(sent) + 1
-        block: dict[str, Any] = (
-            {"type": "text", "text": said}
-            if isinstance(said, str)
-            else {"type": "tool_use", "id": f"toolu_{number}", "name": said[0], "input": said[1]}
-        )
         signature = _signature(body, len(body["messages"]))
-        thought = {"type": "thinking", "thinking": f"Thought {number}.", "signature": signature}
+        thinking = "" if said is None else f"Thought {number}."
+        content: list[dict[str, Any]] = [
+            {"type": "thinking", "thinking": thinking, "signature": signature}
+        ]
+        if said is None:
+            stop = "max_tokens"
+        elif isinstance(said, str):
+            stop = "end_turn"
+            content.append({"type": "text", "text": said})
+        else:
+            stop, (name, given) = "tool_use", said
+            content.append(
+                {"type": "tool_use", "id": f"toolu_{number}", "name": name, "input": given}
+            )
+        tokens = body["max_tokens"] if said is None else 1
         return 200, {
             "type": "message",
             "role": "assistant",
-            "content": [thought, block],
-            "stop_reason": "end_turn" if isinstance(said, str) else "tool_use",
-            "usage": {"input_tokens": 1, "output_tokens": 1},
+            "content": content,
+            "stop_reason": stop,
+            "usage": {"input_tokens": 1, "output_tokens": tokens},
             "input_transformations": [
                 {"type": "thinking_dropped", "path": path, "reason": "prefix_binding_mismatch"}
                 for path, _said in changed

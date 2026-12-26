@@ -8,6 +8,10 @@ each bounded.
 
 from __future__ import annotations
 
+from typing import Any
+
+import pytest
+
 from agent6.harness import loop_state, nudges, quiet_turns
 from agent6.providers import provider_types
 from agent6.sessions import journal_context
@@ -98,6 +102,55 @@ def test_an_empty_turn_is_nudged_up_to_the_cap_with_the_starved_wording() -> Non
     second = quiet_turns.went_quiet(state, ctx, _empty(900, starved=True))
     assert second is not None and "900 tokens" in second.text
     assert quiet_turns.went_quiet(state, ctx, _empty()) is None
+
+
+_SIGNED = {"type": "thinking", "thinking": "", "signature": "sig"}
+_REDACTED = {"type": "redacted_thinking", "data": "opaque"}
+
+
+@pytest.mark.parametrize(
+    ("content", "stop_reason", "output_tokens", "starved"),
+    [
+        ([_SIGNED], "max_tokens", 900, True),
+        ([_REDACTED], "max_tokens", 900, True),
+        ([_SIGNED, _REDACTED], "length", 900, True),
+        ([_SIGNED], "end_turn", 900, False),
+        ([_SIGNED], "max_tokens", 0, False),
+        ([], "max_tokens", 900, False),
+        (None, "max_tokens", 900, False),
+        ([_SIGNED, {"type": "text", "text": ""}], "max_tokens", 900, False),
+        (["thinking"], "max_tokens", 900, False),
+    ],
+    ids=[
+        "signed",
+        "redacted",
+        "both",
+        "ended by the model",
+        "no tokens",
+        "no block",
+        "no content",
+        "beside empty text",
+        "no object",
+    ],
+)
+def test_a_reply_of_empty_thinking_at_the_cap_gets_the_starved_notice(
+    content: list[Any] | None, stop_reason: str, output_tokens: int, starved: bool
+) -> None:
+    """A model that omits the text of its thinking read as one that gave up."""
+    reply = provider_types.ProviderResponse(
+        text="",
+        tool_uses=(),
+        stop_reason=stop_reason,
+        input_tokens=1,
+        output_tokens=output_tokens,
+        cache_read_tokens=0,
+        cache_write_tokens=0,
+        raw={} if content is None else {"content": content},
+    )
+    nudge = quiet_turns.went_quiet(_state(), turn_context(), reply)
+    assert nudge is not None
+    starved_notice = nudges.reasoning_starved_nudge(output_tokens)
+    assert nudge.text == (starved_notice if starved else nudges.WENT_QUIET_NUDGE)
 
 
 def test_the_config_knob_sets_the_cap() -> None:
