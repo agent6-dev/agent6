@@ -278,8 +278,11 @@ def park(
     ]
     if start.unsaved_flags:
         # `--config` repeats on the command and is named once.
-        named = ", ".join(dict.fromkeys(flag for flag, *_ in start.unsaved_flags))
-        lines.append(f"Not saved with the task: {named}. The command above gives them again.")
+        named = list(dict.fromkeys(flag for flag, *_ in start.unsaved_flags))
+        them = "them" if len(named) > 1 else "it"
+        lines.append(
+            f"Not saved with the task: {', '.join(named)}. The command above gives {them} again."
+        )
     if hint:
         lines.append(hint)
     reporter.err("\n".join(lines))

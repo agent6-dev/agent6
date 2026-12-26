@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import dataclasses
+import itertools
 import os
 import pathlib
 
@@ -320,6 +321,7 @@ def check_run(
     standing_goal: str,
     opening: directive.Segment | tuple[directive.Segment, ...] | None,
     config_paths: tuple[pathlib.Path, ...],
+    budget_overrides: session_setup.BudgetOverrides | None,
     surface: directive.Surface,
     reporter: app_reporter.Reporter,
 ) -> tuple[RunStart, session_prepare.WorkspaceSelection | None]:
@@ -342,6 +344,7 @@ def check_run(
         standing_goal: The standing goal, "" for none.
         opening: The tasks the run dispatches in place of its first model call.
         config_paths: The `--config` files.
+        budget_overrides: The budget flags.
         surface: Where the task was sent.
         reporter: Receives the refusal.
 
@@ -457,6 +460,7 @@ def check_run(
         unsaved_flags=(
             *((flag,) for flag in (sandbox_overrides.argv() if sandbox_overrides else ())),
             *(("--config", str(path)) for path in config_paths),
+            *itertools.batched(budget_overrides.argv() if budget_overrides else (), 2, strict=True),
             *((flag,) for flag, given in (("-i", interactive), ("--tui", tui)) if given),
         ),
     )

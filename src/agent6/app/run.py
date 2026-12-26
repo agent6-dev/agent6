@@ -272,6 +272,7 @@ def run_task(
             standing_goal=standing_goal,
             opening=opening,
             config_paths=config_paths,
+            budget_overrides=budget_overrides,
             surface=surface,
             reporter=reporter,
         )

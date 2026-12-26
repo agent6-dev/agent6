@@ -442,15 +442,24 @@ def parked_text(err: str) -> str:
         ("--auto-approve", " --auto-approve", "--auto-approve"),
         ("--no-commands", " --no-commands", "--no-commands"),
         ("--config over.toml", " --config over.toml", "--config"),
+        (
+            "--config over.toml --config 'b c.toml'",
+            " --config over.toml --config 'b c.toml'",
+            "--config",
+        ),
+        ("--max-usd 1.5", " --max-usd 1.5", "--max-usd"),
+        ("--max-tokens-fallback 900", " --max-tokens-fallback 900", "--max-tokens-fallback"),
+        ("--max-plan-points 3", " --max-plan-points 3.0", "--max-plan-points"),
         ("-i", " -i", "-i"),
         ("--tui", " --tui", "--tui"),
         (
-            "--tui --config over.toml --config 'b c.toml' --no-commands --disable-sandbox",
-            " --disable-sandbox --no-commands --config over.toml --config 'b c.toml' --tui",
-            "--disable-sandbox, --no-commands, --config, --tui",
+            "--tui --config over.toml --max-usd 1.5 --config 'b c.toml' --no-commands"
+            " --disable-sandbox",
+            " --disable-sandbox --no-commands --config over.toml --config 'b c.toml'"
+            " --max-usd 1.5 --tui",
+            "--disable-sandbox, --no-commands, --config, --max-usd, --tui",
         ),
     ],
-    ids=["none", "disable", "approve", "no-commands", "config", "interactive", "tui", "all"],
 )
 def test_a_park_names_each_flag_that_it_does_not_save(
     repo: pathlib.Path,
@@ -468,7 +477,8 @@ def test_a_park_names_each_flag_that_it_does_not_save(
     park(repo, *shlex.split(typed), "Inspect it")
     line = f"    agent6 resume parked-AAAAAA{again}    (starts it)\n"
     if named:
-        line += f"Not saved with the task: {named}. The command above gives them again.\n"
+        them = "them" if ", " in named else "it"
+        line += f"Not saved with the task: {named}. The command above gives {them} again.\n"
     assert parked_text(capsys.readouterr().err) == line
     if named:
         # A resume that parks names its own flags, not the first command's.
@@ -499,6 +509,7 @@ def test_the_resume_line_of_a_park_puts_each_flag_in_force(
     over.write_text("[harness]\nmax_turns = 1\n")
     replies.insert(0, _EDIT)
     flags = ["--auto-approve", "-i"] if interactive else ["--no-commands", "--tui"]
+    flags += ["--max-usd", "1.5"]
     directory = park(repo, "--disable-sandbox", "--config", str(over), *flags, "Inspect it")
     line, *_ = parked_text(capsys.readouterr().err).splitlines()
     program, *argv = shlex.split(line.removesuffix("(starts it)"))
@@ -510,3 +521,7 @@ def test_the_resume_line_of_a_park_puts_each_flag_in_force(
     assert dashboards == [not interactive]
     assert ("[agent6] turn 1 committed" in capsys.readouterr().err) is interactive
     assert len(calls) == 1, "the cap of --config did not end the run"
+    rows = (directory / "logs.jsonl").read_text(encoding="utf-8").splitlines()
+    settled = next(r for r in map(json.loads, rows) if r["type"] == "execution.settings")
+    (cap,) = [item for item in settled["settings"] if item["key"] == "budget.max_usd"]
+    assert (float(cap["value"]), cap["source"]) == (1.5, "flag")
