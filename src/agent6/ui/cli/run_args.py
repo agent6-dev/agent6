@@ -136,7 +136,7 @@ def _add_run_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) ->
             "Run the task in isolated children. [harness.parallel].judges rank the attempts."
             ' With git.control = "model", the commits stay on the children\'s refs.'
             " Otherwise agent6 merges the first-ranked attempt onto this run's chain."
-            " N starts N attempts on the worker model. A list starts one attempt per"
+            " N starts N attempts on this session's own model. A list starts one attempt per"
             " SELECTOR (a role name or provider/model). Prefix a selector, not a count,"
             " with EFFORT: to set auto, off, low, medium, high, xhigh or max for that attempt."
         ),

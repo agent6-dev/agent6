@@ -900,3 +900,14 @@ def test_an_undo_in_a_fork_whose_role_is_gone_names_the_fork(
     assert last.startswith('REFUSING: cannot fork f-AAAAAA: the session runs as the role "deep"')
     assert child_env.git(repo, "for-each-ref") == refs
     assert sorted(path.name for path in directory().parent.iterdir()) == sessions
+
+
+def test_the_help_of_parallel_names_the_sessions_own_model(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """It named the worker model, and under `--model small` the attempts run as `small`."""
+    with pytest.raises(SystemExit) as left:
+        entry.main(["run", "--help"])
+    assert left.value.code == 0
+    shown = " ".join(capsys.readouterr().out.split())
+    assert "N starts N attempts on this session's own model. A list starts one" in shown
