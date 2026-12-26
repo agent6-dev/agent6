@@ -63,14 +63,16 @@ _VERSION_1 = "review version 1"
 def test_findings_names_an_absent_review_and_an_empty_review(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """An empty finding list distinguishes a recorded review from no review."""
+    """`no review recorded` read as a loss after `sessions review`, which records no findings."""
     saved = review_helpers.reviewed_session(tmp_path)
     panel = json.loads(saved.logs_path.read_text())
     monkeypatch.chdir(tmp_path)
     saved.logs_path.write_text('{"type":"session.start"}\n')
-    args = ["sessions", "findings", saved.session_id]
+    args = ["sessions", "findings", saved.session_id[:-2]]
     assert cli_entry.main(args) == 0
-    assert capsys.readouterr().out == "no review recorded\n"
+    assert capsys.readouterr() == (f"no review panel ran in session {saved.session_id}\n", "")
+    assert cli_entry.main([*args, "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["version"] == 0
     panel.update(findings=[], injected_finding_ids=[])
     saved.logs_path.write_text(json.dumps(panel) + "\n")
     assert cli_entry.main(args) == 0

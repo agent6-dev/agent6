@@ -97,7 +97,7 @@ def cmd_findings(session_id: str, *, all_findings: bool, as_json: bool) -> int:
         print(json.dumps(payload, ensure_ascii=False))
         return 0
     if view.version == 0:
-        print("no review recorded")
+        print(f"no review panel ran in session {saved.session_id}")
         return 0
     print(f"review version {view.version}")
     if not payload["findings"] and not view.legacy_notice:
