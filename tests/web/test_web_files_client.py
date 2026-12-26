@@ -412,6 +412,22 @@ assert.equal(asked.length, 3);
     )
 
 
+def test_the_empty_diff_of_a_listed_file_does_not_deny_its_row() -> None:
+    """A file restored after the list was read has no diff left, beside a row that says `M`."""
+    _run(
+        _CUT_VIEWS
+        + """
+patch = '';
+for (const view_ in views) {
+  await open(view_ + '?path=a.txt');
+  assert.ok(asked.pop()?.includes('&path=a.txt&'), view_ + ': no diff was read');
+  assert.equal(view.querySelector('.git-diff-head').querySelector('.gf-st').textContent, 'M');
+  assert.equal(view.querySelector('.git-diff-body').querySelectorAll('.err').length, 0, view_);
+}
+"""
+    )
+
+
 def test_a_comparison_that_ended_opens_again_without_its_links_file() -> None:
     """Compare opened the diff of the file that the page's link had named."""
     _run("""

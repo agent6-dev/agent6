@@ -171,8 +171,8 @@ function gitDiffViewer(body) {
     // The states come first, above the patch, so a cut patch reads as cut.
     if (isImagePath(f.path)) box.appendChild(imagePair(ctx, f));
     if (d.binary) box.appendChild(el('div', 'muted gf-note', 'binary file: no text diff'));
-    // A review's finding can be on a file that did not change.
-    if (!d.patch && !ctx.panel) box.appendChild(noDiff(ctx, f.path));
+    // Only the diff tells whether a file that a link added changed. A review's finding can be on one that did not.
+    if (!f.status && !d.patch && !ctx.panel) box.appendChild(noDiff(ctx, f.path));
     if (d.truncated) {
       const note = el('div', 'err gf-note', 'the patch is cut at ' + Math.round(d.max_bytes / 1024) + 'KiB ');
       const all = el('button', 'mini', 'Show the whole patch'); all.onclick = () => again(true);
