@@ -35,6 +35,8 @@ class RequestContext:
         call_context: The logical call's identity; None outside an identified call.
         attempt: The request attempt of the logical call, from 1.
         attempts: The attempts the caller allows the call; the last one closes it.
+        adapted: What a provider learned from a refusal in this conversation; only the
+            provider reads and writes it.
     """
 
     conversation_id: str
@@ -45,6 +47,7 @@ class RequestContext:
     call_context: kinds.CallContext | None = None
     attempt: int = 1
     attempts: int = 1
+    adapted: set[str] = dataclasses.field(default_factory=set)
 
     @classmethod
     def initiated_by(

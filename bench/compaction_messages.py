@@ -110,7 +110,7 @@ class Messages(http.server.BaseHTTPRequestHandler):
             f"turns={Messages.turns} messages={len(messages)} clearing={'context_management' in body} summary={'compaction' in body}",
             flush=True,
         )
-        assert body["thinking"] == SAMPLES["own-restart-drop_block"]["thinking"]
+        assert body["thinking"] == {"type": "adaptive", "display": "summarized"}
         if "compaction" in body:
             assert all(
                 body[key] == Messages.previous[key] for key in ("messages", "system", "tools")

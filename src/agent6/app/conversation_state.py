@@ -25,10 +25,17 @@ FILE_NAME = "conversations.json"
 
 @dataclasses.dataclass(slots=True)
 class _Route:
-    """One conversation: its opaque id and how many of its calls have completed."""
+    """One conversation.
+
+    Attributes:
+        id: The opaque id.
+        completed: How many of its calls have completed.
+        adapted: What its provider learned from a refusal; never persisted.
+    """
 
     id: str
     completed: int = 0
+    adapted: set[str] = dataclasses.field(default_factory=set)
 
 
 def _route_key(actor: str, provider: str, call_context: kinds.CallContext | None) -> str:
@@ -113,6 +120,7 @@ class Conversations:
                 initiator=initiator,
                 observe=observe,
                 call_context=call_context,
+                adapted=route.adapted,
             )
 
     def completed(
@@ -134,6 +142,6 @@ class Conversations:
     def _persist(self) -> None:
         """Write the state under the lock; nothing without a path."""
         if self.path is not None:
-            routes = {k: dataclasses.asdict(r) for k, r in self._routes.items()}
+            routes = {k: {"id": r.id, "completed": r.completed} for k, r in self._routes.items()}
             blob = json.dumps({"routes": routes}, indent=1).encode("utf-8")
             portable.atomic_write(self.path, blob)

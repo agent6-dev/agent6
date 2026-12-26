@@ -312,7 +312,12 @@ def _provider_from_entry(
                 )
             )
 
+    def observe_retry(error: str) -> None:
+        if events is not None:
+            events.emit(journal_model.ProviderRetry(attempt=1, error=error, delay_s=0.0))
+
     auth_observer = observe_auth if events is not None else None
+    retry_observer = observe_retry if events is not None else None
     extra_headers = request_headers.HeaderSet.from_config(entry.extra_headers)
     extra_body = dict(entry.extra_body)
     extra_query = dict(entry.extra_query)
@@ -379,6 +384,7 @@ def _provider_from_entry(
             extra_query=extra_query,
             credential=credential,
             auth_observer=auth_observer,
+            retry_observer=retry_observer,
         )
     if isinstance(entry, provider_config.ResponsesProviderEntry):
         return responses.ResponsesProvider(
@@ -401,10 +407,6 @@ def _provider_from_entry(
             auth_observer=auth_observer,
         )
 
-    def observe_retry(error: str) -> None:
-        if events is not None:
-            events.emit(journal_model.ProviderRetry(attempt=1, error=error, delay_s=0.0))
-
     return openai.OpenAIProvider(
         api_key=key or "",
         model=model,
@@ -424,7 +426,7 @@ def _provider_from_entry(
         service_tier=entry.service_tier,
         credential=credential,
         auth_observer=auth_observer,
-        retry_observer=observe_retry if events is not None else None,
+        retry_observer=retry_observer,
     )
 
 

@@ -371,7 +371,7 @@ def test_clear_with_signed_thinking(tmp_path: pathlib.Path, endpoint: bool, stri
         )
         assert not any(e["type"] == "compact.cleared" for e in events)
     else:
-        assert after["thinking"]["block_binding"]["prefix_mismatch_behavior"] == "drop_block"
+        assert "block_binding" not in after["thinking"]
         assert "Old evidence" in str(before) and _NOTICE in str(messages)
         # Account for every block on the wire, including the operator's two deliveries.
         if endpoint:

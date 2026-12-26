@@ -157,10 +157,9 @@ Clearing more results causes one cache miss from the first newly cleared result 
 If the endpoint returns no block, the journal records the reason and the helper gets one attempt at a local restart.
 Opus 5.6 refuses a summary request under 16,000 output tokens (64,000 at `xhigh` or `max` effort), so agent6 raises a smaller `compaction.summary_max_tokens` there.
 
-**Thinking.** On these models with thinking enabled, direct and Vertex requests ask the API to drop a thinking block whose prefix fails verification instead of refusing the request.
+**Thinking.** When the API refuses a request because the text before a signed thinking block changed, agent6 sends it again with `prefix_mismatch_behavior = "drop_block"` and keeps that setting for this model in this conversation until the execution ends.
 This also applies when agent6 compacts by itself.
-Opus 5.6 thinks on every request, so it applies there at `effort = "auto"` too.
-An operator's own `extra_body.thinking.block_binding` is sent as written.
+An operator's own `extra_body.thinking.block_binding.prefix_mismatch_behavior` is sent as written.
 `/clear` drops thinking signed for the discarded history and warns in the log.
 With `prefix_mismatch_behavior = "error"`, agent6 refuses the clear if the unread tool turn has signed thinking.
 `agent6 sessions receipt ID` reports the most thinking blocks the endpoint dropped and the most tool results it cleared on one request.

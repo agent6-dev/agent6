@@ -447,9 +447,9 @@ class ProviderCall:
         route: The provider and model billed.
         facts: The call's request facts; every attempt mints its own request id.
         build_headers: Builds the attempt's headers from its token and facts.
-        adapt_400: Receives `(status, error_text, body)` and returns True after
-            rewriting the body (and latching provider state) so the next attempt
-            sends the adapted request.
+        adapt_400: Receives `(status, error_text, body)`, the text scrubbed of credentials,
+            and returns True after rewriting the body (and latching provider state) so the
+            next attempt sends the adapted request.
         adapt_attempts: One extra attempt per adaptation possible for this body.
         require_metered: Refuses a 2xx body that lacks usage when a budget is set.
         parse: Parses a 2xx body.
@@ -623,8 +623,8 @@ class ProviderCall:
             return False
         # The checks read the error body; the message carries only an excerpt.
         status = resp.status_code if resp is not None else error.status_code
-        detail = resp.text if resp is not None else error.error_body or str(error)
-        media_errors.raise_rejection(status, detail, self.body)
+        detail = error.error_body or str(error)
+        media_errors.raise_rejection(status, resp.text if resp is not None else detail, self.body)
         return can_retry and self.adapt_400(status, detail, self.body)
 
     def _open_transcript(self, headers: dict[str, str]) -> provider_types.TranscriptAttempt:
@@ -658,6 +658,7 @@ class ProviderCall:
             status_code=error_status(resp.status_code, detail),
             tier_refused=provider_types.refuses_service_tier(detail, resp.status_code),
             retry_after_s=provider_types.parse_retry_after(resp.headers),
+            error_body=detail,
         )
         self._refuse_settings(exc)
         return exc

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import functools
 import json
 import re
 from collections.abc import Callable
@@ -94,7 +95,7 @@ _SUMMARIZE_DISPLAY_MARKERS = (
 )
 
 
-_PREFIX_CHECK_MODELS = frozenset(
+_ENDPOINT_COMPACTION_MODELS = frozenset(
     {
         "claude-fable-5-1",
         "claude-fable-5-2",
@@ -109,6 +110,11 @@ _PREFIX_CHECK_MODELS = frozenset(
 # Models that think on a request that names no `thinking`, so their history holds bound blocks.
 _ALWAYS_THINKING_MODELS = frozenset({"claude-opus-5-6"})
 
+# The words the vendor says to match in the refusal of a thinking block whose prefix changed.
+_CHANGED_PREFIX = "The block is bound to a different conversation"
+# The most characters of a refusal's reason that a journal row holds.
+_REASON_CHARS = 800
+
 
 def _model_id(model: str) -> str:
     """Return the model id without a direct or Vertex release date."""
@@ -119,24 +125,18 @@ def endpoint_compaction(
     model: str, *, server_compaction: bool
 ) -> provider_types.EndpointCompaction:
     """Return the compaction operations enabled on this Messages route."""
-    enabled = server_compaction and _model_id(model) in _PREFIX_CHECK_MODELS
+    enabled = server_compaction and _model_id(model) in _ENDPOINT_COMPACTION_MODELS
     return provider_types.EndpointCompaction(clears_tool_results=enabled, writes_summary=enabled)
 
 
 def _history_options(
-    body: dict[str, Any],
-    operation: provider_types.CompactionRequest | None,
-    *,
-    model: str,
-    deployment: str,
+    body: dict[str, Any], operation: provider_types.CompactionRequest | None
 ) -> tuple[str, ...]:
-    """Set the Messages history options and return the betas the request needs.
+    """Set the Messages history options and return the betas they need.
 
     Args:
         body: The request after merging operator tuning.
         operation: The compaction operation, if any.
-        model: The model on this route.
-        deployment: The URL profile.
 
     Returns:
         Required beta headers, including the beta for replaying a summary.
@@ -168,18 +168,48 @@ def _history_options(
         == "compaction"
     ):
         betas.append("compact-2026-09-04")
-    thinking = body.get("thinking")
-    if (
-        deployment in ("direct", "vertex")
-        and _model_id(model) in _PREFIX_CHECK_MODELS
-        and json_shape.is_object(thinking)
-        and thinking.get("type") in ("enabled", "adaptive")
-    ):
-        # The operator's own choice in extra_body stands.
-        binding = {"block_binding": {"prefix_mismatch_behavior": "drop_block"}}
-        body["thinking"] = {**binding, **thinking}
-        betas.append("thinking-binding-controls-2026-08-01")
     return tuple(betas)
+
+
+def _drop_bound_thinking(body: dict[str, Any]) -> bool:
+    """Ask the API to drop each thinking block whose prefix changed instead of refusing.
+
+    Args:
+        body: The request after merging operator tuning. Its `thinking` is replaced, never edited:
+            the old value can belong to `extra_body`.
+
+    Returns:
+        Whether the request changed. A behaviour the request already names stands, and so does
+        thinking of a type the API takes no `block_binding` with.
+    """
+    thinking = body.get("thinking", {"type": "adaptive"})
+    if not json_shape.is_object(thinking) or thinking.get("type") not in ("enabled", "adaptive"):
+        return False
+    binding = thinking.get("block_binding", {})
+    if not json_shape.is_object(binding) or "prefix_mismatch_behavior" in binding:
+        return False
+    binding = {**binding, "prefix_mismatch_behavior": "drop_block"}
+    body["thinking"] = {**thinking, "block_binding": binding}
+    return True
+
+
+def _binding_betas(body: dict[str, Any]) -> tuple[str, ...]:
+    """Return the beta a request with `thinking.block_binding` needs, whoever set it."""
+    thinking = body.get("thinking")
+    bound = json_shape.is_object(thinking) and "block_binding" in thinking
+    return ("thinking-binding-controls-2026-08-01",) if bound else ()
+
+
+def _refusal_reason(text: str) -> str:
+    """Return the message of an error body, else the text itself, a cut marked `…`."""
+    try:
+        body: object = json_input.loads(text)
+    except json.JSONDecodeError:
+        body = None
+    error = body.get("error") if json_shape.is_object(body) else None
+    message = error.get("message") if json_shape.is_object(error) else None
+    reason = message if isinstance(message, str) else text
+    return reason if len(reason) <= _REASON_CHARS else f"{reason[:_REASON_CHARS]}…"
 
 
 def _is_adaptive_thinking(model: str) -> bool:
@@ -413,6 +443,7 @@ class AnthropicProvider:
         timeout_s: The read budget in seconds.
         stream_limits: The silences after which the idle watchdog ends a reply.
         auth_observer: Receives settled authentication outcomes; None observes nothing.
+        retry_observer: Records the retry of a request that the API refused for a changed prefix.
         transcript_sink: Where each round-trip is recorded.
         provider_name: The configured provider entry; empty for an unnamed direct client.
         setting_keys: The typed keys to name on a sampling refusal.
@@ -434,6 +465,7 @@ class AnthropicProvider:
     stream_limits: kinds.StreamLimits = dataclasses.field(default_factory=kinds.StreamLimits)
     transcript_sink: provider_types.TranscriptRecorder | None = None
     auth_observer: provider_types.AuthObserver | None = None
+    retry_observer: Callable[[str], None] | None = dataclasses.field(default=None, kw_only=True)
     budget: agent6_budget.BudgetTracker | None = None
     provider_name: str = ""
     setting_keys: transport.SettingKeys = dataclasses.field(
@@ -478,6 +510,50 @@ class AnthropicProvider:
             else:
                 headers[key] = v
         return headers
+
+    def _adapt_prefix(
+        self,
+        status: int | None,
+        text: str,
+        body: dict[str, Any],
+        *,
+        adapted: set[str],
+        cap_output: Callable[[dict[str, Any]], None],
+    ) -> bool:
+        """Rewrite the body for the refusal of a changed prefix and remember the model.
+
+        Args:
+            status: The HTTP status.
+            text: The error text.
+            body: The request body, rewritten in place.
+            adapted: The models of the conversation whose requests carry the setting.
+            cap_output: Sets the body's output cap again, since the thinking may be new.
+
+        Returns:
+            Whether the body was adapted, so the transport sends it once more.
+        """
+        if status != 400 or _CHANGED_PREFIX not in text or not _drop_bound_thinking(body):
+            return False
+        adapted.add(self.model)
+        cap_output(body)
+        if self.retry_observer is not None:
+            self.retry_observer(
+                'HTTP 400: sending the request again with prefix_mismatch_behavior = "drop_block".'
+                f" The API's reason: {_refusal_reason(text)}"
+            )
+        return True
+
+    def _name_own_setting(self, exc: provider_types.ProviderError) -> None:
+        """Name the operator's `prefix_mismatch_behavior = "error"` in the refusal it asked for."""
+        match self.extra_body:
+            case {"thinking": {"block_binding": {"prefix_mismatch_behavior": "error"}}}:
+                exc.args = (
+                    f"{exc} providers.{self.provider_name}.extra_body.thinking.block_binding"
+                    '.prefix_mismatch_behavior is "error" in your config; without that key the'
+                    " session goes on.",
+                )
+            case _:
+                pass
 
     def call(
         self,
@@ -567,12 +643,20 @@ class AnthropicProvider:
         if temperature is not None and "temperature" not in taken:
             body["temperature"] = temperature
         wire.merge_extra_body(body, self.extra_body)
-        # Both effort and `extra_body.thinking` can set the reserve.
-        if "output_cap" not in taken:
-            body["max_tokens"] = max(max_tokens, _output_floor(self.model, body, compaction))
+        # What an earlier refusal taught about this model in this conversation.
+        adapted = context.adapted if context is not None else set[str]()
+        if self.model in adapted:
+            _drop_bound_thinking(body)
+
+        def cap_output(body: dict[str, Any]) -> None:
+            # Effort, `extra_body.thinking` and a refused prefix can each set the reserve.
+            if "output_cap" not in taken:
+                body["max_tokens"] = max(max_tokens, _output_floor(self.model, body, compaction))
+
+        cap_output(body)
         _check_budget(body, effort_fields.get("thinking", {}).get("budget_tokens"), level)
-        betas = _history_options(body, compaction, model=self.model, deployment=self.deployment)
-        return transport.ProviderCall(
+        betas = _history_options(body, compaction)
+        call = transport.ProviderCall(
             api_label="Anthropic",
             backend="anthropic",
             url=url,
@@ -588,9 +672,12 @@ class AnthropicProvider:
             facts=request_headers.call_facts(
                 self.model, request_headers.anthropic_body_facts(body), context
             ),
-            build_headers=lambda token, facts: self._build_headers(token, facts, betas),
-            adapt_400=lambda _status, _text, _body: False,
-            adapt_attempts=0,
+            # Read for each attempt: a refusal can change the body between two of them.
+            build_headers=lambda token, facts: self._build_headers(
+                token, facts, (*betas, *_binding_betas(body))
+            ),
+            adapt_400=functools.partial(self._adapt_prefix, adapted=adapted, cap_output=cap_output),
+            adapt_attempts=1,
             require_metered=lambda data: anthropic_parse.require_metered_usage(
                 data.get("usage"), source="Anthropic response"
             ),
@@ -609,7 +696,13 @@ class AnthropicProvider:
             )
             if streaming
             else None,
-        ).run()
+        )
+        try:
+            return call.run()
+        except provider_types.ProviderError as exc:
+            if exc.status_code == 400 and _CHANGED_PREFIX in exc.error_body:
+                self._name_own_setting(exc)
+            raise
 
     def _call_streaming(  # noqa: C901, PLR0915  # one streaming state machine; a split hides the event order
         self,

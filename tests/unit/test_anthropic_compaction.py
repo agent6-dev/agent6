@@ -59,13 +59,11 @@ def test_request_keeps_messages_and_merges_required_betas(
         options["compaction"] = provider_types.ClearToolResults(3, exclude_tools=("ask_user",))
     response = provider.call(system="system", messages=messages, **options)
     assert body["messages"] == messages
-    assert body["thinking"] == SAMPLES["own-restart-drop_block"]["thinking"]
+    assert body["thinking"] == {"type": "adaptive", "display": "summarized"}
     betas = set(headers["anthropic-beta"].split(","))
-    assert betas == {
-        *SAMPLES[sample]["betas"],
-        "thinking-binding-controls-2026-08-01",
-        "prompt-caching-2024-07-31",
-    }
+    # The captured requests also set `block_binding`, which needs a beta of its own.
+    captured = {*SAMPLES[sample]["betas"]} - {"thinking-binding-controls-2026-08-01"}
+    assert betas == {*captured, "prompt-caching-2024-07-31"}
     if sample == "compact":
         assert body["compaction"] == {"type": "summarize", "instructions": "Keep the goal."}
         assert response.input_tokens == 60
@@ -85,55 +83,14 @@ def test_request_keeps_messages_and_merges_required_betas(
         assert "compaction" not in body
 
 
-@pytest.mark.parametrize("deployment", ["direct", "vertex"])
-@pytest.mark.parametrize(
-    "model",
-    [
-        "fable-5-2",
-        "mythos-5-2",
-        "fable-5-1",
-        "mythos-5-1",
-        "opus-5-5",
-        "opus-5-6",
-        "sonnet-5-5",
-        "haiku-5-5",
-        "sonnet-4-6",
-        "haiku-5-50",
-    ],
-)
-@pytest.mark.parametrize("effort", ["high", "off"])
-def test_prefix_net_follows_model_and_thinking(
-    monkeypatch: pytest.MonkeyPatch, deployment: Any, model: str, effort: str
-) -> None:
-    bodies: list[dict[str, Any]] = []
-    wire._capture_body(monkeypatch, bodies)
-    provider = anthropic.AnthropicProvider(
-        api_key="test", model=f"claude-{model}", effort=effort, deployment=deployment
-    )
-    provider.call(system="system", messages=[{"role": "user", "content": "go"}])
-    assert ("block_binding" in bodies[0].get("thinking", {})) is (
-        effort != "off" and model not in ("sonnet-4-6", "haiku-5-50")
-    )
-    assert "compaction" not in bodies[0] and "context_management" not in bodies[0]
-
-
 @pytest.mark.parametrize(
     ("model", "thinking"),
-    [
-        ("claude-opus-5-5", None),
-        (
-            "claude-opus-5-6",
-            {
-                "type": "adaptive",
-                "block_binding": {"prefix_mismatch_behavior": "drop_block"},
-            },
-        ),
-    ],
+    [("claude-opus-5-5", None), ("claude-opus-5-6", {"type": "adaptive"})],
 )
-def test_opus_5_6_carries_the_prefix_net_without_an_effort(
+def test_opus_5_6_names_its_thinking_without_an_effort(
     monkeypatch: pytest.MonkeyPatch, model: str, thinking: dict[str, Any] | None
 ) -> None:
-    """Opus 5.6 thinks when a request names no thinking, and refuses a changed prefix with a 400."""
+    """Opus 5.6 thinks when a request names no thinking, and the output cap leaves room for it."""
     bodies: list[dict[str, Any]] = []
     wire._capture_body(monkeypatch, bodies)
     anthropic.AnthropicProvider(api_key="test", model=model).call(
