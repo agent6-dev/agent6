@@ -15,7 +15,7 @@ from collections.abc import Callable, Collection, Container, Iterable, Mapping, 
 from typing import NotRequired, TypedDict
 
 from agent6 import errors, kinds, paths
-from agent6.sessions import child_dispatch, ipc_questions, layout, process
+from agent6.sessions import child_dispatch, ipc_questions, ipc_steer, layout, process
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs.git import ref_read, tree_read
 from agent6.viewmodel import comparison, events, format, merges, review
@@ -621,7 +621,7 @@ def needs_new_work(
     finished: bool,
     stop_reason: str,
     verification: kinds.Verification | None,
-    saved_answers: int = 0,
+    session_dir: pathlib.Path | None = None,
 ) -> bool:
     """Return whether a bare resume of a run in this state would have nothing to do.
 
@@ -633,17 +633,22 @@ def needs_new_work(
         finished: A session.stop was seen.
         stop_reason: The session.stop reason word.
         verification: The final verification word, or None when unknown.
-        saved_answers: Answers saved on disk for the run's questions; the resume delivers them.
+        session_dir: Where to check for waiting input. A fork takes none from its source.
 
     Returns:
         True only for a `finish_session` end over a tree the gate certified green or
-        that no gate judged, with no answer waiting; every other end is what resume is for.
+        that no gate judged, with no answer or instruction waiting.
     """
-    return (
-        finished
-        and stop_reason == "finish_session"
-        and verification in ("passed", "not_applicable")
-        and not saved_answers
+    if (
+        not finished
+        or stop_reason != "finish_session"
+        or verification not in ("passed", "not_applicable")
+    ):
+        return False
+    return session_dir is None or not (
+        ipc_questions.saved_question_answers(session_dir)
+        or ipc_steer.slot_instruction(session_dir)
+        or ipc_steer.queued_steers(session_dir)
     )
 
 
@@ -654,7 +659,7 @@ def finished_needs_new_work(session_dir: pathlib.Path) -> bool:
         finished=scan.finished,
         stop_reason=scan.stop_reason,
         verification=scan.verification,
-        saved_answers=len(ipc_questions.saved_question_answers(session_dir)),
+        session_dir=session_dir,
     )
 
 

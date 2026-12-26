@@ -1213,7 +1213,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             finished=s.finished,
             stop_reason=s.stop_reason,
             verification=s.verification,
-            saved_answers=len(ipc_questions.saved_question_answers(self.session_dir)),
+            session_dir=self.session_dir,
         )
 
     def model_call_in_flight(self) -> bool:

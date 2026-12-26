@@ -290,7 +290,7 @@ def session_state_as_dict(
         finished=state.finished,
         stop_reason=state.stop_reason,
         verification=state.verification,
-        saved_answers=len(ipc_questions.saved_question_answers(session_dir)) if session_dir else 0,
+        session_dir=session_dir,
     )
     d["budget"] = budget_dict(state.budget)
     current = session_fold.open_approval_of(state)

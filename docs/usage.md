@@ -106,7 +106,8 @@ Send images with a task or instruction from the [web](web.md#pages) or [editor](
 
 See [Command line](cli.md#follow-and-steer-a-run) to follow a run or send an instruction from a script.
 [Slash commands](slash-commands.md) lists what each composer accepts and what `agent6 steer` refuses.
-The run reads the instruction at its next turn boundary, if it takes another turn.
+The run reads the instruction at its next turn boundary.
+If the run ends first, `agent6 resume ID` delivers queued instructions in order before the `--steer` text.
 
 While a steer waits on disk, `sessions show`, the TUI header and the web session status show `steer queued, not yet delivered` with its text and the count waiting behind it.
 `abort` requests an immediate stop without taking a steer slot.

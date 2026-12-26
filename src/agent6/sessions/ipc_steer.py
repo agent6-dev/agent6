@@ -43,20 +43,14 @@ def clear_pending_answers(
         started_at: This execution's start as `time.time()`; ACP passes its turn's start,
             a machine's crash recovery passes now.
         keep_questions: The ids of the questions still pending.
-        keep_steer: Preserve an unread steer after setup failed before the loop started.
+        keep_steer: Preserve an unread instruction on resume.
     """
     answer_dirs = (
         session_dir / ipc_approvals.APPROVAL_DIR_NAME,
         session_dir / ipc_questions.QUESTION_DIR_NAME,
     )
     markers = (ipc.COMPACT_REQUEST_FILE, ipc.CLEAR_REQUEST_FILE)
-    if keep_steer:
-        try:
-            answer = (session_dir / STEER_ANSWER_FILE).read_text(encoding="utf-8").strip()
-        except (OSError, UnicodeError):
-            answer = ""
-        keep_steer = bool(answer) and answer.lower() not in STEER_VERBS
-    if not keep_steer:
+    if not (keep_steer and slot_instruction(session_dir)):
         markers += (
             STEER_ANSWER_FILE,
             STEER_IMAGES_FILE,
@@ -267,6 +261,24 @@ def steer_request_pending(session_dir: pathlib.Path) -> bool:
         True when the marker exists.
     """
     return (session_dir / STEER_REQUEST_FILE).exists()
+
+
+def slot_instruction(session_dir: pathlib.Path) -> str:
+    """Read the waiting instruction without consuming it.
+
+    Args:
+        session_dir: The session directory.
+
+    Returns:
+        The stripped text, or "" for a missing request, a blank or unreadable answer or a verb.
+    """
+    if not steer_request_pending(session_dir):
+        return ""
+    try:
+        text = (session_dir / STEER_ANSWER_FILE).read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeError):
+        return ""
+    return "" if text.lower() in STEER_VERBS else text
 
 
 def steer_interrupt_pending(session_dir: pathlib.Path) -> bool:

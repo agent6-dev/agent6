@@ -24,7 +24,7 @@ from agent6.app.session import prepare as session_prepare
 from agent6.config import model as config_model
 from agent6.graph import storage
 from agent6.harness import loop_snapshot
-from agent6.sessions import child_dispatch, id, ipc, ipc_questions, ipc_requests, ipc_steer
+from agent6.sessions import child_dispatch, id, ipc, ipc_requests, ipc_steer
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs.git import ref_read, worktree_ops
@@ -368,13 +368,12 @@ def reopen_record(
             f" commits and git could not fetch them: {refused}"
         )
         raise preflight.SessionRefusedError(1)
-    # A finished run has nothing to continue without --steer; every other ending resumes.
     scan = session_log.scan_session_log(layout.logs_path)
     new_work = listing.needs_new_work(
         finished=scan.finished,
         stop_reason=scan.stop_reason,
         verification=scan.verification,
-        saved_answers=len(ipc_questions.saved_question_answers(layout.session_dir)),
+        session_dir=layout.session_dir,
     )
     if refusal := listing.undone_refusal(session_id, scan):
         # The fork is the continuation; resuming here would redo the taken-back edit.
@@ -386,17 +385,11 @@ def reopen_record(
     return scan
 
 
-def reset_bridge(
-    target: ResumeTarget,
-    scan: session_log.LogScan,
-    *,
-    started_at: float,
-) -> resume_questions.CarriedQuestions:
-    """Drop the bridge state the last execution left.
+def reset_bridge(target: ResumeTarget, *, started_at: float) -> resume_questions.CarriedQuestions:
+    """Keep unread instructions and pending questions across executions.
 
     Args:
         target: The session.
-        scan: The scan of the journal.
         started_at: The instant this execution began; the stale-state clear keeps bridge
             markers written since.
 
@@ -405,12 +398,12 @@ def reset_bridge(
     """
     layout = target.layout
     carried = resume_questions.carried_questions(layout.logs_path)
-    # No execution reads an earlier one's approval answers, so they go; a pending question's stays.
+    # Approval answers belong to one execution.
     ipc_steer.clear_pending_answers(
         layout.session_dir,
         started_at=started_at,
         keep_questions=[request.id for request in carried.pending],
-        keep_steer=scan.stop_reason == "setup_command_failed",
+        keep_steer=True,
     )
     return carried
 

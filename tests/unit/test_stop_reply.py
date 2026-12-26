@@ -56,7 +56,7 @@ def run(
         config.write_text(layer.materialize(cfg, explicit_leaves=frozenset()))
         if resume:
             return entry.cli_main(
-                ["--config", str(config), "resume", parent.name, "--auto-approve"]
+                ["--config", str(config), "resume", parent.name, "--auto-approve", *flags]
             )
         return entry.cli_main(
             [
@@ -69,6 +69,53 @@ def run(
                 "PARENT: split",
             ]
         )
+
+
+@pytest.mark.parametrize(
+    ("end", "follow_up"),
+    [("now", ""), ("after_turn", ""), ("after_turn", "Report the result."), ("finish", "")],
+)
+def test_resume_delivers_waiting_steers_once_before_new_work(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, end: str, follow_up: str
+) -> None:
+    """A run ended with an unread steer and resume dropped it before the first model call."""
+    directory = parent_stop.prepare(tmp_path, monkeypatch)
+    queued = ["Skip the second step."]
+    if follow_up:
+        queued.append("Read the notes.")
+
+    def queue(_: dict[str, Any]) -> launch_env.Reply:
+        for text in queued:
+            assert entry.cli_main(["steer", directory.name, text]) == 0
+        if end == "finish":
+            return launch_env.FINISH
+        assert stop.stop_session(directory, request_only=True, after_turn=end == "after_turn").ok
+        return ("read_file", {"path": "."})
+
+    assert run(directory, queue) == (0 if end == "finish" else 130)
+    old = time.time() - 60
+    for name in (ipc_steer.STEER_ANSWER_FILE, ipc_steer.STEER_REQUEST_FILE):
+        os.utime(directory / name, (old, old))
+
+    requests: list[dict[str, Any]] = []
+
+    def finish(body: dict[str, Any]) -> launch_env.Reply:
+        requests.append(body)
+        return launch_env.FINISH
+
+    expected = queued.copy()
+    for text in (follow_up, "Check again."):
+        flags = ["--steer", text] if text else []
+        if text:
+            expected.append(text)
+        requests.clear()
+        assert run(directory, finish, *flags, resume=True) == 0
+        messages = requests[0]["messages"]
+        said = "\n".join(m["content"] for m in messages if m["role"] == "user")
+        assert said.count("OPERATOR STEERING:") == len(expected)
+        assert [line for line in said.splitlines() if line in expected] == expected
+        rows = [json.loads(line) for line in (directory / "logs.jsonl").read_text().splitlines()]
+        assert [r["text"] for r in rows if r["type"] == "steer.injected"] == expected
 
 
 @pytest.mark.parametrize("when", ["reply", "write_error", "read_file", "finish_session"])

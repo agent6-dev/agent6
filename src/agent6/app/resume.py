@@ -290,7 +290,7 @@ def resume_task(
                     effort=effort,
                     reporter=reporter,
                 )
-            carried = resume_record.reset_bridge(target, scan, started_at=started_at)
+            carried = resume_record.reset_bridge(target, started_at=started_at)
             held.in_session = True
             held.repo_lock_fd = resume_setup.take_checkout(target, reporter=reporter)
             snapshot = resume_record.read_snapshot(target, reporter=reporter)

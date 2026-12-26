@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from agent6.sessions import ipc_questions
+from agent6.sessions import ipc_questions, ipc_steer
 from agent6.sessions import manifest as sessions_manifest
 from agent6.viewmodel import comparison, format, listing, wire
 from agent6.viewmodel.session import log as session_log
@@ -540,10 +540,33 @@ def test_a_saved_answer_is_new_work_for_a_finished_run(tmp_path: pathlib.Path) -
     assert listing.finished_needs_new_work(rd) is False
     assert (
         listing.needs_new_work(
-            finished=True, stop_reason="finish_session", verification="passed", saved_answers=1
+            finished=True, stop_reason="finish_session", verification="passed", session_dir=rd
         )
         is False
     )
+
+
+@pytest.mark.parametrize("message_id", ["", "m1"])
+def test_a_waiting_instruction_is_new_work_for_a_finished_run(
+    tmp_path: pathlib.Path, message_id: str
+) -> None:
+    """Bare resume must accept both a steer in the slot and one waiting only in the inbox."""
+    from agent6.viewmodel.session import state
+
+    events: list[dict[str, object]] = [
+        {"type": "session.start", "mode": "run", "user_task": "t"},
+        {"type": "session.stop", "verification": "passed", "reason": "finish_session"},
+    ]
+    rd = _write_run(tmp_path, "runs", "r-steered", events)
+    folded = state.fold_session(events)
+    assert ipc_steer.submit_steer(rd, "detach")
+    assert listing.finished_needs_new_work(rd)
+    assert state_view.session_state_as_dict(folded, rd)["needs_new_work"]
+    ipc_steer.clear_steer_answer(rd)
+    ipc_steer.clear_steer_request(rd)
+    assert ipc_steer.submit_steer(rd, "Review the tests.", message_id=message_id)
+    assert not listing.finished_needs_new_work(rd)
+    assert not state_view.session_state_as_dict(folded, rd)["needs_new_work"]
 
 
 def test_needs_new_work_is_one_predicate_for_every_surface() -> None:

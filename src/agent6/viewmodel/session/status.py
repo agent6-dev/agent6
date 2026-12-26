@@ -519,13 +519,7 @@ def queued_steer(session_dir: pathlib.Path) -> tuple[str, int] | None:
         The pending steer's text, stripped, and the count queued behind it; None when no
         steer is pending, or the one in the slot is blank or a steer verb.
     """
-    if not ipc_steer.steer_request_pending(session_dir):
-        return None
-    try:
-        steer = (session_dir / ipc_steer.STEER_ANSWER_FILE).read_text(encoding="utf-8").strip()
-    except (OSError, ValueError):
-        return None
-    if not steer or steer.lower() in ipc_steer.STEER_VERBS:
+    if not (steer := ipc_steer.slot_instruction(session_dir)):
         return None
     return steer, len(ipc_steer.queued_steers(session_dir))
 
