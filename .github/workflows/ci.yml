@@ -1,6 +1,6 @@
 name: ci
 
-# Checks both Rust crates, lints and type-checks Python once, and tests the wheels from build.yml
+# Checks both Rust crates, lints and type-checks Python once, and tests the wheels from linux.yml
 # (agent6-jail bundled inside) on Python 3.13 to 3.15 on amd64 and arm64.
 # This catches version- and architecture-specific failures.
 # The `browser` tests drive the page's script and styles, the same on every
@@ -17,11 +17,10 @@ permissions:
 
 jobs:
   build:
-    uses: ./.github/workflows/build.yml
+    uses: ./.github/workflows/linux.yml
 
   macos-wheel:
     needs: build
-    if: github.event_name != 'release' && github.ref_type != 'tag'
     uses: ./.github/workflows/macos.yml
     with:
       run-tests: true
