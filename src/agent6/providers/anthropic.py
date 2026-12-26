@@ -801,6 +801,37 @@ class AnthropicProvider:
             should_interrupt=should_interrupt,
         )
 
+        def finish_text(idx: int, clock: stream_lifecycle.StreamClock, *, cut: bool) -> None:
+            """Keep text and signed thinking when the block stops or a cut ends it.
+
+            Args:
+                idx: The block's index in the message.
+                clock: The watchdog's idle clock.
+                cut: The message ended without a stop for this block.
+
+            Raises:
+                ProviderError: A thinking block stopped without a signature.
+            """
+            if idx in text_acc:
+                text_block: dict[str, Any] = {
+                    "type": "text",
+                    "text": "".join(text_acc.pop(idx)),
+                }
+                if cited := citations_acc.pop(idx, None):
+                    text_block["citations"] = cited
+                content_blocks.append(text_block)
+            elif idx in thinking_acc:
+                clock.exit_block()
+                sig = "".join(signature_acc.pop(idx, []))
+                if not sig:
+                    if cut:
+                        return
+                    raise provider_types.ProviderError(
+                        "Anthropic content thinking block omitted its signature"
+                    )
+                thinking = "".join(thinking_acc.pop(idx))
+                content_blocks.append({"type": "thinking", "thinking": thinking, "signature": sig})
+
         def consume(resp: httpx2.Response, clock: stream_lifecycle.StreamClock) -> None:  # noqa: C901, PLR0912, PLR0915  # one streaming state machine; a split hides the event order
             """Read the stream's events into the accumulators.
 
@@ -991,27 +1022,8 @@ class AnthropicProvider:
                         )
                     open_blocks.remove(idx)
                     partial_call = False
-                    if idx in text_acc:
-                        text_block: dict[str, Any] = {
-                            "type": "text",
-                            "text": "".join(text_acc.pop(idx)),
-                        }
-                        if cited := citations_acc.pop(idx, None):
-                            text_block["citations"] = cited
-                        content_blocks.append(text_block)
-                    elif idx in thinking_acc:
-                        clock.exit_block()
-                        block_out: dict[str, Any] = {
-                            "type": "thinking",
-                            "thinking": "".join(thinking_acc.pop(idx)),
-                        }
-                        sig = "".join(signature_acc.pop(idx, []))
-                        if not sig:
-                            raise provider_types.ProviderError(
-                                "Anthropic content thinking block omitted its signature"
-                            )
-                        block_out["signature"] = sig
-                        content_blocks.append(block_out)
+                    if idx in text_acc or idx in thinking_acc:
+                        finish_text(idx, clock, cut=False)
                     elif idx in tool_acc:
                         clock.exit_block()
                         tu = tool_acc.pop(idx)
@@ -1061,11 +1073,13 @@ class AnthropicProvider:
                 elif et == "message_stop":
                     if unparsed is not None and not stop_reason:
                         raise unparsed
-                    if open_blocks:
+                    if open_blocks and provider_types.cut_by(stop_reason) is None:
                         idx = min(open_blocks)
                         raise provider_types.ProviderError(
                             f"Anthropic message stopped before content block {idx} stopped"
                         )
+                    for idx in sorted(open_blocks):
+                        finish_text(idx, clock, cut=True)
                     saw_message_stop = True
                     return
                 elif et == "error":
@@ -1153,9 +1167,12 @@ class AnthropicProvider:
                 )
 
             cut = provider_types.cut_by(stop_reason) is not None
-            cut_call = cut and partial_call
-            if cut_call:
+            # Only a stopped call has entered content_blocks. An open one is still in tool_acc.
+            if open_blocks:
+                partial_call = bool(tool_acc)
+            elif cut and partial_call:
                 content_blocks.pop()
+            cut_call = cut and partial_call
             synthesised: dict[str, Any] = {
                 **call.transcript.serving.wire_fields(),
                 "type": "message",

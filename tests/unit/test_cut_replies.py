@@ -21,6 +21,7 @@ from agent6.harness import (
     loop_drive,
     loop_snapshot,
     operator_bridge,
+    provider_call,
     quiet_turns,
 )
 from agent6.harness.compaction import driver, elision
@@ -421,6 +422,37 @@ def test_a_cut_gist_reply_loses_its_unfinished_line(
 
 
 # --- over HTTP ---------------------------------------------------------------------------------
+
+
+def test_the_worker_continues_after_a_cut_messages_call(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The open call made the worker send the same request again instead of the limit notice."""
+    work = tmp_path / "work"
+    child_env.init_repo(work)
+    monkeypatch.chdir(work)
+    capture = pathlib.Path(__file__).with_name("data") / "anthropic-cut-tool-after-text.sse"
+    with provider_endpoint.serve(capture.read_text(encoding="utf-8")) as (url, calls):
+        config = paths.global_config_path()
+        config.parent.mkdir(parents=True, exist_ok=True)
+        config.write_text(
+            f'[providers.anthropic]\nbackend = "anthropic"\nbase_url = "{url}"\n'
+            'auth_style = "none"\n'
+            '[models.default]\nmodel = "anthropic/claude-haiku-5-5"\n'
+            '[sandbox]\nisolation = "none"\nrun_commands = "deny"\n'
+            '[review]\nwhen = "never"\n[harness]\nwent_quiet_max_nudges = 1\nmax_turns = 4\n',
+            encoding="utf-8",
+        )
+        with mock.patch.object(
+            provider_call.ProviderCaller, "_wait", side_effect=AssertionError("retry")
+        ):
+            assert entry.main(["run", "--session-id", "s-AAAAAA", "Write numbers.txt"]) == 1
+    first, second = [body for body in calls if body]
+    assert "apply_edit" in {tool["name"] for tool in first["tools"]}
+    reply, after = _after_reply(second["messages"])
+    assert _texts(reply) == ["I'll write the file in\")."]
+    assert _texts(after) == [_OUTPUT]
+    assert not (work / "numbers.txt").exists()
 
 
 def test_a_cut_edit_written_into_the_text_changes_no_file(

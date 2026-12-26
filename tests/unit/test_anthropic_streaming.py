@@ -28,6 +28,7 @@ import pytest
 from agent6 import budget as agent6_budget
 from agent6 import kinds
 from agent6.providers import anthropic, provider_types, stream_lifecycle, token_command
+from tests import provider_endpoint
 
 
 class FakeStreamResponse:
@@ -946,8 +947,10 @@ def test_streaming_completed_tool_input_must_be_valid_json(
         )
 
 
-def test_streaming_message_stop_refuses_an_open_content_block(
+@pytest.mark.parametrize("delta", [{"stop_reason": "end_turn"}, {}])
+def test_streaming_message_stop_refuses_an_open_content_block_without_a_cut(
     monkeypatch: pytest.MonkeyPatch,
+    delta: dict[str, str],
 ) -> None:
     lines = _sse(
         [
@@ -958,7 +961,7 @@ def test_streaming_message_stop_refuses_an_open_content_block(
             ),
             (
                 "message_delta",
-                {"delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 1}},
+                {"delta": delta, "usage": {"output_tokens": 1}},
             ),
             ("message_stop", {}),
         ]
@@ -1060,6 +1063,75 @@ def test_an_unknown_block_streaming_a_delta_is_an_error(monkeypatch: pytest.Monk
 
 # --- a reply that was cut off -----------------------------------------------
 
+
+@pytest.mark.parametrize(
+    ("capture", "content", "cut_call", "output", "read", "write"),
+    [
+        (
+            "tool-after-text",
+            [{"type": "text", "text": "I'll write the file in\")."}],
+            True,
+            400,
+            0,
+            8227,
+        ),
+        ("tool-alone", [], True, 500, 0, 8236),
+        (
+            "text",
+            [
+                {
+                    "type": "text",
+                    "text": "A hash table is a data structure that maps keys to values and"
+                    " key into an integer",
+                }
+            ],
+            False,
+            60,
+            0,
+            3113,
+        ),
+        (
+            "thinking",
+            [
+                {
+                    "type": "thinking",
+                    "thinking": "I'm working out the primes under 500 with digit sum\n\n",
+                    "signature": "c2lnbmF0dXJl",
+                }
+            ],
+            False,
+            300,
+            2429,
+            705,
+        ),
+    ],
+)
+def test_captured_cut_replies(
+    capture: str, content: list[dict[str, str]], cut_call: bool, output: int, read: int, write: int
+) -> None:
+    """The API stops cut text and thinking blocks, but leaves a cut tool call open."""
+    path = pathlib.Path(__file__).with_name("data") / f"anthropic-cut-{capture}.sse"
+    budget = agent6_budget.BudgetTracker(
+        max_usd=-1, max_tokens_fallback=100_000, max_plan_points=-1
+    )
+    with provider_endpoint.serve(path.read_text(encoding="utf-8")) as (url, _calls):
+        provider = anthropic.AnthropicProvider(
+            api_key="sk-test", base_url=url, model="claude-test", budget=budget
+        )
+        reply = provider.call(
+            system="sys",
+            messages=[{"role": "user", "content": "x"}],
+            text_delta_callback=lambda _piece: None,
+        )
+    assert (reply.stop_reason, reply.cut_call, reply.tool_uses) == ("max_tokens", cut_call, ())
+    assert reply.raw["content"] == content
+    (usage,) = budget.snapshot().per_model.values()
+    assert usage.calls == 1
+    for counts in (reply, usage):
+        assert (counts.input_tokens, counts.output_tokens) == (98, output)
+        assert (counts.cache_read_tokens, counts.cache_write_tokens) == (read, write)
+
+
 _Events = list[tuple[str, dict[str, Any]]]
 
 
@@ -1111,6 +1183,7 @@ def _ended(*blocks: _Events, stop_reason: str) -> list[str]:
 
 
 _WHOLE = '{"path": "a.py"}'
+_CUT = '{"path": "a.py"'
 _TEXT_BLOCK = {"type": "text", "text": "On it."}
 _THINKING_BLOCK = {"type": "thinking", "thinking": "plan", "signature": "sig"}
 _REDACTED_BLOCK = {"type": "redacted_thinking", "data": "opaque"}
@@ -1128,15 +1201,23 @@ def _use(index: int) -> dict[str, Any]:
 @pytest.mark.parametrize(
     ("blocks", "content", "cut_call"),
     [
-        ([_tool(0, '{"path": "a.')], [], True),
-        ([_tool(0, "")], [], True),
+        # Built frames: a cut inside a string, before argument text or after a block stop.
+        ([_tool(0, '{"path": "a.')[:-1]], [], True),
+        ([_tool(0, "")[:-1]], [], True),
         ([_tool(0, "12")], [], True),
-        ([_tool(0, _WHOLE), _tool(1, '{"path": ')], [_use(0)], True),
-        ([_tool(0, _WHOLE), _tool(1, "")], [_use(0)], True),
-        ([_said(0), _tool(1, '{"path": ')], [_TEXT_BLOCK], True),
-        ([_said(0), _tool(1, '{"query": "a', "server_tool_use")], [_TEXT_BLOCK], True),
-        ([_thought(0), _tool(1, '{"path": ')], [_THINKING_BLOCK], True),
-        ([_tool(0, _WHOLE), _thought(1), _tool(2, "")], [_use(0)], True),
+        ([_tool(0, _CUT)], [], True),
+        ([_tool(0, _WHOLE), _tool(1, _CUT)[:-1]], [_use(0)], True),
+        ([_tool(0, ""), _tool(1, _CUT)[:-1]], [{**_use(0), "input": {}}], True),
+        ([_said(0), _tool(1, _CUT)[:-1]], [_TEXT_BLOCK], True),
+        ([_said(0), _tool(1, '{"query": "a"', "server_tool_use")[:-1]], [_TEXT_BLOCK], True),
+        ([_thought(0), _tool(1, _CUT)[:-1]], [_THINKING_BLOCK], True),
+        ([_tool(0, _WHOLE), _thought(1), _tool(2, _CUT)[:-1]], [_use(0)], True),
+        # Built frames: the API stopped text and thinking and never cut a call after valid JSON.
+        ([_tool(0, _WHOLE)[:-1]], [], True),
+        ([_said(0)[:-1]], [_TEXT_BLOCK], False),
+        ([_thought(0)[:-2]], [], False),
+        ([_thought(0)[:-1]], [_THINKING_BLOCK], False),
+        ([_said(0), _thought(1)[:-1]], [_TEXT_BLOCK], False),
         ([_tool(0, _WHOLE)], [_use(0)], False),
         ([_tool(0, "", input={"path": "a.py"})], [_use(0)], False),
         ([_tool(0, _WHOLE), _said(1)], [_use(0), _TEXT_BLOCK], False),
@@ -1154,12 +1235,18 @@ def _use(index: int) -> dict[str, Any]:
         "in its JSON",
         "no argument text",
         "no object",
+        "invalid JSON in a stopped block",
         "after a complete call",
-        "no argument text, after a complete call",
+        "after a call without arguments",
         "after text",
         "a hosted call",
         "after thinking alone",
         "after a complete call and thinking",
+        "open call with valid JSON",
+        "open text",
+        "open thinking without a signature",
+        "open signed thinking",
+        "text, then open signed thinking",
         "complete",
         "complete in its first event",
         "complete, then text",
