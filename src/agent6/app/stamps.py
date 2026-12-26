@@ -158,6 +158,7 @@ def write_session_manifest(
     forked_from_session_id: str | None = None,
     forked_from_turn: int | None = None,
     forked_from_sha: str | None = None,
+    forked_from_journal_size: int | None = None,
     worktree: pathlib.Path | None = None,
     worktree_git_dir: pathlib.Path | None = None,
     review: manifest.ReviewStamp | None = None,
@@ -185,6 +186,8 @@ def write_session_manifest(
         forked_from_session_id: A fork's source run.
         forked_from_turn: The turn a fork was cut at.
         forked_from_sha: The workspace sha at that turn.
+        forked_from_journal_size: How much of the source's journal the fork's conversation holds,
+            in bytes; None when unknown.
         worktree: The session's own checkout, a fork's or a `run --worktree`'s.
         worktree_git_dir: The repository git dir the worktree points into.
         worktree_set_up: Whether the checkout already ran its setup command (an `/undo`
@@ -222,6 +225,7 @@ def write_session_manifest(
         forked_from_session_id=forked_from_session_id,
         forked_from_turn=forked_from_turn,
         forked_from_sha=forked_from_sha,
+        forked_from_journal_size=forked_from_journal_size,
         worktree=worktree,
         worktree_git_dir=worktree_git_dir,
         review=review,

@@ -12,15 +12,15 @@ import dataclasses
 import functools
 import pathlib
 import uuid
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from typing import Any
 
 from agent6 import directive, evidence, json_shape, kinds
 from agent6.app.parallel import launch as child_launch
-from agent6.sessions import journal, journal_model, journal_types
+from agent6.sessions import journal, journal_model, journal_types, layout
 from agent6.ui.acp import model
 from agent6.viewmodel import events as viewmodel_events
-from agent6.viewmodel import receipt, transcript, transcript_items
+from agent6.viewmodel import fork_history, receipt, transcript, transcript_items
 from agent6.viewmodel.session import records as state_types
 from agent6.viewmodel.session import state as session_state
 from agent6.viewmodel.session import status as session_status
@@ -345,6 +345,7 @@ def replay(
     objects_dir: pathlib.Path,
     notify: Callable[[model.Update], None],
     config_paths: tuple[pathlib.Path, ...] = (),
+    history: Sequence[fork_history.SourceRows] = (),
 ) -> str:
     """Replay a recorded run through the shared fold and ACP projection, its last usage at the end.
 
@@ -355,9 +356,12 @@ def replay(
         objects_dir: The run's object directory, holding the text of each edit's diff.
         notify: Sends each update before the replay returns.
         config_paths: The server's `--config` files, for the context window.
+        history: What a fork holds of its sources, shown before the run's own rows; the title,
+            the usage and the plan stay the run's own.
 
     Returns:
-        The last row's id, which names what the caller says after the replay; "" without one.
+        The id of the run's last row, which names what the caller says after the replay; ""
+        without one.
     """
     fold = transcript.TranscriptFold()
     plan = TaskPlan()
@@ -372,6 +376,7 @@ def replay(
 
     def send(
         item: transcript_items.TranscriptItem,
+        objects: pathlib.Path,
         paths: tuple[str, ...] = (),
         message_id: str = "",
         cancelled: bool = False,
@@ -383,7 +388,7 @@ def replay(
             announced=wire_id in announced,
             cwd=cwd,
             paths=paths,
-            objects_dir=objects_dir,
+            objects_dir=objects,
             message_id=message_id,
             cancelled=cancelled,
         ):
@@ -391,18 +396,10 @@ def replay(
         if item.kind in ("tool", "verify"):
             announced.add(wire_id)
 
-    for event in rows:
+    def show(event: dict[str, Any], objects: pathlib.Path) -> None:
+        nonlocal execution, executions
         event_type = event.get("type")
-        last = row_id(event)
         ids.feed(event)
-        for update in info.feed(event):
-            # The setup sends the title and the commands.
-            if isinstance(update, model.UsageUpdate):
-                usage = update
-            elif isinstance(update, model.Message):
-                notify(update)
-        for update in plan.feed(event):
-            notify(update)
         paths = result_paths(event) if event_type == "tool.result" else ()
         for index, item in enumerate(refusals.feed(event, fold.feed(event))):
             wire_item = item
@@ -411,15 +408,30 @@ def replay(
             if item.kind == "task":
                 # The fold's task is a headline; a loaded conversation keeps the full prompt.
                 wire_item = dataclasses.replace(item, body=str(event.get("user_task", "")))
-            send(wire_item, paths, ids.of(item, event, index), operator_stopped(event))
+            send(wire_item, objects, paths, ids.of(item, event, index), operator_stopped(event))
         if event_type in journal_types.SESSION_START_EVENTS:
             # The fold settles the previous execution's open calls before this boundary.
             executions += 1
             # A journal from before execution ids numbers its executions instead.
             execution = str(event.get("execution_id") or executions)
             announced.clear()
+
+    for source in history:
+        for event in source.rows:
+            show(event, layout.layout_of(source.session_dir).objects_dir)
+    for event in rows:
+        last = row_id(event)
+        for update in info.feed(event):
+            # The setup sends the title and the commands.
+            if isinstance(update, model.UsageUpdate):
+                usage = update
+            elif isinstance(update, model.Message):
+                notify(update)
+        for update in plan.feed(event):
+            notify(update)
+        show(event, objects_dir)
     for item in fold.settle_open_calls("the execution died"):
-        send(item)
+        send(item, objects_dir)
     if usage is not None:
         notify(usage)
     return last

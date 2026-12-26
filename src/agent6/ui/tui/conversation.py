@@ -37,7 +37,14 @@ from agent6.ui.tui import (
     settings,
 )
 from agent6.ui.tui import prompts as tui_prompts
-from agent6.viewmodel import format, policy, transcript, transcript_items, transcript_style
+from agent6.viewmodel import (
+    fork_history,
+    format,
+    policy,
+    transcript,
+    transcript_items,
+    transcript_style,
+)
 from agent6.viewmodel import tail as viewmodel_tail
 from agent6.viewmodel.session import records as state_types
 
@@ -633,6 +640,11 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         self.query(".conv-sealed").remove()
         self._live_think.clear()
         self._live_text.clear()
+        # A fork's sources are read, never tracked: a prompt that one left open is not the fork's.
+        for source in fork_history.source_rows(self._logs_path.parent):
+            for event in source.rows:
+                for item in self._fold.feed(event):
+                    self._append(item)
         for event in self._tail.read():
             self._track_event(event)
             for item in self._fold.feed(event):

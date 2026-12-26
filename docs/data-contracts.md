@@ -168,6 +168,7 @@ The manifest.json shape and its one reader; `app.stamps` is the writer.
 | `forked_from_session_id` | `str \| None` | `None` |
 | `forked_from_turn` | `int \| None` | `None` |
 | `forked_from_sha` | `str \| None` | `None` |
+| `forked_from_journal_size` | `int \| None` | `None` |
 | `worktree` | `pathlib.Path \| None` | `None` |
 | `worktree_git_dir` | `pathlib.Path \| None` | `None` |
 | `worktree_set_up` | `bool` | `False` |
@@ -178,7 +179,7 @@ The manifest.json shape and its one reader; `app.stamps` is the writer.
 | `comparison` | `ComparisonStamp \| None` | `None` |
 
 - **Written by:** app/stamps
-- **Other importers:** pack, app/{compare, execution, execution_finish, execution_harness, finalize, fork, fork_worktrees, merge, merge_commits, merge_message, merge_plan, preflight, resume, resume_chain, resume_record, resume_setup, resume_tree, run_open, run_preflight, undo, worktree_setup, worktrees}, app/parallel/{child_results, child_runtime, children, launch, results, resume, trees, wait}, app/review/actions, app/session/prepare, harness/parallel/repo, models/choices, sessions/{ipc, layout, lineage}, tools/sessions, ui/{directive_actions, directive_completion, mcp_server, parallel_preview, path_completion, spawn, typed_picks}, ui/acp/{history, prompt}, ui/cli/{ask, common, entry_work, net_cmds, sessions_children, sessions_cmds, sessions_compare, sessions_prune, sessions_show, steer_menu, stop_cmd}, ui/tui/{app, dashboard_children, dashboard_header, diff_pane, home}, ui/web/{actions, model}, viewmodel/{children, comparison, format, listing, merges, policy, questions, receipt, wire}, viewmodel/session/{patches, status, view}
+- **Other importers:** pack, app/{compare, execution, execution_finish, execution_harness, finalize, fork, fork_worktrees, merge, merge_commits, merge_message, merge_plan, preflight, resume, resume_chain, resume_record, resume_setup, resume_tree, run_open, run_preflight, undo, worktree_setup, worktrees}, app/parallel/{child_results, child_runtime, children, launch, results, resume, trees, wait}, app/review/actions, app/session/prepare, harness/parallel/repo, models/choices, sessions/{ipc, layout, lineage}, tools/sessions, ui/{directive_actions, directive_completion, mcp_server, parallel_preview, path_completion, spawn, typed_picks}, ui/acp/{history, prompt}, ui/cli/{ask, common, entry_work, net_cmds, sessions_children, sessions_cmds, sessions_compare, sessions_prune, sessions_show, steer_menu, stop_cmd}, ui/tui/{app, dashboard_children, dashboard_header, diff_pane, home}, ui/web/{actions, model}, viewmodel/{children, comparison, fork_history, format, listing, merges, policy, questions, receipt, wire}, viewmodel/session/{patches, status, view}
 - **Guarded by:** [test_sessions_manifest.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_sessions_manifest.py)
 
 ## StopRequest
@@ -242,6 +243,7 @@ Hold a session's end and the snapshot a resume re-enters.
 | `delivered_questions` | `tuple[str, ...]` | `()` |
 | `head_sha` | `str` | `''` |
 | `graph_version` | `int` | `0` |
+| `journal_size` | `int \| None` | `None` |
 | `operator_task` | `str` | `''` |
 | `last_steer` | `tuple[int, str]` | `(0, '')` |
 | `base_sha` | `str` | `''` |

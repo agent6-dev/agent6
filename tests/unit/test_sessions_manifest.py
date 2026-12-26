@@ -217,6 +217,7 @@ def test_write_manifest_bytes_stamped_child(tmp_path: pathlib.Path) -> None:
         forked_from_session_id="r-parent",
         forked_from_turn=7,
         forked_from_sha="2" * 40,
+        forked_from_journal_size=4096,
         merged=sessions_manifest.MergeStamp(
             into="master",
             sha="3" * 40,

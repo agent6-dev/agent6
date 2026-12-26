@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import datetime
+import itertools
 import json
 import pathlib
 import shutil
@@ -43,8 +44,9 @@ from agent6.harness import (
     run_chain,
     toolset,
 )
-from agent6.sessions import attachments, event_log, ipc_questions, outputs
+from agent6.sessions import attachments, event_log, ipc_questions, journal_operator, outputs
 from agent6.sessions import layout as sessions_layout
+from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import dispatch, operator_prompts
 from agent6.ui.cli import entry, fork, resume
 from agent6.vcs.git import command as git_command
@@ -268,6 +270,63 @@ def test_only_the_pre_call_save_writes_the_numbered_checkpoint(tmp_path: pathlib
     assert (
         loop_snapshot.load_session_snapshot(snap).messages[0]["content"] == "after turn 3's tools"
     )
+
+
+@pytest.mark.parametrize("journaled", [True, False])
+def test_a_snapshot_holds_the_size_of_the_journal_it_was_saved_at(
+    tmp_path: pathlib.Path, journaled: bool
+) -> None:
+    """A fork could not say which of its source's rows its conversation holds."""
+    repo = tmp_path / "repo"
+    _git_repo(repo)
+    logs = tmp_path / "run" / "logs.jsonl"
+    events = event_log.EventSink(logs) if journaled else None
+    snap = logs.with_name("loop_state.json")
+    wf = _wf(root=repo, config=config_model.Config(), resume_state_path=snap, events=events)
+    state = loop_state.LoopState(original_task="t", tool_calls=0)
+    logs.parent.mkdir()
+    checkpoint = snap.parent / "checkpoints" / "0001.json"
+    sizes: list[int | None] = []
+    for precall in (True, False):
+        wf.emit(journal_operator.SteerInjected(chars=2, text="é"))
+        sizes.append(logs.stat().st_size if journaled else None)
+        loop_resume.save_resume_snapshot(
+            wf, state, [{"role": "user", "content": "t"}], next_turn=1, write_checkpoint=precall
+        )
+    saved = [loop_snapshot.load_session_snapshot(path).journal_size for path in (checkpoint, snap)]
+    assert saved == sizes
+    assert not journaled or sizes[0] != sizes[1]
+
+
+def test_a_turn_folded_in_after_a_death_is_saved_with_the_journal_of_then(
+    tmp_path: pathlib.Path,
+) -> None:
+    """The advanced state holds the turn's results, so a fork of it shows the turn's rows."""
+    logs = tmp_path / "logs.jsonl"
+    logs.write_text("{}\n" * 3, encoding="utf-8")
+    snap = tmp_path / "loop_state.json"
+    wf = _wf(resume_state_path=snap, events=event_log.EventSink(logs))
+    conversation = loop_conversation.Conversation()
+    conversation.notice("t")
+    saved = loop_snapshot.SessionSnapshot(
+        observed=None,
+        messages=conversation.to_wire(snapshot=True),
+        tool_calls=0,
+        next_turn=2,
+        root_task_id=None,
+        original_task="t",
+        verify_command=(),
+        journal_size=3,
+    )
+    call = {"type": "tool_use", "id": "c1", "name": "read_file", "input": {"path": "a"}}
+    result = loop_snapshot.InFlightResult(content="read")
+    flight = loop_snapshot.TurnInFlight(turn=2, assistant=(call,), results=(result,))
+    loop_snapshot.write_turn_marker(tmp_path / loop_snapshot.TURN_IN_FLIGHT_NAME, flight)
+
+    folded, _interrupted = loop_resume.fold_interrupted_turn(wf, saved)
+
+    assert (folded.next_turn, folded.journal_size) == (3, 9)
+    assert loop_snapshot.load_session_snapshot(snap) == folded
 
 
 def test_list_checkpoint_turns_empty_for_old_run(tmp_path: pathlib.Path) -> None:
@@ -966,6 +1025,131 @@ def test_fork_at_turn_selects_that_checkpoint(
         == "turn 2"
     )
     assert json.loads(dst.manifest_path.read_text(encoding="utf-8"))["forked_from_turn"] == 2
+
+
+def _journaled(
+    source: sessions_layout.SessionLayout,
+    rows: list[dict[str, Any]],
+    *,
+    saved_after: dict[str, int],
+) -> list[int]:
+    """Write a source's journal, and in its snapshots how many of the rows stood at each save.
+
+    Returns the offset that each row ends at, after a 0.
+    """
+    lines = [json.dumps(row) + "\n" for row in rows]
+    source.logs_path.write_text("".join(lines), encoding="utf-8")
+    ends = [0, *itertools.accumulate(len(line) for line in lines)]
+    for name, count in saved_after.items():
+        path = source.session_dir / name
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        path.write_text(json.dumps(saved | {"journal_size": ends[count]}), encoding="utf-8")
+    return ends
+
+
+def _held(state: pathlib.Path, session_id: str) -> int | None:
+    """How much of its source's journal the fork's manifest says that its conversation holds."""
+    fork_dir = sessions_layout.bucket_dir(state, "runs") / session_id
+    return sessions_manifest.read_manifest(fork_dir).forked_from_journal_size
+
+
+_CALL = {"type": "model.call", "actor": "worker"}
+_STOP = {"type": "session.stop", "reason": "finish_session"}
+
+
+def test_a_fork_at_a_turn_holds_the_journal_of_that_checkpoint(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The end that followed is not the checkpoint's, though no model call came between."""
+    repo = tmp_path / "repo"
+    head = _git_repo(repo)
+    monkeypatch.chdir(repo)
+    state = paths.state_dir(repo)
+    src = _seed_source_run(state, "src-AAAA11", head_sha=head, turns=(1, 2))
+    rows = [{"type": "session.start", "user_task": "t"}, _CALL, {"type": "model.result"}, _STOP]
+    saved_after = {"checkpoints/0001.json": 1, "checkpoints/0002.json": 3}
+    ends = _journaled(src, rows, saved_after=saved_after)
+
+    for turn, name in ((1, "kid-CCCC33"), (2, "kid-DDDD44")):
+        assert fork._cmd_fork((), "src", at_turn=turn, new_session_id=name, no_run=True) == 0
+
+    assert (_held(state, "kid-CCCC33"), _held(state, "kid-DDDD44")) == (ends[1], ends[3])
+
+
+@pytest.mark.parametrize(
+    ("since", "shown"),
+    [
+        pytest.param(
+            [
+                {"type": "model.call", "actor": "reviewer:1"},
+                _STOP,
+                {"type": "session.undone", "new_session_id": "other"},
+                {"type": "session.stop", "reason": "undone"},
+            ],
+            2,
+            id="a finish",
+        ),
+        pytest.param([_CALL, {"type": "model.result"}, _STOP], 0, id="a call no snapshot holds"),
+        pytest.param([{"type": "steer.injected", "text": "and"}], 0, id="no end"),
+    ],
+)
+def test_a_fork_of_the_newest_state_holds_the_end_that_no_model_call_precedes(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    since: list[dict[str, Any]],
+    shown: int,
+) -> None:
+    """A turn that ends the session is saved before its end line, which the fork shows too."""
+    repo = tmp_path / "repo"
+    head = _git_repo(repo)
+    monkeypatch.chdir(repo)
+    state = paths.state_dir(repo)
+    src = _seed_source_run(state, "src-AAAA11", head_sha=head, turns=(1,))
+    before = [{"type": "session.start", "user_task": "t"}, _CALL, {"type": "tool.result"}]
+    ends = _journaled(src, [*before, *since], saved_after={"loop_state.json": len(before)})
+
+    assert fork._cmd_fork((), "src", new_session_id="kid-CCCC33", no_run=True) == 0
+
+    assert _held(state, "kid-CCCC33") == ends[len(before) + shown]
+
+
+def test_a_fork_of_a_snapshot_without_a_journal_size_records_none(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = tmp_path / "repo"
+    head = _git_repo(repo)
+    monkeypatch.chdir(repo)
+    state = paths.state_dir(repo)
+    src = _seed_source_run(state, "src-AAAA11", head_sha=head, turns=(1,))
+    _journaled(src, [{"type": "session.start", "user_task": "t"}, _STOP], saved_after={})
+
+    assert fork._cmd_fork((), "src", new_session_id="kid-CCCC33", no_run=True) == 0
+    assert fork._cmd_fork((), "src", at_turn=1, new_session_id="kid-DDDD44", no_run=True) == 0
+
+    assert (_held(state, "kid-CCCC33"), _held(state, "kid-DDDD44")) == (None, None)
+
+
+def test_nothing_of_a_forks_own_journal_precedes_its_seed(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The seed kept the source's size, which says nothing about the fork's own journal."""
+    repo = tmp_path / "repo"
+    head = _git_repo(repo)
+    monkeypatch.chdir(repo)
+    state = paths.state_dir(repo)
+    src = _seed_source_run(state, "src-AAAA11", head_sha=head, turns=(1,))
+    rows = [{"type": "session.start", "user_task": "t"}, _STOP]
+    _journaled(src, rows, saved_after={"loop_state.json": 1})
+
+    assert fork._cmd_fork((), "src", new_session_id="kid-CCCC33", no_run=True) == 0
+
+    kid = sessions_layout.SessionLayout(state_dir=state, session_id="kid-CCCC33")
+    seeds = (kid.session_dir / "loop_state.json", kid.checkpoint_path(0))
+    assert [loop_snapshot.load_session_snapshot(path).journal_size for path in seeds] == [0, 0]
+    # A fork of the seed, though the first fork has run on since.
+    _journaled(kid, [{"type": "session.resume", "steer": "more"}, _CALL], saved_after={})
+    assert fork._cmd_fork((), "kid", at_turn=0, new_session_id="pup-DDDD44", no_run=True) == 0
+    assert _held(state, "pup-DDDD44") == 0
 
 
 def test_fork_seeds_the_checkpoint_metric_not_a_later_retirement(

@@ -52,7 +52,7 @@ A session is one conversation in one directory.
 - `session/set_title` trims and returns the `title` of an open session or a run listed on this connection.
 - `session/resume` opens a conversation on a recorded run by that id, so an editor reopens its thread after a restart.
   If a later prompt replaced that run, its id opens the replacement.
-- `session/load` opens the recorded run like `session/resume`, replays its journal as ordered `session/update` notifications, then returns.
+- `session/load` opens the recorded run like `session/resume`, replays the conversation as ordered `session/update` notifications, then returns.
 - `session/prompt` answers `end_turn` when the run finishes, a red gate included, and `max_turn_requests` at the turn cap.
 - `session/close` ends a conversation; a prompt in flight is cancelled first and answers `cancelled`.
 - `session/cancel` cuts a model call in flight and ends a running foreground command at once, without waiting for or signalling the worker (the ACP server itself).

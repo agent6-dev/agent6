@@ -29,7 +29,7 @@ from agent6.models import choices
 from agent6.sessions import ipc, ipc_approvals
 from agent6.ui import directive_completion, keymap, parallel_preview, path_completion
 from agent6.ui.tui import forms, menubar, modals, screen_chrome
-from agent6.viewmodel import policy, tail, transcript
+from agent6.viewmodel import fork_history, policy, tail, transcript
 from agent6.viewmodel.session import records as state_types
 from agent6.viewmodel.session import state as viewmodel_state
 
@@ -694,8 +694,8 @@ def open_history_search(
 ) -> None:
     """Pick one of the session's past messages into the composer for editing.
 
-    The task, then every steer, read from the journal; newest first, one line
-    each, repeats collapsed, the same list every surface's search shows.
+    The task, then every steer, read from the journal and, for a fork, from what it
+    holds of its sources; newest first, one line each, repeats collapsed.
 
     Args:
         screen: The screen the modal is pushed over.
@@ -705,7 +705,9 @@ def open_history_search(
     if not field.display:
         screen.notify("this view has no composer to fill", severity="warning")
         return
-    recorded = transcript.operator_inputs(tail.tail_events(logs_path, follow=False))
+    events = [row for source in fork_history.source_rows(logs_path.parent) for row in source.rows]
+    events += tail.tail_events(logs_path, follow=False)
+    recorded = transcript.operator_inputs(events)
     entries = list(dict.fromkeys(" ".join(t.split()) for t in reversed(recorded)))
     if not entries:
         screen.notify("no past messages this session yet", severity="warning")

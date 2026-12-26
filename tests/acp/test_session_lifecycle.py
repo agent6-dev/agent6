@@ -19,7 +19,7 @@ import pytest
 from agent6 import directive, errors, kinds, paths
 from agent6.app import preflight
 from agent6.models import registry
-from agent6.sessions import ipc_approvals, process
+from agent6.sessions import ipc_approvals, objects, process
 from agent6.ui.acp import model as acp_model
 from agent6.ui.acp import rpc, runner
 from agent6.ui.acp import server as acp_server
@@ -28,7 +28,7 @@ from agent6.ui.acp import updates as acp_updates
 from agent6.ui.cli import entry
 from agent6.vcs.git import ref_read
 from tests import review_helpers
-from tests.acp import test_runner
+from tests.acp import test_plan, test_runner
 from tests.unit import test_clone_worktree as clones
 from tests.unit import test_commits_only_in_worktree as uncopied
 
@@ -736,6 +736,70 @@ def test_a_replay_ends_with_the_usage_of_every_execution(
         "session_info_update",
         "state_update",
     }
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_a_loaded_fork_starts_with_its_sources_turns(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, version: int
+) -> None:
+    """An editor saw none of the turns that the fork's model holds.
+
+    The source's edit keeps its diff; the title, the plan and the usage are the fork's own.
+    """
+
+    def window(_provider: str, _entry: object, _model: str) -> int:
+        return 1000
+
+    monkeypatch.setattr(registry, "context_window", window)
+    cwd = _repo(tmp_path)
+    source = _record(cwd, "run-AAAAAA", "the task", mtime=1)
+    written = objects.put("x = 1\n", source / "objects")
+    edit = {"call_id": 1, "name": "apply_edit"}
+    changes = [{"path": "a.py", "before": None, "after": written}]
+
+    def call(tokens: int, spent: float) -> list[dict[str, Any]]:
+        said = f"{tokens} tokens."
+        return [
+            {"type": "model.call", "actor": "worker", "provider": "forked", "model": "m"},
+            {"type": "model.result", "actor": "worker", "text": said, "input_tokens": tokens},
+            {"type": "budget.update", "usd_total": spent, "usd_partial": False},
+        ]
+
+    held = [
+        {"type": "session.start", "execution_id": "e1", "mode": "run", "user_task": "the task"},
+        test_plan._graph({"0001": test_plan._node("the source's")}, cursor="0001"),
+        *call(10, 0.25),
+        {"type": "tool.call", **edit, "args_preview": {"path": "a.py"}},
+        {"type": "tool.result", **edit, "ok": True, "summary": "created", "changes": changes},
+    ]
+    later = {"type": "steer.injected", "text": "taken back"}
+    lines = [json.dumps(row) + "\n" for row in (*held, later)]
+    (source / "logs.jsonl").write_text("".join(lines), encoding="utf-8")
+    lineage = {
+        "forked_from_session_id": source.name,
+        "forked_from_journal_size": sum(map(len, lines[: len(held)])),
+    }
+    fork = _record(cwd, "run-BBBBBB", "the fork's task", mtime=time.time(), extra=lineage)
+    own = [
+        {"type": "session.resume", "execution_id": "e2", "steer": "more"},
+        {"type": "steer.injected", "event_id": "s1", "text": "more"},
+        *call(30, 0.5),
+    ]
+    (fork / "logs.jsonl").write_text("".join(json.dumps(row) + "\n" for row in own))
+
+    replayed = _replayed(cwd, fork.name, version)
+
+    wire = [json.dumps(update) for update in replayed]
+    order = ("the task", "10 tokens.", "apply_edit", "x = 1", "more", "30 tokens.")
+    at = [next(i for i, sent in enumerate(wire) if text in sent) for text in order]
+    assert at == sorted(at) and at[0] == 0
+    assert not any("taken back" in sent or "the source's" in sent for sent in wire)
+    calls = {u["toolCallId"] for u in replayed if "toolCallId" in u}
+    assert calls == {f"{fork.name}:e1:1"}
+    usage = [u for u in replayed if u["sessionUpdate"] == "usage_update"]
+    assert [(u["used"], u["size"], u["cost"]["amount"]) for u in usage] == [(30, 1000, 0.5)]
+    titles = [u["title"] for u in replayed if u["sessionUpdate"] == "session_info_update"]
+    assert titles == ["more"]
 
 
 def _worked(cwd: pathlib.Path, manifest: dict[str, Any]) -> pathlib.Path:

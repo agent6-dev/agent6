@@ -31,7 +31,7 @@ from agent6.sessions import layout as sessions_layout
 from agent6.ui import operator_images
 from agent6.ui.acp import auth, history, mcp_servers, model, options, prompt, rpc, updates
 from agent6.vcs.git import policy as git_policy
-from agent6.viewmodel import format, listing, tail
+from agent6.viewmodel import fork_history, format, listing, tail
 from agent6.viewmodel.session import log as session_log
 
 # What a prompt answers; `cancelled` is the operator's act, not a failure.
@@ -513,6 +513,7 @@ class Sessions:
             objects_dir=saved.objects_dir,
             notify=notify,
             config_paths=self.config_paths,
+            history=fork_history.source_rows(saved.session_dir),
         )
         with self.git_under_config(session.cwd) as cfg:
             work = history.work(summary, saved.session_dir, session.cwd, cfg.review.block_on)

@@ -247,6 +247,8 @@ class SessionSnapshot(pydantic.BaseModel):
         head_sha: The chain tip at this turn, "" when git was unreadable; a fork cuts here and a
             resume checks it for divergence.
         graph_version: The task graph version a fork rebuilds by replay, 0 when unreadable.
+        journal_size: The bytes of the session's journal when this state was saved; None when
+            unknown.
     """
 
     model_config = pydantic.ConfigDict(frozen=True, extra="forbid")
@@ -295,6 +297,7 @@ class SessionSnapshot(pydantic.BaseModel):
     delivered_questions: tuple[str, ...] = ()
     head_sha: str = ""
     graph_version: int = 0
+    journal_size: int | None = None
     operator_task: str = ""
     last_steer: tuple[int, str] = (0, "")
     base_sha: str = ""

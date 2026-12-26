@@ -25,6 +25,7 @@ from agent6.ui import spawn
 from agent6.ui.tui import app as app_mod
 from agent6.ui.tui import composer, new_work
 from tests import child_env
+from tests.tui import waits
 
 
 def _undone_run(d: pathlib.Path) -> None:
@@ -96,6 +97,61 @@ def test_a_live_undo_hands_both_resumes_to_the_fork_under_the_picks(
             dash_bar = app._dash.query_one("#dash-input", composer.SteerInput)
             assert "continue as fork-child-AAAAAA" in str(dash_bar.border_title)
             assert isinstance(app._dash.query_one("#top", widgets.Static), widgets.Static)
+
+    asyncio.run(scenario())
+
+
+def test_a_forks_conversation_holds_its_sources_turns_above_its_own(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A fork's view showed none of the turns that its model holds.
+
+    A prompt that its source left open is not one of the fork.
+    """
+    held: list[dict[str, Any]] = [
+        {"type": "session.start", "mode": "run", "user_task": "add ten()"},
+        {"type": "model.result", "actor": "worker", "text": "I added ten()."},
+        {"type": "approval.prompt", "id": "a1", "prompt": "run a command?"},
+    ]
+    later = {"type": "steer.injected", "text": "taken back"}
+    own: list[dict[str, Any]] = [
+        {"type": "session.resume", "mode": "run", "steer": "and nine()"},
+        {"type": "model.result", "actor": "worker", "text": "I added nine()."},
+        {"type": "session.stop", "reason": "finish_session"},
+    ]
+    lines = [json.dumps(row) + "\n" for row in (*held, later)]
+    source, fork_dir = tmp_path / "source-run-AAAAAA", tmp_path / "fork-run-BBBBBB"
+    source.mkdir()
+    (source / "logs.jsonl").write_text("".join(lines), encoding="utf-8")
+    fork_dir.mkdir()
+    lineage = {
+        "forked_from_session_id": source.name,
+        "forked_from_journal_size": sum(map(len, lines[: len(held)])),
+    }
+    (fork_dir / "manifest.json").write_text(
+        json.dumps({"mode": "run", **lineage}), encoding="utf-8"
+    )
+
+    async def scenario() -> None:
+        app = app_mod.Agent6TUI(fork_dir)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await waits.wait_for(pilot, lambda: app.screen is app._conv, "the conversation")
+
+            def shown() -> str:
+                return str(app._conv.query_one("#conv-tail", widgets.Static).content)
+
+            assert shown().index("I added ten().") < shown().index("the session has not started")
+            assert not app._conv.query_one("#conv-approval").display
+            with (fork_dir / "logs.jsonl").open("a", encoding="utf-8") as journal:
+                journal.write("".join(json.dumps(row) + "\n" for row in own))
+            await waits.wait_for(pilot, lambda: "I added nine()." in shown(), "the fork's own turn")
+            for detail in ("collapsed", "expanded", "hidden"):
+                assert app._conv._detail == detail
+                said = [shown().index(text) for text in ("add ten()", "I added ten().", "nine()")]
+                assert said == sorted(said)
+                assert "taken back" not in shown()
+                await pilot.press("ctrl+t")
+                await pilot.pause()
 
     asyncio.run(scenario())
 

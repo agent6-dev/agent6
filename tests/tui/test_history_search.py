@@ -10,6 +10,7 @@ import pathlib
 
 from agent6.ui.tui import app as tui_app
 from agent6.ui.tui import composer, modals
+from tests.tui import waits
 
 
 def _run_dir(tmp_path: pathlib.Path) -> pathlib.Path:
@@ -49,6 +50,31 @@ def test_ctrl_r_fills_the_conversation_composer(tmp_path: pathlib.Path) -> None:
             await pilot.pause()
             field = app._conv.query_one("#conv-input", composer.SteerInput)
             assert field.text == "polish the TUI"
+
+    asyncio.run(scenario())
+
+
+def test_ctrl_r_lists_the_messages_a_fork_holds_of_its_source(tmp_path: pathlib.Path) -> None:
+    """An unstarted fork had no past message to pick, though its conversation shows them."""
+    source = _run_dir(tmp_path)
+    lines = (source / "logs.jsonl").read_text(encoding="utf-8").splitlines(keepends=True)
+    fork = tmp_path / "fork"
+    fork.mkdir()
+    lineage = {
+        "forked_from_session_id": source.name,
+        "forked_from_journal_size": sum(map(len, lines[:2])),
+    }
+    (fork / "manifest.json").write_text(json.dumps({"mode": "run", **lineage}), encoding="utf-8")
+    own = {"type": "steer.injected", "chars": 7, "text": "ship it"}
+    (fork / "logs.jsonl").write_text(json.dumps(own) + "\n", encoding="utf-8")
+
+    async def scenario() -> None:
+        app = tui_app.Agent6TUI(fork)
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await pilot.press("ctrl+r")
+            search = await waits.mounted(pilot, modals.HistorySearchModal)
+            assert search._entries == ["ship it", "focus on tests", "polish the TUI"]
 
     asyncio.run(scenario())
 

@@ -402,6 +402,18 @@ def test_log_tail_starts_over_when_the_file_shrinks(tmp_path: pathlib.Path) -> N
     assert not tail.rewound
 
 
+def test_rows_before_reads_the_complete_rows_of_a_prefix(tmp_path: pathlib.Path) -> None:
+    """A line cut at the end, a malformed line and a missing file each give no row."""
+    path = tmp_path / "logs.jsonl"
+    first, bad, last = '{"type":"a","text":"é"}\n', '{"type":\n[1]\n\n', '{"type":"b"}\n'
+    path.write_text(first + bad + last, encoding="utf-8")
+    whole = len((first + bad + last).encode())
+    ends = (0, len(first.encode()) - 1, len(first.encode()), whole - 1, whole, whole + 99)
+    read = ["".join(e["type"] for e in viewmodel_tail.rows_before(path, end)) for end in ends]
+    assert read == ["", "", "a", "a", "ab", "ab"]
+    assert not viewmodel_tail.rows_before(tmp_path / "missing", 10)
+
+
 def test_tail_lines_hands_over_malformed_lines_raw_and_withholds_a_torn_tail(
     tmp_path: pathlib.Path,
 ) -> None:

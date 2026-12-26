@@ -26,7 +26,15 @@ from agent6.ui import path_completion, spawn
 from agent6.ui.web import diff_highlight
 from agent6.vcs.git import history as git_history
 from agent6.vcs.git import tree_read
-from agent6.viewmodel import config_view, format, listing, tail, transcript, transcript_style
+from agent6.viewmodel import (
+    config_view,
+    fork_history,
+    format,
+    listing,
+    tail,
+    transcript,
+    transcript_style,
+)
 from agent6.viewmodel.machine import logs as machine_logs
 from agent6.viewmodel.machine import state as machine_state
 from agent6.viewmodel.session import patches
@@ -485,6 +493,8 @@ def conversation_items(
 def conversation_payload(session_dir: pathlib.Path) -> dict[str, Any]:
     """Return a run's conversation and the operator's past inputs, from one read of the log.
 
+    For a fork, both start with what it holds of its sources.
+
     Attributes:
         items: The folded conversation items.
         operator_inputs: The operator's past inputs for composer history.
@@ -495,7 +505,8 @@ def conversation_payload(session_dir: pathlib.Path) -> dict[str, Any]:
     Returns:
         The conversation and operator input history.
     """
-    events = list(tail.tail_events(session_dir / layout.LOGS_NAME, follow=False))
+    events = [row for source in fork_history.source_rows(session_dir) for row in source.rows]
+    events += tail.tail_events(session_dir / layout.LOGS_NAME, follow=False)
     return {
         "items": conversation_items(events, worker_dead=not process.worker_is_alive(session_dir)),
         "operator_inputs": transcript.operator_inputs(events),

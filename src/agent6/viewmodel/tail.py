@@ -184,6 +184,26 @@ def journal_size(path: pathlib.Path) -> int:
         return 0
 
 
+def rows_before(path: pathlib.Path, end: int) -> tuple[dict[str, Any], ...]:
+    """Return the journal's events that stand complete within its first bytes.
+
+    Args:
+        path: The journal file.
+        end: How many bytes to read from the head.
+
+    Returns:
+        The events in file order, without a line cut at the end or a malformed one; none for a
+        file that cannot be read.
+    """
+    try:
+        with path.open("rb") as fh:
+            head = fh.read(end)
+    except OSError:
+        return ()
+    lines, _cut = _complete_lines(head, 0)
+    return tuple(evt for _end, raw in lines if (evt := _parse_event_line(raw)) is not None)
+
+
 def _parse_event_line(line: bytes) -> dict[str, object] | None:
     """Return one journal line decoded, None for a blank, malformed or non-object line."""
     if not line.strip():

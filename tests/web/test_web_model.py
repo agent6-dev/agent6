@@ -239,6 +239,70 @@ def test_conversation_payload_folds_the_event_log(tmp_path: pathlib.Path) -> Non
     assert "Field required" in full  # the expanded rendering carries it
 
 
+def test_a_forks_conversation_starts_with_its_sources_turns(tmp_path: pathlib.Path) -> None:
+    """An unstarted fork's page was empty, though its model holds the source's turns.
+
+    Its counts stay its own: the source's tokens, spend and commits are not the fork's.
+    """
+
+    def worked(said: str, tokens: int, sha: str) -> list[dict[str, object]]:
+        return [
+            {"type": "model.call", "actor": "worker", "provider": "p", "model": "m"},
+            {"type": "model.result", "actor": "worker", "text": said, "input_tokens": tokens},
+            {"type": "budget.update", "usd_total": tokens / 10, "input_total": tokens},
+            {"type": "checkpoint.committed", "turn": 1, "sha": sha * 40, "subject": said},
+        ]
+
+    held: list[dict[str, object]] = [
+        {"type": "session.start", "mode": "run", "user_task": "add ten()"},
+        *worked("I added ten().", 20, "a"),
+        {"type": "steer.injected", "text": "and a test"},
+    ]
+    later: dict[str, object] = {"type": "steer.injected", "text": "taken back"}
+    _run(tmp_path, "source", [*held, later])
+    fork = _run(tmp_path, "fork", [])
+    size = sum(len(json.dumps(row)) + 1 for row in held)
+    lineage = {"forked_from_session_id": "source", "forked_from_journal_size": size}
+    (fork / "manifest.json").write_text(
+        json.dumps({"mode": "run", "user_task": "add ten()", **lineage}), encoding="utf-8"
+    )
+
+    def shown() -> tuple[list[str], list[str]]:
+        payload = model.conversation_payload(fork)
+        lines = [[text for text, _style in line] for i in payload["items"] for line in i["lines"]]
+        return ["".join(line) for line in lines], payload["operator_inputs"]
+
+    def counted() -> tuple[int, float, int]:
+        (row,) = [r for r in model.hub_payload(tmp_path)["sessions"] if r["session_id"] == "fork"]
+        snap = wire.session_snapshot(fork)
+        tokens = snap["budget"]["tracker"]["input_tokens"] or 0
+        return tokens, row["cost_usd"], len(snap["commits"])
+
+    lines, inputs = shown()
+    assert inputs == ["add ten()", "and a test"]
+    assert "add ten()" in lines[0] and "I added ten()." in lines
+    assert "and a test" in lines[-1] and not any("taken back" in line for line in lines)
+    assert counted() == (0, 0.0, 0)
+    assert model.commit_diff_payload(tmp_path, fork, "", cumulative=False) == (
+        None,
+        "no commit yet",
+    )
+    assert model.recent_conversation(fork)["text"] == ""
+    assert wire.session_snapshot(fork)["dead_state"] == "the session has not started"
+
+    own = [
+        {"type": "session.resume", "mode": "run", "steer": "and nine()"},
+        {"type": "steer.injected", "text": "and nine()"},
+        *worked("I added nine().", 7, "b"),
+    ]
+    (fork / "logs.jsonl").write_text("".join(json.dumps(e) + "\n" for e in own), encoding="utf-8")
+    lines, inputs = shown()
+    assert inputs == ["add ten()", "and a test", "and nine()"]
+    said = [line for line in lines if "I added" in line]
+    assert said == ["I added ten().", "I added nine()."]
+    assert counted() == (7, 0.7, 1)
+
+
 def test_run_snapshot_embeds_the_compare_outcome(tmp_path: pathlib.Path) -> None:
     """A child snapshot reads its rationale and cost from the parent's record."""
     d = _run(tmp_path, "child1", [{"type": "session.start", "user_task": "x"}])

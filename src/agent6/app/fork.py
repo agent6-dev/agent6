@@ -36,7 +36,7 @@ from agent6.sessions import attachments, event_log, id, journal_gates, layout, o
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import ref_read, status_read, worktree_ops
-from agent6.viewmodel import listing, transcript_text
+from agent6.viewmodel import listing, tail, transcript_text
 from agent6.viewmodel.session import log as session_log
 
 # The DAG artifacts copied verbatim when there is no version to rebuild at.
@@ -176,6 +176,40 @@ def _select_checkpoint_path(
     return None
 
 
+def _newest_state_end(
+    src: layout.SessionLayout, saved_at: int | None, mode: kinds.ResumableMode
+) -> int | None:
+    """Return how much of the source's journal its newest state stands for.
+
+    The turn that ends an execution is saved before its end line, so the end after the save
+    counts too, unless the session's own model was called in between: no state holds that call.
+
+    Args:
+        src: The source session.
+        saved_at: The journal's size at the save; None when unknown.
+        mode: The source's mode.
+
+    Returns:
+        The size in bytes, None when unknown.
+    """
+    if saved_at is None:
+        return None
+    end = saved_at
+
+    def heard(position: int) -> None:
+        nonlocal end
+        end = position
+
+    for row in tail.tail_events(src.logs_path, follow=False, start_at=saved_at, on_position=heard):
+        if row.get("type") == "session.stop":
+            return end
+        if row.get("type") == "model.call" and not kinds.is_side_actor(
+            str(row.get("actor", "")), mode=mode
+        ):
+            break
+    return saved_at
+
+
 class ForkRefusedError(Exception):
     """The fork was refused before anything was created; the reason is reported.
 
@@ -202,6 +236,8 @@ class ForkPlan:
         from_seed: The snapshot is the seed a forked source started from, which holds that
             turn before anything the source did.
         forked_from_sha: The committed HEAD at that turn.
+        forked_from_journal_size: How much of the source's journal the fork's conversation holds,
+            in bytes; None when unknown.
         base_sha: The source's base commit, carried forward.
         base_branch: The source's base branch, carried forward.
         user_task: The source's task, carried forward.
@@ -224,6 +260,7 @@ class ForkPlan:
     forked_from_turn: int
     from_seed: bool
     forked_from_sha: str
+    forked_from_journal_size: int | None
     base_sha: str
     base_branch: str
     user_task: str
@@ -363,6 +400,9 @@ def plan_fork(
         # A fork's checkpoint 0 is its seed: it holds the source's turn, not turn 0.
         from_seed=at_turn == 0 and checkpoint.next_turn != 0,
         forked_from_sha=forked_from_sha,
+        forked_from_journal_size=checkpoint.journal_size
+        if at_turn is not None
+        else _newest_state_end(src, checkpoint.journal_size, src_mode),
         base_sha=forked_from_sha if moved else sm.base_sha,
         base_branch=sm.base_branch,
         user_task=sm.user_task,
@@ -626,8 +666,10 @@ def _materialize_fork(
         event_log.EventSink(dst.logs_path).emit(plan.metric)
 
     # The resume pointer and origin checkpoint, then the DAG as of the checkpoint.
-    portable.atomic_write(dst.session_dir / "loop_state.json", plan.checkpoint.model_dump_json())
-    loop_snapshot.write_checkpoint(dst.checkpoint_path(0), plan.checkpoint)
+    # Nothing of the fork's own journal precedes them, so a fork of the seed holds none of it.
+    state = plan.checkpoint.model_copy(update={"journal_size": 0})
+    portable.atomic_write(dst.session_dir / "loop_state.json", state.model_dump_json())
+    loop_snapshot.write_checkpoint(dst.checkpoint_path(0), state)
     _copy_dag(src, dst, graph_version=plan.graph_version)
     # The files the fork's commits leave out: observed in a fresh worktree, given for an
     # existing checkout (where the run's own work still reads untracked), else the source's.
@@ -659,6 +701,7 @@ def _materialize_fork(
         forked_from_session_id=src.session_id,
         forked_from_turn=plan.forked_from_turn,
         forked_from_sha=plan.forked_from_sha,
+        forked_from_journal_size=plan.forked_from_journal_size,
         gate=plan.gate,
         isolation=detect.resolve_isolation(plan.cfg.sandbox.isolation, detect.probed_environment()),
         worktree=checkout.worktree if checkout is not None else None,

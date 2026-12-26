@@ -22,9 +22,15 @@ from agent6.prompts import compaction as prompts_compaction
 from agent6.prompts import notices
 from agent6.providers import provider_types
 from agent6.sessions import journal_context, journal_operator
+from agent6.viewmodel import tail
 
 if TYPE_CHECKING:
     from agent6.harness import loop
+
+
+def _journal_size(harness: loop.Harness) -> int | None:
+    """Return the bytes of the session's journal now, None without a journal."""
+    return tail.journal_size(harness.events.path) if harness.events is not None else None
 
 
 def fold_interrupted_turn(
@@ -69,6 +75,7 @@ def fold_interrupted_turn(
                 f"LOOP: dropped an in-flight turn record the snapshot does not lead to: {exc}"
             )
         else:
+            snapshot = snapshot.model_copy(update={"journal_size": _journal_size(harness)})
             portable.atomic_write(harness.resume_state_path, snapshot.model_dump_json())
     loop_snapshot.clear_turn_marker(marker)
     return snapshot, interrupted
@@ -321,6 +328,7 @@ def save_resume_snapshot(
         ok_tool_calls=state.ok_tool_calls,
         head_sha=harness.parts.chain.checkpoint_head_sha(),
         graph_version=loop_opening.checkpoint_graph_version(harness),
+        journal_size=_journal_size(harness),
     )
     blob = snapshot.model_dump_json()
     # Recovery state, not run output: an unwritable state dir warns once and never aborts.
