@@ -143,8 +143,8 @@ def cmd_transcript(
         seq: The `--seq` call window.
 
     Returns:
-        The exit code; 2 for a bad window, a session that cannot be resolved, transcripts that
-        cannot be read, or no transcripts with `as_json`.
+        The exit code; 2 for a bad window or one that holds no call, a session that cannot be
+        resolved, transcripts that cannot be read, or no transcripts with `as_json`.
     """
     try:
         window = parse_seq_window(seq)
@@ -165,23 +165,19 @@ def cmd_transcript(
     if not transcripts:
         return _say_none(layout, as_json=as_json, pruned=pruned is not None)
 
-    if as_json:
-        if window is not None:
-            lo, hi = window
-            transcripts = [
-                t for t in transcripts if lo <= transcript_render.transcript_seq(t) <= hi
-            ]
-        print(json.dumps(transcripts, indent=2, ensure_ascii=False))
-        return 0
-
     # Fold the full set (the per-seq walk needs every call), then window the messages.
     mode = kinds.bucket_mode(layout.subdir)
-    messages = transcript_render.fold_conversation(
-        transcripts, mode=mode, restarts=_restarts(layout.logs_path, mode)
-    )
-    if not messages and not any(
-        transcript_render.drives_conversation(t, mode=mode) for t in transcripts
-    ):
+    messages: list[transcript_render.Message] = []
+    if not as_json:
+        messages = transcript_render.fold_conversation(
+            transcripts, mode=mode, restarts=_restarts(layout.logs_path, mode)
+        )
+    calls = {t.seq for t in messages} | {
+        transcript_render.transcript_seq(t)
+        for t in transcripts
+        if as_json or transcript_render.drives_conversation(t, mode=mode)
+    }
+    if not calls:
         # A review-only dir: every round-trip is a side-call reviewer, so the fold prints nothing.
         print(
             f"session {layout.session_id} has only side-call transcripts (reviewers /"
@@ -189,13 +185,25 @@ def cmd_transcript(
             file=sys.stderr,
         )
         return 2
-    if window is not None:
-        lo, hi = window
-        messages = [t for t in messages if lo <= t.seq <= hi]
-    print(
-        transcript_render.render_markdown(
-            messages, session_id=layout.session_id, show_thinking=not no_thinking, tools=tools
-        ),
-        end="",
-    )
+    first, last = min(calls), max(calls)
+    lo, hi = window or (first, last)
+    if not any(lo <= call <= hi for call in calls):
+        asked = f"call {lo}" if lo == hi else f"calls {lo}-{hi}"
+        common.error(
+            f"no {asked} in session {layout.session_id}; its calls run from {first} to {last}"
+        )
+        return 2
+    if as_json:
+        records = [t for t in transcripts if lo <= transcript_render.transcript_seq(t) <= hi]
+        print(json.dumps(records, indent=2, ensure_ascii=False))
+    else:
+        print(
+            transcript_render.render_markdown(
+                [t for t in messages if lo <= t.seq <= hi],
+                session_id=layout.session_id,
+                show_thinking=not no_thinking,
+                tools=tools,
+            ),
+            end="",
+        )
     return 0

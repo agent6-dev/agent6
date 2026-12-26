@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import re
 from typing import Any
 
 import pytest
@@ -14,6 +15,7 @@ import pytest
 from agent6 import paths
 from agent6.harness.compaction import elision as compaction_elision
 from agent6.sessions import process
+from agent6.ui.cli import entry
 from agent6.viewmodel import transcript_render
 
 _OPENAI = [
@@ -768,6 +770,62 @@ def test_cmd_transcript_end_to_end(
         )
         == 2
     )
+
+
+@pytest.fixture
+def four_calls(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A session `four` of three worker calls and, after them, a reviewer's: calls 1 to 4."""
+    monkeypatch.chdir(tmp_path)
+    tdir = paths.state_dir(tmp_path) / "sessions" / "runs" / "four" / "transcripts"
+    tdir.mkdir(parents=True)
+    (tdir.parent / "logs.jsonl").write_text('{"type": "session.start", "mode": "run"}\n')
+    for seq, actor in enumerate(("worker", "worker", "worker", "reviewer:1"), 1):
+        asked = [{"role": "user", "content": f"input {n}"} for n in range(1, seq + 1)]
+        record = {"seq": seq, "actor": actor, "request": {"body": {"messages": asked}}}
+        (tdir / f"{seq}.json").write_text(json.dumps(record))
+
+
+@pytest.mark.parametrize(
+    ("seq", "as_json", "said"),
+    [
+        ("99", False, "no call 99 in session four; its calls run from 1 to 3"),
+        ("99", True, "no call 99 in session four; its calls run from 1 to 4"),
+        ("90-99", False, "no calls 90-99 in session four; its calls run from 1 to 3"),
+        ("90-99", True, "no calls 90-99 in session four; its calls run from 1 to 4"),
+        # The text form shows no reviewer's call.
+        ("4", False, "no call 4 in session four; its calls run from 1 to 3"),
+    ],
+)
+def test_a_seq_window_that_holds_no_call_is_an_error(
+    four_calls: None, capsys: pytest.CaptureFixture[str], seq: str, as_json: bool, said: str
+) -> None:
+    """The text form printed a title alone and `--json` printed `[]`, both with exit code 0."""
+    argv = ["sessions", "transcript", "four", "--seq", seq, *(["--json"] if as_json else [])]
+    assert entry.main(argv) == 2
+    assert capsys.readouterr() == ("", f"ERROR: {said}\n")
+
+
+@pytest.mark.parametrize(
+    ("seq", "as_json", "shown"),
+    [
+        ("2", False, [2]),
+        ("2", True, [2]),
+        ("3-99", False, [3]),
+        ("3-99", True, [3, 4]),
+        ("4", True, [4]),
+    ],
+)
+def test_a_seq_window_prints_the_calls_that_it_holds(
+    four_calls: None, capsys: pytest.CaptureFixture[str], seq: str, as_json: bool, shown: list[int]
+) -> None:
+    """A window that reaches past the last call still shows the calls inside it."""
+    argv = ["sessions", "transcript", "four", "--seq", seq, *(["--json"] if as_json else [])]
+    assert entry.main(argv) == 0
+    out = capsys.readouterr().out
+    if as_json:
+        assert [record["seq"] for record in json.loads(out)] == shown
+    else:
+        assert re.findall(r"^input (\d)$", out, re.MULTILINE) == [str(n) for n in shown]
 
 
 def test_cmd_transcript_latest_uses_log_activity_not_dir_touch(
