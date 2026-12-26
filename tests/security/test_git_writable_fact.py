@@ -228,7 +228,7 @@ def test_a_weaker_level_than_the_record_names_is_refused(
 
     Under a weaker one it read what the checkout's commands wrote with more reach than they
     had. A record an older agent6 wrote names no level, and counts as the strongest. The
-    refusal says that the record stays, and each level that is strong enough.
+    refusal says where the record is, that it stays, and each level that is strong enough.
     """
     checkout = tmp_path / "repo"
     (checkout / ".git").mkdir(parents=True)
@@ -241,8 +241,43 @@ def test_a_weaker_level_than_the_record_names_is_refused(
             checkout, config_model.Config.model_validate(_UNCONFINED), ran_under=""
         )
     assert str(refused.value).endswith(
-        f"does not expire: while it stands, the checkout needs {enough}."
+        f". agent6's record of that level ({record}) does not expire: while it stands, the"
+        f" checkout needs {enough}."
     )
+
+
+@pytest.mark.parametrize(
+    ("recorded", "ran_under", "names_it"),
+    [
+        ("partial\n", "partial", True),
+        ("2026-11-30T10:00:00+00:00\n", "full", True),
+        ("full\n", "partial", True),
+        ("partial\n", "full", False),
+        (None, "full", False),
+    ],
+    ids=["tie", "tie, no level named", "record stronger", "record weaker", "no record"],
+)
+def test_the_refusal_names_the_record_only_where_it_gives_the_level(
+    tmp_path: pathlib.Path, recorded: str | None, ran_under: str, names_it: bool
+) -> None:
+    """The refusal spoke of agent6's record and said nowhere which file that is.
+
+    A child's session record gives a level too, and then the checkout's file may be missing or
+    hold a weaker one.
+    """
+    checkout = tmp_path / "repo"
+    (checkout / ".git").mkdir(parents=True)
+    record = paths.git_exposure_record(checkout)
+    if recorded is not None:
+        record.parent.mkdir(parents=True)
+        record.write_text(recorded, encoding="utf-8")
+
+    with pytest.raises(jail_launcher.JailUnavailableError) as refused:
+        tools_policy.workspace_jail(
+            checkout, config_model.Config.model_validate(_UNCONFINED), ran_under=ran_under
+        )
+    named = f" ({record})" if names_it else ""
+    assert f". agent6's record of that level{named} does not expire: " in str(refused.value)
 
 
 @pytest.mark.parametrize("recorded", ["none\n", "container\n", None])

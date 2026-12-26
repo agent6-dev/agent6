@@ -798,7 +798,8 @@ def workspace_isolation(
             is weaker than the floor.
     """
     isolation = host_isolation(config)
-    floors = [f for f in (_ran_under(ran_under), _recorded(root)) if f[0] in _LEVELS]
+    recorded = _recorded(root)
+    floors = [f for f in (_ran_under(ran_under), recorded) if f[0] in _LEVELS]
     floor, said = max(floors, key=lambda f: _LEVELS.index(f[0]), default=("none", ""))
     enough = _LEVELS[_LEVELS.index(floor) :]
     if isolation not in enough:
@@ -807,11 +808,13 @@ def workspace_isolation(
             if detect.sandbox_disabled_by_env()
             else f"set sandbox.isolation = {floor!r}"
         )
+        # A level that `ran_under` alone gives is not in the checkout's file, which may be missing.
+        file = f" ({paths.git_exposure_record(root)})" if recorded[0] == floor else ""
         raise jail_launcher.JailUnavailableError(
             f"{said} and this command resolves {isolation!r}, which would read what they"
             f" wrote with more reach than they had. Run it again under {floor!r}: {remedy}."
-            " agent6's record of that level does not expire: while it stands, the checkout needs"
-            f" {' or '.join(map(repr, enough))}."
+            f" agent6's record of that level{file} does not expire: while it stands, the checkout"
+            f" needs {' or '.join(map(repr, enough))}."
         )
     return isolation
 
