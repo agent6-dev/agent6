@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from agent6 import paths
+from agent6 import directive, paths
 from agent6.sessions import ipc
 from agent6.sessions import layout as sessions_layout
 from agent6.ui import spawn
@@ -279,6 +279,54 @@ def test_a_question_after_undo_resumes_the_fork(
     )
     assert _rows(asks / last)[-1]["reason"] != "undone"
     assert {path.name for path in asks.iterdir()} == {"root", fork, last}
+
+
+def test_a_follow_up_takes_what_the_command_page_lists_for_ask(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The page left out that `ask>` pins, undoes, runs a skill and refuses composer commands.
+
+    Each command the registry lists for `ask -i` is typed at a follow-up and acts, and each one
+    it refuses there names its reason and costs no model call.
+    """
+    rows = [row for row in directive.COMMANDS if "ask -i" in row.accepts]
+    refused = [row.name for row in directive.COMMANDS if "ask -i" in row.refuses]
+    typed = {
+        "/pin": "/pin keep it short",
+        "/review": "/review HEAD",
+        "/<skill>": "/tidy the notes",
+        "/undo": "/undo",
+    }
+    at_the_prompt = ["/cost", "/reset", "/exit", "/quit"]
+    assert sorted(row.name for row in rows) == sorted([*typed, *at_the_prompt])
+    assert set(refused) == {
+        row.name for row in directive.COMMANDS if {"next", "plan/ask"} & row.refuses
+    } - {"/undo"}
+    with launch_env.scripted_provider(["An answer."]) as (url, calls):
+        asks = _prepare(tmp_path, monkeypatch, url)
+        _commit_the_notes(tmp_path / "work")
+        skill = paths.data_dir() / "skills" / "tidy" / "SKILL.md"
+        skill.parent.mkdir(parents=True)
+        header = "---\nname: tidy\ndescription: Use when testing.\n---\n"
+        skill.write_text(f"{header}\nTidy up.\n", encoding="utf-8")
+        terminal = _Terminal("ask", "-i", "--session-id", "root", "question one")
+        for name in refused:
+            terminal.answer(f"{name} words")
+        terminal.answer("/cost")
+        spent = len(calls)
+        for line in typed.values():
+            terminal.answer(line)
+        terminal.answer("/reset")
+        terminal.answer("/exit")
+        assert terminal.close() == 0, terminal.text()
+
+    shown = terminal.text()
+    assert spent == 1, shown
+    assert [name for name in refused if f"ERROR: {name} is a composer command" not in shown] == []
+    acted = _types(asks / "root", "pin.added", "steer.skill", "session.undone")
+    assert acted == ["pin.added", "steer.skill", "session.undone"], shown
+    assert "Review: /review HEAD" in json.dumps([call["messages"] for call in calls]), shown
+    assert "Token + cost summary:" in shown and "the next question starts a new session" in shown
 
 
 def test_reset_starts_a_new_session_for_the_next_question(

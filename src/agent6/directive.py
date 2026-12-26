@@ -525,9 +525,9 @@ def _at(*surfaces: Surface) -> frozenset[Surface]:
 
 
 _LIVE = _at("pause", "steer", "script")
-_STEER = _LIVE | _at("acp", "resume", "next")
+_STEER = _LIVE | _at("acp", "resume", "next", "ask -i")
 _VIEW = _at("pause", "steer", "resume")
-_TASK_REFUSAL = _at("start", "plan/ask", "acp start", "acp", "child", "next")
+_TASK_REFUSAL = _at("start", "plan/ask", "acp start", "acp", "child", "next", "ask -i")
 
 _LIVE_ONLY = _TASK_REFUSAL | _at("resume")
 _VIEW_ONLY = _TASK_REFUSAL | _at("script")
@@ -585,7 +585,7 @@ COMMANDS: tuple[SlashCommand, ...] = (
         "dispatch children: /parallel [SPEC --] TASK (SPEC: count or comma-separated"
         " [EFFORT:]role or [EFFORT:]provider/model; repeat to queue more)",
         "starts children",
-        _STEER | _at("start", "acp start", "run -i"),
+        _STEER - _at("ask -i") | _at("start", "acp start", "run -i"),
         "agent6.harness.operator_bridge.Steering.directive",
         completes="models",
     ),
@@ -601,16 +601,16 @@ COMMANDS: tuple[SlashCommand, ...] = (
         "/review [TARGET]",
         "review changes in this session: /review [TARGET] (a ref or A..B or A...B)",
         "starts a session",
-        _STEER | _at("start", "plan/ask", "acp start", "child", "ask -i"),
+        _STEER | _at("start", "plan/ask", "acp start", "child"),
         "agent6.app.review.directive.build",
     ),
     SlashCommand(
         "/undo",
         "fork back to before your last message (the text returns to edit and resend)",
         "starts a session",
-        _VIEW | _at("run -i", "next"),
+        _VIEW | _at("run -i", "next", "ask -i"),
         "agent6.app.undo.undo_fork",
-        _VIEW_ONLY - _at("acp", "next"),
+        _VIEW_ONLY - _at("acp", "next", "ask -i"),
     ),
     SlashCommand(
         "/btw <question>",

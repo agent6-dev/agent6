@@ -53,7 +53,7 @@ def test_undo_is_no_first_message_and_acts_in_a_session() -> None:
     """`/undo` as a first task started a run named `/undo`: no surface refused it but a script."""
     (undo,) = [row for row in directive.COMMANDS if row.name == "/undo"]
     assert {"start", "plan/ask", "acp start", "child"} <= undo.refuses
-    assert {"pause", "steer", "resume", "run -i", "next"} <= undo.accepts
+    assert {"pause", "steer", "resume", "run -i", "next", "ask -i"} <= undo.accepts
     assert "acp" not in undo.accepts | undo.refuses  # text, as `docs/acp.md` states
 
 

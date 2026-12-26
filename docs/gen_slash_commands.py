@@ -27,10 +27,12 @@ CLI menus also check for unknown commands.
 - **parent**: a steer sent by a parent to a child, always text.
 - **child**: the task in a child's launch file.
 - **run -i**: the commit prompt.
-- **ask -i**: the interactive ask prompt.
+- **ask -i**: a follow-up at the `ask>` prompt.
+  The first question there is **plan/ask**, and also takes `/cost`, `/exit`, `/quit` and `/reset`.
 - **next**: the end-of-session prompt, which refuses a lone slash word except `/undo` and `/exit`.
 
 A valid opening `/parallel` is text in a plan, an ask or a child's task.
+A later one there dispatches nothing.
 See [parallel task syntax and examples](usage.md#worktrees-and-parallel-attempts).
 The editor offers `/parallel` only in a top-level run.
 The web composer withholds `/undo` when `git.control = "model"`.

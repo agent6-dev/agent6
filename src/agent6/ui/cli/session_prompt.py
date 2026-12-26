@@ -171,8 +171,14 @@ def ask_prompt(
     Returns:
         The last question's exit code; 0 when none was asked.
     """
-    commands = " ".join(c.name for c in directive.commands_for("ask -i"))
-    common.note(f"ask REPL: type a follow-up, or {commands} (Ctrl-D exits).")
+    rows = directive.commands_for("ask -i")
+    # These act on the session a first question starts.
+    later = [c.name for c in rows if "resume" in c.accepts and "plan/ask" not in c.accepts]
+    commands = " ".join(c.name for c in rows if c.name not in later)
+    common.note(
+        f"ask REPL: type a question, or {commands} (Ctrl-D exits)."
+        f" A follow-up also takes {' and '.join(later)}."
+    )
     state = paths.state_dir(pathlib.Path.cwd())
     bucket = kinds.session_bucket("ask")
     rc = 0
@@ -224,7 +230,7 @@ def ask_prompt(
                     # This session took the command line's id, context and images.
                     resumes, session_id, context, source_session_id = started, "", "", ""
                     images = ()
-            elif (problem := common.steer_problem(asked, "next")) is not None:
+            elif (problem := common.steer_problem(asked, "ask -i")) is not None:
                 common.error(problem)
                 rc = 2
             else:

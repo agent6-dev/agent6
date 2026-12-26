@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from agent6 import budget, directive, errors, kinds, paths
+from agent6 import budget, errors, kinds, paths
 from agent6.ui.cli import ask, entry, session_prompt
 from tests.unit import test_operator_images, test_run_from_session
 
@@ -382,8 +382,8 @@ def test_the_ask_prompt_starts_a_session_then_resumes_it(
     assert second[:2] == ("start", "another") and second[3] == ""
     assert second[2] not in ("", "X")
     shown = capsys.readouterr().err
-    offered = shown.split("type a follow-up, or ")[1].split(" (Ctrl-D")[0].split()
-    assert offered == [c.name for c in directive.commands_for("ask -i")]
+    note = "type a question, or /review /exit /cost /quit /reset (Ctrl-D exits)."
+    assert f"{note} A follow-up also takes /pin and /undo." in shown
     after_first, after_follow_up, after_reset = shown.split("Token + cost summary:")[1:]
     assert "calls=1 $0.01" in after_first
     assert "calls=2 $0.02" in after_follow_up
