@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import collections
 import dataclasses
 import pathlib
 from collections.abc import Callable
@@ -14,6 +15,7 @@ from agent6.app.machine import check, scriptcheck
 from agent6.config import model as config_model
 from agent6.machine import authoring, contracts, dryrun, schema
 from agent6.sessions import event_log, journal, journal_model
+from agent6.viewmodel import tail
 
 _CREATE_TIMEOUT_S = 900.0
 
@@ -122,12 +124,20 @@ class Draft:
     spend: Spend = dataclasses.field(default_factory=Spend)
 
     def stop(self, reason: str, *, verification: str = "unverified") -> None:
-        """Journal the outcome with the number of attempts spent on this draft."""
+        """Journal the outcome with the model turns of every attempt."""
+        # A summary or a resent request is a call but no turn: a tool row's turn corrects the count.
+        turns = collections.Counter[str]()
+        for row in tail.tail_events(self.events.path, follow=False):
+            attempt = str(row.get("execution_id"))
+            if row.get("type") == "model.call" and row.get("actor") == "worker":
+                turns[attempt] += 1
+            elif row.get("type") == "tool.call" and (turn := row.get("turn")):
+                turns[attempt] = turn
         self.events.emit(
             journal.SessionStop(
                 execution_id=self.execution_id,
                 reason=reason,
-                turns=self.attempt,
+                turns=turns.total(),
                 verification=verification,
             )
         )

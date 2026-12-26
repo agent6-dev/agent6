@@ -23,7 +23,7 @@ from agent6.config import model as config_model
 from agent6.machine import authoring, contracts
 from agent6.providers import claude_code
 from agent6.sandbox import detect
-from agent6.sessions import budget_events, event_log
+from agent6.sessions import budget_events, event_log, journal, journal_model, journal_tools
 from agent6.ui.cli import entry
 from agent6.viewmodel import format, telemetry
 from agent6.viewmodel.session import status as session_status
@@ -541,10 +541,59 @@ def test_create_writes_watchable_event_log(
     assert events[0]["type"] == "session.start"
     assert events[0]["user_task"] == "Greet the user"  # the dashboard header
     end = next(e for e in events if e["type"] == "session.stop")
-    # session.stop carries reason, turns (authoring attempts) and verification.
     assert {"reason", "turns", "verification"} <= end.keys()
-    assert end["turns"] == 1
     assert end["verification"] == "passed"
+
+
+def test_create_logs_the_model_turns_of_every_attempt(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The end counts model turns: not the attempts, nor a call that is no turn of its own."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    _stub_preflight(monkeypatch)
+
+    def call(attempt: str, actor: str = "worker") -> journal.Event:
+        return journal_model.ModelCall(
+            execution_id=attempt, actor=actor, model="m", provider="p", model_call_id="c"
+        )
+
+    def tool(attempt: str, turn: int) -> journal.Event:
+        return journal_tools.ToolCall(
+            name="list_dir", args_preview={}, execution_id=attempt, turn=turn
+        )
+
+    attempts = iter(
+        [
+            # Two turns: the second call wrote a summary.
+            (dict[str, str](), [call("a"), tool("a", 1), call("a"), call("a"), tool("a", 2)]),
+            # Two turns: the last one called no tool.
+            (
+                _draft(VALID_MACHINE),
+                [call("b"), tool("b", 1), call("b", "helper:summarizer"), call("b")],
+            ),
+        ]
+    )
+
+    def fake_build(
+        overlays: object, root: pathlib.Path, transcript_dir: pathlib.Path, **_kw: object
+    ) -> Callable[[contracts.AgentRequest, pathlib.Path], contracts.AgentExecResult]:
+        def run(
+            _request: contracts.AgentRequest, events_log: pathlib.Path
+        ) -> contracts.AgentExecResult:
+            files, rows = next(attempts)
+            _write_draft(root, files)
+            for row in rows:
+                event_log.EventSink(events_log).emit(row)
+            return contracts.AgentExecResult(payload=None, reason="finish_session", usd=0.0)
+
+        return run
+
+    monkeypatch.setattr(agent, "build_machine_agent_runner", fake_build)
+    assert entry.main(["machine", "create", "Greet the user"]) == 0
+    logs = next((tmp_path / "state").glob("**/sessions/machines/*/logs.jsonl"))
+    end = json.loads(logs.read_text(encoding="utf-8").splitlines()[-1])
+    assert (end["type"], end["turns"]) == ("session.stop", 4)
 
 
 def test_create_logs_the_cumulative_spend_across_attempts(
@@ -1227,7 +1276,6 @@ def test_create_attempts_share_one_budget_ledger(
 ) -> None:
     """Attempts share one budget ledger: every request carries the remaining cap."""
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     _stub_preflight(monkeypatch)
     caps: list[float | None] = []
 
@@ -1252,10 +1300,6 @@ def test_create_attempts_share_one_budget_ledger(
     err = capsys.readouterr().err
     assert "exhausted after 2 attempts (spent " in err
     assert "no valid machine after 2 attempts" in err
-    logs = next((tmp_path / "state").glob("**/sessions/machines/*/logs.jsonl"))
-    events = [json.loads(line) for line in logs.read_text(encoding="utf-8").splitlines()]
-    end = next(e for e in events if e["type"] == "session.stop")
-    assert end["turns"] == 2
 
 
 def test_create_writes_script_bundle(
