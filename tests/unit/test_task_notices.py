@@ -7,6 +7,7 @@ import pathlib
 
 import pytest
 
+from agent6.harness import advice, finish_gates
 from tests.unit import test_opening_task as opening
 from tests.unit import test_operator_bridges_in_a_turn as bridges
 
@@ -94,3 +95,42 @@ def test_queue_still_returns_three_finishes(tmp_path: pathlib.Path) -> None:
     run = opening._Run(tmp_path, task_finish_retries=0)
     assert run.play(*(opening._finish(i) for i in range(5)), queue_at=0) == "finish_session"
     assert [e["turn"] for e in run.events("finish.refused.tasks")] == [2, 3, 4]
+
+
+@pytest.mark.parametrize(
+    ("tasks", "clause"),
+    [
+        (
+            [("0003", True)],
+            ", except a task queued by the operator (0003), which it only marks passed",
+        ),
+        (
+            [("0002", False), ("0003", True), ("0005", True)],
+            ", except a task queued by the operator (0003, 0005), which it only marks passed",
+        ),
+        ([("0002", False)], ""),
+    ],
+    ids=["queued alone", "both kinds", "none queued"],
+)
+def test_the_finish_deferral_says_what_update_task_does_to_a_queued_task(
+    tasks: list[tuple[str, bool]], clause: str
+) -> None:
+    """The deferral told the model to mark a task skipped that `update_task` only marks passed."""
+    listed = [advice.OpenTask(task_id, f"task {task_id}", queued) for task_id, queued in tasks]
+    text = finish_gates.task_finish_nudge(
+        listed, finish_gates.FinishGates(), finish_gates.OPERATOR_TASK_RETRIES
+    )
+    assert text is not None
+    assert text.splitlines()[-1].removesuffix("</harness>") == (
+        f"update_task marks one skipped or obsolete{clause}; the run ends once the list is"
+        " clear, or on the 4th call."
+    )
+
+
+def test_the_deferral_with_the_limits_keeps_its_text() -> None:
+    """Under another retry limit the deferral names the counts, also for a queued task."""
+    text = finish_gates.task_finish_nudge(
+        [advice.OpenTask("0003", "task", True)], finish_gates.FinishGates(), 5
+    )
+    assert text is not None and "except a task" not in text
+    assert "Open-task deferrals: 1. Limits on this count: 5 for model-created tasks" in text

@@ -17,6 +17,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Literal
 
 from agent6 import json_shape, kinds
+from agent6.graph import models
 from agent6.harness import advice, loop_snapshot, metric_rules
 from agent6.harness.verify import gate as verify_gate
 from agent6.harness.verify import verdict as verify_verdict
@@ -189,8 +190,15 @@ def task_finish_nudge(
     count = len(blockers)
     noun, verb = ("task", "is") if count == 1 else ("tasks", "are")
     if retries == OPERATOR_TASK_RETRIES:
+        # update_task refuses to mark the operator's task skipped or obsolete.
+        queued = ", ".join(task.id for task in blockers if task.queued)
+        kept = (
+            f", except a task {models.QUEUED_BY_OPERATOR} ({queued}), which it only marks passed"
+            if queued
+            else ""
+        )
         limit = (
-            "update_task marks one skipped or obsolete; the run ends once the"
+            f"update_task marks one skipped or obsolete{kept}; the run ends once the"
             " list is clear, or on the 4th call."
         )
     else:
