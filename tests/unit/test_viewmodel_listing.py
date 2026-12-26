@@ -94,8 +94,8 @@ def test_task_snippet_is_the_operators_words_under_a_from_seed_and_skills() -> N
     from agent6 import task_text
 
     seeded = (
-        '<prior-run id="agile-echo-H2EWX5">\nThis digest describes an earlier agent6 run.\n'
-        "## Run task\nhow many functions?\n</prior-run>\n\n"
+        '<prior-run id="agile-echo-H2EWX5">\nThis digest describes an earlier agent6 session.\n'
+        "## Task\nhow many functions?\n</prior-run>\n\n"
         "add a module docstring to calc.py"
     )
     assert session_status.task_snippet(seeded) == "add a module docstring to calc.py"
@@ -907,7 +907,7 @@ def test_summary_ask_task_is_the_question_behind_a_prior_run_block(tmp_path: pat
         ],
     )
     (rd / "transcript.md").write_text(
-        '# agent6 ask\n\n## Question\n\n<prior-run id="run-AAAA11">\n## Run task\nadd x\n'
+        '# agent6 ask\n\n## Question\n\n<prior-run id="run-AAAA11">\n## Task\nadd x\n'
         "</prior-run>\nin one line, what does __all__ do?\n\n## Answer\n\nThe export list.\n",
         encoding="utf-8",
     )

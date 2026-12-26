@@ -954,4 +954,4 @@ def no_children(text: str, mode: str) -> str:
     """
     if mode not in ("ask", "plan") or not is_parallel(text):
         return ""
-    return f'{_a_session(mode)} starts no children; start agent6 run "/parallel TASK"'
+    return f'{_a_session(mode)} starts no children; agent6 run "/parallel TASK" starts them'

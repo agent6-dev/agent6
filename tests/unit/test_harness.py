@@ -8027,8 +8027,8 @@ def test_session_start_carries_the_operators_words_under_a_seed() -> None:
     provider.call.return_value = _resp("done")
     wf = _wf(mode="run", budget=None, provider=provider, events=_Events())
     composed = (
-        '<prior-run id="agile-echo-H2EWX5">\nThis digest describes an earlier agent6 run.\n'
-        "## Run task\nhow many functions?\n</prior-run>\n\n"
+        '<prior-run id="agile-echo-H2EWX5">\nThis digest describes an earlier agent6 session.\n'
+        "## Task\nhow many functions?\n</prior-run>\n\n"
         "add a module docstring to calc.py"
     )
     wf.run(composed, operator_task="add a module docstring to calc.py")

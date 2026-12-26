@@ -24,8 +24,8 @@ from tests.unit.test_driver_change import Endpoint, endpoint  # noqa: F401  # fi
 from tests.unit.test_session_role import repo  # noqa: F401  # fixture
 
 _SAID = {
-    "plan": 'a plan session starts no children; start agent6 run "/parallel TASK"',
-    "ask": 'an ask session starts no children; start agent6 run "/parallel TASK"',
+    "plan": 'a plan session starts no children; agent6 run "/parallel TASK" starts them',
+    "ask": 'an ask session starts no children; agent6 run "/parallel TASK" starts them',
 }
 _FORMS = ["/parallel 2 -- fix it", "/parallel 2 fix it", "/Parallel", "/parallel nosuch -- fix it"]
 _CHILD = "[parallel] work dispatch is unavailable in a child; nothing dispatched."

@@ -410,7 +410,10 @@ def test_parallel_in_an_ended_plan_or_ask_shows_why_it_starts_nothing(
             await pilot.pause()
             hint = app._conv.query_one("#conv-completions", composer.SteerCompletions)
             app._conv.query_one("#conv-input", composer.SteerInput).insert("/parallel 2 -- fix it")
-            said = f'{article} {mode} session starts no children; start agent6 run "/parallel TASK"'
+            said = (
+                f"{article} {mode} session starts no children;"
+                ' agent6 run "/parallel TASK" starts them'
+            )
             await waits.wait_for(pilot, lambda: said in str(hint.render()), "the reason")
 
     asyncio.run(scenario())

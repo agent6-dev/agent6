@@ -208,9 +208,9 @@ def test_the_seed_header_claims_only_what_holds_for_an_ask_and_a_run(
     assert entry.cli_main([mode, "--from", source, "Read the earlier run"]) == 0
     header = (
         f'<prior-run id="{source}">\n'
-        "This digest describes an earlier agent6 run. Its run state lives outside the workspace "
-        "and is not reachable with read_file.\n\n"
-        "## Run task"
+        "This digest describes an earlier agent6 session. agent6 stores its state outside the"
+        " workspace. read_file cannot reach it.\n\n"
+        "## Task\n"
     )
     assert any(
         header in block.get("text", "")

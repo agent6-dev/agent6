@@ -127,7 +127,8 @@ def _diff_via_merge_stamp(
             return label, read, diff, err
     if merged.target_before == "":
         # The merge gave the target its first commit, which has no parent.
-        label = f"{base_sha[:12]}..{merged_sha[:12]} ({why}; the target had no commit)"
+        why = f"{why}; merged into a branch that had no commit"
+        label = f"{base_sha[:12]}..{merged_sha[:12]} ({why})"
         return label, *_git_diff_text(cwd, f"{base_sha}..{merged_sha}")
     partial = "; last run commit only" if is_ff else ""
     label = f"{merged_sha[:12]}^..{merged_sha[:12]} ({why}; merge commit{partial})"
@@ -190,8 +191,8 @@ def build_session_seed(cwd: pathlib.Path, session_id: str, *, latest: bool) -> S
     else:
         # As in `sessions diff`, a run that started with no commit starts at the empty tree.
         base_sha = manifest.base_sha or tree_read.empty_tree(cwd)
-        diff_label = f"{base_sha}..{run_branch}"
-        read, diff, err = _git_diff_text(cwd, diff_label)
+        diff_label = f"{manifest.base_sha or '(no commit)'}..{run_branch}"
+        read, diff, err = _git_diff_text(cwd, f"{base_sha}..{run_branch}")
         if not read:
             fallback = _diff_via_merge_stamp(cwd, manifest, base_sha, run_branch)
             if fallback is not None:
@@ -224,9 +225,9 @@ def build_session_seed(cwd: pathlib.Path, session_id: str, *, latest: bool) -> S
         source_session_id=target,
         text=(
             f'<prior-run id="{target}">\n'
-            "This digest describes an earlier agent6 run. Its run state lives outside the"
-            " workspace and is not reachable with read_file.\n\n"
-            f"## Run task\n{manifest.user_task}\n"
+            "This digest describes an earlier agent6 session. agent6 stores its state outside the"
+            " workspace. read_file cannot reach it.\n\n"
+            f"## Task\n{manifest.user_task}\n"
             + (f"continued: {manifest.continued_task}\n" if manifest.continued_task else "")
             + "\n"
             f"## Outcome / key events\n{summarize_session_log(layout.logs_path)}\n\n"

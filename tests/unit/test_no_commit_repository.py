@@ -190,7 +190,11 @@ def test_a_seed_and_a_comparison_read_the_whole_session(
     seed = ask.build_session_seed(repo.root, session, latest=False)
     assert seed is not None
     label, _, diff = seed.text.partition("## Diff ")[2].partition("\n")
-    assert label.startswith(tree_read.empty_tree(repo.root)[:12])
+    if method:
+        assert label.startswith(tree_read.empty_tree(repo.root)[:12])
+        assert label.endswith("(run branch pruned; merged into a branch that had no commit)")
+    else:
+        assert label == f"(no commit)..agent6/{session}"
     candidate, error, _from_merge = sessions_compare._candidate_diff(
         repo.root, repo.record(session)
     )
