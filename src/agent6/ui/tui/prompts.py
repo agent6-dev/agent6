@@ -125,13 +125,15 @@ class PromptDispatcher:
         Returns:
             Whether the modal opened.
         """
-        if f"{session_dir}|{qp.id}" in self._open:
-            return False
-        if self.answered(session_dir, qp):
+        if not self.can_open(session_dir, qp):
             return False
         self.claim(session_dir, qp.id)
         self._push(session_dir, qp, queued=not (qp.blocking and live), live=live)
         return True
+
+    def can_open(self, session_dir: pathlib.Path, qp: state_types.QuestionPrompt) -> bool:
+        """Return whether a set takes an answer in a modal that is not open yet."""
+        return f"{session_dir}|{qp.id}" not in self._open and not self.answered(session_dir, qp)
 
     def answered(self, session_dir: pathlib.Path, qp: state_types.QuestionPrompt) -> bool:
         """Return whether a set has an answer, in the journal or on disk for the run to read.

@@ -214,17 +214,16 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
 
     @override
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        """Use the run's policy for the shared Clear, Compact, Fork and Resume actions.
+        """Ask the app whether the session takes an action of the Run menu.
 
         Args:
             action: The menu or binding action.
             parameters: Arguments passed to the action.
 
         Returns:
-            False to hide group-only exclusions, None for a disabled fork or a refused resume,
-            else the default.
+            True for an available action, None to dim it or False to hide it.
         """
-        if action in ("clear", "compact", "fork", "resume"):
+        if action in composer.RUN_ACTIONS:
             return cast("tui_app.Agent6TUI", self.app).check_action(action, parameters)
         return super().check_action(action, parameters)
 

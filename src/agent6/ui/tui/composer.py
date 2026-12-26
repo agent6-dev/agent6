@@ -298,6 +298,8 @@ RUN_MENU = menubar.Menu(
         menubar.MenuItem("Delete this session…", "delete_session", danger=True),
     ),
 )
+# The app answers for these on both run views.
+RUN_ACTIONS = frozenset(item.action for item in RUN_MENU.items)
 
 
 # A run view lists these in its own BINDINGS; textual takes bindings only from DOM classes.

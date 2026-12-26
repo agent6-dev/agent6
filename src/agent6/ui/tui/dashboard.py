@@ -214,7 +214,7 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
 
     @override
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        """Enable child actions for a live row and use the run's policy for shared actions.
+        """Enable child actions for a live row, and ask the app about the rest of the Run menu.
 
         Args:
             action: The menu or binding action.
@@ -231,7 +231,7 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
             if child is None:
                 return False
             return True if dashboard_children.takes_action(child) else None
-        if action in ("clear", "compact", "fork", "resume"):
+        if action in composer.RUN_ACTIONS:
             return cast("tui_app.Agent6TUI", self.app).check_action(action, parameters)
         return super().check_action(action, parameters)
 

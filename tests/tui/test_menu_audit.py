@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import pathlib
 import tempfile
 from collections.abc import Callable
@@ -18,8 +19,10 @@ import pytest
 from rich import text
 from textual import app as textual_app
 
+from agent6.sessions import process
 from agent6.ui.tui import app as tui_app
 from agent6.ui.tui import (
+    composer,
     config_page,
     conversation,
     dashboard,
@@ -332,6 +335,60 @@ def test_model_git_or_a_torn_manifest_disables_fork_and_merge(
             dd = next(iter(hub.screen.query(menubar._Dropdown)))
             assert dd.get_option("merge_selected").disabled == (control != "agent6")
             assert not dd.get_option("delete_selected").disabled
+
+    asyncio.run(scenario())
+
+
+_LIVE_ONLY = {"compact", "clear", "stop_turn", "stop_now"}
+
+
+@pytest.mark.parametrize(
+    ("state", "dimmed"),
+    [
+        ("ended", _LIVE_ONLY | {"answer_question", "run_plan"}),
+        ("ended, a question open", _LIVE_ONLY | {"run_plan"}),
+        ("ended plan", _LIVE_ONLY | {"answer_question"}),
+        ("live", {"answer_question", "resume", "run_plan", "review_run", "delete_session"}),
+    ],
+)
+def test_the_run_menu_dims_what_the_session_cannot_take(
+    tmp_path: pathlib.Path, state: str, dimmed: set[str]
+) -> None:
+    """An ended session offered Answer, Compact, Clear and both stops.
+
+    Each said in a toast that there was nothing to do, and the palette offered them too.
+    """
+    run = tmp_path / "some-run"
+    run.mkdir()
+    mode = "plan" if "plan" in state else "run"
+    (run / "manifest.json").write_text(json.dumps({"version": 0, "mode": mode}), encoding="utf-8")
+    ask = {"type": "question.prompt", "id": "question-1", "questions": [{"question": "Which?"}]}
+    events: list[dict[str, object]] = [
+        {"type": "session.start", "mode": mode, "user_task": "x"},
+        *([{**ask, "wait": False}] if "question" in state else []),
+        *([] if state == "live" else [{"type": "session.stop", "reason": "finish_session"}]),
+    ]
+    (run / "logs.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events), "utf-8")
+    if state == "live":
+        process.write_worker_pid(run, os.getpid())
+    actions = {item.action for item in composer.RUN_MENU.items}
+
+    async def scenario() -> None:
+        app = tui_app.Agent6TUI(run)
+        async with app.run_test() as pilot:
+            await waits.mounted(pilot, conversation.ConversationScreen)
+            for view in (app._conv, app._dash):
+                if app.screen is not view:
+                    await pilot.press("ctrl+d")
+                    await waits.mounted(pilot, dashboard.DashboardScreen)
+                view.query_one(menubar.MenuBar).open("r")
+                await pilot.pause()
+                (dropdown,) = view.query(menubar._Dropdown)
+                shown = [dropdown.get_option_at_index(i) for i in range(dropdown.option_count)]
+                assert {o.id for o in shown if o.disabled and o.id in actions} == dimmed
+                offered = {item.action for item, _, _ in view.palette_commands()}
+                assert offered & actions == actions - dimmed
+                await pilot.press("escape")
 
     asyncio.run(scenario())
 

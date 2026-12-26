@@ -894,7 +894,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
 
     @override
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        """Hide loop actions on groups; disable a refused fork or resume.
+        """Hide loop actions on groups; disable an action the session cannot take now.
 
         A fork reads the manifest first and needs agent6's commit chain, so it refuses an
         unreadable manifest and model-owned git.
@@ -904,21 +904,44 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             parameters: Arguments passed to the action.
 
         Returns:
-            None for a disabled fork or a refused resume, else the default.
+            None for a disabled action, False for a hidden one, else the default.
         """
         if self._session_dir is None:
             return action not in ("detach_exit", "clear", "compact", "fork", "resume")
         if action in ("clear", "compact") and ipc.context_refusal(self.session_dir, action):
             return False
-        if action == "resume" and self.resume_refusal():
+        if self._cannot_take(action):
             return None
-        if action == "fork":
-            if self.unreadable:
-                return None
-            with contextlib.suppress(sessions_manifest.ManifestError):
-                if sessions_manifest.read_manifest(self.session_dir).git_control == "model":
-                    return None
         return super().check_action(action, parameters)
+
+    def _cannot_take(self, action: str) -> bool:
+        """Return whether a Run menu action would find nothing to do in the session's state."""
+        live = self.session_controllable()
+        refused = False
+        match action:
+            case "clear" | "compact" | "stop_now" | "stop_turn":
+                refused = not live
+            case "delete_session":
+                refused = live
+            case "review_run":
+                refused = live and not self._review_landed
+            case "resume":
+                refused = live or bool(self.resume_refusal())
+            case "run_plan":
+                refused = self.mode != "plan"
+            case "answer_question":
+                refused = not any(
+                    self._prompts.can_open(self.session_dir, asked)
+                    for asked in self.state.questions
+                )
+            case "fork":
+                refused = bool(self.unreadable)
+                with contextlib.suppress(sessions_manifest.ManifestError):
+                    manifest = sessions_manifest.read_manifest(self.session_dir)
+                    refused = manifest.git_control == "model"
+            case _:
+                pass
+        return refused
 
     def action_fork(self) -> None:
         """Fork this run at its latest checkpoint, unstarted.
