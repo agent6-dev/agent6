@@ -197,6 +197,19 @@ class SessionSummary:
             plan_used_percent=self.plan_used_percent,
         )
 
+    def status_cell(self, *, narrow: bool = False) -> str:
+        """Return the status with its reason, its merge mark and the open findings.
+
+        Args:
+            narrow: Leave out the reason and the findings, which a narrow table has no room for.
+
+        Returns:
+            `passed · unmerged · open findings: 1 block`.
+        """
+        label = self.merge.status_label(self.mode, self.status, "" if narrow else self.detail)
+        note = "" if narrow else self.merge_note()
+        return f"{label} · {note}" if note else label
+
     def id_cell(self, *, winner: bool, column: bool = False) -> str:
         """Return the id cell every listing shows: the id, then the winner and worktree marks.
 

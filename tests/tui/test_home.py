@@ -2025,6 +2025,29 @@ def test_the_hub_gives_the_task_room_on_a_narrow_terminal(tmp_path: pathlib.Path
     asyncio.run(scenario())
 
 
+def test_a_narrow_hub_leaves_the_reason_and_the_findings_out_of_the_status() -> None:
+    """A narrow table keeps the status word and the unmerged mark, which fit beside the task."""
+    from agent6.ui.tui import home as tui_home
+    from agent6.viewmodel import listing, merges, review
+    from agent6.viewmodel.session import status as session_status
+
+    summary = listing.SessionSummary(
+        session_id="r1",
+        mode="run",
+        task_label=session_status.TaskLabel("fix the clock"),
+        status="failed",
+        detail="no reply",
+        cost_usd=0.0,
+        usd_partial=False,
+        last_activity=0.0,
+        merge=merges.MergeState(unmerged=True),
+        open_findings=review.SeverityCounts(block=1),
+    )
+    whole = tui_home._status_cell(summary)
+    assert whole.plain == "failed · no reply · unmerged · open findings: 1 block"
+    assert tui_home._status_cell(summary, narrow=True).plain == "failed · unmerged"
+
+
 @pytest.mark.parametrize("columns", [80, 120, 140])
 def test_no_long_cell_hides_the_task_of_a_hub_row(tmp_path: pathlib.Path, columns: int) -> None:
     """A queued steer or a missing worktree pushed the task off the screen.

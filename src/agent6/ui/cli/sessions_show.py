@@ -106,23 +106,23 @@ def _status_state(
         The listing's word and label, then what to do or why the word applies.
     """
     word, reason = row.status, row.detail
-    cell = row.merge.status_label(row.mode, row.status, row.detail)
+    label = row.merge.status_label(row.mode, row.status, row.detail)
     if word == "unreadable":
         # The record, not the journal, decides: a newer or corrupt manifest names itself.
-        return word, cell, str(reason)
+        return word, label, str(reason)
     if scan.finished:
         if scan.stop_reason == "provider_error":
-            return word, cell, status.provider_error_detail(scan.end_summary, scan.provider_error)
+            return word, label, status.provider_error_detail(scan.end_summary, scan.provider_error)
         if scan.end_summary:
             # The `ended:` line carries the run's own sentence; the raw reason would repeat it.
-            return word, cell, ""
+            return word, label, ""
         # The raw end reason is the diagnostic, unless the label already carries it.
         end = (
             ""
             if scan.stop_reason == word or isinstance(reason, format.StopCode)
             else scan.stop_reason
         )
-        return word, cell, end
+        return word, label, end
     detail = {
         "waiting": "needs answer; attach to respond",
         "dead": format.dead_run_note("dead", "")[0],
@@ -132,7 +132,7 @@ def _status_state(
     }.get(word, "")
     if word == "running" and last_age is not None and last_age > 120:
         detail = _IN_FLIGHT.get(scan.last_type or "", "long step")
-    return word, cell, detail
+    return word, label, detail
 
 
 # The status words of a session that stopped short of its end, which `agent6 resume` continues.
@@ -417,12 +417,10 @@ def _cmd_status(session_id: str, *, as_json: bool = False) -> int:
     tips = ref_read.run_ref_tips(repo)
     summary = listing.summarize_session_dir(target, branch_tips=tips, repo=repo, whole_reason=True)
     children = sessions_children.read_children(target, tips=tips)
-    status, status_cell, status_detail = _status_state(summary, scan, last_age=last_age)
+    status, status_label, status_detail = _status_state(summary, scan, last_age=last_age)
     # The cell of an unreadable record holds the whole detail already.
-    state = (
-        f"{status_cell} ({status_detail})"
-        if status_detail and status != "unreadable"
-        else status_cell
+    state = summary.status_cell() + (
+        f" ({status_detail})" if status_detail and status != "unreadable" else ""
     )
 
     def status_json() -> StatusJSON:
@@ -438,7 +436,7 @@ def _cmd_status(session_id: str, *, as_json: bool = False) -> int:
             "models": manifest.models.model_dump(mode="json"),
             "preset": manifest.harness.preset or None,
             "status": status,
-            "status_label": status_cell,
+            "status_label": status_label,
             "status_detail": status_detail,
             "end_summary": scan.end_summary or None,
             "alive": alive,

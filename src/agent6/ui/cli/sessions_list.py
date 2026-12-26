@@ -118,11 +118,10 @@ def _cells(
         Each cell whole, by its column's heading.
     """
     s = row.summary
-    label, note = s.merge.status_label(s.mode, s.status, s.detail), s.merge_note()
     id_cell = s.id_cell(winner=winner, column=True)
     return {
         "updated": format.format_when(row.group_last_activity, short=short),
-        "status": f"{label} · {note}" if note else label,
+        "status": s.status_cell(),
         "usage": s.usage_cell,
         "id": f"{id_cell} ({format.child_count(folded)})" if folded else id_cell,
     }

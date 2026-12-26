@@ -139,14 +139,10 @@ def attention_notice(
 
 
 def _status_cell(summary: viewmodel_listing.SessionSummary, *, narrow: bool = False) -> text.Text:
-    """Return the status cell in its colour; a narrow table drops the reason."""
-    reason = "" if narrow else summary.detail
-    label = summary.merge.status_label(summary.mode, summary.status, reason)
-    note = summary.merge_note()
-    if note and not narrow:
-        label += f" · {note}"
+    """Return the status cell in its colour; a narrow table drops the reason and the findings."""
     # A queued steer may hold several lines.
-    return _cell(" ".join(label.split()), style=theme.status_style(summary.status))
+    words = summary.status_cell(narrow=narrow).split()
+    return _cell(" ".join(words), style=theme.status_style(summary.status))
 
 
 def _cell(content: str, *, style: str = "") -> text.Text:
