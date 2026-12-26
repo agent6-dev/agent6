@@ -10,6 +10,7 @@ import sys
 from collections.abc import Callable, Sequence
 
 from agent6 import budget, budget_summary, directive, errors, kinds, paths
+from agent6.app import finalize
 from agent6.app.session import setup as session_setup
 from agent6.sessions import id, layout
 from agent6.ui.cli import common, resume, run, steer_tty
@@ -81,7 +82,7 @@ def end_of_session_prompt(
         model: The invocation's `--model`.
 
     Returns:
-        The last execution's exit code; an execution that refuses returns its own.
+        The last execution's exit code. A refusal (exit 2) ends the asking; a failure does not.
     """
     while True:
         try:
@@ -105,17 +106,20 @@ def end_of_session_prompt(
                 file=sys.stderr,
             )
             continue
-        rc = resume._cmd_resume(
-            config_paths,
-            session_id,
-            force=False,
-            from_next_prompt=True,
-            steer=answer,
-            budget_overrides=budget_overrides,
-            sandbox_overrides=sandbox_overrides,
-            model=model,
-        )
-        if rc != 0:
+        try:
+            rc = resume._cmd_resume(
+                config_paths,
+                session_id,
+                force=False,
+                from_next_prompt=True,
+                steer=answer,
+                budget_overrides=budget_overrides,
+                sandbox_overrides=sandbox_overrides,
+                model=model,
+            )
+        except KeyboardInterrupt:
+            rc = finalize.EXIT_OPERATOR_STOP  # Ctrl-C outside the loop leaves as an exception
+        if rc == 2:
             return rc
         if session_dir is not None and not follow_up_on_offer(session_dir):
             return rc

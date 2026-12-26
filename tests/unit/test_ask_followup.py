@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""A follow-up at the terminal's `ask>` prompt resumes the session, read off the provider's wire."""
+"""Follow-ups at the terminal's `ask>` and `next` prompts, read off the provider's wire."""
 
 from __future__ import annotations
 
@@ -16,10 +16,11 @@ from typing import Any
 import pytest
 
 from agent6 import paths
+from agent6.sessions import ipc
 from agent6.sessions import layout as sessions_layout
 from agent6.ui import spawn
 from agent6.ui.cli import entry
-from tests import launch_env
+from tests import child_env, launch_env
 from tests.unit import test_tty_prompt
 
 pytestmark = [
@@ -64,16 +65,16 @@ class _Terminal:
         self.shown += chunk
         return bool(chunk)
 
-    def answer(self, line: str) -> None:
-        """Type one line at the next `ask>` prompt the terminal shows."""
+    def answer(self, line: str, prompt: bytes = _PROMPT) -> None:
+        """Type one line at the next such prompt the terminal shows."""
         start = len(self.shown)
-        while _PROMPT not in self.shown[start:] and time.monotonic() < self._deadline:
+        while prompt not in self.shown[start:] and time.monotonic() < self._deadline:
             if not self._read():
                 break
-        if _PROMPT not in self.shown[start:]:
+        if prompt not in self.shown[start:]:
             self._deadline = 0.0  # the command is not at its prompt: end it now
             self.close()
-            pytest.fail(f"no ask> prompt for {line!r}:\n{self.text()}")
+            pytest.fail(f"no {prompt!r} for {line!r}:\n{self.text()}")
         os.write(self._master, (line + "\n").encode())
 
     def close(self) -> int | None:
@@ -175,6 +176,65 @@ def test_a_follow_up_sends_the_first_questions_turns_as_messages(
         "## Question (continued)",
         "## Answer",
     ]
+
+
+def test_next_returns_after_follow_ups_that_fail(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A follow-up's provider error, spent budget, red gate or stop closed the `next` prompt.
+
+    So did Ctrl-C before its first turn.
+    """
+    read = ("read_file", {"path": "notes.txt"})
+    session = "fails-AAAAAA"
+
+    def reply(body: dict[str, Any]) -> launch_env.Reply:
+        said = json.dumps(body["messages"])
+        if "stop here" in said:
+            assert ipc.request_live_stop(runs / session, now=True)
+        elif "break the gate" in said:
+            (tmp_path / "work" / "notes.txt").unlink(missing_ok=True)
+        elif "spend it all" in said:
+            return read
+        elif "lose the provider" in said:
+            return 400
+        return launch_env.FINISH
+
+    with launch_env.scripted_provider(reply_for=reply, cost_usd=0.02) as (url, _calls):
+        runs = _prepare(tmp_path, monkeypatch, url).parent / "runs"
+        work = tmp_path / "work"
+        child_env.git(work, "init", "-q", "-b", "main")
+        child_env.git(work, "config", "user.email", "t@example.com")
+        child_env.git(work, "config", "user.name", "t")
+        child_env.git(work, "add", "notes.txt")
+        child_env.git(work, "commit", "-qm", "base")
+        config = paths.global_config_path()
+        policy = config.read_text(encoding="utf-8").replace(
+            'run_commands = "deny"', 'run_commands = "allow"'
+        )
+        gate = '[harness.verify]\ncommand = ["test", "-f", "notes.txt"]\nwhen = "finish"\n'
+        config.write_text(policy + gate, encoding="utf-8")
+        terminal = _Terminal("run", "--session-id", session, "--max-usd", "0.05", "Read the notes")
+        start, following = b"Continue? [y/N]: ", b"next (/exit to finish): "
+        terminal.answer("y", start)  # commands run with no sandbox
+        terminal.answer("never starts", following)
+        terminal.answer("\x03", start)  # Ctrl-C
+        for line in ("lose the provider", "spend it all", "break the gate", "stop here"):
+            terminal.answer(line, following)
+            terminal.answer("y", start)
+        terminal.answer("/exit", following)
+        code = terminal.close()
+
+    rows = _rows(runs / session)
+    assert [row["reason"] for row in rows if row["type"] == "session.stop"] == [
+        "finish_session",
+        "provider_error",
+        "budget_exhausted",
+        "finish_session",
+        "steer_abort",
+    ], terminal.text()
+    assert [row.get("verification") for row in rows if row["type"] == "session.stop"][3] == "failed"
+    assert code == 130, terminal.text()
 
 
 def test_reset_starts_a_new_session_for_the_next_question(

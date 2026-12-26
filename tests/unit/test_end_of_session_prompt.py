@@ -131,7 +131,47 @@ def test_eof_ends_like_exit(monkeypatch: pytest.MonkeyPatch) -> None:
     assert not calls
 
 
-def test_a_failing_execution_stops_the_loop(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("codes", [(1, 3, 4, 5, 130), (4, 0)], ids=["failed", "recovered"])
+def test_a_failed_follow_up_returns_to_next(
+    monkeypatch: pytest.MonkeyPatch, codes: tuple[int, ...]
+) -> None:
+    """A red gate or a provider error at a follow-up closed the prompt.
+
+    The command's exit code is the last execution's, whatever the ones before it were.
+    """
+    ends = iter(codes)
+
+    def fake_resume(_cfg: pathlib.Path | None, _session_id: str, **_kw: object) -> int:
+        return next(ends)
+
+    monkeypatch.setattr(resume, "_cmd_resume", fake_resume)
+    answers = iter([*("go on" for _ in codes), "/exit"])
+    rc = session_prompt.end_of_session_prompt(
+        rc=0, session_id="r-AAAAAA", ask=lambda _p: next(answers)
+    )
+    assert rc == codes[-1] and list(ends) == []
+
+
+def test_a_follow_up_interrupted_as_it_starts_returns_to_next(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Ctrl-C before a follow-up's first turn leaves as an exception, which closed the prompt."""
+
+    def interrupted(_cfg: pathlib.Path | None, _session_id: str, **_kw: object) -> int:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(resume, "_cmd_resume", interrupted)
+    answers = iter(["one", "two", "/exit"])
+    try:
+        rc = session_prompt.end_of_session_prompt(
+            rc=0, session_id="r-AAAAAA", ask=lambda _p: next(answers)
+        )
+    except KeyboardInterrupt:  # one that escapes a test ends the whole pytest run
+        pytest.fail("the interrupt closed the prompt")
+    assert rc == 130 and list(answers) == []
+
+
+def test_a_refused_follow_up_ends_the_asking(monkeypatch: pytest.MonkeyPatch) -> None:
     """A resume that refuses (bad config, dirty tree) returns its own code, with no re-prompt."""
 
     def failing(_cfg: pathlib.Path | None, _session_id: str, **_kw: object) -> int:
