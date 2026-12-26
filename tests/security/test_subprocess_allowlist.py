@@ -51,6 +51,7 @@ ALLOWED = {
     "sandbox/jail_protocol.py",  # Popen annotations only, pinned below
     "sandbox/jail_session.py",
     "sessions/process.py",
+    "tools/session_search.py",  # rg for a read_session regex: fixed argv, the pattern on a pipe
     "ui/btw.py",
     "ui/cli/live.py",
     "ui/cli/connect_oauth.py",

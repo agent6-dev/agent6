@@ -1687,6 +1687,7 @@ A fixed set of modules also shells out directly with `subprocess.run` / `Popen`,
   Claude Code's persistence threshold applies to a tool result: agent6 refuses one over 50,000 bytes.
   `claude auth status --json` runs the same way for the sign-in preflight.
 - `sessions/process.py`: `ps -p <pid> -o lstart=` and `ps -p <pid> -o stat=` on hosts without `/proc` (macOS), for process start-time identity and zombie checks, over a pid agent6 recorded.
+- `tools/session_search.py`: `rg` for a `read_session` query with `regex`: fixed argv, the model's pattern on a pipe, killed at 10 s.
 - `ui/btw.py`: spawns `agent6 ask` detached for `/btw` (every composer).
   Argv is the agent6 exe plus the question the operator typed, with `--` before it.
 - `ui/spawn.py`: the shared front-end spawn helper.

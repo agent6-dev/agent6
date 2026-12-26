@@ -208,7 +208,7 @@ def _host_programs(cfg: config_model.Config, runtime: str | None = None) -> None
         ("agent6", spawn.agent6_path(), "child sessions"),
         ("ruff", scriptcheck.resolve_tool("ruff"), "machine script checks"),
         ("pyrefly", scriptcheck.resolve_tool("pyrefly"), "machine script checks"),
-        ("rg", ripgrep.path(), "history search"),
+        ("rg", ripgrep.path(), "history search, read_session regex"),
         ("notify-send", notify.notify_send_path(), "desktop notifications"),
     ]
     native = jail_launcher.macos_supervisor()

@@ -73,6 +73,7 @@
       "limit": "integer",
       "max_chars": "integer",
       "query": "string",
+      "regex": "boolean",
       "start": "integer"
     }
   },

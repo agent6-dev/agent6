@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 import pydantic
 
 from agent6 import json_shape, kinds, path_safety, terminal
+from agent6.sandbox import ripgrep
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest, shells
 from agent6.tools import results, schema, session_search, tool_errors
@@ -359,58 +360,79 @@ class _NumberedEntry:
         return f"#{self.number} {self.when} {self.kind}: "
 
 
-def _numbered_entries(layout: sessions_layout.SessionLayout) -> Iterator[_NumberedEntry | None]:
-    """Yield entries before filtering, or None for a skipped record."""
-    mode = kinds.bucket_mode(layout.subdir)
-    number = 0
-    for event in _journal(layout):
-        if event is None:
-            yield None
-        elif entry := _entry(event, mode):
-            number += 1
-            try:
-                when = datetime.datetime.fromisoformat(str(event.get("ts", ""))).strftime("%H:%M")
-            except ValueError:
-                when = "--:--"
-            yield _NumberedEntry(number, when, *entry)
+@dataclasses.dataclass(slots=True)
+class _Scan:
+    """A journal's numbered entries, and the place of its first skipped record.
+
+    A regex search reads a batch ahead of its page, so the reader keeps where the record lies.
+    """
+
+    layout: sessions_layout.SessionLayout
+    gap: int | None = None  # the number of the last entry before the first skipped record
+
+    def entries(self) -> Iterator[_NumberedEntry]:
+        """Yield the entries, numbered before filtering."""
+        mode = kinds.bucket_mode(self.layout.subdir)
+        number = 0
+        for event in _journal(self.layout):
+            if event is None:
+                if self.gap is None:
+                    self.gap = number
+            elif entry := _entry(event, mode):
+                number += 1
+                try:
+                    ts = datetime.datetime.fromisoformat(str(event.get("ts", "")))
+                    when = ts.strftime("%H:%M")
+                except ValueError:
+                    when = "--:--"
+                yield _NumberedEntry(number, when, *entry)
+
+    def incomplete(self, end: int | None) -> bool:
+        """Return whether a record was skipped before entry `end`, or anywhere with no end."""
+        return self.gap is not None and (end is None or self.gap < end)
 
 
 def read_entries(
-    layout: sessions_layout.SessionLayout, args: schema.ReadSessionInput
+    layout: sessions_layout.SessionLayout,
+    args: schema.ReadSessionInput,
+    regex: session_search.Regex | None = None,
 ) -> results.SessionEntriesResult:
     """Read a bounded page, numbering the entries before filtering.
 
     Args:
         layout: The session resolved from the project's roster of ids.
         args: The entry range, filters and character budget.
+        regex: The call's pattern, matched in an entry's body; None matches the query's words.
 
     Returns:
         The page, plus the first omitted match's number when there is another page.
     """
     matches: list[tuple[int, str]] = []
     used = 0
-    incomplete = False
     next_start = None
-    words = args.query.casefold().split()
+    words: list[str] = [] if regex is not None else args.query.casefold().split()
+    scan = _Scan(layout)
+    found = (
+        entry
+        for entry in scan.entries()
+        if entry.number >= args.start and (not args.kinds or entry.kind in args.kinds)
+    )
+    if regex is not None:
+        found = (entry for entry, _ in regex.find(found, lambda entry: entry.body))
     try:
-        for entry in _numbered_entries(layout):
-            if entry is None:
-                incomplete = True
-                continue
-            number = entry.number
-            if number < args.start or (args.kinds and entry.kind not in args.kinds):
-                continue
+        for entry in found:
             line = entry.prefix + entry.body
             if words and not _matches(line, words):
                 continue
             cost = len(line) + bool(matches)
             if len(matches) == args.limit or (matches and used + cost > args.max_chars):
-                next_start = number
+                next_start = entry.number
                 break
-            matches.append((number, line))
+            matches.append((entry.number, line))
             used += cost
     except (OSError, path_safety.ContainmentError) as exc:
         return results.SessionEntriesResult(f"(no readable journal: {exc})"[: args.max_chars])
+    incomplete = scan.incomplete(next_start)
     if not matches:
         return results.SessionEntriesResult(
             _OVERSIZE_NOTE if incomplete else "(no matching entries)"
@@ -427,7 +449,11 @@ def read_entries(
 
 
 def roster(
-    state_dir: pathlib.Path, query: str, *, family: sessions_layout.SessionLayout | None = None
+    state_dir: pathlib.Path,
+    query: str,
+    *,
+    family: sessions_layout.SessionLayout | None = None,
+    regex: session_search.Regex | None = None,
 ) -> Roster:
     """Return the sessions to show, newest first: every one, or those matching a query.
 
@@ -435,13 +461,14 @@ def roster(
         state_dir: The project's state dir.
         query: Words matched against the task or one visible entry.
         family: Limit the roster to this session and its direct children.
+        regex: The call's pattern, matched in place of the words.
 
     Returns:
         The roster, cut at `ROSTER_MAX`.
     """
     briefs = session_briefs(state_dir, family=family)
     words = query.casefold().split()
-    if not words:
+    if not words and regex is None:
         return Roster(
             briefs=tuple(briefs[: schema.ROSTER_MAX]), more=len(briefs) > schema.ROSTER_MAX
         )
@@ -451,56 +478,82 @@ def roster(
         if len(hits) > schema.ROSTER_MAX:
             break  # one past the cap: enough to know there are more
         layout = sessions_layout.SessionLayout(state_dir, brief.id, subdir=brief.bucket)
-        entries, skipped = _journal_matches(layout, words)
+        entries, skipped = _journal_matches(layout, brief.task, words, regex)
         incomplete |= skipped
-        if entries or _matches(brief.task, words):
+        if entries is not None:
             hits.append(dataclasses.replace(brief, entries=entries))
     return Roster(tuple(hits[: schema.ROSTER_MAX]), len(hits) > schema.ROSTER_MAX, incomplete)
 
 
-def _match_window(body: str, words: list[str]) -> str:
-    """Return one line around the earliest query word in a matching entry."""
+def _match_window(body: str, words: list[str], offset: int | None = None) -> str:
+    """Return one line around a regex match at `offset`, else around the earliest query word."""
     text = " ".join(body.split())
     if len(text) <= _PREVIEW_CHARS:
         return text
-    folded = text.casefold()
-    pos = min(folded.index(word) for word in words)
-    if len(folded) != len(text):
-        # A casefold can expand a character. Slice the original at its own offset.
-        offset = 0
-        for index, char in enumerate(text):
-            offset += len(char.casefold())
-            if offset > pos:
-                pos = index
-                break
+    if offset is not None:
+        # Joining runs of whitespace moves the match: a mark put at its offset moves with it.
+        pos = len(" ".join(f"{body[:offset]}x".split())) - 1
+    else:
+        folded = text.casefold()
+        pos = min(folded.index(word) for word in words)
+        if len(folded) != len(text):
+            # A casefold can expand a character. Slice the original at its own offset.
+            folded_end = 0
+            for index, char in enumerate(text):
+                folded_end += len(char.casefold())
+                if folded_end > pos:
+                    pos = index
+                    break
     start = min(max(0, pos - _PREVIEW_CHARS // 2), len(text) - _PREVIEW_CHARS)
     end = start + _PREVIEW_CHARS
     return ("… " if start else "") + text[start:end] + (" …" if end < len(text) else "")
 
 
 def _journal_matches(
-    layout: sessions_layout.SessionLayout, words: list[str]
-) -> tuple[tuple[str, ...], bool]:
-    """Return the first three previews, the fourth number, and whether a record was skipped."""
+    layout: sessions_layout.SessionLayout,
+    task: str,
+    words: list[str],
+    regex: session_search.Regex | None,
+) -> tuple[tuple[str, ...] | None, bool]:
+    """Return a matching session's first three previews and its fourth match's number, else None.
+
+    The task is the first text read; the flag says a record was skipped before the search ended.
+    """
+    scan = _Scan(layout)
+
+    def texts() -> Iterator[_NumberedEntry | None]:
+        yield None  # the task
+        # A task can still match without a readable journal.
+        with contextlib.suppress(OSError, path_safety.ContainmentError):
+            yield from scan.entries()
+
+    def text(item: _NumberedEntry | None) -> str:
+        return task if item is None else item.body
+
+    found: Iterator[tuple[_NumberedEntry | None, int | None]] = (
+        ((item, None) for item in texts() if _matches(text(item), words))
+        if regex is None
+        else regex.find(texts(), text)
+    )
     lines: list[str] = []
-    incomplete = False
-    try:
-        for entry in _numbered_entries(layout):
-            if entry is None:
-                incomplete = True
-            elif _matches(entry.body, words):
-                if len(lines) == 3:
-                    lines.append(f"  more matches from #{entry.number}")
-                    break
-                lines.append(f"  {entry.prefix}{_match_window(entry.body, words)}")
-    except (OSError, path_safety.ContainmentError):
-        pass  # A task can still match without a readable journal.
-    return tuple(lines), incomplete
+    matched = False
+    end = None
+    for item, offset in found:
+        matched = True
+        if item is None:
+            continue  # The task's own line shows it: it takes none of the three previews.
+        if len(lines) == 3:
+            lines.append(f"  more matches from #{item.number}")
+            end = item.number
+            break
+        lines.append(f"  {item.prefix}{_match_window(item.body, words, offset)}")
+    return (tuple(lines) if matched else None), scan.incomplete(end)
 
 
 def _family_page(
     bound: sessions_layout.SessionLayout | None,
     args: schema.ReadSessionInput,
+    regex: session_search.Regex | None,
     *,
     local: pathlib.Path,
 ) -> results.SessionsResult | results.SessionEntriesResult:
@@ -509,6 +562,7 @@ def _family_page(
     Args:
         bound: The run's own session, when one is bound.
         args: The tool's input.
+        regex: The call's pattern, matched in place of the query's words.
         local: The project's state dir; an id prefix resolves only in a store that is local.
 
     Returns:
@@ -520,7 +574,8 @@ def _family_page(
     if not args.id:
         if bound is None:
             return results.SessionsResult((), 0)
-        return roster(bound.state_dir, args.query, family=bound).page(args.max_chars)
+        listed = roster(bound.state_dir, args.query, family=bound, regex=regex)
+        return listed.page(args.max_chars)
     if bound is not None:
         target = resolve_reader_id(bound.state_dir, args.id)
         if (
@@ -528,7 +583,7 @@ def _family_page(
             and (local == bound.state_dir or target.session_id == args.id)
             and (target == bound or _visible_manifest(target, bound) is not None)
         ):
-            return read_entries(target, args)
+            return read_entries(target, args, regex)
     raise tool_errors.ToolError(
         f'session {args.id!r} is not readable in this run (harness.memory = "off")'
     )
@@ -552,25 +607,33 @@ def read_session(
     args = schema.ReadSessionInput.model_validate(raw)
     if ctx.state_dir is None:
         raise tool_errors.ToolError("read_session needs the project state dir; none was wired")
+    regex = None
+    if args.regex:
+        if (rg := ripgrep.path()) is None:
+            raise tool_errors.ToolError(
+                "regex needs ripgrep: this install bundles no rg and PATH holds none;"
+                " without regex, query matches words"
+            )
+        regex = session_search.Regex(args.query, rg)
     bound = sessions_layout.layout_of(ctx.session_dir) if ctx.session_dir is not None else None
     if bound and (bound.session_dir != ctx.session_dir or bound.session_id != ctx.session_id):
         bound = None
     if args.id and bound and args.id == bound.session_id:
-        return read_entries(bound, args)
+        return read_entries(bound, args, regex)
     if ctx.config.harness.memory == "off":
-        return _family_page(bound, args, local=ctx.state_dir)
+        return _family_page(bound, args, regex, local=ctx.state_dir)
     if not args.id:
-        return roster(ctx.state_dir, args.query).page(
-            args.max_chars, facts=session_search.memory_matches(ctx.state_dir, args.query)
-        )
+        listed = roster(ctx.state_dir, args.query, regex=regex)
+        facts = session_search.memory_matches(ctx.state_dir, args.query, regex)
+        return listed.page(args.max_chars, facts=facts)
     if bound and bound.state_dir != ctx.state_dir:
         origin = resolve_reader_id(bound.state_dir, args.id)
         if origin is not None and origin.session_id == args.id:
-            return read_entries(origin, args)
+            return read_entries(origin, args, regex)
     layout = resolve_reader_id(ctx.state_dir, args.id)
     if layout is None:
         raise tool_errors.ToolError(f"no session {args.id!r} in this project")
-    return read_entries(layout, args)
+    return read_entries(layout, args, regex)
 
 
 def list_findings(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.FindingsResult:

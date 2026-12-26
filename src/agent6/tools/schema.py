@@ -16,6 +16,7 @@ from agent6.graph import models
 # Caps the tool descriptions quote, so the model and the handler read one number.
 IMAGE_MAX_SIDE = 8_000
 LIST_DIR_CAP = 1_000
+REGEX_QUERY_MAX = 1_000
 ROSTER_MAX = 40
 # In bytes of the JSON-escaped text; a test pins a full page under the smallest tool-result cap.
 DOCS_PAGE_BYTES = 32_000
@@ -315,6 +316,8 @@ class ReadSessionInput(_ToolInput):
         "Read numbered journal entries by session id, oldest first. `start` is the first"
         " eligible entry number; `limit` caps matches. `kinds` selects speakers or tools;"
         " `query` matches an entry that holds every one of its words, in any order, ignoring case."
+        " With `regex`, `query` is one ripgrep regular expression, matched case-sensitively"
+        " within a line."
         " Tool entries show recorded"
         " arguments and result summaries, up to 200 characters per value. `max_chars` bounds"
         " the page; `next_start` names the next match."
@@ -331,10 +334,34 @@ class ReadSessionInput(_ToolInput):
 
     id: str = ""
     query: str = ""
+    regex: bool = False
     kinds: tuple[Literal["operator", "model", "tool"], ...] = ()
     start: int = pydantic.Field(default=1, ge=1)
     limit: int = pydantic.Field(default=100, ge=1, le=1000)
     max_chars: int = pydantic.Field(default=20_000, ge=500, le=200_000)
+
+    @pydantic.model_validator(mode="after")
+    def _check_regex_query(self) -> ReadSessionInput:
+        """Refuse a `regex` query that ripgrep cannot read as one pattern.
+
+        Returns:
+            The input unchanged.
+
+        Raises:
+            ValueError: The query is empty, longer than `REGEX_QUERY_MAX`, holds a line break,
+                or does not encode as UTF-8.
+        """
+        if self.regex:
+            try:
+                self.query.encode()
+                one_line = not {"\n", "\r"} & set(self.query)
+            except UnicodeEncodeError:  # a lone surrogate
+                one_line = False
+            if not (one_line and 1 <= len(self.query) <= REGEX_QUERY_MAX):
+                raise ValueError(
+                    f"with regex, query is one line of 1 to {REGEX_QUERY_MAX} characters"
+                )
+        return self
 
 
 class ParallelInput(_ToolInput):

@@ -287,7 +287,7 @@ def test_host_programs_show_the_rg_agent6_starts(
 
     rows = [line for line in capsys.readouterr().out.splitlines() if line.startswith("    rg ")]
     found = ripgrep_dir / "rg" if bundle else bins / "rg" if on_path else "not found"
-    assert rows == [f"    rg           {found}  (history search)"]
+    assert rows == [f"    rg           {found}  (history search, read_session regex)"]
 
 
 @pytest.mark.parametrize("isolation", ["full", "partial", "none"])
