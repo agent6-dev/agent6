@@ -221,6 +221,7 @@ A session is one conversation in one directory.
   `session/resume` refuses a plan, an ask, a run whose worker is alive, or a run `agent6 resume` would refuse.
   It also refuses a run this connection has open for another directory or with a prompt in flight.
 - `session/load` opens the recorded run like `session/resume`, replays its journal as ordered `session/update` notifications, then returns.
+  The replay of a run whose worker died ends with a message that says so.
 - `session/prompt` answers `end_turn` when the run finishes, a red gate included, and `max_turn_requests` at the turn cap.
   Both versions report `max_tokens` or `refusal` only for that explicit final `session.stop` reason.
   The run loop emits neither reason: a provider error or an exhausted budget stays an error.

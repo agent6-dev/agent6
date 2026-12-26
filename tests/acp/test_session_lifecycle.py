@@ -548,6 +548,57 @@ def test_load_replays_the_recorded_conversation_before_answering(
     assert (d / "logs.jsonl").read_text(encoding="utf-8") == journal
 
 
+def _replayed(
+    cwd: pathlib.Path, session_id: str, version: int, sessions: acp_session.Sessions | None = None
+) -> list[dict[str, Any]]:
+    """Return the updates a replay from the start sends before its reply."""
+    method = "session/load" if version == 1 else "session/resume"
+    params = {"cwd": str(cwd), "sessionId": session_id, "replayFrom": {"type": "start"}}
+    request = _msg(1, "initialize", protocolVersion=version) + b"\n" + _msg(2, method, **params)
+    frames = _drive(request, sessions or _sessions(None))
+    end = next(index for index, frame in enumerate(frames) if frame.get("id") == 2)
+    assert "result" in frames[end], frames[end]
+    return [frame["params"]["update"] for frame in frames[1:end]]
+
+
+def _said(updates: list[dict[str, Any]]) -> list[tuple[str, str]]:
+    """Return each agent message's text and id, from either version's frames."""
+    out: list[tuple[str, str]] = []
+    for update in updates:
+        if update["sessionUpdate"] in ("agent_message", "agent_message_chunk"):
+            content = update["content"]
+            block = content[0] if isinstance(content, list) else content
+            out.append((block["text"], update["messageId"]))
+    return out
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_the_replay_of_a_run_whose_worker_died_ends_by_saying_so(
+    tmp_path: pathlib.Path, version: int
+) -> None:
+    """A killed run's replay stopped at its prompt, as if it waited for the next one."""
+    cwd = _repo(tmp_path)
+    saved = _record(cwd, "run-AAAAAA", "the task", mtime=time.time())
+    rows = [
+        {"type": "session.start", "event_id": "e1", "mode": "run", "user_task": "the task"},
+        {"type": "model.result", "event_id": "e2", "actor": "worker", "text": "Looking."},
+    ]
+    (saved / "logs.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
+    replayed = _replayed(cwd, saved.name, version)
+    note = "[agent6] worker exited without finishing (crashed or killed)\n"
+    assert [text for text, _id in _said(replayed)] == ["Looking.", note]
+    kinds_sent = [update["sessionUpdate"] for update in replayed]
+    if version == 2:
+        assert kinds_sent[-4:] == [
+            "agent_message",
+            "replay_complete",
+            "session_info_update",
+            "state_update",
+        ]
+    # An editor that keeps messages by id shows the note once, however often it reloads.
+    assert _said(_replayed(cwd, saved.name, version))[-1] == _said(replayed)[-1]
+
+
 def test_load_rejects_an_unknown_run_with_the_resume_error(tmp_path: pathlib.Path) -> None:
     """An unknown load id is invalid params, not an unsupported method or a new session."""
     cwd = _repo(tmp_path)

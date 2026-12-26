@@ -31,7 +31,7 @@ from agent6.sessions import layout as sessions_layout
 from agent6.ui import operator_images
 from agent6.ui.acp import auth, history, mcp_servers, model, options, prompt, rpc, updates
 from agent6.vcs.git import policy as git_policy
-from agent6.viewmodel import listing, tail
+from agent6.viewmodel import format, listing, tail
 
 # What a prompt answers; `cancelled` is the operator's act, not a failure.
 StopReason = str
@@ -437,18 +437,22 @@ class Sessions:
         saved = session.layout(state_dir)
         rows = _recorded_rows(state_dir)
         setup = self._register(session, params, version, servers)
+        row = next((r for r in rows if r.summary.session_id == session.session_id), None)
+        if row is None:
+            row = listing.ListingRow(listing.summarize_session_dir(saved.session_dir))
         if replay:
-            updates.replay(
+            last = updates.replay(
                 tail.tail_events(saved.logs_path, follow=False),
                 session_id=session.session_id,
                 cwd=session.cwd,
                 objects_dir=saved.objects_dir,
                 notify=lambda update: notify(session.acp_id, update),
             )
+            # A killed worker journaled no end for the replay to show.
+            note, _action = format.dead_run_note(row.summary.status, row.summary.detail)
+            if note:
+                notify(session.acp_id, updates.notice(note, f"{last}:dead" if last else ""))
             notify(session.acp_id, model.ReplayComplete())
-        row = next((r for r in rows if r.summary.session_id == session.session_id), None)
-        if row is None:
-            row = listing.ListingRow(listing.summarize_session_dir(saved.session_dir))
         notify(session.acp_id, history.info(row, saved.session_dir))
         notify(session.acp_id, model.StateUpdate("idle"))
         return setup

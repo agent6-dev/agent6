@@ -285,7 +285,7 @@ def replay(
     cwd: pathlib.Path,
     objects_dir: pathlib.Path,
     notify: Callable[[model.Update], None],
-) -> None:
+) -> str:
     """Replay a recorded run through the shared fold and ACP projection.
 
     Args:
@@ -294,11 +294,14 @@ def replay(
         cwd: The working directory for tool locations.
         objects_dir: The run's object directory, holding the text of each edit's diff.
         notify: Sends each update before the replay returns.
+
+    Returns:
+        The last row's id, which names what the caller says after the replay; "" without one.
     """
     fold = transcript.TranscriptFold()
     plan = TaskPlan()
     ids = MessageIds()
-    execution, executions = "", 0
+    execution, executions, last = "", 0, ""
     announced: set[str] = set()
 
     def send(
@@ -324,6 +327,7 @@ def replay(
 
     for event in rows:
         event_type = event.get("type")
+        last = row_id(event)
         ids.feed(event)
         for update in plan.feed(event):
             notify(update)
@@ -342,6 +346,7 @@ def replay(
             announced.clear()
     for item in fold.settle_open_calls("the run died"):
         send(item)
+    return last
 
 
 def operator_stopped(event: dict[str, Any]) -> bool:
