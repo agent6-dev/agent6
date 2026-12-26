@@ -87,10 +87,7 @@ def link_in_grant(
 
 
 def _linked_names(grants: tools_policy.Grants) -> set[pathlib.Path]:
-    """Return the names a `full` jail makes to mount the grants whose configured path has a link.
-
-    None of them is a link in the jail, whatever the host has.
-    """
+    """Return the names, links on the host, that a `full` jail makes as folders to mount grants."""
     bound = tool_paths.bound(path for path, _real in grants.tools)
     pairs = (*grants.read, *grants.write, *(pair for pair in grants.tools if pair[0] in bound))
     return _with_parents(p for p, real in pairs if p != real and link_in_grant(p, grants) is None)
@@ -99,10 +96,8 @@ def _linked_names(grants: tools_policy.Grants) -> set[pathlib.Path]:
 def _places(
     path: pathlib.Path, real: pathlib.Path, grants: tools_policy.Grants
 ) -> tuple[pathlib.Path, ...]:
-    """Return where the path of a grant with no mount there leads, in a `full` jail and on the host.
-
-    The two differ where the other grant is spelled through a link: the jail has its folder there.
-    """
+    """Return where the path of a grant with no mount leads, in a `full` jail and on the host."""
+    # They differ where the other grant is spelled through a link: the jail has its folder there.
     *_, end = _steps(path, "full", _linked_names(grants))
     return end, real
 
