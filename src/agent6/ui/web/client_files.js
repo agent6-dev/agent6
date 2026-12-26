@@ -619,7 +619,7 @@ async function renderFiles(gen, revision, path = '', query = new URLSearchParams
       edit.onclick = () => editFileText(f.path, savedPath => redraw(savedPath, edit));
       head.insertBefore(edit, note);
     }
-    facts.push(plural(t.lines, 'line'));
+    facts.push(plural(t.lines, 'line') + (t.truncated ? ' shown' : ''));
     note.textContent = facts.join(' · ');
     if (t.truncated) {
       const cut = el('div', 'err gf-note', 'the file is cut at ' + Math.round(t.max_bytes / 1024) + 'KiB ');

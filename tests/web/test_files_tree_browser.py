@@ -472,6 +472,26 @@ def test_a_cut_tree_says_that_its_counts_are_not_whole(
     assert not errors
 
 
+def test_a_cut_file_counts_the_lines_it_shows(
+    open_page: Callable[[int], tuple[Page, list[str]]],
+    git_port: int,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A file of 60,000 lines read `23901 lines`, the count of its cut text."""
+    from playwright.sync_api import expect
+
+    monkeypatch.setattr(git_model, "TEXT_MAX_BYTES", 10)
+    (tmp_path / "long.txt").write_text("line\n" * 5, encoding="utf-8")
+    page, errors = open_page(git_port)
+    page.goto(f"http://127.0.0.1:{git_port}/#/files/WORKTREE/long.txt")
+    note = page.locator(".files-note")
+    expect(note).to_have_text("25B · 2 lines shown")
+    page.get_by_role("button", name="Show the whole file").click()
+    expect(note).to_have_text("25B · 5 lines")
+    assert not errors
+
+
 def test_a_failed_listing_shows_no_count(
     open_page: Callable[[int], tuple[Page, list[str]]], big_tree: int
 ) -> None:
