@@ -345,19 +345,22 @@ def _diagnose_errors(
     return ConfigDiagnosis(tuple(removable), "\n".join(blocked) if blocked else None, tuple(held))
 
 
-def _diagnose_layers(layers: list[layer_data.Layer], *, only_layer: str | None) -> ConfigDiagnosis:
+def _diagnose_layers(
+    layers: list[layer_data.Layer], *, only_layer: str | None, context: str | None = None
+) -> ConfigDiagnosis:
     """Validate a layer prefix and locate its invalid entries.
 
     Args:
         layers: The layers, lowest precedence first.
         only_layer: When set, an error in any other layer is reported, not dropped.
+        context: `validation.PART` when the layers are not the whole config.
 
     Returns:
         The diagnosis; a `ConfigError` from validation is blocked with its message.
     """
     merged, origin = _merge_with_origin(layers)
     try:
-        config_model.Config.model_validate(merged)
+        config_model.Config.model_validate(merged, context=context)
     except validation.ConfigError as exc:
         return ConfigDiagnosis((), str(exc))
     except pydantic.ValidationError as exc:
@@ -422,7 +425,7 @@ def _diagnose_presets(repo_root: pathlib.Path) -> ConfigDiagnosis:
             by_name.setdefault(name, []).append(layer_data.Layer(layer.name, layer.path, body))
     for name, layers in by_name.items():
         for end in range(1, len(layers) + 1):
-            diagnosis = _diagnose_layers(layers[:end], only_layer=None)
+            diagnosis = _diagnose_layers(layers[:end], only_layer=None, context=validation.PART)
             leaves, held = (
                 tuple(
                     _in_preset(name, entry)
@@ -485,7 +488,9 @@ def find_invalid_entries(
                 return preset_diagnosis
             cleaned, _ = layer_presets.strip_presets(layer_data.discover_layers(repo_root, ()))
             for end in range(1, len(cleaned) + 1):
-                diagnosis = _diagnose_layers(cleaned[:end], only_layer=None)
+                diagnosis = _diagnose_layers(
+                    cleaned[:end], only_layer=None, context=validation.PART
+                )
                 leaves, held = (
                     tuple(
                         entry

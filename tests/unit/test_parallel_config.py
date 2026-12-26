@@ -11,8 +11,9 @@ import pytest
 
 from agent6 import child_records, directive, kinds, paths
 from agent6.app import confine, worktrees
-from agent6.config import harness_config, layer, validation
+from agent6.config import harness_config, layer, validation, write
 from agent6.config import model as config_model
+from agent6.ui.cli import entry
 
 
 def _write_repo_config(repo: pathlib.Path, toml: str) -> None:
@@ -167,3 +168,85 @@ def test_child_config_keeps_worker_route_and_budget_override(repo: pathlib.Path)
     assert written["budget"]["max_usd"] == 3.5
     assert child.config.role_settings("worker") == cfg.role_settings("worker")
     assert child.config.budget.max_usd == 3.5
+
+
+_JUDGES = (
+    '[providers.p]\nbackend = "openai"\nbase_url = "http://localhost:1/v1"\n'
+    '[models.default]\nmodel = "p/base"\n'
+)
+
+
+def _write_global_config(toml: str) -> pathlib.Path:
+    path = paths.global_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(toml, encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize("judge", ["small", "p/second"])
+@pytest.mark.parametrize("key", ["harness.parallel.judges", "presets.x.harness.parallel.judges"])
+def test_config_set_takes_a_judge_another_table_holds(
+    repo: pathlib.Path, judge: str, key: str
+) -> None:
+    """Checked alone, the value had no `[models]` or `[providers]` to name, so each was refused."""
+    path = _write_global_config(_JUDGES + '[models.small]\nmodel = "p/tiny"\n')
+    assert write.set_config_value(repo, key, f'["{judge}"]') is None
+    held = tomllib.loads(path.read_text(encoding="utf-8"))
+    assert (held["presets"]["x"] if "presets" in held else held)["harness"]["parallel"] == {
+        "judges": [judge]
+    }
+
+
+def test_config_set_refuses_an_unknown_judge_with_the_configs_own_roles(
+    repo: pathlib.Path,
+) -> None:
+    """The refusal listed the five built-in roles and no provider, whatever the config held."""
+    path = _write_global_config(_JUDGES + '[models.small]\nmodel = "p/tiny"\n')
+    before = path.read_text(encoding="utf-8")
+    assert write.set_config_value(repo, "harness.parallel.judges", '["smal"]') == (
+        "Config validation failed: (merged config layers)\n  - harness.parallel.judges: Value"
+        ' error, harness.parallel.judges: "smal": no such role (roles: default, helper, planner,'
+        " reviewer, small, worker); name a model as provider/model (configured providers: p)"
+        " (type=value_error)"
+    )
+    # What the value alone shows is refused at its key, even where a higher layer masks it.
+    _write_repo_config(repo, '[harness.parallel]\njudges = ["worker"]\n')
+    for value in ('[""]', '["0"]'):
+        refusal = write.set_config_value(repo, "harness.parallel.judges", value)
+        assert refusal is not None and refusal.startswith("harness.parallel.judges: Value error, ")
+    assert path.read_text(encoding="utf-8") == before
+
+
+@pytest.mark.parametrize(
+    "toml",
+    [
+        '[models.small]\nmodel = "p/tiny"\n[presets.x.harness.parallel]\njudges = ["small"]\n',
+        '[presets.x.harness.parallel]\njudges = ["p/second"]\n',
+        '[agent6]\npreset = "x"\n[harness.parallel]\njudges = ["small"]\n'
+        '[presets.x.models.small]\nmodel = "p/tiny"\n',
+    ],
+    ids=["role-outside-the-preset", "provider-outside-the-preset", "role-in-the-preset"],
+)
+def test_config_fix_keeps_a_judge_another_table_holds(
+    repo: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    toml: str,
+) -> None:
+    """On a config that loads, `config fix` deleted the judge: it checks each part alone."""
+    monkeypatch.chdir(repo)
+    path = _write_global_config(_JUDGES + toml)
+    layer.load_effective(repo)
+    assert entry.main(["config", "fix"]) == 0
+    assert capsys.readouterr().out == "Config is valid; nothing to fix.\n"
+    assert path.read_text(encoding="utf-8") == _JUDGES + toml
+
+
+def test_config_fix_drops_a_judge_nothing_holds(
+    repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(repo)
+    path = _write_global_config(_JUDGES + '[harness.parallel]\njudges = ["smal"]\n')
+    assert entry.main(["config", "fix"]) == 0
+    assert "judges" not in path.read_text(encoding="utf-8")
+    layer.load_effective(repo)

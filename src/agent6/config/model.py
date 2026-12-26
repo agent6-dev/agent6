@@ -250,10 +250,14 @@ class Config(pydantic.BaseModel):
         )
 
     @pydantic.model_validator(mode="after")
-    def _cross_validate_provider_routing(self) -> Config:
+    def _cross_validate_provider_routing(self, info: pydantic.ValidationInfo) -> Config:
         """Refuse a route naming a provider absent from a non-empty `[providers]`.
 
         An empty or partial config is valid at load; `require_runnable` checks completeness.
+
+        Args:
+            info: Its context is `validation.PART` for a part of a config, whose judges can name
+                a role or a provider that another part holds.
 
         Returns:
             The model unchanged.
@@ -295,7 +299,7 @@ class Config(pydantic.BaseModel):
                 raise ValueError(unknown(f"review.reviewers.{index}.model", rm))
         try:
             for selector, _ in self.harness.parallel.judge_counts():
-                if selector not in self.models.roles:
+                if info.context != validation.PART and selector not in self.models.roles:
                     self._selected_route(selector)  # refuses an effort prefix child_settings takes
                     # Ranking resolves the judge as a child, with the worker's temperature.
                     self.child_settings(selector)

@@ -140,6 +140,9 @@ def refuse_unknown_user(key: str, entry: str) -> None:
 # allow_inf_nan=False: an inf timeout raises OverflowError; an inf or nan budget cap never binds.
 MODEL_CONFIG = pydantic.ConfigDict(extra="forbid", frozen=True, strict=True, allow_inf_nan=False)
 
+# The validation context of one layer, preset or written value, which can name what another holds.
+PART = "part"
+
 # The list-to-tuple conversion is the only one strict mode keeps; items stay uncoerced.
 StrTuple = Annotated[tuple[str, ...], pydantic.Field(strict=False)]
 

@@ -236,7 +236,7 @@ def written_value_error(
         cur = child
     cur[parts[-1]] = value
     try:
-        config_model.Config.model_validate(nested)
+        config_model.Config.model_validate(nested, context=validation.PART)
     except pydantic.ValidationError as exc:
         for err in exc.errors():
             message = error_about(
