@@ -79,6 +79,7 @@ At full height the panes have border labels: `run: <id>`, `children: N` (when pr
 Below 28 rows the run summary has no border and the task graph keeps two lines beside the output.
 `Tab` expands the row containing the focused pane.
 The run pane shows the status, usage, budget and plan on its first line and the latest [model call actor](usage.md#model-call-actors), its model and the task on its second.
+A status too long for the first line stands above it.
 Before the first call it shows the driving role instead.
 It adds a line for where commands run only when that is not the local host, and the branch, fork lineage, pins, serving ports and a child's comparison when the run has them.
 `agent6 sessions show ID` prints every role's model and the full environment record.
