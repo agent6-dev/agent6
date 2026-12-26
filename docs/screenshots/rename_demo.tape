@@ -35,6 +35,8 @@ Hide
 Type "cd ${AGENT6_DEMO_REPO:-.}" Enter
 # A run warns of each PATH folder its commands cannot run programs from; the caller's stay out.
 Type `alias agent6="$(command -v agent6)" && export PATH=/usr/local/bin:/usr/bin:/bin` Enter
+# The diff is taller than the screen; a pager would take the later commands as its keys.
+Type "export GIT_PAGER=cat" Enter
 Type "export PS1='$ '" Enter
 # Don't let the pre-show test write __pycache__ (it would dirty the worktree and
 # the run would refuse to start under dirty_tree = "ask").
