@@ -68,8 +68,10 @@ def revert_plan(root: pathlib.Path, stamp: manifest.MergeStamp | None) -> Revert
                 "cannot determine a safe revert of this session alone."
             ),
         )
-    if not stamp.method or not stamp.target_before:
+    # Null alone means not recorded: "" is a target that had no commit before the merge.
+    if not stamp.method or stamp.target_before is None:
         return RevertPlan("manual")
+    before = stamp.target_before
     plan = RevertPlan(
         "manual",
         explanation=(
@@ -79,28 +81,29 @@ def revert_plan(root: pathlib.Path, stamp: manifest.MergeStamp | None) -> Revert
     )
     try:
         parents = commit_graph.parents(root, stamp.sha)
-        commit_graph.parents(root, stamp.target_before)
-        if stamp.method == "squash" and parents == (stamp.target_before,):
+        if before:
+            commit_graph.parents(root, before)
+        if stamp.method == "squash" and parents == ((before,) if before else ()):
             plan = RevertPlan(
                 "squash", (stamp.sha,), explanation="Revert the recorded squash commit."
             )
-        elif (
-            stamp.method == "merge"
-            and len(parents) == 2
-            and parents.count(stamp.target_before) == 1
-        ):
+        elif stamp.method == "merge" and len(parents) == 2 and parents.count(before) == 1:
             plan = RevertPlan(
                 "merge",
                 (stamp.sha,),
-                parents.index(stamp.target_before) + 1,
+                parents.index(before) + 1,
                 "Keep the verified target parent when reverting the merge commit.",
             )
-        elif stamp.method in ("tasks", "ff_only") and ref_read.is_ancestor(
-            root, stamp.target_before, stamp.sha
+        elif stamp.method in ("tasks", "ff_only") and (
+            not before or ref_read.is_ancestor(root, before, stamp.sha)
         ):
-            # Both add a straight line of single-parent commits on the target.
-            commits = commit_graph.merged_commits(root, stamp.target_before, stamp.sha)
-            if commits and all(len(commit_graph.parents(root, c)) == 1 for c in commits):
+            # Both add a straight line of single-parent commits on the target; the oldest of
+            # a line that made the target's first commit has no parent.
+            commits = commit_graph.merged_commits(root, before, stamp.sha)
+            straight = [1] * len(commits)
+            if not before:
+                straight[-1:] = [0]
+            if commits and [len(commit_graph.parents(root, c)) for c in commits] == straight:
                 plan = RevertPlan(
                     stamp.method,
                     commits,

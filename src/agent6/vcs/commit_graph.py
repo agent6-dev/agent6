@@ -52,11 +52,13 @@ def merged_commits(root: pathlib.Path, before: str, after: str) -> tuple[str, ..
 
     Args:
         root: The repository.
-        before: The validated starting commit.
+        before: The validated starting commit; "" for a target that had no commit, which
+            lists every commit of `after`.
         after: The validated ending commit.
 
     Returns:
         Commits to consider from newest to oldest.
     """
-    result = git_command.run(root, "rev-list", "--topo-order", f"{before}..{after}", "--")
+    span = f"{before}..{after}" if before else after
+    result = git_command.run(root, "rev-list", "--topo-order", span, "--")
     return tuple(result.stdout.split())

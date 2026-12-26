@@ -27,7 +27,7 @@ def merged_commits(root: pathlib.Path, before: str, after: str) -> tuple[str, ..
         "log",
         _LOG,
         tips=[os.fsencode(after)],
-        hidden=[os.fsencode(before)],
+        hidden=[os.fsencode(before)] if before else [],
         topo=True,
     )
     return tuple(c.sha for c in commits)

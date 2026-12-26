@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import dataclasses
+import functools
 import pathlib
 from typing import Any, Literal
 from unittest import mock
@@ -544,3 +545,83 @@ def test_local_lifecycle_reason_names_the_target_once(tmp_path: pathlib.Path) ->
     )
     text = receipt.render(receipt.read_receipt(tmp_path, tmp_path))
     assert "Environment (target host): Local host lifecycle is not managed by agent6." in text
+
+
+_EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+
+
+@pytest.mark.parametrize("backend", ["git", "gitoxide"])
+@pytest.mark.parametrize(
+    ("method", "brought"),
+    [("squash", 1), ("tasks", 1), ("ff_only", 1), ("tasks", 3), ("ff_only", 3)],
+)
+def test_a_merge_that_made_the_first_commit_gets_the_plan_of_any_other(
+    tmp_path: pathlib.Path,
+    backend: Literal["git", "gitoxide"],
+    method: Literal["squash", "tasks", "ff_only"],
+    brought: int,
+) -> None:
+    """A target that had no commit records `target_before = ""`, which read as not recorded.
+
+    The commits are shaped as each method leaves them on a target with no commit: a squash
+    makes one commit without a parent, `tasks` and `ff_only` put the run's own line there.
+    """
+    from agent6.vcs.git import policy
+    from agent6.viewmodel import receipt
+
+    git = functools.partial(merge_tests._git, tmp_path)
+    git("init", "-q", "-b", "main")
+    git("checkout", "-q", "--orphan", "agent6/receipt")
+    for number in range(brought):
+        (tmp_path / f"file{number}.txt").write_text(f"{number}\n")
+        git("add", "-A")
+        git("commit", "-q", "-m", f"commit {number}")
+    tip = git("rev-parse", "HEAD")
+    merged = tip
+    if method == "squash":
+        merged = git("commit-tree", f"{tip}^{{tree}}", "-m", "squash")
+    git("update-ref", "refs/heads/main", merged)
+    git("checkout", "-q", "main")
+    stamp = manifest.MergeStamp(sha=merged, method=method, target_before="", tip=tip)
+    with policy.use(policy.GitPolicy(backend=backend)):
+        plan = receipt.revert_plan(tmp_path, stamp)
+    assert plan.kind == method and plan.mainline is None
+    assert plan.commits == tuple(git("rev-list", "--topo-order", merged).split())
+    assert len(plan.commits) == brought
+    # The commands the receipt prints leave the target with the tree it had: none.
+    for commit in plan.commits:
+        git("revert", "--no-edit", commit)
+    assert git("rev-parse", "HEAD^{tree}") == _EMPTY_TREE
+    assert git("status", "--porcelain") == ""
+
+
+def test_a_first_commit_plan_refuses_what_it_cannot_verify(tmp_path: pathlib.Path) -> None:
+    """A squash commit that has a parent, a merge inside the line and a null bound stay manual."""
+    from agent6.viewmodel import receipt
+
+    git = functools.partial(merge_tests._git, tmp_path)
+    git("init", "-q", "-b", "main")
+    for number in range(2):
+        (tmp_path / f"file{number}.txt").write_text(f"{number}\n")
+        git("add", "-A")
+        git("commit", "-q", "-m", f"commit {number}")
+    tip = git("rev-parse", "HEAD")
+    git("checkout", "-q", "-b", "side", "HEAD~1")
+    (tmp_path / "side.txt").write_text("side\n")
+    git("add", "-A")
+    git("commit", "-q", "-m", "side")
+    git("merge", "-q", "--no-ff", "-m", "merge", "main")
+    joined = git("rev-parse", "HEAD")
+    unverified = "The recorded target-parent relationship could not be verified"
+    for stamp, words in (
+        (manifest.MergeStamp(sha=tip, method="squash", target_before=""), unverified),
+        (manifest.MergeStamp(sha=tip, method="merge", target_before=""), unverified),
+        (
+            manifest.MergeStamp(sha=joined, method="ff_only", target_before=""),
+            "The fast-forward contains merges or no new commits",
+        ),
+        (manifest.MergeStamp(sha=tip, method="squash", target_before=None), "cannot determine"),
+    ):
+        plan = receipt.revert_plan(tmp_path, stamp)
+        assert plan.kind == "manual" and plan.commits == ()
+        assert words in plan.explanation and "cannot determine a safe revert" in plan.explanation
