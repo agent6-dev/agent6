@@ -311,15 +311,18 @@ def _served_path(url: str) -> str | None:
 
     git first decodes each `%` escape of a `file://` URL but `%00`. The path is the rest from the
     first `/` after `file://`, or after the `]` closing the first `@[` (a leading `[` if none).
+    Of an absolute path, git hands on the rest from the `]` closing its first `@[`, else all of it.
 
     Args:
         url: An absolute path, a `file://` URL, or a network URL.
 
     Returns:
-        The path; None for a network URL, and for a `file://` URL git finds no path in.
+        The path; None for a network URL, for a `file://` URL git finds no path in, and for an
+        absolute path git hands on relative.
     """
     if url.startswith("/"):
-        return url
+        bracket = url.find("@[")
+        return url if bracket < 0 or url.find("]", bracket + 2) < 0 else None
     if not url.startswith("file://"):
         return None
     decoded = _ESCAPE.sub(

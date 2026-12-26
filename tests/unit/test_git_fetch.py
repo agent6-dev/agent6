@@ -412,12 +412,8 @@ def test_a_fetch_refuses_a_tree_git_would_not_check_out(
     assert "refs/remotes/origin/bad" not in names.split()
 
 
-def test_a_file_url_names_the_path_git_hands_its_sending_side(tmp_path: pathlib.Path) -> None:
-    """A record lookup on a path git does not open misses the recorded repository git serves.
-
-    git 2.53 decodes each `%` escape but `%00` before it takes the host off, and a host in
-    brackets hides the slashes in it. A recording `--upload-pack` shows the path git hands on.
-    """
+def _handed(tmp_path: pathlib.Path, urls: list[str]) -> dict[str, str | None]:
+    """Return the path git hands a recording `--upload-pack` per URL; None where it runs none."""
     seen = tmp_path / "seen"
     recorder = tmp_path / "upload-pack"
     recorder.write_text(
@@ -426,6 +422,24 @@ def test_a_file_url_names_the_path_git_hands_its_sending_side(tmp_path: pathlib.
     recorder.chmod(0o755)
     scratch = tmp_path / "scratch.git"
     subprocess.run(["git", "init", "-q", "--bare", str(scratch)], check=True)
+    handed: dict[str, str | None] = {}
+    for url in urls:
+        seen.unlink(missing_ok=True)
+        subprocess.run(
+            ["git", "-C", str(scratch), "fetch", f"--upload-pack={recorder}", url],
+            capture_output=True,
+            check=False,
+        )
+        handed[url] = os.fsdecode(seen.read_bytes()) if seen.exists() else None
+    return handed
+
+
+def test_a_file_url_names_the_path_git_hands_its_sending_side(tmp_path: pathlib.Path) -> None:
+    """A record lookup on a path git does not open misses the recorded repository git serves.
+
+    git 2.53 decodes each `%` escape but `%00` before it takes the host off, and a host in
+    brackets hides the slashes in it. A recording `--upload-pack` shows the path git hands on.
+    """
     urls = [
         "file:///srv/the%20source",
         "file:///srv/a+b%2Fc%2fd",
@@ -438,15 +452,20 @@ def test_a_file_url_names_the_path_git_hands_its_sending_side(tmp_path: pathlib.
         "file:////srv/x/",
         "file://host",
     ]
-    for url in urls:
-        seen.unlink(missing_ok=True)
-        subprocess.run(
-            ["git", "-C", str(scratch), "fetch", f"--upload-pack={recorder}", url],
-            capture_output=True,
-            check=False,
-        )
-        handed = os.fsdecode(seen.read_bytes()) if seen.exists() else None
+    for url, handed in _handed(tmp_path, urls).items():
         assert git_fetch._served_path(url) == handed, url
+
+
+def test_a_path_git_hands_on_relative_names_no_served_path(tmp_path: pathlib.Path) -> None:
+    """For `/srv/a@[b]/srv/x` git hands on `]/srv/x`, and the record lookup read the whole path.
+
+    git cuts an absolute path at the `]` closing its first `@[` and resolves the rest from the
+    scratch repository's folder, as it does a relative URL.
+    """
+    urls = ["/srv/a@[b]/srv/x", "/srv/@[]/q", "/srv/a]b@[c]/d", "/srv/x@[y", "/srv/[x]/y"]
+    for url, handed in _handed(tmp_path, urls).items():
+        assert handed is not None, url
+        assert git_fetch._served_path(url) == (handed if handed.startswith("/") else None), url
 
 
 def test_a_local_remote_whose_path_is_not_utf8_is_refused(
