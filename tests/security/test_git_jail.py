@@ -350,11 +350,10 @@ def test_an_operators_carried_driver_runs_in_the_checkouts_jail(
     gitconfig = tmp_path / "home" / ".gitconfig"
     gitconfig.parent.mkdir()
     section = "merge" if key == "driver" else "filter"
-    for name, value in (
-        ("user.name", "t"),
-        ("user.email", "t@t"),
-        (f"{section}.op.{key}", program),
-    ):
+    settings = {"user.name": "t", "user.email": "t@t", f"{section}.op.{key}": program}
+    if key == "process":
+        settings["filter.op.required"] = "true"
+    for name, value in settings.items():
         subprocess.run(["git", "config", "--file", str(gitconfig), name, value], check=True)
     monkeypatch.setenv("HOME", str(gitconfig.parent))
     monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
@@ -366,7 +365,7 @@ def test_an_operators_carried_driver_runs_in_the_checkouts_jail(
         merge_ops.chain_commit(checkout, "turn", ref="refs/agent6/chains/s2", fallback_parent=base)
     elif key == "process":
         (checkout / "a.txt").write_text("turn\n", encoding="utf-8")
-        # The program speaks no filter protocol, so git's add stops once it has run.
+        # The program speaks no filter protocol, and a required filter that fails stops git's add.
         with pytest.raises(errors.GitError):
             merge_ops.chain_commit(
                 checkout, "turn", ref="refs/agent6/chains/s2", fallback_parent=base
