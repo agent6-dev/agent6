@@ -146,6 +146,14 @@ def test_a_hostname_that_merely_starts_with_127_is_not_loopback(host: str) -> No
     assert cfg.cleartext_credential_endpoints() == (f"[mcp.servers.s] http://{host}/mcp",)
 
 
+def test_cleartext_warning_names_the_server_without_its_query() -> None:
+    entry = {"url": "http://corp.example/mcp?private-query", "token_env": "TOK"}
+    cfg = config_model.Config.model_validate({"mcp": {"enabled": True, "servers": {"s": entry}}})
+    assert cfg.cleartext_credential_endpoints() == (
+        "[mcp.servers.s] http://corp.example/mcp?<REDACTED>",
+    )
+
+
 def test_a_real_loopback_url_still_takes_a_token() -> None:
     for url in ("http://127.0.0.1:8080/mcp", "http://localhost/mcp", "http://[::1]/mcp"):
         cfg = config_model.Config.model_validate(

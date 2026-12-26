@@ -11,7 +11,7 @@ import time
 from agent6.app.session import setup as session_setup
 from agent6.config import layer, mcp_sign_in, sandbox_config, secret_store, validation
 from agent6.config import model as config_model
-from agent6.mcp import credential
+from agent6.mcp import credential, redaction
 from agent6.providers import oauth_guard, oauth_protocol
 from agent6.tools import mcp_catalog, mcp_client
 from agent6.ui.cli import common, mcp_sign_in_flow
@@ -160,7 +160,7 @@ def connect(
         result = mcp_sign_in_flow.sign_in_interactively(name, srv, flow)
         if isinstance(result, int):
             said = f"answered HTTP {result} without asking for a sign-in."
-            print(f"MCP server {name} at {srv.url} {said}")
+            print(f"MCP server {name} at {redaction.display_url(srv.url)} {said}")
             print("Nothing is stored.")
             return 0
         mcp_sign_in_flow.save(name, result)

@@ -498,6 +498,25 @@ def test_the_resolved_values_leave_the_sandbox_leaves_auto_without_a_jail_binary
     assert values == {**registry.resolved_adaptive_values(cfg), "git.worktree.base_dir": base}
 
 
+@pytest.mark.parametrize(
+    "args", [["get", "mcp.servers.s.url"], ["show", "mcp"], ["show", "--json"]]
+)
+def test_mcp_query_values_stay_out_of_config_output(
+    args: list[str], tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cfg = tmp_path / "mcp.toml"
+    cfg.write_text(
+        '[mcp.servers.s]\nurl = "https://example.org/mcp?q=private%2Dquery"\n'
+        '[mcp.servers.other]\nurl = "https://example.org/other"\n',
+        encoding="utf-8",
+    )
+    assert cli_entry.main(["--config", str(cfg), "config", *args]) == 0
+    shown = capsys.readouterr().out
+    assert "mcp.servers.s.url" in shown and "private%2Dquery" not in shown
+    if args[0] == "show":
+        assert "https://example.org/other" in shown
+
+
 @pytest.mark.parametrize("entry", [False, True])
 @pytest.mark.parametrize("verb", ["get", "show"])
 @pytest.mark.parametrize("field", ["extra_body", "extra_headers", "extra_query"])

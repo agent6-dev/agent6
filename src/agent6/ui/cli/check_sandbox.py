@@ -18,6 +18,7 @@ from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.context import memory, skills
+from agent6.mcp import redaction
 from agent6.sandbox import container, detect, jail, jail_launcher, jail_session, landlock
 from agent6.tools import policy as tools_policy
 from agent6.tools import skill_folders, skill_tools, target_policy
@@ -80,7 +81,7 @@ def _mcp_lines(
             continue
         sb = srv.sandbox
         if srv.url:
-            where = f"http {srv.url}"
+            where = f"http {redaction.display_url(srv.url)}"
             confinement = "network client only; no filesystem grant"
         elif selected == "none":
             where = "spawned UNCONFINED"

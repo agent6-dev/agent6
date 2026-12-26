@@ -25,6 +25,7 @@ from agent6.app.session import setup as session_setup
 from agent6.config import io, layer_data, mcp_sign_in, sandbox_config, write
 from agent6.config import layer as config_layer
 from agent6.config import model as config_model
+from agent6.mcp import redaction
 from agent6.sandbox import detect, jail_launcher
 from agent6.tools import mcp_catalog, mcp_client
 from agent6.ui.cli import common, connect_mcp, mcp_sign_in_flow
@@ -125,7 +126,7 @@ def _cleartext_token_go_ahead(url: str, token_env: str) -> bool:
     ):
         return True
     common.warn(
-        f"{url} is plaintext http to a non-loopback host: the token"
+        f"{redaction.display_url(url)} is plaintext http to a non-loopback host: the token"
         f" from ${token_env} will be readable on the network path."
     )
     if not sys.stdin.isatty():
@@ -136,7 +137,7 @@ def _cleartext_token_go_ahead(url: str, token_env: str) -> bool:
 def _describe(spec: mcp_client.MCPServerSpec) -> str:
     """Return the server's transport and target as one phrase."""
     if spec.http is not None:
-        return f"connecting to {spec.http.url}"
+        return f"connecting to {redaction.display_url(spec.http.url)}"
     return f"spawning {shlex.join(spec.command)}"
 
 
@@ -481,7 +482,11 @@ def cmd_mcp_list(config_paths: tuple[pathlib.Path, ...] = ()) -> int:
     state = "enabled" if cfg.mcp.enabled else f"disabled ({_enable_command(layers == {'repo'})})"
     print(f"MCP is {state}\n")
     for name, srv in sorted(cfg.mcp.servers.items()):
-        how = f"connect {srv.url}" if srv.url else f"spawn   {shlex.join(srv.command)}"
+        how = (
+            f"connect {redaction.display_url(srv.url)}"
+            if srv.url
+            else f"spawn   {shlex.join(srv.command)}"
+        )
         off = "" if srv.enabled else "  [disabled]"
         print(f"  {name:<16} {how}{off}")
         if srv.token_env:

@@ -590,19 +590,23 @@ def test_add_headless_warns_and_proceeds_on_plaintext_nonloopback(
         )
 
     monkeypatch.setattr(mcp_add, "_probe", _fake_probe)
+    url = "http://mcp.corp.internal/mcp?key=private-query"
     rc = cli_mcp_add.cmd_mcp_add(
         "corp",
         command=[],
-        url="http://mcp.corp.internal/mcp",
+        url=url,
         token_env="TOK",
         pass_env=[],
         to_repo=False,
     )
     assert rc == 0
-    err = capsys.readouterr().err
+    assert cli_mcp_add.cmd_mcp_list() == 0
+    out, err = capsys.readouterr()
     assert "WARNING" in err and "readable on the network" in err
+    assert "private-query" not in out + err
+    assert "http://mcp.corp.internal/mcp?<REDACTED>" in out
     written = layer.load_effective(tmp_path).config.mcp.servers["corp"]
-    assert written.url == "http://mcp.corp.internal/mcp" and written.token_env == "TOK"
+    assert written.url == url and written.token_env == "TOK"
 
 
 def test_mcp_add_argv_does_not_clobber_the_dispatch_verb() -> None:

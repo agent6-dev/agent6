@@ -20,7 +20,7 @@ import httpx2
 
 from agent6.config import mcp_sign_in, sandbox_config, secret_store
 from agent6.mcp import challenge as challenge_header
-from agent6.mcp import protocol
+from agent6.mcp import protocol, redaction
 from agent6.providers import oauth_discovery, oauth_guard, oauth_mcp, oauth_protocol, provider_types
 from agent6.ui.cli import common, connect_oauth
 
@@ -94,7 +94,7 @@ def _sign_in(
     answer = _first_answer(name, srv.url, guard)
     if answer.status_code != 401:
         return answer.status_code
-    print(f"MCP server {name} at {srv.url} asks for a sign-in.")
+    print(f"MCP server {name} at {redaction.display_url(srv.url)} asks for a sign-in.")
     challenge = challenge_header.parse_challenge(answer.headers.get("www-authenticate", ""))
     resource = oauth_discovery.find_resource(srv.url, challenge, guard)
     stored = stored_sign_in(name, srv)

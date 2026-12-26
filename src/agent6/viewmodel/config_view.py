@@ -64,7 +64,7 @@ class ConfigSetting:
         choices: The enum options for a picker, else None.
         choice_meanings: Short meanings keyed by fixed choice value.
         display_safe: The model permits displaying mapping values.
-        mask_value: Hide the whole value of an entry in a mapping that is not display-safe.
+        mask_value: Hide a mapping entry or an MCP URL with a query.
         description: The leaf's operator-facing meaning, the docs table cell.
     """
 
@@ -353,6 +353,17 @@ def _without(table: dict[str, object], parts: list[str]) -> dict[str, object]:
     return out
 
 
+def _has_mcp_query(parts: list[str], value: object) -> bool:
+    """Return whether the setting holds an MCP URL with a query."""
+    # Mask the whole setting so an editor cannot save a URL with a placeholder query.
+    return (
+        parts[:2] == ["mcp", "servers"]
+        and parts[3:] == ["url"]
+        and isinstance(value, str)
+        and bool(value.partition("?")[2])
+    )
+
+
 def build_config_view(
     eff: layer_data.EffectiveConfig, *, resolved: dict[str, Resolved] | None = None
 ) -> ConfigView:
@@ -389,7 +400,8 @@ def build_config_view(
                 file = origin.path if origin and origin.path else "built-in"
                 label = f"preset {eff.config.agent6.preset} ({file})"
             holder = layer_data.source_key(eff.config, leaf)
-            schema = field_schema(eff.config.__class__, io.split_key(leaf)) or FieldSchema()
+            parts = io.split_key(leaf)
+            schema = field_schema(eff.config.__class__, parts) or FieldSchema()
             py_type, choices = schema.py_type, schema.choices
             if py_type == "Any":
                 py_type = _type_label(type(value))
@@ -423,7 +435,8 @@ def build_config_view(
                     description=schema.description,
                     choice_meanings=schema.choice_meanings,
                     display_safe=schema.display_safe,
-                    mask_value=schema.mask_value and leaf not in shown,
+                    mask_value=(schema.mask_value and leaf not in shown)
+                    or _has_mcp_query(parts, value),
                     model_role=models_choices.model_picker_role(leaf) or "",
                 )
             )
@@ -439,7 +452,7 @@ def format_value(val: Any, *, display_safe: bool = False, mask_value: bool = Fal
     Args:
         val: The raw value.
         display_safe: Permit mapping values instead of masking them.
-        mask_value: Hide the whole value of a mapping entry.
+        mask_value: Hide the whole value.
 
     Returns:
         TOML literals, with mapping values masked unless display-safe; `(unset)` for None.
@@ -465,7 +478,11 @@ def format_leaf(leaf: str, value: Any) -> str:
     if parts[0] == "presets":
         parts = parts[2:]
     schema = (field_schema(config_model.Config, parts) if parts else None) or FieldSchema()
-    return format_value(value, display_safe=schema.display_safe, mask_value=schema.mask_value)
+    return format_value(
+        value,
+        display_safe=schema.display_safe,
+        mask_value=schema.mask_value or _has_mcp_query(parts, value),
+    )
 
 
 def display_mapping(value: object, *, display_safe: bool = False) -> object:

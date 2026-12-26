@@ -17,6 +17,12 @@ def arguments(args: tuple[str, ...]) -> tuple[str, ...]:
     return (*args, *(arg.partition("=")[2] for arg in args))
 
 
+def display_url(url: str) -> str:
+    """Return the endpoint for a notice without printing the server's query."""
+    endpoint, _, query = url.partition("?")
+    return f"{endpoint}?{REDACTED}" if query else url
+
+
 def query_values(url: str) -> tuple[str, ...]:
     """Return the raw query and each value as sent or decoded by the server."""
     query = url.partition("?")[2]

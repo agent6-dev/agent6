@@ -29,6 +29,7 @@ from agent6.config import (
     surface_config,
     validation,
 )
+from agent6.mcp import redaction
 from agent6.providers import wire
 
 _EFFORTS: tuple[kinds.EffortSetting, ...] = get_args(kinds.EffortSetting)
@@ -745,7 +746,7 @@ class Config(pydantic.BaseModel):
                 and sandbox_config.is_cleartext_url(srv.url)
                 and not sandbox_config.is_loopback_url(srv.url)
             ):
-                out.append(f"[mcp.servers.{name}] {srv.url}")
+                out.append(f"[mcp.servers.{name}] {redaction.display_url(srv.url)}")
         return tuple(out)
 
     def with_run_commands_clamped(self) -> Config:

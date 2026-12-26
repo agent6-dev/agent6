@@ -1365,6 +1365,7 @@ These two commands are the only place agent6 discovers a host: a run never signs
 
 - In successful replies, agent6 replaces that server's credentials with `<REDACTED>`: [sign-in secrets](#mcp-sign-in), `token_env`, editor header values, bearer headers and every token sent.
 - Errors and skip notices also hide `pass_env` values, editor environment values and arguments (including values after `=`), and URL queries and their raw and decoded values.
+- `config show` and `config get` mask an MCP URL with a query; server notices hide the query.
 - Matches are literal, nonempty and longest first in strings, exact in a JSON number's original spelling.
 - agent6 skips a tool with a credential in its name or input schema and never changes arguments.
 - agent6 withholds the whole result if a JSON key contains a credential.
