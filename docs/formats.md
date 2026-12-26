@@ -3280,7 +3280,7 @@ Source: `sessions.manifest.ComparisonStamp`.
 - `ranked_by` (`Literal['judge', 'mechanical']`): The ranking method, `judge` or `mechanical`.
 - `rationale` (`str`): The judge's reason, at most 2000 characters; empty for mechanical ranking.
 - `judge_cost_usd` (`float`): The group's judge spend in USD, zero when no judge call was made.
-- `judge_cost_partial` (`bool`): The cost is a lower bound because some judge usage was unpriced.
+- `judge_cost_partial` (`bool`): The cost is a lower bound because some judge usage was unpriced or unknown.
 
 ### SessionCore
 

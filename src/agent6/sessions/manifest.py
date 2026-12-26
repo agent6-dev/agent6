@@ -268,7 +268,8 @@ class ComparisonStamp(pydantic.BaseModel):
         ranked_by: The ranking method, `judge` or `mechanical`.
         rationale: The judge's reason, at most 2000 characters; empty for mechanical ranking.
         judge_cost_usd: The group's judge spend in USD, zero when no judge call was made.
-        judge_cost_partial: The cost is a lower bound because some judge usage was unpriced.
+        judge_cost_partial: The cost is a lower bound because some judge usage was unpriced or
+            unknown.
     """
 
     model_config = _MODEL_CONFIG

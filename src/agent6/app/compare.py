@@ -42,7 +42,8 @@ class RankOutcome:
             ranked; empty on the mechanical path.
         ranked_by: "judge" when at least one judge's ranking ordered them, else "mechanical".
         judge_cost_usd: The judges' spend, billed even for a failed call; 0.0 without a call.
-        judge_cost_partial: The spend is a lower bound (a judge's model is unpriced).
+        judge_cost_partial: The spend is a lower bound: a judge's model is unpriced, or a
+            judge left no usage.
     """
 
     ranking: tuple[str, ...]
@@ -106,10 +107,9 @@ def rank(
         judges, candidates, base="", max_turns=cfg.review.max_turns, tools=None
     )
     ids = [c.session_id for c in candidates]
-    replies: list[parallel_rank.JudgeReply] = []
-    spent, unknown = 0.0, False
     width = cfg.harness.parallel.max_children
-    results: list[child_records.ChildResult] = []
+    # Each started judge with its result, or with why its watch failed.
+    ended: list[tuple[parallel_rank.Judge, child_records.ChildResult | Exception]] = []
     with judging_status():
         for offset in range(0, len(tasks), width):
             limits = child_records.ChildLimits(
@@ -119,24 +119,35 @@ def rank(
             batch = [dataclasses.replace(t, limits=limits) for t in tasks[offset : offset + width]]
             try:
                 started = spawner(batch, f"r{offset // width + 1}", at=None)
-                results.extend(child.result.result() for child in started)
             except Exception as exc:
-                detail = str(exc).splitlines()[0] if str(exc).strip() else exc.__class__.__name__
-                reporter.err(f"the judges could not start ({detail})")
+                reporter.err(f"the judges could not start ({_first_line(exc)})")
                 break
-    for judge, res in zip(judges, results, strict=False):
-        reply = parallel_rank.read_reply(
-            judge.selector,
-            res.session_dir,
-            ids,
-            max_turns=cfg.review.max_turns,
-            failed="" if res.end.has_result else res.end.words,
-        )
+            for judge, child in zip(judges[offset : offset + width], started, strict=True):
+                try:
+                    ended.append((judge, child.result.result()))
+                except Exception as exc:
+                    ended.append((judge, exc))
+    replies: list[parallel_rank.JudgeReply] = []
+    spent, unknown = 0.0, False
+    for judge, res in ended:
+        if isinstance(res, Exception):
+            usage = None
+            reply = parallel_rank.JudgeReply(judge.selector, None, _first_line(res))
+        else:
+            usage = res.usage
+            reply = parallel_rank.read_reply(
+                judge.selector,
+                res.session_dir,
+                ids,
+                max_turns=cfg.review.max_turns,
+                failed="" if res.end.has_result else res.end.words,
+            )
         if reply.order is None:
             reporter.err(f"judge {judge.selector} failed ({reply.said})")
         replies.append(reply)
-        spent += res.usage.usd if res.usage is not None else 0.0
-        unknown = unknown or res.usage is None or res.usage.usd_partial
+        # A judge with no usage ran all the same: its spend is unknown.
+        spent += usage.usd if usage is not None else 0.0
+        unknown = unknown or usage is None or usage.usd_partial
     ranking = parallel_rank.combined(candidates, replies)
     if ranking.ranked_by == "mechanical":
         spent_s = (
@@ -148,6 +159,11 @@ def rank(
     return dataclasses.replace(
         outcome_of(ranking), judge_cost_usd=spent, judge_cost_partial=unknown
     )
+
+
+def _first_line(exc: Exception) -> str:
+    """Return an exception's first line, or its class name when it says nothing."""
+    return str(exc).splitlines()[0] if str(exc).strip() else exc.__class__.__name__
 
 
 def verify_word(verification: kinds.Verification | None) -> str:

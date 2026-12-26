@@ -10,6 +10,7 @@ path is driven with scripted reviewer sessions (no network).
 from __future__ import annotations
 
 import concurrent.futures
+import contextlib
 import io
 import json
 import pathlib
@@ -1127,6 +1128,74 @@ def test_a_judge_that_fails_is_named_and_the_others_still_decide(
     assert "judge reviewer failed (no result (down))" in err
     assert "judge o/other-8 failed (no result (gone))" in err
     assert "ranked mechanically" not in err
+
+
+def test_a_judge_whose_watch_failed_leaves_the_later_judges_counted(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A failed watch is its judge's failure: the later judges still vote, and the spend is partial.
+
+    The first failed future ended the wait, dropped the later votes and their spend, and the
+    spend read exact.
+    """
+    orders = {
+        1: '{"order": ["run-C", "run-A", "run-B"], "summary": "c first"}',
+        3: '{"order": ["run-A", "run-C", "run-B"], "summary": "a first"}',
+    }
+
+    def start(
+        children: list[child_records.ChildTask], group: str, *, at: str | None = None
+    ) -> list[child_records.StartedChild]:
+        started: list[child_records.StartedChild] = []
+        for number, child in enumerate(children, start=1):
+            sid = f"compare-{group}-l{number}"
+            ended: concurrent.futures.Future[child_records.ChildResult] = (
+                concurrent.futures.Future()
+            )
+            if number == 2:
+                ended.set_exception(RuntimeError("its watch died"))
+            else:
+                session_dir = tmp_path / sid
+                session_dir.mkdir()
+                completion.write_completion(
+                    session_dir,
+                    completion.CompletionRecord(
+                        text=orders[number],
+                        stop_reason="answered",
+                        output_tokens=1,
+                        calls=1,
+                        session_id=sid,
+                    ),
+                )
+                ended.set_result(
+                    child_records.ChildResult(
+                        spec=child_records.ChildSpec(
+                            number, sid, session_dir, child.settings, mode="reviewer"
+                        ),
+                        session_dir=session_dir,
+                        branch="",
+                        end=child_records.ChildEnd("finished"),
+                        usage=budget_usage.UsageSettlement(
+                            usd=float(number), usd_partial=False, tokens=0
+                        ),
+                    )
+                )
+            started.append(child_records.StartedChild(sid, ended))
+        return started
+
+    outcome = app_compare.rank(
+        _judges_cfg("reviewer", "o/other-9", "o/other-8"),
+        _three_candidates(),
+        spawner=start,
+        judging_status=contextlib.nullcontext,
+    )
+
+    # Places summed: A 1+0, B 2+2, C 0+1; the tie of A and C goes to the mechanical order.
+    assert outcome.ranking == ("run-A", "run-C", "run-B")
+    assert (outcome.judge_cost_usd, outcome.judge_cost_partial) == (4.0, True)
+    err = capsys.readouterr().err
+    assert "judge o/other-9 failed (its watch died)" in err
+    assert "could not start" not in err
 
 
 def test_an_empty_judges_list_is_the_mechanical_order_with_no_call(
