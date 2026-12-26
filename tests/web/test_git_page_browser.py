@@ -367,6 +367,88 @@ def test_closing_a_phones_panel_returns_the_focus_to_the_graph(
     assert errors == [], errors
 
 
+@pytest.mark.parametrize("title", ["Commit", "Working tree"])
+def test_a_phones_graph_button_leaves_the_panels_address(
+    open_page: OpenPage, dirty_git_port: int, tmp_path: pathlib.Path, title: str
+) -> None:
+    """The button hid the panel under its address: a reload, or ↻, covered the graph again."""
+    from playwright.sync_api import expect
+
+    commit = title == "Commit"
+    sha = _git(tmp_path, "rev-parse", "HEAD~1") if commit else "WORKTREE"
+    page, errors = open_page(dirty_git_port)
+    page.set_viewport_size({"width": 390, "height": 844})
+    graph = f"http://127.0.0.1:{dirty_git_port}/#/git"
+    panel = f"{graph}/commit/{sha}" if commit else f"{graph}/worktree"
+    page.goto(graph)
+    row = page.locator(f".gc-row[data-sha='{sha}']")
+    row.click()
+    heading = page.get_by_role("heading", name=title, exact=True)
+    expect(page.locator(".git-side .gf").first).to_be_visible()
+    expect(page).to_have_url(panel)
+    page.get_by_role("button", name="Graph", exact=True).click()
+
+    def shows_the_graph() -> None:
+        expect(page).to_have_url(graph)
+        expect(row).to_be_visible()
+        expect(heading).to_have_count(0)
+        expect(page.locator(".gc-row[aria-current]")).to_have_count(0)
+
+    shows_the_graph()
+    expect(row).to_be_focused()
+    with page.expect_response("**/api/git/graph?*"):
+        page.get_by_role("button", name="refresh", exact=True).click()
+    expect(page.locator(".git-graph")).to_have_attribute("aria-busy", "false")
+    shows_the_graph()
+    page.reload()
+    shows_the_graph()
+    page.go_back()
+    expect(page).to_have_url(panel)
+    expect(heading).to_be_visible()
+    assert errors == [], errors
+
+
+def test_a_commit_a_phone_leaves_while_it_loads_does_not_come_back(
+    open_page: OpenPage, git_port: int
+) -> None:
+    """The answer to a commit that was left put its address back over the graph."""
+    from playwright.sync_api import expect
+
+    page, errors = open_page(git_port)
+    page.set_viewport_size({"width": 390, "height": 844})
+    held = _held(page, "**/api/git/commit/*")
+    page.goto(f"http://127.0.0.1:{git_port}/#/git")
+    rows = page.locator(".gc-row")
+    rows.nth(1).click()
+    late = _first(page, held)
+    page.get_by_role("button", name="Graph", exact=True).click()
+    with page.expect_response("**/api/git/commit/*"):
+        late.continue_()
+    page.wait_for_timeout(200)
+    expect(page).to_have_url(f"http://127.0.0.1:{git_port}/#/git")
+    expect(page.locator(".gc-row[aria-current]")).to_have_count(0)
+    expect(rows.nth(1)).to_be_focused()
+    assert errors == [], errors
+
+
+def test_a_range_starts_at_the_commit_a_phone_opened_last(
+    open_page: OpenPage, git_port: int
+) -> None:
+    from playwright.sync_api import expect
+
+    page, errors = open_page(git_port)
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto(f"http://127.0.0.1:{git_port}/#/git")
+    rows = page.locator(".gc-row")
+    rows.nth(1).click()
+    expect(page.locator(".gd-subject")).to_be_visible()
+    page.get_by_role("button", name="Graph", exact=True).click()
+    rows.first.click(modifiers=["Shift"])
+    expect(page.get_by_role("heading", name="Compare")).to_be_visible()
+    expect(page.locator(".gcmp-sum")).to_contain_text(re.compile("feature: rename.*merge feature"))
+    assert errors == [], errors
+
+
 def test_a_graph_that_fails_to_load_reads_as_an_error(open_page: OpenPage, git_port: int) -> None:
     """A failed graph read as an empty repository, then showed its error twice, in a toast too."""
     from playwright.sync_api import expect

@@ -756,8 +756,9 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
   gateCreate(); gatePull();
 
   // -- the side panel: a commit, or the compare --------------------------------------
-  // A phone's panel covers the graph; ‹ Graph hides it, and the focus it held goes to the graph,
-  // once its first page is in. A compare stays: the graph highlights it, and Close Compare ends it.
+  // A phone's panel covers the graph; ‹ Graph closes it with its address, and the focus it held goes
+  // to the graph, once its first page is in. A compare hides and keeps its address: the graph
+  // highlights it, and Close Compare ends it.
   const emptySide = () => {
     side.replaceChildren(el('div', 'empty', 'click a commit for its files and diff, or Compare for any two revisions'));
     side.classList.remove('open');
@@ -776,7 +777,8 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     back.append(icon('back'), ' Graph');
     back.onclick = async () => {
       const had = document.activeElement === back;
-      side.classList.remove('open');
+      if (comparing) side.classList.remove('open');
+      else { selected = null; markRow(null); emptySide(); setViewHash('#/git'); }
       if (!had) return;
       if (!graph.querySelector('.gc-row')) await graphPage;
       if (document.activeElement === back || document.activeElement === document.body) {
