@@ -54,11 +54,12 @@ def test_undo_and_pin_are_no_first_message_and_act_in_a_session() -> None:
     undo, pin = (
         next(row for row in directive.COMMANDS if row.name == name) for name in ("/undo", "/pin")
     )
-    starts = {"start", "plan/ask", "acp start", "child"}
-    assert starts <= undo.refuses and pin.refuses == starts
+    assert pin.refuses == {"start", "plan/ask", "acp start", "child"}
+    assert undo.refuses == {"start", "plan/ask", "child", "script"}
     assert {"pause", "steer", "resume", "run -i", "next", "ask -i"} <= undo.accepts
     assert {"pause", "steer", "script", "resume", "acp", "next", "ask -i"} == pin.accepts
-    assert "acp" not in undo.accepts | undo.refuses  # text, as `docs/acp.md` states
+    # An editor has no `/undo`: alone it is refused as an unknown word, with words it is text.
+    assert {"acp start", "acp"}.isdisjoint(undo.accepts)
 
 
 def test_skill_names_come_from_the_configured_skills() -> None:

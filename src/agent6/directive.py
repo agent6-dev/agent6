@@ -612,7 +612,7 @@ COMMANDS: tuple[SlashCommand, ...] = (
         "starts a session",
         _VIEW | _at("run -i", "next", "ask -i"),
         "agent6.app.undo.undo_fork",
-        _FIRST | _at("script"),
+        _FIRST - _at("acp start") | _at("script"),
     ),
     SlashCommand(
         "/btw <question>",

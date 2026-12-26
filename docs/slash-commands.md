@@ -5,7 +5,7 @@
 Prompts under **Accepted** run the command.
 Prompts under **Refused** reject it without sending it to the model.
 A task or steer prompt in neither column treats the command as text.
-An editor's prompt refuses it when it stands alone, except `/undo`.
+An editor's prompt refuses it when it stands alone.
 CLI menus also check for unknown commands.
 
 - **start**: the first task of a run.
@@ -63,5 +63,5 @@ Use the name of an enabled skill in place of `/<skill>`.
 | <code>/stop [ID]</code> | stop the run now, as `agent6 stop` does (resumable); with ID, one running or queued child session or background command (bgN) | controls the run | pause, run -i, script, steer | acp, acp start, ask -i, child, next, plan/ask, resume, start |
 | <code>/task &lt;text&gt;</code> | queue work into the task graph: /task &lt;text&gt; (worked when the queue drains) | sets state | next, pause, resume, script, steer | acp, acp start, ask -i, child, plan/ask, start |
 | <code>/tasks</code> | the task graph with statuses | opens a view | pause | - |
-| <code>/undo</code> | fork back to before your last message (the text returns to edit and resend) | starts a session | ask -i, next, pause, resume, run -i, steer | acp start, child, plan/ask, script, start |
+| <code>/undo</code> | fork back to before your last message (the text returns to edit and resend) | starts a session | ask -i, next, pause, resume, run -i, steer | child, plan/ask, script, start |
 | <code>/watch</code> | show the last 20 audit events from this run | opens a view | run -i | - |

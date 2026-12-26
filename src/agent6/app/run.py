@@ -201,6 +201,7 @@ def run_task(
     reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER,
     contract: kinds.ConversationContract | None = None,
     opening: directive.Segment | tuple[directive.Segment, ...] | None = None,
+    surface: directive.Surface = "start",
 ) -> int:
     """Run one session from preflight to finalize; the sole `agent6 run` path.
 
@@ -250,6 +251,7 @@ def run_task(
         opening: A single `--parallel` task or the tasks parsed from a composer line.
             The run ranks the attempts for each task in place of its first model call.
             None opens with the model.
+        surface: Where the task was sent, which decides the commands it cannot start with.
 
     Returns:
         The process exit code.
@@ -277,6 +279,7 @@ def run_task(
             model=model,
             worktree=worktree,
             opening=opening,
+            surface=surface,
             reporter=reporter,
         )
         with session_prepare.hold(start.layout, frontend=frontend, reporter=reporter) as held:

@@ -456,7 +456,7 @@ class RunBridge:
             if session.cancelled:
                 return "cancelled"
             with self._telling_faults(session):
-                # Terminal verbs have no ACP meaning; only session/cancel stops the execution.
+                # Terminal verbs have no ACP meaning; a lone `/undo` here names an enabled skill.
                 if resuming and text.strip().lower() in ("abort", "exit", "detach", "/undo"):
                     text = f"Task: {text}"
                 return self._run(session, text, resuming=resuming, started_at=started_at)
@@ -576,6 +576,7 @@ class RunBridge:
                     effective.config,
                     text,
                     opening=tuple(directive.parse_directive(text) or ()),
+                    surface="acp start",
                     frontend=self._frontend(session, announced),
                     cwd=session.cwd,
                     started_at=started_at,

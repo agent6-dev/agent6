@@ -121,13 +121,13 @@ def test_a_lone_slash_word_that_names_nothing_is_not_sent(
 
 
 @pytest.mark.parametrize("version", [1, 2])
-@pytest.mark.parametrize("text", ["/undo", "/pin keep it short"])
-def test_a_first_undo_or_pin_is_refused_and_a_later_one_is_sent(
-    tmp_path: pathlib.Path, version: int, text: str
+def test_a_first_pin_is_refused_and_a_later_one_is_sent(
+    tmp_path: pathlib.Path, version: int
 ) -> None:
-    """A first prompt `/undo` or `/pin TEXT` became the task of the run it started."""
+    """A first prompt `/pin TEXT` became the task of the run it started."""
     cwd = test_session_lifecycle._repo(tmp_path)
-    refusal = f"{text.split(maxsplit=1)[0]} is a composer command, not an instruction"
+    text = "/pin keep it short"
+    refusal = "/pin is a composer command, not an instruction"
     remedy = "send an instruction in plain text, or use /parallel, /review"
     assert _refused(cwd, version, text) == f"{refusal}; {remedy}"
     bridge = runner.RunBridge(server=server.ACPServer(io.BytesIO(), io.BytesIO()))
@@ -136,7 +136,15 @@ def test_a_first_undo_or_pin_is_refused_and_a_later_one_is_sent(
 
 
 @pytest.mark.parametrize(
-    "text", ["/etc/hosts", "/statsu is the word to fix", "/tidy", "/review", "Fix it"]
+    "text",
+    [
+        "/etc/hosts",
+        "/statsu is the word to fix",
+        "/undo the last rename",
+        "/tidy",
+        "/review",
+        "Fix it",
+    ],
 )
 def test_a_path_a_sentence_and_an_enabled_skill_are_sent(tmp_path: pathlib.Path, text: str) -> None:
     """The refusal of a lone word reaches no text a run can act on."""
@@ -155,12 +163,16 @@ def _install_skill(name: str) -> None:
     (folder / "SKILL.md").write_text(f"{header}\nTidy up.\n", encoding="utf-8")
 
 
-@pytest.mark.parametrize("text", ["Abort", "EXIT", "detach", "/UNDO", "  abort  "])
+@pytest.mark.parametrize("text", ["Abort", "EXIT", "detach", "/undo", "  abort  "])
 def test_followup_verbs_reach_the_model_as_task_text(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, text: str
 ) -> None:
-    """ACP prompts cannot abort, exit, detach or undo the execution through steer parsing."""
+    """ACP prompts cannot abort, exit, detach or undo the execution through steer parsing.
+
+    A lone `/undo` is sent when it names an enabled skill.
+    """
     monkeypatch.chdir(tmp_path)
+    _install_skill("undo")
     current = session.Session(acp_id="run-AAAAAA", cwd=tmp_path, session_id="run-AAAAAA")
     saved = current.layout(paths.state_dir(tmp_path))
     saved.ensure()
@@ -195,6 +207,7 @@ def test_followup_verbs_reach_the_model_as_task_text(
 
     monkeypatch.setattr(resume, "resume_task", drive)
     bridge = runner.RunBridge(server=server.ACPServer(io.BytesIO(), io.BytesIO()))
+    bridge.check(current, text)
     assert bridge.run(current, text) == "end_turn"
     assert events == ["steer.requested", "steer.injected"]
     assert text.strip() in json.dumps(conversation.to_wire())

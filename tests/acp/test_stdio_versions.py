@@ -1067,6 +1067,54 @@ def test_an_editor_is_offered_the_commands_its_next_prompt_can_use(
     assert opened(reopened) == later
 
 
+@pytest.mark.parametrize("version", [1, 2])
+def test_a_lone_command_of_another_front_end_is_refused_at_every_prompt(
+    scripted: tuple[_Provider, Callable[[int], _Editor]], tmp_path: pathlib.Path, version: int
+) -> None:
+    """A lone `/undo` reached the model as task text once a run was recorded."""
+    provider, connect = scripted
+    editor = connect(version)
+    session = _open(editor, tmp_path / "repo")
+
+    words = ("/undo", "/UNDO", "/abort", "/exit", "/detach")
+
+    def prompt(text: str) -> int:
+        return editor.send("session/prompt", {"sessionId": session, "prompt": _text(text)})
+
+    def ended(prompt_id: int) -> None:
+        editor.until(_idle if version == 2 else lambda f: f.get("id") == prompt_id)
+
+    def refusals() -> dict[str, tuple[int, str]]:
+        """Return the error each lone word answers with: its code and its message."""
+        errors = {word: editor.reply_to(prompt(word)).get("error", {}) for word in words}
+        return {word: (error.get("code"), error.get("message")) for word, error in errors.items()}
+
+    def expected(surface: directive.Surface) -> dict[str, tuple[int, str]]:
+        offered = ", ".join(command.name for command in directive.commands_for(surface))
+        why = "is neither a command nor an enabled skill here, so it was not sent"
+        send = f"use {offered}, or add words to send it as text"
+        return {word: (-32602, f"{word} {why}; {send}") for word in words}
+
+    assert refusals() == expected("acp start")
+    assert not provider.requests
+    provider.hold.clear()
+    first = prompt("/undo the last rename")
+    assert provider.asked.wait(_WAIT_S)
+    during = refusals()
+    if version == 2:
+        assert during == expected("acp")
+    else:
+        assert {code for code, _why in during.values()} == {-32602}, "v1 takes no prompt in a run"
+    provider.hold.set()
+    ended(first)
+    assert refusals() == expected("acp")
+    assert len(provider.requests) == 1, "a refused word called the model"
+    ended(prompt("/undo the rename before it"))
+    assert len(provider.requests) == 2
+    for request, text in zip(provider.requests, ("last rename", "rename before it"), strict=True):
+        assert f"/undo the {text}" in request, "words after it make it text"
+
+
 @pytest.mark.parametrize("scripted", ["ask"], indirect=True)
 @pytest.mark.parametrize("version", [1, 2])
 def test_the_first_id_reaches_the_run_that_replaced_it_after_a_restart(

@@ -259,8 +259,7 @@ def refusal(
         if any(at in c.refuses and c.name == word for c in directive.COMMANDS):
             return f"{problem}; send an instruction in plain text, or use {offered}"
         return problem  # a malformed directive's own sentence shows its form
-    # A later `/undo` is task text over ACP, as `abort` is.
-    if not _SLASH_WORD.fullmatch(text) or word in (*names, "/undo"):
+    if not _SLASH_WORD.fullmatch(text) or word in names:
         return None
     preset = _replay_preset(session, state_dir)
     cfg = layer.load_effective(session.cwd, config_paths, preset=preset).config

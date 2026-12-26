@@ -288,6 +288,7 @@ def check_run(
     model: str | kinds.ModelRoute | None,
     worktree: bool,
     opening: directive.Segment | tuple[directive.Segment, ...] | None,
+    surface: directive.Surface,
     reporter: app_reporter.Reporter,
 ) -> tuple[RunStart, session_prepare.WorkspaceSelection | None]:
     """Run every check a fresh session passes before anything is created.
@@ -306,6 +307,7 @@ def check_run(
         model: The `--model` value that set the driving role.
         worktree: Whether `--worktree` was asked for.
         opening: The tasks the run dispatches in place of its first model call.
+        surface: Where the task was sent.
         reporter: Receives the refusal.
 
     Returns:
@@ -320,7 +322,7 @@ def check_run(
     # A startup grant is recorded before model commands can rewrite the pointer under partial.
     worktree_git_dir = paths.linked_worktree_git_dir(repo)
     # A first prompt is a task, not a composer line.
-    if (problem := directive.steer_problem(task)) is not None:
+    if (problem := directive.steer_problem(task, surface)) is not None:
         reporter.error(problem)
         raise preflight.SessionRefusedError(2)
     if session_id:

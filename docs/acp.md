@@ -113,7 +113,7 @@ Session updates:
 - `session_info_update`: the editor's title or, by default, the task's headline
 - `available_commands_update`: the [slash commands](slash-commands.md) the next prompt can use, sent after each setup reply and when a run starts.
   The front end handles [finding actions](#review-findings) without sending their text to the model.
-  `abort`, `exit` and `detach` are task text over ACP, not terminal commands.
+  `abort`, `exit` and `detach` are task text over ACP, not terminal commands; a lone `/undo` is refused.
   The editor cancels through `session/cancel`.
 - `usage_update` shows the last call's whole prompt over the model's context window (the `ctx N%` rule); nothing while the window is unknown.
   It includes cumulative USD when every call was priced, even at zero; a run metered only in plan points carries no cost.
@@ -319,7 +319,7 @@ An editor that requests `protocolVersion: 2` gets the same runs through v2's mes
 - it answers `{messageId}` once it is queued, and the run takes it at its next turn boundary
 - if the run ends or is cancelled first, the steer waits in the queue: the next execution delivers the waiting steers in order before its own prompt reaches the model
 - a steer the run handles as a directive (`/pin`, `/parallel`, a skill) is reported when it is sent, and a replay does not repeat it as a user message
-- `abort`, `exit`, `detach` and `/undo` travel as task text; a composer command (`/compact`), an unknown lone `/word` or a malformed directive answers `-32602`
+- `abort`, `exit` and `detach` travel as task text; a composer command (`/compact`), an unknown lone `/word` (`/undo`, `/exit`) or a malformed directive answers `-32602`
 - a prompt that arrives before the execution has chosen its run answers `-32603`; send it again
 
 ### Retrying a prompt
