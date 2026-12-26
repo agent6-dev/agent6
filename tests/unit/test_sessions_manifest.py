@@ -92,6 +92,17 @@ def test_child_placement_keeps_rank_and_group_only(tmp_path: pathlib.Path) -> No
     assert set(m.placement.model_dump()) == {"group", "rank", "of", "winner"}
 
 
+def test_an_older_child_lineage_with_config_notes_still_loads(tmp_path: pathlib.Path) -> None:
+    """An older child's manifest holds `parallel.config_notes`; it loads with its lineage."""
+    _write(
+        tmp_path,
+        {"parallel": {"group": "fan", "number": 1, "parent": "co", "config_notes": ["n"]}},
+    )
+    lineage = sessions_manifest.read_manifest(tmp_path).parallel
+    assert lineage is not None
+    assert (lineage.group, lineage.number, lineage.parent) == ("fan", 1, "co")
+
+
 def test_session_mode_accepts_the_two_known_modes(tmp_path: pathlib.Path) -> None:
     for mode in ("run", "plan"):
         _write(tmp_path, {"mode": mode})

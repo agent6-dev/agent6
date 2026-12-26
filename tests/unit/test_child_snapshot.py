@@ -9,7 +9,7 @@ import tomllib
 import pytest
 
 from agent6 import child_records, kinds, paths
-from agent6.app import stamps, worktrees
+from agent6.app import worktrees
 from agent6.app.parallel import launch as child_launch
 from agent6.app.session import setup as session_setup
 from agent6.config import harness_config, validation
@@ -63,20 +63,20 @@ def test_four_explicit_routes_without_default_are_not_runnable(
     written = worktrees.write_child_config(
         cfg, child, explicit_leaves=frozenset(), into=child.worktree.parent / "launch"
     )
-    assert "default" not in tomllib.loads(written.path.read_text())["models"]
+    assert "default" not in tomllib.loads(written.read_text())["models"]
     for name in (child_launch.ENV, "AGENT6_CHILD"):
         monkeypatch.delenv(name, raising=False)
     with pytest.raises(validation.ConfigError, match=r"No models\.default\.model configured"):
-        session_setup.load_session_config(child.worktree, (written.path,), mode="run")
-    launch_env.mark_child(monkeypatch, written.path.parent, config=written.path)
+        session_setup.load_session_config(child.worktree, (written,), mode="run")
+    launch_env.mark_child(monkeypatch, written.parent, config=written)
     with pytest.raises(validation.ConfigError, match="child snapshot"):
-        session_setup.load_session_config(child.worktree, (written.path,), mode="run")
+        session_setup.load_session_config(child.worktree, (written,), mode="run")
 
 
 def test_snapshot_writes_resolved_roles(child: child_records.ChildSpec) -> None:
     path = worktrees.write_child_config(
         resolved_config(), child, explicit_leaves=frozenset(), into=child.worktree.parent / "launch"
-    ).path
+    )
     models = tomllib.loads(path.read_text())["models"]
     assert models == {
         "default": {"model": "p/base"},
@@ -105,8 +105,8 @@ def test_a_selected_reviewer_keeps_the_parents_distinct_quorum_routes(
     written = worktrees.write_child_config(
         cfg, spec, explicit_leaves=frozenset(), into=child.worktree.parent / "launch"
     )
-    launch_env.mark_child(monkeypatch, written.path.parent, config=written.path)
-    loaded = session_setup.load_session_config(child.worktree, (written.path,), mode="reviewer")
+    launch_env.mark_child(monkeypatch, written.parent, config=written)
+    loaded = session_setup.load_session_config(child.worktree, (written,), mode="reviewer")
     driver = loaded.config.models.resolve("reviewer")
     assert driver is not None and driver.model == "b"
     reviewers = [entry.resolve(driver) for entry in loaded.config.review.reviewers]
@@ -137,8 +137,8 @@ def test_a_child_snapshot_carries_no_judges(
         explicit_leaves=frozenset({"harness.parallel.judges"}),
         into=child.worktree.parent / "launch",
     )
-    launch_env.mark_child(monkeypatch, written.path.parent, config=written.path)
-    loaded = session_setup.load_session_config(child.worktree, (written.path,), mode="run")
+    launch_env.mark_child(monkeypatch, written.parent, config=written)
+    loaded = session_setup.load_session_config(child.worktree, (written,), mode="run")
     assert loaded.config.harness.parallel.judges == ()
 
 
@@ -148,7 +148,7 @@ def test_snapshot_reloads_resolved_sampling(
     cfg = resolved_config()
     path = worktrees.write_child_config(
         cfg, child, explicit_leaves=frozenset(), into=child.worktree.parent / "launch"
-    ).path
+    )
     launch_env.mark_child(monkeypatch, path.parent, config=path)
     effective = session_setup.load_session_config(child.worktree, (path,), mode="run")
     worker = effective.config.models.resolve("worker")
@@ -175,7 +175,7 @@ def test_snapshot_keeps_a_roles_auto_effort(
     )
     path = worktrees.write_child_config(
         cfg, child, explicit_leaves=frozenset(), into=child.worktree.parent / "launch"
-    ).path
+    )
     assert tomllib.loads(path.read_text())["models"]["helper"]["effort"] == "auto"
     launch_env.mark_child(monkeypatch, path.parent, config=path)
     effective = session_setup.load_session_config(child.worktree, (path,), mode="run")
@@ -242,8 +242,7 @@ def test_snapshot_preserves_the_selected_temperature(
     written = worktrees.write_child_config(
         cfg, routed, explicit_leaves=frozenset(), into=routed.worktree.parent / "launch"
     )
-    assert written.notes == ()
-    worker = tomllib.loads(written.path.read_text())["models"]["worker"]
+    worker = tomllib.loads(written.read_text())["models"]["worker"]
     assert worker.get("temperature") == temperature
 
 
@@ -259,31 +258,14 @@ def test_snapshot_discards_preset_models_but_keeps_other_preset_values(
     written = worktrees.write_child_config(
         resolved_config(), child, explicit_leaves=frozenset(), into=child.worktree.parent / "launch"
     )
-    launch_env.mark_child(monkeypatch, written.path.parent, config=written.path)
-    effective = session_setup.load_session_config(child.worktree, (written.path,), mode="run")
+    launch_env.mark_child(monkeypatch, written.parent, config=written)
+    effective = session_setup.load_session_config(child.worktree, (written,), mode="run")
     worker = effective.config.models.resolve("worker")
     assert worker is not None and worker.effort == "auto"
     assert effective.sources["models.worker.effort"] == "default"
     assert effective.config.sandbox.protect_git == "off"
     assert effective.sources["sandbox.protect_git"] == "preset"
     assert "custom" in effective.presets
-
-
-@pytest.mark.parametrize("raw", ["{}", "[1]", "[null]", "not json", '"note"'])
-def test_lineage_refuses_malformed_config_notes(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, raw: str
-) -> None:
-    """A launch file whose notes are not a list of strings refuses the lineage read."""
-    path = tmp_path / "child-1.json"
-    child_launch.write_private(
-        path,
-        '{"worktree": "/x/child-1", "session_id": "fan-l1", "task": "t",'
-        ' "config": "/x/child-1-config.toml", "parent": "co", "group": "fan", "number": 1,'
-        f' "notes": {raw}}}',
-    )
-    monkeypatch.setenv(child_launch.ENV, str(path))
-    with pytest.raises(validation.ConfigError, match="child launch"):
-        stamps.parallel_lineage()
 
 
 @pytest.mark.parametrize(
@@ -301,7 +283,7 @@ def test_marked_snapshot_refuses_mismatch_or_malformed_models(
 ) -> None:
     path = worktrees.write_child_config(
         resolved_config(), child, explicit_leaves=frozenset(), into=child.worktree.parent / "launch"
-    ).path
+    )
     envelope = launch_env.mark_child(monkeypatch, path.parent, config=path)
     if broken == "path":
         launch_env.mark_child(monkeypatch, path.parent, config=path.with_suffix(".other"))

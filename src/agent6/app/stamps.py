@@ -253,10 +253,7 @@ def parallel_lineage() -> manifest.ParallelLineage | None:
     if envelope is None:
         return None
     return manifest.ParallelLineage(
-        group=envelope.group,
-        number=envelope.number,
-        parent=envelope.parent,
-        config_notes=envelope.notes,
+        group=envelope.group, number=envelope.number, parent=envelope.parent
     )
 
 

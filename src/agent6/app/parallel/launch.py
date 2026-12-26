@@ -115,7 +115,6 @@ class ChildLaunch(pydantic.BaseModel, frozen=True, extra="forbid"):
         standing_dir: The dir that holds the standing answers of the run that answers this
             child's prompts; None for a child nobody answers.
         config: The child's config snapshot, beside this file; the child's sole `--config`.
-        notes: The snapshot's serialization loss notes, recorded in the child's manifest.
         parent: The session every listing nests the child under.
         group: The group the child belongs to.
         number: The child's number, from 1.
@@ -140,7 +139,6 @@ class ChildLaunch(pydantic.BaseModel, frozen=True, extra="forbid"):
     away: ipc_approvals.AwayMode = "wait"
     standing_dir: pathlib.Path | None
     config: pathlib.Path
-    notes: tuple[str, ...] = ()
     parent: str = pydantic.Field(min_length=1)
     group: str = pydantic.Field(min_length=1)
     number: int = pydantic.Field(ge=1)

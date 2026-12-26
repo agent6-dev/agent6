@@ -153,7 +153,7 @@ def _child_snapshot(
         spec,
         explicit_leaves=effective.explicit_leaves,
         into=spec.worktree.parent / "launch",
-    ).path
+    )
     launch_env.mark_child(
         monkeypatch,
         snapshot.parent,
@@ -568,7 +568,7 @@ def test_a_budget_stopped_child_continues_with_the_fork_command_its_record_names
             private = child_launch.launch_dir(state, "capped-fan")
             snapshot = worktrees.write_child_config(
                 cfg, spec, explicit_leaves=frozenset(), into=private
-            ).path
+            )
             launch_env.mark_child(
                 patch,
                 snapshot.parent,

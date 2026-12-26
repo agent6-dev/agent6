@@ -230,7 +230,6 @@ class ParallelLineage(pydantic.BaseModel):
             `<parent>-p<n>` for a `/parallel` group.
         number: Its number in the group.
         parent: The session that dispatched it, which every listing nests it under.
-        config_notes: Resolved sampling values the child's TOML snapshot could not preserve.
     """
 
     model_config = _MODEL_CONFIG
@@ -238,7 +237,6 @@ class ParallelLineage(pydantic.BaseModel):
     group: str = ""
     number: int = 0
     parent: str = ""
-    config_notes: tuple[str, ...] = ()
 
 
 class PlacementStamp(pydantic.BaseModel):

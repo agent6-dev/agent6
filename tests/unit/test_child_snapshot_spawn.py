@@ -108,7 +108,6 @@ def test_detached_child_leaves_snapshot_temperature_unset(
         assert record.models.driver.effort == "low"
         assert record.models.driver.effort_source == "backend default"
         assert record.parallel is not None
-        assert record.parallel.config_notes == ()
         assert calls and all(
             call["model"] == "local-reasoning"
             and "temperature" not in call

@@ -70,8 +70,7 @@
   "parallel": {
     "group": "p-abc",
     "number": 1,
-    "parent": "p-abc",
-    "config_notes": []
+    "parent": "p-abc"
   },
   "placement": {
     "rank": 1,

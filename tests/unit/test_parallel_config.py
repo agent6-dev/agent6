@@ -99,7 +99,7 @@ def test_child_config_carries_the_protect_git_word(repo: pathlib.Path, word: str
         spec,
         explicit_leaves=origin.explicit_leaves,
         into=spec.worktree.parent / "launch",
-    ).path
+    )
     child = layer.load_effective(spec.worktree, explicit_paths=(config_path,))
 
     assert child.config.sandbox.isolation == "partial"
@@ -132,7 +132,7 @@ def test_child_config_keeps_an_explicit_reset_to_default(repo: pathlib.Path) -> 
         spec,
         explicit_leaves=origin.explicit_leaves,
         into=spec.worktree.parent / "launch",
-    ).path
+    )
     written = tomllib.loads(config_path.read_text(encoding="utf-8"))
     child = layer.load_effective(spec.worktree, explicit_paths=(config_path,))
 
@@ -159,7 +159,7 @@ def test_child_config_keeps_worker_route_and_budget_override(repo: pathlib.Path)
 
     config_path = worktrees.write_child_config(
         cfg, spec, explicit_leaves=origin.explicit_leaves, into=spec.worktree.parent / "launch"
-    ).path
+    )
     written = tomllib.loads(config_path.read_text(encoding="utf-8"))
     child = layer.load_effective(spec.worktree, explicit_paths=(config_path,))
 

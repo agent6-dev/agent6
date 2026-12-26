@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import pathlib
 import stat
@@ -32,7 +33,6 @@ def _launch(tmp_path: pathlib.Path, **over: Any) -> child_launch.ChildLaunch:
         "away": "deny",
         "standing_dir": tmp_path / "state" / "sessions" / "runs" / "co",
         "config": tmp_path / "launch" / "child-1-config.toml",
-        "notes": ("snapshot note",),
         "parent": "co",
         "group": "fan",
         "number": 1,
@@ -110,6 +110,15 @@ def test_read_refuses_an_exposed_or_malformed_file(tmp_path: pathlib.Path, break
         child_launch.read_file(path)
 
 
+def test_read_names_the_notes_key_an_older_launch_file_holds(tmp_path: pathlib.Path) -> None:
+    """A launch file an older agent6 wrote holds `"notes": []`; the read names that key."""
+    path = child_launch.write(tmp_path / "launch", _launch(tmp_path))
+    older = json.loads(path.read_text(encoding="utf-8")) | {"notes": []}
+    child_launch.write_private(path, json.dumps(older))
+    with pytest.raises(validation.ConfigError, match=r"(?s)child launch .*\nnotes\n  Extra inputs"):
+        child_launch.read_file(path)
+
+
 @pytest.mark.skipif(os.geteuid() == 0, reason="root owns everything")
 def test_read_refuses_a_file_owned_by_another_user(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
@@ -157,10 +166,10 @@ def test_write_child_config_uses_the_private_dir(tmp_path: pathlib.Path) -> None
     written = worktrees.write_child_config(
         config_model.Config(), spec, explicit_leaves=frozenset(), into=private
     )
-    assert written.path == private / "child-2-config.toml"
-    assert stat.S_IMODE(written.path.stat().st_mode) == 0o600
+    assert written == private / "child-2-config.toml"
+    assert stat.S_IMODE(written.stat().st_mode) == 0o600
     assert stat.S_IMODE(private.stat().st_mode) == 0o700
-    assert child_launch.read_private(written.path) == written.path.read_text(encoding="utf-8")
+    assert child_launch.read_private(written) == written.read_text(encoding="utf-8")
 
 
 def test_launch_dir_is_under_the_origin_state(tmp_path: pathlib.Path) -> None:

@@ -98,7 +98,7 @@ def test_the_child_config_reads_back_the_selected_settings(tmp_path: pathlib.Pat
     )
     written = worktrees.write_child_config(
         cfg, spec, explicit_leaves=frozenset(), into=spec.worktree.parent / "launch"
-    ).path
+    )
     child = layer.load_effective(spec.worktree, explicit_paths=(written,))
     assert child.config.role_settings("worker") == chosen
     assert child.config.models.worker is not None
@@ -118,7 +118,7 @@ def test_a_saved_child_does_not_reinherit_effort(
     )
     written = worktrees.write_child_config(
         cfg, spec, explicit_leaves=frozenset(), into=tmp_path / "launch"
-    ).path
+    )
     saved = child_snapshot.load(spec.worktree, written).config
     assert saved.role_settings("worker") == kinds.ModelSettings(
         kinds.ModelRoute("p", "review-model"), level, 0.0

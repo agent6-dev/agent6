@@ -90,8 +90,7 @@ def _launch_files(
         sibling_notice=SIBLINGS,
         away="deny",
         standing_dir=None,
-        config=config.path,
-        notes=config.notes,
+        config=config,
         parent="hostile",
         group="hostile",
         number=1,
@@ -141,7 +140,7 @@ def test_the_bootstrap_runs_the_launch_file_and_nothing_from_the_clone(
     command_marker = tmp_path / "command-ran"
     replies = [("run_command", {"argv": ["touch", str(command_marker)]}), launch_env.FINISH]
     with launch_env.scripted_provider(replies) as (base_url, calls):
-        launch, path = _launch_files(
+        _, path = _launch_files(
             short_repo,
             _config(base_url),
             into=child_launch.launch_dir(paths.state_dir(short_repo), "hostile"),
@@ -153,9 +152,7 @@ def test_the_bootstrap_runs_the_launch_file_and_nothing_from_the_clone(
     session_dir = paths.state_dir(clone) / "sessions" / "runs" / "hostile-l1"
     record = manifest.read_manifest(session_dir)
     assert record.user_task == TASK
-    assert record.parallel == manifest.ParallelLineage(
-        group="hostile", number=1, parent="hostile", config_notes=launch.notes
-    )
+    assert record.parallel == manifest.ParallelLineage(group="hostile", number=1, parent="hostile")
     assert len(calls) >= 2
     first = _message_text(calls[0])
     assert TASK in first

@@ -1982,7 +1982,7 @@ def test_child_config_forces_a_run_branch(tmp_path: pathlib.Path) -> None:
         spec,
         explicit_leaves=frozenset({"git.branch_per_run"}),
         into=spec.worktree.parent / "launch",
-    ).path
+    )
     written = tomllib.loads(path.read_text(encoding="utf-8"))
     assert written["git"]["branch_per_run"] is True
 
@@ -2009,7 +2009,7 @@ def test_child_config_carries_the_child_route(tmp_path: pathlib.Path) -> None:
     written = tomllib.loads(
         worktrees.write_child_config(
             cfg, spec, explicit_leaves=frozenset(), into=spec.worktree.parent / "launch"
-        ).path.read_text(encoding="utf-8")
+        ).read_text(encoding="utf-8")
     )
     assert "provider" not in written["models"]["worker"]
     assert written["models"]["worker"]["model"] == "p/other"
@@ -2169,18 +2169,15 @@ def test_child_is_self_describing_from_birth(
     assert sessions_manifest.read_manifest(layout2.session_dir).parallel is None
 
 
-def test_unset_child_temperature_survives_import_without_a_loss_note(
+def test_unset_child_temperature_stays_unset_through_import(
     origin: pathlib.Path,
     tmp_path: pathlib.Path,
     runtime: child_runtime.ChildRuntime,
     monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """An unset temperature stays unset in the child even beside a parent default."""
-    from agent6.app import finalize
     from agent6.app.session import setup as session_setup
     from agent6.config import harness_config
-    from agent6.harness import loop_snapshot
     from agent6.sessions import layout as sessions_layout
 
     cfg = config_model.Config.model_validate(
@@ -2198,7 +2195,7 @@ def test_unset_child_temperature_survives_import_without_a_loss_note(
     )
     spec = child_records.ChildSpec(
         number=1,
-        session_id="notes-l1",
+        session_id="unset-l1",
         worktree=tmp_path / "clone",
         settings=None,
     )
@@ -2226,28 +2223,11 @@ def test_unset_child_temperature_survives_import_without_a_loss_note(
                 run_branch=f"agent6/{spec.session_id}",
                 cfg=effective.config,
             )
-            assert (
-                sessions_manifest.read_manifest(layout.session_dir).model_dump()["parallel"][
-                    "config_notes"
-                ]
-                == ()
-            )
             stamps.stamp_execution(layout.session_dir, effective.config, "run", "none")
         worktree_ops.create_branch(cwd, f"agent6/{spec.session_id}")
         layout.logs_path.write_text(
             json.dumps({"type": "session.stop", "reason": "finish_session"}) + "\n"
         )
-        finalize.print_session_end(
-            loop_snapshot.SessionResult(
-                completed=True, reason="finish_session", summary="done", turns=1, tool_calls=0
-            ),
-            layout=layout,
-            cwd=cwd,
-            budget=session_setup.budget_tracker(cfg),
-            console_stream=False,
-            reporter=reporter.STDIO_REPORTER,
-        )
-        assert "models.worker.temperature" not in capsys.readouterr().out
         return layout.session_dir, 1, ""
 
     result = child_runtime.bridge_spawner(
@@ -2258,11 +2238,11 @@ def test_unset_child_temperature_survives_import_without_a_loss_note(
         origin=origin,
         record_state=paths.state_dir(origin),
         max_usd=None,
-        group_id="notes",
-        parent="notes",
+        group_id="unset",
+        parent="unset",
         runtime=dataclasses.replace(runtime, spawn=child),
         workspace=child_env.workspace(
-            cfg, origin, spec, "notes", record_state=paths.state_dir(origin)
+            cfg, origin, spec, "unset", record_state=paths.state_dir(origin)
         ),
     )
     assert isinstance(result, child_records.Launched), result
@@ -2271,14 +2251,10 @@ def test_unset_child_temperature_survives_import_without_a_loss_note(
         parallel_results.import_child(result, origin, None, cfg),
         cfg=cfg,
         origin=origin,
-        group="notes",
+        group="unset",
         reporter=reporter.STDIO_REPORTER,
     )
     assert completed.end.has_result, completed.end.error
-    assert "models.worker.temperature" not in "".join(capsys.readouterr())
-    imported = paths.state_dir(origin) / "sessions" / "runs" / spec.session_id
-    record = sessions_manifest.read_manifest(imported)
-    assert record.model_dump()["parallel"]["config_notes"] == ()
     assert not (spec.worktree.parent / "child-1-config.toml").exists()
 
 

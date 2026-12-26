@@ -11,8 +11,8 @@ from collections.abc import Callable, Sequence
 
 from agent6 import budget_usage, child_records, paths, terminal
 from agent6.app import compare as app_compare
-from agent6.app import finalize, stop, worktrees
 from agent6.app import reporter as app_reporter
+from agent6.app import stop, worktrees
 from agent6.app.parallel import launch as child_launch
 from agent6.app.parallel import results as parallel_results
 from agent6.app.parallel import wait as child_wait
@@ -62,7 +62,6 @@ def finish_import(
     """
     spec, dest = res.spec, imported.session_dir
     result = recorded_result(spec, res.branch, dest, imported, origin=origin)
-    finalize.print_child_config_notes(dest, reporter=reporter, prefix=f"{spec.number_label}: ")
     # A worker's reviewer keeps its record with the outer run, its launch with the worker.
     record_state = sessions_layout.layout_of(dest).state_dir
     own_state = paths.state_dir(origin)

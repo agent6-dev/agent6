@@ -145,7 +145,6 @@ def mark_child(
     group: str = "fan",
     number: int = 1,
     gate_source: manifest.GateSource = "",
-    notes: tuple[str, ...] = (),
     operator_task: str | None = None,
     record_state: pathlib.Path | None = None,
     checkout: pathlib.Path | None = None,
@@ -160,7 +159,6 @@ def mark_child(
         group: The group id.
         number: The child number.
         gate_source: The gate's origin.
-        notes: The snapshot's loss notes.
         operator_task: The operator's task before composition.
         record_state: Where the child's record goes; the child's own state when None.
         checkout: The checkout to bind for tests that start the child.
@@ -178,7 +176,6 @@ def mark_child(
             task="task",
             standing_dir=None,
             config=config if config is not None else where / f"child-{number}-config.toml",
-            notes=notes,
             parent=parent,
             group=group,
             number=number,

@@ -343,23 +343,6 @@ def settle_budget(budget: agent6_budget.BudgetTracker, events: event_log.EventSi
         budget_events.emit_budget_update(budget, events.emit)
 
 
-def print_child_config_notes(
-    session_dir: pathlib.Path, *, reporter: app_reporter.Reporter, prefix: str = ""
-) -> None:
-    """Print recorded snapshot losses without inferring selections from the child config.
-
-    Args:
-        session_dir: The child's current or imported session directory.
-        reporter: Receives the lines.
-        prefix: The child label in a parent's report.
-    """
-    with contextlib.suppress(sessions_manifest.ManifestError):
-        lineage = sessions_manifest.read_manifest(session_dir).parallel
-        if lineage is not None:
-            for note in lineage.config_notes:
-                reporter.out(f"  {prefix}config note: {note}")
-
-
 def _print_outcome(
     result: loop_snapshot.SessionResult,
     summary: listing.SessionSummary,
@@ -429,7 +412,6 @@ def print_session_end(
         reporter.out("    - install them into a standard bin dir (~/.local/bin, /usr/local/bin)")
         reporter.out("    - grant their real directories via [sandbox].extra_read_paths")
         reporter.out("    - run with --disable-sandbox")
-    print_child_config_notes(layout.session_dir, reporter=reporter)
     _print_next_session(layout, completed=result.completed, reporter=reporter)
     limit = scan.verify_timeout_s
     gate = session_status.gate_word(result.verification, timed_out=limit > 0)

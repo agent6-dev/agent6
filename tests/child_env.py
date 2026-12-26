@@ -207,7 +207,7 @@ def launch_worker(
         session_id=sid,
         task="worker",
         standing_dir=None,
-        config=config.path,
+        config=config,
         parent="parent",
         group="parent-p1",
         number=1,

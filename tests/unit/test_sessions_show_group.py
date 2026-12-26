@@ -207,12 +207,7 @@ def test_show_on_a_child_names_its_parent(
     assert "child of:    fan (attempt 1 of group fan)" in out
     assert entry.main(["sessions", "show", "fan-l1", "--json"]) == 0
     data = json.loads(capsys.readouterr().out)
-    assert data["parallel"] == {
-        "group": "fan",
-        "number": 1,
-        "parent": "fan",
-        "config_notes": [],
-    }
+    assert data["parallel"] == {"group": "fan", "number": 1, "parent": "fan"}
     assert data["children"] == []
 
 

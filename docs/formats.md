@@ -2565,7 +2565,6 @@ Source: `app.parallel.launch.ChildLaunch`.
 - `away` (`Literal['wait', 'deny', 'approve']`): The child's away mode: `wait` parks a question for `agent6 attach`, `deny` answers it empty.
 - `standing_dir` (`pathlib.Path | None`): The dir that holds the standing answers of the run that answers this child's prompts; None for a child nobody answers.
 - `config` (`pathlib.Path`): The child's config snapshot, beside this file; the child's sole `--config`.
-- `notes` (`tuple[str, ...]`): The snapshot's serialization loss notes, recorded in the child's manifest.
 - `parent` (`str`): The session every listing nests the child under.
 - `group` (`str`): The group the child belongs to.
 - `number` (`int`): The child's number, from 1.
@@ -3291,7 +3290,6 @@ Source: `sessions.manifest.ParallelLineage`.
 - `group` (`str`): The group it was dispatched in: `<parent>-p1` for `run --parallel`, `<parent>-p<n>` for a `/parallel` group.
 - `number` (`int`): Its number in the group.
 - `parent` (`str`): The session that dispatched it, which every listing nests it under.
-- `config_notes` (`tuple[str, ...]`): Resolved sampling values the child's TOML snapshot could not preserve.
 
 ### PlacementStamp
 

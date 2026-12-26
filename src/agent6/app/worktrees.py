@@ -430,14 +430,6 @@ def sweep_group_clones(
     return swept, kept
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
-class ChildConfig:
-    """The generated child config path and its serialization loss notes."""
-
-    path: pathlib.Path
-    notes: tuple[str, ...]
-
-
 def write_child_config(
     cfg: config_model.Config,
     spec: child_records.ChildSpec,
@@ -445,7 +437,7 @@ def write_child_config(
     explicit_leaves: frozenset[str],
     into: pathlib.Path,
     publish: Callable[[pathlib.Path, str], None] = child_launch.write_private,
-) -> ChildConfig:
+) -> pathlib.Path:
     """Write the origin's explicit settings and non-default child values to `--config`.
 
     The clone's per-repo config is empty; unset defaults stay defaults in the child.
@@ -458,7 +450,7 @@ def write_child_config(
         publish: Write the file under the launcher's ownership.
 
     Returns:
-        The config file's path and serialization loss notes.
+        The config file's path.
 
     Raises:
         LaunchError: The dir cannot be private.
@@ -486,9 +478,8 @@ def write_child_config(
         update={"harness": child_cfg.harness.model_copy(update={"parallel": parallel})}
     )
     config_path = into / f"child-{spec.number}-config.toml"
-    snapshot = child_snapshot.build(child_cfg, explicit_leaves=explicit_leaves)
-    publish(config_path, snapshot.text)
-    return ChildConfig(config_path, snapshot.notes)
+    publish(config_path, child_snapshot.build(child_cfg, explicit_leaves=explicit_leaves))
+    return config_path
 
 
 def _child_files(

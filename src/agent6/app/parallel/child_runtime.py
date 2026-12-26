@@ -233,7 +233,7 @@ def bridge_spawner(
                     worktree_ops.checkout_detached(attempt.checkout(), at)
                 clone = attempt.receipt()
             attempt.prepare_private(private, reuse=bool(continuation))
-            config = worktrees.write_child_config(
+            config_path = worktrees.write_child_config(
                 cfg, spec, explicit_leaves=explicit_leaves, into=private, publish=attempt.write
             )
             launch_path = child_launch.write(
@@ -251,8 +251,7 @@ def bridge_spawner(
                     auto_approve=auto_approve,
                     away=child_away,
                     standing_dir=standing_dir,
-                    config=config.path,
-                    notes=config.notes,
+                    config=config_path,
                     parent=parent,
                     group=group_id,
                     number=spec.number,

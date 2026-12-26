@@ -394,7 +394,7 @@ def test_attempt(tmp_path: pathlib.Path, trigger: str) -> None:
     run = _run(tmp_path, trigger)
     parent = background._config().model_copy(update={"compaction": run.worker.config.compaction})
     path = tmp_path / "child.toml"
-    path.write_text(child_snapshot.build(parent, explicit_leaves=frozenset()).text)
+    path.write_text(child_snapshot.build(parent, explicit_leaves=frozenset()))
     run.worker.config = child_snapshot.load(tmp_path / "repo", path).config
     run.worker.task_source = "model"
     run.play(

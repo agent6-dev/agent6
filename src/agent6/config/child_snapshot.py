@@ -10,15 +10,7 @@ from agent6.config import harness_config, layer, layer_data, layer_presets, vali
 from agent6.config import model as config_model
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
-class Snapshot:
-    """The child's TOML and launch notes."""
-
-    text: str
-    notes: tuple[str, ...]
-
-
-def build(cfg: config_model.Config, *, explicit_leaves: frozenset[str]) -> Snapshot:
+def build(cfg: config_model.Config, *, explicit_leaves: frozenset[str]) -> str:
     """Materialize resolved roles, keeping only the route in `models.default`.
 
     Args:
@@ -26,7 +18,7 @@ def build(cfg: config_model.Config, *, explicit_leaves: frozenset[str]) -> Snaps
         explicit_leaves: The parent's explicit settings, including resets to defaults.
 
     Returns:
-        The materialized snapshot.
+        The snapshot's TOML text.
     """
     roles: dict[str, harness_config.RoleModel] = {}
     for role in kinds.MODEL_ROLES:
@@ -40,7 +32,7 @@ def build(cfg: config_model.Config, *, explicit_leaves: frozenset[str]) -> Snaps
             update={"effort": resolved.effort, "temperature": resolved.temperature}
         )
     snapshot = cfg.model_copy(update={"models": cfg.models.model_copy(update=roles)})
-    return Snapshot(layer.materialize(snapshot, explicit_leaves=explicit_leaves), ())
+    return layer.materialize(snapshot, explicit_leaves=explicit_leaves)
 
 
 def marked_path(config_paths: tuple[pathlib.Path, ...], snapshot: pathlib.Path) -> pathlib.Path:
