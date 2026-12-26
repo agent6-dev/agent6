@@ -289,6 +289,37 @@ def test_a_hidden_path_is_masked_under_a_grants_spelled_name_too(
     assert res.stdout.splitlines() == ["1.2", "0"], res
 
 
+@pytest.mark.needs_namespaces
+def test_the_git_dir_is_read_only_by_every_name_a_linked_write_grant_gives(
+    scratch: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A write grant above the workspace, spelled through a link, showed `.git` writable there.
+
+    The grant is mounted at its real path alone, so the jail has no such name.
+    """
+    disk, alias = scratch / "disk", scratch / "alias"
+    repo = disk / "repo"
+    (repo / ".git").mkdir(parents=True)
+    alias.symlink_to(disk, target_is_directory=True)
+    link_env.system_links(monkeypatch, alias)
+    cfg = config_model.Config.model_validate(
+        {"sandbox": {"isolation": "full", "extra_write_paths": [str(alias)]}}
+    )
+    script = (
+        f"touch {disk}/beside && echo grant-written; "
+        f"for name in {repo} {alias}/repo; do "
+        '[ -e "$name" ] || { echo absent; continue; }; '
+        'touch "$name/.git/new" 2>/dev/null && echo git-written || echo git-refused; '
+        "done"
+    )
+    built = tools_policy.jail_policy(
+        repo, cfg, "full", ("sh", "-c", script), network="none", timeout_s=10.0
+    )
+    res = jail.run_in_jail(built)
+    assert res.stdout.splitlines() == ["grant-written", "git-refused", "absent"], res
+    assert not (repo / ".git" / "new").exists()
+
+
 # Debian and Ubuntu keep the folder of the certificates in /etc, behind a link in /usr.
 _CERTS_LINK, _CERTS = pathlib.Path("/usr/lib/ssl/certs"), pathlib.Path("/etc/ssl/certs")
 

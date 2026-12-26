@@ -23,6 +23,7 @@ from agent6.config import sandbox_config, validation
 from agent6.machine import contracts, schema, semantics
 from agent6.sandbox import detect, jail, jail_launcher
 from agent6.tools import policy as tools_policy
+from tests import link_env
 
 # The probe before any fixture stubs it: the stub must never fill the real cache.
 _REAL_NAMESPACES_WORK = jail.namespaces_work
@@ -932,6 +933,32 @@ def test_each_tool_state_gets_its_own_jail_policy(
         jail_launcher.JailUnavailableError, match="no config was resolved for state 'ghost'"
     ):
         build("ghost", ("true",), 5.0, ())
+
+
+def test_a_states_write_grant_that_holds_the_repository_is_granted_where_it_leads(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A `tool` state's jail showed the repository a second time, with a writable `.git`."""
+    disk, alias = tmp_path / "disk", tmp_path / "alias"
+    repo = disk / "repo"
+    (repo / ".git").mkdir(parents=True)
+    alias.symlink_to(disk, target_is_directory=True)
+    link_env.system_links(monkeypatch, alias)
+    monkeypatch.setattr(tools_policy, "HOST_TMP", tmp_path / "host-tmp")
+    cfg = config_model.Config.model_validate(
+        {"sandbox": {"isolation": "full", "extra_write_paths": [str(alias)]}}
+    )
+    build = run.machine_tool_policy_factory(
+        {"scan": state_configs.StateConfig(cfg, "full")},
+        repo,
+        protect_paths=(),
+        data_dir=None,
+        shared_writes=(disk,),
+    )
+    built = build("scan", ("true",), 5.0, ())
+    assert disk in built.extra_rw_paths
+    assert alias not in built.extra_rw_paths
+    assert alias not in dict(built.grant_sources)
 
 
 @pytest.mark.usefixtures("working_jail")

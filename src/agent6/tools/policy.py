@@ -346,9 +346,9 @@ class Grants:
         stopped: The entries in no grant, which a start refuses.
         skipped: The default `sandbox.tool_paths` entries left out for a link the user can
             change, which a start warns of.
-        names: For each entry in a system folder that leads out of these folders, its key, its
-            resolved path and its configured path. The pair of such a grant holds the resolved
-            path twice.
+        names: For each entry in a system folder that leads out of these folders, and each linked
+            write grant that holds the workspace, its key, its resolved path and its configured
+            path. The pair of such a grant holds the resolved path twice.
     """
 
     read: tuple[tuple[pathlib.Path, pathlib.Path], ...] = ()
@@ -477,6 +477,10 @@ def resolve_grants(
     such a link. An entry spelled there that leads out of these folders is granted at its resolved
     path.
 
+    A write grant above the workspace that is spelled through a link is granted at its resolved
+    path too: at its configured one a jail would show the workspace a second time, without its
+    read-only mounts.
+
     Args:
         config: The run's config.
         root: The workspace root.
@@ -526,10 +530,11 @@ def resolve_grants(
             dropped.append(dataclasses.replace(drop, key=key))
             continue
         leaves = tool_paths.in_system_bind(path) and not tool_paths.in_system_bind(real)
-        if leaves:
+        holds = writes and path != real and fixed[0].is_relative_to(real)
+        if leaves or holds:
             names.append((key, real, path))
         held = tools if key == _TOOL_PATHS else kept[writes]
-        held.append((real if leaves else path, real))
+        held.append((real if leaves or holds else path, real))
     return Grants(
         read=tuple(kept[False]),
         write=tuple(kept[True]),

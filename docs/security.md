@@ -171,7 +171,7 @@ agent6 follows a link in a granted path only where root owns the link and its fo
 Any other link refuses the start, which names the link and the path to set in the entry's place.
 An entry below a system folder that leads elsewhere, such as `/usr/local/bin` where `/usr/local` is a link, is granted as the folder it leads to.
 The launcher opens each granted path once with no link followed: a link fails the start, and the mounts and Landlock rules come from that handle.
-Repointing a link during the run cannot redirect a grant: `partial` puts the Landlock rule on the resolved path, `full` binds it at the configured name on each launch.
+Repointing a link during the run cannot redirect a grant: `partial` puts the Landlock rule on the resolved path, `full` binds it at the configured name on each launch, or at the resolved path alone for a write grant that holds the workspace.
 
 Under `full` the last mount at a path wins:
 

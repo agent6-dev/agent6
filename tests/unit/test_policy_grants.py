@@ -650,3 +650,69 @@ def test_the_file_tools_hold_the_same_folder_for_either_spelling(
     )
     assert spelled == real
     assert tmp_path / "var" / "local" / "data" in spelled.read_roots
+
+
+@pytest.fixture
+def linked(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+    """Make `disk/repo/.git` and `beside`, with the system's links `alias` and `side` to them."""
+    (tmp_path / "disk" / "repo" / ".git").mkdir(parents=True)
+    (tmp_path / "beside").mkdir()
+    alias, side = tmp_path / "alias", tmp_path / "side"
+    alias.symlink_to(tmp_path / "disk", target_is_directory=True)
+    side.symlink_to(tmp_path / "beside", target_is_directory=True)
+    link_env.system_links(monkeypatch, alias, side)
+    # Off `full`, `/tmp` is a region a session writes, and pytest's folders can lie there.
+    monkeypatch.setattr(policy, "HOST_TMP", tmp_path / "host-tmp")
+    return tmp_path
+
+
+@pytest.mark.parametrize("isolation", ["full", "partial", "none"])
+@pytest.mark.parametrize(
+    "key", ["sandbox.extra_write_paths", f"{_SERVER}sandbox.extra_write_paths"]
+)
+def test_a_write_grant_that_holds_the_workspace_is_granted_where_it_leads(
+    linked: pathlib.Path, key: str, isolation: kinds.IsolationLevel
+) -> None:
+    """A `full` jail showed the workspace a second time, with a writable `.git`."""
+    disk, alias = linked / "disk", linked / "alias"
+    repo = disk / "repo"
+    cfg = _entry_cfg(key, alias, isolation=isolation)
+    grants = _entry_grants(cfg, repo)
+    assert grants.write == ((disk, disk),)
+    assert (grants.names, grants.dropped, grants.stopped) == (((key, disk, alias),), (), ())
+    built = policy.jail_policy(repo, cfg, isolation, ("true",), grants=grants)
+    assert disk in built.extra_rw_paths
+    assert alias not in built.extra_rw_paths
+    assert not {alias, disk} & dict(built.grant_sources).keys()
+    own = policy.resolve_grants(cfg, repo)
+    assert policy.write_grants(cfg, repo, own) == (policy.WriteGrant(key, alias, disk),)
+
+
+def test_a_write_grant_that_holds_the_workspace_keeps_its_link_in_the_home(
+    linked: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The link led to the configured path, which the jail does not show."""
+    disk, alias = linked / "disk", linked / "alias"
+    repo = disk / "src" / "proj"
+    repo.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(alias))
+    cfg = _entry_cfg("sandbox.extra_write_paths", alias / "src")
+    built = policy.jail_policy(repo, cfg, "full", ("true",))
+    assert built.home_links == ((pathlib.Path("src"), disk / "src"),)
+
+
+@pytest.mark.parametrize(
+    ("key", "held", "name", "target"),
+    [
+        ("sandbox.extra_write_paths", "write", "side", "beside"),
+        ("sandbox.extra_read_paths", "read", "alias", "disk"),
+        ("sandbox.tool_paths", "tools", "alias", "disk"),
+    ],
+)
+def test_any_other_linked_grant_keeps_its_configured_name(
+    linked: pathlib.Path, key: str, held: str, name: str, target: str
+) -> None:
+    """Only a write grant that holds the workspace is granted at its resolved path."""
+    grants = _entry_grants(_entry_cfg(key, linked / name), linked / "disk" / "repo")
+    assert getattr(grants, held) == ((linked / name, linked / target),)
+    assert (grants.names, grants.dropped, grants.stopped) == ((), (), ())

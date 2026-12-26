@@ -1494,6 +1494,35 @@ def test_an_entry_in_a_system_folder_that_leads_out_has_the_row_of_its_target(
     ]
 
 
+@pytest.mark.usefixtures("probed_jail")
+@pytest.mark.parametrize("isolation", ["full", "partial"])
+def test_a_linked_write_grant_that_holds_the_workspace_has_the_row_of_its_target(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    isolation: str,
+) -> None:
+    """The row named the link, where a `full` jail has no mount of that grant."""
+    _force_profile(monkeypatch, isolation)
+    monkeypatch.setattr(policy, "HOST_TMP", tmp_path / "host-tmp")
+    monkeypatch.setattr(sandbox_paths, "PARTIAL_SYSTEM_RW", ())
+    disk, alias = tmp_path / "disk", tmp_path / "alias"
+    (disk / "repo" / ".git").mkdir(parents=True)
+    alias.symlink_to(disk, target_is_directory=True)
+    link_env.system_links(monkeypatch, alias)
+    monkeypatch.chdir(disk / "repo")
+    cfg = config_model.Config.model_validate(
+        {"sandbox": {"tool_paths": [], "extra_write_paths": [str(alias)]}}
+    )
+
+    check_sandbox.check_sandbox_section(cfg)
+
+    rows = _commands_block(capsys.readouterr().out)
+    assert [line for line in rows if f" {alias} " in line or f" {disk} " in line] == [
+        f"    rw           {disk}  (sandbox.extra_write_paths, configured as {alias})"
+    ]
+
+
 @pytest.mark.parametrize(
     ("target", "advice"),
     [
