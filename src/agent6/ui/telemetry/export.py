@@ -129,7 +129,7 @@ def _backoff(attempt: int, retry_after: str | None) -> float:
 
 
 class _Destination:
-    """One OTLP endpoint: bounded retries, and quiet after a terminal refusal."""
+    """One OTLP endpoint: bounded retries, and no more requests for a signal that failed."""
 
     def __init__(
         self,
@@ -142,11 +142,13 @@ class _Destination:
         self._headers = {"Content-Type": "application/json", **headers}
         self._post = post
         self._sleep = sleep
-        self.disabled = ""
+        self.off: set[str] = set()  # the paths of the signals that failed
         self.notes: list[str] = []
 
     def send(self, path: str, body: dict[str, Any]) -> bool:
         """Post one body, retrying what the collector may take later.
+
+        A refusal, or a failed last attempt, turns the path's signal off for the export.
 
         Args:
             path: The signal path under the endpoint.
@@ -155,7 +157,7 @@ class _Destination:
         Returns:
             Whether the collector accepted the request.
         """
-        if self.disabled:
+        if path in self.off:
             return False
         content = json.dumps(body, separators=(",", ":")).encode("utf-8")
         failure = ""
@@ -171,14 +173,14 @@ class _Destination:
                     return True
                 failure = f"HTTP {response.status_code}"
                 if response.status_code not in RETRY_STATUSES:
-                    self.disabled = f"{path}: {failure}; the endpoint is off for this export"
-                    self.notes.append(self.disabled)
-                    return False
+                    break
                 retry_after = response.headers.get("Retry-After")
             if attempt + 1 < ATTEMPTS:
                 self._sleep(_backoff(attempt, retry_after))
-        self.disabled = f"{path}: {failure} after {ATTEMPTS} attempts; the endpoint is off"
-        self.notes.append(self.disabled)
+        else:
+            failure += f" after {ATTEMPTS} attempts"
+        self.off.add(path)
+        self.notes.append(f"{path}: {failure}; this signal is off for this export")
         return False
 
     def _partial_success(self, path: str, response: httpx2.Response) -> None:
@@ -405,7 +407,8 @@ class _Session:
             return
         for signal, records in (("traces", self.spans), ("logs", self.logs)):
             cursor = self.cursors.get(signal)
-            if cursor is None:
+            path = otlp.path_for(signal)
+            if cursor is None or path in self.destination.off:
                 continue
             if records:
                 body = (
@@ -413,18 +416,17 @@ class _Session:
                     if signal == "traces"
                     else otlp.logs_body(self.logs, self.resource)
                 )
-                if not self.destination.send(otlp.path_for(signal), body):
-                    continue  # the destination is off now; its cursor stays where it was
+                if not self.destination.send(path, body):
+                    continue  # the signal is off now; its cursor stays where it was
                 if signal == "traces":
                     self.sent_spans += len(records)
                 else:
                     self.sent_logs += len(records)
-            if not self.destination.disabled:
-                cursor.advance(
-                    self.position,
-                    closed=self.closing,
-                    interrupted=self.interrupted if signal == "traces" else (),
-                )
+            cursor.advance(
+                self.position,
+                closed=self.closing,
+                interrupted=self.interrupted if signal == "traces" else (),
+            )
         self.spans = []
         self.interrupted.clear()
         self.logs = []

@@ -6,13 +6,14 @@ from __future__ import annotations
 
 import dataclasses
 import datetime
+import http.server
 import json
 import os
 import pathlib
 import stat
 import sys
 import threading
-from typing import Any
+from typing import Any, override
 
 import httpx2
 import pytest
@@ -35,6 +36,7 @@ class _Collector:
     """A fake OTLP endpoint: records every request and answers from a script of statuses."""
 
     statuses: list[int] = dataclasses.field(default_factory=list)
+    refused: dict[str, int] = dataclasses.field(default_factory=dict)  # a signal's own status
     requests: list[tuple[str, dict[str, str], dict[str, Any]]] = dataclasses.field(
         default_factory=list
     )
@@ -47,7 +49,9 @@ class _Collector:
         if self.raise_first:
             self.raise_first -= 1
             raise httpx2.ConnectError("refused", request=httpx2.Request("POST", url))
-        status = self.statuses.pop(0) if self.statuses else 200
+        status = self.refused.get(self.paths()[-1]) or (
+            self.statuses.pop(0) if self.statuses else 200
+        )
         reply_headers = {"Retry-After": "0"} if status == 503 else {}
         return httpx2.Response(
             status,
@@ -347,29 +351,96 @@ def test_a_signal_enabled_later_still_gets_the_history(repo: pathlib.Path) -> No
     assert logs_too.paths() == ["logs", "metrics"] and report.logs > 0
 
 
-def test_a_retryable_status_is_retried_and_a_refusal_ends_the_destination(
-    repo: pathlib.Path,
-) -> None:
-    """A 503 and a dropped connection are retried; a 401 turns the endpoint off, cursors held."""
-    _write_session(repo, "run-a", fold_tests._journal())
+def test_a_retryable_status_is_retried_and_a_failed_signal_is_off(repo: pathlib.Path) -> None:
+    """A 503 and a dropped connection are retried; a 401 or a third failure ends one signal."""
+    size = _write_session(repo, "run-a", fold_tests._journal())
     retried = _Collector(statuses=[503, 200], raise_first=1)
     report = export.export(repo, _config(), post=retried.post, sleep=retried.sleep)
     assert retried.paths()[:3] == ["traces", "traces", "traces"]
     assert len(retried.slept) == 2 and retried.slept[1] == 0.0
     assert report.notes == () and report.spans > 0
 
-    refused = _Collector(statuses=[401])
+    refused = _Collector(statuses=[401, 401, 401])
     for cursor in (paths.state_dir(repo) / "telemetry").rglob("*.offset"):
         cursor.unlink()
     report = export.export(repo, _config(), post=refused.post, sleep=refused.sleep)
-    assert len(refused.requests) == 1 and refused.slept == []
-    assert report.spans == 0 and report.metric_posts == 0
-    assert len(report.notes) == 1 and "HTTP 401" in report.notes[0] and "off" in report.notes[0]
+    assert refused.paths() == ["traces", "logs", "metrics"] and refused.slept == []
+    assert (report.spans, report.logs, report.metric_posts) == (0, 0, 0)
+    assert report.notes == tuple(
+        f"/v1/{signal}: HTTP 401; this signal is off for this export" for signal in refused.paths()
+    )
     assert _cursors(repo) == {}
 
     down = _Collector(raise_first=3)
     report = export.export(repo, _config(), post=down.post, sleep=down.sleep)
-    assert "ConnectError after 3 attempts" in report.notes[0] and _cursors(repo) == {}
+    assert down.paths() == ["traces", "traces", "traces", "logs", "metrics"]
+    assert report.notes == (
+        "/v1/traces: ConnectError after 3 attempts; this signal is off for this export",
+    )
+    assert _cursors(repo) == {"run-a.logs.offset": size}
+
+
+def test_a_backend_without_logs_gets_every_span_and_the_metrics(
+    repo: pathlib.Path,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A 404 on `/v1/logs` also stopped the spans after the first batch, and the metrics."""
+    ts = fold_tests._ts
+    rows: list[dict[str, Any]] = [
+        {"type": "session.start", "ts": ts(0), "execution_id": "e"},
+        {"type": "verify.start", "ts": ts(1), "verify_id": "v"},
+        {"type": "verify.end", "ts": ts(2), "verify_id": "v", "exit_code": 0},
+    ]
+    for i in range(export.BATCH):
+        tool = {"ts": ts(3), "name": "read_file", "call_id": i}
+        rows += [{"type": "tool.call", **tool}, {"type": "tool.result", "ok": True, **tool}]
+    rows.append({"type": "session.stop", "ts": ts(4), "reason": "finish_session"})
+    size = _write_session(repo, "run-a", rows)
+    collector = _Collector(refused={"logs": 404})
+
+    class Backend(http.server.BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            content = self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(collector.post(self.path, {}, content).status_code)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        @override
+        def log_message(self, format: str, *args: object) -> None:
+            del format, args
+
+    monkeypatch.chdir(repo)
+    config = tmp_path / "otlp.toml"
+    command = ["--config", str(config), "telemetry", "export"]
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Backend) as backend:
+        thread = threading.Thread(target=backend.serve_forever, daemon=True)
+        thread.start()
+        try:
+            config.write_text(
+                '[telemetry]\ntraces = "otlp"\nmetrics = "otlp"\nlogs = "otlp"\n'
+                f'endpoint = "http://127.0.0.1:{backend.server_port}"\n',
+                encoding="utf-8",
+            )
+            assert entry.main(command) == 1
+            assert collector.paths() == ["traces", "logs", "traces", "metrics"]
+            assert len(_spans(collector)) == export.BATCH + 2  # the gate and the execution
+            assert _cursors(repo) == {"run-a.traces.offset": size}
+            assert capsys.readouterr().out.splitlines() == [
+                f"[telemetry] 1 session, {export.BATCH + 2} spans, 0 log records, 1 metrics posts",
+                "[telemetry] /v1/logs: HTTP 404; this signal is off for this export",
+            ]
+
+            collector.refused.clear()
+            collector.requests.clear()
+            assert entry.main(command) == 0
+            assert collector.paths() == ["logs", "metrics"]
+            assert " 0 spans, 2 log records, " in capsys.readouterr().out
+            assert _cursors(repo) == {"run-a.logs.offset": size, "run-a.traces.offset": size}
+        finally:
+            backend.shutdown()
+            thread.join()
 
 
 def test_a_failed_last_batch_keeps_its_cursor_for_the_next_run(repo: pathlib.Path) -> None:

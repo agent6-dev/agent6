@@ -14,7 +14,7 @@ from agent6.ui.telemetry import export
 
 
 def cmd_export(config_paths: tuple[pathlib.Path, ...], session_id: str, *, follow: bool) -> int:
-    """Export the journals, print what was delivered, and fail loudly on a refused endpoint.
+    """Export the journals, print what was delivered, and fail loudly on a refused signal.
 
     Args:
         config_paths: The `--config` files in command-line order.
