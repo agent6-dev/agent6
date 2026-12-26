@@ -22,7 +22,7 @@ def refusal(typed: str) -> str:
     )
 
 
-def queue(parent: pathlib.Path, child: str) -> None:
+def queue(parent: pathlib.Path, child: str, *, turn: int = 1) -> None:
     """Record a child of the parent that waits for a free place, with no session dir of its own."""
     group, _, number = child.rpartition("-l")
     waiting = child_dispatch.ChildRecord(
@@ -32,7 +32,7 @@ def queue(parent: pathlib.Path, child: str) -> None:
         identity=group,
         source="model",
         owner="exec-1",
-        turn=1,
+        turn=turn,
         base="a" * 40,
         children=(waiting,),
         state="running",

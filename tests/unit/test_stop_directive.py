@@ -181,6 +181,17 @@ def test_an_unreadable_dispatch_record_hides_only_its_own_children(tmp_path: pat
     assert directive_completion.stoppable_ids(run) == stop_env.IDS
 
 
+def test_queued_ids_are_offered_in_dispatch_order(tmp_path: pathlib.Path) -> None:
+    """A panel's id is random: sorted by id, its reviewers led the children queued before them."""
+    run = stop_env.family(tmp_path)
+    order = (("root-p4-l1", 2), ("root-p10-l1", 2), ("root-ra0-l1", 3), ("root-p11-l1", 4))
+    for child, turn in sorted(order):
+        stop_env.queue(run, child, turn=turn)
+    children, commands = stop_env.IDS[:3], stop_env.IDS[3:]
+    queued = tuple(child for child, _ in order)
+    assert directive_completion.stoppable_ids(run) == (*children, *queued, *commands)
+
+
 def test_a_grandchild_is_neither_offered_nor_stopped(tmp_path: pathlib.Path) -> None:
     """/stop offered and stopped any live descendant, a child's own child included."""
     run = stop_env.family(tmp_path)

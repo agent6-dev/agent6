@@ -63,14 +63,16 @@ def queued_children_of(session_dir: pathlib.Path) -> tuple[pathlib.Path, ...]:
         A record that cannot be read adds none.
     """
     state = layout.layout_of(session_dir).state_dir
-    records = child_dispatch.records_dir(session_dir).glob("*.json")
-    found: list[pathlib.Path] = []
-    for path in sorted(records, key=lambda p: child_dispatch.order_key(p.stem)):
+    records: list[child_dispatch.DispatchRecord] = []
+    for path in child_dispatch.records_dir(session_dir).glob("*.json"):
         with contextlib.suppress(child_dispatch.DispatchRecordError):
-            record = child_dispatch.read_record(path)
-            bucket = layout.EVIDENCE_BUCKET if record.source == "panel" else "runs"
-            directory = layout.bucket_dir(state, bucket)
-            found.extend(directory / child.session_id for child in record.children if child.queued)
+            records.append(child_dispatch.read_record(path))
+    records.sort(key=lambda r: child_dispatch.order_key(r.identity, r.turn))
+    found: list[pathlib.Path] = []
+    for record in records:
+        bucket = layout.EVIDENCE_BUCKET if record.source == "panel" else "runs"
+        directory = layout.bucket_dir(state, bucket)
+        found.extend(directory / child.session_id for child in record.children if child.queued)
     return tuple(found)
 
 
