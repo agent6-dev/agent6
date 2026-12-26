@@ -16,13 +16,15 @@ from typing import Any
 
 import pytest
 
-from agent6 import kinds, paths
+from agent6 import errors, kinds, paths
 from agent6.app import preflight
+from agent6.models import registry
 from agent6.sessions import ipc_approvals, process
 from agent6.ui.acp import model as acp_model
 from agent6.ui.acp import rpc, runner
 from agent6.ui.acp import server as acp_server
 from agent6.ui.acp import session as acp_session
+from agent6.vcs.git import ref_read
 from tests import review_helpers
 from tests.acp import test_runner
 
@@ -597,6 +599,120 @@ def test_the_replay_of_a_run_whose_worker_died_ends_by_saying_so(
         ]
     # An editor that keeps messages by id shows the note once, however often it reloads.
     assert _said(_replayed(cwd, saved.name, version))[-1] == _said(replayed)[-1]
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_a_replay_ends_with_the_usage_of_every_execution(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, version: int
+) -> None:
+    """A reopened thread showed no context use or spend until its next prompt's first call."""
+
+    def window(_provider: str, _model: str) -> int:
+        return 1000
+
+    monkeypatch.setattr(registry, "context_window", window)
+    cwd = _repo(tmp_path)
+    saved = _record(cwd, "run-AAAAAA", "the task", mtime=time.time())
+
+    def call(tokens: int, spent: float) -> list[dict[str, Any]]:
+        return [
+            # A route of its own: the window is memoised for the process.
+            {"type": "model.call", "actor": "worker", "provider": "replayed", "model": "m"},
+            {"type": "model.result", "actor": "worker", "text": "Hm.", "input_tokens": tokens},
+            {"type": "budget.update", "usd_total": spent, "usd_partial": False},
+        ]
+
+    end = {"type": "session.stop", "reason": "finish_session"}
+    rows = [
+        {"type": "session.start", "mode": "run", "user_task": "the task"},
+        *call(10, 0.25),
+        *call(20, 0.5),
+        end,
+        {"type": "session.resume", "steer": "more"},
+        *call(30, 0.25),
+        end,
+    ]
+    (saved / "logs.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
+    replayed = _replayed(cwd, saved.name, version)
+    usage = [update for update in replayed if update["sessionUpdate"] == "usage_update"]
+    assert [(u["used"], u["size"], u["cost"]["amount"]) for u in usage] == [(30, 1000, 0.75)]
+    kinds_sent = [update["sessionUpdate"] for update in replayed]
+    assert not set(kinds_sent[kinds_sent.index("usage_update") + 1 :]) - {
+        "replay_complete",
+        "session_info_update",
+        "state_update",
+    }
+
+
+@pytest.mark.parametrize(
+    ("manifest", "reason", "where"),
+    [
+        ({}, "", "changes are on agent6/run-A; merge with: {merge}"),
+        ({"base_branch": ""}, "", "changes are on agent6/run-A; merge with: {merge} --into BRANCH"),
+        ({"base_sha": "{tip}"}, "", ""),
+        ({"git_control": "model"}, "", "changes are on refs/agent6/run-A/head"),
+        ({"git_control": "model", "base_sha": "{tip}"}, "", ""),
+        ({}, "undone", ""),
+        ({"merged": {"into": "main", "tip": "{tip}"}}, "", "changes merged into main"),
+        (
+            {"merged": {"into": "main", "tip": "{base}"}},
+            "",
+            "changes are on agent6/run-A; merge with: {merge}",
+        ),
+    ],
+    ids=[
+        "unmerged",
+        "detached",
+        "no-commit",
+        "model-git",
+        "model-git-no-commit",
+        "undone",
+        "merged",
+        "past-its-merge",
+    ],
+)
+def test_where_a_reopened_runs_work_is(
+    tmp_path: pathlib.Path, manifest: dict[str, Any], reason: str, where: str
+) -> None:
+    """A merge command is named only for a run `sessions merge` takes."""
+    cwd = _repo(tmp_path)
+    git = ["git", "-C", str(cwd), "-c", "user.name=t", "-c", "user.email=t@t"]
+
+    def commit(message: str) -> str:
+        subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", message], check=True)
+        head = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True)
+        return head.stdout.decode().strip()
+
+    shas = {"base": commit("base"), "tip": commit("work")}
+    subprocess.run([*git, "update-ref", "refs/agent6/run-A/head", shas["tip"]], check=True)
+    if manifest.get("git_control") != "model":
+        subprocess.run([*git, "branch", "agent6/run-A"], check=True)
+    recorded = {"run_branch": "agent6/run-A", "base_branch": "main", "base_sha": shas["base"]}
+    extra = json.loads(json.dumps(recorded | manifest).replace("{tip}", shas["tip"]))
+    extra = json.loads(json.dumps(extra).replace("{base}", shas["base"]))
+    saved = _record(cwd, "run-A", "the task", mtime=time.time(), extra=extra)
+    if reason:
+        with (saved / "logs.jsonl").open("a", encoding="utf-8") as log:
+            log.write(json.dumps({"type": "session.stop", "reason": reason}) + "\n")
+    line = where.format(merge="agent6 sessions merge run-A")
+    said = [text for text, _id in _said(_replayed(cwd, saved.name, 2))]
+    placed = [text for text in said if "changes" in text or "merge" in text]
+    assert placed == ([f"[agent6] {line}\n"] if line else [])
+
+
+def test_a_replay_says_when_git_cannot_place_the_work(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The conversation still opens; the unknown is named rather than left out."""
+    cwd = _repo(tmp_path)
+    saved = _record(cwd, "run-AAAAAA", "the task", mtime=time.time())
+
+    def unreadable(_path: pathlib.Path) -> dict[str, str]:
+        raise errors.GitError("the refs cannot be read")
+
+    monkeypatch.setattr(ref_read, "run_ref_tips", unreadable)
+    line = "[agent6] could not check where the changes are: the refs cannot be read\n"
+    assert _said(_replayed(cwd, saved.name, 1))[-1][0] == line
 
 
 def test_load_rejects_an_unknown_run_with_the_resume_error(tmp_path: pathlib.Path) -> None:

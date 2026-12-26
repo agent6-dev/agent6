@@ -140,6 +140,8 @@ class RunInfo:
     _size: int | None = dataclasses.field(default=None, init=False)
     _used: int = dataclasses.field(default=0, init=False)
     _cost: float | None = dataclasses.field(default=None, init=False)
+    # The current execution's spend, banked when the next one starts.
+    _spent: float = dataclasses.field(default=0.0, init=False)
     # A call's result and its budget update arrive as a pair, in either order in old journals.
     _owed: set[str] = dataclasses.field(default_factory=set, init=False)
 
@@ -153,7 +155,10 @@ class RunInfo:
             The title and the commands at `session.start`; the usage once a call's
             `model.result` and `budget.update` have both landed.
         """
-        match str(event.get("type", "")):
+        kind = str(event.get("type", ""))
+        if kind in journal_types.SESSION_START_EVENTS:
+            self.banked_usd, self._spent = self.banked_usd + self._spent, 0.0
+        match kind:
             case "session.start":
                 return self._start(str(event.get("user_task", "")), str(event.get("mode", "")))
             case "verify.end":
@@ -188,7 +193,8 @@ class RunInfo:
                 # The listing's cell: the dollars, $0 included, unless unpriced or a plan's points.
                 row = viewmodel_events.parse_event(event)
                 if isinstance(row, journal_model.BudgetUpdate):
-                    total = self.banked_usd + row.usd_total
+                    self._spent = row.usd_total
+                    total = self.banked_usd + self._spent
                     plan = (row.plan_observed_points or 0.0) > 0 or (
                         row.account is not None and row.account.used_percent > 0
                     )
@@ -286,7 +292,7 @@ def replay(
     objects_dir: pathlib.Path,
     notify: Callable[[model.Update], None],
 ) -> str:
-    """Replay a recorded run through the shared fold and ACP projection.
+    """Replay a recorded run through the shared fold and ACP projection, its last usage at the end.
 
     Args:
         rows: The run's events in emission order.
@@ -301,6 +307,8 @@ def replay(
     fold = transcript.TranscriptFold()
     plan = TaskPlan()
     ids = MessageIds()
+    info = RunInfo()
+    usage: model.UsageUpdate | None = None
     execution, executions, last = "", 0, ""
     announced: set[str] = set()
 
@@ -329,6 +337,7 @@ def replay(
         event_type = event.get("type")
         last = row_id(event)
         ids.feed(event)
+        usage = next((u for u in info.feed(event) if isinstance(u, model.UsageUpdate)), usage)
         for update in plan.feed(event):
             notify(update)
         paths = result_paths(event) if event_type == "tool.result" else ()
@@ -346,6 +355,8 @@ def replay(
             announced.clear()
     for item in fold.settle_open_calls("the run died"):
         send(item)
+    if usage is not None:
+        notify(usage)
     return last
 
 

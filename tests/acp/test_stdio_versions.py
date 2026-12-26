@@ -1001,6 +1001,45 @@ def test_a_v2_editor_drives_a_run_to_each_of_its_ends(
     assert len(provider.requests) == asked
 
 
+@pytest.mark.parametrize("version", [1, 2])
+def test_a_replay_says_where_the_work_is_now(
+    scripted: tuple[_Provider, Callable[[int], _Editor]], tmp_path: pathlib.Path, version: int
+) -> None:
+    """A reopened thread lost the live end's branch and merge command, and never knew of a merge."""
+    provider, connect = scripted
+    repo = tmp_path / "repo"
+    editor = connect(version)
+    session = _open(editor, repo)
+    created = {"path": "new.txt", "new_string": "x\n", "kind": "create"}
+    provider.script.extend([_chunk("apply_edit", created), FINISH])
+    prompt = editor.send("session/prompt", {"sessionId": session, "prompt": _text("Edit.")})
+    live = editor.until(_idle if version == 2 else lambda f: f.get("id") == prompt)
+
+    def said(frames: list[Frame]) -> list[str]:
+        bodies = _updates(frames, "agent_message") + _updates(frames, "agent_message_chunk")
+        texts = [body["content"] for body in bodies]
+        return [t[0]["text"] if isinstance(t, list) else t["text"] for t in texts]
+
+    def replayed() -> list[str]:
+        method = "session/load" if version == 1 else "session/resume"
+        cursor = {"sessionId": session, "cwd": str(repo), "replayFrom": {"type": "start"}}
+        request = editor.send(method, cursor)
+        return said(editor.until(lambda f: f.get("id") == request))
+
+    branch = f"agent6/{session}"
+    assert f"[agent6] changes are on {branch}\n" in said(live)
+    where = f"changes are on {branch}; merge with: agent6 sessions merge {session}"
+    assert replayed()[-1] == f"[agent6] {where}\n"
+
+    root = ["--allow-root"] if os.geteuid() == 0 else []
+    config = str(tmp_path / "config.toml")
+    merge = [str(_console_script()), *root, "--config", config, "sessions", "merge", session]
+    subprocess.run(merge, cwd=repo, check=True, capture_output=True, timeout=_WAIT_S)
+    after = replayed()
+    assert after[-1] == "[agent6] changes merged into main\n"
+    assert "sessions merge" not in "".join(after)
+
+
 def test_a_waiting_steer_precedes_the_next_prompt_on_its_first_model_call(
     scripted: tuple[_Provider, Callable[[int], _Editor]], tmp_path: pathlib.Path
 ) -> None:

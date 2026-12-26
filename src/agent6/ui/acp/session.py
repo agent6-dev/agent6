@@ -441,21 +441,41 @@ class Sessions:
         if row is None:
             row = listing.ListingRow(listing.summarize_session_dir(saved.session_dir))
         if replay:
-            last = updates.replay(
-                tail.tail_events(saved.logs_path, follow=False),
-                session_id=session.session_id,
-                cwd=session.cwd,
-                objects_dir=saved.objects_dir,
-                notify=lambda update: notify(session.acp_id, update),
-            )
-            # A killed worker journaled no end for the replay to show.
-            note, _action = format.dead_run_note(row.summary.status, row.summary.detail)
-            if note:
-                notify(session.acp_id, updates.notice(note, f"{last}:dead" if last else ""))
-            notify(session.acp_id, model.ReplayComplete())
+            self._replay(session, saved, row.summary, lambda update: notify(session.acp_id, update))
         notify(session.acp_id, history.info(row, saved.session_dir))
         notify(session.acp_id, model.StateUpdate("idle"))
         return setup
+
+    def _replay(
+        self,
+        session: Session,
+        saved: sessions_layout.SessionLayout,
+        summary: listing.SessionSummary,
+        notify: Callable[[model.Update], None],
+    ) -> None:
+        """Replay the run's journal, then say what it does not record.
+
+        Args:
+            session: The conversation.
+            saved: The run's layout.
+            summary: The run's listing row.
+            notify: Sends each update to the conversation.
+        """
+        last = updates.replay(
+            tail.tail_events(saved.logs_path, follow=False),
+            session_id=session.session_id,
+            cwd=session.cwd,
+            objects_dir=saved.objects_dir,
+            notify=notify,
+        )
+        with self.git_under_config(session.cwd):
+            work = history.work(summary, saved.session_dir, session.cwd)
+        # A killed worker journaled no end.
+        dead, _action = format.dead_run_note(summary.status, summary.detail)
+        for part, line in (("work", work), ("dead", dead)):
+            if line:
+                notify(updates.notice(line, f"{last}:{part}" if last else ""))
+        notify(model.ReplayComplete())
 
     def _recorded(self, cwd: pathlib.Path, params: dict[str, Any]) -> Session:
         """Return the conversation `session/resume` opens on a recorded run.
