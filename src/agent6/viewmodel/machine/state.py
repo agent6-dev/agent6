@@ -201,22 +201,23 @@ def fold_machine(spec: schema.MachineSpec, events: Sequence[object]) -> MachineS
 
 
 def machine_status_word(
-    ms: MachineState, *, parked: bool, alive: bool, blocked: bool = False
+    ms: MachineState, *, parked: bool, alive: bool, died: bool = False, blocked: bool = False
 ) -> str:
     """Decide the liveness word, so a machine that is not working never renders busy.
 
-    The fold is pure, so the caller probes the three dir facts.
+    The fold is pure, so the caller probes the four dir facts.
 
     Args:
         ms: The folded state.
         parked: A persisted wait record is armed for the current state.
         alive: The worker pid is live.
+        died: The worker pid names a process that is gone.
         blocked: The newest state log holds an unanswered operator prompt.
 
     Returns:
         The end's own status for an ended machine; "waiting" when parked, blocked or
-        live in a wait state; "running" for a live worker elsewhere; "stopped" for a
-        dead worker that is neither parked nor ended.
+        live in a wait state; "running" for a live worker elsewhere; for a machine neither
+        parked nor ended, "dead" when its worker died and "stopped" when it left cleanly.
     """
     if ms.ended is not None:
         return ms.ended.status
@@ -226,7 +227,7 @@ def machine_status_word(
         if blocked:
             return "waiting"
         return "waiting" if ms.current_kind == "wait" else "running"
-    return "stopped"
+    return "dead" if died else "stopped"
 
 
 def armed_wait(machine_dir: pathlib.Path, ms: MachineState) -> journal.PendingWait | None:
@@ -254,17 +255,19 @@ def armed_wait(machine_dir: pathlib.Path, ms: MachineState) -> journal.PendingWa
 class InstanceProbes:
     """What an instance dir says beside its fold.
 
-    Under `--exit-on-wait` scheduling a parked machine has no live process, so a dead
-    pid reads as parked, never as crashed, while a wait is armed.
+    Under `--exit-on-wait` scheduling a parked machine has no live process, so a stale
+    pid reads as parked, never as dead, while a wait is armed.
 
     Attributes:
         alive: The worker pid is live.
+        died: The worker pid names a process that is gone.
         wait: The wait armed for the current state, None when none is.
         execution: The newest agent execution, folded only for a live, unended machine.
         wait_error: The corrupt wait record's error; such a machine reads as parked.
     """
 
     alive: bool
+    died: bool
     wait: journal.PendingWait | None
     execution: machine_logs.AgentExecution
     wait_error: str = ""
@@ -277,7 +280,11 @@ class InstanceProbes:
     def status_word(self, ms: MachineState) -> str:
         """Return `machine_status_word` fed these probes."""
         return machine_status_word(
-            ms, parked=self.parked, alive=self.alive, blocked=bool(self.execution.blocked_in)
+            ms,
+            parked=self.parked,
+            alive=self.alive,
+            died=self.died,
+            blocked=bool(self.execution.blocked_in),
         )
 
     def reason(self, ms: MachineState) -> str:
@@ -337,6 +344,8 @@ def probe_instance(
         The probes.
     """
     alive = process.worker_is_alive(machine_dir)
+    # A second read: a worker that leaves cleanly removes its pid before its process is gone.
+    died = not alive and process.worker_died(machine_dir)
     if execution is None:
         execution = (
             machine_logs.newest_agent_execution(machine_dir)
@@ -346,8 +355,10 @@ def probe_instance(
     try:
         wait = armed_wait(machine_dir, ms)
     except journal.JournalError as exc:
-        return InstanceProbes(alive=alive, wait=None, execution=execution, wait_error=str(exc))
-    return InstanceProbes(alive=alive, wait=wait, execution=execution)
+        return InstanceProbes(
+            alive=alive, died=died, wait=None, execution=execution, wait_error=str(exc)
+        )
+    return InstanceProbes(alive=alive, died=died, wait=wait, execution=execution)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -603,8 +614,8 @@ def machine_state_as_dict(
         status_level: The status presentation level.
         wait_line: Where a parked machine waits and when it wakes, while a wait is armed.
         refusals: Reasons keyed by machine verb, with an empty reason for an allowed verb.
-        worker_lost: The missing-worker diagnostic for a stopped machine.
-        worker_lost.reason: The reason the machine reads stopped.
+        worker_lost: The missing-worker diagnostic for a stopped or dead machine.
+        worker_lost.reason: The reason the machine reads stopped or dead.
         worker_lost.state: The state where the worker was lost.
 
     Args:
@@ -616,7 +627,7 @@ def machine_state_as_dict(
 
     Returns:
         The state's fields, plus `status`, `status_label`, `status_level`, `refusals`, for a
-        parked machine `wait_line` and for a stopped machine `worker_lost`.
+        parked machine `wait_line` and for a stopped or dead machine `worker_lost`.
     """
     d: dict[str, Any] = dataclasses.asdict(ms)
     if machine_dir is not None:
@@ -633,9 +644,13 @@ def machine_state_as_dict(
                 alive=probes.alive,
                 include_poke=False,
             )
-        if d["status"] == "stopped":
+        lost = {
+            "stopped": "no worker running",
+            "dead": format.dead_run_note("dead", "")[0],
+        }.get(d["status"])
+        if lost is not None:
             # Resumable, and the wire says so; `ended` stays a durable MachineEnd.
-            d["worker_lost"] = {"reason": "no worker running", "state": ms.current}
+            d["worker_lost"] = {"reason": lost, "state": ms.current}
         # Fed from this fold's probes: `machine_verb_refusals` would fold the journal again.
         d["refusals"] = probes.refusals(machine_dir.name, ms)
     return d

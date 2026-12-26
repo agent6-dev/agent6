@@ -111,9 +111,9 @@ async function renderMachine(name, gen) {
   if (!hbTimer) hbTimer = setInterval(() => { hbState.spin++; hbTick(); }, 1000);
 }
 
-// A notification, a stop or an end that lands while the page watches shows once as a toast, as
-// the hub announces a session and the TUI a machine; a warning, an error or a failed end holds
-// until dismissed.
+// A notification, a stop, a death or an end that lands while the page watches shows once as a
+// toast, as the hub announces a session and the TUI a machine; a warning, an error, a death or a
+// failed end holds until dismissed.
 function machineNotify(ctx, m) {
   const notes = m.notifications || [];
   const keyOf = n => (n.ts || '') + '|' + (n.state || '') + '|' + (n.message || '');
@@ -124,7 +124,7 @@ function machineNotify(ctx, m) {
     // watching fire.
     ctx.seen = new Set(notes.map(keyOf));
     ctx.endedNotified = !!m.ended;
-    ctx.lostNotified = !!m.worker_lost; // a stop the page opened on is history, not news
+    ctx.lostNotified = !!m.worker_lost; // a stop or a death the page opened on is history, not news
     return;
   }
   for (const n of notes) {
@@ -170,13 +170,13 @@ function paintMachine(structBody, pathBody, cards, ctx, data) {
   const agentLive = !refusals.steer;
   paintPrompts(cards, canAnswer ? (data.reasoning || {}) : {});
   machineNotify(ctx, m);
-  if (!m.worker_lost) ctx.lostNotified = false; // a resume re-arms the stop notice
+  if (!m.worker_lost) ctx.lostNotified = false; // a resume re-arms the stop or death notice
   if (!m.ended) ctx.endedNotified = false; // and a restart the end notice
   if (m.worker_lost && !ctx.lostNotified) {
     // Supervisor loss, not a journaled end: the instance is resumable.
     ctx.lostNotified = true;
-    toast(`${ctx.name} stopped: ${esc(m.worker_lost.reason)}; resume it with agent6 machine run ${ctx.name}`);
-    osNotify('agent6: ' + ctx.name + ' stopped', m.worker_lost.reason || '');
+    toast(`${ctx.name} ${m.status}: ${esc(m.worker_lost.reason)}; resume it with agent6 machine run ${ctx.name}`, m.status === 'dead');
+    osNotify('agent6: ' + ctx.name + ' ' + m.status, m.worker_lost.reason || '');
   }
   if (m.ended && !ctx.endedNotified) {
     ctx.endedNotified = true;
@@ -221,9 +221,10 @@ function paintMachine(structBody, pathBody, cards, ctx, data) {
       path.appendChild(line);
     }
     if (!transitions.length) path.appendChild(el('div', 'muted', 'no transitions yet'));
-    // How the path ends or pauses, in the list's own type: an end, a stop it resumes from or a wait.
+    // How the path ends or pauses, in the list's own type: an end, a stop or a death it resumes
+    // from, or a wait.
     if (m.ended) path.appendChild(el('div', 'muted', `ended: ${m.ended.status} (${m.ended.reason}) at ${m.ended.state}`));
-    if (m.worker_lost) path.appendChild(el('div', 'muted', `stopped: ${esc(m.worker_lost.reason)} at ${esc(m.worker_lost.state)}; resumable`));
+    if (m.worker_lost) path.appendChild(el('div', 'muted', `${m.status}: ${esc(m.worker_lost.reason)} at ${esc(m.worker_lost.state)}; resumable`));
     if (m.wait_line) path.appendChild(el('div', 'muted')).append(withCode(m.wait_line));
     pathBody.appendChild(path);
     if (follows) pathToEnd(pathBody, ctx); else pathBody.scrollTop = kept;

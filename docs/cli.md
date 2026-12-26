@@ -321,6 +321,7 @@ None of them is reachable by the model.
 
 `agent6 machine` or `agent6 machine list` shows each instance's status and state, then repository files and [installed machines](state-machines.md#installed-machines) with no instance.
 It reports whether each [workflow definition](state-machines.md#the-format) is valid.
+Outside a [`wait`](state-machines.md#wait), an instance that has not ended reads `stopped` after `machine stop` or Ctrl-C and `dead` after its worker crashed or was killed; `machine run` resumes both.
 
 For `check`, `test`, `graph` and `run`, use a listed name or a path as `FILE`.
 A `/` or `.` marks a path.

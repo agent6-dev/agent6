@@ -391,6 +391,19 @@ def worker_is_alive(session_dir: pathlib.Path) -> bool:
     return read_live_worker_identity(session_dir) is not None
 
 
+def worker_died(session_dir: pathlib.Path) -> bool:
+    """Return whether the last worker died before its cleanup removed its worker.pid.
+
+    Args:
+        session_dir: The session directory.
+
+    Returns:
+        True when worker.pid names a process that is gone, a recycled pid included.
+    """
+    rec = read_worker_identity(session_dir)
+    return rec is not None and not process_is_alive(rec.process)
+
+
 def _still_the_process(pid: int, recorded_start: str) -> bool:
     """Return whether the pid is alive and still the process that recorded the start time.
 

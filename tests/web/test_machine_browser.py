@@ -919,6 +919,51 @@ def test_a_warning_repeated_four_times_stays_showing(
     assert not errors
 
 
+# A granted Notification that records the title and the body of each one made.
+NOTIFIED = """window.notes = [];
+window.Notification = class { constructor(title, {body}) { notes.push([title, body]); }
+  static get permission() { return 'granted'; } };"""
+
+
+@pytest.mark.parametrize(
+    ("status", "reason"),
+    [
+        ("dead", "worker exited without finishing (crashed or killed)"),
+        ("stopped", "no worker running"),
+    ],
+)
+def test_a_machine_that_loses_its_worker_says_how_in_its_status_word(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path, status: str, reason: str
+) -> None:
+    """The toast, the notification and the path called a killed worker's machine `stopped`."""
+    from playwright.sync_api import expect
+
+    machine = _machine(tmp_path, "nightly", LOOP, [], _talk(2), alive=True)
+    page, errors = open_page(port)
+    page.add_init_script(NOTIFIED)
+    page.goto(f"http://127.0.0.1:{port}/#/machine/nightly")
+    pill, path = page.locator(".machine-grid .pill"), page.locator(".machine-grid > .card").nth(1)
+    expect(pill).to_have_text("running")
+
+    if status == "dead":
+        (machine / "worker.pid").write_text("999999999\nturn", encoding="utf-8")
+    else:
+        process.clear_worker_pid(machine)
+    expect(page.locator("#toasts .toast")).to_have_text(
+        f"nightly {status}: {reason}; resume it with agent6 machine run nightly"
+    )
+    # A death holds as an error, as a failed end does; a stop is a note that clears.
+    expect(page.locator("#toasts .toast.bad")).to_have_count(1 if status == "dead" else 0)
+    expect(pill).to_have_text(status)
+    expect(path).to_contain_text(f"{status}: {reason} at work; resumable")
+    assert page.evaluate("notes") == [[f"agent6: nightly {status}", reason]]
+
+    process.write_worker_pid(machine, os.getpid())  # `machine run` resumes it
+    expect(pill).to_have_text("running")
+    expect(path).not_to_contain_text("resumable")
+    assert not errors
+
+
 def test_the_palette_offers_the_machine_views_actions(
     open_page: OpenPage, port: int, tmp_path: pathlib.Path
 ) -> None:

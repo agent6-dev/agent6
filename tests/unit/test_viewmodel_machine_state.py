@@ -13,6 +13,7 @@ import pytest
 
 from agent6.machine import journal as machine_journal
 from agent6.machine import semantics
+from agent6.sessions import process
 from agent6.viewmodel import tail
 from agent6.viewmodel.machine import logs as machine_logs
 from agent6.viewmodel.machine import state as machine_state
@@ -108,12 +109,13 @@ def test_machine_status_word_distinguishes_waiting_from_running(tmp_path: pathli
 
     live = machine_state.fold_machine(spec, [])  # not ended
     # Parked (an armed --exit-on-wait wait) reads waiting, even if a stale pid
-    # probe were to lie alive; running only when live and not parked; a dead pid
-    # that is neither parked nor ended is stopped.
+    # probe were to lie alive; running only when live and not parked; no worker
+    # and neither parked nor ended is stopped.
     assert machine_state.machine_status_word(live, parked=True, alive=False) == "waiting"
     assert machine_state.machine_status_word(live, parked=True, alive=True) == "waiting"
     assert machine_state.machine_status_word(live, parked=False, alive=True) == "running"
     assert machine_state.machine_status_word(live, parked=False, alive=False) == "stopped"
+    assert machine_state.machine_status_word(live, parked=False, alive=False, died=True) == "dead"
 
     # A live worker blocked in a foreground `wait` state is "waiting", not
     # "running" (the default `machine run` persists no PendingWait).
@@ -152,6 +154,56 @@ def test_machine_word_for_dir_pairs_the_dir_probes(tmp_path: pathlib.Path) -> No
         ],
     )
     assert machine_state.machine_word_for_dir(ended, d) == "ok"  # the end outranks the probes
+
+
+@pytest.mark.parametrize(
+    "record", ["999999999\nturn", f"{os.getpid()} 1\nturn"], ids=["gone", "reused"]
+)
+def test_a_worker_pid_that_names_no_process_reads_dead(tmp_path: pathlib.Path, record: str) -> None:
+    """A killed worker's machine read `stopped`, the word for one stopped on purpose.
+
+    A pid another program took reads dead too. A parked or ended machine keeps its word, and a
+    dead one starts as a stopped one does.
+    """
+    d = tmp_path / "inst"
+    d.mkdir()
+    (d / "machine.asm.toml").write_text(TINY, encoding="utf-8")
+    journal = machine_journal.MachineJournal(d)
+    journal.begin(machine="tiny", version=1)
+    stopped = machine_state.summarize_machine_dir(d)
+    (d / "worker.pid").write_text(record, encoding="utf-8")
+
+    dead = machine_state.summarize_machine_dir(d)
+
+    assert (stopped.status, dead.status) == ("stopped", "dead")
+    assert dead.start_actions == stopped.start_actions == ("Resume", "Restart")
+    journal.write_pending_wait(machine_journal.PendingWait(state="route", wake_epoch=None))
+    assert machine_state.summarize_machine_dir(d).status == "waiting"
+    journal.clear_pending_wait()
+    journal.append(
+        machine_journal.MachineEnd(
+            ts="t", status="ok", reason="routed", state="done", transitions=1
+        )
+    )
+    assert machine_state.summarize_machine_dir(d).status == "ok"
+
+
+def test_a_worker_that_leaves_while_it_is_probed_reads_stopped(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A clean exit between the read of worker.pid and the look at its process is no death."""
+    (tmp_path / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
+    looked: list[process.ProcessIdentity] = []
+
+    def leaves(identity: process.ProcessIdentity) -> bool:
+        looked.append(identity)
+        (tmp_path / "worker.pid").unlink(missing_ok=True)
+        return False
+
+    monkeypatch.setattr(process, "process_is_alive", leaves)
+    live = machine_state.fold_machine(_spec(tmp_path), [])
+    assert machine_state.machine_word_for_dir(live, tmp_path) == "stopped"
+    assert looked
 
 
 def test_machine_state_as_dict_stamps_the_dir_word(tmp_path: pathlib.Path) -> None:
@@ -707,11 +759,16 @@ def test_the_newest_execution_fold_reads_only_what_the_log_gained(tmp_path: path
         tail.tail_events = real_tail
 
 
-def test_the_wire_form_names_a_stopped_machine_as_resumable(tmp_path: pathlib.Path) -> None:
+def test_the_wire_form_names_a_stopped_and_a_dead_machine_as_resumable(
+    tmp_path: pathlib.Path,
+) -> None:
     """The wire form carries `worker_lost` wherever it is read, not only on the web stream.
 
-    The first paint lacked it and the next frame announced an hours-old stop as news.
+    The first paint lacked it and the next frame announced an hours-old stop as news. A dead
+    machine's reason is the sentence of a dead session.
     """
+    from agent6.viewmodel import format
+
     spec = _spec(tmp_path)
     live = machine_state.fold_machine(spec, [])
     d = tmp_path / "inst"
@@ -720,5 +777,12 @@ def test_the_wire_form_names_a_stopped_machine_as_resumable(tmp_path: pathlib.Pa
     stopped = machine_state.machine_state_as_dict(live, d)
     assert stopped["status"] == "stopped"
     assert stopped["worker_lost"] == {"reason": "no worker running", "state": "route"}
+    (d / "worker.pid").write_text("999999999\nturn", encoding="utf-8")
+    dead = machine_state.machine_state_as_dict(live, d)
+    assert (dead["status"], dead["status_label"], dead["status_level"]) == ("dead", "dead", "error")
+    reason = "worker exited without finishing (crashed or killed)"
+    assert reason == format.dead_run_note("dead", "")[0]
+    assert dead["worker_lost"] == {"reason": reason, "state": "route"}
+    assert dead["refusals"] == stopped["refusals"]
     (d / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     assert "worker_lost" not in machine_state.machine_state_as_dict(live, d)

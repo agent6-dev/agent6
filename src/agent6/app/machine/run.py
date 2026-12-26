@@ -373,19 +373,6 @@ def _unmerged_chain(cwd: pathlib.Path, machine_id: str) -> str | None:
     )
 
 
-def _supervisor_died(root: pathlib.Path) -> bool:
-    """Return whether the instance's last supervisor died before its cleanup removed its pid.
-
-    Args:
-        root: The instance directory.
-
-    Returns:
-        True when `worker.pid` names a process that is gone.
-    """
-    rec = process.read_worker_identity(root)
-    return rec is not None and not process.process_is_alive(rec.process)
-
-
 def _archive_for_restart(
     root: pathlib.Path,
     cwd: pathlib.Path,
@@ -550,7 +537,7 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
     if asking_states:
         # Preview the launcher's default without writing a grant before the last refusal.
         standing = ipc_approvals.standing_answer(root, ipc_approvals.COMMAND_SCOPE)
-        if standing == "session" and _supervisor_died(root):
+        if standing == "session" and process.worker_died(root):
             standing = ""  # the dead supervisor's allows expire under the lock below
         away = ipc_approvals.away_mode(root) or ipc_approvals.effective_away(root)
         if standing == "session-deny":
@@ -775,7 +762,7 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
             # Before the drive re-runs the state, which starts a fresh log over the crashed one.
             crash_spend.book_crashed_attempt(journal, root)
             # A grant lasts until the machine stops: a killed supervisor's allows end with it.
-            if _supervisor_died(root):
+            if process.worker_died(root):
                 ipc_approvals.clear_session_grants(root)
             if not journal.exists():
                 unmerged = _unmerged_chain(cwd, spec.machine) if has_run_agent else None

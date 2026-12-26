@@ -697,7 +697,7 @@ Mirrors the per-run layout under the per-repo state dir, out of the workspace:
                                    #   (`<id>.answer` from a front-end), steer files beside them
   data/                      # writable scratch ($AGENT6_MACHINE_DATA_DIR)
   machine.lock               # single-writer guard (one process per machine)
-  worker.pid                 # the live worker; absent or stale once it exits
+  worker.pid                 # the live worker; absent once it exits, stale once it dies
   wait.json                  # the armed wait (state, seq, next wake), written before a
                              #   wait sleeps or parks, cleared when it fires
   signal                     # a poke awaiting the wait's next check (payload inside)

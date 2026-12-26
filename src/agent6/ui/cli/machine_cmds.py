@@ -260,7 +260,7 @@ def _cmd_machine_status(machine_id: str) -> int:
     ms = machine_state.fold_machine(spec, events)
     pending, pending_note = _armed_wait_tolerant(root, ms)
 
-    # The probes own running/waiting/stopped and its reason for every surface; parked beats alive.
+    # The probes own the status word and its reason for every surface; parked beats alive.
     probes = machine_state.probe_instance(root, ms)
     alive = probes.alive
     spend, inflight_state = machine_logs.machine_spend(events, root, alive=alive)
@@ -400,10 +400,10 @@ def _watch_liveness_exit(
 ) -> tuple[int, str, TextIO] | None:
     """Return the watch's exit code and last line when nothing will ever append to the journal.
 
-    Parked (an armed `--exit-on-wait` wait, no worker) or stopped (no live worker, no end,
-    no wait: an operator stop and a crash leave the same dir, since the worker clears its
-    pid on every unwound exit). Routed through `machine_word_for_dir`, the one owner of the
-    running, waiting and stopped words, so watch agrees with status, the TUI and the web.
+    Parked (an armed `--exit-on-wait` wait, no worker), dead (the worker died and left its pid)
+    or stopped (an operator stop and an unwound error leave the same dir, since the worker
+    clears its pid on every unwound exit). Routed through `machine_word_for_dir`, the one owner
+    of the status words, so watch agrees with status, the TUI and the web.
 
     Args:
         root: The instance dir.
@@ -423,13 +423,14 @@ def _watch_liveness_exit(
             f" agent6 machine poke {machine_id} [--message TEXT]"
         )
         return 0, line, sys.stdout
-    if word == "stopped":
-        line = (
-            f"\nSTOPPED in {current!r}: no worker is running and the machine has not ended;"
-            f" resume with `agent6 machine run {machine_id}`"
-        )
-        return 1, line, sys.stderr
-    return None
+    lost = {
+        "stopped": "no worker is running and the machine has not ended",
+        "dead": format.dead_run_note("dead", "")[0],
+    }.get(word)
+    if lost is None:
+        return None
+    resume = f"resume with `agent6 machine run {machine_id}`"
+    return 1, f"\n{word.upper()} in {current!r}: {lost}; {resume}", sys.stderr
 
 
 @dataclasses.dataclass(slots=True)
@@ -569,7 +570,7 @@ def _follow(
 def _cmd_machine_watch(machine_id: str) -> int:
     """Follow a running machine: the overview, each transition, each agent state's conversation.
 
-    Read-only. Exits when the worker is dead (parked or crashed), when the instance ended,
+    Read-only. Exits when no worker is live (parked, stopped or dead), when the instance ended,
     or on Ctrl-C.
 
     Args:

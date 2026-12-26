@@ -1779,8 +1779,8 @@ A machine's `attach --json` and `/api/machine/<name>` read `MachineState` with t
 - `status_level` (`JSON`): The status presentation level.
 - `refusals` (`JSON`): Reasons keyed by machine verb, with an empty reason for an allowed verb.
 - `wait_line` (`JSON`): Where a parked machine waits and when it wakes, while a wait is armed.
-- `worker_lost` (`JSON`): The missing-worker diagnostic for a stopped machine.
-- `worker_lost.reason` (`JSON`): The reason the machine reads stopped.
+- `worker_lost` (`JSON`): The missing-worker diagnostic for a stopped or dead machine.
+- `worker_lost.reason` (`JSON`): The reason the machine reads stopped or dead.
 - `worker_lost.state` (`JSON`): The state where the worker was lost.
 - `spend` (`JSON`): The machine's cumulative usage.
 - `spend.cost_usd` (`JSON`): Cumulative spend in USD.

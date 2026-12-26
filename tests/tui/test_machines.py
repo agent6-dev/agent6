@@ -574,8 +574,9 @@ def test_machine_run_confirms_then_spawns(tmp_path: pathlib.Path, monkeypatch: o
     asyncio.run(scenario())
 
 
-def test_stopped_machine_offers_resume_and_confirms_restart(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("status", ["stopped", "dead"])
+def test_a_machine_without_a_worker_offers_resume_and_confirms_restart(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, status: str
 ) -> None:
     path = _write(tmp_path / "renamed.asm.toml")
     instance = tmp_path / ".agent6" / "machines" / "waiter-demo"
@@ -584,6 +585,8 @@ def test_stopped_machine_offers_resume_and_confirms_restart(
     (instance / "journal.jsonl").write_text(
         '{"type":"machine.begin","machine":"waiter-demo","version":1,"ts":"t"}\n'
     )
+    if status == "dead":
+        (instance / "worker.pid").write_text("999999999\nturn", encoding="utf-8")
     captured: list[list[str]] = []
 
     def record(argv: list[str], *_a: object, **_k: object) -> str:
@@ -598,6 +601,8 @@ def test_stopped_machine_offers_resume_and_confirms_restart(
             await pilot.pause()
             screen = app.screen
             assert isinstance(screen, machmod.MachinesScreen)
+            table = screen.query_one("#machines", widgets.DataTable)
+            assert str(table.get_row_at(0)[1]) == status
             assert [a for a in ("run", "resume", "restart") if screen.check_action(a, ())] == [
                 "resume",
                 "restart",
@@ -879,7 +884,7 @@ def test_watch_header_reads_a_corrupt_wait_as_waiting(tmp_path: pathlib.Path) ->
             assert isinstance(screen, machmod.MachineWatchScreen)
             head = str(screen.query_one("#mw-head", widgets.Static).render())
             assert "waiting" in head
-            assert "stopped" not in head
+            assert "dead" not in head
 
     asyncio.run(scenario())
 
@@ -1020,7 +1025,8 @@ def test_watch_screen_offers_no_approval_on_a_dead_machine(tmp_path: pathlib.Pat
             screen = app.screen
             assert isinstance(screen, machmod.MachineWatchScreen)
             assert not screen.query(composer.ApprovalRow), "docked a row on a dead machine"
-            assert "stopped" in str(screen.query_one("#mw-head", widgets.Static).render())
+            head = str(screen.query_one("#mw-head", widgets.Static).render())
+            assert head.startswith("machine: tiny   dead   current: route "), head
 
     asyncio.run(scenario())
 

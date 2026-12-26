@@ -1705,14 +1705,20 @@ def test_sse_machine_frame_carries_the_idle_age(
     assert isinstance(age, (int, float)) and age >= 880, f"age reads as fresh: {age}"
 
 
-@pytest.mark.parametrize("stale_pid", [True, False])
-def test_sse_machine_stream_spans_a_stop_and_its_resume(
+@pytest.mark.parametrize(
+    ("status", "reason"),
+    [
+        ("dead", "worker exited without finishing (crashed or killed)"),
+        ("stopped", "no worker running"),
+    ],
+)
+def test_sse_machine_stream_spans_a_lost_worker_and_its_resume(
     server: tuple[web_server.WebServer, int],
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    *,
-    stale_pid: bool,
+    status: str,
+    reason: str,
 ) -> None:
     """A machine with no worker and no armed wait sends `worker_lost` and its stream stays open.
 
@@ -1733,10 +1739,9 @@ def test_sse_machine_stream_spans_a_stop_and_its_resume(
     lines = journal.read_text(encoding="utf-8").splitlines()
     assert "end" in lines[-1]
     journal.write_text("\n".join(lines[:-1]) + "\n", encoding="utf-8")
-    if stale_pid:
+    assert not (inst / "worker.pid").exists()
+    if status == "dead":
         (inst / "worker.pid").write_text("999999999", encoding="utf-8")
-    else:
-        assert not (inst / "worker.pid").exists()
     _srv, port = server
     conn = signin.SignedIn(port, timeout=5)
     try:
@@ -1749,12 +1754,12 @@ def test_sse_machine_stream_spans_a_stop_and_its_resume(
         )
         machine = cast("dict[str, Any]", lost["machine"])
         assert machine["ended"] is None  # no journaled end was invented
-        assert machine["status"] == "stopped"
-        assert machine["worker_lost"]["reason"] == "no worker running"
+        assert machine["status"] == status
+        assert machine["worker_lost"]["reason"] == reason
         # `machine run` resumes it
         process.write_worker_pid(inst, os.getpid())
         resumed = _read_until(
-            resp, lambda f: cast("dict[str, Any]", f.get("machine", {})).get("status") != "stopped"
+            resp, lambda f: cast("dict[str, Any]", f.get("machine", {})).get("status") != status
         )
         assert cast("dict[str, Any]", resumed["machine"]).get("worker_lost") is None
     finally:

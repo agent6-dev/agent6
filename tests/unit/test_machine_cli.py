@@ -413,13 +413,8 @@ reason = "bad"
 """
 
 
-def test_status_reports_stopped_for_a_crashed_instance(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    # A worker dead mid-state is "stopped" on every surface, through machine_status_word.
-    from agent6.machine import journal as machine_journal
-
-    monkeypatch.chdir(tmp_path)
+def _crasher_in_its_second_state(tmp_path: pathlib.Path) -> pathlib.Path:
+    """Write a `crasher` instance that made one transition and has no end; return its dir."""
     root = paths.state_dir(tmp_path) / "machines" / "crasher"
     root.mkdir(parents=True)
     (root / "machine.asm.toml").write_text(CRASHER, encoding="utf-8")
@@ -436,10 +431,34 @@ def test_status_reports_stopped_for_a_crashed_instance(
             fact=machine_journal.ToolFact(exit_code=0, stdout="", timed_out=False),
         )
     )
-    # No worker.pid file -> not alive; no pending wait -> not parked.
+    return root
+
+
+def test_status_reports_stopped_for_a_worker_that_left_cleanly(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # A worker removes its worker.pid on the way out: no file, no wait and no end is "stopped".
+    monkeypatch.chdir(tmp_path)
+    _crasher_in_its_second_state(tmp_path)
     assert entry.main(["machine", "status", "crasher"]) == 0
-    out = capsys.readouterr().out
-    assert "status: stopped" in out
+    assert "  status: stopped\n" in capsys.readouterr().out
+
+
+def test_status_and_list_report_dead_for_a_worker_that_died(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A killed worker's machine read `stopped`, the word for one stopped on purpose."""
+    monkeypatch.chdir(tmp_path)
+    root = _crasher_in_its_second_state(tmp_path)
+    worker = subprocess.Popen(["sleep", "60"])
+    process.write_worker_pid(root, worker.pid)
+    worker.kill()
+    worker.wait()
+    assert entry.main(["machine", "status", "crasher"]) == 0
+    assert "  status: dead\n" in capsys.readouterr().out
+    assert entry.main(["machine", "list"]) == 0
+    _heading, row = capsys.readouterr().out.splitlines()
+    assert row.split()[2:5] == ["dead", "two", "crasher"]
 
 
 def test_status_missing_instance_errors(
@@ -800,13 +819,19 @@ def test_watch_rings_only_on_a_terminal(
 def test_watch_exits_on_a_crashed_machine(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A crashed worker reads crashed in watch, never "watching..." forever."""
+    """A crashed worker reads crashed in watch, never "watching..." forever.
+
+    The line was the one of a machine stopped on purpose.
+    """
     monkeypatch.chdir(tmp_path)
     _stalled_instance(tmp_path, parked=False)
     result, still_running = _watch_in_thread(5.0)
     assert not still_running, "watch loop failed to terminate on a crashed machine"
     assert result == [1]
-    assert "STOPPED" in capsys.readouterr().err
+    assert capsys.readouterr().err == (
+        "\nDEAD in 'route': worker exited without finishing (crashed or killed);"
+        " resume with `agent6 machine run tiny`\n"
+    )
 
 
 def test_watch_exits_on_a_stopped_machine_without_a_pid_file(
@@ -822,11 +847,11 @@ def test_watch_exits_on_a_stopped_machine_without_a_pid_file(
 
     assert not still_running, "watch followed a stopped machine with no worker"
     assert result == [1]
-    err = capsys.readouterr().err
-    # An operator's `machine stop` leaves the same dir as a crash: the line asserts no cause.
-    assert "STOPPED in 'route': no worker is running" in err
-    assert "resume with `agent6 machine run tiny`" in err
-    assert "exited" not in err
+    # An operator's `machine stop` leaves the same dir as an error that unwound: no cause is named.
+    assert capsys.readouterr().err == (
+        "\nSTOPPED in 'route': no worker is running and the machine has not ended;"
+        " resume with `agent6 machine run tiny`\n"
+    )
 
 
 def test_replay_pluralizes_the_transition_count(
