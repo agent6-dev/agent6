@@ -33,11 +33,14 @@ from agent6.providers import provider_types
 from agent6.sessions import event_log
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import command_tools, dispatch
-from agent6.tools import policy as tools_policy
 from agent6.vcs.git import ref_read
 from tests import jail_cases
+from tests.unit import test_child_start as child_start
 from tests.unit import test_harness
 from tests.unit import test_verify_finish_gate as gate_tests
+
+# `partial` grants the host's /tmp whole: the tests it confines build their runs on this disk.
+operator_disk = child_start.operator_disk
 
 COPIES = sys.platform == "linux"
 needs_copies = pytest.mark.skipif(
@@ -223,12 +226,6 @@ def _run(
         dispatcher.close()
 
 
-def _outside_partial_grants(isolation: kinds.IsolationLevel, path: pathlib.Path) -> None:
-    """Skip where `partial` grants the path, since it grants the host's /tmp whole."""
-    if isolation == "partial" and path.resolve().is_relative_to(tools_policy.HOST_TMP):
-        pytest.skip("partial grants the host's /tmp: run pytest with --basetemp outside it")
-
-
 @pytest.mark.parametrize("isolation", jail_cases.LOCAL)
 def test_a_command_reads_the_copy_a_cut_names(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, isolation: kinds.IsolationLevel
@@ -281,14 +278,13 @@ def test_read_file_reads_the_original_after_a_command_changes_the_copy(
 
 @pytest.mark.parametrize("isolation", ["none", *jail_cases.CONFINED])
 def test_a_confined_command_cannot_read_the_saved_original(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, isolation: kinds.IsolationLevel
+    operator_disk: pathlib.Path, monkeypatch: pytest.MonkeyPatch, isolation: kinds.IsolationLevel
 ) -> None:
     """The originals stay in the state folder: `full` masks it and `partial` grants nothing there.
 
     The same command at `none`, which confines nothing, reads the file: the rig bites.
     """
-    _outside_partial_grants(isolation, tmp_path)
-    with _run(tmp_path, monkeypatch, isolation) as run:
+    with _run(operator_disk, monkeypatch, isolation) as run:
         seen = run.drive(
             ("rows", lambda _: _command("rows", *_ROWS)),
             ("original", lambda _: _command("original", "cat", run.original(_DIGEST))),
@@ -330,17 +326,16 @@ def test_results_of_other_tools_get_no_copy(
 
 @pytest.mark.parametrize("isolation", jail_cases.CONFINED)
 def test_a_planted_link_gains_a_command_nothing(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, isolation: kinds.IsolationLevel
+    operator_disk: pathlib.Path, monkeypatch: pytest.MonkeyPatch, isolation: kinds.IsolationLevel
 ) -> None:
     """The writer follows a planted link with the access of the run's commands, and fails."""
-    _outside_partial_grants(isolation, tmp_path)
     # Readable to the run's commands, so the link resolves inside the jail; never writable.
-    outside = tmp_path / "outside"
+    outside = operator_disk / "outside"
     outside.mkdir()
     other, other_text = seq("other", 30_000)
     plant = 'rm -rf -- "$1" && ln -s -- "$2" "$1"'
     sandbox = {"extra_read_paths": [str(outside)]}
-    with _run(tmp_path, monkeypatch, isolation, sandbox=sandbox) as run:
+    with _run(operator_disk, monkeypatch, isolation, sandbox=sandbox) as run:
         seen = run.drive(
             ("rows", lambda _: _command("rows", *_ROWS)),
             (
