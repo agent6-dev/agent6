@@ -538,8 +538,8 @@ def build_harness(
                 cfg, mode=mode, session_id=inputs.session_id, root=cwd
             ),
             child_spawner=spawner,
-            child_recoverable=functools.partial(
-                child_resume.recoverable,
+            child_continue_error=functools.partial(
+                child_resume.continue_error,
                 cfg=cfg,
                 origin=cwd,
                 record_state=layout.state_dir,

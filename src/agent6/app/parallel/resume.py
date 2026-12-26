@@ -231,7 +231,7 @@ def inspect(  # noqa: PLR0912  # each refusal names the missing evidence
     return End(record, head, scan.end_tree, scan.index_tree)
 
 
-def recoverable(
+def continue_error(
     group: str,
     child: child_dispatch.ChildRecord,
     *,
@@ -239,8 +239,8 @@ def recoverable(
     origin: pathlib.Path,
     record_state: pathlib.Path,
     parent: str,
-) -> bool:
-    """Check the evidence behind the resumed parent's list without opening a checkout.
+) -> str:
+    """Check the evidence behind the resumed parent's lists without opening a checkout.
 
     Args:
         group: The dispatch group.
@@ -251,10 +251,10 @@ def recoverable(
         parent: The parent session id.
 
     Returns:
-        Whether the work and conversation can be restored.
+        Why the work and the conversation cannot be restored, on one line; "" when they can.
     """
     if child.merge is None or not sessions_layout.is_safe_session_id(child.session_id):
-        return False
+        return "its record is incomplete"
     continuation = child_records.ChildContinuation(
         child.number,
         "",
@@ -270,10 +270,9 @@ def recoverable(
         if not continuation.fresh or root.exists():
             private = sessions_layout.launch_dir(paths.state_dir(origin), group)
             check_workspace(spec, private, parent=parent, record_state=record_state)
-    except (child_launch.LaunchError, errors.GitError, errors.OperatorError, OSError):
-        # A refused worktree base leaves the child out of the offer; a launch still refuses it.
-        return False
-    return True
+    except (child_launch.LaunchError, errors.GitError, errors.OperatorError, OSError) as exc:
+        return " ".join(str(exc).split())
+    return ""
 
 
 def prepare(

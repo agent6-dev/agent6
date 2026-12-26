@@ -8,6 +8,7 @@ import pathlib
 import re
 import subprocess
 import threading
+import time
 import tracemalloc
 from collections.abc import Callable
 from typing import Any
@@ -38,11 +39,13 @@ from agent6.sessions import (
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import operator_prompts
 from agent6.tools import policy as tools_policy
+from agent6.ui import spawn
 from agent6.ui.cli import entry, sessions_children
 from agent6.viewmodel import transcript_text
 from tests import child_env, launch_env
 from tests.unit import test_children_background as background
 from tests.unit import test_children_cli as children_cli
+from tests.unit import test_session_role as roles
 
 
 @pytest.mark.parametrize(
@@ -752,6 +755,159 @@ def test_a_refused_worktree_base_leaves_the_child_out_of_the_continuation_offer(
     )
     with pytest.raises(errors.OperatorError, match=r"git\.worktree\.base_dir"):
         worktrees.child_worktree_root(cfg, repo, "co-p1")
-    assert not child_resume.recoverable(
+    assert "base_dir" in child_resume.continue_error(
         "co-p1", child, cfg=cfg, origin=repo, record_state=paths.state_dir(repo), parent="co"
     )
+
+
+_LEFT = "PARENT: leave a child behind"
+
+
+class _Left:
+    """A real parent that ended, or was killed, with one stopped child whose work is not merged."""
+
+    def __init__(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, url: str) -> None:
+        self.repo = tmp_path / "repo"
+        background._init_repo(self.repo)
+        monkeypatch.chdir(self.repo)
+        self.config = paths.global_config_path()
+        self.config.parent.mkdir(parents=True, exist_ok=True)
+        self.configure(url)
+        self.resumed: list[dict[str, Any]] = []
+        self.ready = threading.Event()
+        self.launch, self.whole, self.told = pathlib.Path(), "", 0
+
+    def configure(self, url: str, *, tool: bool = True) -> None:
+        self.config.write_text(
+            f'[providers.p]\nbackend = "openai"\nbase_url = "{url}"\nauth_style = "none"\n'
+            '[models.default]\nmodel = "p/m"\n[sandbox]\nisolation = "none"\n'
+            'run_commands = "allow"\n[harness.verify]\ncommand = []\n[review]\nwhen = "never"\n'
+            f'[git.worktree]\nbase_dir = "{self.repo.parent / "clones"}"\n'
+            f"[harness.parallel]\njudges = []\ntool = {str(tool).lower()}\n"
+        )
+
+    def reply(self, body: dict[str, Any]) -> launch_env.Reply:
+        text, turn = json.dumps(body["messages"]), children_cli._turn(body)
+        if _LEFT not in children_cli._first_task(body):
+            if turn == 0:
+                return [("apply_edit", {"path": "child.txt", "new_string": "work\n"})]
+            self.ready.set()
+            return [("run_command", {"argv": ["sleep", "60"]})]
+        ids = children_cli._started(body)
+        if "GO-ON" in text:
+            self.resumed.append(body)
+            asks = "ASK-IT" in text.rpartition("GO-ON")[2]
+            asks = asks and "could not continue" not in text.rpartition("GO-ON")[2]
+            done = ("finish_session", {"summary": "resumed"})
+            return [("steer_child", {"id": ids[0], "text": "more"}) if asks else done]
+        if turn == 1:
+            assert self.ready.wait(120)
+        child = ids[0] if ids else ""
+        steps: list[tuple[str, dict[str, Any]]] = [
+            ("parallel", {"task": "CHILD: start the work"}),
+            ("stop_background", {"id": child}),
+            ("read_background", {"id": child, "wait_s": 120}),
+            ("finish_session", {"summary": "left it"}),
+        ]
+        return [steps[min(turn, 3)]]
+
+    def start(self, *, killed: bool) -> None:
+        if not killed:
+            assert roles.cli("run", "--session-id", "boss", _LEFT) == 0
+        else:
+            argv = [spawn.agent6_exe(), "run", "--session-id", "boss", _LEFT]
+            with subprocess.Popen(
+                argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+            ) as proc:
+                assert self.ready.wait(120)
+                proc.kill()
+            time.sleep(1)  # the child ends with its parent
+        state = paths.state_dir(self.repo)
+        (self.launch,) = (state / "launch").glob("*/child-1.json")
+        self.whole = self.launch.read_text()
+
+    def resume(self, said: str = "") -> str:
+        """Resume the parent; return the notice on its children that the model was sent."""
+        self.resumed.clear()
+        assert roles.cli("resume", "boss", "--steer", f"GO-ON {said}") == 0
+        told = _said(self.resumed[0])
+        every = re.findall(r"(?s)children this run can.*?(?=</harness>)", told)
+        found, self.told = every[self.told :], len(every)  # the conversation keeps the older ones
+        # When the child last ran differs from one resume to the next.
+        return re.sub(r"last ran [^\n.]*", "last ran then", found[-1]) if found else ""
+
+
+def _said(body: dict[str, Any]) -> str:
+    """Return the text of a request's messages."""
+    out: list[str] = []
+    for message in body["messages"]:
+        blocks = message["content"] if isinstance(message["content"], list) else [message]
+        out += [str(block.get("text") or block.get("content") or "") for block in blocks]
+    return "\n".join(out)
+
+
+@pytest.mark.parametrize("killed", [False, True], ids=["stopped", "killed"])
+def test_a_child_that_a_resumed_parent_cannot_continue_is_named_with_the_reason(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    killed: bool,
+) -> None:
+    """Nothing told the model or `sessions show` why the child was no longer offered."""
+    left: list[_Left] = []
+
+    def reply(body: dict[str, Any]) -> launch_env.Reply:
+        return left[0].reply(body)
+
+    changes: tuple[tuple[str | dict[str, Any], str], ...] = (
+        ({"driver_role": None}, "driver_role: Field required"),
+        ({"later": 1}, "later: Extra inputs are not permitted"),
+        ('{"gro', "Invalid JSON: EOF while parsing"),
+    )
+    with launch_env.scripted_provider(reply_for=reply) as (url, calls):
+        left.append(parent := _Left(tmp_path, monkeypatch, url))
+        parent.start(killed=killed)
+        child = "boss-p1-l1"
+        offered = parent.resume()
+        head = "children this run can continue with steer_child:"
+        assert offered.startswith(f"{head}\n  - {child}: ") and "Reason" not in offered
+        words = offered.strip().removeprefix(f"{head}\n")
+        capsys.readouterr()
+        assert roles.cli("sessions", "show", "boss") == 0
+        assert "cannot continue" not in capsys.readouterr().out
+        for content, why in changes:
+            if isinstance(content, str):
+                changed = content
+            else:
+                facts = json.loads(parent.whole) | content
+                changed = json.dumps({k: v for k, v in facts.items() if v is not None})
+            parent.launch.write_text(changed)
+            reason = f"invalid child launch {parent.launch}: {why}"
+            refused = parent.resume("ASK-IT").strip()
+            assert refused.startswith(
+                "children this run cannot continue with steer_child:\n"
+                f"{words.rstrip('.')}. Reason: {reason}"
+            )
+            assert f"child {child} could not continue: {reason}" in _said(parent.resumed[-1])
+            capsys.readouterr()
+            assert roles.cli("sessions", "show", "boss") == 0
+            shown = " ".join(capsys.readouterr().out.split())
+            assert f"cannot continue: {reason}" in shown
+        # Without the tool the model is told nothing, and the record still says why.
+        parent.configure(url, tool=False)
+        assert parent.resume() == ""
+        record = child_dispatch.read_records(roles.directory("boss"))[0].children[0]
+        assert "Invalid JSON" in record.continue_error
+        parent.configure(url)
+        parent.launch.write_text(parent.whole)
+        assert parent.resume() == offered, "a file that reads again clears the reason"
+        record = child_dispatch.read_records(roles.directory("boss"))[0].children[0]
+        assert record.continue_error == ""
+        journal = (roles.directory("boss") / "logs.jsonl").read_text()
+        for leak in ("input_value", "validation error for", "errors.pydantic.dev"):
+            assert leak not in json.dumps(calls) + journal
+        # Work that is merged, or whose ref is gone, is in neither list.
+        parent.launch.write_text("{")
+        ref = record.end.ref if record.end is not None else ""
+        subprocess.run(["git", "branch", "-qD", ref], check=True)
+        assert parent.resume() == ""

@@ -9,6 +9,11 @@ subclass it.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    import pydantic
+
 import pathlib
 
 
@@ -101,3 +106,20 @@ def read_operator_file(path: pathlib.Path) -> str:
         return path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
         raise OperatorError(f"could not read {path}: {exc}") from exc
+
+
+def validation_words(exc: pydantic.ValidationError) -> str:
+    """Return what a failed validation says, without its input, its links and its class name.
+
+    Args:
+        exc: The failed validation.
+
+    Returns:
+        `FIELD: MESSAGE` for each error, joined by `; `. The field is the dotted location; an error
+        without one is its message alone.
+    """
+    found = exc.errors(include_url=False, include_context=False, include_input=False)
+    return "; ".join(
+        ": ".join(filter(None, (".".join(str(part) for part in err["loc"]), err["msg"])))
+        for err in found
+    )

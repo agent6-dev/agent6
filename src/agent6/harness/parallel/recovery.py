@@ -346,27 +346,64 @@ def reconcile(  # noqa: PLR0912  # each durable dispatch state has its recovery 
         if not record.delivered:
             dispatcher.deliver(conversation, completed)
     dispatcher.settle(conversation, turn)
-    available = [
-        f"  - {child.session_id}: "
-        + parallel_merge.merge_words(
-            child.returned, record.place(child.session_id), dispatcher.commands_read
+    _tell_continuable(dispatcher, conversation)
+
+
+def _tell_continuable(
+    dispatcher: parallel_dispatch.ParallelDispatcher,
+    conversation: loop_conversation.Conversation,
+) -> None:
+    """List the unmerged children that this run can continue, and those it cannot, with the reason.
+
+    The dispatch record keeps the reason, for the session's rows.
+
+    Args:
+        dispatcher: The dispatcher.
+        conversation: The resumed conversation, told only where the model is offered the tool.
+    """
+    if dispatcher.session_dir is None:
+        return
+    lines: dict[bool, list[str]] = {True: [], False: []}
+    for record in child_dispatch.read_records(dispatcher.session_dir):
+        if record.source == "panel" or record.state != "complete":
+            continue
+        reasons: dict[str, str] = {}
+        merging = any(child_merge.pending(c) for c in record.children)
+        for child in record.children:
+            if (
+                merging
+                or child.merge is None
+                or not child.settled
+                or child.usage is None
+                or child_continue.already_merged(dispatcher, record, child)
+            ):
+                continue
+            reason = dispatcher.child_continue_error(record.identity, child)
+            ref = child.end.ref if child.end is not None else ""
+            saved = dispatcher.session_dir.parent / child.session_id / "loop_state.json"
+            discarded = ref and ref_read.chain_tip(dispatcher.chain.root, ref) is None
+            if reason and (discarded or not saved.is_file()):
+                continue  # its work is gone, or it took no turn: there is nothing to continue
+            reasons[child.session_id] = reason
+            words = parallel_merge.merge_words(
+                child.returned, record.place(child.session_id), dispatcher.commands_read
+            )
+            line = f"  - {child.session_id}: {words}"
+            lines[not reason].append(f"{line.rstrip('.')}. Reason: {reason}" if reason else line)
+        children = tuple(
+            child.model_copy(update={"continue_error": reasons.get(child.session_id, "")})
+            for child in record.children
         )
-        for record in child_dispatch.read_records(dispatcher.session_dir)
-        if record.source != "panel"
-        and record.state == "complete"
-        and not any(child_merge.pending(c) for c in record.children)
-        for child in record.children
-        if child.merge is not None
-        and child.settled
-        and child.usage is not None
-        and not child_continue.already_merged(dispatcher, record, child)
-        and dispatcher.child_recoverable(record.identity, child)
+        if children != record.children:
+            dispatcher.write(record.model_copy(update={"children": children}))
+    told = [
+        "\n".join((heading, *lines[can]))
+        for can, heading in (
+            (True, "children this run can continue with steer_child:"),
+            (False, "children this run cannot continue with steer_child:"),
+        )
+        if lines[can]
     ]
     # Without the tool this run can continue none of them.
-    if available and dispatcher.steers_children():
-        conversation.notice(
-            notices.render(
-                notices.Topic.PARALLEL,
-                "children this run can continue with steer_child:\n" + "\n".join(available),
-            )
-        )
+    if told and dispatcher.steers_children():
+        conversation.notice(notices.render(notices.Topic.PARALLEL, "\n".join(told)))

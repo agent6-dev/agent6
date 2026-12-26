@@ -76,6 +76,7 @@ def start(  # noqa: PLR0912  # each refusal precedes the durable state change
             "submitted": False,
             "prior": child,
             "end": None,
+            "continue_error": "",
             "import_error": "",
             "merge": None,
             "merge_request": None,

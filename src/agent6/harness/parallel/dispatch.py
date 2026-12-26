@@ -106,7 +106,7 @@ class ParallelDispatcher:
         execution_id: This execution's id, the owner of its grants and records.
         budget: The run's meter; None without one.
         session_dir: Where the dispatch records live; None for a harness without a session dir.
-        child_recoverable: Checks the saved workspace and record before offering continuation.
+        child_continue_error: Says why the saved workspace and record take no continuation, or "".
         child_recoverer: Finds an interrupted dispatch's children on resume; None when none can.
         judges: Returns the reviewers that rank a task's attempts, `[harness.parallel].judges`
             resolved; empty for the mechanical order alone.
@@ -145,7 +145,7 @@ class ParallelDispatcher:
     budget: agent6_budget.BudgetTracker | None = None
     session_dir: pathlib.Path | None = None
     child_recoverer: child_records.ChildRecoverer | None = None
-    child_recoverable: Callable[[str, child_dispatch.ChildRecord], bool] = lambda _g, _c: True
+    child_continue_error: Callable[[str, child_dispatch.ChildRecord], str] = lambda _g, _c: ""
     judges: Callable[[], Sequence[parallel_rank.Judge]] = tuple
     reviewer_turns: int = 20
     reviewer_tools: Callable[[], Sequence[str]] = tuple

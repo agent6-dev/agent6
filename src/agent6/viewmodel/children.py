@@ -488,6 +488,8 @@ def _ended_child(
         # The error names no path: the row says where the clone is, unless its label does.
         named = child_records.kept_clone_words(end.kept_clone) in label
         error = child_records.error_with_clone(child.import_error, "" if named else end.kept_clone)
+    if child.continue_error:
+        error = "; ".join(filter(None, (error, f"cannot continue: {child.continue_error}")))
     return dataclasses.replace(
         row,
         status_label=" ".join(label.split()),

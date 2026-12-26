@@ -696,7 +696,7 @@ def test_continuation_start_failure(
             model=None,
             merge=child_records.ChildMerge("retained"),
         )
-        assert resume.recoverable(
+        assert not resume.continue_error(
             "co-p1", child_record, cfg=cfg, origin=repo, record_state=state, parent="co"
         )
         assert worktrees.child_worktree_root(cfg, repo, "co-p1") == clone.parent

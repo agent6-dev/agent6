@@ -3289,6 +3289,7 @@ Source: `sessions.child_dispatch.ChildRecord`.
 - `detached` (`bool`): Whether this child's follow-up leaves the dispatch's final task alone.
 - `end` (`ChildEnd | None`): How its latest execution ended, as the parent recorded it; None until it ended.
 - `import_error` (`str`): Why its work did not import, independent of how it ended.
+- `continue_error` (`str`): Why a resumed parent cannot continue it; empty when it can, or when no resume has looked.
 - `report` (`str`): What it said at its end, its finish summary; "" until its end was recorded or when it gave none.
 - `reported` (`bool`): Whether its parent's conversation holds the notice of its end.
 - `usage` (`UsageRecord | None`): What it used, None until settled with known usage.

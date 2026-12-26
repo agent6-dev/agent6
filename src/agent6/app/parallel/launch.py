@@ -372,7 +372,7 @@ def read_file(path: pathlib.Path) -> ChildLaunch:
     try:
         return ChildLaunch.model_validate_json(text)
     except pydantic.ValidationError as exc:
-        raise LaunchError(f"invalid child launch {path}: {exc}") from exc
+        raise LaunchError(f"invalid child launch {path}: {errors.validation_words(exc)}") from exc
 
 
 def import_receipt(

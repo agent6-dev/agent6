@@ -16,6 +16,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import types
 from collections.abc import Sequence
 from typing import Any
 from unittest import mock
@@ -309,8 +310,8 @@ def _reconcile(
         return recover(group, children)
 
     dispatcher.child_recoverer = recover_until
-    dispatcher.child_recoverable = functools.partial(
-        child_resume.recoverable,
+    dispatcher.child_continue_error = functools.partial(
+        child_resume.continue_error,
         cfg=cfg,
         origin=repo,
         record_state=paths.state_dir(repo),
@@ -884,10 +885,10 @@ def test_the_parents_model_is_told_the_kept_clone_only_where_its_commands_read_i
     _child_signal(child, monkeypatch, signal.SIGTERM)
     _resume(parent, "next")
 
-    def recoverable(*_args: object, **_kwargs: object) -> bool:
-        return True  # the record has no conversation to continue; the offer's text is the subject
+    def continue_error(*_args: object, **_kwargs: object) -> str:
+        return ""  # the record has no conversation to continue; the offer's text is the subject
 
-    monkeypatch.setattr(child_resume, "recoverable", recoverable)
+    monkeypatch.setattr(child_resume, "continue_error", continue_error)
     dispatcher, conversation = _reconcile(repo, parent, _tracker(), commands_read=readable)
     rows = [json.loads(line) for line in (parent / "logs.jsonl").read_text().splitlines()]
     returned = next(row for row in rows if row["type"] == "parallel.returned")
@@ -1684,3 +1685,79 @@ def test_a_fresh_dispatch_records_every_boundary(tmp_path: pathlib.Path) -> None
     assert stored["children"][0]["merge"]["sha"] == first.children[0].merge.sha
     assert (stored["merge_policy"], stored["spec"], stored["node_id"]) == ("merge", "", None)
     assert "segments" not in stored
+
+
+def test_one_notice_holds_both_lists_and_a_merged_child_is_in_neither(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The children that can go on come first; the reason is kept with the record."""
+    names = ("can", "cannot", "merged", "gone", "unstarted")
+    for name in names[:-1]:
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "loop_state.json").write_text("{}")
+    told: dict[str, str] = {}
+    said: list[str] = []
+
+    def child(name: str) -> Any:
+        def copied(update: dict[str, str]) -> Any:
+            told[name] = update["continue_error"]
+            return name
+
+        end = types.SimpleNamespace(ref=name)
+        facts = {"session_id": name, "merge": name, "settled": True, "usage": 1, "returned": name}
+        return types.SimpleNamespace(**facts, end=end, model_copy=copied)
+
+    def place(_name: str) -> str:
+        return ""
+
+    def record_copy(update: dict[str, Any]) -> Any:
+        return update
+
+    record: Any = types.SimpleNamespace(
+        source="model", state="complete", identity="g", children=tuple(map(child, names))
+    )
+    record.place, record.model_copy = place, record_copy
+
+    def reason(_group: str, asked: Any) -> str:
+        return "" if asked.session_id == "can" else "why"
+
+    def records(_dir: pathlib.Path) -> tuple[Any, ...]:
+        return (record,)
+
+    def pending(_child: Any) -> bool:
+        return False
+
+    def merged(_dispatcher: Any, _record: Any, asked: Any) -> bool:
+        return asked.session_id == "merged"
+
+    def words(returned: str, *_a: object) -> str:
+        return f"{returned} words"
+
+    def tip(_root: pathlib.Path, ref: str) -> str | None:
+        return None if ref == "gone" else "tip"
+
+    def offered() -> bool:
+        return True
+
+    dispatcher: Any = types.SimpleNamespace(
+        session_dir=tmp_path / "boss",
+        chain=types.SimpleNamespace(root=tmp_path),
+        commands_read=None,
+        steers_children=offered,
+        write=print,
+        child_continue_error=reason,
+    )
+    monkeypatch.setattr(child_dispatch, "read_records", records)
+    monkeypatch.setattr(parallel_recovery.child_merge, "pending", pending)
+    monkeypatch.setattr(parallel_recovery.child_continue, "already_merged", merged)
+    monkeypatch.setattr(parallel_recovery.parallel_merge, "merge_words", words)
+    monkeypatch.setattr(parallel_recovery.ref_read, "chain_tip", tip)
+    conversation: Any = types.SimpleNamespace(notice=said.append)
+    parallel_recovery._tell_continuable(dispatcher, conversation)
+    (notice,) = said
+    assert (
+        "children this run can continue with steer_child:\n  - can: can words\n"
+        "children this run cannot continue with steer_child:\n  - cannot: cannot words. Reason: why"
+    ) in notice
+    assert not any(f"- {name}:" in notice for name in names[2:])
+    assert told == dict.fromkeys(names, "") | {"cannot": "why"}
