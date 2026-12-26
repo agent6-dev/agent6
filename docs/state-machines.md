@@ -346,6 +346,7 @@ network = "host"                    # except this reviewed tool
 - a bare binary in `command[0]` resolves against the commands' `PATH`, the one `machine check` probes and `run_command` uses
 - `machine check` validates the bundle: `scripts/` resolves to a folder inside it, and every entry and static command reference resolves inside `scripts/` (escaping symlinks rejected)
 - the bundle is read-only in every jail, so a tool or agent cannot rewrite its own machine logic mid-run
+    - under `full` `sandbox.isolation`, a machine in a subfolder makes that first-level folder read-only for its states
     - under `partial` `sandbox.isolation`, a jailed command also cannot create a new top-level entry in a workspace that holds the bundle, so a tool writes its output to `$AGENT6_MACHINE_DATA_DIR`
 
 Cross-iteration persistence: `$AGENT6_MACHINE_DATA_DIR`.

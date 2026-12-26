@@ -277,6 +277,7 @@ Under `full` the last mount at a path wins:
    A repeated or nested bind covers an existing entry.
    A link at a mount point or on the way to it leaves out a read grant or a tool folder, and fails the launch for every other mount.
 4. Protected workspace paths (including `.git` with `protect_git` and machine bundles) become read-only after all grants; in `ask` and `plan` modes under `full`, the whole workspace is one of them.
+   Under `full`, a machine whose files lie deeper than the workspace's first level has the whole first-level folder protected.
 5. [Masks](#masks-and-refusals) cover the result.
 
 The launcher skips absent grant sources and redundant reads under system binds.
@@ -317,6 +318,9 @@ The host imports commits with `git fetch` from the clone through the hardened gi
 
 `full` hides agent6's config directory and state base plus `sandbox.hide_paths`, not its data directory (installed skills) or cache (regenerable lists) by default.
 It masks a hidden path in every mount that shows it, whatever name the mount has.
+Inside the workspace or a write grant, a hidden path must lie directly below the root of that folder or inside another hidden path: a command can rename a folder, and a mount moves with it.
+A start refuses a deeper one, and one named through a link that commands can change.
+A write grant that holds one of agent6's private directories below its first level warns instead: a command can rename the folder above it, and a later run then shows the directory or loads another config.
 A hidden file or directory looks empty; writes fail with `Read-only file system`.
 Landlock permits directory listings across the private root, including synthetic parents and empty masks, without granting file reads, execution or writes there.
 
@@ -1050,6 +1054,7 @@ Agent6 does not screen its argv.
     - a rewrite fails; `push` has no egress unless `sandbox.network = "host"`, or `"listed"` with the forge on `sandbox.hosts`
     - a grant that contains the workspace does not lift it ([Sandbox](#2-sandbox))
 - Under `partial` `sandbox.isolation`, `protect_git = "auto"` degrades with a warning and `"on"` refuses to run
+- Under `full`, a write grant that holds the workspace two or more levels down lets a command move `.git` with the folder: `"on"` refuses there, and `"auto"` warns
     - a jailed command there can plant a `filter.<n>.clean` plus a `.gitattributes`; agent6's own auto-commit (a temp-index `git add -A` in the checkout's jail) blanks every driver the repo defines unless `git.run_repo_drivers` is set
     - Landlock cannot express the exclusion: a directory grant is recursive and stacked rulesets intersect, so denying `.git` means not granting the workspace root either
 - `git.control = "agent6"` is enforced where `.git` is read-only to jailed commands; under `sandbox.isolation = "none"` the run warns that `git commit` run by the model commits directly to the checkout's branch.
