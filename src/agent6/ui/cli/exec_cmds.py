@@ -25,7 +25,7 @@ from collections.abc import Generator
 from typing import Any
 
 from agent6 import kinds, pack, paths
-from agent6.app import confine
+from agent6.app import confine, sandbox_paths
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.sandbox import detect, jail, jail_launcher, jail_network, jail_sweep, tool_paths
@@ -175,7 +175,9 @@ def exec_policy(
             argv,
             network=network,
             timeout_s=0.0,
-            search_path=tool_paths.jail_search_path(),
+            search_path=sandbox_paths.command_search_path(
+                cfg, cwd, grants, isolation, git_grant=worktree_git_dir
+            ),
             env_base=tools_policy.command_env(cfg, isolation),
             temp_dir=pathlib.Path(temp) if temp is not None else None,
             worktree_git_dir=worktree_git_dir,

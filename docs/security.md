@@ -593,6 +593,7 @@ The agent works within the environment it is given:
 Outside a container, commands search the `PATH` agent6 started with.
 They then search the folders in this list that exist and are not already on `PATH`: `/usr/bin`, `/bin`, `/usr/local/bin`, `/usr/local/sbin`, `~/.local/bin`, `~/.cargo/bin`, `/opt/homebrew/bin`, `/snap/bin`.
 Under `partial` and `full`, commands see a folder only if a grant or tool mount covers it.
+Under `partial`, a folder no grant or tool mount covers stays off the commands' `PATH`.
 A run warns once at startup for each existing `PATH` folder the sandbox leaves out.
 `agent6 check sandbox` marks those folders `--` and labels the folders it appends `added by agent6`.
 

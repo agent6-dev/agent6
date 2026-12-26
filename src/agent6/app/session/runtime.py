@@ -24,6 +24,7 @@ from agent6.app import (
     frontend,
     preflight,
     role_providers,
+    sandbox_paths,
     stamps,
     worktrees,
 )
@@ -44,7 +45,6 @@ from agent6.sandbox import (
     jail_network,
     jail_session,
     jail_spawn,
-    tool_paths,
 )
 from agent6.sessions import event_log, journal
 from agent6.sessions import layout as sessions_layout
@@ -497,7 +497,14 @@ def prepare_local_execution(
             cfg,
             isolation,
             (),
-            search_path=tool_paths.jail_search_path(),
+            search_path=sandbox_paths.command_search_path(
+                cfg,
+                root,
+                grants,
+                isolation,
+                git_grant=worktree_git_dir,
+                resolved_skills=resolved_skills,
+            ),
             env_base=tools_policy.command_env(cfg, isolation),
             grants=grants,
             temp_dir=pathlib.Path(temp.name) if temp is not None else None,

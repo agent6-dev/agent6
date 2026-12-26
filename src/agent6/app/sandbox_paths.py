@@ -13,7 +13,7 @@ from agent6 import host_path, kinds, path_safety
 from agent6 import paths as agent6_paths
 from agent6.config import model as config_model
 from agent6.context import skills
-from agent6.sandbox import tool_paths
+from agent6.sandbox import detect, tool_paths
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import policy as tools_policy
 from agent6.tools import skill_folders, skill_tools, target_policy
@@ -500,3 +500,46 @@ def path_rows(
                 notes.append("sandbox.extra_read_paths adds it")
         rows[path] = Row(mode, path, "; ".join(notes), warning=mode == "--")
     return list(rows.values())
+
+
+def command_search_path(
+    cfg: config_model.Config,
+    root: pathlib.Path,
+    grants: tools_policy.Grants,
+    selected: kinds.IsolationLevel,
+    *,
+    git_grant: pathlib.Path | None = None,
+    resolved_skills: skills.ResolvedSkills | None = None,
+) -> str:
+    """Return the PATH a command searches; under `partial`, without the folders it cannot see.
+
+    Landlock leaves a folder outside every grant searchable: a link there to a granted program
+    runs it, and a virtualenv's interpreter then cannot read the `pyvenv.cfg` beside it.
+
+    Args:
+        cfg: The config.
+        root: The workspace.
+        grants: The resolved grants.
+        selected: The resolved isolation level.
+        git_grant: A fork's read grant on its repository git dir, when there is one.
+        resolved_skills: Skills discovered for this execution, if any.
+
+    Returns:
+        `tool_paths.jail_search_path()`; under `partial`, less each folder `path_rows` marks
+        `--`.
+    """
+    search = tool_paths.jail_search_path()
+    if selected != "partial":
+        return search
+    ws = tools_policy.workspace_for(cfg, root, grants=grants)
+    rows = path_rows(
+        cfg,
+        ws,
+        grants,
+        selected,
+        detect.probe_landlock_abi(),
+        git_grant=git_grant,
+        resolved_skills=resolved_skills,
+    )
+    unseen = {row.path for row in rows if row.mode == "--"}
+    return os.pathsep.join(e for e in search.split(os.pathsep) if ws.root / e not in unseen)

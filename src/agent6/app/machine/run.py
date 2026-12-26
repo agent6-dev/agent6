@@ -20,7 +20,7 @@ from collections.abc import Callable, Mapping
 import pydantic
 
 from agent6 import budget_usage, errors, grammar, kinds, pack, paths
-from agent6.app import confine, preflight, worktree_setup, worktrees
+from agent6.app import confine, preflight, sandbox_paths, worktree_setup, worktrees
 from agent6.app import frontend as app_frontend
 from agent6.app import reporter as app_reporter
 from agent6.app.machine import agent, bundle, crash_spend, host_preflight, state_configs, workspace
@@ -31,7 +31,7 @@ from agent6.harness.parallel import repo as child_repo
 from agent6.machine import contracts, live_world, schema, semantics
 from agent6.machine import engine as machine_engine
 from agent6.machine import journal as machine_journal
-from agent6.sandbox import detect, jail, jail_launcher, tool_paths
+from agent6.sandbox import detect, jail, jail_launcher
 from agent6.sessions import ipc_approvals, layout, lock, process
 from agent6.tools import git_jail, result_format, target_policy
 from agent6.tools import policy as tools_policy
@@ -277,7 +277,7 @@ def machine_tool_policy_factory(
             extra_rw_paths=extra_rw,
             extra_protect_paths=protect_paths,
             env_base=env,
-            search_path=tool_paths.jail_search_path(),
+            search_path=sandbox_paths.command_search_path(cfg, cwd, grants[state], isolation),
             grants=grants[state],
         )
         if in_place:
@@ -332,13 +332,17 @@ def _state_policies(
             policies.append(tool_policy(name, ("true",), 1.0, ()))
         elif isinstance(state, schema.AgentState):
             resolved = configs.states[name]
+            granted = tools_policy.resolve_grants(resolved.config, cwd)
             policies.append(
                 tools_policy.jail_policy(
                     cwd,
                     resolved.config,
                     resolved.isolation,
                     ("true",),
-                    search_path=tool_paths.jail_search_path(),
+                    search_path=sandbox_paths.command_search_path(
+                        resolved.config, cwd, granted, resolved.isolation
+                    ),
+                    grants=granted,
                 )
             )
     return policies

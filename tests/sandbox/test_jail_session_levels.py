@@ -23,6 +23,10 @@ from agent6.app.session import runtime
 from agent6.config import model as config_model
 from agent6.sandbox import jail, jail_jobs, jail_launcher, jail_session, jail_spawn
 from tests import jail_cases
+from tests.unit import test_child_start as child_start
+
+# `partial` grants the host's /tmp whole: an ungranted folder lies on this disk.
+operator_disk = child_start.operator_disk
 
 # `partial` and `none` need no namespaces; the `full` case is marked per-test.
 _NO_NAMESPACE_LEVELS = (jail_cases.PARTIAL, "none")
@@ -47,6 +51,37 @@ def test_commands_find_a_checkout_virtualenv_first(
     try:
         result = access.session.run(("/bin/sh", "-c", "command -v python"), env=access.policy.env)
         assert isinstance(result, kinds.CommandResult) and result.stdout.strip() == str(python)
+    finally:
+        access.close()
+
+
+@jail_cases.needs_partial
+def test_a_virtualenv_the_sandbox_does_not_show_stays_off_a_partial_commands_path(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, operator_disk: pathlib.Path
+) -> None:
+    """Under `partial`, `python3` resolved to a virtualenv outside every grant.
+
+    That virtualenv's own interpreter cannot read its `pyvenv.cfg` there, and Python stops at
+    startup. The link here leads to the system's interpreter, which a grant covers.
+    """
+    system = pathlib.Path("/usr/bin/python3")
+    if not system.is_file():
+        pytest.skip("needs /usr/bin/python3")
+    venv = operator_disk / "venv"
+    (venv / "bin").mkdir(parents=True)
+    (venv / "bin" / "python3").symlink_to(system)
+    (venv / "pyvenv.cfg").write_text("home = /usr/bin\n", encoding="utf-8")
+    repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+    monkeypatch.setenv("PATH", f"{venv / 'bin'}:/usr/bin:/bin")
+    host_path.drop_workspace(repo)
+    cfg = config_model.Config.model_validate(
+        {"sandbox": {"isolation": "partial", "network": "host"}}
+    )
+    access = runtime.prepare_local_execution(cfg, repo, "partial")
+    try:
+        result = access.session.run(("/bin/sh", "-c", "command -v python3"), env=access.policy.env)
+        assert isinstance(result, kinds.CommandResult) and result.stdout == f"{system}\n", result
     finally:
         access.close()
 
