@@ -302,17 +302,16 @@ def test_the_config_describes_the_automatic_limits_as_they_are_sized() -> None:
     """It said about four characters per token, which no Claude model has."""
     fields = harness_config.CompactionConfig.model_fields
     limits = [fields[name] for name in ("drop_at_chars", "summarize_at_chars")]
-    assert not any("per token" in str(field.description) for field in limits)
     fixed = models_registry.compaction_thresholds(None, drop_override=None, summarize_override=None)
-    starts = ("45% of the model's context window", "Model's window minus 16,384 tokens")
-    for field, start, chars in zip(limits, starts, fixed, strict=True):
-        assert isinstance(field.json_schema_extra, dict)
-        meanings = field.json_schema_extra["choice_meanings"]
-        assert isinstance(meanings, dict)
-        assert meanings["auto"] == (
-            f"{start}, in characters by the provider's token count of the last request"
-            f" ({models_registry.CHARS_PER_TOKEN} per token before one); {chars:,} characters where"
-            " neither the provider's own model list nor agent6 knows the window"
+    sizes = ("45% of the model's context window", "Model's window minus 16,384 tokens")
+    for field, size, chars in zip(limits, sizes, fixed, strict=True):
+        assert field.json_schema_extra == {"choice_meanings": {"auto": size}}
+        description = str(field.description)
+        assert "about" not in description
+        assert description.endswith(
+            "; `auto` is in characters by the provider's token count of the last request"
+            f" ({models_registry.CHARS_PER_TOKEN} per token before one), or {chars:,} characters"
+            " where neither the provider's own model list nor agent6 knows the window"
         )
 
 
