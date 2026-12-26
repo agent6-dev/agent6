@@ -25,7 +25,7 @@ from textual import screen as textual_screen
 from textual import widgets
 
 from agent6.app import stop as app_stop
-from agent6.sessions import ipc, ipc_approvals, ipc_questions, ipc_steer, manifest, process
+from agent6.sessions import ipc, ipc_questions, ipc_steer, manifest, process
 from agent6.ui import spawn
 from agent6.ui.tui import app as tui_app
 from agent6.ui.tui import composer, dashboard_header, modals, prompts
@@ -1085,8 +1085,8 @@ def test_dead_peer_claim_does_not_mask_the_live_dashboard(tmp_path: pathlib.Path
     asyncio.run(scenario())
 
 
-def test_resume_reopens_the_approval_for_a_reused_prompt_id(tmp_path: pathlib.Path) -> None:
-    """A dashboard held across a resume pops the new session's modal, whose ids restart at 1."""
+def test_a_dashboard_held_across_a_resume_docks_the_new_approval(tmp_path: pathlib.Path) -> None:
+    """The next execution's approval gets a row of its own, and its answer the next id's file."""
     # These drive a live run, so its pid belongs on disk as it would be.
     (tmp_path / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     (tmp_path / "logs.jsonl").write_text("", encoding="utf-8")
@@ -1106,16 +1106,14 @@ def test_resume_reopens_the_approval_for_a_reused_prompt_id(tmp_path: pathlib.Pa
             app._handle_event(_ev(type="approval.answer", id="approval-1", approved=True))
             # A resumed execution emits only session.resume, never a second session.start.
             app._handle_event(_ev(type="session.resume", turn=2, messages=4))
-            # The worker drops a stale answer as it emits the prompt.
-            ipc_approvals.clear_answer(tmp_path, "approval-1")
-            app._handle_event(_ev(type="approval.prompt", id="approval-1", prompt="again?"))
+            app._handle_event(_ev(type="approval.prompt", id="approval-2", prompt="again?"))
             app._tick()
             app._conv._poll()
             await pilot.pause()
             assert app._conv.query(composer.ApprovalRow)  # re-shown, not swallowed
             await waits.focus_answers(app._conv, pilot)
             await pilot.press("n")
-            assert await waits.answer_written(tmp_path, pilot, "approval-1") == "no"
+            assert await waits.answer_written(tmp_path, pilot, "approval-2") == "no"
 
     asyncio.run(scenario())
 

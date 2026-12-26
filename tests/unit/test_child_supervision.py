@@ -590,9 +590,11 @@ time.sleep(60)
         child_launch, "bootstrap_argv", lambda: [sys.executable, "-c", bootstrap, str(directory)]
     )
     opened = threading.Event()
+    asked: list[str] = []
 
     def emit(row: journal.Event) -> None:
         if isinstance(row, journal_operator.ApprovalPrompt):
+            asked.append(row.id)
             opened.set()
 
     prompts = operator_prompts.OperatorPrompts(
@@ -624,7 +626,8 @@ time.sleep(60)
         assert not result.spec.worktree.exists()
     finally:
         if not child.result.done():
-            ipc_approvals.write_answer(parent, "approval-1", "no")
+            for prompt_id in asked:
+                ipc_approvals.write_answer(parent, prompt_id, "no")
         group.close()
         child.result.result(timeout=5)
 

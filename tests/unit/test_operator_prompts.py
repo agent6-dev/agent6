@@ -86,12 +86,37 @@ def test_an_approval_is_journaled_with_the_call_it_gates(tmp_path: pathlib.Path)
     (prompt,) = _of(session_dir, "approval.prompt")
     (answer,) = _of(session_dir, "approval.answer")
     assert prompt["call_id"] == call["call_id"]
-    assert (prompt["id"], prompt["prompt"], prompt["answers"]) == (
-        "approval-1",
+    assert (prompt["prompt"], prompt["answers"]) == (
         "Allow run_command: ls",
         ["yes", "session", "no", "session-deny"],
     )
-    assert (answer["id"], answer["approved"], answer["source"]) == ("approval-1", False, "stdin")
+    assert (answer["id"], answer["approved"], answer["source"]) == (prompt["id"], False, "stdin")
+
+
+def test_an_answer_written_for_one_execution_reaches_no_approval_of_the_next(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A surface that still shows a dead execution's approval cannot answer the next one's.
+
+    The terminal UI, attach, the command line and a parent write the answer by the prompt's id
+    alone, and each execution's first approval was approval-1.
+    """
+    session_dir = tmp_path / "run"
+    events = _sink(session_dir)
+    shown: list[str] = []
+
+    def _dies(request: operator_prompts.ApprovalRequest, /) -> operator_prompts.ApprovalAnswer:
+        shown.append(request.id)
+        raise KeyboardInterrupt
+
+    def _waits(request: operator_prompts.ApprovalRequest, /) -> operator_prompts.ApprovalAnswer:
+        assert ipc_approvals.write_answer(session_dir, shown[0], "yes")
+        reply = ipc_approvals.read_answer(session_dir, request.id, timeout_s=0.0)
+        return operator_prompts.ApprovalAnswer(reply or "no", "frontend")
+
+    with pytest.raises(KeyboardInterrupt):
+        _prompts(session_dir, events, approver=_dies).approve("Allow run_command: ls")
+    assert not _prompts(session_dir, events, approver=_waits).approve("Allow rm -rf .").approved
 
 
 def test_a_question_is_journaled_with_the_call_it_gates(tmp_path: pathlib.Path) -> None:
@@ -191,9 +216,10 @@ def test_a_standing_grant_answers_without_a_prompt(tmp_path: pathlib.Path) -> No
     )
     assert seen == [] and _of(session_dir, "approval.prompt") == []
     (answer,) = _of(session_dir, "approval.answer")
-    assert (answer["id"], answer["approved"], answer["source"]) == ("approval-1", True, "session")
+    assert (answer["approved"], answer["source"]) == (True, "session")
     prompts.approve("Allow fetch: evil.example /x")  # no scope: the grant covers nothing
-    assert seen == ["approval-2"]
+    (asked,) = seen
+    assert asked != answer["id"]
 
 
 @pytest.mark.parametrize(
@@ -247,26 +273,26 @@ def test_a_premature_answer_is_cleared_before_the_prompt_is_journaled(
 ) -> None:
     """A premature answer is cleared before the prompt is journaled.
 
-    Ids are predictable counters, so an answer written ahead of its prompt must be gone before any
-    front-end could read the slot: the gate clears it, then journals the prompt, then asks.
+    An execution's next id follows from the last, so an answer written ahead of its prompt must be
+    gone before any front-end could read the slot: the gate clears it, then journals the prompt,
+    then asks.
     """
     session_dir = tmp_path / "run"
     events = _sink(session_dir)
-    ipc_approvals.write_answer(session_dir, "approval-1", "yes")  # the premature POST
-    slot = session_dir / "approvals" / "approval-1.answer"
-    assert slot.exists()
-    observed: list[tuple[bool, list[str]]] = []
+    observed: list[tuple[int, str]] = []
 
     def _observe(_request: operator_prompts.ApprovalRequest, /) -> operator_prompts.ApprovalAnswer:
-        observed.append((slot.exists(), [e["type"] for e in _journal(session_dir)]))
+        written = len(list(session_dir.glob("approvals/*.answer")))
+        observed.append((written, _journal(session_dir)[-1]["type"]))
         return operator_prompts.ApprovalAnswer("no", "stdin")
 
     prompts = _prompts(session_dir, events, approver=_observe)
-    assert (
-        prompts.approve("Allow run_command: ls", scope=ipc_approvals.COMMAND_SCOPE).approved
-        is False
-    )
-    assert observed == [(False, ["approval.prompt"])]
+    first = prompts.approve("Allow run_command: ls", scope=ipc_approvals.COMMAND_SCOPE)
+    ahead = f"{first.id.removesuffix('1')}2"
+    ipc_approvals.write_answer(session_dir, ahead, "yes")  # the premature POST
+    second = prompts.approve("Allow run_command: ls", scope=ipc_approvals.COMMAND_SCOPE)
+    assert (second.id, second.approved) == (ahead, False)
+    assert observed == [(0, "approval.prompt")] * 2
 
 
 def test_answers_align_to_the_questions(tmp_path: pathlib.Path) -> None:

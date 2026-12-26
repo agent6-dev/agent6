@@ -349,7 +349,7 @@ class ApprovalKeys:
         """Follow up a written answer: "allowed", "denied" or "answered elsewhere"."""
 
     def open_approval(self, state: state_types.SessionState) -> state_types.ApprovalPrompt | None:
-        """Return the oldest unanswered approval this view has not answered already."""
+        """Return the unanswered approval, or None once this view has answered it."""
         prompts = self._prompts
         if prompts is None:
             return viewmodel_state.open_approval_of(state)

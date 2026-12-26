@@ -33,7 +33,7 @@ MACHINE_ANSWER_LOST = (
 class PromptDispatcher:
     """Announce each pending prompt once, keyed by session dir and prompt id.
 
-    A session boundary restarts the id counters (`reset`); a machine's next agent
+    A session boundary announces the pending ones again (`reset`); a machine's next agent
     state has its own dir. An answer submitted once `answerable` turns false (the
     worker died mid-modal) is dropped with the `lost` warning instead of written
     to a file nobody polls.

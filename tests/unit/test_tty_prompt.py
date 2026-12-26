@@ -14,6 +14,7 @@ from __future__ import annotations
 import os
 import pathlib
 import pty
+import re
 import select
 import signal
 import subprocess
@@ -40,6 +41,7 @@ from agent6.sessions import (
 from agent6.sessions import ipc as sessions_ipc
 from agent6.tools import dispatch, fetch, operator_prompts, schema, tool_errors
 from agent6.ui.cli import interact, steer_tty
+from agent6.viewmodel.session import state as session_state
 
 pytestmark = pytest.mark.filterwarnings(
     "ignore:This process.*is multi-threaded, use of fork:DeprecationWarning"
@@ -317,6 +319,11 @@ def _no_terminal(monkeypatch: pytest.MonkeyPatch, *, away: str) -> list[str]:
     return tty_lines
 
 
+def _untagged(text: str) -> str:
+    """Return the text with the execution's tag left out of each approval id."""
+    return re.sub(r"\bapproval-[0-9a-f]{8}-", "approval-", text)
+
+
 def _approve(session_dir: pathlib.Path) -> bool:
     return (
         operator_prompts.OperatorPrompts(
@@ -347,7 +354,7 @@ def test_a_headless_park_names_the_prompt_and_the_attach_command_on_stderr(
 
     assert _approve(tmp_path) is True
 
-    err = capsys.readouterr().err.splitlines()
+    err = _untagged(capsys.readouterr().err).splitlines()
     assert err == [
         f"[agent6] waiting on approval-1 ([session {tmp_path.name}] run_command: ls -l);"
         f" answer it with: agent6 attach {tmp_path.name}",
@@ -398,7 +405,7 @@ def test_a_headless_fetch_wait_names_the_requester_and_target(
             )
         requester = f"[session {tmp_path.name}]"
 
-    waiting, answer = capsys.readouterr().err.splitlines()
+    waiting, answer = _untagged(capsys.readouterr().err).splitlines()
     preview = (
         "docs.example:8443 /guide/" + "p" * 94 + "…"
         if relayed
@@ -428,7 +435,7 @@ def test_a_headless_park_behind_a_live_front_end_prints_too(
 
     assert _approve(tmp_path) is False
 
-    err = capsys.readouterr().err.splitlines()
+    err = _untagged(capsys.readouterr().err).splitlines()
     assert len(err) == 2
     assert f"waiting on approval-1 ([session {tmp_path.name}] run_command: ls -l)" in err[0]
     assert err[1] == "[agent6] approval-1 denied (frontend)"
@@ -485,7 +492,8 @@ def test_a_headless_away_deny_prints_its_source(
 
     assert _approve(tmp_path) is False
 
-    assert capsys.readouterr().err.splitlines() == ["[agent6] approval-1 denied (away-deny)"]
+    err = _untagged(capsys.readouterr().err)
+    assert err.splitlines() == ["[agent6] approval-1 denied (away-deny)"]
 
 
 def test_a_headless_question_park_says_where_to_answer_and_that_it_was(
@@ -574,8 +582,10 @@ def test_a_filed_answer_ends_the_terminal_prompt(tmp_path: pathlib.Path) -> None
 
     def child() -> int:
         emitted: list[dict[str, Any]] = []
+        events = event_log.EventSink(session_dir / "logs.jsonl")
 
         def _emit(event: journal.Event, /) -> None:
+            events.emit(event)
             if event.TYPE.endswith(".answer"):
                 emitted.append(event.model_dump(mode="json", exclude_unset=True))
 
@@ -602,7 +612,9 @@ def test_a_filed_answer_ends_the_terminal_prompt(tmp_path: pathlib.Path) -> None
             if ready:
                 buf += os.read(master, 4096)
         assert b"[y/N/a/d]" in buf, f"approval never prompted: {buf[-500:]!r}"
-        ipc_approvals.write_answer(session_dir, "approval-1", "yes")
+        asked = session_state.open_approval(session_dir)
+        assert asked is not None
+        ipc_approvals.write_answer(session_dir, asked.id, "yes")
         while b"port?" not in buf and time.monotonic() < deadline:
             ready = select.select([master], [], [], 0.5)[0]
             if ready:

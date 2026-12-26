@@ -332,6 +332,32 @@ def test_both_folds_tell_a_timed_out_gate_from_a_red_one(tmp_path: pathlib.Path)
         assert done.name == f"finished · {detail}"
 
 
+def test_neither_fold_waits_on_the_approval_a_dead_start_left_open(tmp_path: pathlib.Path) -> None:
+    """Both folds wait on the newest approval alone, and on none once it is answered.
+
+    A setup approval comes before the execution's boundary row, so the one a killed start left
+    open read as waiting while the next start ran its setup command.
+    """
+    dead: dict[str, Any] = {
+        "ts": "2026-07-14T10:00:01+00:00",
+        "type": "approval.prompt",
+        "id": "approval-1",
+        "prompt": "Allow setup_command: uv sync",
+    }
+    live = {**dead, "ts": "2026-07-14T11:00:00+00:00", "id": "approval-2"}
+    answer = {"ts": "2026-07-14T11:00:09+00:00", "type": "approval.answer", "id": "approval-2"}
+    asked_at = 1784026800.0
+    for events, blocked in (([dead, live], True), ([dead, live, answer], False)):
+        log = tmp_path / "logs.jsonl"
+        log.write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
+        for facts in (
+            session_log.scan_session_log(log).status_facts(),
+            state_view.status_facts(viewmodel_state.fold_session(events)),
+        ):
+            assert facts.operator_blocked is blocked
+            assert facts.blocked_since_ep == (asked_at if blocked else None)
+
+
 def test_the_folds_agree_that_a_queued_question_blocks_nothing(tmp_path: pathlib.Path) -> None:
     """Both folds carry a queued question past a resume and block only on a waiting one."""
     prompt: dict[str, Any] = {

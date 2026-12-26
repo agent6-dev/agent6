@@ -735,7 +735,7 @@ def test_machine_prompt_answers_already_on_disk_are_refused(tmp_path: pathlib.Pa
 def test_machine_prompt_answers_must_match_the_open_prompt(tmp_path: pathlib.Path) -> None:
     """A stale prompt id or a mis-sized answer list is refused before it creates files.
 
-    Machine prompt ids reset in each state.
+    Machine question ids reset in each state.
     """
     import os
 

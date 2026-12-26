@@ -16,6 +16,7 @@ import pathlib
 import sys
 import threading
 import time
+import uuid
 from collections.abc import Callable
 from typing import Literal, Protocol
 
@@ -270,6 +271,9 @@ class OperatorPrompts:
         self._questioner: Questioner = questioner or _default_questioner
         self._journal = journal
         self._session_dir = session_dir
+        # An answer names its approval by id alone, so no two executions share one. A count would
+        # repeat: a machine state run again has a new journal, in a dir of the same name.
+        self._approval_tag = uuid.uuid4().hex[:8]
         self._approvals = itertools.count(1)
         # Question ids run on across executions, so an answer names one prompt in the journal.
         self._questions = itertools.count(first_question)
@@ -295,8 +299,8 @@ class OperatorPrompts:
 
         The standing answer is read again once the gate is free: an ask that waited behind
         another takes the answer the operator gave meanwhile for its scope.
-        The answer slot is cleared before the prompt is journaled: ids are predictable
-        counters, so an answer written ahead of its prompt must never be the one consumed.
+        The answer slot is cleared before the prompt is journaled: an execution's next id is
+        predictable, so an answer written ahead of its prompt must never be the one consumed.
         The prompt lists the answers a front-end offers; the answer's `standing` says whether
         one for the scope was chosen, which this gate records.
         The prompt carries text a model wrote (an argv, a URL, an MCP payload), so the journal
@@ -317,7 +321,7 @@ class OperatorPrompts:
         if answers is None:
             answers = ipc_approvals.SCOPE_ANSWERS if scope else ipc_approvals.ONE_CALL_ANSWERS
         request = ApprovalRequest(
-            id=f"approval-{next(self._approvals)}",
+            id=f"approval-{self._approval_tag}-{next(self._approvals)}",
             prompt=prompt,
             scope=scope,
             answers=answers,

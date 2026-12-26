@@ -932,6 +932,7 @@ There is no auto-update or remote control plane.
   The CLI accepts an offered answer's label as well as its letter or alias.
   Typing "deny" refuses this call only.
   Where the prompt offers "deny all", "never" is its alias.
+- A page left open through a resume or a machine restart cannot answer the new execution's approval.
 - A scope holds one standing answer: the latest replaces the other, and an ask that waited behind another takes the answer given meanwhile for its scope.
   The detach prompt's "approve all" is an answer too: it replaces an earlier "deny all" for `command` and each `mcp.<server>`.
   `AGENT6_DETACHED_AWAY=approve` grants only a scope that holds no answer.

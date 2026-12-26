@@ -33,6 +33,7 @@ from agent6.sandbox import jail, jail_network, proxy
 from agent6.sessions import ipc_approvals, process
 from agent6.tools import dispatch, host_gate, operator_prompts, results
 from agent6.tools import policy as tools_policy
+from agent6.viewmodel.session import state as session_state
 
 pytestmark = pytest.mark.needs_namespaces
 
@@ -328,13 +329,10 @@ def _no_provider(*_args: object, **_kwargs: object) -> object:
 def _answer_when_asked(state: pathlib.Path) -> None:
     """Answer "allow host" once the state's gate asks, as a front-end does."""
     deadline = time.monotonic() + 60
-    log = state / "logs.jsonl"
-    while time.monotonic() < deadline:
-        if log.exists() and '"approval.prompt"' in log.read_text(encoding="utf-8"):
-            break
+    while (asked := session_state.open_approval(state)) is None:
+        assert time.monotonic() < deadline, "the gate never asked"
         time.sleep(0.1)
-    # Past the deadline the answer still lands, so the gate never waits for good.
-    ipc_approvals.write_answer(state, "approval-1", "session")
+    ipc_approvals.write_answer(state, asked.id, "session")
 
 
 def test_a_machine_states_door_reads_the_answers_its_gate_records(

@@ -21,6 +21,7 @@ from agent6.harness import loop
 from agent6.machine import contracts
 from agent6.sessions import event_log, ipc_approvals, ipc_questions, ipc_steer, process
 from agent6.tools import dispatch, schema
+from agent6.viewmodel.session import state as session_state
 
 
 def _dirs(tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path, event_log.EventSink]:
@@ -28,6 +29,13 @@ def _dirs(tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path, event_log
     state = instance / "states" / "0000-review"
     state.mkdir(parents=True)
     return instance, state, event_log.EventSink(state / "logs.jsonl")
+
+
+def _allow(state: pathlib.Path) -> None:
+    """Allow the approval the state's journal holds open, as a front-end does."""
+    prompt = session_state.open_approval(state)
+    assert prompt is not None
+    ipc_approvals.write_answer(state, prompt.id, "yes")
 
 
 @pytest.mark.parametrize(
@@ -110,10 +118,7 @@ def test_approval_answer_read_from_per_state_dir(tmp_path: pathlib.Path) -> None
     process.register_frontend(instance, os.getpid())
     b = agent._build_machine_bridges(instance, state, events)  # clears pre-existing answers
     # A writer thread answers after approve() emits the prompt, into the per-state dir.
-    threading.Thread(
-        target=lambda: (time.sleep(0.2), ipc_approvals.write_answer(state, "approval-1", "yes")),
-        daemon=True,
-    ).start()
+    threading.Thread(target=lambda: (time.sleep(0.2), _allow(state)), daemon=True).start()
     assert b.prompts.approve("allow?").approved is True
 
 
@@ -137,7 +142,6 @@ def test_machine_approval_ignores_a_premature_answer(tmp_path: pathlib.Path) -> 
     instance, state, events = _dirs(tmp_path)
     process.register_frontend(instance, os.getpid())
     b = agent._build_machine_bridges(instance, state, events)
-    ipc_approvals.write_answer(state, "approval-1", "yes")  # premature: no prompt yet
     # No writer thread, so the approver falls through to the deny; a short timeout keeps it quick.
 
     orig = ipc_approvals.read_answer
@@ -147,7 +151,10 @@ def test_machine_approval_ignores_a_premature_answer(tmp_path: pathlib.Path) -> 
 
     ipc_approvals.read_answer = _fast_read  # pyrefly: ignore[bad-assignment]
     try:
-        assert b.prompts.approve("run rm -rf?").approved is False
+        ahead = f"{b.prompts.approve('run ls?').id.removesuffix('1')}2"
+        ipc_approvals.write_answer(state, ahead, "yes")  # premature: no prompt yet
+        answer = b.prompts.approve("run rm -rf?")
+        assert (answer.id, answer.approved) == (ahead, False)
     finally:
         ipc_approvals.read_answer = orig
 
@@ -242,7 +249,7 @@ def test_away_wait_parks_a_prompt_for_the_frontend(tmp_path: pathlib.Path) -> No
     def _answer_late() -> None:
         time.sleep(0.4)
         process.register_frontend(instance, os.getpid())
-        ipc_approvals.write_answer(state, "approval-1", "yes")
+        _allow(state)
 
     t = threading.Thread(target=_answer_late)
     t.start()

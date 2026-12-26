@@ -302,8 +302,7 @@ class _PromptWatch:
     Attributes:
         session_dir: The session directory.
         answer: The type and id of the event that answers the prompt.
-        read_to: The journal offset read so far. It starts past the prompt: ids restart per
-            execution, so an older execution's answer to the same id lies before it.
+        read_to: The journal offset read so far. It starts past the prompt.
         closed_by: Why the prompt is closed, in the operator's words; "" while it is open.
     """
 
@@ -354,8 +353,8 @@ class _CliFrontEnd:
     question, it prompts on the controlling terminal with the CLI prompts a foreground run
     uses and writes the answer back over the file bridge. The caller registers a
     `frontends/` claim, so the worker's approver bridges here: a live front-end wins over
-    the detach away-mode. Prompt ids are deterministic counters and the log replays from
-    the start on attach, so the answered and handled id sets gate re-prompting.
+    the detach away-mode. The log replays from the start on attach, so the answered and
+    handled id sets gate re-prompting.
     """
 
     def __init__(self, session_dir: pathlib.Path, view: console_render.ConsoleView) -> None:
@@ -392,9 +391,11 @@ class _CliFrontEnd:
             etype = str(ev.get("type", ""))
             pid = str(ev.get("id", ""))
             if etype in journal_types.SESSION_START_EVENTS:
-                self._new_session()
                 # A prompt from an earlier execution pauses nothing; `agent6 answer` takes it.
                 open_prompts.clear()
+            if etype == "approval.prompt":
+                # One approval is asked at a time: an open one died with its execution.
+                open_prompts = {k: p for k, p in open_prompts.items() if p.get("type") != etype}
             if etype in ("approval.prompt", "question.prompt") and not _queued(ev):
                 open_prompts[pid] = ev
             elif etype in ("approval.answer", "question.answer"):
@@ -471,28 +472,13 @@ class _CliFrontEnd:
             self._view.notice(f"[agent6] {watch.closed_by}")
         self._handled.add(prompt_id)
 
-    def _new_session(self) -> None:
-        """Forget the prior execution's prompt ids.
-
-        A session boundary restarts the counters at approval-1 and question-1.
-        """
-        self._answered.clear()
-        self._handled.clear()
-
     def react(self, event: dict[str, object]) -> None:
         """Answer a new unanswered prompt on the live follow; a replayed one is skipped."""
         etype = str(event.get("type", ""))
         pid = str(event.get("id", ""))
         if self._replayed > 0:
-            # Inside the pre-scan's window: keep the bookkeeping in step, never prompt.
+            # Inside the pre-scan's window, which decided each prompt: never ask.
             self._replayed -= 1
-            if etype in journal_types.SESSION_START_EVENTS:
-                self._new_session()
-            elif etype in ("approval.answer", "question.answer"):
-                self._answered.add(pid)
-            return
-        if etype in journal_types.SESSION_START_EVENTS:
-            self._new_session()
             return
         if etype in ("approval.answer", "question.answer"):
             self._answered.add(pid)

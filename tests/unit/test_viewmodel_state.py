@@ -629,7 +629,7 @@ def test_approval_prompt_then_answer() -> None:
 
 
 def test_a_later_executions_grant_leaves_an_earlier_denial_denied() -> None:
-    """Ids restart at approval-1 on resume: a standing grant's row repainted the old denial."""
+    """In a journal that reuses an id, a standing grant's row repainted the old denial."""
     s = viewmodel_state.initial_state()
     for event in (
         {"type": "session.start", "mode": "run"},
@@ -1341,29 +1341,29 @@ def test_a_cut_log_line_says_it_was_cut() -> None:
     assert "…" not in short
 
 
-def test_one_owner_for_the_open_approval() -> None:
-    """One rule picks which pending approval an answer goes to.
+def test_a_new_approval_closes_the_one_a_dead_start_left_open() -> None:
+    """The newest approval is the one every surface answers, with no boundary row between two.
 
-    The server took the oldest, the conversation view offered the newest and the dashboard the
-    oldest with no regard to a modal already up.
+    A worktree's setup command is approved before its execution's first boundary row. With the
+    dead start's approval still open, every surface offered that one and the live one waited.
     """
     s = viewmodel_state.initial_state()
-    for aid in ("a1", "a2", "a3"):
+    for aid in ("approval-1", "approval-2"):
         s = viewmodel_state.apply_event(
             s,
             {
                 "type": "approval.prompt",
                 "id": aid,
-                "prompt": f"run {aid}",
+                "prompt": "Allow setup_command: uv sync",
                 "answers": ["yes", "no"],
             },
         )
-    s = viewmodel_state.apply_event(s, {"type": "approval.answer", "id": "a1", "answer": "yes"})
     current = viewmodel_state.open_approval_of(s)
-    assert current is not None and current.id == "a2"
-    taken = viewmodel_state.open_approval_of(s, taken=lambda aid: aid == "a2")
-    assert taken is not None and taken.id == "a3"
-    assert viewmodel_state.open_approval_of(s, taken=lambda _aid: True) is None
+    assert current is not None and current.id == "approval-2"
+    assert viewmodel_state.open_approval_of(s, taken=lambda aid: aid == "approval-2") is None
+    answer = {"type": "approval.answer", "id": "approval-2", "approved": True}
+    s = viewmodel_state.apply_event(s, answer)
+    assert viewmodel_state.open_approval_of(s) is None
 
 
 def test_a_commit_label_is_one_line_every_surface_shows() -> None:

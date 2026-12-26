@@ -337,7 +337,8 @@ def test_detached_wait_parks_until_a_front_end_answers(
     prompts, rows = _approver(tmp_path, "session")
     assert _ask(tmp_path, prompts).allowed
     assert _sources(rows) == ["await-frontend"]
-    assert "waiting on approval-1" in capsys.readouterr().err
+    (asked,) = (r.id for r in rows if isinstance(r, journal_operator.ApprovalPrompt))
+    assert f"waiting on {asked}" in capsys.readouterr().err
 
 
 def test_detached_deny_refuses_without_asking(

@@ -134,7 +134,6 @@ def apply(  # noqa: PLR0911, PLR0912  # one branch per family
                 core, lifecycle=dataclasses.replace(life, provider_error=error or "")
             )
         case journal_operator.QuestionAnswer(unseen=True):
-            # Counted per event: prompt ids restart on every execution.
             return dataclasses.replace(
                 core,
                 lifecycle=dataclasses.replace(

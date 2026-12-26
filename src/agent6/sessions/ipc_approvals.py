@@ -98,8 +98,8 @@ def answer_written(session_dir: pathlib.Path, prompt_id: str) -> bool:
 def clear_answer(session_dir: pathlib.Path, prompt_id: str) -> None:
     """Drop a pre-existing answer to a prompt, right before the prompt is emitted.
 
-    Prompt ids are sequential counters, so a hostile POST could pre-write the next one and
-    auto-approve a command the operator never saw; a legitimate answer is only written after
+    An execution numbers its approvals in order, so a hostile POST could pre-write the next one
+    and auto-approve a command the operator never saw; a legitimate answer is only written after
     the front-end renders the prompt, so none is lost.
 
     Args:

@@ -255,13 +255,10 @@ def test_attach_replay_does_not_reask_an_answered_prompt(
     assert asked == []  # the answered prompt is history, not a question
 
 
-def test_resumed_execution_reuses_prompt_ids_and_is_still_answered(
+def test_an_attached_terminal_answers_the_resumed_executions_prompts(
     tmp_path: pathlib.Path, monkeypatch: Any
 ) -> None:
-    """The answered set clears at the session boundary, since prompt ids restart per execution.
-
-    An attached CLI dropped the new execution's first prompt and the run hung forever.
-    """
+    """A terminal attached across a resume re-asks nothing answered and asks each new prompt."""
     asked: list[str] = []
 
     def _yes(prompt: str, _choices: object, *, policy_line: str, until: object = None) -> str:
@@ -291,19 +288,18 @@ def test_resumed_execution_reuses_prompt_ids_and_is_still_answered(
         fe.react(ev)
     assert asked == []  # nothing historical is re-asked
 
-    # The resumed execution restarts the id counters and prompts again, live.
     leg2: tuple[dict[str, object], ...] = (
         {"type": "session.resume", "turn": 2},
-        {"type": "approval.prompt", "id": "approval-1", "prompt": "execution 2 ok?"},
-        {"type": "question.prompt", "id": "question-1", "questions": [{"question": "q2?"}]},
+        {"type": "approval.prompt", "id": "approval-2", "prompt": "execution 2 ok?"},
+        {"type": "question.prompt", "id": "question-2", "questions": [{"question": "q2?"}]},
     )
     for ev in leg2:
         fe.react(ev)
     assert asked == ["execution 2 ok?", "question"]  # both prompted, neither swallowed
-    assert (ipc_approvals.approvals_dir(tmp_path) / "approval-1.answer").read_text(
+    assert (ipc_approvals.approvals_dir(tmp_path) / "approval-2.answer").read_text(
         encoding="utf-8"
     ) == "yes"
-    assert (ipc_questions.questions_dir(tmp_path) / "question-1.answer").exists()
+    assert (ipc_questions.questions_dir(tmp_path) / "question-2.answer").exists()
 
 
 def test_an_answer_that_lost_to_another_surface_is_reported(
@@ -346,8 +342,7 @@ def test_the_foreground_prompt_offers_the_answers_its_row_lists(
     monkeypatch.setattr(interact, "default_stdin_approver", _approver)
     process.write_worker_pid(tmp_path, os.getpid())
     log = tmp_path / "logs.jsonl"
-    history: list[dict[str, Any]] = [
-        {"type": "session.start"},
+    prompts: list[dict[str, Any]] = [
         {
             "type": "approval.prompt",
             "id": "approval-1",
@@ -357,14 +352,14 @@ def test_the_foreground_prompt_offers_the_answers_its_row_lists(
         },
         {"type": "approval.prompt", "id": "approval-2", "prompt": "Allow fetch: [::1] /data"},
     ]
-    _write_log(log, history)
-    live = plan_watch._CliFrontEnd(tmp_path, _view())
-    _follow(live, log)
-    attached = plan_watch._CliFrontEnd(tmp_path, _view())
-    for event in attached.open_prompts_at_attach(log):
-        attached.handle(event)
+    for prompt in prompts:
+        _write_log(log, [{"type": "session.start"}, prompt])
+        _follow(plan_watch._CliFrontEnd(tmp_path, _view()), log)
+        attached = plan_watch._CliFrontEnd(tmp_path, _view())
+        for event in attached.open_prompts_at_attach(log):
+            attached.handle(event)
     host = ("allow", "allow host", "deny", "deny host", "deny unlisted")
-    assert seen == [host, ("allow", "deny"), host, ("allow", "deny")]
+    assert seen == [host, host, ("allow", "deny"), ("allow", "deny")]
 
 
 _OPEN_APPROVAL: dict[str, Any] = {
@@ -505,17 +500,13 @@ def test_a_line_typed_as_the_prompt_closes_writes_no_answer(
 def test_a_prompt_whose_execution_ended_takes_no_answer(
     tmp_path: pathlib.Path, monkeypatch: Any
 ) -> None:
-    """A prompt left open by an execution that ended is closed, though a worker is live again.
-
-    A resume reuses the id, so an answer typed at the old prompt landed on a command this
-    terminal never showed.
-    """
+    """A prompt left open by an execution that ended is closed, though a worker is live again."""
     log = tmp_path / "logs.jsonl"
 
     def _late_yes(_prompt: str, _choices: object, *, policy_line: str, until: object = None) -> str:
         _append_log(log, {"type": "session.stop", "reason": "steer_abort"})
         _append_log(log, {"type": "session.resume", "turn": 2})
-        _append_log(log, {"type": "approval.prompt", "id": "approval-1", "prompt": "rm -rf x"})
+        _append_log(log, {"type": "approval.prompt", "id": "approval-2", "prompt": "rm -rf x"})
         return "yes"
 
     monkeypatch.setattr(interact, "default_stdin_approver", _late_yes)
@@ -526,16 +517,16 @@ def test_a_prompt_whose_execution_ended_takes_no_answer(
     for event in fe.open_prompts_at_attach(log):
         fe.handle(event)
     assert view.notices == ["[agent6] the run ended before this prompt was answered"]
-    assert not (ipc_approvals.approvals_dir(tmp_path) / "approval-1.answer").exists()
+    assert not list(ipc_approvals.approvals_dir(tmp_path).glob("*.answer"))
 
 
-def test_an_older_executions_answer_does_not_close_the_new_prompt(
+def test_attach_asks_the_live_approval_not_the_one_a_dead_start_left_open(
     tmp_path: pathlib.Path, monkeypatch: Any
 ) -> None:
-    """An earlier execution's answer to the same id leaves the resumed execution's prompt open.
+    """Attach asks the newest approval alone when no boundary row stands between two.
 
-    Read as this prompt's answer, attach would drop a live prompt and the run would wait on
-    an answer no terminal offers.
+    A setup approval comes before its execution's boundary row. Attach asked the dead start's
+    first, whose answer reached nothing.
     """
     asked: list[str] = []
     monkeypatch.setattr(interact, "default_stdin_approver", _typist("yes", asked))
@@ -544,78 +535,24 @@ def test_an_older_executions_answer_does_not_close_the_new_prompt(
     _write_log(
         log,
         [
-            {"type": "session.start"},
-            {"type": "approval.prompt", "id": "approval-1", "prompt": "execution 1 ok?"},
-            {"type": "approval.answer", "id": "approval-1", "approved": False, "source": "stdin"},
-            {"type": "session.stop", "reason": "steer_abort"},
-            {"type": "session.resume", "turn": 2},
-            {"type": "approval.prompt", "id": "approval-1", "prompt": "execution 2 ok?"},
-        ],
-    )
-    slot = ipc_approvals.approvals_dir(tmp_path) / "approval-1.answer"
-
-    at_attach = _view()
-    fe = plan_watch._CliFrontEnd(tmp_path, at_attach)
-    for event in fe.open_prompts_at_attach(log):
-        fe.handle(event)
-    assert (asked, at_attach.notices) == (["execution 2 ok?"], [])
-    assert slot.read_text(encoding="utf-8") == "yes"
-
-    # The same log met live: execution 1's prompt is closed by its own answer, execution 2's is not.
-    slot.unlink()
-    asked.clear()
-    live = _view()
-    _follow(plan_watch._CliFrontEnd(tmp_path, live), log)
-    assert asked == ["execution 2 ok?"]
-    assert live.notices == [f"[agent6] {ipc.ANSWERED_ELSEWHERE} (source: stdin)"]
-    assert slot.read_text(encoding="utf-8") == "yes"
-
-
-def test_two_open_prompts_each_close_on_their_own_answer(
-    tmp_path: pathlib.Path, monkeypatch: Any
-) -> None:
-    """An answer to one open prompt closes that prompt alone, whichever is asked first."""
-    log = tmp_path / "logs.jsonl"
-    asked: list[str] = []
-
-    def _approver(
-        prompt: str, _choices: object, *, policy_line: str, until: Callable[[], bool] | None = None
-    ) -> str | None:
-        if until is not None and until():
-            return None
-        asked.append(prompt)
-        # The second prompt is answered from another front-end while the first is asked here.
-        _append_log(log, {"type": "approval.answer", "id": "approval-2", "approved": True})
-        return "yes"
-
-    monkeypatch.setattr(interact, "default_stdin_approver", _approver)
-    process.write_worker_pid(tmp_path, os.getpid())
-    _write_log(
-        log,
-        [
-            {"type": "session.start"},
-            {"type": "approval.prompt", "id": "approval-1", "prompt": "first?"},
-            {"type": "approval.prompt", "id": "approval-2", "prompt": "second?"},
+            {"type": "approval.prompt", "id": "approval-1", "prompt": "dead?"},
+            {"type": "approval.prompt", "id": "approval-2", "prompt": "live?"},
         ],
     )
     view = _view()
     fe = plan_watch._CliFrontEnd(tmp_path, view)
     for event in fe.open_prompts_at_attach(log):
         fe.handle(event)
-    assert asked == ["first?"]
-    assert (ipc_approvals.approvals_dir(tmp_path) / "approval-1.answer").read_text(
-        encoding="utf-8"
-    ) == "yes"
-    assert not (ipc_approvals.approvals_dir(tmp_path) / "approval-2.answer").exists()
-    assert view.notices == [f"[agent6] {ipc.ANSWERED_ELSEWHERE}"]
+    assert (asked, view.notices) == (["live?"], [])
+    (written,) = ipc_approvals.approvals_dir(tmp_path).glob("*.answer")
+    assert (written.name, written.read_text()) == ("approval-2.answer", "yes")
 
 
 @pytest.mark.needs_dev_tty
 def test_attach_follows_on_after_a_prompt_answered_elsewhere(tmp_path: pathlib.Path) -> None:
     """The follow loop drops the answered prompt, prints what follows, and asks the next one.
 
-    Attach printed nothing more until a key was pressed. The next prompt reuses the id in a
-    resumed execution: read from the wrong journal offset, the first answer would close it.
+    Attach printed nothing more until a key was pressed.
     """
     process.write_worker_pid(tmp_path, os.getpid())
     log = tmp_path / "logs.jsonl"
@@ -642,7 +579,11 @@ def test_attach_follows_on_after_a_prompt_answered_elsewhere(tmp_path: pathlib.P
                         {**_OPEN_APPROVAL, "type": "approval.answer", "source": "frontend"},
                         {"type": "session.stop", "reason": "steer_abort"},
                         {"type": "session.resume", "turn": 2},
-                        {**_OPEN_APPROVAL, "prompt": "Allow run_command: second"},
+                        {
+                            **_OPEN_APPROVAL,
+                            "id": "approval-2",
+                            "prompt": "Allow run_command: second",
+                        },
                     )
                 )
             )
@@ -650,7 +591,7 @@ def test_attach_follows_on_after_a_prompt_answered_elsewhere(tmp_path: pathlib.P
         assert b"second" in followed, f"the resumed execution's prompt was not asked: {followed!r}"
         assert followed.count(f"[agent6] {ipc.ANSWERED_ELSEWHERE} (source: frontend)".encode()) == 1
         os.write(master, b"y\n")
-        slot = ipc_approvals.approvals_dir(tmp_path) / "approval-1.answer"
+        slot = ipc_approvals.approvals_dir(tmp_path) / "approval-2.answer"
         deadline = time.monotonic() + 10
         while not slot.exists() and time.monotonic() < deadline:
             time.sleep(0.05)

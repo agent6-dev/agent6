@@ -402,19 +402,19 @@ def test_a_finish_whose_edits_got_no_commit_reads_not_committed(
 def test_resume_clears_orphaned_approvals_and_carries_questions() -> None:
     """An execution boundary invalidates unanswered approvals; a question stays, pausing nothing.
 
-    The resumed execution re-asks approvals with restarted ids, so a held-over entry would
-    mislabel the run "waiting" and duplicate when the same-id prompt arrives. A question's id
-    runs on, and its answer still reaches the model, so it stays pending.
+    The resumed execution asks its approvals again, so a held-over one would mislabel the run
+    "waiting". A question's answer still reaches the model, so the question stays pending.
     """
     events = [
         _START,
         _APPROVAL,
         _QUESTION,
         {"type": "session.resume", "turn": 2},
-        _APPROVAL,
+        {**_APPROVAL, "id": "approval-2"},
     ]
+    assert viewmodel_state.fold_session(events[:-1]).approvals == ()
     state = viewmodel_state.fold_session(events)
-    assert len(state.approvals) == 1  # the new execution's, not the orphan + a dup
+    assert [a.id for a in state.approvals] == ["approval-2"]
     (question,) = state.questions
     assert not question.answered and question.blocking is False
     assert (

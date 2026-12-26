@@ -9,6 +9,8 @@ Starts the stdlib server on an ephemeral loopback port and drives it with
 
 from __future__ import annotations
 
+import concurrent.futures
+import dataclasses
 import json
 import os
 import pathlib
@@ -25,20 +27,27 @@ from urllib import parse
 
 import pytest
 
-from agent6 import kinds, paths
-from agent6.app import fork
+from agent6 import kinds, paths, portable
+from agent6.app import fork, resume_questions
+from agent6.app.machine import agent as machine_agent
+from agent6.app.machine import crash_spend
+from agent6.app.session import prepare
 from agent6.config import io, write
 from agent6.machine import journal as machine_journal
-from agent6.sessions import process, shells
+from agent6.sessions import event_log, ipc_approvals, journal, process, shells
+from agent6.sessions import layout as sessions_layout
+from agent6.tools import operator_prompts
 from agent6.ui import spawn
 from agent6.ui.cli import entry as cli_entry
+from agent6.ui.cli import run as cli_run
+from agent6.ui.web import model, server_bodies
 from agent6.ui.web import server as web_server
-from agent6.ui.web import server_bodies
 from agent6.viewmodel import tail as viewmodel_tail
 from agent6.viewmodel import wire
+from agent6.viewmodel.session import state as session_state
 from tests import child_env, child_patch_env
 from tests.unit import test_cli_sessions_list
-from tests.web import signin
+from tests.web import session_logs, signin
 
 TINY = """
 machine = "tiny"
@@ -1989,8 +1998,7 @@ def test_machine_answer_for_a_state_the_machine_left_is_refused(
 
     Once the machine has advanced, that execution reads no answer: the POST was allowed on the
     newest execution's open prompt and the answer landed in the old dir, unread, while the page read
-    it as answered. A prompt id repeats across executions, so routing to the newest instead would
-    answer a different prompt.
+    it as answered. Routing to the newest instead would answer a different prompt.
     """
     _srv, port = server
     inst, old_state = _make_machine_with_state(tmp_path, "adv", "0001-work", running=True)
@@ -2009,6 +2017,139 @@ def test_machine_answer_for_a_state_the_machine_left_is_refused(
     assert "0001-work" in str(body["error"]) and "0002-review" in str(body["error"])
     assert not (old_state / "approvals").exists()
     assert not (new_state / "approvals").exists()
+
+
+# --- an answer reaches only the execution whose approval it was shown for ----
+
+
+class _KilledError(Exception):
+    """The worker died while its approval waited."""
+
+
+def _killed(*_args: object, **_kwargs: object) -> operator_prompts.ApprovalAnswer:
+    raise _KilledError
+
+
+def _refuses_the_last_executions_answer(
+    port: int,
+    route: str,
+    answer_dir: pathlib.Path,
+    prompts: operator_prompts.OperatorPrompts,
+    shown: dict[str, object],
+) -> None:
+    """Wait at a new approval, post the answer shown for the dead one, then answer the new one."""
+    with concurrent.futures.ThreadPoolExecutor() as pool:
+        waiting = pool.submit(
+            prompts.approve, "Allow run_command: rm -rf build", scope=ipc_approvals.COMMAND_SCOPE
+        )
+        deadline = time.monotonic() + 10
+        current = session_state.open_approval(answer_dir)
+        while (current is None or "rm" not in current.payload) and time.monotonic() < deadline:
+            time.sleep(0.01)
+            current = session_state.open_approval(answer_dir)
+        assert current is not None and current.payload == "rm -rf build"
+        try:
+            status, body = _post(port, route, shown)
+            assert (status, body.get("error")) == (422, "that approval is no longer open")
+            assert not list(answer_dir.glob("approvals/*.answer")) and not waiting.done()
+            assert _post(port, route, {**shown, "id": current.id})[0] == 200
+        finally:
+            ipc_approvals.write_answer(answer_dir, current.id, "no")
+        assert waiting.result(timeout=10).approved
+
+
+def test_a_page_left_open_through_a_resume_cannot_answer_the_new_execution(
+    server: tuple[web_server.WebServer, int],
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The answer to a dead execution's approval is refused while the next execution waits.
+
+    Each execution's first approval was approval-1, so "allow" under `ls` on the stale page
+    approved the command the new execution waited on.
+    """
+    _srv, port = server
+    monkeypatch.setattr(portable, "has_controlling_tty", lambda: False)
+    session = session_logs.write_run(tmp_path, "again-AAA111", [], live=True)
+    layout = sessions_layout.session_layout(paths.state_dir(tmp_path), session.name)
+    assert layout is not None
+    frontend = cli_run.session_frontend()
+    first = prepare.operator_channels(
+        layout, dataclasses.replace(frontend, build_approver=lambda _dir: _killed)
+    )
+    with pytest.raises(_KilledError):
+        first.prompts.approve("Allow run_command: ls", scope=ipc_approvals.COMMAND_SCOPE)
+    page = json.loads(_get(port, f"/api/session/{session.name}")[1])
+    assert [row["payload"] for row in page["approvals"]] == ["ls"]
+
+    carried = resume_questions.carried_questions(layout.logs_path)
+    second = prepare.operator_channels(layout, frontend, carried=carried)
+    second.events.emit(
+        journal.SessionResume(
+            session_id=session.name,
+            user_task="t",
+            steer="",
+            mode="run",
+            turn=1,
+            messages=2,
+            execution_id="second",
+        )
+    )
+    _refuses_the_last_executions_answer(
+        port,
+        f"/api/session/{session.name}/approve",
+        session,
+        second.prompts,
+        {"id": page["open_approval"], "answer": "yes"},
+    )
+
+
+@pytest.mark.parametrize("again", ["crash", "restart"])
+def test_a_page_left_open_on_a_machine_cannot_answer_the_state_run_again(
+    server: tuple[web_server.WebServer, int],
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    again: str,
+) -> None:
+    """An agent state run again refuses the answer shown for its approval the time before.
+
+    A crash retires the state's dir and `machine run --restart` the machine's, and the state run
+    again gets a dir of the same name, so the state the page names does not tell the two apart.
+    """
+
+    def execution() -> tuple[pathlib.Path, pathlib.Path, operator_prompts.OperatorPrompts]:
+        inst, state = machines / "again", machines / "again" / "states" / "0001-work"
+        if not inst.exists():
+            _make_machine_with_state(tmp_path, "again", state.name, running=True)
+            (state / "logs.jsonl").unlink()
+        process.register_frontend(inst, os.getpid())
+        events = event_log.EventSink(state / "logs.jsonl")
+        events.emit(journal.SessionStart(user_task="t", mode="run", execution_id="any"))
+        process.write_worker_pid(state, os.getpid())
+        return inst, state, machine_agent._build_machine_bridges(inst, state, events).prompts
+
+    _srv, port = server
+    machines = paths.state_dir(tmp_path) / "machines"
+    inst, state, prompts = execution()
+    with monkeypatch.context() as patched, pytest.raises(_KilledError):
+        patched.setattr(ipc_approvals, "read_answer", _killed)
+        prompts.approve("Allow run_command: ls", scope=ipc_approvals.COMMAND_SCOPE)
+    page = model.machine_reasoning_snapshot(inst)
+    assert [row["payload"] for row in page["approvals"]] == ["ls"]
+    if again == "restart":
+        machine_journal.archive_instance(inst, None)
+    else:
+        crash_spend.book_crashed_attempt(machine_journal.MachineJournal(inst), inst)
+    assert not state.exists()
+
+    _inst, state, prompts = execution()
+    _refuses_the_last_executions_answer(
+        port,
+        "/api/machine/again/approve",
+        state,
+        prompts,
+        {"id": page["open_approval"], "answer": "yes", "state": state.name},
+    )
 
 
 def test_machine_answer_defaults_to_newest_state_without_hint(

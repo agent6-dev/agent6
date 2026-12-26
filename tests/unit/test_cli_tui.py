@@ -22,6 +22,7 @@ from agent6.sessions import event_log, ipc, ipc_approvals, ipc_questions, proces
 from agent6.tools import operator_prompts, schema
 from agent6.ui import keymap, steer
 from agent6.ui.cli import interact, live, steer_tty
+from agent6.viewmodel.session import state as session_state
 
 
 def _events_of(log: pathlib.Path, type_: str) -> list[dict[str, Any]]:
@@ -87,6 +88,13 @@ def _when_called(
     threading.Thread(target=go, daemon=True).start()
 
 
+def _allow(session_dir: pathlib.Path) -> None:
+    """Allow the approval the journal holds open, as a front-end does."""
+    prompt = session_state.open_approval(session_dir)
+    assert prompt is not None
+    ipc_approvals.write_answer(session_dir, prompt.id, "yes")
+
+
 def _ans_yes(_d: object, _pid: object, **_k: object) -> str:
     return "yes"
 
@@ -130,7 +138,7 @@ def test_approver_uses_tui_answer_when_live(
 def test_approver_does_not_consume_an_answer_written_before_the_prompt(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # A premature approve pre-writes approval-1.answer; the gate clears the stale slot first.
+    # A premature approve pre-writes the next approval's answer; the gate clears the slot first.
     import functools
 
     log = tmp_path / "logs.jsonl"
@@ -143,11 +151,12 @@ def test_approver_does_not_consume_an_answer_written_before_the_prompt(
     )
     monkeypatch.setattr(portable, "has_controlling_tty", _tty)  # foreground stdin path
     monkeypatch.setattr(interact, "default_stdin_approver", _stdin_no)
-    ipc_approvals.write_answer(tmp_path, "approval-1", "yes")  # the premature POST
     approve = _prompts(tmp_path, events).approve
+    ahead = f"{approve('run `ls`?').id.removesuffix('1')}2"
+    ipc_approvals.write_answer(tmp_path, ahead, "yes")  # the premature POST
     # The premature "yes" is cleared; read_answer times out and falls back to stdin, which denies.
-    assert approve("run `curl evil`?", scope=ipc_approvals.COMMAND_SCOPE).approved is False
-    assert _events_of(log, "approval.answer")[0]["source"] == "stdin"
+    answer = approve("run `curl evil`?", scope=ipc_approvals.COMMAND_SCOPE)
+    assert (answer.id, answer.approved, answer.source) == (ahead, False, "stdin")
 
 
 def test_approver_consumes_an_answer_written_after_the_prompt(
@@ -169,7 +178,7 @@ def test_approver_consumes_an_answer_written_after_the_prompt(
         monkeypatch,
         ipc_approvals,
         "read_answer",
-        lambda: ipc_approvals.write_answer(tmp_path, "approval-1", "yes"),
+        lambda: _allow(tmp_path),
     )
     approve = _prompts(tmp_path, events).approve
     assert approve("run `ls`?", scope=ipc_approvals.COMMAND_SCOPE).approved is True
@@ -205,7 +214,7 @@ def test_approver_headless_no_frontend_waits_not_denies(
 
     def attach_and_answer() -> None:
         process.register_frontend(tmp_path, os.getpid())
-        ipc_approvals.write_answer(tmp_path, "approval-1", "yes")
+        _allow(tmp_path)
 
     _when_called(monkeypatch, ipc, "await_frontend_reply", attach_and_answer)
     approve = _prompts(tmp_path, events).approve
@@ -407,7 +416,7 @@ def test_approver_away_wait_blocks_for_a_front_end_when_none_attached(
 
     def attach_and_answer() -> None:
         process.register_frontend(tmp_path, os.getpid())
-        ipc_approvals.write_answer(tmp_path, "approval-1", "yes")
+        _allow(tmp_path)
 
     _when_called(monkeypatch, ipc, "await_frontend_reply", attach_and_answer)
     approve = _prompts(tmp_path, events).approve
@@ -501,7 +510,7 @@ def test_approver_wait_consumes_a_claimless_answer(
         monkeypatch,
         ipc,
         "await_frontend_reply",
-        lambda: ipc_approvals.write_answer(tmp_path, "approval-1", "yes"),
+        lambda: _allow(tmp_path),
     )
     threading.Thread(target=abort_if_wedged, daemon=True).start()
     approve = _prompts(tmp_path, events).approve

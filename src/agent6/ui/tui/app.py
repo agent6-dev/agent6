@@ -364,8 +364,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             self._fill_composers(self.state.undone_text)
             self.notify(f"undone: continue as {self.state.undone_to}; your message is back to edit")
         if event.get("type") in journal_types.SESSION_START_EVENTS:
-            # A boundary restarts the prompt id counters; a stale seen-set would swallow the new
-            # session's first prompts and the run would block on a modal that never opens.
+            # Announce again each question an earlier execution left pending.
             self._prompts.reset()
             self._end_hold = False
             # The task is known and a resumed execution releases the hold: retitle the view.

@@ -445,6 +445,11 @@ def scan_session_log(logs: pathlib.Path) -> LogScan:  # noqa: C901, PLR0912, PLR
                     blocks = etype == "approval.prompt" or ev.get("wait") is not False
                     if blocks and (pid := ev.get("id")) is not None:
                         kind = "approval" if etype == "approval.prompt" else "question"
+                        if kind == "approval":
+                            # One approval is asked at a time: an open one died with its execution.
+                            pending_prompts = {
+                                k: v for k, v in pending_prompts.items() if v[0] != kind
+                            }
                         pending_prompts[str(pid)] = (kind, ep)
                 elif etype in session_status.OPERATOR_ANSWER_EVENTS:
                     pending_prompts.pop(str(ev.get("id")), None)
@@ -464,7 +469,7 @@ def scan_session_log(logs: pathlib.Path) -> LogScan:  # noqa: C901, PLR0912, PLR
                     end_ep = None
                     end_tree = ""
                     index_tree = ""
-                    # A new execution re-asks with restarted ids; a held-over prompt waits forever.
+                    # A new execution asks again; a held-over prompt waits forever.
                     pending_prompts.clear()
                     if start_ep is None:
                         start_ep = ep

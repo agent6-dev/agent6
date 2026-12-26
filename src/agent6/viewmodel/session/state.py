@@ -52,10 +52,9 @@ LOG_NOISE_EVENTS = frozenset({"budget.turn"})
 def _answered_only(
     prompts: tuple[state_types.ApprovalPrompt, ...],
 ) -> tuple[state_types.ApprovalPrompt, ...]:
-    """Drop the unanswered approvals at an execution boundary.
+    """Drop the unanswered approvals, which died with the execution that asked them.
 
-    They belong to the execution that died holding them; the new one re-asks with
-    restarted ids.
+    The next execution asks again under new ids.
 
     Args:
         prompts: The approvals folded so far.
@@ -281,10 +280,11 @@ def apply_event(  # noqa: C901, PLR0911, PLR0912, PLR0915  # one branch per even
                 scope=scope,
                 asked_at=events.event_epoch(event.get("ts")),
             )
-            return dataclasses.replace(state, approvals=(*state.approvals, ap))
+            # One approval is asked at a time: an open one died with its execution.
+            return dataclasses.replace(state, approvals=(*_answered_only(state.approvals), ap))
 
         case journal_operator.ApprovalAnswer(id=wanted_id, approved=approved):
-            # Ids restart each execution: an answer matches only a prompt still open.
+            # A journal from before ids named an execution reuses one: match only an open prompt.
             new = tuple(
                 dataclasses.replace(a, answered=True, approved=approved)
                 if a.id == wanted_id and not a.answered
@@ -501,7 +501,7 @@ def open_approval_of(
         taken: Whether the surface already took the approval with that id.
 
     Returns:
-        The oldest unanswered approval not yet taken, or None.
+        The unanswered approval, or None when there is none or the surface took it.
     """
     return next((ap for ap in state.approvals if not ap.answered and not taken(ap.id)), None)
 

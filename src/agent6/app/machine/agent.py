@@ -288,7 +288,7 @@ def _build_machine_bridges(
     Returns:
         The bridges.
     """
-    # Crash recovery reuses the state dir and its prompt ids, so stale answers go first.
+    # An agent run again in this dir repeats its question ids, so stale answers go first.
     ipc_steer.clear_pending_answers(agent_state, started_at=time.time())
     ipc_approvals.share_standing_answers(agent_state, instance_dir)
 

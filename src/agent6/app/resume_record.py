@@ -357,7 +357,7 @@ def reset_bridge(
     """
     layout = target.layout
     carried = resume_questions.carried_questions(layout.logs_path)
-    # Approval ids reset on resume, so their stale answers go; a pending question's stays.
+    # No execution reads an earlier one's approval answers, so they go; a pending question's stays.
     ipc_steer.clear_pending_answers(
         layout.session_dir,
         started_at=started_at,

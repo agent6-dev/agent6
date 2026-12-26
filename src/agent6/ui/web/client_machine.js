@@ -162,7 +162,7 @@ function paintMachine(structBody, pathBody, cards, ctx, data) {
   const m = data.machine || {};
   // Pending approval/question/steer come from the current agent state's SessionState.
   // Track which per-state dir this frame rendered so prompt answers + steer route
-  // to that exact state (ids reset per state; the machine may advance meanwhile).
+  // to that exact state (question ids reset per state; the machine may advance meanwhile).
   cards._state = (data.reasoning || {}).state_dir || '';
   // What each verb can reach, decided once server-side (`machine_verb_refusals`,
   // the same reading the CLI and the TUI gate on). A machine whose answer verb

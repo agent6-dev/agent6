@@ -532,7 +532,7 @@ def machine_reasoning_snapshot(
     """Return the session state of the machine's newest agent-state execution.
 
     The snapshot carries `state_dir` so a client echoes it when answering a prompt
-    (prompt ids reset per state). Its `last_event_at` is a time, not an age, so the
+    (question ids reset per state). Its `last_event_at` is a time, not an age, so the
     payload changes only when something happened.
 
     Attributes:

@@ -410,7 +410,7 @@ function paintPrompts(cards, s) {
   // base is the POST prefix: sessions use /api/session/<id>, machines /api/machine/<name>.
   const base = cards._base || ('/api/session/' + encodeURIComponent(cards._id));
   // For a machine, the per-state dir the reasoning (and its prompts) came from.
-  // Prompt ids reset per state (approval-1 in every state), so the answer must
+  // Question ids reset per state (question-1 in every state), so the answer must
   // carry it and the box key must include it: when the machine advances to a new
   // state, the key changes so the stale box is rebuilt rather than reused with a
   // now-wrong prompt still showing.
@@ -424,8 +424,7 @@ function paintPrompts(cards, s) {
   for (const ap of (s.approvals || [])) {
     if (ap.answered || ap.id !== s.open_approval) continue;
     policy = ap.policy_line || '';
-    // A resume restarts approval ids too, so the key names the execution.
-    build[pfx + 'ap:' + (s.execution_id || '') + ':' + ap.id] = () => {
+    build[pfx + 'ap:' + ap.id] = () => {
       // A group named by its question and the command under judgment, so each answer reads within them.
       const box = el('div', 'prompt-box');
       box.setAttribute('role', 'group');

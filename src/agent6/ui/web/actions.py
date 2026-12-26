@@ -536,7 +536,7 @@ def _state_dir_for_verb(
 ) -> pathlib.Path | tuple[bool, str]:
     """Return the agent-state dir a prompt answer or a steer lands in, or the refusal.
 
-    A state the machine has left reads nothing and its prompt ids repeat in the next,
+    A state the machine has left reads nothing and its question ids repeat in the next,
     so it is refused rather than rerouted.
 
     Args:
