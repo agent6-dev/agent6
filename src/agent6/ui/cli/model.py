@@ -236,11 +236,7 @@ def _read_route(
 
 
 def offer_default_model(
-    config_paths: tuple[pathlib.Path, ...],
-    provider: str,
-    *,
-    to_repo: bool = False,
-    launch_paths: tuple[pathlib.Path, ...] = (),
+    config_paths: tuple[pathlib.Path, ...], provider: str, *, to_repo: bool = False
 ) -> None:
     """Offer the model picker for `models.default` right after a provider connects.
 
@@ -248,10 +244,10 @@ def offer_default_model(
     refused, the `agent6 model default` command is printed and the credentials stay.
 
     Args:
-        config_paths: The `--config` files in command-line order, if any.
+        config_paths: The `--config` files in command-line order, if any; the config must load
+            with them once the route is written.
         provider: The provider that just connected.
         to_repo: Write the route to the repo config instead of the global one.
-        launch_paths: The editor's launch layers, which the config must load with.
     """
     hint = (
         f"Next: `agent6 model default {provider}/<model>` to set the required default,"
@@ -284,7 +280,7 @@ def offer_default_model(
         route=f"{provider}/{picked}",
         effort="",
         to_repo=to_repo,
-        launch_paths=launch_paths,
+        explicit_paths=config_paths,
     )
 
 
@@ -295,7 +291,7 @@ def _assign(
     *,
     effort: str,
     to_repo: bool,
-    launch_paths: tuple[pathlib.Path, ...],
+    explicit_paths: tuple[pathlib.Path, ...],
 ) -> int:
     """Write a role's route and effort, and say whether that set the role or added it.
 
@@ -305,7 +301,7 @@ def _assign(
         route: The provider and model.
         effort: The reasoning effort; "" keeps the role's own.
         to_repo: Write to the repo config instead of the global one.
-        launch_paths: The editor's launch layers, which the config must load with.
+        explicit_paths: The `--config` files the edited config must load with too.
 
     Returns:
         The exit code; 2 when the config would not load with the write.
@@ -322,7 +318,7 @@ def _assign(
             f"models.{r}",
             fields,
             to_repo=to_repo,
-            explicit_paths=launch_paths,
+            explicit_paths=explicit_paths,
         )
         if err is not None:
             common.refuse(f"{route.spec} would make the config invalid:\n{err}")
@@ -345,7 +341,7 @@ def _cmd_model(
     route: str,
     effort: str,
     to_repo: bool,
-    launch_paths: tuple[pathlib.Path, ...] = (),
+    explicit_paths: tuple[pathlib.Path, ...] = (),
 ) -> int:
     """Show or set the model and reasoning effort for a role.
 
@@ -356,7 +352,7 @@ def _cmd_model(
         route: The `PROVIDER/MODEL` value; "" prompts or lists.
         effort: The reasoning effort to set.
         to_repo: Write to the repo config instead of the global one.
-        launch_paths: The editor's launch layers, which the config must load with.
+        explicit_paths: The `--config` files the edited config must load with too.
 
     Returns:
         The exit code; 2 on a refused value.
@@ -391,5 +387,5 @@ def _cmd_model(
         kinds.ModelRoute(provider, model),
         effort=effort,
         to_repo=to_repo,
-        launch_paths=launch_paths,
+        explicit_paths=explicit_paths,
     )

@@ -24,7 +24,7 @@ from agent6.ui.cli import common
 
 
 def current_entry(
-    name: str, config_paths: tuple[pathlib.Path, ...] = ()
+    name: str, config_paths: tuple[pathlib.Path, ...]
 ) -> provider_config.ProviderEntry | None:
     """Return the effective `[providers.<name>]`; None when absent or the config does not load."""
     try:
@@ -92,7 +92,7 @@ def read_current(
         name: The provider name.
         target: The config file connect will edit.
         to_repo: The target is the repo config.
-        config_paths: Provider overlays from the launch command.
+        config_paths: The `--config` files in command-line order.
 
     Returns:
         The current state; when the config does not load, the target's own leaves stand in
@@ -142,9 +142,10 @@ def shadow_notice(current: Current, leaf: str, to_repo: bool, written: str) -> N
     if above is None or value == written:
         return
     target = "repo" if to_repo else "global"
+    reader = "a run with that flag" if above.name == "flag" else "a run here"
     print(
         f"  note: {above.described} sets {leaf} = {value}, above the {target} config this"
-        " command writes; a run here keeps reading it."
+        f" command writes; {reader} keeps reading it."
     )
 
 
@@ -185,7 +186,7 @@ def _write_provider_block(
         name: The provider name.
         fields: The leaves to set.
         to_repo: Write the per-repo config instead of the global one.
-        config_paths: The editor's launch layers, which the config must load with.
+        config_paths: The `--config` files, which the config must load with.
 
     Returns:
         The refusal, or None once written: a file the write would make invalid, or an entry
@@ -293,7 +294,7 @@ def write_shown_values(
         template: The connection settings for the name, empty for a custom name.
         target: The config file connect edits.
         to_repo: Write the per-repo config instead of the global one.
-        config_paths: The editor's launch layers, which the config must load with.
+        config_paths: The `--config` files, which the config must load with.
 
     Returns:
         0 once written or already held; 2 after an invalid URL or a refused edit.

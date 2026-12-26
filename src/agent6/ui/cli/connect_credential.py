@@ -219,17 +219,19 @@ def _log_out(
     return result
 
 
-def cmd_logout(name: str, fallback_backend: str) -> int:
+def cmd_logout(name: str, fallback_backend: str, config_paths: tuple[pathlib.Path, ...]) -> int:
     """Run `--logout`, naming the provider when it had nothing stored.
 
     Args:
         name: The provider name.
         fallback_backend: The block or template backend if the config does not load.
+        config_paths: The `--config` files in command-line order.
 
     Returns:
         2 for an external login or a refused rewrite, otherwise 0.
     """
-    state = _log_out(name, connect_entry.current_entry(name), fallback_backend).state
+    entry = connect_entry.current_entry(name, config_paths)
+    state = _log_out(name, entry, fallback_backend).state
     if state == "absent":
         print(f"No stored credentials for {name!r}.")
     return 0 if state in ("removed", "absent") else 2
@@ -274,7 +276,7 @@ def credential_step(
         verify: Use the key or configured-issuer grant once after storing it.
         sent_to: The hosts a kept key goes to when this command changed the endpoint; else "".
         to_repo: Save a new issuer in the repo config instead of the global one.
-        config_paths: Provider overlays from the launch command.
+        config_paths: The `--config` files in command-line order.
 
     Returns:
         The exit code.

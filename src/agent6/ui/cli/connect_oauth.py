@@ -187,7 +187,7 @@ def prompt_credential(
     Args:
         name: The provider being connected.
         to_repo: Write the issuer to the repo config instead of the global one.
-        config_paths: The editor's launch layers, which the config must still load with.
+        config_paths: The `--config` files, which the config must still load with.
 
     Returns:
         The choice: `key`, `none` or `oauth`.

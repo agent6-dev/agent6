@@ -56,7 +56,6 @@ def _cmd_connect(  # noqa: PLR0911
     flow: str | None = None,
     status: bool = False,
     config_paths: tuple[pathlib.Path, ...] = (),
-    launch_paths: tuple[pathlib.Path, ...] = (),
 ) -> int:
     """Interactively add a provider and its key or sign-in.
 
@@ -72,8 +71,7 @@ def _cmd_connect(  # noqa: PLR0911
         logout: Remove the credentials instead.
         flow: How ChatGPT or a configured issuer signs in; None defaults to auto.
         status: List local credential state and free live checks instead.
-        config_paths: Explicit config overlays for status, MCP and the model picker.
-        launch_paths: The editor's launch layers, for the provider prompts and every write.
+        config_paths: The `--config` files in command-line order, which every step reads.
 
     Returns:
         The exit code; 2 on a refused name, format or config edit.
@@ -110,7 +108,7 @@ def _cmd_connect(  # noqa: PLR0911
     template_format = str(template.get("backend", ""))
     target = paths.repo_config_path(pathlib.Path.cwd()) if to_repo else paths.global_config_path()
     try:
-        current = connect_entry.read_current(name, target, to_repo, launch_paths)
+        current = connect_entry.read_current(name, target, to_repo, config_paths)
     except validation.ConfigError as exc:
         if not logout:
             common.error(str(exc))
@@ -119,17 +117,17 @@ def _cmd_connect(  # noqa: PLR0911
             connect_entry.Leaves("", ""), connect_entry.Leaves("", ""), {}
         )
     if logout:
-        return connect_credential.cmd_logout(name, current.effective.backend or template_format)
+        return connect_credential.cmd_logout(
+            name, current.effective.backend or template_format, config_paths
+        )
     print("agent6 connect: set up a model provider.")
     backend = connect_entry.prompt_backend(name, template_format, current.effective.backend)
     if backend is None:
         return 2
     connect_entry.shadow_notice(current, "backend", to_repo, backend)
     try:
-        # The model step reads the --config files, so a kept key goes where they send it.
-        before = connect_entry.read_current(name, target, to_repo, config_paths)
         rc = connect_entry.write_shown_values(
-            name, backend, current, template, target, to_repo, launch_paths
+            name, backend, current, template, target, to_repo, config_paths
         )
         if rc == 0:
             after = connect_entry.read_current(name, target, to_repo, config_paths)
@@ -138,13 +136,13 @@ def _cmd_connect(  # noqa: PLR0911
                 backend,
                 flow or "auto",
                 verify is not False,
-                sent_to=connect_credential.moved_to(name, before, after, to_repo),
+                sent_to=connect_credential.moved_to(name, current, after, to_repo),
                 to_repo=to_repo,
-                config_paths=launch_paths,
+                config_paths=config_paths,
             )
     except (validation.ConfigError, secret_store.SecretsError) as exc:
         common.error(str(exc))
         return 2
     if rc == 0:
-        model.offer_default_model(config_paths, name, to_repo=to_repo, launch_paths=launch_paths)
+        model.offer_default_model(config_paths, name, to_repo=to_repo)
     return rc

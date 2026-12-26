@@ -331,7 +331,7 @@ def test_custom_anthropic_url_only_pins_an_explicit_answer(
     assert prompts.call_args_list[1] == mock.call("Base URL [https://api.anthropic.com/v1]: ")
     saved = tomllib.loads(config.read_text())["providers"]["gateway"]
     assert saved == ({"backend": "anthropic", "base_url": url} if url else {"backend": "anthropic"})
-    entry = connect_entry.current_entry("gateway")
+    entry = connect_entry.current_entry("gateway", ())
     assert isinstance(entry, provider_config.AnthropicProviderEntry)
     assert entry.server_compaction is (not url)
 

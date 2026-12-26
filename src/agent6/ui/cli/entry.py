@@ -428,9 +428,7 @@ def _dispatch_acp(args: argparse.Namespace) -> int:
         from agent6.ui.acp import auth
         from agent6.ui.cli import connect
 
-        rc = connect._cmd_connect(
-            provider="", to_repo=False, config_paths=args.config, launch_paths=args.config
-        )
+        rc = connect._cmd_connect(provider="", to_repo=False, config_paths=args.config)
         if rc == 0 and (refusal := auth.status(pathlib.Path.cwd(), args.config).refusal):
             common.error(refusal)
             return 2
