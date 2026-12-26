@@ -395,7 +395,7 @@ def test_a_review_row_in_the_transcript_names_its_field() -> None:
     (notice,) = review.notices(row)
     assert notice.text.startswith("Cannot read review notice: panel_id: Field required; ")
     rules = review.rules_notice({"panel_id": "p", "execution_id": "e", "target": 5})
-    assert rules == f"Review rules unavailable: target: {_TABLE}; reviewers: Field required"
+    assert rules == f"Review rules unavailable: target: {_TABLE}; roster: Field required"
     assert not [leak for leak in _LEAKS if leak in f"{notice.text}{rules}"]
 
 
