@@ -257,10 +257,13 @@ def test_editor_inputs_are_filtered_only_in_diagnostics(
         args = {"literal": _LONG, "site": site}
         if site in ("tool", "protocol"):
             with pytest.raises(mcp_rpc.MCPError) as caught:
-                mgr.call("mcp__local__check", args)
+                mgr.call("mcp__local__valid_" + _SHORT, args)
             detail = str(caught.value) + repr(vars(caught.value))
             assert "why" in detail and "<REDACTED>" in detail
             assert all(s not in detail for s in (_SHORT, "privateSuffix", _ARG))
+            with pytest.raises(mcp_rpc.MCPError, match="did not advertise") as refused:
+                mgr.call("mcp__local__missing_" + _SHORT, args)
+            assert _SHORT not in str(refused.value)
             return
         result = mgr.call("mcp__local__check", args)
         assert args["literal"] == _LONG

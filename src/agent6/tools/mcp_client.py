@@ -326,12 +326,15 @@ class _MCPServer:
                     continue
                 if tool_name and tool.tool_name != tool_name:
                     raise mcp_rpc.MCPError(
-                        f"tool {qualified_name!r} stood for {tool_name!r} and stands for"
-                        f" {tool.tool_name!r} since server {self.name!r} restarted;"
-                        " the call was not sent"
+                        f"tool {mcp_wire.quoted(self, qualified_name)} stood for"
+                        f" {mcp_wire.quoted(self, tool_name)} and stands for"
+                        f" {mcp_wire.quoted(self, tool.tool_name)} since server {self.name!r}"
+                        " restarted; the call was not sent"
                     )
                 return tool.tool_name
-            raise mcp_rpc.MCPError(f"server {self.name!r} did not advertise {qualified_name!r}")
+            raise mcp_rpc.MCPError(
+                f"server {self.name!r} did not advertise {mcp_wire.quoted(self, qualified_name)}"
+            )
 
         # Once more when another caller's timeout replaced the server under this call.
         started = False

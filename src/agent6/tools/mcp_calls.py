@@ -102,7 +102,8 @@ def call(
         text = " ".join(mcp_rpc.content_texts(result.get("content")))
         detail = mcp_rpc.bounded_inline_text(server.redactor.text(text).strip()) or "(no detail)"
         raise mcp_rpc.MCPError(
-            f"server {server.name!r} tool {tool_name!r} reported error: {detail}"
+            f"server {server.name!r} tool {mcp_wire.quoted(server, tool_name)} reported error:"
+            f" {detail}"
         )
     return mcp_rpc.bounded_result(result, server.credentials)
 
@@ -144,7 +145,7 @@ def call_result(
             refresh_tools(server, deadline)
             if not any(d.tool_name == tool_name for d in server.tools):
                 raise mcp_rpc.MCPError(
-                    f"server {server.name!r} no longer offers {tool_name!r}"
+                    f"server {server.name!r} no longer offers {mcp_wire.quoted(server, tool_name)}"
                 ) from exc
             refreshed = True
             continue
