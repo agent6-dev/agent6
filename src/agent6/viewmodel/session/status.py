@@ -381,12 +381,7 @@ def status_for_session_dir(
     else:
         word = "in review" if facts.in_review else "running"
         reason = " · ".join(_pending_notes(facts.pending_questions, session_dir, ""))
-    if (
-        word in LIVE_STATUS_WORDS
-        and (stop := ipc.worker_stop(session_dir)()) is not None
-        and not stop.now
-    ):
-        note = "stopping after this turn"
+    if word in LIVE_STATUS_WORDS and (note := _stop_note(session_dir)):
         reason = f"{reason} · {note}" if reason else note
     if ipc_steer.steer_request_pending(session_dir):
         try:
@@ -399,6 +394,16 @@ def status_for_session_dir(
                 note += f" (+{behind} more queued)"
             reason = f"{reason} · {note}" if reason else note
     return word, reason
+
+
+def _stop_note(session_dir: pathlib.Path) -> str:
+    """Return a live session's pending after-turn stop, or why its stop record cannot be read."""
+    try:
+        stop = ipc.worker_stop(session_dir)()
+    except ipc.StopError as exc:
+        # A raise here would take down every listing and stream that folds this session.
+        return f"stop.request unreadable: {format.clip_cell(str(exc.__cause__ or exc), 60)}"
+    return "stopping after this turn" if stop is not None and not stop.now else ""
 
 
 def _pending_notes(pending: int, session_dir: pathlib.Path, saved_suffix: str) -> list[str]:

@@ -316,6 +316,24 @@ def test_pending_step_stop_labels_agree_in_the_listing_and_typed_fold(
     assert listing.summary_row(row)["status_label"] == format.status_label(word, reason)
 
 
+@pytest.mark.parametrize("record", ["now", "{}"])
+def test_an_unreadable_stop_request_is_a_note_on_its_own_session(
+    tmp_path: pathlib.Path, record: str
+) -> None:
+    """One unreadable stop.request raised out of the status decision and failed every listing."""
+    events = [_START, _TOOL]
+    d = _mk(tmp_path, "stop-AAAAAA", events, pid=LIVE)
+    (d / ipc.STOP_REQUEST_FILE).write_text(record, encoding="utf-8")
+    fold = viewmodel_state.fold_session(events)
+    scan = session_log.scan_session_log(d / "logs.jsonl")
+    word, reason = session_status.status_for_session_dir(d, scan.status_facts())
+    assert word == "running"
+    assert str(reason).startswith("stop.request unreadable: 1 validation error for StopRequest")
+    assert session_status.status_for_session_dir(d, state_view.status_facts(fold)) == (word, reason)
+    row = listing.summarize_session_dir(d)
+    assert (row.status, row.detail) == (word, reason)
+
+
 def test_a_verify_cut_short_leaves_no_verdict_in_either_producer(tmp_path: pathlib.Path) -> None:
     """A run killed in a re-verify carries no gate verdict: the red before it was an older tree's.
 
