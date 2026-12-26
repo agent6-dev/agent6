@@ -216,6 +216,19 @@ _NESTED_REPOSITORY_HARDENING: tuple[str, ...] = (
     "submodule.recurse=false",
 )
 
+# git prefers these keys to `user.name` and `user.email`, the identity a run's start checks and
+# the gitoxide backend commits as. A blank one falls back to them.
+_USER_IDENTITY: tuple[str, ...] = (
+    "-c",
+    "author.name=",
+    "-c",
+    "author.email=",
+    "-c",
+    "committer.name=",
+    "-c",
+    "committer.email=",
+)
+
 # Repo-config keys that run a repo-controlled command on the host, overridden with `-c` (highest
 # precedence): fsmonitor on every index refresh, diff.external on every diff, a gpg program on
 # a commit (commit.gpgsign) and on a log, show or stash list (log.showSignature),
@@ -246,6 +259,7 @@ _GIT_HARDENING: tuple[str, ...] = (
     "-c",
     "diff.dstPrefix=b/",
     *_NESTED_REPOSITORY_HARDENING,
+    *_USER_IDENTITY,
 )
 
 

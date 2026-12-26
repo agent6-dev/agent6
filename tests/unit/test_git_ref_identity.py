@@ -184,6 +184,37 @@ def test_an_inherited_author_names_no_commit_of_agent6(
     assert made == "Repository <repository@example.org>|Repository <repository@example.org>"
 
 
+@pytest.mark.parametrize("name", [None, "Configured"])
+@pytest.mark.parametrize("backend", ["git", "gitoxide"])
+def test_the_author_and_committer_keys_name_no_commit_of_agent6(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, backend: str, name: str | None
+) -> None:
+    """A commit took the `author.*` and `committer.*` keys over the `user.*` the check read."""
+    if backend == "gitoxide" and not helper.HELPER.is_file():
+        pytest.skip("the agent6-gitoxide helper is not built")
+    repo = tmp_path / "repo"
+    background._init_repo(repo)
+    background._git(repo, "config", "core.logAllRefUpdates", "always")
+    for key in ("user", "author", "committer"):
+        background._git(repo, "config", f"{key}.name", key)
+        background._git(repo, "config", f"{key}.email", f"{key}@example.org")
+    _clear_identity(tmp_path, monkeypatch)
+    cfg = model.Config.model_validate(
+        {"git": {"backend": backend}, "sandbox": {"isolation": "none"}}
+    )
+    setup.apply_git_ops_policy(cfg)
+    identity = git_read.CommitIdentity(name=name)
+    expected = (name or "user", "user@example.org")
+    assert git_read.verify_git_identity(repo, identity) == expected
+    (repo / "new.txt").write_text("new\n", encoding="utf-8")
+    chain = "refs/agent6/chains/s1"
+
+    merge_ops.chain_commit(repo, "turn", ref=chain, fallback_parent=None, identity=identity)
+
+    made = background._git(repo, "log", "-g", "-1", "--format=%an|%ae|%cn|%ce|%gn|%ge", chain)
+    assert made.split("|") == [*expected, *expected, *expected]
+
+
 def test_fresh_continuation_fetch(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, cfg: model.Config
 ) -> None:
