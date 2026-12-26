@@ -428,8 +428,9 @@ def compaction_context(
         tools: This turn's tool list.
 
     Returns:
-        The context for one strategy call.
+        The context for one strategy call, with the limits that the last request's count gives.
     """
+    measured = compaction_window.measured_prompt(conversation, state.last_prompt)
     calls = compaction_calls.Calls(
         harness.parts.provider,
         harness.parts.caller,
@@ -486,7 +487,9 @@ def compaction_context(
         execution_id=state.execution_id,
         store=harness.output_store,
         conversation=conversation,
-        settings=harness.parts.compaction,
+        settings=harness.parts.compaction.in_force(
+            measured.ratio if measured is not None else None
+        ),
         prefix_chars=compaction_window.request_prefix_chars(state.system, tools),
         task=loop_conversation.Notice(
             state.original_task, harness.task_source, (state.original_task,)

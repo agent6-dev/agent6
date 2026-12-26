@@ -8,7 +8,7 @@ import dataclasses
 import json
 import math
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import Literal
 
 from agent6 import json_input, json_shape, kinds, media
@@ -80,11 +80,55 @@ def strip_checkoff(text: str) -> str:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
+class MeasuredRatio:
+    """One request as agent6 counts it in characters and the provider in tokens.
+
+    Attributes:
+        chars: The system prompt, the tool definitions and the history, without the tool
+            results that the endpoint cleared from its count.
+        tokens: The provider's count of the prompt.
+        model_call_id: The model call that sent the request.
+    """
+
+    chars: int
+    tokens: int
+    model_call_id: str
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
 class MeasuredPrompt:
-    """The worker's last input and the history the provider counted."""
+    """The provider's count of the worker's last prompt.
+
+    Attributes:
+        tokens: The count.
+        messages: The history that was counted.
+        ratio: The characters and tokens that size the automatic limits: this prompt's, or an
+            earlier one's where the call's reply joins two requests. None without either.
+    """
 
     tokens: int
     messages: tuple[loop_conversation.Message, ...]
+    ratio: MeasuredRatio | None
+
+
+def measured_prompt(
+    conversation: loop_conversation.Conversation, last: MeasuredPrompt | None
+) -> MeasuredPrompt | None:
+    """Return the last measured prompt while the conversation still starts with its history.
+
+    A clear, a restart and a rewritten tool result each end it until the next reply.
+
+    Args:
+        conversation: The history now.
+        last: The last worker request in this execution, if measured.
+
+    Returns:
+        That prompt, or None when its count no longer applies.
+    """
+    # Frozen messages let a prefix check catch both a restart and an in-place tool elision.
+    if last is not None and conversation.messages[: len(last.messages)] == last.messages:
+        return last
+    return None
 
 
 def context_meter(
@@ -94,7 +138,7 @@ def context_meter(
     prefix_chars: int,
     last: MeasuredPrompt | None,
 ) -> nudges.ContextMeter | None:
-    """Use the last input only while the conversation still extends it.
+    """Read the last input while it counts, else estimate from the characters.
 
     Args:
         conversation: The history after compaction.
@@ -107,9 +151,8 @@ def context_meter(
     """
     if not window:
         return None
-    # Frozen messages let a prefix check catch both a restart and an in-place tool elision.
-    if last is not None and conversation.messages[: len(last.messages)] == last.messages:
-        return nudges.ContextMeter(last.tokens, window, estimated=False)
+    if (measured := measured_prompt(conversation, last)) is not None:
+        return nudges.ContextMeter(measured.tokens, window, estimated=False)
     chars = prefix_chars + context_chars(conversation)
     if not chars:
         return None
@@ -158,10 +201,26 @@ def message_chars(message: loop_conversation.Message) -> int:
             )
         return total
     return sum(
-        (len(item.content) + (media.MEDIA_CONTEXT_CHARS if item.attachment else 0))
+        _result_chars(item)
         if isinstance(item, loop_conversation.ToolResultItem)
         else len(item.text) + media.MEDIA_CONTEXT_CHARS * len(item.images)
         for item in message.items
+    )
+
+
+def _result_chars(item: loop_conversation.ToolResultItem) -> int:
+    return len(item.content) + (media.MEDIA_CONTEXT_CHARS if item.attachment else 0)
+
+
+def tool_result_chars(conversation: loop_conversation.Conversation, ids: Collection[str]) -> int:
+    """Return what the tool results with these tool-use ids add to `context_chars`."""
+    wanted = frozenset(ids)
+    return sum(
+        _result_chars(item)
+        for message in conversation.messages
+        if isinstance(message, loop_conversation.UserMessage)
+        for item in message.items
+        if isinstance(item, loop_conversation.ToolResultItem) and item.tool_use_id in wanted
     )
 
 
@@ -194,6 +253,8 @@ class CompactionSettings:
         drop_at_chars: Tier 1 turns the oldest tool results into placeholders
             past this, aiming for half the threshold where protections allow.
         summarize_at_chars: Tier 2 summarizes and restarts past this.
+        limits_from: What set the two limits; `in_force` adapts the ones no config set.
+        window: The driving model's context window, whatever set them; None when unknown.
         tool_result_cap: The bound on one result before it enters the conversation.
         keep_operator_messages: How many recent operator messages to reserve, -1 for all.
         keep_recent_turns: How many recent turns to replay, -1 for all that fit.
@@ -211,6 +272,8 @@ class CompactionSettings:
 
     drop_at_chars: int = DROP_BLOCKS_AT_CHARS
     summarize_at_chars: int = SUMMARIZE_AT_CHARS
+    limits_from: kinds.LimitsFrom = "configured"
+    window: registry.ContextWindow | None = None
     tool_result_cap: provider_types.ToolResultCap = result_fit.TOOL_RESULT_CAP
     keep_operator_messages: int = -1
     keep_recent_turns: int = -1
@@ -227,6 +290,58 @@ class CompactionSettings:
     )
     idle: IdleCompaction | None = None
     cold_start: kinds.ColdStart = "drop"
+
+    def in_force(self, ratio: MeasuredRatio | None) -> CompactionSettings:
+        """Return the settings with the limits that hold for the next decision.
+
+        Args:
+            ratio: The measured request whose characters per token size the limits that come
+                from the window; None takes `registry.CHARS_PER_TOKEN`.
+
+        Returns:
+            The settings with those limits, and with the cap on the kept turns that
+            `clamped_tail` gives; unchanged when the config set the limits.
+        """
+        if self.limits_from == "configured":
+            return self
+        drop, summarize = self.drop_at_chars, self.summarize_at_chars
+        if self.limits_from == "window":
+            assert self.window is not None
+            drop, summarize = registry.compaction_thresholds(
+                self.window.tokens,
+                drop_override=None,
+                summarize_override=None,
+                chars_per_token=(
+                    ratio.chars / ratio.tokens if ratio is not None else registry.CHARS_PER_TOKEN
+                ),
+            )
+        return dataclasses.replace(
+            self,
+            drop_at_chars=drop,
+            summarize_at_chars=summarize,
+            keep_recent_chars=clamped_tail(self.keep_recent_chars, summarize, self.endpoint),
+        )
+
+
+def clamped_tail(
+    keep_recent_chars: int, summarize_at_chars: int, endpoint: provider_types.EndpointCompaction
+) -> int:
+    """Return the cap on the kept turns under a summary limit that no config set.
+
+    A small window against the default cap would keep no verbatim turn at all. An endpoint that
+    writes the summary replays no such turns.
+
+    Args:
+        keep_recent_chars: The configured cap.
+        summarize_at_chars: The summary limit.
+        endpoint: The history operations of the driving route.
+
+    Returns:
+        At most half the summary limit, so a restart shrinks the context.
+    """
+    if endpoint.writes_summary:
+        return keep_recent_chars
+    return min(keep_recent_chars, summarize_at_chars // 2)
 
 
 def strip_old_thinking(

@@ -547,21 +547,37 @@ class CompactionConfig(pydantic.BaseModel):
 
     # `auto` thresholds are sized in models.registry.compaction_thresholds.
     drop_at_chars: pydantic.PositiveInt | Literal["auto"] = pydantic.Field(
-        json_schema_extra={"choice_meanings": {"auto": "About 45% of the model's context window"}},
+        json_schema_extra={
+            "choice_meanings": {
+                "auto": (
+                    "45% of the model's context window, in characters by the provider's token "
+                    "count of the last request (4 per token before one); 256,000 characters where "
+                    "neither the provider's own model list nor agent6 knows the window"
+                )
+            }
+        },
         default="auto",
         description=(
-            "Total characters (about four per token) of tool output before the endpoint clears "
-            "old results or agent6 replaces them with short notes; a number here requires a "
-            "number in `compaction.summarize_at_chars`"
+            "Total characters of tool output before the endpoint clears old results or agent6 "
+            "replaces them with short notes; a number here requires a number in "
+            "`compaction.summarize_at_chars`"
         ),
     )
     summarize_at_chars: pydantic.PositiveInt | Literal["auto"] = pydantic.Field(
-        json_schema_extra={"choice_meanings": {"auto": "Model's window minus a 16k-token reserve"}},
+        json_schema_extra={
+            "choice_meanings": {
+                "auto": (
+                    "Model's window minus 16,384 tokens, in characters by the provider's token "
+                    "count of the last request (4 per token before one); 768,000 characters where "
+                    "neither the provider's own model list nor agent6 knows the window"
+                )
+            }
+        },
         default="auto",
         description=(
-            "Total context size in characters (about four per token) above which agent6 or the "
-            "endpoint can summarize the conversation; a number must exceed "
-            "`compaction.drop_at_chars` and `compaction.keep_recent_chars`"
+            "Total context size in characters above which agent6 or the endpoint can summarize "
+            "the conversation; a number must exceed `compaction.drop_at_chars` and "
+            "`compaction.keep_recent_chars`"
         ),
     )
     keep_operator_messages: int = pydantic.Field(

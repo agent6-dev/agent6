@@ -140,9 +140,7 @@ def build_driver_parts(
         The parts.
     """
     rm = cfg.models.resolve(role)
-    drop_at_chars, summarize_at_chars, keep_recent_chars = (
-        role_providers.resolve_compaction_thresholds(cfg, rm, log=log)
-    )
+    thresholds = role_providers.resolve_compaction_thresholds(cfg, rm, log=log)
     return driver_parts.assemble(
         wf,
         config=cfg,
@@ -159,10 +157,12 @@ def build_driver_parts(
         call=role_providers._call_settings(cfg, role),
         compaction=compaction_window.CompactionSettings(
             cold_start=cfg.compaction.cold_start,
-            drop_at_chars=drop_at_chars,
-            summarize_at_chars=summarize_at_chars,
+            drop_at_chars=thresholds.drop_at_chars,
+            summarize_at_chars=thresholds.summarize_at_chars,
+            limits_from=thresholds.limits_from,
+            window=thresholds.window,
             tool_result_cap=session_runtime.tool_result_cap(cfg, role),
-            keep_recent_chars=keep_recent_chars,
+            keep_recent_chars=cfg.compaction.keep_recent_chars,
             keep_operator_messages=cfg.compaction.keep_operator_messages,
             keep_recent_turns=cfg.compaction.keep_recent_turns,
             keep_thinking_turns=cfg.compaction.keep_thinking_turns,

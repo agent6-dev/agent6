@@ -14,8 +14,8 @@ import pytest
 
 from agent6 import kinds
 from agent6.app import role_providers
+from agent6.config import harness_config, provider_config
 from agent6.config import model as config_model
-from agent6.config import provider_config
 from agent6.models import cache as models_cache
 from agent6.models import listing_store, pricing
 from agent6.models import registry as models_registry
@@ -145,7 +145,13 @@ def test_the_price_lists_window_sizes_no_compaction_limit(
     logs: list[str] = []
     assert role_providers.resolve_compaction_thresholds(
         cfg, cfg.models.resolve("worker"), log=logs.append
-    ) == (256_000, 768_000, 80_000)
+    ) == role_providers.CompactionThresholds(
+        256_000,
+        768_000,
+        80_000,
+        "default",
+        models_registry.ContextWindow(1_050_000, "price_list"),
+    )
     assert logs == [
         "compaction thresholds: agent6 drops at 256,000 chars, summarizes at 768,000"
         " [fixed default (context window 1,050,000 tok from the price list)]"
@@ -195,7 +201,10 @@ def test_the_compaction_line_names_a_family_only_for_a_bundled_window(
     window = "500,000" if live else "1,000,000"
     family = "" if live else "; family fallback from claude-opus-5"
     (line,) = logs
-    assert line.endswith(f"[adaptive from claude-opus-5-6 (context {window} tok){family}]")
+    assert line.endswith(
+        f"[adaptive from claude-opus-5-6 (context {window} tok,"
+        f" 4 chars per token until a request is measured){family}]"
+    )
 
 
 @pytest.mark.parametrize(
@@ -221,10 +230,10 @@ def test_claude_minor_versions_size_compaction_from_family(
     )
     logs: list[str] = []
     assert models_registry.context_window("claude", _CLAUDE_CODE, model + suffix) == 1_000_000
-    drop, summarize, _ = role_providers.resolve_compaction_thresholds(
+    limits = role_providers.resolve_compaction_thresholds(
         cfg, cfg.models.resolve("worker"), log=logs.append
     )
-    assert (drop, summarize) == (1_800_000, 3_934_464)
+    assert (limits.drop_at_chars, limits.summarize_at_chars) == (1_800_000, 3_934_464)
     assert any(f"family fallback from {model.rsplit('-', 1)[0]}" in line for line in logs)
 
 
@@ -271,6 +280,42 @@ def test_compaction_thresholds_adaptive_from_window() -> None:
     assert drop < summarize  # tier-2 escalates above tier-1
 
 
+@pytest.mark.parametrize(
+    ("ctx", "limits"),
+    [
+        (1_000_000, (1_197_000, 2_616_418)),
+        (200_000, (239_400, 488_418)),
+        (20_000, (23_940, 23_941)),  # the summary stays above the drop
+    ],
+)
+def test_compaction_thresholds_at_a_measured_ratio(ctx: int, limits: tuple[int, int]) -> None:
+    """Both shares of the window stand in its tokens, whatever a token holds."""
+    assert (
+        models_registry.compaction_thresholds(
+            ctx, drop_override=None, summarize_override=None, chars_per_token=2.66
+        )
+        == limits
+    )
+
+
+def test_the_config_describes_the_automatic_limits_as_they_are_sized() -> None:
+    """It said about four characters per token, which no Claude model has."""
+    fields = harness_config.CompactionConfig.model_fields
+    limits = [fields[name] for name in ("drop_at_chars", "summarize_at_chars")]
+    assert not any("per token" in str(field.description) for field in limits)
+    fixed = models_registry.compaction_thresholds(None, drop_override=None, summarize_override=None)
+    starts = ("45% of the model's context window", "Model's window minus 16,384 tokens")
+    for field, start, chars in zip(limits, starts, fixed, strict=True):
+        assert isinstance(field.json_schema_extra, dict)
+        meanings = field.json_schema_extra["choice_meanings"]
+        assert isinstance(meanings, dict)
+        assert meanings["auto"] == (
+            f"{start}, in characters by the provider's token count of the last request"
+            f" ({models_registry.CHARS_PER_TOKEN} per token before one); {chars:,} characters where"
+            " neither the provider's own model list nor agent6 knows the window"
+        )
+
+
 def _window(
     tokens: int,
 ) -> Callable[[str, provider_config.ProviderEntry | None, str], models_registry.ContextWindow]:
@@ -292,18 +337,16 @@ def test_a_small_window_clamps_the_verbatim_tail_and_says_so(
     A small window sizes exactly that pair from the 80,000-char default, and under it the restart
     kept NO verbatim turns at all, the freshest tool results, paraphrased away, every restart.
     """
-    from agent6.config import harness_config
-    from agent6.config import model as config_model
-
     monkeypatch.setattr(models_registry, "known_window", _window(32_768))
     logs: list[str] = []
 
-    drop, summarize, keep = role_providers.resolve_compaction_thresholds(
+    limits = role_providers.resolve_compaction_thresholds(
         config_model.Config(), harness_config.RoleModel(provider="p", model="m"), log=logs.append
     )
 
-    assert drop < summarize
-    assert keep == summarize // 2, "the tail must leave room for the restart to shrink"
+    assert limits.drop_at_chars < limits.summarize_at_chars
+    # The tail must leave room for the restart to shrink.
+    assert limits.keep_recent_chars == limits.summarize_at_chars // 2
     assert any("keep_recent_chars 80,000 ->" in line for line in logs), logs
 
     # A window the default already fits inside keeps the operator's number.
@@ -311,7 +354,7 @@ def test_a_small_window_clamps_the_verbatim_tail_and_says_so(
     assert (
         role_providers.resolve_compaction_thresholds(
             config_model.Config(), harness_config.RoleModel(provider="p", model="m")
-        )[2]
+        ).keep_recent_chars
         == 80_000
     )
 

@@ -1681,10 +1681,10 @@ def resolved_config_values(
         for leaf, value in registry.resolved_adaptive_values(cfg).items()
     }
     if (worker := cfg.models.resolve("worker")) is not None:
-        drop, summarize, keep = role_providers.resolve_compaction_thresholds(cfg, worker)
-        out["compaction.drop_at_chars"] = config_view.Resolved(drop)
-        out["compaction.summarize_at_chars"] = config_view.Resolved(summarize)
-        out["compaction.keep_recent_chars"] = config_view.Resolved(keep)
+        limits = role_providers.resolve_compaction_thresholds(cfg, worker)
+        out["compaction.drop_at_chars"] = config_view.Resolved(limits.drop_at_chars)
+        out["compaction.summarize_at_chars"] = config_view.Resolved(limits.summarize_at_chars)
+        out["compaction.keep_recent_chars"] = config_view.Resolved(limits.keep_recent_chars)
     if cfg.harness.verify.auto and (gate := worktree_setup.inferred_gate(cfg, cwd)).argv:
         out["harness.verify.command"] = config_view.Resolved(gate.argv, gate.source)
     if cfg.git.worktree.setup_command == "auto" and (

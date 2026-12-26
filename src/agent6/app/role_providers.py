@@ -34,19 +34,36 @@ from agent6.providers import (
 from agent6.sessions import budget_events, event_log, journal_model
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class CompactionThresholds:
+    """The compaction limits of a driving model before the provider has counted a request.
+
+    Attributes:
+        drop_at_chars: The drop limit.
+        summarize_at_chars: The summary limit.
+        keep_recent_chars: The cap on the kept turns.
+        limits_from: What set the two limits.
+        window: The model's context window, whatever set them; None when unknown.
+    """
+
+    drop_at_chars: int
+    summarize_at_chars: int
+    keep_recent_chars: int
+    limits_from: kinds.LimitsFrom
+    window: models_registry.ContextWindow | None
+
+
 def resolve_compaction_thresholds(
     cfg: config_model.Config,
     rm: harness_config.RoleModel | None,
     *,
     log: Callable[[str], None] | None = None,
-) -> tuple[int, int, int]:
-    """Resolve the compaction thresholds the loop runs under.
+) -> CompactionThresholds:
+    """Resolve the compaction thresholds the loop starts under.
 
     Explicit config values win; otherwise the thresholds are sized from the model's
     context window, or fall back to the fixed defaults when neither the provider's own
     listing nor the bundled table knows the window.
-    An adaptive tier-2 threshold clamps the verbatim tail to half of itself, since a
-    small window against the default tail would keep no verbatim turn at all.
 
     Args:
         cfg: The run's config.
@@ -54,46 +71,54 @@ def resolve_compaction_thresholds(
         log: Receives one line per adaptive choice.
 
     Returns:
-        The `(drop_at_chars, summarize_at_chars, keep_recent_chars)` triple.
+        The thresholds, at `registry.CHARS_PER_TOKEN` where the window sizes them.
     """
-    drop, summarize = cfg.compaction.drop_at_chars, cfg.compaction.summarize_at_chars
-    drop_override = None if drop == "auto" else drop
-    summarize_override = None if summarize == "auto" else summarize
+    written = cfg.compaction
+    drop_override = None if written.drop_at_chars == "auto" else written.drop_at_chars
+    summarize_override = (
+        None if written.summarize_at_chars == "auto" else written.summarize_at_chars
+    )
     provider = rm.provider if rm is not None else ""
     model = rm.model if rm is not None else ""
     entry = cfg.providers.get(provider)
-    window = models_registry.known_window(provider, entry, model)
+    known = models_registry.known_window(provider, entry, model)
     # The price list's window counts output too, and no run has measured limits of its size.
-    sizing = window.tokens if window is not None and window.source != "price_list" else None
+    sizing = known.tokens if known is not None and known.source != "price_list" else None
     drop, summarize = models_registry.compaction_thresholds(
         sizing, drop_override=drop_override, summarize_override=summarize_override
     )
     endpoint = endpoint_compaction(cfg, rm)
-    if log is not None:
-        if window is None:
-            src = "fixed default (context window unknown)"
-        elif sizing is None:
-            src = f"fixed default (context window {window.tokens:,} tok from the price list)"
+    keep = written.keep_recent_chars
+    limits_from: kinds.LimitsFrom
+    if drop_override is not None:
+        limits_from = source = "configured"
+    else:
+        keep = window.clamped_tail(keep, summarize, endpoint)
+        if sizing is not None:
+            limits_from = "window"
+            source = (
+                f"adaptive from {model} (context {sizing:,} tok,"
+                f" {models_registry.CHARS_PER_TOKEN} chars per token until a request is measured)"
+            )
         else:
-            src = f"adaptive from {model} (context {sizing:,} tok)"
+            limits_from = "default"
+            size = f"{known.tokens:,} tok from the price list" if known is not None else "unknown"
+            source = f"fixed default (context window {size})"
         if family := models_registry.family_fallback(provider, entry, model):
-            src += f"; family fallback from {family}"
+            source += f"; family fallback from {family}"
+    if log is not None:
         writer = "endpoint" if endpoint.writes_summary else "agent6"
-        source = src if drop_override is None else "configured"
         log(
             f"compaction thresholds: {writer} drops at {drop:,} chars, "
             f"summarizes at {summarize:,} [{source}]"
         )
-    keep = cfg.compaction.keep_recent_chars
-    if not endpoint.writes_summary and summarize_override is None and keep > summarize // 2:
-        keep = summarize // 2
-        if log is not None:
+        if keep != written.keep_recent_chars:
             log(
-                f"compaction.keep_recent_chars {cfg.compaction.keep_recent_chars:,} ->"
+                f"compaction.keep_recent_chars {written.keep_recent_chars:,} ->"
                 f" {keep:,} chars: half this model's tier-2 threshold, so a restart"
                 " shrinks the context instead of re-triggering on its own tail"
             )
-    return drop, summarize, keep
+    return CompactionThresholds(drop, summarize, keep, limits_from, known)
 
 
 def helper_context_window(cfg: config_model.Config) -> int | None:

@@ -112,6 +112,8 @@ LoopMode = Literal["run", "plan", "ask", "read_only", "reviewer"]
 SessionMode = Literal["run", "plan", "ask", "machine", "read_only", "reviewer"]
 # What the REPL's after-commit hook tells the loop to do next; `exit` stops with no prompt.
 AutoCommitDirective = Literal["continue", "stop", "undo", "exit"]
+# What set the compaction limits: the config, the model's context window or the fixed values.
+LimitsFrom = Literal["configured", "window", "default"]
 # What cut a model's reply off before the model ended it.
 ReplyCut = Literal["context_window", "output_cap"]
 REPLY_CUT_WORDS: dict[ReplyCut, str] = {

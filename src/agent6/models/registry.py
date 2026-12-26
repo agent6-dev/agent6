@@ -59,9 +59,9 @@ BUNDLED_CONTEXT_WINDOWS: dict[str, int] = {
     "deepseek/deepseek-v3.2-exp": 163_840,
 }
 
-# Adaptive sizing: tokens ~= chars/4 (the loop's `context_chars` approximation); tier 1 elides
-# old tool results past 45% of the window, tier 2 summarizes within a reserve of the window
-# that leaves room for the next turn's output and the summary call.
+# Adaptive sizing: tier 1 elides old tool results past 45% of the window, tier 2 summarizes
+# within a reserve of the window that leaves room for the next turn's output and the summary call.
+# The loop counts characters, at this many per token until the provider has counted a request.
 CHARS_PER_TOKEN = 4
 _DROP_FRACTION = 0.45
 _RESERVE_TOKENS = 16_384
@@ -183,7 +183,11 @@ def family_fallback(
 
 
 def compaction_thresholds(
-    ctx: int | None, *, drop_override: int | None, summarize_override: int | None
+    ctx: int | None,
+    *,
+    drop_override: int | None,
+    summarize_override: int | None,
+    chars_per_token: float = CHARS_PER_TOKEN,
 ) -> tuple[int, int]:
     """Return the effective (drop_at_chars, summarize_at_chars) thresholds.
 
@@ -194,6 +198,7 @@ def compaction_thresholds(
         ctx: The model's context window in tokens, or None when unknown.
         drop_override: The configured `compaction.drop_at_chars`, or None.
         summarize_override: The configured `compaction.summarize_at_chars`, or None.
+        chars_per_token: The characters that fill one token of the window.
 
     Returns:
         The two thresholds in chars.
@@ -202,8 +207,8 @@ def compaction_thresholds(
         return drop_override, summarize_override
     if ctx is None or ctx <= 0:
         return _FALLBACK_DROP_CHARS, _FALLBACK_SUMMARIZE_CHARS
-    drop = int(ctx * CHARS_PER_TOKEN * _DROP_FRACTION)
-    summarize = max(drop + 1, (ctx - _RESERVE_TOKENS) * CHARS_PER_TOKEN)
+    drop = int(ctx * chars_per_token * _DROP_FRACTION)
+    summarize = max(drop + 1, int((ctx - _RESERVE_TOKENS) * chars_per_token))
     return drop, summarize
 
 

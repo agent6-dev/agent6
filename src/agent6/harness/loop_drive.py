@@ -382,6 +382,51 @@ def _send_worker_request(
                 raise
 
 
+def _measure_prompt(
+    harness: loop.Harness,
+    conversation: loop_conversation.Conversation,
+    tools: list[provider_types.ToolDefinition],
+    state: loop_state.LoopState,
+    response: provider_types.ProviderResponse,
+) -> compaction_window.MeasuredPrompt | None:
+    """Return the provider's count of the request it just answered.
+
+    Args:
+        harness: The execution's harness.
+        conversation: The history that was sent, before the reply enters it.
+        tools: The tools that were offered.
+        state: The execution's state, with the call's identity and the count before this one.
+        response: The reply.
+
+    Returns:
+        The count, or None when the provider reports none.
+    """
+    tokens = journal_model.context_tokens(
+        last_prompt_tokens=response.last_prompt_tokens,
+        input_tokens=response.input_tokens,
+        cache_read_tokens=response.cache_read_tokens,
+        cache_write_tokens=response.cache_write_tokens,
+    )
+    if tokens <= 0:
+        return None
+    if response.last_prompt_tokens > 0:
+        # The last of two requests held the reply to the first, which the history does not.
+        before = compaction_window.measured_prompt(conversation, state.last_prompt)
+        ratio = before.ratio if before is not None else None
+    else:
+        compactor = harness.parts.compactor
+        cleared = compactor.cleared if isinstance(compactor, strategy.ClearingStrategy) else ()
+        assert state.call_context is not None
+        ratio = compaction_window.MeasuredRatio(
+            chars=compaction_window.request_prefix_chars(state.system, tools)
+            + compaction_window.context_chars(conversation)
+            - compaction_window.tool_result_chars(conversation, cleared),
+            tokens=tokens,
+            model_call_id=state.call_context.model_call_id,
+        )
+    return compaction_window.MeasuredPrompt(tokens, conversation.messages, ratio)
+
+
 def turn_provider_call(  # noqa: PLR0911
     harness: loop.Harness,
     conversation: loop_conversation.Conversation,
@@ -427,19 +472,7 @@ def turn_provider_call(  # noqa: PLR0911
         # A reply can beat the stream watchdog's first poll, even with a stop on disk.
         if harness.bridge.stop_now():
             return loop_steer.finish_stop(harness, turn, state, call="discarded")
-        tokens = (
-            journal_model.context_tokens(
-                last_prompt_tokens=response.last_prompt_tokens,
-                input_tokens=response.input_tokens,
-                cache_read_tokens=response.cache_read_tokens,
-                cache_write_tokens=response.cache_write_tokens,
-            )
-            if harness.parts.context_window
-            else 0
-        )
-        state.last_prompt = (
-            compaction_window.MeasuredPrompt(tokens, conversation.messages) if tokens > 0 else None
-        )
+        state.last_prompt = _measure_prompt(harness, conversation, tools, state, response)
         # A signed summary covers the request that produced this reply, not a future request.
         if (
             harness.parts.compaction.endpoint.writes_summary
