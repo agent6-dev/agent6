@@ -572,8 +572,14 @@ class ACPServer:
             # v2 takes a prompt during a run; v1 refuses it as busy.
             live = session.is_running()
             if (self.protocol_version >= 2 or not live) and prompt.pick(
-                session, state_dir, text, turn=turn, config_paths=layers
+                session,
+                state_dir,
+                text,
+                turn=turn,
+                config_paths=layers,
+                choose=functools.partial(sessions.choose, session),
             ):
+                self.tell_options(session, sessions.build_options(session))
                 return DEFERRED
             if self.protocol_version >= 2 and live:
                 prompt.steer(
@@ -588,6 +594,20 @@ class ACPServer:
             self.unanswered.pop((session.acp_id, message_id), None)
             raise
         return DEFERRED
+
+    def tell_options(
+        self, session: acp_session.Session, current: list[dict[str, Any]], *, taken: bool = False
+    ) -> None:
+        """Tell the editor a session's config options when it holds others.
+
+        Args:
+            session: The session.
+            current: Its complete config options now.
+            taken: The loop took a request: the editor hears that also where no value changed.
+        """
+        if taken or current != session.config_options:
+            session.config_options = current
+            self.update(session.acp_id, model.ConfigOptionUpdate(current))
 
     def _cancel_request(self, params: dict[str, Any], req_id: object) -> dict[str, Any]:
         """Cancel only an unanswered prompt request from this editor.

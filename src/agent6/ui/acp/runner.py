@@ -29,7 +29,15 @@ from agent6.app import frontend, resume
 from agent6.app import reporter as app_reporter
 from agent6.app import run as app_run
 from agent6.app.session import setup as session_setup
-from agent6.sessions import event_log, id, ipc_approvals, ipc_steer, journal, journal_types
+from agent6.sessions import (
+    event_log,
+    id,
+    ipc_approvals,
+    ipc_requests,
+    ipc_steer,
+    journal,
+    journal_types,
+)
 from agent6.sessions import layout as sessions_layout
 from agent6.ui import keymap, operator_images, spawn
 from agent6.ui.acp import frontend as acp_frontend
@@ -232,20 +240,61 @@ class RunBridge:
             config_paths=self.config_paths,
         )
 
+    def _follow_picks(
+        self, session: acp_session.Session, announced: Announced, event_type: str
+    ) -> None:
+        """Drop the picks that the execution started with, and tell what became of a request.
+
+        A pick that equals the present driver writes no row of its own: the next model call says
+        that the loop took it.
+
+        Args:
+            session: The session with an execution in flight.
+            announced: The execution's register, which names it from its start row on.
+            event_type: The type of the row that the journal holds now.
+        """
+        if event_type in journal_types.SESSION_START_EVENTS and (
+            announced.execution_id == session.execution_id
+        ):
+            # The run recorded the picks before its start row.
+            session.model, session.effort = "", None
+        settled = event_type in ("directive.refused", "driver.set", "model.call")
+        if not settled or not (session.asked or event_type == "driver.set"):
+            return
+        session_dir = session.layout(agent6_paths.state_dir(session.cwd)).session_dir
+        if ipc_requests.waiting_driver_pick(session_dir) is None:
+            taken, session.asked = session.asked, False
+            self.server.tell_options(session, self.config_options(session), taken=taken)
+
     def config_options(self, session: acp_session.Session) -> list[dict[str, Any]]:
-        """Return the session's complete config options: what its next prompt runs under."""
+        """Return the session's complete config options.
+
+        A request that waits in the run's queue is newer than the flags of the running execution,
+        and older than a pick made since that execution ended.
+
+        Args:
+            session: The session.
+
+        Returns:
+            The options, each at the value that runs next.
+        """
         recorded = (
             session.layout(agent6_paths.state_dir(session.cwd)).session_dir
             if session.session_id
             else None
         )
+        queued = ipc_requests.waiting_driver_pick(recorded) if recorded is not None else None
+        waiting = queued or ipc_requests.DriverPick()
+        asked = waiting.model, options.EFFORT_PICKS.get(waiting.effort)
+        flags = session.model, session.effort
+        first, second = (asked, flags) if session.execution_id else (flags, asked)
         return options.config_options(
             session.cwd,
             self.config_paths,
             recorded,
             mode=acp_session.ACP_MODE,
-            model=session.model,
-            effort=session.effort,
+            model=first[0] or second[0],
+            effort=first[1] or second[1],
         )
 
     def ask(
@@ -547,7 +596,12 @@ class RunBridge:
         tail = threading.Thread(
             target=stream.project,
             args=(self.server, session, layout.logs_path, _stop, start_at, announced, order),
-            kwargs={"info": info, "prompt": text, "objects_dir": layout.objects_dir},
+            kwargs={
+                "info": info,
+                "prompt": text,
+                "objects_dir": layout.objects_dir,
+                "heard": functools.partial(self._follow_picks, session, announced),
+            },
             name=f"acp-tail-{session.acp_id}",
             daemon=True,
         )
@@ -602,14 +656,8 @@ class RunBridge:
             ended.set()
             tail.join(timeout=DRAIN_S)
             order.flush(None)  # a tail that outlived the drain still owes these
-            if announced.execution_id == session.execution_id:
-                # The run recorded the picks before the start row that the tail read.
-                session.model, session.effort = "", None
-        current = self.config_options(session)
-        if current != session.config_options:
-            # The execution recorded its route or cached a provider's listing: agent6's change.
-            session.config_options = current
-            self.server.update(session.acp_id, model.ConfigOptionUpdate(current))
+        # The execution recorded its route or cached a provider's listing: agent6's change.
+        self.server.tell_options(session, self.config_options(session))
         if code != 0 and not said and not self.had_journal(session):
             self.server.update(session.acp_id, updates.notice(f"the run stopped (exit {code})"))
         # Only a journal that grew and ended in this execution carries its end reason.

@@ -135,9 +135,19 @@ def take_driver_pick(session_dir: pathlib.Path) -> DriverPick | None:
     Returns:
         The one pick, or None when none waits.
     """
+    return _joined(_take(session_dir, frozenset({"driver"})))
+
+
+def waiting_driver_pick(session_dir: pathlib.Path) -> DriverPick | None:
+    """Return the pick that `take_driver_pick` would take, and leave it queued."""
+    return _joined(_take(session_dir, frozenset({"driver"}), remove=False))
+
+
+def _joined(requests: list[OperatorRequest]) -> DriverPick | None:
+    """Return the one pick of the queued requests, the later value of each field winning."""
     model = effort = ""
     typed: list[str] = []
-    for request in _take(session_dir, frozenset({"driver"})):
+    for request in requests:
         field, _, value = request.text.strip().partition(" ")
         value = value.strip()
         if not value or field not in ("model", "effort"):
@@ -150,8 +160,19 @@ def take_driver_pick(session_dir: pathlib.Path) -> DriverPick | None:
     return DriverPick(model, effort, tuple(typed)) if typed else None
 
 
-def _take(session_dir: pathlib.Path, kinds: frozenset[str]) -> list[OperatorRequest]:
-    """Return the queued requests of some kinds, oldest first, each removed as it is read."""
+def _take(
+    session_dir: pathlib.Path, kinds: frozenset[str], *, remove: bool = True
+) -> list[OperatorRequest]:
+    """Return the queued requests of some kinds, oldest first.
+
+    Args:
+        session_dir: The session directory.
+        kinds: The kinds to read.
+        remove: Whether each leaves the queue as it is read.
+
+    Returns:
+        The requests that hold a text.
+    """
     directory = queue_path(session_dir)
     if not directory.is_dir():
         return []
@@ -161,8 +182,9 @@ def _take(session_dir: pathlib.Path, kinds: frozenset[str]) -> list[OperatorRequ
             text = path.read_text(encoding="utf-8")
         except OSError:
             text = ""
-        with contextlib.suppress(OSError):
-            path.unlink()
+        if remove:
+            with contextlib.suppress(OSError):
+                path.unlink()
         if text.strip():
             out.append(OperatorRequest(cast("RequestKind", path.suffix[1:]), text))
     return out

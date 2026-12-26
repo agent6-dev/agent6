@@ -19,9 +19,6 @@ from agent6.models import choices
 from agent6.ui.acp import rpc
 from agent6.viewmodel import config_view
 
-if typing.TYPE_CHECKING:
-    from agent6.ui.acp import session as acp_session
-
 MODEL = "model"
 EFFORT = "effort"
 # The effort value that takes the config's own.
@@ -69,9 +66,7 @@ def config_options(
         {
             "configId": MODEL,
             "name": "Model",
-            "description": (
-                "The role you added or the provider/model the session runs, from the next prompt."
-            ),
+            "description": ("The role you added or the provider/model the session runs."),
             "category": "model",
             "type": "select",
             "currentValue": current,
@@ -83,7 +78,7 @@ def config_options(
         {
             "configId": EFFORT,
             "name": "Effort",
-            "description": "The worker's reasoning effort, from the next prompt.",
+            "description": "The session's reasoning effort.",
             "category": "thought_level",
             "type": "select",
             "currentValue": effort or choices.recorded_effort(session_dir) or INHERIT,
@@ -141,22 +136,19 @@ def initial(raw: object, version: int) -> dict[str, str]:
     return picks
 
 
-def pick(
-    session: acp_session.Session,
-    available: list[dict[str, Any]],
-    config_id: object,
-    value: object,
-    *,
-    initial: bool = False,
-) -> None:
-    """Apply one offered pick, ignoring unsupported picks only during setup.
+def offered_pick(
+    available: list[dict[str, Any]], config_id: object, value: object, *, initial: bool = False
+) -> tuple[str, str] | None:
+    """Return one pick that the options offer, ignoring unsupported picks only during setup.
 
     Args:
-        session: The conversation.
-        available: Its options after any earlier picks.
+        available: The session's options after any earlier picks.
         config_id: The option id.
         value: The value id.
         initial: Whether this is a setup request.
+
+    Returns:
+        The option id and the value id; None for an ignored pick.
 
     Raises:
         RpcError: An explicit set names an unknown option or value.
@@ -167,7 +159,7 @@ def pick(
     }
     if not isinstance(config_id, str) or config_id not in offered:
         if initial:
-            return
+            return None
         known = ", ".join(offered) or "none"
         raise rpc.RpcError(
             rpc.INVALID_PARAMS,
@@ -175,12 +167,9 @@ def pick(
         )
     if not isinstance(value, str) or value not in offered[config_id]:
         if initial:
-            return
+            return None
         raise rpc.RpcError(
             rpc.INVALID_PARAMS,
             f"{value!r} is not one of the {len(offered[config_id])} values {config_id!r} offers",
         )
-    if config_id == MODEL:
-        session.model = value
-    else:
-        session.effort = EFFORT_PICKS[value]
+    return config_id, value

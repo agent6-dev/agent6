@@ -316,21 +316,25 @@ def test_an_unknown_option_or_value_is_refused_with_the_reason(
     assert (session.model, session.effort) == ("", None)
 
 
-def test_a_set_while_a_prompt_runs_is_refused(
+def test_only_the_model_and_the_effort_are_set_while_a_prompt_runs(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A pick never changes a running turn: it is refused, and the reply says when it applies."""
+    """Any other option is refused, and the reply says when it applies."""
     editor = _Editor(tmp_path, monkeypatch)
     session_id, _options = editor.new(_repo(tmp_path / "repo"))
     session = editor.sessions.get({"sessionId": session_id})
     session.execution_live = True
 
-    error = editor.set(session_id, "effort", "high")["error"]
-
+    error = editor.set(session_id, "mode", "plan")["error"]
     assert error["code"] == -32602
     assert "a prompt is running on this session" in error["message"]
     assert "applies from the next prompt" in error["message"]
-    assert session.effort is None
+
+    # The prompt waits for another session's: its execution still reads the picks as its flags.
+    values = _current(editor.set(session_id, "effort", "high")["result"]["configOptions"])
+    assert values["effort"] == "high"
+    assert (session.effort, session.asked) == ("high", False)
+    assert "is not one of the" in editor.set(session_id, "effort", "huge")["error"]["message"]
 
 
 def test_two_sessions_do_not_share_a_pick(
@@ -541,9 +545,7 @@ def test_the_model_option_lists_the_added_roles_and_a_session_runs_as_a_picked_o
     before = {
         "id": "model",
         "name": "Model",
-        "description": (
-            "The role you added or the provider/model the session runs, from the next prompt."
-        ),
+        "description": "The role you added or the provider/model the session runs.",
         "category": "model",
         "type": "select",
         "currentValue": "anthropic/worker-model",
@@ -560,14 +562,23 @@ def test_the_model_option_lists_the_added_roles_and_a_session_runs_as_a_picked_o
     assert editor.bridge.config_options(session)[0]["currentValue"] == "small"
     assert session.model == ""  # the record holds it: no later prompt picks it again
 
-    # The role names another model by now; the session keeps the one it recorded.
+    def small() -> str:
+        """Return the description of the role in the option as it is now."""
+        listed = editor.bridge.config_options(session)[0]["options"]
+        return next(choice["description"] for choice in listed if choice["value"] == "small")
+
+    # The role names another model by now; the session keeps the one it recorded, and says so.
+    assert small() == "anthropic/small-model"
     moved = _ROLES.replace("small-model", "other-model")
     editor.config.write_text(_CONFIG + moved, encoding="utf-8")
+    assert small() == "anthropic/small-model, as recorded"
     assert editor.bridge.run(session, "and again") == "end_turn"
     assert runs.built[-1] == ("anthropic/small-model", "low", "small")
     editor.set("run-AAAA11", "model", "small")
+    assert small() == "anthropic/other-model", "what the next prompt runs"
     assert editor.bridge.run(session, "on its new model") == "end_turn"
     assert runs.built[-1] == ("anthropic/other-model", "low", "small")
+    assert small() == "anthropic/other-model"
 
 
 def test_a_new_run_keeps_the_role_its_first_prompt_picked(
@@ -615,7 +626,7 @@ def test_a_prompt_refused_before_its_execution_leaves_the_pick(
     ("role", "config", "description"),
     [
         ("tester", _CONFIG + _ROLES, "not in the config"),
-        ("reviewer", _CONFIG + _ROLES, "anthropic/default-model"),
+        ("reviewer", _CONFIG + _ROLES, "anthropic/recorded-model, as recorded"),
         ("tester", "[models", "anthropic/recorded-model"),
     ],
 )

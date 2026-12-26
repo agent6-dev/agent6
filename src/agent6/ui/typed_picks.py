@@ -12,6 +12,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import pathlib
+from collections.abc import Callable
 from typing import get_args
 
 from agent6 import kinds
@@ -62,6 +63,7 @@ def live_pick(
     *,
     cwd: pathlib.Path,
     config_paths: tuple[pathlib.Path, ...],
+    choose: Callable[[str, str], None] | None = None,
 ) -> tuple[bool, str]:
     """Show what a live session runs under, or queue a pick of its model or its effort.
 
@@ -73,9 +75,10 @@ def live_pick(
         value: The value as typed; "" shows the present one.
         cwd: The session's repository, whose layered config names the roles.
         config_paths: The front-end's `--config` files.
+        choose: Takes the pick of a front-end that has a way of its own; None queues it.
 
     Returns:
-        Whether the pick was queued or the value shown, and what to say.
+        Whether the pick was taken or the value shown, and what to say.
     """
     if not value:
         return _recorded_pick(session_dir, name)
@@ -93,7 +96,10 @@ def live_pick(
         refusal = validate.selector_refusal(cwd, value, config_paths, preset=preset)
     if refusal:
         return False, refusal
-    ipc_requests.request_driver(session_dir, **{name: value})
+    if choose is not None:
+        choose(name, value)
+    else:
+        ipc_requests.request_driver(session_dir, **{name: value})
     return True, f"{name} {value}: applies before the next model call"
 
 

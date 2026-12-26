@@ -283,14 +283,14 @@ The list stays in the ACP conversation: child runs, CLI resumes and detached res
 - Setup accepts `configOptions` in order: each entry names a `configId` and `value` with `type: "id"` (the default in v1).
   A malformed entry or duplicate id rejects setup with `-32602` before any pick applies.
   Unsupported picks are ignored; the reply shows the actual values.
-- `model` (category `model`): the roles you added, each with its model as the description, then the routes the configured providers offer.
+- `model` (category `model`): the roles you added, each with its model as the description (for the role the session keeps, the model it runs), then the routes the configured providers offer.
   Its current value is what the next prompt runs: the picked one, else the role or the route the run recorded, else the config's route.
 - `effort` (category `thought_level`): `inherit`, which takes the config's effort with the next prompt, then `auto`, `off`, `low`, `medium`, `high`, `xhigh` and `max`.
   Its current value is the picked one, else the one the run recorded, else `inherit`.
 - `session/set_config_option` picks a value for that session alone and answers with the complete list.
-  The pick applies from the next prompt, a prompt that resumes the run included.
-  It changes no running turn and writes no config file.
-- a set is refused while a prompt runs on the session, and for an id or a value the session does not offer; the error says which
+  During a run the pick applies before the next model call; otherwise it applies from the next prompt.
+  It writes no config file.
+- a set is refused for an id or a value the session does not offer; the error says which
 - `config_option_update` carries the complete list when agent6 changes it: a run cached a provider's listing, or recorded another model or effort
 - there is no `mode` option and no `modes`: an ACP session only opens runs
 - a session with no route to run offers no option: its config names no model or broke after the session opened, and no run is recorded.

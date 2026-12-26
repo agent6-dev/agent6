@@ -680,6 +680,7 @@ depends_on = [
   "agent6.sessions.id",
   "agent6.sessions.ipc_approvals",
   "agent6.sessions.ipc_questions",
+  "agent6.sessions.ipc_requests",  # a pick of the model or the effort during a run
   "agent6.sessions.ipc_steer",
   "agent6.sessions.journal",
   "agent6.sessions.journal_model",

@@ -38,7 +38,7 @@
     {
      "id": "model",
      "name": "Model",
-     "description": "The role you added or the provider/model the session runs, from the next prompt.",
+     "description": "The role you added or the provider/model the session runs.",
      "category": "model",
      "type": "select",
      "currentValue": "local/x",
@@ -52,7 +52,7 @@
     {
      "id": "effort",
      "name": "Effort",
-     "description": "The worker's reasoning effort, from the next prompt.",
+     "description": "The session's reasoning effort.",
      "category": "thought_level",
      "type": "select",
      "currentValue": "inherit",
@@ -124,6 +124,20 @@
        "hint": "[TARGET]",
        "type": "text"
       }
+     },
+     {
+      "name": "model",
+      "description": "show or set the session's model: a role or provider/model",
+      "input": {
+       "hint": "[SELECTOR]"
+      }
+     },
+     {
+      "name": "effort",
+      "description": "show or set the session's reasoning effort",
+      "input": {
+       "hint": "[LEVEL]"
+      }
      }
     ]
    }
@@ -176,6 +190,20 @@
       "input": {
        "hint": "[TARGET]",
        "type": "text"
+      }
+     },
+     {
+      "name": "model",
+      "description": "show or set the session's model: a role or provider/model",
+      "input": {
+       "hint": "[SELECTOR]"
+      }
+     },
+     {
+      "name": "effort",
+      "description": "show or set the session's reasoning effort",
+      "input": {
+       "hint": "[LEVEL]"
       }
      },
      {

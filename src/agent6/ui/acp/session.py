@@ -26,7 +26,7 @@ from agent6.app.session import mcp_roster
 from agent6.app.session import setup as session_setup
 from agent6.config import layer, validation
 from agent6.config import model as config_model
-from agent6.sessions import id, ipc_approvals, process
+from agent6.sessions import id, ipc_approvals, ipc_requests, process
 from agent6.sessions import layout as sessions_layout
 from agent6.ui import operator_images
 from agent6.ui.acp import auth, history, mcp_servers, model, options, prompt, rpc, updates
@@ -78,6 +78,7 @@ class Session:
             runs the recorded or configured one.
         pending_title: The editor title until the run directory exists.
         title_lock: Orders a rename against the journal tail announcing the title.
+        asked: A pick waits in the running execution's queue, or its outcome is not told yet.
         config_options: The config options the editor holds, as last sent to it.
         mcp_servers: The ACP client's MCP servers for this conversation only.
         warned: The warnings this conversation gets once (`Reporter.warned`).
@@ -103,6 +104,7 @@ class Session:
     effort: kinds.EffortPick | None = None
     pending_title: str = ""
     title_lock: threading.Lock = dataclasses.field(default_factory=threading.Lock)
+    asked: bool = False
     config_options: list[dict[str, Any]] = dataclasses.field(default_factory=list[dict[str, Any]])
     mcp_servers: tuple[mcp_roster.EditorEntry, ...] = ()
     warned: set[str] = dataclasses.field(default_factory=set[str])
@@ -181,7 +183,9 @@ class Sessions:
         """Return setup after committing the picks and replacing the entire editor list."""
         candidate = dataclasses.replace(session, mcp_servers=servers)
         for key, value in options.initial(params.get("configOptions"), version).items():
-            options.pick(candidate, self.build_options(candidate), key, value, initial=True)
+            chosen = options.offered_pick(self.build_options(candidate), key, value, initial=True)
+            if chosen is not None:
+                self.choose(candidate, *chosen)
         setup = self._setup(candidate)
         # A new session has no run directory until its first prompt.
         if session.session_id:
@@ -294,10 +298,10 @@ class Sessions:
         return session.config_options
 
     def set_config_option(self, params: dict[str, Any]) -> dict[str, Any]:
-        """Serve `session/set_config_option`: pick the model or the effort of the next prompts.
+        """Serve `session/set_config_option`: pick the session's model or effort.
 
-        The pick is the session's own. It applies from the next prompt, a resuming one
-        included; it changes no running turn and writes no config file.
+        The pick is the session's own and writes no config file. During a run it applies before
+        the next model call, else from the next prompt.
 
         Args:
             params: The `sessionId`, the option's `configId`, its new `value` and the value's
@@ -307,24 +311,45 @@ class Sessions:
             The reply with the complete config options.
 
         Raises:
-            RpcError: No such session, a prompt is running on it, the id or the value is
-                not one the session offers, or the value is not typed as an `id`.
+            RpcError: No such session, the id or the value is not one the session offers, the
+                value is not typed as an `id`, or a prompt is running and the option is neither
+                the model nor the effort.
         """
         session = self.get(params)
         if params.get("type") != "id":
             raise rpc.RpcError(
                 rpc.INVALID_PARAMS, 'type must be "id": every option of this session is a select'
             )
-        if session.is_running():
+        config_id = params.get("configId")
+        if session.is_running() and config_id not in (options.MODEL, options.EFFORT):
             raise rpc.RpcError(
                 rpc.INVALID_PARAMS,
                 "a prompt is running on this session; an option applies from the next prompt,"
                 " so set it once this one ends",
             )
-        options.pick(
-            session, self.build_options(session), params.get("configId"), params.get("value")
-        )
+        chosen = options.offered_pick(self.build_options(session), config_id, params.get("value"))
+        if chosen is not None:
+            self.choose(session, *chosen)
         return {"configOptions": self._options(session)}
+
+    def choose(self, session: Session, name: str, value: str) -> None:
+        """Pick the model or the effort of a session, for its running execution or its next one.
+
+        A prompt that has not started its execution yet still reads the picks for its flags.
+
+        Args:
+            session: The session.
+            name: `model` or `effort`.
+            value: The role, the `provider/model` or the effort.
+        """
+        if session.execution_id:
+            session_dir = session.layout(self.state_dir_for(session.cwd)).session_dir
+            ipc_requests.request_driver(session_dir, **{name: value})
+            session.asked = True
+        elif name == options.MODEL:
+            session.model = value
+        else:
+            session.effort = options.EFFORT_PICKS[value]
 
     def list(self, params: dict[str, Any]) -> dict[str, Any]:
         """Serve `session/list`: the recorded runs an editor can resume, newest first.

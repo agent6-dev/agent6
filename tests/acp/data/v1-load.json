@@ -431,6 +431,20 @@
       }
      },
      {
+      "name": "model",
+      "description": "show or set the session's model: a role or provider/model",
+      "input": {
+       "hint": "[SELECTOR]"
+      }
+     },
+     {
+      "name": "effort",
+      "description": "show or set the session's reasoning effort",
+      "input": {
+       "hint": "[LEVEL]"
+      }
+     },
+     {
       "name": "receipt",
       "description": "inspect recorded testing, review and reversal evidence"
      },

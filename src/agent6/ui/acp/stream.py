@@ -123,6 +123,7 @@ def project(  # noqa: PLR0912
     info: updates.RunInfo | None = None,
     prompt: str = "",
     objects_dir: pathlib.Path | None = None,
+    heard: Callable[[str], None] = lambda _event_type: None,
 ) -> None:
     """Project the run's journal into `session/update` as it is written.
 
@@ -141,6 +142,7 @@ def project(  # noqa: PLR0912
         info: The title, commands and usage projection; None sends none.
         prompt: The prompt this execution runs; the journal's echo of it is not sent back.
         objects_dir: The run's object directory; None sends an edit without its diffs.
+        heard: Told the type of each row.
     """
     fold = transcript.TranscriptFold()
     plan = updates.TaskPlan()
@@ -169,6 +171,7 @@ def project(  # noqa: PLR0912
                 if session.turn is not None:
                     # The engine holds the prompt: recorded as its task, or queued as its steer.
                     session.turn.begin(prompt)
+            heard(event_type)
             _send_info(server, session, logs_path.parent, info, event)
             for update in plan.feed(event):
                 server.update(session.acp_id, update)

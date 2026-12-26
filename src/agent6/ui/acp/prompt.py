@@ -22,7 +22,7 @@ from agent6.app import preflight
 from agent6.app.session import setup as session_setup
 from agent6.config import layer, validation
 from agent6.context import skills
-from agent6.models import validate
+from agent6.models import choices, validate
 from agent6.sessions import ipc_steer, manifest
 from agent6.tools import skill_tools
 from agent6.ui import operator_images, typed_picks
@@ -371,9 +371,12 @@ def pick(
     text: str,
     *,
     turn: Turn,
-    config_paths: tuple[pathlib.Path, ...] = (),
+    config_paths: tuple[pathlib.Path, ...],
+    choose: Callable[[str, str], None],
 ) -> bool:
-    """Answer a `/model` or an `/effort` typed during the session's run, and refuse a `/preset`.
+    """Answer a typed `/model` or `/effort`, which picks as the option does; refuse a `/preset`.
+
+    It takes every role and model that `--model` takes, also one that the option does not list.
 
     Args:
         session: The session the prompt came on.
@@ -381,6 +384,7 @@ def pick(
         text: The prompt, as `words` joined it.
         turn: How the turn reaches the editor.
         config_paths: The `--config FILE` layers in command-line order.
+        choose: Takes the pick, for the running execution or for the next one.
 
     Returns:
         True when the line was answered here; False for any other prompt.
@@ -399,13 +403,24 @@ def pick(
             f" the config, or run agent6 resume {session.session_id or session.acp_id}"
             f" --preset {value or 'NAME'}",
         )
-    if not session.is_running():
-        return False
-    _require_steerable(session)
     session_dir = session.layout(state_dir).session_dir
-    did, said = typed_picks.live_pick(
-        session_dir, name, value, cwd=session.cwd, config_paths=config_paths
-    )
+    if session.is_running():
+        _require_steerable(session)
+        did, said = typed_picks.live_pick(
+            session_dir, name, value, cwd=session.cwd, config_paths=config_paths, choose=choose
+        )
+    else:
+        outcome = typed_picks.next_pick(
+            name,
+            value,
+            choices.Picks(model=session.model, effort=session.effort or ""),
+            cwd=session.cwd,
+            config_paths=config_paths,
+            session_dir=session_dir if session.recorded(state_dir) else None,
+        )
+        did, said = outcome.did, outcome.said
+        if did and value:
+            choose(name, value)
     if not did:
         raise rpc.RpcError(rpc.INVALID_PARAMS, said)
     answered(session, turn, text, [updates.notice(said)])

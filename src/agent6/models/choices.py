@@ -339,7 +339,8 @@ def model_values(
         What runs: the pick, else the recorded role when that is not the mode's own, else the
         recorded route, else the config's; "" when none names a model. Then a description of each
         value to pick: the model of each role the operator added, then "" for each route. What
-        runs is always one of them; a role the config lacks reads `not in the config`.
+        runs is always one of them; a role the config lacks reads `not in the config`. A recorded
+        role that ran another model than the config now gives it reads `MODEL, as recorded`.
     """
     record = _resumed(session_dir)
     cfg = _next_config(cwd, config_paths, "", record)
@@ -354,6 +355,8 @@ def model_values(
         held = cfg is None or current in cfg.models.roles
         named = role_route(cfg, current) if cfg is not None and held else route
         roles[current] = named if held else "not in the config"
+    if not picked and roles.get(current, route) not in (route, "not in the config"):
+        roles[current] = f"{route}, as recorded"
     return current, dict(sorted(roles.items())) | dict.fromkeys(sorted(routes), "")
 
 
