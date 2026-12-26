@@ -1332,11 +1332,11 @@ depends_on = []
 
 [[modules]]
 # The shared `/parallel` grammar (parse + spec), imported by the parent
-# (harness) and the composers/CLI (ui). A pure-stdlib leaf both layers sit
-# above, so neither side re-implements the syntax and the CLI --parallel value
-# grammar stays identical to the directive spec.
+# (harness) and the composers/CLI (ui). It imports `task_text` alone, so both
+# layers sit above it, neither side re-implements the syntax and the CLI
+# --parallel value grammar stays identical to the directive spec.
 path = "agent6.directive"
-depends_on = []
+depends_on = ["agent6.task_text"]
 
 [[modules]]
 # MemoryStoreError subclasses OperatorError, so a store refusal presents as the

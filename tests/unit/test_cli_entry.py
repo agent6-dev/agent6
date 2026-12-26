@@ -29,6 +29,9 @@ from agent6.ui.cli import entry, entry_work, run
         ("/parallel 2 -- first /parallel 3 -- second", [("first", "2"), ("second", "3")]),
         ("/parallel 2 --", []),
         ("/parallel 2 -- first /parallel 3 --", []),
+        ("/parallel fix 2 bugs", [("fix 2 bugs", "1")]),
+        ("/parallel 1 -- 2 fix it", [("2 fix it", "1")]),
+        ("/parallel first /parallel 2 fix it", []),
         ("ordinary task", [("ordinary task", "")]),
         ("/parallel provider/model,other -- task", [("task", "provider/model,other")]),
     ],
@@ -73,6 +76,19 @@ def test_an_opening_message_over_the_child_limit_starts_no_run(
     assert entry.main(["run", "/parallel 1024 -- first /parallel second"]) == 2
     assert calls == []
     assert "The limit is 1024 children per request." in capsys.readouterr().err
+
+
+def test_an_opening_number_without_a_separator_starts_no_run(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`agent6 run "/parallel 2 fix it"` started one child on `2 fix it`."""
+
+    def cmd_run(*_args: object, **_kwargs: object) -> int:
+        pytest.fail("a run started")
+
+    monkeypatch.setattr(run, "_cmd_run", cmd_run)
+    assert entry.main(["run", "/parallel 2 fix it"]) == 2
+    assert 'starts 2 children on "fix it"' in capsys.readouterr().err
 
 
 _CRASH_MARKERS = ("unexpected", "full traceback", "report this")

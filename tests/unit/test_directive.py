@@ -101,8 +101,11 @@ def test_omitted_spec_is_one_child_task_is_whole_segment() -> None:
         ("/parallel src/x.py: add a test", "", "src/x.py: add a test", [None]),
         ("/parallel 2 -- task", "2", "task", [None, None]),
         ("/parallel a/b,c -- task", "a/b,c", "task", ["a/b", "c"]),
-        ("/parallel 2 task", "", "2 task", [None]),
-        ("/parallel 2", "", "2", [None]),
+        ("/parallel fix 2 bugs", "", "fix 2 bugs", [None]),
+        ("/parallel 2nd item", "", "2nd item", [None]),
+        ("/parallel 2,3 compare", "", "2,3 compare", [None]),
+        ("/parallel 3: rename it", "", "3: rename it", [None]),
+        ("/parallel src/2.py", "", "src/2.py", [None]),
         ("/parallel a/b,c task", "", "a/b,c task", [None]),
         ("/parallel opus -- task", "opus", "task", ["opus"]),
         ("/parallel a/b, c -- task", "a/b, c", "task", ["a/b", "c"]),
@@ -111,10 +114,60 @@ def test_omitted_spec_is_one_child_task_is_whole_segment() -> None:
 def test_only_an_explicit_separator_introduces_a_spec(
     text: str, spec: str, task: str, models: list[str | None]
 ) -> None:
-    """Paths, counts and model lists stay task text without `--`."""
+    """Paths, model lists and a first word that only starts with digits stay task text."""
     (seg,) = directive.parse_directive(text) or []
     assert (seg.spec, seg.task) == (spec, task)
     assert directive.parse_spec(seg.spec) == models
+
+
+_LONG = "rename every helper of the parser module and update each of its callers in the tests"
+_CUT = "rename every helper of the parser module and update each of…"
+
+
+@pytest.mark.parametrize(
+    ("text", "counted", "number", "task"),
+    [
+        ("/parallel 2 fix it", "starts 2 children", "2", "fix it"),
+        ("/parallel 1 fix it", "starts one child", "1", "fix it"),
+        ("/parallel 1024 fix it", "starts 1024 children", "1024", "fix it"),
+        ("/parallel ٢ fix it", "starts 2 children", "٢", "fix it"),
+        ("/parallel 2 --task", "starts 2 children", "2", "--task"),
+        ("/parallel\t2\nfix it \n\nand its test", "starts 2 children", "2", "fix it"),
+        (f"/parallel 2 {_LONG}", "starts 2 children", "2", _CUT),
+        ("/parallel a /parallel 2 fix it", "starts 2 children", "2", "fix it"),
+        ("/parallel 0 fix it", "", "0", "fix it"),
+        ("/parallel 1025 fix it", "", "1025", "fix it"),
+        ("/parallel 2025 report", "", "2025", "report"),
+        (f"/parallel {'9' * 5000} fix it", "", "9" * 5000, "fix it"),
+    ],
+)
+def test_a_number_without_a_separator_is_refused_with_each_reading_that_works(
+    text: str, counted: str, number: str, task: str
+) -> None:
+    """`/parallel 2 fix it` started one child on `2 fix it`.
+
+    The refusal gives both readings in the operator's words, and a form it gives does what it says.
+    A number a spec refuses as a count leaves the second reading alone.
+    """
+    first = f'`/parallel {number} -- {task}` {counted} on "{task}"; ' if counted else ""
+    second = f'`/parallel 1 -- {number} {task}` starts one child on "{number} {task}".'
+    with pytest.raises(directive.DirectiveError) as refused:
+        directive.parse_directive(text)
+    assert str(refused.value) == f"/parallel needs `--` after a number: {first}{second}"
+
+    if counted:
+        assert _segs(f"/parallel {number} -- {task}") == [(number, task)]
+        assert directive.parse_spec(number) == [None] * int(number)
+    assert _segs(f"/parallel 1 -- {number} {task}") == [("1", f"{number} {task}")]
+
+
+@pytest.mark.parametrize("number", ["2", "0", "2025"])
+def test_a_number_alone_is_refused_as_a_spec_without_a_task(number: str) -> None:
+    """`/parallel 2` started one child on the task `2`."""
+    with pytest.raises(directive.DirectiveError) as refused:
+        directive.parse_directive(f"/parallel {number}")
+    example = f"e.g. `/parallel {number} -- fix the bug`"
+    assert str(refused.value) == f"/parallel {number} needs a task after --, {example}"
 
 
 def test_bare_model_name_stays_task_text() -> None:
@@ -133,7 +186,7 @@ def test_multiline_task_body() -> None:
 
 def test_separator_is_a_whitespace_delimited_token() -> None:
     assert _segs("/parallel a--b needs a test") == [("", "a--b needs a test")]
-    assert _segs("/parallel 2 --task") == [("", "2 --task")]
+    assert _segs("/parallel a --task") == [("", "a --task")]
     assert _segs("/parallel\t2\n--\ntask") == [("2", "task")]
 
 
@@ -192,13 +245,10 @@ def test_spec_without_task_refuses_with_the_reason(text: str) -> None:
         directive.parse_directive(text)
 
 
-def test_child_limit_applies_only_to_an_explicit_spec() -> None:
+def test_child_limit_applies_to_an_explicit_spec() -> None:
     (seg,) = directive.parse_directive("/parallel 1025 -- task") or []
     with pytest.raises(directive.DirectiveError, match=r"1025 children.*1024"):
         directive.parse_spec(seg.spec)
-    (seg,) = directive.parse_directive("/parallel 1025 task") or []
-    assert directive.parse_spec(seg.spec) == [None]
-    assert seg.task == "1025 task"
 
 
 def test_empty_segment_mid_message_raises() -> None:

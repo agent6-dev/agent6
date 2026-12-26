@@ -103,6 +103,18 @@ def test_a_malformed_directive_is_refused_with_its_own_example(tmp_path: pathlib
     assert _refused(cwd, 1, "/parallel") == f"/parallel needs a task, {example}"
 
 
+@pytest.mark.parametrize("followup", [False, True])
+def test_a_number_without_a_separator_is_refused_with_both_readings(
+    tmp_path: pathlib.Path, followup: bool
+) -> None:
+    """The prompt started one child on `2 fix it`."""
+    cwd = test_session_lifecycle._repo(tmp_path)
+    assert _refused(cwd, 2, "/parallel 2 fix it", followup=followup) == (
+        "/parallel needs `--` after a number: `/parallel 2 -- fix it` starts 2 children on"
+        ' "fix it"; `/parallel 1 -- 2 fix it` starts one child on "2 fix it".'
+    )
+
+
 @pytest.mark.parametrize("version", [1, 2])
 @pytest.mark.parametrize("word", ["/statsu", "/status", "/tidy"])
 def test_a_lone_slash_word_that_names_nothing_is_not_sent(

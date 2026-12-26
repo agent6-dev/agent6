@@ -313,6 +313,7 @@ def test_steer_refuses_a_view_only_word(
         ("/now /pin ", "pin needs an instruction"),
         ("/parallel", "/parallel needs a task"),
         ("/parallel 0 -- X", "must be >= 1"),
+        ("/parallel 2 fix it", 'starts 2 children on "fix it"'),
         ("/parallel badmodel -- X", "badmodel"),
         ("/parallel nosuch/m -- X", "nosuch"),
         ("/parallel local/typo -- X", "unknown model 'local/typo'"),

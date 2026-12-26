@@ -412,6 +412,13 @@ def test_parallel_limits_one_submission_not_one_wave(tmp_path: pathlib.Path) -> 
     assert over and not over.ready and "1024" in over.text
 
 
+def test_the_preview_refuses_a_number_without_a_separator(tmp_path: pathlib.Path) -> None:
+    """`/parallel 2 fix it` previewed as one ready child on `2 fix it`."""
+    refused = parallel_preview.describe("/parallel 2 fix it", tmp_path)
+    assert refused and not refused.ready
+    assert 'starts 2 children on "fix it"' in refused.text
+
+
 @pytest.mark.parametrize("draft", ["max:claud/x -- do it", "2 -- a /parallel o/m,claud/x -- b"])
 def test_the_preview_gives_the_launchs_refusal_of_a_selector(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, draft: str

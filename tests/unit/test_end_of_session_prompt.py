@@ -95,18 +95,29 @@ def test_free_text_becomes_the_next_execution_then_exit(monkeypatch: pytest.Monk
     assert calls == [("runny-one-AAAAAA", "now add the tests")]
 
 
+@pytest.mark.parametrize(
+    ("malformed", "why", "sent"),
+    [
+        ("/pin", "pin needs an instruction", "/pin keep the API stable"),
+        ("/parallel 2 fix it", 'starts 2 children on "fix it"', "/parallel 2 -- fix it"),
+    ],
+)
 def test_a_malformed_directive_re_prompts_instead_of_spending_a_execution(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    malformed: str,
+    why: str,
+    sent: str,
 ) -> None:
-    """A bare `/pin` at "next:" is refused by name and asked again, never run as an execution."""
+    """A malformed line at "next:" is refused by name and asked again, never run as an execution."""
     calls = _seen_resumes(monkeypatch)
-    answers = iter(["/pin", "/pin keep the API stable", "/exit"])
+    answers = iter([malformed, sent, "/exit"])
     rc = session_prompt.end_of_session_prompt(
         rc=0, session_id="runny-one-AAAAAA", ask=lambda _p: next(answers)
     )
     assert rc == 0
-    assert calls == [("runny-one-AAAAAA", "/pin keep the API stable")]
-    assert "pin needs an instruction" in capsys.readouterr().err
+    assert calls == [("runny-one-AAAAAA", sent)]
+    assert why in capsys.readouterr().err
 
 
 def test_exit_leaves_the_session_resumable(

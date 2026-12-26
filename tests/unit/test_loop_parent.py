@@ -631,11 +631,11 @@ def test_a_count_above_one_ranks_its_children_and_merges_one(tmp_path: pathlib.P
     assert started.endswith("\ntask: tidy the imports</harness>")
 
 
-@pytest.mark.parametrize("task", ["src/x.py: add a test", "2 task", "5 task"])
+@pytest.mark.parametrize("task", ["src/x.py: add a test", "2nd task", "5: a task"])
 def test_task_without_separator_dispatches_one_default_child(
     tmp_path: pathlib.Path, task: str
 ) -> None:
-    """A task's path or count prefix cannot select a child model or exceed the child cap."""
+    """A task's path or its first digits cannot select a child model or a child count."""
     repo = tmp_path / "repo"
     _init_repo(repo)
     spawner = _FakeGroupSpawner(repo, "run-default", tmp_path / "wt")
@@ -971,6 +971,7 @@ def test_spawner_raising_never_aborts_the_run(tmp_path: pathlib.Path) -> None:
         ("/parallel", "needs a task"),
         ("/parallel -- task", "needs a spec before --"),
         ("/parallel 2 --", "needs a task after --"),
+        ("/parallel 2 fix it", 'starts 2 children on "fix it"'),
         ("/parallel 1025 -- task", "1025 children"),
     ],
 )

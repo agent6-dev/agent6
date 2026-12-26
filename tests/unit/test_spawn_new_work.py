@@ -364,13 +364,21 @@ def test_parallel_partial_spawn_failure_surfaces(
     assert err.index("child 1 (task A): running as run-A") < err.index("child 2")  # child order
 
 
-def test_multi_segment_malformed_spawns_nothing(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("task", "why"),
+    [
+        ("/parallel 2 -- good task /parallel", "/parallel needs a task"),
+        ("/parallel 2 fix it", 'starts 2 children on "fix it"'),
+        ("/parallel 2 -- good task /parallel 3 test it", 'starts 3 children on "test it"'),
+    ],
+)
+def test_a_malformed_segment_spawns_nothing(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, task: str, why: str
 ) -> None:
-    # all-or-nothing: a later empty segment refuses the whole message, no spawn.
+    """All or nothing: one malformed segment refuses the whole message."""
     captured = _capture_locate(monkeypatch)
-    session_dir, err = spawn.spawn_new_work(tmp_path, "run", "/parallel 2 -- good task /parallel")
-    assert session_dir is None and "/parallel" in err
+    session_dir, err = spawn.spawn_new_work(tmp_path, "run", task)
+    assert session_dir is None and why in err
     assert captured == []
 
 
@@ -414,6 +422,9 @@ def test_detached_resume_refuses_a_malformed_steer_before_spawning(
     assert "pin needs an instruction" in err
     assert "needs a task" in spawn.spawn_detached_resume(
         tmp_path, "runny-one-AAAAAA", steer="/parallel 3 --"
+    )
+    assert 'starts 3 children on "fix it"' in spawn.spawn_detached_resume(
+        tmp_path, "runny-one-AAAAAA", steer="/parallel 3 fix it"
     )
 
 

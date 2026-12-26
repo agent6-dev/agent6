@@ -14,8 +14,9 @@ A segment's spec lists counts, roles or `provider/model` entries separated by co
 An `EFFORT:` prefix applies to one role or route.
 A whitespace-delimited `--` token ends it.
 Without `--`, the whole segment is task text for one default child.
+Without `--`, a segment that starts with a number is refused: it could be a count or the task.
 Task text keeps its internal whitespace and newlines, including later `--` tokens.
-Pure stdlib parsing with no agent6 imports: a leaf both layers sit above.
+Its one agent6 import is `task_text`, which has none: a leaf both layers sit above.
 """
 
 from __future__ import annotations
@@ -26,6 +27,8 @@ import re
 import shlex
 from collections.abc import Sequence
 from typing import Literal
+
+from agent6 import task_text
 
 # A whitespace-delimited `/parallel` token; not MULTILINE, so the anchors are the whole string's.
 _SEPARATOR = re.compile(r"(?:\A|(?<=\s))/parallel(?=\s|\Z)", re.IGNORECASE)
@@ -425,7 +428,8 @@ def parse_directive(text: str) -> list[Segment] | None:
         One segment per `/parallel` token, or None when the text is not a directive.
 
     Raises:
-        DirectiveError: A segment has no task or a bare separator; the parse is all or nothing.
+        DirectiveError: A segment has no task, a bare separator, or a number first and no
+            separator; the parse is all or nothing.
     """
     body = text.lstrip()
     matches = list(_SEPARATOR.finditer(body))
@@ -448,7 +452,8 @@ def _parse_segment(raw: str) -> Segment:
         The segment.
 
     Raises:
-        DirectiveError: The segment has no task or a bare separator.
+        DirectiveError: The segment has no task, a bare separator, or a number first and no
+            separator.
     """
     body = raw.strip()
     if not body:
@@ -457,9 +462,15 @@ def _parse_segment(raw: str) -> Segment:
         )
     separator = _SPEC_SEPARATOR.search(body)
     if separator is None:
-        return Segment(spec="", task=body)
-    spec = body[: separator.start()].strip()
-    task = body[separator.end() :].strip()
+        spec, *rest = body.split(maxsplit=1)
+        if not spec.isdecimal():
+            return Segment(spec="", task=body)
+        if rest:
+            raise DirectiveError(_number_refusal(spec, rest[0]))
+        task = ""
+    else:
+        spec = body[: separator.start()].strip()
+        task = body[separator.end() :].strip()
     if not spec:
         raise DirectiveError("/parallel needs a spec before --, e.g. `/parallel 2 -- fix the bug`")
     if not task:
@@ -467,6 +478,31 @@ def _parse_segment(raw: str) -> Segment:
             f"/parallel {spec} needs a task after --, e.g. `/parallel {spec} -- fix the bug`"
         )
     return Segment(spec=spec, task=task)
+
+
+def _number_refusal(number: str, task: str) -> str:
+    """Return the refusal of a segment that starts with a number and has no `--`.
+
+    Args:
+        number: The segment's first word.
+        task: The text after it.
+
+    Returns:
+        The refusal, with the form that reads the number as a count and the form that reads it
+        as task text; the first is left out for a number a spec refuses as a count.
+    """
+    quote = task_text.clip_title(task.splitlines()[0].rstrip(), 60)
+    try:
+        ((_, count),) = counted_selectors([number], default="")
+    except DirectiveError:
+        counted = ""
+    else:
+        children = "one child" if count == 1 else f"{count} children"
+        counted = f'`/parallel {number} -- {quote}` starts {children} on "{quote}"; '
+    return (
+        f"/parallel needs `--` after a number: {counted}"
+        f'`/parallel 1 -- {number} {quote}` starts one child on "{number} {quote}".'
+    )
 
 
 CommandKind = Literal[

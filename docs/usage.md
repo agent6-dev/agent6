@@ -276,6 +276,7 @@ An exact role name (`default`, `worker`, `planner`, `reviewer`, `helper` or [a r
 Prefix either selector, not a count, with `EFFORT:` to replace only that attempt's effort.
 Claude Code refuses `off`; Anthropic models that use a thinking budget refuse `xhigh` and `max`.
 The spec ends at a whitespace-delimited `--` token.
+`/parallel 2 fix it` is refused: a task that starts with a number needs a spec before it, as in `/parallel 1 -- 2 fix it`.
 
 ```text
 /parallel src/x.py: add a test
