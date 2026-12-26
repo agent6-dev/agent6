@@ -341,8 +341,8 @@ Changes stay in place; agent6 stores no blob for them.
 
 **Packs.** Runs, resumes, machines, `exec` and `mcp serve` hold a shared workspace lease throughout; `pack` and `unpack` need exclusive access before writing.
 Nested checkouts also take leases above them, including worktrees under `.agent6/worktrees`.
-Run preflight scans the project once without entering `.git` or following symlinks.
-At every isolation level it refuses and lists all `.agent6/pack.json` files left after [quarantine](#8-secrets-and-connect), which also runs at teardown.
+Run preflight looks for a pack in the `.agent6/` of the checkout it starts in and of its project only: a pack in a subfolder is not checked.
+At every isolation level it refuses a `.agent6/pack.json` left there after [quarantine](#8-secrets-and-connect), which also runs at teardown.
 See [pack recovery](usage.md#carry-your-state-with-the-workspace) before granting an outside tree.
 
 #### Devices and processes
@@ -1228,7 +1228,7 @@ No run, resume, machine, exec or `mcp serve` starts beside a pack, and `pack` wr
 A `.agent6/pack.json` found when one of them ends is therefore not `agent6 pack`'s: agent6 moves it to `.agent6/pack.invalid/pack.json.invalid`, with the `config/`, `machines/`, `repo/` and `skills/` beside it, and warns against unpacking it.
 An open web UI or TUI applies the same check when it reads sessions.
 A taken name is left alone: the directory is then `pack.invalid.1`, `.2` and so on.
-The end of a session, a machine or an exec walks the checkout's tree as the run preflight does, so a pack in a subdirectory is set aside too; `mcp serve` walks it after each command its `run_in_sandbox` tool runs.
+The end of a session, a machine or an exec looks in the checkout's own `.agent6/` only, so a pack in a subfolder is not set aside; `mcp serve` looks there after each command its `run_in_sandbox` tool runs.
 A session journals the warning as `pack.quarantined`, which the terminal, the TUI, the web and an ACP editor show.
 A merge sets aside a pack if it writes `pack.json` into the checkout.
 The move follows no link: a link named `pack.json` or `repo` moves as a link, and a symlinked `.agent6` is reported and left alone; the start check and `unpack` refuse a pack behind a link.
@@ -1236,7 +1236,7 @@ It first gives `.agent6` and each area its owner's access again, so a `chmod` fr
 
 One rule covers a session that has not reached its end: a pack beside a session of the checkout that is live, or that died without an end, was written by that session.
 Every `agent6` command applies it as it starts, with the same move and warning, and then runs: the CLI, `agent6 web` and `agent6 tui` at launch, a run a hub starts, and a child in its clone.
-A run's preflight applies it to each pack its walk finds.
+A run's preflight applies it to the packs it looks for.
 
 - A session is live while its `worker.pid` names a running process.
   A stop checks the [execution id](formats.md#execution-stop) before writing `stop.request` in the session directory under the hidden state base.
@@ -1247,7 +1247,7 @@ A run's preflight applies it to each pack its walk finds.
 - A machine counts by its own `worker.pid`.
   A session in another checkout does not count.
   A session in a checkout above a nested directory can write there.
-- `agent6 pack` refuses beside such a session and names it, so a pack made in this home is never taken for a session's.
+- `agent6 pack` refuses beside such a session and names it, so a pack made in this home is taken for a session's only where that session started later in a checkout above it.
 - A pack synced in from another home beside such a session is set aside too.
   Let the live session end, or resume or remove the dead one, then sync the pack again.
 - The start check's warning goes to the stderr of the command that started; a hub does not show the stderr of a run it starts.

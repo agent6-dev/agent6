@@ -868,33 +868,6 @@ def quarantine(
     warn(warning)
 
 
-def quarantine_tree(
-    root: pathlib.Path,
-    *,
-    warn: Callable[[str], None],
-    events: event_log.EventSink | None = None,
-) -> None:
-    """Set aside every pack in a checkout's tree, for an ending operation that held its lease.
-
-    The run preflight refused each pack its walk found (`pack_manifest.pack_dirs`), a nested
-    directory's too, so one this walk finds appeared under the operation.
-
-    Args:
-        root: The checkout the operation ran in.
-        warn: Receives each warning no journal takes.
-        events: The session's journal; None outside a session.
-    """
-
-    def unread(exc: OSError) -> None:
-        warn(
-            f"could not look for a pack under {exc.filename}: {exc.strerror}. Look there for"
-            " an `.agent6/pack.json` before you run `agent6 unpack` in that directory."
-        )
-
-    for directory in pack_manifest.pack_dirs(root, onerror=unread):
-        quarantine(directory, warn=warn, events=events)
-
-
 def _session_in_checkout(
     session_dir: pathlib.Path, checkout: pathlib.Path, project: pathlib.Path, state: pathlib.Path
 ) -> bool:
@@ -930,8 +903,9 @@ def _writer(directory: pathlib.Path) -> str | None:
     The one rule the start check applies: a pack beside a session of the checkout that is
     live, or that died without an end, was written by that session. No session starts beside
     a pack, `agent6 pack` writes beside no live one, and a session that reaches its end sets
-    aside what it wrote. A checkout above the directory counts, since the directory sits
-    inside its workspace. A session working in another checkout does not count.
+    aside what it wrote in its checkout's own `.agent6`. A checkout above the directory counts,
+    since the directory sits inside its workspace. A session working in another checkout does
+    not count.
 
     Args:
         directory: The directory whose `.agent6` holds the pack.
@@ -974,8 +948,7 @@ def check_start(directory: pathlib.Path, *, warn: Callable[[str], None]) -> None
     no such session stays for the refusal, which names `agent6 unpack`.
 
     Args:
-        directory: The directory whose `.agent6` may hold a pack: a project root, or a
-            directory the run preflight's walk found.
+        directory: The directory whose `.agent6` may hold a pack: a checkout or its project root.
         warn: Receives the operator's warning.
     """
     if not os.path.lexists(directory / ".agent6" / "pack.json"):
@@ -986,14 +959,17 @@ def check_start(directory: pathlib.Path, *, warn: Callable[[str], None]) -> None
 
 
 def check_session_read(cwd: pathlib.Path, *, warn: Callable[[str], None]) -> None:
-    """Check for a pack before an open viewer reads the project's sessions.
+    """Check for a pack before a run starts, or an open viewer reads the project's sessions.
+
+    It looks in the `.agent6` of the checkout, then of the project where that is another folder,
+    and in no folder below them.
 
     Args:
-        cwd: The viewer's working directory.
+        cwd: The working directory of the run or the viewer.
         warn: Receives the warning if the pack is set aside.
 
     Raises:
-        PackError: A pack remains in the project.
+        PackError: A pack remains in the checkout or in the project.
     """
     checkout = paths.checkout_root(cwd)
     project = paths.project_root(checkout, allow_pack=True)

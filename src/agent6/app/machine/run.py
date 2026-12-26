@@ -907,7 +907,7 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
                         # Under the lease: a tool state's command can write a pack.json in the
                         # checkout. Before the pid goes: a kill here leaves the start check its
                         # evidence that this machine wrote it.
-                        pack.quarantine_tree(paths.checkout_root(cwd), warn=reporter.warn)
+                        pack.quarantine(paths.checkout_root(cwd), warn=reporter.warn)
                 finally:
                     # A scheduler resumes the same execution after --exit-on-wait. The grants go
                     # before the pid, so a kill between them leaves a pid the next start acts on.

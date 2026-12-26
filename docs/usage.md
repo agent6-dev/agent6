@@ -347,12 +347,12 @@ The pack contains:
 Any conflict refuses the entire import with exit 2 before moving files.
 Hand-merge the files or delete the side to replace, then rerun `agent6 unpack`.
 
-For each pack the start check names, work in the directory that holds its `.agent6/`:
+For the pack the start check names, work in the directory that holds its `.agent6/`:
 
 - For your own pack, run `agent6 unpack` and check the proposed installs before confirming.
 - Delete a pack you did not make: remove only `pack.json`, `config/`, `machines/`, `repo/` and `skills/` from that `.agent6/`.
 
-Check outside trees yourself before adding them to `sandbox.extra_read_paths`: the run scans the project, not those grants.
+Check subfolders yourself, and outside trees before adding them to `sandbox.extra_read_paths`: the run looks for no pack in either.
 
 For a devcontainer or remote-ssh round trip:
 

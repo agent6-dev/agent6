@@ -15,7 +15,7 @@ import stat
 import sys
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 
-from agent6 import errors, host_path, kinds, pack, pack_manifest, paths
+from agent6 import errors, host_path, kinds, pack, paths
 from agent6.app import reporter as app_reporter
 from agent6.app import role_providers, sandbox_paths, worktree_setup, worktrees
 from agent6.app.session import setup as session_setup
@@ -1241,30 +1241,23 @@ def check_container_mcp_servers(cfg: config_model.Config) -> str | None:
 def check_workspace_packs(
     workspace: pathlib.Path, *, warn: Callable[[str], None] = app_reporter.STDIO_REPORTER.warn
 ) -> str | None:
-    """Refuse packs anywhere in the project tree before constructing a run's boundary.
+    """Refuse a pack in the run's checkout or project before constructing its boundary.
 
-    A pack that a session of the checkout wrote is set aside first (`pack.check_start`).
+    A pack that a session of the checkout wrote is set aside first (`pack.check_start`). A pack
+    in a subfolder is the operator's to look after.
 
     Args:
         workspace: The run's workspace.
         warn: Receives the warning for each pack set aside.
 
     Returns:
-        Every pack refusal or walk error, or None when no pack is left.
+        The refusal of the first pack that is left, or None.
     """
-    root = paths.project_root(workspace, allow_pack=True)
-    if not root.exists():
-        return None
-    refusals: list[str] = []
-    for directory in pack_manifest.pack_dirs(
-        root, onerror=lambda exc: refusals.append(f"Cannot check workspace packs: {exc}")
-    ):
-        try:
-            pack.check_start(directory, warn=warn)
-            pack_manifest.check_origin(directory)
-        except errors.PackError as exc:
-            refusals.append(str(exc))
-    return "\n".join(refusals) or None
+    try:
+        pack.check_session_read(workspace, warn=warn)
+    except errors.PackError as exc:
+        return str(exc)
+    return None
 
 
 def startup_refusal(

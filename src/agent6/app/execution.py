@@ -697,7 +697,7 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
             # Never leave root-owned run state in the user's repo (the sudo case).
             paths.chown_to_real_user(state_dir)
             # On every end, after the run's commands close: a model's tools can write a pack.json.
-            pack.quarantine_tree(paths.checkout_root(cwd), warn=reporter.warn, events=events)
+            pack.quarantine(paths.checkout_root(cwd), warn=reporter.warn, events=events)
 
     return report_end(
         cfg,

@@ -83,33 +83,20 @@ def test_present_pack_refuses_before_exposure_warning(
 
 
 @pytest.mark.parametrize("isolation", ["full", "partial", "none"])
-def test_nested_packs_refuse_at_run_boundary(
+def test_a_nested_pack_refuses_a_start_in_its_own_project_only(
     tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
 ) -> None:
-    """Every nested checkout pack is named before a run can expose its secrets."""
+    """Each nested checkout's pack refused a run of the outer one, which had to look for it."""
     (tmp_path / ".git").mkdir()
-    for name in ("child", "other/deeper"):
-        child = tmp_path / name
-        child.mkdir(parents=True)
-        (child / ".git").mkdir()
+    children = [tmp_path / "child", tmp_path / "other/deeper"]
+    for child in children:
+        (child / ".git").mkdir(parents=True)
         pack.pack(child)
-    refusal = confine.config_refusal(config_model.Config(), isolation, tmp_path)
-    assert refusal is not None
-    for name in ("child", "other/deeper"):
-        assert str(tmp_path / name / ".agent6") in refusal
-    assert "agent6 unpack" in refusal and "delete" in refusal
-
-
-def test_pack_scan_prunes_git_and_does_not_follow_symlinks(tmp_path: pathlib.Path) -> None:
-    root = tmp_path / "repo"
-    root.mkdir()
-    (root / ".git").mkdir()
-    pack.pack(root / ".git")
-    outside = tmp_path / "outside"
-    outside.mkdir()
-    pack.pack(outside)
-    (root / "link").symlink_to(outside, target_is_directory=True)
-    assert confine.config_refusal(config_model.Config(), "full", root) is None
+    assert confine.config_refusal(config_model.Config(), isolation, tmp_path) is None
+    for child in children:
+        refusal = confine.config_refusal(config_model.Config(), isolation, child)
+        assert refusal is not None and refusal.startswith(f"{child / '.agent6'}: a pack")
+        assert "agent6 unpack" in refusal and "delete" in refusal
 
 
 def test_pack_refuses_while_a_user_of_the_checkout_holds_the_lease(tmp_path: pathlib.Path) -> None:

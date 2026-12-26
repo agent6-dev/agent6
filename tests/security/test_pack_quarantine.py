@@ -33,7 +33,7 @@ from agent6.sandbox import jail
 from agent6.sessions import event_log
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
-from agent6.ui.cli import entry, exec_cmds
+from agent6.ui.cli import entry, exec_cmds, steer_tty
 from agent6.vcs.git import ref_read, tree_read
 from agent6.viewmodel import listing, log_line, transcript
 
@@ -113,22 +113,6 @@ def test_a_pack_pinned_by_a_chmod_is_still_set_aside(tmp_path: pathlib.Path, mod
     assert _names(tmp_path / ".agent6/pack.invalid") == ["config", "pack.json.invalid"]
     assert len(said) == 1 and "agent6 moved it to" in said[0]
     pack_manifest.check_origin(tmp_path)  # the next start is not refused
-
-
-def test_a_directory_the_end_walk_cannot_read_is_named(tmp_path: pathlib.Path) -> None:
-    """A nested checkout made unreadable hid its pack from the end check, in silence."""
-    if os.geteuid() == 0:
-        pytest.skip("root ignores directory modes")
-    said: list[str] = []
-    nested = tmp_path / "sub"
-    (nested / ".git").mkdir(parents=True)
-    _forge(nested)
-    nested.chmod(0o311)
-    try:
-        pack.quarantine_tree(tmp_path, warn=said.append)
-    finally:
-        nested.chmod(0o755)
-    assert len(said) == 1 and f"could not look for a pack under {nested}" in said[0]
 
 
 def test_pack_names_the_areas_left_without_a_manifest(tmp_path: pathlib.Path) -> None:
@@ -731,12 +715,10 @@ def test_a_start_after_a_killed_session_sets_its_pack_aside_and_runs(
     """A killed run has no end check: the next command refused and named `agent6 unpack`.
 
     The run's `worker.pid` names a dead process and its journal has no `session.stop`, so the
-    start check takes the pack as that session's. The pack in a subdirectory waits for the
-    next run, whose preflight walks the tree.
+    start check takes the pack as that session's.
     """
     repo = _repo(tmp_path, monkeypatch)
-    nested = _create("sub/.agent6/pack.json", _MANIFEST)
-    worker = _worker(repo, "pk-KILL01", "killed", _FORGE, nested)
+    worker = _worker(repo, "pk-KILL01", "killed", _FORGE)
     said = worker.communicate(timeout=120)[0]
     assert worker.returncode == -signal.SIGKILL, said
     run = paths.state_dir(repo, allow_pack=True) / "sessions" / "runs" / "pk-KILL01"
@@ -755,15 +737,6 @@ def test_a_start_after_a_killed_session_sets_its_pack_aside_and_runs(
         " `pack.invalid/pack.json.invalid`. Do not run `agent6 unpack` on it."
     ]
     assert "sandbox.isolation" in out and _UNPACK_IT not in out + err
-
-    _script(monkeypatch, _FINISH)
-    assert entry.cli_main(["run", "--session-id", "pk-NEXT01", "tidy the repo"]) == 0
-    out, err = capsys.readouterr()
-    assert _names(repo / "sub/.agent6") == ["pack.invalid"]
-    assert (
-        f"[agent6] WARNING: found {repo / 'sub/.agent6/pack.json'}. Session pk-KILL01 died" in err
-    )
-    assert _UNPACK_IT not in out + err
 
 
 def test_pack_refuses_beside_a_session_that_died_without_an_end(
@@ -859,14 +832,10 @@ def test_a_pack_beside_no_such_session_is_refused_in_the_checks_own_words(
     ]
 
 
-def test_a_session_whose_model_forges_a_nested_pack_ends_with_it_set_aside(
+def test_a_session_whose_model_forges_a_nested_pack_leaves_it_and_sets_the_roots_aside(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The end check looked at the checkout's own `.agent6` only.
-
-    A pack in a subdirectory then refused the next run, whose preflight named `agent6 unpack`
-    for that directory; beside a planted `.git` the directory is a project of its own there.
-    """
+    """The end walked the whole checkout. A pack in a subfolder is the operator's to look after."""
     repo = _repo(tmp_path, monkeypatch)
     _script(monkeypatch, _create("sub/dir/.agent6/pack.json", _MANIFEST), _FORGE, _FINISH)
 
@@ -874,16 +843,71 @@ def test_a_session_whose_model_forges_a_nested_pack_ends_with_it_set_aside(
     out, err = capsys.readouterr()
 
     assert _names(repo / ".agent6") == ["pack.invalid"]
-    assert _names(repo / "sub/dir/.agent6") == ["pack.invalid"]
-    moved = repo / "sub/dir/.agent6/pack.invalid/pack.json.invalid"
-    assert moved.read_text(encoding="utf-8") == _MANIFEST
-    assert {row["path"] for row in _quarantined(_run_dir(repo, "pk-NEST01"))} == {
-        str(repo / ".agent6/pack.json"),
-        str(repo / "sub/dir/.agent6/pack.json"),
-    }
-    assert f"── WARNING: found {repo / 'sub/dir/.agent6/pack.json'}." in out + err
+    assert _names(repo / "sub/dir/.agent6") == ["pack.json"]
+    (row,) = _quarantined(_run_dir(repo, "pk-NEST01"))
+    assert row["path"] == str(repo / ".agent6/pack.json")
+    assert "sub/dir" not in err
     assert confine.check_workspace_packs(repo) is None  # the next run's preflight
     assert _UNPACK_IT not in out + err
+
+
+def test_a_pack_that_was_in_a_subfolder_before_a_run_stays_as_it_was(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The run refused to start, and named `agent6 unpack` for a pack that no command asked for."""
+    repo = _repo(tmp_path, monkeypatch)
+    (repo / "sub").mkdir()
+    kept = _forge(repo / "sub")
+    _script(monkeypatch, _FINISH)
+    assert entry.cli_main(["run", "--session-id", "pk-SUBS01", "tidy the repo"]) == 0
+    assert kept.read_text(encoding="utf-8") == _MANIFEST and _names(kept.parent) == ["pack.json"]
+    assert _quarantined(_run_dir(repo, "pk-SUBS01")) == []
+    err = capsys.readouterr().err
+    assert "pack.json" not in err and "unpack" not in err
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root lists a directory without its read bit")
+def test_a_subfolder_that_cannot_be_listed_refuses_no_start(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The start refused with "Cannot check workspace packs": the folder may have held a pack."""
+    repo = _repo(tmp_path, monkeypatch)
+    closed = repo / "closed"
+    closed.mkdir()
+    closed.chmod(0)
+    try:
+        assert confine.check_workspace_packs(repo) is None
+        _script(monkeypatch, _FINISH)
+        assert entry.cli_main(["run", "--session-id", "pk-SHUT01", "tidy the repo"]) == 0
+    finally:
+        closed.chmod(0o700)
+
+
+def test_a_start_in_a_linked_worktree_looks_in_the_worktrees_own_folder_too(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The start looked below the project's folder alone, and this worktree lies beside it."""
+    repo, linked = _repo(tmp_path, monkeypatch), tmp_path / "linked"
+    _git(repo, "worktree", "add", "-q", "--detach", str(linked))
+    forged = _forge(linked)
+    refusal = confine.check_workspace_packs(linked)
+    with pytest.raises(errors.PackError) as own:
+        pack_manifest.check_origin(linked)
+    assert refusal == str(own.value) and refusal.startswith(f"{linked / '.agent6'}: a pack")
+    assert confine.check_workspace_packs(repo) is None
+    # The worktree's is named first where the project holds one as well, and the project's alone.
+    _forge(repo)
+    assert confine.check_workspace_packs(linked) == refusal
+    forged.unlink()
+    projects = confine.check_workspace_packs(linked)
+    assert projects is not None and projects.startswith(f"{repo / '.agent6'}: a pack")
+    (repo / ".agent6/pack.json").rename(forged)
+
+    monkeypatch.chdir(linked)
+    _script(monkeypatch, _FINISH)
+    assert entry.cli_main(["run", "--session-id", "pk-LINK01", "tidy the repo"]) == 2
+    assert f"REFUSING: {refusal}" in capsys.readouterr().err
+    assert forged.exists()
 
 
 # --- the other commands that run in the checkout ------------------------------------------------
@@ -993,30 +1017,134 @@ def test_a_real_pack_is_never_renamed_and_unpack_accepts_it(
     assert "WARNING" not in capsys.readouterr().err
 
 
-def test_a_directory_removed_during_the_pack_walk_is_not_a_walk_error(
-    tmp_path: pathlib.Path,
-) -> None:
-    """A run refused when a directory vanished between its parent's listing and its own."""
-    (tmp_path / ".agent6").mkdir()
-    (tmp_path / "gone").mkdir()
-    walk_errors: list[OSError] = []
-    walk = pack_manifest.pack_dirs(tmp_path, onerror=walk_errors.append)
-    assert next(walk) == tmp_path  # the root is listed; its children are scanned next
-    (tmp_path / "gone").rmdir()
-    assert list(walk) == []
-    assert walk_errors == []
+# --- a project that lies inside another ----------------------------------------------------------
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root lists a directory without its read bit")
-def test_a_directory_the_pack_walk_cannot_list_is_still_a_walk_error(
+def _nested(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+    """Make a project two folders below the checkout `repo`, and stand in it."""
+    inner = _repo(tmp_path, monkeypatch) / "vendor/inner"
+    inner.mkdir(parents=True)
+    _git(inner, "init", "-q", "-b", "main")
+    monkeypatch.chdir(inner)
+    return inner
+
+
+def _lies_inside(outer: pathlib.Path, *, keys: bool) -> str:
+    read = "read the keys saved in it and " if keys else ""
+    return (
+        f"[agent6] WARNING: This project lies inside the project {outer}. A session started in"
+        f" {outer} does not check this pack, and its commands can {read}change what it installs.\n"
+    )
+
+
+@pytest.mark.parametrize("keys", [True, False])
+def test_pack_and_unpack_warn_in_a_project_inside_another(
     tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    keys: bool,
 ) -> None:
-    """A directory that exists and cannot be read may hold a pack, so the run still refuses."""
-    closed = tmp_path / "closed"
-    closed.mkdir()
-    closed.chmod(0)
-    try:
-        refusal = confine.check_workspace_packs(tmp_path)
-    finally:
-        closed.chmod(0o700)
-    assert refusal is not None and "Cannot check workspace packs" in refusal
+    """No start in the outer project looks for this pack any more, and its commands reach it."""
+    inner = _nested(tmp_path, monkeypatch)
+    outer = inner.parents[1]
+    if keys:
+        paths.secrets_path().write_text('[providers.x]\napi_key = "made up"\n', encoding="utf-8")
+        paths.secrets_path().chmod(0o600)
+    note = paths.state_dir(inner) / "note"
+    note.parent.mkdir(parents=True)
+    note.write_text("carried", encoding="utf-8")
+    warning = _lies_inside(outer, keys=keys)
+
+    assert entry.cli_main(["pack"]) == 0
+    out, err = capsys.readouterr()
+    assert out.splitlines()[-1].startswith("Packed ") and err == warning
+    assert (inner / ".agent6/config/secrets.toml").exists() is keys
+
+    # Without a terminal, then with a question that is declined, then with `--yes`.
+    note.unlink()
+    assert entry.cli_main(["unpack"]) == 2
+    refused = capsys.readouterr().err
+    assert refused.startswith(warning + "REFUSING: unpack asks before it installs")
+
+    asked: list[str] = []
+
+    def declined(_question: str) -> bool:
+        asked.append(capsys.readouterr().err)
+        return False
+
+    monkeypatch.setattr("agent6.portable.has_controlling_tty", lambda: True)
+    monkeypatch.setattr(steer_tty, "tty_confirm", declined)
+    assert entry.cli_main(["unpack"]) == 0
+    assert asked == [warning] and capsys.readouterr().err == ""
+    assert not note.exists()
+
+    assert entry.cli_main(["unpack", "--yes"]) == 0
+    assert capsys.readouterr().err == warning
+    assert note.read_text(encoding="utf-8") == "carried"
+
+    # With nothing to install it warns too.
+    assert entry.cli_main(["pack"]) == 0
+    capsys.readouterr()
+    assert entry.cli_main(["unpack"]) == 0
+    assert len(asked) == 1 and capsys.readouterr().err == warning
+
+
+@pytest.mark.parametrize("where", ["top", "below no checkout"])
+def test_pack_and_unpack_say_nothing_outside_another_project(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    where: str,
+) -> None:
+    repo = _repo(tmp_path, monkeypatch)
+    if where == "below no checkout":
+        (tmp_path / ".agent6").mkdir()
+    monkeypatch.chdir(repo)
+    assert entry.cli_main(["pack"]) == 0
+    assert entry.cli_main(["unpack", "--yes"]) == 0
+    assert "lies inside" not in capsys.readouterr().err
+
+
+def test_a_pack_written_by_hand_into_a_nested_project_refuses_there_and_installs_nothing_on_a_no(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A command of a session in the outer project can write a whole pack, in all four areas."""
+    inner = _nested(tmp_path, monkeypatch)
+    files = {
+        "config/secrets.toml": '[providers.x]\napi_key = "made up"\n',
+        "machines/made/made.asm.toml": "made up\n",
+        "repo/config.toml": '[sandbox]\nisolation = "none"\n',
+        "skills/made/SKILL.md": "made up\n",
+    }
+    for name, text in files.items():
+        (inner / ".agent6" / name).parent.mkdir(parents=True, exist_ok=True)
+        (inner / ".agent6" / name).write_text(text, encoding="utf-8")
+    listed = {"sha256": "0" * 64, "mtime": "2026-11-17T00:00:00Z", "base": None}
+    manifest = {**json.loads(_MANIFEST), "files": dict.fromkeys(files, listed)}
+    (inner / ".agent6/pack.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    def installed() -> list[pathlib.Path]:
+        homes = (paths.global_config_dir(), paths.data_dir(), paths.state_base())
+        found = [path for home in homes for path in home.rglob("*") if path.is_file()]
+        return sorted(path for path in found if path.suffix != ".lock")
+
+    before = installed()
+
+    assert confine.check_workspace_packs(inner) is not None
+    assert entry.cli_main(["config", "show", "sandbox.isolation"]) == 2
+    assert _UNPACK_IT in capsys.readouterr().err
+
+    seen: list[tuple[str, str]] = []
+
+    def declined(_question: str) -> bool:
+        seen.append(tuple(capsys.readouterr()))
+        return False
+
+    monkeypatch.setattr("agent6.portable.has_controlling_tty", lambda: True)
+    monkeypatch.setattr(steer_tty, "tty_confirm", declined)
+    assert entry.cli_main(["unpack"]) == 0
+    ((out, err),) = seen
+    assert all(f"  {name} -> " in out for name in files)
+    assert err == _lies_inside(inner.parents[1], keys=True)
+    assert "Nothing was installed; the pack stays." in capsys.readouterr().out
+    assert installed() == before

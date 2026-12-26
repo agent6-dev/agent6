@@ -9,6 +9,23 @@ from agent6.ui.cli import common, steer_tty
 from agent6.vcs.git import status_read
 
 
+def _warn_inside_another(root: pathlib.Path) -> None:
+    """Warn where the project lies inside another one, whose sessions do not check its pack.
+
+    Args:
+        root: The project root, with its pack.
+    """
+    outer = paths.checkout_root(root.parent)
+    if outer == root or not (outer / ".git").exists():
+        return
+    keys = (root / ".agent6/config/secrets.toml").exists()
+    common.warn(
+        f"This project lies inside the project {outer}. A session started in {outer} does not"
+        f" check this pack, and its commands can {'read the keys saved in it and ' if keys else ''}"
+        "change what it installs."
+    )
+
+
 def cmd_pack(*, repo_config: bool = False) -> int:
     """Write a workspace pack, kept out of git by the repository's own exclude file.
 
@@ -41,6 +58,7 @@ def cmd_pack(*, repo_config: bool = False) -> int:
         on_fold=lambda key: print(f"Moved to repo config: {key}"),
     )
     print(f"Packed {len(manifest.files)} files into {root / '.agent6'}; home copies kept.")
+    _warn_inside_another(root)
     return 0
 
 
@@ -90,6 +108,9 @@ def _preview_lines(root: pathlib.Path, preview: pack.Preview) -> list[str]:
 def cmd_unpack(*, yes: bool = False) -> int:
     """List what a workspace pack would install into this home, ask, then import it.
 
+    Where the project lies inside another one it warns before it asks: a command of a session
+    there can write a whole pack here, and nothing in a pack proves who made it.
+
     Args:
         yes: Install without asking.
 
@@ -101,6 +122,7 @@ def cmd_unpack(*, yes: bool = False) -> int:
     preview = pack.preview(root)
     for line in _preview_lines(root, preview):
         print(line)
+    _warn_inside_another(root)
     if not yes and any(file.outcome == "move" for file in preview.files):
         if not portable.has_controlling_tty():
             common.refuse(

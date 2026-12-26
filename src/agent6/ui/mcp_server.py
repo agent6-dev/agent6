@@ -593,8 +593,8 @@ class MCPServer:
             self._stdout.flush()
 
     def _set_aside_planted_packs(self) -> None:
-        """Set aside each pack a command wrote into the checkout, which a later `unpack` trusts."""
-        pack.quarantine_tree(paths.checkout_root(self._root), warn=app_reporter.STDIO_REPORTER.warn)
+        """Set aside a pack that a command wrote into the checkout's own `.agent6`."""
+        pack.quarantine(paths.checkout_root(self._root), warn=app_reporter.STDIO_REPORTER.warn)
 
     def _h_run_verify_command(self, _args: dict[str, Any]) -> dict[str, Any]:
         """Return the verify command's result."""
