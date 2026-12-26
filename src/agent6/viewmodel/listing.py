@@ -196,13 +196,23 @@ class SessionSummary:
             plan_used_percent=self.plan_used_percent,
         )
 
-    def id_cell(self, *, winner: bool) -> str:
-        """Return the id cell every listing shows: the id, then the winner and worktree marks."""
+    def id_cell(self, *, winner: bool, column: bool = False) -> str:
+        """Return the id cell every listing shows: the id, then the winner and worktree marks.
+
+        Args:
+            winner: The session won its group's comparison.
+            column: The cell stands in a table's column, which has no room for the sentence on a
+                missing worktree: a mark stands for it.
+
+        Returns:
+            The cell.
+        """
         cell = f"{self.session_id} {format.WINNER_GLYPH}" if winner else self.session_id
-        if self.worktree:
-            missing = self.worktree_missing
-            return f"{cell} ({missing})" if missing else f"{cell} {format.WORKTREE_MARK}"
-        return cell
+        if not self.worktree:
+            return cell
+        if not self.worktree_missing:
+            return f"{cell} {format.WORKTREE_MARK}"
+        return f"{cell} {format.WORKTREE_GONE_MARK if column else f'({self.worktree_missing})'}"
 
     def merge_note(self) -> str:
         """Return what stands before a clean merge, the words every listing shows.

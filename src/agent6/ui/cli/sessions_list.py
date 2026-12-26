@@ -16,7 +16,6 @@ from agent6.sessions import layout as sessions_layout
 from agent6.ui.cli import common, sessions_children
 from agent6.viewmodel import format, merges
 from agent6.viewmodel import listing as viewmodel_listing
-from agent6.viewmodel.session import status as session_status
 
 
 def cmd_list(*, as_json: bool = False, children: bool = False) -> int:
@@ -64,50 +63,66 @@ def cmd_list(*, as_json: bool = False, children: bool = False) -> int:
         ]
         print(json.dumps(payload, indent=2))
         return 0
-    color = sys.stdout.isatty()
-
-    def cells(
-        row: viewmodel_listing.ListingRow, id_cell: str
-    ) -> tuple[str, str, str, str, str, session_status.TaskLabel]:
-        """Return a row's cells with the id cell as given."""
-        s = row.summary
-        label = s.merge.status_label(s.mode, s.status, s.detail)
-        note = s.merge_note()
-        styled, plain = common.styled_status(
-            s.status, s.detail, color=color, label=f"{label} · {note}" if note else label
+    # 0 off a terminal, where a line has any length.
+    columns = shutil.get_terminal_size().columns if sys.stdout.isatty() else 0
+    rows = [
+        _cells(
+            row,
+            short=0 < columns < 100,  # as the TUI hub narrows
+            winner=row.summary.session_id in winners,
+            folded=0 if children else len(rosters[row.summary.session_id]),
         )
-        return (
-            format.format_when(row.group_last_activity),
-            styled,
-            plain,
-            s.usage_cell,
-            id_cell,
-            s.task_label,
-        )
-
-    rows: list[tuple[str, str, str, str, str, session_status.TaskLabel]] = []
-
-    for row in listing:
+        for row in listing
+    ]
+    widths = {
+        name: max(least, *(len(cells[name]) for cells in rows))
+        for name, least in (("updated", 7), ("status", 6), ("usage", 8), ("id", 2))
+    }
+    # The task column takes what a terminal has left; piped output cuts the task alone, at 60.
+    task_w = 60
+    if columns:
+        room = columns - 2 * len(widths)
+        id_cols = max(len(row.summary.session_id) for row in listing)
+        widths = format.fit_session_columns(widths, id_cols, room)
+        left = room - sum(widths.values())
+        task_w = left if left >= 12 else format.TASK_COLS  # beside a long id the line wraps
+    print("  ".join([*(name.ljust(width) for name, width in widths.items()), "task"]))
+    for row, cells in zip(listing, rows, strict=True):
         s = row.summary
-        id_cell = s.id_cell(winner=s.session_id in winners)
-        if (nested := rosters[s.session_id]) and not children:
-            id_cell += f" ({format.child_count(len(nested))})"
-        rows.append(cells(row, id_cell))
-    status_w = max(6, *(len(plain) for _, _, plain, *_ in rows))
-    usage_w = max(8, *(len(r[3]) for r in rows))
-    id_w = max(2, *(len(r[4]) for r in rows))
-    # The task column takes what a tty has left (floor 24); piped output keeps a fixed 60.
-    fixed = 11 + 2 + status_w + 2 + usage_w + 2 + id_w + 2
-    task_w = max(24, shutil.get_terminal_size().columns - fixed) if color else 60
-    print(f"{'updated':<11}  {'status':<{status_w}}  {'usage':<{usage_w}}  {'id':<{id_w}}  task")
-    for row, (when, styled, plain, usage, session_id, task) in zip(listing, rows, strict=True):
-        pad = " " * (status_w - len(plain))
-        task_lines = task.line(max_chars=task_w).splitlines()
-        snip = task_lines[0] if task_lines else ""
-        print(f"{when:<11}  {styled}{pad}  {usage:<{usage_w}}  {session_id:<{id_w}}  {snip}")
-        for continuation in task_lines[1:]:
-            print(" " * fixed + continuation)
+        shown = {name: format.clip_cell(cells[name], w).ljust(w) for name, w in widths.items()}
+        shown["status"], _ = common.styled_status(
+            s.status, s.detail, color=bool(columns), label=shown["status"]
+        )
+        first, *rest = s.task_label.line(max_chars=task_w).splitlines() or [""]
+        print("  ".join([*shown.values(), first]))
+        for continuation in rest:
+            print(" " * (sum(widths.values()) + 2 * len(widths)) + continuation)
         if children:
             for child in rosters[row.summary.session_id]:
                 print("\n".join(child.lines(depth=1)))
     return 0
+
+
+def _cells(
+    row: viewmodel_listing.ListingRow, *, short: bool, winner: bool, folded: int
+) -> dict[str, str]:
+    """Return a row's cells before the task.
+
+    Args:
+        row: The row.
+        short: Shorten the time for a narrow terminal.
+        winner: The session won its group's comparison.
+        folded: The children the row counts instead of listing them.
+
+    Returns:
+        Each cell whole, by its column's heading.
+    """
+    s = row.summary
+    label, note = s.merge.status_label(s.mode, s.status, s.detail), s.merge_note()
+    id_cell = s.id_cell(winner=winner, column=True)
+    return {
+        "updated": format.format_when(row.group_last_activity, short=short),
+        "status": f"{label} · {note}" if note else label,
+        "usage": s.usage_cell,
+        "id": f"{id_cell} ({format.child_count(folded)})" if folded else id_cell,
+    }

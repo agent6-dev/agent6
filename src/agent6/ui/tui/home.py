@@ -9,6 +9,7 @@ every other verb shells out to the CLI the same way.
 
 from __future__ import annotations
 
+import dataclasses
 import pathlib
 from collections.abc import Callable, Collection
 from typing import ClassVar, override
@@ -60,30 +61,55 @@ _HUB_POLL_S = 4.0
 _NARROW_COLS = 100
 _NARROWEST_COLS = 80
 _WIDE_COLS = 140
+# A cost that leaves the task less than this hides at any width.
+_LEAST_TASK_COLS = 16
 
 
-type _Row = tuple[tuple[str | text.Text, ...], session_status.TaskLabel]
+@dataclasses.dataclass(frozen=True, slots=True)
+class _Row:
+    """One row of the table.
+
+    Attributes:
+        cells: The cells before the task, by their column's heading.
+        task: The task.
+        id_cols: The width of its id, the nesting included.
+    """
+
+    cells: dict[str, str | text.Text]
+    task: session_status.TaskLabel
+    id_cols: int
 
 
 def _fill_table(
     table: widgets.DataTable[str | text.Text], labels: list[str], rows: list[_Row]
 ) -> None:
     """Measure the cells before painting, so the first frame fits their contents."""
-    # The task column takes what the other columns leave, floor 24, as `sessions list` sizes it.
     table.clear(columns=True)
-    fixed = 0
-    for i, label in enumerate(labels):
-        widest = max((rich_cells.cell_len(str(cells[i])) for cells, _ in rows), default=0)
-        col_w = max(len(label), widest)
-        table.add_column(label, width=col_w)
-        fixed += col_w + 2
-    task_w = max(24, table.scrollable_content_region.width - fixed - 2)
-    table.add_column("task", width=task_w)
-    for cells, task in rows:
+    width = table.scrollable_content_region.width
+    id_cols = max((row.id_cols for row in rows), default=0)
+
+    def fit(shown: list[str]) -> tuple[dict[str, int], int]:
+        """Return the widths of the columns, and what they leave the task."""
+        widths = {
+            label: max(len(label), *(rich_cells.cell_len(str(row.cells[label])) for row in rows), 0)
+            for label in shown
+        }
+        if not width:  # not laid out yet
+            return widths, format.TASK_COLS
+        room = width - 2 * (len(shown) + 1)  # a blank cell stands on each side of a column
+        widths = format.fit_session_columns(widths, id_cols, room)
+        return widths, max(len("task"), room - sum(widths.values()))
+
+    widths, task_w = fit(labels)
+    if task_w < _LEAST_TASK_COLS:
+        widths, task_w = fit([label for label in labels if label != "usage"])
+    for label, column in (widths | {"task": task_w}).items():
+        table.add_column(label, width=column)
+    for row in rows:
         # A Text cell: the task is typed input and may carry markup brackets.
-        lines = task.line(max_chars=task_w).splitlines()
+        lines = row.task.line(max_chars=task_w).splitlines()
         table.add_row(
-            *cells,
+            *(row.cells[label] for label in widths),
             text.Text("\n".join(lines), no_wrap=True, overflow="ellipsis"),
             height=max(1, len(lines)),
         )
@@ -119,7 +145,13 @@ def _status_cell(summary: viewmodel_listing.SessionSummary, *, narrow: bool = Fa
     note = summary.merge_note()
     if note and not narrow:
         label += f" · {note}"
-    return text.Text(label, style=theme.status_style(summary.status))
+    # A queued steer may hold several lines.
+    return _cell(" ".join(label.split()), style=theme.status_style(summary.status))
+
+
+def _cell(content: str, *, style: str = "") -> text.Text:
+    """Return a one-line cell, never read as markup, that its column cuts with an ellipsis."""
+    return text.Text(content, style=style, no_wrap=True, overflow="ellipsis")
 
 
 class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
@@ -324,14 +356,11 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
                 "updated": format.format_when(row.group_last_activity, short=narrow),
                 "status": _status_cell(s, narrow=narrow),
                 "usage": s.usage_cell,
-                "id": text.Text(id_cell),
-                "branch": s.branch,
+                "id": _cell(id_cell),
+                "branch": _cell(s.branch),
             }
             pending.append(
-                (
-                    tuple(cells[label] for label in labels),
-                    s.task_label,
-                )
+                _Row(cells, s.task_label, id_cell.index(s.session_id) + len(s.session_id))
             )
             # Keep the cursor on the reserved id; a queued row has no session to open.
             survivors.append(
@@ -343,7 +372,7 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
 
         def emit(row: viewmodel_listing.ListingRow, depth: int) -> None:
             s = row.summary
-            marked = s.id_cell(winner=s.status != "queued" and s.session_id in winners)
+            marked = s.id_cell(winner=s.status != "queued" and s.session_id in winners, column=True)
             if depth:
                 add(row, format.child_id_cell(marked, depth))
                 for child in row.children:

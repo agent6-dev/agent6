@@ -5,9 +5,11 @@
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import re
 import subprocess
+import sys
 
 import pytest
 
@@ -955,6 +957,55 @@ assert entry.cli_main(['sessions', 'list', '--children']) == 0
 assert 'agent6.app.execution' not in sys.modules
 """
     subprocess.run([sys.executable, "-c", script], cwd=tmp_path, check=True)
+
+
+@pytest.mark.parametrize("columns", [80, 120, 140])
+def test_a_long_cell_leaves_the_task_on_its_line_of_a_terminal(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    columns: int,
+) -> None:
+    """One missing worktree made the id column 150 characters wide, for every session.
+
+    A queued steer did the same to the status column. An id stays whole: it is typed.
+    """
+    from agent6.sessions import ipc_steer, process
+
+    monkeypatch.chdir(tmp_path)
+    runs = common._runs_dir(tmp_path)
+    for sid in ("orphan-badger-BBBBBB", "steered-otter-AAAAAA"):
+        _run(runs, sid)
+    gone = tmp_path / ("deep" * 20) / "gone"
+    (runs / "orphan-badger-BBBBBB" / "manifest.json").write_text(
+        json.dumps({"mode": "run", "worktree": str(gone)}), encoding="utf-8"
+    )
+    steered = runs / "steered-otter-AAAAAA"
+    start = {"type": "session.start", "mode": "run", "user_task": "Round the totals of every cart"}
+    (steered / "logs.jsonl").write_text(json.dumps(start) + "\n", encoding="utf-8")
+    process.write_worker_pid(steered, os.getpid())
+    assert ipc_steer.submit_steer(steered, "Then check the tax.\n" + "Mind the rounding. " * 9)
+    monkeypatch.setenv("COLUMNS", str(columns))
+
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    assert sessions_list.cmd_list() == 0
+    shown = [re.sub(r"\x1b\[[0-9;]*m", "", ln) for ln in capsys.readouterr().out.splitlines()]
+    head, *rows = shown
+    assert len(rows) == 2 and all(len(row) <= columns for row in rows), shown
+    for sid, task in (("steered-otter-AAAAAA", "Round the totals"), ("orphan-badger-BBBBBB",) * 2):
+        (row,) = [line for line in rows if f" {sid} " in line]
+        assert row[head.index("  task") + 2 :].startswith(task[:16]), row
+    assert "(worktree not found)" in "\n".join(rows) or columns == 80
+
+    # Off a terminal nothing is cut, and a steer of several lines still makes one row.
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: False)
+    assert sessions_list.cmd_list() == 0
+    _head, *piped = capsys.readouterr().out.splitlines()
+    assert len(piped) == 2
+    assert any("Then check the tax. Mind the rounding." in row for row in piped)
+    # The session's own view says what the missing worktree stops.
+    assert sessions_show._cmd_status("orphan-badger-BBBBBB") == 0
+    assert f"worktree {gone} not found; resume needs it" in capsys.readouterr().out
 
 
 def test_long_usage_keeps_the_id_under_its_heading(

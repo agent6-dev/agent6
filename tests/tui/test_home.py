@@ -1963,6 +1963,47 @@ def test_the_hub_gives_the_task_room_on_a_narrow_terminal(tmp_path: pathlib.Path
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("columns", [80, 120, 140])
+def test_no_long_cell_hides_the_task_of_a_hub_row(tmp_path: pathlib.Path, columns: int) -> None:
+    """A queued steer or a missing worktree pushed the task off the screen.
+
+    The sessions then looked alike: each row showed its status, usage and id alone.
+    """
+    from agent6.ui.tui import home
+
+    a6 = tmp_path / ".agent6"
+    tasks = {
+        "steered-otter-AAAAAA": "Round the totals of every cart",
+        "orphan-badger-BBBBBB": "Write one line for each flag",
+    }
+    for sid, task in tasks.items():
+        _write_run(a6, "runs", sid, [{"type": "session.start", "mode": "run", "user_task": task}])
+    runs = a6 / "sessions" / "runs"
+    (runs / "orphan-badger-BBBBBB" / "manifest.json").write_text(
+        json.dumps({"mode": "run", "worktree": str(tmp_path / ("deep" * 20) / "gone")}),
+        encoding="utf-8",
+    )
+    steered = runs / "steered-otter-AAAAAA"
+    process.write_worker_pid(steered, os.getpid())
+    assert ipc_steer.submit_steer(steered, "Then check the tax.\n" + "Mind the rounding. " * 9)
+
+    async def scenario() -> None:
+        app = home.Agent6HomeApp(a6, tmp_path)
+        async with app.run_test(size=(columns, 24)) as pilot:
+            await waits.mounted(pilot, home.HomeScreen)
+            await pilot.pause()
+            drawn = [line.text for line in app.screen._compositor.render_strips()]
+            for sid, task in tasks.items():
+                (row,) = [line for line in drawn if sid in line]
+                assert task[:16] in row, row
+                assert ("running" if sid.startswith("steered") else "dead") in row
+            (orphan,) = [line for line in drawn if "orphan-badger" in line]
+            assert "(worktree not found)" in orphan or columns == 80
+            assert "deep" not in orphan
+
+    asyncio.run(scenario())
+
+
 @pytest.mark.parametrize("key,title", [(None, "sessions"), ("M", "machines"), ("c", "settings")])
 def test_full_screen_table_names_its_contents_on_the_border(
     tmp_path: pathlib.Path, key: str | None, title: str

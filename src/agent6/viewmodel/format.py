@@ -15,7 +15,7 @@ import math
 import pathlib
 import shlex
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Literal
 
 from agent6 import budget_usage, json_shape, paths, terminal
@@ -338,6 +338,50 @@ def budget_usd_text(
 WINNER_GLYPH = "★"
 # The mark on a run that works in its own git worktree, not in the checkout.
 WORKTREE_MARK = "(worktree)"
+# The mark in its place, in a column, once that worktree is not there.
+WORKTREE_GONE_MARK = "(worktree not found)"
+
+# What a terminal table leaves its task column.
+TASK_COLS = 24
+
+
+def fit_columns(
+    widths: Mapping[str, int], steps: Iterable[tuple[str, int]], room: int
+) -> dict[str, int]:
+    """Narrow a table's columns, one step after another, until they fit.
+
+    Args:
+        widths: Each column's width by its heading.
+        steps: A column and the width the step may narrow it to; a table without it skips the step.
+        room: The width the columns share, without their padding.
+
+    Returns:
+        The widths, over the room only when every step was not enough.
+    """
+    fitted = dict(widths)
+    for name, least in steps:
+        over = sum(fitted.values()) - room
+        if over > 0 and fitted.get(name, 0) > least:
+            fitted[name] = max(least, fitted[name] - over)
+    return fitted
+
+
+def fit_session_columns(widths: Mapping[str, int], id_cols: int, room: int) -> dict[str, int]:
+    """Narrow the columns of a session table so that its task keeps `TASK_COLS`.
+
+    A long status gives way first, down to `finished · unmerged`; then the marks after the id,
+    down to ` …`; then the branch; then the status again, down to `plan · running`.
+
+    Args:
+        widths: The width of each column before the task, by its heading.
+        id_cols: The longest id's width, its nesting included; an id is never cut.
+        room: The width the columns and the task share, without their padding.
+
+    Returns:
+        The widths.
+    """
+    steps = (("status", 20), ("id", id_cols + 2), ("branch", 14), ("status", 14))
+    return fit_columns(widths, steps, room - TASK_COLS)
 
 
 def format_branch(run_branch: str, base_branch: str, merged_into: str) -> str:

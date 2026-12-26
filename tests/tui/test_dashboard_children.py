@@ -227,6 +227,37 @@ def test_dashboard_child_rows(family: pathlib.Path, size: tuple[int, int]) -> No
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("columns", [80, 120, 140])
+def test_a_long_status_keeps_the_task_in_view(family: pathlib.Path, columns: int) -> None:
+    """A message not taken yet widened the status, and the columns from task to spend left.
+
+    The result column holds the status whole.
+    """
+    child = family.parent / "atlas-p1-l1"
+    message = "Read the grammar first, then list what nobody documents"
+    assert ipc_steer.submit_steer(child, message)
+
+    async def scenario() -> None:
+        tui = app.Agent6TUI(family)
+        async with tui.run_test(size=(columns, 40)) as pilot:
+            page = await _open_dashboard(pilot)
+            table = page.query_one("#children", widgets.DataTable)
+
+            def row() -> str:
+                drawn = [line.text for line in tui.screen._compositor.render_strips()]
+                return next((line for line in drawn if "attempt 1" in line), "")
+
+            await waits.wait_for(pilot, lambda: "Check [flags]" in row(), "the task in view")
+            assert "running" in row()
+            if columns > 80:
+                assert "~$0.03" in row()
+            result = str(table.get_row(child.name)[-1])
+            assert result.startswith("running · steer queued") and message in result
+            assert "holds task 0002" in result
+
+    asyncio.run(scenario())
+
+
 def test_a_childs_ref_leaves_its_row_once_the_repository_drops_it(family: pathlib.Path) -> None:
     """The dashboard kept naming the ref a prune had deleted, and `retained` beside it."""
     sid = "atlas-p1-l3"

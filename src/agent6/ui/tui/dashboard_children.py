@@ -6,16 +6,17 @@ from __future__ import annotations
 
 import pathlib
 import time
+from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Literal, cast, override
 
 from rich import text
-from textual import widgets
+from textual import events, widgets
 
 from agent6 import budget_usage, task_text
 from agent6.app import stop
 from agent6.sessions import ipc_steer, layout, manifest, process
 from agent6.ui.tui import modals, theme
-from agent6.viewmodel import children, merges
+from agent6.viewmodel import children, format, merges
 from agent6.viewmodel.session import status as session_status
 
 if TYPE_CHECKING:
@@ -28,16 +29,43 @@ def takes_action(child: children.ChildView) -> bool:
     return child.launched and child.end is None and live
 
 
-def child_cells(child: children.ChildView) -> tuple[text.Text, ...]:
+_COLUMNS = (
+    "child",
+    "id",
+    "status",
+    "task",
+    "tool",
+    "turn",
+    "tokens",
+    "spend",
+    "elapsed",
+    "model",
+    "result",
+)
+# The columns kept in view where the screen has room; the keys scroll to the others.
+_IN_VIEW = _COLUMNS[: _COLUMNS.index("spend") + 1]
+# How they give way: the status down to `plan · running`, then the id, which `child` tells apart.
+_STEPS = (("status", 14), ("id", 28))
+
+
+def child_cells(
+    child: children.ChildView, widths: Mapping[str, int] | None = None
+) -> tuple[text.Text, ...]:
     """Return the child row as literal text, including the reason for its status.
 
     Args:
         child: The parent's view of the child.
+        widths: The widths of the status and id columns; None cuts neither.
 
     Returns:
-        One line per cell, in column order.
+        One line per cell, in column order. The result starts with a status its column cuts.
     """
-    result: list[str] = []
+    whole = " ".join(child.status_label.split())
+    ident, status = child.session_id, whole
+    if widths is not None:
+        ident = format.clip_cell(ident, widths["id"])
+        status = format.clip_cell(whole, widths["status"])
+    result = [whole] if status != whole else []
     if child.holds_task:
         result.append(f"holds task {child.holds_task}")
     if child.commit_count_text:
@@ -52,8 +80,8 @@ def child_cells(child: children.ChildView) -> tuple[text.Text, ...]:
         result.append(child.verdict_summary)
     return (
         text.Text(child.number_label),
-        text.Text(child.session_id),
-        text.Text(child.status_label, style=theme.status_style(child.status)),
+        text.Text(ident),
+        text.Text(status, style=theme.status_style(child.status)),
         text.Text(session_status.task_snippet(child.task, max_chars=28)),
         text.Text(child.current_tool),
         text.Text(str(child.turn) if child.turn is not None else ""),
@@ -83,28 +111,21 @@ class ChildTable(widgets.DataTable[text.Text]):
         super().__init__(id="children", cursor_type="row", fixed_columns=1)
         self.session_dir = session_dir
         self._views: dict[str, children.ChildView] = {}
+        self._rows: dict[str, tuple[text.Text, ...]] = {}
         self._branch_tips: dict[str, str] | None = None
         self._tips_due = 0.0
 
     @override
     def on_mount(self) -> None:
         """Start polling for children, including the first dispatch after mount."""
-        self.add_columns(
-            "child",
-            "id",
-            "status",
-            "task",
-            "tool",
-            "turn",
-            "tokens",
-            "spend",
-            "elapsed",
-            "model",
-            "result",
-        )
+        self.add_columns(*_COLUMNS)
         self.border_subtitle = "Enter opens · ← → columns"
         self.load_rows()
         self.set_interval(1.0, self.load_rows)
+
+    def on_resize(self, _event: events.Resize) -> None:
+        """Fit the columns to the new width."""
+        self.load_rows()
 
     @property
     def selected_child(self) -> children.ChildView | None:
@@ -131,26 +152,40 @@ class ChildTable(widgets.DataTable[text.Text]):
             rows = children.children_of(self.session_dir, branch_tips=self._branch_tips)
         return rows
 
+    def _fit(self, views: Iterable[children.ChildView]) -> dict[str, int] | None:
+        """Return the widths that keep the columns up to spend in view; None before a layout."""
+        if not self.size.width:
+            return None
+        rows = [child_cells(child) for child in views]
+        widths = {
+            label: max(len(label), *(row[i].cell_len for row in rows), 0)
+            for i, label in enumerate(_IN_VIEW)
+        }
+        # A blank cell stands on each side of a column.
+        return format.fit_columns(widths, _STEPS, self.size.width - 2 * len(_IN_VIEW))
+
     def load_rows(self) -> None:
         """Refresh changed cells in place and keep the selected id when rows move."""
         selected = self.selected_child
         views = {c.session_id: c for c in self._read_children()}
         self.display = bool(views)
+        widths = self._fit(views.values())
+        rows = {sid: child_cells(child, widths) for sid, child in views.items()}
         if tuple(views) != tuple(self._views):
             self.clear()
-            for sid, child in views.items():
-                self.add_row(*child_cells(child), key=sid)
+            for sid, row in rows.items():
+                self.add_row(*row, key=sid)
             if selected is not None and selected.session_id in views:
                 self.move_cursor(row=self.get_row_index(selected.session_id))
             self.border_title = f"children: {len(views)}"
             self.styles.height = len(views) + 4
         else:
-            for sid, child in views.items():
-                if child != self._views[sid]:
-                    for key, cell in zip(self.columns, child_cells(child), strict=True):
+            for sid, row in rows.items():
+                if row != self._rows[sid]:
+                    for key, cell in zip(self.columns, row, strict=True):
                         if cell != self.get_cell(sid, key):
                             self.update_cell(sid, key, cell, update_width=True)
-        self._views = views
+        self._views, self._rows = views, rows
         current = self.selected_child
         if (takes_action(selected) if selected else None) != (
             takes_action(current) if current else None
