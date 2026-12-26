@@ -265,9 +265,7 @@ def test_init_commits_nothing(
     assert entry.cli_main(["init"]) == 0
     said = capsys.readouterr().out.splitlines()
     if tracked:
-        assert asked[-1] == (
-            "Commit the agent6 scaffold now (`agent6 run` needs a clean tree)? [Y/n]: "
-        )
+        assert asked[-1] == "Commit AGENTS.md now? [Y/n]: "
         assert (
             "  Not committed. Before `agent6 run`: git add AGENTS.md"
             " && git commit -m 'chore: scaffold agent6 config'"

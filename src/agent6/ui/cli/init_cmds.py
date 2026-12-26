@@ -119,9 +119,7 @@ def _offer_scaffold_commit(
         return
     manual = f"git add {' '.join(rel)} && git commit -m '{_SCAFFOLD_COMMIT_MESSAGE}'"
     print()
-    if interactive and not init_wizard._ask(
-        "Commit the agent6 scaffold now (`agent6 run` needs a clean tree)?", default=True
-    ):
+    if interactive and not init_wizard._ask(f"Commit {', '.join(rel)} now?", default=True):
         print(f"  Not committed. Before `agent6 run`: {manual}")
         return
     try:
