@@ -47,7 +47,6 @@ RESULTS_DIR = ROOT / "results"
 AGENT6_BIN = os.environ.get("AGENT6_BIN") or shutil.which("agent6") or "agent6"
 RUNS_ROOT = Path(os.environ.get("LONGHORIZON_RUNS", str(Path.home() / "longhorizon-runs")))
 
-READ_TOOLS = {"list_dir", "read_file"}
 EDIT_TOOLS = {"apply_edit", "apply_patch"}
 
 
@@ -431,8 +430,8 @@ def _extract_metrics(state_home: Path, session_id: str, traps: tuple[str, ...]) 
                     m["memory_writes"] += 1
                 if traps and any(t in target for t in traps):
                     m["trap_edits"] += 1
-            if name in READ_TOOLS:
-                sig = f"{name}:{json.dumps(args, sort_keys=True)}"
+            if name == "read_file":
+                sig = json.dumps(args, sort_keys=True)
                 if sig in seen_calls:
                     m["redundant_reads"] += 1
                     if dropped:
@@ -441,7 +440,6 @@ def _extract_metrics(state_home: Path, session_id: str, traps: tuple[str, ...]) 
                         m["redundant_reads_post_compact"] += 1
                 else:
                     seen_calls.add(sig)
-            if name == "read_file":
                 path = str(args.get("path", ""))
                 if "/memory/" in path:
                     m["memory_reads"] += 1

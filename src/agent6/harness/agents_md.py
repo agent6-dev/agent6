@@ -33,7 +33,6 @@ PATH_TOOLS = frozenset(
     {
         schema.ApplyEditInput.TOOL_NAME,
         schema.ApplyPatchInput.TOOL_NAME,
-        schema.ListDirInput.TOOL_NAME,
         schema.ReadFileInput.TOOL_NAME,
     }
 )
@@ -130,7 +129,7 @@ def _touched(
         files = (result.path,)
     else:
         path = str(tool_input.get("path", "") or ".") if json_shape.is_object(tool_input) else "."
-        if name == schema.ListDirInput.TOOL_NAME:
+        if isinstance(result, results.ListingResult):
             return (pathlib.Path(os.path.realpath(root / path)),)
         files = (path,)
     return tuple(pathlib.Path(os.path.realpath(root / f)).parent for f in files)

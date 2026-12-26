@@ -11,9 +11,12 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from agent6.harness import loop_conversation
+import pytest
+
+from agent6.harness import loop_conversation, result_fit
 from agent6.harness.compaction import elision as compaction_elision
 from agent6.harness.compaction import rules as compaction_rules
+from agent6.tools import results
 
 
 def _add_call(
@@ -116,6 +119,29 @@ def test_small_protected_and_non_read_results_are_never_gisted() -> None:
     assert len(stats.elided_calls) == 3
     assert len(stats.gist_paths) == 0
     assert gister.calls == []  # nothing eligible: the distiller is never dialled
+
+
+@pytest.mark.parametrize("cut", [False, True], ids=["whole", "in the cut envelope"])
+def test_a_folders_listing_gets_the_bare_marker(cut: bool) -> None:
+    """A listing is names alone: `read_file` returns it, and no model is asked to gist it."""
+    names = tuple(f"module_{i:04}.py" for i in range(400))
+    listing = results.ListingResult(entries=names, lines_total=len(names))
+    raw = json.dumps(listing.to_wire(), ensure_ascii=False)
+    if cut:
+        raw, _ = result_fit.cap_tool_result(raw, tool_name="read_file", cap=4_000)
+        assert len(json.loads(raw)["head"]) > compaction_elision.GIST_MIN_SOURCE_CHARS
+    conv = loop_conversation.Conversation()
+    _add_call(conv, "read_file", {"path": "src"}, raw)
+    _add_read(conv, "b.py", "x" * 500)
+    _add_read(conv, "c.py", "y" * 500)
+    gister = _SpyGister({"src": "nope"})
+    stats = compaction_rules.compact_old_tool_results(
+        conv, max_total_bytes=1500, keep_recent=2, gister=gister
+    )
+    assert gister.calls == []
+    assert (stats.elided_calls, stats.gist_paths) == (("read_file src",), ())
+    bare = compaction_elision.elision_placeholder("read_file", {"path": "src"})
+    assert _contents(conv)[0].startswith(bare.removesuffix(">"))
 
 
 def test_newest_read_per_path_wins_the_gist() -> None:

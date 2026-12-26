@@ -69,7 +69,7 @@ All three switches default to false.
 Discovery starts programs and contacts endpoints before the first call asks for approval, even if the model calls no tool.
 
 - structured edits: `apply_edit`, `apply_patch`
-- read-only navigation: `read_file`, `list_dir`
+- reading: `read_file`, for a file or a folder's entries
 - `read_session` and `list_findings` (the run's own review findings)
 - fixed-argv commands: `run_verify_command`, `run_metric_command`
 - `finish_session` (`finish_planning` in plan mode) and `ask_user`
@@ -471,7 +471,7 @@ The jail check fails when `auto` resolves to `none` and warns for explicit `none
 
 Jailed commands in a linked worktree also receive the recorded [git-directory bind](#2-sandbox), but that grant adds no path to the file tools' boundary.
 
-`read_file`, `list_dir`, `apply_edit`, and `apply_patch` run in the agent process and ask no approval.
+`read_file`, `apply_edit` and `apply_patch` run in the agent process and ask no approval.
 For an absolute path ending in `/agent6-outputs/<sha256>.txt`, `read_file` reads the current session's [saved output](#saved-outputs) instead of opening the supplied path.
 `<sha256>` must be 64 lowercase hex digits.
 This lookup reads nothing else under the state base, even when the output is missing.
@@ -492,7 +492,7 @@ All other paths resolve through `Workspace`:
     - an MCP server's own `extra_read_paths` and `extra_write_paths` (`[mcp.servers.<name>.sandbox]`) follow the same rules, resolved once when the server is spawned; a dropped one is named at run start under its own key
     - `agent6 check sandbox` lists each grant by its resolved path, with the configured spelling when the two differ, and each dropped grant with the region it sits in
 - A denied path is refused with the reason
-    - `list_dir` drops the entry and reports `hidden: N`
+    - `read_file` on a folder drops the entry and reports `hidden: N`
     - under `full` `sandbox.isolation`, the jail masks the path instead (empty dir, empty file; [Sandbox](#2-sandbox))
 - While `sandbox.protect_git` is on (`auto`, the default, is on except where `git.control = "model"` needs a writable `.git`) the edit tools refuse a write into the project's own `.git`, raw or symlink-resolved, at every isolation level
     - the name matches case-folded on every platform (macOS and Windows open `.GIT/config` as `.git/config`; macOS runs unsandboxed)

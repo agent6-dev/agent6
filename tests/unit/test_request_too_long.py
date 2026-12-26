@@ -135,7 +135,7 @@ def test_worker_compacts_once_without_repeating_tools(
     dispatcher = _Dispatcher()
     worker = mock.MagicMock()
     worker.call.side_effect = [
-        test_harness._tool_resp("list_dir", {"path": "."}),
+        test_harness._tool_resp("read_file", {"path": "."}),
         provider_types.RequestTooLongError(
             "first refusal", usage=provider_types.ProviderUsage(33, 0, 0, 0)
         ),
@@ -181,7 +181,7 @@ def test_worker_compacts_once_without_repeating_tools(
     assert result.reason == ("provider_error" if again else "finish_session")
     if again:
         assert "second refusal" in result.summary
-    assert dispatcher.calls == (["list_dir"] if again else ["list_dir", "finish_session"])
+    assert dispatcher.calls == (["read_file"] if again else ["read_file", "finish_session"])
     assert worker.call.call_count == 3 and len(helper.calls) == 1
     assert "EARLY" in str(helper.calls[0]["messages"])
     resent = str(worker.call.call_args.kwargs["messages"])

@@ -11,13 +11,6 @@
     }
   },
   {
-    "name": "list_dir",
-    "required": [],
-    "properties": {
-      "path": "string"
-    }
-  },
-  {
     "name": "apply_edit",
     "required": [
       "path"

@@ -3,8 +3,8 @@
 """The in-process file boundary (`Workspace`).
 
 The tools run in-process, outside the jail, and ask no approval, so `sandbox.hide_paths`
-binds them as it binds the jail policy: `read_file` never returns a hidden secret,
-`list_dir` never shows it, `apply_edit` never writes into one. With a workspace root
+binds them as it binds the jail policy: `read_file` never returns a hidden secret nor
+names it in a folder, `apply_edit` never writes into one. With a workspace root
 containing agent6's own config dir (root=$HOME) that covers `secrets.toml` and
 `config.toml`, whose next load sets isolation and run_commands. The tools are the front
 door of the file axis and the jail is the fence, so the boundary is derived from config
@@ -56,23 +56,69 @@ def test_read_file_refuses_a_hidden_path(tmp_path: pathlib.Path) -> None:
         _dispatch(tmp_path, _hiding(tmp_path, ".env"), "read_file", {"path": ".env"})
 
 
-def test_list_dir_hides_the_entry_but_says_how_many(tmp_path: pathlib.Path) -> None:
+def test_a_listing_hides_the_entry_but_says_how_many(tmp_path: pathlib.Path) -> None:
     """Filtered, not named: the listing stays true without disclosing what is hidden.
 
     "Something is hidden" is enough, and the model stops probing.
     """
     (tmp_path / ".env").write_text(_SECRET, encoding="utf-8")
     (tmp_path / "main.py").write_text("x = 1\n", encoding="utf-8")
-    out = _dispatch(tmp_path, _hiding(tmp_path, ".env"), "list_dir", {"path": "."})
+    out = _dispatch(tmp_path, _hiding(tmp_path, ".env"), "read_file", {"path": "."})
     assert out["entries"] == ["main.py"]
     assert out["hidden"] == 1
 
 
-def test_list_dir_omits_the_count_when_nothing_is_hidden(tmp_path: pathlib.Path) -> None:
+def test_a_listing_omits_the_count_when_nothing_is_hidden(tmp_path: pathlib.Path) -> None:
     (tmp_path / "main.py").write_text("x = 1\n", encoding="utf-8")
-    out = _dispatch(tmp_path, config_model.Config(), "list_dir", {"path": "."})
+    out = _dispatch(tmp_path, config_model.Config(), "read_file", {"path": "."})
     assert out["entries"] == ["main.py"]
     assert "hidden" not in out
+
+
+@pytest.mark.parametrize(
+    ("path", "reason"),
+    [
+        pytest.param(
+            "{outside}",
+            "Absolute paths are only allowed inside a granted path: '{outside}'",
+            id="absolute and outside",
+        ),
+        pytest.param("../outside", "Path contains '..': '../outside'", id="a parent component"),
+        pytest.param(
+            "vault",
+            "Path is absent (hidden from this run): 'vault' (under {root}/vault)",
+            id="a hidden folder",
+        ),
+        pytest.param("way-out", "Path escapes repo root: 'way-out'", id="a link that leads out"),
+        pytest.param(
+            "{granted}/beside",
+            "Absolute paths are only allowed inside a granted path: '{granted}/beside'",
+            id="a folder beside a granted file",
+        ),
+    ],
+)
+def test_a_listing_obeys_the_path_rules_with_their_reasons(
+    tmp_path: pathlib.Path, path: str, reason: str
+) -> None:
+    """A folder is refused where a file would be, and the refusal names the rule it breaks."""
+    root, outside, granted = (tmp_path / name for name in ("repo", "outside", "granted"))
+    for folder in (root / "vault", outside, granted / "beside"):
+        folder.mkdir(parents=True)
+        (folder / "credentials").write_text(_SECRET, encoding="utf-8")
+    (root / "way-out").symlink_to(outside, target_is_directory=True)
+    (granted / "note.md").write_text("granted\n", encoding="utf-8")
+    cfg = config_model.Config.model_validate(
+        {
+            "sandbox": {
+                "hide_paths": [str(root / "vault")],
+                "extra_read_paths": [str(granted / "note.md")],
+            }
+        }
+    )
+    places = {"root": root, "outside": outside, "granted": granted}
+    with pytest.raises(tool_errors.ToolError) as refused:
+        _dispatch(root, cfg, "read_file", {"path": path.format(**places)})
+    assert str(refused.value) == reason.format(**places)
 
 
 def test_apply_edit_refuses_to_write_a_hidden_path(tmp_path: pathlib.Path) -> None:
@@ -336,6 +382,19 @@ def test_an_absolute_path_inside_a_grant_is_readable(tmp_path: pathlib.Path) -> 
     (sdk / "h.h").write_text("granted header\n", encoding="utf-8")
     out = _dispatch(root, _granting(read=sdk), "read_file", {"path": str(sdk / "h.h")})
     assert out["content"] == "granted header\n"
+
+
+def test_a_granted_folder_is_listed_by_its_absolute_path(tmp_path: pathlib.Path) -> None:
+    """The grant itself lists, and so does a folder below it."""
+    root = tmp_path / "repo"
+    root.mkdir()
+    sdk = tmp_path / "sdk"
+    (sdk / "include").mkdir(parents=True)
+    (sdk / "include" / "h.h").write_text("granted header\n", encoding="utf-8")
+    cfg = _granting(read=sdk)
+    assert _dispatch(root, cfg, "read_file", {"path": str(sdk)}) == {"entries": ["include/"]}
+    below = _dispatch(root, cfg, "read_file", {"path": str(sdk / "include")})
+    assert below == {"entries": ["h.h"]}
 
 
 @pytest.mark.parametrize("target", ["ungranted", "/etc/passwd"])

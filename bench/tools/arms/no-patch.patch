@@ -1,8 +1,8 @@
 --- a/src/agent6/tools/schema.py
 +++ b/src/agent6/tools/schema.py
-@@ -676,7 +676,6 @@
+@@ -726,7 +726,6 @@
+ ALL_TOOLS: tuple[type[_ToolInput], ...] = (
      ReadFileInput,
-     ListDirInput,
      ApplyEditInput,
 -    ApplyPatchInput,
      RunVerifyInput,

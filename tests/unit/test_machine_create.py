@@ -641,7 +641,7 @@ def test_create_logs_the_model_turns_of_every_attempt(
 
     def tool(attempt: str, turn: int) -> journal.Event:
         return journal_tools.ToolCall(
-            name="list_dir", args_preview={}, execution_id=attempt, turn=turn
+            name="read_file", args_preview={"path": "."}, execution_id=attempt, turn=turn
         )
 
     attempts = iter(
@@ -696,7 +696,7 @@ def test_create_counts_a_last_turn_of_two_calls_and_no_tool_call_once(
 
     def tool(attempt: str, turn: int) -> journal.Event:
         return journal_tools.ToolCall(
-            name="list_dir", args_preview={}, execution_id=attempt, turn=turn
+            name="read_file", args_preview={"path": "."}, execution_id=attempt, turn=turn
         )
 
     attempts = iter(

@@ -877,6 +877,17 @@ def test_a_read_is_marked_as_cut_only_where_it_is(
     assert _read_tail(**result_format.tool_result_fields("read_file", read)) == tail
 
 
+def test_a_folders_listing_shows_its_count_and_no_preview() -> None:
+    """A listing adds no field to its result's row, so no surface shows it as a file's text."""
+    listing = results.ListingResult(entries=("a.py", "b/"), lines_total=2)
+    assert result_format.tool_result_fields("read_file", listing) == {}
+    result = {"type": "tool.result", "name": "read_file", "ok": True, "summary": listing.summary()}
+    events = [{"type": "tool.call", "name": "read_file", "args_preview": {"path": "src"}}, result]
+    (item,) = transcript.fold_transcript(events)
+    assert (item.arg, item.detail, item.tail) == ("src", "2 entries", "")
+    assert "2 entries" in log_line.format_log_line(result)
+
+
 def test_a_read_of_a_journal_without_the_total_is_not_marked() -> None:
     assert _read_tail(head_tail="a\nb") == "a\nb"
 

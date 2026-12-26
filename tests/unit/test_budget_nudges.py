@@ -190,7 +190,7 @@ class _PlanMeteredWorker:
         if turn > len(self._readings):
             return test_harness._tool_resp("finish_session", {"summary": "done"}, tool_id="done")
         _record(self._tracker, _PLAN_ROUTE, plan_usage=_plan_reading(self._readings[turn - 1]))
-        reply = test_harness._tool_resp("list_dir", {"path": f"d{turn}"}, tool_id=f"list-{turn}")
+        reply = test_harness._tool_resp("read_file", {"path": f"d{turn}"}, tool_id=f"list-{turn}")
         if isinstance(kwargs.get("compaction"), provider_types.ClearToolResults):
             return dataclasses.replace(reply, input_tokens=40_000, tool_results_cleared=1)
         return dataclasses.replace(
@@ -412,7 +412,7 @@ def test_context_after_clearing_uses_the_rewritten_history_or_the_endpoints_coun
         def dispatch(
             self, name: str, raw_input: dict[str, Any], *, origin: object = None
         ) -> results.ToolResult:
-            return results.RawResult({"listing": "x" * 2000})
+            return results.RawResult({"entries": ["x" * 2000]})
 
     def run(*, endpoint: bool) -> _PlanMeteredWorker:
         return _drive(

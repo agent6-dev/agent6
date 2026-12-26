@@ -662,7 +662,7 @@ def test_a_detach_whose_resume_is_refused_reads_stopped_with_the_reason(
         broken.parent.mkdir(parents=True, exist_ok=True)
         broken.write_text("[harness]\nno_such_key = 1\n", encoding="utf-8")
         assert ipc_steer.submit_steer(session, "detach")
-        return "list_dir", {}
+        return "read_file", {"path": "."}
 
     def ask(prompt: str) -> str:
         asked.append(prompt)

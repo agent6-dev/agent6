@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""Content handlers: agent6_docs, read_file, list_dir, apply_edit and apply_patch.
+"""Content handlers: agent6_docs, read_file, apply_edit and apply_patch.
 
 All run in-process, never through the jail, so the write handlers carry their own
 protected-path guard (`refuse_protected_writes`): `.git` under `protect_git`, an in-repo
@@ -12,7 +12,7 @@ from __future__ import annotations
 import os
 import pathlib
 import stat
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 
 from agent6 import media, path_safety, terminal
 from agent6.config import model as config_model
@@ -69,21 +69,18 @@ def agent6_docs(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.ToolR
     )
 
 
-def resolve_read_path(
-    ws: path_safety.Workspace, path: str, kind: Literal["file", "directory"]
-) -> path_safety.SafePath:
-    """Resolve a tool's path and check its kind after containment.
+def resolve_read_path(ws: path_safety.Workspace, path: str) -> tuple[path_safety.SafePath, bool]:
+    """Resolve a tool's path and look at its kind once, after containment.
 
     Args:
         ws: The workspace to read from.
         path: The requested path, kept as given in errors.
-        kind: The kind the tool accepts.
 
     Returns:
-        The contained path.
+        The contained path, and whether it is a folder.
 
     Raises:
-        ToolError: The path is missing, cannot be inspected or has the wrong kind.
+        ToolError: The path is missing, cannot be inspected or is neither a file nor a folder.
     """
     sp = ws.resolve_read(path)
     if not sp.rel_path.parts and sp.base != ws.root:
@@ -97,37 +94,39 @@ def resolve_read_path(
         finally:
             os.close(fd)
     except (FileNotFoundError, NotADirectoryError, path_safety.NotDirectoryError) as exc:
-        raise tool_errors.ToolError(f"No such {kind}: {path}") from exc
+        raise tool_errors.ToolError(f"No such file: {path}") from exc
     except OSError as exc:
         raise tool_errors.ToolError(f"{path}: {exc.strerror}") from exc
     if stat.S_ISLNK(mode):
         raise tool_errors.ToolError(f"Path became a symlink while it was being used: {path}")
-    matches = stat.S_ISREG(mode) if kind == "file" else stat.S_ISDIR(mode)
-    if not matches:
-        raise tool_errors.ToolError(f"Not a {kind}: {path}")
-    return sp
+    is_folder = stat.S_ISDIR(mode)
+    if not (is_folder or stat.S_ISREG(mode)):
+        raise tool_errors.ToolError(f"Not a file: {path}")
+    return sp, is_folder
 
 
 def read_file(
     ctx: dispatch.ToolContext, raw: dict[str, Any]
-) -> results.ReadFileResult | results.ReadMediaResult:
-    """Read a saved output page, bounded file text or one inspected static image or PDF.
+) -> results.ReadFileResult | results.ReadMediaResult | results.ListingResult:
+    """Read a saved output page, bounded file text, one static image or PDF, or a folder's entries.
 
     Args:
         ctx: The run's workspace boundary and session directory.
         raw: The tool call's arguments.
 
     Returns:
-        Text with line counts, or media with a separate in-memory attachment.
+        Text with line counts, media with a separate in-memory attachment, or a listing.
 
     Raises:
-        ToolError: The path is not a file, or its content or range is unsupported.
+        ToolError: The path is neither a file nor a folder, or its content or range is unsupported.
     """
     args = schema.ReadFileInput.model_validate(raw)
     saved = text_pages.saved_output(ctx.session_dir, args)
     if saved is not None:
         return saved
-    sp = resolve_read_path(ctx.workspace, args.path, "file")
+    sp, is_folder = resolve_read_path(ctx.workspace, args.path)
+    if is_folder:
+        return _listing(ctx.workspace, sp, args)
     data = path_safety.read_bytes_contained(sp, limit_bytes=media.DOCUMENT_MAX_BYTES + 1)
     if data.startswith((b"%PDF-", b"\x89PNG\r\n\x1a\n", b"\xff\xd8", b"GIF87a", b"GIF89a")) or (
         data.startswith(b"RIFF") and data[8:12] == b"WEBP"
@@ -170,31 +169,35 @@ def read_file(
     )
 
 
-def list_dir(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.ListDirResult:
-    """List a directory's entries, sorted, capped at `LIST_DIR_CAP`.
+def _listing(
+    ws: path_safety.Workspace, sp: path_safety.SafePath, args: schema.ReadFileInput
+) -> results.ListingResult:
+    """List a folder's entries, sorted, the range taken from the first `LISTING_CAP` visible names.
 
     Args:
-        ctx: The run's workspace boundary.
-        raw: The tool call's arguments.
+        ws: The workspace, whose hidden paths the listing leaves out.
+        sp: The contained folder.
+        args: The range requested, one entry to a line.
 
     Returns:
-        The visible names (directories with a trailing slash), how many entries are hidden,
-        and whether the list was cut.
-
-    Raises:
-        ToolError: The path is not a directory.
+        The names in the range (folders with a trailing slash), how many entries of the folder
+        are hidden, and whether it has more visible names than the cap.
     """
-    args = schema.ListDirInput.model_validate(raw)
-    sp = resolve_read_path(ctx.workspace, args.path, "directory")
     listing = sorted(path_safety.list_contained(sp), key=lambda e: e.name)
     # A hidden entry is dropped from the names but counted, so the listing stays true.
-    visible = [e for e in listing if not ctx.workspace.is_denied(sp.abs_path / e.name)]
-    # Escaped: a name that is not UTF-8 would fail the snapshot's and the wire's JSON.
-    names = ((terminal.printable_name(e.name), e.is_dir) for e in visible[: schema.LIST_DIR_CAP])
-    return results.ListDirResult(
-        entries=tuple(name + "/" if is_dir else name for name, is_dir in names),
+    visible = [e for e in listing if not ws.is_denied(sp.abs_path / e.name)]
+    capped = visible[: schema.LISTING_CAP]
+    selected = capped[args.start_line - 1 :][: args.limit]
+    whole = args.start_line == 1 and args.limit is None
+    return results.ListingResult(
+        # Escaped: a name that is not UTF-8 would fail the snapshot's and the wire's JSON.
+        entries=tuple(
+            terminal.printable_name(e.name) + ("/" if e.is_dir else "") for e in selected
+        ),
+        lines_total=len(capped),
+        start_line=None if whole else args.start_line,
         hidden=len(listing) - len(visible),
-        truncated=len(visible) > schema.LIST_DIR_CAP,
+        truncated=len(visible) > schema.LISTING_CAP,
     )
 
 

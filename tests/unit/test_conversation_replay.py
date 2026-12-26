@@ -7,6 +7,7 @@ import functools
 import json
 import pathlib
 import shutil
+from typing import Any
 from unittest import mock
 
 import httpx2
@@ -34,6 +35,16 @@ from tests import child_env
 from tests.unit import test_harness, test_operator_images
 
 
+def _exchanged(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return each call and result of the messages, without the cache marks a request moves."""
+    return [
+        {key: value for key, value in block.items() if key != "cache_control"}
+        for message in messages
+        for block in message["content"]
+        if block["type"] in ("tool_use", "tool_result")
+    ]
+
+
 def test_removed_calls_survive_replay_and_resume(tmp_path: pathlib.Path) -> None:
     """Old calls stay in the transcript and provider history, not in the resumed tool list."""
     data = pathlib.Path(__file__).with_name("data")
@@ -44,10 +55,11 @@ def test_removed_calls_survive_replay_and_resume(tmp_path: pathlib.Path) -> None
     log = shutil.copyfile(data / "removed_tools.jsonl", session / "logs.jsonl")
     snapshot = shutil.copyfile(data / "removed_tools.json", session / "loop_state.json")
     rows = list(tail.tail_events(log, follow=False))
-    names = ["outline", "find_definition", "find_references"]
+    names = ["outline", "find_definition", "find_references", "list_dir"]
     rendered = transcript.restate(rows)
     for name in names:
         assert f"[ok] {name}" in rendered
+    assert "[ok] list_dir .: 2 entries, 1 hidden" in rendered
     notices: list[acp_model.Update] = []
     updates.replay(
         rows,
@@ -76,13 +88,10 @@ def test_removed_calls_survive_replay_and_resume(tmp_path: pathlib.Path) -> None
     )
     assert harness.resume().completed
     request = provider.call.call_args.kwargs
-    blocks = [block for message in request["messages"] for block in message["content"]]
-    assert [b["name"] for b in blocks if b["type"] == "tool_use"] == names
-    assert [b["tool_use_id"] for b in blocks if b["type"] == "tool_result"] == [
-        "call-1",
-        "call-2",
-        "call-3",
-    ]
+    recorded = json.loads((data / "removed_tools.json").read_text(encoding="utf-8"))
+    sent = _exchanged(request["messages"])
+    assert [block["name"] for block in sent if block["type"] == "tool_use"] == names
+    assert sent == _exchanged(recorded["messages"])
     offered = {t.name for t in request["tools"]}
     assert "read_file" in offered
     assert offered.isdisjoint(names)

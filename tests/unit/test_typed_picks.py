@@ -257,7 +257,7 @@ def test_two_typed_picks_are_one_change_of_the_running_session(
     def typing(_request: dict[str, Any]) -> launch_env.Reply:
         for line in ("/model deep", "/effort max"):
             assert directive_actions.submit_composer_line(roles.directory(), line)[0]
-        return ("list_dir", {})
+        return ("read_file", {"path": "."})
 
     endpoint.script.append(typing)
     assert run() == 0

@@ -384,7 +384,7 @@ def test_elision_leaves_a_parents_answer_whole() -> None:
     conv = _answered("use pg " * 100, "parent")
     answer = conv.messages[-2]
     for index in range(4):
-        tool = {"type": "tool_use", "id": f"r{index}", "name": "list_dir", "input": {"path": "."}}
+        tool = {"type": "tool_use", "id": f"r{index}", "name": "read_file", "input": {"path": "."}}
         (call,) = conv.assistant([tool]).tool_uses
         conv.results([history.ToolResultItem(call.id, f"{index}" * 2000, call)])
     restart._reply(conv, "done")

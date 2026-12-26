@@ -71,7 +71,18 @@ CASES: list[tuple[str, results_mod.ToolResult, str]] = [
         ),
         "2 bytes",
     ),
-    ("list_dir", results_mod.ListDirResult(entries=("a.txt", "b/")), "2 entries"),
+    (
+        "read_file_folder",
+        results_mod.ListingResult(entries=("a.txt", "b/"), lines_total=2),
+        "2 entries",
+    ),
+    (
+        "read_file_folder_range",
+        results_mod.ListingResult(
+            entries=("b/",), lines_total=1000, start_line=2, hidden=1, truncated=True
+        ),
+        "1 entries, 1 hidden (truncated)",
+    ),
     # filesystem writes
     (
         "apply_edit",

@@ -421,7 +421,7 @@ def _thinking_then_tool_stream() -> list[str]:
                     "content_block": {
                         "type": "tool_use",
                         "id": "tu_1",
-                        "name": "list_dir",
+                        "name": "read_file",
                         "input": {},
                     },
                 },

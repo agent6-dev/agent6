@@ -15,7 +15,7 @@ from agent6.graph import models
 
 # Caps the tool descriptions quote, so the model and the handler read one number.
 IMAGE_MAX_SIDE = 8_000
-LIST_DIR_CAP = 1_000
+LISTING_CAP = 1_000
 REGEX_QUERY_MAX = 1_000
 ROSTER_MAX = 40
 # In bytes of the JSON-escaped text; a test pins a full page under the smallest tool-result cap.
@@ -46,11 +46,14 @@ class ReadFileInput(_ToolInput):
 
     TOOL_NAME: ClassVar[str] = "read_file"
     TOOL_DESCRIPTION: ClassVar[str] = (
-        "Read UTF-8 text, a static PNG/JPEG/GIF/WebP image or a PDF attachment."
+        "Read UTF-8 text, a static PNG/JPEG/GIF/WebP image"  # noqa: S608  # prose, not a query
+        " or a PDF attachment, or list a folder's entries, one level deep."
         " Use a repo-relative path or an absolute path inside the workspace or a granted directory."
         " For text, `start_line` is 1-based and `limit` caps the number of lines returned."
         " For workspace and granted text files, `read_file` selects lines from the first"
-        " {file_chars:,} characters. `truncated: true` marks a longer file."
+        " {file_chars:,} characters. `truncated: true` marks a longer file or folder."
+        f" For a folder, `start_line` and `limit` select entries from the first {LISTING_CAP:,},"
+        " and `hidden` counts the entries the workspace boundary withholds."
         " For saved output, use the absolute path from a cut result or compaction marker."
         " The path ends in `{folder}/<64 lowercase hex digits>.txt`. You can page through all saved"
         " text, up to {page_bytes:,} bytes of JSON-escaped text per call. `read_file` splits each"
@@ -83,21 +86,6 @@ class Agent6DocsInput(_ToolInput):
     name: str = pydantic.Field(default="")
     start_line: int = pydantic.Field(default=1, ge=1)
     limit: int | None = pydantic.Field(default=None, gt=0)
-
-
-class ListDirInput(_ToolInput):
-    """The `list_dir` tool's arguments."""
-
-    TOOL_NAME: ClassVar[str] = "list_dir"
-    TOOL_DESCRIPTION: ClassVar[str] = (
-        "List immediate entries in a directory (non-recursive). `path` is "
-        "repo-root-relative; defaults to '.'. Dot-prefixed entries are listed;"
-        " `hidden` counts entries the workspace boundary withholds. Returns"
-        f" names with a trailing '/' for directories, at most {LIST_DIR_CAP:,}"
-        " (`truncated` says so)."
-    )
-
-    path: str = pydantic.Field(default=".")
 
 
 class ApplyEditInput(_ToolInput):
@@ -737,7 +725,6 @@ ApplyEditInput.model_rebuild()
 
 ALL_TOOLS: tuple[type[_ToolInput], ...] = (
     ReadFileInput,
-    ListDirInput,
     ApplyEditInput,
     ApplyPatchInput,
     RunVerifyInput,

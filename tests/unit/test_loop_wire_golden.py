@@ -185,7 +185,7 @@ class _SummarizerScript:
 
 
 class _Dispatcher(_StubDispatcher):
-    """Scripted tool results; serving the grep arms the manual compact request."""
+    """Scripted tool results; serving the listing arms the manual compact request."""
 
     def __init__(self, compact_flag: list[bool]) -> None:
         self._compact_flag = compact_flag
@@ -200,6 +200,9 @@ class _Dispatcher(_StubDispatcher):
     def dispatch(
         self, name: str, tool_input: dict[str, Any], *, origin: object = None
     ) -> results.ToolResult:
+        if name == "read_file" and tool_input["path"] == ".":
+            self._compact_flag[0] = True
+            return results.RawResult({"entries": ["b.md"]})
         if name == "read_file":
             path = str(tool_input.get("path", ""))
             body = {"a.md": "A" * 4000, "b.md": "B" * 600}[path]
@@ -212,9 +215,6 @@ class _Dispatcher(_StubDispatcher):
                 duration_s=0.05,
                 exec_failed=False,
             )
-        if name == "list_dir":
-            self._compact_flag[0] = True
-            return results.RawResult({"entries": ["b.md"]})
         if name == "finish_session":
             return results.RawResult({"acknowledged": True})
         raise AssertionError(f"unexpected tool: {name}")
@@ -274,8 +274,8 @@ _RESPONSES = [
     _resp(thinking="pondering silently"),
     # turn 3: another large read (feeds tier-1 pressure).
     _resp(tool_uses=(("tu-3", "read_file", {"path": "b.md"}),), stop_reason="tool_use"),
-    # turn 4: list_dir; serving it arms the manual compact marker.
-    _resp(tool_uses=(("tu-4", "list_dir", {"path": "."}),), stop_reason="tool_use"),
+    # turn 4: a folder's listing; serving it arms the manual compact marker.
+    _resp(tool_uses=(("tu-4", "read_file", {"path": "."}),), stop_reason="tool_use"),
     # turn 5 (post tier-2 restart): finish.
     _resp(tool_uses=(("tu-5", "finish_session", {"summary": "done"}),), stop_reason="tool_use"),
 ]

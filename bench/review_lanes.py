@@ -15,8 +15,8 @@ from agent6.app import role_providers
 from agent6.harness.review import gate as review_gate
 from agent6.harness.review import panel as review_panel
 
-# The scripted trace uses the same file readers as the reviewer tests.
-READING_TOOLS = ("list_dir", "read_file")
+# The scripted trace uses the same file reader as the reviewer tests.
+READING_TOOLS = ("read_file",)
 
 
 def main() -> None:

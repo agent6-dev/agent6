@@ -624,7 +624,7 @@ def test_parse_response_synthesises_distinct_tool_call_ids() -> None:
                 "message": {
                     "content": "",
                     "tool_calls": [
-                        {"function": {"name": "list_dir", "arguments": "{}"}},
+                        {"function": {"name": "apply_edit", "arguments": "{}"}},
                         {"function": {"name": "read_file", "arguments": "{}"}},
                     ],
                 },
@@ -646,7 +646,7 @@ def test_parse_response_preserves_provided_tool_call_ids() -> None:
                 "message": {
                     "content": "",
                     "tool_calls": [
-                        {"id": "call_real", "function": {"name": "list_dir", "arguments": "{}"}},
+                        {"id": "call_real", "function": {"name": "read_file", "arguments": "{}"}},
                     ],
                 },
                 "finish_reason": "tool_calls",
@@ -1046,10 +1046,10 @@ def test_anthropic_final_stop_reason_must_be_a_nonempty_string(value: object) ->
     "block",
     [
         {"type": "text", "text": True},
-        {"type": "tool_use", "id": "", "name": "list_dir", "input": {}},
+        {"type": "tool_use", "id": "", "name": "read_file", "input": {}},
         {"type": "tool_use", "id": "tu_1", "name": "", "input": {}},
-        {"type": "tool_use", "id": "tu_1", "name": "list_dir", "input": []},
-        {"type": "tool_use", "id": " ", "name": "list_dir", "input": {}},
+        {"type": "tool_use", "id": "tu_1", "name": "read_file", "input": []},
+        {"type": "tool_use", "id": " ", "name": "read_file", "input": {}},
         {"type": "tool_use", "id": "tu_1", "name": " ", "input": {}},
         {"type": "thinking", "thinking": True, "signature": "sig"},
         {"type": "thinking", "thinking": "plan", "signature": True},
@@ -1077,7 +1077,7 @@ def test_anthropic_tool_use_ids_are_unique() -> None:
         anthropic_parse.parse_response(
             {
                 "content": [
-                    {"type": "tool_use", "id": "tu_1", "name": "list_dir", "input": {}},
+                    {"type": "tool_use", "id": "tu_1", "name": "apply_edit", "input": {}},
                     {"type": "tool_use", "id": "tu_1", "name": "read_file", "input": {}},
                 ],
                 "stop_reason": "tool_use",

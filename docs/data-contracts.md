@@ -229,7 +229,7 @@ Typed tool-handler results.
 
 **`ToolResult`:** One tool handler's typed result.
 
-Members: `DocsIndexResult`, `DocsContentResult`, `ReadFileResult`, `ReadMediaResult`, `ListDirResult`, `EditResult`, `PatchResult`, `PreviewResult`, `FetchResult`, `ExecResult`, `MetricResult`, `FinishSessionResult`, `FinishPlanningResult`, `AnswersResult`, `AddTaskResult`, `UpdateTaskResult`, `ListTasksResult`, `SkillResult`, `RawResult`, `StartedResult`, `SteeredResult`, `ChildAnswerResult`, `BackgroundRosterResult`, `BackgroundReadResult`, `SessionsResult`, `SessionEntriesResult`, `FindingsResult`
+Members: `DocsIndexResult`, `DocsContentResult`, `ReadFileResult`, `ReadMediaResult`, `ListingResult`, `EditResult`, `PatchResult`, `PreviewResult`, `FetchResult`, `ExecResult`, `MetricResult`, `FinishSessionResult`, `FinishPlanningResult`, `AnswersResult`, `AddTaskResult`, `UpdateTaskResult`, `ListTasksResult`, `SkillResult`, `RawResult`, `StartedResult`, `SteeredResult`, `ChildAnswerResult`, `BackgroundRosterResult`, `BackgroundReadResult`, `SessionsResult`, `SessionEntriesResult`, `FindingsResult`
 
 - **Written by:** tools/{child_tools, command_tools, control_tools, dag_tools, dispatch, edit_diag, fetch, fs_tools, sessions, skill_tools, text_pages}
 - **Other importers:** app/review/actions, harness/{agents_md, guards, memory_touch, metric_sampler, result_fit, tool_effects}, harness/parallel/work, harness/verify/gate, tools/result_format

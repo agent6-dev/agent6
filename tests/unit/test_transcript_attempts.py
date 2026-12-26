@@ -71,7 +71,7 @@ class _AttemptStream(httpx2.SyncByteStream):
                                     {
                                         "index": index,
                                         "id": "duplicate",
-                                        "function": {"name": "list_dir", "arguments": "{}"},
+                                        "function": {"name": "read_file", "arguments": "{}"},
                                     }
                                     for index in range(2)
                                 ]

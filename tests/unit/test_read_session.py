@@ -611,7 +611,7 @@ def test_a_parents_words_read_parent_and_no_kinds_value_selects_them(
             {"ts": "2026-07-31T03:55:00+00:00", "type": "model.result", "text": "Reading."},
             {"ts": "2026-07-31T04:10:00+00:00", "type": "steer.parent", "text": "And the lexer."},
             {"ts": "2026-07-31T04:11:00+00:00", "type": "steer.injected", "text": "Be brief."},
-            {"ts": "2026-07-31T04:12:00+00:00", "type": "tool.call", "name": "list_dir"},
+            {"ts": "2026-07-31T04:12:00+00:00", "type": "tool.call", "name": "read_file"},
         ],
     )
     task, own, steer, operator, tool = (
@@ -619,7 +619,7 @@ def test_a_parents_words_read_parent_and_no_kinds_value_selects_them(
         "#2 03:55 model: Reading.",
         "#3 04:10 parent: And the lexer.",
         "#4 04:11 operator: Be brief.",
-        "#5 04:12 tool: list_dir",
+        "#5 04:12 tool: read_file",
     )
     assert read()["conversation"].splitlines() == [task, own, steer, operator, tool]
     assert read(kinds=["model"])["conversation"] == own

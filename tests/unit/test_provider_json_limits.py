@@ -30,7 +30,7 @@ TOOLS = [
         description="d",
         input_schema={"type": "object", "properties": {"x": {"type": "array"}}},
     ),
-    provider_types.ToolDefinition(name="list_dir", description="d", input_schema={}),
+    provider_types.ToolDefinition(name="run_verify_command", description="d", input_schema={}),
 ]
 
 
@@ -107,7 +107,7 @@ def test_openai_tool_arguments_past_the_limits_reach_dispatch_malformed(value: s
         ('<tool_call>{{"name": "read_file", "arguments": {{"x": {v}}}}}</tool_call>', None),
         ('{{"name": "read_file", "arguments": "{{\\"x\\": {v}}}"}}', "_raw_arguments"),
         ("<function=read_file><parameter=x>\n[{v}]\n</parameter></function>", "x"),
-        ("<function=list_dir><parameter=x>\n[{v}]\n</parameter></function>", "x"),
+        ("<function=run_verify_command><parameter=x>\n[{v}]\n</parameter></function>", "x"),
     ],
     ids=["bare", "tool-call-tag", "double-encoded", "xml-declared", "xml-undeclared"],
 )

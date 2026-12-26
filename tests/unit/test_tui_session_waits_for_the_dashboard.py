@@ -212,7 +212,7 @@ def test_a_follow_up_typed_in_the_view_starts(
 
     def operator(session_dir: pathlib.Path) -> None:
         shown.append(capsys.readouterr().out)
-        endpoint.script.append(lambda _request: ("list_dir", {}))
+        endpoint.script.append(lambda _request: ("read_file", {"path": "."}))
         said.append(_follow_up(session_dir, "--max-usd", "1.5"))
 
     (views, before) = (opened(operator), len(endpoint.calls))
@@ -274,7 +274,8 @@ def test_the_exit_status_is_that_of_the_commands_own_execution(
     reasons: list[str] = []
 
     def operator(session_dir: pathlib.Path) -> None:
-        endpoint.script.extend([lambda _request: ("list_dir", {})] * 4)  # past `max_turns`
+        past_max_turns = 4
+        endpoint.script.extend([lambda _request: ("read_file", {"path": "."})] * past_max_turns)
         assert _follow_up(session_dir) == ""
         reasons.extend(row["reason"] for row in _rows(session_dir, "session.stop"))
 

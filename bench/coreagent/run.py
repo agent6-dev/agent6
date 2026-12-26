@@ -242,7 +242,6 @@ def _extract_metrics(state_home: Path) -> dict[str, Any]:
     seen_calls: set[str] = set()
     seen_paths: set[str] = set()
     compacted = False
-    read_tools = {"list_dir", "read_file"}
     for e in events:
         t = e.get("type")
         if t == "budget.update":
@@ -265,23 +264,22 @@ def _extract_metrics(state_home: Path) -> dict[str, Any]:
             m["surfaced"] += 1
         elif t == "tool.call":
             m["tool_calls"] += 1
-            if e.get("name") in read_tools:
-                sig = f"{e.get('name')}:{json.dumps(e.get('args_preview'), sort_keys=True)}"
+            if e.get("name") == "read_file":
+                sig = json.dumps(e.get("args_preview"), sort_keys=True)
                 if sig in seen_calls:
                     m["redundant_reads"] += 1
                     if compacted:
                         m["redundant_reads_post_compact"] += 1
                 else:
                     seen_calls.add(sig)
-        if t == "tool.call" and e.get("name") == "read_file":
-            path = str((e.get("args_preview") or {}).get("path", ""))
-            if path:
-                if path in seen_paths:
-                    m["repeat_path_reads"] += 1
-                    if compacted:
-                        m["repeat_path_reads_post_compact"] += 1
-                else:
-                    seen_paths.add(path)
+                path = str((e.get("args_preview") or {}).get("path", ""))
+                if path:
+                    if path in seen_paths:
+                        m["repeat_path_reads"] += 1
+                        if compacted:
+                            m["repeat_path_reads_post_compact"] += 1
+                    else:
+                        seen_paths.add(path)
     if last_budget:
         m["usd"] = last_budget.get("usd_total")
         m["tokens_in"] = last_budget.get("input_total")

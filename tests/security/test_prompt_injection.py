@@ -261,7 +261,7 @@ def test_a_parent_swapped_before_the_write_truncates_no_host_file(
 def _swap_after_resolve(
     root: pathlib.Path, outside: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Put the swap in the window `list_dir` leaves open.
+    """Put the swap in the window a folder's `read_file` leaves open.
 
     Right after the containment check returns, before the tool looks the path up again.
     """
@@ -280,7 +280,7 @@ def _swap_after_resolve(
 def test_a_directory_swapped_after_the_check_is_not_listed(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A component swapped after `list_dir`'s containment check does not list a host directory.
+    """A component swapped after `read_file`'s containment check does not list a host directory.
 
     The check-then-reopen shape (`resolve_in_root`, then `iterdir()` by full path) would
     hand `{'entries': ['host-only.txt']}` to the model. The walk refuses a swapped component:
@@ -297,14 +297,36 @@ def test_a_directory_swapped_after_the_check_is_not_listed(
     _swap_after_resolve(root, outside, monkeypatch)
     d = _dispatcher(root)
     with pytest.raises(tool_errors.ToolError, match="became a symlink"):
-        d.dispatch("list_dir", {"path": "sub"})
+        d.dispatch("read_file", {"path": "sub"})
+    assert (root / "sub").is_symlink(), "the swap never happened; the test proves nothing"
+
+
+def test_a_directory_swapped_after_the_look_at_its_kind_is_not_listed(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`read_file` learns that the path is a folder, then opens it with no link followed."""
+    root = tmp_path / "ws"
+    (root / "sub").mkdir(parents=True)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "host-only.txt").write_text("x", encoding="utf-8")
+    real_list = path_safety.list_contained
+
+    def swap_then_list(sp: path_safety.SafePath) -> list[path_safety.ContainedEntry]:
+        _swap_parent_for_a_link_out(root, outside)
+        return real_list(sp)
+
+    monkeypatch.setattr(path_safety, "list_contained", swap_then_list)
+    d = _dispatcher(root)
+    with pytest.raises(tool_errors.ToolError, match="became a symlink"):
+        d.dispatch("read_file", {"path": "sub"})
     assert (root / "sub").is_symlink(), "the swap never happened; the test proves nothing"
 
 
 def test_an_in_repo_symlinked_directory_is_listed_but_never_descended(
     tmp_path: pathlib.Path,
 ) -> None:
-    """`list_dir` marks a symlink to a directory with a trailing "/" and never descends it.
+    """A listing marks a symlink to a directory with a trailing "/" and never descends it.
 
     A self-referential link would walk forever.
     """
@@ -313,7 +335,7 @@ def test_an_in_repo_symlinked_directory_is_listed_but_never_descended(
     (tmp_path / "alias").symlink_to(tmp_path / "pkg", target_is_directory=True)
     (tmp_path / "loop").symlink_to(tmp_path, target_is_directory=True)
     d = _dispatcher(tmp_path)
-    entries = d.dispatch("list_dir", {"path": "."}).to_wire()["entries"]
+    entries = d.dispatch("read_file", {"path": "."}).to_wire()["entries"]
     assert "pkg/" in entries and "alias/" in entries and "loop/" in entries
 
 

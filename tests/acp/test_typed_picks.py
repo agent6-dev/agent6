@@ -112,7 +112,7 @@ def test_a_set_during_a_prompt_applies_before_the_next_model_call(
             assert "result" in editor.set(editor.session_id, name, value)
             held.append(editor.values())
         queued.append(ipc_requests.waiting_driver_pick(editor.run_dir()))
-        return ("list_dir", {})
+        return ("read_file", {"path": "."})
 
     endpoint.script.append(step)
     frames = editor.prompt("Inspect it")
@@ -139,7 +139,7 @@ def test_inherit_during_a_prompt_takes_the_effort_of_the_role(
         editor.set(editor.session_id, "effort", "inherit")
         waiting = ipc_requests.waiting_driver_pick(editor.run_dir())
         assert waiting is not None and waiting.typed == ("effort inherit",)
-        return ("list_dir", {})
+        return ("read_file", {"path": "."})
 
     endpoint.script.append(step)
     editor.prompt("Inspect it")
@@ -164,7 +164,7 @@ def test_a_request_that_changes_nothing_gives_the_old_value_back(
         )
         assert "result" in editor.set(editor.session_id, "model", value)
         assert editor.values()[0] == value
-        return ("list_dir", {})
+        return ("read_file", {"path": "."})
 
     endpoint.script.append(step)
     frames = editor.prompt("Inspect it")

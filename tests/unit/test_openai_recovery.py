@@ -19,7 +19,7 @@ from agent6.tools import dispatch
 from agent6.viewmodel import transcript_render
 from tests.unit.turn_context import turn_context
 
-_TOOLS = frozenset({"list_dir", "read_file"})
+_TOOLS = frozenset({"read_file"})
 _READ_FILE = provider_types.ToolDefinition(
     name="read_file",
     description="Read a file",
@@ -29,15 +29,6 @@ _READ_FILE = provider_types.ToolDefinition(
         "required": ["path"],
     },
 )
-_LIST_DIR = provider_types.ToolDefinition(
-    name="list_dir",
-    description="List a directory",
-    input_schema={
-        "type": "object",
-        "properties": {"path": {"type": "string"}},
-    },
-)
-_RECOVERY_TOOLS = [_READ_FILE, _LIST_DIR]
 
 
 class _Response:
@@ -67,14 +58,14 @@ class _Response:
 def test_mixed_tag_and_fenced_calls_are_recovered_in_source_order() -> None:
     text = (
         '<tool_call>{"name":"read_file","arguments":{"path":"a.py"}}</tool_call>\n'
-        '```json\n{"name":"list_dir","arguments":{"path":"src"}}\n```'
+        '```json\n{"name":"read_file","arguments":{"path":"src"}}\n```'
     )
 
     calls, remaining = openai_recovery.coerce_text_tool_calls(text, _TOOLS)
 
     assert calls == [
         {"name": "read_file", "input": {"path": "a.py"}},
-        {"name": "list_dir", "input": {"path": "src"}},
+        {"name": "read_file", "input": {"path": "src"}},
     ]
     assert remaining == ""
 
@@ -179,7 +170,7 @@ def test_tool_code_does_not_dispatch_with_arguments_it_dropped(call: str) -> Non
 
 @pytest.mark.parametrize("form", ["bare", "fence", "tag"])
 def test_call_markup_inside_an_argument_is_not_a_second_call(form: str) -> None:
-    path = "<function=list_dir><parameter=path>.</parameter></function>"
+    path = "<function=read_file><parameter=path>.</parameter></function>"
     text = f'{{"name":"read_file","arguments":{{"path":"{path}"}}}}'
     if form == "fence":
         text = f"```json\n{text}\n```"
@@ -197,7 +188,7 @@ def test_recovered_id_and_result_are_echoed_once_on_the_next_turn(
 ) -> None:
     model_text = (
         '<tool_call>{"name":"read_file","arguments":{"path":"a.py"}}</tool_call>\n'
-        '```json\n{"name":"list_dir","arguments":{"path":"."}}\n```'
+        '```json\n{"name":"read_file","arguments":{"path":"."}}\n```'
     )
     responses = iter((_Response(model_text), _Response("done")))
     request_bodies: list[dict[str, Any]] = []
@@ -217,9 +208,7 @@ def test_recovered_id_and_result_are_echoed_once_on_the_next_turn(
     )
     conversation = loop_conversation.Conversation()
     conversation.notice("Read a.py")
-    response = provider.call(
-        system="system", messages=conversation.to_wire(), tools=_RECOVERY_TOOLS
-    )
+    response = provider.call(system="system", messages=conversation.to_wire(), tools=[_READ_FILE])
     assistant = conversation.assistant(response.raw["content"])
 
     (tmp_path / "a.py").write_text("answer = 42\n", encoding="utf-8")
@@ -249,13 +238,15 @@ def test_recovered_id_and_result_are_echoed_once_on_the_next_turn(
         is None
     )
     conversation.results(turn.tool_results)
-    provider.call(system="system", messages=conversation.to_wire(), tools=_RECOVERY_TOOLS)
+    provider.call(system="system", messages=conversation.to_wire(), tools=[_READ_FILE])
 
     calls = request_bodies[1]["messages"][2]["tool_calls"]
     results = request_bodies[1]["messages"][3:5]
     assert [call["id"] for call in calls] == ["call_text_0", "call_text_1"]
-    assert [call["function"]["name"] for call in calls] == ["read_file", "list_dir"]
-    assert calls[0]["function"]["arguments"] == '{"path": "a.py"}'
+    assert [call["function"] for call in calls] == [
+        {"name": "read_file", "arguments": '{"path": "a.py"}'},
+        {"name": "read_file", "arguments": '{"path": "."}'},
+    ]
     assert [result["tool_call_id"] for result in results] == [call["id"] for call in calls]
     assert "answer = 42" in results[0]["content"]
     assert '"a.py"' in results[1]["content"]
@@ -272,7 +263,7 @@ def test_recovered_id_and_result_are_echoed_once_on_the_next_turn(
     ]
     assert [event["name"] for event in journal_events if event["type"] == "tool.call"] == [
         "read_file",
-        "list_dir",
+        "read_file",
     ]
 
 

@@ -21,7 +21,7 @@ _TOOLS = [
         name="read_file", description="Read a file.", input_schema={"type": "object"}
     ),
     provider_types.ToolDefinition(
-        name="list_dir", description="List a dir.", input_schema={"type": "object"}
+        name="apply_edit", description="Edit a file.", input_schema={"type": "object"}
     ),
 ]
 
@@ -207,7 +207,7 @@ def test_the_request_is_unchanged_until_a_call_offers_search(
     _, off = _call(monkeypatch, streamed=False, web_search=False)
     _, on = _call(monkeypatch, streamed=False, web_search=True)
     assert json.dumps(off) == json.dumps(plain)
-    assert [tool.get("name") for tool in plain["tools"]] == ["read_file", "list_dir"]
+    assert [tool.get("name") for tool in plain["tools"]] == ["read_file", "apply_edit"]
     assert all("type" not in tool for tool in plain["tools"])
     # The hosted entry follows the cache-marked tool, so the marked prefix is the same.
     assert on["tools"][-1] == anthropic.WEB_SEARCH_TOOL

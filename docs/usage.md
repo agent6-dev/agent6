@@ -165,7 +165,7 @@ A run whose worker exited without recording an end reads `dead`, for example aft
 ## AGENTS.md
 
 - A run puts every `AGENTS.md` from the git root through its working directory in its system prompt, root first.
-- When `read_file`, `list_dir`, `apply_edit` or `apply_patch` first touches a folder below the working directory, each `AGENTS.md` between the two is added to the end of that tool's result, once per run.
+- When `read_file`, `apply_edit` or `apply_patch` first touches a folder below the working directory, each `AGENTS.md` between the two is added to the end of that tool's result, once per run.
 - The verify and setup commands come from the `AGENTS.md` nearest the working directory that states one; the run's notice and `agent6 check verify` name that file.
 
 Write review rules in `AGENTS.md`.

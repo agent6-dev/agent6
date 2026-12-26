@@ -594,7 +594,7 @@ def test_anthropic_meters_a_completed_stream_once(
 def test_anthropic_records_a_completed_malformed_stream() -> None:
     """A malformed final content block does not erase the usage already billed."""
     lines = _sse("message_start", {"message": {"usage": {"input_tokens": 1_000}}})
-    for index, name in enumerate(("list_dir", "read_file")):
+    for index, name in enumerate(("read_file", "apply_edit")):
         lines += _sse(
             "content_block_start",
             {

@@ -35,7 +35,7 @@ ELISION_HINT_MAX_CHARS = 120
 IDENTIFYING_KEYS: Final = ("path", "argv", "symbol", "name", "id", "url", "query")
 
 
-# For these tools, `start_line` and `limit` select lines of text.
+# For these tools, `start_line` and `limit` select lines of text, or entries of a folder.
 LINE_RANGE_TOOLS: Final = ("agent6_docs", "read_file")
 
 
@@ -164,7 +164,7 @@ def read_file_text_from_result(raw: str) -> str:
 
     Returns:
         The `content` field, the truncation envelope's `head`, "" for an error
-        result, else the raw payload.
+        result or a folder's listing, else the raw payload.
     """
     try:
         data, _ = json.JSONDecoder().raw_decode(raw)
@@ -176,8 +176,8 @@ def read_file_text_from_result(raw: str) -> str:
             return content
         head = data.get("head")
         if data.get("_tool_result_truncated") and isinstance(head, str):
-            return head
-        if "error" in data:
+            return "" if head.startswith('{"entries": ') else head
+        if "error" in data or "entries" in data:
             return ""
     return raw
 

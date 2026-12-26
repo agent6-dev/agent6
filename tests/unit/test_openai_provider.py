@@ -695,7 +695,7 @@ def test_openai_usage_counts_accept_integer_strings_and_integral_floats() -> Non
         {
             "message": {
                 "content": "",
-                "tool_calls": [{"id": True, "function": {"name": "list_dir", "arguments": "{}"}}],
+                "tool_calls": [{"id": True, "function": {"name": "read_file", "arguments": "{}"}}],
             },
             "finish_reason": "tool_calls",
         },
@@ -709,7 +709,7 @@ def test_openai_usage_counts_accept_integer_strings_and_integral_floats() -> Non
         {
             "message": {
                 "content": "",
-                "tool_calls": [{"id": "c1", "function": {"name": "list_dir", "arguments": {}}}],
+                "tool_calls": [{"id": "c1", "function": {"name": "read_file", "arguments": {}}}],
             },
             "finish_reason": "tool_calls",
         },
@@ -780,7 +780,7 @@ def test_openai_tool_call_ids_are_unique() -> None:
                         "message": {
                             "content": "",
                             "tool_calls": [
-                                {"id": "c1", "function": {"name": "list_dir", "arguments": "{}"}},
+                                {"id": "c1", "function": {"name": "apply_edit", "arguments": "{}"}},
                                 {"id": "c1", "function": {"name": "read_file", "arguments": "{}"}},
                             ],
                         },

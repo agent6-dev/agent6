@@ -47,7 +47,7 @@ def _chunk(name: str, arguments: dict[str, Any]) -> Frame:
 
 
 FINISH = _chunk("finish_session", {"summary": "The recorded model summary."})
-LIST = _chunk("list_dir", {"path": "."})
+LIST = _chunk("read_file", {"path": "."})
 
 
 class _Provider(http.server.ThreadingHTTPServer):

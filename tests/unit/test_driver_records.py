@@ -192,7 +192,7 @@ def test_a_plan_names_worker_and_not_its_own_planner(
     def pick(model: str) -> Callable[[dict[str, Any]], launch_env.Reply]:
         def step(_request: dict[str, Any]) -> launch_env.Reply:
             ipc_requests.request_driver(roles.directory("s-AAAAAA", "plan"), model=model)
-            return ("list_dir", {})
+            return ("read_file", {"path": "."})
 
         return step
 

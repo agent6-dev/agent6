@@ -156,7 +156,7 @@ def _tool_use_stream() -> list[str]:
                     "content_block": {
                         "type": "tool_use",
                         "id": "tu_xyz",
-                        "name": "list_dir",
+                        "name": "read_file",
                         "input": {},
                     },
                 },
@@ -298,7 +298,7 @@ def test_streaming_reassembles_tool_use_input_across_deltas(
     assert resp.text == ""
     assert len(resp.tool_uses) == 1
     tu = resp.tool_uses[0]
-    assert tu["name"] == "list_dir"
+    assert tu["name"] == "read_file"
     assert tu["id"] == "tu_xyz"
     assert tu["input"] == {"path": "."}
     assert resp.stop_reason == "tool_use"
@@ -329,7 +329,7 @@ def test_a_quiet_tool_use_block_outlives_the_mid_stream_limit(
         messages=[{"role": "user", "content": "x"}],
         text_delta_callback=lambda _: None,
     )
-    assert resp.tool_uses == ({"id": "tu_xyz", "name": "list_dir", "input": {"path": "."}},)
+    assert resp.tool_uses == ({"id": "tu_xyz", "name": "read_file", "input": {"path": "."}},)
 
 
 def test_streaming_callback_exception_does_not_break_stream(
@@ -756,7 +756,7 @@ def test_streaming_usage_counts_are_non_negative_integers(
         {"type": "text", "text": True},
         {"type": "thinking", "thinking": True},
         {"type": "redacted_thinking", "data": True},
-        {"type": "tool_use", "id": 1, "name": "list_dir", "input": {}},
+        {"type": "tool_use", "id": 1, "name": "read_file", "input": {"path": "."}},
     ],
 )
 def test_streaming_content_fields_are_not_coerced(

@@ -152,7 +152,7 @@ def test_a_first_touch_appends_each_file_between_the_start_and_the_folder(
         tmp_path / "session",
         [
             [("read_file", {"path": "packages/api/src/server.py"})],
-            [("list_dir", {"path": "packages/api"}), ("list_dir", {"path": "packages/web"})],
+            [("read_file", {"path": "packages/api"}), ("read_file", {"path": "packages/web"})],
         ],
     )
 
@@ -171,6 +171,20 @@ def test_a_first_touch_appends_each_file_between_the_start_and_the_folder(
     ]
     system = provider.call.call_args_list[-1].kwargs["system"]
     assert "ROOT RULES" in system and "API RULES" not in system
+
+
+def test_a_folder_listed_first_brings_its_own_file(tmp_path: pathlib.Path) -> None:
+    """A listing touches the folder it lists, where a file's read touches the file's folder."""
+    repo = _layout(tmp_path)
+    provider, events = _drive(
+        repo, tmp_path / "session", [[("read_file", {"path": "packages/api"})]]
+    )
+    (result,) = _results(provider).values()
+    assert result == (
+        '{"entries": ["AGENTS.md", "src/"]}'
+        f"\n\n{_PACKAGES}\n\nPACKAGES RULES\n\n\n{_HEADING}\n\nAPI RULES\n"
+    )
+    assert _loaded(events) == ["packages/AGENTS.md", _API]
 
 
 def test_a_read_through_a_file_link_loads_the_target_folders_rules(tmp_path: pathlib.Path) -> None:
@@ -227,7 +241,7 @@ def test_the_record_survives_a_resume(tmp_path: pathlib.Path) -> None:
     provider, events = _drive(
         repo,
         session,
-        [[("list_dir", {"path": "packages/api"}), ("list_dir", {"path": "packages/web"})]],
+        [[("read_file", {"path": "packages/api"}), ("read_file", {"path": "packages/web"})]],
         resume=True,
     )
 
@@ -250,7 +264,7 @@ def test_hidden_and_escaping_files_are_never_read(tmp_path: pathlib.Path) -> Non
         tmp_path / "session",
         [
             [("read_file", {"path": "packages/api/src/server.py"})],
-            [("list_dir", {"path": "packages/web"}), ("list_dir", {"path": str(outside)})],
+            [("read_file", {"path": "packages/web"}), ("read_file", {"path": str(outside)})],
         ],
         hide=(str(repo / "packages/api/AGENTS.md"),),
     )
@@ -309,8 +323,9 @@ def test_a_touch_uses_the_file_tools_resolved_hidden_paths(tmp_path: pathlib.Pat
 def _carried(repo: pathlib.Path, content: str, cleared: tuple[str, ...] = ()) -> list[str]:
     """Return what an edit under packages/api gives when an earlier result `t1` held the file."""
     conversation = loop_conversation.Conversation()
-    conversation.assistant([{"type": "tool_use", "id": "t1", "name": "list_dir", "input": {}}])
-    call = loop_conversation.ToolUse("t1", "list_dir", {})
+    call = loop_conversation.ToolUse("t1", "read_file", {"path": "packages/api"})
+    use = {"type": "tool_use", "id": call.id, "name": call.name, "input": call.input}
+    conversation.assistant([use])
     conversation.results([loop_conversation.ToolResultItem("t1", content, call)])
     given = {"AGENTS.md": agents_md.NO_CARRIER, "packages/AGENTS.md": "t1", _API: "t1"}
     state: Any = types.SimpleNamespace(agents_md=agents_md.Given(given))
@@ -333,7 +348,7 @@ def test_a_file_whose_carrier_was_compacted_is_given_again(tmp_path: pathlib.Pat
     held = f"{{}}\n\n{_PACKAGES}\n\nP\n\n{_HEADING}\n\nA\n"
 
     assert _carried(repo, held) == []
-    elided = elision.elision_placeholder("list_dir", {"path": "packages/api"})
+    elided = elision.elision_placeholder("read_file", {"path": "packages/api"})
     assert _carried(repo, elided) == [_PACKAGES, _HEADING]
     assert _carried(repo, held, cleared=("t1",)) == [_PACKAGES, _HEADING]
 
@@ -434,7 +449,7 @@ def test_a_read_only_machine_state_loads_no_rules_on_touch(tmp_path: pathlib.Pat
     """A read-only state's prompt omits the start chain and its results omit nested rules."""
     repo = _layout(tmp_path)
     provider, events = _drive(
-        repo, tmp_path / "session", [[("list_dir", {"path": "packages/api"})]], mode="read_only"
+        repo, tmp_path / "session", [[("read_file", {"path": "packages/api"})]], mode="read_only"
     )
     assert "ROOT RULES" not in provider.call.call_args_list[0].kwargs["system"]
     assert not _loaded(events)

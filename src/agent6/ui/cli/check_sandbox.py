@@ -31,7 +31,7 @@ from agent6.vcs.git import jailed, ref_read, upload_pack
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.gitoxide import helper as gitoxide_helper
 
-_FILE_TOOLS = "read_file, list_dir, apply_edit, apply_patch"
+_FILE_TOOLS = "read_file, apply_edit, apply_patch"
 
 
 def _fork_git_grant(

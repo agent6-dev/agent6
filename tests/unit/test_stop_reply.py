@@ -71,7 +71,7 @@ def run(
         )
 
 
-@pytest.mark.parametrize("when", ["reply", "write_error", "list_dir", "finish_session"])
+@pytest.mark.parametrize("when", ["reply", "write_error", "read_file", "finish_session"])
 def test_stop_preempts_tools_and_finish(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, when: str
 ) -> None:
@@ -99,9 +99,9 @@ def test_stop_preempts_tools_and_finish(
         if when in ("reply", "write_error"):
             assert stop.stop_session(parent, request_only=True).ok == (when == "reply")
         if when == "finish_session":
-            return [("list_dir", {}), launch_env.FINISH]
+            return [("read_file", {"path": "."}), launch_env.FINISH]
         return [
-            ("list_dir", {}),
+            ("read_file", {"path": "."}),
             ("apply_edit", {"path": "late", "new_string": "late"}),
             launch_env.FINISH,
         ]
@@ -114,7 +114,7 @@ def test_stop_preempts_tools_and_finish(
         assert code == 0 and pathlib.Path("late").exists()
         assert not ipc_steer.steer_answer_written(parent)
         return
-    expected = {"list_dir": ["list_dir"], "finish_session": ["list_dir", "finish_session"]}
+    expected = {"read_file": ["read_file"], "finish_session": ["read_file", "finish_session"]}
     assert called == expected.get(when, [])
     assert not pathlib.Path("late").exists()
     assert parent_stop._end(parent)["reason"] == "steer_abort"
@@ -133,8 +133,8 @@ def test_stop_preempts_tools_and_finish(
     messages = resumed[0]["messages"]
     (calls,) = [m["tool_calls"] for m in messages if m.get("tool_calls")]
     replies = [m for m in messages if m["role"] == "tool"]
-    names = ["list_dir", "finish_session"]
-    if when == "list_dir":
+    names = ["read_file", "finish_session"]
+    if when == "read_file":
         names.insert(1, "apply_edit")
     assert [c["function"]["name"] for c in calls] == names
     assert [m["tool_call_id"] for m in replies] == [c["id"] for c in calls]
@@ -207,7 +207,7 @@ def test_a_command_stop_answers_with_the_one_time_it_takes_effect(
             return "read_background", {"id": "bg1"}
         surface.join(45)
         said.append(directive_actions.submit_composer_line(parent, "/stop bg2"))
-        return ("list_dir", {}) if turn == 2 else launch_env.FINISH
+        return ("read_file", {"path": "."}) if turn == 2 else launch_env.FINISH
 
     assert run(parent, reply) == 0
     stopped = "stop requested for background command"

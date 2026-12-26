@@ -40,7 +40,7 @@ from tests.unit import test_children_cli as children_cli
 from tests.unit import test_session_role as roles
 from tests.unit.test_session_role import repo  # noqa: F401  # fixture
 
-_CONTINUE: launch_env.Reply = ("list_dir", {})
+_CONTINUE: launch_env.Reply = ("read_file", {"path": "."})
 
 
 @dataclasses.dataclass

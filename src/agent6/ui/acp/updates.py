@@ -37,7 +37,6 @@ _ROLE: dict[str, model.Role] = {
 # ACP's kind per built-in tool, the editor's icon; an MCP tool reads `other`.
 _TOOL_KINDS = {
     "read_file": "read",
-    "list_dir": "read",
     "agent6_docs": "read",
     "read_session": "read",
     "parallel": "execute",  # children run and merge; the closest ACP kind

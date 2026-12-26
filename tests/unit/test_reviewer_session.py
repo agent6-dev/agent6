@@ -230,7 +230,6 @@ def test_a_reviewer_has_every_base_tool_except_the_two_that_edit() -> None:
 
     assert schema.mode_tools("reviewer").names == {
         "fetch",
-        "list_dir",
         "read_background",
         "read_file",
         "read_session",
@@ -239,11 +238,7 @@ def test_a_reviewer_has_every_base_tool_except_the_two_that_edit() -> None:
         "stop_background",
         "use_skill",
     }
-    assert schema.mode_tools("read_only").names == {
-        "finish_session",
-        "list_dir",
-        "read_file",
-    }
+    assert schema.mode_tools("read_only").names == {"finish_session", "read_file"}
     # Every mode that runs commands owns its background commands; a machine state runs none.
     for mode in ("run", "ask", "plan"):
         assert {"read_background", "stop_background"} <= schema.mode_tools(mode).names

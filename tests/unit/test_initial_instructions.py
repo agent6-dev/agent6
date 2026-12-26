@@ -47,7 +47,7 @@ def test_first_request_and_preview_keep_verify_out_of_the_task_notice(
         root=tmp_path, config=config, mode="machine" if mode == "read_only" else mode
     )
     provider = mock.MagicMock()
-    provider.call.return_value = test_harness._tool_resp("list_dir", {"path": "."})
+    provider.call.return_value = test_harness._tool_resp("read_file", {"path": "."})
     worker = test_harness._wf(
         tmp_path,
         mode=mode,

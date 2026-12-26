@@ -37,7 +37,7 @@ def memory_store_touch(
     Judged on the model's input paths: the store sits outside the workspace
     root, so only an absolute path reaches it. `apply_patch` names its files in
     the headers, and one patch may address the store and the workspace both.
-    A fact is a file the store's name rule accepts; other files are not.
+    A fact is a file the store's name rule accepts; other files and folders are not.
 
     Args:
         state_dir: The run's state directory, or None when no store is wired.
@@ -46,9 +46,11 @@ def memory_store_touch(
         tool_input: The model's input to the tool.
 
     Returns:
-        The touch; None when no path is under the store.
+        The touch; None when no path is under the store, and for a folder's listing.
     """
     if state_dir is None or not json_shape.is_object(tool_input):
+        return None
+    if isinstance(result, results.ListingResult):
         return None
     try:
         sections = (

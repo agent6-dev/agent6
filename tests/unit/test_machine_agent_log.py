@@ -99,7 +99,7 @@ class _SteeredOnce(_Finishes):
             return super().call(**kw)
         assert ipc_steer.submit_steer(self.state, "Read the tests first.")
         tools: tuple[dict[str, Any], ...] = (
-            {"type": "tool_use", "id": "t0", "name": "list_dir", "input": {}},
+            {"type": "tool_use", "id": "t0", "name": "read_file", "input": {"path": "."}},
         )
         return provider_types.ProviderResponse(
             text="",
@@ -199,8 +199,8 @@ def test_a_restart_states_the_rendered_prompt_as_the_task(
             call: dict[str, Any] = {
                 "type": "tool_use",
                 "id": str(self.turns),
-                "name": "list_dir",
-                "input": {},
+                "name": "read_file",
+                "input": {"path": "."},
             }
             return writers.response(
                 "", tool_uses=(call,), stop_reason="tool_use", raw={"content": [call]}

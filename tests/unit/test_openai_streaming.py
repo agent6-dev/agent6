@@ -120,7 +120,7 @@ def _tool_stream() -> list[str]:
                                 "index": 0,
                                 "id": "call_xyz",
                                 "type": "function",
-                                "function": {"name": "list_dir", "arguments": ""},
+                                "function": {"name": "read_file", "arguments": ""},
                             }
                         ],
                     },
@@ -214,7 +214,7 @@ def test_streaming_reassembles_tool_call_arguments_across_chunks() -> None:
     assert len(resp.tool_uses) == 1
     tu = resp.tool_uses[0]
     assert tu["id"] == "call_xyz"
-    assert tu["name"] == "list_dir"
+    assert tu["name"] == "read_file"
     assert tu["input"] == {"path": "."}
     assert resp.input_tokens == 10
     assert resp.output_tokens == 4
@@ -734,7 +734,7 @@ def test_a_stream_cut_before_usage_is_recorded_as_truncated(tmp_path: pathlib.Pa
                             {
                                 "index": 0,
                                 "id": "c1",
-                                "function": {"name": "list_dir", "arguments": {}},
+                                "function": {"name": "read_file", "arguments": {}},
                             }
                         ]
                     },

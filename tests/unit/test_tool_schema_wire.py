@@ -156,10 +156,24 @@ def test_read_file_names_the_text_cutoff_before_line_selection(
     (read,) = [t for t in toolset.tool_definitions(dispatcher) if t.name == "read_file"]
     assert (
         "For workspace and granted text files, `read_file` selects lines from the first"
-        " 123,456 characters. `truncated: true` marks a longer file." in read.description
+        " 123,456 characters. `truncated: true` marks a longer file or folder." in read.description
     )
     assert "12,345 bytes of JSON-escaped text per call" in read.description
     assert "every 1,234 characters" in read.description
+
+
+def test_read_file_says_that_it_lists_a_folder() -> None:
+    """No other tool lists a folder, so this text is where the model learns that one does."""
+    description = tools_schema.ReadFileInput.TOOL_DESCRIPTION
+    assert description.startswith(
+        "Read UTF-8 text, a static PNG/JPEG/GIF/WebP image or a PDF attachment, or list a folder's"
+        " entries, one level deep. Use a repo-relative path"
+    )
+    assert (
+        "`truncated: true` marks a longer file or folder. For a folder, `start_line` and `limit`"
+        " select entries from the first 1,000, and `hidden` counts the entries the workspace"
+        " boundary withholds. For saved output," in description
+    )
 
 
 def test_add_task_describes_title_and_acceptance_without_prescribing_a_format() -> None:

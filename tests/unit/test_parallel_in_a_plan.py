@@ -121,7 +121,7 @@ def test_the_loop_gives_the_same_reason(
 
     def steering(_request: dict[str, Any]) -> launch_env.Reply:
         assert ipc_steer.submit_steer(roles.directory("s-AAAAAA", mode), text)
-        return ("list_dir", {})
+        return ("read_file", {"path": "."})
 
     endpoint.script.extend([steering, _finish])
     assert roles.cli(mode, "--session-id", "s-AAAAAA", "Inspect it") == 0

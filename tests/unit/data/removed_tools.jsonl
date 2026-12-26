@@ -5,3 +5,5 @@
 {"type": "tool.result", "name": "find_definition", "ok": true, "summary": "0 definitions", "call_id": 2, "provider_tool_call_id": "call-2", "turn": 2}
 {"type": "tool.call", "name": "find_references", "args_preview": {"symbol": "foo"}, "call_id": 3, "provider_tool_call_id": "call-3", "turn": 3}
 {"type": "tool.result", "name": "find_references", "ok": true, "summary": "0 references", "call_id": 3, "provider_tool_call_id": "call-3", "turn": 3}
+{"type": "tool.call", "name": "list_dir", "args_preview": {"path": "."}, "call_id": 4, "provider_tool_call_id": "call-4", "turn": 4}
+{"type": "tool.result", "name": "list_dir", "ok": true, "summary": "2 entries, 1 hidden", "call_id": 4, "provider_tool_call_id": "call-4", "turn": 4}

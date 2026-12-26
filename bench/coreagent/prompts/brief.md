@@ -6,7 +6,7 @@ directory is the repository root.
 
 How to work:
 1. Understand before changing. Read the task and the code it touches:
-   `read_file` reads a range of lines. `list_dir` lists a directory. `run_command`
+   `read_file` reads a range of lines or lists a folder. `run_command`
    (argv, no shell) is for builds, probes, and anything the other tools
    cannot do. A tool result stays in the conversation: act on it, do not
    fetch it again.

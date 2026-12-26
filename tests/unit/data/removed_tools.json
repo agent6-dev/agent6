@@ -1,8 +1,8 @@
 {
   "version": 0,
   "system": "Inspect the repository.",
-  "tool_calls": 3,
-  "next_turn": 4,
+  "tool_calls": 4,
+  "next_turn": 5,
   "root_task_id": null,
   "original_task": "Inspect foo.",
   "verify_command": [],
@@ -58,10 +58,7 @@
         {
           "type": "tool_result",
           "tool_use_id": "call-2",
-          "content": "{\"definitions\": [], \"truncated\": false}",
-          "cache_control": {
-            "type": "ephemeral"
-          }
+          "content": "{\"definitions\": [], \"truncated\": false}"
         }
       ]
     },
@@ -85,6 +82,32 @@
           "type": "tool_result",
           "tool_use_id": "call-3",
           "content": "{\"references\": [], \"truncated\": false}",
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "call-4",
+          "name": "list_dir",
+          "input": {
+            "path": "."
+          }
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "tool_result",
+          "tool_use_id": "call-4",
+          "content": "{\"entries\": [\"a.py\", \"src/\"], \"hidden\": 1}",
           "cache_control": {
             "type": "ephemeral"
           }

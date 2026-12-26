@@ -133,7 +133,6 @@ class ToolContext:
 _HANDLERS: dict[str, Callable[[ToolContext, dict[str, Any]], results.ToolResult]] = {
     schema.Agent6DocsInput.TOOL_NAME: fs_tools.agent6_docs,
     schema.ReadFileInput.TOOL_NAME: fs_tools.read_file,
-    schema.ListDirInput.TOOL_NAME: fs_tools.list_dir,
     schema.ApplyEditInput.TOOL_NAME: fs_tools.apply_edit,
     schema.ApplyPatchInput.TOOL_NAME: fs_tools.apply_patch,
     schema.RunVerifyInput.TOOL_NAME: command_tools.run_verify_command,

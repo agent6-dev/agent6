@@ -140,7 +140,7 @@ def test_a_run_that_writes_its_gate_says_that_it_adopted_it(
 ) -> None:
     _configure(endpoint, None)
     step = _creates("AGENTS.md", _GATE.format("true"))
-    endpoint.script.extend([lambda _r: step, lambda _r: ("list_dir", {})])
+    endpoint.script.extend([lambda _r: step, lambda _r: ("read_file", {"path": "."})])
     drivers.run()
     _agree(_lines(capsys), "verify gate adopted from AGENTS.md: true")
 

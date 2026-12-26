@@ -504,7 +504,7 @@ def test_on_verify_fail_panel_skipped_when_no_verify_call() -> None:
 
     There is no failure signal.
     """
-    edit_tool = {"type": "tool_use", "id": "e1", "name": "list_dir", "input": {"path": "."}}
+    edit_tool = {"type": "tool_use", "id": "e1", "name": "read_file", "input": {"path": "."}}
     worker = mock.MagicMock()
     worker.call.side_effect = [
         _resp_with_tool_use("editing", edit_tool),
@@ -1134,5 +1134,5 @@ def test_review_without_grouping_keeps_the_request_bytes(
     assert "repeat_merge" not in events[-1].model_dump(exclude_unset=True)
     assert (
         hashlib.sha256(wire[0]).hexdigest()
-        == "d632c63396fc8c95a97128ce8c40c3c39f12d741dd5d5a5e0d75dc95f4701b78"
+        == "dd83f1356d0c2187c0185e50958c7373458266a716ecd1cfe09648867a305bb3"
     )

@@ -561,7 +561,7 @@ def test_compact_elides_protected_reads_last_but_bound_still_holds() -> None:
         _add_exchange(conv, ("read_file", {"path": "hot.py"}, "H" * 1000))
         _add_exchange(conv, ("read_file", {"path": "cold.py"}, "C" * 5000))
         _add_exchange(conv, ("grep", {"pattern": "x"}, "G" * 1000))
-        _add_exchange(conv, ("list_dir", {"path": "."}, "L" * 1000))
+        _add_exchange(conv, ("read_file", {"path": "."}, "L" * 1000))
         return conv
 
     # The budget forces one elision: with hot.py protected, the cold read goes first.
@@ -586,7 +586,7 @@ def test_compact_placeholder_carries_tool_identity() -> None:
     conv = loop_conversation.Conversation()
     _add_exchange(conv, ("read_file", {"path": "src/lib.py"}, "X" * 1000))
     _add_exchange(conv, ("grep", {"pattern": "q"}, "Y" * 1000))
-    _add_exchange(conv, ("list_dir", {"path": "."}, "Z" * 1000))
+    _add_exchange(conv, ("read_file", {"path": "."}, "Z" * 1000))
     _add_exchange(conv, ("read_file", {"path": "a.py"}, "W" * 1000))
     n = compaction_rules.compact_old_tool_results(conv, max_total_bytes=3000, keep_recent=2)
     assert len(n.elided_calls) >= 1
@@ -603,7 +603,6 @@ def test_call_label_identities() -> None:
         compaction_elision.call_label("read_file", {"path": "a.py", "start_line": 10, "limit": 40})
         == "read_file a.py (start_line=10, limit=40)"
     )
-    assert compaction_elision.call_label("list_dir", {"path": "src"}) == "list_dir src"
     # Every tool with an identifying argument: a compacted run_command with no command says nothing.
     assert compaction_elision.call_label(
         "run_command", {"argv": ["pytest", "-x", "tests/t.py"]}

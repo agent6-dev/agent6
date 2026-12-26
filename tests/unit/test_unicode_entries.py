@@ -178,7 +178,7 @@ def test_a_thinking_block_with_a_split_pair_replays_as_the_model_wrote_it(
                 "content_block": {
                     "type": "tool_use",
                     "id": "tu_1",
-                    "name": "list_dir",
+                    "name": "read_file",
                     "input": {},
                 },
             },

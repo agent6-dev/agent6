@@ -314,11 +314,11 @@ def test_a_null_function_reads_like_a_missing_function_without_hiding_later_call
     calls = [
         {"id": "a", "function": None},
         {"id": "b"},
-        {"id": "c", "function": {"name": "list_dir", "arguments": "{}"}},
+        {"id": "c", "function": {"name": "read_file", "arguments": "{}"}},
     ]
     body = {"choices": [{"message": {"tool_calls": calls}}]}
     (message,) = transcript_render.fold_conversation([{"seq": 1, "response": {"body": body}}])
-    assert message.tool_calls == [("", ""), ("", ""), ("list_dir", "{}")]
+    assert message.tool_calls == [("", ""), ("", ""), ("read_file", "{}")]
 
 
 def test_an_anthropic_notice_does_not_hide_its_tool_result() -> None:

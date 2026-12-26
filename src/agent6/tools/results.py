@@ -192,22 +192,30 @@ class ReadMediaResult(ToolResult):
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
-class ListDirResult(ToolResult):
-    """list_dir's entries.
+class ListingResult(ToolResult):
+    """read_file's entries of a folder, each counted as one line.
 
     Attributes:
-        entries: The visible names, directories with a trailing slash.
+        entries: The names returned, folders with a trailing slash.
+        lines_total: The count of the folder's visible names, or the cap when truncated.
+        start_line: The first entry returned; None for a whole listing, which carries no counts.
         hidden: How many entries the workspace boundary hides, counted rather than named.
-        truncated: Whether the listing stopped at the cap.
+        truncated: Whether the folder has more visible names than the cap.
     """
 
     entries: tuple[str, ...]
+    lines_total: int
+    start_line: int | None = None
     hidden: int = 0
     truncated: bool = False
 
     def to_wire(self) -> dict[str, Any]:
         """Return the wire dict."""
         out: dict[str, Any] = {"entries": list(self.entries)}
+        if self.start_line is not None:
+            out["lines_total"] = self.lines_total
+            out["start_line"] = self.start_line
+            out["lines_returned"] = len(self.entries)
         if self.hidden:
             out["hidden"] = self.hidden
         if self.truncated:

@@ -28,7 +28,7 @@ def test_the_directory_is_an_ordinary_one_to_the_file_tools(
     try:
         read = d.dispatch("read_file", {"path": ".agent6/worktrees/run-1/module.py"}).to_wire()
         assert "kept_symbol" in str(read)
-        assert ".agent6/" in d.dispatch("list_dir", {"path": "."}).to_wire()["entries"]
+        assert ".agent6/" in d.dispatch("read_file", {"path": "."}).to_wire()["entries"]
     finally:
         d.close()
     assert not path_safety.Workspace(tmp_path).is_denied(tree / "module.py")

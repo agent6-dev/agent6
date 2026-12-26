@@ -1109,24 +1109,24 @@ def test_run_command_denial_is_typed_and_names_the_knob(tmp_path: pathlib.Path) 
         d.dispatch("run_command", {"argv": ["echo", "hi"]})
 
 
-def test_list_dir(tmp_path: pathlib.Path) -> None:
+def test_read_file_lists_a_folder(tmp_path: pathlib.Path) -> None:
     cfg = _config(tmp_path)
     (tmp_path / "x").mkdir()
     (tmp_path / "y.txt").write_text("y", encoding="utf-8")
     (tmp_path / ".hidden").write_text("h", encoding="utf-8")
     d = dispatch.ToolDispatcher(root=tmp_path, config=cfg)
-    out = d.dispatch("list_dir", {"path": "."}).to_wire()
+    out = d.dispatch("read_file", {"path": "."}).to_wire()
     assert "x/" in out["entries"]
     assert "y.txt" in out["entries"]
-    assert ".hidden" in out["entries"]  # hidden entries are included (per the description)
+    assert ".hidden" in out["entries"]  # a dot-prefixed name is an entry like any other
 
 
-def test_list_dir_escapes_a_name_that_is_not_utf8(tmp_path: pathlib.Path) -> None:
+def test_a_listing_escapes_a_name_that_is_not_utf8(tmp_path: pathlib.Path) -> None:
     """A latin-1 name reads escaped; raw, the snapshot's JSON refused the tool result."""
     cfg = _config(tmp_path)
     (tmp_path / os.fsdecode(b"caf\xe9.txt")).write_text("c", encoding="utf-8")
     d = dispatch.ToolDispatcher(root=tmp_path, config=cfg)
-    out = d.dispatch("list_dir", {"path": "."}).to_wire()
+    out = d.dispatch("read_file", {"path": "."}).to_wire()
     assert '"caf\\udce9.txt"' in out["entries"]
     json.dumps(out, ensure_ascii=False).encode("utf-8")
 
@@ -1238,23 +1238,21 @@ def test_jail_env_disables_python_bytecode(
 
 
 @pytest.mark.parametrize(
-    ("tool", "path", "error"),
+    ("path", "error"),
     [
-        ("read_file", "missing", "No such file: missing"),
-        ("read_file", "source.py/leaf", "No such file: source.py/leaf"),
-        ("read_file", "folder", "Not a file: folder"),
-        ("list_dir", "missing", "No such directory: missing"),
-        ("list_dir", "source.py", "Not a directory: source.py"),
+        ("missing", "No such file: missing"),
+        ("source.py/leaf", "No such file: source.py/leaf"),
+        ("pipe", "Not a file: pipe"),
     ],
 )
-def test_read_tools_distinguish_missing_paths_from_wrong_kind(
-    tmp_path: pathlib.Path, tool: str, path: str, error: str
+def test_read_file_distinguishes_a_missing_path_from_a_wrong_kind(
+    tmp_path: pathlib.Path, path: str, error: str
 ) -> None:
-    (tmp_path / "folder").mkdir()
     (tmp_path / "source.py").touch()
+    os.mkfifo(tmp_path / "pipe")
     d = dispatch.ToolDispatcher(root=tmp_path, config=_config(tmp_path))
     with pytest.raises(tool_errors.ToolError) as exc:
-        d.dispatch(tool, {"path": path})
+        d.dispatch("read_file", {"path": path})
     assert str(exc.value) == error
 
 
@@ -1269,11 +1267,8 @@ def test_single_file_read_grant(tmp_path: pathlib.Path) -> None:
     )
     d = dispatch.ToolDispatcher(root=root, config=cfg)
     assert d.dispatch("read_file", {"path": str(granted)}).to_wire()["content"] == "x = 1\n"
-    with pytest.raises(tool_errors.ToolError) as exc:
-        d.dispatch("list_dir", {"path": str(granted)})
-    assert str(exc.value) == f"Not a directory: {granted}"
     with pytest.raises(tool_errors.ToolError, match="only allowed inside a granted path"):
-        d.dispatch("list_dir", {"path": str(granted.parent)})
+        d.dispatch("read_file", {"path": str(granted.parent)})
 
 
 @pytest.mark.parametrize("without_o_path", [False, True])
@@ -1294,7 +1289,7 @@ def test_missing_path_error_does_not_stat_the_full_path(
     assert all(call.args[0] not in (target, str(target)) for call in calls.call_args_list)
 
 
-@pytest.mark.parametrize("name", ["outline", "find_definition", "find_references"])
+@pytest.mark.parametrize("name", ["outline", "find_definition", "find_references", "list_dir"])
 def test_removed_tools_are_unknown(tmp_path: pathlib.Path, name: str) -> None:
     """A stale tool call gets the unknown-tool refusal, not a policy or argument error."""
     d = dispatch.ToolDispatcher(root=tmp_path, config=_config(tmp_path))
@@ -2755,17 +2750,40 @@ def test_the_edit_tools_refuse_a_file_past_the_read_cap(tmp_path: pathlib.Path) 
         )
 
 
-def test_list_dir_caps_a_huge_listing_and_says_so(tmp_path: pathlib.Path) -> None:
-    """A directory listing caps and marks like every sibling result."""
+def test_a_listing_caps_a_huge_folder_and_says_so(tmp_path: pathlib.Path) -> None:
+    """A folder's listing caps and marks like every sibling result."""
     cfg = _config(tmp_path)
     big = tmp_path / "vendored"
     big.mkdir()
-    for i in range(schema.LIST_DIR_CAP + 1):
+    for i in range(schema.LISTING_CAP + 1):
         (big / f"f{i:05d}").write_text("", encoding="utf-8")
     d = dispatch.ToolDispatcher(root=tmp_path, config=cfg)
-    out = d.dispatch("list_dir", {"path": "vendored"}).to_wire()
-    assert len(out["entries"]) == schema.LIST_DIR_CAP
+    out = d.dispatch("read_file", {"path": "vendored"}).to_wire()
+    assert len(out["entries"]) == schema.LISTING_CAP
     assert out["truncated"] is True
+
+
+@pytest.mark.parametrize(
+    ("start_line", "entries"), [(3, ["c"]), (4, [])], ids=["across the cap", "past the cap"]
+)
+def test_a_range_of_a_listing_stops_at_the_cap(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, start_line: int, entries: list[str]
+) -> None:
+    """No range reaches an entry a whole listing leaves out: the total counts the capped names."""
+    monkeypatch.setattr(schema, "LISTING_CAP", 3)
+    folder = tmp_path / "d"
+    folder.mkdir()
+    for name in "abcde":
+        (folder / name).touch()
+    d = dispatch.ToolDispatcher(root=tmp_path, config=_config(tmp_path))
+    out = d.dispatch("read_file", {"path": "d", "start_line": start_line, "limit": 5}).to_wire()
+    assert out == {
+        "entries": entries,
+        "lines_total": 3,
+        "start_line": start_line,
+        "lines_returned": len(entries),
+        "truncated": True,
+    }
 
 
 def test_sizes_on_the_wire_are_bytes(tmp_path: pathlib.Path) -> None:

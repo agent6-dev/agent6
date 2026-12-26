@@ -71,5 +71,5 @@ def test_a_tool_description_quotes_the_cap_it_enforces() -> None:
     """The descriptions interpolate the caps the handlers enforce, so a cap cannot go stale."""
     from agent6.tools import schema
 
-    assert f"{schema.LIST_DIR_CAP:,}" in schema.ListDirInput.TOOL_DESCRIPTION
+    assert f"from the first {schema.LISTING_CAP:,}, and" in schema.ReadFileInput.TOOL_DESCRIPTION
     assert f"{schema.ROSTER_MAX} newest" in schema.ReadSessionInput.TOOL_DESCRIPTION

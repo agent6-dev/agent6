@@ -156,13 +156,59 @@ def test_wire_read_file_start_past_eof(tmp_path: pathlib.Path) -> None:
     )
 
 
-def test_wire_list_dir(tmp_path: pathlib.Path) -> None:
+@pytest.mark.parametrize("args", [{}, {"start_line": 1}, {"start_line": 1, "limit": None}])
+def test_wire_read_file_folder(tmp_path: pathlib.Path, args: dict[str, Any]) -> None:
+    """A whole listing is its entries alone, with none of a range's counts."""
     sub = tmp_path / "d"
     sub.mkdir()
     (sub / "a.txt").write_text("", encoding="utf-8")
     (sub / "b.txt").write_text("", encoding="utf-8")
     d = dispatch.ToolDispatcher(root=tmp_path, config=_config(tmp_path))
-    assert _dumps(d.dispatch("list_dir", {"path": "d"})) == '{"entries": ["a.txt", "b.txt"]}'
+    out = d.dispatch("read_file", {"path": "d", **args})
+    assert _dumps(out) == '{"entries": ["a.txt", "b.txt"]}'
+
+
+@pytest.mark.parametrize(
+    ("args", "entries", "counts"),
+    [
+        pytest.param(
+            {"limit": 2},
+            '["a.txt", "b/"]',
+            '"lines_total": 3, "start_line": 1, "lines_returned": 2',
+            id="limit alone",
+        ),
+        pytest.param(
+            {"start_line": 2},
+            '["b/", "c.txt"]',
+            '"lines_total": 3, "start_line": 2, "lines_returned": 2',
+            id="start_line alone",
+        ),
+        pytest.param(
+            {"start_line": 2, "limit": 1},
+            '["b/"]',
+            '"lines_total": 3, "start_line": 2, "lines_returned": 1',
+            id="both",
+        ),
+        pytest.param(
+            {"start_line": 9, "limit": 5},
+            "[]",
+            '"lines_total": 3, "start_line": 9, "lines_returned": 0',
+            id="past the end",
+        ),
+    ],
+)
+def test_wire_read_file_folder_range(
+    tmp_path: pathlib.Path, args: dict[str, int], entries: str, counts: str
+) -> None:
+    """A range counts entries as a file's range counts lines; `hidden` stays the folder's count."""
+    sub = tmp_path / "d"
+    (sub / "b").mkdir(parents=True)
+    for name in ("a.txt", "c.txt", "key"):
+        (sub / name).write_text("", encoding="utf-8")
+    cfg = config_model.Config.model_validate({"sandbox": {"hide_paths": [str(sub / "key")]}})
+    d = dispatch.ToolDispatcher(root=tmp_path, config=cfg)
+    out = d.dispatch("read_file", {"path": "d", **args})
+    assert _dumps(out) == f'{{"entries": {entries}, {counts}, "hidden": 1}}'
 
 
 # --- filesystem-write family (applied + preview) -----------------------------

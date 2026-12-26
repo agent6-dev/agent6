@@ -531,7 +531,7 @@ def test_reviewer_returns_a_verdict_on_the_sixth_call(monkeypatch: pytest.Monkey
 
 def test_reviewer_abstains_after_six_calls_without_a_verdict() -> None:
     """A reviewer that keeps requesting tools abstains after six provider calls."""
-    tu = {"name": "list_dir", "id": "t1", "input": {"path": "."}}
+    tu = {"name": "read_file", "id": "t1", "input": {"path": "."}}
     provider = _ReviewerProvider(
         [
             _ReviewerResp(tool_uses=(tu,), raw={"content": [{"type": "tool_use", **tu}]})

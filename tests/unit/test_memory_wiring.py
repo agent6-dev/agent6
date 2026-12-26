@@ -127,7 +127,9 @@ def test_an_execution_keeps_its_recent_facts_and_its_draw(tmp_path: pathlib.Path
 
     def prompts(execution: str) -> list[str]:
         provider = mock.MagicMock()
-        provider.call.return_value = test_harness._tool_resp("list_dir", {"path": "."}, tool_id="c")
+        provider.call.return_value = test_harness._tool_resp(
+            "read_file", {"path": "."}, tool_id="c"
+        )
         tools = dispatch.ToolDispatcher(
             root=tmp_path, config=config_model.Config(), mode="ask", execution_id=execution
         )

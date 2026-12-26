@@ -114,6 +114,17 @@ def test_a_read_under_the_store_counts_the_fact(tmp_path: pathlib.Path) -> None:
     assert state.memory.wrote == []
 
 
+def test_a_listing_counts_no_fact(tmp_path: pathlib.Path) -> None:
+    """Neither the store's own listing nor that of a folder named like a fact reads one."""
+    wf = _wf(tmp_path)
+    state = _state()
+    store = memory.memory_dir(tmp_path)
+    listing = results.ListingResult(entries=("quirk.md",), lines_total=1)
+    for folder in (store, store / "quirk.md"):
+        tool_effects.note(wf, state, _turn(), "read_file", listing, {"path": str(folder)})
+    assert state.memory.read == {}
+
+
 def test_an_edit_under_the_store_records_the_fact_name(tmp_path: pathlib.Path) -> None:
     wf = _wf(tmp_path)
     state = _state()

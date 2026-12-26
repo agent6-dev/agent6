@@ -46,7 +46,7 @@ def _stop_at_wait(
 
     def interrupt(dispatcher: dispatch.ToolDispatcher, name: str, *args: Any, **kwargs: Any) -> Any:
         result = tool(dispatcher, name, *args, **kwargs)
-        if name == "list_dir":
+        if name == "read_file":
             ask()
             assert ended.wait(45)
             signal.raise_signal(signal.SIGTERM)
@@ -98,11 +98,11 @@ def test_live_list(
         if not children_cli._turn(body):
             return "parallel", {"task": "LIVE"}
         if case == "signal":
-            return "list_dir", {}
+            return "read_file", {"path": "."}
         if case == "prompt":
             process.register_frontend(parent, os.getpid())
             assert ipc_steer.request_steer(parent)
-            return "list_dir", {}
+            return "read_file", {"path": "."}
         if case == "parked":
             return ""
         ask()
