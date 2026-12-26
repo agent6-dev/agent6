@@ -17,7 +17,7 @@ import pytest
 
 from agent6 import paths
 from agent6.config import model, provider_config, provider_templates, secret_store
-from agent6.ui.cli import completers, connect
+from agent6.ui.cli import completers, connect, connect_credential, connect_entry
 from agent6.ui.cli import entry as cli_entry
 from tests.unit import test_sessions_remove_confirm as terminal
 
@@ -199,7 +199,7 @@ def test_repo_connect_keeps_a_global_sign_in(
         'authorization_endpoint = "https://login.example/auth"\n'
     )
     sign_in = mock.Mock(return_value=0)
-    monkeypatch.setattr(connect, "_sign_in", sign_in)
+    monkeypatch.setattr(connect_credential, "_sign_in", sign_in)
     monkeypatch.setattr("builtins.input", pytest.fail)
     assert cli_entry.main(["connect", "ant", "--repo"]) == 0
     sign_in.assert_called_once()
@@ -331,7 +331,7 @@ def test_custom_anthropic_url_only_pins_an_explicit_answer(
     assert prompts.call_args_list[1] == mock.call("Base URL [https://api.anthropic.com/v1]: ")
     saved = tomllib.loads(config.read_text())["providers"]["gateway"]
     assert saved == ({"backend": "anthropic", "base_url": url} if url else {"backend": "anthropic"})
-    entry = connect._current_entry("gateway")
+    entry = connect_entry.current_entry("gateway")
     assert isinstance(entry, provider_config.AnthropicProviderEntry)
     assert entry.server_compaction is (not url)
 
@@ -341,9 +341,9 @@ def test_custom_oauth_walk_on_a_terminal(config: pathlib.Path, issuer: str) -> N
     """Only the grant exchange and the model picker are offline doubles."""
     setup = """
 from unittest import mock
-from agent6.ui.cli import connect
+from agent6.ui.cli import connect, connect_oauth
 from agent6.providers import oauth_protocol
-connect.connect_oauth.sign_in_grant = mock.Mock(
+connect_oauth.sign_in_grant = mock.Mock(
     return_value=oauth_protocol.TokenGrant('test-access', 'test-refresh', 3600.0)
 )
 connect.model.offer_default_model = mock.Mock()
@@ -639,7 +639,7 @@ def test_refusing_an_insecure_issuer_leaves_the_auth_style_alone(
         "",
     ]
     monkeypatch.setattr("builtins.input", mock.Mock(side_effect=answers))
-    monkeypatch.setattr(connect, "_sign_in", mock.Mock(side_effect=AssertionError))
+    monkeypatch.setattr(connect_credential, "_sign_in", mock.Mock(side_effect=AssertionError))
     assert cli_entry.main(["connect", "work"]) == 2
     assert "is plain http off a loopback address" in capsys.readouterr().err
     assert tomllib.loads(config.read_text())["providers"]["work"] == {"backend": "anthropic"}

@@ -23,15 +23,20 @@ def _doc(path: str, name: str = "") -> str:
     return " ".join((ast.get_docstring(node) or "").split())
 
 
-@pytest.mark.parametrize("name", ["_credential_step", "_cmd_connect"])
-def test_connect_flow_docstrings_include_chatgpt(name: str) -> None:
-    assert "flow:" in _doc("ui/cli/connect.py", name)
-    assert "ChatGPT or a configured issuer" in _doc("ui/cli/connect.py", name)
+_CONNECT = ("ui/cli/connect.py", "_cmd_connect")
+_CREDENTIAL_STEP = ("ui/cli/connect_credential.py", "credential_step")
+_SIGN_IN = ("ui/cli/connect_credential.py", "_sign_in")
 
 
-@pytest.mark.parametrize("name", ["_sign_in", "_credential_step", "_cmd_connect"])
-def test_connect_verification_docstrings_exclude_chatgpt(name: str) -> None:
-    assert "configured-issuer grant" in _doc("ui/cli/connect.py", name)
+@pytest.mark.parametrize(("path", "name"), [_CREDENTIAL_STEP, _CONNECT])
+def test_connect_flow_docstrings_include_chatgpt(path: str, name: str) -> None:
+    assert "flow:" in _doc(path, name)
+    assert "ChatGPT or a configured issuer" in _doc(path, name)
+
+
+@pytest.mark.parametrize(("path", "name"), [_SIGN_IN, _CREDENTIAL_STEP, _CONNECT])
+def test_connect_verification_docstrings_exclude_chatgpt(path: str, name: str) -> None:
+    assert "configured-issuer grant" in _doc(path, name)
 
 
 def test_pruning_docstring_names_unreachable_commit_recovery() -> None:
@@ -64,7 +69,7 @@ def test_web_docstring_distinguishes_cli_and_config_bind_opt_ins() -> None:
 
 
 def test_key_prompt_docstring_describes_terminal_masking() -> None:
-    text = _doc("ui/cli/connect.py", "_prompt_api_key")
+    text = _doc("ui/cli/connect_credential.py", "_prompt_api_key")
     assert "On a terminal each keystroke shows as `*`" in text
     assert "off one, a summary prints the key's length" in text
     assert "Python 3.14" not in text

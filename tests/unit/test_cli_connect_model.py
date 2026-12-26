@@ -781,7 +781,7 @@ def test_connect_config_rollback_precedes_oauth_sign_in(
         return 0
 
     monkeypatch.setattr("agent6.config.write.set_config_leaves", bad_combination)
-    monkeypatch.setattr("agent6.ui.cli.connect._sign_in", _sign_in)
+    monkeypatch.setattr("agent6.ui.cli.connect_credential._sign_in", _sign_in)
 
     assert cli_entry.main(["connect", "chatgpt"]) == 2
     assert "bad combination" in capsys.readouterr().err
