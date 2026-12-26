@@ -13,10 +13,10 @@ from agent6.sessions import lineage, process, shells
 
 
 def running_ids(session_dir: pathlib.Path) -> tuple[str, ...]:
-    """Return live descendant ids followed by this session's unfinished command ids."""
+    """Return this session's live child ids followed by its unfinished command ids."""
     children = tuple(
         child.name
-        for child in lineage.descendants_of(session_dir)
+        for child in lineage.children_of(session_dir)
         if process.read_live_worker_identity(child) is not None
     )
     return children + shells.unfinished_ids(session_dir / shells.SHELLS_DIR)

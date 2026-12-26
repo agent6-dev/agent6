@@ -153,7 +153,7 @@ def stop_refusal(typed: str) -> str:
 def _stop(
     session_dir: pathlib.Path, typed: str, _config_paths: tuple[pathlib.Path, ...]
 ) -> tuple[bool, str]:
-    """Return the outcome for one running background command or live descendant."""
+    """Return the outcome for one running background command or live child of this session."""
     if process.read_live_worker_identity(session_dir) is None:
         return False, NOT_LIVE
     running = directive_completion.running_ids(session_dir)

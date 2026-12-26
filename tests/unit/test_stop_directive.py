@@ -52,7 +52,7 @@ def test_every_offered_id_is_accepted_and_only_that_target_stops(tmp_path: pathl
     run = stop_env.family(tmp_path)
     assert directive_completion.running_ids(run) == stop_env.IDS
     with mock.patch.object(stop, "stop_session", wraps=stop.stop_session) as stopped:
-        for typed in (*stop_env.IDS, "root-p1-l2-p"):
+        for typed in (*stop_env.IDS, "root-p2"):
             ok, said = directive_actions.submit_composer_line(run, f"/stop {typed}")
             assert ok, said
             if typed.startswith("bg"):
@@ -62,7 +62,7 @@ def test_every_offered_id_is_accepted_and_only_that_target_stops(tmp_path: pathl
                 )
                 assert typed in ipc.read_background_stops(run)
             else:
-                child = run.parent / (stop_env.IDS[1] if typed.endswith("-p") else typed)
+                child = run.parent / (stop_env.IDS[1] if typed == "root-p2" else typed)
                 stopped.assert_called_once_with(child, request_only=True)
                 request = ipc.read_stop_request(child)
                 assert request and request.now
@@ -89,6 +89,20 @@ def test_no_stop_outside_the_live_roster(tmp_path: pathlib.Path) -> None:
         "nothing to stop: the session is not live",
     )
     assert not ipc_steer.steer_request_pending(run)
+
+
+def test_a_grandchild_is_neither_offered_nor_stopped(tmp_path: pathlib.Path) -> None:
+    """/stop offered and stopped any live descendant, a child's own child included."""
+    run = stop_env.family(tmp_path)
+    grandchild = run.parent / stop_env.GRANDCHILD
+    assert process.read_live_worker_identity(grandchild) is not None
+    assert stop_env.GRANDCHILD not in directive_completion.running_ids(run)
+    for typed in (stop_env.GRANDCHILD, "root-p1-l2-p"):
+        assert directive_actions.submit_composer_line(run, f"/stop {typed}") == (
+            False,
+            stop_env.refusal(typed),
+        )
+    assert not ipc.read_stop_request(grandchild)
 
 
 def test_background_requests_belong_to_one_execution(tmp_path: pathlib.Path) -> None:
