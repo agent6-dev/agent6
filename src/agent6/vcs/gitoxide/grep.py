@@ -16,7 +16,9 @@ from agent6.vcs.gitoxide import helper
 _SEARCH = pydantic.TypeAdapter(helper.Search)
 
 
-def search(repo: pathlib.Path, rev: str, pattern: str) -> tuple[list[git_grep.Hit], bool]:
+def search(
+    repo: pathlib.Path, rev: str, pattern: str, *, regex: bool = False
+) -> tuple[list[git_grep.Hit], bool]:
     """Return the hits of a fixed-string search of a commit or the working tree."""
     found = helper.run(
         repo,

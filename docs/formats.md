@@ -2373,13 +2373,13 @@ Return the refs whose name contains the text and the commits whose message or sh
 
 Source: `ui.web.git_model.search_payload`.
 
-- `refs` (`JSON`): Matching ref rows.
-- `commits` (`JSON`): Matching commit rows.
+- `refs` (`JSON`): Matching ref rows; empty with `regex=1`.
+- `commits` (`JSON`): Matching commit rows; with `regex=1`, by message alone.
 - `truncated` (`JSON`): Whether either result list reached its cap.
 
 ### `/api/git/grep` payload
 
-Find lines containing the operator's text at one revision.
+Find the lines the operator's text or pattern matches at one revision.
 
 Source: `ui.web.git_model.grep_payload`.
 

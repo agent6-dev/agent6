@@ -120,7 +120,9 @@ def log_commits(
     return tuple(_log_row(c) for c in commits[skip:])
 
 
-def search_log(path: pathlib.Path, text: str, *, limit: int) -> tuple[git_history.LogCommit, ...]:
+def search_log(
+    path: pathlib.Path, text: str, *, limit: int, regex: bool = False
+) -> tuple[git_history.LogCommit, ...]:
     """Return the newest commits on any ref whose message contains the text."""
     try:
         tips = ref_read.commit_tips(path)

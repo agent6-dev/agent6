@@ -864,7 +864,7 @@ def diff_payload(
     }
 
 
-def search_payload(repo: pathlib.Path, query: str) -> dict[str, Any]:
+def search_payload(repo: pathlib.Path, query: str, *, regex: bool = False) -> dict[str, Any]:
     """Return the refs whose name contains the text and the commits whose message or sha does.
 
     An empty query lists every ref and the newest commits, the picker's opening list.
@@ -872,13 +872,14 @@ def search_payload(repo: pathlib.Path, query: str) -> dict[str, Any]:
     Refs come in the page's order of kinds, so the cap drops agent6 run refs first.
 
     Attributes:
-        refs: Matching ref rows.
-        commits: Matching commit rows.
+        refs: Matching ref rows; empty with `regex=1`.
+        commits: Matching commit rows; with `regex=1`, by message alone.
         truncated: Whether either result list reached its cap.
 
     Args:
         repo: The repository.
         query: The text typed into a picker.
+        regex: Match the text as a pattern, against the commit messages alone.
 
     Returns:
         `refs`, `commits` and `truncated`.
@@ -886,9 +887,10 @@ def search_payload(repo: pathlib.Path, query: str) -> dict[str, Any]:
     _repo(repo)
     q = query.strip()
     needle = q.lower()
-    refs = [r for r in _refs_by_kind(repo) if needle in r.name.lower()]
-    commits = list(git_history.search_log(repo, q, limit=SEARCH_MAX + 1))
-    if q and all(c in "0123456789abcdef" for c in needle) and len(needle) >= 4:
+    listed = () if regex else _refs_by_kind(repo)
+    refs = [r for r in listed if needle in r.name.lower()]
+    commits = list(git_history.search_log(repo, q, limit=SEARCH_MAX + 1, regex=regex))
+    if not regex and q and all(c in "0123456789abcdef" for c in needle) and len(needle) >= 4:
         sha = git_history.resolve_commit(repo, needle)
         if sha and all(c.sha != sha for c in commits):
             commits[:0] = git_history.log_commits(repo, [sha], limit=1)
@@ -1065,8 +1067,10 @@ def text_payload(
     }
 
 
-def grep_payload(repo: pathlib.Path, rev: str, query: str) -> dict[str, Any]:
-    """Find lines containing the operator's text at one revision.
+def grep_payload(
+    repo: pathlib.Path, rev: str, query: str, *, regex: bool = False
+) -> dict[str, Any]:
+    """Find the lines the operator's text or pattern matches at one revision.
 
     Attributes:
         rev: The resolved commit or WORKTREE.
@@ -1076,7 +1080,8 @@ def grep_payload(repo: pathlib.Path, rev: str, query: str) -> dict[str, Any]:
     Args:
         repo: The checkout directory.
         rev: The requested revision.
-        query: The literal, case-sensitive search text.
+        query: The case-sensitive search text, literal unless `regex` is set.
+        regex: Match the text as a pattern.
 
     Returns:
         The searched revision, hits and truncation flag.
@@ -1090,7 +1095,7 @@ def grep_payload(repo: pathlib.Path, rev: str, query: str) -> dict[str, Any]:
         )
     _repo(repo)
     sha = _resolve(repo, rev, worktree_ok=True)
-    hits, truncated = git_grep.search(repo, sha, query)
+    hits, truncated = git_grep.search(repo, sha, query, regex=regex)
     return {"rev": sha, "hits": [dataclasses.asdict(hit) for hit in hits], "truncated": truncated}
 
 

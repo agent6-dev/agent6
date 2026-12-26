@@ -249,13 +249,16 @@ def log_commits(
 
 
 @backend.routed
-def search_log(path: pathlib.Path, text: str, *, limit: int) -> tuple[LogCommit, ...]:
+def search_log(
+    path: pathlib.Path, text: str, *, limit: int, regex: bool = False
+) -> tuple[LogCommit, ...]:
     """Return the newest commits on any ref whose message contains the text.
 
     Args:
         path: The repository.
-        text: A case-insensitive literal, not a pattern; "" matches every commit.
+        text: Case-insensitive literal text unless `regex` is set; "" matches every commit.
         limit: The most commits returned.
+        regex: Match the text as a Perl-compatible pattern, still ignoring case.
 
     Returns:
         The matching commits, newest first.
@@ -263,7 +266,8 @@ def search_log(path: pathlib.Path, text: str, *, limit: int) -> tuple[LogCommit,
     Raises:
         GitError: git failed; the message is its stderr.
     """
-    grep = ("-i", "--fixed-strings", f"--grep={text}") if text else ()
+    matching = "--perl-regexp" if regex else "--fixed-strings"
+    grep = ("-i", matching, f"--grep={text}") if text else ()
     res = git_command.run(
         path,
         "log",

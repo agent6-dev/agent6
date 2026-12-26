@@ -1,4 +1,4 @@
-"""Search one revision with fixed strings and bounded git output."""
+"""Search one revision for fixed text or a pattern, with bounded git output."""
 
 from __future__ import annotations
 
@@ -94,13 +94,16 @@ def _collect(proc: git_policy.Process, prefix: bytes) -> tuple[list[Hit], bool]:
 
 
 @backend.routed
-def search(repo: pathlib.Path, rev: str, pattern: str) -> tuple[list[Hit], bool]:
+def search(
+    repo: pathlib.Path, rev: str, pattern: str, *, regex: bool = False
+) -> tuple[list[Hit], bool]:
     """Search nonbinary files without running a text converter.
 
     Args:
         repo: The checkout directory.
         rev: A verified commit SHA or WORKTREE.
-        pattern: The operator's single line of literal text.
+        pattern: The operator's single line, matched as literal text unless `regex` is set.
+        regex: Match the line as a Perl-compatible pattern.
 
     Returns:
         Complete hits and whether the row limit, the byte limit or a git warning cut the search.
@@ -111,7 +114,8 @@ def search(repo: pathlib.Path, rev: str, pattern: str) -> tuple[list[Hit], bool]
     worktree = rev == git_history.WORKTREE
     args = (
         "grep",
-        "-F",
+        # Never -E: git reads \d there as the letter d.
+        "-P" if regex else "-F",
         "-n",
         "-H",
         "-z",

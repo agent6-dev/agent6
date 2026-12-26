@@ -21,6 +21,7 @@ import threading
 from collections.abc import Generator, Iterator
 from http import client
 from typing import Any
+from urllib import parse
 
 import pytest
 
@@ -1006,6 +1007,41 @@ def test_search_takes_a_dash_led_query_as_text(
     _git(root, "commit", "-q", "--allow-empty", "-m", "refuse --force on a shared branch")
     body = _ok(port, "/api/git/search?q=--force")
     assert [c["subject"] for c in body["commits"]] == ["refuse --force on a shared branch"]
+
+
+def test_a_commit_search_reads_a_pattern_only_with_regex_1(
+    repo: tuple[pathlib.Path, dict[str, str]], port: int
+) -> None:
+    """`regex=1` was ignored: a pattern found only its own characters."""
+    root, shas = repo
+    for subject in ("room 101", "add", "a.b", "axb", "call foo()"):
+        _git(root, "commit", "-q", "--allow-empty", "-m", subject)
+
+    def found(query: str, regex: str | None) -> tuple[list[str], list[str]]:
+        """Return the names of the refs and the subjects of the commits."""
+        asked = {"q": query} | ({} if regex is None else {"regex": regex})
+        body = _ok(port, "/api/git/search?" + parse.urlencode(asked))
+        return [r["name"] for r in body["refs"]], [c["subject"] for c in body["commits"]]
+
+    renamed = "feature: rename a.txt and grow it"
+    assert found(r"\d+", "1") == ([], ["room 101"])
+    assert found("A.B", "1") == ([], ["axb", "a.b"])
+    # A pattern searches the messages alone: no branch by its name, no commit by its sha.
+    assert found("^FEAT", "1") == ([], [renamed])
+    assert found(shas["main"][:8], "1") == ([], [])
+    refs, newest = found("", "1")
+    assert (refs, newest[:2], len(newest)) == ([], ["call foo()", "axb"], 10)
+    for off in (None, "", "0", "true"):
+        assert found(r"\d+", off) == ([], [])
+        assert found("a.b", off) == ([], ["a.b"])
+        assert found("foo(", off) == ([], ["call foo()"])
+        assert found("FEAT", off) == (["feature"], ["merge feature", renamed])
+
+
+def test_a_commit_pattern_git_cannot_read_answers_with_gits_message(port: int) -> None:
+    """An unfinished pattern read as no match."""
+    error = _refused(port, "/api/git/search?q=foo(&regex=1")
+    assert error.startswith("git log: fatal: ") and "missing closing parenthesis" in error
 
 
 def test_a_commit_search_git_fails_answers_with_gits_message(

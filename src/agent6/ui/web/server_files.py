@@ -210,9 +210,11 @@ def route_git(handler: server._Handler, sub: str) -> None:
             full_context=arg("full_context") == "1",
         ),
         "graph": lambda: git_model.graph_payload(cwd, refs, limit=arg("limit"), skip=arg("skip")),
-        "grep": lambda: git_model.grep_payload(cwd, arg("rev"), arg("q")),
+        "grep": lambda: git_model.grep_payload(
+            cwd, arg("rev"), arg("q"), regex=arg("regex") == "1"
+        ),
         "refs": lambda: git_model.refs_payload(cwd),
-        "search": lambda: git_model.search_payload(cwd, arg("q")),
+        "search": lambda: git_model.search_payload(cwd, arg("q"), regex=arg("regex") == "1"),
         "text": lambda: git_model.text_payload(
             cwd,
             arg("rev"),
