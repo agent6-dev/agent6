@@ -289,6 +289,39 @@ class TaskPlan:
         return [model.PlanUpdate(entries)]
 
 
+@dataclasses.dataclass
+class Refusals:
+    """Hold a call's `denied` until its result says whether a stop refused it, not an answer.
+
+    The answer's row reads the same for both, and the result follows it at once.
+    """
+
+    _held: list[transcript_items.TranscriptItem] = dataclasses.field(
+        default_factory=list[transcript_items.TranscriptItem], init=False
+    )
+
+    def feed(
+        self, event: dict[str, Any], items: list[transcript_items.TranscriptItem]
+    ) -> list[transcript_items.TranscriptItem]:
+        """Return the items to show at a row.
+
+        Args:
+            event: The row.
+            items: The fold's items for it.
+
+        Returns:
+            Nothing at the row that denies a call; at the call's end, the held item first unless
+            the operator stopped the call.
+        """
+        if event.get("type") == "approval.answer" and event.get("approved") is False:
+            self._held += items
+            return []
+        ended = {item.call_id for item in items if item.ok is not None}
+        due = [item for item in self._held if item.call_id in ended]
+        self._held = [item for item in self._held if item.call_id not in ended]
+        return items if operator_stopped(event) else [*due, *items]
+
+
 def replay(
     rows: Iterable[dict[str, Any]],
     *,
@@ -311,6 +344,7 @@ def replay(
     """
     fold = transcript.TranscriptFold()
     plan = TaskPlan()
+    refusals = Refusals()
     ids = MessageIds()
     info = RunInfo()
     usage: model.UsageUpdate | None = None
@@ -346,7 +380,7 @@ def replay(
         for update in plan.feed(event):
             notify(update)
         paths = result_paths(event) if event_type == "tool.result" else ()
-        for index, item in enumerate(fold.feed(event)):
+        for index, item in enumerate(refusals.feed(event, fold.feed(event))):
             wire_item = item
             if item.kind == "task":
                 # The fold's task is a headline; a loaded conversation keeps the full prompt.
@@ -366,9 +400,12 @@ def replay(
 
 
 def operator_stopped(event: dict[str, Any]) -> bool:
-    """Return whether the operator stopped this command or ended the run."""
+    """Return whether the operator stopped this call or ended the run."""
     if event.get("type") == "tool.result":
         return event.get("stopped_by_operator") is True
+    if event.get("type") == "verify.end":
+        # Interrupted with no exit code, the gate never ran: a stop ended its approval.
+        return event.get("outcome") == "interrupted" and event.get("exit_code") is None
     return (
         event.get("type") == "session.stop" and event.get("reason") in session_status.OPERATOR_STOPS
     )

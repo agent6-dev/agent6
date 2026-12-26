@@ -482,6 +482,38 @@ def test_a_stopped_command_reads_cancelled_live_and_on_replay(
         assert call[-1]["status"] == "cancelled", call[-1]
 
 
+@pytest.mark.parametrize("scripted", ["ask"], indirect=True)
+@pytest.mark.parametrize("version", [1, 2])
+@pytest.mark.parametrize("tool", ["run_command", "run_verify_command"])
+def test_a_cancel_at_an_open_permission_is_no_denial_live_or_on_replay(
+    scripted: tuple[_Provider, Callable[[int], _Editor]],
+    tmp_path: pathlib.Path,
+    version: int,
+    tool: str,
+) -> None:
+    """The call read `denied`, then `failed`, though nobody had answered its approval."""
+    provider, connect = scripted
+    repo = tmp_path / "repo"
+    with (tmp_path / "config.toml").open("a", encoding="utf-8") as config:
+        config.write('[harness.verify]\ncommand = ["true"]\nwhen = "never"\n')
+    editor = connect(version)
+    session = _open(editor, repo)
+    provider.script.append(_chunk(tool, {"argv": ["true"]} if tool == "run_command" else {}))
+    prompt = editor.send("session/prompt", {"sessionId": session, "prompt": _text("Run it.")})
+    live = editor.until(lambda f: f.get("method") == "session/request_permission")
+    editor.notify("session/cancel", {"sessionId": session})
+    live += editor.until(_idle if version == 2 else lambda f: f.get("id") == prompt)
+    cursor = {"sessionId": session, "cwd": str(repo), "replayFrom": {"type": "start"}}
+    reopen = editor.send("session/load" if version == 1 else "session/resume", cursor)
+    replayed = editor.until(lambda f: f.get("id") == reopen)
+    waiting, ended = ("pending", "failed") if version == 1 else ("paused", "cancelled")
+    for frames in (live, replayed):
+        calls = _updates(frames, "tool_call") + _updates(frames, "tool_call_update")
+        statuses = [call["status"] for call in calls]
+        assert statuses[0] == "in_progress" and statuses[-2:] == [waiting, ended], calls
+        assert "denied" not in json.dumps(calls)
+
+
 _ACP_MCP_OPT_IN = "acp_stdio_servers = true\nacp_http_servers = true\n"
 
 

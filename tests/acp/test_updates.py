@@ -204,6 +204,30 @@ def test_a_denied_call_stays_pending_until_its_failed_result() -> None:
     assert updates[2]["params"]["update"]["content"][0]["content"]["text"] == "denied"
 
 
+def test_a_row_between_an_answer_and_its_result_shows_no_early_denial() -> None:
+    """Another writer's row can land there: the wait's end is still read from the call's result."""
+    call = {"type": "tool.call", "name": "run_command", "args_preview": {"argv": ["ls"]}}
+    rows = [
+        {**call, "call_id": 1},
+        {"type": "approval.prompt", "id": "approval-1", "prompt": "Allow", "call_id": 1},
+        {"type": "approval.answer", "id": "approval-1", "approved": False},
+        {**call, "call_id": 2},
+        {"type": "tool.result", "name": "run_command", "ok": False, "call_id": 1},
+    ]
+    stopped = [*rows[:-1], {**rows[-1], "stopped_by_operator": True}]
+
+    def shown(events: list[dict[str, Any]]) -> list[str]:
+        sent: list[dict[str, Any]] = []
+        notify = v1.collector("s", sent)
+        here = pathlib.Path("/repo")
+        acp_updates.replay(events, session_id="s", cwd=here, objects_dir=here, notify=notify)
+        calls = [u["params"]["update"] for u in sent if "toolCallId" in u["params"]["update"]]
+        return [call["status"] for call in calls if call["toolCallId"].endswith(":1")]
+
+    assert shown(rows) == ["in_progress", "pending", "pending", "failed"]
+    assert shown(stopped) == ["in_progress", "pending", "failed"]
+
+
 def test_a_failed_tool_says_so() -> None:
     (outcome,) = v1.updates_for(
         transcript_items.TranscriptItem("tool", name="run_command", arg="ls", ok=False),

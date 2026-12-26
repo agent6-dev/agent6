@@ -272,7 +272,10 @@ class ToolResult(journal.Event):
     )
     stopped_by_operator: bool | None = pydantic.Field(
         default=None,
-        description="Whether an immediate operator stop ended the command.",
+        description=(
+            "Whether an immediate operator stop ended the command, or a stop ended the call's"
+            " wait for approval."
+        ),
     )
     network: tuple[str, ...] | None = pydantic.Field(
         default=None,

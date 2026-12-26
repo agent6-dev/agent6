@@ -477,6 +477,9 @@ class ToolDispatcher:
         try:
             result = self._dispatch_inner(name, raw_input)
         except tool_errors.ToolError as exc:
+            if isinstance(exc, tool_errors.ToolDeniedError) and self.stop():
+                # A stop ends an open approval: it refused the call, and nobody answered.
+                identity["stopped_by_operator"] = True
             self._emit(journal_tools.ToolResult(name=name, ok=False, summary=str(exc), **identity))
             raise
         except path_safety.ContainmentError as exc:
@@ -910,17 +913,18 @@ class ToolDispatcher:
             )
         except (tool_errors.ToolError, KeyboardInterrupt) as exc:
             outcome = "interrupted" if isinstance(exc, KeyboardInterrupt) else "unavailable"
-            if isinstance(exc, tool_errors.ToolDeniedError):
+            refused = isinstance(exc, tool_errors.ToolDeniedError)
+            if refused:
                 self.verify_withheld = True
-                outcome = "denied"
+                outcome = "interrupted" if self.stop() else "denied"
             record = dataclasses.replace(
                 record,
                 outcome=outcome,
                 tree_after=self.verify_tree() or None,
                 duration_s=time.monotonic() - started,
                 reason=str(exc)[:2000] + (" (truncated)" if len(str(exc)) > 2000 else ""),
-                stdout_truncated=False if outcome == "denied" else None,
-                stderr_truncated=False if outcome == "denied" else None,
+                stdout_truncated=False if refused else None,
+                stderr_truncated=False if refused else None,
             )
             self.last_verification = record
             self._emit(journal_gates.VerifyEnd(**dataclasses.asdict(record)))

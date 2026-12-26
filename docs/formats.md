@@ -1347,7 +1347,7 @@ Shared fields: `name`, `summary`, `panel_id` (optional), `provider_tool_call_id`
 - `changes` (`list, optional`): Each file an edit or patch wrote: its `path` (workspace-relative, or absolute outside the workspace), and `before` and `after` as references to the `objects/` values holding its text. `before` is null for a created file and `after` for a deleted one. Absent when the texts exceed 64 KiB together, and in a journal written before the field.
 - `stdout_truncated` (`bool, optional`): Whether stdout_tail is a cut of the output; null when its end is unknown.
 - `stderr_truncated` (`bool, optional`): Whether stderr_tail is a cut of the output; null when its end is unknown.
-- `stopped_by_operator` (`bool, optional`): Whether an immediate operator stop ended the command.
+- `stopped_by_operator` (`bool, optional`): Whether an immediate operator stop ended the command, or a stop ended the call's wait for approval.
 - `network` (`list, optional`): The connections the run's proxy refused since the previous command result, one line each as the model reads it; absent when none.
 - `head_tail` (`str, optional`): A read preview or attachment summary.
 - `lines_total` (`int, optional`): Total lines in the file read.
