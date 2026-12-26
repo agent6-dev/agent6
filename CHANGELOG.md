@@ -89,6 +89,7 @@ A renamed or removed config key stops the config from loading with a message tha
   A waiting instance cannot continue with a changed machine file.
 - **Breaking:** `telemetry.prometheus_file` must be absolute and `telemetry.endpoint` must be a URL without a user or password.
   Put credentials under `[telemetry.headers]` in `secrets.toml`.
+  An invalid port in `telemetry.endpoint` stops the config from loading even with telemetry off.
 - **Breaking:** `sandbox.run_commands` defaults to `"auto"`: allow commands under `full` isolation without the host network, ask otherwise.
   Where `"auto"` allows commands, `agent6 mcp serve` offers command tools too.
   Set `sandbox.run_commands = "ask"` to restore the prompt.
@@ -103,6 +104,9 @@ A renamed or removed config key stops the config from loading with a message tha
   Changing `agent6.preset` no longer selects another preset for an existing session, even for its sandbox settings.
   Use `agent6 resume ID --preset NAME` to switch.
 - **Breaking:** budget flags last one invocation.
+  At the `ask>` prompt, budget caps apply to each question separately.
+  `/cost` shows the latest question's token and cost summary.
+  After a follow-up, `RUN TOTAL` covers the whole session.
 - **Breaking:** a resume reads `harness.verify.command` from the current config.
   `"auto"` restores only a gate the session inferred or adopted.
 - **Breaking:** a number after `/parallel` needs `--` before the task, as in `/parallel 2 -- fix it`.
@@ -112,6 +116,8 @@ A renamed or removed config key stops the config from loading with a message tha
 - **Breaking:** provider stream limits replace `http_timeout_s` for those replies.
   Under `[providers.<name>]`, `stream_first_token_timeout_s` defaults to 120 seconds, `stream_idle_timeout_s` to 45 and `stream_block_idle_timeout_s` to 300 inside thinking or tool calls.
 - **Breaking:** `agent6 sessions show ID --json` replaces `parent_session_id` with `forked_from_session_id` and `model_from_flag` with `role`.
+- **Breaking:** the web API is no longer a public format and can change in any release.
+  This release changes routes and fields.
 - **Breaking:** session manifests replace `models.driver_from_flag` with `models.driver_role` and `harness.preset_from_flag` with `harness.preset_source`, and drop `budget`.
   The fork parent moves from `parent_session_id` to `forked_from_session_id`.
 - **Breaking:** manifests group `parked_task`, `parked_operator_task` and `parked_reason` under `parked` as `task`, `operator_task` and `reason`.
@@ -140,6 +146,8 @@ A renamed or removed config key stops the config from loading with a message tha
   The dispatch record holds the reason in `continue_error`.
 - `agent6 plan show`, `sessions graph` and `sessions transcript` exit 0 when the named session has no plan, graph or transcript yet.
   `sessions transcript --seq` refuses a missing call.
+- A follow-up at the `ask>` prompt resumes the conversation, including tool calls and results.
+  After `/reset`, the next question starts a new session.
 - In the TUI, `Alt+S` opens **Session** in place of `Alt+R` for **Run**.
 - In a task, `exit`, `detach` and `abort` without a slash go to the model.
 - After `/undo`, resume the fork to continue, not the session you took the message back from.
