@@ -399,12 +399,12 @@ def merge_preview_payload(
         The confirm's facts.
     """
     preview = merge_plan.merge_preview(cwd, session_dir, config_paths=config_paths)
-    payload = {
+    return {
         "same_paths": merge_plan.same_paths_note(cwd, session_dir),
         "titles": preview.titles,
         "refusal": None if preview.refusal is None else spawn.capture_message(preview.refusal),
+        **({"resume_merge": preview.resolve_with} if preview.resolve_with else {}),
     }
-    return payload | ({"resume_merge": preview.resolve_with} if preview.resolve_with else {})
 
 
 def hub_payload(

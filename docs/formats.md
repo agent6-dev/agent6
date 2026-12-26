@@ -2088,7 +2088,10 @@ Return what a merge confirm states about a run before the click.
 
 Source: `ui.web.model.merge_preview_payload`.
 
-
+- `same_paths` (`JSON`): The line naming the unmerged runs that changed paths this run changed, or "" when there is none.
+- `titles` (`JSON`): The title of each commit the merge would write, in order, null where the model writes it at the merge; empty when the merge writes none.
+- `refusal` (`JSON`): Why the merge cannot happen, as the merge would say it, or null when it can.
+- `resume_merge` (`JSON`): The branch a resume merges into the run's work to resolve a conflict; present only on a conflict in a run with its own worktree.
 
 ### `/api/session/<id>/resume_defaults` payload
 
