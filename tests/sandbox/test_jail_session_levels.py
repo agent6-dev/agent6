@@ -96,22 +96,27 @@ def test_a_session_serves_commands_without_namespaces(
     assert "err" in res.stderr
 
 
+@pytest.mark.parametrize("seconds", [1e300, 1e19])
 @pytest.mark.parametrize("field", ["timeout_s", "checkin_s"])
 @pytest.mark.parametrize("isolation", _NO_NAMESPACE_LEVELS)
 def test_a_deadline_past_its_range_is_a_failed_start(
-    tmp_path: pathlib.Path, isolation: kinds.IsolationLevel, field: str
+    tmp_path: pathlib.Path, isolation: kinds.IsolationLevel, field: str, seconds: float
 ) -> None:
-    """A deadline past `Duration`'s range ends as a failed start, not a supervisor abort."""
+    """A deadline past the clock's range ends as a failed start, not a supervisor abort.
+
+    1e19 seconds fits a `Duration` but not an `Instant`: the worker started the command, then
+    panicked adding the deadline, and a release build aborted with the command running.
+    """
     session = _session(tmp_path, isolation)
     try:
         res = session.run(
             ("/bin/touch", "ran"),
-            timeout_s=1e300 if field == "timeout_s" else 30.0,
-            checkin_s=1e300 if field == "checkin_s" else 0.0,
+            timeout_s=seconds if field == "timeout_s" else 30.0,
+            checkin_s=seconds if field == "checkin_s" else 0.0,
         )
         assert isinstance(res, kinds.CommandResult)
         assert (res.returncode, res.exec_failed) == (127, True)
-        assert f"{field} is out of range: 1e300" in res.stderr
+        assert f"{field} is out of range: {seconds:.0e}".replace("e+", "e") in res.stderr
         after = session.run(("/bin/true",))
         assert isinstance(after, kinds.CommandResult) and after.returncode == 0
     finally:

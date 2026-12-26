@@ -14,7 +14,7 @@ use std::os::unix::process::CommandExt;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[cfg(target_os = "linux")]
 use nix::sys::wait::WaitStatus;
@@ -427,14 +427,21 @@ fn take_terminal_foreground(cmd: &mut Command) {
     }
 }
 
-/// A request's seconds as a `Duration`, refused before any start when past its range.
-fn request_duration(field: &str, seconds: f64) -> io::Result<Duration> {
-    Duration::try_from_secs_f64(seconds.max(0.0)).map_err(|_| {
-        io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!("{field} is out of range: {seconds:e}"),
-        )
-    })
+/// When a request's positive seconds end, refused before any start when past the clock's range.
+fn request_deadline(field: &str, seconds: f64, start: Instant) -> io::Result<Option<Instant>> {
+    if seconds.is_nan() || seconds <= 0.0 {
+        return Ok(None);
+    }
+    Duration::try_from_secs_f64(seconds)
+        .ok()
+        .and_then(|span| start.checked_add(span))
+        .map(Some)
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("{field} is out of range: {seconds:e}"),
+            )
+        })
 }
 
 /// Where a command's standard streams go.
@@ -457,8 +464,9 @@ fn run_child<O: CommandOwner>(
     if spec.argv.is_empty() {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "empty argv"));
     }
-    let timeout = request_duration("timeout_s", spec.timeout_s)?;
-    let checkin = request_duration("checkin_s", spec.checkin_s)?;
+    let start = Instant::now();
+    let timeout_at = request_deadline("timeout_s", spec.timeout_s, start)?;
+    let checkin_at = request_deadline("checkin_s", spec.checkin_s, start)?;
 
     let mut cmd = build_command(spec, cwd, owner);
     let captured = match streams {
@@ -482,8 +490,7 @@ fn run_child<O: CommandOwner>(
     drop(cmd);
     let child_pid = child.id() as i32; // == pgid, since process_group(0)
     owner.started(child_pid);
-    let converts = spec.checkin_s > 0.0;
-    let start = std::time::Instant::now();
+    let converts = checkin_at.is_some();
 
     if let Some(captured) = captured {
         captured.drain(
@@ -507,8 +514,6 @@ fn run_child<O: CommandOwner>(
         Err(e) => (None, Some(e)),
     };
     let control_fd = channel.as_ref().map_or(-1, |c| c.as_raw_fd());
-    let timeout_at = (spec.timeout_s > 0.0).then(|| start + timeout);
-    let checkin_at = converts.then(|| start + checkin);
     let wake_at = timeout_at.into_iter().chain(checkin_at).min();
     // Observe without reaping so teardown can still signal the held child or group.
     while let Some(ended) = ended.as_ref().filter(|_| owner.running(child_pid)) {
@@ -523,12 +528,13 @@ fn run_child<O: CommandOwner>(
         {
             break;
         }
-        if spec.timeout_s > 0.0 && start.elapsed() > timeout {
+        if timeout_at.is_some_and(|at| Instant::now() > at) {
             timed_out = true;
             break;
         }
-        let hand_back =
-            converts && (start.elapsed() > checkin || control == session::Control::Cancel);
+        let hand_back = converts
+            && (checkin_at.is_some_and(|at| Instant::now() > at)
+                || control == session::Control::Cancel);
         if let (true, Some(captured)) = (hand_back, captured) {
             let answer = serde_json::json!({
                 "backgrounded": true,
