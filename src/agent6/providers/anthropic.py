@@ -192,6 +192,36 @@ def summarize_thinking_display(model: str) -> bool:
     return any(m in model for m in _SUMMARIZE_DISPLAY_MARKERS)
 
 
+def _effort_fields(model: str, level: str | None) -> dict[str, Any]:
+    """Return the request fields that an effort writes.
+
+    Args:
+        model: The model on this route.
+        level: The effort; None leaves thinking to the model.
+
+    Returns:
+        `thinking`, and `output_config` beside the adaptive thinking of a level; empty for None on
+        a model outside `_ALWAYS_THINKING_MODELS`.
+
+    Raises:
+        ProviderError: The model takes a thinking budget and the level has none (fatal).
+    """
+    if level is None:
+        always = _model_id(model) in _ALWAYS_THINKING_MODELS
+        return {"thinking": {"type": "adaptive"}} if always else {}
+    if level == "off":
+        return {"thinking": {"type": "disabled"}}
+    if _is_adaptive_thinking(model):
+        display = {"display": "summarized"} if summarize_thinking_display(model) else {}
+        return {"thinking": {"type": "adaptive", **display}, "output_config": {"effort": level}}
+    if (budget := _THINKING_BUDGET_TOKENS.get(level)) is None:
+        raise provider_types.ProviderError(
+            f"{model} uses a thinking budget; effort accepts off, low, medium, high, not {level!r}",
+            fatal=True,
+        )
+    return {"thinking": {"type": "enabled", "budget_tokens": budget}}
+
+
 def _thinking_reserve(thinking: object) -> int | None:
     """Return the output tokens a request's thinking block reserves.
 
@@ -449,7 +479,7 @@ class AnthropicProvider:
                 headers[key] = v
         return headers
 
-    def call(  # noqa: PLR0912
+    def call(
         self,
         *,
         system: str,
@@ -519,37 +549,17 @@ class AnthropicProvider:
         level = self.effort if reasoning_effort is None else reasoning_effort
         if "effort" in taken:
             level = None
-        adaptive_thinking = level not in (None, "off") and _is_adaptive_thinking(self.model)
-        thinking_budget = None if adaptive_thinking else _THINKING_BUDGET_TOKENS.get(level or "")
-        if level not in (None, "off") and not adaptive_thinking and thinking_budget is None:
-            raise provider_types.ProviderError(
-                f"{self.model} uses a thinking budget; effort accepts off, low, medium, high,"
-                f" not {level!r}",
-                fatal=True,
-            )
+        effort_fields = _effort_fields(self.model, level)
 
         body: dict[str, Any] = {
             "system": system_blocks,
             "messages": shape_anthropic_messages(messages),
         }
-        if "output_cap" not in taken:
-            body["max_tokens"] = max_tokens
         if model_in_body:
             body["model"] = self.model
         if version_placement == "body":
             body["anthropic_version"] = version_value
-        if adaptive_thinking:
-            thinking_cfg: dict[str, Any] = {"type": "adaptive"}
-            if summarize_thinking_display(self.model):
-                thinking_cfg["display"] = "summarized"
-            body["thinking"] = thinking_cfg
-            body["output_config"] = {"effort": level}
-        elif thinking_budget is not None:
-            body["thinking"] = {"type": "enabled", "budget_tokens": thinking_budget}
-        elif level == "off":
-            body["thinking"] = {"type": "disabled"}
-        elif _model_id(self.model) in _ALWAYS_THINKING_MODELS:
-            body["thinking"] = {"type": "adaptive"}
+        body |= effort_fields
         if tool_payload:
             body["tools"] = tool_payload
         if tool_choice == "none":
@@ -560,7 +570,7 @@ class AnthropicProvider:
         # Both effort and `extra_body.thinking` can set the reserve.
         if "output_cap" not in taken:
             body["max_tokens"] = max(max_tokens, _output_floor(self.model, body, compaction))
-        _check_budget(body, thinking_budget, level)
+        _check_budget(body, effort_fields.get("thinking", {}).get("budget_tokens"), level)
         betas = _history_options(body, compaction, model=self.model, deployment=self.deployment)
         return transport.ProviderCall(
             api_label="Anthropic",
