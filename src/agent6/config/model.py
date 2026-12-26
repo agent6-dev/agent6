@@ -882,8 +882,13 @@ _REMOVED_SETTLED = (
 )
 # A key an earlier release accepted, and what to write instead.
 REPLACED_KEYS = {
+    "compaction.summarise_at_chars": "renamed config key; use compaction.summarize_at_chars",
     "compaction.task_checkoff": "moved config key; use models.default.task_checkoff",
-    "context": "rename the context table to [compaction]; keep its keys and values",
+    "context": (
+        "rename the context table to [compaction]; keep its keys and values, but for"
+        " summarise_at_chars use compaction.summarize_at_chars and for task_checkoff use"
+        " models.default.task_checkoff"
+    ),
     "git.commit.checkpoint": "moved config key; use git.commit.checkpoint_message",
     "git.commit.squash": "moved config key; use git.commit.squash_message",
     "harness.memory_advisory": (

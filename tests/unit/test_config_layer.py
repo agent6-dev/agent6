@@ -5,11 +5,12 @@
 from __future__ import annotations
 
 import pathlib
+import re
 import tomllib
 
 import pytest
 
-from agent6 import errors
+from agent6 import errors, json_shape
 from agent6 import paths as paths_mod
 from agent6.config import (
     io,
@@ -297,6 +298,37 @@ def test_loader_names_the_new_home_of_a_moved_key(repo: pathlib.Path, old: str, 
         layer.load_effective(repo)
     assert f"use {new}" in str(exc.value)
     assert "extra_forbidden" in str(exc.value)
+
+
+@pytest.mark.parametrize("beside", ["", "task_checkoff = false\n"])
+def test_a_config_that_follows_the_context_advice_loads(repo: pathlib.Path, beside: str) -> None:
+    """The advice kept every key, `summarise_at_chars` too, and the next load refused that name.
+
+    The table holds every key that a release took in `[context]`.
+    """
+    path = paths_mod.repo_config_path(repo)
+    path.write_text(
+        "[context]\ndrop_at_chars = 200000\nsummarise_at_chars = 400000\nkeep_recent_chars = 1000\n"
+        f"keep_thinking_turns = 2\nsummary_max_tokens = 512\nelision_gists = false\n{beside}",
+        encoding="utf-8",
+    )
+    with pytest.raises(validation.ConfigError, match=r"  - context: rename the context table"):
+        layer.load_effective(repo)
+    held = layer_data.read_toml(path)["context"]
+    assert json_shape.is_object(held)
+    advice = config_model.REPLACED_KEYS["context"]
+    (table,) = re.findall(r"\[(\w+)\]", advice)
+    renamed = dict(re.findall(r"for (\w+) use ([\w.]+)", advice))
+    text = ""
+    for key, value in held.items():
+        text = io.upsert_leaf_text(text, renamed.get(key, f"{table}.{key}"), value, path=path)
+    path.write_text(text, encoding="utf-8")
+    config = layer.load_effective(repo).config
+    assert (config.compaction.drop_at_chars, config.compaction.summarize_at_chars) == (
+        200000,
+        400000,
+    )
+    assert config.models.effective("worker").task_checkoff is (not beside)
 
 
 @pytest.mark.parametrize(
