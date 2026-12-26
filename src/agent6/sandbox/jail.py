@@ -15,6 +15,7 @@ import functools
 import json
 import os
 import pathlib
+import selectors
 import signal
 import subprocess
 import sys
@@ -25,7 +26,7 @@ from collections.abc import Sequence
 from typing import IO
 
 from agent6 import child_env, kinds
-from agent6.sandbox import jail_launcher, jail_network, jail_sweep
+from agent6.sandbox import capture, jail_launcher, jail_network, jail_sweep
 
 _LAUNCHER_GRACE_S = 5.0
 
@@ -35,8 +36,8 @@ def _run_unsandboxed(policy: kinds.JailPolicy) -> kinds.CommandResult:
 
     The `none` isolation. The parent environment minus git's repository location, overlaid with
     the policy's, minus agent6's provider keys (`child_env.unjailed_env`). The
-    sandbox-only knobs (network, paths) have no effect here; the memory cap and
-    the timeout apply as they do in the launcher.
+    sandbox-only knobs (network, paths) have no effect here; the memory cap, the
+    timeout and the output kept are the launcher's.
 
     Args:
         policy: The policy; only argv, cwd, env, memory cap and timeout apply.
@@ -46,35 +47,67 @@ def _run_unsandboxed(policy: kinds.JailPolicy) -> kinds.CommandResult:
     """
     env = child_env.unjailed_env(dict(policy.env))
     start = time.monotonic()
-    # Bytes, decoded lossily: text=True would raise out of communicate() on a non-UTF-8 byte.
-    try:
-        proc = subprocess.run(
-            list(policy.argv),
-            cwd=str(policy.cwd),
-            env=env,
-            capture_output=True,
-            check=False,
-            preexec_fn=jail_launcher.tied_to_agent(False, policy.memory_limit_mib),
-            # <= 0 is no wall-clock kill (`agent6 exec`, a command whose check-in replaces it).
-            timeout=policy.timeout_s if policy.timeout_s > 0 else None,
-        )
-    except subprocess.TimeoutExpired as exc:
-        return kinds.CommandResult(
-            argv=tuple(policy.argv),
-            returncode=124,
-            stdout=jail_launcher.lossy_text(exc.stdout),
-            stderr=jail_launcher.lossy_text(exc.stderr),
-            duration_s=time.monotonic() - start,
-            timed_out=True,
-        )
-    duration = time.monotonic() - start
+    # <= 0 is no wall-clock kill (`agent6 exec`, a command whose check-in replaces it).
+    deadline = start + policy.timeout_s if policy.timeout_s > 0 else None
+    kept = capture.Excerpt()
+    timed_out = False
+    with subprocess.Popen(
+        list(policy.argv),
+        cwd=str(policy.cwd),
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        preexec_fn=jail_launcher.tied_to_agent(False, policy.memory_limit_mib),  # noqa: PLW1509
+    ) as proc:
+        try:
+            _read_to_end(proc, kept, deadline)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            proc.kill()
+        except BaseException:
+            proc.kill()
+            raise
     return kinds.CommandResult(
         argv=tuple(policy.argv),
-        returncode=proc.returncode,
-        stdout=jail_launcher.lossy_text(proc.stdout),
-        stderr=jail_launcher.lossy_text(proc.stderr),
-        duration_s=duration,
+        returncode=124 if timed_out else proc.returncode,
+        stdout=kept.text(0),
+        stderr=kept.text(1),
+        duration_s=time.monotonic() - start,
+        timed_out=timed_out,
     )
+
+
+def _read_to_end(
+    proc: subprocess.Popen[bytes], kept: capture.Excerpt, deadline: float | None
+) -> None:
+    """Read both of a child's streams to their end, then wait for its exit.
+
+    Args:
+        proc: The child, its stdout and stderr piped.
+        kept: Receives stdout as stream 0 and stderr as stream 1.
+        deadline: The monotonic time to give up at; None never does.
+
+    Raises:
+        TimeoutExpired: The deadline passed first.
+    """
+
+    def left() -> float | None:
+        return None if deadline is None else max(0.0, deadline - time.monotonic())
+
+    with selectors.DefaultSelector() as streams:
+        for index, pipe in enumerate((proc.stdout, proc.stderr)):
+            assert pipe is not None
+            streams.register(pipe, selectors.EVENT_READ, index)
+        while streams.get_map():
+            # Asked before each read: a command that never stops writing is always ready.
+            if (wait := left()) == 0:
+                raise subprocess.TimeoutExpired(proc.args, 0)
+            for key, _ in streams.select(wait):
+                if read := os.read(key.fd, capture.READ_BYTES):
+                    kept.add(key.data, read)
+                else:
+                    streams.unregister(key.fileobj)
+    proc.wait(left())
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

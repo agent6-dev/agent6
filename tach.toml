@@ -1568,7 +1568,7 @@ depends_on = ["agent6.machine.contracts", "agent6.machine.definite_writes", "age
 [[modules]]
 path = "agent6.sandbox.jail"
 # child_env strips provider keys from the environment of an unconfined command.
-depends_on = ["agent6.child_env", "agent6.kinds", "agent6.sandbox.jail_launcher", "agent6.sandbox.jail_network", "agent6.sandbox.jail_sweep"]
+depends_on = ["agent6.child_env", "agent6.kinds", "agent6.sandbox.capture", "agent6.sandbox.jail_launcher", "agent6.sandbox.jail_network", "agent6.sandbox.jail_sweep"]
 
 [[modules]]
 path = "agent6.sandbox.jail_jobs"

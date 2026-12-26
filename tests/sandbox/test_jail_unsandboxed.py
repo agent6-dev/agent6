@@ -12,7 +12,7 @@ import time
 import pytest
 
 from agent6 import kinds
-from agent6.sandbox import jail, jail_jobs
+from agent6.sandbox import capture, jail, jail_jobs
 from tests import jail_cases
 
 _CAPS = [pytest.param(64, marks=jail_cases.needs_memory_cap), 0]
@@ -41,6 +41,74 @@ def test_the_one_shot_none_path_applies_the_memory_cap(
         assert result.returncode != 0 and "MemoryError" in result.stderr
     else:
         assert result.returncode == 0
+
+
+def _one_shot(
+    cwd: pathlib.Path,
+    script: str,
+    *,
+    isolation: kinds.IsolationLevel = "none",
+    timeout_s: float = 60.0,
+) -> kinds.CommandResult:
+    """Run a shell script to its result, with no session."""
+    policy = kinds.JailPolicy(
+        cwd=cwd,
+        argv=("sh", "-c", script),
+        isolation=isolation,
+        network="host",
+        timeout_s=timeout_s,
+    )
+    return jail.run_in_jail(policy)
+
+
+@pytest.mark.parametrize(
+    "isolation", ["none", pytest.param("partial", marks=jail_cases.needs_partial)]
+)
+def test_a_one_shot_command_keeps_the_head_and_the_tail_of_a_flood(
+    tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
+) -> None:
+    """`none` held all of a command's output: 200 MB of it added 380 MB of memory.
+
+    The launcher keeps the first and the last 4 MiB of both streams together, in whole reads.
+    """
+    flood, read = 24 << 20, 64 << 10
+    result = _one_shot(
+        tmp_path,
+        f"printf START; head -c {flood} /dev/zero | tr '\\0' x; printf END; printf said >&2;"
+        " exit 7",
+        isolation=isolation,
+    )
+    assert result.returncode == 7, "the command runs to its end"
+    assert result.stdout.startswith("STARTx") and result.stdout.endswith("xEND")
+    (gap,) = capture.GAP.finditer(result.stdout)
+    kept = len(result.stdout) - len("\n" + gap[0])
+    assert kept + int(gap[1]) == len("START") + flood + len("END")
+    assert abs(kept - (8 << 20)) <= 2 * read
+    assert result.stderr == "said", "a stream that lost nothing carries no marker"
+
+
+def test_a_one_shot_none_command_keeps_what_it_wrote_before_its_timeout(
+    tmp_path: pathlib.Path,
+) -> None:
+    result = _one_shot(tmp_path, "printf early; printf late >&2; exec sleep 30", timeout_s=1.0)
+    assert (result.returncode, result.timed_out) == (124, True)
+    assert (result.stdout, result.stderr) == ("early", "late")
+
+
+def test_a_one_shot_none_command_that_never_stops_writing_meets_its_timeout(
+    tmp_path: pathlib.Path,
+) -> None:
+    result = _one_shot(tmp_path, "exec yes", timeout_s=1.0)
+    assert (result.returncode, result.timed_out) == (124, True)
+    assert 1.0 <= result.duration_s < 10.0
+
+
+@pytest.mark.parametrize("timeout_s", [0.0, 30.0])
+def test_a_one_shot_none_command_that_closes_its_output_still_runs_to_its_end(
+    tmp_path: pathlib.Path, timeout_s: float
+) -> None:
+    result = _one_shot(tmp_path, "exec >&- 2>&-; sleep 0.3; exit 3", timeout_s=timeout_s)
+    assert (result.returncode, result.timed_out) == (3, False)
 
 
 @pytest.mark.parametrize("cap_mib", _CAPS)
