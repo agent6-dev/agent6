@@ -17,7 +17,7 @@ from typing import Annotated, Any, Literal, Union, get_args, get_origin
 import pydantic
 import pydantic_core
 
-from agent6 import json_shape, kinds
+from agent6 import json_shape
 from agent6.config import io, layer_data, layer_presets, model_roles
 from agent6.config import model as config_model
 from agent6.models import choices as models_choices
@@ -508,7 +508,7 @@ def display_mapping(value: object, *, display_safe: bool = False) -> object:
 def _replacements(cfg: config_model.Config) -> dict[str, registry.Replacement]:
     """Return each role setting a provider's `extra_body` replaces, by the role's leaf."""
     out: dict[str, registry.Replacement] = {}
-    for role in kinds.BUILTIN_ROLES:
+    for role in cfg.models.roles:
         rm = cfg.models.resolve(role)
         for setting in ("effort", "temperature"):
             if (found := registry.replacement(cfg, rm, setting)) is not None:

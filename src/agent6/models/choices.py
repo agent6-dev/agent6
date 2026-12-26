@@ -13,7 +13,15 @@ from collections.abc import Callable
 from typing import Any
 
 from agent6 import kinds
-from agent6.config import io, layer, layer_data, layer_presets, secret_store, validation
+from agent6.config import (
+    io,
+    layer,
+    layer_data,
+    layer_presets,
+    provider_config,
+    secret_store,
+    validation,
+)
 from agent6.config import model as config_model
 from agent6.models import cache
 from agent6.sessions import manifest as sessions_manifest
@@ -251,11 +259,12 @@ def resume_defaults(
     )
 
 
-def model_picker_role(key: str) -> kinds.BuiltinRole | None:
+def model_picker_role(key: str) -> str | None:
     """Return the role whose model a config key sets, or None for any other key.
 
     The one rule every config editor reads: `models.<role>` (a role not yet configured is
-    one leaf) and `models.<role>.model` both open the model picker for that role.
+    one leaf) and `models.<role>.model` both open the model picker for that role, a role the
+    key would add included.
 
     Args:
         key: The dotted config key.
@@ -264,11 +273,9 @@ def model_picker_role(key: str) -> kinds.BuiltinRole | None:
         The role, or None.
     """
     parts = io.split_key(key)
-    if len(parts) not in (2, 3) or parts[0] != "models" or parts[1] not in kinds.BUILTIN_ROLES:
+    if parts[0] != "models" or len(parts) == 1 or parts[2:] not in ([], ["model"]):
         return None
-    if len(parts) == 3 and parts[2] != "model":
-        return None
-    return parts[1]
+    return None if provider_config.role_name_refusal(parts[1]) else parts[1]
 
 
 def config_value_choices(eff: layer_data.EffectiveConfig, key: str) -> list[str]:

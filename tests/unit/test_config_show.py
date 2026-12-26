@@ -709,7 +709,10 @@ def test_every_role_opens_the_model_picker_from_both_key_shapes(role: str) -> No
     assert models_choices.model_picker_role(f"models.{role}") == role
     assert models_choices.model_picker_role(f"models.{role}.model") == role
     assert models_choices.model_picker_role(f"models.{role}.effort") is None
-    assert models_choices.model_picker_role("models.other.model") is None
+    # A role the key would add opens it too; a name no role can have does not.
+    assert models_choices.model_picker_role("models.other.model") == "other"
+    assert models_choices.model_picker_role("models.all.model") is None
+    assert models_choices.model_picker_role("models") is None
 
 
 def test_the_view_marks_the_model_picker_for_every_role(tmp_path: pathlib.Path) -> None:

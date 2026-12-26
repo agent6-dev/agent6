@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import pathlib
 import sys
-from typing import cast
 
 from agent6 import kinds, paths
 from agent6.app.session import setup as session_setup
@@ -92,7 +91,7 @@ def _prompt_for_model(config_paths: tuple[pathlib.Path, ...], provider: str) -> 
 
 
 def _show_assignments(config_paths: tuple[pathlib.Path, ...]) -> int:
-    """Print the three role assignments with their config origin.
+    """Print every role's assignment with its config origin.
 
     Args:
         config_paths: The `--config` files in command-line order, if any.
@@ -102,17 +101,18 @@ def _show_assignments(config_paths: tuple[pathlib.Path, ...]) -> int:
     """
     eff = layer.load_effective(pathlib.Path.cwd(), config_paths)
     print("Role assignments (unset fields inherit models.default):\n")
-    show_roles: tuple[kinds.BuiltinRole, ...] = kinds.BUILTIN_ROLES
-    for r in show_roles:
+    roles = eff.config.models.roles
+    width = max(map(len, roles)) + 1
+    for r in roles:
         rm = eff.config.models.resolve(r)
         leaf = f"models.{r}.model"
         held = layer_data.source_key(eff.config, leaf)
         if rm is None:
-            print(f"  {r:<9} (unset)")
+            print(f"  {r:<{width}} (unset)")
         else:
             effort = rm.effort or "-"
             origin = layer_data.source_text(leaf, held, eff.sources.get(held, "default"))
-            print(f"  {r:<9} {rm.provider}/{rm.model}  effort={effort}  [{origin}]")
+            print(f"  {r:<{width}} {rm.provider}/{rm.model}  effort={effort}  [{origin}]")
     for provider in sorted({rm.provider for rm in eff.config.models.configured().values()}):
         _warn_unusable_provider(config_paths, provider)
     print(
@@ -269,6 +269,56 @@ def offer_default_model(
     )
 
 
+def _assign(
+    config_paths: tuple[pathlib.Path, ...],
+    role: str,
+    route: kinds.ModelRoute,
+    *,
+    effort: str,
+    to_repo: bool,
+    launch_paths: tuple[pathlib.Path, ...],
+) -> int:
+    """Write a role's route and effort, and say whether that set the role or added it.
+
+    Args:
+        config_paths: The `--config` files in command-line order, if any.
+        role: The role, or `all` for the built-in ones.
+        route: The provider and model.
+        effort: The reasoning effort; "" keeps the role's own.
+        to_repo: Write to the repo config instead of the global one.
+        launch_paths: The editor's launch layers, which the config must load with.
+
+    Returns:
+        The exit code; 2 when the config would not load with the write.
+    """
+    target = paths.repo_config_path(pathlib.Path.cwd()) if to_repo else paths.global_config_path()
+    fields: dict[str, io.ConfigLeafValue] = {"model": route.spec}
+    if effort:
+        fields["effort"] = effort
+    held = layer.load_effective(pathlib.Path.cwd(), config_paths).config.models.roles
+    # The shared edit path validates before it writes, so a bad route never reaches config.toml.
+    for r in kinds.BUILTIN_ROLES if role == "all" else (role,):
+        err = write.set_config_leaves(
+            pathlib.Path.cwd(),
+            f"models.{r}",
+            fields,
+            to_repo=to_repo,
+            explicit_paths=launch_paths,
+        )
+        if err is not None:
+            common.refuse(f"{route.spec} would make the config invalid:\n{err}")
+            return 2
+    if role == "all":
+        what = "Set [models.*] (the five built-in roles)"
+    elif role in held:
+        what = f"Set [models.{role}]"
+    else:
+        what = f"Added role {role}: [models.{role}]"
+    print(f"{what} = {route.spec}{f' (effort={effort})' if effort else ''} in {target}.")
+    _warn_unusable_provider(config_paths, route.provider)
+    return 0
+
+
 def _cmd_model(
     config_paths: tuple[pathlib.Path, ...],
     *,
@@ -282,7 +332,8 @@ def _cmd_model(
 
     Args:
         config_paths: The `--config` files in command-line order, if any.
-        role: The default, a role or `all`; None shows the assignments.
+        role: A role, which a new name adds, or `all` for the built-in ones; None shows the
+            assignments.
         route: The `PROVIDER/MODEL` value; "" prompts or lists.
         effort: The reasoning effort to set.
         to_repo: Write to the repo config instead of the global one.
@@ -291,8 +342,11 @@ def _cmd_model(
     Returns:
         The exit code; 2 on a refused value.
     """
-    if not role:
+    if role is None:
         return _show_assignments(config_paths)
+    if role != "all" and (refusal := provider_config.role_name_refusal(role)):
+        common.error(refusal)
+        return 2
     # Interactive means both channels are a tty: a piped stdout gets the listing, not a prompt.
     interactive = sys.stdin.isatty() and sys.stdout.isatty()
     try:
@@ -312,26 +366,11 @@ def _cmd_model(
                 common.error("no model given.")
             return 2
         model = picked
-    target = paths.repo_config_path(pathlib.Path.cwd()) if to_repo else paths.global_config_path()
-    fields: dict[str, io.ConfigLeafValue] = {"model": f"{provider}/{model}"}
-    if effort:
-        fields["effort"] = effort
-    roles: tuple[kinds.BuiltinRole, ...] = (
-        kinds.BUILTIN_ROLES if role == "all" else (cast(kinds.BuiltinRole, role),)
+    return _assign(
+        config_paths,
+        role,
+        kinds.ModelRoute(provider, model),
+        effort=effort,
+        to_repo=to_repo,
+        launch_paths=launch_paths,
     )
-    # The shared edit path validates before it writes, so a bad route never reaches config.toml.
-    for r in roles:
-        err = write.set_config_leaves(
-            pathlib.Path.cwd(),
-            f"models.{r}",
-            fields,
-            to_repo=to_repo,
-            explicit_paths=launch_paths,
-        )
-        if err is not None:
-            common.refuse(f"{provider}/{model} would make the config invalid:\n{err}")
-            return 2
-    where = "[models.*] (all roles)" if role == "all" else f"[models.{role}]"
-    print(f"Set {where} = {provider}/{model}{f' (effort={effort})' if effort else ''} in {target}.")
-    _warn_unusable_provider(config_paths, provider)
-    return 0

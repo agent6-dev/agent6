@@ -685,7 +685,7 @@ def config_completions(
         eff = layer.load_effective(cwd, config_paths)
     except validation.ConfigError:
         return []
-    if provider is not None and re.fullmatch(r"models\.(planner|worker|reviewer)\.model", key):
+    if provider is not None and choices.model_picker_role(key) is not None:
         return (
             [
                 f"{provider}/{model}"

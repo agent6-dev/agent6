@@ -2233,6 +2233,35 @@ def test_config_payload_names_the_model_picker_role_for_every_role(
     assert payload["sandbox.isolation"]["model_role"] == ""
 
 
+def test_the_config_form_reads_and_writes_an_added_role(
+    server: tuple[web_server.WebServer, int],
+) -> None:
+    """The form's leaf writer and Unset treat `[models.small]` as they treat `[models.worker]`."""
+    _srv, port = server
+    cfg = paths.global_config_path()
+    cfg.parent.mkdir(parents=True, exist_ok=True)
+    cfg.write_text(
+        '[providers.p]\nbackend = "openai"\nbase_url = "http://localhost:1/v1"\n'
+        '[models.default]\nmodel = "p/base"\neffort = "high"\n[models.small]\nmodel = "p/tiny"\n'
+    )
+    held = json.loads(_get(port, "/api/config")[1])
+    assert held["models.small.effort"]["source_label"] == "models.default.effort (global)"
+    assert held["models.small.model"]["model_role"] == "small"
+    for key, value in (("effort", '"low"'), ("model", '"p/other"')):
+        status, _ = _post(port, "/api/config", {"key": f"models.small.{key}", "value": value})
+        assert status == 200
+    assert io.read_toml_file(cfg)["models"]["small"] == {"model": "p/other", "effort": "low"}
+    status, data = _post(port, "/api/config", {"key": "models.all.model", "value": '"p/m"'})
+    assert status == 422 and data["error"] == (
+        "role name 'all' is reserved: `agent6 model all` writes the built-in roles"
+        " (use another name)."
+    )
+    for key in ("effort", "model"):
+        status, _ = _post(port, "/api/config", {"key": f"models.small.{key}", "unset": True})
+        assert status == 200
+    assert "small" not in io.read_toml_file(cfg)["models"]
+
+
 def test_config_page_edits_the_selected_preset(server: tuple[web_server.WebServer, int]) -> None:
     """A write lands under the selected preset; Add preset selects one; Remove preset resets it."""
     _srv, port = server

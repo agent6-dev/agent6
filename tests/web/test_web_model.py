@@ -720,9 +720,9 @@ def test_config_completions_providers_and_models(
         "none",
         "review",
     ]
-    # unknown keys / roles offer no completions
+    # an open value and a name no role can have offer no completions
     assert model.config_completions(tmp_path, "web.port") == []
-    assert model.config_completions(tmp_path, "models.nosuch.model") == []
+    assert model.config_completions(tmp_path, "models.all.model") == []
 
 
 def test_model_completions_use_the_unsaved_provider(

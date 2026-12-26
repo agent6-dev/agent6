@@ -708,10 +708,10 @@ def test_model_change_preserves_the_target_layers_other_fields(
     }
 
 
-def test_model_all_sets_every_role(
+def test_model_all_sets_every_built_in_role(
     iso: pathlib.Path, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    # The target layer receives the default and every role.
+    # The target layer receives the default and the four other built-in roles.
     cfg = iso / "agent6" / "config.toml"
     cfg.parent.mkdir(parents=True, exist_ok=True)
     cfg.write_text('[providers.anthropic]\nbackend = "anthropic"\n')
@@ -722,7 +722,7 @@ def test_model_all_sets_every_role(
     assert "[models.worker]" in gc
     assert "[models.reviewer]" in gc
     assert gc.count("claude-x") == 5
-    assert "all roles" in capsys.readouterr().out
+    assert "(the five built-in roles)" in capsys.readouterr().out
 
 
 def test_model_invalid_provider_refuses_and_rolls_back(

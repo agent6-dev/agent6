@@ -249,17 +249,14 @@ def _add_model_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) 
         "model",
         help="Show or set the model and reasoning effort for planning, work, and review.",
     )
-    # default=None: argparse validates a string default against choices. "all" sets every role.
     model_p.add_argument(
         "role",
         nargs="?",
-        choices=("default", "helper", "planner", "reviewer", "worker", "all"),
-        default=None,
-        metavar="role",
         help=(
-            "Assignment to change: default, helper, planner, reviewer, worker, or all. "
-            "All writes the default and every role at the target layer. "
-            "Default: show the current assignments."
+            "Assignment to change: default, helper, planner, reviewer, worker, a role you added,"
+            " or all. A new name adds a role (ASCII letters, digits, '-', '_'; not all digits)."
+            " All writes the five built-in roles at the target layer."
+            " Default: show the current assignments."
         ),
     )
     model_route = model_p.add_argument(

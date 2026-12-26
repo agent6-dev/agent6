@@ -2228,6 +2228,55 @@ def test_reset_action_label_matches_the_menu() -> None:
     assert action.label == "Unset override…"
 
 
+def test_an_added_role_shows_its_origins_and_opens_the_model_picker(
+    repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`[models.small]` lists like `[models.worker]`, and a save keeps it one table."""
+    from agent6.ui.tui import forms
+
+    cfg = paths.global_config_path()
+    held = cfg.read_text()
+    cfg.write_text(
+        held + '\n[models.default]\neffort = "high"\n[models.small]\nmodel = "anthropic/tiny"\n'
+    )
+
+    def _models(*_a: object, **_k: object) -> list[str]:
+        return ["tiny", "other"]
+
+    monkeypatch.setattr(models_choices, "provider_model_choices", _models)
+
+    async def scenario() -> None:
+        app = _Host(repo)
+        async with app.run_test(size=(140, 44)) as pilot:
+            await pilot.pause()
+            screen = app.screen
+            assert isinstance(screen, config_page.ConfigScreen)
+            tbl = screen.query_one("#tbl-models", widgets.DataTable)
+            rows = {
+                str(tbl.get_row_at(r)[0]).strip(): (r, " ".join(map(str, tbl.get_row_at(r))))
+                for r in range(tbl.row_count)
+            }
+            assert "models.default.effort (global)" in rows["small.effort"][1]
+            tbl.focus()
+            tbl.move_cursor(row=rows["small.model"][0])
+            await pilot.pause()
+            screen.action_edit()
+            await pilot.pause()
+            modal = app.screen
+            assert isinstance(modal, config_model.ModelModal)
+            field = modal.query_one("#model-name", forms.TypeaheadField)
+            assert field.value == "anthropic/tiny"
+            field.focus()
+            await pilot.press(*["backspace"] * len("tiny"), *"other")
+            modal.query(forms.ActionItem).first().focus()
+            await pilot.press("enter")
+            await pilot.pause()
+            assert app.screen is screen
+
+    asyncio.run(scenario())
+    assert '[models.small]\nmodel = "anthropic/other"\n' in cfg.read_text()
+
+
 @pytest.mark.parametrize("role", ["default", "helper"])
 def test_an_unconfigured_role_opens_the_model_picker_too(
     repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, role: str

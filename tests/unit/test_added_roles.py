@@ -15,7 +15,9 @@ from agent6.app import worktrees
 from agent6.app.session import setup as session_setup
 from agent6.config import child_snapshot, layer, layer_data, model, validation, write
 from agent6.machine import schema, semantics
+from agent6.models import choices
 from agent6.ui.cli import entry
+from agent6.ui.web import model as web_model
 from agent6.viewmodel import config_view, execution_settings
 from tests import launch_env
 from tests.unit import test_machine_model
@@ -375,3 +377,171 @@ def test_every_added_role_has_the_one_description() -> None:
         model.Config, ["models", "worker", "effort"]
     )
     assert schema_of(model.Config, ["models", "small", "speed"]) is None
+
+
+def _model(*args: str) -> int:
+    return entry.main(["model", *args])
+
+
+def test_agent6_model_adds_a_role_and_says_so(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The parser refused the name: `invalid choice: 'small'`."""
+    monkeypatch.chdir(tmp_path)
+    path = _global(_BASE)
+    assert _model("small", "p/tiny") == 0
+    assert capsys.readouterr().out == f"Added role small: [models.small] = p/tiny in {path}.\n"
+    assert _model("small", "p/other", "--effort", "low") == 0
+    assert capsys.readouterr().out == (f"Set [models.small] = p/other (effort=low) in {path}.\n")
+    assert _model("quick", "p/q", "--effort", "off") == 0
+    assert capsys.readouterr().out == (
+        f"Added role quick: [models.quick] = p/q (effort=off) in {path}.\n"
+    )
+    # A built-in role is never new, set or not.
+    assert _model("planner", "p/plan") == 0
+    assert capsys.readouterr().out == f"Set [models.planner] = p/plan in {path}.\n"
+    roles = tomllib.loads(path.read_text())["models"]
+    assert roles["small"] == {"model": "p/other", "effort": "low"}
+    assert roles["quick"] == {"model": "p/q", "effort": "off"}
+
+
+@pytest.mark.parametrize("holder", ["global", "preset", "flag"])
+def test_a_role_any_layer_holds_is_not_new(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    holder: str,
+) -> None:
+    """The write goes to the repo config, which does not hold the role itself."""
+    monkeypatch.chdir(tmp_path)
+    extra = tmp_path / "extra.toml"
+    extra.write_text("[models.small]\n" if holder == "flag" else "")
+    held = {
+        "global": "[models.small]\n",
+        "preset": '[agent6]\npreset = "x"\n[presets.x.models.small]\neffort = "low"\n',
+        "flag": "",
+    }
+    _global(_BASE + held[holder])
+    args = ["--config", str(extra), "model", "small", "p/tiny", "--repo"]
+    assert entry.main(args) == 0
+    target = paths.repo_config_path(tmp_path)
+    assert capsys.readouterr().out == f"Set [models.small] = p/tiny in {target}.\n"
+
+
+def test_all_writes_the_five_and_leaves_an_added_role(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`(all roles)` was false beside a role `all` does not write."""
+    monkeypatch.chdir(tmp_path)
+    path = _global(_BASE + '[models.small]\nmodel = "p/tiny"\n')
+    assert _model("all", "p/m") == 0
+    assert capsys.readouterr().out == (
+        f"Set [models.*] (the five built-in roles) = p/m in {path}.\n"
+    )
+    routes = {r: t["model"] for r, t in tomllib.loads(path.read_text())["models"].items()}
+    assert routes == {**dict.fromkeys(kinds.BUILTIN_ROLES, "p/m"), "small": "p/tiny"}
+
+
+@pytest.mark.parametrize("name", [name for name in _NAME_REFUSALS if name != "all"])
+def test_agent6_model_refuses_a_bad_name_before_it_reads_the_route(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    name: str,
+) -> None:
+    """The route is wrong too, and an explicit empty name is no request to list the roles."""
+    monkeypatch.chdir(tmp_path)
+    path = _global(_BASE)
+    before = path.read_text()
+    for route in (("nosuch/route",), ()):
+        assert _model(name, *route) == 2
+        shown = capsys.readouterr()
+        assert (shown.out, shown.err) == ("", f"ERROR: {_NAME_REFUSALS[name]}\n")
+    assert path.read_text() == before
+
+
+def test_the_assignment_list_stays_aligned_for_a_long_name(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    _global(
+        '[providers.p]\nbackend = "openai"\nbase_url = "http://localhost:1/v1"\n'
+        'auth_style = "none"\n[models.default]\nmodel = "p/base"\neffort = "high"\n'
+        '[models.a-much-longer-name]\neffort = "low"\n[models.small]\nmodel = "p/tiny"\n'
+    )
+    assert _model() == 0
+    listed = capsys.readouterr().out.split("\n\n")[1]
+    inherited = "[models.default.model (global)]"
+    assert listed.splitlines() == [
+        f"  a-much-longer-name  p/base  effort=low  {inherited}",
+        "  default             p/base  effort=high  [global]",
+        f"  helper              p/base  effort=high  {inherited}",
+        f"  planner             p/base  effort=high  {inherited}",
+        f"  reviewer            p/base  effort=high  {inherited}",
+        "  small               p/tiny  effort=high  [global]",
+        f"  worker              p/base  effort=high  {inherited}",
+    ]
+
+
+def test_the_role_argument_says_a_new_name_adds_a_role(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit):
+        _model("--help")
+    shown = " ".join(capsys.readouterr().out.split())
+    assert (
+        "role Assignment to change: default, helper, planner, reviewer, worker, a role you added,"
+        " or all. A new name adds a role (ASCII letters, digits, '-', '_'; not all digits). All"
+        " writes the five built-in roles at the target layer. Default: show the current"
+        " assignments. PROVIDER/MODEL Name the provider"
+    ) in shown
+
+
+def test_config_show_and_the_web_payload_print_an_added_role_s_origins(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An inherited field names the key that holds it, and an effort a call works out is shown."""
+    monkeypatch.chdir(tmp_path)
+    path = _global(
+        '[providers.p]\nbackend = "openai"\nbase_url = "http://localhost:1/v1"\n'
+        "[providers.p.extra_body]\ntemperature = 0.9\n"
+        '[models.default]\nmodel = "p/base"\ntemperature = 0.7\n'
+        '[models.small]\nmodel = "p/moonshotai/kimi-k2.6"\n'
+    )
+    assert entry.main(["config", "show", "models.small"]) == 0
+    shown = capsys.readouterr().out
+    sources = [line.strip() for line in shown.splitlines() if "source:" in line]
+    assert sources == [
+        "source:  default",
+        "source:  global",
+        "source:  models.default.temperature (global)",
+    ]
+    assert 'value:   "p/moonshotai/kimi-k2.6"' in shown and "uses:    low" in shown
+    assert "uses:    0.9 from providers.p.extra_body.temperature" in shown
+    payload = web_model.config_payload(tmp_path)
+    row = payload["models.small.temperature"]
+    assert (row["source_label"], row["source_key"]) == (
+        "models.default.temperature (global)",
+        "models.default.temperature",
+    )
+    assert row["uses"] == "0.9 from providers.p.extra_body.temperature"
+    assert payload["models.small.model"]["model_role"] == "small"
+    assert payload["models.small.effort"]["model_role"] == ""
+    assert payload["models.small.model"]["edit_layer"] == "global" and path.is_file()
+
+
+@pytest.mark.parametrize("role", ["small", "default", "helper", "worker", "new"])
+def test_the_web_lists_one_provider_s_models_for_every_role(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, role: str
+) -> None:
+    """A list of three role names in the web left out `default`, `helper` and every added role."""
+    _global(_BASE + '[models.small]\nmodel = "p/tiny"\n')
+
+    def served(_cfg: object, provider: str, **_: object) -> list[str]:
+        return [f"{provider}-live"]
+
+    monkeypatch.setattr(choices, "provider_model_choices", served)
+    key = f"models.{role}.model"
+    assert web_model.config_completions(tmp_path, key, provider="p") == ["p/p-live"]
+    assert web_model.config_completions(tmp_path, key) == ["g/g-live", "p/p-live"]
+    assert web_model.config_completions(tmp_path, f"models.{role}.effort", provider="p") == []
