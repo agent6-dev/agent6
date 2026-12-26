@@ -14,6 +14,7 @@ from agent6.config import model as config_model
 from agent6.sessions import journal, journal_gates, manifest
 from agent6.sessions import layout as sessions_layout
 from agent6.vcs.git import read as git_read
+from agent6.vcs.gitoxide import helper
 from tests.unit import test_cli_sessions_merge as merge_tests
 
 
@@ -566,6 +567,8 @@ def test_a_merge_that_made_the_first_commit_gets_the_plan_of_any_other(
     The commits are shaped as each method leaves them on a target with no commit: a squash
     makes one commit without a parent, `tasks` and `ff_only` put the run's own line there.
     """
+    if backend == "gitoxide" and not helper.HELPER.is_file():
+        pytest.skip("the agent6-gitoxide helper is not built")
     from agent6.vcs.git import policy
     from agent6.viewmodel import receipt
 
