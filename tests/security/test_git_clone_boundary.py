@@ -174,6 +174,31 @@ def test_a_fork_s_clone_of_a_recorded_repository_checks_out_an_undone_turn(
 
 
 @pytest.mark.parametrize("isolation", jail_cases.CONFINED)
+@pytest.mark.parametrize("reserved", [False, True])
+def test_a_clone_by_transfer_whose_fetch_fails_leaves_no_checkout(
+    tmp_path: pathlib.Path, isolation: str, reserved: bool
+) -> None:
+    """A clone by transfer whose fetch of the held commit failed left a full checkout behind.
+
+    A fork registers the removal of its clone once `clone_repo` returns, so nothing removed it.
+    A folder the caller reserved stays, empty, as `git clone` leaves one.
+    """
+    origin = _origin(tmp_path)
+    _recorded(origin, isolation)
+    clone = tmp_path / "clone"
+    if reserved:
+        clone.mkdir()
+
+    with pytest.raises(errors.GitError, match=r"fetch from .* failed"):
+        worktree_ops.clone_repo(origin, clone, holding="e" * 40)
+
+    if reserved:
+        assert list(clone.iterdir()) == []
+    else:
+        assert not clone.exists()
+
+
+@pytest.mark.parametrize("isolation", jail_cases.CONFINED)
 def test_a_clone_by_transfer_leaves_no_trace_of_its_sender(
     tmp_path: pathlib.Path, isolation: str
 ) -> None:

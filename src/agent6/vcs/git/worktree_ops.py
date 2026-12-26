@@ -371,7 +371,8 @@ def clone_repo(
 
     Raises:
         GitError: The clone or a fetch failed or ran past `GIT_TRANSFER_TIMEOUT_S`, or the
-            origin's git jail cannot open.
+            origin's git jail cannot open. The clone is gone: a folder the caller made for
+            it stays, empty.
         GitJailMissingError: A record covers the origin, and this process set up no jail.
     """
     with git_policy.jail_at(origin) as found:
@@ -404,9 +405,11 @@ def _clone_by_transfer(
 
     Raises:
         GitError: The clone or a fetch failed or ran past `GIT_TRANSFER_TIMEOUT_S`, or
-            agent6's temp folder cannot be made.
+            agent6's temp folder cannot be made. A failed fetch removes the clone, as a
+            failed `git clone` does: a folder the caller made for it stays, empty.
     """
     url = str(origin.absolute())
+    reserved = dest.exists()
     try:
         # The sender's record goes where no jail reaches.
         folder = pathlib.Path(tempfile.mkdtemp(prefix="agent6-clone-", dir=paths.private_temp()))
@@ -440,9 +443,36 @@ def _clone_by_transfer(
     # where a record covers the clone, the jail bounds where its resolved name leads.
     into = dest.resolve() if paths.recorded_checkout(dest) else dest
     hidden = ["+refs/agent6/*:refs/agent6/*"]
-    git_fetch.scratch_fetch(into, url, hidden, protocols="file", source=url, sender=sender)
-    if holding is not None and not ref_read.object_exists(into, holding):
-        git_fetch.scratch_fetch(into, url, [holding], protocols="file", source=url, sender=sender)
+    try:
+        git_fetch.scratch_fetch(into, url, hidden, protocols="file", source=url, sender=sender)
+        if holding is not None and not ref_read.object_exists(into, holding):
+            git_fetch.scratch_fetch(
+                into, url, [holding], protocols="file", source=url, sender=sender
+            )
+    except BaseException as exc:
+        try:
+            _remove_clone(dest, reserved=reserved)
+        except OSError as left:
+            exc.add_note(f"the clone at {dest} stays: {left}")
+        raise
+
+
+def _remove_clone(dest: pathlib.Path, *, reserved: bool) -> None:
+    """Remove a clone; empty a folder the caller reserved for it, and keep the folder.
+
+    Args:
+        dest: The clone.
+        reserved: Whether the folder was there before `git clone`, which refuses one that
+            holds anything.
+
+    Raises:
+        OSError: An entry could not be removed.
+    """
+    for entry in dest.iterdir() if reserved else (dest,):
+        if entry.is_dir(follow_symlinks=False):
+            shutil.rmtree(entry)
+        else:
+            entry.unlink()
 
 
 @backend.routed
