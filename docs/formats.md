@@ -1880,7 +1880,7 @@ Source: `ui.web.server._Handler._route`.
 
 Answer a sign-in: the token for the server's secret, 403 for any other.
 
-Source: `ui.web.server._Handler._login`.
+Source: `ui.web.server_post.login`.
 
 - `ok` (`JSON`): Whether the secret was accepted.
 - `token` (`JSON`): The bearer token on a successful login.
@@ -1899,7 +1899,7 @@ Source: `ui.web.server._Handler._send_sign_in_required`.
 
 Send the payload under `ok`, or the error as 422.
 
-Source: `ui.web.server._Handler._ok_or_err`.
+Source: `ui.web.server_post.ok_or_err`.
 
 - `ok` (`JSON`): Whether the requested action succeeded.
 - `error` (`JSON`): The failure reason when the action failed.
@@ -1908,7 +1908,7 @@ Source: `ui.web.server._Handler._ok_or_err`.
 
 Merge the run; a conflict the run can resolve is a 422 naming the branch to merge in.
 
-Source: `ui.web.server._Handler._post_merge`.
+Source: `ui.web.server_post.post_merge`.
 
 - `ok` (`JSON`): Whether the merge succeeded or had nothing to merge.
 - `error` (`JSON`): What the merge said when it did not.
@@ -1917,7 +1917,7 @@ Source: `ui.web.server._Handler._post_merge`.
 
 ### Web POST result fields
 
-Source: `ui.web.server._Handler._route_post`.
+Source: `ui.web.server_post.route_post`.
 
 - `draft` (`JSON`): The machine-authoring draft identifier.
 - `message` (`JSON`): The action's result text.
@@ -1926,7 +1926,7 @@ Source: `ui.web.server._Handler._route_post`.
 
 Preview a composer draft or start it as new work.
 
-Source: `ui.web.server._Handler._route_composer_post`.
+Source: `ui.web.server_post.route_composer_post`.
 
 - `session_id` (`JSON`): The session created by new work.
 - `preview` (`JSON`): The requested tasks and attempts, or the reason the draft cannot start.

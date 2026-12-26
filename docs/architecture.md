@@ -68,7 +68,7 @@ graph TD
     - The server binds loopback, and a non-loopback bind is opt-in under `[web]`.
     - Remote access is expected behind `tailscale serve`.
     - No secret is ever served.
-    - Main modules: `server`, `page`, `model`, `actions`, `sse`.
+    - Main modules: `server`, `server_post`, `page`, `model`, `actions`, `sse`.
 - **[`app`](https://github.com/agent6-dev/agent6/tree/master/src/agent6/app)**: Compose executions into the run, resume, fork and machine lifecycles.
     - App owns what spans executions: the manifest, the writer lock and the providers.
     - The loop and every primitive it calls in a turn belong to `harness`.

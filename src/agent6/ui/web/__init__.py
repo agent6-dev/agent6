@@ -9,7 +9,7 @@ The endpoints use the folds (`agent6.viewmodel`), spawn (`agent6.ui.spawn`) and 
 The server binds loopback, and a non-loopback bind is opt-in under `[web]`.
 Remote access is expected behind `tailscale serve`.
 No secret is ever served.
-Main modules: `server`, `page`, `model`, `actions`, `sse`.
+Main modules: `server`, `server_post`, `page`, `model`, `actions`, `sse`.
 """
 
 from __future__ import annotations

@@ -16,7 +16,7 @@ import tomllib
 import pytest
 
 from agent6.ui.cli import parser as cli_parser
-from agent6.ui.web import server, server_files
+from agent6.ui.web import server_files, server_post
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 DOCS = [*sorted((ROOT / "docs").glob("*.md")), ROOT / "README.md"]
@@ -121,18 +121,18 @@ def _documented_routes(page: str) -> set[str]:
 
 def test_docs_name_every_web_write_route() -> None:
     """docs/web.md enumerates the browser UI's write surface, so a reader can audit every POST."""
-    post = inspect.getsource(server._Handler._route_post)
+    post = inspect.getsource(server_post.route_post)
     paths = set(re.findall(r'"(/api/[a-z0-9_/]*[a-z_])"', post))
     for group, prefix, route in (
-        ("session", "session/<id>", server._Handler._route_session_post),
-        ("machine", "machine/<name>", server._Handler._route_machine_post),
+        ("session", "session/<id>", server_post.route_session_post),
+        ("machine", "machine/<name>", server_post.route_machine_post),
         ("git", "git", server_files.route_git_post),
     ):
         body = inspect.getsource(route)
         verbs = set(re.findall(r'(?:verb|sub) == "([a-z_]+)"', body))
         assert verbs, f"no POST verbs found for {group}"
         if group == "session":
-            verbs.update(server._SESSION_GIT_VERBS)
+            verbs.update(server_post.SESSION_GIT_VERBS)
             for group_verbs in re.findall(r"verb in \(([^)]+)\)", body):
                 verbs.update(re.findall(r'"(\w+)"', group_verbs))
         paths.update(f"/api/{prefix}/{verb}" for verb in verbs)

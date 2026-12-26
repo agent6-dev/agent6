@@ -179,6 +179,14 @@ def test_dictionary_keys_are_read_from_code(tmp_path: pathlib.Path) -> None:
     assert [(f.name, f.meaning) for f in fields] == [("added", "A newly serialized value.")]
 
 
+def test_web_post_result_fields_include_the_success_payload() -> None:
+    """Reading the success flag instead of the payload drops both POST result fields."""
+    generator = _generator()
+    producer = next(p for p in generator.WEB if p.surface == "Web POST result fields")
+    fields = generator.dictionary_fields(producer.path, producer.symbol)
+    assert {field.name for field in fields} == {"draft", "message"}
+
+
 def test_local_nested_payload_excludes_unreturned_dicts(tmp_path: pathlib.Path) -> None:
     """Only serialized dictionaries contribute keys, including locally built nested rows."""
     generator = _generator()

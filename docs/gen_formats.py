@@ -156,6 +156,7 @@ def _target(node: ast.AST) -> tuple[str, str]:
 def _responses(node: ast.AST, variable: str) -> Iterable[str]:
     """Yield keys from returned or sent dictionary literals."""
     bindings = _bindings(node)
+    methods = {"append"} if variable else {"dumps", "send", "send_json"}
     for child in ast.walk(node):
         if not variable and isinstance(child, ast.Return) and child.value is not None:
             value = child.value
@@ -164,12 +165,16 @@ def _responses(node: ast.AST, variable: str) -> Iterable[str]:
                     yield from _literal(part, bindings=bindings)
             else:
                 yield from _literal(value, bindings=bindings)
-        if isinstance(child, ast.Call) and isinstance(child.func, ast.Attribute):
-            method = child.func.attr
-            if method in ({"append"} if variable else {"_ok_or_err", "dumps", "send", "send_json"}):
-                index = 1 if method == "_ok_or_err" else 0
-                if len(child.args) > index:
-                    yield from _literal(child.args[index], bindings=bindings)
+        if not isinstance(child, ast.Call):
+            continue
+        if isinstance(child.func, ast.Attribute) and child.func.attr in methods:
+            index = 0
+        elif not variable and isinstance(child.func, ast.Name) and child.func.id == "ok_or_err":
+            index = 2  # ok_or_err(handler, ok, payload, err)
+        else:
+            continue
+        if len(child.args) > index:
+            yield from _literal(child.args[index], bindings=bindings)
 
 
 def _keys(node: ast.AST, variable: str) -> Iterable[str]:
@@ -396,12 +401,12 @@ WEB = (
         "`/api/config/completion/<key>` payload",
         branch="/api/config/completion/",
     ),
-    Producer("ui.web.server", "_Handler._login", "`/api/login` result"),
+    Producer("ui.web.server_post", "login", "`/api/login` result"),
     Producer("ui.web.server", "_Handler._send_sign_in_required", "Web API sign-in refusal"),
-    Producer("ui.web.server", "_Handler._ok_or_err", "Web POST result envelope"),
-    Producer("ui.web.server", "_Handler._post_merge", "`POST /api/session/<id>/merge` result"),
-    Producer("ui.web.server", "_Handler._route_post", "Web POST result fields", caption=False),
-    Producer("ui.web.server", "_Handler._route_composer_post", "Composer POST result fields"),
+    Producer("ui.web.server_post", "ok_or_err", "Web POST result envelope"),
+    Producer("ui.web.server_post", "post_merge", "`POST /api/session/<id>/merge` result"),
+    Producer("ui.web.server_post", "route_post", "Web POST result fields", caption=False),
+    Producer("ui.web.server_post", "route_composer_post", "Composer POST result fields"),
     Producer("ui.web.actions", "fork_run", "`/api/session/<id>/fork` result"),
     Producer("ui.web.actions", "undo_session", "`/api/session/<id>/undo` result"),
     Producer("ui.web.actions", "review_run", "`/api/session/<id>/review` result"),

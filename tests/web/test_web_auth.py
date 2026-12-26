@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import inspect
 import json
 import pathlib
 import re
@@ -18,7 +19,7 @@ import pytest
 
 from agent6 import paths, words
 from agent6.ui.cli import entry
-from agent6.ui.web import auth, page
+from agent6.ui.web import auth, page, server_post
 from agent6.ui.web import server as web_server
 from tests.web import signin
 
@@ -326,13 +327,14 @@ _PUBLIC = {
 
 def _routed_paths() -> dict[str, set[str]]:
     """Every fixed path the two routers compare against, by method."""
-    source = pathlib.Path(web_server.__file__).read_text(encoding="utf-8")
-    found: dict[str, set[str]] = {}
-    for method, router in (("GET", "def _route("), ("POST", "def _route_post(")):
-        body = source[source.index(router) :]
-        body = body[: body.index("\n    def ", 1)]
-        found[method] = set(re.findall(r'"(/[a-z0-9_./]*)"', body))
-    found["POST"].update(web_server._FILES_PREVIEW_PATHS)
+    found = {
+        method: set(re.findall(r'"(/[a-z0-9_./]*)"', inspect.getsource(router)))
+        for method, router in (
+            ("GET", web_server._Handler._route),
+            ("POST", server_post.route_post),
+        )
+    }
+    found["POST"].update(server_post.FILES_PREVIEW_PATHS)
     return found
 
 

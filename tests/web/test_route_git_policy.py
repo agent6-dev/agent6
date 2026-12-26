@@ -15,6 +15,7 @@ import inspect
 import json
 import pathlib
 import threading
+import types
 from collections.abc import Callable
 from http import client
 from typing import Any
@@ -30,7 +31,7 @@ from agent6.config import model as config_model
 from agent6.sessions import layout, manifest
 from agent6.ui import spawn
 from agent6.ui.web import server as web_server
-from agent6.ui.web import server_bodies, server_files
+from agent6.ui.web import server_bodies, server_files, server_post
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
@@ -54,20 +55,20 @@ DISPATCHERS = {
     "do_GET": ("GET", ""),
     "do_POST": ("POST", ""),
     "_route": ("GET", ""),
-    "_route_composer_post": ("POST", ""),
-    "_route_config_post": ("POST", ""),
     "_route_draft": ("GET", f"/api/draft/{DRAFT}"),
-    "_route_findings_post": ("POST", f"/api/session/{REVIEWED}/findings"),
     "_route_machine": ("GET", f"/api/machine/{MACHINE}"),
-    "_route_machine_post": ("POST", f"/api/machine/{MACHINE}"),
-    "_route_post": ("POST", ""),
     "_route_session": ("GET", f"/api/session/{RUN}"),
-    "_route_session_post": ("POST", f"/api/session/{RUN}"),
-    "_route_sessions_post": ("POST", ""),
+    "route_composer_post": ("POST", ""),
+    "route_config_post": ("POST", ""),
     "route_file_text": ("GET", ""),
+    "route_findings_post": ("POST", f"/api/session/{REVIEWED}/findings"),
     "route_git": ("GET", "/api/git"),
     "route_git_post": ("POST", "/api/git"),
+    "route_machine_post": ("POST", f"/api/machine/{MACHINE}"),
+    "route_post": ("POST", ""),
     "route_preview": ("GET", ""),
+    "route_session_post": ("POST", f"/api/session/{RUN}"),
+    "route_sessions_post": ("POST", ""),
 }
 
 
@@ -77,14 +78,14 @@ def _strings(node: ast.AST) -> set[str]:
     }
 
 
-def _names(dispatcher: ast.FunctionDef) -> set[str]:
+def _names(dispatcher: ast.FunctionDef, module: types.ModuleType) -> set[str]:
     """Return what a dispatcher compares its path, view or verb with: a name or a `/` prefix."""
     found: set[str] = set()
     for node in ast.walk(dispatcher):
         if isinstance(node, ast.Compare) and ast.unparse(node.left) in ROUTED:
             # A module table, such as `_SESSION_GIT_VIEWS`, or literals.
             for right in node.comparators:
-                table = getattr(web_server, ast.unparse(right), None)
+                table = getattr(module, ast.unparse(right), None)
                 found |= set(table) if isinstance(table, frozenset) else _strings(right)
         elif isinstance(node, ast.Call) and ast.unparse(node.func) in PREFIXED:
             found |= _strings(node.args[0])
@@ -95,16 +96,17 @@ def _names(dispatcher: ast.FunctionDef) -> set[str]:
     return found
 
 
-def _dispatchers() -> dict[str, ast.FunctionDef]:
-    """Return the dispatchers defined on the handler and in server_files."""
-    handler = ast.parse(inspect.getsource(web_server._Handler)).body[0]
-    assert isinstance(handler, ast.ClassDef)
-    files = ast.parse(inspect.getsource(server_files))
-    return {
-        node.name: node
-        for node in (*handler.body, *files.body)
-        if isinstance(node, ast.FunctionDef) and node.name.startswith(("do_", "_route", "route_"))
-    }
+def _dispatchers() -> dict[str, set[str]]:
+    """Resolve each dispatcher's route tables in the module that defines it."""
+    found: dict[str, set[str]] = {}
+    for module in (web_server, server_files, server_post):
+        for node in ast.walk(ast.parse(inspect.getsource(module))):
+            if isinstance(node, ast.FunctionDef) and node.name.startswith(
+                ("do_", "_route", "route_")
+            ):
+                assert node.name not in found
+                found[node.name] = _names(node, module)
+    return found
 
 
 def _unswept(driven: list[tuple[str, str]]) -> set[tuple[str, str]]:
@@ -120,7 +122,7 @@ def _unswept(driven: list[tuple[str, str]]) -> set[tuple[str, str]]:
         }
         unswept |= {
             (dispatcher, name)
-            for name in _names(dispatchers[dispatcher])
+            for name in dispatchers[dispatcher]
             if not any(r == name or (name.endswith("/") and r.startswith(name)) for r in rests)
         }
     return unswept
@@ -401,12 +403,12 @@ def test_route_sets_name_dispatched_routes(
     posts = {path for method, path in routes if method == "POST"}
     assert gets >= web_server.PUBLIC_GET
     assert posts >= web_server.PUBLIC_POST
-    assert posts >= web_server._FILES_PREVIEW_PATHS
+    assert posts >= server_post.FILES_PREVIEW_PATHS
     for sub in web_server._DRAFT_GIT_VIEWS:
         assert f"/api/draft/{DRAFT}/{sub}" in gets
     for sub in web_server._SESSION_GIT_VIEWS:
         assert f"/api/session/{RUN}" + (f"/{sub}" if sub else "") in gets
-    for verb in (*server_bodies.IMAGE_VERBS, *web_server._SESSION_GIT_VERBS):
+    for verb in (*server_bodies.IMAGE_VERBS, *server_post.SESSION_GIT_VERBS):
         assert f"/api/session/{RUN}/{verb}" in posts
     assert _unswept(list(routes)) == set()
 

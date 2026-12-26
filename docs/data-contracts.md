@@ -78,7 +78,7 @@ Build the web UI's JSON payloads.
 Serialized fields: [Formats](formats.md#web-api).
 
 - **Written by:** ui/web/server
-- **Other importers:** ui/cli/web_cmds, ui/web/{actions, sse}
+- **Other importers:** ui/cli/web_cmds, ui/web/{actions, server_post, sse}
 - **Guarded by:** [test_web_server.py](https://github.com/agent6-dev/agent6/blob/master/tests/web/test_web_server.py)
 
 ## Review read model
