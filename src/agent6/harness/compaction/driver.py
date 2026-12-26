@@ -321,6 +321,7 @@ class _Scheduled:
                 opening = (
                     first
                     if isinstance(first, history.UserMessage)
+                    and retention.sole_origin(first) != "restart"
                     else history.UserMessage((context.task,))
                 )
             notice = context.restart_notice(

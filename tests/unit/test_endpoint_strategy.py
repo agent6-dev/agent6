@@ -353,6 +353,20 @@ def test_helper_restart_after_an_endpoint_block_reads_the_prior_summary() -> Non
     assert "compaction" not in after[0]["content"][0]
 
 
+def test_endpoint_fallback_replaces_a_local_restart() -> None:
+    """The helper needs the old summary, but the worker must not get both summaries."""
+    worker = fixtures.Writer(fixtures.response("", stop_reason="refusal"))
+    helper = fixtures.Writer(fixtures.response("New summary."))
+    turn = fixtures.context(worker, helper, [], task="verbatim task")
+    turn.conversation.restart(turn.restart_notice((), summary="Old summary."))
+    _with_reads(turn.conversation, 1)
+    assert driver.Endpoint().summarize_and_restart(turn)
+    assert "Old summary." in str(helper.calls[0]["messages"])
+    after = turn.conversation.to_wire()
+    assert after[0]["content"][0]["text"] == "verbatim task"
+    assert "New summary." in str(after) and "Old summary." not in str(after)
+
+
 @pytest.mark.parametrize("source", ["operator", "model", "harness"])
 def test_restored_signed_summary_does_not_change_the_task_author(
     source: loop_conversation.TaskSource, tmp_path: pathlib.Path
