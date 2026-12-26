@@ -184,7 +184,8 @@ def test_a_picked_role_brings_its_rules_and_a_pick_back_the_first_prompt(
     assert careful == first.replace(loop.DAG_RULES_OPTIONAL, loop.dag_rules_block(True, 1)).replace(
         never, turn
     )
-    assert "<decompose-first>" in careful and "subtask is open, once, then stands." in careful
+    assert "<decompose-first>" in careful
+    assert "task is open: at most once for a subtask you added," in careful
     assert turn in careful
     assert back == last == first
 
@@ -344,8 +345,9 @@ def test_a_plain_no_to_the_automatic_metric_takes_a_sentence_out_of_its_block_an
     sent = drive(argv, _ASK, steps=[edit, _READ], answers=["no"], level=level)
     before, after = _around(sent)
     sentence = (
-        "After an editing turn that did not call it, the harness runs it and reports\n"
-        'the latest and best scores in a `<harness topic="metric">` block.\n'
+        "After an editing turn, or one where verify passed, the harness runs it unless\n"
+        "the turn called it or its last reading covers the same tree, and reports the\n"
+        'latest and best scores in a `<harness topic="metric">` block.\n'
     )
     assert before.count(sentence) == 1
     assert after == before.replace(sentence, "")

@@ -780,6 +780,8 @@ def test_only_a_child_that_commits_for_itself_reads_that_its_head_is_kept(
     )
     before, _, after = prompt.partition(rule)
     assert after and "reachable from HEAD" not in before + after
+    # A denial can follow commits that the model made.
+    assert ("what you edit from here" in prompt) == (not commands)
 
 
 def test_model_git_rule_does_not_offer_a_withheld_run_command(tmp_path: pathlib.Path) -> None:

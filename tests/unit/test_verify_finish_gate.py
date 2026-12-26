@@ -681,16 +681,21 @@ def test_the_prompt_states_when_the_harness_runs_the_gate() -> None:
         return prompt_blocks.build_system_prompt(config=cfg, repo=repo, mode=mode, skills=None)
 
     assert "The harness runs it when finish_session is called" in block("finish")
-    assert "after every turn that edits the tree" in block("turn")
+    assert (
+        "The harness runs it over a tree no verdict covers: after a turn that edits the tree,"
+        " and when finish_session is called. A red finish"
+    ) in block("turn")
     never = "The harness does not run it after a turn or when the run ends."
     assert never in block("never")
     for when in ("finish", "turn"):
         assert "returns to you 1 time with its output" in block(when)
         assert "returns to you 0 times with its output" in block(when, retries=0)
         assert "returns to you 2 times with its output" in block(when, retries=2)
+        # Another finish check can still return the finish that this gate lets through.
         assert (
-            "a gate the harness saw red on the untouched base is not returned until it has"
-            " passed once." in block(when)
+            " with its output, then the run ends red unless finish_session returns for another"
+            " reason; a gate the harness saw red on the untouched base is not returned until it"
+            " has passed once." in block(when)
         )
         assert never in block(when, mode="plan")
         assert never in block(when, mode="ask")

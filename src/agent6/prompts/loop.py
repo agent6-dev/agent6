@@ -82,7 +82,7 @@ CHILD_HEAD_RULE = """  When this run ends, agent6 keeps every commit reachable f
 """
 
 MODEL_GIT_RULE_NO_COMMANDS = """- Nothing commits automatically in this run. Command tools are
-  withheld, so your work stays in the worktree, uncommitted, for the operator.
+  withheld, so what you edit from here stays in the worktree, uncommitted, for the operator.
 """
 
 # Fills __GIT_PROTECT_RULE__ only while commands are allowed and `.git` is read-only: under `full`
@@ -130,7 +130,7 @@ passed records completion.
 </dag-rules>"""
 
 DAG_RULES_DECOMPOSE = """<decompose-first>
-This run plans in the task DAG before the first edit, then works it one
+This run plans in the task DAG before it edits, then works it one
 task at a time.
 
 - The plan: 2-5 top-level phases (`add_task(title, acceptance=...)`, e.g.
@@ -142,9 +142,10 @@ task at a time.
   first. `depends_on` declares a task that cannot start before another
   lands; the harness surfaces a task only once its dependencies are settled
   (passed, skipped or obsolete).
-- The work: the harness surfaces the current task each turn as a
-  `<harness topic="focus">` banner. An investigate task ends with its finding
-  carried forward; a coding task with the edit and `run_verify_command`.
+- The work: the harness surfaces the current task as a
+  `<harness topic="focus">` banner when it changes. An investigate task ends
+  with its finding carried forward; a coding task with the edit and a check
+  of its acceptance.
   `update_task(id, status="passed")` when its acceptance holds moves the
   focus to the next task; a phase with children is done when they are.
 - A task that turns out larger than its line gets child subtasks
@@ -155,7 +156,8 @@ task at a time.
 
 # Fills {returns} unless the role's `task_finish_retries` is 0.
 DECOMPOSE_RETURNS = """ `finish_session` returns while a
-  subtask is open, {times}, then stands."""
+  task is open: at most {times} for a subtask you added, at most 3 times for
+  a task the operator queued."""
 
 
 def dag_rules_block(decompose: bool, task_finish_retries: int) -> str:
@@ -285,16 +287,17 @@ V2_VERIFY_RUNS = {
     "finish": (
         "The harness runs it when finish_session is called over a tree no"
         " verify verdict covers. A red result attributable to this run returns"
-        " to you {retries} time{plural} with its output, then the run ends red; a"
-        " gate the harness saw red on the untouched base is not returned until"
-        " it has passed once."
+        " to you {retries} time{plural} with its output, then the run ends red"
+        " unless finish_session returns for another reason; a gate the harness saw"
+        " red on the untouched base is not returned until it has passed once."
     ),
     "turn": (
-        "The harness runs it after every turn that edits the tree, and when"
-        " finish_session is called over a tree no verdict covers. A red finish"
-        " attributable to this run returns to you {retries} time{plural} with its"
-        " output, then the run ends red; a gate the harness saw red on the"
-        " untouched base is not returned until it has passed once."
+        "The harness runs it over a tree no verdict covers: after a turn that edits"
+        " the tree, and when finish_session is called. A red finish attributable to"
+        " this run returns to you {retries} time{plural} with its output, then the"
+        " run ends red unless finish_session returns for another reason; a gate the"
+        " harness saw red on the untouched base is not returned until it has passed"
+        " once."
     ),
     "never": "The harness does not run it after a turn or when the run ends.",
 }
@@ -321,8 +324,10 @@ This run has a continuous-score metric (call via `run_metric_command`):
 """
 
 # Fills {automatic} until a denial withholds the harness's own readings of the metric.
-V2_METRIC_AUTOMATIC = """After an editing turn that did not call it, the harness runs it and reports
-the latest and best scores in a `<harness topic="metric">` block.
+V2_METRIC_AUTOMATIC = """\
+After an editing turn, or one where verify passed, the harness runs it unless
+the turn called it or its last reading covers the same tree, and reports the
+latest and best scores in a `<harness topic="metric">` block.
 """
 
 V2_BUDGET_BLOCK_TEMPLATE = """<budget-awareness>

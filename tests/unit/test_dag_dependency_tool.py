@@ -245,16 +245,28 @@ passed records completion.
     ("retries", "returns"),
     [
         (0, ""),
-        (1, " `finish_session` returns while a\n  subtask is open, once, then stands."),
-        (3, " `finish_session` returns while a\n  subtask is open, 3 times, then stands."),
+        (1, "once"),
+        (5, "5 times"),
     ],
 )
 def test_the_decompose_prompt_counts_what_the_role_sets(retries: int, returns: str) -> None:
-    """The block said `three times` whatever the role's `task_finish_retries` was."""
+    """The block said `three times` whatever the role's `task_finish_retries` was.
+
+    Then it gave the role's count for a task that the operator queued, which has its own.
+    """
+    from agent6.harness import finish_gates
     from agent6.prompts import loop
 
+    if returns:
+        returns = (
+            " `finish_session` returns while a\n"
+            f"  task is open: at most {returns} for a subtask you added, at most"
+            f" {finish_gates.OPERATOR_TASK_RETRIES} times for\n"
+            "  a task the operator queued."
+        )
+
     expected = f"""<decompose-first>
-This run plans in the task DAG before the first edit, then works it one
+This run plans in the task DAG before it edits, then works it one
 task at a time.
 
 - The plan: 2-5 top-level phases (`add_task(title, acceptance=...)`, e.g.
@@ -266,9 +278,10 @@ task at a time.
   first. `depends_on` declares a task that cannot start before another
   lands; the harness surfaces a task only once its dependencies are settled
   (passed, skipped or obsolete).
-- The work: the harness surfaces the current task each turn as a
-  `<harness topic="focus">` banner. An investigate task ends with its finding
-  carried forward; a coding task with the edit and `run_verify_command`.
+- The work: the harness surfaces the current task as a
+  `<harness topic="focus">` banner when it changes. An investigate task ends
+  with its finding carried forward; a coding task with the edit and a check
+  of its acceptance.
   `update_task(id, status="passed")` when its acceptance holds moves the
   focus to the next task; a phase with children is done when they are.
 - A task that turns out larger than its line gets child subtasks

@@ -222,7 +222,7 @@ def test_decompose_swaps_dag_rules_block(tmp_path: pathlib.Path) -> None:
     models = {"default": {"decompose": True}, "worker": {"task_finish_retries": 1}}
     once = config_model.Config.model_validate({"models": models})
     text = prompt_blocks.build_system_prompt(config=once, repo=repo, mode="run", skills=None)
-    assert "subtask is open, once, then stands." in text
+    assert "task is open: at most once for a subtask you added," in text
     # decompose is a run-mode worker feature: other modes never carry either block
     # or a leaked sentinel.
     for mode in ("plan", "ask", "read_only"):
@@ -499,7 +499,12 @@ def test_build_system_prompt_describes_auto_metric_feedback(tmp_path: pathlib.Pa
     assert "three times" in text and "quarter" in text and "plateau" in text
     assert "target: 8" in text
     assert '<harness topic="metric">' in text
-    assert "After an editing turn that did not call it, the harness runs it and reports" in text
+    # A turn whose verify passed samples it too; a turn over a tree already read does not.
+    assert (
+        "After an editing turn, or one where verify passed, the harness runs it unless\n"
+        "the turn called it or its last reading covers the same tree, and reports the\n"
+        'latest and best scores in a `<harness topic="metric">` block.\n'
+    ) in text
     # Run-mode only: plan/ask do not expose `run_metric_command`, and the
     # auto-metric-after-verify behaviour the block describes is the run loop's.
     for mode in ("plan", "ask"):
