@@ -62,6 +62,8 @@ def test_parse_spec_over_limit_refuses_before_allocating() -> None:
         directive.parse_spec("1025")
     with pytest.raises(directive.DirectiveError, match=r"1024"):
         directive.parse_specs(["1023", "a,b,c"])
+    with pytest.raises(directive.DirectiveError, match="includes at least 1200 children"):
+        directive.parse_specs(["600", "600", "5"])
     assert directive.parse_spec("1024") == [None] * 1024  # the bound is inclusive
 
 

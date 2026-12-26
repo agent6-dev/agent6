@@ -138,7 +138,7 @@ MAX_CHILDREN_PER_REQUEST = 1024
 
 
 def counted_selectors(
-    entries: Sequence[str], *, default: str, prior: int = 0
+    entries: Sequence[str], *, default: str, prior: int = 0, more: bool = False
 ) -> list[tuple[str, int]]:
     """Count one roster without building a list of its children.
 
@@ -146,6 +146,7 @@ def counted_selectors(
         entries: The individual counts or selectors, in roster order.
         default: The selector a count repeats.
         prior: Children counted in earlier segments of this request.
+        more: Another segment follows this roster.
 
     Returns:
         One (selector, count) per nonblank entry.
@@ -173,7 +174,7 @@ def counted_selectors(
             selector = default
         total += count
         if total > limit:
-            qualifier = "at least " if index < len(entries) else ""
+            qualifier = "at least " if more or index < len(entries) else ""
             raise DirectiveError(
                 f"parallel request includes {qualifier}{total} children."
                 f" The limit is {limit} children per request."
@@ -211,9 +212,9 @@ def parse_specs(specs: Sequence[str]) -> list[list[str | None]]:
     """
     groups: list[list[tuple[str, int]]] = []
     total = 0
-    for spec in specs:
+    for index, spec in enumerate(specs, 1):
         entries = spec.split(",") if spec.strip() else ["1"]
-        counted = counted_selectors(entries, default="", prior=total)
+        counted = counted_selectors(entries, default="", prior=total, more=index < len(specs))
         if not counted:
             raise DirectiveError(f"parallel spec {spec!r} names no models")
         groups.append(counted)
