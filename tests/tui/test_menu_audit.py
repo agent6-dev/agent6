@@ -370,7 +370,7 @@ _INPUT_FIRST = {
 
 
 def test_a_menu_item_that_asks_for_input_ends_with_an_ellipsis() -> None:
-    """Merge selected run and Unset override asked first, and their labels did not say so."""
+    """Merge selected session and Unset override asked first, and their labels did not say so."""
     plain = [
         (screen.__name__, label)
         for screen, actions in _INPUT_FIRST.items()

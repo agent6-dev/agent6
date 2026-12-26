@@ -1707,7 +1707,7 @@ def test_the_scan_names_the_fork_an_undo_continues_as(tmp_path: pathlib.Path) ->
     scan = session_log.scan_session_log(log)
     assert (scan.stop_reason, scan.undone_to) == ("undone", "child-BBBB22")
     assert listing.undone_refusal("src-AAAA11", scan.undone_to) == (
-        "run 'src-AAAA11' was taken back by /undo; its continuation is child-BBBB22:\n"
+        "session 'src-AAAA11' was taken back by /undo; its continuation is child-BBBB22:\n"
         '    agent6 resume child-BBBB22 --steer "<the message, edited>"'
     )
 

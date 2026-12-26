@@ -212,7 +212,7 @@ class PromptDispatcher:
                 return
             if queued:
                 self._app.notify(
-                    f"{prompt_id} answered; the run reads it at its next turn"
+                    f"{prompt_id} answered; the session reads it at its next turn"
                     if self._answerable()
                     else f"{prompt_id} answer saved; the resume delivers it"
                 )

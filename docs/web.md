@@ -125,7 +125,7 @@ When the server stops answering, the Sessions and State machines lists, a sessio
 - In a window under 576 pixels tall at the default text size, the composer sits below the list and messages appear under the top bar on both the Sessions and State machines pages.
 - **Run this plan…** on a plan's view opens this composer with the plan chosen; Enter on an empty task runs the plan as written
 - on a phone, **Maintenance** folds the notification, prune and clear-saved-asks controls
-- **Prune merged runs…** asks before running `agent6 sessions prune`
+- **Prune merged sessions…** asks before running `agent6 sessions prune`
 
 ### State machines page
 

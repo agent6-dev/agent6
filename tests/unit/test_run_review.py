@@ -475,7 +475,7 @@ def test_the_verb_prints_and_saves_the_review(
     out = capsys.readouterr()
     assert rc == 0
     assert out.out == "## Outcome\nfinished green\n\n## Candidate memory facts\n- lexer-rule: ...\n"
-    assert "reviewing run: run-AAAA11" in out.err
+    assert "reviewing session: run-AAAA11" in out.err
     assert provider.last_user.startswith("RUN RECORD:\nsession run-AAAA11 (run): fix the parser")
     saved = sorted((paths.state_dir(repo) / "reviews").glob("*-review.md"))
     assert len(saved) == 1
@@ -523,7 +523,7 @@ def test_the_verb_reviews_any_session_and_picks_the_newest_across_buckets(
         encoding="utf-8",
     )
     assert entry.main(["sessions", "review", "run-MODEL1"]) == 0
-    assert "reviewing run: run-MODEL1" in capsys.readouterr().err
+    assert "reviewing session: run-MODEL1" in capsys.readouterr().err
 
     bare = _write_session(repo, session_id="run-BARE01")
     bare.manifest_path.unlink()

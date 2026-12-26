@@ -129,11 +129,11 @@ def composer_help(name: str, help_text: str, *, web: bool) -> str:
 FINDINGS = "Findings"
 ANSWER_QUESTION = "Answer a question…"
 PRUNE_MERGED_CONFIRM = (
-    "Prune merged runs?",
+    "Prune merged sessions?",
     "Runs `agent6 sessions prune`: deletes run branches git can remove as merged"
-    " (reachable from the checked-out branch), merged runs' chain refs, the"
+    " (reachable from the checked-out branch), merged sessions' chain refs, the"
     " worktrees of merged forks and group clone dirs whose children are all here."
-    " A run whose base branch already holds its work is recorded as merged first."
+    " A session whose base branch already holds its work is recorded as merged first."
     " Squash-merged branches and ones merged elsewhere are kept and named;"
     " unmerged ones are never touched.",
     "Prune",
@@ -141,7 +141,7 @@ PRUNE_MERGED_CONFIRM = (
 STOP_TURN_CONFIRM = (
     "Stop after this turn?",
     "The current turn finishes (its tool results and auto-commit land), "
-    "then the run stops. A run `agent6 resume` accepts stays resumable.",
+    "then the session stops. A session `agent6 resume` accepts stays resumable.",
     "Stop",
 )
 REVIEW_TEXT = {
@@ -161,11 +161,11 @@ REVIEW_TEXT = {
     "submit": "Submit",
     "cancel": "Cancel",
     "resume": "Resume to fix",
-    "confirm": "Resume this run to reproduce finding {finding_id}? The finding stays open.",
-    "confirm_all": "Resume this run to reproduce every open finding? They stay open.",
+    "confirm": "Resume this session to reproduce finding {finding_id}? The finding stays open.",
+    "confirm_all": "Resume this session to reproduce every open finding? They stay open.",
     "steer": "Steer to fix",
-    "confirm_live": "Steer this run to reproduce finding {finding_id}? The finding stays open.",
-    "confirm_all_live": "Steer this run to reproduce every open finding? They stay open.",
+    "confirm_live": "Steer this session to reproduce finding {finding_id}? The finding stays open.",
+    "confirm_all_live": "Steer this session to reproduce every open finding? They stay open.",
     "nothing_to_fix": "No open finding without a queued Fix.",
     "empty": "No recorded findings.",
     "summary": "Open: {block} block, {warn} warn, {nit} nit. Review: {completion}.",

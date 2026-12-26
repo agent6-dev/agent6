@@ -256,7 +256,7 @@ def test_attach_refuses_raw_event_tail_for_a_machine(
 
     assert entry.main(["attach", "tiny", "--raw", "--since", "1"]) == 2
     err = capsys.readouterr().err
-    assert err == "ERROR: --raw applies to run sessions, not machines.\n"
+    assert err == "ERROR: --raw applies to sessions, not machines.\n"
 
 
 def test_attach_since_zero_still_needs_raw(
@@ -301,7 +301,7 @@ def test_watch_unknown_target_errors(
     monkeypatch.chdir(tmp_path)
     assert entry.main(["attach", "nope"]) == 2
     err = capsys.readouterr().err
-    assert "no run or machine matches" in err
+    assert "no session or machine matches" in err
     # The search covers every session bucket and the machines: the refusal
     # names the state dir it walked, not one directory of five.
     assert str(paths.state_dir(tmp_path)) in err and "sessions/runs" not in err
@@ -311,14 +311,14 @@ def test_watch_ambiguous_prefix_surfaces_disambiguation(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     # An ambiguous run prefix must report the ambiguity, not fall through to a
-    # machine lookup and print "no run or machine matches".
+    # machine lookup and print "no session or machine matches".
     monkeypatch.chdir(tmp_path)
     _make_run(tmp_path, "willing-glen-001", [{"type": "session.start"}])
     _make_run(tmp_path, "willing-glen-002", [{"type": "session.start"}])
     assert entry.main(["attach", "willing-glen"]) == 2
     err = capsys.readouterr().err
     assert "ambiguous" in err
-    assert "no run or machine matches" not in err
+    assert "no session or machine matches" not in err
 
 
 def test_attach_to_a_crashed_run_ends_readonly_with_a_truthful_line(
@@ -668,7 +668,7 @@ def test_attach_to_a_husk_names_the_crash_not_a_missing_id(
 ) -> None:
     """Attach on a husk says why it refuses, naming the crash and the `sessions remove` remedy.
 
-    It reported "no run or machine matches", the wording for an id that does not exist.
+    It reported "no session or machine matches", the wording for an id that does not exist.
     """
     monkeypatch.chdir(tmp_path)
     (paths.state_dir(tmp_path) / "sessions" / "runs" / "husky-one-AAAAAA").mkdir(parents=True)
@@ -676,4 +676,4 @@ def test_attach_to_a_husk_names_the_crash_not_a_missing_id(
     err = capsys.readouterr().err
     assert "crashed before it ever started" in err
     assert "sessions remove husky-one-AAAAAA" in err
-    assert "no run or machine matches" not in err
+    assert "no session or machine matches" not in err

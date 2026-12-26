@@ -237,7 +237,7 @@ def _directories_epilog() -> str:
     user = paths.effective_user()
     rows = (
         ("config", paths.global_config_path(user).parent, "config.toml, secrets.toml (0600)"),
-        ("state", paths.state_base(user), "per-repo run history, memory, reviews"),
+        ("state", paths.state_base(user), "per-repo session history, memory, reviews"),
         ("data", paths.data_dir(user), "installed skill packs (skills/)"),
         ("cache", paths.cache_dir(user), "regenerable model lists"),
     )

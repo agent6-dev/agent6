@@ -232,7 +232,7 @@ def _print_red_gate(
                 " failures were not compared."
             )
         return
-    commits = "; this run's commits came after that base" if scan.source_tip else ""
+    commits = "; this session's commits came after that base" if scan.source_tip else ""
     reporter.out(
         f"\nthe gate is red, and no gate result was recorded for the base ({base[:12]}){commits}."
     )
@@ -619,7 +619,7 @@ def _print_left_out(
     if len(items) > _LEFT_OUT_CAP:
         items[_LEFT_OUT_CAP:] = [f"... {len(items) - _LEFT_OUT_CAP} more"]
     if items:
-        reporter.out(f"  not in the run's commits: {', '.join(items)}")
+        reporter.out(f"  not in the session's commits: {', '.join(items)}")
 
 
 def _print_no_commit_footer(

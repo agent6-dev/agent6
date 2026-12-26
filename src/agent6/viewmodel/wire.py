@@ -266,7 +266,7 @@ def session_snapshot(
     if commit:
         at = viewmodel_state.fold_until_commit(events, commit)
         if at is None:
-            raise UnknownCommitError(f"no commit {commit} in this run")
+            raise UnknownCommitError(f"no commit {commit} in this session")
         state = at
         as_of = {"turn": at.commits[-1].turn, "sha": at.commits[-1].sha}
     else:

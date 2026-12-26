@@ -512,7 +512,7 @@ def test_a_merge_names_the_unmerged_runs_that_changed_the_same_paths(
     assert "same paths" not in text
 
     # A front-end's confirm states the line before the click; the merge prints the same one.
-    same = "unmerged runs that changed some of the same paths: run-two-BBBBBB (b.txt)"
+    same = "unmerged sessions that changed some of the same paths: run-two-BBBBBB (b.txt)"
     run_one = common._runs_dir(repo) / "run-one-AAAAAA"
     assert merge_plan.same_paths_note(repo, run_one) == same
     assert web_model.merge_preview_payload(repo, run_one) == {"same_paths": same}
@@ -641,7 +641,7 @@ def test_a_merge_note_leaves_out_the_runs_own_ranked_out_attempt(
     dispatch(run, 1, "rank", first, ranked_out, winner=first.session_id)
     dispatch(run, 2, "merge", conflicted)
 
-    same = f"unmerged runs that changed some of the same paths: {conflicted.session_id} (b.txt)"
+    same = f"unmerged sessions that changed some of the same paths: {conflicted.session_id} (b.txt)"
     if sibling == "unrelated_rank":
         other = session("other-run-AAAAAA", base, None)
         alternative = child(1, 2, "retained", owner=other.name)
@@ -887,7 +887,7 @@ def test_show_names_no_commit_for_a_fork_sitting_on_its_base(
 
     assert sessions_show._cmd_status(session_id) == 0
     out = capsys.readouterr().out
-    assert "changes:    none (the run made no commit)" in out
+    assert "changes:    none (the session made no commit)" in out
     assert "merge with:" not in out
 
 

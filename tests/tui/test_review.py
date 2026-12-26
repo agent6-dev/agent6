@@ -335,7 +335,9 @@ def test_a_live_fix_asks_before_it_steers(tmp_path: pathlib.Path, key: str, said
             await pilot.press(key)
             confirm = await waits.mounted(pilot, modals.ConfirmModal)
             text = str(confirm.query_one("#confirm-box > Static", widgets.Static).render())
-            assert text.startswith("Steer to fix\n\nSteer this run to reproduce ") and said in text
+            assert (
+                text.startswith("Steer to fix\n\nSteer this session to reproduce ") and said in text
+            )
             assert confirm.focused is confirm.query_one("#no")
             assert not list(ipc_requests.review_requests(saved.session_dir))
             await pilot.press("enter")
@@ -462,8 +464,9 @@ def test_confirmed_resume_displays_shared_receipt(
             assert finding.status == "open" and finding.actions[0].source == "tui"
             assert len(finding.actions) == (2 if acknowledge_before_return else 1)
             pending = "" if acknowledge_before_return else "; submission acknowledgement pending"
+            request = finding.actions[0].request_id
             assert _shown(app.screen.query_one("#review-result", widgets.Static)) == (
-                f"run resumed to fix finding f1{pending} (request {finding.actions[0].request_id})"
+                f"session resumed to fix finding f1{pending} (request {request})"
             )
 
     try:

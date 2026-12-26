@@ -344,7 +344,7 @@ def test_a_dead_run_says_why_under_its_conversation(
     expect(page.locator(".card-conv .conv-empty")).to_have_count(0)
     assert note.evaluate("e => getComputedStyle(e).borderTopWidth") == "1px"
     page.goto(f"http://127.0.0.1:{port}/#/session/created-AAA111")
-    expect(note).to_have_text("the run has not started")
+    expect(note).to_have_text("the session has not started")
     assert note.evaluate("e => getComputedStyle(e).borderTopWidth") == "0px"
     assert not errors
 

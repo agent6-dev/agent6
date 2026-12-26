@@ -133,7 +133,7 @@ class RunHeader(widgets.Static):
         task = markup.escape(
             tui.task_label().line(max_chars=120).replace("\n", "\n" + " " * len(lead))
         )
-        self.border_title = f"run: {markup.escape(tui.session_dir.name)}"
+        self.border_title = f"session: {markup.escape(tui.session_dir.name)}"
         header = text.Text.from_markup(
             "  ".join(segments) + "\n"
             f"actor: {markup.escape(actor_line)} · task: {task}"

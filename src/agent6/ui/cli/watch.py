@@ -144,11 +144,11 @@ def _cmd_watch_target(  # noqa: PLR0911
     machine_dir = machine_cmds.machine_instance_root(target, cwd)
     if machine_dir is not None and machine_dir.is_dir():
         if raw:
-            common.error("--raw applies to run sessions, not machines.")
+            common.error("--raw applies to sessions, not machines.")
             return 2
         if json_out:
             return _machine_json_snapshot(machine_dir)
         return _machine_watch_tui(machine_dir) if tui else machine_cmds._cmd_machine_watch(target)
 
-    common.error(f"no run or machine matches {target!r} (looked under {paths.state_dir(cwd)})")
+    common.error(f"no session or machine matches {target!r} (looked under {paths.state_dir(cwd)})")
     return 2

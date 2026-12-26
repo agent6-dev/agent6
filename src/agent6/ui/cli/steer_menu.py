@@ -200,7 +200,7 @@ def _answer_pending(session_dir: pathlib.Path, question_id: str = "") -> str:
         )
     if not ipc_questions.write_question_answers(session_dir, prompt.id, answers):
         return f"[agent6] {prompt.id}: {ipc.ANSWERED_ELSEWHERE}"
-    head = f"[agent6] answered {prompt.id}; the run reads it at its next turn"
+    head = f"[agent6] answered {prompt.id}; the session reads it at its next turn"
     return terminal.escape_unprintable(format.answered_lines(head, answers))
 
 
@@ -222,7 +222,7 @@ def _print_help(offered: dict[str, str]) -> None:
     for cmd, what in offered.items():
         print(f"  {cmd:<{width}}  {what}")
     print("  A bare /pin lists pinned instructions.")
-    print("  anything else is sent to the run as a steering instruction")
+    print("  anything else is sent to the session as a steering instruction")
     print("  Up recalls this session's messages · Ctrl-R searches them · Tab previews commands")
 
 
@@ -246,7 +246,7 @@ def _start_btw(cmd: str, session_dir: pathlib.Path, runner: BtwRunner | None) ->
     if not question:
         return "[agent6] ask something: `/btw <question>`"
     if runner is None:
-        return "[agent6] /btw needs a live run with a terminal"
+        return "[agent6] /btw needs a live session with a terminal"
     return runner(question, session_dir)[1]
 
 

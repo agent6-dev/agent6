@@ -52,7 +52,7 @@ Tab completes model ids in a `/parallel` spec.
 Tab accepts a [path completion](usage.md#files-and-images-in-a-message) in the session and new-session composers.
 On an ended child, and on an ended run whose worktree is gone or whose manifest cannot be read, the composer says why, as `agent6 sessions show` does; Enter resumes nothing and **Run > Resume this session** is dimmed.
 **Run > Fork this session** continues a child in a worktree of its own.
-When the manifest cannot be read, **Run > Fork this session** is dimmed too, as is the hub's **Merge selected run…** for it.
+When the manifest cannot be read, **Run > Fork this session** is dimmed too, as is the hub's **Merge selected session…** for it.
 
 - `Ctrl+C` copies the selection, or the whole transcript when nothing is selected
 - `Ctrl+Z` leaves the view.

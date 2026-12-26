@@ -391,7 +391,7 @@ def test_the_first_child_to_finish_cannot_stop_its_siblings(
         held = environment_lease.acquire(
             state_dir, workspace, options, session_id=child, execution_id="e1"
         )
-        assert held.role == "borrower" and held.reason == "attached; owned by run owner"
+        assert held.role == "borrower" and held.reason == "attached; owned by session owner"
     first = environment_lease.release(
         state_dir, owner.ref, session_id="child-a", host_root=workspace, options=options
     )
@@ -440,7 +440,7 @@ def test_an_orphaned_lease_grants_no_stop_authority(
         state_dir, workspace, options, session_id="later", execution_id="e1"
     )
     assert held.role == "borrower"
-    assert held.reason == "attached; the owner, run gone, is not running (orphaned lease)"
+    assert held.reason == "attached; the owner, session gone, is not running (orphaned lease)"
     outcome = environment_lease.release(
         state_dir, held.ref, session_id="later", host_root=workspace, options=options
     )

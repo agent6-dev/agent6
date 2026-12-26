@@ -28,9 +28,9 @@ from agent6.viewmodel.session import log as session_log
 
 # The gate words that mean the gate did not certify the run's final tree.
 UNVERIFIED_WARNINGS = {
-    "failed": "the verify gate was red on this run's final tree",
-    "timed_out": "the verify gate timed out on this run's final tree",
-    "unverified": "nothing verified this run's final tree",
+    "failed": "the verify gate was red on this session's final tree",
+    "timed_out": "the verify gate timed out on this session's final tree",
+    "unverified": "nothing verified this session's final tree",
 }
 
 
@@ -97,7 +97,7 @@ def commits_ref(cwd: pathlib.Path, manifest: sessions_manifest.SessionManifest) 
     if manifest.parked_task:
         # A parked run never started, so `base..HEAD` is the run it was parked behind.
         return CommitsRef(
-            head_ref="", reason="this run was parked before it started, so it made no commits"
+            head_ref="", reason="this session was parked before it started, so it made no commits"
         )
     kind = kinds.SESSION_KINDS.get(manifest.mode)
     if kind is not None and not kind.edits:
@@ -106,7 +106,7 @@ def commits_ref(cwd: pathlib.Path, manifest: sessions_manifest.SessionManifest) 
             head_ref="",
             reason=f"{article} {manifest.mode} does not write to the repo, so it made no commits",
         )
-    return CommitsRef(head_ref="", reason="this run recorded no commits")
+    return CommitsRef(head_ref="", reason="this session recorded no commits")
 
 
 def chain_refusal(
@@ -222,7 +222,7 @@ def plan_merge(  # noqa: PLR0911
     if ref_read.chain_tip(cwd, run_branch) is None:
         if ref_read.chain_tip(cwd, ref_read.chain_ref_for(manifest.session_id)) is None:
             # Not a failure: there is no work to merge.
-            reporter.out("[agent6] nothing to merge: this run committed nothing.")
+            reporter.out("[agent6] nothing to merge: this session committed nothing.")
             return 0
         reporter.error(
             f"run ref {run_branch!r} no longer exists; its commits survive at"
@@ -353,7 +353,7 @@ def run_merge(
         return MergeEnd(1)
     if outcome.status == "conflict":
         in_worktree = (
-            "Resolve them in the run's own worktree:\n"
+            "Resolve them in the session's own worktree:\n"
             f"    agent6 resume {plan.layout.session_id} --merge {plan.target}\n"
             if plan.manifest.worktree is not None
             else ""
@@ -455,7 +455,9 @@ def same_paths_note(cwd: pathlib.Path, session_dir: pathlib.Path) -> str:
     more = f", and {len(runs) - len(named)} more" if len(runs) > len(named) else ""
     lines: list[str] = []
     if named:
-        lines.append(f"unmerged runs that changed some of the same paths: {', '.join(named)}{more}")
+        lines.append(
+            f"unmerged sessions that changed some of the same paths: {', '.join(named)}{more}"
+        )
     if overlap.unreadable:
         ids = ", ".join(terminal.printable_name(identity) for identity in overlap.unreadable)
         lines.append(f"Rank exclusions may be incomplete. Unreadable dispatch records: {ids}")

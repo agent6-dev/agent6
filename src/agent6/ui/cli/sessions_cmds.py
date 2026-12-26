@@ -53,7 +53,7 @@ def _cmd_diff(*, session_id: str, stat: bool, paths: tuple[str, ...], paginate: 
     res = _resolve_session_manifest(
         cwd,
         session_id,
-        recent_note="diffing most recent run",
+        recent_note="diffing most recent session",
         missing_hint=" (predates manifest support, or was killed before setup)",
     )
     if isinstance(res, int):
@@ -187,7 +187,7 @@ def _resolve_session_manifest(
     cwd: pathlib.Path,
     session_id: str,
     *,
-    recent_note: str = "using most recent run",
+    recent_note: str = "using most recent session",
     missing_hint: str = "",
     allow_model: bool = False,
 ) -> tuple[sessions_layout.SessionLayout, sessions_manifest.SessionManifest] | int:
@@ -329,7 +329,9 @@ def _pruned_branch_note(
     if note := patches.child_commit_note(cwd, session_dir, manifest):
         return _AbsentBranch(f"[agent6] {note}.", child=True)
     if _committed_nothing(cwd, manifest.session_id):
-        return _AbsentBranch(f"[agent6] this run committed nothing, so {run_branch} was never cut.")
+        return _AbsentBranch(
+            f"[agent6] this session committed nothing, so {run_branch} was never cut."
+        )
     chain = ref_read.chain_ref_for(manifest.session_id)
     if manifest.merged is not None:
         return _AbsentBranch(
@@ -421,7 +423,7 @@ def _remove_asks(cwd: pathlib.Path, session_id: str, *, yes: bool) -> int:
         The exit code; 1 when a deletion failed, never a success line over a surviving dir.
     """
     if session_id:
-        common.error("--asks clears this directory's asks; drop the run id.")
+        common.error("--asks clears this directory's asks; drop the session id.")
         return 2
     state_dir = agent6_paths.state_dir(cwd)
     bucket = sessions_layout.bucket_dir(state_dir, "asks")

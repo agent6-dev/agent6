@@ -552,7 +552,7 @@ def recap(
         reporter.error(f"provider init failed: {exc}")
         return 2
     digest = run_digest(layout)
-    reporter.note(f"reviewing run: {layout.session_id}")
+    reporter.note(f"reviewing session: {layout.session_id}")
     try:
         text = review_digest(
             reviewer,

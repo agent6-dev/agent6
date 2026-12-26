@@ -56,15 +56,15 @@ def revert_plan(root: pathlib.Path, stamp: manifest.MergeStamp | None) -> Revert
             "manual",
             explanation=(
                 "The recorded merge added no commit; "
-                "cannot determine a safe revert of this run alone."
+                "cannot determine a safe revert of this session alone."
             ),
         )
     if stamp.via:
         return RevertPlan(
             "manual",
             explanation=(
-                "This run merged through another run; "
-                "cannot determine a safe revert of this run alone."
+                "This session merged through another session; "
+                "cannot determine a safe revert of this session alone."
             ),
         )
     if not stamp.method or not stamp.target_before:
@@ -328,7 +328,7 @@ def revert_request(view: ReceiptView) -> str:
             )
         )
         if stamp.via:
-            lines.append(f"Included through run: {stamp.via}")
+            lines.append(f"Included through session: {stamp.via}")
     if view.revert.kind in ("manual", "not_recorded"):
         lines.append(f"No safe plan determined: {view.revert.explanation}")
     else:
@@ -422,9 +422,9 @@ def environment_summary(view: ReceiptView | session_log.LogScan, *, live: bool =
         lines.append(_observation_line(label, jobs.target_id, jobs.reason))
     if names_missing_end and not view.jobs:
         lines.append(
-            "Run jobs not settled: the run is live"
+            "Run jobs not settled: the session is live"
             if live
-            else "No record that the run's commands stopped"
+            else "No record that the session's commands stopped"
         )
     for env in view.environments:
         label = {
@@ -436,7 +436,7 @@ def environment_summary(view: ReceiptView | session_log.LogScan, *, live: bool =
         lines.append(_observation_line(label, env.target_id, env.reason))
     if names_missing_end and not view.environments:
         lines.append(
-            "Environment lifecycle not recorded: the run is live"
+            "Environment lifecycle not recorded: the session is live"
             if live
             else "No record of whether the environment stopped"
         )

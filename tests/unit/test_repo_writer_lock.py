@@ -229,7 +229,7 @@ def test_the_parked_message_offers_a_run_in_its_own_worktree(
         lock.release_single_writer(holder_fd)
     assert rc == 2
     err = capsys.readouterr().err
-    assert "PARKED: run 'run-LIVE' is already driving this checkout" in err
+    assert "PARKED: session 'run-LIVE' is already driving this checkout" in err
     assert "agent6 resume run-PARKED" in err and "/parallel 1 -- <the same task>" in err
     assert 'agent6 run --worktree "<the same task>"' in err
 

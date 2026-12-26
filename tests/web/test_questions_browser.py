@@ -83,7 +83,7 @@ def test_the_page_answers_each_set_in_place_and_drops_one_answered_elsewhere(
     expect(cards.nth(1).locator(".qset-status")).to_have_text("queued · asked 10min ago")
     expect(cards.nth(2).locator(".qset-status")).to_have_text("ended · asked 5min ago")
     expect(cards.nth(2).locator(".prompt-box > .sub")).to_have_text(
-        "the run has ended; a resume reads the answer"
+        "the session has ended; a resume reads the answer"
     )
     expect(cards.nth(1).locator(".prompt-box > .sub")).to_have_count(0)
     # The box's bar marked every set; it marks only the set a run waits on.

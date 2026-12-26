@@ -1275,7 +1275,7 @@ def test_pause_stop_prints_its_reason_once_after_a_commit(
     )
     out, err = capsys.readouterr()
     assert (err + out).count(reason) == 1
-    assert "this run's commits came after that base" in out
+    assert "this session's commits came after that base" in out
     assert "git worktree add" not in out
 
 

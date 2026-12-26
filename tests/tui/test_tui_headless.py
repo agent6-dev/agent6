@@ -1571,7 +1571,7 @@ def test_subscription_header_separates_every_segment(
                 top,
             ), top
             assert app._dash.query_one("#plan", widgets.Tree).border_title == "tasks: 1/1"
-            assert app._dash.query_one("#top").border_title == f"run: {tmp_path.name}"
+            assert app._dash.query_one("#top").border_title == f"session: {tmp_path.name}"
 
     asyncio.run(scenario())
 
@@ -2349,7 +2349,7 @@ def test_every_dashboard_pane_is_titled_and_the_run_widget_stays_short(
             await pilot.pause()
             panes = ("#top", "#plan", "#stream", "#tools", "#log", "#diff")
             assert {name: str(dash.query_one(name).border_title) for name in panes} == {
-                "#top": f"run: {tmp_path.name}",
+                "#top": f"session: {tmp_path.name}",
                 "#plan": "tasks",
                 "#stream": "worker output",
                 "#tools": "tools: 0",

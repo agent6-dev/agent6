@@ -136,12 +136,12 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
             (
                 menubar.MenuItem("New session…", "new_work"),
                 menubar.MenuItem("Open selected", "open_selected"),
-                menubar.MenuItem("Merge selected run…", "merge_selected"),
-                menubar.MenuItem("Review selected run's branch…", "review_selected"),
+                menubar.MenuItem("Merge selected session…", "merge_selected"),
+                menubar.MenuItem("Review selected session's branch…", "review_selected"),
                 menubar.MenuItem("Delete selected session…", "delete_selected", danger=True),
-                menubar.MenuItem("Prune merged runs…", "prune", danger=True),
+                menubar.MenuItem("Prune merged sessions…", "prune", danger=True),
                 menubar.MenuItem(
-                    "Prune merged runs, squash-merged too…", "prune_squashed", danger=True
+                    "Prune merged sessions, squash-merged too…", "prune_squashed", danger=True
                 ),
                 menubar.MenuItem("Clear saved asks…", "clear_asks", danger=True),
                 menubar.MenuItem("Refresh", "refresh"),
@@ -174,7 +174,7 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
         ("new_work", "New session"),
         ("open_selected", "Open"),
         ("toggle_children", "Children"),
-        ("merge_selected", "Merge run"),
+        ("merge_selected", "Merge session"),
         ("delete_selected", "Delete session"),
         ("open_config", "Config"),
         ("open_machines", "State machines"),
@@ -185,7 +185,7 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
     BINDINGS: ClassVar = menubar.menu_bindings("hub", MENUS, footer=FOOTER)
     COMMANDS: ClassVar = textual_screen.Screen.COMMANDS | {screen_chrome.MenuCommands}
     HELP_HINTS: ClassVar = (
-        "Enter opens the selected run",
+        "Enter opens the selected session",
         "Space folds or expands a group's children",
         "Pickers: ↑↓ highlight · Space selects",
     )
@@ -495,7 +495,7 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
         rd = self._selected_dir()
         s = self._summaries.get(rd.name) if rd is not None else None
         if s is None or not s.branch:
-            self.notify("the selected run has no branch to review", severity="warning")
+            self.notify("the selected session has no branch to review", severity="warning")
             return
         self.app.push_screen(
             new_work.NewWorkScreen(
@@ -515,8 +515,8 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
         same = merge_plan.same_paths_note(self.repo_cwd, session_dir)
         self.app.push_screen(
             modals.ConfirmModal(
-                f"Merge run {session_dir.name}?",
-                "Merges this run's branch into its base using your git.merge_method, as"
+                f"Merge session {session_dir.name}?",
+                "Merges this session's branch into its base using your git.merge_method, as"
                 " `agent6 sessions merge` does. Ref plumbing only: the checkout never moves."
                 + (f"\n\n{same}" if same else ""),
                 confirm_label="Merge",
@@ -565,10 +565,10 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
             if end.resolve_with:
                 self.app.push_screen(
                     modals.ConfirmModal(
-                        f"Merge conflict in run {session_dir.name}",
-                        f"{msg.splitlines()[0]}\n\nResume the run to resolve it: agent6 merges"
-                        f" {end.resolve_with} into the run's work in its own worktree, the run"
-                        " resolves the conflicts, and you merge again.",
+                        f"Merge conflict in session {session_dir.name}",
+                        f"{msg.splitlines()[0]}\n\nResume the session to resolve it: agent6 merges"
+                        f" {end.resolve_with} into the session's work in its own worktree, the"
+                        " session resolves the conflicts, and you merge again.",
                         confirm_label="Resume and resolve",
                     ),
                     self._on_resolve_confirm(session_dir, end.resolve_with),
@@ -615,7 +615,7 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
         """Run `agent6 sessions prune --delete-squashed` after a confirm."""
         self.app.push_screen(
             modals.ConfirmModal(
-                "Prune merged runs, squash-merged too?",
+                "Prune merged sessions, squash-merged too?",
                 "Runs `agent6 sessions prune --delete-squashed`: also force-deletes branches"
                 " and chain refs the manifest confirms were squash-merged into a base that"
                 " still holds the merged work. Each deletion prints its undelete command.",

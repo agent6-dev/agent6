@@ -112,7 +112,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         self._dash: dashboard.DashboardScreen
         self._conv: conversation.ConversationScreen
         self.dir_status: tuple[str, format.StatusReason] = ("", "")
-        self._review_running = False  # Run > Review this run…: one call at a time
+        self._review_running = False  # Run > Review this session…: one call at a time
         # The invocation's `--config` files; a detach-resume it spawns re-applies them.
         self.config_paths = config_paths
         # From the hub loop, Esc returns to it and q quits it; standalone, both close the view.
@@ -708,7 +708,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
                 "Stop this session now?",
                 "Its model call is cut and a running command is ended. "
                 "A worker still live after 5s (30s for a group) is killed with its commands. "
-                "A run `agent6 resume` accepts stays resumable.",
+                "A session `agent6 resume` accepts stays resumable.",
                 confirm_label="Stop now",
                 danger=True,
             ),
@@ -797,7 +797,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         target = self.continue_as or self.session_dir.name
         if not self.continue_as and listing.finished_needs_new_work(self.session_dir):
             self.notify(
-                "this run finished; type what to do next below (Enter resumes it with the"
+                "this session finished; type what to do next below (Enter resumes it with the"
                 " instruction)",
                 severity="warning",
             )
@@ -893,10 +893,10 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
     def action_review_run(self) -> None:
         """Review a finished run through `sessions review`, its markdown in a modal."""
         if self.session_controllable():
-            self.notify("the run is live; review it once it has ended", severity="warning")
+            self.notify("the session is live; review it once it has ended", severity="warning")
             return
         if self._review_running:
-            self.notify("a review of this run is already running; it opens when it lands")
+            self.notify("a review of this session is already running; it opens when it lands")
             return
         self._review_running = True
         self.notify(

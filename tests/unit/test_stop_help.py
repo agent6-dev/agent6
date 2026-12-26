@@ -14,4 +14,4 @@ def test_stop_help_names_the_children_wait_and_conditional_resume(
     assert caught.value.code == 0
     text = " ".join(capsys.readouterr().out.split())
     assert "5s (30s while it drains children)" in text
-    assert "A run `agent6 resume` accepts stays resumable." in text
+    assert "A session `agent6 resume` accepts stays resumable." in text

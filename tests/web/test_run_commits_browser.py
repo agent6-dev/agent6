@@ -96,7 +96,7 @@ def test_git_control_gates_session_actions(
         for button in (fork, merge):
             expect(button).to_be_disabled()
             expect(button).to_have_attribute(
-                "title", "the model owns git in this run: no agent6 commit chain"
+                "title", "the model owns git in this session: no agent6 commit chain"
             )
     else:
         expect(fork).to_be_enabled()

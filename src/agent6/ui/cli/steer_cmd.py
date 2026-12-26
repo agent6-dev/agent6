@@ -45,14 +45,14 @@ def _cmd_steer(
         return 0 if out.ok or out.how == "not_live" else 1
     if text.strip().lower() in directive.VIEW_COMMANDS:
         common.refuse(
-            f"{text.strip()} acts on a view of the run, which a steer has none of:"
-            " type it in the TUI, the web, or a live run's pause menu (Ctrl-C)"
+            f"{text.strip()} acts on a view of the session, which a steer has none of:"
+            " type it in the TUI, the web, or a live session's pause menu (Ctrl-C)"
         )
         return 2
     if directive.parse_stop(text) is None and not listing.session_is_live(layout.session_dir):
         common.refuse(
             f"session {layout.session_id} is not running; a steer needs a"
-            f" live run. Queue one for its next execution instead:"
+            f" live session. Queue one for its next execution instead:"
             f" agent6 resume {layout.session_id} --steer TEXT"
         )
         return 2
@@ -73,7 +73,7 @@ def _cmd_steer(
             else f"agent6 attach {layout.session_id}"
         )
         print(
-            f"note: the run is waiting ({summary.detail}); what you sent stays"
+            f"note: the session is waiting ({summary.detail}); what you sent stays"
             f" queued until that is answered: {how}"
         )
     return 0

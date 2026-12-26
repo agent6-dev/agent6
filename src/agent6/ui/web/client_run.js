@@ -118,11 +118,11 @@ async function renderRun(id, opts, gen) {
     };
     // A read-only review of a finished run's record (`sessions review`): a
     // model call that can take minutes; the markdown lands in its own card.
-    const reviewBtn = el('button', null, 'Review run');
+    const reviewBtn = el('button', null, 'Review session');
     reviewBtn.onclick = async () => {
       if (reviewBtn.hasAttribute('aria-disabled')) return;
       reviewBtn.setAttribute('aria-disabled', 'true'); // reads disabled, and keeps the keyboard focus
-      toast('reviewing the run (a model call; the review opens when it lands)');
+      toast('reviewing the session (a model call; the review opens when it lands)');
       try {
         const d = await postJSON(base + '/review', {});
         cards.review.innerHTML = '';
@@ -152,8 +152,8 @@ async function renderRun(id, opts, gen) {
   cards.children = childrenCard(drawer, readOnly);
   // A planning run's deliverable (plan.md), shown only when there is one.
   mk('plan', 'plan.md', 'scroll');
-  // The run review, shown once Review run has filled it.
-  mk('review', 'Run review', 'scroll');
+  // The session review, shown once Review session has filled it.
+  mk('review', 'Session review', 'scroll');
   cards.review.parentElement.style.display = 'none';
   mk('findings', 'Findings', 'scroll');
   cards._paintTasks = taskTree(mk('tasks', 'Task graph', 'scroll'), base);
@@ -176,7 +176,7 @@ async function renderRun(id, opts, gen) {
 
   // The phone widget menu picks the one widget shown; a popover, it closes on Esc or a tap outside.
   const entries = [['conv', 'Conversation'], ['head', 'Overview'], ['children', 'Children'], ['plan', 'plan.md'],
-                   ['review', 'Run review'], ['findings', 'Findings'],
+                   ['review', 'Session review'], ['findings', 'Findings'],
                    ['tasks', 'Task graph'], ['budget', 'Budget'], ['tools', 'Tool calls'],
                    ['shells', 'Background shells'], ['diff', 'Latest commit'], ['log', 'Event log']];
   const wbtn = el('button', 'wmenu-btn');
@@ -469,7 +469,7 @@ function paintPrompts(cards, s) {
     // A queued question, or one an earlier execution asked, pauses nothing: the run reads
     // the answer at its next turn, or at its resume once it has ended.
     const kind = q.wait === false ? 'queued' : 'asked by an earlier execution';
-    const note = q.blocking === false ? kind + (s.finished ? ' · the resume delivers the answer' : ' · the run reads the answer at its next turn') : '';
+    const note = q.blocking === false ? kind + (s.finished ? ' · the resume delivers the answer' : ' · the session reads the answer at its next turn') : '';
     build[pfx + 'q:' + q.id] = () => questionBox(q, base, extra, note);
   }
   // The prompts the run waits on come last, nearest the composer, where the conversation's tail shows them.
@@ -578,7 +578,7 @@ function paintRun(cards, s) {
     if (button) button.hidden = !shown[name];
   }
   // Fork and Merge read the manifest first and need agent6's commit chain.
-  const chainRefusal = s.unreadable || (s.git_control === 'model' ? 'the model owns git in this run: no agent6 commit chain' : '');
+  const chainRefusal = s.unreadable || (s.git_control === 'model' ? 'the model owns git in this session: no agent6 commit chain' : '');
   if (cards._fork_btn) {
     cards._fork_btn.disabled = !!chainRefusal;
     cards._fork_btn.title = chainRefusal;
@@ -595,7 +595,7 @@ function paintRun(cards, s) {
   cards._worktree = s.worktree || '';
   if (cards._review_btn) {
     cards._review_btn.disabled = !isDead;
-    cards._review_btn.title = isDead ? 'review this run\'s record (a model call)' : 'the session is still live; its record is not complete';
+    cards._review_btn.title = isDead ? 'review this session\'s record (a model call)' : 'the session is still live; its record is not complete';
   }
   if (cards._merge_btn) {
     const reviewRefusal = reviewMergeReason(s.review);
@@ -786,7 +786,7 @@ function paintCommits(cards, s) {
   cards.diff.parentElement.style.display = s.mode === 'ask' || s.mode === 'plan' ? 'none' : '';
   const commits = (s.commits || []).slice().reverse();
   if (s.git_control === 'model') {
-    cards.diff.appendChild(el('div', 'muted', 'the model owns git in this run: no commit chain'));
+    cards.diff.appendChild(el('div', 'muted', 'the model owns git in this session: no commit chain'));
   } else if (!commits.length) {
     cards.diff.appendChild(el('div', 'muted', 'no commit yet'));
   } else {
@@ -814,7 +814,7 @@ function paintCommits(cards, s) {
       const pick = cards._diffPick || { sha: '', cumulative: false };
       const sha = (pick.sha || commits[0].sha).slice(0, 12);
       if (side === 'head') return 'commit ' + sha;
-      return pick.cumulative ? "the run's base" : 'the parent of commit ' + sha;
+      return pick.cumulative ? "the session's base" : 'the parent of commit ' + sha;
     }, note => { if (cards._composer) cards._composer.quote(note); });
     const show = async () => {
       cards._diffPick = { sha: sel.value, cumulative: cum.checked };
@@ -844,7 +844,7 @@ function paintCommits(cards, s) {
         // The parent's import replaces a journal preview with the commit's own diff.
         if (d.recorded) cards._diffCache.delete(url);
         if (!current()) return;
-        if (cum.checked && d.cumulative === false) { cum.checked = false; cards._diffPick.cumulative = false; toast('this run has no base to accumulate from; showing the single commit'); }
+        if (cum.checked && d.cumulative === false) { cum.checked = false; cards._diffPick.cumulative = false; toast('this session has no base to accumulate from; showing the single commit'); }
         body.innerHTML = ''; body.appendChild(renderDiff(d));
         if (d.note) body.appendChild(el('div', 'muted', d.note));
         if (!selected || cards._commitState) return;

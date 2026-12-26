@@ -214,10 +214,10 @@ def _checkout_refusal(
         and not options.worktree
         and lock.repo_writer_held(state := paths.state_dir(cwd), cwd)
     ):
-        holder = lock.repo_writer_holder(state, cwd) or "another run"
+        holder = lock.repo_writer_holder(state, cwd) or "another session"
         return (
-            f"run {holder} is already driving this checkout; steer it with this task"
-            " (or /parallel it) from its run view, start this one in a worktree, or wait"
+            f"session {holder} is already driving this checkout; steer it with this task"
+            " (or /parallel it) from its session view, start this one in a worktree, or wait"
             " for it to finish"
         )
     return None

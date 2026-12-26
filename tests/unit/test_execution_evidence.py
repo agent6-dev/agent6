@@ -548,9 +548,9 @@ def test_a_run_that_recorded_no_end_says_so(recorded: layout.SessionLayout) -> N
     view = receipt.read_receipt(recorded.session_dir, pathlib.Path.cwd())
     assert view.targets and not view.jobs and not view.environments
     text = receipt.environment_summary(view)
-    assert "No record that the run's commands stopped" in text
+    assert "No record that the session's commands stopped" in text
     assert "No record of whether the environment stopped" in text
-    assert "the run is live" in receipt.environment_summary(view, live=True)
+    assert "the session is live" in receipt.environment_summary(view, live=True)
     assert "No record" not in receipt.environment_summary(view, live=True)
 
 

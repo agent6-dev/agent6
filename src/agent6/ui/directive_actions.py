@@ -80,7 +80,7 @@ def _metric(
 ) -> tuple[bool, str]:
     """Return the applied metric or confirmation of a queued change."""
     if session_dir.parent.name != "runs":
-        return False, "/metric needs a live run"
+        return False, "/metric needs a live session"
     if not text:
         record = session_log.read_metric(session_dir / layout.LOGS_NAME)
         return True, f"metric: {record.spec if record and record.spec else 'off'}"
@@ -106,7 +106,7 @@ def _standing(
         True, and what to say.
     """
     ipc_requests.queue_request(session_dir, "standing", goal)
-    return True, "standing goal set; it replaces any the run had, at the next step"
+    return True, "standing goal set; it replaces any the session had, at the next step"
 
 
 def _retire(
@@ -126,12 +126,12 @@ def _retire(
     matches = [nid for nid in nodes if format.short_task_id(nid) == wanted or nid == wanted]
     if not matches:
         if not nodes:
-            return False, "this run has no tasks yet"
+            return False, "this session has no tasks yet"
         shown = "  ".join(
             f"{format.short_task_id(nid)} {task_text.clip_title(nodes[nid].title, 30)}"
             for nid in sorted(nodes, key=order.id_order)
         )
-        return False, f"no task {named!r} here. This run has: {shown}"
+        return False, f"no task {named!r} here. This session has: {shown}"
     task_id = matches[0]
     ipc_requests.queue_request(session_dir, "retire", task_id)
     return True, f"retiring {task_text.clip_title(nodes[task_id].title, 60)!r} at the next step"
@@ -145,7 +145,7 @@ def stop_refusal(typed: str) -> str:
     """Return the refusal shared with the interactive commit prompt."""
     return (
         f'"{typed}" is not a running child session or background command of this session. '
-        "/stop alone stops the whole run; /stop followed by an id stops only that child "
+        "/stop alone stops the whole session; /stop followed by an id stops only that child "
         "session (its id or a unique prefix) or background command (bgN)."
     )
 

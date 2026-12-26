@@ -30,7 +30,7 @@ NONE_OPEN = "No question is open."
 # The status of a set whose run has ended, beside `waiting` and `queued`.
 ENDED = "ended"
 # The line where an ended run's set is answered: the answer waits on disk for the resume.
-ENDED_NOTE = "the run has ended; a resume reads the answer"
+ENDED_NOTE = "the session has ended; a resume reads the answer"
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

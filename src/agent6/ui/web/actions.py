@@ -170,7 +170,10 @@ def answer_question(
         return False, ipc.ANSWERED_ELSEWHERE
     if not listing.session_is_live(session_dir):
         return True, "saved; the resume delivers it"
-    return True, "answered" if prompt.blocking else "answered; the run reads it at its next turn"
+    return (
+        True,
+        "answered" if prompt.blocking else "answered; the session reads it at its next turn",
+    )
 
 
 def save_question_draft(
@@ -399,7 +402,7 @@ def resume_run(
             return False, f"cannot resume {session_dir.name}: {blocker}"
     if not (text.strip() or merge or images) and listing.finished_needs_new_work(session_dir):
         return False, (
-            f"run {session_id!r} already finished (the agent called finish_session);"
+            f"session {session_id!r} already finished (the agent called finish_session);"
             " type what to do next (Enter resumes it with the instruction)"
         )
     err = spawn.spawn_detached_resume(

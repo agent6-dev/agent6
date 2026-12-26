@@ -204,7 +204,7 @@ def _recorded(view: review.ReviewView, request: ActionRequest) -> tuple[ActionRe
             "delivery_unknown": "delivery unknown; no submission result was recorded",
         }[status]
         if status == "submitted" and first.action == "resume":
-            message = f"run resumed to fix finding {finding_id}"
+            message = f"session resumed to fix finding {finding_id}"
         results.append(
             ActionResult.model_validate(
                 dict(
@@ -684,7 +684,7 @@ def _after_resume(
             update={
                 "status": "queued",
                 "message": (
-                    f"run resumed to fix finding {result.finding_id}; "
+                    f"session resumed to fix finding {result.finding_id}; "
                     "submission acknowledgement pending"
                 ),
             }

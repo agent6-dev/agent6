@@ -110,7 +110,7 @@ def test_live_fix_crosses_the_real_execution_steer_boundary(
         pathlib.Path(delivered[0]), "f2", request, source="cli", resume=resume
     )
     assert result.status == "submitted"
-    assert result.message == "run resumed to fix finding f2"
+    assert result.message == "session resumed to fix finding f2"
     assert "Review finding f2" in json.dumps(calls[2], default=str)
     view = review_actions.read_review(pathlib.Path(delivered[0]))
     assert view.findings[1].actions[-1].execution_id != submitted["execution_id"]
@@ -180,7 +180,9 @@ def test_cli_fixes_several_findings_with_one_resume(
     assert "Defect f1" in launches[0] and "Defect f2" in launches[0]
     out = capsys.readouterr().out.splitlines()
     assert [line.split(": ")[1] for line in out] == ["f1", "f2"]
-    assert all("run resumed to fix finding" in line and "(request many," in line for line in out)
+    assert all(
+        "session resumed to fix finding" in line and "(request many," in line for line in out
+    )
     view = review_actions.read_review(saved.session_dir)
     assert [f.status for f in view.findings] == ["open", "open"]
     assert all(f.actions[0].request_id == "many" for f in view.findings)
@@ -299,7 +301,7 @@ def test_cli_finding_resume_reports_launch_and_forwards_evidence_and_config(
         pending = "" if acknowledge_before_return else "; submission acknowledgement pending"
         output = capsys.readouterr()
         assert output.out == (
-            f"review-run: run resumed to fix finding f1{pending} "
+            f"review-run: session resumed to fix finding f1{pending} "
             f"(request cli-resume, version {version})\n"
         )
         assert output.err == ""

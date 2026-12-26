@@ -740,7 +740,7 @@ def test_merge_action_confirms_then_merges(
 
     monkeypatch.setattr(spawn, "spawn_detached_resume", _fake_resume)
     monkeypatch.setattr(home, "_merge_run", _fake_merge)
-    same = "unmerged runs that changed some of the same paths: r2 (work.txt)"
+    same = "unmerged sessions that changed some of the same paths: r2 (work.txt)"
 
     def _same_paths(cwd: pathlib.Path, session_dir: pathlib.Path) -> str:
         return same if session_dir.name == "r1" else ""
@@ -759,14 +759,16 @@ def test_merge_action_confirms_then_merges(
             await pilot.pause()
             assert isinstance(app.screen, modals.ConfirmModal)
             said = str(app.screen.query_one("#confirm-box > Static", widgets.Static).content)
-            assert said.startswith("Merge run r1?") and said.endswith(f"\n\n{same}"), said
+            assert said.startswith("Merge session r1?") and said.endswith(f"\n\n{same}"), said
             await pilot.press("left", "enter")  # confirm
             await pilot.pause()
             assert calls == ["r1"]  # merged the selected run
             if conflict:
                 assert isinstance(app.screen, modals.ConfirmModal)
                 said = str(app.screen.query_one("#confirm-box > Static", widgets.Static).content)
-                assert said.startswith("Merge conflict in run r1\n\nCONFLICT: in a.py.\n\n"), said
+                assert said.startswith("Merge conflict in session r1\n\nCONFLICT: in a.py.\n\n"), (
+                    said
+                )
                 assert "Or by hand" not in said
                 await pilot.press("left", "enter")
                 await pilot.pause()

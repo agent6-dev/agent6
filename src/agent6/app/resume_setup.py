@@ -214,7 +214,7 @@ def take_checkout(
     fd, holder = lock.take_checkout_writer(target.cwd, target.layout.session_id)
     if fd is None:
         reporter.refuse(
-            f"run {holder!r} is already driving this checkout; a"
+            f"session {holder!r} is already driving this checkout; a"
             " second run-mode worker would interleave auto-commits on the"
             " one working tree. Wait for it, or stop it first:\n"
             f"    agent6 stop {holder}"
@@ -425,7 +425,7 @@ def merge_in(
             also_branch=target.manifest.run_branch or None,
         )
     except errors.GitError as exc:
-        reporter.error(f"cannot merge {merge_from} into this run's work: {exc}")
+        reporter.error(f"cannot merge {merge_from} into this session's work: {exc}")
         raise preflight.SessionRefusedError(2) from exc
     reporter.note(resume_chain.merged_in_line(merged_in))
     return merged_in
@@ -468,7 +468,7 @@ def stamp_resume(
             layout.manifest_path, current.model_copy(update={"budget": target.budget.stamp()})
         )
     if caps := target.budget.argv():
-        reporter.note(f"budget caps in force from this run's flags: {' '.join(caps)}")
+        reporter.note(f"budget caps in force from this session's flags: {' '.join(caps)}")
     if steer.strip() and manifest.parent_session_id:
         stamps.stamp_fork_task(
             layout.session_dir,
@@ -487,7 +487,8 @@ def stamp_resume(
         config_sources={**start.effective.sources, **start.effective.applied_sources},
     )
     if tree.carried:
-        note = f"uncommitted from this run's last execution: {resume_tree.first_four(tree.carried)}"
+        carried = resume_tree.first_four(tree.carried)
+        note = f"uncommitted from this session's last execution: {carried}"
         reporter.note(note)
         start.channels.events.emit(journal.LoopNote(text=note))
     if mode == "run" and cfg.git.control != "model":

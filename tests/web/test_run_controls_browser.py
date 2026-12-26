@@ -45,12 +45,12 @@ def test_run_refusals_follow_the_controls_even_with_more_closed(
     review = "the session is still live; its record is not complete"
     live = "the session is still live; stop or let it finish first"
     lines = page.locator(".run-refusals > div")
-    expect(lines).to_have_text([f"Review run: {review}", f"Merge, Delete: {live}"])
+    expect(lines).to_have_text([f"Review session: {review}", f"Merge, Delete: {live}"])
     expect(lines.last).to_be_in_viewport(ratio=1)
     if width == 390:
         page.locator(".run-more").click()
     bar = page.locator(".actions")
-    for label, reason in (("Review run", review), ("Merge…", live), ("Delete…", live)):
+    for label, reason in (("Review session", review), ("Merge…", live), ("Delete…", live)):
         button = bar.get_by_role("button", name=label, exact=True)
         expect(button).to_be_disabled()
         expect(button).to_have_attribute("title", reason)
@@ -98,7 +98,7 @@ def test_merge_shows_the_selected_refusal_and_drops_hidden_actions(
         if name == "merged":
             reason = "already merged into checkout"
         elif name == "model":
-            reason = "the model owns git in this run: no agent6 commit chain"
+            reason = "the model owns git in this session: no agent6 commit chain"
         else:
             expect(merge).to_have_attribute("title", re.compile("^Cannot read review evidence: "))
             reason = merge.get_attribute("title") or ""
@@ -161,7 +161,7 @@ def test_directives_fit_a_short_viewport(
     page, errors = open_page(port)
     page.set_viewport_size({"width": 960, "height": 240})
     page.goto(f"http://127.0.0.1:{port}/#/session/short")
-    entry = page.get_by_label("Message to the run")
+    entry = page.get_by_label("Message to the session")
     entry.fill("/")
     popup = page.get_by_role("listbox", name="Directives")
     sync_api.expect(popup).to_be_in_viewport(ratio=1)
@@ -180,7 +180,7 @@ def test_arrows_reveal_the_active_directive(
     session_logs.write_run(tmp_path, "completion", [], live=True)
     page, errors = open_page(port)
     page.goto(f"http://127.0.0.1:{port}/#/session/completion")
-    entry = page.get_by_label("Message to the run")
+    entry = page.get_by_label("Message to the session")
     entry.fill("/")
     popup = page.get_by_role("listbox", name="Directives")
     options = popup.get_by_role("option")

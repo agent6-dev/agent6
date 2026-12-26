@@ -197,7 +197,7 @@ def _install_status_signal(
         if state["stage"] == 1 and not state["prompting"]:
             state["stage"] = 0
             tty_message(
-                f"\n[agent6] {line}\n[agent6] pause cancelled; the run continues.\n"
+                f"\n[agent6] {line}\n[agent6] pause cancelled; the session continues.\n"
                 + _JOB_CONTROL_HINT
             )
         else:
@@ -247,7 +247,9 @@ def install_steer_sigint(  # noqa: C901, PLR0915  # a closure factory over one s
         if state["stage"] == 1:
             state["stage"] = 2
             if not process.frontend_is_live(session_dir):
-                tty_message("\n[agent6] interrupting this step. Ctrl-C again to stop the run.\n")
+                tty_message(
+                    "\n[agent6] interrupting this step. Ctrl-C again to stop the session.\n"
+                )
             return
         state["stage"] = 1
         # A stale answer file would answer this prompt; one with a pending request is a live steer.

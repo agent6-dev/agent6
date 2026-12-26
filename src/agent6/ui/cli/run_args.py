@@ -193,8 +193,8 @@ def _add_resume_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser])
         metavar="BRANCH",
         dest="merge_from",
         help=(
-            "Merge BRANCH into the run's work before its first turn; a conflict's markers stay"
-            " in the files for the run to resolve."
+            "Merge BRANCH into the session's work before its first turn; a conflict's markers"
+            " stay in the files for the session to resolve."
         ),
     )
     resume_p.add_argument(

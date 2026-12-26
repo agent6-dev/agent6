@@ -178,7 +178,7 @@ def _write(
     if resume and not listing.session_is_live(answer_dir):
         given += f"; saved: `agent6 resume {resume}` delivers it"
     elif not prompt.blocking:
-        given += "; the run reads it at its next turn"
+        given += "; the session reads it at its next turn"
     print(terminal.escape_unprintable(format.answered_lines(given, answers)))
     return 0
 

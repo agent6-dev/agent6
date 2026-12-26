@@ -553,7 +553,7 @@ def test_resume_receipt_distinguishes_launch_from_worker_acknowledgement(
         assert finding.status == "open"
         assert result.request_id == "resume" and result.finding_id == "f1"
         assert result.version == view.version == (3 if acknowledge_before_return else 2)
-        assert result.message == "run resumed to fix finding f1" + (
+        assert result.message == "session resumed to fix finding f1" + (
             "" if acknowledge_before_return else "; submission acknowledgement pending"
         )
         assert result.status == ("submitted" if acknowledge_before_return else "queued")
@@ -566,7 +566,7 @@ def test_resume_receipt_distinguishes_launch_from_worker_acknowledgement(
             saved.session_dir, "f1", request, source="cli", resume=resume
         )
         assert acknowledged.status == "submitted" and acknowledged.version == 3
-        assert acknowledged.message == "run resumed to fix finding f1"
+        assert acknowledged.message == "session resumed to fix finding f1"
         finding = review_actions.read_review(saved.session_dir).findings[0]
         assert finding.status == "open"
         assert len(finding.actions) == 2 and finding.actions[-1].execution_id == "resumed"
@@ -640,7 +640,9 @@ def test_resume_fix_is_acknowledged_after_an_intervening_resolution(tmp_path: pa
 
     pending = review_actions.act(saved.session_dir, "f1", request, source="cli", resume=resume)
     assert pending.status == "queued" and pending.version == 2
-    assert pending.message == "run resumed to fix finding f1; submission acknowledgement pending"
+    assert (
+        pending.message == "session resumed to fix finding f1; submission acknowledgement pending"
+    )
     fd = lock.acquire_single_writer(saved.session_dir)
     assert fd is not None
     process.write_worker_pid(saved.session_dir, os.getpid())

@@ -171,7 +171,7 @@ def repl_show_recent_events(root: pathlib.Path, session_id: str, *, n: int) -> N
         n: How many events.
     """
     if not session_id:
-        print("[agent6] /watch: no run id available", file=sys.stderr)
+        print("[agent6] /watch: no session id available", file=sys.stderr)
         return
     # Across buckets: the REPL also runs inside an ask.
     try:

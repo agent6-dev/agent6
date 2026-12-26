@@ -198,7 +198,9 @@ def test_a_child_cannot_share_its_clone_with_another_writer(
         finally:
             lock.release_single_writer(fd)
         assert child.returncode == 2, child.stdout + child.stderr
-        assert "run 'standalone' is already driving this checkout" in child.stdout + child.stderr
+        assert (
+            "session 'standalone' is already driving this checkout" in child.stdout + child.stderr
+        )
         assert len(calls) == int(continued)
 
 

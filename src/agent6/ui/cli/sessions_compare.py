@@ -77,7 +77,7 @@ def _merged_diff(
     if not sha or sha == sessions_manifest.NO_MERGE_COMMIT:
         return "", error, False
     if merged.method not in ("merge", "squash") or merged.via:
-        return "", "the recorded merge cannot isolate this run's change", False
+        return "", "the recorded merge cannot isolate this session's change", False
     try:
         return tree_read.diff_range(cwd, f"{sha}^1", sha), "", True
     except errors.GitError as exc:
@@ -231,7 +231,7 @@ def _cmd_compare(
         session_ids = children or session_ids
     if len(session_ids) < 2:
         common.error(
-            "sessions compare needs 2 or more run ids, or one --parallel group id"
+            "sessions compare needs 2 or more session ids, or one --parallel group id"
             f" (its children); got {len(session_ids)}."
         )
         return 2
@@ -254,7 +254,7 @@ def _cmd_compare(
     for note in notes:
         print(note)
     if not candidates:
-        common.error("no comparable runs; every run given is still live or never finished.")
+        common.error("no comparable sessions; every session given is still live or never finished.")
         return 2
 
     merged = {
@@ -291,7 +291,7 @@ def _cmd_compare(
     reviewer = cfg.models.resolve("reviewer")
     # Advisory and stateless: only the group's auto-compare stamps a manifest.
     outcome = compare_ranking.rank(effective, candidates, cwd=cwd)
-    print(f"[agent6] comparing {len(candidates)} runs:")
+    print(f"[agent6] comparing {len(candidates)} sessions:")
     compare.print_ranked_candidates(
         candidates,
         outcome,

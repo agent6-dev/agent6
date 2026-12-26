@@ -23,7 +23,7 @@ from agent6.ui.web import page
 from tests.web import client_assets
 
 # sha256 of PAGE_HTML; an edit to page.py or an asset file moves it in the same commit.
-PAGE_SHA256 = "1181f035a615cbc80f6af2af81020553c41e75220f0b390a29537238ae5ddf49"
+PAGE_SHA256 = "e3d3a3745ae92be4d7670357de5acf7ff7e63142d3817a7b7a59c9d23aa741e0"
 
 
 def test_rendered_page_bytes_are_pinned() -> None:
@@ -564,8 +564,8 @@ def test_the_hub_shows_its_maintenance_actions_in_one_toolbar() -> None:
         "el('div', 'toolbar')" in page.CLIENT_JS and "el('details', 'more')" not in page.CLIENT_JS
     )
     for label in (
-        "Prune merged runs…",
-        "Prune merged runs, squash-merged too…",
+        "Prune merged sessions…",
+        "Prune merged sessions, squash-merged too…",
         "Clear saved asks…",
     ):
         assert f"action('{label}'" in page.CLIENT_JS
@@ -575,7 +575,7 @@ def test_the_hub_shows_its_maintenance_actions_in_one_toolbar() -> None:
 def test_the_phone_widget_menu_can_show_the_run_review() -> None:
     """The review card has a menu entry, so a review that lands on a phone is visible."""
     client = resources.files("agent6.ui.web").joinpath("client_run.js").read_text(encoding="utf-8")
-    assert "['review', 'Run review']" in client
+    assert "['review', 'Session review']" in client
     assert "setW('review')" in client
 
 

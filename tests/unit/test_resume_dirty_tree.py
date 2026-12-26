@@ -674,7 +674,7 @@ def test_model_git_resume_compares_its_uncommitted_edit_to_the_stop_tree(
 
     draft.write_text("unfinished\n", encoding="utf-8")
     assert _resume(monkeypatch, session_id, [_finish()]) == 0
-    note = "uncommitted from this run's last execution: draft.log"
+    note = "uncommitted from this session's last execution: draft.log"
     assert note in capsys.readouterr().err
     log = (_session_dir(repo, session_id) / "logs.jsonl").read_text()
     assert any(e.get("text") == note for e in map(json.loads, log.splitlines()))

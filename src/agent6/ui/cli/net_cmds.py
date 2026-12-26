@@ -292,8 +292,8 @@ def _launch_policy(
         )
         return None
     print(
-        "[agent6] WARNING: this run recorded no launch policy; using the"
-        " current config, which may differ from what the run's commands got.",
+        "[agent6] WARNING: this session recorded no launch policy; using the"
+        " current config, which may differ from what the session's commands got.",
         file=sys.stderr,
     )
     isolation = detect.resolve_isolation(cfg.sandbox.isolation, detect.probed_environment())

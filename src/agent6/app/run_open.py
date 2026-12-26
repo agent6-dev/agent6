@@ -280,7 +280,7 @@ def park(
     # No loop read the steer this start was given: it waits with the task, in the inbox.
     ipc_steer.demote_steer(start.layout.session_dir)
     reporter.err(
-        f"PARKED: {detail}. Your task is saved as run {session_id!r}:\n"
+        f"PARKED: {detail}. Your task is saved as session {session_id!r}:\n"
         f"    agent6 resume {session_id}    (starts it)" + (f"\n{hint}" if hint else "")
     )
     raise preflight.SessionRefusedError(2)
@@ -322,7 +322,7 @@ def settle_dirty_tree(
     if choice == "cancel":
         settle = (
             f"`agent6 sessions merge {dirty.unmerged_run}` merges them (they match the"
-            f" unmerged work of run {dirty.unmerged_run})"
+            f" unmerged work of session {dirty.unmerged_run})"
             if dirty.unmerged_run
             else "commit or stash them"
         )
@@ -393,10 +393,10 @@ def settle_checkout(
         park(
             start,
             "checkout busy",
-            f"run {holder!r} is already driving this checkout, and a second run-mode"
+            f"session {holder!r} is already driving this checkout, and a second run-mode"
             " worker would interleave auto-commits on the one working tree",
             hint=(
-                "or run it now in its own worktree, beside the live run:\n"
+                "or run it now in its own worktree, beside the live session:\n"
                 '    agent6 run --worktree "<the same task>"\n'
                 f"or hand it to the live run as an isolated child by steering"
                 f" {holder!r} with:\n    /parallel 1 -- <the same task>"

@@ -146,7 +146,7 @@ function makeComposer(id) {
     try {
       await postJSON('/api/session/' + encodeURIComponent(id) + '/resume', attached.into({ text, preset: preset.value, model: model.value }));
       const under = [preset.value && 'preset ' + preset.value, model.value && 'model ' + model.value].filter(Boolean).join(', ');
-      if (bare) toast(under ? 'resuming the run under ' + under + '…' : 'resuming the run…');
+      if (bare) toast(under ? 'resuming the session under ' + under + '…' : 'resuming the session…');
       // A parked run is already unfinished; only worker liveness confirms a resume.
       for (let i = 0; i < 25; i++) {
         await new Promise(r => setTimeout(r, 1000));
@@ -207,7 +207,7 @@ function makeComposer(id) {
       return;
     }
     if (text === '/undo') {
-      if (modelGit) { toast('the model owns git in this run: no agent6 commit chain', true); return; }
+      if (modelGit) { toast('the model owns git in this session: no agent6 commit chain', true); return; }
       // A live undo forks at the next boundary; its stream identifies the new session.
       if (!finished) {
         return postJSON('/api/session/' + encodeURIComponent(id) + '/steer', { text })
@@ -230,7 +230,7 @@ function makeComposer(id) {
     return resume(text);
   }, () => finished !== null && !busy && !(finished && refused) && (!!ta.value.trim() || attached.count() > 0 || (finished && !needsWork)), ta);
   row.appendChild(ta); row.appendChild(sendBtn);
-  root.appendChild(summary); root.appendChild(presetRow); root.appendChild(attached.head(fieldLabel(ta, 'Message to the run'))); root.appendChild(attached.tray); root.appendChild(row); root.appendChild(refusal); root.appendChild(hint);
+  root.appendChild(summary); root.appendChild(presetRow); root.appendChild(attached.head(fieldLabel(ta, 'Message to the session'))); root.appendChild(attached.tray); root.appendChild(row); root.appendChild(refusal); root.appendChild(hint);
   const preview = attachParallelPreview(ta, root, () => ta.disabled ? null : {preset: finished ? preset.value : '', session_id: id});
   preset.addEventListener('change', preview);
   root.quote = (note) => {

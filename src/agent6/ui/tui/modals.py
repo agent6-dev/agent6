@@ -147,7 +147,7 @@ class SteerModal(screen.ModalScreen[str]):
         """
         with containers.Container(id="steer-box"):
             body = rich_text.Text()
-            body.append("Steer this run\n\n", style="bold")
+            body.append("Steer this session\n\n", style="bold")
             body.append("Type an instruction (multi-line).")
             yield widgets.Static(body)
             yield widgets.TextArea(id="steer-input", soft_wrap=True)
@@ -509,7 +509,7 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
             )
             if self.queued:
                 head.append(
-                    " (queued: the run went on; it reads the answer at its next turn)"
+                    " (queued: the session went on; it reads the answer at its next turn)"
                     if self.live
                     else f" ({questions.ENDED_NOTE})"
                 )

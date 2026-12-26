@@ -333,7 +333,7 @@ def test_end_summary_lists_the_edits_the_branch_leaves_out(
     assert "changes are on agent6/s1" in out
     # `data/gone.json` is no longer on disk, so it is not listed.
     assert (
-        "  not in the run's commits: data/rates.json (ignored by git),"
+        "  not in the session's commits: data/rates.json (ignored by git),"
         " notes.txt (untracked before the run)\n"
     ) in out
 
@@ -348,7 +348,7 @@ def test_end_summary_drops_a_left_out_path_that_reached_the_branch(
     _commit_run_branch(repo, "s2", "data/rates.json")
     out = _end_footer(tmp_path, repo, "s2", {"ignored": ["data/rates.json"]}, capsys)
     assert "changes are on agent6/s2" in out
-    assert "not in the run's commits" not in out
+    assert "not in the session's commits" not in out
 
 
 def test_end_summary_with_only_left_out_edits_lists_them(
@@ -360,4 +360,4 @@ def test_end_summary_with_only_left_out_edits_lists_them(
     (repo / "data" / "rates.json").write_text("{}\n", encoding="utf-8")
     out = _end_footer(tmp_path, repo, "s3", {"ignored": ["data/rates.json"]}, capsys)
     assert "changes are on" not in out
-    assert "  not in the run's commits: data/rates.json (ignored by git)\n" in out
+    assert "  not in the session's commits: data/rates.json (ignored by git)\n" in out

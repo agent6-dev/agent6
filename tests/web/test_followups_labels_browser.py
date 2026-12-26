@@ -35,7 +35,7 @@ def test_composers_have_visible_associated_labels(
     for route, name in [
         ("/", "Task or question"),
         ("/machines", "Machine description"),
-        ("/session/labels-AAA111", "Message to the run"),
+        ("/session/labels-AAA111", "Message to the session"),
         ("/machine/labels", "Message to the machine"),
     ]:
         page.goto(f"http://127.0.0.1:{port}/#{route}")

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""Run > Review this run… shells out to `sessions review` off the UI thread into a modal.
+"""Run > Review this session… shells out to `sessions review` off the UI thread into a modal.
 
 A live run is refused before any call, as the CLI refuses it.
 """
@@ -117,7 +117,7 @@ def test_a_refused_review_is_a_notice_not_a_modal(tmp_path: pathlib.Path, monkey
 def test_a_second_pick_while_a_review_runs_starts_no_second_call(
     tmp_path: pathlib.Path, monkeypatch: Any
 ) -> None:
-    """Run > Review this run… picked twice during a call runs one reviewer and opens one modal."""
+    """Run > Review this session… picked twice during a call ran one reviewer and one modal."""
     import threading
 
     gate = threading.Event()

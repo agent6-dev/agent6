@@ -607,7 +607,7 @@ def _changes(
     if tip is None or tip == manifest.base_sha:
         # A fork cut before its source's first commit sits on the base with no commit of its own.
         note = patches.child_commit_note(cwd, session_dir, manifest)
-        return _Changes(note or "none (the run made no commit)", "")
+        return _Changes(note or "none (the session made no commit)", "")
     where = (
         format.format_branch(run_branch, manifest.base_branch, "")
         if branch_kept
@@ -631,7 +631,7 @@ def _print_listening_ports(session_dir: pathlib.Path) -> None:
     if not ports:
         return
     listed = ", ".join(str(p) for p in ports)
-    print(f"serving:    {listed} (inside the run)")
+    print(f"serving:    {listed} (inside the session)")
     print(f"            open one: agent6 forward {session_dir.name} {ports[0]}")
 
 

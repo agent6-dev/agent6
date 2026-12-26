@@ -186,7 +186,7 @@ def test_a_listing_on_an_ended_run_says_a_resume_delivers_the_answer(
 
     assert capsys.readouterr().out.splitlines()[:2] == [
         "curious-fox-AAAA11 question-1 (ended): 1 question",
-        "  the run has ended; a resume reads the answer",
+        "  the session has ended; a resume reads the answer",
     ]
 
 
@@ -686,7 +686,7 @@ def test_answer_with_no_session_lists_every_open_set(
         "  1. Which port?",
         "  answer with: agent6 answer curious-fox-AAAA11 --question question-1 TEXT",
         "2) steady-owl-BBBB22 question-1 (ended; draft saved): 1 question",
-        "  the run has ended; a resume reads the answer",
+        "  the session has ended; a resume reads the answer",
         "  1. Keep the cache?",
         "     options: yes, no",
         "     draft: no",
@@ -751,7 +751,7 @@ def test_answer_with_no_session_on_a_terminal_asks_the_picked_set(
     assert ipc_questions.read_question_answers(second, "question-1", timeout_s=1.0) == ("yes",)
     out = capsys.readouterr().out.splitlines()
     assert out[-2:] == [
-        "answered steady-owl-BBBB22 question-1; the run reads it at its next turn",
+        "answered steady-owl-BBBB22 question-1; the session reads it at its next turn",
         "  1. yes",
     ]
 

@@ -143,7 +143,7 @@ def test_compare_needs_at_least_two_ids(
     _setup_run(repo, "run-AAAA11", base_sha=base, commits=[("a.txt", "a\n", "add a")])
     rc = entry.main(["sessions", "compare", "run-AAAA11"])
     assert rc == 2
-    assert "2 or more run ids, or one --parallel group id" in capsys.readouterr().err
+    assert "2 or more session ids, or one --parallel group id" in capsys.readouterr().err
 
 
 def test_compare_of_a_group_id_compares_its_children(
@@ -166,7 +166,7 @@ def test_compare_of_a_group_id_compares_its_children(
     _setup_run(repo, "run-AAAA11", base_sha=base, commits=[("a.txt", "a\n", "add a")])
     assert entry.main(["sessions", "compare", "fan"]) == 0
     out = capsys.readouterr().out
-    assert "comparing 2 runs" in out
+    assert "comparing 2 sessions" in out
     assert "fan-1" in out and "fan-2" in out and "run-AAAA11" not in out
 
 
@@ -1274,7 +1274,7 @@ def test_a_pruned_runs_change_leaves_out_what_the_target_gained_before_its_merge
         assert "p.txt" in diff and "t.txt" not in diff
     else:
         assert (diff, from_merge) == ("", False)
-        assert error == "the recorded merge cannot isolate this run's change"
+        assert error == "the recorded merge cannot isolate this session's change"
 
 
 def test_a_diff_git_cannot_read_reaches_the_judge_as_unread_not_as_no_change(

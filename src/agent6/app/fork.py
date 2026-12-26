@@ -296,7 +296,7 @@ def _plan_fork(
         sm = sessions_manifest.read_manifest(src.session_dir)
         src_mode = sm.session_mode()
     except sessions_manifest.ManifestError as exc:
-        reporter.error(f"cannot read source run manifest {src.manifest_path}: {exc}")
+        reporter.error(f"cannot read source session manifest {src.manifest_path}: {exc}")
         raise _ForkRefusedError(2) from exc
     refusal = sessions_manifest.model_git_refusal(sm, "fork")
     if refusal is not None:

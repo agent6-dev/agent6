@@ -46,7 +46,7 @@ def _add_attach_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser])
         "--raw",
         action="store_true",
         help=(
-            "For a run, follow the event log instead of the conversation, one line per"
+            "For a session, follow the event log instead of the conversation, one line per"
             " event (its type and key fields); a machine has no raw mode."
         ),
     )
@@ -64,7 +64,7 @@ def _add_tui_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) ->
     tui_p = common._sub(
         sub,
         "tui",
-        help="Open the TUI hub: browse runs and start a new run/plan/ask.",
+        help="Open the TUI hub: browse sessions and start a new run/plan/ask.",
     )
     tui_target = tui_p.add_argument(
         "target",
@@ -82,7 +82,7 @@ def _add_web_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) ->
         sub,
         "web",
         help=(
-            "Serve the browser UI (loopback by default): watch and drive runs and"
+            "Serve the browser UI (loopback by default): watch and drive sessions and"
             " machines from a desktop or phone. Put `tailscale serve` in front for"
             " remote access."
         ),
@@ -139,11 +139,11 @@ def _add_steer_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) 
         sub,
         "steer",
         help=(
-            "Queue an instruction for a live run's next step, if it takes one. The composer"
+            "Queue an instruction for a live session's next step, if it takes one. The composer"
             " directives work too: `/task <text>` queues work and `/btw <question>` asks beside"
-            " the run. `/undo` needs a composer: the TUI, the web, a `run -i` prompt or a live"
-            " run's pause menu. For a stopped session, `agent6 resume ID --steer TEXT` queues the"
-            " instruction for its next execution."
+            " the session. `/undo` needs a composer: the TUI, the web, a `run -i` prompt or a"
+            " live session's pause menu. For a stopped session, `agent6 resume ID --steer TEXT`"
+            " queues the instruction for its next execution."
         ),
     )
     steer_target = steer_p.add_argument("target", help=f"{common.SESSION_ID}.")
@@ -170,7 +170,9 @@ def _add_steer_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) 
         help="Submit Fix for every open finding without a queued Fix, in one steer.",
     )
     steer_p.add_argument(
-        "--resume", action="store_true", help="Confirm Resume to fix for a stopped run's findings."
+        "--resume",
+        action="store_true",
+        help="Confirm Resume to fix for a stopped session's findings.",
     )
     sessions_findings.add_action_options(steer_p)
     steer_p.add_argument(
@@ -192,9 +194,9 @@ def _add_stop_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -
         help=(
             "Stop a live session now: interrupt its model stream, discard late replies"
             " and end its running commands. Its children"
-            " stop with it. The run ends as stopped. A worker still live after 5s (30s while it"
-            " drains children) is killed with its commands. A run `agent6 resume` accepts stays"
-            " resumable. Default: the newest live session."
+            " stop with it. The session ends as stopped. A worker still live after 5s (30s while"
+            " it drains children) is killed with its commands. A session `agent6 resume` accepts"
+            " stays resumable. Default: the newest live session."
         ),
     )
     common._add_session_id(stop_p, completers._complete_live_session_ids)
@@ -220,14 +222,14 @@ def _add_answer_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser])
         sub,
         "answer",
         help=(
-            "Answer a run's question or approval without a terminal, through the answer file the"
-            " TUI, the web and attach write. With no session, list every open question set of"
+            "Answer a session's question or approval without a terminal, through the answer file"
+            " the TUI, the web and attach write. With no session, list every open question set of"
             " the repository; on a terminal, pick one and answer its questions one by one. With"
             " no TEXT, list what is pending with its options and any saved draft; else give one"
             " TEXT per question, in order: they are sent as the answer and replace the draft."
             f" {approval} The command answers the approval first unless you give --question."
-            " A queued question's answer reaches the run at its next turn; an ended run's at"
-            " its resume."
+            " A queued question's answer reaches the session at its next turn; an ended"
+            " session's at its resume."
         ),
     )
     answer_target = answer_p.add_argument(
@@ -265,11 +267,11 @@ def _add_net_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -
         "exec",
         help=(
             "Run a command of yours inside a live session's sandbox, to see what the agent sees:"
-            " the run's recorded isolation and network, with mounts from your current config. It"
-            " is never approved or recorded as a tool call; what it writes in the workspace lands"
-            " in the run's next commit. On a terminal it gets a terminal of its own; otherwise"
-            " stdin, stdout and stderr pass through. `agent6 exec CMD...` runs in the newest"
-            " session; `agent6 exec SESSION -- CMD...` names one, and only the first `--`"
+            " the session's recorded isolation and network, with mounts from your current config."
+            " It is never approved or recorded as a tool call; what it writes in the workspace"
+            " lands in the session's next commit. On a terminal it gets a terminal of its own;"
+            " otherwise stdin, stdout and stderr pass through. `agent6 exec CMD...` runs in the"
+            " newest session; `agent6 exec SESSION -- CMD...` names one, and only the first `--`"
             " separates. `agent6 exec --new [CMD...]` runs the command, or your shell, in a fresh"
             " sandbox built from the current config."
         ),

@@ -15,7 +15,7 @@ IDS = ("root-p1-l1", "root-p1-l2-p1-l1", "bg2", "bg10")
 def refusal(typed: str) -> str:
     return (
         f'"{typed}" is not a running child session or background command of this session. '
-        "/stop alone stops the whole run; /stop followed by an id stops only that child "
+        "/stop alone stops the whole session; /stop followed by an id stops only that child "
         "session (its id or a unique prefix) or background command (bgN)."
     )
 

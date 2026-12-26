@@ -133,7 +133,7 @@ def _add_budget_flags(parser: argparse.ArgumentParser) -> None:
     """Add the per-run `[budget]` override flags."""
     group = parser.add_argument_group(
         "budget",
-        "-1 removes a limit. A resume or a fork keeps the values the run's flags last set.",
+        "-1 removes a limit. A resume or a fork keeps the values the session's flags last set.",
     )
     group.add_argument(
         "--max-usd",

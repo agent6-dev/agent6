@@ -529,7 +529,7 @@ def test_a_navigation_hands_the_focus_to_the_new_pages_heading(
 ) -> None:
     """The new page's control named as the focused one took the focus: one Enter acted again.
 
-    Fork opened the fork on its own Fork, and a switch from Review run focused the next run's.
+    Fork opened the fork on its own Fork, and a switch from Review session focused the next run's.
     """
     from playwright.sync_api import expect
 
@@ -541,7 +541,9 @@ def test_a_navigation_hands_the_focus_to_the_new_pages_heading(
         lambda route: route.fulfill(json={"ok": True, "new_session_id": "second-BBB222"}),
     )
     page.goto(f"http://127.0.0.1:{port}/#/session/first-AAA111")
-    button = page.get_by_role("button", name="Fork" if way == "Fork" else "Review run", exact=True)
+    button = page.get_by_role(
+        "button", name="Fork" if way == "Fork" else "Review session", exact=True
+    )
     pressed = button.element_handle()
     button.focus()
     if way == "Ctrl+K":

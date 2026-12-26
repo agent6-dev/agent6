@@ -535,7 +535,7 @@ def test_the_receipt_says_it_is_loading_and_escape_restores_focus(
 def test_a_button_keeps_the_keyboard_focus_while_its_request_is_in_flight(
     open_page: Callable[[int], tuple[Page, list[str]]], evidence: tuple[int, dict[str, Any]]
 ) -> None:
-    """Submit resolution and Review run dropped the keyboard focus to the page while they posted.
+    """Submit resolution and Review session dropped the keyboard focus to the page as they posted.
 
     Each was disabled for its request, as Receipt was. Each still reads disabled while it posts.
     """
@@ -555,7 +555,7 @@ def test_a_button_keeps_the_keyboard_focus_while_its_request_is_in_flight(
     card.get_by_role("button", name="Resolve…", exact=True).click()
     card.get_by_role("textbox", name="Reason").fill("the test fixture says so")
     submit = card.get_by_role("button", name="Submit resolution", exact=True)
-    review = page.get_by_role("button", name="Review run", exact=True)
+    review = page.get_by_role("button", name="Review session", exact=True)
     for button in (submit, review):
         button.focus()
         page.keyboard.press("Enter")
@@ -627,8 +627,8 @@ def test_a_resolved_finding_hands_the_focus_on(
 @pytest.mark.parametrize(
     ("name", "asked"),
     [
-        ("Fix…", "Steer this run to reproduce finding f1?"),
-        ("Fix all open…", "Steer this run to reproduce every open finding?"),
+        ("Fix…", "Steer this session to reproduce finding f1?"),
+        ("Fix all open…", "Steer this session to reproduce every open finding?"),
     ],
 )
 def test_a_fix_on_a_live_run_asks_before_it_steers(

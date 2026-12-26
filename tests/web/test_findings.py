@@ -140,7 +140,7 @@ def test_confirmed_resume_returns_shared_receipt(
             finding_id="f1",
             version=3 if acknowledge_before_return else 2,
             status="submitted" if acknowledge_before_return else "queued",
-            message="run resumed to fix finding f1"
+            message="session resumed to fix finding f1"
             + ("" if acknowledge_before_return else "; submission acknowledgement pending"),
         )
         view = review_actions.read_review(saved.session_dir)

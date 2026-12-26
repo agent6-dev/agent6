@@ -38,11 +38,11 @@ function newWorkDock(presets, presetDefault, sessions) {
   advanced.onclick = () => fold(more.hidden || !capOk()); // an unreadable cap stays in view: it holds Start
   const followMode = () => { worktree.disabled = seed.disabled = mode.value !== 'run'; };
   const preset = el('select', 'field');
-  preset.title = 'config preset for this run (a preset cannot change mid-run)';
+  preset.title = 'config preset for this session (a preset cannot change mid-run)';
   const dflt = el('option', null, presetDefault); dflt.value = ''; preset.appendChild(dflt);
   for (const p of (presets || [])) { const o = el('option', null, p); o.value = p; preset.appendChild(o); }
   const model = el('select', 'field');
-  model.title = 'the model for this run, over every config layer; re-resolved whenever the mode or preset changes';
+  model.title = 'the model for this session, over every config layer; re-resolved whenever the mode or preset changes';
   // The first option follows the resolved route and sets no override.
   const resolved = el('option', null, '…'); resolved.value = ''; model.appendChild(resolved);
   const restore = (select, value) => { if (value && [...select.options].some(o => o.value === value)) select.value = value; };

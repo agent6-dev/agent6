@@ -278,7 +278,7 @@ def test_show_distinguishes_a_parent_chain_merge_from_a_checkout_merge(
         merge.sha,
     )
     assert entry.cli_main(["sessions", "merge", parent.name]) == 0
-    assert "unmerged runs that changed" not in capsys.readouterr().out
+    assert "unmerged sessions that changed" not in capsys.readouterr().out
 
     # A legacy checkout stamp can name the destination without recording a tip.
     manifest_path = parent / "manifest.json"

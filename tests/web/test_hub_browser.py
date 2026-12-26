@@ -415,10 +415,10 @@ def test_a_merge_conflict_offers_the_resume_that_resolves_it(
     page.route("**/api/session/run-A/resume", resume)
     page.goto(f"http://127.0.0.1:{port}/#/")
     page.get_by_role("button", name="Merge…", exact=True).click()
-    page.get_by_role("alertdialog", name="Merge run run-A?").get_by_role(
+    page.get_by_role("alertdialog", name="Merge session run-A?").get_by_role(
         "button", name="Merge"
     ).click()
-    offer = page.get_by_role("alertdialog", name="Merge conflict in run run-A")
+    offer = page.get_by_role("alertdialog", name="Merge conflict in session run-A")
     expect(offer).to_contain_text("hit conflicts in a.py")
     expect(offer).not_to_contain_text("Or by hand")
     offer.get_by_role("button", name="Resume and resolve").click()
@@ -440,9 +440,9 @@ def test_prune_keeps_the_merged_branch_until_confirmed(
     test_git_history._git(tmp_path, "branch", branch)
     page, errors = open_page(port)
     page.goto(f"http://127.0.0.1:{port}/#/")
-    prune = page.get_by_role("button", name=re.compile(r"^Prune merged runs…?$"))
+    prune = page.get_by_role("button", name=re.compile(r"^Prune merged sessions…?$"))
     prune.click()
-    question = page.get_by_role("alertdialog", name="Prune merged runs?")
+    question = page.get_by_role("alertdialog", name="Prune merged sessions?")
     cancel = question.get_by_role("button", name="Cancel")
     expect(cancel).to_be_focused()
     cancel.click()
@@ -478,7 +478,7 @@ def test_a_pressed_button_keeps_the_focus_through_the_repaint_it_starts(
     page.goto(f"http://127.0.0.1:{port}/#/")
     expect(page.get_by_role("button", name="Merge…", exact=True)).to_be_visible()
     page.evaluate("clearInterval(hubTimer)")  # only the action may repaint the page
-    for name, action in (("Prune merged runs…", "Prune"), ("Merge…", "Merge")):
+    for name, action in (("Prune merged sessions…", "Prune"), ("Merge…", "Merge")):
         button = page.get_by_role("button", name=name, exact=True)
         pressed = button.element_handle()
         button.focus()
@@ -512,7 +512,7 @@ def test_a_repeated_start_or_prune_sends_one_request(
     task.fill("probe")
     task.press("Enter")
     task.press("Enter")
-    page.get_by_role("button", name="Prune merged runs…", exact=True).dblclick()
+    page.get_by_role("button", name="Prune merged sessions…", exact=True).dblclick()
     page.get_by_role("alertdialog").get_by_role("button", name="Prune").click()
     page.wait_for_timeout(500)
     assert [r.request.url.rsplit("/", 1)[1] for r in held] == ["new", "prune"]

@@ -315,9 +315,9 @@ def acquire(
         elif owner is not None:
             holder = owner.session_id
             reason = (
-                f"attached; owned by run {holder}"
+                f"attached; owned by session {holder}"
                 if _alive(state_dir, holder)
-                else f"attached; the owner, run {holder}, is not running (orphaned lease)"
+                else f"attached; the owner, session {holder}, is not running (orphaned lease)"
             )
         elif options.exec and options.start:
             reason = (

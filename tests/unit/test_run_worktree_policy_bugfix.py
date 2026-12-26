@@ -337,7 +337,8 @@ def test_the_last_runs_unmerged_work_is_named_as_such(
     assert run._cmd_run((), "do a thing") == 2
     err = capsys.readouterr().err
     assert (
-        "(they match the unmerged work of run prior-run-AAAAAA, on agent6/prior-run-AAAAAA):" in err
+        "(they match the unmerged work of session prior-run-AAAAAA, on agent6/prior-run-AAAAAA):"
+        in err
     )
     assert "agent6 sessions merge prior-run-AAAAAA" in err
 
@@ -346,7 +347,7 @@ def test_the_last_runs_unmerged_work_is_named_as_such(
     assert run._cmd_run((), "do a thing") == 2
     parked = capsys.readouterr().err
     assert "PARKED" in parked and "agent6 sessions merge prior-run-AAAAAA" in parked, parked
-    assert "(they match the unmerged work of run prior-run-AAAAAA)" in parked, parked
+    assert "(they match the unmerged work of session prior-run-AAAAAA)" in parked, parked
 
     # A commit added to the base since (another file) does not hide the
     # match: the comparison is per modified file, not whole-tree.
@@ -354,7 +355,7 @@ def test_the_last_runs_unmerged_work_is_named_as_such(
     _git(repo, "add", "other.txt")
     _git(repo, "commit", "-q", "-m", "later work on main")
     assert run._cmd_run((), "do a thing") == 2
-    assert "the unmerged work of run prior-run-AAAAAA" in capsys.readouterr().err
+    assert "the unmerged work of session prior-run-AAAAAA" in capsys.readouterr().err
 
     # A further edit of the operator's own is not the run's work.
     (repo / "seed.txt").write_text("edited by the prior run\nand by me\n", encoding="utf-8")

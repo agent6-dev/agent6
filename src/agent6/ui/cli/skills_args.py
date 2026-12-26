@@ -46,7 +46,9 @@ def _add_skills_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser])
     sk_enable.add_argument(
         "--always",
         action="store_true",
-        help="Inject the skill's full text into every run's system prompt instead of the index.",
+        help=(
+            "Inject the skill's full text into every session's system prompt instead of the index."
+        ),
     )
     sk_enable.add_argument("--repo", action="store_true", help=common.REPO_FLAG_HELP)
     sk_disable = common._sub(

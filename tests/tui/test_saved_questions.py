@@ -104,16 +104,16 @@ def test_question_header_and_saved_notice_name_when_the_answer_is_read(
             modal = app.screen
             assert isinstance(modal, modals.QuestionModal)
             header = str(modal.query(widgets.Static).first().render())
-            when = "its next turn" if alive else "the run has ended; a resume reads the answer"
+            when = "its next turn" if alive else "the session has ended; a resume reads the answer"
             assert when in header
             if not alive:
-                assert "the run went on" not in header
+                assert "the session went on" not in header
             modal.query_one("#opt-0-0", widgets.Button).press()
             await pilot.pause()
             await pilot.press("ctrl+s")
             await pilot.pause()
             expected = (
-                "question-1 answered; the run reads it at its next turn"
+                "question-1 answered; the session reads it at its next turn"
                 if alive
                 else "question-1 answer saved; the resume delivers it"
             )
@@ -142,7 +142,7 @@ def test_stop_modal_names_group_wait_and_conditional_resume(
             assert isinstance(modal, modals.ConfirmModal)
             body = str(modal.query(widgets.Static).first().render())
             assert "5s (30s for a group)" in body
-            assert "A run `agent6 resume` accepts stays resumable." in body
+            assert "A session `agent6 resume` accepts stays resumable." in body
 
     asyncio.run(scenario())
 

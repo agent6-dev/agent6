@@ -380,8 +380,8 @@ def test_show_says_a_live_run_has_not_settled_instead_of_unknown(
     process.write_worker_pid(layout.session_dir, os.getpid())
     assert entry.main(["sessions", "show", "live"]) == 0
     live = capsys.readouterr().out
-    assert "Run jobs not settled: the run is live" in live
-    assert "Environment lifecycle not recorded: the run is live" in live
+    assert "Run jobs not settled: the session is live" in live
+    assert "Environment lifecycle not recorded: the session is live" in live
     assert "unknown" not in live
     assert entry.main(["sessions", "show", "ended"]) == 0
     ended = capsys.readouterr().out

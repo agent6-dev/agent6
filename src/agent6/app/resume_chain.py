@@ -178,11 +178,11 @@ def move_base(
         try:
             base = continue_from_head(cwd, merged, manifest, identity)
         except errors.GitError as exc:
-            reporter.error(f"cannot continue this run from HEAD: {exc}")
+            reporter.error(f"cannot continue this session from HEAD: {exc}")
             raise preflight.SessionRefusedError(2) from exc
         stamps.stamp_continued_from(layout.session_dir, base, merged.branch)
         reporter.note(
-            f"this run's earlier work was merged into {merged.into}; continuing from HEAD"
+            f"this session's earlier work was merged into {merged.into}; continuing from HEAD"
             f" ({merged.head[:12]})"
         )
         return base
@@ -193,7 +193,7 @@ def move_base(
     current = sessions_manifest.read_manifest(layout.session_dir)
     stamps.write_manifest(layout.manifest_path, current.model_copy(update={"base_sha": moved}))
     reporter.note(
-        f"this run's earlier work was merged into {manifest.base_branch}; its diff and"
+        f"this session's earlier work was merged into {manifest.base_branch}; its diff and"
         f" next merge start at {moved[:12]}"
     )
     return moved
@@ -223,13 +223,13 @@ def branch_off_the_chain(
 def merged_in_line(merged: commit_data.ChainMerge) -> str:
     """Return the console line for a branch merged into the run's chain at a resume."""
     if not merged.merged:
-        return f"the run's work already contains {merged.branch}; nothing merged in"
+        return f"the session's work already contains {merged.branch}; nothing merged in"
     if not merged.conflicts:
-        return f"merged {merged.branch} into the run's work ({merged.sha[:12]}); no conflicts"
+        return f"merged {merged.branch} into the session's work ({merged.sha[:12]}); no conflicts"
     shown = ", ".join(terminal.printable_name(p) for p in merged.conflicts)
     return (
-        f"merged {merged.branch} into the run's work ({merged.sha[:12]}); conflicts left in"
-        f" {shown} for the run to resolve"
+        f"merged {merged.branch} into the session's work ({merged.sha[:12]}); conflicts left in"
+        f" {shown} for the session to resolve"
     )
 
 
@@ -246,12 +246,12 @@ def off_chain_refusal(session_id: str, branch: str, tip: str, *, ahead: bool) ->
         The refusal text with the two ways out.
     """
     first = (
-        f"merge it with the run, then resume:  agent6 sessions merge {session_id}"
+        f"merge it with the session, then resume:  agent6 sessions merge {session_id}"
         if ahead
         else f"take the commit where you want it, then drop the branch:  git branch -D {branch}"
     )
     return (
-        f"{branch} is at {tip[:12]}, a commit this run's chain does not hold, and the run's"
+        f"{branch} is at {tip[:12]}, a commit this session's chain does not hold, and the session's"
         " next commits would leave it behind.\n"
         f"    {first}\n"
         f"    or continue without it:  agent6 resume {session_id} --force"

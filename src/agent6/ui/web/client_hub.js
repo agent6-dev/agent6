@@ -2,15 +2,15 @@ async function confirmMerge(r) {
   let same = '';
   try { same = (await getJSON('/api/session/' + encodeURIComponent(r.session_id) + '/merge')).same_paths; }
   catch (err) { toast(err.message, true); return false; }
-  return confirmDialog('Merge run ' + r.session_id + '?', 'Merges its branch into its base with your git.merge_method, as `agent6 sessions merge` does; the checkout never moves.' + (same ? '\n\n' + same : ''), 'Merge');
+  return confirmDialog('Merge session ' + r.session_id + '?', 'Merges its branch into its base with your git.merge_method, as `agent6 sessions merge` does; the checkout never moves.' + (same ? '\n\n' + same : ''), 'Merge');
 }
 async function postMerge(r) {
   try { const d = await postJSON('/api/session/' + encodeURIComponent(r.session_id) + '/merge', {}); toast(d.message || 'merged'); route(); return true; }
   catch (err) {
     const branch = err.data?.resume_merge;
     if (!branch) { toast(err.message, true); return false; }
-    // A conflict in a run with its own worktree: the run can resolve it there.
-    if (!await confirmDialog('Merge conflict in run ' + r.session_id, err.message.split('\n')[0] + '\n\nResume the run to resolve it: agent6 merges `' + branch + '` into the run\'s work in its own worktree, the run resolves the conflicts, and you merge again.', 'Resume and resolve')) return false;
+    // A conflict in a session with its own worktree: the session can resolve it there.
+    if (!await confirmDialog('Merge conflict in session ' + r.session_id, err.message.split('\n')[0] + '\n\nResume the session to resolve it: agent6 merges `' + branch + '` into the session\'s work in its own worktree, the session resolves the conflicts, and you merge again.', 'Resume and resolve')) return false;
     try { await postJSON('/api/session/' + encodeURIComponent(r.session_id) + '/resume', { merge: branch }); toast('resuming ' + r.session_id + ' with ' + branch + ' merged in'); route(); }
     catch (err2) { toast(err2.message, true); }
     return false;
@@ -222,8 +222,8 @@ function sessionsCard() {
     try { const d = await postJSON('/api/sessions/prune', { delete_squashed: deleteSquashed }); toast(d.message || 'pruned', 'hold'); route(); }
     catch (e) { toast(e.message, true); }
   };
-  action('Prune merged runs…', () => prune(false));
-  action('Prune merged runs, squash-merged too…', () => prune(true));
+  action('Prune merged sessions…', () => prune(false));
+  action('Prune merged sessions, squash-merged too…', () => prune(true));
   action('Clear saved asks…', async () => {
     if (!await confirmDialog('Delete every saved ask?', 'Runs `agent6 sessions remove --asks`: removes every saved `agent6 ask` transcript for this directory. Asks run elsewhere are untouched.', 'Delete', true)) return;
     try { const d = await postJSON('/api/sessions/remove_asks', {}); toast(d.message || 'cleared'); route(); }

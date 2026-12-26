@@ -738,7 +738,7 @@ def undone_refusal(session_id: str, child: str) -> str:
         The refusal, then the `agent6 resume` command for `child`.
     """
     return (
-        f"run {session_id!r} was taken back by /undo; its continuation is {child}:\n"
+        f"session {session_id!r} was taken back by /undo; its continuation is {child}:\n"
         f'    agent6 resume {child} --steer "<the message, edited>"'
     )
 
@@ -746,7 +746,7 @@ def undone_refusal(session_id: str, child: str) -> str:
 def needs_new_work_refusal(session_id: str) -> str:
     """Return the refusal `agent6 resume` and the web composer share for a finished run."""
     return (
-        f"run {session_id!r} already finished (the agent called finish_session)."
+        f"session {session_id!r} already finished (the agent called finish_session)."
         " Give it new work with:\n"
         f'    agent6 resume {session_id} --steer "<what to do next>"'
     )

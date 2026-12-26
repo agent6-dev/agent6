@@ -564,7 +564,7 @@ def test_a_queued_question_on_a_live_run_names_the_next_turn(tmp_path: pathlib.P
 
     assert actions.answer_question(tmp_path, "queued-run-A1", "question-1", ["9090"]) == (
         True,
-        "answered; the run reads it at its next turn",
+        "answered; the session reads it at its next turn",
     )
 
 

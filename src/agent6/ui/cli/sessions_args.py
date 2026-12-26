@@ -104,7 +104,7 @@ def _add_sessions_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser
         "merge",
         help=(
             "Merge a session's committed work into a branch. Default target: the branch where"
-            " the session started. A pruned run reports its saved merge."
+            " the session started. A pruned session reports its saved merge."
         ),
     )
     common._add_session_id(sessions_merge, completers._complete_session_ids)

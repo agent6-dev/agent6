@@ -233,7 +233,7 @@ def finish_chain(
                 wf.chain.mirror()
         except errors.GitError as exc:
             reporter.warn(
-                f"the run's commits could not be copied into {inputs.mirror_into}: {exc};"
+                f"the session's commits could not be copied into {inputs.mirror_into}: {exc};"
                 f" they are in its worktree {cwd}"
             )
     # A child's base branch belongs to its throwaway clone. Its parent owns the merge.

@@ -706,7 +706,7 @@ def commit_diff_payload(
     except manifest.ManifestError as exc:
         return None, f"unreadable manifest: {exc}"
     if m.git_control == "model":
-        return None, "the model owns git in this run: no commit chain to select from"
+        return None, "the model owns git in this session: no commit chain to select from"
     if not sha:
         commits = session_state.fold_session(
             tail.tail_events(session_dir / layout.LOGS_NAME, follow=False)
@@ -731,6 +731,6 @@ def commit_diff_payload(
         sha,
         base=m.base_sha,
         cumulative=cumulative,
-        miss="pruned, or not a commit of this run",
+        miss="pruned, or not a commit of this session",
         session_dir=session_dir,
     )

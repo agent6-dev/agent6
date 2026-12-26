@@ -138,7 +138,7 @@ def test_an_unwired_btw_says_so_rather_than_failing_obscurely(
 ) -> None:
     """A detached run has no console view to print an answer into."""
     steer_menu._run_info_command("/btw why", tmp_path, None)
-    assert "needs a live run" in capsys.readouterr().out
+    assert "needs a live session" in capsys.readouterr().out
 
 
 def test_a_bare_btw_asks_for_a_question(

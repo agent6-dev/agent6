@@ -141,7 +141,7 @@ function findingActions(card, entry, cards) {
       const dead = cards._reviewDead, id = entry.finding.finding_id;
       if (fix.hasAttribute('aria-disabled') || !await (dead
         ? confirmDialog('Resume this session to reproduce and fix ' + id + '?', 'The finding stays open.', 'Resume to fix')
-        : confirmDialog('Steer this run to reproduce finding ' + id + '?', 'The finding stays open.', 'Steer to fix'))) return;
+        : confirmDialog('Steer this session to reproduce finding ' + id + '?', 'The finding stays open.', 'Steer to fix'))) return;
       return send(fix, 'fix', {resume: dead});
     };
     row.appendChild(fix);
@@ -254,7 +254,7 @@ function makeFindings(cards) {
       const dead = cards._reviewDead;
       if (all.hasAttribute('aria-disabled') || !await (dead
         ? confirmDialog('Resume this session to reproduce and fix every open finding?', 'The findings stay open.', 'Resume to fix')
-        : confirmDialog('Steer this run to reproduce every open finding?', 'They stay open.', 'Steer to fix'))) return;
+        : confirmDialog('Steer this session to reproduce every open finding?', 'They stay open.', 'Steer to fix'))) return;
       all.setAttribute('aria-disabled', 'true');
       try {
         const result = await postJSON(cards._base + '/findings/fix', {all_open: true, request_id: findingRequestId(), resume: dead});

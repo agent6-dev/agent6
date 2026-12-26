@@ -699,7 +699,7 @@ def _cmd_watch_plain(target: pathlib.Path, *, since: int) -> int:
             print(format_plain_event(line, session_start_ts=session_start_ts), flush=True)
         if session_log.scan_session_log(events_path).finished:
             if since == 0:
-                print("[agent6] run already finished.", file=sys.stderr)
+                print("[agent6] session already finished.", file=sys.stderr)
             return 0
         # Follow from the last complete line; a torn tail is read whole once its newline lands.
         for raw in tail.tail_lines(

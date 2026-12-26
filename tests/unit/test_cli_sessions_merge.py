@@ -320,7 +320,7 @@ def test_runs_merge_refuses_when_no_branch_recorded(
     assert rc == 2
     err = capsys.readouterr().err
     assert "no branch to merge" in err
-    assert "this run recorded no commits" in err
+    assert "this session recorded no commits" in err
 
 
 def test_runs_merge_accepts_a_worktree_carrying_the_run(
@@ -1572,8 +1572,8 @@ def test_diff_reads_the_chain_ref_when_the_branch_is_gone(
 @pytest.mark.parametrize(
     ("verification", "warning"),
     [
-        ("unverified", "nothing verified this run's final tree"),
-        ("failed", "the verify gate was red on this run's final tree"),
+        ("unverified", "nothing verified this session's final tree"),
+        ("failed", "the verify gate was red on this session's final tree"),
         ("passed", ""),
         ("not_applicable", ""),
         (None, ""),
@@ -1630,7 +1630,8 @@ def test_merge_says_a_timed_out_gate_timed_out(
     assert entry.main(["sessions", "merge", "run-TTTT11"]) == 0
     err = capsys.readouterr().err
     assert (
-        "[agent6] warning: the verify gate timed out on this run's final tree; merging it." in err
+        "[agent6] warning: the verify gate timed out on this session's final tree; merging it."
+        in err
     )
 
 
