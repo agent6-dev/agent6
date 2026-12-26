@@ -28,7 +28,7 @@ from agent6.app.session import setup as session_setup
 from agent6.config import layer_data, validation
 from agent6.config import model as config_model
 from agent6.harness import loop_snapshot
-from agent6.sessions import ipc, journal, lock
+from agent6.sessions import ipc_approvals, journal, lock
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs.git import commit_data, merge_ops, ref_read, tree_read, worktree_ops
 from agent6.vcs.git import read as git_read
@@ -305,7 +305,8 @@ def resume_start(
         interactive=interactive,
         mode=target.mode,
         # The raw env first, so a typo refuses here as on run; else the recorded choice.
-        away=os.environ.get("AGENT6_DETACHED_AWAY", "") or ipc.effective_away(layout.session_dir),
+        away=os.environ.get("AGENT6_DETACHED_AWAY", "")
+        or ipc_approvals.effective_away(layout.session_dir),
         reporter=reporter,
     )
     session_prepare.note_parking(
@@ -313,7 +314,7 @@ def resume_start(
         selection.isolation,
         frontend,
         tui_enabled=tui_enabled,
-        away=ipc.effective_away(layout.session_dir),
+        away=ipc_approvals.effective_away(layout.session_dir),
         reporter=reporter,
     )
     return ResumeStart(

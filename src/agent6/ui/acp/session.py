@@ -26,7 +26,7 @@ from agent6.app.session import mcp_roster
 from agent6.app.session import setup as session_setup
 from agent6.config import layer, validation
 from agent6.config import model as config_model
-from agent6.sessions import id, ipc, process
+from agent6.sessions import id, ipc_approvals, process
 from agent6.sessions import layout as sessions_layout
 from agent6.ui import operator_images
 from agent6.ui.acp import auth, history, mcp_servers, model, options, prompt, rpc, updates
@@ -171,7 +171,7 @@ class Sessions:
         setup = self._setup(candidate)
         # A new session has no run directory until its first prompt.
         if session.session_id:
-            ipc.clear_editor_mcp_answers(
+            ipc_approvals.clear_editor_mcp_answers(
                 session.layout(self.state_dir_for(session.cwd)).session_dir
             )
         session.model = candidate.model

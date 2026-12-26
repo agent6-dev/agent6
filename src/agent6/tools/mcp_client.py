@@ -30,7 +30,7 @@ from typing import Any, Literal
 from agent6 import child_env, kinds, portable
 from agent6.mcp import names, protocol, redaction
 from agent6.sandbox import jail, jail_launcher, jail_network
-from agent6.sessions import ipc
+from agent6.sessions import ipc_approvals
 from agent6.tools import mcp_calls, mcp_catalog, mcp_handshake, mcp_http, mcp_rpc, mcp_wire
 
 
@@ -134,7 +134,11 @@ class MCPServerSpec:
     @property
     def scope(self) -> str:
         """The standing answer belongs to this origin and this name."""
-        prefix = ipc.EDITOR_MCP_SCOPE_PREFIX if self.origin == "editor" else ipc.MCP_SCOPE_PREFIX
+        prefix = (
+            ipc_approvals.EDITOR_MCP_SCOPE_PREFIX
+            if self.origin == "editor"
+            else ipc_approvals.MCP_SCOPE_PREFIX
+        )
         return prefix + self.name
 
 

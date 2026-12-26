@@ -21,7 +21,7 @@ import pytest
 
 from agent6 import terminal
 from agent6.config import model as config_model
-from agent6.sessions import event_log, ipc, journal
+from agent6.sessions import event_log, ipc, ipc_approvals, journal
 from agent6.tools import dispatch, operator_prompts, schema, tool_errors
 from agent6.ui.cli import interact, steer_tty
 
@@ -185,8 +185,10 @@ def test_a_standing_grant_answers_without_a_prompt(tmp_path: pathlib.Path) -> No
         return operator_prompts.ApprovalAnswer("no", "stdin")
 
     prompts = _prompts(session_dir, events, approver=_record)
-    ipc.set_session_allow(session_dir, ipc.COMMAND_SCOPE)
-    assert prompts.approve("Allow run_command: ls", scope=ipc.COMMAND_SCOPE).approved is True
+    ipc_approvals.set_session_allow(session_dir, ipc_approvals.COMMAND_SCOPE)
+    assert (
+        prompts.approve("Allow run_command: ls", scope=ipc_approvals.COMMAND_SCOPE).approved is True
+    )
     assert seen == [] and _of(session_dir, "approval.prompt") == []
     (answer,) = _of(session_dir, "approval.answer")
     assert (answer["id"], answer["approved"], answer["source"]) == ("approval-1", True, "session")
@@ -197,10 +199,10 @@ def test_a_standing_grant_answers_without_a_prompt(tmp_path: pathlib.Path) -> No
 @pytest.mark.parametrize(
     ("answer", "scope", "approved", "standing"),
     [
-        ("yes", ipc.COMMAND_SCOPE, True, False),
-        ("session", ipc.COMMAND_SCOPE, True, True),
-        ("no", ipc.COMMAND_SCOPE, False, False),
-        ("session-deny", ipc.COMMAND_SCOPE, False, True),
+        ("yes", ipc_approvals.COMMAND_SCOPE, True, False),
+        ("session", ipc_approvals.COMMAND_SCOPE, True, True),
+        ("no", ipc_approvals.COMMAND_SCOPE, False, False),
+        ("session-deny", ipc_approvals.COMMAND_SCOPE, False, True),
         # A prompt with no scope offers no session answer, so one written anyway denies.
         ("session", None, False, False),
     ],
@@ -222,9 +224,9 @@ def test_the_answer_row_says_whether_the_choice_stands(
     assert prompts.approve("Allow run_command: ls", scope=scope).approved is approved
     (row,) = _of(session_dir, "approval.answer")
     assert (row["approved"], row["standing"], row["source"]) == (approved, standing, "frontend")
-    marked = ipc.session_allow_set(session_dir, "command") or ipc.session_deny_set(
+    marked = ipc_approvals.session_allow_set(
         session_dir, "command"
-    )
+    ) or ipc_approvals.session_deny_set(session_dir, "command")
     assert marked is standing
 
 
@@ -234,8 +236,8 @@ def test_the_answer_row_names_the_call_it_gates(tmp_path: pathlib.Path, granted:
     session_dir = tmp_path / "run"
     prompts = _prompts(session_dir, _sink(session_dir), approver=_deny)
     if granted:
-        ipc.set_session_allow(session_dir, ipc.COMMAND_SCOPE)
-    prompts.approve("Allow run_command: ls", scope=ipc.COMMAND_SCOPE, call_id=7)
+        ipc_approvals.set_session_allow(session_dir, ipc_approvals.COMMAND_SCOPE)
+    prompts.approve("Allow run_command: ls", scope=ipc_approvals.COMMAND_SCOPE, call_id=7)
     (row,) = _of(session_dir, "approval.answer")
     assert (row["source"], row["call_id"]) == ("session" if granted else "stdin", 7)
 
@@ -250,7 +252,7 @@ def test_a_premature_answer_is_cleared_before_the_prompt_is_journaled(
     """
     session_dir = tmp_path / "run"
     events = _sink(session_dir)
-    ipc.write_answer(session_dir, "approval-1", "yes")  # the premature POST
+    ipc_approvals.write_answer(session_dir, "approval-1", "yes")  # the premature POST
     slot = session_dir / "approvals" / "approval-1.answer"
     assert slot.exists()
     observed: list[tuple[bool, list[str]]] = []
@@ -260,7 +262,10 @@ def test_a_premature_answer_is_cleared_before_the_prompt_is_journaled(
         return operator_prompts.ApprovalAnswer("no", "stdin")
 
     prompts = _prompts(session_dir, events, approver=_observe)
-    assert prompts.approve("Allow run_command: ls", scope=ipc.COMMAND_SCOPE).approved is False
+    assert (
+        prompts.approve("Allow run_command: ls", scope=ipc_approvals.COMMAND_SCOPE).approved
+        is False
+    )
     assert observed == [(False, ["approval.prompt"])]
 
 
@@ -472,7 +477,7 @@ def test_presence_names_the_claim_the_terminal_and_the_away_mode(
     prompts = _prompts(session_dir, _sink(session_dir))
     monkeypatch.setattr(portable, "has_controlling_tty", lambda: False)
     assert prompts.presence() == "no front-end or terminal attached; away mode unset"
-    ipc.set_away_mode(session_dir, "wait")
+    ipc_approvals.set_away_mode(session_dir, "wait")
     assert prompts.presence() == "no front-end or terminal attached; away mode wait"
     monkeypatch.setattr(portable, "has_controlling_tty", lambda: True)
     assert prompts.presence() == "a terminal is attached"
@@ -629,7 +634,7 @@ def test_terminal_questions_escape_only_for_display(
     monkeypatch.setattr("builtins.input", pick)
     monkeypatch.setattr(steer_tty, "tty_prompt", pick)
     if route == "away":
-        ipc.set_away_mode(tmp_path, "deny")
+        ipc_approvals.set_away_mode(tmp_path, "deny")
     questioner = (
         operator_prompts._default_questioner
         if route == "stdin"

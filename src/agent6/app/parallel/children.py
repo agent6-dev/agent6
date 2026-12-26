@@ -26,7 +26,7 @@ from agent6.harness.parallel import repo as child_repo
 from agent6.models import validate
 from agent6.prompts import notices
 from agent6.sandbox import detect, jail_launcher
-from agent6.sessions import event_log, ipc, journal_operator
+from agent6.sessions import event_log, ipc, ipc_approvals, journal_operator
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import policy as tools_policy
@@ -328,7 +328,7 @@ def build_child_spawner(
     runtime: child_runtime.ChildRuntime,
     max_usd: float | None = None,
     auto_approve: bool = False,
-    child_away: ipc.AwayMode = "wait",
+    child_away: ipc_approvals.AwayMode = "wait",
     reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER,
     watch: child_watch.ChildWatch | None = None,
     parent_events: event_log.EventSink | None = None,
@@ -363,7 +363,7 @@ def build_child_spawner(
     shared_standing: pathlib.Path | None = None
     if watch is not None:
         child_away = "wait"
-        shared_standing = ipc.standing_dir(watch.parent_dir)
+        shared_standing = ipc_approvals.standing_dir(watch.parent_dir)
     # One fetch into the repository at a time, across every group this execution starts.
     import_lock = threading.Lock()
     hard_stop = threading.Event()
@@ -516,7 +516,7 @@ def build_parent_spawner(
     runtime: child_runtime.ChildRuntime,
     max_usd: float | None = None,
     auto_approve: bool = False,
-    child_away: ipc.AwayMode = "wait",
+    child_away: ipc_approvals.AwayMode = "wait",
     reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER,
     watch: child_watch.ChildWatch | None = None,
     parent_events: event_log.EventSink | None = None,

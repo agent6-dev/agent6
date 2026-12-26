@@ -23,7 +23,7 @@ from collections.abc import Mapping
 from agent6 import net_safety
 from agent6.config import sandbox_config
 from agent6.sandbox import proxy
-from agent6.sessions import ipc
+from agent6.sessions import ipc_approvals
 from agent6.tools import operator_prompts
 
 # A command that tries many hosts gets this many lines, then a count.
@@ -60,7 +60,9 @@ def scope(host: str) -> str:
     """
     name = host.lower().rstrip(".")
     return (
-        f"{ipc.HOST_SCOPE_PREFIX}{name}" if net_safety.is_name(name) else ipc.UNLISTED_HOSTS_SCOPE
+        f"{ipc_approvals.HOST_SCOPE_PREFIX}{name}"
+        if net_safety.is_name(name)
+        else ipc_approvals.UNLISTED_HOSTS_SCOPE
     )
 
 
@@ -178,7 +180,10 @@ def passes(
     if settled is not None:
         return settled.allowed
     # The one reader of the markers: a deny of the host or of every unlisted host wins.
-    return session_dir is not None and ipc.standing_answer(session_dir, scope(host)) == "session"
+    return (
+        session_dir is not None
+        and ipc_approvals.standing_answer(session_dir, scope(host)) == "session"
+    )
 
 
 def door(
@@ -229,10 +234,12 @@ def check(
     if settled is not None:
         return settled
     host_scope = scope(host)
-    offered = answers if ipc.is_host_scope(host_scope) else ipc.ONE_CALL_ANSWERS
+    offered = answers if ipc_approvals.is_host_scope(host_scope) else ipc_approvals.ONE_CALL_ANSWERS
     # `approve` answers from the session's standing answer, read again once the gate is free.
     answer = prompts.approve(prompt, scope=host_scope, answers=offered, call_id=call_id)
     if answer.approved:
         return Verdict(allowed=True)
-    standing = ipc.standing_answer(session_dir, host_scope) if session_dir is not None else ""
+    standing = (
+        ipc_approvals.standing_answer(session_dir, host_scope) if session_dir is not None else ""
+    )
     return Verdict(allowed=False, refusal=_SESSION_REFUSALS.get(standing, ""))

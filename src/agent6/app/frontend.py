@@ -20,7 +20,7 @@ from agent6.app.parallel import children, relay
 from agent6.app.session import mcp_roster
 from agent6.config import model as config_model
 from agent6.harness import loop, loop_snapshot
-from agent6.sessions import event_log, ipc, layout
+from agent6.sessions import event_log, ipc_approvals, layout
 from agent6.tools import mcp_client, operator_prompts
 
 
@@ -71,8 +71,8 @@ def approval_scopes(cfg: config_model.Config) -> tuple[str, ...]:
     Returns:
         `command`, then `mcp.<name>` for each enabled server in config.
     """
-    servers = tuple(f"{ipc.MCP_SCOPE_PREFIX}{name}" for name in cfg.mcp.enabled_servers)
-    return (ipc.COMMAND_SCOPE, *servers)
+    servers = tuple(f"{ipc_approvals.MCP_SCOPE_PREFIX}{name}" for name in cfg.mcp.enabled_servers)
+    return (ipc_approvals.COMMAND_SCOPE, *servers)
 
 
 def settle_away_mode(
@@ -96,9 +96,9 @@ def settle_away_mode(
         from_next_prompt: Whether this execution continues the same terminal command.
     """
     if can_ask:
-        ipc.clear_away_mode(session_dir)
+        ipc_approvals.clear_away_mode(session_dir)
         if not from_next_prompt and portable.has_controlling_tty():
-            ipc.clear_session_grants(session_dir)
+            ipc_approvals.clear_session_grants(session_dir)
     else:
         apply_spawned_away_default(session_dir, approval_scopes(cfg))
 
@@ -116,15 +116,15 @@ def apply_spawned_away_default(session_dir: pathlib.Path, scopes: tuple[str, ...
         scopes: The approval scopes `AGENT6_DETACHED_AWAY=approve` grants.
     """
     away = os.environ.get("AGENT6_DETACHED_AWAY", "")
-    if not away or ipc.away_mode(session_dir):
+    if not away or ipc_approvals.away_mode(session_dir):
         return
     if away == "approve":
         # approve is never stored in away.mode (deny|wait): it is an allow marker per scope.
         for scope in scopes:
-            if not ipc.standing_answer(session_dir, scope):
-                ipc.set_session_allow(session_dir, scope)
-    elif away in ipc.AWAY_MODES:
-        ipc.set_away_mode(session_dir, away)
+            if not ipc_approvals.standing_answer(session_dir, scope):
+                ipc_approvals.set_session_allow(session_dir, scope)
+    elif away in ipc_approvals.AWAY_MODES:
+        ipc_approvals.set_away_mode(session_dir, away)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

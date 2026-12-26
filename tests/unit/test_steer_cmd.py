@@ -11,7 +11,7 @@ import pytest
 
 from agent6 import paths
 from agent6.app import stop as app_stop
-from agent6.sessions import ipc, process
+from agent6.sessions import ipc, ipc_approvals, process
 from agent6.ui.cli import entry
 
 
@@ -282,7 +282,7 @@ def test_steer_names_the_answer_verb_for_a_question(
     assert "agent6 answer tiny-run-DDDD44" in out
 
     # Detached on "wait": the same verb.
-    ipc.set_away_mode(d, "wait")
+    ipc_approvals.set_away_mode(d, "wait")
     assert entry.main(["steer", "tiny-run-DDDD44", "hello"]) == 0
     assert "agent6 answer tiny-run-DDDD44" in capsys.readouterr().out
 

@@ -21,7 +21,7 @@ from agent6.app import reporter as app_reporter
 from agent6.app.session import prepare as session_prepare
 from agent6.app.session import setup as session_setup
 from agent6.config import layer_data
-from agent6.sessions import ipc, journal_gates, lock
+from agent6.sessions import ipc, ipc_approvals, journal_gates, lock
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import operator_prompts
@@ -98,7 +98,9 @@ def read_dirty_tree(
         else []
     )
     must_ask = bool(modified) and cfg.git.dirty_tree == "ask"
-    answerable = frontend.capabilities.can_ask or ipc.away_mode(layout.session_dir) == "wait"
+    answerable = (
+        frontend.capabilities.can_ask or ipc_approvals.away_mode(layout.session_dir) == "wait"
+    )
     unmerged_run = (
         preflight.unmerged_run_holding_the_tree(
             cwd, start.state, except_id=layout.session_id, modified=modified

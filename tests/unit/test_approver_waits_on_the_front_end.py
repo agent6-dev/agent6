@@ -13,7 +13,7 @@ import pathlib
 
 import pytest
 
-from agent6.sessions import ipc, process
+from agent6.sessions import ipc, ipc_approvals, process
 from agent6.tools import operator_prompts
 from agent6.ui.cli import interact
 
@@ -39,7 +39,7 @@ def test_the_terminal_is_not_read_while_a_front_end_is_live(
             self.now += 660.0
             self.sleeps += 1
             if self.sleeps == 2:
-                ipc.write_answer(session_dir, "approval-1", "yes")
+                ipc_approvals.write_answer(session_dir, "approval-1", "yes")
 
     def _terminal(*_a: object, **_k: object) -> str | None:
         pytest.fail("the terminal prompt ran while a front-end was live")
@@ -51,7 +51,7 @@ def test_the_terminal_is_not_read_while_a_front_end_is_live(
         id="approval-1",
         prompt="Allow run_command: ls",
         scope="command",
-        answers=ipc.SCOPE_ANSWERS,
+        answers=ipc_approvals.SCOPE_ANSWERS,
         call_id=1,
     )
     assert interact.build_approver(session_dir)(request) == operator_prompts.ApprovalAnswer(

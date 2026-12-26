@@ -20,7 +20,7 @@ from collections.abc import Callable
 from typing import Literal, Protocol
 
 from agent6 import portable, terminal
-from agent6.sessions import ipc, journal, journal_operator, process
+from agent6.sessions import ipc, ipc_approvals, journal, journal_operator, process
 from agent6.tools import schema, waits
 
 # Who answered, as the answer events journal it: the CLI's terminal ("stdin"), a live TUI, web
@@ -239,7 +239,10 @@ def presence_note(session_dir: pathlib.Path) -> str:
         return "a front-end is attached"
     if portable.has_controlling_tty():
         return "a terminal is attached"
-    return f"no front-end or terminal attached; away mode {ipc.away_mode(session_dir) or 'unset'}"
+    return (
+        "no front-end or terminal attached; away mode "
+        f"{ipc_approvals.away_mode(session_dir) or 'unset'}"
+    )
 
 
 class OperatorPrompts:
@@ -249,8 +252,7 @@ class OperatorPrompts:
         approver: Answers approvals; stdin when None.
         questioner: Answers questions; stdin when None.
         journal: Takes every event the gate writes (a run's `EventSink.emit`).
-        session_dir: Where the file bridge lives (`sessions.ipc`: the answer slots and the
-            operator's standing choices); None keeps no bridge.
+        session_dir: Where the answer slots and standing choices live; None keeps no bridge.
     """
 
     def __init__(
@@ -313,7 +315,7 @@ class OperatorPrompts:
         """
         prompt = terminal.escape_unprintable(prompt)
         if answers is None:
-            answers = ipc.SCOPE_ANSWERS if scope else ipc.ONE_CALL_ANSWERS
+            answers = ipc_approvals.SCOPE_ANSWERS if scope else ipc_approvals.ONE_CALL_ANSWERS
         request = ApprovalRequest(
             id=f"approval-{next(self._approvals)}",
             prompt=prompt,
@@ -330,7 +332,7 @@ class OperatorPrompts:
                 if (standing := self._standing(request)) is not None:
                     return standing
                 if self._session_dir is not None:
-                    ipc.clear_answer(self._session_dir, request.id)
+                    ipc_approvals.clear_answer(self._session_dir, request.id)
                 self._journal(
                     journal_operator.ApprovalPrompt(
                         id=request.id,
@@ -343,7 +345,7 @@ class OperatorPrompts:
                 answer = self._approver(request)
             finally:
                 self.waited_s += time.monotonic() - started
-            verdict = ipc.record_answer(self._session_dir, answer.answer, scope, answers)
+            verdict = ipc_approvals.record_answer(self._session_dir, answer.answer, scope, answers)
             self._journal(
                 row := journal_operator.ApprovalAnswer(
                     id=request.id,
@@ -374,7 +376,7 @@ class OperatorPrompts:
         """
         if not request.scope or self._session_dir is None:
             return None
-        standing = ipc.standing_answer(self._session_dir, request.scope)
+        standing = ipc_approvals.standing_answer(self._session_dir, request.scope)
         if not standing:
             return None
         row = journal_operator.ApprovalAnswer(

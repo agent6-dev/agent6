@@ -23,7 +23,7 @@ import pydantic
 from agent6 import budget_usage, child_records, kinds, paths, portable
 from agent6.config import model as config_model
 from agent6.config import validation
-from agent6.sessions import ipc, manifest
+from agent6.sessions import ipc_approvals, manifest
 
 ENV = "AGENT6_LAUNCH"
 PARENT_EXIT_SIGNAL = signal.SIGUSR1
@@ -137,7 +137,7 @@ class ChildLaunch(pydantic.BaseModel, frozen=True, extra="forbid"):
     max_usd: float | None = None
     allowance: budget_usage.BudgetAllowance | None = None
     auto_approve: bool = False
-    away: ipc.AwayMode = "wait"
+    away: ipc_approvals.AwayMode = "wait"
     standing_dir: pathlib.Path | None
     config: pathlib.Path
     notes: tuple[str, ...] = ()

@@ -16,7 +16,7 @@ from agent6.app import role_providers, stop
 from agent6.config import layer
 from agent6.config import model as config_model
 from agent6.providers import provider_types
-from agent6.sessions import ipc, process
+from agent6.sessions import ipc, ipc_approvals, process
 from agent6.tools import dispatch, results
 from agent6.ui.cli import entry
 from tests import launch_env
@@ -147,12 +147,12 @@ def test_stop_while_approving_a_command(
 ) -> None:
     """A yes read alongside an immediate stop still started the command."""
     parent = parent_stop.prepare(tmp_path, monkeypatch)
-    read_answer = ipc.read_answer
+    read_answer = ipc_approvals.read_answer
     answers: list[str | None] = []
 
     def approve(directory: pathlib.Path, prompt_id: str, **kwargs: Any) -> str | None:
         assert stop.stop_session(parent, after_turn=after_turn, request_only=True).ok
-        assert ipc.write_answer(directory, prompt_id, "yes")
+        assert ipc_approvals.write_answer(directory, prompt_id, "yes")
         answers.append(read_answer(directory, prompt_id, **kwargs))
         return answers[-1]
 
@@ -161,7 +161,7 @@ def test_stop_while_approving_a_command(
         return "run_command", {"argv": ["touch", "approved"]}
 
     monkeypatch.setenv("AGENT6_DETACHED_AWAY", "wait")
-    monkeypatch.setattr(ipc, "read_answer", approve)
+    monkeypatch.setattr(ipc_approvals, "read_answer", approve)
     try:
         code = run(parent, reply, ask=True)
     finally:

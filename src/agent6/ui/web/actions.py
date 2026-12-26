@@ -23,7 +23,7 @@ from agent6.app.machine import listing as machine_listing
 from agent6.config import io, notices, validation, write, write_entries
 from agent6.machine import journal as machine_journal
 from agent6.machine import schema, semantics
-from agent6.sessions import ipc, layout
+from agent6.sessions import ipc, ipc_approvals, layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.ui import directive_actions, operator_images, spawn
 from agent6.ui.web import model
@@ -138,7 +138,7 @@ def approve(cwd: pathlib.Path, session_id: str, prompt_id: str, answer: str) -> 
     prompt = session_state.open_approval(session_dir)
     if prompt is None or prompt.id != prompt_id:
         return False, "that approval is no longer open"
-    if not ipc.write_answer(session_dir, prompt_id, answer):
+    if not ipc_approvals.write_answer(session_dir, prompt_id, answer):
         return False, ipc.ANSWERED_ELSEWHERE
     return True, "answered"
 
@@ -582,7 +582,7 @@ def machine_approve(
     prompt = session_state.open_approval(target)
     if prompt is None or prompt.id != prompt_id:
         return False, "that approval is no longer open"
-    if not ipc.write_answer(target, prompt_id, answer):
+    if not ipc_approvals.write_answer(target, prompt_id, answer):
         return False, ipc.ANSWERED_ELSEWHERE
     return True, "answered"
 

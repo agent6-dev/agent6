@@ -13,7 +13,7 @@ import time
 import pytest
 
 from agent6.sessions import ipc as sessions_ipc
-from agent6.sessions import process
+from agent6.sessions import ipc_approvals, process
 
 
 def test_no_tui_pid_means_not_live(tmp_path: pathlib.Path) -> None:
@@ -36,7 +36,7 @@ def test_own_pid_is_live(tmp_path: pathlib.Path) -> None:
 
 
 def test_read_answer_returns_none_when_no_tui_and_no_answer(tmp_path: pathlib.Path) -> None:
-    assert sessions_ipc.read_answer(tmp_path, "abc", timeout_s=2.0, dead_grace_s=0.0) is None
+    assert ipc_approvals.read_answer(tmp_path, "abc", timeout_s=2.0, dead_grace_s=0.0) is None
 
 
 def test_read_answer_picks_up_written_answer(tmp_path: pathlib.Path) -> None:
@@ -44,27 +44,27 @@ def test_read_answer_picks_up_written_answer(tmp_path: pathlib.Path) -> None:
 
     def writer() -> None:
         time.sleep(0.2)
-        sessions_ipc.write_answer(tmp_path, "abc", "yes")
+        ipc_approvals.write_answer(tmp_path, "abc", "yes")
 
     t = threading.Thread(target=writer, daemon=True)
     t.start()
-    result = sessions_ipc.read_answer(tmp_path, "abc", timeout_s=2.0, poll_s=0.05)
+    result = ipc_approvals.read_answer(tmp_path, "abc", timeout_s=2.0, poll_s=0.05)
     t.join(timeout=1)
     assert result == "yes"
 
 
 def test_write_answer_no_round_trips(tmp_path: pathlib.Path) -> None:
     process.register_frontend(tmp_path, os.getpid())
-    assert sessions_ipc.write_answer(tmp_path, "x", "no") is True
-    assert sessions_ipc.read_answer(tmp_path, "x", timeout_s=1.0) == "no"
+    assert ipc_approvals.write_answer(tmp_path, "x", "no") is True
+    assert ipc_approvals.read_answer(tmp_path, "x", timeout_s=1.0) == "no"
 
 
 def test_the_first_answer_stands(tmp_path: pathlib.Path) -> None:
     """The second of two surfaces answering one prompt is refused; the worker reads the first."""
     process.register_frontend(tmp_path, os.getpid())
-    assert sessions_ipc.write_answer(tmp_path, "approval-1", "yes") is True
-    assert sessions_ipc.write_answer(tmp_path, "approval-1", "no") is False
-    assert sessions_ipc.read_answer(tmp_path, "approval-1", timeout_s=1.0) == "yes"
+    assert ipc_approvals.write_answer(tmp_path, "approval-1", "yes") is True
+    assert ipc_approvals.write_answer(tmp_path, "approval-1", "no") is False
+    assert ipc_approvals.read_answer(tmp_path, "approval-1", timeout_s=1.0) == "yes"
     assert sessions_ipc.write_question_answers(tmp_path, "question-1", ["8080"]) is True
     assert sessions_ipc.write_question_answers(tmp_path, "question-1", ["9090"]) is False
     assert sessions_ipc.read_question_answers(tmp_path, "question-1", timeout_s=1.0) == ("8080",)
@@ -82,7 +82,7 @@ def test_a_failed_answer_write_leaves_no_staging_file(
 
     monkeypatch.setattr(os, "fsync", full)
     with pytest.raises(OSError):
-        sessions_ipc.write_answer(tmp_path, "approval-1", "yes")
+        ipc_approvals.write_answer(tmp_path, "approval-1", "yes")
     assert list((tmp_path / "approvals").iterdir()) == []
 
 
@@ -99,11 +99,11 @@ def test_read_answer_survives_transient_frontend_drop(tmp_path: pathlib.Path) ->
     def revive_and_answer() -> None:
         time.sleep(0.2)
         process.register_frontend(tmp_path, os.getpid())
-        sessions_ipc.write_answer(tmp_path, "g1", "yes")
+        ipc_approvals.write_answer(tmp_path, "g1", "yes")
 
     t = threading.Thread(target=revive_and_answer, daemon=True)
     t.start()
-    result = sessions_ipc.read_answer(tmp_path, "g1", timeout_s=5.0, poll_s=0.05, dead_grace_s=2.0)
+    result = ipc_approvals.read_answer(tmp_path, "g1", timeout_s=5.0, poll_s=0.05, dead_grace_s=2.0)
     t.join(timeout=2)
     assert result == "yes"
 
@@ -113,7 +113,9 @@ def test_read_answer_falls_back_after_grace_expires(tmp_path: pathlib.Path) -> N
     # (None) well before the answer timeout.
     process.register_frontend(tmp_path, 999999999)
     start = time.monotonic()
-    result = sessions_ipc.read_answer(tmp_path, "g2", timeout_s=30.0, poll_s=0.05, dead_grace_s=0.3)
+    result = ipc_approvals.read_answer(
+        tmp_path, "g2", timeout_s=30.0, poll_s=0.05, dead_grace_s=0.3
+    )
     elapsed = time.monotonic() - start
     assert result is None
     assert 0.3 <= elapsed < 5.0  # grace elapsed, timeout not
@@ -133,7 +135,7 @@ def test_stop_interrupts_a_live_frontend_answer_poll(tmp_path: pathlib.Path) -> 
     stop_reader = sessions_ipc.StopReader(tmp_path, "turn")
     reply = sessions_ipc.await_frontend_reply(
         tmp_path,
-        lambda: sessions_ipc.read_answer(
+        lambda: ipc_approvals.read_answer(
             tmp_path, "g3", timeout_s=1.0, poll_s=0.01, interrupted=stop_reader.interrupted
         ),
         interrupted=stop_reader.interrupted,
@@ -196,7 +198,7 @@ def test_answer_writes_leave_no_tmp_and_are_never_torn(tmp_path: pathlib.Path) -
     t.join(timeout=5)
     assert torn == []
     assert not list((tmp_path / "questions").glob("*.tmp"))
-    sessions_ipc.write_answer(tmp_path, "a9", "yes")
+    ipc_approvals.write_answer(tmp_path, "a9", "yes")
     assert not list((tmp_path / "approvals").glob("*.tmp"))
     sessions_ipc.write_steer_answer(tmp_path, "steer text")
     assert not list(tmp_path.glob("*.tmp"))
@@ -207,14 +209,16 @@ def test_answer_landing_during_dead_verdict_is_consumed(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The final consume honors an answer written between the last read and the dead verdict."""
-    from agent6.sessions import ipc
 
     def write_then_dead(_live: pathlib.Path) -> bool:
-        sessions_ipc.write_answer(tmp_path, "abc", "yes")
+        ipc_approvals.write_answer(tmp_path, "abc", "yes")
         return False
 
     monkeypatch.setattr(process, "frontend_is_live", write_then_dead)
-    assert ipc.read_answer(tmp_path, "abc", timeout_s=5.0, poll_s=0.01, dead_grace_s=0.0) == "yes"
+    assert (
+        ipc_approvals.read_answer(tmp_path, "abc", timeout_s=5.0, poll_s=0.01, dead_grace_s=0.0)
+        == "yes"
+    )
     assert not (tmp_path / "approvals" / "abc.answer").exists()
 
 
@@ -235,10 +239,10 @@ def test_answer_landing_at_deadline_is_consumed(
 
         def sleep(self, s: float) -> None:
             self.now += s
-            sessions_ipc.write_answer(tmp_path, "abc", "yes")
+            ipc_approvals.write_answer(tmp_path, "abc", "yes")
 
     monkeypatch.setattr(ipc, "time", _Clock())
-    assert ipc.read_answer(tmp_path, "abc", timeout_s=0.05, poll_s=0.1) == "yes"
+    assert ipc_approvals.read_answer(tmp_path, "abc", timeout_s=0.05, poll_s=0.1) == "yes"
     assert not (tmp_path / "approvals" / "abc.answer").exists()
 
 

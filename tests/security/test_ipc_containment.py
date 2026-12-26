@@ -16,7 +16,7 @@ import pathlib
 
 import pytest
 
-from agent6.sessions import ipc, ipc_requests
+from agent6.sessions import ipc_approvals, ipc_requests
 
 # What the write must survive. The invariant is the same for each: refuse, or
 # land as one plain file directly in the approvals dir. Some of these are legal
@@ -50,8 +50,8 @@ def test_an_approval_scope_cannot_steer_where_a_grant_lands(
     `mcp__../../../../tmp/x__t` parses to a server that is a path, and the scope becomes a
     filename; answering "allow all" on that prompt would land the grant in /tmp.
     """
-    approvals = ipc.approvals_dir(tmp_path)
-    for write in (ipc.set_session_allow, ipc.set_session_deny):
+    approvals = ipc_approvals.approvals_dir(tmp_path)
+    for write in (ipc_approvals.set_session_allow, ipc_approvals.set_session_deny):
         with contextlib.suppress(ValueError):
             write(tmp_path, f"mcp.{bad}")
     _contained_plain_files(approvals, tmp_path)
@@ -60,9 +60,9 @@ def test_an_approval_scope_cannot_steer_where_a_grant_lands(
 @pytest.mark.parametrize("bad", HOSTILE)
 def test_an_answer_id_cannot_steer_where_an_answer_lands(tmp_path: pathlib.Path, bad: str) -> None:
     """The web server answers whatever id the request names."""
-    approvals = ipc.approvals_dir(tmp_path)
+    approvals = ipc_approvals.approvals_dir(tmp_path)
     with contextlib.suppress(ValueError):
-        ipc.write_answer(tmp_path, bad, "yes")
+        ipc_approvals.write_answer(tmp_path, bad, "yes")
     _contained_plain_files(approvals, tmp_path)
 
 
@@ -72,9 +72,9 @@ def test_a_separator_is_refused_rather_than_made_into_a_directory(tmp_path: path
     Every marker is one file, so a scope is one file name.
     """
     with pytest.raises(ValueError, match="unsafe approval scope"):
-        ipc.set_session_allow(tmp_path, "mcp.a/b")
+        ipc_approvals.set_session_allow(tmp_path, "mcp.a/b")
     with pytest.raises(ValueError, match="unsafe answer id"):
-        ipc.write_answer(tmp_path, "a/b", "yes")
+        ipc_approvals.write_answer(tmp_path, "a/b", "yes")
 
 
 def test_the_names_a_run_really_uses_still_work(tmp_path: pathlib.Path) -> None:
@@ -83,10 +83,10 @@ def test_the_names_a_run_really_uses_still_work(tmp_path: pathlib.Path) -> None:
     Every scope and id agent6 writes has to survive it.
     """
     for scope in ("command", "mcp.notes", "mcp.some-server_2"):
-        ipc.set_session_allow(tmp_path, scope)
-        assert ipc.session_allow_set(tmp_path, scope)
-    ipc.write_answer(tmp_path, "approval-3", "yes")
-    assert ipc.read_answer(tmp_path, "approval-3") == "yes"
+        ipc_approvals.set_session_allow(tmp_path, scope)
+        assert ipc_approvals.session_allow_set(tmp_path, scope)
+    ipc_approvals.write_answer(tmp_path, "approval-3", "yes")
+    assert ipc_approvals.read_answer(tmp_path, "approval-3") == "yes"
 
 
 @pytest.mark.parametrize("bad", ["../escape", "a/b", "/tmp/escape", "", "nul\x00"])

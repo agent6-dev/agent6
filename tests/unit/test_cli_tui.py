@@ -18,7 +18,7 @@ from typing import Any, override
 import pytest
 
 from agent6 import portable
-from agent6.sessions import event_log, ipc, process
+from agent6.sessions import event_log, ipc, ipc_approvals, process
 from agent6.tools import operator_prompts, schema
 from agent6.ui import keymap, steer
 from agent6.ui.cli import interact, live, steer_tty
@@ -117,10 +117,10 @@ def test_approver_uses_tui_answer_when_live(
     log = tmp_path / "logs.jsonl"
     events = event_log.EventSink(log)
     monkeypatch.setattr(process, "frontend_is_live", _live)
-    monkeypatch.setattr(ipc, "read_answer", _ans_yes)
+    monkeypatch.setattr(ipc_approvals, "read_answer", _ans_yes)
     monkeypatch.setattr(interact, "default_stdin_approver", _stdin_forbidden)
     approve = _prompts(tmp_path, events).approve
-    assert approve("run `ls`?", scope=ipc.COMMAND_SCOPE).approved is True
+    assert approve("run `ls`?", scope=ipc_approvals.COMMAND_SCOPE).approved is True
     assert _events_of(log, "approval.prompt")
     ans = _events_of(log, "approval.answer")[0]
     assert ans["approved"] is True
@@ -137,14 +137,16 @@ def test_approver_does_not_consume_an_answer_written_before_the_prompt(
     events = event_log.EventSink(log)
     monkeypatch.setattr(process, "frontend_is_live", _live)
     monkeypatch.setattr(
-        ipc, "read_answer", functools.partial(ipc.read_answer, timeout_s=0.4, poll_s=0.05)
+        ipc_approvals,
+        "read_answer",
+        functools.partial(ipc_approvals.read_answer, timeout_s=0.4, poll_s=0.05),
     )
     monkeypatch.setattr(portable, "has_controlling_tty", _tty)  # foreground stdin path
     monkeypatch.setattr(interact, "default_stdin_approver", _stdin_no)
-    ipc.write_answer(tmp_path, "approval-1", "yes")  # the premature POST
+    ipc_approvals.write_answer(tmp_path, "approval-1", "yes")  # the premature POST
     approve = _prompts(tmp_path, events).approve
     # The premature "yes" is cleared; read_answer times out and falls back to stdin, which denies.
-    assert approve("run `curl evil`?", scope=ipc.COMMAND_SCOPE).approved is False
+    assert approve("run `curl evil`?", scope=ipc_approvals.COMMAND_SCOPE).approved is False
     assert _events_of(log, "approval.answer")[0]["source"] == "stdin"
 
 
@@ -158,14 +160,19 @@ def test_approver_consumes_an_answer_written_after_the_prompt(
     events = event_log.EventSink(log)
     monkeypatch.setattr(process, "frontend_is_live", _live)
     monkeypatch.setattr(
-        ipc, "read_answer", functools.partial(ipc.read_answer, timeout_s=3.0, poll_s=0.05)
+        ipc_approvals,
+        "read_answer",
+        functools.partial(ipc_approvals.read_answer, timeout_s=3.0, poll_s=0.05),
     )
     monkeypatch.setattr(interact, "default_stdin_approver", _stdin_no)
     _when_called(
-        monkeypatch, ipc, "read_answer", lambda: ipc.write_answer(tmp_path, "approval-1", "yes")
+        monkeypatch,
+        ipc_approvals,
+        "read_answer",
+        lambda: ipc_approvals.write_answer(tmp_path, "approval-1", "yes"),
     )
     approve = _prompts(tmp_path, events).approve
-    assert approve("run `ls`?", scope=ipc.COMMAND_SCOPE).approved is True
+    assert approve("run `ls`?", scope=ipc_approvals.COMMAND_SCOPE).approved is True
     assert _events_of(log, "approval.answer")[0]["source"] == "frontend"
 
 
@@ -182,7 +189,7 @@ def test_approver_falls_back_to_stdin_without_tui(
     monkeypatch.setattr(portable, "has_controlling_tty", _tty)  # foreground
     monkeypatch.setattr(interact, "default_stdin_approver", _stdin_no)
     approve = _prompts(tmp_path, events).approve
-    assert approve("x", scope=ipc.COMMAND_SCOPE).approved is False
+    assert approve("x", scope=ipc_approvals.COMMAND_SCOPE).approved is False
     assert _events_of(log, "approval.answer")[0]["source"] == "stdin"
 
 
@@ -198,11 +205,11 @@ def test_approver_headless_no_frontend_waits_not_denies(
 
     def attach_and_answer() -> None:
         process.register_frontend(tmp_path, os.getpid())
-        ipc.write_answer(tmp_path, "approval-1", "yes")
+        ipc_approvals.write_answer(tmp_path, "approval-1", "yes")
 
     _when_called(monkeypatch, ipc, "await_frontend_reply", attach_and_answer)
     approve = _prompts(tmp_path, events).approve
-    assert approve("rm -rf build", scope=ipc.COMMAND_SCOPE).approved is True
+    assert approve("rm -rf build", scope=ipc_approvals.COMMAND_SCOPE).approved is True
     assert _events_of(log, "approval.answer")[0]["source"] == "await-frontend"
 
 
@@ -216,10 +223,10 @@ def test_approver_session_allows_every_later_command(
     monkeypatch.setattr(portable, "has_controlling_tty", _tty)  # foreground
     monkeypatch.setattr(interact, "default_stdin_approver", _stdin_session)
     approve = _prompts(tmp_path, events).approve
-    assert approve("first?", scope=ipc.COMMAND_SCOPE).approved is True
+    assert approve("first?", scope=ipc_approvals.COMMAND_SCOPE).approved is True
     # A second prompt never reaches the stdin approver: the session marker auto-passes.
     monkeypatch.setattr(interact, "default_stdin_approver", _stdin_forbidden)
-    assert approve("second?", scope=ipc.COMMAND_SCOPE).approved is True
+    assert approve("second?", scope=ipc_approvals.COMMAND_SCOPE).approved is True
     assert _events_of(log, "approval.answer")[-1]["source"] == "session"
 
 
@@ -229,11 +236,11 @@ def test_approver_tui_timeout_falls_back_to_stdin(
     log = tmp_path / "logs.jsonl"
     events = event_log.EventSink(log)
     monkeypatch.setattr(process, "frontend_is_live", _live)
-    monkeypatch.setattr(ipc, "read_answer", _ans_none)  # TUI died / timed out
+    monkeypatch.setattr(ipc_approvals, "read_answer", _ans_none)  # TUI died / timed out
     monkeypatch.setattr(portable, "has_controlling_tty", _tty)  # foreground
     monkeypatch.setattr(interact, "default_stdin_approver", _stdin_yes)
     approve = _prompts(tmp_path, events).approve
-    assert approve("x", scope=ipc.COMMAND_SCOPE).approved is True
+    assert approve("x", scope=ipc_approvals.COMMAND_SCOPE).approved is True
     assert _events_of(log, "approval.answer")[0]["source"] == "stdin"
 
 
@@ -318,8 +325,8 @@ def test_spawned_away_default_sets_wait_from_env(
     from agent6.app import frontend
 
     monkeypatch.setenv("AGENT6_DETACHED_AWAY", "wait")
-    frontend.apply_spawned_away_default(tmp_path, (ipc.COMMAND_SCOPE,))
-    assert ipc.away_mode(tmp_path) == "wait"
+    frontend.apply_spawned_away_default(tmp_path, (ipc_approvals.COMMAND_SCOPE,))
+    assert ipc_approvals.away_mode(tmp_path) == "wait"
 
 
 def test_spawned_away_default_approve_reuses_session_allow(
@@ -334,16 +341,16 @@ def test_spawned_away_default_approve_reuses_session_allow(
     from agent6.app import frontend
 
     monkeypatch.setenv("AGENT6_DETACHED_AWAY", "approve")
-    frontend.apply_spawned_away_default(tmp_path, (ipc.COMMAND_SCOPE,))
-    assert ipc.session_allow_set(tmp_path, ipc.COMMAND_SCOPE) is True
-    assert ipc.away_mode(tmp_path) == ""  # approve is never stored in away.mode
+    frontend.apply_spawned_away_default(tmp_path, (ipc_approvals.COMMAND_SCOPE,))
+    assert ipc_approvals.session_allow_set(tmp_path, ipc_approvals.COMMAND_SCOPE) is True
+    assert ipc_approvals.away_mode(tmp_path) == ""  # approve is never stored in away.mode
 
 
 def test_set_away_mode_rejects_values_outside_its_vocabulary(tmp_path: pathlib.Path) -> None:
     # away.mode's contract is deny|wait; anything else fails at the writer.
 
     with pytest.raises(ValueError, match="deny"):
-        ipc.set_away_mode(tmp_path, "approve")
+        ipc_approvals.set_away_mode(tmp_path, "approve")
 
 
 def test_spawned_away_default_is_noop_without_env(
@@ -353,8 +360,8 @@ def test_spawned_away_default_is_noop_without_env(
     from agent6.app import frontend
 
     monkeypatch.delenv("AGENT6_DETACHED_AWAY", raising=False)
-    frontend.apply_spawned_away_default(tmp_path, (ipc.COMMAND_SCOPE,))
-    assert ipc.away_mode(tmp_path) == ""
+    frontend.apply_spawned_away_default(tmp_path, (ipc_approvals.COMMAND_SCOPE,))
+    assert ipc_approvals.away_mode(tmp_path) == ""
 
 
 def test_approver_away_deny_auto_denies(
@@ -365,9 +372,9 @@ def test_approver_away_deny_auto_denies(
     log = tmp_path / "logs.jsonl"
     events = event_log.EventSink(log)
     monkeypatch.setattr(interact, "default_stdin_approver", _stdin_forbidden)  # must NOT prompt
-    ipc.set_away_mode(tmp_path, "deny")
+    ipc_approvals.set_away_mode(tmp_path, "deny")
     approve = _prompts(tmp_path, events).approve
-    assert approve("rm -rf /", scope=ipc.COMMAND_SCOPE).approved is False
+    assert approve("rm -rf /", scope=ipc_approvals.COMMAND_SCOPE).approved is False
     assert _events_of(log, "approval.answer")[0]["source"] == "away-deny"
 
 
@@ -379,12 +386,12 @@ def test_approver_live_front_end_wins_over_away_mode(
     log = tmp_path / "logs.jsonl"
     events = event_log.EventSink(log)
     monkeypatch.setattr(process, "frontend_is_live", _live)  # a front-end is attached
-    monkeypatch.setattr(ipc, "read_answer", _ans_yes)  # and it approved
+    monkeypatch.setattr(ipc_approvals, "read_answer", _ans_yes)  # and it approved
     monkeypatch.setattr(interact, "default_stdin_approver", _stdin_forbidden)  # no stdin fall
-    ipc.set_away_mode(tmp_path, "deny")  # would deny if the front-end did NOT win
+    ipc_approvals.set_away_mode(tmp_path, "deny")  # would deny if the front-end did NOT win
     approve = _prompts(tmp_path, events).approve
     assert (
-        approve("ls", scope=ipc.COMMAND_SCOPE).approved is True
+        approve("ls", scope=ipc_approvals.COMMAND_SCOPE).approved is True
     )  # the attached front-end approved despite away=deny
     assert _events_of(log, "approval.answer")[0]["source"] == "frontend"
 
@@ -396,15 +403,15 @@ def test_approver_away_wait_blocks_for_a_front_end_when_none_attached(
     log = tmp_path / "logs.jsonl"
     events = event_log.EventSink(log)
     monkeypatch.setattr(interact, "default_stdin_approver", _stdin_forbidden)  # never stdin
-    ipc.set_away_mode(tmp_path, "wait")
+    ipc_approvals.set_away_mode(tmp_path, "wait")
 
     def attach_and_answer() -> None:
         process.register_frontend(tmp_path, os.getpid())
-        ipc.write_answer(tmp_path, "approval-1", "yes")
+        ipc_approvals.write_answer(tmp_path, "approval-1", "yes")
 
     _when_called(monkeypatch, ipc, "await_frontend_reply", attach_and_answer)
     approve = _prompts(tmp_path, events).approve
-    assert approve("ls", scope=ipc.COMMAND_SCOPE).approved is True
+    assert approve("ls", scope=ipc_approvals.COMMAND_SCOPE).approved is True
     assert _events_of(log, "approval.answer")[0]["source"] == "await-frontend"
 
 
@@ -422,7 +429,7 @@ def test_a_stop_request_ends_an_away_wait(
     log = tmp_path / "logs.jsonl"
     events = event_log.EventSink(log)
     monkeypatch.setattr(interact, "default_stdin_approver", _stdin_forbidden)
-    ipc.set_away_mode(tmp_path, "wait")
+    ipc_approvals.set_away_mode(tmp_path, "wait")
 
     process.write_worker_pid(tmp_path, os.getpid(), "turn")
 
@@ -451,17 +458,17 @@ def test_spawned_away_default_does_not_overwrite_the_operators_choice(
 
     session_dir = tmp_path / "run"
     session_dir.mkdir()
-    ipc.set_away_mode(session_dir, "deny")  # the operator's detach answer
+    ipc_approvals.set_away_mode(session_dir, "deny")  # the operator's detach answer
     old = os.environ.get("AGENT6_DETACHED_AWAY")
     os.environ["AGENT6_DETACHED_AWAY"] = "wait"  # what the spawned resume carries
     try:
-        frontend.apply_spawned_away_default(session_dir, (ipc.COMMAND_SCOPE,))
-        assert ipc.away_mode(session_dir) == "deny"
+        frontend.apply_spawned_away_default(session_dir, (ipc_approvals.COMMAND_SCOPE,))
+        assert ipc_approvals.away_mode(session_dir) == "deny"
         # With nothing chosen, the launcher's default still applies.
         other = tmp_path / "other"
         other.mkdir()
-        frontend.apply_spawned_away_default(other, (ipc.COMMAND_SCOPE,))
-        assert ipc.away_mode(other) == "wait"
+        frontend.apply_spawned_away_default(other, (ipc_approvals.COMMAND_SCOPE,))
+        assert ipc_approvals.away_mode(other) == "wait"
     finally:
         if old is None:
             del os.environ["AGENT6_DETACHED_AWAY"]
@@ -494,11 +501,11 @@ def test_approver_wait_consumes_a_claimless_answer(
         monkeypatch,
         ipc,
         "await_frontend_reply",
-        lambda: ipc.write_answer(tmp_path, "approval-1", "yes"),
+        lambda: ipc_approvals.write_answer(tmp_path, "approval-1", "yes"),
     )
     threading.Thread(target=abort_if_wedged, daemon=True).start()
     approve = _prompts(tmp_path, events).approve
-    assert approve("run_verify_command", scope=ipc.COMMAND_SCOPE).approved is True
+    assert approve("run_verify_command", scope=ipc_approvals.COMMAND_SCOPE).approved is True
     assert _events_of(log, "approval.answer")[0]["source"] == "await-frontend"
 
 
@@ -520,7 +527,7 @@ def test_stdin_approver_renders_the_command_on_its_own_lines(
         return "y"
 
     monkeypatch.setattr(steer_tty, "tty_prompt", _capture)
-    scoped = keymap.offered(ipc.SCOPE_ANSWERS)
+    scoped = keymap.offered(ipc_approvals.SCOPE_ANSWERS)
     assert interact.default_stdin_approver("Allow run_command: git log --stat -5", scoped) == "yes"
     rendered = seen[0]
     plain = re.sub(r"\x1b\[[0-9;]*m", "", rendered)
@@ -583,7 +590,7 @@ def test_approval_with_a_pause_armed_opens_the_menu_after_the_answer(
         return "yes"
 
     monkeypatch.setattr(process, "frontend_is_live", _not_live)
-    monkeypatch.setattr(ipc, "away_mode", _no_away)
+    monkeypatch.setattr(ipc_approvals, "away_mode", _no_away)
     monkeypatch.setattr(portable, "has_controlling_tty", lambda: True)
     monkeypatch.setattr(steer_tty, "tty_message", notices.append)
     monkeypatch.setattr(interact, "default_stdin_approver", _approve_yes)
@@ -636,7 +643,10 @@ def test_the_prompts_pause_a_console_view_attached_after_they_were_built(
     )
     fe.attach_console_view(events)  # the execution attaches the view after the gate exists
     try:
-        assert prompts.approve("Allow run_command: ls", scope=ipc.COMMAND_SCOPE).approved is True
+        assert (
+            prompts.approve("Allow run_command: ls", scope=ipc_approvals.COMMAND_SCOPE).approved
+            is True
+        )
         assert prompts.ask(
             (schema.UserQuestion(question="pick?", options=("a", "b")),)
         ).answers == ("a",)
@@ -860,7 +870,7 @@ def test_the_questioner_returns_unanswered_at_once_under_away_deny(
     events = event_log.EventSink(log)
     monkeypatch.setattr(portable, "has_controlling_tty", lambda: False)
     monkeypatch.setattr(interact, "default_stdin_questioner", _stdin_forbidden)
-    ipc.set_away_mode(tmp_path, "deny")
+    ipc_approvals.set_away_mode(tmp_path, "deny")
     answer = _prompts(tmp_path, events).ask(_question())
     assert answer.status == "unanswered" and answer.answers == ("",)
     assert answer.note == "no front-end attached; away mode deny: not queued, no answer"

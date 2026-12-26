@@ -13,7 +13,7 @@ from agent6 import directive, portable
 from agent6.app import frontend as app_frontend
 from agent6.config import model as config_model
 from agent6.sandbox import jail_session
-from agent6.sessions import ipc
+from agent6.sessions import ipc, ipc_approvals
 from agent6.tools import child_tools, dispatch, operator_prompts, tool_errors
 
 _COMMAND_TOOLS = {"run_command", "run_verify_command", "read_background", "stop_background"}
@@ -22,16 +22,16 @@ _COMMAND_TOOLS = {"run_command", "run_verify_command", "read_background", "stop_
 @pytest.mark.parametrize("configured", ["allow", "deny"])
 def test_a_standing_policy_is_not_movable_in_run(tmp_path: pathlib.Path, configured: str) -> None:
     """Only "ask" is a question; a configured allow or deny is the operator's standing policy."""
-    ipc.set_session_allow(tmp_path, ipc.COMMAND_SCOPE)
-    ipc.set_session_deny(tmp_path, ipc.COMMAND_SCOPE)
-    ipc.set_away_mode(tmp_path, "deny")
-    assert ipc.effective_run_commands(configured, tmp_path) == configured
+    ipc_approvals.set_session_allow(tmp_path, ipc_approvals.COMMAND_SCOPE)
+    ipc_approvals.set_session_deny(tmp_path, ipc_approvals.COMMAND_SCOPE)
+    ipc_approvals.set_away_mode(tmp_path, "deny")
+    assert ipc_approvals.effective_run_commands(configured, tmp_path) == configured
 
 
 def test_ask_is_what_the_session_choice_moves(tmp_path: pathlib.Path) -> None:
-    assert ipc.effective_run_commands("ask", tmp_path) == "ask"
-    ipc.set_session_allow(tmp_path, ipc.COMMAND_SCOPE)
-    assert ipc.effective_run_commands("ask", tmp_path) == "allow"
+    assert ipc_approvals.effective_run_commands("ask", tmp_path) == "ask"
+    ipc_approvals.set_session_allow(tmp_path, ipc_approvals.COMMAND_SCOPE)
+    assert ipc_approvals.effective_run_commands("ask", tmp_path) == "allow"
 
 
 def test_deny_for_the_session_is_the_mirror_of_allow(tmp_path: pathlib.Path) -> None:
@@ -39,14 +39,14 @@ def test_deny_for_the_session_is_the_mirror_of_allow(tmp_path: pathlib.Path) -> 
 
     Only the session choices persist.
     """
-    ipc.set_session_deny(tmp_path, ipc.COMMAND_SCOPE)
-    assert ipc.effective_run_commands("ask", tmp_path) == "deny"
+    ipc_approvals.set_session_deny(tmp_path, ipc_approvals.COMMAND_SCOPE)
+    assert ipc_approvals.effective_run_commands("ask", tmp_path) == "deny"
 
 
 def test_an_away_mode_of_deny_withdraws_the_tools(tmp_path: pathlib.Path) -> None:
     """Deny while away, deny for the session and `run_commands = "deny"` all withdraw the tools."""
-    ipc.set_away_mode(tmp_path, "deny")
-    assert ipc.effective_run_commands("ask", tmp_path) == "deny"
+    ipc_approvals.set_away_mode(tmp_path, "deny")
+    assert ipc_approvals.effective_run_commands("ask", tmp_path) == "deny"
 
 
 def test_a_front_end_that_can_ask_is_not_away(
@@ -58,11 +58,11 @@ def test_a_front_end_that_can_ask_is_not_away(
     answers every prompt itself, and a stale marker on the session dir goes with it.
     """
     monkeypatch.setenv("AGENT6_DETACHED_AWAY", "deny")
-    ipc.set_away_mode(tmp_path, "deny")
+    ipc_approvals.set_away_mode(tmp_path, "deny")
     app_frontend.settle_away_mode(tmp_path, config_model.Config(), can_ask=True)
-    assert ipc.effective_run_commands("ask", tmp_path) == "ask"
+    assert ipc_approvals.effective_run_commands("ask", tmp_path) == "ask"
     app_frontend.settle_away_mode(tmp_path, config_model.Config(), can_ask=False)
-    assert ipc.effective_run_commands("ask", tmp_path) == "deny"
+    assert ipc_approvals.effective_run_commands("ask", tmp_path) == "deny"
 
 
 def test_an_editor_s_allow_all_outlives_its_next_turn(
@@ -70,17 +70,19 @@ def test_an_editor_s_allow_all_outlives_its_next_turn(
 ) -> None:
     """An ACP "allow all" covers the session's later prompts; a terminal start answers afresh."""
     monkeypatch.setattr(portable, "has_controlling_tty", lambda: False)
-    ipc.record_answer(tmp_path, "session", ipc.COMMAND_SCOPE, ipc.SCOPE_ANSWERS)
+    ipc_approvals.record_answer(
+        tmp_path, "session", ipc_approvals.COMMAND_SCOPE, ipc_approvals.SCOPE_ANSWERS
+    )
     app_frontend.settle_away_mode(tmp_path, config_model.Config(), can_ask=True)
-    assert ipc.effective_run_commands("ask", tmp_path) == "allow"
+    assert ipc_approvals.effective_run_commands("ask", tmp_path) == "allow"
     monkeypatch.setattr(portable, "has_controlling_tty", lambda: True)
     app_frontend.settle_away_mode(tmp_path, config_model.Config(), can_ask=True)
-    assert ipc.effective_run_commands("ask", tmp_path) == "ask"
+    assert ipc_approvals.effective_run_commands("ask", tmp_path) == "ask"
 
 
 def test_waiting_is_still_a_question(tmp_path: pathlib.Path) -> None:
-    ipc.set_away_mode(tmp_path, "wait")
-    assert ipc.effective_run_commands("ask", tmp_path) == "ask"
+    ipc_approvals.set_away_mode(tmp_path, "wait")
+    assert ipc_approvals.effective_run_commands("ask", tmp_path) == "ask"
 
 
 def test_withdrawn_tools_leave_the_model_s_surface(tmp_path: pathlib.Path) -> None:
@@ -99,7 +101,7 @@ def test_withdrawn_tools_leave_the_model_s_surface(tmp_path: pathlib.Path) -> No
     )
     d = dispatch.ToolDispatcher(root=tmp_path, config=cfg, session_dir=tmp_path)
     assert set(d.available_tool_names()) >= _COMMAND_TOOLS
-    ipc.set_session_deny(tmp_path, ipc.COMMAND_SCOPE)
+    ipc_approvals.set_session_deny(tmp_path, ipc_approvals.COMMAND_SCOPE)
     assert _COMMAND_TOOLS.isdisjoint(d.available_tool_names())
 
 
@@ -108,7 +110,7 @@ def test_the_policy_is_re_read_not_cached(tmp_path: pathlib.Path) -> None:
     cfg = config_model.Config.model_validate({"sandbox": {"run_commands": "ask"}})
     d = dispatch.ToolDispatcher(root=tmp_path, config=cfg, session_dir=tmp_path)
     assert d.command_policy() == "ask"
-    ipc.set_session_allow(tmp_path, ipc.COMMAND_SCOPE)
+    ipc_approvals.set_session_allow(tmp_path, ipc_approvals.COMMAND_SCOPE)
     assert d.command_policy() == "allow"
 
 
@@ -133,7 +135,7 @@ def test_session_denial_keeps_command_output_but_not_command_stops(
     handle = d.dispatch("run_command", {"argv": ["sleep", "60"], "background": True}).to_wire()[
         "background_id"
     ]
-    ipc.set_session_deny(session, ipc.COMMAND_SCOPE)
+    ipc_approvals.set_session_deny(session, ipc_approvals.COMMAND_SCOPE)
 
     assert d.command_policy() == "deny"
     offers = d.available_tool_names()
@@ -170,7 +172,7 @@ def test_a_single_no_refuses_one_call_and_withdraws_nothing(
     for _ in range(2):
         with pytest.raises(Exception, match="not approved"):
             d.dispatch("run_command", {"argv": ["true"]})
-        assert not ipc.session_deny_set(tmp_path, ipc.COMMAND_SCOPE)
+        assert not ipc_approvals.session_deny_set(tmp_path, ipc_approvals.COMMAND_SCOPE)
         assert d.command_policy() == "ask"
         assert set(d.available_tool_names()) >= _COMMAND_TOOLS
 
@@ -183,7 +185,7 @@ def test_a_single_no_refuses_one_call_and_withdraws_nothing(
     monkeypatch.setattr(jail_session.JailSession, "run", _ran)
     assert d.dispatch("run_command", {"argv": ["true"]}).to_wire()["returncode"] == 0
     assert d.command_policy() == "ask"
-    assert not ipc.session_deny_set(tmp_path, ipc.COMMAND_SCOPE)
+    assert not ipc_approvals.session_deny_set(tmp_path, ipc_approvals.COMMAND_SCOPE)
 
 
 @pytest.mark.parametrize(
@@ -225,7 +227,7 @@ def test_every_ask_command_tool_uses_the_command_scope(
         d.dispatch(name, raw)
     assert len(seen) == 1
     assert seen[0].prompt == f"Allow {shown}"
-    assert seen[0].scope == ipc.COMMAND_SCOPE
+    assert seen[0].scope == ipc_approvals.COMMAND_SCOPE
 
 
 def test_a_stop_during_the_approval_wait_is_named_as_such(tmp_path: pathlib.Path) -> None:
@@ -297,9 +299,9 @@ def test_withheld_commands_name_what_withholds_them(
 ) -> None:
     """A "deny all" and the away mode read `run_commands = 'deny'`, a setting nobody made."""
     if mark == "deny all":
-        ipc.set_session_deny(tmp_path, ipc.COMMAND_SCOPE)
+        ipc_approvals.set_session_deny(tmp_path, ipc_approvals.COMMAND_SCOPE)
     elif mark == "away":
-        ipc.set_away_mode(tmp_path, "deny")
+        ipc_approvals.set_away_mode(tmp_path, "deny")
     cfg = config_model.Config.model_validate({"sandbox": {"run_commands": configured}})
     d = dispatch.ToolDispatcher(root=tmp_path, config=cfg, session_dir=tmp_path)
     with pytest.raises(tool_errors.ToolError) as error:
@@ -314,14 +316,14 @@ def test_an_interactive_start_drops_the_detach_grants_with_the_away_mode(
 
     Its deny and wait siblings are cleared the same way.
     """
-    ipc.set_session_allow(tmp_path, "command")
-    ipc.set_session_allow(tmp_path, "mcp.docs")
-    ipc.set_session_deny(tmp_path, "mcp.web")
-    ipc.clear_session_grants(tmp_path)
-    assert not ipc.session_allow_set(tmp_path, "command") and not ipc.session_allow_set(
-        tmp_path, "mcp.docs"
-    )
-    assert ipc.session_deny_set(
+    ipc_approvals.set_session_allow(tmp_path, "command")
+    ipc_approvals.set_session_allow(tmp_path, "mcp.docs")
+    ipc_approvals.set_session_deny(tmp_path, "mcp.web")
+    ipc_approvals.clear_session_grants(tmp_path)
+    assert not ipc_approvals.session_allow_set(
+        tmp_path, "command"
+    ) and not ipc_approvals.session_allow_set(tmp_path, "mcp.docs")
+    assert ipc_approvals.session_deny_set(
         tmp_path, "mcp.web"
     )  # a denial is the operator's own answer, not a detach grant
-    ipc.clear_session_grants(tmp_path / "never-made")  # no approvals dir: nothing to drop
+    ipc_approvals.clear_session_grants(tmp_path / "never-made")  # no approvals dir: nothing to drop

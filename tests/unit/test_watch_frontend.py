@@ -21,7 +21,7 @@ from typing import Any
 
 import pytest
 
-from agent6.sessions import ipc, process
+from agent6.sessions import ipc, ipc_approvals, process
 from agent6.ui import keymap
 from agent6.ui.cli import interact, plan_watch
 from agent6.viewmodel import tail
@@ -148,7 +148,7 @@ def test_open_prompt_at_attach_is_answered_and_written(
     assert [(e["type"], e["id"]) for e in opens] == [("approval.prompt", "approval-1")]
     for event in opens:
         fe.handle(event)
-    assert (ipc.approvals_dir(tmp_path) / "approval-1.answer").read_text() == "yes"
+    assert (ipc_approvals.approvals_dir(tmp_path) / "approval-1.answer").read_text() == "yes"
 
 
 def test_already_answered_prompt_is_not_reasked(tmp_path: pathlib.Path, monkeypatch: Any) -> None:
@@ -298,7 +298,9 @@ def test_resumed_execution_reuses_prompt_ids_and_is_still_answered(
     for ev in leg2:
         fe.react(ev)
     assert asked == ["execution 2 ok?", "question"]  # both prompted, neither swallowed
-    assert (ipc.approvals_dir(tmp_path) / "approval-1.answer").read_text(encoding="utf-8") == "yes"
+    assert (ipc_approvals.approvals_dir(tmp_path) / "approval-1.answer").read_text(
+        encoding="utf-8"
+    ) == "yes"
     assert (ipc.questions_dir(tmp_path) / "question-1.answer").exists()
 
 
@@ -315,13 +317,13 @@ def test_an_answer_that_lost_to_another_surface_is_reported(
     log = tmp_path / "logs.jsonl"
     event: dict[str, Any] = {"type": "approval.prompt", "id": "approval-1", "prompt": "run `ls`?"}
     _write_log(log, [{"type": "session.start"}, event])
-    assert ipc.write_answer(tmp_path, "approval-1", "no")
+    assert ipc_approvals.write_answer(tmp_path, "approval-1", "no")
     view = _view()
     fe = plan_watch._CliFrontEnd(tmp_path, view)
     for opened in fe.open_prompts_at_attach(log):
         fe.handle(opened)
     assert view.notices == [f"[agent6] {ipc.ANSWERED_ELSEWHERE}"]
-    assert (ipc.approvals_dir(tmp_path) / "approval-1.answer").read_text() == "no"
+    assert (ipc_approvals.approvals_dir(tmp_path) / "approval-1.answer").read_text() == "no"
 
 
 def test_the_foreground_prompt_offers_the_answers_its_row_lists(
@@ -442,7 +444,9 @@ def test_an_answer_typed_at_the_attach_prompt_is_written(tmp_path: pathlib.Path)
     finally:
         os.close(master)
     assert b"[agent6]" not in tail_out
-    assert (ipc.approvals_dir(tmp_path) / "approval-1.answer").read_text(encoding="utf-8") == "yes"
+    assert (ipc_approvals.approvals_dir(tmp_path) / "approval-1.answer").read_text(
+        encoding="utf-8"
+    ) == "yes"
 
 
 @pytest.mark.needs_dev_tty
@@ -468,7 +472,7 @@ def test_a_worker_that_dies_ends_the_attach_prompt(tmp_path: pathlib.Path) -> No
         worker.kill()
         worker.wait()
     assert tail_out.count(b"[agent6] the run ended before this prompt was answered") == 1
-    assert not (ipc.approvals_dir(tmp_path) / "approval-1.answer").exists()
+    assert not (ipc_approvals.approvals_dir(tmp_path) / "approval-1.answer").exists()
 
 
 def test_a_line_typed_as_the_prompt_closes_writes_no_answer(
@@ -493,7 +497,7 @@ def test_a_line_typed_as_the_prompt_closes_writes_no_answer(
     for event in fe.open_prompts_at_attach(log):
         fe.handle(event)
     assert view.notices == [f"[agent6] {ipc.ANSWERED_ELSEWHERE}"]
-    assert not (ipc.approvals_dir(tmp_path) / "approval-1.answer").exists()
+    assert not (ipc_approvals.approvals_dir(tmp_path) / "approval-1.answer").exists()
 
 
 def test_a_prompt_whose_execution_ended_takes_no_answer(
@@ -520,7 +524,7 @@ def test_a_prompt_whose_execution_ended_takes_no_answer(
     for event in fe.open_prompts_at_attach(log):
         fe.handle(event)
     assert view.notices == ["[agent6] the run ended before this prompt was answered"]
-    assert not (ipc.approvals_dir(tmp_path) / "approval-1.answer").exists()
+    assert not (ipc_approvals.approvals_dir(tmp_path) / "approval-1.answer").exists()
 
 
 def test_an_older_executions_answer_does_not_close_the_new_prompt(
@@ -546,7 +550,7 @@ def test_an_older_executions_answer_does_not_close_the_new_prompt(
             {"type": "approval.prompt", "id": "approval-1", "prompt": "execution 2 ok?"},
         ],
     )
-    slot = ipc.approvals_dir(tmp_path) / "approval-1.answer"
+    slot = ipc_approvals.approvals_dir(tmp_path) / "approval-1.answer"
 
     at_attach = _view()
     fe = plan_watch._CliFrontEnd(tmp_path, at_attach)
@@ -597,8 +601,10 @@ def test_two_open_prompts_each_close_on_their_own_answer(
     for event in fe.open_prompts_at_attach(log):
         fe.handle(event)
     assert asked == ["first?"]
-    assert (ipc.approvals_dir(tmp_path) / "approval-1.answer").read_text(encoding="utf-8") == "yes"
-    assert not (ipc.approvals_dir(tmp_path) / "approval-2.answer").exists()
+    assert (ipc_approvals.approvals_dir(tmp_path) / "approval-1.answer").read_text(
+        encoding="utf-8"
+    ) == "yes"
+    assert not (ipc_approvals.approvals_dir(tmp_path) / "approval-2.answer").exists()
     assert view.notices == [f"[agent6] {ipc.ANSWERED_ELSEWHERE}"]
 
 
@@ -642,7 +648,7 @@ def test_attach_follows_on_after_a_prompt_answered_elsewhere(tmp_path: pathlib.P
         assert b"second" in followed, f"the resumed execution's prompt was not asked: {followed!r}"
         assert followed.count(f"[agent6] {ipc.ANSWERED_ELSEWHERE} (source: frontend)".encode()) == 1
         os.write(master, b"y\n")
-        slot = ipc.approvals_dir(tmp_path) / "approval-1.answer"
+        slot = ipc_approvals.approvals_dir(tmp_path) / "approval-1.answer"
         deadline = time.monotonic() + 10
         while not slot.exists() and time.monotonic() < deadline:
             time.sleep(0.05)

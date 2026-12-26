@@ -13,7 +13,7 @@ import pathlib
 import shlex
 
 from agent6 import evidence, kinds
-from agent6.sessions import ipc, layout, manifest
+from agent6.sessions import ipc_approvals, layout, manifest
 from agent6.viewmodel import format
 from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import records as state_types
@@ -154,7 +154,7 @@ def approval_line(
             isolation = value
         elif leaf == "sandbox.network" and value in ("session", "listed", "host", "container"):
             network = value
-    if relayed or scope != ipc.COMMAND_SCOPE:
+    if relayed or scope != ipc_approvals.COMMAND_SCOPE:
         return f"command sandbox: isolation {isolation} · network {network}"
     if isolation == "none":
         return f"runs unsandboxed on this machine · network {network}"

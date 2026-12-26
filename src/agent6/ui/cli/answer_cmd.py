@@ -9,7 +9,7 @@ import sys
 import time
 
 from agent6 import grammar, terminal
-from agent6.sessions import id, ipc
+from agent6.sessions import id, ipc, ipc_approvals
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import schema
 from agent6.ui import keymap
@@ -192,7 +192,7 @@ def _answer_approval(
     Returns:
         The exit code: 0 when answered or printed, 2 on a refusal.
     """
-    choices = keymap.offered(prompt.answers, host=ipc.is_host_scope(prompt.scope))
+    choices = keymap.offered(prompt.answers, host=ipc_approvals.is_host_scope(prompt.scope))
     ordered = sorted(choices, key=lambda entry: entry.standing)
     options = ", ".join(f"{entry.answer} ({entry.display_label})" for entry in ordered)
     if not answers:
@@ -209,7 +209,7 @@ def _answer_approval(
     if value is None or any(not part.strip() for part in answers):
         common.refuse(f"{prompt.id}: give one option: {options}.")
         return 2
-    if not ipc.write_answer(layout.session_dir, prompt.id, value):
+    if not ipc_approvals.write_answer(layout.session_dir, prompt.id, value):
         common.refuse(f"{layout.session_id}: {ipc.ANSWERED_ELSEWHERE}.")
         return 2
     print(f"answered {layout.session_id} {prompt.id}: {value}")

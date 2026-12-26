@@ -24,7 +24,7 @@ from collections.abc import Callable
 
 from agent6 import budget as agent6_budget
 from agent6 import budget_children, budget_usage, json_shape
-from agent6.sessions import budget_events, ipc, journal, layout, process
+from agent6.sessions import budget_events, ipc, ipc_approvals, journal, layout, process
 from agent6.tools import operator_prompts, schema
 from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import records as state_types
@@ -82,7 +82,7 @@ class _PromptJournal:
         if self.state.finished:
             return None
         approval = session_fold.open_approval_of(self.state)
-        if approval is not None and not ipc.answer_written(directory, approval.id):
+        if approval is not None and not ipc_approvals.answer_written(directory, approval.id):
             return approval
         question = next((q for q in self.state.questions if q.blocking and not q.answered), None)
         if question is not None and not ipc.question_answers_written(directory, question.id):
@@ -218,7 +218,7 @@ class ChildWatch:
         if isinstance(prompt, state_types.ApprovalPrompt):
             verdict = self._verdict(label, prompt, cancelled)
             if not cancelled():
-                ipc.write_answer(child_dir, prompt.id, verdict)
+                ipc_approvals.write_answer(child_dir, prompt.id, verdict)
         else:
             asked = tuple(
                 schema.UserQuestion(question=_labelled(label, q.question), options=q.options)
@@ -246,7 +246,7 @@ class ChildWatch:
             answers=prompt.answers,
             interrupted=cancelled,
         ).approved
-        standing = ipc.standing_answer(self.parent_dir, scope) if scope else ""
+        standing = ipc_approvals.standing_answer(self.parent_dir, scope) if scope else ""
         if standing and (standing == "session") == approved:
             return standing
         return "yes" if approved else "no"

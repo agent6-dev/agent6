@@ -28,7 +28,15 @@ from agent6.app.parallel import relay as child_watch
 from agent6.app.parallel import wait as child_wait
 from agent6.config import model as config_model
 from agent6.harness.parallel import repo as child_repo
-from agent6.sessions import event_log, ipc, journal, journal_operator, layout, process
+from agent6.sessions import (
+    event_log,
+    ipc,
+    ipc_approvals,
+    journal,
+    journal_operator,
+    layout,
+    process,
+)
 from agent6.tools import operator_prompts
 from agent6.ui import spawn
 from agent6.ui.cli import child_agent, interact, parallel
@@ -559,7 +567,7 @@ def test_stop_does_not_wait_for_a_preflight_approval(
     state = paths.state_dir(repo)
     parent = child_wait.child_dir(state, "co", mode="run")
     parent.mkdir(parents=True)
-    ipc.set_away_mode(parent, "wait")
+    ipc_approvals.set_away_mode(parent, "wait")
     directory = parent.with_name("co-p1-l1")
     bootstrap = """\
 import json, os, sys, time
@@ -601,11 +609,11 @@ time.sleep(60)
         assert result.end.status == "never_started"
         assert "stopped by its parent" in result.end.error
         assert not process.pid_alive(result.pid) and _reaped(result.pid)
-        assert not ipc.answer_written(directory, "approval-1")
+        assert not ipc_approvals.answer_written(directory, "approval-1")
         assert not result.spec.worktree.exists()
     finally:
         if not child.result.done():
-            ipc.write_answer(parent, "approval-1", "no")
+            ipc_approvals.write_answer(parent, "approval-1", "no")
         group.close()
         child.result.result(timeout=5)
 

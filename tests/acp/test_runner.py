@@ -1055,7 +1055,7 @@ def test_cancelled_permission_replies_are_ignored_over_stdio(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Cancel answers the prompt before permission, and a stale allow cannot answer the next one."""
-    from agent6.sessions import event_log, ipc
+    from agent6.sessions import event_log, ipc_approvals
 
     monkeypatch.chdir(tmp_path)
     answers: list[bool] = []
@@ -1125,7 +1125,9 @@ def test_cancelled_permission_replies_are_ignored_over_stdio(
             assert "error" not in message, message
             assert message.get("id") != 4, "the stale answer released the next prompt"
         assert answers == [False]
-        assert not any(ipc.session_allow_set(directory, "command") for directory in session_dirs)
+        assert not any(
+            ipc_approvals.session_allow_set(directory, "command") for directory in session_dirs
+        )
         wire.send(id=current["id"], result={"outcome": {"outcome": "cancelled"}})
         while (message := wire.recv()).get("id") != 4:
             assert "error" not in message
@@ -2124,7 +2126,7 @@ def test_an_answer_file_ends_the_editors_pending_request(tmp_path: pathlib.Path)
     `agent6 answer` and the web write that file, and the blocking request never read it.
     """
     from agent6.app import frontend
-    from agent6.sessions import ipc
+    from agent6.sessions import ipc, ipc_approvals
     from agent6.tools import schema
     from agent6.ui.acp import frontend as acp_frontend
 
@@ -2150,14 +2152,14 @@ def test_an_answer_file_ends_the_editors_pending_request(tmp_path: pathlib.Path)
         agent6_exe=lambda: "agent6",
         spawn_detached_resume=lambda _cwd, _rid, _flags: "",
     )
-    ipc.write_answer(tmp_path, "approval-1", "yes")
+    ipc_approvals.write_answer(tmp_path, "approval-1", "yes")
     approver = front.build_approver(tmp_path)
     verdict = approver(
         operator_prompts.ApprovalRequest(
             id="approval-1",
             prompt="Allow run_command: ls",
             scope="command",
-            answers=ipc.SCOPE_ANSWERS,
+            answers=ipc_approvals.SCOPE_ANSWERS,
             call_id=1,
         )
     )

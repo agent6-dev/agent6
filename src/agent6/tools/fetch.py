@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 import httpx2
 
 from agent6 import net_safety
-from agent6.sessions import ipc
+from agent6.sessions import ipc_approvals
 from agent6.tools import host_gate, http_body, results, schema, tool_errors
 
 if TYPE_CHECKING:
@@ -195,7 +195,7 @@ def fetch_url(checked: Checked) -> Fetched:
 
 
 # A fetch's ask offers this URL once, beside the answers for its host and every unlisted host.
-ANSWERS = ipc.HOST_ANSWERS
+ANSWERS = ipc_approvals.HOST_ANSWERS
 
 
 def fetch(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.FetchResult:

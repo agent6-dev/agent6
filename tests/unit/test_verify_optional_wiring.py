@@ -146,7 +146,7 @@ def test_a_execution_that_cannot_run_commands_is_gateless_wherever_it_starts(
     every command tool withheld and re-pinned to claim a gate that never judged anything.
     """
     from agent6.app import reporter as app_reporter
-    from agent6.sessions import ipc
+    from agent6.sessions import ipc_approvals
 
     session_dir = tmp_path / "run"
     session_dir.mkdir()
@@ -184,7 +184,7 @@ def test_a_execution_that_cannot_run_commands_is_gateless_wherever_it_starts(
 
     # An away-mode of deny reaches the same answer: the EFFECTIVE policy, not
     # just the configured knob.
-    ipc.set_away_mode(session_dir, "deny")
+    ipc_approvals.set_away_mode(session_dir, "deny")
     assert (
         preflight.drop_gate_if_unrunnable(
             gated, session_dir=session_dir, reporter=reporter
@@ -233,7 +233,7 @@ def test_a_deny_mid_run_takes_the_gate_with_it(tmp_path: pathlib.Path) -> None:
     `deny for the rest of the run` and an away-mode of deny both flip it.
     """
     from agent6.config import model as config_model
-    from agent6.sessions import ipc
+    from agent6.sessions import ipc_approvals
 
     session_dir = tmp_path / "run"
     session_dir.mkdir()
@@ -246,7 +246,7 @@ def test_a_deny_mid_run_takes_the_gate_with_it(tmp_path: pathlib.Path) -> None:
     )
     d = dispatch.ToolDispatcher(root=tmp_path, config=cfg, session_dir=session_dir)
     assert "run_verify_command" in d.available_tool_names()
-    ipc.set_away_mode(session_dir, "deny")
+    ipc_approvals.set_away_mode(session_dir, "deny")
     assert d.command_policy() == "deny"
     assert "run_verify_command" not in d.available_tool_names()
 

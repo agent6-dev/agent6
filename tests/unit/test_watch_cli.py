@@ -99,7 +99,7 @@ def test_headless_approve_exposes_a_blocking_question_without_answering_it(
 
     from agent6 import portable
     from agent6.app import frontend
-    from agent6.sessions import event_log, ipc
+    from agent6.sessions import event_log, ipc, ipc_approvals
     from agent6.tools import operator_prompts, schema
     from agent6.ui.cli import interact
 
@@ -137,7 +137,7 @@ def test_headless_approve_exposes_a_blocking_question_without_answering_it(
         )
     first_question = 2 if resumed else 1
     blocking_id = f"question-{first_question + 1}"
-    frontend.apply_spawned_away_default(session_dir, (ipc.COMMAND_SCOPE,))
+    frontend.apply_spawned_away_default(session_dir, (ipc_approvals.COMMAND_SCOPE,))
     prompts = operator_prompts.OperatorPrompts(
         approver=interact.build_approver(session_dir),
         questioner=interact.build_questioner(session_dir),
@@ -145,7 +145,7 @@ def test_headless_approve_exposes_a_blocking_question_without_answering_it(
         session_dir=session_dir,
         first_question=first_question,
     )
-    assert prompts.approve("command?", scope=ipc.COMMAND_SCOPE).approved
+    assert prompts.approve("command?", scope=ipc_approvals.COMMAND_SCOPE).approved
     question = (schema.UserQuestion(question="which?", options=("a", "b")),)
     queued = prompts.ask(question, wait=False)
     assert queued.status == "pending"

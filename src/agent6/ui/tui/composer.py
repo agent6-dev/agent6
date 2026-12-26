@@ -24,7 +24,7 @@ from textual.css import query
 
 from agent6 import directive
 from agent6.config import validation
-from agent6.sessions import ipc
+from agent6.sessions import ipc, ipc_approvals
 from agent6.ui import directive_completion, keymap, parallel_preview, path_completion
 from agent6.ui.tui import forms, menubar, modals, screen_chrome
 from agent6.viewmodel import tail, transcript
@@ -376,7 +376,9 @@ class ApprovalKeys:
             self._row.remove()
         prompt = current.prompt if self.APPROVAL_ROW_SHOWS_PROMPT else ""
         self._row = ApprovalRow(
-            choices=keymap.offered(current.answers, host=ipc.is_host_scope(current.scope)),
+            choices=keymap.offered(
+                current.answers, host=ipc_approvals.is_host_scope(current.scope)
+            ),
             prompt=prompt,
             policy_line=policy_line,
         )
@@ -907,7 +909,7 @@ def deliver_answer(
         return ""
     if prompts is not None:
         prompts.claim(session_dir, prompt_id)
-    if ipc.write_answer(session_dir, prompt_id, answer):
+    if ipc_approvals.write_answer(session_dir, prompt_id, answer):
         entry = keymap.answer_entry(answer)
         screen.notify(f"answered: {entry.label}")
         return "allowed" if entry.grants else "denied"

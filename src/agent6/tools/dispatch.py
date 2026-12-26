@@ -31,6 +31,7 @@ from agent6.sandbox import tool_paths
 from agent6.sessions import (
     event_log,
     ipc,
+    ipc_approvals,
     journal,
     journal_gates,
     journal_operator,
@@ -306,13 +307,13 @@ class ToolDispatcher:
         the tools from the next turn.
 
         Returns:
-            `[sandbox].run_commands` as `ipc.effective_run_commands` resolves it for the
+            `[sandbox].run_commands` as `ipc_approvals.effective_run_commands` resolves it for the
             session, or as configured when no session dir is wired.
         """
         configured = self._config.sandbox.run_commands
         if self._session_dir is None:
             return configured
-        return ipc.effective_run_commands(configured, self._session_dir)
+        return ipc_approvals.effective_run_commands(configured, self._session_dir)
 
     def metric_configured(self) -> bool:
         """Return whether this session has an operator-set metric."""
@@ -344,7 +345,10 @@ class ToolDispatcher:
         """Return what withholds commands: the setting, a "deny all" or the away mode."""
         if self._session_dir is None or self._config.sandbox.run_commands == "deny":
             return _CONFIG_DENY
-        if ipc.standing_answer(self._session_dir, ipc.COMMAND_SCOPE) == "session-deny":
+        if (
+            ipc_approvals.standing_answer(self._session_dir, ipc_approvals.COMMAND_SCOPE)
+            == "session-deny"
+        ):
             return _DENY_ALL
         return _AWAY_DENY
 
@@ -429,7 +433,7 @@ class ToolDispatcher:
         spec = self._mcp_manager.server_spec(server)
         return (
             spec is not None
-            and ipc.standing_answer(self._session_dir, spec.scope) == "session-deny"
+            and ipc_approvals.standing_answer(self._session_dir, spec.scope) == "session-deny"
         )
 
     def mcp_descriptors(self) -> tuple[mcp_catalog.MCPToolDescriptor, ...]:
@@ -1021,7 +1025,7 @@ class ToolDispatcher:
             return
         answer = self._prompts.approve(
             f"Allow {name}: {shlex.join(argv)}",
-            scope=ipc.COMMAND_SCOPE,
+            scope=ipc_approvals.COMMAND_SCOPE,
             call_id=self._gating_call_id(),
         )
         if not answer.approved:

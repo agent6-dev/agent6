@@ -10,7 +10,7 @@ from collections.abc import Callable
 import pytest
 
 from agent6 import kinds, portable
-from agent6.sessions import event_log, ipc, journal, journal_operator, process
+from agent6.sessions import event_log, ipc_approvals, journal, journal_operator, process
 from agent6.tools import operator_prompts
 from agent6.ui.cli import console_render, interact, plan_watch, steer_tty
 from agent6.ui.web import model
@@ -52,7 +52,9 @@ def _target(isolation: str, network: str) -> journal.ExecutionTarget:
 def test_approval_uses_only_effective_command_controls(
     isolation: str, network: str, expected: str
 ) -> None:
-    assert _line(isolation, network, ipc.COMMAND_SCOPE, "Allow run_command: pwd") == expected
+    assert (
+        _line(isolation, network, ipc_approvals.COMMAND_SCOPE, "Allow run_command: pwd") == expected
+    )
 
 
 def test_the_sandbox_describes_neither_a_server_nor_a_fetch() -> None:
@@ -66,7 +68,7 @@ def test_the_sandbox_describes_neither_a_server_nor_a_fetch() -> None:
 
 def test_a_relay_cannot_claim_the_parent_sandbox() -> None:
     prompt = "[child 1 task] Allow run_command: pwd"
-    assert _line("full", "listed", ipc.COMMAND_SCOPE, prompt) == (
+    assert _line("full", "listed", ipc_approvals.COMMAND_SCOPE, prompt) == (
         "command sandbox: isolation unknown · network unknown"
     )
 
@@ -80,7 +82,7 @@ def _line(isolation: str, network: str, scope: str, prompt: str) -> str:
                 "id": "a",
                 "scope": scope,
                 "prompt": prompt,
-                "answers": ipc.SCOPE_ANSWERS,
+                "answers": ipc_approvals.SCOPE_ANSWERS,
             },
         ]
     )
@@ -112,8 +114,8 @@ def test_attach_shows_the_asking_executions_sandbox(
         journal_operator.ApprovalPrompt(
             id="approval-1",
             prompt=f"{prefix}Allow run_command: pwd",
-            scope=ipc.COMMAND_SCOPE,
-            answers=ipc.SCOPE_ANSWERS,
+            scope=ipc_approvals.COMMAND_SCOPE,
+            answers=ipc_approvals.SCOPE_ANSWERS,
         )
     )
 
@@ -125,7 +127,7 @@ def test_attach_shows_the_asking_executions_sandbox(
     front = plan_watch._CliFrontEnd(tmp_path, console_render.ConsoleView(sys.stdout))
     (prompt,) = front.open_prompts_at_attach(log)
     front.handle(prompt)
-    assert ipc.read_answer(tmp_path, "approval-1", timeout_s=0) == "no"
+    assert ipc_approvals.read_answer(tmp_path, "approval-1", timeout_s=0) == "no"
 
 
 def test_terminal_and_machine_follow_the_current_execution(
@@ -146,14 +148,14 @@ def test_terminal_and_machine_follow_the_current_execution(
         line = snap["approvals"][-1]["policy_line"]
         assert line in rendered and line in plain
         lines.append(line)
-        assert ipc.write_answer(session, snap["open_approval"], "yes")
+        assert ipc_approvals.write_answer(session, snap["open_approval"], "yes")
         assert until()
 
     monkeypatch.setattr(steer_tty, "tty_prompt", answer)
     events.emit(_target("partial", "host"))
     for execution in ("first", "second"):
         events.emit(journal.SessionStart(user_task="check", mode="run", execution_id=execution))
-        verdict = prompts.approve("Allow run_command: pwd", scope=ipc.COMMAND_SCOPE)
+        verdict = prompts.approve("Allow run_command: pwd", scope=ipc_approvals.COMMAND_SCOPE)
         assert verdict.approved and verdict.source == "frontend"
         snap = model.machine_reasoning_snapshot(tmp_path)
         assert snap["open_approval"] is None

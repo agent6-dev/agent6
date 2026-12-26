@@ -28,7 +28,7 @@ from agent6 import portable
 from agent6.app import frontend
 from agent6.app.parallel import relay as child_watch
 from agent6.config import model as config_model
-from agent6.sessions import event_log, journal, journal_operator, process
+from agent6.sessions import event_log, ipc_approvals, journal, journal_operator, process
 from agent6.sessions import ipc as sessions_ipc
 from agent6.tools import dispatch, fetch, operator_prompts, schema, tool_errors
 from agent6.ui.cli import interact, steer_tty
@@ -267,10 +267,10 @@ def test_an_unanswered_question_is_named_where_the_run_reports(tmp_path: pathlib
     """Under away deny the notice carries the question and its options, not only the fact."""
     code = (
         "import pathlib, sys\n"
-        "from agent6.sessions import ipc\n"
+        "from agent6.sessions import ipc_approvals\n"
         "from agent6.tools import operator_prompts, schema\n"
         "from agent6.ui.cli import interact\n"
-        "ipc.set_away_mode(pathlib.Path(sys.argv[1]), 'deny')\n"
+        "ipc_approvals.set_away_mode(pathlib.Path(sys.argv[1]), 'deny')\n"
         "q = (schema.UserQuestion(question='tabs or spaces?', options=('tabs', 'spaces')),)\n"
         "request = operator_prompts.QuestionRequest(id='q1', questions=q, call_id=None)\n"
         "interact.build_questioner(pathlib.Path(sys.argv[1]))(request)\n"
@@ -304,7 +304,7 @@ def _no_terminal(monkeypatch: pytest.MonkeyPatch, *, away: str) -> list[str]:
     def _no_tty() -> bool:
         return False
 
-    monkeypatch.setattr(sessions_ipc, "away_mode", _away)
+    monkeypatch.setattr(ipc_approvals, "away_mode", _away)
     monkeypatch.setattr(portable, "has_controlling_tty", _no_tty)
     return tty_lines
 
@@ -316,7 +316,7 @@ def _approve(session_dir: pathlib.Path) -> bool:
             journal=_Events().emit,
             session_dir=session_dir,
         )
-        .approve("Allow run_command: ls -l", scope=sessions_ipc.COMMAND_SCOPE)
+        .approve("Allow run_command: ls -l", scope=ipc_approvals.COMMAND_SCOPE)
         .approved
     )
 
@@ -363,7 +363,7 @@ def test_a_headless_fetch_wait_names_the_requester_and_target(
 
     def decline_fetch(event: journal.Event) -> None:
         if isinstance(event, journal_operator.ApprovalPrompt):
-            sessions_ipc.write_answer(tmp_path, event.id, "no")
+            ipc_approvals.write_answer(tmp_path, event.id, "no")
 
     prompts = operator_prompts.OperatorPrompts(
         approver=interact.build_approver(tmp_path), session_dir=tmp_path, journal=decline_fetch
@@ -376,7 +376,7 @@ def test_a_headless_fetch_wait_names_the_requester_and_target(
             journal_operator.ApprovalPrompt(
                 id="approval-1",
                 prompt=f"Allow fetch: {fetch.check_url(url).prompt()}",
-                answers=sessions_ipc.SCOPE_ANSWERS,
+                answers=ipc_approvals.SCOPE_ANSWERS,
                 scope="host.docs.example",
             )
         )
@@ -416,7 +416,7 @@ def test_a_headless_park_behind_a_live_front_end_prints_too(
         return "no"
 
     monkeypatch.setattr(process, "frontend_is_live", _live)
-    monkeypatch.setattr(sessions_ipc, "read_answer", _answer)
+    monkeypatch.setattr(ipc_approvals, "read_answer", _answer)
 
     assert _approve(tmp_path) is False
 
@@ -435,12 +435,12 @@ def test_a_headless_park_behind_a_live_front_end_prints_too(
             'mcp__docs__search: {"term": "blue"}',
         ),
         (
-            sessions_ipc.COMMAND_SCOPE,
+            ipc_approvals.COMMAND_SCOPE,
             "Allow run_command: echo logs/check",
             "run_command: echo logs/check",
         ),
         (
-            sessions_ipc.COMMAND_SCOPE,
+            ipc_approvals.COMMAND_SCOPE,
             "Allow run_command: echo \x1b[31mred\x1b[0m\nnext",
             "run_command: echo red…",
         ),
@@ -458,9 +458,9 @@ def test_a_headless_wait_previews_the_approval_payload(
     """The notice uses the first line of the payload the prompt asks about."""
     _no_terminal(monkeypatch, away="wait")
     request = operator_prompts.ApprovalRequest(
-        id="approval-1", prompt=prompt, scope=scope, answers=sessions_ipc.SCOPE_ANSWERS, call_id=1
+        id="approval-1", prompt=prompt, scope=scope, answers=ipc_approvals.SCOPE_ANSWERS, call_id=1
     )
-    assert sessions_ipc.write_answer(tmp_path, request.id, "no")
+    assert ipc_approvals.write_answer(tmp_path, request.id, "no")
     assert interact.build_approver(tmp_path)(request).answer == "no"
     waiting, _answer = capsys.readouterr().err.splitlines()
     assert waiting == (
@@ -596,7 +596,7 @@ def test_a_filed_answer_ends_the_terminal_prompt(tmp_path: pathlib.Path) -> None
             if ready:
                 buf += os.read(master, 4096)
         assert b"[y/N/a/d]" in buf, f"approval never prompted: {buf[-500:]!r}"
-        ipc.write_answer(session_dir, "approval-1", "yes")
+        ipc_approvals.write_answer(session_dir, "approval-1", "yes")
         while b"port?" not in buf and time.monotonic() < deadline:
             ready = select.select([master], [], [], 0.5)[0]
             if ready:
@@ -668,12 +668,13 @@ def test_detach_away_mode_asks_on_the_terminal_with_stdin_redirected(
     """
 
     def child() -> int:
-        from agent6.sessions import ipc
 
         os.dup2(os.open(os.devnull, os.O_RDONLY), 0)
         assert not sys.stdin.isatty()
-        interact.prompt_detach_away_mode(tmp_path, (ipc.COMMAND_SCOPE,))
-        if ipc.away_mode(tmp_path) != "" or not ipc.session_allow_set(tmp_path, ipc.COMMAND_SCOPE):
+        interact.prompt_detach_away_mode(tmp_path, (ipc_approvals.COMMAND_SCOPE,))
+        if ipc_approvals.away_mode(tmp_path) != "" or not ipc_approvals.session_allow_set(
+            tmp_path, ipc_approvals.COMMAND_SCOPE
+        ):
             return 13  # the answer typed at the prompt was not recorded
         return 0
 

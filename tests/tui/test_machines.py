@@ -1025,7 +1025,7 @@ def test_watch_approval_follows_the_state_even_when_prompt_ids_repeat(
 ) -> None:
     """A machine approval lacked its sandbox and kept the first state's row on a reused id."""
     from agent6 import kinds
-    from agent6.sessions import event_log, ipc, journal, journal_operator
+    from agent6.sessions import event_log, ipc_approvals, journal, journal_operator
 
     instance, spec = _blocked_machine(tmp_path, alive=True)
 
@@ -1054,8 +1054,8 @@ def test_watch_approval_follows_the_state_even_when_prompt_ids_repeat(
             journal_operator.ApprovalPrompt(
                 id="ap1",
                 prompt="Allow run_command: pwd",
-                answers=ipc.SCOPE_ANSWERS,
-                scope=ipc.COMMAND_SCOPE,
+                answers=ipc_approvals.SCOPE_ANSWERS,
+                scope=ipc_approvals.COMMAND_SCOPE,
             )
         )
         return state

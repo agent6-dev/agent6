@@ -20,7 +20,7 @@ from agent6.app import frontend
 from agent6.app.parallel import relay
 from agent6.config import model as config_model
 from agent6.sandbox import jail_session
-from agent6.sessions import event_log, ipc, journal_tools
+from agent6.sessions import event_log, ipc, ipc_approvals, journal_tools
 from agent6.tools import dispatch, fetch, operator_prompts, schema, tool_errors
 from agent6.ui.acp import frontend as acp_frontend
 
@@ -76,7 +76,7 @@ def test_allow_from_the_editor_grants_one_call(tmp_path: pathlib.Path) -> None:
     front, asked = _frontend(reply="allow")
     approve = _prompts(front, tmp_path).approve
     assert approve("Allow run_command: ls", scope="command").approved is True
-    assert not ipc.session_allow_set(tmp_path, "command")
+    assert not ipc_approvals.session_allow_set(tmp_path, "command")
     assert approve("Allow run_command: ls", scope="command").approved is True
     assert len(asked) == 2
 
@@ -92,12 +92,12 @@ def test_allow_all_from_the_editor_grants_the_scope_for_the_session(
     front, asked = _frontend(reply="allow all")
     approve = _prompts(front, tmp_path).approve
     assert approve("Allow run_command: ls", scope="command").approved is True
-    assert ipc.session_allow_set(tmp_path, "command")
+    assert ipc_approvals.session_allow_set(tmp_path, "command")
     assert approve("Allow run_command: make", scope="command").approved is True
     assert len(asked) == 1
     assert _journal(tmp_path / "logs.jsonl")[-1]["source"] == "session"
     # One scope's grant is never consent for another.
-    assert not ipc.session_allow_set(tmp_path, "mcp.files")
+    assert not ipc_approvals.session_allow_set(tmp_path, "mcp.files")
 
 
 def _ask_commands(
@@ -178,8 +178,8 @@ def test_deny_all_from_the_editor_withdraws_the_scope(tmp_path: pathlib.Path) ->
     front, _asked = _frontend(reply="deny all")
     approve = _prompts(front, tmp_path).approve
     assert approve("Allow run_command: ls", scope="command").approved is False
-    assert ipc.session_deny_set(tmp_path, "command")
-    assert not ipc.session_allow_set(tmp_path, "command")
+    assert ipc_approvals.session_deny_set(tmp_path, "command")
+    assert not ipc_approvals.session_allow_set(tmp_path, "command")
 
 
 def test_a_client_that_cannot_be_asked_gets_a_no(tmp_path: pathlib.Path) -> None:
@@ -494,7 +494,7 @@ def test_an_unanswered_approval_journals_a_timeout(tmp_path: pathlib.Path) -> No
     assert not _prompts(front, tmp_path).approve("Allow run_command: ls", scope="command").approved
     answer = _journal(tmp_path / "logs.jsonl")[-1]
     assert (answer["approved"], answer["source"]) == (False, "timeout")
-    assert not ipc.session_deny_set(tmp_path, "command")
+    assert not ipc_approvals.session_deny_set(tmp_path, "command")
 
 
 def test_the_answer_clock_starts_when_the_request_is_sent(

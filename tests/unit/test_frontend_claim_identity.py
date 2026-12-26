@@ -2,7 +2,7 @@
 # Copyright 2026 Eric Lesiuta
 """A front-end claim names a process; only a start time proves it is the same one.
 
-Without it a front-end that died and had its pid reused reads as live forever, and `_await_answer`
+Without it a front-end that died and had its pid reused reads as live forever, and `await_answer`
 waits out its whole timeout instead of the dead-grace.
 """
 
@@ -17,12 +17,12 @@ import pytest
 
 from agent6 import portable
 from agent6.sessions import ipc as sessions_ipc
-from agent6.sessions import process
+from agent6.sessions import ipc_approvals, process
 
 
 def _session(tmp_path: pathlib.Path) -> pathlib.Path:
     (tmp_path / process.FRONTENDS_DIR).mkdir(parents=True, exist_ok=True)
-    sessions_ipc.approvals_dir(tmp_path).mkdir(parents=True, exist_ok=True)
+    ipc_approvals.approvals_dir(tmp_path).mkdir(parents=True, exist_ok=True)
     return tmp_path
 
 
@@ -90,8 +90,8 @@ def test_an_answer_wait_gives_up_on_a_recycled_front_end(tmp_path: pathlib.Path)
     try:
         (session / process.FRONTENDS_DIR / str(victim.pid)).write_text("999999", encoding="utf-8")
         started = time.monotonic()
-        answer = sessions_ipc._await_answer(
-            sessions_ipc._answer_path(sessions_ipc.approvals_dir(session), "p1"),
+        answer = sessions_ipc.await_answer(
+            sessions_ipc.answer_path(ipc_approvals.approvals_dir(session), "p1"),
             session,
             timeout_s=6.0,
             poll_s=0.1,

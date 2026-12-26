@@ -31,7 +31,7 @@ from agent6.app.session import setup as session_setup
 from agent6.config import validation
 from agent6.harness import operator_bridge
 from agent6.sandbox import container
-from agent6.sessions import ipc, process
+from agent6.sessions import ipc, ipc_approvals, process
 from agent6.sessions import layout as sessions_layout
 from agent6.ui.cli import common, entry, run
 from agent6.viewmodel.session import log as session_log
@@ -173,7 +173,7 @@ def main(*, reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER) -> in
         timers = arm_deadline(session_dir, launch.limits.deadline_at, execution)
     try:
         if launch.standing_dir is not None:
-            ipc.share_standing_answers(session_dir, launch.standing_dir)
+            ipc_approvals.share_standing_answers(session_dir, launch.standing_dir)
         if launch.continuation:
             return resume.resume_task(
                 (launch.config,),

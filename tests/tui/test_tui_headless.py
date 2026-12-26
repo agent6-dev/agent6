@@ -25,7 +25,7 @@ from textual import screen as textual_screen
 from textual import widgets
 
 from agent6.app import stop as app_stop
-from agent6.sessions import ipc, manifest, process
+from agent6.sessions import ipc, ipc_approvals, manifest, process
 from agent6.ui import spawn
 from agent6.ui.tui import app as tui_app
 from agent6.ui.tui import composer, dashboard_header, modals, prompts
@@ -1107,7 +1107,7 @@ def test_resume_reopens_the_approval_for_a_reused_prompt_id(tmp_path: pathlib.Pa
             # A resumed execution emits only session.resume, never a second session.start.
             app._handle_event(_ev(type="session.resume", turn=2, messages=4))
             # The worker drops a stale answer as it emits the prompt.
-            ipc.clear_answer(tmp_path, "approval-1")
+            ipc_approvals.clear_answer(tmp_path, "approval-1")
             app._handle_event(_ev(type="approval.prompt", id="approval-1", prompt="again?"))
             app._tick()
             app._conv._poll()

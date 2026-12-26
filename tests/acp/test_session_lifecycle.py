@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 
 from agent6 import kinds, paths
-from agent6.sessions import ipc, process
+from agent6.sessions import ipc_approvals, process
 from agent6.ui.acp import runner
 from agent6.ui.acp import server as acp_server
 from agent6.ui.acp import session as acp_session
@@ -312,9 +312,9 @@ def test_reopen_replaces_editor_servers_and_answers_only_on_success(
         kinds.AcpMcpServer(name="notes", transport="stdio", command="/bin/true"),
         kinds.AcpMcpServer(name="search", transport="http", url="https://example.invalid"),
     )
-    ipc.set_session_allow(saved, "mcp.notes")
-    ipc.set_session_allow(saved, "mcp.editor.notes")
-    ipc.set_session_deny(saved, "mcp.editor.gone")
+    ipc_approvals.set_session_allow(saved, "mcp.notes")
+    ipc_approvals.set_session_allow(saved, "mcp.editor.notes")
+    ipc_approvals.set_session_deny(saved, "mcp.editor.gone")
     assert "result" in send("session/options")[0]
     invalid: list[dict[str, Any]] = [
         {"configOptions": [{}]},
@@ -331,17 +331,17 @@ def test_reopen_replaces_editor_servers_and_answers_only_on_success(
         (reply,) = send(method, **bad)
         assert reply["error"]["code"] == -32602
     assert sessions.get(params).mcp_servers is original
-    assert ipc.standing_answer(saved, "mcp.editor.notes") == "session"
-    assert ipc.standing_answer(saved, "mcp.editor.gone") == "session-deny"
+    assert ipc_approvals.standing_answer(saved, "mcp.editor.notes") == "session"
+    assert ipc_approvals.standing_answer(saved, "mcp.editor.gone") == "session-deny"
     replacements: list[dict[str, Any]] = [supplied, {}, supplied, {"mcpServers": []}]
     for replacement in replacements:
-        ipc.set_session_allow(saved, "mcp.editor.notes")
-        ipc.set_session_deny(saved, "mcp.editor.gone")
+        ipc_approvals.set_session_allow(saved, "mcp.editor.notes")
+        ipc_approvals.set_session_deny(saved, "mcp.editor.gone")
         assert "result" in send(method, **replacement)[-1]
         assert sessions.get(params).mcp_servers == (original if replacement is supplied else ())
-        assert ipc.standing_answer(saved, "mcp.editor.notes") == ""
-        assert ipc.standing_answer(saved, "mcp.editor.gone") == ""
-        assert ipc.standing_answer(saved, "mcp.notes") == "session"
+        assert ipc_approvals.standing_answer(saved, "mcp.editor.notes") == ""
+        assert ipc_approvals.standing_answer(saved, "mcp.editor.gone") == ""
+        assert ipc_approvals.standing_answer(saved, "mcp.notes") == "session"
 
 
 def test_an_editor_grant_stays_with_the_conversation_whose_execution_ran_last(
@@ -372,14 +372,14 @@ def test_an_editor_grant_stays_with_the_conversation_whose_execution_ran_last(
             logs.write(json.dumps({"type": "session.resume", "execution_id": eid}) + "\n")
 
     execute(first, "e1")
-    ipc.set_session_allow(saved, "mcp.editor.notes")
+    ipc_approvals.set_session_allow(saved, "mcp.editor.notes")
     execute(first, "e2")
-    assert ipc.standing_answer(saved, "mcp.editor.notes") == "session"
+    assert ipc_approvals.standing_answer(saved, "mcp.editor.notes") == "session"
     execute(second, "e3")
-    assert ipc.standing_answer(saved, "mcp.editor.notes") == ""
-    ipc.set_session_allow(saved, "mcp.editor.notes")
+    assert ipc_approvals.standing_answer(saved, "mcp.editor.notes") == ""
+    ipc_approvals.set_session_allow(saved, "mcp.editor.notes")
     execute(first, "e4")
-    assert ipc.standing_answer(saved, "mcp.editor.notes") == ""
+    assert ipc_approvals.standing_answer(saved, "mcp.editor.notes") == ""
 
 
 def test_resume_refuses_a_run_whose_worker_is_alive(tmp_path: pathlib.Path) -> None:

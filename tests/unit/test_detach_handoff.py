@@ -22,7 +22,7 @@ from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.harness import loop as harness_loop
 from agent6.harness import loop_snapshot
-from agent6.sessions import event_log, ipc, process
+from agent6.sessions import event_log, ipc_approvals, process
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import operator_prompts
 from agent6.ui.acp import frontend as acp_frontend
@@ -73,7 +73,7 @@ def test_a_torn_command_pair_is_asked_about_before_the_spawn(tmp_path: pathlib.P
     calls: list[tuple[str, Any]] = []
     layout = sessions_layout.SessionLayout(state_dir=tmp_path, session_id="runny-one-AAAAAA")
     layout.ensure()
-    approvals = ipc.approvals_path(layout.session_dir)
+    approvals = ipc_approvals.approvals_path(layout.session_dir)
     approvals.mkdir(parents=True, exist_ok=True)
     for name in ("session.allow.command", "session.deny.command"):
         (approvals / name).write_text("1")
@@ -119,14 +119,14 @@ def test_a_recorded_away_mode_is_the_runs_away_answer(
     session_dir = tmp_path / "run"
     session_dir.mkdir()
 
-    assert ipc.effective_away(session_dir) == ""
+    assert ipc_approvals.effective_away(session_dir) == ""
 
-    ipc.set_away_mode(session_dir, "wait")
-    assert ipc.effective_away(session_dir) == "wait"
+    ipc_approvals.set_away_mode(session_dir, "wait")
+    assert ipc_approvals.effective_away(session_dir) == "wait"
 
     # A launcher's env still wins: it is this invocation's own intent.
     monkeypatch.setenv("AGENT6_DETACHED_AWAY", "deny")
-    assert ipc.effective_away(session_dir) == "deny"
+    assert ipc_approvals.effective_away(session_dir) == "deny"
 
 
 def test_an_invalid_detached_away_env_is_not_an_away_answer(
@@ -137,9 +137,9 @@ def test_an_invalid_detached_away_env_is_not_an_away_answer(
     session_dir.mkdir()
     monkeypatch.setenv("AGENT6_DETACHED_AWAY", "denny")
 
-    assert ipc.effective_away(session_dir) == ""
-    ipc.set_away_mode(session_dir, "wait")
-    assert ipc.effective_away(session_dir) == "wait"
+    assert ipc_approvals.effective_away(session_dir) == ""
+    ipc_approvals.set_away_mode(session_dir, "wait")
+    assert ipc_approvals.effective_away(session_dir) == "wait"
 
 
 def test_a_resume_names_what_the_tree_holds_that_no_commit_does(tmp_path: pathlib.Path) -> None:

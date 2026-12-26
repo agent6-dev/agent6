@@ -6,11 +6,11 @@ from __future__ import annotations
 
 from importlib import resources
 
-from agent6.sessions import ipc
+from agent6.sessions import ipc_approvals
 from agent6.tools import fetch
 from agent6.ui import keymap
 
-_SCOPED = keymap.offered(ipc.SCOPE_ANSWERS)
+_SCOPED = keymap.offered(ipc_approvals.SCOPE_ANSWERS)
 
 
 def test_the_answers_and_their_order() -> None:
@@ -53,7 +53,7 @@ def test_a_hosts_ask_names_the_host_on_its_standing_answers() -> None:
         "[y/N/a/d]  (a = allow host for this session, d = deny host for this session, "
         "unlisted = deny unlisted for this session): "
     )
-    assert [e.answer for e in host] == [*ipc.SCOPE_ANSWERS, "deny-unlisted"]
+    assert [e.answer for e in host] == [*ipc_approvals.SCOPE_ANSWERS, "deny-unlisted"]
     assert keymap.answer_for("allow host", host) == "session"
     assert keymap.answer_for("deny host", host) == "session-deny"
     assert keymap.answer_for("deny unlisted", host) == "deny-unlisted"
@@ -132,14 +132,14 @@ def test_the_keymap_and_the_bridge_agree_on_the_values() -> None:
     import pathlib
     from tempfile import mkdtemp
 
-    from agent6.sessions import ipc
-
     values = [entry.answer for entry in keymap.APPROVAL_ANSWERS]
     assert values == ["yes", "session", "no", "session-deny", "deny-unlisted"]
 
     # Which answers grant this call, and which persist for the scope.
     grants = {
-        v for v in values if ipc.record_answer(pathlib.Path(mkdtemp()), v, None, values).approved
+        v
+        for v in values
+        if ipc_approvals.record_answer(pathlib.Path(mkdtemp()), v, None, values).approved
     }
     assert grants == {"yes", "session"}
     assert {entry.answer for entry in keymap.APPROVAL_ANSWERS if entry.grants} == grants
@@ -151,8 +151,8 @@ def test_the_keymap_and_the_bridge_agree_on_the_values() -> None:
     }
     for entry in keymap.APPROVAL_ANSWERS:
         d = pathlib.Path(mkdtemp())
-        verdict = ipc.record_answer(d, entry.answer, "host.pypi.org", fetch.ANSWERS)
-        written = sorted(path.name for path in ipc.approvals_path(d).glob("session.*"))
+        verdict = ipc_approvals.record_answer(d, entry.answer, "host.pypi.org", fetch.ANSWERS)
+        written = sorted(path.name for path in ipc_approvals.approvals_path(d).glob("session.*"))
         assert written == markers.get(entry.answer, []), entry.answer
         assert verdict.standing == entry.standing == bool(written), entry.answer
 
@@ -161,13 +161,13 @@ def test_an_unrecognised_answer_denies_and_persists_nothing() -> None:
     import pathlib
     from tempfile import mkdtemp
 
-    from agent6.sessions import ipc
-
     d = pathlib.Path(mkdtemp())
-    assert ipc.record_answer(d, "truncated", "command", ipc.SCOPE_ANSWERS) == ipc.Verdict(
-        False, False
+    assert ipc_approvals.record_answer(
+        d, "truncated", "command", ipc_approvals.SCOPE_ANSWERS
+    ) == ipc_approvals.Verdict(False, False)
+    assert not ipc_approvals.session_allow_set(d, "command") and not ipc_approvals.session_deny_set(
+        d, "command"
     )
-    assert not ipc.session_allow_set(d, "command") and not ipc.session_deny_set(d, "command")
 
 
 def test_an_answer_the_prompt_did_not_offer_denies_and_persists_nothing() -> None:
@@ -175,15 +175,15 @@ def test_an_answer_the_prompt_did_not_offer_denies_and_persists_nothing() -> Non
     import pathlib
     from tempfile import mkdtemp
 
-    from agent6.sessions import ipc
-
     d = pathlib.Path(mkdtemp())
     offered = ("session", "no", "session-deny")
     for answer in ("yes", "session"):
-        verdict = ipc.record_answer(d, answer, "host.pypi.org", ("no",))
-        assert verdict == ipc.Verdict(False, False), answer
-    assert ipc.record_answer(d, "yes", "host.pypi.org", offered) == ipc.Verdict(False, False)
-    assert not ipc.session_allow_set(d, "host.pypi.org")
+        verdict = ipc_approvals.record_answer(d, answer, "host.pypi.org", ("no",))
+        assert verdict == ipc_approvals.Verdict(False, False), answer
+    assert ipc_approvals.record_answer(d, "yes", "host.pypi.org", offered) == ipc_approvals.Verdict(
+        False, False
+    )
+    assert not ipc_approvals.session_allow_set(d, "host.pypi.org")
 
 
 def test_command_word_completion_never_fires_inside_an_instruction() -> None:

@@ -96,7 +96,7 @@ def test_plan_clamps_run_commands_like_ask(tmp_path: pathlib.Path) -> None:
     clamped "ask" back to "allow".
     """
     from agent6.app.session import setup as session_setup
-    from agent6.sessions import ipc
+    from agent6.sessions import ipc_approvals
 
     allowed = config_model.Config.model_validate({"sandbox": {"run_commands": "allow"}})
     # Both interactive modes clamp allow->ask; run keeps the operator's allow.
@@ -107,6 +107,6 @@ def test_plan_clamps_run_commands_like_ask(tmp_path: pathlib.Path) -> None:
     denied = config_model.Config.model_validate({"sandbox": {"run_commands": "deny"}})
     assert session_setup.session_config(denied, "plan").sandbox.run_commands == "deny"
     # The clamped "ask" still upgrades to "allow" for the session on allow-all.
-    assert ipc.effective_run_commands("ask", tmp_path) == "ask"
-    ipc.set_session_allow(tmp_path, ipc.COMMAND_SCOPE)
-    assert ipc.effective_run_commands("ask", tmp_path) == "allow"
+    assert ipc_approvals.effective_run_commands("ask", tmp_path) == "ask"
+    ipc_approvals.set_session_allow(tmp_path, ipc_approvals.COMMAND_SCOPE)
+    assert ipc_approvals.effective_run_commands("ask", tmp_path) == "allow"

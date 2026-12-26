@@ -45,7 +45,7 @@ from agent6.harness.parallel import repo as child_repo
 from agent6.machine import contracts, semantics
 from agent6.providers import provider_calls, provider_types
 from agent6.sandbox import jail_launcher
-from agent6.sessions import event_log, ipc, journal, process
+from agent6.sessions import event_log, ipc, ipc_approvals, journal, process
 from agent6.tools import dispatch, git_jail, operator_prompts
 from agent6.tools import policy as tools_policy
 from agent6.vcs import commit_message
@@ -282,19 +282,19 @@ def _build_machine_bridges(
     """
     # Crash recovery reuses the state dir and its prompt ids, so stale answers go first.
     ipc.clear_pending_answers(agent_state, started_at=time.time())
-    ipc.share_standing_answers(agent_state, instance_dir)
+    ipc_approvals.share_standing_answers(agent_state, instance_dir)
 
     def approve(request: operator_prompts.ApprovalRequest, /) -> operator_prompts.ApprovalAnswer:
         if process.frontend_is_live(instance_dir):
-            answer = ipc.read_answer(
+            answer = ipc_approvals.read_answer(
                 agent_state, request.id, live_dir=instance_dir, interrupted=request.interrupted
             )
             if answer is not None:
                 return operator_prompts.ApprovalAnswer(answer, "frontend")
-        if ipc.away_mode(instance_dir) == "wait":
+        if ipc_approvals.away_mode(instance_dir) == "wait":
             reply = ipc.await_frontend_reply(
                 instance_dir,
-                lambda: ipc.read_answer(
+                lambda: ipc_approvals.read_answer(
                     agent_state,
                     request.id,
                     timeout_s=20.0,
@@ -315,7 +315,7 @@ def _build_machine_bridges(
             )
             if answers is not None:
                 return operator_prompts.QuestionAnswer(answers, "frontend")
-        if ipc.away_mode(instance_dir) == "wait":
+        if ipc_approvals.away_mode(instance_dir) == "wait":
             # Park for the front-end rather than inventing "".
             reply = ipc.await_frontend_reply(
                 instance_dir,

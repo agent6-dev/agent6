@@ -21,7 +21,7 @@ from agent6.app.machine import agent
 from agent6.config import model as config_model
 from agent6.config import sandbox_config
 from agent6.sandbox import jail_session, proxy
-from agent6.sessions import event_log, ipc, journal, journal_operator, process
+from agent6.sessions import event_log, ipc, ipc_approvals, journal, journal_operator, process
 from agent6.tools import dispatch, host_gate, operator_prompts, results
 from agent6.ui import keymap
 from agent6.ui import mcp_server as ui_mcp_server
@@ -119,7 +119,7 @@ def _allowed(host: str) -> str:
 
 
 def test_the_door_passes_a_host_the_session_allows_under_ask_only(tmp_path: pathlib.Path) -> None:
-    ipc.set_session_allow(tmp_path, "host.pypi.org")
+    ipc_approvals.set_session_allow(tmp_path, "host.pypi.org")
     asks = host_gate.door(_sandbox(), host_gate.Noted(), tmp_path)
     denies = host_gate.door(_sandbox(hosts_unlisted="deny"), host_gate.Noted(), tmp_path)
     blind = host_gate.door(_sandbox(), host_gate.Noted(), None)
@@ -135,12 +135,12 @@ def test_the_door_passes_a_host_the_session_allows_under_ask_only(tmp_path: path
 def test_a_deny_wins_over_an_allow_at_the_door(tmp_path: pathlib.Path) -> None:
     """A deny of the host, a crash's pair of markers, or "deny unlisted" refuses an allowed host."""
     door = host_gate.door(_sandbox(), host_gate.Noted(), tmp_path)
-    ipc.set_session_allow(tmp_path, "host.pypi.org")
-    ipc.set_session_allow(tmp_path, "host.a.test")
+    ipc_approvals.set_session_allow(tmp_path, "host.pypi.org")
+    ipc_approvals.set_session_allow(tmp_path, "host.a.test")
     # A crash between a setter's two steps leaves both markers.
-    (ipc.approvals_path(tmp_path) / "session.deny.host.a.test").write_text("1")
+    (ipc_approvals.approvals_path(tmp_path) / "session.deny.host.a.test").write_text("1")
     assert [door.allowed(h) for h in ("pypi.org", "a.test")] == [True, False]
-    ipc.set_session_deny(tmp_path, ipc.UNLISTED_HOSTS_SCOPE)
+    ipc_approvals.set_session_deny(tmp_path, ipc_approvals.UNLISTED_HOSTS_SCOPE)
     assert door.allowed("pypi.org") is False
 
 
@@ -190,8 +190,8 @@ def test_a_standing_answer_gives_the_line_without_asking(
     tmp_path: pathlib.Path, command: Callable[..., results.ExecResult | results.MetricResult]
 ) -> None:
     session_dir = tmp_path / "run"
-    ipc.set_session_allow(session_dir, "host.pypi.org")
-    ipc.set_session_deny(session_dir, "host.evil.test")
+    ipc_approvals.set_session_allow(session_dir, "host.pypi.org")
+    ipc_approvals.set_session_deny(session_dir, "host.evil.test")
     operator = _Operator()
     got = command(_unlisted("pypi.org"), _unlisted("evil.test"), approver=operator)
     assert operator.asked == []
@@ -230,7 +230,7 @@ def test_an_answer_the_ask_did_not_offer_approves_nothing(
 ) -> None:
     got = command(_unlisted("pypi.org"), approver=_Operator("yes"))
     assert got.network == ("refused pypi.org:443: not in sandbox.hosts; not approved.",)
-    assert ipc.standing_answer(tmp_path / "run", "host.pypi.org") == ""
+    assert ipc_approvals.standing_answer(tmp_path / "run", "host.pypi.org") == ""
 
 
 def test_the_metric_asks_and_names_its_refusals(
@@ -275,7 +275,7 @@ def test_an_immediate_stop_skips_the_ask(
     got = command(_unlisted("pypi.org"), approver=operator)
     assert len(operator.asked) == asked
     assert got.network == (line,)
-    assert ipc.standing_answer(session_dir, "host.pypi.org") == ("" if now else "session")
+    assert ipc_approvals.standing_answer(session_dir, "host.pypi.org") == ("" if now else "session")
 
 
 def test_the_count_line_follows_the_cap() -> None:
@@ -298,7 +298,7 @@ def _approver(
     def emit(event: journal.Event) -> None:
         rows.append(event)
         if answer is not None and isinstance(event, journal_operator.ApprovalPrompt):
-            ipc.write_answer(session_dir, event.id, answer)
+            ipc_approvals.write_answer(session_dir, event.id, answer)
 
     prompts = operator_prompts.OperatorPrompts(
         approver=interact.build_approver(session_dir), journal=emit, session_dir=session_dir
@@ -333,7 +333,7 @@ def test_detached_wait_parks_until_a_front_end_answers(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(portable, "has_controlling_tty", lambda: False)
-    ipc.set_away_mode(tmp_path, "wait")
+    ipc_approvals.set_away_mode(tmp_path, "wait")
     prompts, rows = _approver(tmp_path, "session")
     assert _ask(tmp_path, prompts).allowed
     assert _sources(rows) == ["await-frontend"]
@@ -344,7 +344,7 @@ def test_detached_deny_refuses_without_asking(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(portable, "has_controlling_tty", lambda: False)
-    ipc.set_away_mode(tmp_path, "deny")
+    ipc_approvals.set_away_mode(tmp_path, "deny")
     prompts, rows = _approver(tmp_path, None)
     assert _ask(tmp_path, prompts) == host_gate.Verdict(allowed=False)
     assert _sources(rows) == ["away-deny"]
@@ -357,7 +357,7 @@ def test_detached_approve_opens_no_host(
     monkeypatch.setenv("AGENT6_DETACHED_AWAY", "approve")
     monkeypatch.setattr(portable, "has_controlling_tty", lambda: False)
     frontend.settle_away_mode(tmp_path, config_model.Config(), can_ask=False)
-    assert ipc.session_allow_set(tmp_path, ipc.COMMAND_SCOPE)
+    assert ipc_approvals.session_allow_set(tmp_path, ipc_approvals.COMMAND_SCOPE)
     assert not host_gate.door(_sandbox(), host_gate.Noted(), tmp_path).allowed("pypi.org")
     prompts, rows = _approver(tmp_path, "no")
     assert _ask(tmp_path, prompts) == host_gate.Verdict(allowed=False)
@@ -414,8 +414,8 @@ def test_y_on_the_ask_is_a_deny_at_the_terminal_and_the_bridge() -> None:
         "unlisted = deny unlisted for this session): "
     )
     assert keymap.answer_for("y", choices) == "no"
-    assert ipc.record_answer(None, "yes", "host.pypi.org", host_gate.COMMAND_ANSWERS) == (
-        ipc.Verdict(approved=False, standing=False)
+    assert ipc_approvals.record_answer(None, "yes", "host.pypi.org", host_gate.COMMAND_ANSWERS) == (
+        ipc_approvals.Verdict(approved=False, standing=False)
     )
 
 

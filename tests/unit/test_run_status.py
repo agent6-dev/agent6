@@ -15,8 +15,7 @@ from typing import Any
 import pytest
 
 from agent6 import portable
-from agent6.sessions import ipc as sessions_ipc
-from agent6.sessions import journal, process
+from agent6.sessions import ipc_approvals, journal, process
 from agent6.ui.cli import common, entry, sessions_cmds, sessions_show
 from agent6.vcs.git import ref_read, status_read
 from tests import child_env
@@ -949,7 +948,7 @@ def test_concurrent_answer_writers_do_not_race_on_the_temp(tmp_path: pathlib.Pat
         try:
             barrier.wait(timeout=5)
             for _ in range(50):
-                sessions_ipc.write_answer(d, "approval-1", "yes")
+                ipc_approvals.write_answer(d, "approval-1", "yes")
         except Exception as exc:
             errors.append(exc)
 

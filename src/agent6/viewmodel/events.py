@@ -19,7 +19,7 @@ from typing import Any, cast, get_args
 
 from agent6 import child_records, evidence, json_shape, kinds
 from agent6.sessions import (
-    ipc,
+    ipc_approvals,
     journal,
     journal_context,
     journal_gates,
@@ -527,7 +527,7 @@ def _parse_known(raw: dict[str, Any]) -> Event:  # noqa: C901, PLR0911, PLR0912 
                 id=_text(raw, "id"),
                 prompt=_text(raw, "prompt"),
                 # A row that lists no answers offers one call's.
-                answers=_strings(raw.get("answers")) or ipc.ONE_CALL_ANSWERS,
+                answers=_strings(raw.get("answers")) or ipc_approvals.ONE_CALL_ANSWERS,
                 scope=raw["scope"] if isinstance(raw.get("scope"), str) else None,
                 call_id=_call_id(raw),
             )

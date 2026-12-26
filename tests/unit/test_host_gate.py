@@ -18,7 +18,7 @@ from agent6.app import frontend
 from agent6.app.parallel import relay
 from agent6.config import model as config_model
 from agent6.sandbox import proxy
-from agent6.sessions import event_log, ipc, journal, journal_operator
+from agent6.sessions import event_log, ipc_approvals, journal, journal_operator
 from agent6.tools import dispatch, fetch, host_gate, operator_prompts, tool_errors
 
 
@@ -126,16 +126,16 @@ def test_deny_unlisted_stands_only_from_a_hosts_ask_that_offered_it(
 ) -> None:
     """Elsewhere the answer is a plain deny: no other prompt can write the hosts' marker."""
     elsewhere = (
-        ("host.pypi.org", ipc.SCOPE_ANSWERS),
+        ("host.pypi.org", ipc_approvals.SCOPE_ANSWERS),
         ("command", fetch.ANSWERS),
         (None, fetch.ANSWERS),
     )
     for scope, offered in elsewhere:
-        verdict = ipc.record_answer(tmp_path, "deny-unlisted", scope, offered)
-        assert verdict == ipc.Verdict(approved=False, standing=False), scope
+        verdict = ipc_approvals.record_answer(tmp_path, "deny-unlisted", scope, offered)
+        assert verdict == ipc_approvals.Verdict(approved=False, standing=False), scope
     assert not (tmp_path / "approvals").exists()
-    verdict = ipc.record_answer(tmp_path, "deny-unlisted", "host.pypi.org", fetch.ANSWERS)
-    assert verdict == ipc.Verdict(approved=False, standing=True)
+    verdict = ipc_approvals.record_answer(tmp_path, "deny-unlisted", "host.pypi.org", fetch.ANSWERS)
+    assert verdict == ipc_approvals.Verdict(approved=False, standing=True)
     assert [p.name for p in (tmp_path / "approvals").iterdir()] == ["session.deny.host"]
 
 
@@ -259,7 +259,7 @@ def test_approve_while_away_opens_no_host(
     operator = _Operator("no")
     d, _rows = _run(tmp_path, operator)
     frontend.settle_away_mode(tmp_path / "run", config_model.Config(), can_ask=False)
-    assert ipc.session_allow_set(tmp_path / "run", ipc.COMMAND_SCOPE)
+    assert ipc_approvals.session_allow_set(tmp_path / "run", ipc_approvals.COMMAND_SCOPE)
     with pytest.raises(tool_errors.ToolDeniedError, match="fetch not approved"):
         d.dispatch("fetch", {"url": "https://docs.example/a"})
     assert len(operator.asked) == 1
@@ -277,7 +277,7 @@ def test_a_childs_host_ask_reaches_the_run_and_its_answer_covers_a_sibling(
         "type": "approval.prompt",
         "id": "approval-1",
         "prompt": "Allow fetch: docs.example /a",
-        "answers": list(ipc.SCOPE_ANSWERS),
+        "answers": list(ipc_approvals.SCOPE_ANSWERS),
         "scope": "host.docs.example",
     }
     for name in ("first", "second"):
@@ -288,10 +288,10 @@ def test_a_childs_host_ask_reaches_the_run_and_its_answer_covers_a_sibling(
         (child / "manifest.json").write_text(json.dumps({"mode": "run", "session_id": name}))
         (child / "worker.pid").write_text(f"{os.getpid()}\nturn")
         relay.ChildWatch(prompts, parent_dir)(child, f"child {name}", "waiting")
-        assert (ipc.approvals_path(child) / "approval-1.answer").read_text() == "session"
+        assert (ipc_approvals.approvals_path(child) / "approval-1.answer").read_text() == "session"
     (asked,) = operator.asked
     assert asked.prompt == "[child first] Allow fetch: docs.example /a"
-    assert (asked.scope, asked.answers) == ("host.docs.example", ipc.SCOPE_ANSWERS)
+    assert (asked.scope, asked.answers) == ("host.docs.example", ipc_approvals.SCOPE_ANSWERS)
 
 
 def test_a_childs_deny_unlisted_answers_the_next_childs_host_ask(tmp_path: pathlib.Path) -> None:
@@ -303,7 +303,7 @@ def test_a_childs_deny_unlisted_answers_the_next_childs_host_ask(tmp_path: pathl
     asks = (
         ("first", "Allow fetch: docs.example /a", "host.docs.example", fetch.ANSWERS),
         ("second", "Allow fetch: other.example /a", "host.other.example", fetch.ANSWERS),
-        ("third", "Allow run_command: ls", "command", ipc.SCOPE_ANSWERS),
+        ("third", "Allow run_command: ls", "command", ipc_approvals.SCOPE_ANSWERS),
     )
     written = []
     for name, line, scope, answers in asks:
@@ -321,7 +321,7 @@ def test_a_childs_deny_unlisted_answers_the_next_childs_host_ask(tmp_path: pathl
         (child / "manifest.json").write_text(json.dumps({"mode": "run", "session_id": name}))
         (child / "worker.pid").write_text(f"{os.getpid()}\nturn")
         relay.ChildWatch(prompts, parent_dir)(child, f"child {name}", "waiting")
-        written.append((ipc.approvals_path(child) / "approval-1.answer").read_text())
+        written.append((ipc_approvals.approvals_path(child) / "approval-1.answer").read_text())
     assert written == ["deny-unlisted", "deny-unlisted", "yes"]
     assert [r.prompt for r in operator.asked] == [
         "[child first] Allow fetch: docs.example /a",
@@ -348,13 +348,13 @@ def test_an_allowed_host_is_refused_after_deny_unlisted(
 def test_nothing_writes_an_allow_for_the_scope_host(tmp_path: pathlib.Path) -> None:
     """A literal host's ask offers one call's answers, and its scope takes no standing answer."""
     for answer in ("session", "session-deny"):
-        verdict = ipc.record_answer(
-            tmp_path, answer, ipc.UNLISTED_HOSTS_SCOPE, ipc.ONE_CALL_ANSWERS
+        verdict = ipc_approvals.record_answer(
+            tmp_path, answer, ipc_approvals.UNLISTED_HOSTS_SCOPE, ipc_approvals.ONE_CALL_ANSWERS
         )
-        assert verdict == ipc.Verdict(approved=False, standing=False), answer
+        assert verdict == ipc_approvals.Verdict(approved=False, standing=False), answer
         # Offered anyway, a standing answer for the scope covers the one call only.
-        assert not ipc.record_answer(
-            tmp_path, answer, ipc.UNLISTED_HOSTS_SCOPE, fetch.ANSWERS
+        assert not ipc_approvals.record_answer(
+            tmp_path, answer, ipc_approvals.UNLISTED_HOSTS_SCOPE, fetch.ANSWERS
         ).standing
     assert not (tmp_path / "approvals").exists()
 
@@ -365,7 +365,7 @@ def test_a_childs_literal_host_ask_after_deny_unlisted_is_not_put_to_the_operato
     """A child's fetch of an address after the run's "deny unlisted" was put to the operator."""
     parent_dir = tmp_path / "parent"
     parent_dir.mkdir()
-    ipc.record_answer(parent_dir, "deny-unlisted", "host.docs.example", fetch.ANSWERS)
+    ipc_approvals.record_answer(parent_dir, "deny-unlisted", "host.docs.example", fetch.ANSWERS)
     operator = _Operator()
     prompts = operator_prompts.OperatorPrompts(approver=operator, session_dir=parent_dir)
     child = tmp_path / "child"
@@ -374,15 +374,17 @@ def test_a_childs_literal_host_ask_after_deny_unlisted_is_not_put_to_the_operato
         "type": "approval.prompt",
         "id": "approval-1",
         "prompt": "Allow fetch: 2606:4700::1111 /a",
-        "answers": list(ipc.ONE_CALL_ANSWERS),
-        "scope": ipc.UNLISTED_HOSTS_SCOPE,
+        "answers": list(ipc_approvals.ONE_CALL_ANSWERS),
+        "scope": ipc_approvals.UNLISTED_HOSTS_SCOPE,
     }
     events = [{"type": "session.start", "mode": "run", "user_task": "t"}, ask]
     (child / "logs.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
     (child / "manifest.json").write_text(json.dumps({"mode": "run", "session_id": "child"}))
     (child / "worker.pid").write_text(f"{os.getpid()}\nturn")
     relay.ChildWatch(prompts, parent_dir)(child, "child", "waiting")
-    assert (ipc.approvals_path(child) / "approval-1.answer").read_text() == "deny-unlisted"
+    assert (
+        ipc_approvals.approvals_path(child) / "approval-1.answer"
+    ).read_text() == "deny-unlisted"
     assert operator.asked == []
 
 
@@ -400,7 +402,7 @@ def _child(
     def approver(request: operator_prompts.ApprovalRequest, /) -> operator_prompts.ApprovalAnswer:
         watch(child, f"child {name}", "waiting")
         return operator_prompts.ApprovalAnswer(
-            ipc.read_answer(child, request.id, timeout_s=0.0) or "no", "frontend"
+            ipc_approvals.read_answer(child, request.id, timeout_s=0.0) or "no", "frontend"
         )
 
     sink = event_log.EventSink(child / "logs.jsonl")
@@ -432,7 +434,7 @@ def test_allow_host_on_the_run_opens_its_childrens_doors(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A sibling's door read its own answers, so the run's allow refused its first connection."""
-    monkeypatch.setattr(ipc, "_shared_standing", {})
+    monkeypatch.setattr(ipc_approvals, "shared_standing", {})
     parent_dir = tmp_path / "parent"
     parent_dir.mkdir()
     operator = _Operator("session")
@@ -442,7 +444,7 @@ def test_allow_host_on_the_run_opens_its_childrens_doors(
     first, first_gate = _child(tmp_path, "first", watch)
     second, _second_gate = _child(tmp_path, "second", watch)
     for child in (first, second):
-        ipc.share_standing_answers(child, parent_dir)
+        ipc_approvals.share_standing_answers(child, parent_dir)
     assert not _door(first).allowed("pypi.org")
     assert _command_ask("pypi.org", first, first_gate).allowed
     assert _door(first).allowed("pypi.org"), "the child's rerun is let through"
@@ -465,7 +467,7 @@ def test_deny_unlisted_on_the_run_covers_a_childs_command(tmp_path: pathlib.Path
     assert _command_ask("a.test", first, first_gate) == denied
     assert _command_ask("b.test", second, second_gate) == denied
     assert len(operator.asked) == 1
-    assert ipc.standing_answer(second, "host.c.test") == "deny-unlisted"
+    assert ipc_approvals.standing_answer(second, "host.c.test") == "deny-unlisted"
     assert not _door(second).allowed("b.test")
 
 
@@ -473,13 +475,13 @@ def test_deny_unlisted_on_the_run_closes_a_host_its_child_was_allowed(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A child kept its own "allow host" after the run's operator denied unlisted hosts."""
-    monkeypatch.setattr(ipc, "_shared_standing", {})
+    monkeypatch.setattr(ipc_approvals, "shared_standing", {})
     parent_dir = tmp_path / "parent"
     parent_dir.mkdir()
     operator = _Operator("session", "deny-unlisted")
     run_gate = operator_prompts.OperatorPrompts(approver=operator, session_dir=parent_dir)
     child, child_gate = _child(tmp_path, "child", relay.ChildWatch(run_gate, parent_dir))
-    ipc.share_standing_answers(child, parent_dir)
+    ipc_approvals.share_standing_answers(child, parent_dir)
     assert _command_ask("pypi.org", child, child_gate).allowed
     assert _door(child).allowed("pypi.org")
     denied = host_gate.Verdict(allowed=False, refusal=_UNLISTED_DENIED)

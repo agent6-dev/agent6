@@ -27,7 +27,7 @@ from agent6.harness.prompt import repo_context
 from agent6.models import pricing, validate
 from agent6.providers import provider_types
 from agent6.sandbox import tool_paths
-from agent6.sessions import event_log, ipc, journal_gates, manifest
+from agent6.sessions import event_log, ipc_approvals, journal_gates, manifest
 from agent6.tools import schema, target_policy, verify_infer
 from agent6.vcs.git import read as git_read
 from agent6.vcs.git import ref_read, status_read, tree_read
@@ -541,11 +541,11 @@ def headless_approval_refusal(
     Returns:
         The refusal, or None when approval is answerable.
     """
-    if away and away not in ipc.AWAY_MODES:
+    if away and away not in ipc_approvals.AWAY_MODES:
         return (
             f"AGENT6_DETACHED_AWAY={away!r} is not an away-mode, so an absent operator's"
             " intent is unknown and an approval would wait forever.\n"
-            f"  - set AGENT6_DETACHED_AWAY={'|'.join(ipc.AWAY_MODES)}"
+            f"  - set AGENT6_DETACHED_AWAY={'|'.join(ipc_approvals.AWAY_MODES)}"
         )
     if cfg.sandbox.run_commands != "ask":
         return None
@@ -565,7 +565,7 @@ def headless_approval_refusal(
         "  - no commands: sandbox.run_commands = 'deny'"
         " (or --no-commands on run, resume and fork)\n"
         "  - attended: start it from a terminal, or set an away-mode"
-        f" (AGENT6_DETACHED_AWAY={'|'.join(ipc.AWAY_MODES)}) so an absent operator's "
+        f" (AGENT6_DETACHED_AWAY={'|'.join(ipc_approvals.AWAY_MODES)}) so an absent operator's "
         "intent is known"
     )
 
@@ -708,7 +708,7 @@ def drop_gate_if_unrunnable(
     Returns:
         The config, gateless when commands are withheld.
     """
-    if ipc.effective_run_commands(cfg.sandbox.run_commands, session_dir) != "deny":
+    if ipc_approvals.effective_run_commands(cfg.sandbox.run_commands, session_dir) != "deny":
         return cfg
     if cfg.harness.verify.argv:
         reporter.note(

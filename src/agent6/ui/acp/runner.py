@@ -28,7 +28,7 @@ from agent6.app import finalize, frontend, resume
 from agent6.app import reporter as app_reporter
 from agent6.app import run as app_run
 from agent6.app.session import setup as session_setup
-from agent6.sessions import id, ipc, journal_types
+from agent6.sessions import id, ipc, ipc_approvals, journal_types
 from agent6.sessions import layout as sessions_layout
 from agent6.ui import keymap, operator_images, spawn
 from agent6.ui.acp import frontend as acp_frontend
@@ -103,7 +103,7 @@ _STANDING_KINDS = {
 }
 _STANDING_NAMES = {
     entry.label: entry.display_label
-    for entry in (*keymap.APPROVAL_ANSWERS, *keymap.offered(ipc.HOST_ANSWERS, host=True))
+    for entry in (*keymap.APPROVAL_ANSWERS, *keymap.offered(ipc_approvals.HOST_ANSWERS, host=True))
     if entry.standing
 }
 
@@ -327,7 +327,7 @@ class RunBridge:
             # conversation's last came from elsewhere; its editor answers can name other servers.
             layout = session.layout(agent6_paths.state_dir(session.cwd))
             if _latest_execution(layout.logs_path) != session.last_execution:
-                ipc.clear_editor_mcp_answers(layout.session_dir)
+                ipc_approvals.clear_editor_mcp_answers(layout.session_dir)
             session.last_execution = session.execution_id
             if session.cancelled:
                 self.sessions().cancel(session)

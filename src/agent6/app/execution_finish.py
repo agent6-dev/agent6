@@ -20,7 +20,7 @@ from agent6.app.parallel import launch as child_launch
 from agent6.config import model as config_model
 from agent6.harness import loop, loop_snapshot, run_chain
 from agent6.sandbox import detect, jail_launcher
-from agent6.sessions import event_log, ipc, journal, process
+from agent6.sessions import event_log, ipc, ipc_approvals, journal, process
 from agent6.sessions import layout as sessions_layout
 from agent6.vcs.git import read as git_read
 from agent6.vcs.git import ref_read, worktree_ops
@@ -53,7 +53,8 @@ def detach_to_background(
     """
     if (
         cfg.sandbox.run_commands == "ask"
-        and ipc.standing_answer(layout.session_dir, ipc.COMMAND_SCOPE) != "session"
+        and ipc_approvals.standing_answer(layout.session_dir, ipc_approvals.COMMAND_SCOPE)
+        != "session"
     ):
         frontend.prompt_detach_away_mode(layout.session_dir, app_frontend.approval_scopes(cfg))
     err = frontend.spawn_detached_resume(cwd, layout.session_id, flags)

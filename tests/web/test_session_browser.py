@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from agent6 import paths
-from agent6.sessions import event_log, ipc
+from agent6.sessions import event_log, ipc_approvals
 from tests.unit import test_approval_policy
 from tests.web import geometry, session_logs, test_files_preview_browser, test_web_browser
 
@@ -107,8 +107,8 @@ def test_an_approval_repeats_only_settings_out_of_view_or_different(
         "type": "approval.prompt",
         "id": "approval-1",
         "prompt": "Allow run_command: pwd",
-        "scope": ipc.COMMAND_SCOPE,
-        "answers": ipc.SCOPE_ANSWERS,
+        "scope": ipc_approvals.COMMAND_SCOPE,
+        "answers": ipc_approvals.SCOPE_ANSWERS,
     }
     _append(session, [ask])
     page, errors = open_page(port)

@@ -21,7 +21,7 @@ from agent6.app.parallel import children, relay
 from agent6.app.parallel import wait as child_wait
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
-from agent6.sessions import ipc, journal, journal_operator
+from agent6.sessions import ipc_approvals, journal, journal_operator
 from agent6.tools import dispatch, fetch, mcp_client, operator_prompts, tool_errors
 from agent6.ui.cli import interact
 from agent6.ui.cli import parallel as cli_parallel
@@ -44,8 +44,8 @@ def _relay_command_ask(tmp_path: pathlib.Path, parent: pathlib.Path) -> str:
         "type": "approval.prompt",
         "id": "approval-1",
         "prompt": "Allow run_command: ls",
-        "answers": list(ipc.SCOPE_ANSWERS),
-        "scope": ipc.COMMAND_SCOPE,
+        "answers": list(ipc_approvals.SCOPE_ANSWERS),
+        "scope": ipc_approvals.COMMAND_SCOPE,
     }
     events = [{"type": "session.start", "mode": "run", "user_task": "t"}, ask]
     (child / "logs.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
@@ -53,38 +53,42 @@ def _relay_command_ask(tmp_path: pathlib.Path, parent: pathlib.Path) -> str:
     (child / "worker.pid").write_text(f"{os.getpid()}\nturn")
     prompts = operator_prompts.OperatorPrompts(approver=_never, session_dir=parent)
     relay.ChildWatch(prompts, parent)(child, "child", "waiting")
-    return (ipc.approvals_path(child) / "approval-1.answer").read_text()
+    return (ipc_approvals.approvals_path(child) / "approval-1.answer").read_text()
 
 
 def test_the_standing_answer_reads_the_markers_deny_first(tmp_path: pathlib.Path) -> None:
     """A torn pair, written by a crash between a setter's write and its removal, denies."""
-    assert ipc.standing_answer(tmp_path, ipc.COMMAND_SCOPE) == ""
-    ipc.set_session_allow(tmp_path, ipc.COMMAND_SCOPE)
-    assert ipc.standing_answer(tmp_path, ipc.COMMAND_SCOPE) == "session"
-    (ipc.approvals_path(tmp_path) / "session.deny.command").write_text("1")
-    assert ipc.standing_answer(tmp_path, ipc.COMMAND_SCOPE) == "session-deny"
-    ipc.set_session_allow(tmp_path, "host.pypi.org")
-    assert ipc.standing_answer(tmp_path, "host.pypi.org") == "session"
-    ipc.set_session_deny(tmp_path, ipc.UNLISTED_HOSTS_SCOPE)
-    for scope in ("host.pypi.org", "host.other.example", ipc.UNLISTED_HOSTS_SCOPE):
-        assert ipc.standing_answer(tmp_path, scope) == "deny-unlisted", scope
-    assert ipc.standing_answer(tmp_path, "mcp.web") == ""
+    assert ipc_approvals.standing_answer(tmp_path, ipc_approvals.COMMAND_SCOPE) == ""
+    ipc_approvals.set_session_allow(tmp_path, ipc_approvals.COMMAND_SCOPE)
+    assert ipc_approvals.standing_answer(tmp_path, ipc_approvals.COMMAND_SCOPE) == "session"
+    (ipc_approvals.approvals_path(tmp_path) / "session.deny.command").write_text("1")
+    assert ipc_approvals.standing_answer(tmp_path, ipc_approvals.COMMAND_SCOPE) == "session-deny"
+    ipc_approvals.set_session_allow(tmp_path, "host.pypi.org")
+    assert ipc_approvals.standing_answer(tmp_path, "host.pypi.org") == "session"
+    ipc_approvals.set_session_deny(tmp_path, ipc_approvals.UNLISTED_HOSTS_SCOPE)
+    for scope in ("host.pypi.org", "host.other.example", ipc_approvals.UNLISTED_HOSTS_SCOPE):
+        assert ipc_approvals.standing_answer(tmp_path, scope) == "deny-unlisted", scope
+    assert ipc_approvals.standing_answer(tmp_path, "mcp.web") == ""
 
 
 def test_the_last_answer_for_a_scope_replaces_the_other(tmp_path: pathlib.Path) -> None:
-    ipc.set_session_deny(tmp_path, ipc.COMMAND_SCOPE)
-    ipc.set_session_allow(tmp_path, ipc.COMMAND_SCOPE)
-    assert [p.name for p in ipc.approvals_path(tmp_path).iterdir()] == ["session.allow.command"]
-    ipc.set_session_deny(tmp_path, ipc.COMMAND_SCOPE)
-    assert [p.name for p in ipc.approvals_path(tmp_path).iterdir()] == ["session.deny.command"]
+    ipc_approvals.set_session_deny(tmp_path, ipc_approvals.COMMAND_SCOPE)
+    ipc_approvals.set_session_allow(tmp_path, ipc_approvals.COMMAND_SCOPE)
+    assert [p.name for p in ipc_approvals.approvals_path(tmp_path).iterdir()] == [
+        "session.allow.command"
+    ]
+    ipc_approvals.set_session_deny(tmp_path, ipc_approvals.COMMAND_SCOPE)
+    assert [p.name for p in ipc_approvals.approvals_path(tmp_path).iterdir()] == [
+        "session.deny.command"
+    ]
 
 
 def test_replacing_editor_servers_drops_every_editor_answer_only(tmp_path: pathlib.Path) -> None:
     """An omitted server can come back with a different endpoint under the same name."""
     child = tmp_path / "child"
     child.mkdir()
-    ipc.share_standing_answers(child, tmp_path)
-    ipc.clear_editor_mcp_answers(child)
+    ipc_approvals.share_standing_answers(child, tmp_path)
+    ipc_approvals.clear_editor_mcp_answers(child)
     keep = {
         "command": "session",
         "host.example.org": "session-deny",
@@ -93,19 +97,21 @@ def test_replacing_editor_servers_drops_every_editor_answer_only(tmp_path: pathl
         "mcp.editor2": "session",
     }
     for scope, answer in keep.items():
-        ipc.record_answer(tmp_path, answer, scope, ipc.SCOPE_ANSWERS)
-    ipc.set_session_allow(tmp_path, "mcp.editor.gone")
-    ipc.set_session_deny(tmp_path, "mcp.editor.other")
-    ipc.clear_editor_mcp_answers(child)
-    assert ipc.standing_answer(tmp_path, "mcp.editor.gone") == ""
-    assert ipc.standing_answer(tmp_path, "mcp.editor.other") == ""
-    assert {scope: ipc.standing_answer(tmp_path, scope) for scope in keep} == keep
+        ipc_approvals.record_answer(tmp_path, answer, scope, ipc_approvals.SCOPE_ANSWERS)
+    ipc_approvals.set_session_allow(tmp_path, "mcp.editor.gone")
+    ipc_approvals.set_session_deny(tmp_path, "mcp.editor.other")
+    ipc_approvals.clear_editor_mcp_answers(child)
+    assert ipc_approvals.standing_answer(tmp_path, "mcp.editor.gone") == ""
+    assert ipc_approvals.standing_answer(tmp_path, "mcp.editor.other") == ""
+    assert {scope: ipc_approvals.standing_answer(tmp_path, scope) for scope in keep} == keep
 
 
 def _deny_then_approve_all_on_detach(
     session: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    ipc.record_answer(session, "session-deny", ipc.COMMAND_SCOPE, ipc.SCOPE_ANSWERS)
+    ipc_approvals.record_answer(
+        session, "session-deny", ipc_approvals.COMMAND_SCOPE, ipc_approvals.SCOPE_ANSWERS
+    )
     monkeypatch.setattr(interact.portable, "has_controlling_tty", lambda: True)
 
     def _approve_all(*_args: object, **_kwargs: object) -> str:
@@ -118,7 +124,9 @@ def _deny_then_approve_all_on_detach(
 def _deny_then_a_start_under_approve(
     session: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    ipc.record_answer(session, "session-deny", ipc.COMMAND_SCOPE, ipc.SCOPE_ANSWERS)
+    ipc_approvals.record_answer(
+        session, "session-deny", ipc_approvals.COMMAND_SCOPE, ipc_approvals.SCOPE_ANSWERS
+    )
     monkeypatch.setenv("AGENT6_DETACHED_AWAY", "approve")
     frontend.settle_away_mode(session, config_model.Config(), can_ask=False)
 
@@ -126,13 +134,15 @@ def _deny_then_a_start_under_approve(
 def _approve_then_deny(session: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AGENT6_DETACHED_AWAY", "approve")
     frontend.apply_spawned_away_default(session, frontend.approval_scopes(config_model.Config()))
-    ipc.record_answer(session, "session-deny", ipc.COMMAND_SCOPE, ipc.SCOPE_ANSWERS)
+    ipc_approvals.record_answer(
+        session, "session-deny", ipc_approvals.COMMAND_SCOPE, ipc_approvals.SCOPE_ANSWERS
+    )
 
 
 def _torn_pair(session: pathlib.Path, _monkeypatch: pytest.MonkeyPatch) -> None:
-    ipc.approvals_path(session).mkdir(parents=True)
+    ipc_approvals.approvals_path(session).mkdir(parents=True)
     for name in ("session.allow.command", "session.deny.command"):
-        (ipc.approvals_path(session) / name).write_text("1")
+        (ipc_approvals.approvals_path(session) / name).write_text("1")
 
 
 @pytest.mark.parametrize(
@@ -152,8 +162,10 @@ def test_the_gate_the_policy_and_the_relay_agree_on_a_commands_markers(
     session.mkdir()
     setup(session, monkeypatch)
     gate = operator_prompts.OperatorPrompts(approver=_never, session_dir=session)
-    assert gate.approve("Allow run_command: ls", scope=ipc.COMMAND_SCOPE).approved is allowed
-    assert ipc.effective_run_commands("ask", session) == ("allow" if allowed else "deny")
+    assert (
+        gate.approve("Allow run_command: ls", scope=ipc_approvals.COMMAND_SCOPE).approved is allowed
+    )
+    assert ipc_approvals.effective_run_commands("ask", session) == ("allow" if allowed else "deny")
     assert _relay_command_ask(tmp_path, session) == ("session" if allowed else "session-deny")
 
 
@@ -226,7 +238,7 @@ def test_a_queued_ask_takes_the_answer_given_while_it_waited(
         approver=operator, journal=rows.append, session_dir=tmp_path
     )
     monkeypatch.setattr(prompts, "one_at_a_time", queue)
-    answers = fetch.ANSWERS if scopes[0].startswith("host.") else ipc.SCOPE_ANSWERS
+    answers = fetch.ANSWERS if scopes[0].startswith("host.") else ipc_approvals.SCOPE_ANSWERS
     second: list[journal_operator.ApprovalAnswer] = []
     asking = threading.Thread(
         target=lambda: prompts.approve(f"ask {scopes[0]}", scope=scopes[0], answers=answers)
@@ -250,7 +262,7 @@ def test_a_command_the_marker_denied_reads_deny_all(tmp_path: pathlib.Path) -> N
     cfg = config_model.Config.model_validate({"sandbox": {"run_commands": "ask"}})
     prompts = operator_prompts.OperatorPrompts(approver=_never, session_dir=tmp_path)
     d = dispatch.ToolDispatcher(root=tmp_path, config=cfg, prompts=prompts, session_dir=tmp_path)
-    ipc.set_session_deny(tmp_path, ipc.COMMAND_SCOPE)
+    ipc_approvals.set_session_deny(tmp_path, ipc_approvals.COMMAND_SCOPE)
     with pytest.raises(tool_errors.ToolDeniedError) as denied:
         d.run_setup(("true",))
     assert str(denied.value) == f"setup_command {_DENY_ALL_TEXT}"
@@ -301,12 +313,14 @@ def test_a_relayed_answer_answers_the_runs_own_queued_fetch(
         d.dispatch("fetch", {"url": "https://other.example/a"})
     relaying.join(5)
     assert operator.asked == ["[child] Allow fetch: docs.example /a"]
-    assert (ipc.approvals_path(child) / "approval-1.answer").read_text() == "deny-unlisted"
+    assert (
+        ipc_approvals.approvals_path(child) / "approval-1.answer"
+    ).read_text() == "deny-unlisted"
 
 
 def test_a_standing_answer_does_not_wait_for_the_gate(tmp_path: pathlib.Path) -> None:
     """An ask the session already answered waited behind one the operator had not answered."""
-    ipc.set_session_allow(tmp_path, ipc.COMMAND_SCOPE)
+    ipc_approvals.set_session_allow(tmp_path, ipc_approvals.COMMAND_SCOPE)
     prompts = operator_prompts.OperatorPrompts(approver=_never, session_dir=tmp_path)
     held, release = threading.Event(), threading.Event()
 
@@ -321,7 +335,7 @@ def test_a_standing_answer_does_not_wait_for_the_gate(tmp_path: pathlib.Path) ->
     answered: list[journal_operator.ApprovalAnswer] = []
     asking = threading.Thread(
         target=lambda: answered.append(
-            prompts.approve("Allow run_command: ls", scope=ipc.COMMAND_SCOPE)
+            prompts.approve("Allow run_command: ls", scope=ipc_approvals.COMMAND_SCOPE)
         )
     )
     asking.start()
@@ -333,7 +347,7 @@ def test_a_standing_answer_does_not_wait_for_the_gate(tmp_path: pathlib.Path) ->
     assert [answer.approved for answer in while_held] == [True]
 
 
-@pytest.mark.parametrize("denied", [ipc.COMMAND_SCOPE, "mcp.notes"])
+@pytest.mark.parametrize("denied", [ipc_approvals.COMMAND_SCOPE, "mcp.notes"])
 def test_a_start_under_approve_keeps_a_scopes_deny_all(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, denied: str
 ) -> None:
@@ -341,14 +355,15 @@ def test_a_start_under_approve_keeps_a_scopes_deny_all(
     cfg = config_model.Config.model_validate(
         {"mcp": {"enabled": True, "servers": {"notes": {"command": ["true"]}}}}
     )
-    ipc.record_answer(tmp_path, "session-deny", denied, ipc.SCOPE_ANSWERS)
+    ipc_approvals.record_answer(tmp_path, "session-deny", denied, ipc_approvals.SCOPE_ANSWERS)
     monkeypatch.setenv("AGENT6_DETACHED_AWAY", "approve")
     frontend.settle_away_mode(tmp_path, cfg, can_ask=False)
-    after_one = sorted(p.name for p in ipc.approvals_path(tmp_path).iterdir())
+    after_one = sorted(p.name for p in ipc_approvals.approvals_path(tmp_path).iterdir())
     frontend.settle_away_mode(tmp_path, cfg, can_ask=False)
-    after_two = sorted(p.name for p in ipc.approvals_path(tmp_path).iterdir())
+    after_two = sorted(p.name for p in ipc_approvals.approvals_path(tmp_path).iterdir())
     answers = {
-        scope: ipc.standing_answer(tmp_path, scope) for scope in frontend.approval_scopes(cfg)
+        scope: ipc_approvals.standing_answer(tmp_path, scope)
+        for scope in frontend.approval_scopes(cfg)
     }
     granted = {scope: "session" for scope in answers if scope != denied}
     assert answers == {**granted, denied: "session-deny"}
@@ -423,29 +438,29 @@ def test_a_plain_no_to_an_mcp_call_names_the_setting(tmp_path: pathlib.Path) -> 
 
 @pytest.mark.parametrize(
     ("scope", "tool", "commands"),
-    [(ipc.COMMAND_SCOPE, "run_command", "deny"), ("mcp.fake", "mcp__fake__echo", "ask")],
+    [(ipc_approvals.COMMAND_SCOPE, "run_command", "deny"), ("mcp.fake", "mcp__fake__echo", "ask")],
 )
 def test_deny_all_on_the_run_withdraws_a_tool_its_child_was_allowed(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scope: str, tool: str, commands: str
 ) -> None:
     """A child kept its own "allow all" after a terminal start cleared the run's and it denied."""
-    monkeypatch.setattr(ipc, "_shared_standing", {})
+    monkeypatch.setattr(ipc_approvals, "shared_standing", {})
     run = tmp_path / "run"
     run.mkdir()
     operator = test_host_gate._Operator("session", "session-deny")
     run_gate = operator_prompts.OperatorPrompts(approver=operator, session_dir=run)
     child, child_gate = test_host_gate._child(tmp_path, "child", relay.ChildWatch(run_gate, run))
-    ipc.share_standing_answers(child, run)
+    ipc_approvals.share_standing_answers(child, run)
     d, mgr = _mcp_dispatcher(child, child_gate)
     try:
         assert child_gate.approve(f"Allow {tool}", scope=scope).approved
-        ipc.clear_session_grants(run)
+        ipc_approvals.clear_session_grants(run)
         assert not run_gate.approve(f"Allow {tool}", scope=scope).approved
-        assert ipc.standing_answer(child, scope) == "session-deny"
+        assert ipc_approvals.standing_answer(child, scope) == "session-deny"
         assert tool not in d.available_tool_names()
     finally:
         mgr.close()
-    assert ipc.effective_run_commands("ask", child) == commands
+    assert ipc_approvals.effective_run_commands("ask", child) == commands
     assert len(operator.asked) == 2
 
 
@@ -453,7 +468,7 @@ def test_a_grandchild_reads_a_deny_recorded_on_the_run(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A grandchild's tools read its own markers, which a deny on the run never reached."""
-    monkeypatch.setattr(ipc, "_shared_standing", {})
+    monkeypatch.setattr(ipc_approvals, "shared_standing", {})
     run = tmp_path / "run"
     run.mkdir()
     operator = test_host_gate._Operator("session-deny")
@@ -462,12 +477,14 @@ def test_a_grandchild_reads_a_deny_recorded_on_the_run(
     grandchild, grandchild_gate = test_host_gate._child(
         tmp_path, "grandchild", relay.ChildWatch(child_gate, child)
     )
-    ipc.share_standing_answers(child, run)
-    ipc.share_standing_answers(grandchild, ipc.standing_dir(child))
-    assert ipc.standing_dir(grandchild) == run
-    assert not run_gate.approve("Allow run_command: ls", scope=ipc.COMMAND_SCOPE).approved
-    assert ipc.effective_run_commands("ask", grandchild) == "deny"
-    assert not grandchild_gate.approve("Allow run_command: ls", scope=ipc.COMMAND_SCOPE).approved
+    ipc_approvals.share_standing_answers(child, run)
+    ipc_approvals.share_standing_answers(grandchild, ipc_approvals.standing_dir(child))
+    assert ipc_approvals.standing_dir(grandchild) == run
+    assert not run_gate.approve("Allow run_command: ls", scope=ipc_approvals.COMMAND_SCOPE).approved
+    assert ipc_approvals.effective_run_commands("ask", grandchild) == "deny"
+    assert not grandchild_gate.approve(
+        "Allow run_command: ls", scope=ipc_approvals.COMMAND_SCOPE
+    ).approved
     assert len(operator.asked) == 1
 
 
@@ -475,17 +492,19 @@ def test_a_runs_terminal_start_clears_the_allows_its_child_holds(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A child kept its own "allow all" past the run's terminal start, which drops the run's."""
-    monkeypatch.setattr(ipc, "_shared_standing", {})
+    monkeypatch.setattr(ipc_approvals, "shared_standing", {})
     run = tmp_path / "run"
     run.mkdir()
     operator = test_host_gate._Operator("session", "no")
     run_gate = operator_prompts.OperatorPrompts(approver=operator, session_dir=run)
     child, child_gate = test_host_gate._child(tmp_path, "child", relay.ChildWatch(run_gate, run))
-    ipc.share_standing_answers(child, run)
-    assert child_gate.approve("Allow run_command: ls", scope=ipc.COMMAND_SCOPE).approved
+    ipc_approvals.share_standing_answers(child, run)
+    assert child_gate.approve("Allow run_command: ls", scope=ipc_approvals.COMMAND_SCOPE).approved
     monkeypatch.setattr(portable, "has_controlling_tty", lambda: True)
     frontend.settle_away_mode(run, config_model.Config(), can_ask=True)
-    assert not child_gate.approve("Allow run_command: pip", scope=ipc.COMMAND_SCOPE).approved
+    assert not child_gate.approve(
+        "Allow run_command: pip", scope=ipc_approvals.COMMAND_SCOPE
+    ).approved
     assert [request.prompt for request in operator.asked] == [
         "[child child] Allow run_command: ls",
         "[child child] Allow run_command: pip",
@@ -501,29 +520,31 @@ def test_an_allow_lasts_through_a_follow_up_at_next_but_not_a_new_command(
     With no test of `from_next_prompt`, either regression passed: allows dropped at each
     follow-up, or kept into a new terminal command.
     """
-    monkeypatch.setattr(ipc, "_shared_standing", {})
+    monkeypatch.setattr(ipc_approvals, "shared_standing", {})
     monkeypatch.setattr(portable, "has_controlling_tty", lambda: True)
-    ipc.set_session_allow(tmp_path, ipc.COMMAND_SCOPE)
-    ipc.set_session_deny(tmp_path, "mcp.notes")
+    ipc_approvals.set_session_allow(tmp_path, ipc_approvals.COMMAND_SCOPE)
+    ipc_approvals.set_session_deny(tmp_path, "mcp.notes")
     frontend.settle_away_mode(
         tmp_path, config_model.Config(), can_ask=True, from_next_prompt=from_next_prompt
     )
     kept = "session" if from_next_prompt else ""
-    assert ipc.standing_answer(tmp_path, ipc.COMMAND_SCOPE) == kept
-    assert ipc.standing_answer(tmp_path, "mcp.notes") == "session-deny"
+    assert ipc_approvals.standing_answer(tmp_path, ipc_approvals.COMMAND_SCOPE) == kept
+    assert ipc_approvals.standing_answer(tmp_path, "mcp.notes") == "session-deny"
 
 
 def test_a_shared_dir_that_is_gone_reads_as_none(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A write shared with a run's dir that is gone recreated that dir outside the session."""
-    monkeypatch.setattr(ipc, "_shared_standing", {})
+    monkeypatch.setattr(ipc_approvals, "shared_standing", {})
     child, gone = tmp_path / "child", tmp_path / "gone"
-    ipc.share_standing_answers(child, gone)
-    assert ipc.standing_dir(child) == child
-    ipc.set_session_allow(child, ipc.COMMAND_SCOPE)
-    assert ipc.standing_answer(child, ipc.COMMAND_SCOPE) == "session"
-    assert [p.name for p in ipc.approvals_path(child).iterdir()] == ["session.allow.command"]
+    ipc_approvals.share_standing_answers(child, gone)
+    assert ipc_approvals.standing_dir(child) == child
+    ipc_approvals.set_session_allow(child, ipc_approvals.COMMAND_SCOPE)
+    assert ipc_approvals.standing_answer(child, ipc_approvals.COMMAND_SCOPE) == "session"
+    assert [p.name for p in ipc_approvals.approvals_path(child).iterdir()] == [
+        "session.allow.command"
+    ]
     assert not gone.exists()
 
 
@@ -532,29 +553,30 @@ def test_two_spellings_of_a_child_dir_share_one_store(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, shared: str, looked_up: str
 ) -> None:
     """A share under one spelling of a child's dir missed a lookup under the other."""
-    monkeypatch.setattr(ipc, "_shared_standing", {})
+    monkeypatch.setattr(ipc_approvals, "shared_standing", {})
     run, child = tmp_path / "run", tmp_path / "child"
     run.mkdir()
     child.mkdir()
     (tmp_path / "link").symlink_to(child)
-    ipc.share_standing_answers(tmp_path / shared, run)
-    assert ipc.standing_dir(tmp_path / looked_up) == run
+    ipc_approvals.share_standing_answers(tmp_path / shared, run)
+    assert ipc_approvals.standing_dir(tmp_path / looked_up) == run
 
 
 def test_a_share_lives_in_this_process_only(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A session that once ran as a child, started on its own, read its old run's allow."""
-    monkeypatch.setattr(ipc, "_shared_standing", {})
+    monkeypatch.setattr(ipc_approvals, "shared_standing", {})
     run, child = tmp_path / "run", tmp_path / "child"
     run.mkdir()
     child.mkdir()
-    ipc.set_session_allow(run, ipc.COMMAND_SCOPE)
-    ipc.share_standing_answers(child, run)
-    assert ipc.standing_answer(child, ipc.COMMAND_SCOPE) == "session"
+    ipc_approvals.set_session_allow(run, ipc_approvals.COMMAND_SCOPE)
+    ipc_approvals.share_standing_answers(child, run)
+    assert ipc_approvals.standing_answer(child, ipc_approvals.COMMAND_SCOPE) == "session"
     script = (
-        "import pathlib, sys; from agent6.sessions import ipc; d = pathlib.Path(sys.argv[1]);"
-        " print(ipc.standing_dir(d)); print(repr(ipc.standing_answer(d, 'command')))"
+        "import pathlib, sys; from agent6.sessions import ipc_approvals;"
+        " d = pathlib.Path(sys.argv[1]); print(ipc_approvals.standing_dir(d));"
+        " print(repr(ipc_approvals.standing_answer(d, 'command')))"
     )
     fresh = subprocess.run(
         [sys.executable, "-c", script, str(child)], capture_output=True, text=True, check=True
@@ -570,7 +592,7 @@ def test_a_child_the_run_answers_for_starts_under_the_runs_deny_all(tmp_path: pa
     state = paths.state_dir(repo)
     parent = child_wait.child_dir(state, "co", mode="run")
     parent.mkdir(parents=True)
-    ipc.set_session_deny(parent, ipc.COMMAND_SCOPE)
+    ipc_approvals.set_session_deny(parent, ipc_approvals.COMMAND_SCOPE)
     with launch_env.scripted_provider() as (url, calls):
         cfg = config_model.Config.model_validate(
             {

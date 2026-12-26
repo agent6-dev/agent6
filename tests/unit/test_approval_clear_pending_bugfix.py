@@ -11,7 +11,7 @@ import os
 import pathlib
 import time
 
-from agent6.sessions import ipc, process
+from agent6.sessions import ipc, ipc_approvals, process
 
 
 def test_clear_pending_drops_leftover_steer_request(tmp_path: pathlib.Path) -> None:
@@ -92,7 +92,7 @@ def test_clear_pending_keeps_a_file_written_within_the_tick_of_the_executions_st
     session_dir = tmp_path / "run"
     session_dir.mkdir()
     started_at = 1_700_000_000.0
-    ipc.write_answer(session_dir, "approval-1", "yes")
+    ipc_approvals.write_answer(session_dir, "approval-1", "yes")
     old = session_dir / "approvals" / "approval-1.answer"
     assert old.is_file()
     os.utime(old, (started_at - 10, started_at - 10))
@@ -115,7 +115,7 @@ def test_clear_pending_keeps_a_queued_questions_answer(tmp_path: pathlib.Path) -
     session_dir.mkdir()
     assert ipc.write_question_answers(session_dir, "question-1", ["kept"])
     assert ipc.write_question_answers(session_dir, "question-2", ["phantom"])
-    assert ipc.write_answer(session_dir, "approval-1", "yes")
+    assert ipc_approvals.write_answer(session_dir, "approval-1", "yes")
 
     ipc.clear_pending_answers(
         session_dir, started_at=time.time() + 60, keep_questions=("question-1",)
@@ -123,7 +123,7 @@ def test_clear_pending_keeps_a_queued_questions_answer(tmp_path: pathlib.Path) -
 
     assert ipc.question_answers_written(session_dir, "question-1")
     assert not ipc.question_answers_written(session_dir, "question-2")
-    assert not ipc.answer_written(session_dir, "approval-1")
+    assert not ipc_approvals.answer_written(session_dir, "approval-1")
 
 
 def test_clear_pending_keeps_only_a_pending_questions_draft(tmp_path: pathlib.Path) -> None:

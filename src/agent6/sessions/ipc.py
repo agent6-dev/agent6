@@ -23,7 +23,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable, Collection, Sequence
-from typing import Annotated, Literal
+from typing import Annotated
 
 import pydantic
 
@@ -37,35 +37,6 @@ STEER_ANSWER_FILE = "steer.answer"
 # A page reload re-registers within seconds; without the grace one poll in that gap denies.
 # 30s outlasts a reload while a gone front-end still fails over well before the answer timeout.
 FRONTEND_DEAD_GRACE_S = 30.0
-
-
-def approvals_dir(session_dir: pathlib.Path) -> pathlib.Path:
-    """Return the approvals dir, created.
-
-    A read asks `approvals_path` instead: creating the dir bumps the session dir's mtime,
-    which the listings sort by.
-
-    Args:
-        session_dir: The session directory.
-
-    Returns:
-        The approvals dir.
-    """
-    p = session_dir / APPROVAL_DIR_NAME
-    paths.mkdir_for_real_user(p)
-    return p
-
-
-def approvals_path(session_dir: pathlib.Path) -> pathlib.Path:
-    """Return where the approvals dir is, never creating it.
-
-    Args:
-        session_dir: The session directory.
-
-    Returns:
-        The approvals dir.
-    """
-    return session_dir / APPROVAL_DIR_NAME
 
 
 def contained(directory: pathlib.Path, filename: str, *, untrusted: str, what: str) -> pathlib.Path:
@@ -95,7 +66,7 @@ def contained(directory: pathlib.Path, filename: str, *, untrusted: str, what: s
     return target
 
 
-def _answer_path(directory: pathlib.Path, answer_id: str) -> pathlib.Path:
+def answer_path(directory: pathlib.Path, answer_id: str) -> pathlib.Path:
     """Return the contained `<id>.answer` path.
 
     Args:
@@ -167,23 +138,7 @@ def clear_pending_answers(
                 path.unlink()
 
 
-def effective_away(session_dir: pathlib.Path) -> str:
-    """Return this run's away answer: the env a launcher set, else the recorded one.
-
-    The one owner, so the preflight and the approver agree; an invalid env value reads as
-    unset, never as an unattended run having a policy.
-
-    Args:
-        session_dir: The session directory.
-
-    Returns:
-        A value of `AWAY_MODES`, or "".
-    """
-    marker = os.environ.get("AGENT6_DETACHED_AWAY", "")
-    return marker if marker in AWAY_MODES else away_mode(session_dir)
-
-
-def _consume_answer(target: pathlib.Path) -> str | None:
+def consume_answer(target: pathlib.Path) -> str | None:
     """Read and delete an answer file, so it is never re-read on a later prompt or resume.
 
     Args:
@@ -201,7 +156,7 @@ def _consume_answer(target: pathlib.Path) -> str | None:
     return txt
 
 
-def _await_answer(
+def await_answer(
     target: pathlib.Path,
     live: pathlib.Path,
     *,
@@ -229,7 +184,7 @@ def _await_answer(
     deadline = time.monotonic() + timeout_s
     dead_since: float | None = None
     while time.monotonic() < deadline:
-        if (txt := _consume_answer(target)) is not None:
+        if (txt := consume_answer(target)) is not None:
             return txt
         if interrupted is not None and interrupted():
             return None
@@ -242,7 +197,7 @@ def _await_answer(
             if now - dead_since >= dead_grace_s:
                 break
         time.sleep(poll_s)
-    return _consume_answer(target)
+    return consume_answer(target)
 
 
 def await_frontend_reply[T](
@@ -273,23 +228,6 @@ def await_frontend_reply[T](
             return reply
         if not process.frontend_is_live(session_dir):
             time.sleep(1.0)
-
-
-def write_answer(session_dir: pathlib.Path, prompt_id: str, answer: str) -> bool:
-    """Write the operator's literal choice to an approval prompt, from a front-end.
-
-    Args:
-        session_dir: The session directory.
-        prompt_id: The prompt id.
-        answer: `yes`, `no`, `session`, `session-deny` or `deny-unlisted`.
-
-    Returns:
-        False when another surface answered first; that answer stands.
-
-    Raises:
-        ValueError: The prompt id is not a plain file name.
-    """
-    return publish_answer(_answer_path(approvals_dir(session_dir), prompt_id), answer)
 
 
 ANSWERED_ELSEWHERE = "already answered from another surface"
@@ -328,38 +266,8 @@ def publish_answer(target: pathlib.Path, content: str) -> bool:
         staged.unlink(missing_ok=True)
 
 
-def answer_written(session_dir: pathlib.Path, prompt_id: str) -> bool:
-    """Return whether an answer to the prompt is on disk; a peek, nothing consumed.
-
-    The terminal prompt polls it, so an answer from another route ends the prompt.
-
-    Args:
-        session_dir: The session directory.
-        prompt_id: The prompt id.
-
-    Returns:
-        True when the answer file exists.
-    """
-    return _answer_path(approvals_path(session_dir), prompt_id).exists()
-
-
-def clear_answer(session_dir: pathlib.Path, prompt_id: str) -> None:
-    """Drop a pre-existing answer to a prompt, right before the prompt is emitted.
-
-    Prompt ids are sequential counters, so a hostile POST could pre-write the next one and
-    auto-approve a command the operator never saw; a legitimate answer is only written after
-    the front-end renders the prompt, so none is lost.
-
-    Args:
-        session_dir: The session directory.
-        prompt_id: The prompt id.
-    """
-    with contextlib.suppress(OSError):
-        _answer_path(approvals_dir(session_dir), prompt_id).unlink(missing_ok=True)
-
-
 def clear_question_answers(session_dir: pathlib.Path, question_id: str) -> None:
-    """Drop a question's answer and draft, as `clear_answer` does for a prompt.
+    """Drop a question's answer and draft, as `ipc_approvals.clear_answer` does for a prompt.
 
     The harness calls it before a prompt is journaled and once the set is closed.
 
@@ -368,376 +276,9 @@ def clear_question_answers(session_dir: pathlib.Path, question_id: str) -> None:
         question_id: The question id.
     """
     directory = questions_dir(session_dir)
-    for path in (_answer_path(directory, question_id), _draft_path(directory, question_id)):
+    for path in (answer_path(directory, question_id), _draft_path(directory, question_id)):
         with contextlib.suppress(OSError):
             path.unlink(missing_ok=True)
-
-
-# One marker per scope: a standing answer grants what its prompt said and no more. The command
-# tools share one scope; each MCP server has its own (a name is [A-Za-z0-9_-]+, a safe suffix);
-# each host has its own (a host name is letters, digits, hyphens and dots), and the scope
-# `host` holds the deny for every host off `sandbox.hosts`; a literal address's ask carries it.
-# A scope holds one standing answer: the latest replaces the other, and `standing_answer` reads
-# them. Markers are not `*.answer`s: they survive a detached run's resumes, and an interactive
-# start drops the allow markers with the away mode.
-COMMAND_SCOPE = "command"
-MCP_SCOPE_PREFIX = "mcp."
-EDITOR_MCP_SCOPE_PREFIX = "mcp.editor."
-HOST_SCOPE_PREFIX = "host."
-UNLISTED_HOSTS_SCOPE = "host"
-SESSION_ALLOW_FILE = "session.allow"
-SESSION_DENY_FILE = "session.deny"
-
-
-def is_host_scope(scope: str | None) -> bool:
-    """Return whether the scope remembers answers for one host."""
-    return scope is not None and scope.startswith(HOST_SCOPE_PREFIX)
-
-
-# The session dirs of this process whose standing answers another dir holds: a child's, its run's.
-_shared_standing: dict[pathlib.Path, pathlib.Path] = {}
-
-
-def share_standing_answers(session_dir: pathlib.Path, run_dir: pathlib.Path) -> None:
-    """Hold a session's standing answers in its run's dir, for the life of this process.
-
-    A child calls it once at its start, before its gate, door and tools are built. Nothing is
-    written: the same session started on its own, in another process, holds its own answers.
-
-    Args:
-        session_dir: The child's session dir.
-        run_dir: The dir that holds its run's standing answers.
-    """
-    _shared_standing[session_dir.resolve()] = run_dir
-
-
-def standing_dir(session_dir: pathlib.Path) -> pathlib.Path:
-    """Return the session dir whose markers hold this session's standing answers.
-
-    A run and the sessions dispatched under it share one set, in the run's dir. A session
-    that shares none, or whose run's dir is gone, holds its own.
-
-    Args:
-        session_dir: The session directory.
-
-    Returns:
-        The run's dir this process shares the session's answers with, else `session_dir`.
-    """
-    if not _shared_standing:
-        return session_dir
-    run_dir = _shared_standing.get(session_dir.resolve())
-    if run_dir is None or not run_dir.is_dir():
-        return session_dir
-    return run_dir
-
-
-def _marker_path(session_dir: pathlib.Path, stem: str, scope: str) -> pathlib.Path:
-    """Return one scope's marker path; the writers create the dir, a probe never does.
-
-    Args:
-        session_dir: The session directory.
-        stem: `SESSION_ALLOW_FILE` or `SESSION_DENY_FILE`.
-        scope: The approval scope.
-
-    Returns:
-        The contained path, in the dir that holds the session's standing answers.
-
-    Raises:
-        ValueError: The scope is not a plain file suffix.
-    """
-    return contained(
-        approvals_path(standing_dir(session_dir)),
-        f"{stem}.{scope}",
-        untrusted=scope,
-        what="approval scope",
-    )
-
-
-def set_session_allow(session_dir: pathlib.Path, scope: str) -> None:
-    """Record the operator's "allow all of this scope for the session" choice, in place of a deny.
-
-    The deny marker goes after the allow is written: a crash between leaves both, read as the deny.
-
-    Args:
-        session_dir: The session directory.
-        scope: The approval scope.
-    """
-    target = _marker_path(session_dir, SESSION_ALLOW_FILE, scope)
-    paths.mkdir_for_real_user(target.parent)
-    portable.atomic_write(target, "1")
-    _marker_path(session_dir, SESSION_DENY_FILE, scope).unlink(missing_ok=True)
-
-
-def session_allow_set(session_dir: pathlib.Path, scope: str) -> bool:
-    """Return whether the scope's allow marker is set.
-
-    Args:
-        session_dir: The session directory.
-        scope: The approval scope.
-
-    Returns:
-        True when the marker exists.
-    """
-    return _marker_path(session_dir, SESSION_ALLOW_FILE, scope).exists()
-
-
-def set_session_deny(session_dir: pathlib.Path, scope: str) -> None:
-    """Record the operator's "none of this scope for the session" choice, in place of an allow.
-
-    A deny of the commands or an MCP server withdraws its tools rather than refusing each call,
-    so the model stops spending turns on a door that will not open. A host deny refuses each
-    call to the host: the tool still reaches the listed hosts. The allow marker goes after the
-    deny is written.
-
-    Args:
-        session_dir: The session directory.
-        scope: The approval scope.
-    """
-    target = _marker_path(session_dir, SESSION_DENY_FILE, scope)
-    paths.mkdir_for_real_user(target.parent)
-    portable.atomic_write(target, "1")
-    _marker_path(session_dir, SESSION_ALLOW_FILE, scope).unlink(missing_ok=True)
-
-
-def session_deny_set(session_dir: pathlib.Path, scope: str) -> bool:
-    """Return whether the scope's deny marker is set.
-
-    Args:
-        session_dir: The session directory.
-        scope: The approval scope.
-
-    Returns:
-        True when the marker exists.
-    """
-    return _marker_path(session_dir, SESSION_DENY_FILE, scope).exists()
-
-
-def standing_answer(session_dir: pathlib.Path, scope: str) -> str:
-    """Return the answer the session's markers already give for a scope, as the bridge spells it.
-
-    The one reader of which markers cover a scope. A deny is read before an allow, so a pair
-    left by a crash between a setter's two steps denies.
-
-    Args:
-        session_dir: The session directory.
-        scope: The approval scope.
-
-    Returns:
-        `deny-unlisted` for a host scope or `host` while every unlisted host is denied, else
-        `session-deny` or `session` for the scope's own marker, else "".
-    """
-    if (scope == UNLISTED_HOSTS_SCOPE or is_host_scope(scope)) and session_deny_set(
-        session_dir, UNLISTED_HOSTS_SCOPE
-    ):
-        return "deny-unlisted"
-    if session_deny_set(session_dir, scope):
-        return "session-deny"
-    if session_allow_set(session_dir, scope):
-        return "session"
-    return ""
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class Verdict:
-    """What one literal answer decided.
-
-    Attributes:
-        approved: The call it answers runs: `yes` or `session`.
-        standing: The answer stands for later calls this session: `session` or
-            `session-deny` on a scoped prompt, recorded as the scope's marker, or
-            `deny-unlisted` on a host's, recorded as the marker of `UNLISTED_HOSTS_SCOPE`.
-    """
-
-    approved: bool
-    standing: bool
-
-
-# The answers a prompt offers, as the bridge spells them: one call's, a scope's, and a host's.
-ONE_CALL_ANSWERS = ("yes", "no")
-SCOPE_ANSWERS = ("yes", "session", "no", "session-deny")
-HOST_ANSWERS = (*SCOPE_ANSWERS, "deny-unlisted")
-
-
-def record_answer(
-    session_dir: pathlib.Path | None, answer: str, scope: str | None, offered: Collection[str]
-) -> Verdict:
-    """Apply the operator's literal answer and return what it decided.
-
-    The one place an answer's meaning is decided. An answer the prompt did not offer, or one
-    unrecognised, is a deny, so a truncated or hand-written answer file cannot approve.
-
-    Args:
-        session_dir: The session directory; None holds no standing answer.
-        answer: The literal choice.
-        scope: The approval scope a session choice persists under; None for a gate with no
-            standing answer.
-        offered: The answers the prompt offered.
-
-    Returns:
-        The verdict.
-    """
-    if answer not in offered:
-        answer = "no"
-    if answer == "deny-unlisted" and is_host_scope(scope):
-        # A deny for the session of every host off the list, this one included.
-        answer, scope = "session-deny", UNLISTED_HOSTS_SCOPE
-    elif scope == UNLISTED_HOSTS_SCOPE:
-        # A literal address is asked about each time: its own answer stands for nothing.
-        scope = None
-    standing = False
-    if scope and session_dir is not None and answer in {"session", "session-deny"}:
-        mark = set_session_allow if answer == "session" else set_session_deny
-        mark(session_dir, scope)
-        standing = True
-    return Verdict(approved=answer in {"yes", "session"}, standing=standing)
-
-
-def effective_run_commands(configured: str, session_dir: pathlib.Path) -> str:
-    """Return the command policy in force right now.
-
-    One answer from the configured knob, the session choice and the away mode, so every
-    consumer agrees. Only `ask` moves: a configured `allow` or `deny` is the standing policy.
-    `deny` withdraws the tools, the same wiring for `--no-commands`, a session deny and an
-    away mode of `deny`.
-
-    Args:
-        configured: `[sandbox].run_commands`.
-        session_dir: The session directory.
-
-    Returns:
-        `deny`, `ask` or `allow`.
-    """
-    if configured != "ask":
-        return configured
-    standing = standing_answer(session_dir, COMMAND_SCOPE)
-    if standing == "session":
-        return "allow"
-    if standing or away_mode(session_dir) == "deny":
-        return "deny"
-    return "ask"
-
-
-# How a detached run answers approvals and questions; `approve` sets the allow marker instead.
-AWAY_MODE_FILE = "away.mode"
-# The valid AGENT6_DETACHED_AWAY values; a typo must not read as a known intent, which would
-# lift the preflight refusal and leave the run waiting forever at its first approval.
-AwayMode = Literal["wait", "deny", "approve"]
-AWAY_MODES: tuple[AwayMode, ...] = ("wait", "deny", "approve")
-
-
-def set_away_mode(session_dir: pathlib.Path, mode: str) -> None:
-    """Record the detach "while away" choice.
-
-    Args:
-        session_dir: The session directory.
-        mode: `deny` or `wait`.
-
-    Raises:
-        ValueError: The mode is anything else; approve-all sets the allow marker instead.
-    """
-    if mode not in ("deny", "wait"):
-        raise ValueError(
-            f"away.mode is 'deny' or 'wait', got {mode!r} (approve-all reuses session.allow)"
-        )
-    portable.atomic_write(approvals_dir(session_dir) / AWAY_MODE_FILE, mode)
-
-
-def away_mode(session_dir: pathlib.Path) -> str:
-    """Return the recorded away mode.
-
-    Args:
-        session_dir: The session directory.
-
-    Returns:
-        `deny`, `wait`, or "" when unset.
-    """
-    try:
-        return (approvals_path(session_dir) / AWAY_MODE_FILE).read_text(encoding="utf-8").strip()
-    except OSError:
-        return ""
-
-
-def clear_away_mode(session_dir: pathlib.Path) -> None:
-    """Drop the away mode when an interactive run or resume starts: the operator is back.
-
-    Args:
-        session_dir: The session directory.
-    """
-    with contextlib.suppress(FileNotFoundError):
-        (approvals_path(session_dir) / AWAY_MODE_FILE).unlink()
-
-
-def clear_editor_mcp_answers(session_dir: pathlib.Path) -> None:
-    """Drop all editor MCP allows and denies, even for names absent from a replacement list.
-
-    Args:
-        session_dir: The session whose editor servers are being replaced.
-    """
-    approvals = approvals_path(standing_dir(session_dir))
-    prefixes = tuple(
-        f"{stem}.{EDITOR_MCP_SCOPE_PREFIX}" for stem in (SESSION_ALLOW_FILE, SESSION_DENY_FILE)
-    )
-    try:
-        for marker in approvals.iterdir():
-            if marker.name.startswith(prefixes):
-                marker.unlink(missing_ok=True)
-    except FileNotFoundError:
-        pass  # No approvals directory yet.
-
-
-def clear_session_grants(session_dir: pathlib.Path) -> None:
-    """Drop every per-scope allow marker; they expire with the away mode. `--auto-approve` stays.
-
-    A run and its children share the markers, so the clear drops the allows of both.
-
-    Args:
-        session_dir: The session directory.
-    """
-    approvals = approvals_path(standing_dir(session_dir))
-    if approvals.is_dir():
-        for marker in approvals.glob(f"{SESSION_ALLOW_FILE}.*"):
-            with contextlib.suppress(FileNotFoundError):
-                marker.unlink()
-
-
-def read_answer(
-    session_dir: pathlib.Path,
-    prompt_id: str,
-    *,
-    timeout_s: float = math.inf,
-    poll_s: float = 0.2,
-    live_dir: pathlib.Path | None = None,
-    dead_grace_s: float = FRONTEND_DEAD_GRACE_S,
-    interrupted: Callable[[], bool] | None = None,
-) -> str | None:
-    """Wait for the operator's answer to an approval prompt, from the harness.
-
-    Args:
-        session_dir: The session directory.
-        prompt_id: The prompt id.
-        timeout_s: The most to wait; by default as long as the front-end lives.
-        poll_s: The poll interval.
-        live_dir: The dir the liveness gate probes for claims; a machine agent state reads
-            answers from its per-state dir while the front-end registers on the instance dir.
-        dead_grace_s: How long the front-end may stay dead before the wait ends.
-        interrupted: Ends the wait without an answer.
-
-    Returns:
-        The lower-cased choice; None on a stop, a dead front-end, or a timeout given.
-
-    Raises:
-        ValueError: The prompt id is not a plain file name.
-    """
-    target = _answer_path(approvals_dir(session_dir), prompt_id)
-    txt = _await_answer(
-        target,
-        live_dir or session_dir,
-        timeout_s=timeout_s,
-        poll_s=poll_s,
-        dead_grace_s=dead_grace_s,
-        interrupted=interrupted,
-    )
-    return None if txt is None else txt.strip().lower()
 
 
 # The `ask_user` bridge: the approval shape with a free-string answer.
@@ -777,7 +318,7 @@ def write_question_answers(
     """
     directory = questions_dir(session_dir)
     answers_json = json.dumps(unicode_text.valid_unicode(list(answers)))
-    published = publish_answer(_answer_path(directory, question_id), answers_json)
+    published = publish_answer(answer_path(directory, question_id), answers_json)
     _draft_path(directory, question_id).unlink(missing_ok=True)
     return published
 
@@ -800,9 +341,7 @@ def write_question_unanswered(session_dir: pathlib.Path, question_id: str, note:
         ValueError: The question id is not a plain file name.
     """
     directory = questions_dir(session_dir)
-    published = publish_answer(
-        _answer_path(directory, question_id), json.dumps({_UNANSWERED: note})
-    )
+    published = publish_answer(answer_path(directory, question_id), json.dumps({_UNANSWERED: note}))
     _draft_path(directory, question_id).unlink(missing_ok=True)
     return published
 
@@ -862,7 +401,7 @@ def peek_question_answers(session_dir: pathlib.Path, question_id: str) -> tuple[
         The answers, one per question; a bare non-JSON file is one answer.
     """
     try:
-        raw = _answer_path(session_dir / QUESTION_DIR_NAME, question_id).read_text(encoding="utf-8")
+        raw = answer_path(session_dir / QUESTION_DIR_NAME, question_id).read_text(encoding="utf-8")
     except OSError:
         return None
     return _question_reply(raw).answers
@@ -878,7 +417,7 @@ def question_answers_written(session_dir: pathlib.Path, question_id: str) -> boo
     Returns:
         True when the answer file exists.
     """
-    return _answer_path(session_dir / QUESTION_DIR_NAME, question_id).exists()
+    return answer_path(session_dir / QUESTION_DIR_NAME, question_id).exists()
 
 
 _DRAFT_SUFFIX = ".draft"
@@ -950,7 +489,7 @@ def read_question_draft(
     """
     directory = session_dir / QUESTION_DIR_NAME
     target = _draft_path(directory, question_id)
-    if _answer_path(directory, question_id).exists():
+    if answer_path(directory, question_id).exists():
         with contextlib.suppress(OSError):
             target.unlink(missing_ok=True)
         return None
@@ -988,7 +527,7 @@ def read_question_reply(
         question_id: The question id.
         timeout_s: The most to wait; by default as long as the front-end lives.
         poll_s: The poll interval.
-        live_dir: The dir the liveness gate probes, as in `read_answer`.
+        live_dir: The dir the liveness gate probes, as in `ipc_approvals.read_answer`.
         dead_grace_s: How long the front-end may stay dead before the wait ends.
         interrupted: Ends the wait without an answer.
 
@@ -999,8 +538,8 @@ def read_question_reply(
     Raises:
         ValueError: The question id is not a plain file name.
     """
-    target = _answer_path(questions_dir(session_dir), question_id)
-    raw = _await_answer(
+    target = answer_path(questions_dir(session_dir), question_id)
+    raw = await_answer(
         target,
         live_dir or session_dir,
         timeout_s=timeout_s,
@@ -1029,7 +568,7 @@ def read_question_answers(
         timeout_s: The most to wait; by default as long as the front-end lives.
         poll_s: The poll interval.
         interrupted: Ends the wait without an answer.
-        live_dir: The dir the liveness gate probes, as in `read_answer`.
+        live_dir: The dir the liveness gate probes, as in `ipc_approvals.read_answer`.
         dead_grace_s: How long the front-end may stay dead before the wait ends.
 
     Returns:
@@ -1098,7 +637,7 @@ def take_steer_images(session_dir: pathlib.Path) -> tuple[operator_input.ImageRe
         The references, in the order the operator gave them; none for a steer without images
         or an unreadable record.
     """
-    raw = _consume_answer(session_dir / STEER_IMAGES_FILE)
+    raw = consume_answer(session_dir / STEER_IMAGES_FILE)
     if raw is None:
         return ()
     try:
@@ -1143,7 +682,7 @@ def take_launch_input(
         never started.
     """
     name = LAUNCH_STEER_FILE if follow_up else LAUNCH_INPUT_FILE
-    raw = _consume_answer(session_dir / name)
+    raw = consume_answer(session_dir / name)
     if raw is None:
         return operator_input.OperatorInput()
     try:
@@ -1162,7 +701,7 @@ def take_steer_message_id(session_dir: pathlib.Path) -> str:
     Returns:
         The id its front-end gave the steer; "" for a steer without one.
     """
-    return _consume_answer(session_dir / STEER_MESSAGE_ID_FILE) or ""
+    return consume_answer(session_dir / STEER_MESSAGE_ID_FILE) or ""
 
 
 def write_steer_answer(session_dir: pathlib.Path, answer: str) -> None:
@@ -1195,7 +734,7 @@ def take_steer_answer(session_dir: pathlib.Path) -> str | None:
     Returns:
         The answer (a `resume --steer` seed, an early front-end answer), or None.
     """
-    return _consume_answer(session_dir / STEER_ANSWER_FILE)
+    return consume_answer(session_dir / STEER_ANSWER_FILE)
 
 
 def steer_answer_written(session_dir: pathlib.Path) -> bool:
@@ -1375,7 +914,7 @@ def _displace_slot(session_dir: pathlib.Path) -> bool:
     Returns:
         Whether the slot holds no answer: none was there, or it moved.
     """
-    displaced = _consume_answer(session_dir / STEER_ANSWER_FILE)
+    displaced = consume_answer(session_dir / STEER_ANSWER_FILE)
     return displaced is None or _queue_steer_first(
         session_dir,
         QueuedSteer(
@@ -1844,13 +1383,13 @@ def read_steer_answer(
     Args:
         session_dir: The session directory.
         interrupted: Ends the wait without an answer.
-        live_dir: The dir the liveness gate probes, as in `read_answer`.
+        live_dir: The dir the liveness gate probes, as in `ipc_approvals.read_answer`.
 
     Returns:
         The answer, consumed; None after ten minutes, on a stop, or once the front-end has
         stayed dead past `FRONTEND_DEAD_GRACE_S`.
     """
-    return _await_answer(
+    return await_answer(
         session_dir / STEER_ANSWER_FILE,
         live_dir or session_dir,
         interrupted=interrupted or worker_stop(session_dir).interrupted,

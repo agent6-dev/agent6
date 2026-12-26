@@ -19,7 +19,7 @@ from agent6.app import role_providers
 from agent6.app.machine import agent
 from agent6.harness import loop
 from agent6.machine import contracts
-from agent6.sessions import event_log, ipc, process
+from agent6.sessions import event_log, ipc, ipc_approvals, process
 from agent6.tools import dispatch, schema
 
 
@@ -42,30 +42,30 @@ def test_only_standing_answers_follow_the_scope_to_the_next_state(
 
     def answer(row: dict[str, str]) -> None:
         if row["type"] == "approval.prompt":
-            ipc.write_answer(state, row["id"], reply)
+            ipc_approvals.write_answer(state, row["id"], reply)
 
     events.subscribe(answer)
     first = agent._build_machine_bridges(instance, state, events)
-    decision = first.prompts.approve("Allow run_command: ls", scope=ipc.COMMAND_SCOPE)
+    decision = first.prompts.approve("Allow run_command: ls", scope=ipc_approvals.COMMAND_SCOPE)
     assert decision.source == "frontend" and decision.approved is (reply != "session-deny")
     process.unregister_frontend(instance, os.getpid())
 
     later = state.with_name("0001-fix")
     log = event_log.EventSink(later / "logs.jsonl")
     second = agent._build_machine_bridges(instance, later, log)
-    answer_row = second.prompts.approve("Allow run_command: pwd", scope=ipc.COMMAND_SCOPE)
+    answer_row = second.prompts.approve("Allow run_command: pwd", scope=ipc_approvals.COMMAND_SCOPE)
     assert answer_row.source == ("headless" if policy == "ask" else "session")
     assert answer_row.approved is (policy == "allow")
     assert ("approval.prompt" in log.path.read_text()) is (policy == "ask")
-    assert ipc.effective_run_commands("ask", instance) == policy
-    assert ipc.effective_run_commands("ask", later) == policy
-    assert ipc.effective_run_commands("deny", later) == "deny"
-    assert not list(ipc.approvals_path(state).glob("session.*"))
+    assert ipc_approvals.effective_run_commands("ask", instance) == policy
+    assert ipc_approvals.effective_run_commands("ask", later) == policy
+    assert ipc_approvals.effective_run_commands("deny", later) == "deny"
+    assert not list(ipc_approvals.approvals_path(state).glob("session.*"))
     assert not second.prompts.approve("Allow fetch: example.org", scope="host.example.org").approved
 
     other = agent._build_machine_bridges(*_dirs(tmp_path / "other"))
     assert (
-        other.prompts.approve("Allow run_command: pwd", scope=ipc.COMMAND_SCOPE).source
+        other.prompts.approve("Allow run_command: pwd", scope=ipc_approvals.COMMAND_SCOPE).source
         == "headless"
     )
 
@@ -74,8 +74,10 @@ def test_stale_answers_cleared_before_state_reexecution(tmp_path: pathlib.Path) 
     # A re-executed `<seq>-<state>` dir drops the aborted attempt's stale answer files.
     instance, state, events = _dirs(tmp_path)
     process.register_frontend(instance, os.getpid())
-    ipc.set_session_allow(state, ipc.COMMAND_SCOPE)  # a stale state-local marker
-    ipc.write_answer(state, "approval-1", "yes")  # stale: from the aborted attempt
+    ipc_approvals.set_session_allow(
+        state, ipc_approvals.COMMAND_SCOPE
+    )  # a stale state-local marker
+    ipc_approvals.write_answer(state, "approval-1", "yes")  # stale: from the aborted attempt
     ipc.write_question_answers(state, "question-1", ["stale"])
     for stale in (
         state / "approvals" / "approval-1.answer",
@@ -83,7 +85,7 @@ def test_stale_answers_cleared_before_state_reexecution(tmp_path: pathlib.Path) 
     ):
         os.utime(stale, (time.time() - 60, time.time() - 60))  # the attempt died a minute ago
     agent._build_machine_bridges(instance, state, events)
-    assert ipc.standing_answer(state, ipc.COMMAND_SCOPE) == ""
+    assert ipc_approvals.standing_answer(state, ipc_approvals.COMMAND_SCOPE) == ""
     assert not (state / "approvals" / "approval-1.answer").exists()
     assert not (state / "questions" / "question-1.answer").exists()
     # The instance-dir front-end registration is untouched (it lives one level up).
@@ -109,7 +111,7 @@ def test_approval_answer_read_from_per_state_dir(tmp_path: pathlib.Path) -> None
     b = agent._build_machine_bridges(instance, state, events)  # clears pre-existing answers
     # A writer thread answers after approve() emits the prompt, into the per-state dir.
     threading.Thread(
-        target=lambda: (time.sleep(0.2), ipc.write_answer(state, "approval-1", "yes")),
+        target=lambda: (time.sleep(0.2), ipc_approvals.write_answer(state, "approval-1", "yes")),
         daemon=True,
     ).start()
     assert b.prompts.approve("allow?").approved is True
@@ -135,19 +137,19 @@ def test_machine_approval_ignores_a_premature_answer(tmp_path: pathlib.Path) -> 
     instance, state, events = _dirs(tmp_path)
     process.register_frontend(instance, os.getpid())
     b = agent._build_machine_bridges(instance, state, events)
-    ipc.write_answer(state, "approval-1", "yes")  # premature: no prompt yet
+    ipc_approvals.write_answer(state, "approval-1", "yes")  # premature: no prompt yet
     # No writer thread, so the approver falls through to the deny; a short timeout keeps it quick.
 
-    orig = ipc.read_answer
+    orig = ipc_approvals.read_answer
 
     def _fast_read(rd: pathlib.Path, pid: str, **kw: object) -> bool | None:
         return orig(rd, pid, timeout_s=0.3, poll_s=0.05, live_dir=kw.get("live_dir"))  # pyrefly: ignore[bad-argument-type, bad-return]
 
-    ipc.read_answer = _fast_read  # pyrefly: ignore[bad-assignment]
+    ipc_approvals.read_answer = _fast_read  # pyrefly: ignore[bad-assignment]
     try:
         assert b.prompts.approve("run rm -rf?").approved is False
     finally:
-        ipc.read_answer = orig
+        ipc_approvals.read_answer = orig
 
 
 def test_steer_request_and_answer_bridge(tmp_path: pathlib.Path) -> None:
@@ -234,13 +236,13 @@ def test_away_wait_parks_a_prompt_for_the_frontend(tmp_path: pathlib.Path) -> No
     The headless answer is never invented; an answer arriving after the prompt fired is honoured.
     """
     instance, state, events = _dirs(tmp_path)
-    ipc.set_away_mode(instance, "wait")
+    ipc_approvals.set_away_mode(instance, "wait")
     b = agent._build_machine_bridges(instance, state, events)
 
     def _answer_late() -> None:
         time.sleep(0.4)
         process.register_frontend(instance, os.getpid())
-        ipc.write_answer(state, "approval-1", "yes")
+        ipc_approvals.write_answer(state, "approval-1", "yes")
 
     t = threading.Thread(target=_answer_late)
     t.start()
@@ -261,7 +263,7 @@ def test_away_wait_parks_a_prompt_for_the_frontend(tmp_path: pathlib.Path) -> No
 def test_away_wait_prompt_stops_with_the_run(tmp_path: pathlib.Path) -> None:
     """A parked prompt does not outlive the operator's Stop: the approval resolves to deny."""
     instance, state, events = _dirs(tmp_path)
-    ipc.set_away_mode(instance, "wait")
+    ipc_approvals.set_away_mode(instance, "wait")
     process.write_worker_pid(state, os.getpid(), "machine", shared=True)
     b = agent._build_machine_bridges(instance, state, events)
 

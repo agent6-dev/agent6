@@ -23,7 +23,15 @@ from agent6.app.parallel import wait as child_wait
 from agent6.config import layer
 from agent6.config import model as config_model
 from agent6.harness.parallel import repo as child_repo
-from agent6.sessions import child_dispatch, event_log, ipc, journal, journal_operator, lock, process
+from agent6.sessions import (
+    child_dispatch,
+    event_log,
+    ipc_approvals,
+    journal,
+    journal_operator,
+    lock,
+    process,
+)
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import operator_prompts
 from agent6.ui.cli import entry
@@ -309,7 +317,10 @@ def retained_child(tmp_path: pathlib.Path) -> child_records.ChildSpec:
     )
     sink.emit(
         journal_operator.ApprovalPrompt(
-            id="approval-1", prompt="Previous setup?", answers=ipc.SCOPE_ANSWERS, scope="command"
+            id="approval-1",
+            prompt="Previous setup?",
+            answers=ipc_approvals.SCOPE_ANSWERS,
+            scope="command",
         )
     )
     sink.emit(journal.SessionStop(execution_id="earlier", reason="interrupted", turns=1))
@@ -494,7 +505,9 @@ def test_only_the_current_workers_preflight_can_receive_an_answer(
     parent = directory.with_name("root")
     parent.mkdir()
     if owner == "other":
-        assert ipc.record_answer(parent, "session", "command", ipc.SCOPE_ANSWERS).approved
+        assert ipc_approvals.record_answer(
+            parent, "session", "command", ipc_approvals.SCOPE_ANSWERS
+        ).approved
     asked: list[str] = []
 
     def approve(request: operator_prompts.ApprovalRequest, /) -> operator_prompts.ApprovalAnswer:
@@ -518,12 +531,12 @@ def test_only_the_current_workers_preflight_can_receive_an_answer(
         assert ready(pid) is None
         if owner == "ours":
             assert not stop_reason(pid)
-            assert not asked and not ipc.answer_written(directory, "approval-1")
+            assert not asked and not ipc_approvals.answer_written(directory, "approval-1")
         event_log.EventSink(directory / "logs.jsonl").emit(
             journal_operator.ApprovalPrompt(
                 id="approval-1",
                 prompt="Current setup?",
-                answers=ipc.SCOPE_ANSWERS,
+                answers=ipc_approvals.SCOPE_ANSWERS,
                 scope="command",
             )
         )
@@ -556,7 +569,7 @@ def test_only_the_current_workers_preflight_can_receive_an_answer(
         f"exited before start; kept {retained_child.worktree}: earlier checkout;"
         f" kept {directory}: child session record",
     )
-    assert ipc.answer_written(directory, "approval-1") is (owner == "ours")
+    assert ipc_approvals.answer_written(directory, "approval-1") is (owner == "ours")
     assert asked == ([] if owner == "other" else ["[attempt 1 root-p1-l1] Current setup?"])
 
 

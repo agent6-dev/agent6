@@ -22,7 +22,7 @@ from agent6 import paths
 from agent6.app import resume_tree, role_providers
 from agent6.app.session import runtime as session_runtime
 from agent6.providers import provider_types
-from agent6.sessions import ipc
+from agent6.sessions import ipc, ipc_approvals
 from agent6.tools import operator_prompts, schema
 from agent6.ui.cli import entry as cli_entry
 from agent6.ui.cli import run
@@ -599,7 +599,7 @@ def test_resume_reads_the_away_mode_after_it_scanned_the_tree(
 
     def _scan_while_the_operator_sets_wait(*args: Any, **kwargs: Any) -> list[str]:
         found = scan(*args, **kwargs)
-        ipc.set_away_mode(_session_dir(repo, "tree-ASK003"), "wait")
+        ipc_approvals.set_away_mode(_session_dir(repo, "tree-ASK003"), "wait")
         return found
 
     monkeypatch.setattr(resume_tree, "outside_edits", _scan_while_the_operator_sets_wait)

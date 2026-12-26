@@ -16,7 +16,7 @@ from agent6 import budget as agent6_budget
 from agent6 import child_records
 from agent6.app.parallel import relay as child_watch
 from agent6.app.parallel import wait as child_wait
-from agent6.sessions import event_log, ipc, journal, journal_model
+from agent6.sessions import event_log, ipc, ipc_approvals, journal, journal_model
 from agent6.tools import operator_prompts, schema
 from agent6.ui.cli import interact
 from agent6.viewmodel import listing
@@ -42,7 +42,7 @@ def _prompt(scope: str | None = "command") -> dict[str, object]:
         "type": "approval.prompt",
         "id": "approval-1",
         "prompt": "Allow run_command: pytest -q",
-        "answers": list(ipc.SCOPE_ANSWERS if scope else ipc.ONE_CALL_ANSWERS),
+        "answers": list(ipc_approvals.SCOPE_ANSWERS if scope else ipc_approvals.ONE_CALL_ANSWERS),
         "scope": scope,
     }
 
@@ -89,7 +89,7 @@ class _Parent:
 
 
 def _answer(child: pathlib.Path) -> str | None:
-    path = ipc.approvals_path(child) / "approval-1.answer"
+    path = ipc_approvals.approvals_path(child) / "approval-1.answer"
     return path.read_text() if path.exists() else None
 
 
@@ -212,7 +212,7 @@ def test_a_relay_writes_only_to_the_same_open_slot(tmp_path: pathlib.Path, chang
     def approve(request: operator_prompts.ApprovalRequest, /) -> operator_prompts.ApprovalAnswer:
         assert not request.interrupted()
         if change in {"answered", "consumed"}:
-            assert ipc.write_answer(child, "approval-1", "no")
+            assert ipc_approvals.write_answer(child, "approval-1", "no")
         elif change == "reasked":
             with log.open("a") as fh:
                 fh.write('{"type":"approval.answer","id":"approval-1","approved":false}\n')
@@ -234,7 +234,7 @@ def test_a_relay_writes_only_to_the_same_open_slot(tmp_path: pathlib.Path, chang
             assert ipc.request_stop(child, ipc.worker_stop(child).execution, now=True)
         assert request.interrupted()
         if change == "consumed":
-            assert ipc.read_answer(child, "approval-1", timeout_s=0) == "no"
+            assert ipc_approvals.read_answer(child, "approval-1", timeout_s=0) == "no"
         return operator_prompts.ApprovalAnswer("yes", "frontend")
 
     watch = child_watch.ChildWatch(operator_prompts.OperatorPrompts(approver=approve), tmp_path)
@@ -300,7 +300,10 @@ def test_a_prompt_with_no_scope_is_asked_every_time(tmp_path: pathlib.Path) -> N
     child = _child(tmp_path, _prompt(scope=None))
     parent = _Parent(tmp_path, "session")
     parent.watch()(child, "child 1 child", "waiting")
-    assert (parent.asked[0].scope, parent.asked[0].answers) == (None, ipc.ONE_CALL_ANSWERS)
+    assert (parent.asked[0].scope, parent.asked[0].answers) == (
+        None,
+        ipc_approvals.ONE_CALL_ANSWERS,
+    )
     assert _answer(child) == "no"
 
 
@@ -316,7 +319,7 @@ def test_nothing_open_asks_nothing(tmp_path: pathlib.Path) -> None:
     other = tmp_path / "second"
     other.mkdir()
     taken = _child(other, _prompt())
-    assert ipc.write_answer(taken, "approval-1", "no")
+    assert ipc_approvals.write_answer(taken, "approval-1", "no")
     parent.watch()(taken, "child 2 child", "waiting")
     assert parent.asked == [] and _answer(taken) == "no"
 
@@ -506,7 +509,7 @@ def test_no_answer_at_the_parent_goes_down_as_no_answer(
 
     # The child's own questioner, parked with nobody attached, reads the outcome.
     monkeypatch.setattr("agent6.portable.has_controlling_tty", lambda: False)
-    ipc.set_away_mode(child, "wait")
+    ipc_approvals.set_away_mode(child, "wait")
     request = operator_prompts.QuestionRequest(
         id="question-1",
         questions=(

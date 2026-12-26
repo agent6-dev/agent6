@@ -13,7 +13,7 @@ import subprocess
 import sys
 
 from agent6 import errors, json_shape, paths
-from agent6.sessions import id, ipc, journal_operator, journal_types, process
+from agent6.sessions import id, ipc, ipc_approvals, journal_operator, journal_types, process
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import schema
 from agent6.ui import keymap
@@ -279,7 +279,7 @@ def _choices(event: dict[str, object]) -> tuple[keymap.Answer, ...]:
     prompt = events.parse_event(event)
     if not isinstance(prompt, journal_operator.ApprovalPrompt):
         return keymap.YES_NO
-    return keymap.offered(prompt.answers, host=ipc.is_host_scope(prompt.scope))
+    return keymap.offered(prompt.answers, host=ipc_approvals.is_host_scope(prompt.scope))
 
 
 _RUN_ENDED = "the run ended before this prompt was answered"
@@ -425,7 +425,7 @@ class _CliFrontEnd:
                     ),
                     until=watch.closed,
                 )
-            if not watch.closed() and not ipc.write_answer(
+            if not watch.closed() and not ipc_approvals.write_answer(
                 self._session_dir, prompt_id, answer or "no"
             ):
                 watch.closed_by = ipc.ANSWERED_ELSEWHERE

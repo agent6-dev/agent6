@@ -21,7 +21,7 @@ from agent6 import budget, kinds
 from agent6.app import frontend
 from agent6.config import model as config_model
 from agent6.harness import loop, loop_snapshot
-from agent6.sessions import event_log, ipc, layout, process
+from agent6.sessions import event_log, ipc, ipc_approvals, layout, process
 from agent6.tools import operator_prompts
 from agent6.ui import keymap, steer
 from agent6.ui.acp import child_stream
@@ -82,7 +82,7 @@ def _options(answers: tuple[str, ...], scope: str | None) -> tuple[dict[str, str
     Returns:
         Each option's label mapped to its answer, and whether one stands.
     """
-    choices = keymap.offered(answers, host=ipc.is_host_scope(scope))
+    choices = keymap.offered(answers, host=ipc_approvals.is_host_scope(scope))
     if not any(entry.standing for entry in choices):
         return {"allow once": "yes", "deny": "no"}, False
     return {entry.label: entry.answer for entry in choices}, True
@@ -113,7 +113,7 @@ def acp_frontend(  # noqa: C901  # one callable per ACP capability, built in one
         prompt: str,
         /,
         *,
-        answers: tuple[str, ...] = ipc.ONE_CALL_ANSWERS,
+        answers: tuple[str, ...] = ipc_approvals.ONE_CALL_ANSWERS,
         scope: str | None = None,
         call_id: int | None = None,
         until: Callable[[], bool] | None = None,
@@ -153,14 +153,15 @@ def acp_frontend(  # noqa: C901  # one callable per ACP capability, built in one
                     scope=request.scope,
                     call_id=request.call_id,
                     until=lambda: (
-                        request.interrupted() or ipc.answer_written(session_dir, request.id)
+                        request.interrupted()
+                        or ipc_approvals.answer_written(session_dir, request.id)
                     ),
                 )
             except TimeoutError:
                 answer, timed_out = None, True
             if answer is not None:
                 return operator_prompts.ApprovalAnswer(answer, "acp")
-            filed = ipc.read_answer(session_dir, request.id, timeout_s=0.0)
+            filed = ipc_approvals.read_answer(session_dir, request.id, timeout_s=0.0)
             if filed is not None:
                 return operator_prompts.ApprovalAnswer(filed, "frontend")
             return operator_prompts.ApprovalAnswer("no", "timeout" if timed_out else "acp")

@@ -19,7 +19,7 @@ import pytest
 
 from agent6.config import model as config_model
 from agent6.harness import toolset
-from agent6.sessions import ipc
+from agent6.sessions import ipc_approvals
 from agent6.tools import dispatch, mcp_client, operator_prompts, schema, tool_errors
 from tests.unit.test_mcp_client import _fake_server_argv
 
@@ -139,7 +139,7 @@ def test_an_mcp_server_denied_for_the_session_is_refused(tmp_path: pathlib.Path)
             prompts=operator_prompts.OperatorPrompts(approver=_always_approve),
         )
         assert "mcp__fake__echo" in d.available_tool_names()
-        ipc.set_session_deny(session_dir, "mcp.fake")
+        ipc_approvals.set_session_deny(session_dir, "mcp.fake")
         assert "mcp__fake__echo" not in d.available_tool_names()
         with pytest.raises(tool_errors.ToolError, match="denied for this session"):
             d.dispatch("mcp__fake__echo", {"text": "hi"})

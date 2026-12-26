@@ -21,7 +21,7 @@ import agent6
 from agent6 import paths
 from agent6.app import merge, merge_plan
 from agent6.machine import installed
-from agent6.sessions import ipc, layout, process
+from agent6.sessions import ipc, ipc_approvals, layout, process
 from agent6.ui import spawn
 from agent6.ui.cli import parser
 from agent6.ui.web import actions
@@ -595,7 +595,7 @@ def test_approve_and_answer_reach_a_run_waiting_at_its_own_terminal(tmp_path: pa
         "answered",
     )
 
-    assert ipc.read_answer(session_dir, "approval-1", timeout_s=1.0) == "yes"
+    assert ipc_approvals.read_answer(session_dir, "approval-1", timeout_s=1.0) == "yes"
     assert ipc.read_question_answers(session_dir, "question-1", timeout_s=1.0) == ("9090",)
 
 

@@ -22,7 +22,7 @@ from agent6.app.machine import agent
 from agent6.machine import installed
 from agent6.machine import journal as machine_journal
 from agent6.sandbox import detect, jail
-from agent6.sessions import ipc, process
+from agent6.sessions import ipc_approvals, process
 from agent6.ui.cli import entry
 from tests import provider_endpoint
 
@@ -1445,7 +1445,7 @@ on = { ok = "poll", failed = "done", budget_exhausted = "done", timeout = "done"
     subprocess.run(["git", "add", machine.name], check=True)
     subprocess.run(["git", "commit", "-qm", "seed"], check=True)
     root = paths.state_dir(tmp_path) / "machines" / "wait-then-run"
-    ipc.set_session_deny(root, "mcp.blocked")
+    ipc_approvals.set_session_deny(root, "mcp.blocked")
     config = tmp_path / "config.toml"
     argv = ["--config", str(config), "machine", "run", str(machine)]
     tools = [
@@ -1480,10 +1480,10 @@ on = { ok = "poll", failed = "done", budget_exhausted = "done", timeout = "done"
                 stopper.join()
         start = capsys.readouterr()
         assert ("STOPPED:" if stop else "WAITING:") in start.out, start.err
-        assert ipc.standing_answer(root, "mcp.notes") == ("" if stop else "session")
-        assert ipc.standing_answer(root, "mcp.off") == ""
-        assert ipc.standing_answer(root, "mcp.blocked") == "session-deny"
-        assert ipc.standing_answer(root, "host.example.org") == ""
+        assert ipc_approvals.standing_answer(root, "mcp.notes") == ("" if stop else "session")
+        assert ipc_approvals.standing_answer(root, "mcp.off") == ""
+        assert ipc_approvals.standing_answer(root, "mcp.blocked") == "session-deny"
+        assert ipc_approvals.standing_answer(root, "host.example.org") == ""
         if ending == "killed":
             # What a SIGKILL in the wait leaves: the allows, and the dead supervisor's pid.
             dead = subprocess.Popen(["true"])
@@ -1501,9 +1501,9 @@ on = { ok = "poll", failed = "done", budget_exhausted = "done", timeout = "done"
         (command,) = (r for r in rows if r["type"] == "tool.result" and r["name"] == "run_command")
         assert (command.get("exit_code") == 0) is allowed, command
         assert any(r["type"] == "approval.prompt" for r in rows) is not allowed
-    assert ipc.standing_answer(root, ipc.COMMAND_SCOPE) == ""
-    assert ipc.standing_answer(root, "mcp.notes") == ""
-    assert ipc.standing_answer(root, "mcp.blocked") == "session-deny"
+    assert ipc_approvals.standing_answer(root, ipc_approvals.COMMAND_SCOPE) == ""
+    assert ipc_approvals.standing_answer(root, "mcp.notes") == ""
+    assert ipc_approvals.standing_answer(root, "mcp.blocked") == "session-deny"
     assert "auto-denies" not in start.err
     assert ("auto-denies" in resume.err) is not kept
 
@@ -1883,9 +1883,9 @@ def test_run_notes_what_an_ask_machine_does_with_run_command(
         monkeypatch.delenv("AGENT6_DETACHED_AWAY", raising=False)
     root = paths.state_dir(tmp_path) / "machines" / "run-warn"
     if standing == "session":
-        ipc.set_session_allow(root, ipc.COMMAND_SCOPE)
+        ipc_approvals.set_session_allow(root, ipc_approvals.COMMAND_SCOPE)
     elif standing == "session-deny":
-        ipc.set_session_deny(root, ipc.COMMAND_SCOPE)
+        ipc_approvals.set_session_deny(root, ipc_approvals.COMMAND_SCOPE)
     f = tmp_path / "runwarn.asm.toml"
     f.write_text(AGENT_RUN_MACHINE, encoding="utf-8")
     code = entry.main(["machine", "run", str(f)])
@@ -1919,7 +1919,7 @@ def test_run_does_not_warn_of_headless_denial_when_no_approval_will_be_lost(
     assert entry.main(["machine", "run", str(source)]) == 2
     assert "auto-denies" not in capsys.readouterr().err
     root = paths.state_dir(tmp_path) / "machines" / "run-warn"
-    assert not ipc.standing_answer(root, ipc.COMMAND_SCOPE)
+    assert not ipc_approvals.standing_answer(root, ipc_approvals.COMMAND_SCOPE)
 
 
 def test_run_warns_naming_the_config_file_the_ask_came_from(
@@ -2028,7 +2028,7 @@ model = "p/m"
 
     root = paths.state_dir(repo) / "machines" / "run-warn"
     assert process.read_worker_pid(root) is None
-    assert not ipc.standing_answer(root, ipc.COMMAND_SCOPE)
+    assert not ipc_approvals.standing_answer(root, ipc_approvals.COMMAND_SCOPE)
 
 
 PARKED_RUN_MACHINE = """
@@ -2471,7 +2471,7 @@ def test_hub_spawn_away_mode_reaches_the_instance(
     f.write_text(TINY, encoding="utf-8")
     assert entry.main(["machine", "run", str(f)]) == 0
     root = paths.state_dir(tmp_path) / "machines" / "tiny"
-    assert ipc.away_mode(root) == "wait"
+    assert ipc_approvals.away_mode(root) == "wait"
 
 
 def test_attach_degrades_a_corrupt_journal_like_status(

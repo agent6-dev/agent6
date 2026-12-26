@@ -261,12 +261,14 @@ def test_slash_command_table_marks_the_views_a_scripted_steer_refuses() -> None:
 
 def test_usage_names_an_offered_approval_label() -> None:
     """The parked prompt example uses the session answer's short label."""
-    from agent6.sessions import ipc
+    from agent6.sessions import ipc_approvals
     from agent6.ui import keymap
 
     usage = (REPO / "docs/usage.md").read_text()
     section = usage.split("## Answer questions and approvals", 1)[1].split("\n## ", 1)[0]
-    (label,) = [a.label for a in keymap.offered(ipc.SCOPE_ANSWERS) if a.answer == "session"]
+    (label,) = [
+        a.label for a in keymap.offered(ipc_approvals.SCOPE_ANSWERS) if a.answer == "session"
+    ]
     assert f'offered label, for example "{label}"' in section
 
 

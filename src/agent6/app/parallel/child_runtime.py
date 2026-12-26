@@ -25,7 +25,7 @@ from agent6.app.parallel import resume as child_resume
 from agent6.app.parallel import wait as child_wait
 from agent6.config import model as config_model
 from agent6.harness.parallel import repo as child_repo
-from agent6.sessions import event_log, ipc, journal, journal_operator, process
+from agent6.sessions import event_log, ipc, ipc_approvals, journal, journal_operator, process
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs.git import worktree_ops
@@ -167,7 +167,7 @@ def bridge_spawner(
     record_state: pathlib.Path,
     max_usd: float | None,
     auto_approve: bool = False,
-    child_away: ipc.AwayMode = "wait",
+    child_away: ipc_approvals.AwayMode = "wait",
     standing_dir: pathlib.Path | None = None,
     at: str | None = None,
     group_id: str,
@@ -352,7 +352,7 @@ def run_child_to_completion(
     runtime: ChildRuntime,
     max_usd: float | None = None,
     auto_approve: bool = False,
-    child_away: ipc.AwayMode = "wait",
+    child_away: ipc_approvals.AwayMode = "wait",
     standing_dir: pathlib.Path | None = None,
     gate_source: sessions_manifest.GateSource = "",
     spawner: child_records.ChildSpawner | None = None,

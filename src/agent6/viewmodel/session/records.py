@@ -8,7 +8,7 @@ import dataclasses
 from typing import Literal
 
 from agent6 import budget_usage, child_records, credit_usage, evidence, kinds, token_usage
-from agent6.sessions import ipc
+from agent6.sessions import ipc_approvals
 from agent6.viewmodel import format
 from agent6.viewmodel import review as viewmodel_review
 from agent6.viewmodel.session import status as session_status
@@ -450,7 +450,7 @@ class ApprovalPrompt:
 
     id: str
     prompt: str
-    answers: tuple[str, ...] = ipc.ONE_CALL_ANSWERS
+    answers: tuple[str, ...] = ipc_approvals.ONE_CALL_ANSWERS
     scope: str | None = None
     answered: bool = False
     approved: bool | None = None

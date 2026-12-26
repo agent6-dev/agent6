@@ -11,7 +11,7 @@ import sys
 from collections.abc import Callable, Sequence
 
 from agent6 import portable, terminal
-from agent6.sessions import ipc, layout, process
+from agent6.sessions import ipc, ipc_approvals, layout, process
 from agent6.tools import operator_prompts, schema
 from agent6.ui import keymap
 from agent6.ui import steer as ui_steer
@@ -31,7 +31,7 @@ def _note(text: str) -> None:
     print(f"[agent6] {text}", file=sys.stderr, flush=True)
 
 
-def child_away_mode() -> ipc.AwayMode:
+def child_away_mode() -> ipc_approvals.AwayMode:
     """Return the away-mode a group's children run with.
 
     Returns:
@@ -39,7 +39,7 @@ def child_away_mode() -> ipc.AwayMode:
         attach from, else `deny`.
     """
     marker = os.environ.get("AGENT6_DETACHED_AWAY", "")
-    if marker in ipc.AWAY_MODES:
+    if marker in ipc_approvals.AWAY_MODES:
         return marker
     return "wait" if portable.has_controlling_tty() else "deny"
 
@@ -97,7 +97,7 @@ def prompt_detach_away_mode(session_dir: pathlib.Path, scopes: tuple[str, ...]) 
             prompt from another would stall the run.
     """
     if not portable.has_controlling_tty():
-        ipc.set_away_mode(session_dir, "wait")
+        ipc_approvals.set_away_mode(session_dir, "wait")
         return
     print(
         "[agent6] Detaching with run_commands=ask; nothing will be watching to approve.",
@@ -110,14 +110,14 @@ def prompt_detach_away_mode(session_dir: pathlib.Path, scopes: tuple[str, ...]) 
     choice = (ans or "").strip().lower()
     if choice in {"a", "approve"}:
         for scope in scopes:
-            ipc.set_session_allow(session_dir, scope)
+            ipc_approvals.set_session_allow(session_dir, scope)
         covered = "run_command and MCP tool call" if len(scopes) > 1 else "run_command"
         print(f"  -> approving every {covered}.", file=sys.stderr)
     elif choice in {"d", "deny"}:
-        ipc.set_away_mode(session_dir, "deny")
+        ipc_approvals.set_away_mode(session_dir, "deny")
         print("  -> denying run_commands until you reattach.", file=sys.stderr)
     else:
-        ipc.set_away_mode(session_dir, "wait")
+        ipc_approvals.set_away_mode(session_dir, "wait")
         print("  -> waiting; reattach (agent6 attach / the TUI) to approve.", file=sys.stderr)
 
 
@@ -167,7 +167,7 @@ def build_approver(
             answer: str, source: operator_prompts.Source
         ) -> operator_prompts.ApprovalAnswer:
             if parked or headless:
-                verdict = ipc.record_answer(None, answer, request.scope, request.answers)
+                verdict = ipc_approvals.record_answer(None, answer, request.scope, request.answers)
                 _note(f"{request.id} {'approved' if verdict.approved else 'denied'} ({source})")
             return operator_prompts.ApprovalAnswer(answer, source)
 
@@ -175,11 +175,13 @@ def build_approver(
         if process.frontend_is_live(session_dir):
             if headless:
                 park()
-            answer = ipc.read_answer(session_dir, request.id, interrupted=request.interrupted)
+            answer = ipc_approvals.read_answer(
+                session_dir, request.id, interrupted=request.interrupted
+            )
             if answer is not None:
                 return answered(answer, "frontend")
         # Nothing attached: the detached run's away-mode governs.
-        away = ipc.away_mode(session_dir)
+        away = ipc_approvals.away_mode(session_dir)
         if away == "deny":
             return answered("no", "away-deny")
         if away == "wait" or headless:
@@ -187,7 +189,7 @@ def build_approver(
             park()
             reply = ipc.await_frontend_reply(
                 session_dir,
-                lambda: ipc.read_answer(
+                lambda: ipc_approvals.read_answer(
                     session_dir,
                     request.id,
                     timeout_s=20.0,
@@ -204,17 +206,19 @@ def build_approver(
                 steer_tty.tty_message("\n[agent6] pause armed: the menu opens after this answer.\n")
             answer_s = default_stdin_approver(
                 request.prompt,
-                keymap.offered(request.answers, host=ipc.is_host_scope(request.scope)),
+                keymap.offered(request.answers, host=ipc_approvals.is_host_scope(request.scope)),
                 policy_line=policy.approval_line(
                     session_log.current_target(session_dir / layout.LOGS_NAME),
                     request.scope,
                     request.prompt,
                 ),
-                until=lambda: request.interrupted() or ipc.answer_written(session_dir, request.id),
+                until=lambda: (
+                    request.interrupted() or ipc_approvals.answer_written(session_dir, request.id)
+                ),
             )
         source: operator_prompts.Source = "stdin"
         if answer_s is None:
-            filed = ipc.read_answer(session_dir, request.id, timeout_s=0.0)
+            filed = ipc_approvals.read_answer(session_dir, request.id, timeout_s=0.0)
             if filed is None:
                 answer_s = "no"
             else:
@@ -330,7 +334,7 @@ def build_questioner(
                     _note(f"{request.id} {answer.status} ({answer.source})")
                 return answer
         empty = tuple("" for _ in questions)
-        away = ipc.away_mode(session_dir)
+        away = ipc_approvals.away_mode(session_dir)
         if away == "deny":
             # The operator set the run not to wait for them; the log names what went unanswered.
             asked = "\n".join(

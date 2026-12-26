@@ -223,21 +223,21 @@ def test_allowing_every_command_does_not_allow_the_network(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An "s" answered at a run_command prompt never auto-approves later fetches."""
-    from agent6.sessions import event_log, ipc
+    from agent6.sessions import event_log, ipc_approvals
     from agent6.ui.cli import interact
 
     session_dir = tmp_path / "run"
     (session_dir / "approvals").mkdir(parents=True)
-    ipc.set_session_allow(session_dir, ipc.COMMAND_SCOPE)
+    ipc_approvals.set_session_allow(session_dir, ipc_approvals.COMMAND_SCOPE)
     approve = operator_prompts.OperatorPrompts(
         approver=interact.build_approver(session_dir),
         journal=event_log.EventSink(session_dir / "logs.jsonl").emit,
         session_dir=session_dir,
     ).approve
 
-    assert approve("Allow run_command: ls", scope=ipc.COMMAND_SCOPE).approved is True
+    assert approve("Allow run_command: ls", scope=ipc_approvals.COMMAND_SCOPE).approved is True
     # away-mode deny, so the opted-out call refuses instead of polling for a front-end.
-    ipc.set_away_mode(session_dir, "deny")
+    ipc_approvals.set_away_mode(session_dir, "deny")
     assert approve("Allow fetch: evil.example /x").approved is False
 
 
@@ -245,7 +245,7 @@ def test_answering_allow_all_on_a_fetch_prompt_allows_no_commands(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An "a" typed at a fetch prompt grants nothing: the asking side decides what it means."""
-    from agent6.sessions import event_log, ipc
+    from agent6.sessions import event_log, ipc_approvals
     from agent6.ui.cli import interact
 
     session_dir = tmp_path / "run"
@@ -265,9 +265,9 @@ def test_answering_allow_all_on_a_fetch_prompt_allows_no_commands(
     ).approve
 
     approve("Allow fetch: evil.example /x")
-    assert not ipc.session_allow_set(session_dir, ipc.COMMAND_SCOPE)
+    assert not ipc_approvals.session_allow_set(session_dir, ipc_approvals.COMMAND_SCOPE)
     # The prompt never offered it: an "allow all" covering one call would lie about itself.
-    approve("Allow run_command: ls", scope=ipc.COMMAND_SCOPE)
+    approve("Allow run_command: ls", scope=ipc_approvals.COMMAND_SCOPE)
     assert "[y/N]" in shown[0] and "allow all" not in shown[0]
     assert "allow all" in shown[1]
 

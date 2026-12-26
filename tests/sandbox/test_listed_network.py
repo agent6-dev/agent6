@@ -30,7 +30,7 @@ from agent6.config import model as config_model
 from agent6.harness import loop, loop_snapshot
 from agent6.machine import contracts
 from agent6.sandbox import jail, jail_network, proxy
-from agent6.sessions import ipc, process
+from agent6.sessions import ipc_approvals, process
 from agent6.tools import dispatch, host_gate, operator_prompts, results
 from agent6.tools import policy as tools_policy
 
@@ -334,7 +334,7 @@ def _answer_when_asked(state: pathlib.Path) -> None:
             break
         time.sleep(0.1)
     # Past the deadline the answer still lands, so the gate never waits for good.
-    ipc.write_answer(state, "approval-1", "session")
+    ipc_approvals.write_answer(state, "approval-1", "session")
 
 
 def test_a_machine_states_door_reads_the_answers_its_gate_records(
@@ -410,4 +410,4 @@ def test_a_machine_states_door_reads_the_answers_its_gate_records(
         "network": (f"refused unlisted.test:443: not in sandbox.hosts; {allowed}.",),
         "after": True,
     }
-    assert ipc.standing_answer(instance, "host.unlisted.test") == "session"
+    assert ipc_approvals.standing_answer(instance, "host.unlisted.test") == "session"

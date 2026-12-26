@@ -18,7 +18,7 @@ from agent6 import kinds
 from agent6.app.session import mcp_roster
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
-from agent6.sessions import event_log, ipc
+from agent6.sessions import event_log, ipc_approvals
 from agent6.tools import dispatch, mcp_client, operator_prompts, tool_errors
 from tests.unit.test_mcp_client import _fake_server_argv
 
@@ -141,18 +141,18 @@ def test_editor_calls_ask_and_withdraw_only_on_the_editor_scope(tmp_path: pathli
             session_dir=tmp_path,
             prompts=operator_prompts.OperatorPrompts(approver=approve, session_dir=tmp_path),
         )
-        ipc.set_session_allow(tmp_path, "mcp.fake")
-        ipc.set_session_deny(tmp_path, "mcp.editor.notes")
+        ipc_approvals.set_session_allow(tmp_path, "mcp.fake")
+        ipc_approvals.set_session_deny(tmp_path, "mcp.editor.notes")
         d.dispatch("mcp__notes__echo", {})
         with pytest.raises(tool_errors.ToolError, match="did not advertise"):
             d.dispatch("mcp__fake__forged", {})
         assert not asked
         d.dispatch("mcp__fake__echo", {})
         assert asked == ["mcp.editor.fake"]
-        ipc.set_session_deny(tmp_path, "mcp.fake")
+        ipc_approvals.set_session_deny(tmp_path, "mcp.fake")
         assert "mcp__fake__echo" in d.available_tool_names()
         d.dispatch("mcp__fake__echo", {})
-        ipc.set_session_deny(tmp_path, "mcp.editor.fake")
+        ipc_approvals.set_session_deny(tmp_path, "mcp.editor.fake")
         assert "mcp__fake__echo" not in d.available_tool_names()
         assert "mcp__notes__echo" in d.available_tool_names()
         with pytest.raises(tool_errors.ToolError, match="denied for this session"):
@@ -315,12 +315,14 @@ def test_allowing_every_command_does_not_allow_a_server(tmp_path: pathlib.Path) 
     """An "a" at a run_command prompt grants the command scope only, never MCP tools."""
     session_dir = tmp_path / "run"
     (session_dir / "approvals").mkdir(parents=True)
-    ipc.set_session_allow(session_dir, ipc.COMMAND_SCOPE)
+    ipc_approvals.set_session_allow(session_dir, ipc_approvals.COMMAND_SCOPE)
     prompts = _cli_prompts(session_dir)
 
-    assert prompts.approve("Allow run_command: ls", scope=ipc.COMMAND_SCOPE).approved is True
+    assert (
+        prompts.approve("Allow run_command: ls", scope=ipc_approvals.COMMAND_SCOPE).approved is True
+    )
     # away-mode deny, so the ungranted call refuses instead of polling for a front-end.
-    ipc.set_away_mode(session_dir, "deny")
+    ipc_approvals.set_away_mode(session_dir, "deny")
     mgr = _manager()
     try:
         d = dispatch.ToolDispatcher(root=tmp_path, config=_cfg(), mcp_manager=mgr, prompts=prompts)
@@ -334,12 +336,12 @@ def test_allowing_one_server_does_not_allow_its_sibling(tmp_path: pathlib.Path) 
     """Two servers are two threats: a grant covers the one asked about, nothing else."""
     session_dir = tmp_path / "run"
     (session_dir / "approvals").mkdir(parents=True)
-    ipc.set_session_allow(session_dir, "mcp.notes")
+    ipc_approvals.set_session_allow(session_dir, "mcp.notes")
     approve = _cli_prompts(session_dir).approve
 
     assert approve("Allow mcp__notes__read: {}", scope="mcp.notes").approved is True
-    assert not ipc.session_allow_set(session_dir, "mcp.shell")
-    assert not ipc.session_allow_set(session_dir, ipc.COMMAND_SCOPE)
+    assert not ipc_approvals.session_allow_set(session_dir, "mcp.shell")
+    assert not ipc_approvals.session_allow_set(session_dir, ipc_approvals.COMMAND_SCOPE)
 
 
 def test_approving_everything_while_away_covers_the_servers_too(tmp_path: pathlib.Path) -> None:
@@ -358,7 +360,7 @@ def test_approving_everything_while_away_covers_the_servers_too(tmp_path: pathli
         }
     )
     assert frontend.approval_scopes(cfg) == (
-        ipc.COMMAND_SCOPE,
+        ipc_approvals.COMMAND_SCOPE,
         "mcp.notes",
     )  # a disabled server has no tools
 
@@ -369,9 +371,9 @@ def test_approving_everything_while_away_covers_the_servers_too(tmp_path: pathli
         frontend.apply_spawned_away_default(tmp_path, frontend.approval_scopes(cfg))
     finally:
         del os.environ["AGENT6_DETACHED_AWAY"]
-    assert ipc.session_allow_set(tmp_path, ipc.COMMAND_SCOPE)
-    assert ipc.session_allow_set(tmp_path, "mcp.notes")
-    assert not ipc.session_allow_set(tmp_path, "mcp.off")
+    assert ipc_approvals.session_allow_set(tmp_path, ipc_approvals.COMMAND_SCOPE)
+    assert ipc_approvals.session_allow_set(tmp_path, "mcp.notes")
+    assert not ipc_approvals.session_allow_set(tmp_path, "mcp.off")
 
 
 def test_denying_a_server_for_the_session_withdraws_its_tools(tmp_path: pathlib.Path) -> None:
@@ -388,9 +390,9 @@ def test_denying_a_server_for_the_session_withdraws_its_tools(tmp_path: pathlib.
             prompts=operator_prompts.OperatorPrompts(approver=_deny),
         )
         assert "mcp__fake__echo" in d.available_tool_names()
-        ipc.set_session_deny(session_dir, "mcp.other")
+        ipc_approvals.set_session_deny(session_dir, "mcp.other")
         assert "mcp__fake__echo" in d.available_tool_names()  # a sibling's denial is not ours
-        ipc.set_session_deny(session_dir, "mcp.fake")
+        ipc_approvals.set_session_deny(session_dir, "mcp.fake")
         assert "mcp__fake__echo" not in d.available_tool_names()
     finally:
         mgr.close()
@@ -440,7 +442,7 @@ def test_deny_all_for_a_server_refuses_the_next_call_not_just_the_listing(
         )
         d.dispatch("mcp__fake__echo", {"text": "hi"})
         assert len(asked) == 1
-        ipc.set_session_deny(session_dir, "mcp.fake")
+        ipc_approvals.set_session_deny(session_dir, "mcp.fake")
         assert "mcp__fake__echo" not in d.available_tool_names()
         with pytest.raises(tool_errors.ToolError, match="denied for this session"):
             d.dispatch("mcp__fake__echo", {"text": "hi"})
@@ -477,7 +479,7 @@ def test_denying_one_server_leaves_a_sibling_alone(tmp_path: pathlib.Path) -> No
             prompts=_recording([]),
             session_dir=session_dir,
         )
-        ipc.set_session_deny(session_dir, "mcp.fake")
+        ipc_approvals.set_session_deny(session_dir, "mcp.fake")
         assert d.mcp_denied("fake") and not d.mcp_denied("other")
         assert "mcp__other__echo" in d.available_tool_names()
         d.dispatch("mcp__other__echo", {"text": "hi"})  # the sibling still answers
