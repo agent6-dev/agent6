@@ -257,7 +257,6 @@ def build_system_prompt(
     protected_paths: bool = False,
     dag_available: bool = True,
     container_roots: tuple[str, str] | None = None,
-    web_search: bool = False,
     is_child: bool = False,
 ) -> str:
     """Assemble the system prompt from the static blocks and the run's context.
@@ -286,7 +285,6 @@ def build_system_prompt(
         dag_available: Whether the run has a curator.
         container_roots: The command root inside the container and the host root, when the
             commands run in a container; None otherwise.
-        web_search: Whether the worker's turns offer the provider's hosted web search.
         is_child: Whether another run started this one, which decides what becomes of its HEAD.
 
     Returns:
@@ -384,9 +382,6 @@ def build_system_prompt(
                 stale=loop.V2_STALE_GATE if mode == "run" else "",
             )
         )
-    elif may_verify:
-        # Neither block is true once commands or the gate are denied, so neither is sent.
-        parts.append(loop.V2_NO_VERIFY_BLOCK)
 
     # Run mode with commands allowed only: elsewhere the model has no run_metric_command.
     if mode == "run" and metric is not None and allowed:
@@ -414,8 +409,6 @@ def build_system_prompt(
             plan_line=_plan_budget_line(config),
         )
     )
-    if web_search:
-        parts.append(loop.WEB_SEARCH_LINE)
 
     parts.append(repo_priors_block(repo))
 

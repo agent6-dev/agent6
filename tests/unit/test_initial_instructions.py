@@ -75,4 +75,4 @@ def test_first_request_and_preview_keep_verify_out_of_the_task_notice(
         assert ("run_command" in offered) == can_run
         assert ("run_verify_command" in offered) == can_verify
         assert ("<verify-command>" in system) == can_verify
-        assert ("<no-verify-command>" in system) == (can_run and not gated)
+        assert "<no-verify-command>" not in system

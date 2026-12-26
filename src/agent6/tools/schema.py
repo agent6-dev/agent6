@@ -513,10 +513,6 @@ class RunMetricInput(_ToolInput):
 
     TOOL_NAME: ClassVar[str] = "run_metric_command"
     TOOL_DESCRIPTION: ClassVar[str] = "Run the configured metric command. Returns the parsed score."
-    # Added until a denial withholds the harness's own readings of the metric.
-    AUTOMATIC_NOTE: ClassVar[str] = (
-        " The harness also runs it after an editing turn that did not call it."
-    )
 
 
 class FinishSessionInput(_ToolInput):

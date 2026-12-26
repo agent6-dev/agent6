@@ -251,7 +251,6 @@ def turn_rules(
         mode=harness.mode,
         policy=policy,
         driver_config=harness.parts.config,
-        metric_denied=state.metric.denied,
     )
 
 

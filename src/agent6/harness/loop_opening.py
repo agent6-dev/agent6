@@ -100,7 +100,6 @@ def render_prompt(
         protected_paths=bool(harness.dispatcher.extra_protect_paths),
         dag_available=harness.dispatcher.dag_available,
         container_roots=container_roots(harness),
-        web_search=harness.parts.web_search,
         is_child=harness.is_child,
     )
 

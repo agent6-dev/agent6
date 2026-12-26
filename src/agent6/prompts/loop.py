@@ -301,15 +301,6 @@ V2_VERIFY_RUNS = {
     "never": "The harness does not run it after a turn or when the run ends.",
 }
 
-# Sent where there is no gate, commands are allowed and no gate was refused.
-V2_NO_VERIFY_BLOCK = """<no-verify-command>
-This run starts with no verify command: `run_verify_command` is initially
-unavailable and there is no automated pass/fail gate. If later edits make
-the project recognizable, the harness may adopt one and will announce it.
-</no-verify-command>
-"""
-
-
 V2_METRIC_BLOCK_TEMPLATE = """<metric-command>
 This run has a continuous-score metric (call via `run_metric_command`):
   argv: {argv}
@@ -335,9 +326,6 @@ calls.{plan_line} The loop halts when a cap is crossed. Tool results enter later
 model input, but old results may be compacted.
 </budget-awareness>
 """
-
-# Appended when the worker's turns offer the provider's hosted web search.
-WEB_SEARCH_LINE = "The provider's web search is available.\n"
 
 # Fills {plan_line} when a role rides a subscription provider: those calls meter in plan percent.
 PLAN_BUDGET_LINE = " Subscription-plan calls meter in plan percent ({percent_cap})."

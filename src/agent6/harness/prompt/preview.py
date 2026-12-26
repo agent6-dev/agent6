@@ -57,7 +57,6 @@ def system_prompt_for(
         base=prompt_blocks.read_base_override(config, mode),
         git_link=(root / ".git").is_file(),
         isolation=_shown_isolation(config),
-        web_search=config.offers_web_search(mode),
     )
 
 

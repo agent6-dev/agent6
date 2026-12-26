@@ -20,7 +20,7 @@ from typing import Any
 
 import pytest
 
-from agent6 import kinds
+from agent6 import directive, kinds
 from agent6.config import model as config_model
 from agent6.graph import order
 from agent6.harness import toolset
@@ -195,12 +195,18 @@ def test_update_task_records_completion_without_a_verify_verdict() -> None:
     assert description.endswith("A returned child's task can await the parent's mark.")
 
 
-def test_metric_description_includes_checkpoint_edits() -> None:
-    metric = tools_schema.RunMetricInput
-    assert metric.TOOL_DESCRIPTION + metric.AUTOMATIC_NOTE == (
-        "Run the configured metric command. Returns the parsed score."
-        " The harness also runs it after an editing turn that did not call it."
+def test_the_metric_description_leaves_the_automatic_readings_to_the_prompt(
+    tmp_path: pathlib.Path,
+) -> None:
+    """The `<metric-command>` block of the same request says when the harness runs it."""
+    dispatcher = dispatch.ToolDispatcher(root=tmp_path, config=config_model.Config())
+    dispatcher.metric = directive.parse_metric_spec("minimize -- echo 3")
+    (metric,) = (
+        tool
+        for tool in toolset.tool_definitions(dispatcher, mode="run")
+        if tool.name == tools_schema.RunMetricInput.TOOL_NAME
     )
+    assert metric.description == "Run the configured metric command. Returns the parsed score."
 
 
 def test_status_pattern_bytes_are_pinned() -> None:

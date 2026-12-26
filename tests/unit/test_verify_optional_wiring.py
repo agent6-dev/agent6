@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""Gateless wiring: no verify_command hides the verify tool and swaps in the no-verify block."""
+"""Gateless wiring: no verify_command hides the verify tool and its block."""
 
 from __future__ import annotations
 
@@ -96,13 +96,13 @@ def test_system_prompt_switches_verify_block(tmp_path: pathlib.Path) -> None:
     gateless = prompt_blocks.build_system_prompt(
         config=_cfg(verify=False), repo=repo, mode="run", skills=None
     )
-    assert "<verify-command>" in with_verify and "<no-verify-command>" not in with_verify
-    assert "<no-verify-command>" in gateless and "<verify-command>" not in gateless
+    assert "<verify-command>" in with_verify
+    assert "verify-command>" not in gateless  # the tool list says that there is no gate
     # Every verify rule lives INSIDE the conditional block: the base leaked
     # gate prose ("run project tests only through...", the stale_gate rule,
     # "after each passing verify") into gateless prompts, which then needed
     # an "Ignore any other instruction" patch-line to disarm it.
-    assert gateless.count("run_verify_command") == 1  # the block's own initial absence
+    assert gateless.count("run_verify_command") == 0
     assert "stale_gate" not in gateless and "passing verify" not in gateless
     assert "commits each editing turn" in gateless  # the gate-aware commit rule
     assert "run project tests only through" not in gateless.lower()
@@ -119,34 +119,6 @@ def test_system_prompt_switches_verify_block(tmp_path: pathlib.Path) -> None:
     assert "commits each editing turn" in prompt_blocks.build_system_prompt(
         config=turn, repo=repo, mode="run", skills=None
     )
-
-
-def test_no_verify_block_wording_matches_the_mode(tmp_path: pathlib.Path) -> None:
-    """The gateless block states the gate's absence and nothing else, in every mode.
-
-    The terminal tool is each base prompt's fact; ask has none.
-    """
-    repo = _repo(tmp_path)
-    cfg = _cfg(verify=False)
-    run = prompt_blocks.build_system_prompt(config=cfg, repo=repo, mode="run", skills=None)
-    plan = prompt_blocks.build_system_prompt(config=cfg, repo=repo, mode="plan", skills=None)
-    ask = prompt_blocks.build_system_prompt(config=cfg, repo=repo, mode="ask", skills=None)
-
-    def block(text: str) -> str:
-        start = text.index("<no-verify-command>")
-        return text[start : text.index("</no-verify-command>", start)]
-
-    run_block, plan_block, ask_block = block(run), block(plan), block(ask)
-    assert "finish_session" not in run_block and "finish_session requests the run end" in run
-    assert "finish_planning" not in plan_block and "`finish_planning` ends the pass" in plan
-    assert "finish_session" not in plan_block and "commits" not in plan_block
-    assert "finish_session" not in ask_block and "finish_planning" not in ask_block
-    assert "commits" not in ask_block
-    # The commit claim is the base sentinel's, one owner (run mode only); no verify
-    # prose sits outside the verify block.
-    assert "commits" not in run_block and "commits each editing turn" in run
-    for b in (run_block, plan_block, ask_block):
-        assert "Ignore any" not in b
 
 
 def test_a_execution_that_cannot_run_commands_is_gateless_wherever_it_starts(
@@ -747,10 +719,8 @@ def test_prompt_git_rules_match_git_control(tmp_path: pathlib.Path) -> None:
         mode="run",
         skills=None,
     )
-    start = gateless.index("<no-verify-command>")
-    block = gateless[start : gateless.index("</no-verify-command>", start)]
-    assert "finish_session" not in block and "finish_session requests the run end" in gateless
-    assert "commits each editing turn" not in block
+    assert "finish_session requests the run end" in gateless
+    assert "You own git" in gateless and "commits each editing turn" not in gateless
 
 
 @pytest.mark.parametrize(

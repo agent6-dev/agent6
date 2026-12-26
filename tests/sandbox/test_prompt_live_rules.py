@@ -208,10 +208,10 @@ class _Vendor:
 
 
 @_LEVELS
-def test_the_web_search_line_comes_and_goes_with_the_picked_entrys_offer(
+def test_a_picked_entrys_web_search_is_offered_and_changes_no_byte_of_the_prompt(
     drive: _Drive, monkeypatch: pytest.MonkeyPatch, level: str
 ) -> None:
-    """The provider's search was on offer in a request whose prompt did not say so."""
+    """The tool list of the request holds the search; the prompt said it once more."""
     vendor = _Vendor(lambda: None, _types("/model default"))
     build = role_providers.build_role_provider
 
@@ -231,8 +231,7 @@ def test_the_web_search_line_comes_and_goes_with_the_picked_entrys_offer(
     )
     offered, again = vendor.calls
     assert offered["web_search"] is again["web_search"] is True
-    assert offered["system"] == again["system"] != _system(first)
-    assert offered["system"].replace(loop.WEB_SEARCH_LINE + "\n", "") == _system(first)
+    assert offered["system"] == again["system"] == _system(first)
     assert _system(back) == _system(last) == _system(first)
 
 
@@ -298,7 +297,7 @@ def test_deny_all_takes_the_rules_on_the_listed_network_and_on_git_out(drive: _D
     config = f'network = "listed"\n{_ASK}'
     sent = drive(_start(), config, steps=[_COMMAND, _READ], answers=["session-deny"], level="full")
     before, after = _around(sent)
-    kept = _without(before, "no-verify-command")
+    kept = before
     for rule in (loop.LISTED_NETWORK_RULE, loop.GIT_PROTECT_RULE):
         assert rule in before
         kept = kept.replace(rule, "")
@@ -336,10 +335,10 @@ def test_a_gate_refused_before_the_first_turn_is_in_no_request(drive: _Drive, le
 
 
 @_LEVELS
-def test_a_plain_no_to_the_automatic_metric_takes_a_sentence_out_of_its_block_and_its_tool(
+def test_a_plain_no_to_the_automatic_metric_takes_a_sentence_out_of_its_block_alone(
     drive: _Drive, level: str
 ) -> None:
-    """Both went on saying that the harness runs the metric, which it no longer does."""
+    """It went on saying that the harness runs the metric, which it no longer does."""
     edit = ("apply_edit", {"path": "new.txt", "new_string": "new\n"})
     argv = _start("run", "--metric", "minimize -- echo 3")
     sent = drive(argv, _ASK, steps=[edit, _READ], answers=["no"], level=level)
@@ -352,9 +351,7 @@ def test_a_plain_no_to_the_automatic_metric_takes_a_sentence_out_of_its_block_an
     assert before.count(sentence) == 1
     assert after == before.replace(sentence, "")
     described = [_description(request, "run_metric_command") for request in sent[:3]]
-    alone = "Run the configured metric command. Returns the parsed score."
-    also = " The harness also runs it after an editing turn that did not call it."
-    assert described == [alone + also, alone, alone]
+    assert described == ["Run the configured metric command. Returns the parsed score."] * 3
 
 
 # --- the metric and the gate -------------------------------------------------------------------
@@ -388,7 +385,7 @@ def test_an_adopted_gate_is_named_and_a_dropped_one_gives_the_first_prompt_back(
     offered = ["run_verify_command" in _tools(request) for request in sent]
     assert offered == [False, True, True, False, False]
     assert adopted == again and '  argv: ["sh", "-c", "exit 127"]\n' in adopted
-    assert _without(adopted, "verify-command") == _without(first, "no-verify-command")
+    assert _without(adopted, "verify-command") == first
     assert dropped == last == first
     assert "A verify command was adopted: `sh -c exit 127`." in _told(sent[1])
     why = nudges.VERIFY_UNADOPTED_NOTICE.format(
