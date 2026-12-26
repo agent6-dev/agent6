@@ -450,7 +450,7 @@ def _dispatcher(
             per_turn=per_turn,
         ),
         curator=None,
-        max_children=4,
+        concurrency=4,
         child_spawner=children,
         save_snapshot=_noop,
         log=lambda _m: None,
@@ -528,7 +528,7 @@ def test_fifo_across_submissions(tmp_path: pathlib.Path, width: int) -> None:
     children = _Children(repo, "root")
     budget = agent6_budget.BudgetTracker(max_usd=8, max_tokens_fallback=-1, max_plan_points=-1)
     dispatcher = _dispatcher(repo, children, budget=budget)
-    dispatcher.max_children = width
+    dispatcher.concurrency = width
     state = loop_state.LoopState(original_task="t", execution_id="exec-1", tool_calls=0)
     state.pins.append("keep this")
     first = _start(dispatcher, ("5", "attempt it"), state=state)
@@ -557,7 +557,7 @@ def test_fifo_across_submissions(tmp_path: pathlib.Path, width: int) -> None:
 
 def test_cancel_queued_and_close_without_refilling(tmp_path: pathlib.Path) -> None:
     wf, children, graph = _listed_task(tmp_path)
-    wf.parallel.max_children = 1
+    wf.parallel.concurrency = 1
     work = child_work.ChildWork(wf)
     first, waiting, last = work.start("write tests", "3").children
     node = next(n for n in graph.nodes().values() if n.title == "write tests")
@@ -582,7 +582,7 @@ def test_cancel_queued_and_close_without_refilling(tmp_path: pathlib.Path) -> No
 def test_cancel_only_queued_attempt_leaves_task_available(tmp_path: pathlib.Path) -> None:
     """A cancelled reservation asked for a mark even though the task remained available."""
     wf, _, graph = _listed_task(tmp_path)
-    wf.parallel.max_children = 1
+    wf.parallel.concurrency = 1
     work = child_work.ChildWork(wf)
     work.start("busy", "")
     (waiting,) = work.start("waiting", "").children
@@ -603,7 +603,7 @@ def test_cancel_waiting_continuation_restores_result(tmp_path: pathlib.Path) -> 
     _init_repo(repo)
     children = _Children(repo, "root")
     dispatcher = _dispatcher(repo, children)
-    dispatcher.max_children = 1
+    dispatcher.concurrency = 1
     (sid,) = _start(dispatcher, ("", "first")).children
     children.stop(sid)
     dispatcher.settle(loop_conversation.Conversation(), 2)
@@ -622,7 +622,7 @@ def test_refused_continuation_tells_the_parent(tmp_path: pathlib.Path, queued: b
     _init_repo(repo)
     children = _Children(repo, "root")
     dispatcher = _dispatcher(repo, children)
-    dispatcher.max_children = 1
+    dispatcher.concurrency = 1
     conversation = loop_conversation.Conversation()
     (sid,) = _start(dispatcher, ("", "first")).children
     children.stop(sid)
@@ -647,7 +647,7 @@ def test_refused_continuation_tells_the_parent(tmp_path: pathlib.Path, queued: b
 
 def test_wait_accepts_queued_child_after_the_last_watch_ends(tmp_path: pathlib.Path) -> None:
     wf, children, graph = _listed_task(tmp_path)
-    wf.parallel.max_children = 1
+    wf.parallel.concurrency = 1
     work = child_work.ChildWork(wf)
     first, waiting = work.start("write tests", "2").children
     args = schema.ReadBackgroundInput(id=waiting, wait_s=0)
@@ -717,7 +717,7 @@ def test_partial_submission_keeps_the_submitted_watch(tmp_path: pathlib.Path) ->
     _init_repo(repo)
     spawn = _Children(repo, "root")
     dispatcher = _dispatcher(repo, spawn)
-    dispatcher.max_children = 2
+    dispatcher.concurrency = 2
 
     def partial(
         children: list[child_records.ChildTask], group: str, *, at: str | None = None
@@ -743,7 +743,7 @@ def test_completion_between_polls_charges_before_refill(tmp_path: pathlib.Path) 
     children = _Children(repo, "root")
     budget = agent6_budget.BudgetTracker(max_usd=0.25, max_tokens_fallback=-1, max_plan_points=-1)
     dispatcher = _dispatcher(repo, children, budget=budget)
-    dispatcher.max_children = 2
+    dispatcher.concurrency = 2
     first, sibling, waiting = _start(dispatcher, ("3", "work")).children
 
     def after_poll() -> bool:
@@ -773,7 +773,7 @@ def test_no_launch_after_parent_limit(tmp_path: pathlib.Path, cause: str) -> Non
         max_usd=0.25 if "budget" in cause else -1, max_tokens_fallback=-1, max_plan_points=-1
     )
     dispatcher = _dispatcher(repo, children, budget=budget)
-    dispatcher.max_children = 1
+    dispatcher.concurrency = 1
     dispatcher.clock = lambda: 1.0
     dispatcher.authority = child_records.DispatchAuthority(deadline_at=2.0)
     one, two = _start(dispatcher, ("2", "work")).children
@@ -796,7 +796,7 @@ def test_child_deadline_cancels_only_the_expired_start(tmp_path: pathlib.Path) -
     _init_repo(repo)
     children = _Children(repo, "root")
     dispatcher = _dispatcher(repo, children)
-    dispatcher.max_children = 1
+    dispatcher.concurrency = 1
     dispatcher.clock = lambda: 1.0
     (one,) = _start(dispatcher, ("", "busy")).children
     limits = child_records.ChildLimits(deadline_at=2.0)
@@ -845,7 +845,7 @@ def test_interrupted_queue_reconciles_twice_without_launch(tmp_path: pathlib.Pat
     _init_repo(repo)
     spawn = _Children(repo, "root")
     dispatcher = _dispatcher(repo, spawn)
-    dispatcher.max_children = 1
+    dispatcher.concurrency = 1
     one, two = _start(dispatcher, ("2", "work")).children
     spawn.end(one)
     recovered: list[str] = []
@@ -1586,7 +1586,7 @@ def test_a_parent_reads_the_budget_of_each_child_it_starts(
             max_usd=caps[0], max_tokens_fallback=caps[1], max_plan_points=caps[2]
         )
     dispatcher = _dispatcher(repo, children, budget=meter)
-    dispatcher.max_children = 1
+    dispatcher.concurrency = 1
     conversation = loop_conversation.Conversation()
 
     def start(task: str) -> child_records.Started:

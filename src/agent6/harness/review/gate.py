@@ -139,7 +139,7 @@ def run_panel(
         max_turns: Each reviewer's call ceiling.
         tools: The tools the parent's own model is offered now; a reviewer gets the ones a
             contract may carry.
-        concurrency: The most reviewers at once, also bounded by harness.parallel.max_children.
+        concurrency: The most reviewers at once, also bounded by harness.parallel.concurrency.
         turn: The owning worker's turn.
 
     Returns:

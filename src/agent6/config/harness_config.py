@@ -251,7 +251,7 @@ class ParallelConfig(pydantic.BaseModel):
     )
 
     # Static, not CPU-derived: children are I/O-bound and the same config must load on every box.
-    max_children: int = pydantic.Field(
+    concurrency: int = pydantic.Field(
         ge=1,
         le=1024,
         default=4,
@@ -748,7 +748,7 @@ class ReviewConfig(pydantic.BaseModel):
         ge=1,
         default=1,
         description=(
-            "simultaneous reviewers, at most `harness.parallel.max_children`; a longer roster "
+            "simultaneous reviewers, at most `harness.parallel.concurrency`; a longer roster "
             "starts in roster order; `review.concurrency = 1`: one after another"
         ),
     )

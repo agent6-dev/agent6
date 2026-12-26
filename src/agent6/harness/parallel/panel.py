@@ -40,7 +40,7 @@ def dispatch_panel(  # noqa: PLR0911  # one return per refusal
         panel_id: The harness's stable panel/batch id.
         at: The retained immutable target commit.
         turn: The owning worker's completed turn.
-        concurrency: The policy's concurrency cap; None uses harness.parallel.max_children.
+        concurrency: The policy's concurrency cap; None uses harness.parallel.concurrency.
 
     Returns:
         The reviewer outcomes, or a refusal before launch.

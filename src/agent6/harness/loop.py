@@ -442,7 +442,7 @@ class Harness:
         return parallel_dispatch.ParallelDispatcher(
             chain=self.parts.chain,
             curator=self.curator,
-            max_children=self.parts.config.harness.parallel.max_children,
+            concurrency=self.parts.config.harness.parallel.concurrency,
             child_spawner=self.parts.child_spawner,
             authority=self.bridge.child_authority,
             save_snapshot=save_snapshot,

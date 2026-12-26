@@ -377,7 +377,7 @@ def fill(dispatcher: dispatch.ParallelDispatcher) -> None:
         # Before each launch, so a free place never starts a child with a pending stop.
         _take_stops(dispatcher)
         occupancy = {key: collect(dispatcher, group) for key, group in dispatcher.open.items()}
-        free = dispatcher.max_children - sum(occupancy.values())
+        free = dispatcher.concurrency - sum(occupancy.values())
         if reason := blocked(dispatcher):
             for group in list(dispatcher.open.values()):
                 cancel(dispatcher, group, group.waiting, reason)
@@ -385,7 +385,7 @@ def fill(dispatcher: dispatch.ParallelDispatcher) -> None:
         if free <= 0:
             return
         for key, group in dispatcher.open.items():
-            slots = min(free, (group.width or dispatcher.max_children) - occupancy[key])
+            slots = min(free, (group.width or dispatcher.concurrency) - occupancy[key])
             if slots <= 0 or not (batch := group.waiting[:slots]):
                 continue
             expired = [

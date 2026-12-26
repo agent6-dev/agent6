@@ -74,7 +74,7 @@ def _wf(
             git=_GIT_STUB,
             models=turn_context.role_models(),
             harness=mock.MagicMock(
-                parallel=mock.MagicMock(max_children=4),
+                parallel=mock.MagicMock(concurrency=4),
                 standing_patience=-1,
                 **turn_context.GUARD_DEFAULTS,
                 verify=mock.MagicMock(command=(), at_start=True, retries=2),

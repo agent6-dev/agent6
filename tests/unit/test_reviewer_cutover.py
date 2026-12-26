@@ -56,7 +56,7 @@ def test_a_roster_runs_in_batches_each_under_what_the_run_has_left(
     directory = child_env.create_record(repo, "parent")
     meter = budget.BudgetTracker(max_usd=10, max_tokens_fallback=1000, max_plan_points=20)
     executor = child_env.dispatcher(repo, directory, child_env.config(), meter)
-    executor.max_children = 2
+    executor.concurrency = 2
     executor.clock = lambda: 1000.0
     observed: list[tuple[int, float]] = []
     deadlines: list[float | None] = []

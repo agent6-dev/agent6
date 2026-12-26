@@ -84,7 +84,7 @@ def _execution(
             repo, ref="refs/agent6/root", fallback_parent=background._git(repo, "rev-parse", "HEAD")
         ),
         curator=None,
-        max_children=4,
+        concurrency=4,
         child_spawner=children,
         save_snapshot=background._noop,
         log=lambda _m: None,

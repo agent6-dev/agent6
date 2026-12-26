@@ -290,7 +290,7 @@ def test_only_a_pending_question_of_the_child_is_answered(
 def test_a_child_with_nothing_pending_says_so(tmp_path: pathlib.Path, why: str) -> None:
     dispatcher, _children = asked._dispatcher(tmp_path)
     if why == "queued child":
-        dispatcher.max_children = 1
+        dispatcher.concurrency = 1
         _busy, sid = asked._start(dispatcher, "apples", "pears")
     else:
         (sid,) = asked._start(dispatcher, "count the apples")

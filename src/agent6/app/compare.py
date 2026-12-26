@@ -107,7 +107,7 @@ def rank(
         judges, candidates, base="", max_turns=cfg.review.max_turns, tools=None
     )
     ids = [c.session_id for c in candidates]
-    width = cfg.harness.parallel.max_children
+    width = cfg.harness.parallel.concurrency
     # Each started judge with its result, or with why its watch failed.
     ended: list[tuple[parallel_rank.Judge, child_records.ChildResult | Exception]] = []
     with judging_status():

@@ -104,7 +104,7 @@ A run refuses to start if `[git.commit]`, `GIT_COMMITTER_NAME` and `GIT_COMMITTE
 
 ### `[harness.parallel]`
 
-`max_children` limits simultaneous work, continuations, judges and review panel members together in one run.
+`concurrency` limits simultaneous work, continuations, judges and review panel members together in one run.
 
 <!-- config-table: harness.parallel -->
 

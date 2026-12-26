@@ -188,7 +188,7 @@ def run_panel(
         executor = parallel_dispatch.ParallelDispatcher(
             chain=run_chain.RunChain(repo, ref=None, fallback_parent=None, per_turn=False),
             curator=None,
-            max_children=4,
+            concurrency=4,
             child_spawner=spawn,
             save_snapshot=_noop,
             log=lambda _m: None,

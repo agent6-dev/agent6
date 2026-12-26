@@ -404,7 +404,7 @@ def test_a_parallel_spec_no_cache_can_check_warns_and_proceeds(
 
 def test_parallel_limits_one_submission_not_one_wave(tmp_path: pathlib.Path) -> None:
     """The CLI and preview accept more than one wave but count the entire directive."""
-    cfg = config_model.Config.model_validate({"harness": {"parallel": {"max_children": 2}}})
+    cfg = config_model.Config.model_validate({"harness": {"parallel": {"concurrency": 2}}})
     assert parallel_cmd.spec_refusal(cfg, "3") is None
     assert "1024" in (parallel_cmd.spec_refusal(cfg, "1025") or "")
     preview = parallel_preview.describe("/parallel 5 -- a /parallel b", tmp_path)
@@ -1712,7 +1712,7 @@ def test_build_child_spawner_over_cap_refused(
     origin: pathlib.Path, monkeypatch: pytest.MonkeyPatch, runtime: child_runtime.ChildRuntime
 ) -> None:
     """The spawner refuses an oversized launch batch even when called without admission."""
-    cfg = config_model.Config.model_validate({"harness": {"parallel": {"max_children": 2}}})
+    cfg = config_model.Config.model_validate({"harness": {"parallel": {"concurrency": 2}}})
     called: list[str] = []
 
     def fake_rltc(
@@ -1732,7 +1732,7 @@ def test_build_child_spawner_over_cap_refused(
         parent_session_id="co",
         runtime=runtime,
     )
-    with pytest.raises(app_children.ParallelError, match="max_children"):
+    with pytest.raises(app_children.ParallelError, match="concurrency"):
         dispatch([child_records.ChildTask(task="t", model=None)] * 3, "p1")
     assert called == []  # nothing cloned or spawned
 

@@ -1366,9 +1366,9 @@ _MCP = '[mcp.servers.s]\ncommand = ["x"]\nenabled = false\n\n'
             {"providers": {"p": {"backend": "openai"}}, "models": {"worker": {"effort": "high"}}},
         ),
         (
-            '[harness.parallel]\njudges = ["nope/m"]\nmax_children = 4\n',
+            '[harness.parallel]\njudges = ["nope/m"]\nconcurrency = 4\n',
             ("harness.parallel.judges",),
-            {"harness": {"parallel": {"max_children": 4}}},
+            {"harness": {"parallel": {"concurrency": 4}}},
         ),
     ],
 )
@@ -1517,7 +1517,7 @@ def test_a_refusal_names_its_key_once(
     [
         (
             "harness",
-            '{ parallel = { judges = ["0"], max_children = 2 } }',
+            '{ parallel = { judges = ["0"], concurrency = 2 } }',
             "harness.parallel.judges: parallel child count must be >= 1",
         ),
         (
@@ -1527,8 +1527,8 @@ def test_a_refusal_names_its_key_once(
         ),
         (
             "harness",
-            '{ parallel = { max_children = "x" } }',
-            "harness.parallel.max_children: Input should be a valid integer",
+            '{ parallel = { concurrency = "x" } }',
+            "harness.parallel.concurrency: Input should be a valid integer",
         ),
         # The branch of `auto` or a number, and the place in a list, are no keys.
         (

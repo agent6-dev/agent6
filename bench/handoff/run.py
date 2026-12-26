@@ -47,7 +47,7 @@ run_commands = "deny"
 [harness]
 max_turns = 48
 parallel.tool = true
-parallel.max_children = {job.CHILDREN}
+parallel.concurrency = {job.CHILDREN}
 parallel.judges = []
 verify.command = []
 [review]

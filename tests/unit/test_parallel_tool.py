@@ -417,7 +417,7 @@ def test_the_description_names_every_role_the_providers_and_the_limits(
         " `parallel`, `steer_child` and `merge_child`, that may edit its clone;" in text
     )
     assert "the children share this run's remaining budget" in text
-    assert "at most 4 run at once (`harness.parallel.max_children`)" in text
+    assert "at most 4 run at once (`harness.parallel.concurrency`)" in text
     assert "secret" not in text and "localhost" not in text
 
 

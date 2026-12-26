@@ -24,7 +24,7 @@ def _parent(
     background._init_repo(repo)
     spawned = background._Children(repo, "run")
     wf = background._harness(repo, tmp_path / "run", background._Script(), spawned, max_turns=2)
-    wf.parallel.max_children = 40
+    wf.parallel.concurrency = 40
     wf.tool_turn = (
         loop_conversation.Conversation(),
         loop_state.LoopState(original_task="t", tool_calls=0),

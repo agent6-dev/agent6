@@ -56,7 +56,7 @@ def _line(
     spawned = background._Children(repo, "root")
     dispatcher = background._dispatcher(repo, spawned)
     dispatcher.session_dir = directory
-    dispatcher.max_children = 1
+    dispatcher.concurrency = 1
     process.write_worker_pid(directory, os.getpid(), dispatcher.execution_id)
     return dispatcher, spawned, directory
 
@@ -134,7 +134,7 @@ def test_a_queued_child_stops_and_its_parents_model_reads_why(
         (None, read),
     )
     harness = background._harness(repo, directory, provider, spawned, max_turns=4)
-    harness.parallel.max_children = 1
+    harness.parallel.concurrency = 1
     process.write_worker_pid(directory, os.getpid(), harness.execution_id)
 
     harness.run("start")
@@ -306,7 +306,7 @@ def test_a_parent_that_waits_on_its_children_takes_the_stop(
         (lambda: running.extend(spawned.running()), background._calls(background.READ)),
     )
     harness = background._harness(repo, directory, provider, spawned, max_turns=3)
-    harness.parallel.max_children = 1
+    harness.parallel.concurrency = 1
     process.write_worker_pid(directory, os.getpid(), harness.execution_id)
     started = time.monotonic()
     harness.run("start")

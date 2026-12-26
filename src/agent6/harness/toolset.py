@@ -180,6 +180,6 @@ def parallel_description(cfg: config_model.Config, *, answer_child: bool = False
         + f". Configured providers: {providers}. Each child is an ordinary run, a worker with"
         f" this run's guards and limits and without {lacks},"
         " that may edit its clone; the children share this"
-        f" run's remaining budget, at most {cfg.harness.parallel.max_children} run at once"
-        " (`harness.parallel.max_children`), and `read_session` reads a child's journal entries."
+        f" run's remaining budget, at most {cfg.harness.parallel.concurrency} run at once"
+        " (`harness.parallel.concurrency`), and `read_session` reads a child's journal entries."
     )

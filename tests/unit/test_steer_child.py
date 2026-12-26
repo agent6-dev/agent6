@@ -204,7 +204,7 @@ def _dispatcher(tmp_path: pathlib.Path, children: _Running) -> parallel_dispatch
             repo, ref="refs/agent6/root", fallback_parent=_git(repo, "rev-parse", "HEAD")
         ),
         curator=None,
-        max_children=4,
+        concurrency=4,
         child_spawner=children,
         save_snapshot=_noop,
         log=lambda _m: None,

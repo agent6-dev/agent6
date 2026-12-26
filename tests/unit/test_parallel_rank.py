@@ -374,7 +374,7 @@ def test_judge_roster_survives_a_lower_concurrency_limit() -> None:
             "harness": {"parallel": {"judges": ["2", "2"]}},
         }
     )
-    parallel = cfg.harness.parallel.model_copy(update={"max_children": 3})
+    parallel = cfg.harness.parallel.model_copy(update={"concurrency": 3})
     narrowed = cfg.model_copy(
         update={"harness": cfg.harness.model_copy(update={"parallel": parallel})}
     )
@@ -502,7 +502,7 @@ def _dispatcher(
             fallback_parent=_git(repo, "rev-parse", "main"),
         ),
         curator=None,
-        max_children=4,
+        concurrency=4,
         child_spawner=run,
         save_snapshot=_noop,
         log=lambda _m: None,
@@ -590,7 +590,7 @@ def test_a_wait_for_any_child_ends_once_a_tasks_last_judge_has(
 def test_judges_share_one_place_and_one_ranking(repo: pathlib.Path, tmp_path: pathlib.Path) -> None:
     run = _Run(repo, tmp_path / "state")
     dispatcher = _dispatcher(repo, run, [], judges=(_judge(), _judge()))
-    dispatcher.max_children = 1
+    dispatcher.concurrency = 1
     assert dispatcher.session_dir is not None
     sink = event_log.EventSink(dispatcher.session_dir / "logs.jsonl")
     dispatcher.emit = sink.emit

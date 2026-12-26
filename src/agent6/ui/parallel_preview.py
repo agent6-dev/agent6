@@ -68,7 +68,7 @@ def describe(
                 cfg.child_settings(selector)
     except (directive.DirectiveError, validation.ConfigError) as exc:
         return ParallelPreview(terminal.scrub_terminal_controls(str(exc)), False)
-    limit = cfg.harness.parallel.max_children
+    limit = cfg.harness.parallel.concurrency
     counts = [len(group) for group in groups]
     total = sum(counts)
     children = "child" if total == 1 else "children"

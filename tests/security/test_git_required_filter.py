@@ -486,7 +486,7 @@ def test_children_are_not_cut_from_a_worktree_git_cannot_read(tmp_path: pathlib.
     dispatcher = parallel_dispatch.ParallelDispatcher(
         chain=_chain(tmp_path),
         curator=None,
-        max_children=1,
+        concurrency=1,
         child_spawner=None,
         save_snapshot=mock.MagicMock(),
         log=logged.append,

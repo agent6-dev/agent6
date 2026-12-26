@@ -165,12 +165,12 @@ A run refuses to start if `[git.commit]`, `GIT_COMMITTER_NAME` and `GIT_COMMITTE
 
 ### `[harness.parallel]`
 
-`max_children` limits simultaneous work, continuations, judges and review panel members together in one run.
+`concurrency` limits simultaneous work, continuations, judges and review panel members together in one run.
 
 | Field | Default | Meaning |
 |---|---|---|
 | `tool` | `true` | Let a top-level run's model start children with `parallel` and steer or continue them with `steer_child`; `run --parallel`, the `/parallel` steer and the review panel work either way |
-| `max_children` | `4` | The most children a run executes at once, `1` to `1024`; additional children wait in order; at most 1024 children per request |
+| `concurrency` | `4` | The most children a run executes at once, `1` to `1024`; additional children wait in order; at most 1024 children per request |
 | `judges` | `["reviewer"]` | Who ranks attempts at one task and the candidates of `sessions compare`: per entry a role, a `provider/model` with the reviewer role's other settings, or a reviewer count such as `"2"`; `[]`: a passed gate first, then the lower known cost |
 | `parent_answers` | `false` | Tell this run's model of each question a child asks and offer it `answer_child`; `false`: the operator is asked; a child's approval always goes to the operator |
 
@@ -368,7 +368,7 @@ A reviewer blocks when it reports a new grounded `block` finding.
 | `max_rejections` | `4` | How many times a blocking panel may reject the run's end (`finish_session`, a silent finish or a plateau stop), counted across resumes; past that, every end stands |
 | `min_remaining_budget_fraction` | `0.25` | remaining-budget fraction below which the panel is skipped and the finish accepted; `review.min_remaining_budget_fraction = 0.25`: no panel in the last quarter |
 | `reviewers` | `[]` | The panel roster, in order: tables with `focus` and optional `model` and `effort`; empty: one `security` reviewer |
-| `concurrency` | `1` | simultaneous reviewers, at most `harness.parallel.max_children`; a longer roster starts in roster order; `review.concurrency = 1`: one after another |
+| `concurrency` | `1` | simultaneous reviewers, at most `harness.parallel.concurrency`; a longer roster starts in roster order; `review.concurrency = 1`: one after another |
 | `max_turns` | `20` | Turns a reviewer may take, tool calls included; a tool call in the last turn is not run, and no verdict by then counts as an abstention |
 
 Each `reviewers` entry has these fields:

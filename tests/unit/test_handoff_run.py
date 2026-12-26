@@ -124,4 +124,4 @@ def test_live_profile_cannot_override_the_job_or_isolation(tmp_path: pathlib.Pat
     cfg = tomllib.loads(run.config("sample/model", profile, scripted=False, max_plan_points=5))
     assert cfg["budget"]["max_plan_points"] == 5
     assert cfg["sandbox"]["isolation"] == "full" and cfg["sandbox"]["run_commands"] == "deny"
-    assert cfg["git"]["control"] == "model" and cfg["harness"]["parallel"]["max_children"] == 2
+    assert cfg["git"]["control"] == "model" and cfg["harness"]["parallel"]["concurrency"] == 2

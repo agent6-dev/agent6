@@ -33,16 +33,16 @@ def repo(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Pat
 def test_parallel_and_workspace_defaults() -> None:
     cfg = config_model.Config()
     assert cfg.harness.parallel.tool is True
-    assert cfg.harness.parallel.max_children == 4
+    assert cfg.harness.parallel.concurrency == 4
     assert cfg.git.worktree.base_dir == "auto"
 
 
-def test_parallel_max_children_bounds() -> None:
+def test_parallel_concurrency_bounds() -> None:
     with pytest.raises(ValueError):
-        harness_config.ParallelConfig(max_children=0)  # pyrefly: ignore[bad-argument-type]
+        harness_config.ParallelConfig(concurrency=0)  # pyrefly: ignore[bad-argument-type]
     with pytest.raises(ValueError):
-        harness_config.ParallelConfig(max_children=1025)  # pyrefly: ignore[bad-argument-type]
-    assert harness_config.ParallelConfig(max_children=1024).max_children == 1024
+        harness_config.ParallelConfig(concurrency=1025)  # pyrefly: ignore[bad-argument-type]
+    assert harness_config.ParallelConfig(concurrency=1024).concurrency == 1024
 
 
 @pytest.mark.parametrize(
@@ -52,7 +52,7 @@ def test_judge_limit_counts_the_whole_roster(judges: list[str]) -> None:
     """Counts and names share one limit, even when a role has no route."""
     with pytest.raises(validation.ConfigError, match=r"harness.parallel.judges.*1025.*1024"):
         config_model.validate_config(
-            {"harness": {"parallel": {"max_children": 3, "judges": judges}}}
+            {"harness": {"parallel": {"concurrency": 3, "judges": judges}}}
         )
 
 
@@ -73,10 +73,10 @@ def test_judge_validation_checks_routes_without_building_children(
 
 def test_parallel_and_workspace_override_via_repo_config(repo: pathlib.Path) -> None:
     _write_repo_config(
-        repo, '[harness.parallel]\nmax_children = 8\n[git.worktree]\nbase_dir = "/tmp/children"\n'
+        repo, '[harness.parallel]\nconcurrency = 8\n[git.worktree]\nbase_dir = "/tmp/children"\n'
     )
     cfg = layer.load_effective(repo).config
-    assert cfg.harness.parallel.max_children == 8
+    assert cfg.harness.parallel.concurrency == 8
     assert cfg.git.worktree.base_dir == "/tmp/children"
 
 

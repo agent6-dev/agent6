@@ -471,8 +471,8 @@ def build_child_spawner(
         *,
         at: str | None = None,
     ) -> list[child_records.StartedChild]:
-        if len(children) > cfg.harness.parallel.max_children:
-            raise ParallelError("launch batch exceeds harness.parallel.max_children")
+        if len(children) > cfg.harness.parallel.concurrency:
+            raise ParallelError("launch batch exceeds harness.parallel.concurrency")
         # One name for the worktree dir, the child ids and the stamped lineage: the sweeps derive
         # the clone path from it.
         group_id = f"{parent_session_id}-{group}"

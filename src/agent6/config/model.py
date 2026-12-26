@@ -1015,7 +1015,8 @@ REPLACED_KEYS = {
         "removed config key; a passing verify sends no reminder to save a memory"
     ),
     "harness.metric": validation.REMOVED_METRIC,
-    "harness.parallel.max_lanes": "renamed config key; use harness.parallel.max_children",
+    "harness.parallel.max_children": "renamed config key; use harness.parallel.concurrency",
+    "harness.parallel.max_lanes": "renamed config key; use harness.parallel.concurrency",
     "harness.prompt.decompose": "moved config key; use models.default.decompose",
     "harness.settled_notice_after_turns": (
         "moved config key; use models.default.settled_notice_after_turns"

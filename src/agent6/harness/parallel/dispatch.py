@@ -96,7 +96,7 @@ class ParallelDispatcher:
     Attributes:
         chain: The run's commit chain.
         curator: The DAG, or None.
-        max_children: `[harness.parallel].max_children`.
+        concurrency: `[harness.parallel].concurrency`.
         child_spawner: The group spawner; None where dispatch is unavailable.
         save_snapshot: Writes the resume snapshot.
         log: The run's text logger.
@@ -134,7 +134,7 @@ class ParallelDispatcher:
 
     chain: run_chain.RunChain
     curator: graph_curator.GraphCurator | None
-    max_children: int
+    concurrency: int
     child_spawner: child_records.GroupChildSpawner | None
     save_snapshot: Callable[..., None]
     log: Callable[[str], None]

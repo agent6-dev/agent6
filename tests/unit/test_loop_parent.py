@@ -1197,7 +1197,7 @@ def test_a_run_that_opens_with_a_ranked_dispatch_merges_the_winner_and_calls_no_
     events = _FakeEvents(graph.layout.logs_path)
     wf, provider = _opening_wf(repo, spawner, events, order=(2, 1, 3), graph=graph)
 
-    wf.parallel.max_children = width
+    wf.parallel.concurrency = width
     result = wf.run("add a child file")
 
     assert provider.call.call_count == 0
