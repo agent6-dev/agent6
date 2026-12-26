@@ -196,8 +196,10 @@ def test_update_task_records_completion_without_a_verify_verdict() -> None:
 
 
 def test_metric_description_includes_checkpoint_edits() -> None:
-    assert tools_schema.RunMetricInput.TOOL_DESCRIPTION.endswith(
-        "The harness also runs it after an editing turn that did not call it."
+    metric = tools_schema.RunMetricInput
+    assert metric.TOOL_DESCRIPTION + metric.AUTOMATIC_NOTE == (
+        "Run the configured metric command. Returns the parsed score."
+        " The harness also runs it after an editing turn that did not call it."
     )
 
 

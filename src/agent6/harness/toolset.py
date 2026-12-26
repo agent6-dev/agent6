@@ -30,6 +30,8 @@ def tool_definitions(
     *,
     mode: kinds.SessionMode = "run",
     policy: str | None = None,
+    driver_config: config_model.Config | None = None,
+    metric_denied: bool = False,
 ) -> list[provider_types.ToolDefinition]:
     """Build the tool list the loop exposes in a mode.
 
@@ -37,6 +39,9 @@ def tool_definitions(
         dispatcher: The run's dispatcher, whose availability filters the mode's surface.
         mode: The loop mode.
         policy: The command policy to judge by; None reads the live one.
+        driver_config: The config with the driver in force, whose roles `parallel` describes; None
+            takes the dispatcher's, which keeps the driver of the start.
+        metric_denied: Whether a denial withholds the harness's own readings of the metric.
 
     Returns:
         The tool definitions, with MCP tools appended in the editing modes only.
@@ -57,6 +62,8 @@ def tool_definitions(
         ),
         tools_schema.AskUserInput.TOOL_NAME: tools_schema.AskUserInput.TOOL_DESCRIPTION
         + (tools_schema.AskUserInput.PARENT_NOTE if dispatcher.parent_may_answer else ""),
+        tools_schema.RunMetricInput.TOOL_NAME: tools_schema.RunMetricInput.TOOL_DESCRIPTION
+        + ("" if metric_denied else tools_schema.RunMetricInput.AUTOMATIC_NOTE),
     }
     out: list[provider_types.ToolDefinition] = []
     for cls in (*surface.base, *surface.extras):
@@ -90,7 +97,8 @@ def tool_definitions(
             description = description.replace("steer ID", f"steer {dispatcher.session_id}")
         if cls is tools_schema.ParallelInput:
             description = parallel_description(
-                dispatcher.config, answer_child=dispatcher.answer_child_available()
+                driver_config or dispatcher.config,
+                answer_child=dispatcher.answer_child_available(),
             )
         if (
             cls in (tools_schema.ReadBackgroundInput, tools_schema.StopBackgroundInput)

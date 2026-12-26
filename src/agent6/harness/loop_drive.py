@@ -226,7 +226,13 @@ def turn_rules(
             harness, system, policy=policy, metric_denied=state.metric.denied
         )
     )
-    return toolset.tool_definitions(harness.dispatcher, mode=harness.mode, policy=policy)
+    return toolset.tool_definitions(
+        harness.dispatcher,
+        mode=harness.mode,
+        policy=policy,
+        driver_config=harness.parts.config,
+        metric_denied=state.metric.denied,
+    )
 
 
 def start_fresh(

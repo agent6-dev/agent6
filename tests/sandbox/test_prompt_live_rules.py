@@ -10,6 +10,7 @@ request's, and with that of one more request, which is the same again.
 from __future__ import annotations
 
 import dataclasses
+import json
 import pathlib
 import re
 import threading
@@ -32,6 +33,7 @@ from tests.sandbox.test_run_commands_auto import _rows, _session
 from tests.unit import test_children_cli as children_cli
 from tests.unit import test_driver_change as driver_change
 from tests.unit import test_harness
+from tests.unit import test_session_role as roles
 from tests.unit.test_driver_change import endpoint  # noqa: F401  # fixture
 from tests.unit.test_session_role import repo  # noqa: F401  # fixture
 
@@ -63,6 +65,11 @@ def _system(request: dict[str, Any]) -> str:
 
 def _tools(request: dict[str, Any]) -> set[str]:
     return {tool["function"]["name"] for tool in request["tools"]}
+
+
+def _description(request: dict[str, Any], name: str) -> str:
+    (tool,) = [t["function"] for t in request["tools"] if t["function"]["name"] == name]
+    return tool["description"]
 
 
 def _told(request: dict[str, Any]) -> str:
@@ -324,10 +331,10 @@ def test_a_gate_refused_before_the_first_turn_is_in_no_request(drive: _Drive, le
 
 
 @_LEVELS
-def test_a_plain_no_to_the_automatic_metric_takes_one_sentence_out(
+def test_a_plain_no_to_the_automatic_metric_takes_a_sentence_out_of_its_block_and_its_tool(
     drive: _Drive, level: str
 ) -> None:
-    """The block went on saying that the harness runs the metric, which it no longer does."""
+    """Both went on saying that the harness runs the metric, which it no longer does."""
     edit = ("apply_edit", {"path": "new.txt", "new_string": "new\n"})
     argv = _start("run", "--metric", "minimize -- echo 3")
     sent = drive(argv, _ASK, steps=[edit, _READ], answers=["no"], level=level)
@@ -336,9 +343,12 @@ def test_a_plain_no_to_the_automatic_metric_takes_one_sentence_out(
         "After an editing turn that did not call it, the harness runs it and reports\n"
         'the latest and best scores in a `<harness topic="metric">` block.\n'
     )
-    assert "run_metric_command" in _tools(sent[0]) & _tools(sent[1])
     assert before.count(sentence) == 1
     assert after == before.replace(sentence, "")
+    described = [_description(request, "run_metric_command") for request in sent[:3]]
+    alone = "Run the configured metric command. Returns the parsed score."
+    also = " The harness also runs it after an editing turn that did not call it."
+    assert described == [alone + also, alone, alone]
 
 
 # --- the metric and the gate -------------------------------------------------------------------
@@ -625,3 +635,82 @@ def test_a_child_started_after_the_pick_reads_the_rules_of_the_picked_role(
     driver_change.run()  # the task of the child stays open: its parent marks none here
     (prompt,) = child
     assert loop.dag_rules_block(True, 1) in prompt
+
+
+@pytest.mark.parametrize(
+    ("pick", "worker", "ran"),
+    [
+        (
+            {"model": "deep"},
+            "worker: anthropic/claude-opus-5-6, effort high,",
+            ("claude-opus-5-6", "high"),
+        ),
+        (
+            {"model": "chatgpt/gpt-6.3-astra"},
+            "worker: chatgpt/gpt-6.3-astra, effort the backend's default,",
+            ("gpt-6.3-astra", None),
+        ),
+        (
+            {"effort": "high"},
+            "worker: anthropic/claude-base, effort high,",
+            ("claude-base", "high"),
+        ),
+    ],
+    ids=["role", "route", "effort"],
+)
+def test_the_parallel_tool_names_the_driver_that_a_child_started_now_runs(
+    endpoint: driver_change.Endpoint,  # noqa: F811
+    pick: dict[str, str],
+    worker: str,
+    ran: tuple[str, str | None],
+) -> None:
+    """It went on naming the driver of the start, while a new child ran the picked one."""
+    driver_change._with_children(endpoint)
+    parent: list[dict[str, Any]] = []
+    child: list[dict[str, Any]] = []
+
+    def route(request: dict[str, Any]) -> launch_env.Reply:
+        if driver_change._CHILD in children_cli._first_task(request):
+            child.append(request)
+            return launch_env.FINISH
+        parent.append(request)
+        turn, ids = children_cli._turn(request), children_cli._started(request)
+        if turn == 0:
+            return driver_change.picking("s-AAAAAA", pick)(request)
+        if turn == 1:
+            return ("parallel", {"task": driver_change._CHILD})
+        return ("read_background", {"id": ids[0], "wait_s": 60}) if turn == 2 else launch_env.FINISH
+
+    endpoint.script.extend([route] * 8)
+    driver_change.run()  # the task of the child stays open: its parent marks none here
+    before, after, again = (_description(request, "parallel") for request in parent[:3])
+    first = "worker: anthropic/claude-base, effort the backend's default,"
+    assert first in before and worker not in before
+    assert worker in after and again == after
+    assert roles.ran(child) == [ran]
+
+
+def test_a_run_without_a_pick_sends_one_tool_list_while_its_child_works(
+    endpoint: driver_change.Endpoint,  # noqa: F811
+) -> None:
+    driver_change._with_children(endpoint)
+    lists: list[str] = []
+
+    def route(request: dict[str, Any]) -> launch_env.Reply:
+        if driver_change._CHILD in children_cli._first_task(request):
+            return launch_env.FINISH
+        lists.append(json.dumps(request["tools"]))
+        turn, ids = children_cli._turn(request), children_cli._started(request)
+        if turn == 1:
+            return ("parallel", {"task": driver_change._CHILD})
+        return (
+            _READ
+            if turn == 0
+            else ("read_background", {"id": ids[0], "wait_s": 60})
+            if turn == 2
+            else launch_env.FINISH
+        )
+
+    endpoint.script.extend([route] * 8)
+    driver_change.run()  # the task of the child stays open: its parent marks none here
+    assert len(lists) == 4 and len({*lists}) == 1
