@@ -947,14 +947,15 @@ def _format_validation_error(
     """
     lines = [f"Config validation failed: {source}"]
     for issue in err.errors():
-        loc = io.render_key(provider_config.file_key(issue["loc"])) or "<root>"
+        loc = io.render_key(provider_config.file_key(issue["loc"]))
         msg = issue["msg"]
         if issue["type"] == "union_tag_not_found" and loc.startswith("providers."):
             msg = _MISSING_BACKEND
         elif issue["type"] == "extra_forbidden" and loc in _REPLACED_KEYS:
             msg = _REPLACED_KEYS[loc]
-        lines.append(f"  - {loc}: {msg} (type={issue['type']})")
-        if locate is not None and (where := locate(loc, issue["type"])):
+        lines.append(f"  - {loc or '<root>'}: {msg} (type={issue['type']})")
+        # An error of the whole config has no key to locate.
+        if loc and locate is not None and (where := locate(loc, issue["type"])):
             lines.append(where)
     return "\n".join(lines)
 

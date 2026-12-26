@@ -137,11 +137,10 @@ def test_a_bad_role_name_is_refused_at_its_key(
     path = _global(_BASE + f"[models.{quoted}]\n{table}[models.small]\n")
     with pytest.raises(validation.ConfigError) as exc:
         layer.load_effective(tmp_path)
-    advice = f"\n    set in the global config: {path}\n    fix: agent6 config fix"
     assert str(exc.value) == (
         "Config validation failed: (merged config layers)\n"
-        f"  - models.{quoted}: Value error, {_NAME_REFUSALS[name]} (type=value_error)"
-        + ("" if table else advice)
+        f"  - models.{quoted}: Value error, {_NAME_REFUSALS[name]} (type=value_error)\n"
+        f"    set in the global config: {path}\n    fix: agent6 config fix"
     )
 
 

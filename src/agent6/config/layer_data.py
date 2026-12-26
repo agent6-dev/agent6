@@ -462,15 +462,23 @@ def leaf_fix_hint(
     Returns:
         A function from (dotted leaf, pydantic error type) to a line naming the layer that
         set it or the list around it, with the file and the fix command when the layer has one
-        (an unknown key and a refused role name point at `agent6 config fix`, or at the file
-        inside a provider entry or a list, where that command drops no key); None for a
+        (an unknown key or table and a refused role name point at `agent6 config fix`, or at the
+        file inside a provider entry or a list, where that command drops no key); None for a
         built-in default or an unsaved edit.
     """
     by_name = {layer.source: layer for layer in layers}
 
     def locate(leaf: str, error_type: str) -> str | None:
-        # A list is one leaf of its layer, so an error inside one is found by the list's key.
-        key = next((k for k in source_of_leaf if f"{leaf}.".startswith(f"{k}.")), "")
+        refused_whole = error_type == "extra_forbidden" or is_refused_role(leaf)
+        # An error in a list is found by the list's key, a table refused whole by a key it holds.
+        key = next(
+            (
+                k
+                for k in source_of_leaf
+                if f"{leaf}.".startswith(f"{k}.") or (refused_whole and k.startswith(f"{leaf}."))
+            ),
+            "",
+        )
         layer = by_name.get(source_of_leaf.get(key, ""))
         if layer is None or key in layer.unsaved:
             # A refused edit's own value: no file holds it, so the error names none.
@@ -482,8 +490,8 @@ def leaf_fix_hint(
             fix = unset
         elif layer.name == "flag":
             fix = f"edit {layer.path}"
-        elif error_type == "extra_forbidden" or is_refused_role(key):
-            by_hand = key != leaf or in_providers(key)
+        elif refused_whole:
+            by_hand = leaf.startswith(f"{key}.") or in_providers(key)
             fix = f"edit {layer.path}" if by_hand else "agent6 config fix"
         elif layer.name == "repo":
             fix = f"agent6 config set --repo {key} <value>"

@@ -94,6 +94,55 @@ def test_an_unknown_key_in_a_provider_entry_points_at_the_file(repo: pathlib.Pat
     assert f"fix: edit {gcfg}\n" in f"{exc.value}\n"
 
 
+def _error_hint(
+    repo: pathlib.Path, name: str, text: str, leaf: str
+) -> tuple[pathlib.Path, list[str]]:
+    """Load `text` as one layer; return its file and the lines under the leaf's error."""
+    flag = repo / "flag.toml"
+    path = {
+        "global": paths_mod.global_config_path(),
+        "repo": paths_mod.repo_config_path(repo),
+        "flag": flag,
+    }[name]
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(validation.ConfigError) as exc:
+        layer.load_effective(repo, (flag,) if name == "flag" else ())
+    lines = str(exc.value).splitlines()
+    at = next(i for i, line in enumerate(lines) if line.startswith(f"  - {leaf}: "))
+    return path, lines[at + 1 :]
+
+
+@pytest.mark.parametrize("name", ["global", "repo", "flag"])
+@pytest.mark.parametrize(
+    ("text", "leaf", "command"),
+    [
+        ("[review.gate]\n", "review.gate", "agent6 config fix"),
+        ("[review.gate]\nx = 1\n", "review.gate", "agent6 config fix"),
+        ("[review.gate.deep]\nx = 1\n", "review.gate", "agent6 config fix"),
+        ('[models.all]\nmodel = "p/m"\n', "models.all", "agent6 config fix"),
+        (
+            '[providers.p]\nbackend = "openai"\n[providers.p.bogus]\nx = 1\n',
+            "providers.p.bogus",
+            "",
+        ),
+    ],
+    ids=["empty", "one key", "nested", "reserved role", "in a provider entry"],
+)
+def test_a_table_refused_whole_names_the_file_that_holds_it(
+    repo: pathlib.Path, name: str, text: str, leaf: str, command: str
+) -> None:
+    """The locator knew a table by its keys alone, so a refused one named no file unless empty."""
+    path, hint = _error_hint(repo, name, text, leaf)
+    fix = command if command and name != "flag" else f"edit {path}"
+    assert hint == [f"    set in the {name} config: {path}", f"    fix: {fix}"]
+
+
+def test_a_table_refused_for_what_it_lacks_names_no_key_it_holds(repo: pathlib.Path) -> None:
+    """Setting `base_url` again would not give a provider entry the `backend` it lacks."""
+    text = '[providers.p]\nbase_url = "https://c"\n'
+    assert _error_hint(repo, "global", text, "providers.p")[1] == []
+
+
 @pytest.mark.parametrize("name", ["global", "repo", "flag"])
 @pytest.mark.parametrize(
     ("text", "leaf", "command"),
@@ -123,21 +172,11 @@ def test_an_error_inside_a_list_names_the_file_that_set_the_list(
 
     An unknown key points at the file: `config fix` drops no key from a list.
     """
-    flag = repo / "flag.toml"
-    path = {
-        "global": paths_mod.global_config_path(),
-        "repo": paths_mod.repo_config_path(repo),
-        "flag": flag,
-    }[name]
-    path.write_text(text, encoding="utf-8")
-    with pytest.raises(validation.ConfigError) as exc:
-        layer.load_effective(repo, (flag,) if name == "flag" else ())
+    path, hint = _error_hint(repo, name, text, leaf)
     fix = command.format(repo="--repo " if name == "repo" else "")
     if name == "flag" or not command:
         fix = f"edit {path}"
-    lines = str(exc.value).splitlines()
-    at = next(i for i, line in enumerate(lines) if line.startswith(f"  - {leaf}: "))
-    assert lines[at + 1 :] == [f"    set in the {name} config: {path}", f"    fix: {fix}"]
+    assert hint == [f"    set in the {name} config: {path}", f"    fix: {fix}"]
 
 
 @pytest.mark.parametrize(
