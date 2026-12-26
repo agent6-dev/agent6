@@ -127,6 +127,24 @@ def test_prompt_show_matches_a_fresh_runs_child_offers_with_commands_denied(
         assert "harness.parallel.tool=False" in start.out + start.err
 
 
+def test_prompt_show_reads_no_decisions_file(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An older agent6 kept the operator's answers in two places: both files stay, unread."""
+    repo = _git_repo(tmp_path)
+    _isolate(tmp_path, monkeypatch, repo)
+    assert prompt_cmds._cmd_prompt_show((), mode="run") == 0
+    plain = capsys.readouterr().out
+    state = paths.state_dir(repo)
+    old = {state / "decisions.md": "modal", state / "memory" / "DECISIONS.md": "inline"}
+    for path, answer in old.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"- 2026-01-01 00:00Z [s] Q: Which?\n  A: {answer}\n", encoding="utf-8")
+    assert prompt_cmds._cmd_prompt_show((), mode="run") == 0
+    assert capsys.readouterr().out == plain
+    assert all(answer in path.read_text(encoding="utf-8") for path, answer in old.items())
+
+
 def test_prompt_show_includes_recorded_memories(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

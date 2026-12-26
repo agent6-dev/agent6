@@ -393,7 +393,7 @@ The graph is a side store: it never picks the next tool.
 - `harness/compaction/strategy.py` defines that protocol and its optional siblings.
 - [Compaction](usage.md#compaction), [Anthropic Messages](providers.md#anthropic-messages) and [`[compaction]`](config.md#compaction) state the behaviour.
 
-## Memory, rulings and skills
+## Memory and skills
 
 - Repo memory is one fact per markdown file under `<state-dir>/memory/`, with an index rendered from each file's first non-empty line (`context/memory.py`).
 - The `<memory>` index stays in name order when it fits.
@@ -403,8 +403,6 @@ The graph is a side store: it never picks the next tool.
 - Run mode writes, and plan and ask read.
 - A machine's `read_only` state gets no index (`loop_opening.load_memory_index`).
 - `<state-dir>/memory-use.json` records each fact's writes and reads, and `agent6 memory list` prints it.
-- `<state-dir>/decisions.md` holds the operator's rulings: the harness appends every `ask_user` answer the operator gave and every steer that answered a question.
-- The model sees the rulings as a `<decisions>` block and never opens or writes the file.
 - When skills are on, `context/skills.py` discovers them once at execution start.
   It searches `[skills].extra_dirs` before `<data-dir>/skills/`.
 - Startup warnings check all discovered skills, including disabled ones.
@@ -607,7 +605,7 @@ Work starts through `run --parallel`, a composer's `/parallel` directive, a live
 - `harness/parallel/rank.py` ranks a task's attempts: a judge is a reviewer child whose verdict is an order.
 - `harness/parallel/recovery.py` settles the dispatches an earlier execution left behind, before a resumed one's first provider call.
 - `app/parallel/launch.py` writes the child's launch file (`AGENT6_LAUNCH`, mode `0600`): its task, pins, caps, away mode and lineage.
-- `app/parallel/results.py` imports a finished child and carries its memory and rulings back to the dispatcher's store.
+- `app/parallel/results.py` imports a finished child and carries its memory back to the dispatcher's store.
   For a worker's reviewer, the worker receives the changes and the outer run holds the reviewer's session, including conflicts under `memory-held/`.
 - `app/parallel/child_results.py` reads the child's outcome and usage from its record at completion and on recovery.
   It also records the dispatcher's ranking of attempts.

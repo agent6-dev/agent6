@@ -48,8 +48,6 @@ class LoopState:
         tool_calls: Dispatches so far.
         ok_tool_calls: Dispatches that executed without a ToolError; the standing
             goal's spin guard counts only these as work since the last re-entry.
-        decisions_recorded: Rulings this execution appended to decisions.md, for
-            the finish-time check.
         verify: The verify verdict every "is the run green" consumer reads.
         ever_edited: True once any edit landed.
         command_cut: An immediate stop ended a running command this execution.
@@ -83,7 +81,6 @@ class LoopState:
     original_task: str
     tool_calls: int
     ok_tool_calls: int = 0
-    decisions_recorded: list[str] = dataclasses.field(default_factory=list)
     verify: verify_verdict.VerifyVerdict = dataclasses.field(
         default_factory=verify_verdict.VerifyVerdict
     )

@@ -1,4 +1,4 @@
-"""Carry decisions and memory from the child store named at launch."""
+"""Carry memory from the child store named at launch."""
 
 from __future__ import annotations
 
@@ -50,12 +50,6 @@ def test_finish_import_after_git_moves(
     (memory.memory_dir(child) / "shared.md").write_text("child\n")
     memory.add(child, "new", "child only")
     memory.record_use(child, session=record.name, wrote=(), read={"shared": 3})
-    parent_entry = memory.record_decision(
-        own, question="Which day?", answer="Mon", session="parent"
-    )
-    child_entry = memory.record_decision(
-        child, question="Which time?", answer="9", session=record.name
-    )
     imported = results.import_child(res, repo, None, cfg)
     (clone / ".git").rename(clone / "moved")
     assert paths.state_dir(clone) == own != child
@@ -68,7 +62,6 @@ def test_finish_import_after_git_moves(
 
     assert journal.read_bytes() == before
     assert memory.read_use(own)["shared"].reads == 5
-    assert memory.decisions_path(own).read_text() == parent_entry + child_entry
     assert (memory.memory_dir(own) / "new.md").read_text() == "child only\n"
     assert shared.read_text() == "parent\n"
     assert (record / "memory-held" / "shared.md").read_text() == "child\n"
@@ -160,7 +153,6 @@ def test_recovery_needs_one_matching_launch(
     branch = ref_read.run_branch_for(record.name)
     child_env.git(clone, "checkout", "-b", branch)
     memory.add(child, "new", "child")
-    memory.record_decision(child, question="Which time?", answer="9", session=record.name)
     if fault == "missing":
         path.unlink()
     elif fault == "exposed":
@@ -180,7 +172,7 @@ def test_recovery_needs_one_matching_launch(
 
     def note(message: str) -> None:
         notes.append(message)
-        if fault == "none" and memory.decisions_path(own).exists():
+        if fault == "none" and memory.memory_dir(own).exists():
             # The launch disappears between carry-back and cleanup.
             path.unlink(missing_ok=True)
 
@@ -202,11 +194,11 @@ def test_recovery_needs_one_matching_launch(
         assert (memory.memory_dir(own) / "new.md").read_text() == "child\n"
         assert not clone.exists() and not child.exists()
         return
-    assert not memory.decisions_path(own).exists() and not memory.memory_dir(own).exists()
+    assert not memory.memory_dir(own).exists()
     assert clone.is_dir() and child.is_dir() and worker.config.is_file()
     assert path.exists() is (fault != "missing")
     refusal = "\n".join(notes)
     assert str(clone) in refusal and "kept" in refusal and str(path) in refusal
-    assert "decisions" in refusal and "memory" in refusal
+    assert " the child's state. Did not carry back memory: " in refusal
     if fault in {"group", "number", "record_state", "session_id", "worktree"}:
         assert fault in refusal

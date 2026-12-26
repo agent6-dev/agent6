@@ -472,7 +472,6 @@ def compaction_context(
             if any(t.name == schema.ReadSessionInput.TOOL_NAME for t in tools)
             else "",
             pins=state.pins,
-            decisions=loop_opening.load_decisions(harness),
             dag_available=harness.dispatcher.dag_available,
             verification=unstated(loop_opening.verify_fact(harness, state)),
             metric=unstated(harness.metrics.notice() if harness.metrics.revision else ""),

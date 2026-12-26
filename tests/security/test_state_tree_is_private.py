@@ -46,9 +46,6 @@ def _machine_lock(root: pathlib.Path) -> None:
 WRITERS: dict[str, Callable[[pathlib.Path, pathlib.Path], object]] = {
     "init": lambda repo, state: init_wizard.init_workspace(repo),
     "memory add": lambda repo, state: memory.add(state, "note", "body"),
-    "memory decision": lambda repo, state: memory.record_decision(
-        state, question="q", answer="a", session="s1"
-    ),
     "session layout": lambda repo, state: layout.SessionLayout(state, "s1").ensure(),
     "approvals dir": lambda repo, state: ipc_approvals.approvals_dir(_session(state)),
     "review action": lambda repo, state: ipc_requests.queue_review_action(

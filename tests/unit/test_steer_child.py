@@ -360,10 +360,6 @@ def _steering(
         ran.append("parallel")
         raise AssertionError("a parent's steer dispatched work")
 
-    def decide(state: loop_state.LoopState, question: str, answer: str) -> None:
-        del state
-        ran.append(f"decision: {question} -> {answer}")
-
     bridge = operator_bridge.OperatorBridge(
         steer_requested=lambda: bool(told), steer_prompt=lambda: told.pop(0)
     )
@@ -371,7 +367,6 @@ def _steering(
         bridge=bridge,
         parallel=parallel,
         dispatcher=None,  # pyrefly: ignore[bad-argument-type]
-        record_decision=decide,
         log=lambda _m: None,
         emit=events.append,
     )
@@ -382,7 +377,7 @@ def _steering(
     "text", ["abort", "exit", "/undo", "detach", "/parallel 2 -- go wide", "/pin never rebase"]
 )
 def test_a_parents_steer_is_an_instruction_whatever_it_says(text: str) -> None:
-    """The child injects a parent's steer as text: no verb, no directive, no pin, no ruling."""
+    """The child injects a parent's steer as text: no verb, no directive, no pin."""
     events: list[journal.Event] = []
     steering, ran = _steering([f"{operator_bridge.PARENT_STEERING}\n{text}"], events)
     conversation = loop_conversation.Conversation()

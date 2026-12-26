@@ -38,7 +38,6 @@ def open_task(
         id (None without a curator), and the AGENTS.md files the system prompt holds.
     """
     harness.log("LOOP: LOAD_CONTEXT")
-    prepare_rulings_file(harness)
     repo = repo_context.load_repo_summary(harness.chain.root, harness.config.sandbox.hide_paths)
     if harness.base_rules is not None:
         # The checkout is the reviewed head: its rules are evidence, the base's bind.
@@ -51,7 +50,6 @@ def open_task(
         memory_dir_path=str(agent6_memory.memory_dir(harness.state_dir))
         if harness.state_dir is not None
         else "",
-        decisions=load_decisions(harness),
         skills=load_skills(harness),
         isolation=harness.dispatcher.isolation,
         metric=harness.dispatcher.metric,
@@ -119,23 +117,6 @@ def container_roots(harness: loop.Harness) -> tuple[str, str] | None:
     if target is None or target.transport != "container":
         return None
     return str(target.command_root), str(target.host_root)
-
-
-def prepare_rulings_file(harness: loop.Harness) -> None:
-    """Move a store's legacy rulings file out of the model's reach and ensure the new one.
-
-    Every execution does this before its first turn: a resumed pre-upgrade session would
-    otherwise leave `memory/DECISIONS.md` writable, and the next start would read what the
-    model wrote there as the operator's rulings.
-
-    Args:
-        harness: The execution's harness.
-    """
-    if harness.state_dir is None:
-        return
-    if note := agent6_memory.migrate_legacy_decisions(harness.state_dir):
-        harness.log(f"LOOP: {note}")
-    agent6_memory.ensure_decisions_file(harness.state_dir)
 
 
 def verify_fact(harness: loop.Harness, state: loop_state.LoopState) -> str:
@@ -257,37 +238,6 @@ def load_memory_index(harness: loop.Harness) -> str:
     return agent6_memory.index_text(
         harness.state_dir, session_id=harness.session_id, execution_id=harness.execution_id
     )
-
-
-def load_decisions(harness: loop.Harness) -> str:
-    """Return the operator's recorded rulings for the prompt, "" without a state dir."""
-    return agent6_memory.decisions_text(harness.state_dir) if harness.state_dir is not None else ""
-
-
-def record_decision(
-    harness: loop.Harness, state: loop_state.LoopState, question: str, answer: str
-) -> None:
-    """Append an operator's answer to the repo's decisions.md as a ruling.
-
-    Args:
-        harness: The execution's harness.
-        state: The execution's state; remembers the entry for the finish-time check.
-        question: The question asked.
-        answer: The operator's answer.
-    """
-    if harness.state_dir is None or not answer.strip():
-        return
-    try:
-        entry = agent6_memory.record_decision(
-            harness.state_dir, question=question, answer=answer, session=harness.session_id
-        )
-    except OSError as exc:
-        harness.log(f"LOOP: decision not recorded: {exc}")
-        harness.emit(journal_context.DecisionUnrecorded(error=str(exc)))
-        return
-    state.decisions_recorded.append(entry)
-    harness.log(f"LOOP: decision recorded ({len(answer)} chars)")
-    harness.emit(journal_context.DecisionRecorded(question=question[:200], answer=answer[:200]))
 
 
 def load_skills(harness: loop.Harness) -> skills.ResolvedSkills | None:

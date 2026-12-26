@@ -274,8 +274,6 @@ def _dispatch_memory(args: argparse.Namespace) -> int:
         return memory_cmds._cmd_memory_show(args.name, as_json=args.json)
     if args.memory_command == "remove":
         return memory_cmds._cmd_memory_remove(args.name, yes=args.yes)
-    if args.memory_command == "decisions":
-        return memory_cmds._cmd_memory_decisions()
     raise AssertionError("unreachable")  # pragma: no cover -- memory subparser is required
 
 

@@ -461,12 +461,11 @@ class HarnessConfig(pydantic.BaseModel):
             "choice_meanings": {
                 "write": "Read facts and let a run write",
                 "read": "Read facts without writing",
-                "off": "Skip facts and operator rulings",
+                "off": "Skip facts",
             }
         },
         description=(
-            "Access to repository memory; agent6 reads and records operator rulings even "
-            "when facts are read-only; `off` limits `read_session` to this session and its "
+            "Access to repository memory; `off` limits `read_session` to this session and its "
             "direct children"
         ),
     )

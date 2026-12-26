@@ -186,7 +186,7 @@ def record_dirs(
     """Return the state directory a session's record goes under and the one it executes with.
 
     A child's record goes under the state of the repository that dispatched it, so its
-    listings read the child from its first event; its memory and rulings stay with its clone.
+    listings read the child from its first event; its memory stays with its clone.
 
     Args:
         repo: The repository the session was started in.

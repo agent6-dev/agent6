@@ -207,9 +207,6 @@ def test_followup_verbs_reach_the_model_as_task_text(
     def emit(event: journal.Event) -> None:
         events.append(event.TYPE)
 
-    def record(*_args: object) -> None:
-        pass
-
     def drive(*_args: object, **kwargs: Any) -> int:
         steering = operator_bridge.Steering(
             bridge=operator_bridge.OperatorBridge(
@@ -217,7 +214,6 @@ def test_followup_verbs_reach_the_model_as_task_text(
             ),
             parallel=mock.Mock(),
             dispatcher=mock.Mock(),
-            record_decision=record,
             log=lambda _s: None,
             emit=emit,
         )

@@ -48,7 +48,8 @@ _EVENTS: list[dict[str, Any]] = [
         "call_id": 2,
     },
     {"type": "steer.injected", "chars": 20, "text": "do not touch the lexer"},
-    {"type": "decision.recorded", "question": "keep the old API?", "answer": "yes"},
+    {"type": "question.prompt", "id": "question-1", "questions": [{"question": "Keep the API?"}]},
+    {"type": "question.answer", "id": "question-1", "answers": ["yes"], "source": "frontend"},
     {"type": "nudge.no_progress", "turn": 4},
     {
         "type": "verify.end",
@@ -112,7 +113,6 @@ def test_the_digest_folds_what_the_reviewer_needs(repo: pathlib.Path) -> None:
     assert (d.stop_reason, d.verify, d.turns) == ("finish_session", "passed", 6)
     assert (d.tool_calls, d.tool_errors, d.cost_usd) == (2, 1, 0.25)
     assert d.steers == ("do not touch the lexer",)
-    assert d.decisions == (("keep the old API?", "yes"),)
     assert [(v.exit_code, v.tail) for v in d.verify_runs] == [
         (1, "E  assert 1 == 2"),
         (0, "3 passed"),
@@ -123,6 +123,7 @@ def test_the_digest_folds_what_the_reviewer_needs(repo: pathlib.Path) -> None:
     assert d.memory_wrote == ("lexer-rule",)
     assert d.memory_index == "- money-rounding: Money rounds half-up on the cent."
     assert "assistant: Done: the lexer is untouched." in d.conversation
+    assert 'user: answer to "Keep the API?": yes' in d.conversation
     assert "a side reviewer's answer" not in d.conversation
     text = d.render()
     assert text.startswith(
@@ -131,7 +132,6 @@ def test_the_digest_folds_what_the_reviewer_needs(repo: pathlib.Path) -> None:
     )
     for heading in (
         "operator steers (1):",
-        "rulings recorded (1):",
         "verify runs (2):",
         "tool errors (1 of 2 calls):",
         "harness notices: nudge.no_progress x1",

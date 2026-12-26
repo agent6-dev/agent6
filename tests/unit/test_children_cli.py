@@ -680,11 +680,10 @@ def test_a_parents_model_answers_its_childs_waiting_and_queued_questions(
     """With `harness.parallel.parent_answers` the model is told, answers, and the child knows who.
 
     The child asks one question it waits on and one it queues. No prompt reaches the operator,
-    who finds each on the list of open questions, and neither answer becomes a ruling.
+    who finds each on the list of open questions.
     """
     import time
 
-    from agent6.context import memory
     from agent6.sessions import ipc
     from agent6.viewmodel import questions
 
@@ -889,9 +888,6 @@ def test_a_parents_model_answers_its_childs_waiting_and_queued_questions(
         if row["type"] == "tool.result" and row["name"] == "ask_user"
     ]
     assert summaries == ["1/1 answered by parent", "queued"]
-    # A parent's answer is no ruling, in the child or carried back to the parent.
-    assert not [row for row in child_rows if row["type"] == "decision.recorded"]
-    assert memory.decisions_text(paths.state_dir(repo)) == ""
     assert (repo / "port.txt").read_text(encoding="utf-8") == "8080\n"
 
 

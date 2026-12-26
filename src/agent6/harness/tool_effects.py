@@ -16,7 +16,6 @@ from agent6 import errors, kinds, paths, task_text
 from agent6.harness import (
     finish_gates,
     loop_conversation,
-    loop_opening,
     loop_state,
     memory_touch,
     nudges,
@@ -182,16 +181,6 @@ def note(
         tool_input: Its input.
         tree_before: The sha from `tree_before_command` for a child-process tool.
     """
-    if (
-        name == "ask_user"
-        and isinstance(result, results.AnswersResult)
-        and result.answers is not None
-        # Only the operator rules: a parent's answer records no decision.
-        and not result.answered_by
-    ):
-        # The result carries the questions the dispatcher accepted; the input is not reparsed.
-        for question, answer in zip(result.asked, result.answers, strict=False):
-            loop_opening.record_decision(wf, state, question, answer)
     state.command_cut = state.command_cut or (
         isinstance(result, results.ExecResult) and result.stopped_by_operator
     )

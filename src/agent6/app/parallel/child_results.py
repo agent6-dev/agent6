@@ -81,7 +81,7 @@ def finish_import(
         receipt = None
         reporter.note(
             f"{spec.number_label} [{spec.session_id}]: imported; kept {spec.worktree} and"
-            f" the child's state. Did not carry back decisions or memory: {exc}"
+            f" the child's state. Did not carry back memory: {exc}"
         )
     else:
         parallel_results.carry_back(

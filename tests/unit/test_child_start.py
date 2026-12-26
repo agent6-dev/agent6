@@ -294,7 +294,7 @@ def test_failed_start_removes_the_fresh_clone(
     """The spawner removes its checkout and private files even without a child record."""
     repo = tmp_path / "repo"
     state = paths.state_dir(repo)
-    memory.ensure_decisions_file(state)
+    memory.add(state, "fact", "the parent's own")
     private = layout.launch_dir(state, "co-p1")
     clone = worktrees.child_worktree_root(cfg, repo, "co-p1") / "child-1"
     state_path = paths.state_base() / paths.repo_id(clone)
@@ -356,7 +356,7 @@ def test_failed_start_removes_the_fresh_clone(
     reached_state = failure in {"capture", "spawn", "exit", "log"}
     assert (f"kept {state_path}: it already existed" in result.end.error) == reached_state
     assert result.spec.worktree == clone
-    assert memory.decisions_path(state).is_file()
+    assert memory.show(state, "fact") == "the parent's own\n"
 
 
 @pytest.mark.parametrize(

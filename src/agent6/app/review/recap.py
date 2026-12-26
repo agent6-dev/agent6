@@ -62,7 +62,6 @@ _DIRECTIVES = {
 # The caps that keep the digest within any configured model's window.
 _STEERS_MAX = 20
 _STEER_CHARS = 500
-_DECISIONS_MAX = 20
 _UNANSWERED_MAX = 20
 _QUESTION_CHARS = 500
 _VERIFY_SHOWN = 3
@@ -121,7 +120,6 @@ class RunDigest:
         tool_errors: The tool calls that failed.
         cost_usd: The session's cost.
         steers: The operator's instructions and task directives in journal order.
-        decisions: The (question, answer) rulings recorded.
         unanswered_questions: The questions nobody saw, across executions.
         verify_runs: The last verify runs.
         errors_by_tool: The (tool, count) failures, most common first.
@@ -131,7 +129,6 @@ class RunDigest:
         memory_index: The repo's current memory index for this execution.
         conversation: The conversation's tail.
         steers_total: The steers the journal holds.
-        decisions_total: The decisions the journal holds.
         unanswered_total: The unseen questions the journal holds.
         verify_total: The verify runs the journal holds.
     """
@@ -147,7 +144,6 @@ class RunDigest:
     tool_errors: int
     cost_usd: float
     steers: tuple[str, ...] = ()
-    decisions: tuple[tuple[str, str], ...] = ()
     unanswered_questions: tuple[str, ...] = ()
     verify_runs: tuple[VerifyRun, ...] = ()
     errors_by_tool: tuple[tuple[str, int], ...] = ()
@@ -157,7 +153,6 @@ class RunDigest:
     memory_index: str = ""
     conversation: str = ""
     steers_total: int = 0
-    decisions_total: int = 0
     unanswered_total: int = 0
     verify_total: int = 0
 
@@ -172,9 +167,6 @@ class RunDigest:
         if self.steers:
             lines.append(f"\noperator steers ({_shown(self.steers, self.steers_total)}):")
             lines.extend(f"- {s}" for s in self.steers)
-        if self.decisions:
-            lines.append(f"\nrulings recorded ({_shown(self.decisions, self.decisions_total)}):")
-            lines.extend(f"- Q: {q}\n  A: {a}" for q, a in self.decisions)
         if self.unanswered_questions:
             lines.append(
                 "\nquestions nobody answered "
@@ -300,7 +292,6 @@ def run_digest(  # noqa: PLR0912, PLR0915 (linear fold, like scan_session_log)
     """
     summary = listing.summarize_session_dir(layout.session_dir)
     steers: list[str] = []
-    decisions: list[tuple[str, str]] = []
     prompts: dict[str, tuple[str, ...]] = {}
     unanswered: list[str] = []
     verify_runs: list[VerifyRun] = []
@@ -340,8 +331,6 @@ def run_digest(  # noqa: PLR0912, PLR0915 (linear fold, like scan_session_log)
                 steers.append(_clip(f"{verb} {value}", _STEER_CHARS))
         elif etype == "steer.injected":
             steers.append(_clip(str(event.get("text", "")), _STEER_CHARS))
-        elif etype == "decision.recorded":
-            decisions.append((str(event.get("question", "")), str(event.get("answer", ""))))
         elif etype == "verify.end":
             verify_runs.append(_verify_run(event))
         elif etype == "tool.call":
@@ -377,7 +366,6 @@ def run_digest(  # noqa: PLR0912, PLR0915 (linear fold, like scan_session_log)
         tool_errors=sum(errors.values()),
         cost_usd=summary.cost_usd,
         steers=tuple(steers[:_STEERS_MAX]),
-        decisions=tuple(decisions[:_DECISIONS_MAX]),
         unanswered_questions=tuple(unanswered[:_UNANSWERED_MAX]),
         verify_runs=tuple(verify_runs[-_VERIFY_SHOWN:]),
         errors_by_tool=tuple(errors.most_common()),
@@ -389,7 +377,6 @@ def run_digest(  # noqa: PLR0912, PLR0915 (linear fold, like scan_session_log)
         ),
         conversation=sessions.conversation(layout, max_chars=max_chars),
         steers_total=len(steers),
-        decisions_total=len(decisions),
         unanswered_total=len(unanswered),
         verify_total=len(verify_runs),
     )

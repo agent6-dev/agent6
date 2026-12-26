@@ -8,7 +8,7 @@ import contextlib
 import pathlib
 import threading
 
-from agent6 import child_records, grammar
+from agent6 import child_records
 from agent6.app import compare as app_compare
 from agent6.app import reporter as app_reporter
 from agent6.app import stamps
@@ -95,7 +95,7 @@ def carry_back(
     label: str,
     reporter: app_reporter.Reporter,
 ) -> None:
-    """Carry a child's recorded decisions and memory into the origin's store.
+    """Carry a child's memory into the origin's store.
 
     The child's state dir is torn down after import, so this runs first; files that
     changed in both stores are held back under the imported dir.
@@ -107,12 +107,6 @@ def carry_back(
         label: The attempt or reviewer number the note names.
         reporter: Receives the note.
     """
-    carried, known = memory.merge_decisions(child_state, origin_state)
-    if carried or known:
-        already = f", {known} already recorded" if known else ""
-        reporter.note(
-            f"{label}: {grammar.plural(carried, 'recorded decision')} carried over{already}"
-        )
     held_dir = dest / "memory-held"
     merge = memory.merge_memory(child_state, origin_state, held_dir=held_dir)
     used, read = memory.merge_use(

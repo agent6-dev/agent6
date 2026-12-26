@@ -5200,39 +5200,6 @@ def test_resume_raises_on_missing_snapshot(tmp_path: pathlib.Path) -> None:
         wf.resume()
 
 
-def test_resume_migrates_the_legacy_rulings_file_as_a_run_start_does(
-    tmp_path: pathlib.Path,
-) -> None:
-    """A pre-upgrade session resumed with no decisions.md left memory/DECISIONS.md writable."""
-    from agent6.context import memory
-
-    state_dir = tmp_path / "state"
-    legacy = state_dir / "memory" / "DECISIONS.md"
-    legacy.parent.mkdir(parents=True)
-    legacy.write_text("- an operator ruling\n", encoding="utf-8")
-    snap_path = tmp_path / "loop_state.json"
-    snap_path.write_text(
-        f'{{"version": {loop_snapshot.SNAPSHOT_VERSION}, "system": "S", '
-        '"messages": [{"role": "user", '
-        '"content": [{"type": "text", "text": "go"}]}], "tool_calls": 2, '
-        '"next_turn": 5, "root_task_id": null, "original_task": "go", '
-        '"verify_command": []}',
-        encoding="utf-8",
-    )
-    provider = mock.MagicMock()
-    provider.call.return_value = _resp("all done")
-    dispatcher = mock.MagicMock(
-        last_verification=None, execution_id="execution", verify_withheld=False
-    )
-    dispatcher.set_run_root_node_id = mock.MagicMock()
-    wf = _wf(
-        provider=provider, dispatcher=dispatcher, resume_state_path=snap_path, state_dir=state_dir
-    )
-    wf.resume()
-    assert memory.decisions_path(state_dir).read_text(encoding="utf-8") == "- an operator ruling\n"
-    assert not legacy.exists()
-
-
 def test_a_commands_disabled_resume_keeps_the_withheld_gate_correction_pending(
     tmp_path: pathlib.Path,
 ) -> None:
@@ -5881,11 +5848,13 @@ def test_ends_with_question_detection() -> None:
     assert nudges.ends_with_question("I found two options.\nWhich do you prefer?")
     assert not nudges.ends_with_question("Done. All tests pass.")
     assert not nudges.ends_with_question("")
-    # A ruling the recorder must not miss: decoration after the '?' and the options close.
+    # Decoration after the '?' closes a question, and so do at most four option lines.
     assert nudges.ends_with_question("Should I proceed? (y/n)")
     assert nudges.ends_with_question("**Which one?**")
     assert nudges.ends_with_question("Which shape do you want?\n1. the modal\n2) the inline row")
     assert nudges.ends_with_question("Keep or drop?\n- keep\n- drop")
+    assert nudges.ends_with_question("Which?" + "\n- one" * 4)
+    assert not nudges.ends_with_question("Which?" + "\n- one" * 5)
     assert not nudges.ends_with_question("Which one?\nI went with the modal. Done.")
     assert not nudges.ends_with_question("Options considered?\nA long explanation follows here.")
     assert nudges.ends_with_question("Should I proceed?  ")  # trailing space tolerated
@@ -8649,72 +8618,6 @@ def test_an_adopted_gate_that_cannot_run_is_un_adopted(tmp_path: pathlib.Path) -
     assert wf2.config.harness.verify.command == argv and st2.verify.broken_warned
 
 
-def test_operator_answers_become_recorded_rulings(tmp_path: pathlib.Path) -> None:
-    """The decisions file is written by the harness, not the model.
-
-    An ask_user answer lands as a ruling with its question, a steer answering the model's trailing
-    question lands with it, an ordinary steer does not.
-    """
-    from agent6.context import memory
-
-    state_dir = tmp_path / "state"
-    state_dir.mkdir()
-    events = mock.MagicMock(path=tmp_path / "sessions" / "runs" / "tidy-fox-1" / "logs.jsonl")
-    prompts = iter(["Use the inline item.", "unrelated instruction"])
-    logs: list[str] = []
-    wf = _wf(
-        logger=logs.append,
-        root=tmp_path,
-        state_dir=state_dir,
-        provider=mock.MagicMock(),
-        dispatcher=mock.MagicMock(
-            last_verification=None, execution_id="execution", verify_withheld=False
-        ),
-        events=events,
-        bridge=operator_bridge.OperatorBridge(
-            steer_requested=lambda: True,
-            steer_prompt=lambda: next(prompts),
-            steer_clear=lambda: None,
-        ),
-    )
-    st = _state()
-    turn = _turn(number=1)
-    tool_effects.note(
-        wf,
-        st,
-        turn,
-        "ask_user",
-        tools_results.AnswersResult(
-            id="question-1", answers=("8931", "no"), asked=("Which port?", "Keep the modal?")
-        ),
-        {"questions": [{"question": "Which port?"}, {"question": "Keep the modal?"}]},
-    )
-    conv = loop_conversation.Conversation()
-    conv.notice("task")
-    conv.assistant([{"type": "text", "text": "Two shapes fit.\nDrop the modal or keep it?"}])
-    assert wf.steering.handle(conv, 2, st) is None
-    conv.assistant([{"type": "text", "text": "Done with the item."}])
-    assert wf.steering.handle(conv, 3, st) is None
-    text = memory.decisions_path(state_dir).read_text(encoding="utf-8")
-    assert text.count("[tidy-fox-1]") == 3
-    assert "Q: Which port?\n  A: 8931\n" in text and "Q: Keep the modal?\n  A: no\n" in text
-    assert "Q: Drop the modal or keep it?\n  A: Use the inline item.\n" in text
-    assert "unrelated instruction" not in text
-    assert len(st.decisions_recorded) == 3
-    # The check reads the file, not the capped injection view.
-    with memory.decisions_path(state_dir).open("a", encoding="utf-8") as fh:
-        fh.write("- 2026-08-23T00:00:00Z [other] Q: pad\n  A: " + "x" * 5000 + "\n")
-    loop_finish.check_decisions_recorded(wf, st)
-    assert not any(
-        c.kwargs.get("missing")
-        for c in events.emit.call_args_list
-        if c.args[:1] == ("decision.unrecorded",)
-    )
-    memory.decisions_path(state_dir).unlink()
-    loop_finish.check_decisions_recorded(wf, st)
-    assert "[agent6] LOOP: 3 recorded decisions missing from decisions.md" in logs
-
-
 def test_a_skill_command_steer_expands_in_the_loop(tmp_path: pathlib.Path) -> None:
     """`/<skill> [args]` from any composer injects the skill's full text as the instruction.
 
@@ -8953,169 +8856,6 @@ def test_the_settled_nudge_still_comes_without_per_turn_commits(
     state = loop_state.LoopState(original_task="t", tool_calls=0)
 
     assert _nudged_at(off, repo2, state, gated=gated) == baseline
-
-
-def _ruling_wf(tmp_path: pathlib.Path) -> loop.Harness:
-    """Return a run with a state dir whose steer bridge always answers "keep squash"."""
-
-    def steer_prompt() -> str | None:
-        return "keep squash"
-
-    return loop.Harness(
-        chain=run_chain.RunChain(tmp_path),
-        config=config_model.Config(),
-        provider=mock.MagicMock(),
-        dispatcher=mock.MagicMock(
-            last_verification=None, execution_id="execution", verify_withheld=False
-        ),
-        logger=_silent,
-        mode="run",
-        state_dir=tmp_path / "state",
-        bridge=operator_bridge.OperatorBridge(
-            steer_requested=lambda: True, steer_clear=lambda: None, steer_prompt=steer_prompt
-        ),
-    )
-
-
-def test_a_flat_ask_user_call_records_its_ruling(tmp_path: pathlib.Path) -> None:
-    """`AskUserInput` accepts one flat question and records the ruling from its result.
-
-    The result carries what was asked, so nothing parses the raw dict a second time.
-    """
-    from agent6.context import memory
-
-    question = "Should the default merge method stay squash?"
-    wf = _ruling_wf(tmp_path)
-    state = loop_state.LoopState(original_task="t", tool_calls=0)
-    turn = loop_state.TurnState(
-        number=1,
-        resp=_resp(""),
-        assistant=loop_conversation.AssistantMessage(raw_content=(), tool_uses=()),
-    )
-    flat = {"question": question, "options": ["yes", "no"]}
-
-    tool_effects.note(
-        wf,
-        state,
-        turn,
-        "ask_user",
-        tools_results.AnswersResult(id="question-1", answers=("yes",), asked=(question,)),
-        flat,
-    )
-
-    assert len(state.decisions_recorded) == 1
-    assert question in memory.decisions_path(tmp_path / "state").read_text(encoding="utf-8")
-
-
-def test_run_start_moves_an_old_rulings_file_out_of_the_store_and_logs_it(
-    tmp_path: pathlib.Path,
-) -> None:
-    """A `memory/DECISIONS.md` from an older agent6 moves to `decisions.md` at run start, once.
-
-    Every run start then leaves a `decisions.md` in place, so a `memory/DECISIONS.md` the
-    model writes into its store afterwards is logged as ignored and never becomes a ruling.
-    """
-    from agent6.context import memory
-
-    state = tmp_path / "state"
-    legacy = memory.memory_dir(state) / "DECISIONS.md"
-    legacy.parent.mkdir(parents=True)
-    legacy.write_text("- old ruling\n", encoding="utf-8")
-    provider = mock.MagicMock()
-    provider.call.return_value = _resp("done")
-    logs: list[str] = []
-    wf = _wf(mode="run", provider=provider, budget=None, state_dir=state, logger=logs.append)
-    wf.run("t")
-    assert not legacy.exists()
-    assert memory.decisions_text(state) == "- old ruling"
-    legacy.write_text("- planted\n", encoding="utf-8")
-    wf.run("t")
-    assert legacy.exists()
-    assert memory.decisions_text(state) == "- old ruling"
-    notes = [line.split("LOOP: ", 1)[1] for line in logs if "DECISIONS" in line]
-    assert len(notes) == 2
-    assert notes[0] == f"operator rulings moved from {legacy} to {state / 'decisions.md'}"
-    assert notes[1].startswith(f"ignored a stray {legacy}:")
-    fresh = tmp_path / "fresh"
-    _wf(mode="run", provider=provider, budget=None, state_dir=fresh, logger=logs.append).run("t")
-    assert memory.decisions_path(fresh).read_bytes() == b""
-
-
-def test_ask_user_args_the_dispatcher_coerced_still_record_their_ruling(
-    tmp_path: pathlib.Path,
-) -> None:
-    """A `questions` sent as a JSON string is coerced once; nothing re-parses the input."""
-    import json
-
-    from agent6.context import memory
-    from agent6.tools import dispatch as tools_dispatch
-    from agent6.tools import operator_prompts
-
-    def questioner(request: operator_prompts.QuestionRequest, /) -> operator_prompts.QuestionAnswer:
-        return operator_prompts.QuestionAnswer(
-            answers=tuple("yes" for _ in request.questions), source="stdin"
-        )
-
-    dispatcher = tools_dispatch.ToolDispatcher(
-        root=tmp_path,
-        config=config_model.Config(),
-        prompts=operator_prompts.OperatorPrompts(questioner=questioner),
-        mode="run",
-    )
-    question = "Ship it?"
-    raw = {"questions": json.dumps([{"question": question, "options": ["yes", "no"]}])}
-    result = dispatcher.dispatch("ask_user", raw)
-    wf = _ruling_wf(tmp_path)
-    state = loop_state.LoopState(original_task="t", tool_calls=0)
-    turn = loop_state.TurnState(
-        number=1,
-        resp=_resp(""),
-        assistant=loop_conversation.AssistantMessage(raw_content=(), tool_uses=()),
-    )
-    tool_effects.note(wf, state, turn, "ask_user", result, raw)
-    assert len(state.decisions_recorded) == 1
-    assert question in memory.decisions_path(tmp_path / "state").read_text(encoding="utf-8")
-
-
-def test_a_steer_answering_a_prose_question_records_after_the_nudge(tmp_path: pathlib.Path) -> None:
-    """The nudge for a prose question pairs the operator's answer with the prose, not the notice."""
-    from agent6.context import memory
-    from agent6.harness import nudges
-
-    question = "Should the default merge method stay squash?"
-    wf = _ruling_wf(tmp_path)
-    conversation = loop_conversation.Conversation()
-    conversation.notice("TASK: do the thing")
-    conversation.assistant([{"type": "text", "text": f"I need a ruling.\n{question}"}])
-    conversation.notice(nudges.QUESTION_NUDGE)
-    state = loop_state.LoopState(original_task="t", tool_calls=0)
-
-    wf.steering.handle(conversation, 4, state)
-
-    assert len(state.decisions_recorded) == 1
-    assert question in memory.decisions_path(tmp_path / "state").read_text(encoding="utf-8")
-
-
-def test_a_steer_answering_an_optioned_question_records_the_question(
-    tmp_path: pathlib.Path,
-) -> None:
-    """Options after a prose question do not become the recorded question."""
-    from agent6.context import memory
-    from agent6.harness import nudges
-
-    question = "Which merge method should remain the default?"
-    wf = _ruling_wf(tmp_path)
-    conversation = loop_conversation.Conversation()
-    conversation.notice("TASK: do the thing")
-    conversation.assistant([{"type": "text", "text": f"{question}\n1. merge\n2. squash"}])
-    conversation.notice(nudges.QUESTION_NUDGE)
-    state = loop_state.LoopState(original_task="t", tool_calls=0)
-
-    wf.steering.handle(conversation, 4, state)
-
-    text = memory.decisions_path(tmp_path / "state").read_text(encoding="utf-8")
-    assert f"Q: {question}\n  A: keep squash\n" in text
-    assert "Q: 2. squash" not in text
 
 
 @pytest.mark.parametrize(

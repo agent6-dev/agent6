@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 import pydantic
 
-from agent6 import grammar, json_shape
+from agent6 import json_shape
 from agent6.context import memory as agent6_memory
 from agent6.graph import curator as graph_curator
 from agent6.graph import models, order
@@ -24,7 +24,7 @@ from agent6.harness import (
 )
 from agent6.harness.verify import child as child_verify
 from agent6.prompts import notices
-from agent6.sessions import completion, ipc, journal, journal_context
+from agent6.sessions import completion, ipc, journal
 from agent6.tools import tool_errors
 
 if TYPE_CHECKING:
@@ -125,7 +125,6 @@ def turn_stop_checks(
             tree_green=harness.gate.tree_green(state.verify),
             verify=state.verify,
         )
-        check_decisions_recorded(harness, state)
         return finish(
             harness,
             state,
@@ -381,23 +380,3 @@ def unexecutable_abort(
 def dirty_tree_note(harness: loop.Harness) -> str:
     """Return the summary suffix naming an uncommitted worktree, or "" outside run mode."""
     return harness.chain.dirty_note() if harness.mode == "run" else ""
-
-
-def check_decisions_recorded(harness: loop.Harness, state: loop_state.LoopState) -> None:
-    """Report a recorded ruling missing from decisions.md at the finish; never a block.
-
-    Args:
-        harness: The execution's harness.
-        state: The execution's state.
-    """
-    if harness.state_dir is None or not state.decisions_recorded:
-        return
-    try:
-        text = agent6_memory.decisions_path(harness.state_dir).read_text(encoding="utf-8")
-    except OSError:
-        text = ""
-    missing = [e for e in state.decisions_recorded if e.strip() not in text]
-    if missing:
-        count = grammar.plural(len(missing), "recorded decision")
-        harness.log(f"LOOP: {count} missing from decisions.md")
-        harness.emit(journal_context.DecisionUnrecorded(missing=len(missing)))

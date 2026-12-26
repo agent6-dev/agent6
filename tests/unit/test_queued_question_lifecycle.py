@@ -15,7 +15,8 @@ from agent6 import paths
 from agent6.app import role_providers
 from agent6.app.session import runtime as session_runtime
 from agent6.providers import provider_types
-from agent6.sessions import ipc_questions
+from agent6.sessions import ipc_questions, layout
+from agent6.tools import schema, sessions
 from agent6.ui.cli import entry
 from agent6.viewmodel import listing
 from agent6.viewmodel.session import state as session_state
@@ -169,6 +170,34 @@ def test_a_queued_question_is_answered_on_disk_and_delivered_once_across_resumes
     events = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
     assert len([e for e in events if e["type"] == "question.answer"]) == 1
     assert "QUESTIONS PENDING" not in again
+
+
+def test_an_answer_and_a_steer_that_answers_prose_stay_in_the_journal_alone(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No file beside the sessions keeps the operator's words: `read_session` lists them."""
+    repo = _setup(tmp_path, monkeypatch)
+    state = paths.state_dir(repo)
+    session = layout.SessionLayout(state, "queued-ALONE1")
+    asking = _Scripted([_ask_queued(), ("Keep the old API?", ())])
+    monkeypatch.setattr(role_providers, "build_role_provider", _use(asking))
+    entry.cli_main(["run", "--session-id", session.session_id, "task"])
+    assert entry.cli_main(["answer", session.session_id, "pg"]) == 0
+    monkeypatch.setattr(role_providers, "build_role_provider", _use(_Scripted([_finish()])))
+    assert entry.cli_main(["resume", session.session_id, "--steer", "drop it"]) == 0
+    assert not (state / "decisions.md").exists()
+    holders = {
+        path.relative_to(state).parts[0]
+        for path in state.rglob("*")
+        if path.is_file() and b"drop it" in path.read_bytes()
+    }
+    assert holders == {"sessions"}
+    said = sessions.read_entries(session, schema.ReadSessionInput(kinds=("operator",)))
+    assert [line.partition(" operator: ")[2] for line in said.conversation.splitlines()] == [
+        "task",
+        'answer to "Which DB?": pg',
+        "drop it",
+    ]
 
 
 _DRAFT = "draft-text-never-sent"

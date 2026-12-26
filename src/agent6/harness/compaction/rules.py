@@ -278,7 +278,7 @@ def _is_answer(item: loop_conversation.ToolResultItem) -> bool:
     """Return whether the result is the answer to an `ask_user`, the operator's or the parent's.
 
     An answer is exempt from elision and dedup: it exists nowhere else in the
-    context, and a re-run would ask again. The operator's is a binding ruling.
+    context, and a re-run would ask again.
 
     Args:
         item: The result.

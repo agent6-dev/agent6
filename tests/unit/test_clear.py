@@ -16,7 +16,6 @@ import pytest
 from agent6 import budget, directive, kinds, paths
 from agent6.app import execution_harness, role_providers
 from agent6.config import model as config_model
-from agent6.context import memory
 from agent6.graph import curator, models
 from agent6.harness import loop_conversation, loop_snapshot, operator_bridge
 from agent6.harness.compaction import window
@@ -72,9 +71,6 @@ def _drive(
     drops._reads(history, "Old evidence")
     snap = directory / "loop_state.json"
     log = directory / "logs.jsonl"
-    ruling = memory.record_decision(
-        directory, question="Format?", answer="Keep tabs", session="one"
-    )
     verify = ("pytest",)
     snap.write_text(
         test_harness._resume_snapshot(
@@ -173,7 +169,6 @@ def _drive(
                 steer.append("Unread instruction")
         else:
             assert log.read_bytes().startswith(prior_log)
-            assert ruling in memory.decisions_path(directory).read_text()
             assert wf.tool_turn is not None
             state = wf.tool_turn[1]
             assert state.spiral.call_streak == 1 and state.gates.review_rejections == 1
@@ -452,8 +447,6 @@ def test_clear_restarts_without_a_summary(tmp_path: pathlib.Path, endpoint: bool
     for kept in (
         "Binding pin",
         "Newer instruction",
-        "OPERATOR RULINGS",
-        "Keep tabs",
         "VERIFICATION",
         "maximize -- score",
         "Unread instruction",

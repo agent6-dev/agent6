@@ -47,28 +47,6 @@ def memory_block(index: str, memory_dir_path: str, *, writes: bool) -> str:
     return f"{header}\n\n{tail}\n</memory>"
 
 
-def decisions_block(text: str) -> str:
-    """Render the <decisions> block: the operator's recorded rulings, newest last.
-
-    The model sees only this text; the file it comes from is outside its grants.
-
-    Args:
-        text: The rulings text, clipped to the cap.
-
-    Returns:
-        The block, or "" when none are recorded.
-    """
-    body = text.strip()
-    if not body:
-        return ""
-    return (
-        "<decisions>\nOperator rulings recorded by the harness:"
-        " recorded rulings from ask_user and steers that answered a question,"
-        " newest last. A ruling stands until the operator changes it."
-        f"\n\n{body}\n</decisions>"
-    )
-
-
 # 40 skills at the longest name and description the skill format allows.
 SKILLS_INDEX_MAX_CHARS = 44_000
 SKILL_ALWAYS_MAX_CHARS = 24000
@@ -234,7 +212,6 @@ def build_system_prompt(
     mode: kinds.LoopMode = "run",
     memory_index: str = "",
     memory_dir_path: str = "",
-    decisions: str = "",
     skills: skills.ResolvedSkills | None,
     isolation: kinds.IsolationLevel = "full",
     metric: directive.MetricSpec | None = None,
@@ -257,7 +234,6 @@ def build_system_prompt(
         mode: The run mode.
         memory_index: The rendered memory index.
         memory_dir_path: The memory directory, as the model names it.
-        decisions: The rulings text, clipped to the cap.
         skills: The resolved skills, or None.
         isolation: The jail level.
         metric: This run's operator-set metric.
@@ -402,8 +378,6 @@ def build_system_prompt(
         writes = mode == "run" and config.harness.memory == "write"
         if memory_part := memory_block(memory_index, memory_dir_path, writes=writes):
             parts.append(memory_part)
-        if decisions_part := decisions_block(decisions):
-            parts.append(decisions_part)
 
     # Operator-installed skills, last: `always` full texts plus the on-demand index.
     if skills is not None and (skills_part := skills_block(skills)):

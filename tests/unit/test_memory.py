@@ -8,7 +8,6 @@ import hashlib
 import json
 import os
 import pathlib
-import stat
 from typing import Any
 
 import pytest
@@ -108,137 +107,6 @@ def test_index_renders_entries_in_name_order(tmp_path: pathlib.Path) -> None:
     memory.add(tmp_path, "three", "third fact")
     assert memory.index_text(tmp_path) == (
         "- one: first fact\n- three: third fact\n- two: second fact"
-    )
-
-
-def test_record_decision_appends_verbatim_and_the_text_clips_to_the_newest(
-    tmp_path: pathlib.Path,
-) -> None:
-    """The harness-owned decisions.md.
-
-    Append-only entries (question, answer verbatim with continuation lines indented, session, UTC
-    time); the injected text keeps the newest rulings behind a pointer past the cap.
-    """
-    assert memory.decisions_text(tmp_path) == ""
-    first = memory.record_decision(
-        tmp_path, question="Keep the modal?", answer="No.\nInline item.", session="s1", when=0
-    )
-    second = memory.record_decision(
-        tmp_path, question="Port?", answer="8931", session="s2", when=60
-    )
-    text = memory.decisions_path(tmp_path).read_text(encoding="utf-8")
-    assert text == first + second
-    assert first == "- 1970-01-01 00:00Z [s1] Q: Keep the modal?\n  A: No.\n  Inline item.\n"
-    assert memory.decisions_text(tmp_path) == text.strip()
-    for i in range(200):
-        memory.record_decision(
-            tmp_path, question=f"q{i} " + "x" * 40, answer="y" * 40, session="s", when=0
-        )
-    clipped = memory.decisions_text(tmp_path)
-    assert len(clipped) <= memory.DECISIONS_INJECT_CAP
-    # The marker names the operator's command, not a file the model cannot open.
-    marker = "... (earlier rulings clipped; the operator sees them all: `agent6 memory decisions`)"
-    assert clipped.startswith(marker + "\n- ") and clipped.rstrip().endswith("y" * 40)
-    assert "decisions.md" not in clipped
-    assert "q199" in clipped and "Keep the modal" not in clipped
-
-
-def test_merge_decisions_appends_a_children_rulings(tmp_path: pathlib.Path) -> None:
-    """A child's rulings land in the parent's decisions.md after its own.
-
-    A child that recorded none writes nothing.
-    """
-    child, origin = tmp_path / "child", tmp_path / "origin"
-    assert memory.merge_decisions(child, origin) == (0, 0)
-    assert not memory.decisions_path(origin).exists()
-    memory.record_decision(origin, question="q0?", answer="a0", session="run")
-    memory.record_decision(child, question="q1?", answer="a1\n\nsecond paragraph", session="l1")
-    assert memory.merge_decisions(child, origin) == (1, 0)
-    text = memory.decisions_path(origin).read_text(encoding="utf-8")
-    assert text.index("Q: q0?") < text.index("Q: q1?")
-    assert "[l1]" in text
-    assert text.endswith("  A: a1\n  \n  second paragraph\n"), text
-
-
-def test_merge_decisions_skips_a_ruling_the_origin_already_holds(tmp_path: pathlib.Path) -> None:
-    """N children asked the same question and got the same answer.
-
-    One ruling, recorded once, however many session tags it arrived under.
-    """
-    l1, l2, origin = tmp_path / "l1", tmp_path / "l2", tmp_path / "origin"
-    memory.record_decision(l1, question="Tabs?", answer="spaces", session="fan-l1", when=0)
-    memory.record_decision(l2, question="Tabs?", answer="spaces", session="fan-l2", when=60)
-    memory.record_decision(l2, question="Tabs?", answer="tabs", session="fan-l2", when=120)
-    assert memory.merge_decisions(l1, origin) == (1, 0)
-    assert memory.merge_decisions(l2, origin) == (1, 1)
-    assert memory.merge_decisions(l2, origin) == (0, 2)
-    text = memory.decisions_path(origin).read_text(encoding="utf-8")
-    assert text.count("Q: Tabs?") == 2
-    assert text.count("A: spaces") == 1 and "[fan-l1]" in text and "A: tabs" in text
-
-
-def test_a_ruling_larger_than_the_cap_shows_its_tail(tmp_path: pathlib.Path) -> None:
-    """A ruling longer than the injection cap shows its tail.
-
-    The tail is the newest words the operator said; the block never holds the clip marker alone.
-    """
-    memory.record_decision(
-        tmp_path,
-        question="Style?",
-        answer="y" * (memory.DECISIONS_INJECT_CAP + 500),
-        session="s",
-        when=0,
-    )
-    text = memory.decisions_text(tmp_path)
-    assert len(text) <= memory.DECISIONS_INJECT_CAP
-    assert text.startswith("... (earlier rulings clipped")
-    assert text.rstrip().endswith("y" * 100)
-
-
-def test_record_decision_dedupes_a_ruling_already_recorded(tmp_path: pathlib.Path) -> None:
-    """Repeated delivery of one question and answer records one ruling."""
-    first = memory.record_decision(
-        tmp_path, question="Tabs?", answer="spaces", session="s1", when=0
-    )
-    second = memory.record_decision(
-        tmp_path, question="Tabs?", answer="spaces", session="s2", when=60
-    )
-    assert second == first
-    assert memory.decisions_path(tmp_path).read_text(encoding="utf-8").count("Q: Tabs?") == 1
-
-
-def test_merge_decisions_skips_a_repeat_within_the_source(tmp_path: pathlib.Path) -> None:
-    """A repeat within the source is carried over once.
-
-    A ruling the origin recorded long ago, under another session, is a skip too.
-    """
-    child, origin = tmp_path / "child", tmp_path / "origin"
-    memory.record_decision(origin, question="Tabs?", answer="spaces", session="old", when=0)
-    memory.record_decision(child, question="Tabs?", answer="spaces", session="child", when=3600)
-    memory.record_decision(child, question="Lint?", answer="ruff", session="child", when=3660)
-    # Preserve a duplicate written by an older version or hand edit; the
-    # current writer itself dedupes it.
-    with memory.decisions_path(child).open("a", encoding="utf-8") as fh:
-        fh.write("- 1970-01-01 01:02Z [child] Q: Lint?\n  A: ruff\n")
-    assert memory.merge_decisions(child, origin) == (1, 2)
-    text = memory.decisions_path(origin).read_text(encoding="utf-8")
-    assert text.count("Q: Tabs?") == 1 and text.count("Q: Lint?") == 1
-
-
-def test_merge_decisions_starts_on_its_own_line(tmp_path: pathlib.Path) -> None:
-    """A merged ruling starts on its own line.
-
-    A destination cut short of its trailing newline (a partial write, a hand edit) gets one before
-    the first appended entry.
-    """
-    child, origin = tmp_path / "child", tmp_path / "origin"
-    path = memory.decisions_path(origin)
-    path.parent.mkdir(parents=True)
-    path.write_text("- 2026-01-01 00:00Z [x] Q: a?\n  A: b", encoding="utf-8")
-    memory.record_decision(child, question="c?", answer="d", session="child", when=0)
-    assert memory.merge_decisions(child, origin) == (1, 0)
-    assert path.read_text(encoding="utf-8") == (
-        "- 2026-01-01 00:00Z [x] Q: a?\n  A: b\n- 1970-01-01 00:00Z [child] Q: c?\n  A: d\n"
     )
 
 
@@ -580,7 +448,7 @@ def test_merge_use_carries_a_children_record_into_the_origin(tmp_path: pathlib.P
 
 
 def test_carry_back_lands_a_children_use_record(tmp_path: pathlib.Path) -> None:
-    """The child import carries the use record along with the facts and the rulings.
+    """The child import carries the use record along with the facts.
 
     Otherwise it goes with the child's state dir.
     """
@@ -650,97 +518,6 @@ def test_reseeding_keeps_a_children_deleted_fact_deleted(tmp_path: pathlib.Path)
     assert memory.seed_store(origin, child) == 0
     assert not (memory.memory_dir(child) / "fact.md").exists()
     assert memory.merge_memory(child, origin, held_dir=tmp_path / "held").deleted == ("fact",)
-
-
-def _legacy_rulings(state_dir: pathlib.Path, text: str = "- old ruling\n") -> pathlib.Path:
-    legacy = memory.memory_dir(state_dir) / "DECISIONS.md"
-    legacy.parent.mkdir(parents=True, exist_ok=True)
-    legacy.write_text(text, encoding="utf-8")
-    return legacy
-
-
-def test_migrate_legacy_decisions_renames_the_file_once(tmp_path: pathlib.Path) -> None:
-    """An old `memory/DECISIONS.md` with no `decisions.md` beside the store is renamed, once."""
-    legacy = _legacy_rulings(tmp_path)
-    target = memory.decisions_path(tmp_path)
-    assert not target.is_relative_to(memory.memory_dir(tmp_path))
-    assert memory.migrate_legacy_decisions(tmp_path) == (
-        f"operator rulings moved from {legacy} to {target}"
-    )
-    assert not legacy.exists()
-    assert target.read_text(encoding="utf-8") == "- old ruling\n"
-    assert memory.migrate_legacy_decisions(tmp_path) == ""
-    assert memory.migrate_legacy_decisions(tmp_path / "no-store") == ""
-
-
-def test_a_store_write_under_the_old_rulings_name_never_reaches_the_rulings(
-    tmp_path: pathlib.Path,
-) -> None:
-    """A `memory/DECISIONS.md` beside an existing `decisions.md` is reported and left alone.
-
-    The store is the model's write grant; a merge would launder its content into the rulings.
-    """
-    memory.ensure_decisions_file(tmp_path)
-    target = memory.decisions_path(tmp_path)
-    assert target.read_bytes() == b""
-    assert stat.S_IMODE(target.stat().st_mode) == 0o600
-    memory.record_decision(tmp_path, question="Q?", answer="A", session="s", when=0)
-    memory.ensure_decisions_file(tmp_path)  # a second run start keeps what is there
-    before = target.read_bytes()
-    assert stat.S_IMODE(target.stat().st_mode) == 0o600  # one mode, whichever writer came first
-    stray = _legacy_rulings(tmp_path, "- 1970-01-01 00:00Z [x] Q: Planted?\n  A: yes\n")
-    assert memory.migrate_legacy_decisions(tmp_path) == (
-        f"ignored a stray {stray}: rulings live at {target}; delete it to silence this"
-    )
-    assert stray.exists()
-    assert target.read_bytes() == before
-    assert "Planted" not in memory.decisions_text(tmp_path)
-
-
-def test_seed_store_copies_the_origins_rulings_beside_the_children_store(
-    tmp_path: pathlib.Path,
-) -> None:
-    """A child is seeded with the origin's rulings, outside its store and outside the count.
-
-    A child holding rulings keeps its own; an origin with no store leaves the child storeless.
-    """
-    origin, child = tmp_path / "origin", tmp_path / "child"
-    memory.record_decision(origin, question="Q?", answer="A", session="s", when=0)
-    memory.add(origin, "a-fact", "A first.")
-    assert memory.seed_store(origin, child) == 1  # the fact
-    assert memory.decisions_text(child) == memory.decisions_text(origin)
-    assert stat.S_IMODE(memory.decisions_path(child).stat().st_mode) == 0o600
-    assert set(memory.seed_digests(child)) == {"a-fact"}
-    other = tmp_path / "other"
-    memory.record_decision(other, question="Mine?", answer="B", session="s", when=0)
-    assert memory.seed_store(origin, other) == 1
-    assert memory.decisions_text(other) == "- 1970-01-01 00:00Z [s] Q: Mine?\n  A: B"
-    bare, storeless = tmp_path / "bare", tmp_path / "storeless"
-    bare.mkdir()
-    memory.decisions_path(bare).write_text("- ruling\n", encoding="utf-8")
-    assert memory.seed_store(bare, storeless) == 0
-    assert memory.decisions_text(storeless) == "- ruling"
-    assert not memory.memory_dir(storeless).exists()
-    assert memory.seed_store(tmp_path / "nothing", tmp_path / "untouched") == 0
-    assert not (tmp_path / "untouched").exists()
-
-
-def test_merge_memory_skips_a_stray_rulings_file_in_the_children_store(
-    tmp_path: pathlib.Path,
-) -> None:
-    """`DECISIONS` fails the name rule: a child's `memory/DECISIONS.md` never travels as a fact."""
-    assert not memory.is_memory_name("DECISIONS")
-    origin = tmp_path / "origin"
-    child = _seeded_child(tmp_path, origin)
-    memory.add(child, "child-fact", "A child fact.")
-    stray = _legacy_rulings(child, "- planted\n")
-    assert memory.merge_memory(child, origin, held_dir=tmp_path / "held") == memory.MemoryMerge(
-        carried=("child-fact",)
-    )
-    assert stray.exists()
-    assert not (memory.memory_dir(origin) / "DECISIONS.md").exists()
-    assert memory.merge_decisions(child, origin) == (0, 0)
-    assert memory.decisions_text(origin) == ""
 
 
 def test_index_shows_each_facts_first_non_empty_line(tmp_path: pathlib.Path) -> None:
@@ -884,21 +661,12 @@ def test_seed_and_merge_share_the_fact_rule(tmp_path: pathlib.Path) -> None:
     assert sorted(p.name for p in memory.memory_dir(child).iterdir()) == ["a-fact.md"]
     assert set(memory.seed_digests(child)) == {"a-fact"}
     (memory.memory_dir(child) / "child-link.md").symlink_to(memory.memory_dir(child) / "a-fact.md")
+    (memory.memory_dir(child) / "DECISIONS.md").write_text("- planted\n", encoding="utf-8")
     assert memory.merge_memory(child, origin, held_dir=tmp_path / "held") == memory.MemoryMerge()
     assert not (memory.memory_dir(origin) / "child-link.md").exists()
+    assert not (memory.memory_dir(origin) / "DECISIONS.md").exists()
 
 
-def test_the_rulings_file_init_never_truncates_a_file_another_session_just_wrote(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Two sessions starting at once both saw no file; the later empty write erased a ruling."""
-    path = memory.decisions_path(tmp_path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("- ruling\n", encoding="utf-8")
-
-    def absent(_self: pathlib.Path) -> bool:
-        return False  # the stale check both sessions made
-
-    monkeypatch.setattr(pathlib.Path, "exists", absent)
-    memory.ensure_decisions_file(tmp_path)
-    assert path.read_text(encoding="utf-8") == "- ruling\n"
+def test_an_origin_with_no_store_leaves_the_child_storeless(tmp_path: pathlib.Path) -> None:
+    assert memory.seed_store(tmp_path / "origin", tmp_path / "child") == 0
+    assert not (tmp_path / "child").exists()

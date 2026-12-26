@@ -25,8 +25,6 @@ from typing import BinaryIO, Literal
 from agent6 import errors, path_safety, paths, portable
 
 MEMORY_DIR_NAME = "memory"
-# Past the cap the operator rulings inject as their newest tail behind a clip marker.
-DECISIONS_INJECT_CAP = 4_096
 # Past the cap the index is clipped with a pointer, so a runaway index cannot flood every prompt.
 INDEX_INJECT_CAP = 4_096
 # Beside a child's store: the sha256 of every file `seed_store` copied in, by name.
@@ -297,53 +295,6 @@ def _drop_use(state_dir: pathlib.Path, name: str) -> None:
         _write_use(state_dir, use)
 
 
-def decisions_path(state_dir: pathlib.Path) -> pathlib.Path:
-    """Return the decisions file's path: beside the store, outside the model's write grant."""
-    return state_dir / "decisions.md"
-
-
-def migrate_legacy_decisions(state_dir: pathlib.Path) -> str:
-    """Rename a store's old `memory/DECISIONS.md` to `decisions.md` while none exists.
-
-    The store is model-writable, so a `DECISIONS.md` beside an existing `decisions.md` is
-    named, never merged.
-
-    Args:
-        state_dir: The repo's state dir.
-
-    Returns:
-        One line saying what moved or what was ignored, or "" with no such file.
-    """
-    legacy = memory_dir(state_dir) / "DECISIONS.md"
-    if not legacy.is_file():
-        return ""
-    path = decisions_path(state_dir)
-    with _locked_memory(state_dir):
-        if not legacy.is_file():
-            return ""
-        if path.exists():
-            return f"ignored a stray {legacy}: rulings live at {path}; delete it to silence this"
-        legacy.rename(path)
-    return f"operator rulings moved from {legacy} to {path}"
-
-
-def ensure_decisions_file(state_dir: pathlib.Path) -> None:
-    """Create an empty `decisions.md` when none exists; the harness does so at every run start.
-
-    Args:
-        state_dir: The repo's state dir.
-    """
-    path = decisions_path(state_dir)
-    if path.exists():
-        return
-    paths.mkdir_for_real_user(state_dir)
-    try:
-        # Create-only: a session that won the race keeps what it wrote since the check.
-        os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
-    except FileExistsError:
-        return
-
-
 @contextlib.contextmanager
 def _locked_memory(state_dir: pathlib.Path) -> Generator[None]:
     """Serialize the harness's mutations of one repo's store.
@@ -359,92 +310,6 @@ def _locked_memory(state_dir: pathlib.Path) -> Generator[None]:
     paths.mkdir_for_real_user(memory_dir(state_dir))
     with portable.locked_file(memory_dir(state_dir)):
         yield
-
-
-def record_decision(
-    state_dir: pathlib.Path, *, question: str, answer: str, session: str, when: float | None = None
-) -> str:
-    """Record one operator ruling.
-
-    Args:
-        state_dir: The repo's state dir.
-        question: The question as asked.
-        answer: The answer, verbatim.
-        session: The session's id.
-        when: The ruling's time; None is now.
-
-    Returns:
-        The persisted entry; an identical question and answer already on disk returns
-        that entry.
-    """
-    stamp = time.strftime("%Y-%m-%d %H:%MZ", time.gmtime(when))
-    q = question.strip().replace("\n", "\n  ")
-    a = answer.strip().replace("\n", "\n  ")
-    entry = f"- {stamp} [{session}] Q: {q}\n  A: {a}\n"
-    path = decisions_path(state_dir)
-    with _locked_memory(state_dir):
-        try:
-            existing = path.read_bytes()
-        except FileNotFoundError:
-            existing = b""
-        ruling = _ruling(entry.rstrip("\n"))
-        for known in _entries(existing.decode("utf-8", "replace").strip()):
-            if _ruling(known) == ruling:
-                return known + "\n"
-        portable.atomic_write(path, existing + entry.encode("utf-8"))
-    return entry
-
-
-def _entries(text: str) -> list[str]:
-    """Return a decisions file's `- ` entries, each with its continuation lines."""
-    entries: list[str] = []
-    for line in text.splitlines():
-        if line.startswith("- ") or not entries:
-            entries.append(line)
-        else:
-            entries[-1] += "\n" + line
-    return entries
-
-
-def _ruling(entry: str) -> str:
-    """Return an entry's question and answer without its stamp and session tag."""
-    return entry.split("] ", 1)[-1]
-
-
-def merge_decisions(src_state_dir: pathlib.Path, dst_state_dir: pathlib.Path) -> tuple[int, int]:
-    """Append a child's rulings to the origin's decisions file.
-
-    A ruling the destination already holds under any tag is skipped, as is a repeat
-    within the source.
-
-    Args:
-        src_state_dir: The child's state dir.
-        dst_state_dir: The origin's state dir.
-
-    Returns:
-        How many entries were appended and how many skipped.
-    """
-    try:
-        text = decisions_path(src_state_dir).read_text(encoding="utf-8")
-    except OSError:
-        return 0, 0
-    path = decisions_path(dst_state_dir)
-    with _locked_memory(dst_state_dir):
-        try:
-            existing = path.read_text(encoding="utf-8")
-        except OSError:
-            existing = ""
-        known = {_ruling(e) for e in _entries(existing.strip())}
-        entries = _entries(text.strip())
-        fresh: list[str] = []
-        for entry in entries:
-            if (ruling := _ruling(entry)) not in known:
-                known.add(ruling)
-                fresh.append(entry)
-        if fresh:
-            separator = "\n" if existing and not existing.endswith("\n") else ""
-            portable.atomic_write(path, existing + separator + "\n".join(fresh) + "\n")
-    return len(fresh), len(entries) - len(fresh)
 
 
 def _sha256(path: pathlib.Path) -> str:
@@ -555,21 +420,16 @@ def seed_store(src_state_dir: pathlib.Path, dst_state_dir: pathlib.Path) -> int:
     A child's clone has an empty store; copies, never links, so a child cannot write
     the origin's store mid-run. Anything already there stays, and a store entry that
     is not a fact file is not copied. A name seeded earlier is left alone on a retry,
-    a fact the child has since deleted included. The origin's rulings are copied beside the
-    store, when the child has none; an origin with no store leaves the child storeless.
+    a fact the child has since deleted included. An origin with no store leaves the child
+    storeless.
 
     Args:
         src_state_dir: The origin's state dir.
         dst_state_dir: The child's state dir.
 
     Returns:
-        How many fact files were copied; the rulings copy is not one.
+        How many fact files were copied.
     """
-    rulings = decisions_path(src_state_dir)
-    target_rulings = decisions_path(dst_state_dir)
-    if rulings.is_file() and not target_rulings.exists():
-        paths.mkdir_for_real_user(dst_state_dir)
-        portable.atomic_write(target_rulings, rulings.read_bytes())
     src = memory_dir(src_state_dir)
     if not src.is_dir():
         return 0
@@ -595,30 +455,6 @@ def seed_store(src_state_dir: pathlib.Path, dst_state_dir: pathlib.Path) -> int:
             seed_path(dst_state_dir), json.dumps(earlier | digests, indent=1) + "\n"
         )
     return copied
-
-
-def decisions_text(state_dir: pathlib.Path) -> str:
-    """Return the decisions text for injection: whole under the cap, else its newest tail."""
-    try:
-        text = decisions_path(state_dir).read_text(encoding="utf-8").strip()
-    except OSError:
-        return ""
-    if len(text) <= DECISIONS_INJECT_CAP:
-        return text
-    marker = "... (earlier rulings clipped; the operator sees them all: `agent6 memory decisions`)"
-    room = DECISIONS_INJECT_CAP - len(marker) - 1
-    kept: list[str] = []
-    used = 0
-    entries = _entries(text)
-    for entry in reversed(entries):
-        cost = len(entry) + bool(kept)
-        if used + cost > room:
-            break
-        kept.append(entry)
-        used += cost
-    if not kept and entries:
-        kept.append(entries[-1][-room:])  # the newest ruling alone exceeds the cap
-    return marker + ("\n" + "\n".join(reversed(kept)) if kept else "")
 
 
 def _is_fact_file(path: pathlib.Path) -> bool:

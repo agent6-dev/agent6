@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""An answer says who gave it: the file, the journal, its reader, the result, the notice, memory."""
+"""An answer says who gave it: the file, the journal, its reader, the result, the notice."""
 
 from __future__ import annotations
 
@@ -13,9 +13,8 @@ import pytest
 
 from agent6.app import resume_questions
 from agent6.config import model as config_model
-from agent6.context import memory
 from agent6.harness import loop_conversation as history
-from agent6.harness import loop_state, loop_steer, tool_effects
+from agent6.harness import loop_steer, tool_effects
 from agent6.harness.compaction import rules
 from agent6.sessions import event_log, ipc_questions, journal_operator, layout
 from agent6.tools import dispatch, operator_prompts, results, schema, sessions
@@ -229,7 +228,7 @@ def _notices(conversation: history.Conversation) -> list[history.Notice]:
 def test_one_turn_with_answers_from_both_puts_each_under_its_own_heading(
     tmp_path: pathlib.Path,
 ) -> None:
-    """The operator's answer is a ruling in the operator's words; the parent's is neither."""
+    """The operator's answer is kept as the operator's words; the parent's is not."""
     session_dir = tmp_path / "s"
     prompts, sink = _gate(session_dir)
     wf = test_harness._wf(prompts=prompts, events=sink, state_dir=tmp_path / "state")
@@ -261,10 +260,6 @@ def test_one_turn_with_answers_from_both_puts_each_under_its_own_heading(
     assert _rows(session_dir, "question.delivered") == [
         {"ids": ["question-1", "question-2", "question-3"]}
     ]
-    rulings = memory.decisions_path(tmp_path / "state").read_text(encoding="utf-8")
-    assert "Q: Which port?\n  A: 8080\n" in rulings
-    assert rulings.count("Q: ") == 1 and "pg" not in rulings and "redis" not in rulings
-    assert len(state.decisions_recorded) == 1
 
 
 def test_a_parents_answer_alone_sends_no_operator_heading(tmp_path: pathlib.Path) -> None:
@@ -280,8 +275,6 @@ def test_a_parents_answer_alone_sends_no_operator_heading(tmp_path: pathlib.Path
     assert [notice.text for notice in _notices(conversation)] == [
         "PARENT ANSWERS (to questions asked earlier):\nquestion-1\n  Q: Which DB?\n  A: pg"
     ]
-    assert not memory.decisions_path(tmp_path / "state").exists()
-    assert state.decisions_recorded == []
 
 
 def _journal(session_dir: pathlib.Path, *rows: dict[str, Any]) -> pathlib.Path:
@@ -293,7 +286,7 @@ def _journal(session_dir: pathlib.Path, *rows: dict[str, Any]) -> pathlib.Path:
 
 
 def test_a_resume_rebuilds_a_late_answer_with_who_gave_it(tmp_path: pathlib.Path) -> None:
-    """An answer journaled and never read is delivered under its own heading, with no ruling."""
+    """An answer journaled and never read is delivered under its own heading."""
     asked: list[dict[str, Any]] = [{"question": "Which DB?", "options": []}]
     log = _journal(
         tmp_path / "s",
@@ -337,29 +330,6 @@ def test_a_resume_rebuilds_a_late_answer_with_who_gave_it(tmp_path: pathlib.Path
         "OPERATOR ANSWERS (to questions asked earlier):\nquestion-2\n  Q: Which DB?\n  A: sqlite",
         "PARENT ANSWERS (to questions asked earlier):\nquestion-1\n  Q: Which DB?\n  A: pg",
     ]
-    rulings = memory.decisions_path(tmp_path / "state").read_text(encoding="utf-8")
-    assert "A: sqlite" in rulings and "A: pg" not in rulings
-
-
-@pytest.mark.parametrize(("answered_by", "lines"), [("parent", 0), ("", 1)])
-def test_only_an_operators_answer_adds_a_line_to_the_rulings(
-    tmp_path: pathlib.Path, answered_by: str, lines: int
-) -> None:
-    """A parent's `ask_user` answer is its model's text, never an operator ruling."""
-    wf = test_harness._ruling_wf(tmp_path)
-    state = loop_state.LoopState(original_task="t", tool_calls=0)
-    turn = loop_state.TurnState(
-        number=1,
-        resp=test_harness._resp(""),
-        assistant=history.AssistantMessage(raw_content=(), tool_uses=()),
-    )
-    result = results.AnswersResult(
-        id="question-1", answers=("pg",), asked=("Which DB?",), answered_by=answered_by
-    )
-    tool_effects.note(wf, state, turn, "ask_user", result, {"question": "Which DB?"})
-    assert len(state.decisions_recorded) == lines
-    path = memory.decisions_path(tmp_path / "state")
-    assert (path.read_text(encoding="utf-8").count("Q: ") if path.exists() else 0) == lines
 
 
 def _answered(words: str, answered_by: str, cap: int = 60_000) -> history.Conversation:

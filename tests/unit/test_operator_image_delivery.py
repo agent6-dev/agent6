@@ -165,7 +165,6 @@ def _steering(session_dir: pathlib.Path, events: list[journal.Event]) -> operato
         ),
         parallel=mock.MagicMock(),
         dispatcher=mock.MagicMock(resolved_skills=lambda: ()),
-        record_decision=lambda _state, _question, _answer: None,
         log=lambda _line: None,
         emit=events.append,
         session_dir=session_dir,

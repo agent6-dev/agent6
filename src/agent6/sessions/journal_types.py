@@ -40,8 +40,6 @@ EVENT_TYPES: dict[str, type[journal.Event]] = {
     "compact.summarize.failed": journal_context.CompactSummarizeFailed,
     "compact.thinking_dropped": journal_context.CompactThinkingDropped,
     "compact.too_long": journal_context.CompactTooLong,
-    "decision.recorded": journal_context.DecisionRecorded,
-    "decision.unrecorded": journal_context.DecisionUnrecorded,
     "diff.updated": journal_tools.DiffUpdated,
     "environment.acquired": journal.EnvironmentAcquired,
     "environment.starting": journal.EnvironmentStarting,

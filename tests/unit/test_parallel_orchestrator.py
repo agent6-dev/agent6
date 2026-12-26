@@ -804,16 +804,13 @@ def test_a_child_is_seeded_with_the_repos_memory(
 ) -> None:
     """A child clones the repo, so its state dir is new and its memory empty.
 
-    The children ran blind to the facts and rulings every other run on that repo gets.
+    The children ran blind to the facts every other run on that repo gets.
     """
     cfg = config_model.Config.model_validate(
         {"models": {"default": {"model": "p/m"}}, "harness": {"memory": value}}
     )
     origin_state = paths.state_dir(origin)
     memory.add(origin_state, "house-style", "Docstrings end in a period.")
-    memory.record_decision(
-        origin_state, question="Ship the rename?", answer="yes", session="s", when=0.0
-    )
 
     def fake_spawn(
         argv: list[str], cwd: pathlib.Path, **_k: object
@@ -842,11 +839,9 @@ def test_a_child_is_seeded_with_the_repos_memory(
     assert tomllib.loads(config.read_text())["harness"]["memory"] == value
     if value == "off":
         assert not memory.memory_dir(child_state).exists()
-        assert not memory.decisions_path(child_state).exists()
         return
     assert "house-style" in memory.index_text(child_state)
     assert "Docstrings end in a period." in memory.show(child_state, "house-style")
-    assert "Ship the rename?" in memory.decisions_text(child_state)
 
 
 def test_bridge_spawner_launch_carries_auto_approve_when_set(
@@ -1126,8 +1121,8 @@ def test_a_children_memory_files_are_carried_into_the_origin_at_import(
 ) -> None:
     """A child's memory files are carried into the origin at import.
 
-    The harness nudges a child to write memory like any run; an import that carries only its rulings
-    before tearing the child's state dir down loses every memory file the child wrote.
+    The harness nudges a child to write memory like any run; an import that only tears the child's
+    state dir down loses every memory file the child wrote.
     A name the origin already holds with other content (written before the child was seeded, not a
     seeded copy) is held back in the child's imported session dir, and the note says where.
     """
@@ -2666,7 +2661,6 @@ def test_carry_back_names_the_kept_dir_only_when_it_holds_something(
     memory.add(origin_state, "d-fact", "D first.")
     child_state = tmp_path / "child-state"
     memory.seed_store(origin_state, child_state)
-    memory.record_decision(child_state, question="Which file?", answer="a.txt", session="child")
     memory.remove(child_state, "d-fact")
     (memory.memory_dir(origin_state) / "d-fact.md").write_text("D per the origin.\n")
     dest = tmp_path / "dest"
@@ -2674,7 +2668,6 @@ def test_carry_back_names_the_kept_dir_only_when_it_holds_something(
         child_state, origin_state, dest, label="attempt 2", reporter=reporter.STDIO_REPORTER
     )
     err = capsys.readouterr().err
-    assert "attempt 2: 1 recorded decision carried over" in err
     assert "attempt 2: memory held back (changed here too, or the name is taken): d-fact" in err
     assert "kept at" not in err and not (dest / "memory-held").exists()
 

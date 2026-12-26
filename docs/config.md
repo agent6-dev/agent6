@@ -159,7 +159,7 @@ A run refuses to start if `[git.commit]`, `GIT_COMMITTER_NAME` and `GIT_COMMITTE
 | `max_turns` | `-1` | loop turns per execution before stop reason `max_turns`; `harness.max_turns = -1`: unlimited; fresh allowance on resume |
 | `went_quiet_max_nudges` | `4` | Empty turns (no text, no tool call) re-asked per streak, reasoning-starvation bursts included; 0 ends the run on the first. |
 | `loop_guard_kill_threshold` | `10` | This many identical tool calls (same tool, same arguments) in a row end the run as `loop_guard_killed`; a notice comes every other turn from three on; `-1`: the notice only |
-| `memory` | `"write"` | Access to repository memory; agent6 reads and records operator rulings even when facts are read-only; `off` limits `read_session` to this session and its direct children<ul><li><code>write</code>: Read facts and let a run write</li><li><code>read</code>: Read facts without writing</li><li><code>off</code>: Skip facts and operator rulings</li></ul> |
+| `memory` | `"write"` | Access to repository memory; `off` limits `read_session` to this session and its direct children<ul><li><code>write</code>: Read facts and let a run write</li><li><code>read</code>: Read facts without writing</li><li><code>off</code>: Skip facts</li></ul> |
 | `command_checkin_s` | `900.0` | Seconds before the model's `run_command` comes back as a still-running background job; also caps each `read_background` wait; `0`: no hand-back, no wait cap, and a foreground command dies at 600 s |
 | `standing_patience` | `-1` | Fruitless standing-goal re-entries in a row (no tool call ran) before a soft end stands; `-1`: never, so only the budget, turn cap or operator ends the run; `0`: the first one ends it |
 

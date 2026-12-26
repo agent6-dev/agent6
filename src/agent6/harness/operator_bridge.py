@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 from agent6 import child_records, grammar, kinds, operator_input
 from agent6 import directive as agent6_directive
 from agent6.context import skills
-from agent6.harness import loop_conversation, nudges
+from agent6.harness import loop_conversation
 from agent6.harness.parallel import merge as parallel_merge
 from agent6.prompts import notices
 from agent6.sessions import (
@@ -233,14 +233,13 @@ class Steering:
 
     A verb (`STEER_VERBS`), a `/parallel` directive started at once, a `/pin` that survives
     compaction, a `/<skill>` expanded to its text, or an instruction injected into the
-    conversation, paired with the question it answers when the model just asked one. A
-    steer from the session's parent (`PARENT_STEERING`) is an instruction and none of the rest.
+    conversation. A steer from the session's parent (`PARENT_STEERING`) is an instruction and
+    none of the rest.
 
     Attributes:
         bridge: The operator's callables.
         parallel: Builds the dispatcher on the first `/parallel`.
         dispatcher: The run's tool dispatcher, for the resolved skills.
-        record_decision: Records an answered question as a ruling.
         log: The run's text logger.
         emit: The run's event sink.
         session_dir: The session directory, which holds the images sent with a steer.
@@ -249,7 +248,6 @@ class Steering:
     bridge: OperatorBridge
     parallel: Callable[[], parallel_dispatch.ParallelDispatcher]
     dispatcher: dispatch.ToolDispatcher
-    record_decision: Callable[[loop_state.LoopState, str, str], None]
     log: Callable[[str], None]
     emit: Callable[..., None]
     session_dir: pathlib.Path | None = None
@@ -298,7 +296,7 @@ class Steering:
         steer_text = text.strip()
         if steer_text.startswith(PARENT_STEERING):
             # The parent's model wrote this: text for this model, with none of the operator's
-            # verbs, directives or rulings.
+            # verbs or directives.
             said = steer_text.removeprefix(PARENT_STEERING).strip()
             state.settled.restart()
             self.log(f"  injecting the parent's steer ({len(said)} chars)")
@@ -414,9 +412,6 @@ class Steering:
         self.log(f"  injecting steering instruction ({len(steer_text)} chars)")
         injected = journal_operator.SteerInjected(chars=len(text), text=text, images=images)
         self.emit(_named(injected, message_id))
-        asked = loop_conversation.last_assistant_prose(conversation)
-        if question := nudges.ending_question(asked):
-            self.record_decision(state, question, steer_text)
         loaded, unshown = stored_images(self.session_dir, images, self.tell_operator)
         conversation.notice(
             f"{heading}\n{steer_text}{unshown}",

@@ -147,7 +147,7 @@ def test_compact_only_replaces_results_larger_than_the_marker() -> None:
 def test_an_operator_answer_is_never_elided() -> None:
     """An `ask_user` result is never elided.
 
-    The operator's ruling exists nowhere else in the context.
+    The operator's answer exists nowhere else in the context.
     """
     # Long enough that eliding it frees bytes.
     answer = '{"answers": ["' + "use the v2 table only. " * 300 + '"]}'
@@ -940,19 +940,6 @@ def test_restart_summary_parser_ignores_marker_text_inside_a_pin() -> None:
     )
     summary = "actual prior progress"
     assert compaction.progress_summary_from_notice(notice) == summary
-
-
-def test_restart_notice_re_shows_the_operator_rulings() -> None:
-    """A compaction restart re-shows decisions.md between the pins and the summary."""
-    from agent6.prompts import compaction
-
-    notice = compaction.context_restart_notice(
-        "run", pins=("pin one",), decisions="- Q: modal?\n  A: no"
-    )
-    head, rulings, summary = notice.partition("OPERATOR RULINGS (recorded, still binding):")
-    assert "pin one" in head and rulings and "- Q: modal?\n  A: no" in summary
-    assert summary.index("A: no") < summary.index("PROGRESS SUMMARY")
-    assert "OPERATOR RULINGS" not in compaction.context_restart_notice("run")
 
 
 def test_a_refused_checkoff_id_does_not_drop_the_rest(tmp_path: pathlib.Path) -> None:

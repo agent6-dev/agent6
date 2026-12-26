@@ -201,25 +201,6 @@ class CompactThinkingDropped(journal.Event):
     chars: int = pydantic.Field(description="Text length in characters.")
 
 
-class DecisionRecorded(journal.Event):
-    """An operator ruling was recorded in decisions.md."""
-
-    TYPE: ClassVar[str] = "decision.recorded"
-    question: str = pydantic.Field(description="The question presented to the operator.")
-    answer: str = pydantic.Field(description="The operator's answer.")
-
-
-class DecisionUnrecorded(journal.Event):
-    """An operator ruling could not be recorded or was missing at finish."""
-
-    TYPE: ClassVar[str] = "decision.unrecorded"
-    error: str | None = pydantic.Field(default=None, description="The failure diagnostic.")
-    missing: int | None = pydantic.Field(
-        default=None,
-        description="Number of operator rulings missing at finish.",
-    )
-
-
 class NudgeLoopGuard(journal.Event):
     """Repeated identical tool calls triggered a warning."""
 

@@ -92,7 +92,7 @@ class Harness:
         curator: The task graph; None runs without task persistence (bench and one-off runs).
         budget: The budget tracker the provider shares; None degrades the metric plateau rule
             to fixed counts.
-        state_dir: The per-repo state dir for memory and rulings; None when memory is off.
+        state_dir: The per-repo state dir for memory; None when memory is off.
         max_turns: The cap on turns for this execution (-1 unbounded); a resumed
             execution re-arms it.
         finish_validator: A machine state's finish contract, returning the problems with a
@@ -291,7 +291,6 @@ class Harness:
         self.bridge.steer_reset()  # an execution starts with no armed Ctrl-C
         if self.resume_state_path is None:
             raise loop_snapshot.ResumeError("resume() called but resume_state_path is None")
-        loop_opening.prepare_rulings_file(self)
         unshown: list[str] = []  # told to the operator once the execution's log has opened
 
         def reload(ref: operator_input.ImageRef) -> kinds.MediaAttachment | str:
@@ -549,7 +548,6 @@ class Harness:
             bridge=self.bridge,
             parallel=lambda: self.parallel,
             dispatcher=self.dispatcher,
-            record_decision=functools.partial(loop_opening.record_decision, self),
             log=self.log,
             emit=self.emit,
             session_dir=self.session_dir,

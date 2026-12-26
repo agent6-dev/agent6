@@ -589,7 +589,6 @@ class AnswersResult(ToolResult):
         answers: Aligned to the questions by index; None while pending.
         status: `answered`, `pending` (queued, the answers arrive later) or `unanswered`.
         note: The state the call met, when it was not answered.
-        asked: The questions' texts, index-aligned; off the wire, the loop's decision record.
         answered_by: `parent` when the parent's model answered; "", and off the wire, for the
             operator's answers.
     """
@@ -598,7 +597,6 @@ class AnswersResult(ToolResult):
     answers: tuple[str, ...] | None
     status: operator_prompts.QuestionStatus = "answered"
     note: str = ""
-    asked: tuple[str, ...] = ()
     answered_by: str = ""
 
     def to_wire(self) -> dict[str, Any]:

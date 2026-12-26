@@ -434,7 +434,7 @@ def test_operator_reservation_precedes_the_oversize_turn_exception() -> None:
 def test_answer_before_tool_capping_reaches_the_local_restart(operators: int) -> None:
     words = "a" * 61000 + " end words"
     dispatcher = mock.MagicMock()
-    dispatcher.dispatch.return_value = results.AnswersResult("q", (words,), asked=("Which?",))
+    dispatcher.dispatch.return_value = results.AnswersResult("q", (words,))
     wf = test_harness._wf(dispatcher=dispatcher)
     conv = history.Conversation()
     conv.notice("task", origin="operator")

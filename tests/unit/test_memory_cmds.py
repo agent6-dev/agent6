@@ -82,50 +82,14 @@ def test_add_accepts_name_boundaries(env: pathlib.Path, name: str) -> None:
     assert memory_cmds._cmd_memory_add(name, "A fact.") == 0
 
 
-def test_decisions_prints_the_rulings_or_says_none(
+def test_decisions_is_no_memory_command(
     env: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert memory_cmds._cmd_memory_decisions() == 0
-    assert capsys.readouterr().out == "no rulings yet.\n"
-    memory.record_decision(
-        paths.state_dir(pathlib.Path.cwd()), question="Q?", answer="A", session="s", when=0
-    )
-    assert memory_cmds._cmd_memory_decisions() == 0
-    assert capsys.readouterr().out == "- 1970-01-01 00:00Z [s] Q: Q?\n  A: A\n"
-
-
-def test_memory_commands_move_an_old_rulings_file_out_of_the_store_and_say_so(
-    env: pathlib.Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """A `memory/DECISIONS.md` left by an older agent6 moves to `decisions.md` once.
-
-    The note goes to stderr, so a piped `memory decisions` or `memory show` stays clean; a
-    stray one beside an existing `decisions.md` is reported the same way and never merged.
-    """
-    state = paths.state_dir(pathlib.Path.cwd())
-    legacy = memory.memory_dir(state) / "DECISIONS.md"
-    legacy.parent.mkdir(parents=True)
-    legacy.write_text("- old ruling\n", encoding="utf-8")
-    assert memory_cmds._cmd_memory_decisions() == 0
-    out, err = capsys.readouterr()
-    assert out == "- old ruling\n"
-    assert err == f"operator rulings moved from {legacy} to {state / 'decisions.md'}\n"
-    assert memory_cmds._cmd_memory_list() == 0
-    assert "moved" not in "".join(capsys.readouterr())
-    legacy.write_text("- planted\n", encoding="utf-8")
-    assert memory_cmds._cmd_memory_decisions() == 0
-    out, err = capsys.readouterr()
-    assert out == "- old ruling\n"
-    assert err.startswith(f"ignored a stray {legacy}:")
-
-
-def test_decisions_reads_an_empty_file_as_none_recorded(
-    env: pathlib.Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """The empty `decisions.md` a run start creates prints as no rulings, not as nothing."""
-    memory.ensure_decisions_file(paths.state_dir(pathlib.Path.cwd()))
-    assert memory_cmds._cmd_memory_decisions() == 0
-    assert capsys.readouterr().out == "no rulings yet.\n"
+    """The word is refused as any other that names no subcommand."""
+    with pytest.raises(SystemExit) as refused:
+        entry.cli_main(["memory", "decisions"])
+    assert refused.value.code == 2
+    assert "argument <subcommand>: invalid choice: 'decisions'" in capsys.readouterr().err
 
 
 def test_list_shows_who_wrote_and_read_each_fact(

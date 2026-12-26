@@ -29,7 +29,7 @@ def system_prompt_for(
 ) -> str:
     """Assemble the system prompt agent6 builds from this root, config and mode.
 
-    The memory index, the decisions and the installed skills load on the loop's own rules:
+    The memory index and the installed skills load on the loop's own rules:
     no recall in read_only mode, skills in run mode only. A run's metric and its container's
     paths are left out. So is what a `claude_code` provider adds: agent6's paragraph on the
     working directory, and Claude Code's own text in the system prompt and the first message.
@@ -38,7 +38,7 @@ def system_prompt_for(
         config: The run's config.
         root: The repo root.
         mode: The loop mode.
-        state_dir: The per-repo state dir the memory and decisions live under.
+        state_dir: The per-repo state dir the memory lives under.
 
     Returns:
         The system prompt text.
@@ -52,7 +52,6 @@ def system_prompt_for(
         mode=mode,
         memory_index=memory.index_text(recall) if recall is not None else "",
         memory_dir_path=str(memory.memory_dir(recall)) if recall is not None else "",
-        decisions=memory.decisions_text(recall) if recall is not None else "",
         skills=_installed_skills(root, config, mode),
         isolation=_shown_isolation(config),
         web_search=config.offers_web_search(mode),

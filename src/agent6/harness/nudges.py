@@ -329,37 +329,15 @@ _ASKS = re.compile(r"\?[\s)\"'`*_\]]*(?:\([^()]{0,24}\))?[\s)\"'`*_\]]*$")
 _OPTION_LINE = re.compile(r"^(?:[-*]|\d{1,2}[.)]|[a-z][.)])\s")
 
 
-def _asks(line: str) -> bool:
-    """Return whether the line ends in a question."""
-    return _ASKS.search(line) is not None
-
-
-def ending_question(text: str) -> str:
-    """Return the question at the end of the model's prose, or "".
-
-    Option lines may follow the question; the asking line is returned rather than the final
-    option, so a later steer is recorded against the right ruling.
-
-    Args:
-        text: The model's prose.
-
-    Returns:
-        The asking line, or "".
-    """
-    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
-    if not lines:
-        return ""
-    if _asks(lines[-1]):
-        return lines[-1]
-    for back in range(2, min(6, len(lines) + 1)):
-        if _asks(lines[-back]) and all(_OPTION_LINE.match(after) for after in lines[-back + 1 :]):
-            return lines[-back]
-    return ""
-
-
 def ends_with_question(text: str) -> bool:
-    """Return whether the model's prose ends with a question and optional choices."""
-    return bool(ending_question(text))
+    """Return whether the model's prose ends with a question and at most four option lines."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    for line in reversed(lines[-5:]):
+        if _ASKS.search(line):
+            return True
+        if not _OPTION_LINE.match(line):
+            return False
+    return False
 
 
 def standing_fruitless_nudge(reason: str, task_id: str, title: str, streak: int) -> str:

@@ -98,7 +98,6 @@ An event lists the ones it carries on its `Shared fields:` line, where `(optiona
 - `paths` (`list`): Affected repository-relative paths.
 - `provider` (`str`): Configured provider name.
 - `provider_tool_call_id` (`str`): The provider's tool-use id for the block; null for a harness-run tool.
-- `question` (`str`): The question presented to the operator.
 - `reason` (`str`): The reason for the outcome.
 - `request_id` (`str`): Request identifier used to correlate or deduplicate work.
 - `requested_service_tier` (`str`): Processing tier sent on the wire, when requested.
@@ -184,7 +183,9 @@ Shared fields: `btw_id`.
 
 The operator opened a side question.
 
-Shared fields: `btw_id`, `question`.
+Shared fields: `btw_id`.
+
+- `question` (`str`): The question presented to the operator.
 
 ### budget.turn
 
@@ -410,22 +411,6 @@ The provider refused the length of the worker's request.
 
 - `error` (`str`): The provider's diagnostic.
 - `compacted` (`bool`): The provider refused the shortened request.
-
-### decision.recorded
-
-An operator ruling was recorded in decisions.md.
-
-Shared fields: `question`.
-
-- `answer` (`str`): The operator's answer.
-
-### decision.unrecorded
-
-An operator ruling could not be recorded or was missing at finish.
-
-Shared fields: `error` (optional).
-
-- `missing` (`int, optional`): Number of operator rulings missing at finish.
 
 ### diff.updated
 

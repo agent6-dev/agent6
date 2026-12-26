@@ -33,7 +33,7 @@ _DEFAULT_VERBS: dict[str, tuple[str, frozenset[str]]] = {
     "history": ("search", frozenset({"search"})),
     "telemetry": ("export", frozenset({"export"})),
     "skills": ("list", frozenset({"install", "update", "list", "enable", "disable", "remove"})),
-    "memory": ("list", frozenset({"add", "list", "show", "remove", "decisions"})),
+    "memory": ("list", frozenset({"add", "list", "show", "remove"})),
     "mcp": ("list", frozenset({"add", "list", "remove", "serve"})),
     "config": (
         "show",
@@ -600,8 +600,7 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915
         help=(
             "Manage the repo's agent memory (one fact per file + index); a bare"
             " `agent6 memory` lists it."
-            " Memory holds facts the model may correct; rules go in AGENTS.md or the"
-            " operator rulings file (<state_dir>/decisions.md)."
+            " Memory holds facts the model may correct; rules go in AGENTS.md."
         ),
     )
     mem_sub = mem_p.add_subparsers(dest="memory_command", required=True, metavar="<subcommand>")
@@ -635,15 +634,6 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915
     mem_remove_name = mem_remove.add_argument("name", help="Memory name.")
     common.bind_completer(mem_remove_name, completers._complete_memory_names)
     mem_remove.add_argument("-y", "--yes", action="store_true", help="Delete without asking.")
-    common._sub(
-        mem_sub,
-        "decisions",
-        help=(
-            "Print the operator rulings the harness recorded (<state_dir>/decisions.md)."
-            " The operator edits that file with any editor; the model sees it only as"
-            " read-only text injected into its prompt."
-        ),
-    )
 
     machine_args._add_machine_parser(sub)
 

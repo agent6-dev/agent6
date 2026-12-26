@@ -59,6 +59,5 @@ def ask_user(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.AnswersR
         answers=None if answer.status == "pending" else answer.answers,
         status=answer.status,
         note=answer.note,
-        asked=tuple(q.question for q in args.questions),
         answered_by=answer.answered_by,
     )

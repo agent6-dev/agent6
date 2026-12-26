@@ -24,7 +24,7 @@ nothing:
    own intervention (a nudge, a finish deferred once), not a fault, unless
    the record shows it ignored; a red verify the task itself asked to fix is
    the task, not a fault.
-3. Operator corrections: each steer or ruling that changed the model's
+3. Operator corrections: each steer or answer that changed the model's
    course, and the standing rule it implies, if any.
 4. Candidate memory facts: durable, non-obvious facts about THIS repository
    that stay true after the run (a convention, a trap, a rule), stated as a
@@ -34,7 +34,7 @@ nothing:
 5. Candidate AGENTS.md lines: only rules the operator stated or enforced in
    this run, and not already in AGENTS.md.
 6. Memory entries the record contradicts: an entry of the memory index whose
-   claim the run's evidence (a verify tail, a file the model read, a ruling)
+   claim the run's evidence (a verify tail, a file the model read, an answer)
    contradicts, named with that evidence; the operator removes or edits it.
 
 Quote the record for evidence. When nothing qualifies at all, say so in one

@@ -909,38 +909,3 @@ def test_an_unreadable_plan_parks_the_execution(tmp_path: pathlib.Path) -> None:
     assert "plan.md unreadable" in got.summary
     assert "agent6 resume" in got.summary  # the remedy is in hand
     assert got.turns == 3 and got.tool_calls == 4
-
-
-def test_the_decisions_block_renders_when_rulings_exist(tmp_path: pathlib.Path) -> None:
-    """The decisions block renders when rulings exist.
-
-    The operator's rulings ride the system prompt in every mode, after the memory block; nothing
-    renders when none are recorded.
-    """
-    from agent6.config import model as config_model
-    from agent6.harness.prompt import blocks as prompt_blocks
-
-    repo = kinds.RepoSummary(
-        root=tmp_path,
-        branch="",
-        head_sha="",
-        file_count=0,
-        top_level=(),
-        agents_md="",
-        recent_log="",
-        is_git=False,
-    )
-    for mode in ("run", "plan", "ask"):
-        text = prompt_blocks.build_system_prompt(
-            config=config_model.Config(),
-            repo=repo,
-            mode=mode,
-            skills=None,
-            decisions="- 2026-08-23 00:00Z [s] Q: Modal?\n  A: No.",
-        )
-        assert "<decisions>" in text and "A: No." in text
-        assert "decisions.md" not in text  # a file the model cannot open is not named
-        assert "recorded rulings" in text and "each ask_user answer" not in text
-    assert "<decisions>" not in prompt_blocks.build_system_prompt(
-        config=config_model.Config(), repo=repo, mode="run", skills=None
-    )

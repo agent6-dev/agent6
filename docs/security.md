@@ -535,7 +535,7 @@ Neither child prose nor a successful process exit certifies the parent's tree.
 See [Clean up sessions](cli.md#clean-up-sessions) for cleanup ownership.
 
 **Repo memory** is a prompt-injection persistence channel: the rendered index joins the system prompt of later runs on the same repo.
-Memory (`<state_dir>/memory/`) holds facts the model may correct; rules belong in the repo's committed `AGENTS.md` or the operator rulings file `<state_dir>/decisions.md`, which the harness appends to, the operator edits with any editor, and the model sees only as read-only text injected into its prompt.
+Memory (`<state_dir>/memory/`) holds facts the model may correct; rules belong in the repo's committed `AGENTS.md`.
 
 - Entries are inert data.
 - The injected index is size-capped and framed as untrusted.
@@ -1421,9 +1421,9 @@ These two commands are the only place agent6 discovers a host: a run never signs
     - under the `git` backend, where a `.git` access record covers the clone, those steps run in the recorded checkout's jail by the checked name: that jail cannot enter the launcher's procfs, and a link there reaches only what the jail can write
     - `mkdir` returns no descriptor, so the launcher checks that a new checkout or state directory is empty on open but can accept an empty replacement
     - for a child that never starts, cleanup descends from the open checkout or state directory, not from a replacement at its path
-    - after an import, the dispatcher reads the child's decisions and memory from the state directory in the private launch receipt, even if the clone's `.git` moved
+    - after an import, the dispatcher reads the child's memory from the state directory in the private launch receipt, even if the clone's `.git` moved
     - the launch must match the group, child number, session, worktree path and record store
-    - without a matching receipt, the dispatcher skips the memory and decision merge and keeps the clone and state
+    - without a matching receipt, the dispatcher skips the memory merge and keeps the clone and state
     - cleanup opens existing directories from the same roots as launch and checks the open checkout and its `.git` against the receipt's device and inode pairs
     - if `.git` was renamed within the checkout, cleanup restores the recorded directory before checking work, so Git cannot mistake the enclosing repository for the child
     - the work checks use the open checkout through procfs on Linux, except that Git in a recorded checkout's jail uses the checked name
@@ -1486,7 +1486,7 @@ These two commands are the only place agent6 discovers a host: a run never signs
       The text never acts as a stop (`abort`), a steer verb (`exit`, `/undo`, `detach`), a directive (`/parallel`, `/pin`, `/review`, a skill) or an answer to a question.
     - `answer_child` requires `harness.parallel.parent_answers = true` (default `false`) beside the conditions of `parallel`, a child in the run's dispatch records that has not ended, and one of its pending `ask_user` questions.
       It writes only that question's answer file, outside every jail and by hard link, so the first answer stands, the operator's included.
-      The harness marks the answer as the parent's, and the child records no operator ruling for it.
+      The harness marks the answer as the parent's.
       It never answers an approval, or a question agent6 itself asked.
     - only the parent can continue an unmerged child, under its remaining allowance and approval policy
     - the private launch binds the child, parent and group to the kept or restored clone, its git directory and its state

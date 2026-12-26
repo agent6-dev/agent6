@@ -1105,27 +1105,3 @@ def format_transcript_tail(
     if len(joined) > max_chars:
         joined = joined[-max_chars:]
     return joined
-
-
-def last_assistant_prose(conversation: Conversation) -> str:
-    """Return the text of the newest assistant message, for pairing a steer with it.
-
-    Harness notices after it do not hide it; a tool result does, since the
-    model went on working.
-
-    Args:
-        conversation: The loop's history.
-
-    Returns:
-        The text, "" when a tool result follows the message or there is none.
-    """
-    for message in reversed(conversation.messages):
-        if isinstance(message, AssistantMessage):
-            return "".join(
-                str(b.get("text", ""))
-                for b in message.raw_content
-                if json_shape.is_object(b) and b.get("type") == "text"
-            )
-        if any(isinstance(item, ToolResultItem) for item in message.items):
-            return ""
-    return ""

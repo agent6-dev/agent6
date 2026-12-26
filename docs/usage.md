@@ -337,7 +337,7 @@ The pack contains:
 - `config/`: global `config.toml`, `ui.toml` and `secrets.toml`, or only `secrets.toml` with `--repo-config`.
 - `skills/`: installed skills and their install records from the data directory.
 - `machines/`: installed machines and their install records from the data directory.
-- `repo/`: the entire repository state directory, including repo config, sessions, asks, runs, memory, reviews and decisions, except `locks/`, `worktrees/` and `pack-base.json`.
+- `repo/`: the entire repository state directory, including repo config, sessions, asks, runs, memory and reviews, except `locks/`, `worktrees/` and `pack-base.json`.
 
 `unpack` uses a three-way rule per file: P is the pack's current hash, B is its recorded base hash (possibly null), and H is the home's hash (possibly absent).
 Any conflict refuses the entire import with exit 2 before moving files.

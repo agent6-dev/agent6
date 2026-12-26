@@ -123,7 +123,6 @@ def unsigned_summary_notice(summary: str) -> str:
 def context_restart_notice(
     mode: Literal["run", "plan", "ask", "read_only", "reviewer"],
     pins: Sequence[str] = (),
-    decisions: str = "",
     *,
     summary: str = "",
     task: str = "",
@@ -141,7 +140,6 @@ def context_restart_notice(
         summary: The prose of a local restart.
         mode: The session's mode; the DAG paragraph appears only for run and plan.
         pins: The operator's pinned instructions, rendered as standing orders.
-        decisions: The recorded operator rulings, or "".
         task: The run's task when a local restart keeps no turn that states it.
         operator_messages: Retained operator words older than the kept turns.
         dag_available: The run has a curator, so `list_tasks` exists.
@@ -188,8 +186,6 @@ def context_restart_notice(
     parts.extend(f"Operator message:\n{text}" for text in operator_messages)
     if block := pinned_block(pins):
         parts.append(block)
-    if decisions.strip():
-        parts.append(f"OPERATOR RULINGS (recorded, still binding):\n{decisions.strip()}\n")
     if verification:
         source = "the harness's record" if truncated else "the harness's record, not the summary's"
         parts.append(

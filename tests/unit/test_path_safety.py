@@ -96,8 +96,8 @@ def test_a_leaf_swapped_for_a_fifo_cannot_block_a_read(tmp_path: pathlib.Path) -
     assert [e.name for e in path_safety.list_contained(ws.resolve_read("sub"))] == []
 
 
-def test_rulings_live_outside_the_memory_write_grant(tmp_path: pathlib.Path) -> None:
-    """The memory grant has no per-file exemption; the rulings file sits outside it.
+def test_the_use_record_lives_outside_the_memory_write_grant(tmp_path: pathlib.Path) -> None:
+    """The memory grant has no per-file exemption; the record of who wrote a fact is outside it.
 
     A write to it refuses because no grant holds it, through a symlinked state dir too.
     """
@@ -110,24 +110,24 @@ def test_rulings_live_outside_the_memory_write_grant(tmp_path: pathlib.Path) -> 
     state = tmp_path / "state"
     mem = memory.memory_dir(state)
     mem.mkdir(parents=True)
-    decisions = memory.decisions_path(state)
-    decisions.write_text("- ruling\n", encoding="utf-8")
+    record = memory.use_path(state)
+    record.write_text("{}\n", encoding="utf-8")
     ws = policy.workspace_for(config_model.Config(), root, memory_dir=mem)
-    assert not decisions.is_relative_to(mem)
+    assert not record.is_relative_to(mem)
     ws.resolve_write(str(mem / "fact.md"))
     with pytest.raises(path_safety.ContainmentError, match="only allowed inside a granted path"):
-        ws.resolve_write(str(decisions))
+        ws.resolve_write(str(record))
     link = tmp_path / "link"
     link.symlink_to(state, target_is_directory=True)
     ws = policy.workspace_for(config_model.Config(), root, memory_dir=link / "memory")
     with pytest.raises(path_safety.ContainmentError, match="only allowed inside a granted path"):
-        ws.resolve_write(str(link / "decisions.md"))
+        ws.resolve_write(str(link / record.name))
 
 
-def test_the_rulings_file_is_hidden_even_where_a_grant_reaches_it(
+def test_the_use_record_is_hidden_even_where_a_grant_reaches_it(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """With the state base under the workspace, `decisions.md` is still refused, read or write.
+    """With the state base under the workspace, the use record is still refused, read or write.
 
     The state-dir denial refuses it; the memory dir beside it stays readable and writable
     through its exemption.
@@ -144,17 +144,17 @@ def test_the_rulings_file_is_hidden_even_where_a_grant_reaches_it(
     mem = memory.memory_dir(state)
     mem.mkdir(parents=True)
     (mem / "fact.md").write_text("- a fact\n", encoding="utf-8")
-    decisions = memory.decisions_path(state)
-    decisions.write_text("- ruling\n", encoding="utf-8")
+    record = memory.use_path(state)
+    record.write_text("{}\n", encoding="utf-8")
     ws = policy.workspace_for(config_model.Config(), root, memory_dir=mem)
     assert ws.resolve_read(str(mem / "fact.md")).abs_path == (mem / "fact.md").resolve()
     ws.resolve_write(str(mem / "fact.md"))
     with pytest.raises(path_safety.ContainmentError, match="hidden from this run"):
-        ws.resolve_read(str(decisions))
+        ws.resolve_read(str(record))
     with pytest.raises(path_safety.ContainmentError, match="hidden from this run"):
-        ws.resolve_write(str(decisions))
+        ws.resolve_write(str(record))
     with pytest.raises(path_safety.ContainmentError, match="hidden from this run"):
-        ws.resolve_read(str(decisions.relative_to(root)))
+        ws.resolve_read(str(record.relative_to(root)))
 
 
 def test_unlink_walks_to_the_parent_like_a_write(tmp_path: pathlib.Path) -> None:

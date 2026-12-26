@@ -320,9 +320,6 @@ def operator_state(
     if not late:
         return False
     operators = [item for item in late if not item.answered_by]
-    for item in operators:
-        for question, answer in zip(item.questions, item.answers, strict=False):
-            harness.steering.record_decision(state, question.question, answer)
     state.delivered_questions.extend(item.id for item in late)
     if operators:
         conversation.notice(
@@ -331,7 +328,7 @@ def operator_state(
             operator_words=tuple("\n".join(item.answers) for item in operators),
         )
     if parents := [item for item in late if item.answered_by]:
-        # The parent's model wrote these: a harness notice, with no ruling recorded.
+        # The parent's model wrote these: a harness notice.
         conversation.notice(answers_notice(PARENT_ANSWERS, parents))
     harness.emit(journal_operator.QuestionDelivered(ids=[item.id for item in late]))
     return True

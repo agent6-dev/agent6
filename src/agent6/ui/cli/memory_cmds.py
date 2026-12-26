@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""`agent6 memory add/list/show/remove/decisions` commands.
+"""`agent6 memory add/list/show/remove` commands.
 
 Store refusals (a bad name, an unreadable store) raise `MemoryStoreError`, an
 `OperatorError` the cli_main boundary presents; no per-command arms.
@@ -10,25 +10,10 @@ from __future__ import annotations
 
 import json
 import pathlib
-import sys
 
 from agent6 import paths
 from agent6.context import memory
 from agent6.ui.cli import steer_tty
-
-
-def _state() -> pathlib.Path:
-    """Return the cwd repo's state dir, with an old `memory/DECISIONS.md` moved out of the store.
-
-    The move, or a stray file ignored, is reported on stderr: stdout is the command's output.
-
-    Returns:
-        The state dir.
-    """
-    state = paths.state_dir(pathlib.Path.cwd())
-    if note := memory.migrate_legacy_decisions(state):
-        print(note, file=sys.stderr)
-    return state
 
 
 def _cmd_memory_add(name: str, body: str) -> int:
@@ -41,7 +26,7 @@ def _cmd_memory_add(name: str, body: str) -> int:
     Returns:
         The exit code, 0.
     """
-    path = memory.add(_state(), name, body)
+    path = memory.add(paths.state_dir(pathlib.Path.cwd()), name, body)
     print(f"wrote {path}")
     return 0
 
@@ -57,7 +42,7 @@ def _cmd_memory_list(*, as_json: bool = False) -> int:
     Returns:
         The exit code, 0.
     """
-    state = _state()
+    state = paths.state_dir(pathlib.Path.cwd())
     entries = memory.index_entries(state)
     use = memory.read_use(state)
     if as_json:
@@ -134,7 +119,7 @@ def _cmd_memory_show(name: str, *, as_json: bool = False) -> int:
     Returns:
         The exit code, 0.
     """
-    state = _state()
+    state = paths.state_dir(pathlib.Path.cwd())
     text = memory.show(state, name)
     if as_json:
         first = next((line.strip() for line in text.splitlines() if line.strip()), "(empty)")
@@ -142,23 +127,6 @@ def _cmd_memory_show(name: str, *, as_json: bool = False) -> int:
         print(json.dumps(_json_record(name, first.lstrip("#").lstrip(" "), use)))
     else:
         print(text, end="")
-    return 0
-
-
-def _cmd_memory_decisions() -> int:
-    """Print the harness's recorded rulings.
-
-    Returns:
-        The exit code, 0.
-    """
-    try:
-        text = memory.decisions_path(_state()).read_text(encoding="utf-8")
-    except FileNotFoundError:
-        text = ""
-    if not text.strip():
-        print("no rulings yet.")
-        return 0
-    print(text, end="")
     return 0
 
 
@@ -172,7 +140,7 @@ def _cmd_memory_remove(name: str, *, yes: bool = False) -> int:
     Returns:
         The exit code, 0; a declined question deletes nothing.
     """
-    state = _state()
+    state = paths.state_dir(pathlib.Path.cwd())
     if not yes:
         try:
             first = memory.show(state, name).strip().splitlines()[:1]
