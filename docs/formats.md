@@ -420,6 +420,8 @@ Shared fields: `sha`.
 - `patch` (`str`): The commit's patch, capped at 8000 characters.
 - `truncated` (`bool, optional`): Whether the patch was cut. Older records omit this field.
 - `error` (`str, optional`): Why git could not read the patch, empty on success or in older records.
+- `additions` (`int, optional`): Lines the commit adds, as git counts them; null when git could not count them. Older records omit this field.
+- `deletions` (`int, optional`): Lines the commit deletes, as git counts them; null when git could not count them. Older records omit this field.
 
 ### directive.refused
 

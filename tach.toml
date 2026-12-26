@@ -363,6 +363,7 @@ depends_on = [
   "agent6.vcs.commit_message",
   "agent6.vcs.git.commit_data",
   "agent6.vcs.git.files",
+  "agent6.vcs.git.history",  # the lines a checkpoint adds and deletes, as git counts them
   "agent6.vcs.git.merge_ops",
   "agent6.vcs.git.read",
   "agent6.vcs.git.ref_read",

@@ -207,10 +207,14 @@ def diff_summary(event: dict[str, Any]) -> str:
         event: The `diff.updated` row.
 
     Returns:
-        The failure, or the lines added and removed; "" for a patch the journal holds cut.
+        The failure, or the lines added and removed; "" for a patch the journal holds cut,
+        without git's counts.
     """
     if error := event.get("error"):
         return terminal.scrub_terminal_controls(str(error))
+    added, deleted = event.get("additions"), event.get("deletions")
+    if isinstance(added, int) and isinstance(deleted, int):
+        return grammar.plural(added + deleted, "line")
     patch = str(event.get("patch", ""))
     # An older row does not say whether its patch was cut; one at the cap can be.
     if event.get("truncated", len(patch) == journal_tools.DiffUpdated.MAX_CHARS):

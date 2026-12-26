@@ -100,6 +100,20 @@ class DiffUpdated(journal.Event):
         default="",
         description="Why git could not read the patch, empty on success or in older records.",
     )
+    additions: int | None = pydantic.Field(
+        default=None,
+        description=(
+            "Lines the commit adds, as git counts them; null when git could not count them. "
+            "Older records omit this field."
+        ),
+    )
+    deletions: int | None = pydantic.Field(
+        default=None,
+        description=(
+            "Lines the commit deletes, as git counts them; null when git could not count them. "
+            "Older records omit this field."
+        ),
+    )
 
 
 class McpServerUnavailable(journal.Event):

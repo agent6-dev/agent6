@@ -654,6 +654,9 @@ def test_an_older_diff_row_at_the_cap_has_no_size() -> None:
     row = {"type": "diff.updated", "sha": "abc", "patch": "@@ -0,0 +1 @@\n+a\n".ljust(8000)}
     assert log_line.diff_summary(row) == ""
     assert log_line.diff_summary({**row, "truncated": False}) == "1 line"
+    assert log_line.diff_summary({**row, "truncated": True}) == ""
+    counted = {**row, "truncated": True, "additions": 700, "deletions": 12}
+    assert log_line.diff_summary(counted) == "712 lines"
 
 
 def test_failed_diff_keeps_the_error_separate_from_patch_text() -> None:

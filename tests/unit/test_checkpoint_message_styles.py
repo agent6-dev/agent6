@@ -8,18 +8,23 @@ import dataclasses
 import functools
 import json
 import pathlib
-from typing import Any
+import subprocess
+from typing import Any, Literal
 from unittest import mock
 
 import pytest
 
+from agent6 import errors
 from agent6.config import model as config_model
 from agent6.harness import driver_parts, loop, loop_state, run_chain, run_checkpoint
 from agent6.sessions import event_log, journal_tools
 from agent6.tools import dispatch
 from agent6.vcs.git import command as git_command
+from agent6.vcs.git import history as git_history
+from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
 from agent6.vcs.git import tree_read, worktree_ops
+from agent6.vcs.gitoxide import helper as gitoxide_helper
 from agent6.viewmodel import events, log_line, transcript
 
 
@@ -169,8 +174,8 @@ def test_the_checkpoint_records_whether_the_decoded_patch_was_cut(
         ({"f.py": b"a\n" * 40}, {"f.py": b"b\n" + b"a\n" * 38 + b"c\n"}, "4 lines"),
         ({"f.png": b"\x00a\n"}, {"f.png": b"\x00b\n"}, "0 lines"),
         ({"f.sh": b"a\n"}, {}, "0 lines"),  # a mode change alone
-        # The journal keeps 8,000 characters of a longer patch: no number is true of the commit.
-        ({}, {"f.py": b"a\n" * 5000}, ""),
+        # The journal keeps 8,000 characters of this patch, which hold less than half of its lines.
+        ({}, {"f.py": b"a\n" * 5000}, "5000 lines"),
     ],
     ids=["added", "replaced", "no-newline", "head-like", "two-hunks", "binary", "mode", "cut"],
 )
@@ -198,6 +203,69 @@ def test_a_commits_size_is_its_added_and_removed_lines(
     assert item.detail == " · ".join(filter(None, (sha[:12], size)))
 
 
+@pytest.mark.parametrize("backend", ["git", "gitoxide"])
+def test_a_commits_counts_are_gits_own(
+    tmp_path: pathlib.Path, backend: Literal["git", "gitoxide"]
+) -> None:
+    """A root counts from the empty tree, a merge from its first parent, a binary file as 0."""
+    if backend == "gitoxide" and not gitoxide_helper.HELPER.is_file():
+        pytest.skip("the agent6-gitoxide helper is not built")
+
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", "-C", str(tmp_path), *args], check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    def commit(message: str) -> str:
+        git("add", "-A")
+        git("commit", "-q", "-m", message)
+        return git("rev-parse", "HEAD")
+
+    git("init", "-q", "-b", "main")
+    text = "".join(f"line {n}\n" for n in range(20))
+    (tmp_path / "old.py").write_text(text)
+    (tmp_path / "image.png").write_bytes(b"\x00one\n")
+    root = commit("root")
+    git("mv", "old.py", "new.py")
+    (tmp_path / "new.py").write_text(text.replace("line 3\n", "changed\nadded\n"))
+    (tmp_path / "image.png").write_bytes(b"\x00two\n")
+    renamed = commit("rename")
+    git("checkout", "-q", "-b", "side", root)
+    (tmp_path / "side.txt").write_text("a\nb\n")
+    commit("side")
+    git("checkout", "-q", "main")
+    git("merge", "-q", "--no-ff", "-m", "merge", "side")
+    merge = git("rev-parse", "HEAD")
+    with git_policy.use(git_policy.GitPolicy(backend=backend)):
+        counted = {sha: run_checkpoint.diff_event(tmp_path, sha) for sha in (root, renamed, merge)}
+    for sha, base, counts in (
+        (root, tree_read.empty_tree(tmp_path), (20, 0)),
+        (renamed, root, (2, 1)),
+        (merge, renamed, (2, 0)),
+    ):
+        rows = [row.split("\t") for row in git("diff", "--numstat", "-M", base, sha).splitlines()]
+        said = tuple(sum(int(row[side]) for row in rows if row[side] != "-") for side in (0, 1))
+        assert (counted[sha].additions, counted[sha].deletions) == said == counts
+
+
+def test_a_failed_count_keeps_the_patch(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wf = _wf(tmp_path, "agent6")
+    (tmp_path / "f.py").write_text("a\nb\n")
+    sha = wf.parts.chain.commit("add")
+    assert sha
+
+    def fail(*_args: object) -> None:
+        raise errors.GitError("git diff-tree: no")
+
+    monkeypatch.setattr(git_history, "changed_files", fail)
+    event = run_checkpoint.diff_event(tmp_path, sha)
+    assert (event.additions, event.deletions, event.error) == (None, None, "")
+    assert "+b" in event.patch
+    assert log_line.diff_summary(event.model_dump()) == "2 lines"
+
+
 def test_checkpoint_diff_keeps_the_missing_objects_reason(tmp_path: pathlib.Path) -> None:
     """A failed git show records the diagnostic instead of claiming an empty patch."""
     worktree_ops.init_repo(tmp_path)
@@ -209,6 +277,17 @@ def test_checkpoint_diff_keeps_the_missing_objects_reason(tmp_path: pathlib.Path
     assert row["error"] == f"fatal: bad object {sha}"
     event = events.parse_event(row)
     assert isinstance(event, journal_tools.DiffUpdated) and event.error == row["error"]
+
+
+@pytest.mark.parametrize("recorded", [None, "3", 3.0, True])
+def test_a_diff_rows_counts_are_whole_numbers_or_none(recorded: object) -> None:
+    row = {"type": "diff.updated", "sha": "abc", "patch": "", "additions": 3, "deletions": 0}
+    event = events.parse_event(row)
+    assert isinstance(event, journal_tools.DiffUpdated)
+    assert (event.additions, event.deletions) == (3, 0)
+    event = events.parse_event({**row, "additions": recorded, "deletions": recorded})
+    assert isinstance(event, journal_tools.DiffUpdated)
+    assert (event.additions, event.deletions) == (None, None)
 
 
 def test_older_checkpoint_diff_has_no_error() -> None:

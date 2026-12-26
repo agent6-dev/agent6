@@ -214,9 +214,9 @@ def _strings(value: object) -> tuple[str, ...]:
     return tuple(str(x) for x in value) if json_shape.is_array(value) else ()
 
 
-def _reviewer_index(raw: dict[str, Any]) -> int | None:
-    """Return the reviewer index a model event carries, None outside a panel."""
-    value = raw.get("reviewer_index")
+def _integer(raw: dict[str, Any], key: str) -> int | None:
+    """Return the event's field when it is an int, else None."""
+    value = raw.get(key)
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
@@ -284,7 +284,7 @@ def _call_identity(raw: dict[str, Any]) -> dict[str, Any]:
     """Return a row's model-call identity fields, each when present."""
     fields: dict[str, Any] = {key: raw[key] for key in _IDENTITY_KEYS if key in raw}
     if "reviewer_index" in raw:
-        fields["reviewer_index"] = _reviewer_index(raw)
+        fields["reviewer_index"] = _integer(raw, "reviewer_index")
     return fields
 
 
@@ -354,12 +354,6 @@ def _account_reading(raw: dict[str, Any]) -> journal_model.AccountReading | None
     )
 
 
-def _call_id(raw: dict[str, Any]) -> int | None:
-    """Return the event's `call_id` when it is an int, else None."""
-    cid = raw.get("call_id")
-    return cid if isinstance(cid, int) and not isinstance(cid, bool) else None
-
-
 def _approval_sandbox(value: object) -> kinds.ApprovalSandbox | None:
     """Return the child's sandbox a relayed approval names, or None unless it names both words."""
     if not json_shape.is_object(value):
@@ -368,12 +362,6 @@ def _approval_sandbox(value: object) -> kinds.ApprovalSandbox | None:
     if not isinstance(isolation, str) or not isinstance(network, str):
         return None
     return kinds.ApprovalSandbox(isolation, network)
-
-
-def _turn(raw: dict[str, Any]) -> int | None:
-    """Return the event's `turn` when it is an int, else None."""
-    turn = raw.get("turn")
-    return turn if isinstance(turn, int) and not isinstance(turn, bool) else None
 
 
 def parse_event(raw: dict[str, Any]) -> Event:
@@ -444,6 +432,8 @@ def _parse_known(raw: dict[str, Any]) -> Event:  # noqa: C901, PLR0911, PLR0912 
                 sha=_text(raw, "sha"),
                 truncated=cut if isinstance(cut, bool) else None,
                 error=_text(raw, "error"),
+                additions=_integer(raw, "additions"),
+                deletions=_integer(raw, "deletions"),
             )
         case "checkpoint.committed":
             return journal_tools.CheckpointCommitted(
@@ -466,7 +456,7 @@ def _parse_known(raw: dict[str, Any]) -> Event:  # noqa: C901, PLR0911, PLR0912 
                 model=_text(raw, "model"),
                 provider=_text(raw, "provider"),
                 model_call_id=_text(raw, "model_call_id"),
-                reviewer_index=_reviewer_index(raw),
+                reviewer_index=_integer(raw, "reviewer_index"),
                 execution_id=raw.get("execution_id"),
             )
         case "model.attempt":
@@ -478,7 +468,7 @@ def _parse_known(raw: dict[str, Any]) -> Event:  # noqa: C901, PLR0911, PLR0912 
                 served_model=raw.get("served_model"),
                 provider=_text(raw, "provider"),
                 model_call_id=_text(raw, "model_call_id"),
-                reviewer_index=_reviewer_index(raw),
+                reviewer_index=_integer(raw, "reviewer_index"),
                 execution_id=raw.get("execution_id"),
                 attempt=as_int(raw.get("attempt")) or 1,
                 request_id=raw.get("request_id"),
@@ -498,7 +488,7 @@ def _parse_known(raw: dict[str, Any]) -> Event:  # noqa: C901, PLR0911, PLR0912 
                 served_model=raw.get("served_model"),
                 provider=_text(raw, "provider"),
                 model_call_id=_text(raw, "model_call_id"),
-                reviewer_index=_reviewer_index(raw),
+                reviewer_index=_integer(raw, "reviewer_index"),
                 execution_id=raw.get("execution_id"),
                 ok=raw.get("ok") is not False,
                 input_tokens=as_int(raw.get("input_tokens")),
@@ -520,8 +510,8 @@ def _parse_known(raw: dict[str, Any]) -> Event:  # noqa: C901, PLR0911, PLR0912 
             return journal_tools.ToolCall(
                 name=_text(raw, "name"),
                 args_preview=call_args(raw),
-                call_id=_call_id(raw),
-                turn=_turn(raw),
+                call_id=_integer(raw, "call_id"),
+                turn=_integer(raw, "turn"),
                 **_call_identity(raw),
             )
         case "tool.result":
@@ -529,8 +519,8 @@ def _parse_known(raw: dict[str, Any]) -> Event:  # noqa: C901, PLR0911, PLR0912 
                 name=_text(raw, "name"),
                 ok=tool_result_ok(raw.get("ok")),
                 summary=readable_summary(raw.get("summary", "")),
-                call_id=_call_id(raw),
-                turn=_turn(raw),
+                call_id=_integer(raw, "call_id"),
+                turn=_integer(raw, "turn"),
                 **_call_identity(raw),
                 **{key: raw[key] for key in _OUTCOME_KEYS if key in raw},
             )
@@ -618,7 +608,7 @@ def _parse_known(raw: dict[str, Any]) -> Event:  # noqa: C901, PLR0911, PLR0912 
                 # A row that lists no answers offers one call's.
                 answers=_strings(raw.get("answers")) or ipc_approvals.ONE_CALL_ANSWERS,
                 scope=raw["scope"] if isinstance(raw.get("scope"), str) else None,
-                call_id=_call_id(raw),
+                call_id=_integer(raw, "call_id"),
                 sandbox=_approval_sandbox(raw.get("sandbox")),
             )
         case "approval.answer":
@@ -627,7 +617,7 @@ def _parse_known(raw: dict[str, Any]) -> Event:  # noqa: C901, PLR0911, PLR0912 
                 approved=bool(raw.get("approved", False)),
                 standing=raw.get("standing") is True,
                 source=_text(raw, "source"),
-                call_id=_call_id(raw),
+                call_id=_integer(raw, "call_id"),
             )
         case "question.prompt":
             questions = raw.get("questions", ()) or ()
@@ -636,7 +626,7 @@ def _parse_known(raw: dict[str, Any]) -> Event:  # noqa: C901, PLR0911, PLR0912 
                 questions=[q for q in questions if json_shape.is_object(q)]
                 if json_shape.is_array(questions)
                 else (),
-                call_id=_call_id(raw),
+                call_id=_integer(raw, "call_id"),
                 wait=raw.get("wait") is not False,
             )
         case "question.answer":

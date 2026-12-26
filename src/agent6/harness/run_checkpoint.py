@@ -18,32 +18,61 @@ from agent6.harness import run_chain
 from agent6.providers import provider_calls, provider_types
 from agent6.sessions import journal_tools
 from agent6.vcs import commit_message
+from agent6.vcs.git import history as git_history
 from agent6.vcs.git import status_read, tree_read
 
 if TYPE_CHECKING:
     from agent6.harness import loop_state
 
 
+def _line_counts(repo: pathlib.Path, sha: str) -> tuple[int | None, int | None]:
+    """Return the lines a commit adds and deletes, None for both when git cannot count them.
+
+    A root commit counts from the empty tree, a merge from its first parent.
+
+    Args:
+        repo: The repository holding the commit.
+        sha: The commit.
+
+    Returns:
+        The two counts, a binary file as 0 in each.
+    """
+    try:
+        parents = git_history.commit_info(repo, sha).parents
+        base = parents[0] if parents else tree_read.empty_tree(repo)
+        files = git_history.changed_files(repo, base, sha)
+    except (errors.GitError, OSError):
+        return None, None
+    return sum(f.additions or 0 for f in files), sum(f.deletions or 0 for f in files)
+
+
 def diff_event(repo: pathlib.Path, sha: str) -> journal_tools.DiffUpdated:
-    """Capture the checkpoint patch with one extra character to detect a cut.
+    """Capture the checkpoint patch with one extra character to detect a cut, and git's counts.
 
     Args:
         repo: The repository holding the commit.
         sha: The checkpoint commit.
 
     Returns:
-        The bounded patch and whether it was cut, or the reason the read failed.
+        The bounded patch and whether it was cut, or the reason the read failed; the lines the
+        whole commit adds and deletes.
     """
     cap = journal_tools.DiffUpdated.MAX_CHARS
+    additions, deletions = _line_counts(repo, sha)
+    error = ""
     try:
         patch = tree_read.commit_diff(repo, sha, max_chars=cap + 1, check=True)
     except (errors.GitError, OSError) as exc:
-        reason = exc.reason if isinstance(exc, errors.GitError) else str(exc)
-        if len(reason) > 2000:
-            reason = reason[:1999] + "…"
-        return journal_tools.DiffUpdated(sha=sha, patch="", truncated=False, error=reason)
+        patch, error = "", exc.reason if isinstance(exc, errors.GitError) else str(exc)
+        if len(error) > 2000:
+            error = error[:1999] + "…"
     return journal_tools.DiffUpdated(
-        sha=sha, patch=patch[:cap], truncated=len(patch) > cap, error=""
+        sha=sha,
+        patch=patch[:cap],
+        truncated=len(patch) > cap,
+        error=error,
+        additions=additions,
+        deletions=deletions,
     )
 
 
