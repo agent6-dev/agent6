@@ -507,8 +507,9 @@ def test_config_save_keeps_filter_scroll_and_row_focus(
     ) as saved:
         dialog.get_by_role("button", name=action, exact=True).click()
     assert saved.value.ok, saved.value.text()
+    # Unset shows the default's word, then in brackets what it resolves to on this host.
     expect(page.locator('[data-key="sandbox.run_commands"] .val')).to_have_text(
-        '"deny"' if action == "Save" else '"ask"'
+        '"deny"' if action == "Save" else re.compile(r'^"auto"')
     )
     expect(dialog).to_have_count(0)
     expect(search).to_have_value("sandbox.")
