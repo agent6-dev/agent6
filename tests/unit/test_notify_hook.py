@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import os
 import pathlib
 
 import pytest
@@ -16,6 +17,7 @@ from agent6.app.machine import host_preflight
 from agent6.app.parallel import launch as child_launch
 from agent6.config import model as config_model
 from agent6.config import surface_config
+from agent6.sessions import process
 
 
 def _end(notify: surface_config.NotifyConfig, tmp_path: pathlib.Path, **over: object) -> None:
@@ -229,33 +231,40 @@ def test_a_prompt_opening_fires_session_waiting(tmp_path: pathlib.Path) -> None:
     assert env["AGENT6_NOTIFY_MESSAGE"] == "queued question: Which port?"
 
 
+_ASKED = ["Allow run_command: ls", "Which port?", "queued question: Why?"]
+
+
 @pytest.mark.parametrize(
-    ("watched", "parent_answers", "fired"),
+    ("parent", "parent_answers", "fired"),
     [
-        (None, False, ["Allow run_command: ls", "Which port?", "queued question: Why?"]),
-        (False, False, ["Allow run_command: ls", "Which port?", "queued question: Why?"]),
-        (True, False, ["queued question: Why?"]),
-        (True, True, []),
+        ("none", False, _ASKED),
+        ("no watch", False, _ASKED),
+        ("died", False, _ASKED),
+        ("died", True, _ASKED),
+        ("watches", False, ["queued question: Why?"]),
+        ("watches", True, []),
     ],
-    ids=["no parent", "no watch", "watched", "the parent's model answers"],
 )
 def test_a_child_fires_for_no_prompt_its_parent_takes(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
-    watched: bool | None,
+    parent: str,
     parent_answers: bool,
     fired: list[str],
 ) -> None:
     """A watching parent asks for the child, or its model answers; else the child asks.
 
-    A child that runs with no parent beside it reads no launch file.
+    A child that runs with no parent beside it reads no launch file. One that outlives its
+    parent, as macOS lets it, was silent too, and then nobody asked.
     """
+    if parent == "watches":
+        process.write_worker_pid(tmp_path, os.getpid())
     launch = child_launch.ChildLaunch(
         worktree=tmp_path,
         record_state=tmp_path,
         session_id="r1-p1-l1",
         task="t",
-        standing_dir=tmp_path if watched else None,
+        standing_dir=None if parent == "no watch" else tmp_path,
         config=tmp_path / "child-1-config.toml",
         settings=kinds.ModelSettings(kinds.ModelRoute("p", "m")),
         parent="r1",
@@ -273,7 +282,7 @@ def test_a_child_fires_for_no_prompt_its_parent_takes(
         surface_config.NotifyConfig(on_event=("true",)),
         session_id="r1-p1-l1",
         session_dir=tmp_path,
-        launch=None if watched is None else launch,
+        launch=None if parent == "none" else launch,
         note=reporter.STDIO_REPORTER.note,
     )
     listen({"type": "approval.prompt", "id": "approval-1", "prompt": "Allow run_command: ls"})

@@ -16,6 +16,7 @@ from typing import Any
 from agent6 import child_env
 from agent6.app.parallel import launch as child_launch
 from agent6.config import surface_config
+from agent6.sessions import process
 from agent6.viewmodel import format
 
 
@@ -134,7 +135,7 @@ def attention(
         AGENT6_SESSION_ID: The session id under the per-repo state dir.
         AGENT6_SESSION_DIR: The absolute path of the session dir.
     """
-    watched = launch is not None and launch.standing_dir is not None
+    watcher = launch.standing_dir if launch is not None else None
     parent_answers = launch is not None and launch.parent_answers
 
     def listen(event: dict[str, Any]) -> None:
@@ -142,7 +143,9 @@ def attention(
         if asked is None:
             return
         # No parent relays a queued question: unless its model answers, the child alone asks.
-        if watched and (parent_answers or event.get("wait") is not False):
+        taken = parent_answers or event.get("wait") is not False
+        # Off Linux a child outlives a killed parent, and from then on asks for itself.
+        if taken and watcher is not None and process.worker_is_alive(watcher):
             return
         fire(
             notify,
