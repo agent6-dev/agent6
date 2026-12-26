@@ -53,7 +53,7 @@ fn mountinfo_path(field: &[u8]) -> PathBuf {
     PathBuf::from(OsString::from_vec(out))
 }
 
-pub fn read_mounts() -> io::Result<BTreeSet<PathBuf>> {
+fn read_mounts() -> io::Result<BTreeSet<PathBuf>> {
     Ok(live_mounts(&fs::read("/proc/self/mountinfo")?))
 }
 
@@ -73,19 +73,19 @@ fn live_mounts(raw: &[u8]) -> BTreeSet<PathBuf> {
     live
 }
 
-/// Paths sort by component: all strict descendants follow the source together.
-pub fn submounts(mounts: &BTreeSet<PathBuf>, source: &Path, dst: &Path) -> Vec<PathBuf> {
+/// Paths sort by component: all strict descendants follow `dir` together.
+fn submounts(mounts: &BTreeSet<PathBuf>, dir: &Path) -> Vec<PathBuf> {
     use std::ops::Bound::{Excluded, Unbounded};
     mounts
-        .range::<Path, _>((Excluded(source), Unbounded))
-        .map_while(|mp| mp.strip_prefix(source).ok())
-        .map(|relative| dst.join(relative))
+        .range::<Path, _>((Excluded(dir), Unbounded))
+        .take_while(|mp| mp.starts_with(dir))
+        .cloned()
         .collect()
 }
 
 pub fn floor_submounts(dst: &Path, flags: MsFlags) -> io::Result<()> {
     let dir = dst.canonicalize().unwrap_or_else(|_| dst.to_path_buf());
-    remount_submounts(dst, flags, submounts(&read_mounts()?, &dir, &dir))
+    remount_submounts(dst, flags, submounts(&read_mounts()?, &dir))
 }
 
 /// Repeat a bind's own `flags` on every mount NESTED under `dst`.
@@ -100,7 +100,7 @@ pub fn floor_submounts(dst: &Path, flags: MsFlags) -> io::Result<()> {
 /// mount_setattr is Linux 5.12+, and `full` admits Landlock-less kernels
 /// older than that, where these binds are the ONLY filesystem boundary. The
 /// loop must work exactly on the kernels the syscall is absent from.
-pub fn remount_submounts(dst: &Path, flags: MsFlags, paths: Vec<PathBuf>) -> io::Result<()> {
+fn remount_submounts(dst: &Path, flags: MsFlags, paths: Vec<PathBuf>) -> io::Result<()> {
     for mp in paths {
         remount_bind(Some(""), &mp, flags).map_err(|e| {
             io::Error::other(format!(
@@ -117,29 +117,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn grant_submounts_follow_the_source_to_each_destination() {
-        let raw = b"21 1 0:1 / /real rw - tmpfs a rw\n\
-22 21 0:2 / /real/nest/stale rw - tmpfs b rw\n\
-23 21 0:3 / /real/nest rw - tmpfs c rw\n\
-24 23 0:4 / /real/nest/a\\040b rw - tmpfs d rw\n\
-25 1 0:5 / /really rw - tmpfs e rw\n";
-        let mounts = live_mounts(raw);
-        for path in ["/root/alias", "/root/ws/grant", "/root/alias"] {
-            let dst = Path::new(path);
-            assert_eq!(
-                submounts(&mounts, Path::new("/real"), dst),
-                vec![dst.join("nest"), dst.join("nest/a b")]
-            );
-        }
-    }
-
-    #[test]
     fn submounts_lists_carried_submounts_and_decodes_escapes() {
         let raw: &[u8] = b"22 1 0:1 / / rw - ext4 /dev/x rw\n\
 23 22 0:2 / /ws rw - ext4 /dev/y rw\n\
 24 23 0:3 / /ws/a\\040b rw - tmpfs tmpfs rw\n";
         let ws = Path::new("/ws");
-        let got = submounts(&live_mounts(raw), ws, ws);
+        let got = submounts(&live_mounts(raw), ws);
         assert_eq!(got, vec![PathBuf::from("/ws/a b")]);
     }
 
@@ -153,7 +136,7 @@ mod tests {
 25 23 0:4 / /ws/.git ro - ext4 /dev/y ro\n\
 26 25 0:3 / /ws/.git/objects ro - tmpfs tmpfs ro\n";
         let ws = Path::new("/ws");
-        let got = submounts(&live_mounts(raw), ws, ws);
+        let got = submounts(&live_mounts(raw), ws);
         assert_eq!(
             got,
             vec![PathBuf::from("/ws/.git"), PathBuf::from("/ws/.git/objects")]
@@ -166,7 +149,7 @@ mod tests {
 24 23 0:3 / /ws/v rw - tmpfs a rw\n\
 25 23 0:4 / /ws/v rw - tmpfs b rw\n";
         let ws = Path::new("/ws");
-        let got = submounts(&live_mounts(raw), ws, ws);
+        let got = submounts(&live_mounts(raw), ws);
         assert_eq!(got, vec![PathBuf::from("/ws/v")]);
     }
 
@@ -177,7 +160,7 @@ mod tests {
 25 24 0:4 / /ws/v/deep rw - tmpfs b rw\n\
 26 22 0:5 / /wsx rw - tmpfs c rw\n";
         let ws = Path::new("/ws");
-        let got = submounts(&live_mounts(raw), ws, ws);
+        let got = submounts(&live_mounts(raw), ws);
         assert_eq!(
             got,
             vec![PathBuf::from("/ws/v"), PathBuf::from("/ws/v/deep")]

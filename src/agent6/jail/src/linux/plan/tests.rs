@@ -199,27 +199,6 @@ fn identity_map_is_one_complete_line() {
 }
 
 #[test]
-fn only_path_grants_need_a_snapshot_before_the_stage_mount() {
-    let mut policy: Policy = serde_json::from_str(
-        r#"{"cwd":"/ws", "argv":["true"], "memory_limit_mib":0,
-            "tool_paths":["/opt/bin"], "hide_paths":["/ws/private"]}"#,
-    )
-    .unwrap();
-    let snapshot = |policy: &Policy| {
-        let steps = root_steps(policy, Path::new("/stage"), Path::new("/stage/root"));
-        steps
-            .iter()
-            .position(|s| matches!(s, RootStep::SnapshotGrants))
-    };
-    assert_eq!(snapshot(&policy), None);
-    policy.extra_rw_paths.push("/write".into());
-    assert_eq!(snapshot(&policy), Some(0));
-    policy.extra_rw_paths.clear();
-    policy.extra_ro_paths.push("/read".into());
-    assert_eq!(snapshot(&policy), Some(0));
-}
-
-#[test]
 fn root_mounts_keep_real_paths_and_only_the_workspace_remount_has_a_null_source() {
     use RootStep::*;
     use TreeFailure::*;
@@ -248,7 +227,6 @@ fn root_mounts_keep_real_paths_and_only_the_workspace_remount_has_a_null_source(
     assert_eq!(
         root_steps(&policy, stage, root),
         [
-            SnapshotGrants,
             Mount(spec("tmpfs", "/stage", "tmpfs", rw, "")),
             Mount(spec("", "/stage", "", MsFlags::MS_UNBINDABLE, "")),
             CreateRoot,

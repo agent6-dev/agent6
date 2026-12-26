@@ -208,7 +208,6 @@ pub enum TreeFailure {
 /// Steps fail the launch unless the step specifies what to skip.
 #[derive(Debug, PartialEq)]
 pub enum RootStep<'a> {
-    SnapshotGrants,
     Mount(MountSpec<'a>),
     CreateRoot,
     Dir(PathBuf),
@@ -248,22 +247,20 @@ pub fn root_steps<'a>(policy: &'a Policy, stage: &Path, root: &'a Path) -> Vec<R
         options: "",
     };
     let recursive = MsFlags::MS_BIND | MsFlags::MS_REC;
-    let mut steps = Vec::new();
-    if !policy.extra_ro_paths.is_empty() || !policy.extra_rw_paths.is_empty() {
-        steps.push(SnapshotGrants);
-    }
     // A recursive bind of /tmp must skip the whole stage. Otherwise the
     // workspace floor could make copies of the root's read-only binds writable.
-    steps.push(tmpfs(Path::new("tmpfs"), stage.into(), ""));
-    steps.push(Mount(MountSpec {
-        source: Path::new(""),
-        target: stage.into(),
-        fs_type: "",
-        flags: MsFlags::MS_UNBINDABLE,
-        options: "",
-    }));
-    steps.push(CreateRoot);
-    steps.push(tmpfs(root, root.into(), "size=64m"));
+    let mut steps = vec![
+        tmpfs(Path::new("tmpfs"), stage.into(), ""),
+        Mount(MountSpec {
+            source: Path::new(""),
+            target: stage.into(),
+            fs_type: "",
+            flags: MsFlags::MS_UNBINDABLE,
+            options: "",
+        }),
+        CreateRoot,
+        tmpfs(root, root.into(), "size=64m"),
+    ];
     for dir in ["proc", "tmp", "dev", "etc", "home", "root"] {
         steps.push(Dir(root.join(dir)));
     }
@@ -1287,21 +1284,20 @@ mod invariants {
             );
         }
 
-        /// docs/security.md, Devices and processes, Mount flags: "indexes grant sources once"
-        /// and "at every destination, including grants reopened through a mask".
+        /// docs/security.md, Devices and processes, Mount flags: "at its destination after the bind,
+        /// including grants reopened through a mask".
         #[test]
-        fn aliases_reuse_one_snapshot_but_not_each_others_floor() {
+        fn aliases_do_not_take_each_others_floor() {
             let root = Path::new("/stage/root");
             let r = || (Path::new("/real"), root.join("masked/r"), RO);
             let w = || (Path::new("/real"), root.join("masked/w"), RW);
-            for (reads, writes, snapshot, expected) in [
-                (vec![], vec![], vec![], vec![]),
-                (vec!["/masked/r"], vec![], vec![0], vec![r(), r()]),
-                (vec![], vec!["/masked/w"], vec![0], vec![w(), w()]),
+            for (reads, writes, expected) in [
+                (vec![], vec![], vec![]),
+                (vec!["/masked/r"], vec![], vec![r(), r()]),
+                (vec![], vec!["/masked/w"], vec![w(), w()]),
                 (
                     vec!["/masked/r"],
                     vec!["/masked/w"],
-                    vec![0],
                     vec![r(), w(), w(), r()],
                 ),
             ] {
@@ -1310,22 +1306,17 @@ mod invariants {
                     "grant_sources": [["/masked/r", "/real"], ["/masked/w", "/real"]]
                 }))
                 .policy;
-                let mut snapshots = Vec::new();
                 let mut binds = Vec::new();
-                let steps = root_steps(policy, Path::new("/stage"), root);
-                for (i, step) in steps.into_iter().enumerate() {
-                    match step {
-                        RootStep::SnapshotGrants => snapshots.push(i),
-                        RootStep::Grants(pass) => binds.extend(grant_binds(policy, pass, |_| true)),
-                        _ => {}
+                for step in root_steps(policy, Path::new("/stage"), root) {
+                    if let RootStep::Grants(pass) = step {
+                        binds.extend(grant_binds(policy, pass, |_| true));
                     }
                 }
-                assert_eq!(snapshots, snapshot, "{policy:?}");
                 assert_eq!(binds, expected, "{policy:?} sources present");
             }
         }
 
-        /// docs/security.md, Devices and processes, Mount flags: "reapplies each grant's flags to its nested mounts".
+        /// docs/security.md, Devices and processes, Mount flags: "reapplies each grant's flags to the mounts nested at its destination".
         #[test]
         fn nested_mounts_take_the_top_floor_and_probe_their_own_destination() {
             check_adapter(
@@ -1334,23 +1325,21 @@ mod invariants {
                     "remount_bind(remount_source, dst, floor) .map_err(io_err) \
                  .and_then(|()| floor_submounts(dst, floor))",
                     "floor_submounts(target, floor)?;",
-                    "SnapshotGrants => sources = read_mounts()?",
-                    "bind_grant(grant.map_err(io::Error::other)?, new_root, &sources)?;",
+                    "bind_grant(grant.map_err(io::Error::other)?, new_root)?;",
                 ],
             );
             check_adapter(
                 include_str!("filesystem/grants.rs"),
                 &[
-                    "let source = grant .source .canonicalize()",
-                    "let bind = paths::recursive_bind(&source, dst);",
+                    "let bind = paths::recursive_bind(grant.source, dst);",
                     "let floor = grant.floor(); remount_bind(Some(\"\"), &bind.target, floor)",
-                    "remount_submounts(&target, floor, submounts(sources, &source, &target))",
+                    "floor_submounts(&bind.target, floor)",
                 ],
             );
             check_adapter(
                 include_str!("filesystem/mounts.rs"),
                 &[
-                    "remount_submounts(dst, flags, submounts(&read_mounts()?, &dir, &dir))",
+                    "remount_submounts(dst, flags, submounts(&read_mounts()?, &dir))",
                     "for mp in paths { remount_bind(Some(\"\"), &mp, flags)",
                     "let observed = statvfs(dst).ok().map(|stat| stat.flags());",
                     "mount( source, dst, Some(\"\"), plan::remount_flags(floor, observed),",

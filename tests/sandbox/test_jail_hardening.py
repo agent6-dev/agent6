@@ -216,6 +216,104 @@ def test_a_submount_inside_a_grant_carries_the_floor_too(tmp_path: pathlib.Path)
             assert flags.startswith("ro"), f"{mountpoint} is writable inside a RO grant: {flags}"
 
 
+def test_a_mount_moved_under_a_read_grant_during_the_launch_is_read_only(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A mount renamed under a read grant's source while the root is built arrives read-only.
+
+    The launcher listed the mounts once, before it built the root, and floored only those
+    under each grant's source. A directory renamed into the source afterwards carried its
+    nested mount in writable, the only filesystem boundary on a kernel without Landlock.
+    strace holds the launcher in its one symlink call (`/dev/ptmx`), after that listing and
+    before the grant binds, while the test renames the directory.
+    """
+    import shutil
+    import subprocess
+    import sys
+    import textwrap
+
+    trace = shutil.which("strace")
+    if shutil.which("unshare") is None or trace is None:
+        pytest.skip("needs unshare and strace to move a mount during a launch")
+
+    ws, grant, away = (tmp_path / n for n in ("ws", "grant", "away"))
+    for d in (ws, grant, away / "moved" / "sub"):
+        d.mkdir(parents=True)
+
+    inner = textwrap.dedent(
+        """
+        import ctypes, json, subprocess, sys, time
+        from pathlib import Path
+        from agent6.kinds import JailPolicy
+        from agent6.sandbox import jail_launcher
+
+        libc = ctypes.CDLL(None, use_errno=True)
+        trace = sys.argv[1]
+        ws, grant, away = (Path(p) for p in sys.argv[2:5])
+        if libc.mount(b"tmpfs", str(away / "moved" / "sub").encode(), b"tmpfs", 0, None) != 0:
+            print("MOUNT_FAILED", ctypes.get_errno())
+            raise SystemExit(0)
+        probe = (
+            "import os, sys\\n"
+            "flags = os.statvfs(sys.argv[1]).f_flag\\n"
+            "open(sys.argv[2], 'w').write(str(flags & os.ST_RDONLY == os.ST_RDONLY))\\n"
+        )
+        policy = JailPolicy(
+            cwd=ws,
+            argv=("python3", "-c", probe, str(grant / "moved" / "sub"), str(ws / "read-only")),
+            isolation="full",
+            extra_ro_paths=(grant,),
+            timeout_s=20.0,
+        )
+        hold = "inject=symlinkat,?symlink:delay_exit=3000000"
+        argv = [trace, "-f", "-qq", "-o", "/dev/null", "-e", "trace=symlinkat,?symlink"]
+        argv += ["-e", hold, str(jail_launcher.require_jail_binary())]
+        launcher = subprocess.Popen(
+            argv,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        launcher.stdin.write(json.dumps(jail_launcher.policy_spec(policy)))
+        launcher.stdin.close()
+        time.sleep(1.5)
+        (away / "moved").rename(grant / "moved")
+        out, err = launcher.communicate(timeout=60)
+        result = ws / "read-only"
+        print("RESULT", result.read_text() if result.exists() else "none")
+        print("STDOUT", out[:300])
+        print("STDERR", err[:300])
+        """
+    )
+    proc = subprocess.run(
+        [
+            "unshare",
+            "--map-root-user",
+            "--mount",
+            "--propagation",
+            "private",  # the unshare(1) flag value, not our network vocabulary
+            sys.executable,
+            "-c",
+            inner,
+            trace,
+            str(ws),
+            str(grant),
+            str(away),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    out = proc.stdout
+    if "MOUNT_FAILED" in out or proc.stderr.startswith("unshare:"):
+        pytest.skip(f"could not nest a mount: {out[:200]} {proc.stderr[:200]}")
+    if "ptrace" in out and "Operation not permitted" in out:
+        pytest.skip("tracing unavailable")
+    assert proc.returncode == 0, proc.stderr
+    assert "RESULT True" in out, out
+
+
 def test_a_protect_path_with_its_own_submount_still_jails(tmp_path: pathlib.Path) -> None:
     """A mount nested under a protect path stays visible and read-only under the protect bind.
 

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Assemble the private root and pivot into it in the new PID namespace.
 
-use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::fs;
 use std::io;
@@ -14,7 +13,7 @@ use nix::unistd::{chdir, pivot_root};
 use super::plan::{self, AfterPivot, MountSpec, RootStep, TreeFailure};
 use crate::{io_err, Policy};
 use grants::{bind_grant, mask_hidden_paths, seal_masks};
-use mounts::{floor_submounts, read_mounts, remount_bind};
+use mounts::{floor_submounts, remount_bind};
 
 mod grants;
 mod mounts;
@@ -145,11 +144,9 @@ fn protect_paths(names: &[PathBuf], cwd: &Path, workspace: &Path) -> io::Result<
 
 fn build_and_pivot(policy: &Policy, stage: &Path, new_root: &Path) -> io::Result<()> {
     use RootStep::*;
-    let mut sources = BTreeSet::new();
     let mut masked_dirs = Vec::new();
     for step in plan::root_steps(policy, stage, new_root) {
         match step {
-            SnapshotGrants => sources = read_mounts()?,
             Mount(spec) => apply_mount(&spec).map_err(io_err)?,
             CreateRoot => fs::create_dir(new_root)?,
             Dir(path) => fs::create_dir_all(path)?,
@@ -160,7 +157,7 @@ fn build_and_pivot(policy: &Policy, stage: &Path, new_root: &Path) -> io::Result
             Symlink(src, dst) => std::os::unix::fs::symlink(src, dst)?,
             Grants(pass) => {
                 for grant in pass.grants(policy, Path::exists) {
-                    bind_grant(grant.map_err(io::Error::other)?, new_root, &sources)?;
+                    bind_grant(grant.map_err(io::Error::other)?, new_root)?;
                 }
             }
             Protect(names, workspace) => protect_paths(names, &policy.cwd, &workspace)?,

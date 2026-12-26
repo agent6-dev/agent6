@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Extra grants and the masks over hidden paths.
 
-use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
 
 use super::apply_mount;
-use super::mounts::{remount_bind, remount_submounts, submounts};
+use super::mounts::{floor_submounts, remount_bind};
 use crate::system::plan::paths::{self, Grant, MaskStep, MountPoint};
 
-pub fn bind_grant(grant: Grant, new_root: &Path, sources: &BTreeSet<PathBuf>) -> io::Result<()> {
+pub fn bind_grant(grant: Grant, new_root: &Path) -> io::Result<()> {
     let named = |what: &dyn std::fmt::Display| io::Error::other(format!("{grant}: {what}"));
     let dst = grant.target(new_root).map_err(io::Error::other)?;
     let link = fs::symlink_metadata(&dst)
@@ -29,19 +28,14 @@ pub fn bind_grant(grant: Grant, new_root: &Path, sources: &BTreeSet<PathBuf>) ->
             })
             .map_err(|e| named(&format_args!("mount point: {e}")))?,
     }
-    // mountinfo names resolved paths. Bind the same source we look up so
-    // a symlinked component cannot silently drop the nested floors.
-    let source = grant
-        .source
-        .canonicalize()
-        .map_err(|e| named(&format_args!("bind: {e}")))?;
-    let bind = paths::recursive_bind(&source, dst);
+    let bind = paths::recursive_bind(grant.source, dst);
     apply_mount(&bind).map_err(|e| named(&format_args!("bind: {e}")))?;
     let floor = grant.floor();
     remount_bind(Some(""), &bind.target, floor)
         .map_err(|e| named(&format_args!("remount: {e}")))?;
-    let target = bind.target.canonicalize().map_err(|e| named(&e))?;
-    remount_submounts(&target, floor, submounts(sources, &source, &target)).map_err(|e| named(&e))
+    // Read after the bind: a rename on the host can move a mount under the
+    // source until the bind copies it.
+    floor_submounts(&bind.target, floor).map_err(|e| named(&e))
 }
 
 pub fn mask_hidden_paths(root: &Path, names: &[PathBuf], empty: &Path) -> io::Result<Vec<PathBuf>> {

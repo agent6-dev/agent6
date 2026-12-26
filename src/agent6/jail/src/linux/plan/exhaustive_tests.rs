@@ -523,46 +523,6 @@ fn only_explicit_nodes_need_validation_before_the_plain_bind() {
     }
 }
 
-/// The plan snapshots grant sources once, as its first step, when a read or a write grant exists,
-/// and never otherwise, whatever the other path lists hold.
-#[test]
-fn only_path_grants_need_a_snapshot_before_the_stage_mount() {
-    // Up to 2 read and 2 write grants among the 7 paths of depth 2 over a and b, and a tool, a
-    // mask, a protected path and a device each present or not: 51,984 inputs, 0.6 s in a
-    // debug build.
-    const GRANTS: usize = 2;
-    let places = every_path(&["a", "b"], 2);
-    let lists: Vec<_> = every_list(&places, GRANTS).collect();
-    let mut policy = parsed(json!({})).policy;
-    let mut inputs = Inputs::new("root_steps snapshot");
-    for others in 0..16_u8 {
-        let one = |bit: u8| (others & bit != 0).then(|| PathBuf::from("/a"));
-        policy.tool_paths = one(1).into_iter().collect();
-        policy.hide_paths = one(2).into_iter().collect();
-        policy.extra_protect_paths = one(4).into_iter().collect();
-        policy.extra_device_paths = one(8).into_iter().collect();
-        for reads in &lists {
-            policy.extra_ro_paths.clone_from(reads);
-            for writes in &lists {
-                policy.extra_rw_paths.clone_from(writes);
-                let steps = root_steps(&policy, Path::new("/stage"), Path::new("/stage/root"));
-                let snapshot = |(i, step): (usize, &RootStep)| {
-                    matches!(step, RootStep::SnapshotGrants).then_some(i)
-                };
-                let at: Vec<usize> = steps.iter().enumerate().filter_map(snapshot).collect();
-                let want: &[usize] = if reads.is_empty() && writes.is_empty() {
-                    &[]
-                } else {
-                    &[0]
-                };
-                let checked = ensure(at == want, || format!("snapshots at {at:?}, not {want:?}"));
-                inputs.check(&policy, checked);
-            }
-        }
-    }
-    inputs.finish();
-}
-
 /// The stage moves under `/.old_root` only after a pivot, and after a pivot the plan mounts a
 /// private `/proc` before it detaches the old root and enters the workspace.
 #[test]
