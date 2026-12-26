@@ -154,7 +154,7 @@ The manifest.json shape and its one reader; `app.stamps` is the writer.
 Serialized fields: [Formats](formats.md#sessionmanifest).
 
 - **Written by:** app/stamps
-- **Other importers:** pack, app/{compare, execution, finalize, fork, fork_worktrees, merge, merge_message, merge_plan, preflight, resume, resume_chain, resume_record, resume_setup, resume_tree, run_open, run_preflight, undo, worktree_setup, worktrees}, app/parallel/{child_results, child_runtime, children, launch, results, resume, trees, wait}, app/review/actions, app/session/{prepare, setup}, harness/parallel/repo, models/choices, sessions/{ipc, layout, lineage}, tools/sessions, ui/{mcp_server, parallel_preview, path_completion}, ui/cli/{ask, entry_work, net_cmds, sessions_children, sessions_cmds, sessions_compare, sessions_prune, sessions_show, steer_menu, stop_cmd}, ui/tui/{app, dashboard_children, dashboard_header, diff_pane, home}, ui/web/{actions, model}, viewmodel/{children, comparison, format, listing, merges, policy, questions, receipt, wire}, viewmodel/session/{patches, status, view}
+- **Other importers:** pack, app/{compare, execution, finalize, fork, fork_worktrees, merge, merge_message, merge_plan, preflight, resume, resume_chain, resume_record, resume_setup, resume_tree, run_open, run_preflight, undo, worktree_setup, worktrees}, app/parallel/{child_results, child_runtime, children, launch, results, resume, trees, wait}, app/review/actions, app/session/{prepare, setup}, harness/parallel/repo, models/choices, sessions/{ipc, layout, lineage}, tools/sessions, ui/{mcp_server, parallel_preview, path_completion}, ui/acp/{history, prompt}, ui/cli/{ask, entry_work, net_cmds, sessions_children, sessions_cmds, sessions_compare, sessions_prune, sessions_show, steer_menu, stop_cmd}, ui/tui/{app, dashboard_children, dashboard_header, diff_pane, home}, ui/web/{actions, model}, viewmodel/{children, comparison, format, listing, merges, policy, questions, receipt, wire}, viewmodel/session/{patches, status, view}
 - **Guarded by:** [test_sessions_manifest.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_sessions_manifest.py)
 
 ## StopRequest
@@ -168,7 +168,7 @@ The file bridge between the harness process and a front-end.
 Serialized fields: [Formats](formats.md#stoprequest).
 
 - **Written by:** sessions/ipc
-- **Other importers:** app/{execution_finish, execution_harness, stop}, app/machine/agent, app/parallel/{child_runtime, children, relay}, harness/{loop_finish, operator_bridge}, sessions/{ipc_approvals, ipc_questions, ipc_requests, ipc_steer}, tools/{dispatch, operator_prompts}, ui/directive_actions, ui/acp/review, ui/cli/{answer_cmd, child_agent, interact, plan_watch, steer_menu, steer_tty}, ui/tui/{app, composer, modals, prompts}, ui/web/{actions, question_sets}, viewmodel/session/status
+- **Other importers:** app/{execution_finish, execution_harness, stop}, app/machine/agent, app/parallel/{child_runtime, children, relay}, harness/{loop_finish, operator_bridge}, sessions/{ipc_approvals, ipc_questions, ipc_requests, ipc_steer}, tools/{dispatch, operator_prompts}, ui/directive_actions, ui/cli/{answer_cmd, child_agent, interact, plan_watch, steer_menu, steer_tty}, ui/tui/{app, composer, modals, prompts}, ui/web/{actions, question_sets}, viewmodel/session/status
 - **Guarded by:** [test_execution_stop.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_execution_stop.py)
 
 ## SessionSnapshot
