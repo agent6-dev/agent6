@@ -5,6 +5,7 @@
 Prompts under **Accepted** run the command.
 Prompts under **Refused** reject it without sending it to the model.
 A task or steer prompt in neither column treats the command as text.
+An editor's prompt refuses it when it stands alone, except `/undo`.
 CLI menus also check for unknown commands.
 
 - **start**: the first task of a run.
