@@ -30,19 +30,36 @@ impl Plan {
                     "workspace / is the whole filesystem; a jail needs a folder below it".into(),
                 );
             }
-            for grant in &policy.extra_rw_paths {
-                if grant_source(policy, grant) == root {
-                    return Err(format!(
-                        "write grant {} is the whole filesystem; grant the folders a command writes",
-                        grant.display()
-                    ));
-                }
-            }
+            refuse_root_grant(policy, root)?;
         }
-        let names = policy.hide_paths.iter().map(PathBuf::as_path);
-        policy.hide_paths = names.filter_map(resolve).collect();
+        policy.hide_paths = real_paths(&policy.hide_paths, resolve);
         Ok(())
     }
+}
+
+fn refuse_root_grant(policy: &Policy, root: &Path) -> Result<(), String> {
+    for grant in &policy.extra_rw_paths {
+        if grant_source(policy, grant) == root {
+            return Err(format!(
+                "write grant {} is the whole filesystem; grant the folders a command writes",
+                grant.display()
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn real_paths(
+    names: &[PathBuf],
+    mut resolve: impl FnMut(&Path) -> Option<PathBuf>,
+) -> Vec<PathBuf> {
+    let mut real = Vec::new();
+    for name in names {
+        if let Some(path) = resolve(name) {
+            real.push(path);
+        }
+    }
+    real
 }
 
 #[derive(Debug, PartialEq, Clone, Copy)]
