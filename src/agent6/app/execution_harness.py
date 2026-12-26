@@ -177,6 +177,7 @@ def build_harness(
         is_child=launch is not None,
         ancestors=launch.ancestors if launch is not None else (),
         sibling_notice=launch.sibling_notice if launch is not None else "",
+        saved_notice=launch.saved_notice if launch is not None else "",
         parent_may_answer=launch is not None and launch.parent_answers,
         settings=settings,
         media_input=role_providers.input_capabilities(cfg, session.rm_role),

@@ -1491,7 +1491,7 @@ These two commands are the only place agent6 discovers a host: a run never signs
     - only the parent can continue an unmerged child, under its remaining allowance and approval policy
     - the private launch binds the child, parent and group to the kept or restored clone, its git directory and its state
     - a child clone must have its own Git common directory; a `commondir` pointer is refused without following it
-    - the parent hands down the ids, task titles and end states of the child's siblings; `read_session` accepts exact origin ids unless `harness.memory = "off"` restricts the reader to its own family, and memory stays in the clone
+    - the parent hands down the ids, task titles and end states of the child's siblings, and to a continued child the commit it holds for that child; `read_session` accepts exact origin ids unless `harness.memory = "off"` restricts the reader to its own family, and memory stays in the clone
     - a continuation charges only the usage beyond its recorded baseline
     - the parent's model cannot end the run over a child: `finish_session` is refused until every task has completed and every requested merge has been reported
 - A child's config carries key references, never secret values

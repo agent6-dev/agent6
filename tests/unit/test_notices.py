@@ -10,8 +10,8 @@ from agent6.prompts import notices
 def test_notice_topics() -> None:
     assert " ".join(notices.Topic) == (
         "budget finish focus loop media memory metric parallel pin plan plateau presence "
-        "questions queue reply restart resume review settled siblings stagnation standing "
-        "summary task tool turn verify"
+        "questions queue reply restart resume review saved settled siblings stagnation "
+        "standing summary task tool turn verify"
     )
     for topic in notices.Topic:
         assert topic.opener == f'<harness topic="{topic}">'

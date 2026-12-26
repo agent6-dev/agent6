@@ -102,11 +102,14 @@ class Workspace:
         clone: The receipt for the prepared checkout.
         notice: The workspace as the parent's answer names it.
         attempt: The owner of any new checkout.
+        saved: The commit the parent holds for the child; empty when it holds none beyond the
+            child's base, which a child that committed nothing leaves.
     """
 
     attempt: preparation.Attempt
     clone: child_launch.CloneReceipt | None = None
     notice: str = ""
+    saved: str = ""
 
     def checked(self, root: pathlib.Path) -> child_launch.CloneReceipt:
         """Return the receipt for the prepared clone.
@@ -304,6 +307,8 @@ def prepare(
         record_state=record_state,
     )
     directory = child_wait.child_dir(record_state, spec.session_id, mode=spec.mode)
+    # A child that committed nothing has its ref, when it has one, at its base commit.
+    saved = end.tip if end.tip != end.record.base_sha else ""
     with attempt.guard():
         if not continuation.fresh:
             attempt.keep(spec.worktree, "earlier checkout")
@@ -311,6 +316,7 @@ def prepare(
                 attempt,
                 check_workspace(spec, private, parent=parent, record_state=record_state),
                 "its kept clone",
+                saved,
             )
         note = (
             "a fresh clone restored to its end tree"
@@ -371,4 +377,4 @@ def prepare(
             result = attempt.finish(None, 0, str(exc))
             assert isinstance(result, child_records.ChildResult)
             raise child_launch.LaunchError(result.end.error) from exc
-        return Workspace(attempt, clone, note)
+        return Workspace(attempt, clone, note, saved)

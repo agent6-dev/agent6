@@ -75,6 +75,20 @@ def clear_context(
     return True
 
 
+def _put_launch_notices(
+    harness: loop.Harness, conversation: loop_conversation.Conversation
+) -> None:
+    """Put a child's launch notices: its siblings, then the commit its parent holds.
+
+    Args:
+        harness: The execution's harness.
+        conversation: The conversation the notices enter.
+    """
+    for launched in (harness.sibling_notice, harness.saved_notice):
+        if launched:
+            conversation.notice(launched)
+
+
 def turn_pre_call(
     harness: loop.Harness,
     *,
@@ -147,8 +161,8 @@ def turn_pre_call(
         loop_resume.report_cold_start(
             harness, state, action, before - compaction_window.context_chars(conversation)
         )
-    if ctx.turn == ctx.execution_start and harness.sibling_notice:
-        conversation.notice(harness.sibling_notice)
+    if ctx.turn == ctx.execution_start:
+        _put_launch_notices(harness, conversation)
     meter = compaction_window.context_meter(
         conversation,
         window=harness.context_window,

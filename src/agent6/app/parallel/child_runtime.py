@@ -25,6 +25,7 @@ from agent6.app.parallel import resume as child_resume
 from agent6.app.parallel import wait as child_wait
 from agent6.config import model as config_model
 from agent6.harness.parallel import repo as child_repo
+from agent6.prompts import notices
 from agent6.sessions import event_log, ipc, ipc_approvals, journal, journal_operator, process
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
@@ -250,6 +251,13 @@ def bridge_spawner(
                     task=task,
                     task_source=spec.task_source,
                     sibling_notice=spec.sibling_notice,
+                    saved_notice=notices.render(
+                        notices.Topic.SAVED,
+                        f"Your parent holds your commits up to {workspace.saved[:12]}."
+                        " It imports only a tip that contains that commit.",
+                    )
+                    if workspace.saved
+                    else "",
                     pins=tuple(pins),
                     max_usd=max_usd,
                     auto_approve=auto_approve,

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import re
 import subprocess
 import threading
 import tracemalloc
@@ -23,6 +24,7 @@ from agent6.app.parallel import wait as child_wait
 from agent6.config import layer
 from agent6.config import model as config_model
 from agent6.harness.parallel import repo as child_repo
+from agent6.prompts import notices
 from agent6.sessions import (
     child_dispatch,
     event_log,
@@ -41,14 +43,22 @@ from tests.unit import test_children_background as background
 from tests.unit import test_children_cli as children_cli
 
 
-@pytest.mark.parametrize("control", ["agent6", "model"])
+@pytest.mark.parametrize(
+    ("control", "committed"),
+    [("agent6", True), ("model", True), ("model", False)],
+    ids=["agent6", "model", "model-uncommitted"],
+)
 def test_the_cli_continues_the_same_child_and_refuses_direct_resume(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     control: str,
+    committed: bool,
 ) -> None:
-    """A parent restarts its stopped child without losing its conversation or committed work."""
+    """A parent restarts its stopped child without losing its conversation or committed work.
+
+    The continued child is told once which commit its parent holds, when it holds one.
+    """
     repo = tmp_path / "repo"
     background._init_repo(repo)
     ready = threading.Event()
@@ -100,7 +110,7 @@ def test_the_cli_continues_the_same_child_and_refuses_direct_resume(
             return [("finish_session", {"summary": "same child finished"})]
         if turn == 0:
             return [("apply_edit", {"path": "child.txt", "new_string": "original work\n"})]
-        if turn == 1 and control == "model":
+        if turn == 1 and control == "model" and committed:
             return [
                 (
                     "run_command",
@@ -163,9 +173,28 @@ def test_the_cli_continues_the_same_child_and_refuses_direct_resume(
     stopped = json.dumps(parents[3]["messages"])
     assert "conversation at last call: 1 tokens; last ran" in stopped
     assert "last ran: unknown" not in stopped
-    if control == "model":
+    if control == "model" and committed:
         # `CHILD_HEAD_RULE` holds for a stopped child: its clone was on a detached HEAD.
         assert f"refs/agent6/{child.session_id}/head holds 1 commit" in stopped
+    # The first request of the continuation, and no other, says which commit the parent holds.
+    told = [
+        str(message.get("content")).count(notices.Topic.SAVED.opener)
+        for message in continued[0]["messages"]
+    ]
+    assert sum(told) == (1 if committed else 0)
+    earlier = [b for b in seen if b not in continued]
+    assert notices.Topic.SAVED.opener not in json.dumps([b["messages"] for b in earlier])
+    if committed:
+        saved = re.search(
+            r"Your parent holds your commits up to ([0-9a-f]{12})\. It imports only a tip that"
+            r" contains that commit\.</harness>",
+            "\n".join(str(message.get("content")) for message in continued[0]["messages"]),
+        )
+        assert saved is not None
+        # The commit the parent held at the continuation: the first work, without the second.
+        assert "original work" in background._git(repo, "show", f"{saved[1]}:child.txt")
+        with pytest.raises(subprocess.CalledProcessError):
+            background._git(repo, "cat-file", "-e", f"{saved[1]}:continued.txt")
     assert children_cli._turn(continued[0]) > 0
     assert "earlier history was left out" in json.dumps(continued[0]["messages"])
     (cold,) = [

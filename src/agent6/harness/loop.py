@@ -102,6 +102,7 @@ class Harness:
         is_child: Another run started this one.
         ancestors: The executions above this one, as its start row names them.
         sibling_notice: The other children as the parent saw them at launch.
+        saved_notice: The commit the parent holds for a continued child, from its launch file.
         parent_may_answer: The launch file says the parent's model answers `ask_user`.
         settings: The non-default settings written at each execution start.
         call: The worker call's knobs: retries, temperature, output caps.
@@ -148,6 +149,7 @@ class Harness:
     is_child: bool = False
     ancestors: tuple[journal.ExecutionRef, ...] = ()
     sibling_notice: str = ""
+    saved_notice: str = ""
     parent_may_answer: bool = False
     settings: tuple[journal.SettingObservation, ...] = ()
     curator: graph_curator.GraphCurator | None = None

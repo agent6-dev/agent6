@@ -36,6 +36,7 @@ class Topic(enum.StrEnum):
     RESTART = "restart"
     RESUME = "resume"
     REVIEW = "review"
+    SAVED = "saved"
     SETTLED = "settled"
     SIBLINGS = "siblings"
     STAGNATION = "stagnation"
