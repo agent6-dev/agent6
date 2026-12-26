@@ -16,7 +16,7 @@ import pytest
 from agent6 import path_safety, paths
 from agent6.config import model as config_model
 from agent6.sessions import layout, outputs
-from agent6.tools import dispatch, fs_tools, results, tool_errors
+from agent6.tools import dispatch, fs_tools, output_copies, results, tool_errors
 
 
 def _read(root: pathlib.Path, **args: object) -> dict[str, object]:
@@ -134,6 +134,20 @@ def _check_pages(
         assert len(json.dumps(page.content, ensure_ascii=False).encode()) - 2 <= 32_000
         assert len(json.dumps(page.to_wire(), ensure_ascii=False).encode()) <= 34_000
         first = end
+
+
+def test_read_file_follows_the_copy_folder_name(
+    reader: dispatch.ToolDispatcher, session_dir: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cut's path stopped working when the copy folder name changed."""
+    from agent6.harness import result_fit
+
+    monkeypatch.setattr(output_copies, "DIR_NAME", "copies")
+    saved = result_fit.OutputStore(session_dir).save("call", "stdout", "original")
+    assert isinstance(saved, outputs.OutputRef)
+    assert pathlib.Path(saved.path).parent.name == "copies"
+    page = reader.dispatch("read_file", {"path": saved.path})
+    assert isinstance(page, results.ReadFileResult) and page.content == "original"
 
 
 def test_saved_output_pages_past_the_file_cap(

@@ -8,7 +8,7 @@ import re
 
 from agent6 import path_safety
 from agent6.sessions import outputs
-from agent6.tools import results, schema, tool_errors
+from agent6.tools import output_copies, results, schema, tool_errors
 
 # At six bytes per JSON escape, even the first piece fits the page.
 _OUTPUT_LINE_CHARS = 5_000
@@ -55,7 +55,7 @@ def saved_output(
     path = pathlib.Path(args.path)
     if not (
         path.is_absolute()
-        and path.parent.name == "agent6-outputs"
+        and path.parent.name == output_copies.DIR_NAME
         and re.fullmatch(r"[0-9a-f]{64}\.txt", path.name)
     ):
         return None
