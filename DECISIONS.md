@@ -37,6 +37,7 @@ Terse Architecture Decision Record (TADR): living document with all standing dec
 - Presets: the presets table is only a list of nested config tables
 - Machine config: a normal layer; only the security-related knobs are special cases
 - A session's saved config is never layered back, since that invites footguns; a flag lasts one invocation
+- A flag lasts one invocation. The session keeps its task and progress, plus its model, effort and preset (defaults from config at creation).
 - Model roles: models.default must be set, and it is the only fallback
 - Routes: a route splits at its first slash; the part before it is the provider, and every route names one
 - Telemetry: metrics export is off by default, to OTLP or a Prometheus textfile; agent6 runs no metrics server
