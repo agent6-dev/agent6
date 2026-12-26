@@ -23,6 +23,7 @@ from agent6.viewmodel import (
     telemetry_metrics,
     telemetry_records,
 )
+from agent6.viewmodel.session import status as session_status
 
 Capture = Literal["metadata", "content"]
 _TOKEN_TYPES = (
@@ -640,17 +641,23 @@ class TelemetryFold:
             root.attributes["agent6.turns"] = turns
         if event.get("scoped") is True:
             root.attributes["agent6.verify.scoped"] = True
+        # The raw reason: the label reads "unknown" for none and "other" past its bound.
+        word, _detail = session_status.status_word(
+            finished=True,
+            verification=viewmodel_events.verification_word(event.get("verification")),
+            stop_reason=str(event.get("reason") or ""),
+        )
         status: telemetry_records.Status = "unset"
-        if verification == "passed":
-            status = "ok"
-        elif verification in ("failed", "timed_out"):
+        if word == "failed" or verification in ("failed", "timed_out"):
             status = "error"
+        elif verification == "passed":
+            status = "ok"
         self.meter.count("agent6_execution_ends_total", reason=reason, verification=verification)
         severity: telemetry_records.Severity = "WARN"
-        if status == "ok":
-            severity = "INFO"
-        elif status == "error" or reason == "budget_exhausted":
+        if status == "error":
             severity = "ERROR"
+        elif status == "ok":
+            severity = "INFO"
         fields = {"agent6.end.reason": reason, "agent6.verification": verification}
         body = f"execution ended: {reason}, gate {verification}"
         step.logs.append(execution.log(now, severity, body, fields, root.span_id))

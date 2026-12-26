@@ -9,6 +9,8 @@ import json
 import pathlib
 from typing import Any
 
+import pytest
+
 from agent6 import review_records
 from agent6.harness.review import panel as review_panel
 from agent6.viewmodel import telemetry, telemetry_metrics, telemetry_records
@@ -307,6 +309,32 @@ def test_significant_events_become_log_records_on_their_spans() -> None:
         and ended.span_id == named[telemetry_records.SPAN_EXECUTION].span_id
     )
     assert all(log.trace_id == named[telemetry_records.SPAN_EXECUTION].trace_id for log in logs)
+
+
+@pytest.mark.parametrize(
+    ("reason", "verification", "status", "severity"),
+    [
+        ("provider_error", "unverified", "error", "ERROR"),
+        ("budget_exhausted", "unverified", "error", "ERROR"),
+        ("budget_exhausted", "passed", "error", "ERROR"),
+        ("crashed", None, "error", "ERROR"),
+        ("interrupted", "unverified", "unset", "WARN"),
+        ("finish_session", "passed", "ok", "INFO"),
+        ("finish_session", "failed", "error", "ERROR"),
+        ("finish_session", "unverified", "unset", "WARN"),
+        ("", "unverified", "unset", "WARN"),  # its label is "unknown", which is no failure
+    ],
+)
+def test_an_executions_end_reads_as_its_status_word(
+    reason: str, verification: str | None, status: str, severity: str
+) -> None:
+    """A run that a provider error ended exported an unset root span and a warning."""
+    rows: list[dict[str, Any]] = [
+        {"type": "session.start", "ts": _ts(0), "execution_id": "e"},
+        {"type": "session.stop", "ts": _ts(1), "reason": reason, "verification": verification},
+    ]
+    _fold, (root,), (ended,) = _run(rows)
+    assert (root.status, ended.severity) == (status, severity)
 
 
 def test_what_follows_an_end_still_folds_against_it() -> None:
