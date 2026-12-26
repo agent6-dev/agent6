@@ -206,6 +206,7 @@ def main(*, reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER) -> in
             explicit_leaves=effective.explicit_leaves,
             config_paths=(launch.config,),
             effective=effective,
+            surface="child",
         )
     except container.ContainerError as exc:
         if not str(exc).endswith(

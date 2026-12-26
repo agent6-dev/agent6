@@ -10,6 +10,7 @@ running app.
 
 from __future__ import annotations
 
+import json
 import os
 import pathlib
 from collections.abc import Callable
@@ -17,9 +18,11 @@ from collections.abc import Callable
 import pytest
 
 from agent6 import directive, paths
+from agent6.app.parallel import launch as child_launch
 from agent6.sessions import ipc_requests, ipc_steer, process
-from agent6.ui.cli import entry
+from agent6.ui.cli import child_agent, entry
 from agent6.ui.web import actions
+from tests import child_env, launch_env
 
 
 def _live_run(tmp_path: pathlib.Path) -> pathlib.Path:
@@ -294,6 +297,34 @@ def test_help_as_a_first_task_lists_its_commands_and_starts_nothing(
     assert shown == [row.name for row in directive.commands_for(surface)]
     assert provider.messages == []
     assert not list((paths.state_dir(repo) / "sessions").glob("*/*"))
+
+
+@pytest.mark.parametrize("command", ["plan", "ask"])
+def test_a_number_after_parallel_is_a_plans_and_an_asks_first_task(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    """The refusal said that a form starts children, and `/parallel` is text in both."""
+    from tests.unit import test_run_from_session
+
+    _repo, provider = test_run_from_session._setup(tmp_path, monkeypatch)
+    provider.answer_ask = True
+    entry.cli_main([command, "/parallel 2 fix it"])
+    assert "/parallel 2 fix it" in json.dumps(provider.messages[:1])
+
+
+def test_a_number_after_parallel_is_a_childs_task(
+    short_repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The child never started, and its parent's model read that a form starts 2 children."""
+    repo, clone = short_repo / "origin", short_repo / "clone"
+    child_env.init_repo(repo)
+    monkeypatch.chdir(repo)
+    monkeypatch.setenv("AGENT6_DETACHED_AWAY", "deny")
+    with launch_env.scripted_provider() as (url, calls):
+        path, launch = child_env.launch_worker(repo, clone, child_env.config(url), monkeypatch)
+        child_launch.write(path.parent, launch.model_copy(update={"task": "/parallel 2 fix it"}))
+        assert child_agent.main() == 0
+    assert "/parallel 2 fix it" in json.dumps(calls[0]["messages"])
 
 
 @pytest.mark.parametrize("command", ["run", "plan", "ask"])

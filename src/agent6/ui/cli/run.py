@@ -319,11 +319,13 @@ def _attach_images(  # noqa: PLR0911
     return session_dir, message.text
 
 
-def _ended_before_start(mode: kinds.ResumableMode, task: str) -> int | None:
+def _ended_before_start(
+    mode: kinds.ResumableMode, surface: directive.Surface, task: str
+) -> int | None:
     """Return the exit code of a first task that starts no execution, or None to start it."""
     if task.strip() == "/help":
         # The commands a first task runs, as a composer's `/help` lists them.
-        rows = directive.commands_for("start" if mode == "run" else "plan/ask")
+        rows = directive.commands_for(surface)
         width = max(len(row.name) for row in rows)
         for row in rows:
             print(f"  {row.name:<{width}}  {row.help}")
@@ -332,7 +334,7 @@ def _ended_before_start(mode: kinds.ResumableMode, task: str) -> int | None:
     if mode != "ask" and not preflight.require_git_repo(pathlib.Path.cwd()):
         return 2
     # The operator's words, before image labels, `--file` text or a seed join them.
-    if (problem := common.steer_problem(task)) is not None:
+    if (problem := common.steer_problem(task, surface)) is not None:
         common.error(problem)
         return 2
     return None
@@ -398,7 +400,8 @@ def _cmd_run(
     Returns:
         The exit code; 2 on a refusal.
     """
-    if (ended := _ended_before_start(mode, task)) is not None:
+    surface: directive.Surface = "start" if mode == "run" else "plan/ask"
+    if (ended := _ended_before_start(mode, surface, task)) is not None:
         return ended
     if operator_task is None:
         operator_task = task
@@ -471,6 +474,7 @@ def _cmd_run(
             config_paths=config_paths,
             effective=effective,
             opening=opening,
+            surface=surface,
         )
     finally:
         # The images of a session that never started.

@@ -309,7 +309,7 @@ def _refusal(mode: str, task: str, options: RunOptions, *, images: bool = False)
     if (options.worktree or options.seed_from) and mode != "run":
         return f"a worktree and a seed session are run options; this is {mode}"
     # The child refuses this too; refusing here answers before anything is spawned.
-    return directive.steer_problem(task)
+    return directive.steer_problem(task, "start" if mode == "run" else "plan/ask")
 
 
 def _spawn_run(

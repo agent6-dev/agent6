@@ -294,8 +294,9 @@ def test_parallel_only_for_run_mode(
 ) -> None:
     # plan/ask cannot dispatch children: the text is a literal task (rides behind `--`).
     captured = _capture_locate(monkeypatch)
-    spawn.spawn_new_work(tmp_path, "plan", "/parallel 2 -- add a greeting")
-    assert captured[-1][1:] == ["plan", "--", "/parallel 2 -- add a greeting"]
+    for task in ("/parallel 2 -- add a greeting", "/parallel 2 add a greeting"):
+        spawn.spawn_new_work(tmp_path, "plan", task)
+        assert captured[-1][1:] == ["plan", "--", task]
 
 
 def test_parallel_omitted_spec_is_one_child(

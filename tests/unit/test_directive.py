@@ -161,6 +161,18 @@ def test_a_number_without_a_separator_is_refused_with_each_reading_that_works(
     assert _segs(f"/parallel 1 -- {number} {task}") == [("1", f"{number} {task}")]
 
 
+def test_a_number_without_a_separator_is_text_where_the_command_is() -> None:
+    """In a plan, an ask and a child's task neither form of the refusal starts a child."""
+    text: list[directive.Surface] = ["plan/ask", "child"]
+    acts: list[directive.Surface] = ["start", "acp start", "acp", "next"]
+    for surface in text:
+        assert directive.steer_problem("/parallel 2 fix it", surface) is None
+        assert "needs a task after --" in (directive.steer_problem("/parallel 2 --", surface) or "")
+    for surface in acts:
+        problem = directive.steer_problem("/parallel 2 fix it", surface) or ""
+        assert 'starts 2 children on "fix it"' in problem, surface
+
+
 @pytest.mark.parametrize("number", ["2", "0", "2025"])
 def test_a_number_alone_is_refused_as_a_spec_without_a_task(number: str) -> None:
     """`/parallel 2` started one child on the task `2`."""

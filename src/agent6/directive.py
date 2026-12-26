@@ -39,6 +39,10 @@ class DirectiveError(ValueError):
     """A directive or spec is malformed: a bare token, a missing task, a bad child count."""
 
 
+class LeadingNumberError(DirectiveError):
+    """A `/parallel` segment starts with a number and has no `--`."""
+
+
 METRIC_SYNTAX = 'maximize|minimize ["capture pattern"] [target NUMBER] -- command'
 METRIC_POLICY = (
     "The metric can refuse a finish up to three times while more than a quarter of the budget "
@@ -413,6 +417,9 @@ def steer_problem(text: str, surface: Surface = "start") -> str | None:
         parse_pin(text)
         parse_directive(text)
         parse_review(text)
+    except LeadingNumberError as exc:
+        # Where `/parallel` is text, no form that the refusal gives starts a child.
+        return str(exc) if surface in _PARALLEL_ACTS else None
     except DirectiveError as exc:
         return str(exc)
     return None
@@ -452,8 +459,8 @@ def _parse_segment(raw: str) -> Segment:
         The segment.
 
     Raises:
-        DirectiveError: The segment has no task, a bare separator, or a number first and no
-            separator.
+        DirectiveError: The segment has no task or a bare separator.
+        LeadingNumberError: The segment starts with a number and has no separator.
     """
     body = raw.strip()
     if not body:
@@ -466,7 +473,7 @@ def _parse_segment(raw: str) -> Segment:
         if not spec.isdecimal():
             return Segment(spec="", task=body)
         if rest:
-            raise DirectiveError(_number_refusal(spec, rest[0]))
+            raise LeadingNumberError(_number_refusal(spec, rest[0]))
         task = ""
     else:
         spec = body[: separator.start()].strip()
@@ -849,6 +856,7 @@ def commands_for(surface: Surface) -> tuple[SlashCommand, ...]:
 
 
 VIEW_COMMANDS = frozenset(c.name for c in COMMANDS if "script" in c.refuses)
+_PARALLEL_ACTS = next(c.accepts for c in COMMANDS if c.name == "/parallel")
 
 # A directive token inside a line; `/parallel` is excluded, since a later one separates tasks.
 _STRAY = re.compile(
