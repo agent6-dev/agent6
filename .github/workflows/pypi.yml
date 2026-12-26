@@ -28,7 +28,7 @@ jobs:
       id-token: write  # required for OIDC token exchange
     steps:
       - name: Download every wheel and the sdist
-        # build.yml uploads one artifact per wheel (agent6-dist-amd64 /
+        # linux.yml and macos.yml upload one artifact per wheel (agent6-dist-amd64 /
         # agent6-dist-arm64 / agent6-dist-macos); merge them into a single
         # dist/ for upload.
         uses: actions/download-artifact@v8

@@ -86,7 +86,7 @@ jobs:
         # API key is needed in CI. Re-recording a cassette (`… record`) is a
         # local, key-bearing step, never run here. hero_run/hero_cli record
         # two of the three sources hero.sh cuts (the third is the web hero,
-        # from the Playwright step below).
+        # from the web UI tour step below).
         run: |
           source .venv/bin/activate
           bash docs/screenshots/machine_demo.sh

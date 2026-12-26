@@ -69,7 +69,7 @@ jobs:
         # interpreter satisfying `requires-python = ">=3.13"`). PyPI refuses
         # unqualified `linux_*` tags. The bundled binary is STATIC musl with no
         # glibc dependency, so it runs on any manylinux (down to 2_17) AND on
-        # musl systems (Alpine); we advertise both. Re-tagging is pure metadata
+        # musl systems (Alpine); we advertise both. Retagging is pure metadata
         # (`wheel tags` rewrites the filename + WHEEL metadata in place;
         # `--remove` drops the old file). One compressed (dot-joined) platform
         # tag advertises BOTH; passing --platform-tag twice keeps only the last.

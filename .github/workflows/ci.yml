@@ -3,6 +3,7 @@ name: ci
 # Checks both Rust crates, lints and type-checks Python once, and tests the wheels from linux.yml
 # (agent6-jail bundled inside) on Python 3.13 to 3.15 on amd64 and arm64.
 # This catches version- and architecture-specific failures.
+# The macOS job builds the arm64 wheel and runs the macOS tests.
 # The `browser` tests drive the page's script and styles, the same on every
 # Python and architecture: they run once, in their own job.
 
@@ -114,8 +115,8 @@ jobs:
       - name: Allow unprivileged user namespaces
         # The jail (and the session network it opens per run) creates user
         # namespaces, which the default 24.04 AppArmor policy blocks with
-        # `uid_map: Operation not permitted` — same relaxation as the
-        # sandbox-smoke job below.
+        # `uid_map: Operation not permitted`. The sandbox check job below relaxes
+        # the same policy.
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: Check the suite imports the installed wheel
