@@ -208,6 +208,19 @@ def test_a_directive_typed_mid_line_is_named_in_the_reply(tmp_path: pathlib.Path
     assert ipc_steer.take_steer_answer(d) == "carry on, then /task add a --json flag"
 
 
+@pytest.mark.parametrize("word", ["/pin", "/PIN", "/Pin"])
+def test_a_mid_line_directive_is_named_in_any_letter_case(
+    tmp_path: pathlib.Path, word: str
+) -> None:
+    """`fix it /PIN` got no hint, though a leading `/PIN` acts as `/pin`."""
+    from agent6.ui import directive_actions
+
+    did, said = directive_actions.submit_composer_line(_live_run(tmp_path), f"fix it {word}")
+
+    assert did and "`/pin` mid-line is text" in said
+    assert directive.stray_directive("fix it /PARALLEL") is None
+
+
 def test_a_directive_behind_leading_space_is_not_called_text(tmp_path: pathlib.Path) -> None:
     """Every directive acts through leading whitespace, and the hint reads the text sent."""
     from agent6.ui import directive_actions

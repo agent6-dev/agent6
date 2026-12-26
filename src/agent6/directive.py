@@ -381,10 +381,10 @@ def stray_directive(text: str) -> str | None:
         text: The steer text.
 
     Returns:
-        The token, such as `/pin`, or None.
+        The registry name, such as `/pin`, of a token in any letter case; None without one.
     """
     m = _STRAY.search(text)
-    return m.group(1) if m is not None else None
+    return m.group(1).lower() if m is not None else None
 
 
 def steer_problem(text: str, surface: Surface = "start") -> str | None:
@@ -818,5 +818,6 @@ VIEW_COMMANDS = frozenset(c.name for c in COMMANDS if "script" in c.refuses)
 _STRAY = re.compile(
     r"(?<=\s)("
     + "|".join(re.escape(c.name) for c in commands_for("steer") if c.name != "/parallel")
-    + r")(?=\s|\Z)"
+    + r")(?=\s|\Z)",
+    re.IGNORECASE,
 )
