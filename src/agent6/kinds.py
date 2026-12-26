@@ -633,8 +633,7 @@ class StreamLimits:
 
     first_token_timeout_s: float = 120.0
     idle_timeout_s: float = 45.0
-    # Thinking and tool calls can stream only pings for minutes.
-    # On 18 Dec a 25,206-character tool input arrived after 61 s of pings.
+    # Thinking and tool calls can pause: 61 s of pings preceded a 25,206-character tool input.
     block_idle_timeout_s: float = 300.0
 
 
