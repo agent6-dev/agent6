@@ -86,11 +86,16 @@ def link_in_grant(
     return None
 
 
-def _linked_names(grants: tools_policy.Grants) -> set[pathlib.Path]:
-    """Return the names, links on the host, that a `full` jail makes as folders to mount grants."""
+def _mounts(grants: tools_policy.Grants) -> list[tuple[pathlib.Path, pathlib.Path]]:
+    """Return each grant that a `full` jail mounts: its name there and the path it shows."""
     bound = tool_paths.bound(path for path, _real in grants.tools)
     pairs = (*grants.read, *grants.write, *(pair for pair in grants.tools if pair[0] in bound))
-    return _with_parents(p for p, real in pairs if p != real and link_in_grant(p, grants) is None)
+    return [pair for pair in pairs if link_in_grant(pair[0], grants) is None]
+
+
+def _linked_names(grants: tools_policy.Grants) -> set[pathlib.Path]:
+    """Return the names, links on the host, that a `full` jail makes as folders to mount grants."""
+    return _with_parents(name for name, real in _mounts(grants) if name != real)
 
 
 def _places(
@@ -451,7 +456,14 @@ def _command_rules(
         for p in agent6_paths.hidden_paths(pathlib.Path(p) for p in cfg.sandbox.hide_paths)
     }
     if selected == "full":
-        rules += [Row("--", p) for p in masked]
+        # The launcher masks a hidden path at every name that a mount shows it by.
+        names = {
+            name / p.relative_to(real)
+            for name, real in _mounts(grants)
+            for p in masked
+            if p.is_relative_to(real)
+        }
+        rules += [Row("--", p) for p in masked | names]
     logs = Row(
         "rw",
         sessions_layout.SessionLayout(agent6_paths.state_dir(ws.root), "<id>").session_dir

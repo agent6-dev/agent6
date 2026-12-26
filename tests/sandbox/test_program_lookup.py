@@ -100,12 +100,14 @@ def _config(
     *,
     reads: Collection[pathlib.Path] = (),
     tools: Collection[str | pathlib.Path] = sandbox_config.DEFAULT_TOOL_PATHS,
+    hide: Collection[pathlib.Path] = (),
 ) -> config_model.Config:
-    """Return a config of the level with a one-word gate, these read grants and tool folders."""
+    """Return a config of the level with a one-word gate and these paths granted or hidden."""
     sandbox = {
         "isolation": level,
         "extra_read_paths": [str(path) for path in reads],
         "tool_paths": [str(path) for path in tools],
+        "hide_paths": [str(path) for path in hide],
     }
     return config_model.Config.model_validate({"sandbox": sandbox}).with_verify_command((word,))
 
@@ -711,6 +713,47 @@ def test_a_path_folder_that_is_a_link_to_an_ungranted_folder_stays_out(
     folder = disk / "mine"
     folder.symlink_to(_tool(disk / "opt" / "bin").parent, target_is_directory=True)
     assert _look(level, folder, _config(level), monkeypatch) == _unshown(folder)
+
+
+@pytest.mark.usefixtures("bins")
+@pytest.mark.parametrize("spelled", ["tool", "tool-1.2"])
+@pytest.mark.parametrize("key", ["reads", "tools"])
+def test_a_hidden_folder_below_a_linked_grant_is_not_shown(
+    level: kinds.IsolationLevel,
+    disk: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    key: str,
+    spelled: str,
+) -> None:
+    """`tool -> tool-1.2` is granted and its `bin` hidden: `tool/bin` read `ro` under PATH.
+
+    The launcher masks a hidden path at every name that a mount shows it by.
+    """
+    if level == "partial":
+        pytest.skip("`partial` refuses a hidden path in a grant at the start")
+    real, link = disk / "opt" / "tool-1.2", disk / "opt" / "tool"
+    _tool(real / "bin")
+    _tool(real / "libexec")
+    link.symlink_to("tool-1.2", target_is_directory=True)
+    link_env.system_links(monkeypatch, link)
+    hide = [disk / "opt" / spelled / "bin"]
+    if key == "reads":
+        cfg = _config(level, reads=[link], tools=[], hide=hide)
+    else:
+        cfg = _config(level, tools=[link], hide=hide)
+    assert confine.config_refusal(cfg, level, pathlib.Path.cwd()) is None
+    told = _look(level, link / "bin", cfg, monkeypatch)
+    assert (told.mode, told.searched, told.stdout) == ("--", False, None)
+    (verify,) = check_cmds._doctor_check_verify(cfg)
+    assert (verify.status, verify.detail) == (
+        "FAIL",
+        "not found on the command PATH: 'gate-tool'",
+    )
+    # The table of hidden paths names it once, and the folder beside it is shown.
+    assert _rows(level, cfg, link / "bin", real / "bin") == [
+        sandbox_paths.Row("--", real / "bin", "hidden")
+    ]
+    assert _look(level, link / "libexec", cfg, monkeypatch) == _SHOWN
 
 
 @pytest.fixture
