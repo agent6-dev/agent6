@@ -302,3 +302,21 @@ def test_cli_composer_refusal_keeps_its_remedy(
     expected += "/compact is a composer command, not an instruction;"
     expected += " start this execution, then type it in the composer"
     assert expected in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("followup", [False, True])
+def test_cli_refuses_a_composer_command_in_any_letter_case(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], followup: bool
+) -> None:
+    """`/Clear` started or resumed an execution as an instruction; only `/clear` was refused."""
+    from agent6.app.session import setup as session_setup
+    from agent6.ui.cli import resume, run
+    from tests.acp import test_runner
+
+    monkeypatch.setattr(session_setup, "load_session_config", test_runner._loaded)
+    if followup:
+        rc = resume._cmd_resume((), "run-AAAAAA", force=False, steer="/Clear")
+    else:
+        rc = run._cmd_run((), "/Clear", mode="ask")
+    assert rc == 2
+    assert "/clear is a composer command, not an instruction;" in capsys.readouterr().err

@@ -403,7 +403,7 @@ def steer_problem(text: str, *, resuming: bool = False) -> str | None:
     if resuming and (task := parse_task(text)) is not None:
         return None if task else "/task needs the work: /task <text>"
     if (m := _FRONT_END_TOKEN.match(text)) is not None:
-        return f"{m.group(1)} is a composer command, not an instruction"
+        return f"{m.group(1).lower()} is a composer command, not an instruction"
     try:
         parse_pin(text)
         parse_directive(text)
@@ -809,10 +809,12 @@ def commands_for(surface: Surface) -> tuple[SlashCommand, ...]:
 
 
 VIEW_COMMANDS = frozenset(c.name for c in COMMANDS if "script" in c.refuses)
+# Any letter case, as the parsers above read each command.
 _FRONT_END_TOKEN = re.compile(
     r"\A\s*("
     + "|".join(re.escape(c.name) for c in COMMANDS if "start" in c.refuses)
-    + r")(?=\s|\Z)"
+    + r")(?=\s|\Z)",
+    re.IGNORECASE,
 )
 
 # A directive token inside a line; `/parallel` is excluded, since a later one separates tasks.

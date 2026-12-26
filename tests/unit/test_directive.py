@@ -299,6 +299,22 @@ def test_steer_problem_names_a_malformed_directive_and_passes_the_rest() -> None
     assert directive.steer_problem("focus on the parser") is None
 
 
+@pytest.mark.parametrize("resuming", [False, True])
+@pytest.mark.parametrize(
+    "text",
+    ["/Clear", "/COMPACT keep the auth work", "/Btw why?", "/Now hurry up", "/STOP", "/Shells"],
+)
+def test_steer_problem_refuses_a_composer_command_in_any_letter_case(
+    text: str, resuming: bool
+) -> None:
+    """The parsers fold case and the refusal did not, so `/Clear` passed as an instruction."""
+    word = text.split(maxsplit=1)[0].lower()
+    assert directive.steer_problem(text, resuming=resuming) == (
+        f"{word} is a composer command, not an instruction"
+    )
+    assert directive.steer_problem("/Task queue this", resuming=True) is None
+
+
 def test_parse_now_carries_the_steer_and_the_urgency() -> None:
     """`steer --now` was a CLI-only word; the composers say `/now <text>`."""
     assert directive.parse_now("/now focus on the tests") == "focus on the tests"
