@@ -1175,7 +1175,7 @@ def test_connect_status_lists_local_credentials_without_secrets(
     capsys: pytest.CaptureFixture[str],
     filtered: bool,
 ) -> None:
-    """Status checks in config order, filters names and never exposes or writes credentials."""
+    """Status checks by name, filters names and never exposes or writes credentials."""
     config = paths.global_config_path()
     config.parent.mkdir(parents=True, exist_ok=True)
     config.write_text(
@@ -1243,14 +1243,14 @@ def test_connect_status_lists_local_credentials_without_secrets(
     lines = captured.out.splitlines()
     rows = [line.split() for line in lines[1:] if line.strip()]
     expected = [
-        ["keyed", "anthropic", "CST_API_KEY", "ok"],
         ["chatgpt", "chatgpt", "ChatGPT", "sign-in", "ok", "acct-7", "expires", "in", "42min"],
-        ["old_format", "chatgpt", "ChatGPT", "sign-in", "missing"],
-        ["issuer", "openai", "login.example", "missing"],
         ["claude", "claude_code", "none", "ok"],
-        ["stored", "anthropic", "secrets.toml", "ok"],
         ["command", "anthropic", "token", "command", "ok"],
+        ["issuer", "openai", "login.example", "missing"],
+        ["keyed", "anthropic", "CST_API_KEY", "ok"],
         ["local", "openai", "none", "ok"],
+        ["old_format", "chatgpt", "ChatGPT", "sign-in", "missing"],
+        ["stored", "anthropic", "secrets.toml", "ok"],
         ["unset", "anthropic", "CST_UNSET_KEY", "key", "unset"],
     ]
     for row, live in zip(
@@ -1258,11 +1258,11 @@ def test_connect_status_lists_local_credentials_without_secrets(
         (
             "verified",
             "verified",
+            "verified",
             "skipped: missing",
+            "verified",
+            "verified",
             "skipped: missing",
-            "verified",
-            "verified",
-            "verified",
             "verified",
             "skipped: key unset",
         ),
@@ -1270,19 +1270,19 @@ def test_connect_status_lists_local_credentials_without_secrets(
     ):
         row.extend(live.split())
     # The verified ChatGPT sign-in adds its plan reading from the free usage read.
-    expected[1].extend(["73%", "·", "resets", "in", "2h", "10min"])
-    assert rows == ([expected[1]] if filtered else expected)
+    expected[0].extend(["73%", "·", "resets", "in", "2h", "10min"])
+    assert rows == ([expected[0]] if filtered else expected)
     endpoints = [
-        "https://api.anthropic.com/v1/models",
         "https://chatgpt.com/backend-api/codex/models?client_version=1.0.0",
         "https://chatgpt.com/backend-api/codex/usage",
         "claude",
-        "https://api.anthropic.com/v1/models",
         "mint-token",
         "https://api.anthropic.com/v1/models",
+        "https://api.anthropic.com/v1/models",
         "https://api.openai.com/v1/models",
+        "https://api.anthropic.com/v1/models",
     ]
-    assert checked == (endpoints[1:3] if filtered else endpoints)
+    assert checked == (endpoints[:2] if filtered else endpoints)
     for secret in (
         "sk-env-secret",
         "sk-stored-secret",
