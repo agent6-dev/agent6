@@ -58,6 +58,18 @@ def chain_merge(
 ) -> str | None:
     """Return the chain's sha after a rev merges into it, or None on a conflict.
 
+    Args:
+        path: The repository.
+        merge_rev: The commit to merge in.
+        message: The merge commit's message.
+        ref: The chain ref, advanced to the result.
+        fallback_parent: The base when the ref does not exist yet.
+        identity: The author and committer overrides.
+        also_branch: A visible branch moved with the ref.
+
+    Returns:
+        The new tip, the old one when it already contained the rev, or None on a conflict.
+
     Raises:
         GitError: The ref does not exist and no fallback parent was given.
     """
