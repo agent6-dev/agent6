@@ -396,6 +396,23 @@ def test_resume_refuses_a_run_whose_worker_is_alive(tmp_path: pathlib.Path) -> N
     assert "is running; `agent6 attach busy-run-AAAAAA`" in reply["error"]["message"]
 
 
+def test_options_previews_a_run_that_is_running(tmp_path: pathlib.Path) -> None:
+    """A preview opens nothing, so a live worker or a prompt in flight does not refuse it."""
+    cwd = _repo(tmp_path)
+    d = _record(cwd, "busy-run-AAAAAA", "the task", mtime=time.time())
+    params: dict[str, Any] = {"cwd": str(cwd), "sessionId": "busy-run-AAAAAA"}
+    sessions = _sessions(None)
+    sessions.resume(params, notify=lambda *_: None)
+    sessions.get(params).execution_live = True
+    process.write_worker_pid(d, os.getpid())
+    try:
+        (reply,) = _drive(_msg(1, "session/options", **params) + b"\n", _sessions(None))
+        assert "configOptions" in reply["result"], reply
+        assert "configOptions" in sessions.preview(params)
+    finally:
+        process.clear_worker_pid(d)
+
+
 @pytest.mark.parametrize(("error", "detail"), [("", "1 lines"), ("bad object", "bad object")])
 def test_load_replays_the_recorded_conversation_before_answering(
     tmp_path: pathlib.Path, error: str, detail: str

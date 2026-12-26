@@ -186,10 +186,13 @@ class Sessions:
         _check_editor_extras(params, preview=True)
         cwd, _cfg = self._repository(params)
         if params.get("sessionId") is None:
-            session = Session(acp_id="", cwd=cwd)
-        else:
-            session = dataclasses.replace(self._recorded(cwd, params))
-        return self._setup(session)
+            return self._setup(Session(acp_id="", cwd=cwd))
+        # A preview opens nothing, so the resume refusals do not apply.
+        sid = self._recorded_layout(cwd, params).session_id
+        known = self._by_id.get(sid)
+        if known is None or known.closed or known.cwd.resolve() != cwd.resolve():
+            return self._setup(Session(acp_id=sid, cwd=cwd, session_id=sid))
+        return self._setup(dataclasses.replace(known))
 
     @contextlib.contextmanager
     def git_under_config(self, cwd: pathlib.Path) -> Generator[config_model.Config]:
@@ -452,22 +455,8 @@ class Sessions:
         Raises:
             RpcError: The resume checks refuse the run.
         """
-        session_id = params.get("sessionId")
-        if not isinstance(session_id, str) or not session_id:
-            raise rpc.RpcError(rpc.INVALID_PARAMS, "sessionId must be a non-empty string")
-        saved = sessions_layout.session_layout(self.state_dir_for(cwd), session_id)
-        if saved is None or saved.session_id != session_id or not saved.manifest_path.exists():
-            raise rpc.RpcError(
-                rpc.RESOURCE_NOT_FOUND,
-                f"no recorded run {session_id!r} in {cwd}",
-                {"sessionId": session_id},
-            )
-        bucket = saved.session_dir.parent.name
-        if bucket != kinds.session_bucket(ACP_MODE):
-            mode = "an ask" if bucket == "asks" else f"a {kinds.bucket_mode(bucket)}"
-            raise rpc.RpcError(
-                rpc.INVALID_PARAMS, f"{session_id} is {mode}; an editor resumes runs"
-            )
+        saved = self._recorded_layout(cwd, params)
+        session_id = saved.session_id
         if process.worker_is_alive(saved.session_dir):
             raise rpc.RpcError(
                 rpc.INVALID_PARAMS,
@@ -489,6 +478,40 @@ class Sessions:
             # The conversation is open already; its counters and picked options carry on.
             return known
         return Session(acp_id=session_id, cwd=cwd, session_id=session_id)
+
+    def _recorded_layout(
+        self, cwd: pathlib.Path, params: dict[str, Any]
+    ) -> sessions_layout.SessionLayout:
+        """Return the layout of the recorded run the request's `sessionId` names.
+
+        Args:
+            cwd: The checked repository.
+            params: The request naming the run's `sessionId`.
+
+        Returns:
+            The run's layout.
+
+        Raises:
+            RpcError: The id is not a non-empty string or names no recorded run in `cwd`, or
+                the record is a plan or an ask.
+        """
+        session_id = params.get("sessionId")
+        if not isinstance(session_id, str) or not session_id:
+            raise rpc.RpcError(rpc.INVALID_PARAMS, "sessionId must be a non-empty string")
+        saved = sessions_layout.session_layout(self.state_dir_for(cwd), session_id)
+        if saved is None or saved.session_id != session_id or not saved.manifest_path.exists():
+            raise rpc.RpcError(
+                rpc.RESOURCE_NOT_FOUND,
+                f"no recorded run {session_id!r} in {cwd}",
+                {"sessionId": session_id},
+            )
+        bucket = saved.session_dir.parent.name
+        if bucket != kinds.session_bucket(ACP_MODE):
+            mode = "an ask" if bucket == "asks" else f"a {kinds.bucket_mode(bucket)}"
+            raise rpc.RpcError(
+                rpc.INVALID_PARAMS, f"{session_id} is {mode}; an editor resumes runs"
+            )
+        return saved
 
     def close(self, params: dict[str, Any], *, settled: Callable[[], None]) -> None:
         """Serve `session/close`: end a conversation, cancelling a prompt in flight.
