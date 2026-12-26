@@ -655,6 +655,32 @@ def test_partial_submission_keeps_the_submitted_watch(tmp_path: pathlib.Path) ->
     assert dispatcher.record("root-p1").state == "complete"
 
 
+def test_completion_between_polls_charges_before_refill(tmp_path: pathlib.Path) -> None:
+    """Reporting a child after admission polled it hid its final spend from the next poll."""
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    children = _Children(repo, "root")
+    budget = agent6_budget.BudgetTracker(max_usd=0.25, max_tokens_fallback=-1, max_plan_points=-1)
+    dispatcher = _dispatcher(repo, children, budget=budget)
+    dispatcher.max_children = 2
+    first, sibling, waiting = _start(dispatcher, ("3", "work")).children
+
+    def after_poll() -> bool:
+        children.end(first)
+        return False
+
+    conversation = loop_conversation.Conversation()
+    dispatcher.stop_pending = after_poll
+    dispatcher.settle(conversation, 2)
+    assert dispatcher.record("root-p1").child(first).reported
+    dispatcher.stop_pending = lambda: False
+    dispatcher.settle(conversation, 3)
+    assert budget.estimate_usd()[0] == 0.25
+    assert list(children.results) == [first, sibling]
+    end = dispatcher.record("root-p1").child(waiting).end
+    assert end and end.status == "never_started" and "budget" in end.error
+
+
 @pytest.mark.parametrize("cause", ["budget", "stop"])
 def test_no_launch_after_parent_limit(tmp_path: pathlib.Path, cause: str) -> None:
     repo = tmp_path / "repo"

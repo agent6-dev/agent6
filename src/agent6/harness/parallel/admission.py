@@ -178,12 +178,19 @@ def collect(dispatcher: dispatch.ParallelDispatcher, group: OpenDispatch) -> int
     """
     running = 0
     fresh: dict[str, child_records.ChildResult] = {}
-    received = {c.session_id for c in group.record.children if c.end is not None}
+    unsettled = {c.session_id: c for c in group.record.children if not c.settled}
     for child in group.children:
         if not child.result.done():
             running += 1
-        elif child.session_id not in received:
-            fresh[child.session_id] = dispatcher.result_of(group.record, child)
+        elif record := unsettled.get(child.session_id):
+            result = dispatcher.result_of(group.record, child)
+            # Reporting can precede charging. An unknown final usage stays unsettled.
+            if (
+                record.end is None
+                or result.usage is not None
+                or result.end.status == "never_started"
+            ):
+                fresh[child.session_id] = result
     if fresh and not (
         group.completed and any(r.end.status == "never_started" for r in fresh.values())
     ):
