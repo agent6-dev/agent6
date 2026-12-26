@@ -469,14 +469,21 @@ def list_contained(sp: SafePath) -> list[ContainedEntry]:
         sp: The contained directory.
 
     Returns:
-        The entries, unsorted.
+        The entries, unsorted; a link that cannot be followed is no directory.
     """
     fd = open_contained(sp, os.O_RDONLY | os.O_DIRECTORY)
+    listed: list[ContainedEntry] = []
     try:
         with os.scandir(fd) as entries:
-            return [ContainedEntry(e.name, e.is_dir(), e.is_symlink()) for e in entries]
+            for entry in entries:
+                is_dir = False
+                # A dangling link answers False here, and one that loops raises.
+                with contextlib.suppress(OSError):
+                    is_dir = entry.is_dir()
+                listed.append(ContainedEntry(entry.name, is_dir, entry.is_symlink()))
     finally:
         os.close(fd)
+    return listed
 
 
 def unlink_contained(sp: SafePath) -> None:

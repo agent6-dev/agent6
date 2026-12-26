@@ -96,6 +96,34 @@ def test_a_leaf_swapped_for_a_fifo_cannot_block_a_read(tmp_path: pathlib.Path) -
     assert [e.name for e in path_safety.list_contained(ws.resolve_read("sub"))] == []
 
 
+def test_a_folder_with_a_looping_link_lists_every_name(tmp_path: pathlib.Path) -> None:
+    """The question whether `loop` is a folder raised, so the listing gave no name at all."""
+    from agent6.config import model as config_model
+    from agent6.tools import dispatch, results, tool_errors
+
+    folder = tmp_path / "folder"
+    (folder / "sub").mkdir(parents=True)
+    (folder / "a.txt").write_text("a\n", encoding="utf-8")
+    for name, target in (("dangling", "no"), ("loop", "loop"), ("one", "two"), ("two", "one")):
+        (folder / name).symlink_to(target)
+    listed = path_safety.list_contained(path_safety.contain(tmp_path, "folder"))
+    assert sorted((e.name, e.is_dir, e.is_symlink) for e in listed) == [
+        ("a.txt", False, False),
+        ("dangling", False, True),
+        ("loop", False, True),
+        ("one", False, True),
+        ("sub", True, False),
+        ("two", False, True),
+    ]
+    tools = dispatch.ToolDispatcher(root=tmp_path, config=config_model.Config())
+    result = tools.dispatch("read_file", {"path": "folder"})
+    assert isinstance(result, results.ListingResult)
+    assert result.entries == ("a.txt", "dangling", "loop", "one", "sub/", "two")
+    for name in ("loop", "one", "two"):
+        with pytest.raises(tool_errors.ToolError, match="Path is a symlink loop"):
+            tools.dispatch("read_file", {"path": f"folder/{name}"})
+
+
 def test_the_use_record_lives_outside_the_memory_write_grant(tmp_path: pathlib.Path) -> None:
     """The memory grant has no per-file exemption; the record of who wrote a fact is outside it.
 
