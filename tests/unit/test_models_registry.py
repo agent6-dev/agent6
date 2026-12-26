@@ -12,18 +12,21 @@ from unittest import mock
 import httpx2
 import pytest
 
+from agent6 import kinds
 from agent6.app import role_providers
 from agent6.config import model as config_model
 from agent6.config import provider_config
 from agent6.models import cache as models_cache
-from agent6.models import listing_store
+from agent6.models import listing_store, pricing
 from agent6.models import registry as models_registry
 from agent6.providers import transport
+from tests import price_env
 
 _GATEWAY = provider_config.OpenAIProviderEntry(
     backend="openai", base_url="https://gateway.example/v1"
 )
 _CLAUDE_CODE = provider_config.ClaudeCodeProviderEntry(backend="claude_code")
+_PUBLIC_LIST = provider_config.DEFAULT_PRICE_LIST
 
 
 @pytest.fixture
@@ -36,6 +39,21 @@ def _cache_listing(windows: dict[str, int]) -> None:
     """Cache the gateway's live listing, bound to its entry as a fetch binds it."""
     listing = models_cache.Listing(list(windows), {}, windows, {})
     models_cache._write_cache(listing_store.cache_path("gateway"), listing, _GATEWAY)
+
+
+def _publish(windows: dict[str, int], *, url: str = _PUBLIC_LIST) -> None:
+    """Cache a public price list that gives these windows."""
+    price_env.write_list({model: [8.0, 40.0] for model in windows}, url=url, windows=windows)
+
+
+def _openai(backend: str) -> config_model.Config:
+    """Return a config whose one role runs a GPT model on OpenAI's own API."""
+    return config_model.Config.model_validate(
+        {
+            "providers": {"o": {"backend": backend, "base_url": "https://api.openai.com/v1"}},
+            "models": {"default": {"model": "o/gpt-6.3-astra"}},
+        }
+    )
 
 
 def test_context_window_bundled_and_normalized(cache_home: pathlib.Path) -> None:
@@ -99,6 +117,64 @@ def test_a_listing_not_bound_to_the_providers_settings_gives_no_window(
     _cache_listing({"vendor/m": 262_144, "z-ai/glm-4.6": 32_768})
     assert models_registry.context_window("gateway", entry, "vendor/m") is None
     assert models_registry.context_window("gateway", entry, "z-ai/glm-4.6") == 202_752
+
+
+@pytest.mark.parametrize("backend", ["openai", "responses"])
+def test_the_list_that_prices_a_model_gives_its_unknown_window(
+    cache_home: pathlib.Path, backend: str
+) -> None:
+    """On OpenAI's API no window was known: no context line, and the helper wrote no summary."""
+    cfg = _openai(backend)
+    window = functools.partial(models_registry.context_window, "o", cfg.providers["o"])
+    assert window("gpt-6.3-astra") is None  # nothing is cached yet
+    _publish({"openai/gpt-6.3-astra": 1_050_000, "other/gpt-6.3-astra": 8_192})
+    assert window("gpt-6.3-astra") == 1_050_000
+    assert role_providers.helper_context_window(cfg) == 1_050_000
+    quote = pricing.lookup_price(kinds.ModelRoute("o", "gpt-6.3-astra"), cfg.providers)
+    assert quote is not None and quote.source.model == "openai/gpt-6.3-astra"
+    assert window("gpt-6.3-astra-2026-04-23") is None  # and no price either
+
+
+@pytest.mark.parametrize("backend", ["openai", "responses"])
+def test_the_price_lists_window_sizes_no_compaction_limit(
+    cache_home: pathlib.Path, backend: str
+) -> None:
+    """That window counts output too, and no run has measured limits of its size."""
+    cfg = _openai(backend)
+    _publish({"openai/gpt-6.3-astra": 1_050_000})
+    logs: list[str] = []
+    assert role_providers.resolve_compaction_thresholds(
+        cfg, cfg.models.resolve("worker"), log=logs.append
+    ) == (256_000, 768_000, 80_000)
+    assert logs == [
+        "compaction thresholds: agent6 drops at 256,000 chars, summarizes at 768,000"
+        " [fixed default (context window 1,050,000 tok from the price list)]"
+    ]
+
+
+def test_the_price_list_is_the_last_source_of_a_window(cache_home: pathlib.Path) -> None:
+    window = models_registry.context_window
+    direct = provider_config.OpenAIProviderEntry(backend="openai")
+    _publish({"openai/gpt-x": 400_000}, url="https://openrouter.ai/other/models")
+    # The same host, another address.
+    assert window("openai", direct, "gpt-x") is pricing.fallback_model(direct, "gpt-x") is None
+    _publish(
+        {"openai/gpt-x": 400_000, "anthropic/claude-sonnet-4.5": 1_000_000, "vendor/m": 500_000}
+    )
+    assert window("openai", direct, "gpt-x") == 400_000
+    off = provider_config.OpenAIProviderEntry(backend="openai", price_list_fallback="")
+    assert window("openai", off, "gpt-x") is None
+    keyed = _GATEWAY.model_copy(update={"price_list_fallback": _PUBLIC_LIST})
+    assert window("gateway", _GATEWAY, "m") is window("gateway", _GATEWAY, "vendor/m") is None
+    assert window("gateway", keyed, "m") == window("gateway", keyed, "vendor/m") == 500_000
+    # The entry's own listing and the table come first, also where the public list differs.
+    price_env.write({"m": [1, 2]}, name="gateway", entry=keyed, windows={"m": 32_768})
+    assert window("gateway", keyed, "m") == 32_768
+    anthropic = provider_config.AnthropicProviderEntry(backend="anthropic")
+    assert window("anthropic", anthropic, "claude-sonnet-4-5") == 200_000
+    # Claude Code has no such list.
+    assert window("claude", _CLAUDE_CODE, "claude-sonnet-4-5") == 200_000
+    assert window("claude", _CLAUDE_CODE, "gpt-x") is None
 
 
 @pytest.mark.parametrize("live", [False, True])
@@ -195,11 +271,15 @@ def test_compaction_thresholds_adaptive_from_window() -> None:
     assert drop < summarize  # tier-2 escalates above tier-1
 
 
-def _window(tokens: int) -> Callable[[str, provider_config.ProviderEntry | None, str], int]:
+def _window(
+    tokens: int,
+) -> Callable[[str, provider_config.ProviderEntry | None, str], models_registry.ContextWindow]:
     """A stand-in for the live model listing's context window."""
 
-    def window(_provider: str, _entry: provider_config.ProviderEntry | None, _model: str) -> int:
-        return tokens
+    def window(
+        _provider: str, _entry: provider_config.ProviderEntry | None, _model: str
+    ) -> models_registry.ContextWindow:
+        return models_registry.ContextWindow(tokens, "listing")
 
     return window
 
@@ -215,7 +295,7 @@ def test_a_small_window_clamps_the_verbatim_tail_and_says_so(
     from agent6.config import harness_config
     from agent6.config import model as config_model
 
-    monkeypatch.setattr(models_registry, "context_window", _window(32_768))
+    monkeypatch.setattr(models_registry, "known_window", _window(32_768))
     logs: list[str] = []
 
     drop, summarize, keep = role_providers.resolve_compaction_thresholds(
@@ -227,7 +307,7 @@ def test_a_small_window_clamps_the_verbatim_tail_and_says_so(
     assert any("keep_recent_chars 80,000 ->" in line for line in logs), logs
 
     # A window the default already fits inside keeps the operator's number.
-    monkeypatch.setattr(models_registry, "context_window", _window(262_144))
+    monkeypatch.setattr(models_registry, "known_window", _window(262_144))
     assert (
         role_providers.resolve_compaction_thresholds(
             config_model.Config(), harness_config.RoleModel(provider="p", model="m")

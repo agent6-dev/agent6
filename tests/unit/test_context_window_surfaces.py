@@ -18,7 +18,7 @@ import pytest
 from agent6 import paths
 from agent6.app import run
 from agent6.app.session import setup as session_setup
-from agent6.config import layer, layer_data
+from agent6.config import layer, layer_data, provider_config
 from agent6.ui.acp import model as acp_model
 from agent6.ui.acp import runner
 from agent6.ui.acp import server as acp_server
@@ -28,7 +28,7 @@ from agent6.ui.tui import app as tui_app
 from agent6.viewmodel import listing, tail
 from agent6.viewmodel.session import state as session_state
 from agent6.viewmodel.session import view as state_view
-from tests import window_env
+from tests import price_env, window_env
 
 
 @pytest.fixture
@@ -73,6 +73,28 @@ def test_context_use_needs_the_config_that_holds_the_provider(recorded: pathlib.
     assert state_view.context_fill(state, (config,)) == window_env.PERCENT
     for config_paths in ((), (moved,), (broken,), (config.with_name("missing.toml"),)):
         assert state_view.context_fill(state, config_paths) is None, config_paths
+
+
+def test_context_use_counts_against_the_window_of_the_price_list(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No front-end showed the context use of a GPT model on the OpenAI API."""
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    config = tmp_path / "openai.toml"
+    config.write_text(
+        '[providers.o]\nbackend = "responses"\nbase_url = "https://api.openai.com/v1"\n'
+        '[models.default]\nmodel = "o/gpt-x"\n',
+        encoding="utf-8",
+    )
+    price_env.write_list(
+        {"openai/gpt-x": [1, 2]},
+        url=provider_config.DEFAULT_PRICE_LIST,
+        windows={"openai/gpt-x": 1_050_000},
+    )
+    call = {"type": "model.call", "actor": "worker", "provider": "o", "model": "gpt-x"}
+    done = {"type": "model.result", "actor": "worker", "ok": True, "input_tokens": 420_000}
+    state = session_state.fold_session([window_env.EVENTS[0], call, done])
+    assert state_view.context_fill(state, (config,)) == 40
 
 
 def test_attach_json_and_the_pause_menu_read_their_config_files(

@@ -145,6 +145,44 @@ def _reference_id(
     return _openrouter_alias(model) if entry.backend == "anthropic" else None
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class FallbackModel:
+    """A model as the list at a provider's `price_list_fallback` holds it.
+
+    Attributes:
+        name: The name the list is cached under.
+        entry: The entry whose listing it is, which its cache file is bound to.
+        model: The id the list gives the model.
+    """
+
+    name: str
+    entry: provider_config.OpenAIProviderEntry
+    model: str
+
+
+def fallback_model(entry: provider_config.ProviderEntry | None, model: str) -> FallbackModel | None:
+    """Find a route's model in the provider's fallback price list, without touching the network.
+
+    Args:
+        entry: The provider entry that receives the call.
+        model: The route's model id.
+
+    Returns:
+        The list and its id for the model: the model id itself, else the one `_reference_id`
+        finds. None when the entry names no list, the list is not cached under that address,
+        or it holds no such id.
+    """
+    if not isinstance(entry, provider_config.PricedProviderEntry) or not entry.price_list_fallback:
+        return None
+    name, listing = price_list_source(entry.price_list_fallback)
+    data = listing_store.read(listing_store.cache_path(name))
+    if data.get("binding") != listing_store.binding(listing):
+        return None
+    models = set(listing_store.model_ids(data) or ())
+    listed = model if model in models or "/" in model else _reference_id(model, entry, models)
+    return FallbackModel(name, listing, listed) if listed in models else None
+
+
 def lookup_price(
     route: kinds.ModelRoute,
     providers: Mapping[str, provider_config.ProviderEntry],
@@ -168,10 +206,10 @@ def lookup_price(
     entry = providers.get(route.provider)
     if not isinstance(entry, provider_config.PricedProviderEntry):
         return None
-    quote = _listed_price(route, entry, route.provider, entry, served_tier)
-    if quote is None and entry.price_list_fallback:
-        name, listing = price_list_source(entry.price_list_fallback)
-        quote = _listed_price(route, entry, name, listing, served_tier)
+    quote = _listed_price(route, entry, entry, served_tier)
+    if quote is None and (found := fallback_model(entry, route.model)) is not None:
+        listed = kinds.ModelRoute(found.name, found.model)
+        quote = _listed_price(listed, found.entry, entry, served_tier)
     return quote
 
 
@@ -254,25 +292,23 @@ def _cached_price(row: object) -> Price | None:
 
 
 def _listed_price(
-    route: kinds.ModelRoute,
-    entry: provider_config.PricedProviderEntry,
-    source: str,
+    source: kinds.ModelRoute,
     listing: provider_config.ProviderEntry,
+    entry: provider_config.PricedProviderEntry,
     served_tier: str | None,
 ) -> Quote | None:
-    """Read the price one cached listing gives the route's model.
+    """Read the price one cached listing gives one of its ids.
 
     Args:
-        route: The provider and model that receive the call.
-        entry: The provider entry that receives the call.
-        source: The name the listing is cached under.
+        source: The name the listing is cached under, and the id.
         listing: The entry the cached listing must be bound to.
+        entry: The provider entry that receives the call.
         served_tier: The observed wire tier, or None to use the request tier.
 
     Returns:
-        The quote, or None when the listing is unbound or gives the model no rate.
+        The quote, or None when the listing is unbound or gives the id no rate.
     """
-    data = listing_store.read(listing_store.cache_path(source))
+    data = listing_store.read(listing_store.cache_path(source.provider))
     if data.get("binding") != listing_store.binding(listing):
         return None
     tier = served_tier
@@ -280,24 +316,20 @@ def _listed_price(
         entry, (provider_config.OpenAIProviderEntry, provider_config.ResponsesProviderEntry)
     ):
         tier = entry.service_tier
-    models = set(listing_store.model_ids(data) or ())
-    model = route.model
-    if model not in models and source != route.provider and "/" not in model:
-        model = _reference_id(model, entry, models)
-    if model is None or model not in models:
+    if source.model not in (listing_store.model_ids(data) or ()):
         return None
     tiers = listing_store.fields(data.get("tier_pricing"))
     listed = listing_store.fields(tiers.get(tier)) if tier is not None else {}
-    row = listed.get(model)
+    row = listed.get(source.model)
     if row is None and tier in (None, "default"):
-        row = listing_store.fields(data.get("pricing")).get(model)
+        row = listing_store.fields(data.get("pricing")).get(source.model)
     price = _cached_price(row)
     if price is None:
         return None
     search = listing_store.fields(data.get("search_pricing"))
-    fee = _cached_rate(search.get(model))
+    fee = _cached_rate(search.get(source.model))
     return Quote(
         price,
-        kinds.ModelRoute(source, model),
+        source,
         web_search_usd=float(fee) if fee is not None and fee > 0 else None,
     )

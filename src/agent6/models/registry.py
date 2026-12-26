@@ -3,9 +3,9 @@
 """Model facts for the run path.
 
 Context windows (they size adaptive compaction), output limits and the effort each role sends.
-A window comes from the provider's cached listing, and from the bundled table where the listing
-has none; an output limit comes from the listing alone. Lookups never raise and never touch the
-network.
+A window comes from the provider's cached listing, else from the bundled table, else from the
+public list that prices the model; an output limit comes from the provider's listing alone.
+Lookups never raise and never touch the network.
 """
 
 from __future__ import annotations
@@ -17,15 +17,17 @@ from typing import Literal, get_args
 from agent6 import kinds
 from agent6.config import harness_config, io, provider_config
 from agent6.config import model as config_model
-from agent6.models import cache
+from agent6.models import cache, pricing
 from agent6.providers import openai, wire
 
 __all__ = [
     "BUNDLED_CONTEXT_WINDOWS",
     "CHARS_PER_TOKEN",
+    "ContextWindow",
     "compaction_thresholds",
     "context_window",
     "family_fallback",
+    "known_window",
     "model_effort",
     "output_limit",
     "replacement",
@@ -104,12 +106,27 @@ def _live_window(
     return cache.cached_context_window(provider_name, entry, keys)
 
 
-def context_window(
-    provider_name: str, entry: provider_config.ProviderEntry | None, model_id: str
-) -> int | None:
-    """Return the context window in tokens for a configured model.
+@dataclasses.dataclass(frozen=True, slots=True)
+class ContextWindow:
+    """A model's context window and where it came from.
 
-    The provider's cached listing first, then the bundled table; reads only, never a fetch.
+    Attributes:
+        tokens: The window.
+        source: The provider's own model list, the bundled table, or the list at the entry's
+            `price_list_fallback`, whose number counts the output too.
+    """
+
+    tokens: int
+    source: Literal["listing", "bundled", "price_list"]
+
+
+def known_window(
+    provider_name: str, entry: provider_config.ProviderEntry | None, model_id: str
+) -> ContextWindow | None:
+    """Return the context window of a configured model with its source.
+
+    The provider's cached listing first, then the bundled table, then the public list that
+    prices the model; reads only, never a fetch.
 
     Args:
         provider_name: The provider's config name.
@@ -117,12 +134,24 @@ def context_window(
         model_id: The model id.
 
     Returns:
-        The window, or None when neither source knows it.
+        The window, or None when no source knows it.
     """
     if (live := _live_window(provider_name, entry, model_id)) is not None:
-        return live
-    key = _bundled_key(model_id)
-    return BUNDLED_CONTEXT_WINDOWS[key] if key is not None else None
+        return ContextWindow(live, "listing")
+    if (key := _bundled_key(model_id)) is not None:
+        return ContextWindow(BUNDLED_CONTEXT_WINDOWS[key], "bundled")
+    if (found := pricing.fallback_model(entry, model_id)) is None:
+        return None
+    listed = cache.cached_context_window(found.name, found.entry, (found.model,))
+    return ContextWindow(listed, "price_list") if listed is not None else None
+
+
+def context_window(
+    provider_name: str, entry: provider_config.ProviderEntry | None, model_id: str
+) -> int | None:
+    """Return the tokens of `known_window`, or None when no source knows the model's window."""
+    window = known_window(provider_name, entry, model_id)
+    return window.tokens if window is not None else None
 
 
 def output_limit(

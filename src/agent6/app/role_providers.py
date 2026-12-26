@@ -43,7 +43,8 @@ def resolve_compaction_thresholds(
     """Resolve the compaction thresholds the loop runs under.
 
     Explicit config values win; otherwise the thresholds are sized from the model's
-    context window, or fall back to the fixed defaults when the window is unknown.
+    context window, or fall back to the fixed defaults when neither the provider's own
+    listing nor the bundled table knows the window.
     An adaptive tier-2 threshold clamps the verbatim tail to half of itself, since a
     small window against the default tail would keep no verbatim turn at all.
 
@@ -61,17 +62,20 @@ def resolve_compaction_thresholds(
     provider = rm.provider if rm is not None else ""
     model = rm.model if rm is not None else ""
     entry = cfg.providers.get(provider)
-    ctx = models_registry.context_window(provider, entry, model)
+    window = models_registry.known_window(provider, entry, model)
+    # The price list's window counts output too, and no run has measured limits of its size.
+    sizing = window.tokens if window is not None and window.source != "price_list" else None
     drop, summarize = models_registry.compaction_thresholds(
-        ctx, drop_override=drop_override, summarize_override=summarize_override
+        sizing, drop_override=drop_override, summarize_override=summarize_override
     )
     endpoint = endpoint_compaction(cfg, rm)
     if log is not None:
-        src = (
-            f"adaptive from {model} (context {ctx:,} tok)"
-            if ctx
-            else "fixed default (context window unknown)"
-        )
+        if window is None:
+            src = "fixed default (context window unknown)"
+        elif sizing is None:
+            src = f"fixed default (context window {window.tokens:,} tok from the price list)"
+        else:
+            src = f"adaptive from {model} (context {sizing:,} tok)"
         if family := models_registry.family_fallback(provider, entry, model):
             src += f"; family fallback from {family}"
         writer = "endpoint" if endpoint.writes_summary else "agent6"

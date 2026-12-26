@@ -20,6 +20,7 @@ from unittest import mock
 import pytest
 
 from agent6 import budget, budget_children, budget_usage, kinds, media
+from agent6.config import provider_config
 from agent6.harness import (
     guards,
     loop_conversation,
@@ -36,7 +37,7 @@ from agent6.providers import provider_types
 from agent6.sessions import ipc, journal_context
 from agent6.tools import results
 from agent6.ui import directive_actions
-from tests import harness_env
+from tests import harness_env, price_env
 from tests.unit import test_harness
 from tests.unit.turn_context import turn_context
 
@@ -305,6 +306,28 @@ def test_context_counts_the_last_of_a_replys_two_requests(
     monkeypatch.setattr(_PlanMeteredWorker, "call", two_requests)
     worker = _drive(tmp_path, _tracker(), [18], media_input=_KNOWN)
     assert worker.lines[1][-1] == _line(2, "last worker request input tokens=42000/200000 (21%)")
+
+
+def test_context_counts_against_the_window_of_the_price_list(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A GPT model on the OpenAI API read no context use, since OpenAI lists no window."""
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    price_env.write_list({"openai/gpt-x": [1, 2]}, windows={"openai/gpt-x": 1_050_000})
+    config = test_harness._wf().parts.config
+    monkeypatch.setitem(
+        config.providers,
+        "o",
+        provider_config.ResponsesProviderEntry(
+            backend="responses",
+            base_url="https://api.openai.com/v1",
+            price_list_fallback=price_env.PRICE_LIST,
+        ),
+    )
+    route = media.InputCapabilities(kinds.ModelRoute("o", "gpt-x"))
+    worker = _drive(tmp_path, _tracker(), [18], config=config, media_input=route)
+    used = "last worker request input tokens=82000/1050000 (8%)"
+    assert worker.lines[1][-1] == _line(2, used)
 
 
 def test_context_without_a_report_is_an_estimate(tmp_path: pathlib.Path) -> None:

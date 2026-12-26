@@ -602,9 +602,10 @@ class PricedProviderEntry(_ProviderBase):
     price_list_fallback: str = pydantic.Field(
         default="",
         description=(
-            "A public model list in OpenRouter's format whose rates price a model this entry's "
-            "own listing does not; empty: none; default: OpenRouter's list on direct Anthropic "
-            "and OpenAI endpoints"
+            "A public model list in OpenRouter's format: its rates price a model this entry's own "
+            "listing does not, and where neither that listing nor agent6 knows a model's context "
+            "window, its number serves the context line and the helper's bound; empty: none; "
+            "default: OpenRouter's list on direct Anthropic and OpenAI endpoints"
         ),
     )
 

@@ -58,19 +58,24 @@ def write(
     name: str = "testprovider",
     entry: provider_config.ProviderEntry = ENTRY,
     tier: str | None = None,
+    windows: Mapping[str, int] | None = None,
 ) -> None:
-    """Write one price table under the test's XDG cache home."""
+    """Write one price table, with any context windows, under the test's XDG cache home."""
     path = listing_store.cache_path(name)
     assert path is not None
     path.parent.mkdir(parents=True, exist_ok=True)
     table = {"tier_pricing": {tier: rates}} if tier is not None else {"pricing": rates}
-    path.write_text(
-        json.dumps({"binding": listing_store.binding(entry), "models": list(rates), **table}),
-        encoding="utf-8",
-    )
+    listed = {"binding": listing_store.binding(entry), "models": list(rates), **table}
+    path.write_text(json.dumps({**listed, "context": windows or {}}), encoding="utf-8")
 
 
-def write_list(rates: Mapping[str, Row], *, url: str = PRICE_LIST, tier: str | None = None) -> None:
+def write_list(
+    rates: Mapping[str, Row],
+    *,
+    url: str = PRICE_LIST,
+    tier: str | None = None,
+    windows: Mapping[str, int] | None = None,
+) -> None:
     """Write one fallback price list's table under the test's XDG cache home."""
     name, entry = pricing.price_list_source(url)
-    write(rates, name=name, entry=entry, tier=tier)
+    write(rates, name=name, entry=entry, tier=tier, windows=windows)

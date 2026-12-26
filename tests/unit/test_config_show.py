@@ -138,10 +138,10 @@ def test_config_show_prints_the_clamped_local_restart_cap(
     path = tmp_path / "small.toml"
     path.write_text('[providers.o]\nbackend = "openai"\n[models.worker]\nmodel = "o/small"\n')
 
-    def small_window(_provider_name: str, _entry: object, _model_id: str) -> int:
-        return 32768
+    def small_window(_provider_name: str, _entry: object, _model_id: str) -> registry.ContextWindow:
+        return registry.ContextWindow(32768, "listing")
 
-    monkeypatch.setattr(registry, "context_window", small_window)
+    monkeypatch.setattr(registry, "known_window", small_window)
     monkeypatch.chdir(tmp_path)
     assert cli_entry.main(["--config", str(path), "config", "show"]) == 0
     row = next(
