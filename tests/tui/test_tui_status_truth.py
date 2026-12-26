@@ -1548,23 +1548,124 @@ def test_a_clipped_table_cell_says_it_was_clipped() -> None:
     assert format.clip_cell("two\nlines", 20) == "two lines"
 
 
-def test_a_parked_sessions_empty_view_names_the_reason() -> None:
-    """The parked placeholder carries the parked reason and the way forward."""
-    from agent6.ui.tui import conversation
+def _said(app: tui_app.Agent6TUI) -> list[str]:
+    """Return the conversation's lines, without the blank ones."""
+    chunks = app._conv.query(".conv-chunk").results(widgets.Static)
+    text = "\n".join(str(chunk.content) for chunk in chunks if chunk.display)
+    return [line.strip() for line in text.splitlines() if line.strip()]
 
-    note = conversation.empty_conversation_note("parked", "uncommitted changes", ended=False)
-    assert "parked" in note and "uncommitted changes" in note and "below" in note
-    assert conversation.empty_conversation_note("parked", "", ended=False).startswith("parked")
-    assert (
-        conversation.empty_conversation_note("", "", ended=True)
-        == "this session made no conversation"
-    )
-    assert "appears as the session streams" in conversation.empty_conversation_note(
-        "", "", ended=False
-    )
-    # A crashed run and one that never started are named, as on the dashboard.
-    assert "crashed or killed" in conversation.empty_conversation_note("dead", "", ended=True)
-    assert "has not started" in conversation.empty_conversation_note("created", "", ended=True)
+
+def _append(d: pathlib.Path, *events: dict[str, object]) -> None:
+    with (d / "logs.jsonl").open("a", encoding="utf-8") as fh:
+        fh.write("".join(json.dumps(event) + "\n" for event in events))
+
+
+def _turns(count: int) -> list[dict[str, object]]:
+    """Return turns of one line each, then the next turn's open model call."""
+    events: list[dict[str, object]] = []
+    for n in range(count):
+        events += [
+            {"type": "model.text_delta", "text": f"step {n}"},
+            {"type": "model.result", "actor": "worker"},
+            {"type": "model.call", "actor": "worker", "model": "m"},
+        ]
+    return events
+
+
+_DIED = (
+    "worker exited without finishing (crashed or killed): type a follow-up below (Enter resumes)"
+)
+
+
+@pytest.mark.parametrize("turns", [1, 150])
+def test_a_reopened_killed_run_ends_with_the_note_that_it_died(
+    tmp_path: pathlib.Path, turns: int
+) -> None:
+    """Its conversation ended at the last item, and only the list said `dead`.
+
+    The long one fills a chunk, which the note stays out of.
+    """
+    d = tmp_path / "killed-run"
+    _mk_crashed(d)
+    _append(d, *_turns(turns))
+
+    async def scenario() -> None:
+        app = tui_app.Agent6TUI(d)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await waits.wait_for(pilot, lambda: _screen_is(app, "_conv"), "the conversation screen")
+            for _detail in range(3):
+                await pilot.pause()
+                said = _said(app)
+                assert said[-2:] == [f"step {turns - 1}", _DIED]
+                assert said.count(_DIED) == 1
+                app._conv.action_cycle_detail()
+
+    asyncio.run(scenario())
+
+
+def test_a_run_that_dies_under_the_view_says_so_until_it_is_resumed(tmp_path: pathlib.Path) -> None:
+    """The view of a run that was killed while watched stayed at the last item."""
+    d = tmp_path / "watched-run"
+    _mk_crashed(d)
+    _append(d, *_turns(1))
+    process.write_worker_pid(d, os.getpid())
+
+    async def scenario() -> None:
+        app = tui_app.Agent6TUI(d)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await waits.wait_for(pilot, lambda: _screen_is(app, "_conv"), "the conversation screen")
+            await pilot.pause()
+            assert _said(app)[-1] == "step 0"
+            (d / "worker.pid").write_text("999999999", encoding="utf-8")
+            await waits.wait_for(pilot, lambda: _said(app)[-1] == _DIED, "the note")
+            process.write_worker_pid(d, os.getpid())
+            _append(d, {"type": "session.resume", "turn": 2})
+            await waits.wait_for(pilot, lambda: _DIED not in _said(app), "the note to go")
+
+    asyncio.run(scenario())
+
+
+def test_a_session_watched_while_it_parks_says_it_is_parked(tmp_path: pathlib.Path) -> None:
+    """It kept `it appears as the session streams`, and no stream would come."""
+    d = tmp_path / "parking-run"
+    d.mkdir()
+    process.write_worker_pid(d, os.getpid())
+
+    async def scenario() -> None:
+        app = tui_app.Agent6TUI(d)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await waits.wait_for(pilot, lambda: _screen_is(app, "_conv"), "the conversation screen")
+            await pilot.pause()
+            assert _said(app) == ["(no conversation yet; it appears as the session streams)"]
+            _mk_parked(d)
+            process.clear_worker_pid(d)
+            parked = "parked at submission (checkout busy): type the go-ahead below (Enter resumes)"
+            await waits.wait_for(pilot, lambda: _said(app) == [parked], "the parked note")
+
+    asyncio.run(scenario())
+
+
+def test_a_dead_run_whose_resume_refuses_is_offered_none(tmp_path: pathlib.Path) -> None:
+    """The dashboard said `Enter resumes` over a composer that says `cannot resume`."""
+    from tests.unit import test_viewmodel_listing
+
+    d = tmp_path / "child-run"
+    test_viewmodel_listing.ended_record(d, child_of="parent-run")
+    _mk_crashed(d)
+    _append(d, *_turns(1))
+
+    async def scenario() -> None:
+        app = tui_app.Agent6TUI(d)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await waits.wait_for(pilot, lambda: _screen_is(app, "_conv"), "the conversation screen")
+            await pilot.pause()
+            state = "worker exited without finishing (crashed or killed)"
+            assert _said(app)[-1] == state
+            await _open_dash(app, pilot)
+            stream = app._dash.query_one("#stream-body", widgets.Static)
+            assert str(stream.render()).strip() == state
+
+    asyncio.run(scenario())
 
 
 def _mk_created(d: pathlib.Path) -> None:
@@ -1578,25 +1679,19 @@ def _mk_created(d: pathlib.Path) -> None:
 @pytest.mark.parametrize("make", [_mk_created, _mk_parked, _mk_crashed])
 def test_both_run_views_word_a_dead_state_the_same(tmp_path: pathlib.Path, make: Any) -> None:
     """One owner words a created, parked or crashed run for the dashboard and the conversation."""
-    from agent6.ui.tui import conversation
-
     d = tmp_path / "dead1"
     make(d)
-    out: list[str] = []
-    status: list[tuple[str, format.StatusReason]] = []
 
     async def scenario() -> None:
         app = tui_app.Agent6TUI(d)
         async with app.run_test(size=(140, 40)) as pilot:
             await _open_dash(app, pilot)
-            status.append(app.dir_status)
-            out.append(str(app._dash.query_one("#stream-body", widgets.Static).render()))
+            assert app.dir_status[0] in ("created", "parked", "dead")
+            stream = str(app._dash.query_one("#stream-body", widgets.Static).render())
+            state, action = stream.splitlines()
+            assert _said(app)[-1] == f"{state.strip()}: {action.strip()}"
 
     asyncio.run(scenario())
-    word, detail = status[0]
-    assert word in ("created", "parked", "dead")
-    first = out[0].split("\n")[0].strip()
-    assert first and first in conversation.empty_conversation_note(word, detail, ended=True)
 
 
 def test_a_session_that_never_commits_shows_no_commit_pane(tmp_path: pathlib.Path) -> None:

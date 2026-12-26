@@ -626,7 +626,7 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
             st.append(f"{spinner} {call.actor} working… {secs}s", style="dim italic")
         elif tui.dir_status[0] == "starting":
             st.append("starting", style=f"bold {theme.status_style('starting')}")
-        elif (dead := format.dead_run_note(*tui.dir_status))[0]:
+        elif (dead := tui.dead_note())[0]:
             st.append(dead[0] + "\n", style=f"bold {theme.status_style(tui.dir_status[0])}")
             st.append(dead[1], style="dim")
         else:

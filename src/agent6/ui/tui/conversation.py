@@ -109,29 +109,6 @@ def _item_renderables(
     return out
 
 
-def empty_conversation_note(word: str, detail: format.StatusReason, *, ended: bool) -> str:
-    """Return the empty-conversation placeholder, naming the state the session is in.
-
-    A crashed run and a run that never started must not both read as an ordinary
-    empty one.
-
-    Args:
-        word: The session's status word.
-        detail: The status reason.
-        ended: The session is known to have ended.
-
-    Returns:
-        The state and any action left for a run with no live worker; else a note that the
-        ended session made no conversation, or that one appears as the session streams.
-    """
-    state, action = format.dead_run_note(word, detail)
-    if state:
-        return f"{state}: {action}" if action else state
-    if ended:
-        return "this session made no conversation"
-    return "(no conversation yet; it appears as the session streams)"
-
-
 class _ChromeStatic(widgets.Static):
     """A Static that never joins a text selection; only the transcript body is copyable."""
 
@@ -287,6 +264,9 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         # The unsealed tail: the only widget content the live appends re-render.
         self._tail_text = rich_text.Text()
         self._tail_lines = 0
+        self._note = ""  # the line under the transcript, as last drawn
+        # Whether anything but the task came, and whether any of it rendered at this detail level.
+        self._has_items = self._has_reply = False
         # Tool calls in flight by call_id; the live pane shows them until the settled item lands.
         self._pending: dict[str, transcript_items.TranscriptItem] = {}
         self._approval: tuple[str, str] | None = None  # (id, prompt)
@@ -378,6 +358,7 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         Returns:
             Whether any line was written.
         """
+        self._has_items = self._has_items or item.kind != "task"
         if item.kind in ("tool", "verify"):
             if item.ok is None:
                 self._pending[item.call_id] = item
@@ -403,6 +384,7 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
             self._tail_text.append("\n")
             self._tail_lines += 1
             wrote = True
+        self._has_reply = self._has_reply or (wrote and item.kind != "task")
         return wrote
 
     def _tail_widget(self) -> widgets.Static:
@@ -410,15 +392,36 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         return self.query_one("#conv-tail", widgets.Static)
 
     def _flush_tail(self) -> None:
-        """Push the tail to its widget, sealing it into a chunk above once it is big enough."""
+        """Push the tail and the note to their widget, sealing a big enough tail into a chunk."""
         tail = self._tail_widget()
-        tail.update(self._tail_text)
         if self._tail_lines >= _CHUNK_LINES:
             sealed = widgets.Static(self._tail_text, classes="conv-chunk conv-sealed")
             self._scroll().mount(sealed, before=tail)
             self._tail_text = rich_text.Text()
             self._tail_lines = 0
-            tail.update(self._tail_text)
+        self._note = self._state_note()
+        tail.update(self._tail_text + rich_text.Text(self._note, style="dim italic"))
+
+    def _state_note(self) -> str:
+        """Return the line under the transcript for the state the session is in now.
+
+        Returns:
+            How a run with no live worker stands and any action left for it; else why nothing
+            shows; "" when the transcript says it all.
+        """
+        state, action = self._host.dead_note()
+        if state:
+            return f"{state}: {action}" if action else state
+        if not self._has_items:
+            return (
+                "(no conversation yet; it appears as the session streams)"
+                if self._host_live()
+                else "this session made no conversation"
+            )
+        if self._detail == "hidden" and not self._has_reply:
+            # Reasoning and tool calls alone render no line at this level.
+            return "(reasoning and tool calls are hidden at this detail level; Ctrl+T shows them)"
+        return ""
 
     def _track_event(self, event: dict[str, object]) -> None:
         """Keep what this screen tracks beyond the fold: the open approval and the live buffers.
@@ -591,14 +594,13 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         self.call_after_refresh(self._find.locate, live=True)
 
     def _settle_dead(self) -> None:
-        """Settle the calls a dead worker left in flight into the scrollback."""
+        """Settle the calls a dead worker left in flight, and draw a note that has changed."""
         # Only after reading the tail: the host can see the stop before this view sees results.
-        if not self._pending or not self._host.worker_lost:
-            return
         wrote = False
-        for item in self._fold.settle_open_calls("the run died"):
-            wrote = self._append(item) or wrote
-        if wrote:
+        if self._pending and self._host.worker_lost:
+            for item in self._fold.settle_open_calls("the run died"):
+                wrote = self._append(item) or wrote
+        if wrote or self._note != self._state_note():
             self._flush_tail()
 
     def _reload(self) -> None:
@@ -610,34 +612,16 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         self._content_lines = 0
         self._tail_text = rich_text.Text()
         self._tail_lines = 0
+        self._has_items = self._has_reply = False
         self._pending = {}
         self.query(".conv-sealed").remove()
         self._live_think.clear()
         self._live_text.clear()
-        wrote = replied = False
-        items = 0
         for event in self._tail.read():
             self._track_event(event)
             for item in self._fold.feed(event):
-                appended = self._append(item)
-                wrote = appended or wrote
-                if item.kind != "task":
-                    # The task line alone is no reply: the notes below still apply under it.
-                    items += 1
-                    replied = appended or replied
-        if wrote:
-            self._flush_tail()
-        note = ""
-        if not items:
-            # Past tense only when the host positively knows the session ended.
-            ended = not self._host.session_controllable()
-            word, detail = self._host.dir_status
-            note = empty_conversation_note(word, detail, ended=ended)
-        elif not replied and self._detail == "hidden":
-            # Reasoning and tool calls alone render no line at this level.
-            note = "(reasoning and tool calls are hidden at this detail level; Ctrl+T shows them)"
-        if note:
-            self._tail_widget().update(self._tail_text + rich_text.Text(note, style="dim italic"))
+                self._append(item)
+        self._flush_tail()
         self._settle_dead()
         self._render_live()
         self._sync_input()

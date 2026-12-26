@@ -652,6 +652,15 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         """
         return "" if self.continue_as else self.unreadable or self.manifest_resume_blocker
 
+    def dead_note(self) -> tuple[str, str]:
+        """Word a run with no live worker for both run views.
+
+        Returns:
+            `format.dead_run_note`'s state and action, the action "" when every resume refuses.
+        """
+        state, action = format.dead_run_note(*self.dir_status)
+        return state, "" if self.resume_refusal() else action
+
     def _fill_composers(self, text: str) -> None:
         """Put the text in both composer bars, the covered view's too, to edit and resend."""
         for screen, bar_id in ((self._conv, "#conv-input"), (self._dash, "#dash-input")):
