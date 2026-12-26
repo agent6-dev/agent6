@@ -27,6 +27,7 @@ from agent6.providers import (
     openai,
     provider_calls,
     provider_types,
+    responses,
     stream_lifecycle,
     transport,
 )
@@ -307,6 +308,15 @@ def test_a_session_on_another_backend_says_no_maximum(
             "providers.gateway.extra_body.max_tokens",
         ),
         ("api", {"backend": "responses", "base_url": "https://models.example/v1"}, ""),
+        (
+            "api",
+            {
+                "backend": "responses",
+                "base_url": "https://models.example/v1",
+                "extra_body": {"max_output_tokens": 9000},
+            },
+            "providers.api.extra_body.max_output_tokens",
+        ),
         ("chatgpt", {"backend": "chatgpt"}, ""),
         ("claude", {"backend": "claude_code"}, ""),
     ],
@@ -315,16 +325,17 @@ def test_a_session_on_another_backend_says_no_maximum(
 def test_a_route_names_the_key_that_sets_its_output_cap(
     name: str, entry: dict[str, Any], setting: str
 ) -> None:
-    """A route without such a key names none: another key would do nothing, or not load."""
+    """A route whose replies no setting caps names none: a key would do nothing, or not load."""
     cfg = _entry(name, entry)
     assert role_providers.output_cap_setting(cfg, cfg.models.resolve("worker")) == setting
     assert role_providers._call_settings(cfg, "worker").output_cap_setting == setting
     assert role_providers.output_cap_setting(cfg, None) == ""
-    if setting:  # the config loads with the key: agent6 owns the cap of `responses`
+    if setting:  # the config loads with the key: agent6 owns the cap of `chatgpt`
         _entry(name, {**entry, "extra_body": {setting.rpartition(".")[2]: 9000}})
 
 
 def test_each_output_cap_key_is_a_request_path_of_its_backend() -> None:
     """A key off the paths would be sent beside the cap that agent6 writes."""
-    for backend, module in (("anthropic", anthropic), ("openai", openai)):
+    modules = {"anthropic": anthropic, "openai": openai, "responses": responses}
+    for backend, module in modules.items():
         assert module.OUTPUT_CAP_KEY in kinds.SETTING_WIRE_PATHS[backend]["output_cap"]

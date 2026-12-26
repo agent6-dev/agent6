@@ -618,8 +618,8 @@ class CompactionConfig(pydantic.BaseModel):
         default=2048,
         description=(
             "Output-token cap for either summary writer and for gist distillation; smaller caps "
-            "overridden by a reasoning model's per-call floor for reasoning tokens; no cap "
-            "accepted by the chatgpt backend"
+            "overridden by a reasoning model's per-call floor for reasoning tokens; not sent on "
+            "the `chatgpt` and `responses` backends"
         ),
     )
     # One batched helper-model call per drop event.

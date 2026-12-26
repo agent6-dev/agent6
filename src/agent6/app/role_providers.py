@@ -30,6 +30,7 @@ from agent6.providers import (
     responses,
     token_command,
     transport,
+    wire,
 )
 from agent6.sessions import budget_events, event_log, journal_model
 
@@ -190,7 +191,7 @@ def output_cap_setting(cfg: config_model.Config, rm: harness_config.RoleModel | 
         rm: The driving model, if configured.
 
     Returns:
-        The key with the entry's name, or "" for a route without one.
+        The key with the entry's name, or "" for a route whose replies no setting caps.
     """
     entry = cfg.providers.get(rm.provider) if rm is not None else None
     if rm is None or entry is None:
@@ -199,6 +200,10 @@ def output_cap_setting(cfg: config_model.Config, rm: harness_config.RoleModel | 
         key = anthropic.OUTPUT_CAP_KEY
     elif isinstance(entry, provider_config.OpenAIProviderEntry):
         key = openai.OUTPUT_CAP_KEY
+    elif isinstance(entry, provider_config.ResponsesProviderEntry) and (
+        "output_cap" in wire.taken_settings(entry.backend, entry.extra_body)
+    ):
+        key = responses.OUTPUT_CAP_KEY
     else:
         return ""
     return io.render_key(("providers", rm.provider, "extra_body", key))

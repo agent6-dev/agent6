@@ -59,7 +59,11 @@ SETTING_WIRE_PATHS: dict[str, dict[str, tuple[str, ...]]] = {
         "output_cap": ("max_completion_tokens", "max_tokens"),
         "temperature": ("temperature",),
     },
-    "responses": {"effort": ("reasoning.effort",), "temperature": ("temperature",)},
+    "responses": {
+        "effort": ("reasoning.effort",),
+        "output_cap": ("max_output_tokens",),
+        "temperature": ("temperature",),
+    },
 }
 # The request paths whose value is an effort word, which every surface may print.
 EFFORT_WORD_PATHS = frozenset({"output_config.effort", "reasoning.effort", "reasoning_effort"})
@@ -73,7 +77,6 @@ _RESPONSES_OWNED = frozenset(
         "include",
         "input",
         "instructions",
-        "max_output_tokens",
         "model",
         "parallel_tool_calls",
         "previous_response_id",
@@ -89,7 +92,7 @@ EXTRA_BODY_OWNED: dict[str, frozenset[str]] = {
     "anthropic": frozenset(
         {"anthropic_version", "messages", "model", "stream", "system", "tool_choice", "tools"}
     ),
-    "chatgpt": _RESPONSES_OWNED | {"prompt_cache_key"},
+    "chatgpt": _RESPONSES_OWNED | {"max_output_tokens", "prompt_cache_key"},
     "openai": frozenset(
         {
             "messages",

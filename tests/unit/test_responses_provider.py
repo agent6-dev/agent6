@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import pathlib
 import sys
 from collections.abc import Iterator
 from typing import Any, override
@@ -14,10 +15,24 @@ import httpx2
 import pytest
 
 from agent6 import budget as agent6_budget
+from agent6 import directive
+from agent6.app import role_providers
 from agent6.config import model as config_model
 from agent6.config import provider_config
+from agent6.harness import loop_advice, loop_drive, loop_prepare, loop_state
 from agent6.models import registry
-from agent6.providers import provider_types, responses, responses_codec, transport, wire
+from agent6.providers import (
+    provider_calls,
+    provider_types,
+    responses,
+    responses_codec,
+    transport,
+    wire,
+)
+from tests import provider_endpoint
+from tests.unit import test_compaction_writers as writers
+from tests.unit import test_harness
+from tests.unit import test_measured_limits as configured
 
 _BASE = "https://models.example/v1"
 _USAGE = {
@@ -150,7 +165,7 @@ def test_a_json_call_sends_the_contract_and_parses_the_response_object() -> None
         )
     body = captured["body"]
     assert captured["headers"]["authorization"] == "Bearer sk-test"
-    assert body["instructions"] == "be brief" and body["max_output_tokens"] == 777
+    assert body["instructions"] == "be brief" and "max_output_tokens" not in body
     assert body["store"] is False
     assert body["metadata"] == {"k": "v"} and body["temperature"] == 0.2
     assert body["reasoning"] == {"effort": "none", "summary": "auto"}
@@ -178,6 +193,73 @@ def test_a_json_call_sends_the_contract_and_parses_the_response_object() -> None
         "function_call",
         "function_call_output",
     ]
+
+
+def _capped(url: str, extra_body: dict[str, object]) -> config_model.Config:
+    """Return a config whose one model runs on the stand-in endpoint."""
+    api = {"backend": "responses", "base_url": url, "auth_style": "none", "extra_body": extra_body}
+    return config_model.Config.model_validate(
+        {"providers": {"api": api}, "models": {"default": {"model": "api/r-1"}}}
+    )
+
+
+def _worker(cfg: config_model.Config) -> provider_calls.Provider:
+    unlimited = agent6_budget.BudgetTracker(max_usd=-1, max_tokens_fallback=-1, max_plan_points=-1)
+    return role_providers.build_role_provider(cfg, "worker", transcript_sink=None, budget=unlimited)
+
+
+@pytest.mark.parametrize("extra_body", [{}, {"max_output_tokens": 50_000}], ids=["unset", "set"])
+def test_only_the_operator_caps_the_output_of_a_call(extra_body: dict[str, object]) -> None:
+    """A turn spent its whole cap of 16,384 tokens on reasoning, five times in a row."""
+    reply = {"status": "completed", "output": [_message("ok")], "usage": _USAGE}
+    caps: list[int] = []
+    with provider_endpoint.serve(reply) as (url, bodies):
+        provider = _worker(_capped(url, extra_body))
+        for metric in (None, directive.parse_metric_spec("minimize -- score")):
+            wf = test_harness._wf(provider=provider, metric=metric)
+            state = loop_state.LoopState("task", 0, system="s")
+            caps.append(loop_drive.worker_max_tokens(wf, state))
+            ctx = loop_advice.turn_context(wf, state, turn=1, execution_start=1)
+            loop_drive.turn_provider_call(wf, writers.history(), [], state, turn=1, ctx=ctx)
+            turn = loop_prepare.compaction_context(wf, writers.history(), state, [])
+            turn.call_worker("Write the summary.", "worker summary")
+            turn.call_helper("Write a summary.", "history", "helper summary")
+            wf.parts.checkpoints._model_subject([("M", "a.py")], hint="done")
+    # The loop asks for the same numbers as before, and the wire has none of them.
+    assert caps == [16_384, 65_536] and len(bodies) == 8
+    sent = [{k: v for k, v in body.items() if k == "max_output_tokens"} for body in bodies]
+    assert sent == [extra_body] * 8
+
+
+@pytest.mark.parametrize(
+    ("extra_body", "end"),
+    [
+        ({}, "no tool call."),
+        (
+            {"max_output_tokens": 50_000},
+            "no tool call. providers.api.extra_body.max_output_tokens sets the cap.",
+        ),
+    ],
+    ids=["unset", "set"],
+)
+def test_a_starved_turn_names_a_cap_only_where_the_operator_set_one(
+    tmp_path: pathlib.Path, extra_body: dict[str, object], end: str
+) -> None:
+    """Without one the reply ended on the model's own maximum, which no setting moves."""
+    reasoning = {"type": "reasoning", "id": "rs_1", "encrypted_content": "X", "summary": []}
+    reply = {
+        "status": "incomplete",
+        "incomplete_details": {"reason": "max_output_tokens"},
+        "output": [reasoning],
+        "usage": _USAGE,
+    }
+    lines: list[str] = []
+    with provider_endpoint.serve(reply) as (url, _):
+        cfg = _capped(url, extra_body)
+        wf = configured._harness(tmp_path, cfg, _worker(cfg), max_turns=1, logger=lines.append)
+        configured._drive(wf, writers.history())
+    (line,) = [line for line in lines if "reasoning_starvation" in line]
+    assert line.endswith(end)
 
 
 def test_an_incomplete_response_reads_as_the_output_cap() -> None:

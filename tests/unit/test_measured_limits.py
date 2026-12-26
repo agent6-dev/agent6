@@ -153,11 +153,11 @@ def _harness(
     tmp_path: pathlib.Path, cfg: config_model.Config, worker: Any, **kw: Any
 ) -> loop.Harness:
     dispatcher: Any = _Dispatcher()
+    kw.setdefault("logger", test_harness._silent)
     kw.setdefault("max_turns", 2)
     return loop.Harness(
         build_parts=functools.partial(_parts, cfg=cfg, worker=worker, tmp_path=tmp_path),
         dispatcher=dispatcher,
-        logger=test_harness._silent,
         events=event_log.EventSink(tmp_path / "logs.jsonl"),
         **kw,
     )

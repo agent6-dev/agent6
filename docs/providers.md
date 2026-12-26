@@ -108,6 +108,8 @@ The Responses API on an endpoint the operator names: `/responses` is appended to
 `agent6 connect openai` writes this backend with `base_url = "https://api.openai.com/v1"`.
 A key (`agent6 connect <name>`), a `token_command` or a configured [`oauth`](config.md#configured-oauth) issuer authenticates it.
 
+agent6 sends no output cap here, so `compaction.summary_max_tokens` and the caps of its other calls do not apply; `extra_body.max_output_tokens` caps every call of the entry.
+
 `responses` and `chatgpt` use `stream_block_idle_timeout_s` while reasoning or receiving tool arguments.
 Chat Completions (`openai`) has no block markers: the first reasoning or tool-call delta starts the block, and visible text or the end of the choice closes it.
 

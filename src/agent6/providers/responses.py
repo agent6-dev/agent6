@@ -29,6 +29,8 @@ from agent6.providers import (
 ENDPOINT_COMPACTION = provider_types.EndpointCompaction()
 
 DEFAULT_MAX_TOKENS = 8192
+# The `extra_body` key that caps the output; agent6 sends no cap of its own here.
+OUTPUT_CAP_KEY = responses_codec.MAX_OUTPUT_TOKENS_FIELD
 _LABEL = "Responses"
 
 
@@ -168,7 +170,7 @@ class ResponsesProvider:
             messages: The conversation in Anthropic shape.
             tools: The tool definitions shown to the model.
             tool_choice: `none` forbids tool calls without removing their definitions.
-            max_tokens: The output cap, sent as `max_output_tokens`.
+            max_tokens: Ignored; the model sizes its output, or the entry's `extra_body` caps it.
             temperature: The sampling temperature, omitted when unset.
             extended_thinking: Ignored; this wire has no equivalent.
             reasoning_effort: A per-call effort over the provider's own.
@@ -186,7 +188,7 @@ class ResponsesProvider:
         Raises:
             ProviderError: The run is over budget, or the call failed.
         """
-        del extended_thinking
+        del max_tokens, extended_thinking
         if self.budget is not None:
             self.budget.check()
         url, _ = wire.request_url(
@@ -203,7 +205,6 @@ class ResponsesProvider:
             "input": responses_codec.responses_input(messages, route=self._route),
             "tool_choice": tool_choice,
             "store": False,
-            responses_codec.MAX_OUTPUT_TOKENS_FIELD: max_tokens,
             # The encrypted reasoning items replayed for continuity across tool calls.
             "include": ["reasoning.encrypted_content"],
         }

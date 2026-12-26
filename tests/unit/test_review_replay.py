@@ -133,8 +133,9 @@ def test_cli_replays_one_call_per_arm_and_reports_only_comparable_pairs(
             if row["arm"] == "recorded"
             else review.panel_prompt("security", max_turns=7, commands=True)
         )
-        for field in ("input", "tools", "max_output_tokens", "temperature"):
+        for field in ("input", "tools", "temperature"):
             assert sent[field] == env.responses_body()[field]
+        assert "max_output_tokens" not in sent  # recorded, but this backend sends no cap
         assert row["system_sha256"] == hashlib.sha256(sent["instructions"].encode()).hexdigest()
         assert sent["model"] == "selected" and sent["reasoning"]["effort"] == "high"
         assert row["model"] == "p/selected" and row["requested_effort"] == "high"
@@ -229,7 +230,8 @@ def test_no_tools_changes_only_tool_choice_on_both_arms(
     assert replay.main(args) == 0
     assert replay.main([*args, "--no-tools"]) == 0
     recorded, tree, no_tools_recorded, no_tools_tree = requests
-    assert recorded == opening
+    # The Responses API gets no output cap, also where the recording has one.
+    assert recorded == {k: v for k, v in opening.items() if k != "max_output_tokens"}
     assert tree["tools"] == opening["tools"]
     for normal, forced in ((recorded, no_tools_recorded), (tree, no_tools_tree)):
         assert forced == {

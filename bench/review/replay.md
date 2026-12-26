@@ -44,6 +44,7 @@ Keep other provider settings the same as in the recording.
 - **Arms:** `recorded` sends the system text from the request.
   `tree` calls `agent6.prompts.review.panel_prompt` with the recorded focus, reply limit and whether the reviewer had `run_command`.
   Both arms use the same recorded user messages, tool definitions, temperature and output cap where the wire supplies them.
+  Responses (including ChatGPT) sends no output cap.
 - **Order:** Each repetition makes one independent call per arm.
   The recorded arm goes first on odd repetitions and second on even ones.
   By default the model may ask for a tool, but nothing answers that request.

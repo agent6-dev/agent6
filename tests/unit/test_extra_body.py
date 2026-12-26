@@ -172,8 +172,9 @@ def test_the_responses_body() -> None:
     """`extra_body.reasoning.summary` beside the role's effort was refused mid-run."""
     base = _body(_responses({}))
     assert base["reasoning"] == {"effort": "low", "summary": "auto"}
-    assert base["temperature"] == 0.2 and base["max_output_tokens"] == 1000
+    assert base["temperature"] == 0.2 and "max_output_tokens" not in base
     assert _body(_responses({"temperature": 0.7})) == {**base, "temperature": 0.7}
+    assert _body(_responses({"max_output_tokens": 50000})) == {**base, "max_output_tokens": 50000}
     assert _body(_responses({"reasoning": {"summary": "detailed"}})) == {
         **base,
         "reasoning": {"effort": "low", "summary": "detailed"},
@@ -231,8 +232,8 @@ def test_an_empty_extra_body_table_changes_no_request(
         ({"backend": "openai", "base_url": "https://example.test/v1"}, "tools"),
         ({"backend": "openai", "base_url": "https://example.test/v1"}, "response_format"),
         ({"backend": "responses", "base_url": "https://example.test/v1"}, "stream"),
-        ({"backend": "responses", "base_url": "https://example.test/v1"}, "max_output_tokens"),
         ({"backend": "chatgpt"}, "stream"),
+        ({"backend": "chatgpt"}, "max_output_tokens"),
         ({"backend": "chatgpt"}, "prompt_cache_key"),
     ],
 )
