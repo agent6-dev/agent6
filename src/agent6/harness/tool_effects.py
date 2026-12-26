@@ -22,6 +22,7 @@ from agent6.harness import (
     result_fit,
 )
 from agent6.harness.tasks import focus as dag_focus
+from agent6.providers import provider_types
 from agent6.sessions import journal_context, journal_tools
 from agent6.tools import mcp_catalog, results, tool_errors
 
@@ -35,7 +36,7 @@ def bounded_result(
     served: str | None,
     attachment: kinds.MediaAttachment | None,
     result: results.ToolResult | None,
-    cap: int,
+    cap: provider_types.ToolResultCap,
     store: result_fit.OutputStore = result_fit.NO_SESSION,
 ) -> loop_conversation.ToolResultItem:
     """Keep the bounded tool payload and any operator answer it omits.
@@ -46,7 +47,7 @@ def bounded_result(
         served: The text of a repeat stub, if any.
         attachment: The accepted media, if any.
         result: The tool's typed result, if the call returned.
-        cap: The text payload limit in bytes.
+        cap: The bound on the text payload.
         store: Where a cut saves the text.
 
     Returns:

@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import functools
 import itertools
 import json
@@ -28,7 +29,7 @@ from agent6.harness import (
 )
 from agent6.harness.compaction import elision
 from agent6.harness.compaction import window as compaction_window
-from agent6.providers import provider_types
+from agent6.providers import claude_code_wire, provider_types
 from agent6.sessions import journal, journal_context
 from agent6.tools import dispatch, results
 from agent6.viewmodel import transcript_text
@@ -37,6 +38,7 @@ _API = "packages/api/AGENTS.md"
 _HEADING = "# AGENTS.md in packages/api/ (applies to packages/api/ and below)"
 _PACKAGES = "# AGENTS.md in packages/ (applies to packages/ and below)"
 _IDS = itertools.count()  # tool-use ids stay unique across a run and its resume
+_SMALL_CAP = dataclasses.replace(result_fit.TOOL_RESULT_CAP, limit=600)
 
 
 def _layout(root: pathlib.Path) -> pathlib.Path:
@@ -360,7 +362,7 @@ def test_a_file_over_the_cap_is_named_with_its_size_and_the_answer_stays() -> No
     loads = (agents_md.Load(_API, "A" * 1_000), agents_md.Load("packages/b/AGENTS.md", "B\n"))
 
     item, whole = agents_md.append(
-        loop_conversation.ToolResultItem("t1", small, call), loads, cap=600
+        loop_conversation.ToolResultItem("t1", small, call), loads, cap=_SMALL_CAP
     )
 
     assert whole == ((loads[0], False), (loads[1], True))
@@ -374,9 +376,9 @@ def test_a_file_over_the_cap_is_named_with_its_size_and_the_answer_stays() -> No
     )
 
     big = json.dumps({"content": "y" * 2_000})
-    capped, _ = result_fit.cap_tool_result(big, tool_name="read_file", cap=600)
+    capped, _ = result_fit.cap_tool_result(big, tool_name="read_file", cap=_SMALL_CAP)
     item, whole = agents_md.append(
-        loop_conversation.ToolResultItem("t1", capped, call), loads[:1], cap=600
+        loop_conversation.ToolResultItem("t1", capped, call), loads[:1], cap=_SMALL_CAP
     )
 
     assert not whole and item.content == capped
@@ -389,10 +391,24 @@ def test_rule_text_cannot_spend_the_room_for_a_later_notice() -> None:
     call = loop_conversation.ToolUse("t1", "read_file", {"path": "packages/api/server.py"})
     item = loop_conversation.ToolResultItem("t1", "{}", call)
     loads = (agents_md.Load("packages/AGENTS.md", "é" * 29_960), agents_md.Load(_API, "x" * 900))
-    result, _ = agents_md.append(item, loads, cap=60_000)
+    result, _ = agents_md.append(item, loads, cap=result_fit.TOOL_RESULT_CAP)
     assert result.content.startswith("{}\n\n")
     assert len(result.content.encode()) <= 60_000
     assert _PACKAGES in result.content and _HEADING in result.content
+
+
+def test_an_answer_is_charged_the_caps_unit_and_a_rule_file_its_bytes() -> None:
+    """A Chinese answer that Claude Code takes whole left no room for the folder's rules."""
+    cap = claude_code_wire.TOOL_RESULT_CAP
+    answer = json.dumps({"content": "\u6f22" * 30_000}, ensure_ascii=False)
+    call = loop_conversation.ToolUse("t1", "read_file", {"path": "packages/api/server.py"})
+    item = loop_conversation.ToolResultItem("t1", answer, call)
+    fits, over = (agents_md.Load(_API, "\u00e9" * n) for n in (9_000, 11_000))
+    given, shown = agents_md.append(item, (fits,), cap=cap)
+    assert shown == ((fits, True),) and given.content.endswith(fits.text)
+    # 11,000 units would fit in the 19,985 left, but the file's 22,000 bytes do not.
+    given, shown = agents_md.append(item, (over,), cap=cap)
+    assert shown == ((over, False),) and "its text (22,000 bytes)" in given.content
 
 
 def test_a_file_past_the_limit_is_read_with_a_bound_and_not_reopened(
@@ -423,7 +439,7 @@ def test_a_file_past_the_limit_is_read_with_a_bound_and_not_reopened(
         return reader
 
     wf = _harness_double(repo, loop_conversation.Conversation(), ())
-    wf.parts.compaction = compaction_window.CompactionSettings(tool_result_cap_bytes=600)
+    wf.parts.compaction = compaction_window.CompactionSettings(tool_result_cap=_SMALL_CAP)
     loaded: list[journal_context.AgentsMdLoaded] = []
     wf.emit = loaded.append
     state: Any = types.SimpleNamespace(agents_md=agents_md.Given({"AGENTS.md": ""}))

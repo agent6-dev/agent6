@@ -1779,13 +1779,15 @@ def test_the_child_stdout_is_read_buffered(tmp_path: pathlib.Path) -> None:
     provider.close()
 
 
-@pytest.mark.parametrize("over", [0, 1], ids=["at-the-cap", "one-byte-over"])
+@pytest.mark.parametrize("over", [False, True], ids=["at-the-cap", "one-unit-over"])
+@pytest.mark.parametrize("char", ["x", "\u6f22", "\U0001f600"], ids=["ascii", "chinese", "emoji"])
 def test_a_result_is_cut_only_past_the_size_claude_code_stores_away(
-    tmp_path: pathlib.Path, over: int
+    tmp_path: pathlib.Path, char: str, over: bool
 ) -> None:
-    """A result of 34,001 to 50,000 bytes was cut, though Claude Code gives the model the whole.
+    """A Chinese result was cut from 16,667 characters on, though Claude Code takes 50,000.
 
-    CLI 2.1.355 counts the text and not its JSON, so a quote or a newline costs one byte.
+    CLI 2.1.355 counts the text's UTF-16 units and not its JSON, so a quote or a newline costs one
+    unit. The provider refuses what the loop would have cut.
     """
     from agent6.app.session import runtime as session_runtime
 
@@ -1795,18 +1797,20 @@ def test_a_result_is_cut_only_past_the_size_claude_code_stores_away(
             "models": {"default": {"model": "claude/claude-haiku-4-5"}},
         }
     )
-    text = '"\n' * 20_000 + "\u00e9" * 5_000 + "x" * over
-    assert len(text.encode()) == 50_000 + over
-    limit = session_runtime.tool_result_cap_bytes(cfg, "worker")
-    sent, _ = result_fit.cap_tool_result(text, tool_name="read_file", cap=limit)
-    if over:
-        assert json.loads(sent)["_tool_result_truncated"] is True and len(sent.encode()) <= 50_000
-    else:
-        assert sent == text
-    provider, cap, history = _two_calls(tmp_path, "R1", sent)
+    units = 2 if char == "\U0001f600" else 1
+    text = '"\n' * 5_000 + char * (40_000 // units) + "x" * over
+    cap = session_runtime.tool_result_cap(cfg, "worker")
+    sent, _ = result_fit.cap_tool_result(text, tool_name="read_file", cap=cap)
+    assert (sent != text) is over
+    provider, stdin, history = _two_calls(tmp_path, "R1", sent)
     assert provider.call(system="s", messages=history, tools=TOOLS).text == "after"
-    assert _tool_answers(cap)[-1] == [{"type": "text", "text": sent}]
+    assert _tool_answers(stdin)[-1] == [{"type": "text", "text": sent}]
     provider.close()
+    if over:
+        provider, _, history = _two_calls(tmp_path, "R1", text)
+        with pytest.raises(provider_types.ProviderError, match="a 50001-unit tool result"):
+            provider.call(system="s", messages=history, tools=TOOLS)
+        provider.close()
 
 
 def test_an_oversize_tool_result_is_refused_before_claude_code_persists_it(
@@ -1814,55 +1818,20 @@ def test_an_oversize_tool_result_is_refused_before_claude_code_persists_it(
 ) -> None:
     """An oversize tool result is refused, fatally, before Claude Code persists it.
 
-    A result over the 50,000-byte threshold would be written under ~/.claude/projects and reach the
-    model as a preview.
+    A result over the threshold would be written under ~/.claude/projects and reach the model as a
+    preview.
     """
-    binary, _cap = _install(
-        tmp_path,
-        {"turns": [[_round(tool_uses=[{"id": "toolu_1", "name": "read_file", "input": {}}])]]},
-    )
-    provider = _provider(binary)
-    first = provider.call(system="s", messages=USER0, tools=TOOLS)
-    history = [
-        *USER0,
-        {"role": "assistant", "content": first.raw["content"]},
-        {
-            "role": "user",
-            "content": [{"type": "tool_result", "tool_use_id": "toolu_1", "content": "x" * 50_001}],
-        },
-    ]
+    provider, cap, history = _two_calls(tmp_path, "R1", "x" * 50_001)
     with pytest.raises(provider_types.ProviderError) as exc:
         provider.call(system="s", messages=history, tools=TOOLS)
     assert str(exc.value) == (
-        "a 50001-byte tool result is over Claude Code's 50000-byte threshold: it would be written"
-        " under ~/.claude/projects and reach the model as a 2 KB preview. The loop's result cap for"
-        " this provider is that threshold."
+        "a 50001-unit tool result is over Claude Code's 50000-unit threshold (UTF-16 units): it"
+        " would be written under ~/.claude/projects and reach the model as a 2 KB preview. The"
+        " loop's result cap for this provider is that threshold."
     )
     assert exc.value.fatal
+    assert "x" * 50_001 not in str(_tool_answers(cap))
     provider.close()
-
-
-def test_the_loop_caps_results_tighter_for_a_claude_code_worker() -> None:
-    """The loop's cap for this provider is the byte threshold the provider refuses above.
-
-    A result keeps to it whatever its characters weigh.
-    """
-    from agent6.app.session import runtime as session_runtime
-
-    cc = config_model.Config.model_validate(
-        {
-            "providers": {"claude": {"backend": "claude_code"}},
-            "models": {"default": {"model": "claude/claude-haiku-4-5"}},
-        }
-    )
-    cap = session_runtime.tool_result_cap_bytes(cc, "worker")
-    assert cap == claude_code_wire.CLAUDE_CODE_PERSIST_BYTES < result_fit.TOOL_RESULT_CAP_BYTES
-    assert (
-        session_runtime.tool_result_cap_bytes(config_model.Config(), "worker")
-        == result_fit.TOOL_RESULT_CAP_BYTES
-    )
-    wide, _ = result_fit.cap_tool_result("\u6f22" * 45_000, tool_name="read_file", cap=cap)
-    assert len(wide.encode()) <= cap
 
 
 def test_a_raising_operator_poll_leaves_the_watch_ticking() -> None:
@@ -1891,11 +1860,11 @@ def test_the_result_cap_follows_the_role_that_drives_the_session() -> None:
             },
         }
     )
-    assert (
-        session_runtime.tool_result_cap_bytes(cfg, "planner")
-        == claude_code_wire.CLAUDE_CODE_PERSIST_BYTES
+    assert session_runtime.tool_result_cap(cfg, "planner") is claude_code_wire.TOOL_RESULT_CAP
+    assert session_runtime.tool_result_cap(cfg, "worker") is result_fit.TOOL_RESULT_CAP
+    assert session_runtime.tool_result_cap(config_model.Config(), "worker") is (
+        result_fit.TOOL_RESULT_CAP
     )
-    assert session_runtime.tool_result_cap_bytes(cfg, "worker") == result_fit.TOOL_RESULT_CAP_BYTES
 
 
 _Q0, _Q1 = loop_conversation.Notice("Q0"), loop_conversation.Notice("Q1")

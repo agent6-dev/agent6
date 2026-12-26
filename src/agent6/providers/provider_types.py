@@ -36,6 +36,23 @@ class EndpointCompaction:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
+class ToolResultCap:
+    """The bound on one tool result's text, in the unit its reader counts.
+
+    Attributes:
+        limit: The largest size that passes.
+        size: Counts a text in that unit.
+    """
+
+    limit: int
+    size: Callable[[str], int]
+
+    def room(self, text: str) -> int:
+        """Return what the text leaves of the limit, negative for a text over it."""
+        return self.limit - self.size(text)
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
 class Summarize:
     """Ask for a replayable summary of the request's messages."""
 

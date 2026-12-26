@@ -8,6 +8,7 @@ holds.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from typing import Any
 
@@ -128,7 +129,8 @@ def test_a_folders_listing_gets_the_bare_marker(cut: bool) -> None:
     listing = results.ListingResult(entries=names, lines_total=len(names))
     raw = json.dumps(listing.to_wire(), ensure_ascii=False)
     if cut:
-        raw, _ = result_fit.cap_tool_result(raw, tool_name="read_file", cap=4_000)
+        cap = dataclasses.replace(result_fit.TOOL_RESULT_CAP, limit=4_000)
+        raw, _ = result_fit.cap_tool_result(raw, tool_name="read_file", cap=cap)
         assert len(json.loads(raw)["head"]) > compaction_elision.GIST_MIN_SOURCE_CHARS
     conv = loop_conversation.Conversation()
     _add_call(conv, "read_file", {"path": "src"}, raw)

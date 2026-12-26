@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import pathlib
 from collections.abc import Callable
@@ -15,7 +16,7 @@ import pytest
 from agent6.app import resume_questions
 from agent6.config import model as config_model
 from agent6.harness import loop_conversation as history
-from agent6.harness import loop_steer, tool_effects
+from agent6.harness import loop_steer, result_fit, tool_effects
 from agent6.harness.compaction import rules
 from agent6.providers import claude_code_session
 from agent6.sessions import event_log, ipc_questions, journal_operator, layout
@@ -358,13 +359,14 @@ def test_a_resume_rebuilds_a_late_answer_with_who_gave_it(tmp_path: pathlib.Path
     ]
 
 
-def _answered(words: str, answered_by: str, cap: int = 60_000) -> history.Conversation:
+def _answered(words: str, answered_by: str, limit: int = 60_000) -> history.Conversation:
     """Return a conversation whose one `ask_user` call was answered."""
     conv = history.Conversation()
     conv.notice("Opening task.", origin="operator")
     reply = restart._questions(("q1", "Which DB?"))
     (call,) = conv.assistant(reply.raw["content"]).tool_uses
     answer = results.AnswersResult("question-1", (words,), answered_by=answered_by)
+    cap = dataclasses.replace(result_fit.TOOL_RESULT_CAP, limit=limit)
     item = tool_effects.bounded_result(call, json.dumps(answer.to_wire()), None, None, answer, cap)
     conv.results([item])
     restart._reply(conv, "done")
@@ -392,7 +394,7 @@ def test_a_parents_answer_cut_by_the_payload_cap_keeps_no_operator_words() -> No
     long = "A" * 600 + " tail"
 
     def unshown(answered_by: str) -> list[str | None]:
-        conv = _answered(long, answered_by, cap=400)
+        conv = _answered(long, answered_by, limit=400)
         return [
             item.unshown_answer
             for message in conv.messages

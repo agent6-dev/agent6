@@ -21,9 +21,13 @@ from agent6 import child_env as agent6_child_env
 from agent6.prompts import compaction, notices
 from agent6.providers import anthropic, provider_types
 
-# Claude Code writes a result past this to disk and shows 2 KB; it counts UTF-16 units (<= bytes).
-CLAUDE_CODE_PERSIST_BYTES = 50_000
 
+def _utf16_units(text: str) -> int:
+    return len(text.encode("utf-16-le")) // 2
+
+
+# Claude Code writes a result past this to disk and shows the model 2 KB of it.
+TOOL_RESULT_CAP = provider_types.ToolResultCap(50_000, _utf16_units)
 
 MCP_SERVER = "agent6"
 _MCP_CONFIG = json.dumps(

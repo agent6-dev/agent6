@@ -22,6 +22,7 @@ from agent6.harness import loop_conversation
 from agent6.harness.compaction import strategy
 from agent6.harness.prompt import blocks as prompt_blocks
 from agent6.harness.prompt import repo_context
+from agent6.providers import provider_types
 from agent6.sessions import journal_context
 from agent6.tools import results, schema
 
@@ -273,7 +274,10 @@ def _read_load(
 
 
 def append(
-    item: loop_conversation.ToolResultItem, loads: Sequence[Load], *, cap: int
+    item: loop_conversation.ToolResultItem,
+    loads: Sequence[Load],
+    *,
+    cap: provider_types.ToolResultCap,
 ) -> tuple[loop_conversation.ToolResultItem, tuple[tuple[Load, bool], ...]]:
     """Append each file after the tool's answer, whole when it fits under the cap.
 
@@ -282,12 +286,12 @@ def append(
     Args:
         item: The tool's bounded result.
         loads: The files, outermost first.
-        cap: The bound on the whole result, in bytes of UTF-8.
+        cap: The bound on the whole result; a file is charged its bytes.
 
     Returns:
         The result and the files it names, each with whether it rode whole.
     """
-    room = cap - len(item.content.encode())
+    room = cap.room(item.content)
     reserved: list[tuple[Load, str, str, int]] = []
     for load in loads:
         size = load.size_bytes
@@ -332,8 +336,8 @@ def give(
     if result is None or not on_touch(wf):
         return item
     folders = _touched(wf.parts.chain.root, item.for_call.name, item.for_call.input, result)
-    cap = wf.parts.compaction.tool_result_cap_bytes
-    loads = _due(wf, state, turn, folders, cap - len(item.content.encode())) if folders else ()
+    cap = wf.parts.compaction.tool_result_cap
+    loads = _due(wf, state, turn, folders, cap.room(item.content)) if folders else ()
     if not loads:
         return item
     item, shown = append(item, loads, cap=cap)

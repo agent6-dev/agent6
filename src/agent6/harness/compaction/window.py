@@ -194,8 +194,7 @@ class CompactionSettings:
         drop_at_chars: Tier 1 turns the oldest tool results into placeholders
             past this, aiming for half the threshold where protections allow.
         summarize_at_chars: Tier 2 summarizes and restarts past this.
-        tool_result_cap_bytes: The bound on one result before it enters the
-            conversation.
+        tool_result_cap: The bound on one result before it enters the conversation.
         keep_operator_messages: How many recent operator messages to reserve, -1 for all.
         keep_recent_turns: How many recent turns to replay, -1 for all that fit.
         keep_recent_chars: The shared character cap on local replay.
@@ -212,7 +211,7 @@ class CompactionSettings:
 
     drop_at_chars: int = DROP_BLOCKS_AT_CHARS
     summarize_at_chars: int = SUMMARIZE_AT_CHARS
-    tool_result_cap_bytes: int = result_fit.TOOL_RESULT_CAP_BYTES
+    tool_result_cap: provider_types.ToolResultCap = result_fit.TOOL_RESULT_CAP
     keep_operator_messages: int = -1
     keep_recent_turns: int = -1
     keep_recent_chars: int = KEEP_RECENT_CHARS

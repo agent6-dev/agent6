@@ -22,7 +22,7 @@ from agent6 import directive, kinds
 from agent6.app.session import runtime as session_runtime
 from agent6.config import model as config_model
 from agent6.harness import loop_conversation, result_fit, tool_effects
-from agent6.providers import claude_code_wire
+from agent6.providers import claude_code_wire, provider_types
 from agent6.sandbox import jail_session
 from agent6.sessions import process
 from agent6.tools import (
@@ -1520,7 +1520,9 @@ def test_agent6_docs_tool_lists_and_reads(tmp_path: pathlib.Path) -> None:
         d.dispatch("agent6_docs", {"name": "NOPE"})
 
 
-def _received_doc(d: dispatch.ToolDispatcher, name: str, cap: int) -> tuple[str, int]:
+def _received_doc(
+    d: dispatch.ToolDispatcher, name: str, cap: provider_types.ToolResultCap
+) -> tuple[str, int]:
     """Return a doc's text as the model receives it under the result cap, and its page count.
 
     Each page goes through the loop's serialization and `bounded_result`; the next call is the
@@ -1545,7 +1547,8 @@ _ESCAPES = "".join(f'{i} "quoted" \\path\\ \u00e9\u00e9\t\n' for i in range(6_00
 
 @pytest.mark.parametrize(
     "cap",
-    [result_fit.TOOL_RESULT_CAP_BYTES, claude_code_wire.CLAUDE_CODE_PERSIST_BYTES],
+    [result_fit.TOOL_RESULT_CAP, claude_code_wire.TOOL_RESULT_CAP],
+    ids=["bytes", "utf-16"],
 )
 @pytest.mark.parametrize(
     ("name", "stub"),
@@ -1553,7 +1556,11 @@ _ESCAPES = "".join(f'{i} "quoted" \\path\\ \u00e9\u00e9\t\n' for i in range(6_00
     ids=["config", "security", "escaped-lines"],
 )
 def test_agent6_docs_reads_a_long_doc_whole_through_the_tool_result_cap(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, name: str, stub: str | None, cap: int
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    stub: str | None,
+    cap: provider_types.ToolResultCap,
 ) -> None:
     """A long doc read on through `read_on` reaches the model whole, each character once.
 

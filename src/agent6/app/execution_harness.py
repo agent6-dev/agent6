@@ -161,7 +161,7 @@ def build_driver_parts(
             cold_start=cfg.compaction.cold_start,
             drop_at_chars=drop_at_chars,
             summarize_at_chars=summarize_at_chars,
-            tool_result_cap_bytes=session_runtime.tool_result_cap_bytes(cfg, role),
+            tool_result_cap=session_runtime.tool_result_cap(cfg, role),
             keep_recent_chars=keep_recent_chars,
             keep_operator_messages=cfg.compaction.keep_operator_messages,
             keep_recent_turns=cfg.compaction.keep_recent_turns,

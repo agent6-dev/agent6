@@ -186,7 +186,7 @@ def turn_dispatch_tools(
                     served,
                     attachment,
                     result,
-                    harness.parts.compaction.tool_result_cap_bytes,
+                    harness.parts.compaction.tool_result_cap,
                     harness.output_store,
                 ),
                 result,

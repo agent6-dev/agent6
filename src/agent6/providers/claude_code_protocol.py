@@ -87,17 +87,16 @@ def continue_session(
             continue
         call = await_call(s, tool_use_id, watch)
         content = tail.results[tool_use_id]
+        cap = claude_code_wire.TOOL_RESULT_CAP
         size = sum(
-            len(str(item.get("text", "")).encode())
-            for item in content
-            if item.get("type") == "text"
+            cap.size(str(item.get("text", ""))) for item in content if item.get("type") == "text"
         )
-        if size > claude_code_wire.CLAUDE_CODE_PERSIST_BYTES:
+        if size > cap.limit:
             raise provider_types.ProviderError(
-                f"a {size}-byte tool result is over Claude Code's"
-                f" {claude_code_wire.CLAUDE_CODE_PERSIST_BYTES}-byte threshold: it would be written"
-                " under ~/.claude/projects and reach the model as a 2 KB preview. The loop's"
-                " result cap for this provider is that threshold.",
+                f"a {size}-unit tool result is over Claude Code's {cap.limit}-unit threshold"
+                " (UTF-16 units): it would be written under ~/.claude/projects and reach the"
+                " model as a 2 KB preview. The loop's result cap for this provider is that"
+                " threshold.",
                 fatal=True,
             )
         if tool_use_id == answered[-1]:

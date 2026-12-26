@@ -89,8 +89,10 @@ def resolve_isolation_or_refuse(
         raise preflight.SessionRefusedError(2) from exc
 
 
-def tool_result_cap_bytes(cfg: config_model.Config, role: kinds.BuiltinRole) -> int:
-    """Return the byte bound on one tool result entering the conversation of the role's provider.
+def tool_result_cap(
+    cfg: config_model.Config, role: kinds.BuiltinRole
+) -> provider_types.ToolResultCap:
+    """Return the bound on one tool result entering the conversation of the role's provider.
 
     Args:
         cfg: The resolved config.
@@ -102,8 +104,8 @@ def tool_result_cap_bytes(cfg: config_model.Config, role: kinds.BuiltinRole) -> 
     rm = cfg.models.resolve(role)
     entry = cfg.providers.get(rm.provider) if rm is not None else None
     if isinstance(entry, provider_config.ClaudeCodeProviderEntry):
-        return claude_code_wire.CLAUDE_CODE_PERSIST_BYTES
-    return result_fit.TOOL_RESULT_CAP_BYTES
+        return claude_code_wire.TOOL_RESULT_CAP
+    return result_fit.TOOL_RESULT_CAP
 
 
 def select_isolation(

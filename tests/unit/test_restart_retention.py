@@ -21,6 +21,7 @@ from agent6.harness import (
     loop_resume,
     loop_snapshot,
     loop_tools,
+    result_fit,
     tool_effects,
 )
 from agent6.harness.compaction import driver, window
@@ -477,6 +478,9 @@ def _questions(*calls: tuple[str, str]) -> provider_types.ProviderResponse:
     )
 
 
+_CAP = dataclasses.replace(result_fit.TOOL_RESULT_CAP, limit=400)
+
+
 def _answers(
     first: str, second: str, call_ids: tuple[str, str] = ("q1", "q2")
 ) -> history.Conversation:
@@ -488,7 +492,9 @@ def _answers(
     for call, words in zip(calls, (first, second), strict=True):
         answer = results.AnswersResult(call.id, (words,))
         items.append(
-            tool_effects.bounded_result(call, json.dumps(answer.to_wire()), None, None, answer, 400)
+            tool_effects.bounded_result(
+                call, json.dumps(answer.to_wire()), None, None, answer, _CAP
+            )
         )
     conv.results(items)
     assert sum(item.unshown_answer is not None for item in items) == 1
@@ -504,7 +510,7 @@ def test_interrupted_turn_keeps_answers_to_repeated_call_ids_in_order(
     wf = test_harness._wf(
         root=tmp_path,
         resume_state_path=path,
-        compaction=window.CompactionSettings(tool_result_cap_bytes=400),
+        compaction=window.CompactionSettings(tool_result_cap=_CAP),
     )
     state = test_harness._state()
     conv = history.Conversation()

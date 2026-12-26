@@ -12,10 +12,16 @@ from typing import Literal
 from agent6 import json_shape, unicode_text
 from agent6.harness import loop_conversation
 from agent6.prompts import notices
+from agent6.providers import provider_types
 from agent6.sessions import journal, journal_tools, outputs
 from agent6.tools import output_copies, results
 
-TOOL_RESULT_CAP_BYTES = 60_000
+
+def _utf8_bytes(text: str) -> int:
+    return len(text.encode())
+
+
+TOOL_RESULT_CAP = provider_types.ToolResultCap(60_000, _utf8_bytes)
 STREAM_CHARS = 20_000
 VERIFY_OUTPUT_CHARS = 2_000
 
@@ -202,8 +208,9 @@ def _cut_line(total: int, kept: int, unit: str, saved: outputs.OutputRef | str) 
     return f"... {total - kept} of {total} {unit} omitted; {where} ..."
 
 
-def _json_bytes(text: str) -> int:
-    return len(json.dumps(text, ensure_ascii=False).encode()) - 2
+def _json_size(text: str, cap: provider_types.ToolResultCap) -> int:
+    """Return what the text takes of the cap inside a JSON string."""
+    return cap.size(json.dumps(text, ensure_ascii=False)) - 2
 
 
 def _longest(limit: int, fits: Callable[[int], bool]) -> int:
@@ -222,14 +229,14 @@ def cap_tool_result(
     content: str,
     *,
     tool_name: str,
-    cap: int = TOOL_RESULT_CAP_BYTES,
+    cap: provider_types.ToolResultCap = TOOL_RESULT_CAP,
     store: OutputStore = NO_SESSION,
     call_id: str = "",
 ) -> Fitted:
-    """Return an envelope with three quarters of the available bytes at the head."""
-    total = len(content.encode())
-    if total <= cap:
+    """Return an envelope with three quarters of the available room at the head."""
+    if cap.room(content) >= 0:
         return content, ()
+    total = len(content.encode())
     saved = store.save(call_id, "result", content)
 
     def envelope(head: str, tail: str) -> str:
@@ -245,11 +252,11 @@ def cap_tool_result(
             ensure_ascii=False,
         )
 
-    available = cap - len(envelope("", "").encode())
+    available = cap.room(envelope("", ""))
     prefix = available * 3 // 4
     suffix = available - prefix
-    head = _longest(prefix, lambda n: _json_bytes(content[:n]) <= prefix)
-    tail = _longest(suffix, lambda n: _json_bytes(content[-n:]) <= suffix)
+    head = _longest(prefix, lambda n: _json_size(content[:n], cap) <= prefix)
+    tail = _longest(suffix, lambda n: _json_size(content[-n:], cap) <= suffix)
     refs = () if isinstance(saved, str) else (saved,)
     return envelope(content[:head], content[len(content) - tail :]), refs
 
@@ -275,18 +282,20 @@ def verify_output(result: results.ExecResult, store: OutputStore) -> Fitted:
 
 
 def _shares(room: int, needs: dict[Stream, int]) -> dict[Stream, int]:
-    """Return equal byte budgets, giving unused bytes to the other stream."""
+    """Return equal shares of the room, giving what one stream leaves to the other."""
     stdout = min(needs["stdout"], max(room // 2, room - needs["stderr"]))
     return {"stdout": stdout, "stderr": room - stdout}
 
 
-def _fit_stream(text: str, source: outputs.OutputRef | str, share: int) -> str | None:
+def _fit_stream(
+    text: str, source: outputs.OutputRef | str, share: int, cap: provider_types.ToolResultCap
+) -> str | None:
     """Return both ends of the stream, or None if even the cut line does not fit."""
-    if _json_bytes(_cut_text(text, source, 0)) > share:
+    if _json_size(_cut_text(text, source, 0), cap) > share:
         return None
     n = _longest(
         min(len(text) - 1, STREAM_CHARS),
-        lambda n: _json_bytes(_cut_text(text, source, n)) <= share,
+        lambda n: _json_size(_cut_text(text, source, n), cap) <= share,
     )
     return _cut_text(text, source, n)
 
@@ -297,13 +306,13 @@ def fit(
     *,
     tool_name: str,
     call_id: str,
-    cap: int,
+    cap: provider_types.ToolResultCap,
     store: OutputStore,
 ) -> Fitted:
     """Return the bounded text and its references, reserving non-stream fields first."""
     if not isinstance(result, results.ExecResult | results.MetricResult):
         return cap_tool_result(content, tool_name=tool_name, cap=cap, store=store, call_id=call_id)
-    if max(len(result.stdout), len(result.stderr)) <= STREAM_CHARS and len(content.encode()) <= cap:
+    if max(len(result.stdout), len(result.stderr)) <= STREAM_CHARS and cap.room(content) >= 0:
         return content, ()
 
     # Use the serialized values: the loop already repaired lone surrogates and added any note.
@@ -311,10 +320,10 @@ def fit(
     streams: dict[Stream, str] = {part: wire[part] for part in STREAMS}
     wire.update(stdout="", stderr="")
     saved: dict[Stream, outputs.OutputRef | str] = {}
-    # Apply the character limit first: even a cut stream can donate unused bytes.
+    # Apply the character limit first: even a cut stream can leave room to the other.
     cuts = [part for part in STREAMS if len(streams[part]) > STREAM_CHARS]
-    needs = {part: _json_bytes(text) for part, text in streams.items() if part not in cuts}
-    if len(json.dumps(wire, ensure_ascii=False).encode()) >= cap:
+    needs = {part: _json_size(text, cap) for part, text in streams.items() if part not in cuts}
+    if cap.room(json.dumps(wire, ensure_ascii=False)) <= 0:
         return cap_tool_result(content, tool_name=tool_name, cap=cap, store=store, call_id=call_id)
     while True:
         for part in cuts:
@@ -322,11 +331,11 @@ def fit(
             complete = wire.get(f"{part}_truncated") is False
             saved[part] = store.save(call_id, part, text, complete=complete)
             wire[f"{part}_truncated"] = True
-            needs[part] = _json_bytes(
-                _cut_text(text, saved[part], min(len(text) - 1, STREAM_CHARS))
+            needs[part] = _json_size(
+                _cut_text(text, saved[part], min(len(text) - 1, STREAM_CHARS)), cap
             )
         # Each cut can add a flag to the reservation once.
-        shares = _shares(cap - len(json.dumps(wire, ensure_ascii=False).encode()), needs)
+        shares = _shares(cap.room(json.dumps(wire, ensure_ascii=False)), needs)
         cuts = [part for part in STREAMS if part not in saved and needs[part] > shares[part]]
         if not cuts:
             break
@@ -335,7 +344,7 @@ def fit(
         if part not in saved:
             wire[part] = text
             continue
-        wire[part] = _fit_stream(text, saved[part], shares[part])
+        wire[part] = _fit_stream(text, saved[part], shares[part], cap)
         if wire[part] is None:
             return cap_tool_result(
                 content, tool_name=tool_name, cap=cap, store=store, call_id=call_id

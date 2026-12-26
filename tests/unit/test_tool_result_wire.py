@@ -372,10 +372,11 @@ def test_exec_result_preserves_non_escape_characters() -> None:
 
 
 def test_command_escape_bytes_do_not_consume_the_wire_cap() -> None:
-    """The harness's byte cap sees command text without the escape bytes."""
+    """The harness's cap sees command text without the escape bytes."""
     text = "\x1b[32m.\x1b[0m" * 1000
     payload = _dumps(result_format.exec_result(_cmd_result(stdout=text)))
-    capped, _ = result_fit.cap_tool_result(payload, tool_name="run_command", cap=2000)
+    cap = dataclasses.replace(result_fit.TOOL_RESULT_CAP, limit=2000)
+    capped, _ = result_fit.cap_tool_result(payload, tool_name="run_command", cap=cap)
     assert json.loads(capped)["stdout"] == "." * 1000
 
 
