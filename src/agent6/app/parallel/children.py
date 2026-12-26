@@ -490,7 +490,8 @@ def build_child_spawner(
                     watch_thread.start()
                 except RuntimeError as exc:
                     # Siblings already watched run on; this child settles as never started.
-                    ended = workspace.attempt.finish(None, 0, f"its watch did not start: {exc}")
+                    why = f"the parent could not start the thread that watches this child: {exc}"
+                    ended = workspace.attempt.finish(None, 0, why)
                     assert isinstance(ended, child_records.ChildResult)
                     if parent_events is not None:
                         parent_events.emit(_end_activity(spec.session_id, ended))

@@ -163,7 +163,9 @@ def test_a_watch_that_cannot_start_leaves_its_started_siblings_in_the_dispatch(
     assert [handle.session_id for handle in handles] == ["co-p1-l1", "co-p1-l2"]
     assert first.end.error == "clone refused"
     assert second.end.status == "never_started"
-    assert "can't start new thread" in second.end.error
+    assert second.end.error == (
+        "the parent could not start the thread that watches this child: can't start new thread"
+    )
     assert not root.exists()
 
 
