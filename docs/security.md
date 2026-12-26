@@ -271,6 +271,7 @@ Under `full` the last mount at a path wins:
 5. [Masks](#masks-and-refusals) cover the result.
 
 The launcher skips absent grant sources and redundant reads under system binds.
+Under `partial`, it also skips a grant source that exists but that it cannot open, without a message, and commands get no access there.
 A write under a read-only system bind fails the launch, as does a bind the launcher cannot make (including a read-only submount it cannot remount writable).
 The error names the grant, failed step and OS error.
 A bind on `/` would replace the jail root and one on `/dev` would cover the device nodes; both fail by name.
