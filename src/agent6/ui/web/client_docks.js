@@ -80,6 +80,7 @@ function newWorkDock(presets, presetDefault, sessions) {
   mode.onchange = () => { followMode(); fillRoutes(); }; preset.onchange = fillRoutes; fillRoutes(); followMode();
   const go = el('button', 'primary', 'Start');
   const attached = attachImages(task, root, () => go.sync());
+  let started = false;
   // Running a picked plan as written needs no task text.
   runOnce(go, async () => {
     if (task.value.trim() === '/help') {
@@ -95,9 +96,10 @@ function newWorkDock(presets, presetDefault, sessions) {
         max_usd: cap.value.trim() ? Number(cap.value) : null,
       }));
       if (d.session_id) {
-        forget('a6-draft-new'); attached.clear();
+        started = true; forget('a6-draft-new');
         location.hash = '#/session/' + encodeURIComponent(d.session_id);
         if (d.message) toast(d.message);
+        return new Promise(() => {}); // never settles: the box takes no text and no second start until the session's page replaces it
       }
     } catch (e) { toast(e.message, true); }
     task.readOnly = false;
@@ -106,6 +108,7 @@ function newWorkDock(presets, presetDefault, sessions) {
   const checkCap = () => { cap.setAttribute('aria-invalid', String(!capOk())); go.sync(); };
   cap.oninput = checkCap; checkCap();
   const save = () => {
+    if (started) return; // Chromium sends `change` for a focused box that leaves the page, and the model list can land after the start
     const d = { task: task.value, mode: mode.value, preset: preset.value, model: model.value || draft.model,
       worktree: worktree.checked, seed: seed.value, cap: cap.value };
     if (d.task || d.mode !== 'run' || d.preset || d.model || d.worktree || d.seed || d.cap) remember('a6-draft-new', JSON.stringify(d));
