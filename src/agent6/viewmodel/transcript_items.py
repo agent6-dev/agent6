@@ -11,7 +11,7 @@ from typing import Any, Literal
 from agent6 import json_shape, terminal
 from agent6.sessions import ipc_questions, objects
 from agent6.viewmodel import events as viewmodel_events
-from agent6.viewmodel import log_line, transcript_text
+from agent6.viewmodel import format, log_line, transcript_text
 
 ItemKind = Literal[
     "thinking", "text", "tool", "verify", "commit", "marker", "done", "operator", "task"
@@ -153,6 +153,7 @@ class PendingItems:
     def __init__(self, *, escape_questions: bool = False) -> None:
         """Keep question text verbatim except in a terminal view."""
         self._escape_questions = escape_questions
+        # Each call in flight, with the tail it settles with: an edit's hunk, a question's answers.
         self._pending: dict[int | str, tuple[TranscriptItem, str]] = {}
         # A finish call, kept back: the one that ends the session shows as the end line alone.
         self._finish: TranscriptItem | None = None
@@ -191,7 +192,7 @@ class PendingItems:
             return []
         out: list[TranscriptItem] = []
         if key in self._pending:
-            first, _preview = self._pending.pop(key)
+            first, _tail = self._pending.pop(key)
             out.append(dataclasses.replace(first, ok=False, detail="no result (superseded)"))
         self._pending[key] = (pending, transcript_text.call_preview(name, args))
         out.append(pending)
@@ -274,18 +275,24 @@ class PendingItems:
         key = self._gated.pop(str(event.get("id", "")), None)
         if key is None or key not in self._pending:
             return []
+        raw = event.get("answers")
+        answers = [str(a) for a in raw] if json_shape.is_array(raw) else []
+        if any(a.strip() for a in answers):
+            shown = [self._question_text(a) if a.strip() else "(no answer)" for a in answers]
+            tail = "\n".join(format.numbered_answers(shown))
+            self._pending[key] = (self._pending[key][0], tail)
         detail = "denied" if event.get("approved") is False else ""
         return [self._redetail(key, detail)]
 
     def _redetail(self, key: int | str, detail: str) -> TranscriptItem:
         """Return the pending call's item with a new detail, kept as the pending one."""
-        pending, preview = self._pending[key]
+        pending, tail = self._pending[key]
         body = pending.body
         if pending.kind == "verify":
             detail = "waiting for approval" if detail == "awaiting approval" else detail
             body = transcript_text.verify_body(pending.arg, detail)
         marked = dataclasses.replace(pending, detail=detail, body=body)
-        self._pending[key] = (marked, preview)
+        self._pending[key] = (marked, tail)
         return marked
 
     def verification(self, event: dict[str, Any]) -> TranscriptItem:
@@ -360,7 +367,7 @@ class PendingItems:
         key = _pending_key(event, name)
         if key not in self._pending:
             return []
-        pending, call_preview = self._pending.pop(key)
+        pending, substance = self._pending.pop(key)
         # A failure's tail is why; `ok` says only that the command ran. A pass's is its substance.
         if not ok or event.get("exit_code") not in (None, 0):
             tail = _error_tail(event)
@@ -371,7 +378,7 @@ class PendingItems:
             total = event.get("lines_total")
             tail = f"{head}\n…({total} lines)" if head and total else head
         else:
-            tail = call_preview
+            tail = substance
         return [
             dataclasses.replace(
                 pending,
@@ -405,7 +412,7 @@ class PendingItems:
                 if pending.kind == "verify"
                 else pending.body,
             )
-            for pending, _preview in self._pending.values()
+            for pending, _tail in self._pending.values()
         ]
         self._pending.clear()
         self._finish = None

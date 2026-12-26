@@ -1170,6 +1170,53 @@ def test_a_question_prompt_marks_the_ask_user_call_as_awaiting() -> None:
     )  # a question gating no call (a machine's own ask)
 
 
+def _asked(*answers: str, summary: str, unseen: bool = False) -> list[dict[str, Any]]:
+    """Return the rows of an `ask_user` call that waited for these answers."""
+    questions: list[dict[str, Any]] = [
+        {"question": f"q{n}?", "options": []} for n in range(len(answers))
+    ]
+    answer = journal_operator.QuestionAnswer(
+        id="question-1", answers=answers, source="frontend", unseen=unseen
+    )
+    name = {"name": "ask_user", "call_id": 1}
+    return [
+        {"type": "tool.call", **name, "args_preview": {"questions": questions}},
+        {"type": "question.prompt", "id": "question-1", "questions": questions, "call_id": 1},
+        {"type": "question.answer", **answer.model_dump(mode="json")},
+        {"type": "tool.result", **name, "ok": True, "summary": summary},
+    ]
+
+
+def test_an_answered_question_shows_its_answers_on_every_surface() -> None:
+    """The settled call said `2/3 answered`, so nobody could read back what was decided."""
+    rows = _asked("raise KeyError, not None", "", "tabs", summary="2/3 answered")
+    (item,) = transcript.fold_transcript(rows)
+    assert item.detail == "2/3 answered"
+    lines = ["1. raise KeyError, not None", "2. (no answer)", "3. tabs"]
+    assert item.tail.splitlines() == lines
+    console = io.StringIO()
+    view = console_render.ConsoleView(console, color=False)
+    for row in rows:
+        view.feed(row)
+    (entry,) = web_model.conversation_items(rows)
+    (call,) = acp_updates.updates_for(item)
+    assert isinstance(call, acp_model.ToolCallUpdate)
+    web = "\n".join("".join(text for text, _style in line) for line in entry["lines"])
+    for shown in (console.getvalue(), web, call.text):
+        assert all(line in shown for line in lines)
+    # Nobody answered: the call says so, and there is no answer to list.
+    (item,) = transcript.fold_transcript(_asked("", summary="unanswered", unseen=True))
+    assert (item.detail, item.tail) == ("unanswered", "")
+
+
+def test_an_answer_is_escaped_in_a_terminal_view() -> None:
+    """An answer is typed or pasted text: a bidi override in it would reorder the line."""
+    fold = transcript.TranscriptFold(escape_questions=True)
+    rows = _asked("p\u202eg", summary="1/1 answered")
+    item = [item for row in rows for item in fold.feed(row)][-1]
+    assert item.tail == r"1. p\u202eg"
+
+
 def test_a_dead_workers_open_call_settles_for_a_reader_that_knows() -> None:
     """A worker killed without a session.stop leaves its last call open; the prober settles it."""
     events = [

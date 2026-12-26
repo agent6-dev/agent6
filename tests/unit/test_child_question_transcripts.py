@@ -100,10 +100,11 @@ def test_the_childs_transcript_says_when_its_parent_answered(
     settled = [
         "→ ask_user  Which port?",
         f"  └ 1/1 answered{words}",
+        "    1. 8080",
         f"── question-1 answered{words}: yes ──",
     ]
     assert _printed(answered) == [*queued, *settled]
-    assert _console(answered)[-3:] == [f"  {line}" for line in settled]
+    assert _console(answered)[-4:] == [f"  {line}" for line in settled]
 
 
 @pytest.mark.parametrize("beaten", [False, True])
