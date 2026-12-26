@@ -89,10 +89,12 @@ def test_a_conversation_commit_copies_its_full_hash(
 
 
 # Every element sequential focus navigation stops at, by its name.
+# A select's text is its options, which load after the page shows: its tag names it.
 _TAB_STOPS = """() => [...document.querySelectorAll(
     'a[href], button, input, select, textarea, summary, [tabindex]')]
   .filter(e => e.tabIndex >= 0 && !e.disabled && e.checkVisibility())
-  .map(e => e.getAttribute('aria-label') || e.textContent.trim() || e.tagName)"""
+  .map(e => e.getAttribute('aria-label')
+    || (!e.matches('select') && e.textContent.trim()) || e.tagName)"""
 
 
 def _tab_stops(page: Page, url: str, ready: str) -> list[str]:
