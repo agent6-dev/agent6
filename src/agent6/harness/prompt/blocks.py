@@ -120,9 +120,8 @@ def skills_block(resolved: skills.ResolvedSkills) -> str:
 def repo_priors_block(repo: kinds.RepoSummary) -> str:
     """Render the <repo-priors> block.
 
-    The repo header line, the top-level listing, AGENTS.md, the repo map and the recent
-    commits. Outside a git repository the header says so, so the model does not reach for
-    history or a tracked-file map.
+    The repo header line, the top-level listing, AGENTS.md and the recent commits. Outside a
+    git repository the header says so, so the model does not reach for history.
 
     Args:
         repo: The repository summary.
@@ -130,17 +129,13 @@ def repo_priors_block(repo: kinds.RepoSummary) -> str:
     Returns:
         The block.
     """
-    repo_map_block = ""
-    if repo.repo_map:
-        repo_map_block = f"Repo map (tracked files grouped by directory):\n{repo.repo_map}\n\n"
-
     if repo.is_git:
         repo_line = (
             f"Repository at run start: branch={repo.branch or '(detached HEAD)'},"
             f" head={repo.head_sha[:12] or '(no commits yet)'}, files={repo.file_count}"
         )
     else:
-        repo_line = "Directory (not a git repository; no branch, history, or tracked-file map)."
+        repo_line = "Directory (not a git repository; no branch or history)."
     # No AGENTS.md, no section: an "(empty)" header is noise.
     agents_block = (
         f"AGENTS.md (project conventions):\n{loop.AGENTS_MD_SCOPE_LINE}\n\n{repo.agents_md}\n\n"
@@ -151,7 +146,6 @@ def repo_priors_block(repo: kinds.RepoSummary) -> str:
         repo_line=repo_line,
         top_level=repo_context.top_level_listing(repo.top_level, repo.top_level_omitted),
         agents_block=agents_block,
-        repo_map_block=repo_map_block,
         recent=f"Recent commits at run start:\n{repo.recent_log or '(none)'}",
     )
 

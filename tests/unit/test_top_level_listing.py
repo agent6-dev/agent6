@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""Tests for the per-run repo-map prior in `repo_context.py`."""
+"""The repository block of the system prompt: its header, its top-level listing, its commits."""
 
 from __future__ import annotations
 
@@ -10,13 +10,10 @@ import subprocess
 
 import pytest
 
+from agent6.config import model as config_model
 from agent6.harness.prompt import blocks as prompt_blocks
-from agent6.harness.prompt import repo_context
-from agent6.vcs.git import read as git_read
-
-
-def _repo_map(root: pathlib.Path) -> str:
-    return repo_context._build_repo_map(git_read.tracked_files(root))
+from agent6.harness.prompt import preview, repo_context
+from agent6.vcs.git import status_read
 
 
 def _init_repo(root: pathlib.Path, files: dict[str, str]) -> None:
@@ -31,46 +28,17 @@ def _init_repo(root: pathlib.Path, files: dict[str, str]) -> None:
     subprocess.run(["git", "commit", "-qm", "init"], cwd=root, check=True)
 
 
-def test_repo_map_empty_outside_git(tmp_path: pathlib.Path) -> None:
-    assert _repo_map(tmp_path) == ""
-
-
-def test_repo_map_lists_directories_with_files(tmp_path: pathlib.Path) -> None:
-    _init_repo(
-        tmp_path,
-        {
-            "README.md": "x",
-            "src/a.py": "x",
-            "src/b.py": "x",
-            "tests/test_a.py": "x",
-        },
-    )
-    out = _repo_map(tmp_path)
-    assert "./" in out
-    assert "src/" in out
-    assert "tests/" in out
-    assert "a.py" in out
-    assert "test_a.py" in out
-
-
-def test_repo_map_truncates_long_file_lists(tmp_path: pathlib.Path) -> None:
-    files = {f"pkg/m{i}.py": "x" for i in range(20)}
-    _init_repo(tmp_path, files)
-    out = _repo_map(tmp_path)
-    assert "pkg/" in out
-    # Only 6 names shown, rest counted.
-    assert "+14 more" in out
-
-
-@pytest.mark.parametrize("count", [80])
-def test_repo_map_caps_total_rows(tmp_path: pathlib.Path, count: int) -> None:
-    files = {f"d{i:03d}/x.py": "x" for i in range(count)}
-    _init_repo(tmp_path, files)
-    out = _repo_map(tmp_path)
-    rows = out.splitlines()
-    # 60-line cap (LINES) + 1 trailing "more directories" summary line.
-    assert len(rows) <= 61
-    assert "more directories" in rows[-1]
+def test_the_system_prompt_names_no_folder_below_the_top_level(tmp_path: pathlib.Path) -> None:
+    """The model reads the tree below with its tools; the prompt names the top level alone."""
+    _init_repo(tmp_path, {"README.md": "x", "pkg/deep/m.py": "x"})
+    head, branch = status_read.head_commit(tmp_path)
+    prompt = preview.system_prompt_for(config_model.Config(), tmp_path)
+    assert "pkg/deep" not in prompt and "m.py" not in prompt
+    assert (
+        f"Repository at run start: branch={branch}, head={head[:12]}, files=2\n"
+        "Top-level (dot-prefixed entries omitted): pkg/, README.md\n\n"
+        f"Recent commits at run start:\n{head[:7]}"
+    ) in prompt
 
 
 def test_repo_prior_labels_the_filtered_top_level_listing(tmp_path: pathlib.Path) -> None:
@@ -122,12 +90,9 @@ def test_top_level_exact_fit_lists_folders_first_without_a_marker(tmp_path: path
     assert f": {listing}\n" in prompt_blocks.repo_priors_block(summary)
 
 
-def test_repo_map_escapes_a_name_that_is_not_utf8(tmp_path: pathlib.Path) -> None:
-    """A latin-1 file name reads escaped in the map; raw, the snapshot's JSON refused the prompt."""
+def test_the_listing_escapes_a_name_that_is_not_utf8(tmp_path: pathlib.Path) -> None:
+    """A latin-1 file name reads escaped; raw, the snapshot's JSON refused the prompt."""
     _init_repo(tmp_path, {"a.py": "", os.fsdecode(b"caf\xe9.txt"): ""})
-    repo_map = _repo_map(tmp_path)
-    repo_map.encode("utf-8")
-    assert '"caf\\udce9.txt"' in repo_map
     prompt = prompt_blocks.repo_priors_block(repo_context.load_repo_summary(tmp_path))
     prompt.encode("utf-8")
-    assert prompt.count('"caf\\udce9.txt"') == 2  # the top-level listing and the map
+    assert prompt.count('"caf\\udce9.txt"') == 1

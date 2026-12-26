@@ -2,8 +2,7 @@
 # Copyright 2026 Eric Lesiuta
 """Repo context for the system prompt: AGENTS.md discovery and the repo summary.
 
-The summary holds the header line, the top-level listing, the file map and
-recent commits.
+The summary holds the header line, the top-level listing and recent commits.
 """
 
 from __future__ import annotations
@@ -18,8 +17,6 @@ from agent6.vcs import review_rule_reader
 from agent6.vcs.git import read as git_read
 from agent6.vcs.git import status_read, tree_read
 
-_REPO_MAP_MAX_LINES = 60
-_REPO_MAP_MAX_FILES_PER_DIR = 6
 _TOP_LEVEL_BYTES = 4096
 # AGENTS.md is injected whole; past this size the operator is warned at session start.
 AGENTS_MD_WARN_CHARS = 40_000
@@ -216,45 +213,6 @@ def agents_md_notices(root: pathlib.Path, hide: tuple[str, ...] = ()) -> tuple[s
     return tuple(out)
 
 
-def _build_repo_map(tracked: tuple[str, ...]) -> str:
-    """Return the compact `path/  (N files: a, b, ...)` directory map.
-
-    The map is capped at `_REPO_MAP_MAX_LINES` rows plus one summary line past
-    the cap, so it never dominates the system prompt.
-
-    Args:
-        tracked: The git-tracked paths, resolved once and shared with `file_count`.
-
-    Returns:
-        One row per directory, "" for an empty list.
-    """
-    if not tracked:
-        return ""
-    by_dir: dict[str, list[str]] = {}
-    for rel in tracked:
-        # Escaped: a name that is not UTF-8 would fail the snapshot's and the wire's JSON.
-        parent, _, name = terminal.printable_name(rel).rpartition("/")
-        key = parent or "."
-        by_dir.setdefault(key, []).append(name)
-    keys = sorted(by_dir.keys(), key=lambda k: (k != ".", k))
-    rows: list[str] = []
-    for idx, key in enumerate(keys):
-        files = sorted(by_dir[key])
-        shown = files[:_REPO_MAP_MAX_FILES_PER_DIR]
-        suffix = (
-            ""
-            if len(files) <= _REPO_MAP_MAX_FILES_PER_DIR
-            else f", +{len(files) - _REPO_MAP_MAX_FILES_PER_DIR} more"
-        )
-        rows.append(f"  {key}/  ({len(files)} files: {', '.join(shown)}{suffix})")
-        if len(rows) >= _REPO_MAP_MAX_LINES:
-            remaining = len(keys) - idx - 1
-            if remaining > 0:
-                rows.append(f"  ... ({remaining} more directories)")
-            break
-    return "\n".join(rows)
-
-
 def top_level_listing(entries: tuple[str, ...], omitted: int) -> str:
     """Render the listing measured against the prompt's byte limit.
 
@@ -312,7 +270,7 @@ def load_repo_summary(root: pathlib.Path, hide: tuple[str, ...] = ()) -> kinds.R
         hide: `[sandbox].hide_paths`, omitted from file counts, listings and AGENTS.md reads.
 
     Returns:
-        The layout, AGENTS.md, recent commits and the repo map.
+        The layout, AGENTS.md and recent commits.
     """
     in_git = git_read.is_git_repo(root)
     head_sha, branch = status_read.head_commit(root) if in_git else ("", "")
@@ -336,6 +294,5 @@ def load_repo_summary(root: pathlib.Path, hide: tuple[str, ...] = ()) -> kinds.R
         agents_md=_joined(directories[-1], sources),
         agents_md_files=tuple(name for name, _ in sources),
         recent_log=tree_read.recent_log(root, n=20) if in_git else "",
-        repo_map=_build_repo_map(tracked),
         is_git=in_git,
     )

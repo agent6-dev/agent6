@@ -538,7 +538,7 @@ def test_load_repo_summary_outside_git(tmp_path: pathlib.Path) -> None:
     summary = repo_context.load_repo_summary(tmp_path)
     assert summary.is_git is False
     assert summary.branch == "" and summary.head_sha == ""
-    assert summary.recent_log == "" and summary.repo_map == ""
+    assert summary.recent_log == ""
     assert summary.file_count == 0
     assert "notes.txt" in summary.top_level and "sub/" in summary.top_level
 
@@ -576,7 +576,7 @@ def test_system_prompt_names_non_git_directory(tmp_path: pathlib.Path) -> None:
     prompt = prompt_blocks.build_system_prompt(
         config=config_model.load_config(cfg_path), repo=repo, mode="ask", skills=None
     )
-    assert "not a git repository" in prompt
+    assert "\nDirectory (not a git repository; no branch or history).\n" in prompt
     assert "branch=" not in prompt  # no fake repo header
 
 

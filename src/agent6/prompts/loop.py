@@ -327,7 +327,7 @@ V2_REPO_BLOCK_TEMPLATE = """<repo-priors>
 {repo_line}
 Top-level (dot-prefixed entries omitted): {top_level}
 
-{repo_map_block}{agents_block}{recent}
+{agents_block}{recent}
 </repo-priors>
 """
 
