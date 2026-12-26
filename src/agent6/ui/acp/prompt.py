@@ -14,7 +14,7 @@ import pathlib
 import re
 import threading
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Any, Protocol
 
 from agent6 import directive, json_shape
@@ -25,7 +25,7 @@ from agent6.context import skills
 from agent6.models import validate
 from agent6.sessions import ipc_steer, manifest
 from agent6.tools import skill_tools
-from agent6.ui import operator_images
+from agent6.ui import directive_actions, operator_images
 from agent6.ui.acp import model, rpc, updates
 from agent6.vcs.git import policy as git_policy
 
@@ -194,6 +194,30 @@ class Answer:
             self.reply(request_id, result=result, error=error)
 
 
+def answered(
+    current: acp_session.Session, turn: Turn, text: str, said: Iterable[model.Update]
+) -> None:
+    """Report a command answered here: its message, what it said, and its end.
+
+    Args:
+        current: The current conversation.
+        turn: How the turn reaches the editor.
+        text: The command as typed.
+        said: The updates the command answers with.
+    """
+    # A run in flight owns the session's state: its own end reports `idle`.
+    busy = current.is_running()
+    turn.begin(text)
+    if not busy:
+        turn.notify(model.StateUpdate("running"))
+    for update in said:
+        turn.notify(update)
+    if busy:
+        turn.finish("end_turn")
+    else:
+        turn.end("end_turn")
+
+
 def message_id(acp_session_id: str, key: object) -> str:
     """Return the id of a prompt's message, derived from its idempotency key when it has one.
 
@@ -326,6 +350,68 @@ def start_refusal(
         return preflight.parallel_message_refusal(session.cwd)
 
 
+def _require_steerable(session: acp_session.Session) -> None:
+    """Refuse a prompt that arrives before the session's execution has chosen its run.
+
+    Args:
+        session: The session, with an execution in flight.
+
+    Raises:
+        RpcError: The execution has not chosen its run yet.
+    """
+    if not session.steerable:
+        raise rpc.RpcError(
+            rpc.INTERNAL_ERROR, "this session's run is still starting; send the prompt again"
+        )
+
+
+def pick(
+    session: acp_session.Session,
+    state_dir: pathlib.Path,
+    text: str,
+    *,
+    turn: Turn,
+    config_paths: tuple[pathlib.Path, ...] = (),
+) -> bool:
+    """Answer a `/model` or an `/effort` typed during the session's run, and refuse a `/preset`.
+
+    Args:
+        session: The session the prompt came on.
+        state_dir: The state dir of the session's repository.
+        text: The prompt, as `words` joined it.
+        turn: How the turn reaches the editor.
+        config_paths: The `--config FILE` layers in command-line order.
+
+    Returns:
+        True when the line was answered here; False for any other prompt.
+
+    Raises:
+        RpcError: The pick is refused, or the execution has not chosen its run yet.
+    """
+    typed = directive.parse_pick(text)
+    if typed is None:
+        return False
+    name, value = typed
+    if name == "preset":
+        raise rpc.RpcError(
+            rpc.INVALID_PARAMS,
+            "/preset is not available over ACP, which has no preset option: set agent6.preset in"
+            f" the config, or run agent6 resume {session.session_id or session.acp_id}"
+            f" --preset {value or 'NAME'}",
+        )
+    if not session.is_running():
+        return False
+    _require_steerable(session)
+    session_dir = session.layout(state_dir).session_dir
+    did, said = directive_actions.live_pick(
+        session_dir, name, value, cwd=session.cwd, config_paths=config_paths
+    )
+    if not did:
+        raise rpc.RpcError(rpc.INVALID_PARAMS, said)
+    answered(session, turn, text, [updates.notice(said)])
+    return True
+
+
 def steer(
     session: acp_session.Session,
     state_dir: pathlib.Path,
@@ -354,10 +440,7 @@ def steer(
             (`refusal`), an image is refused, or the steer could not be written.
         ConfigError: The config that enables a skill does not load.
     """
-    if not session.steerable:
-        raise rpc.RpcError(
-            rpc.INTERNAL_ERROR, "this session's run is still starting; send the prompt again"
-        )
+    _require_steerable(session)
     if (problem := refusal(session, text, state_dir, config_paths)) is not None:
         raise rpc.RpcError(rpc.INVALID_PARAMS, problem)
     # Terminal verbs have no ACP meaning; only session/cancel stops the execution.

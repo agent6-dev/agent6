@@ -6,7 +6,7 @@ import argparse
 import pathlib
 import shlex
 import uuid
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterator
 from typing import NoReturn, override
 
 from agent6 import grammar, review_records
@@ -200,30 +200,6 @@ def _recorded_updates(
                 yield from updates.updates_for(item, message_id=ids.of(item, event, index))
 
 
-def _answered(
-    current: session.Session, turn: prompt.Turn, text: str, said: Iterable[model.Update]
-) -> None:
-    """Report a command answered here: its message, what it said, and its end.
-
-    Args:
-        current: The current conversation.
-        turn: How the turn reaches the editor.
-        text: The command as typed.
-        said: The updates the command answers with.
-    """
-    # A run in flight owns the session's state: its own end reports `idle`.
-    busy = current.is_running()
-    turn.begin(text)
-    if not busy:
-        turn.notify(model.StateUpdate("running"))
-    for update in said:
-        turn.notify(update)
-    if busy:
-        turn.finish("end_turn")
-    else:
-        turn.end("end_turn")
-
-
 def handle_command(
     sessions: session.Sessions,
     current: session.Session,
@@ -260,7 +236,7 @@ def handle_command(
             else _read_only_reply(command, sessions, current, args)
         )
         if body is not None:
-            _answered(current, turn, text, [updates.notice(body)])
+            prompt.answered(current, turn, text, [updates.notice(body)])
             return True
         if not current.session_id:
             raise rpc.RpcError(rpc.INVALID_PARAMS, "this conversation has no recorded run")
@@ -315,7 +291,7 @@ def handle_command(
             if live
             else _recorded_updates(saved.logs_path, before, action.request_id)
         )
-        _answered(current, turn, text, said)
+        prompt.answered(current, turn, text, said)
         return True
     except (review_actions.ReviewActionError, OSError, ValueError) as exc:
         raise rpc.RpcError(rpc.INVALID_PARAMS, str(exc)) from exc

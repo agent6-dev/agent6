@@ -31,6 +31,11 @@ def _refusal(
             " type it in the TUI, the web, or a live session's pause menu (Ctrl-C)"
         )
     if directive.parse_stop(text) is None and not listing.session_is_live(layout.session_dir):
+        if (pick := directive.parse_pick(text)) is not None:
+            return (
+                f"session {layout.session_id} is not running: pass --{pick[0]} to"
+                f" agent6 resume {layout.session_id}"
+            )
         return (
             f"session {layout.session_id} is not running; a steer needs a"
             f" live session. Queue one for its next execution instead:"
@@ -74,6 +79,8 @@ def _cmd_steer(
         common.error(f"{said} ({layout.session_id})")
         return 1
     print(f"{layout.session_id}: {said}.")
+    if (pick := directive.parse_pick(text)) is not None and not pick[1]:
+        return 0  # the line showed a value: nothing waits for the session
     summary = listing.summarize_session_dir(layout.session_dir)
     asked = str(summary.detail).startswith("question")
     # A parent takes turns beside its child's question, so that wait holds no steer.

@@ -68,6 +68,25 @@ class MetricSpec:
         return shlex.join((self.goal, *pattern, *target, "--", *self.command))
 
 
+# What a line picks for the session: each word is the name of a flag and of a picker. A pick waits
+# for the next model call, so a `/now` before the word has no call to cut.
+_PICK_TOKEN = re.compile(r"\A\s*(?:/now\s+)?/(effort|model|preset)(?=\s|\Z)", re.IGNORECASE)
+
+
+def parse_pick(text: str) -> tuple[str, str] | None:
+    """Return what a `/model`, `/effort` or `/preset` line picks, with or without `/now`.
+
+    Args:
+        text: The line.
+
+    Returns:
+        `model`, `effort` or `preset`, then the value as typed, empty to show the present one;
+        None for any other line.
+    """
+    match = _PICK_TOKEN.match(text)
+    return (match[1].lower(), text[match.end() :].strip()) if match else None
+
+
 def parse_metric(text: str) -> str | None:
     """Return the text after a leading `/metric`, empty to show the current metric."""
     match = _METRIC_TOKEN.match(text)
@@ -407,6 +426,9 @@ def steer_problem(text: str, surface: Surface = "start") -> str | None:
     Returns:
         The refusal, or None for ordinary text and a well-formed directive.
     """
+    if (pick := parse_pick(text)) is not None:
+        # A front-end that takes one acts on it before the text becomes a task or a steer.
+        return f"/{pick[0]} is not an instruction: pass --{pick[0]} instead"
     # Any letter case, as the parsers above read each command.
     word = next(iter(text.split(maxsplit=1)), "").lower()
     if any(c.name == word and surface in c.refuses for c in COMMANDS):
@@ -576,6 +598,10 @@ _TASK_REFUSAL = _FIRST | _at("acp", "next", "ask -i")
 _LIVE_ONLY = _TASK_REFUSAL | _at("resume")
 _VIEW_ONLY = _TASK_REFUSAL | _at("script")
 
+# Where a message starts an execution, which takes the picks.
+_NEXT = _at("start", "plan/ask", "resume", "next", "ask -i")
+_PICK = _LIVE | _NEXT | _at("run -i", "acp start", "acp")
+
 # Registry order is the completion order for a bare slash.
 COMMANDS: tuple[SlashCommand, ...] = (
     SlashCommand(
@@ -680,6 +706,30 @@ COMMANDS: tuple[SlashCommand, ...] = (
         _LIVE,
         "agent6.ui.directive_actions._metric",
         _LIVE_ONLY,
+    ),
+    SlashCommand(
+        "/model [SELECTOR]",
+        "show or set the session's model: a role or provider/model",
+        "sets state",
+        _PICK,
+        "agent6.ui.directive_actions.live_pick",
+        _at("child"),
+    ),
+    SlashCommand(
+        "/effort [LEVEL]",
+        "show or set the session's reasoning effort",
+        "sets state",
+        _PICK,
+        "agent6.ui.directive_actions.live_pick",
+        _at("child"),
+    ),
+    SlashCommand(
+        "/preset [NAME]",
+        "show or set the preset of the next start",
+        "sets state",
+        _NEXT,
+        "agent6.ui.directive_actions.live_pick",
+        _PICK - _NEXT | _at("child"),
     ),
     SlashCommand(
         "/standing <text>",
@@ -855,7 +905,9 @@ def commands_for(surface: Surface) -> tuple[SlashCommand, ...]:
     return tuple(c for c in COMMANDS if surface in c.accepts and c.name != "/<skill>")
 
 
-VIEW_COMMANDS = frozenset(c.name for c in COMMANDS if "script" in c.refuses)
+VIEW_COMMANDS = frozenset(
+    c.name for c in COMMANDS if "script" in c.refuses and c.kind != "sets state"
+)
 _PARALLEL_ACTS = next(c.accepts for c in COMMANDS if c.name == "/parallel")
 
 # A directive token inside a line; `/parallel` is excluded, since a later one separates tasks.

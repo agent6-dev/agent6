@@ -288,6 +288,38 @@ def refusal_message(v: ModelValidation, *, directive: bool) -> str:
     return "\n".join(lines)
 
 
+def selector_refusal(
+    cwd: pathlib.Path,
+    selector: str,
+    config_paths: tuple[pathlib.Path, ...] = (),
+    *,
+    preset: str | kinds.RankedPreset = "",
+) -> str:
+    """Return why a selector typed after `/model` names no role and no route of a config.
+
+    Args:
+        cwd: The repo.
+        selector: The selector.
+        config_paths: The `--config` files in command-line order.
+        preset: The live session's recorded preset, whose roles count.
+
+    Returns:
+        The refusal, worded as `--model` words it; "" for a selector to use, and when the config
+        does not load: the loop then checks it against the config that the execution loaded.
+    """
+    if refusal := config_model.effort_prefix_refusal(selector, typed="/model", effort="/effort"):
+        return refusal
+    try:
+        cfg = layer.load_effective(cwd, config_paths, preset=preset).config
+    except validation.ConfigError:
+        return ""
+    try:
+        cfg.selected_driver("worker", selector)
+    except validation.ConfigError as exc:
+        return str(exc)
+    return ""
+
+
 def directive_model_refusal(
     cwd: pathlib.Path,
     segments: Sequence[agent6_directive.Segment],

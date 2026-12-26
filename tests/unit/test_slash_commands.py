@@ -34,19 +34,37 @@ def test_clear_is_offered_where_compact_is() -> None:
 
 
 def test_a_task_is_not_a_steer() -> None:
+    picks = {"/effort", "/model", "/preset"}  # a composer acts on these; as a task each is refused
     assert {row.name for row in directive.commands_for("start")} == {
         "/parallel",
         "/review",
         "/help",
+        *picks,
     }
-    assert {row.name for row in directive.commands_for("plan/ask")} == {"/review", "/help"}
+    assert {row.name for row in directive.commands_for("plan/ask")} == {"/review", "/help", *picks}
     assert {row.name for row in directive.commands_for("child")} == {"/review"}
     assert not directive.commands_for("parent")
     for row in directive.COMMANDS:
         for surface in typing.get_args(directive.Surface):
             # A valid argument keeps a malformed directive from masquerading as a refusal.
             problem = directive.steer_problem(f"{row.name} argument", surface)
-            assert bool(problem) == (surface in row.refuses), (row.name, surface)
+            refused = surface in row.refuses or row.name in picks
+            assert bool(problem) == refused, (row.name, surface)
+
+
+def test_a_preset_is_picked_where_a_message_starts_an_execution() -> None:
+    """The model and the effort can change in a running session, the preset at a start alone."""
+    commands = {row.name: row for row in directive.COMMANDS}
+    names = [row.name for row in directive.COMMANDS]
+    assert names[names.index("/metric") :][:4] == ["/metric", "/model", "/effort", "/preset"]
+    starts = {"start", "plan/ask", "resume", "next", "ask -i"}
+    live = {"pause", "steer", "script", "run -i", "acp start", "acp"}
+    assert commands["/model"].accepts == commands["/effort"].accepts == starts | live
+    assert commands["/model"].refuses == commands["/effort"].refuses == {"child"}
+    assert commands["/preset"].accepts == starts
+    assert commands["/preset"].refuses == live | {"child"}
+    # A scripted steer names a view only for a command that opens one or takes a turn back.
+    assert {"/restate", "/shells", "/undo"} == directive.VIEW_COMMANDS
 
 
 def test_undo_and_pin_are_no_first_message_and_act_in_a_session() -> None:

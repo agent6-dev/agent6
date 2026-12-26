@@ -294,7 +294,8 @@ def test_help_as_a_first_task_lists_its_commands_and_starts_nothing(
     repo, provider = test_run_from_session._setup(tmp_path, monkeypatch)
     assert entry.cli_main([command, "/help"]) == 0
     shown = [line.split()[0] for line in capsys.readouterr().out.splitlines()]
-    assert shown == [row.name for row in directive.commands_for(surface)]
+    offered = [row.name for row in directive.commands_for(surface)]
+    assert shown == [name for name in offered if directive.parse_pick(name) is None]
     assert provider.messages == []
     assert not list((paths.state_dir(repo) / "sessions").glob("*/*"))
 

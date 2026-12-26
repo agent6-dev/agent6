@@ -17,7 +17,7 @@ import pytest
 from agent6 import paths
 from agent6.app import run, stop
 from agent6.app.session import setup as session_setup
-from agent6.sessions import event_log, ipc_steer, journal, journal_operator
+from agent6.sessions import event_log, ipc_requests, ipc_steer, journal, journal_operator
 from agent6.sessions import layout as sessions_layout
 from agent6.ui.acp import model, prompt, rpc, runner
 from agent6.ui.acp import server as acp_server
@@ -211,10 +211,10 @@ def test_a_command_answered_during_a_run_leaves_the_runs_state_alone() -> None:
     sent: list[model.Update] = []
     ended: list[acp_session.TurnEnd] = []
     current = acp_session.Session(acp_id="s", cwd=pathlib.Path("/x"), execution_live=True)
-    from agent6.ui.acp import review, updates
+    from agent6.ui.acp import updates
 
     turn = prompt.Turn(ended.append, notify=sent.append, message_id="m1")
-    review._answered(current, turn, "/answer q1 yes", [updates.notice("answered q1: yes")])
+    prompt.answered(current, turn, "/answer q1 yes", [updates.notice("answered q1: yes")])
     assert not [update for update in sent if isinstance(update, model.StateUpdate)]
     assert ended == ["end_turn"]
     assert sent[0] == model.Message("user", "m1", "/answer q1 yes", prompt=True)
@@ -319,6 +319,76 @@ def test_a_prompt_during_a_run_joins_the_steer_queue_and_is_answered_at_once(
         assert texts == ["the long one", "also this", "Task: abort"], "the journal's echo was sent"
         assert said[1][0] == message_id
         assert _states(during, session) == [("idle", "end_turn")]
+    finally:
+        release.set()
+        wire.close()
+
+
+def test_a_pick_typed_during_a_run_is_a_request_and_no_message(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`/model small` during a run went to the model as an instruction, or was refused."""
+    cwd = test_runner._repo(tmp_path)
+    (tmp_path / "over.toml").write_text(
+        '[providers.local]\nbackend = "openai"\nbase_url = "http://127.0.0.1:9"\n'
+        'auth_style = "none"\n'
+        '[models.default]\nmodel = "local/base"\n[models.small]\nmodel = "local/small"\n'
+    )
+    started, release = threading.Event(), threading.Event()
+    monkeypatch.setattr(run, "run_task", _steerable_run(cwd, started, release))
+    wire = _Wire(config_paths=(tmp_path / "over.toml",))
+    try:
+        session = wire.new_session(cwd)
+        wire.prompt(session, "the long one", req_id=3)
+        wire.collect(lambda f: f.get("id") == 3)
+        assert started.wait(timeout=5.0)
+        session_dir = sessions_layout.SessionLayout(paths.state_dir(cwd), session).session_dir
+        frames: list[Frame] = []
+        for req_id, line in enumerate(("/model small", "/Effort high"), start=4):
+            wire.prompt(session, line, req_id=req_id)
+            frames += wire.collect(lambda f, wanted=req_id: f.get("id") == wanted)
+            assert frames[-1]["result"]["messageId"]
+        assert ipc_requests.take_driver_pick(session_dir) == ipc_requests.DriverPick(
+            "small", "high", ("model small", "effort high")
+        )
+        for req_id, (line, why) in enumerate(
+            (
+                (
+                    "/model high:small",
+                    "'high:small': /model takes a role or provider/model;"
+                    " set the effort with /effort",
+                ),
+                (
+                    "/effort hi",
+                    "'hi': /effort takes auto, off, low, medium, high, xhigh or max",
+                ),
+                (
+                    "/preset quick",
+                    "/preset is not available over ACP, which has no preset option: set"
+                    " agent6.preset in the config, or run"
+                    f" agent6 resume {session} --preset quick",
+                ),
+            ),
+            start=6,
+        ):
+            wire.prompt(session, line, req_id=req_id)
+            frames += wire.collect(lambda f, wanted=req_id: f.get("id") == wanted)
+            assert frames[-1]["error"] == {"code": -32602, "message": why}
+        assert ipc_requests.take_driver_pick(session_dir) is None
+        assert not ipc_steer.queued_steers(session_dir)
+        release.set()
+        frames += wire.collect(_idle(session))
+        said = [
+            update["content"][0]["text"].strip()
+            for frame in frames
+            if frame.get("method") == "session/update"
+            and (update := frame["params"]["update"])["sessionUpdate"] == "agent_message"
+        ]
+        assert said[:2] == [
+            "[agent6] model small: applies before the next model call",
+            "[agent6] effort high: applies before the next model call",
+        ]
+        assert _states(frames, session) == [("idle", "end_turn")]
     finally:
         release.set()
         wire.close()

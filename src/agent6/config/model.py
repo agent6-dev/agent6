@@ -36,6 +36,25 @@ from agent6.providers import wire
 _EFFORTS: tuple[kinds.EffortSetting, ...] = get_args(kinds.EffortSetting)
 
 
+def effort_prefix_refusal(
+    selector: str, *, typed: str = "--model", effort: str = "--effort"
+) -> str:
+    """Return the refusal of a session's selector that has an effort before a colon.
+
+    Args:
+        selector: The selector as typed.
+        typed: The flag or the command that took it.
+        effort: What sets the effort beside it; "" where nothing does.
+
+    Returns:
+        The refusal, or "" for a selector without an effort.
+    """
+    if directive.split_selector(selector.strip())[0] not in _EFFORTS:
+        return ""
+    way_out = f"; set the effort with {effort}" if effort else ""
+    return f"{selector!r}: {typed} takes a role or provider/model{way_out}"
+
+
 def preset_name(name: str) -> str:
     """Refuse an empty preset selector.
 
@@ -674,12 +693,9 @@ class Config(pydantic.BaseModel):
             ConfigError: An effort before a colon, a word that names no role, or an unusable
                 route.
         """
+        if refusal := effort_prefix_refusal(selector, effort="--effort" if effort_flag else ""):
+            raise validation.ConfigError(refusal)
         name = selector.strip()
-        if directive.split_selector(name)[0] in _EFFORTS:
-            way_out = "; set the effort with --effort" if effort_flag else ""
-            raise validation.ConfigError(
-                f"{selector!r}: --model takes a role or provider/model{way_out}"
-            )
         if name in self.models.roles:
             return kinds.SessionDriver(name)
         return kinds.SessionDriver(own, self._selected_route(name))

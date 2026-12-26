@@ -332,8 +332,8 @@ def _ended_before_start(
 ) -> int | None:
     """Return the exit code of a first task that starts no execution, or None to start it."""
     if task.strip() == "/help":
-        # The commands a first task runs, as a composer's `/help` lists them.
-        rows = directive.commands_for(surface)
+        # As a composer's `/help` lists them, without the picks: this command line has their flags.
+        rows = [r for r in directive.commands_for(surface) if directive.parse_pick(r.name) is None]
         width = max(len(row.name) for row in rows)
         for row in rows:
             print(f"  {row.name:<{width}}  {row.help}")

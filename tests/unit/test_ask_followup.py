@@ -360,7 +360,8 @@ def test_a_follow_up_takes_what_the_command_page_lists_for_ask(
         "/undo": "/undo",
     }
     at_the_prompt = ["/cost", "/reset", "/exit", "/quit"]
-    assert sorted(row.name for row in rows) == sorted([*typed, *at_the_prompt])
+    picks = ["/effort", "/model", "/preset"]
+    assert sorted(row.name for row in rows) == sorted([*typed, *at_the_prompt, *picks])
     assert set(refused) == {
         row.name for row in directive.COMMANDS if {"next", "plan/ask"} & row.refuses
     } - {"/pin", "/undo"}

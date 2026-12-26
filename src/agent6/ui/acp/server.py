@@ -568,10 +568,14 @@ class ACPServer:
         try:
             if review.handle_command(sessions, session, text, turn=turn):
                 return DEFERRED
-            if self.protocol_version >= 2 and session.is_running():
-                # v2 takes a prompt during a run; v1 refuses it as busy.
-                state_dir = sessions.state_dir_for(session.cwd)
-                layers = sessions.config_paths
+            state_dir, layers = sessions.state_dir_for(session.cwd), sessions.config_paths
+            # v2 takes a prompt during a run; v1 refuses it as busy.
+            live = session.is_running()
+            if (self.protocol_version >= 2 or not live) and prompt.pick(
+                session, state_dir, text, turn=turn, config_paths=layers
+            ):
+                return DEFERRED
+            if self.protocol_version >= 2 and live:
                 prompt.steer(
                     session, state_dir, text, turn=turn, config_paths=layers, images=images
                 )

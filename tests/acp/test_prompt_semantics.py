@@ -61,8 +61,13 @@ def test_a_command_no_prompt_takes_is_refused_once_with_what_to_send(
     cwd = test_session_lifecycle._repo(tmp_path)
     word = command.partition(" ")[0].lower()
     refusal = f"{word} is a composer command, not an instruction; send an instruction in plain text"
-    assert _refused(cwd, version, command) == f"{refusal}, or use /parallel, /review"
-    later = "/pin, /answer, /parallel, /review, /receipt, /findings, /fix, /resolve, /reopen"
+    assert (
+        _refused(cwd, version, command) == f"{refusal}, or use /parallel, /review, /model, /effort"
+    )
+    later = (
+        "/pin, /answer, /parallel, /review, /model, /effort, /receipt, /findings, /fix, /resolve,"
+        " /reopen"
+    )
     assert _refused(cwd, version, command, followup=True) == f"{refusal}, or use {later}"
 
 
@@ -139,8 +144,13 @@ def test_a_lone_slash_word_that_names_nothing_is_not_sent(
         config.write('[skills.state]\ntidy = "disabled"\n')
     refusal = f"{word} is neither a command nor an enabled skill here, so it was not sent; use"
     remedy = "or add words to send it as text"
-    assert _refused(cwd, version, word) == f"{refusal} /parallel, /review, {remedy}"
-    later = "/pin, /answer, /parallel, /review, /receipt, /findings, /fix, /resolve, /reopen"
+    assert (
+        _refused(cwd, version, word) == f"{refusal} /parallel, /review, /model, /effort, {remedy}"
+    )
+    later = (
+        "/pin, /answer, /parallel, /review, /model, /effort, /receipt, /findings, /fix, /resolve,"
+        " /reopen"
+    )
     assert _refused(cwd, version, word, followup=True) == f"{refusal} {later}, {remedy}"
 
 
@@ -152,7 +162,7 @@ def test_a_first_pin_is_refused_and_a_later_one_is_sent(
     cwd = test_session_lifecycle._repo(tmp_path)
     text = "/pin keep it short"
     refusal = "/pin is a composer command, not an instruction"
-    remedy = "send an instruction in plain text, or use /parallel, /review"
+    remedy = "send an instruction in plain text, or use /parallel, /review, /model, /effort"
     assert _refused(cwd, version, text) == f"{refusal}; {remedy}"
     bridge = runner.RunBridge(server=server.ACPServer(io.BytesIO(), io.BytesIO()))
     saved = test_session_lifecycle._record(cwd, "run-BBBBBB", "the task", mtime=1)

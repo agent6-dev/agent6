@@ -53,6 +53,9 @@ def test_compact_and_btw_are_live_only() -> None:
         "/review",
         "/undo",
         "/task",
+        "/model",
+        "/effort",
+        "/preset",
         "/shells",
         "/help",
     ]
@@ -62,13 +65,17 @@ def test_compact_and_btw_are_live_only() -> None:
     assert composer.complete_steer("/co", mode="steer") == "/compact "
 
 
-def test_a_start_offers_parallel_review_and_help() -> None:
+def test_a_start_offers_parallel_review_the_picks_and_help() -> None:
     assert [c for c, _ in composer.steer_completion_rows("/", mode="start")] == [
         "/parallel",
         "/review",
+        "/model",
+        "/effort",
+        "/preset",
         "/help",
     ]
-    assert composer.complete_steer("/p", mode="start") == "/parallel "
+    assert composer.complete_steer("/pa", mode="start") == "/parallel "
+    assert composer.complete_steer("/pr", mode="start") == "/preset "
     assert composer.complete_steer("/rev", mode="start") == "/review "
 
 

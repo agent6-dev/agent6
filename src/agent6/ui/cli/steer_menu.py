@@ -6,9 +6,9 @@ Line input comes from `menu_input` where termios can own the line: editing,
 history recall seeded from the session journal, and a Tab preview of the slash
 commands; elsewhere the plain one-line prompt. A command fires only when it is
 the whole line, typed in full. A line with a space is answered here when its
-word is `/compact`, `/clear`, `/btw` or a skill; `/pin`, `/parallel` and `/review` travel with their
-word lowercased; any other line goes to the run verbatim as the steering
-instruction, so no quoting is needed. Info commands print and re-prompt.
+word is `/compact`, `/clear`, `/model`, `/effort`, `/preset`, `/btw` or a skill; `/pin`, `/parallel`
+and `/review` travel with their word lowercased; any other line goes to the run verbatim as the
+steering instruction, so no quoting is needed. Info commands print and re-prompt.
 """
 
 from __future__ import annotations
@@ -34,8 +34,9 @@ from agent6.viewmodel.session import view as state_view
 PROMPT = "[agent6] paused: Enter=continue · type to steer · /help: "
 
 MENU_COMMANDS = {c.name: c.help for c in directive.commands_for("pause")}
-# `/now` takes an argument. Its bare word stays available to a skill.
-BARE_MENU_COMMANDS = MENU_COMMANDS.keys() - {"/now"}
+# `/now` takes an argument, and its bare word stays available to a skill. The menu does not offer
+# `/preset`, which applies at a start, but answers it.
+BARE_MENU_COMMANDS = MENU_COMMANDS.keys() - {"/now"} | {"/preset"}
 
 
 def _offered(session_dir: pathlib.Path, btw_runner: BtwRunner | None) -> dict[str, str]:
@@ -418,6 +419,12 @@ def _answer_line(  # noqa: PLR0911, PLR0912
     word = first.lower()
     if word in ("/h", "/?"):
         word = "/help"
+    if word in ("/compact", "/clear") or directive.parse_pick(stripped) is not None:
+        # Complete with or without an argument; the owner composers share acts on it.
+        acted = directive_actions.act_on_directive(session_dir, stripped, config_paths=config_paths)
+        assert acted is not None
+        print(f"[agent6] {acted[1]}")
+        return AGAIN
     if args or directive.parse_stop(stripped) is not None:
         # `/btw` is the menu's own; every other directive belongs to the owner composers share.
         if word == "/btw":
@@ -441,12 +448,6 @@ def _answer_line(  # noqa: PLR0911, PLR0912
         return stripped
     if word == "/review":
         return word
-    if word in ("/compact", "/clear"):
-        # Complete on its own; the owner composers share acts on it.
-        acted = directive_actions.act_on_directive(session_dir, stripped)
-        assert acted is not None
-        print(f"[agent6] {acted[1]}")
-        return AGAIN
     if word not in BARE_MENU_COMMANDS and word not in skills:
         # A prefix drives Tab completion, never an action, so a new command re-points no habit.
         near = sorted(c for c in (*BARE_MENU_COMMANDS, *skills) if c.startswith(word) and c != word)

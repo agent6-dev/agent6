@@ -1054,7 +1054,7 @@ def test_an_editor_is_offered_the_commands_its_next_prompt_can_use(
         [command.name.removeprefix("/") for command in directive.commands_for(surface)]
         for surface in ("acp start", "acp")
     )
-    assert first == ["parallel", "review"] and {"pin", "receipt"} <= set(later)
+    assert first == ["parallel", "review", "model", "effort"] and {"pin", "receipt"} <= set(later)
 
     def opened(editor: _Editor) -> list[str]:
         """Return what a setup offers: v2's reply holds it, and v1's is followed by it."""

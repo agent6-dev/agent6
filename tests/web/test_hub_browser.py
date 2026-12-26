@@ -1379,7 +1379,7 @@ def test_the_directive_popup_is_a_listbox_the_entry_points_into(
     for _ in range(2):
         entry.fill("/")
         options = popup.get_by_role("option")
-        expect(options).to_have_count(3)
+        expect(options).to_have_count(6)
         expect(options.last).to_contain_text("/help")
         expect(popup).to_have_attribute("role", "listbox")
         expect(page.get_by_role("listbox", name="Directives")).to_have_count(1)

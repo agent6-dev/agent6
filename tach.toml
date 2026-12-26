@@ -673,6 +673,8 @@ depends_on = [
   # `tools.operator_prompts` protocols; building them names their values.
   "agent6.tools",
   # A scoped approval offers the four answers every front-end shares.
+  # A `/model` or an `/effort` typed during a run is the request that every composer writes.
+  "agent6.ui.directive_actions",
   "agent6.ui.keymap",
   # A prompt's image blocks pass the intake the web's uploads pass.
   "agent6.ui.operator_images",

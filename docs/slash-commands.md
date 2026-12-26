@@ -38,6 +38,7 @@ Use the name of an enabled skill in place of `/<skill>`.
 | <code>/cost</code> | print the token and cost summary | opens a view | ask -i, run -i | - |
 | <code>/detach</code> | keep the run going in the background | controls the run | pause | - |
 | <code>/diff</code> | show the diff from the base commit to the run branch tip | opens a view | run -i | - |
+| <code>/effort [LEVEL]</code> | show or set the session's reasoning effort | sets state | acp, acp start, ask -i, next, pause, plan/ask, resume, run -i, script, start, steer | child |
 | <code>/exit</code> | stop the session and leave the prompt | controls the run | ask -i, next, pause, run -i | - |
 | <code>/findings [--all]</code> | list this run's open review findings | opens a view | acp | acp start |
 | <code>/fix &lt;finding-id&gt;... --resume &#124; --all --resume</code> | resume an idle session to reproduce stored findings; leaves them open | starts a session | acp | acp start |
@@ -45,9 +46,11 @@ Use the name of an enabled skill in place of `/<skill>`.
 | <code>/init</code> | run the setup wizard in the current directory | sets state | run -i | - |
 | <code>/mcp</code> | list the MCP servers and tools in this run | opens a view | run -i | - |
 | <code>/metric [off &#124; SPEC]</code> | show, set, or turn off the run metric | sets state | pause, script, steer | acp, acp start, ask -i, child, next, plan/ask, resume, start |
+| <code>/model [SELECTOR]</code> | show or set the session's model: a role or provider/model | sets state | acp, acp start, ask -i, next, pause, plan/ask, resume, run -i, script, start, steer | child |
 | <code>/now &lt;text&gt;</code> | interrupt the current call | controls the run | pause, script, steer | acp, acp start, ask -i, child, next, plan/ask, resume, start |
 | <code>/parallel [SPEC --] TASK</code> | dispatch children: /parallel [SPEC --] TASK (SPEC: count or comma-separated [EFFORT:]role or [EFFORT:]provider/model; repeat to queue more) | starts children | acp, acp start, next, pause, resume, run -i, script, start, steer | - |
 | <code>/pin &lt;text&gt;</code> | pin an instruction that survives compaction: /pin &lt;text&gt; | sets state | acp, ask -i, next, pause, resume, script, steer | acp start, child, plan/ask, start |
+| <code>/preset [NAME]</code> | show or set the preset of the next start | sets state | ask -i, next, plan/ask, resume, start | acp, acp start, child, pause, run -i, script, steer |
 | <code>/quit</code> | stop at this prompt | controls the run | ask -i, run -i | - |
 | <code>/receipt</code> | inspect recorded testing, review and reversal evidence | opens a view | acp | acp start |
 | <code>/reopen &lt;finding-id&gt; --reason &lt;text&gt;</code> | reopen a finding with a reason | sets state | acp | acp start |

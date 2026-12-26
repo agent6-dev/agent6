@@ -2,8 +2,8 @@
 # Copyright 2026 Eric Lesiuta
 """Act on a composer line: a directive beside the run, or the steer it is.
 
-`/btw`, `/task`, `/standing`, `/metric`, `/retire`, `/compact`, `/clear` and `/stop ID`
-never reach the model as a message. `/now` is a steer that interrupts the call
+`/btw`, `/task`, `/standing`, `/metric`, `/model`, `/effort`, `/retire`, `/compact`, `/clear`
+and `/stop ID` never reach the model as a message. `/now` is a steer that interrupts the call
 in flight. Every entry point that takes a typed line routes it through here, so
 the same words do the same thing wherever they are typed. `/pin`, `/parallel`
 and `/review` are steers the loop parses itself; one it would refuse is not sent.
@@ -11,10 +11,12 @@ and `/review` are steers the loop parses itself; one it would refuse is not sent
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import pathlib
 import re
 from collections.abc import Callable, Sequence
+from typing import get_args
 
 from agent6 import directive as agent6_directive
 from agent6 import kinds, task_text
@@ -94,6 +96,80 @@ def _metric(
             return False, str(exc)
     ipc_requests.queue_request(session_dir, "metric", text)
     return True, f"metric at the next step: {text}"
+
+
+def effort_refusal(level: str) -> str:
+    """Return why `/effort` takes no such level, or "" for one that `--effort` takes."""
+    levels: tuple[str, ...] = get_args(kinds.EffortSetting)
+    if level in levels:
+        return ""
+    return f"{level!r}: /effort takes {', '.join(levels[:-1])} or {levels[-1]}"
+
+
+def _recorded_pick(session_dir: pathlib.Path, name: str) -> tuple[bool, str]:
+    """Return the line of what a session runs under, as its record holds it.
+
+    Args:
+        session_dir: The session.
+        name: `model`, `effort` or `preset`.
+
+    Returns:
+        True and `NAME: VALUE`; False and why the record cannot be read.
+    """
+    try:
+        record = manifest.read_manifest(session_dir)
+    except manifest.ManifestError as exc:
+        return False, str(exc)
+    driver = record.models.driver
+    if name == "model":
+        value = format.format_driver(format.format_model_route(driver), record.picked_role)
+    elif name == "effort":
+        value = (driver.effort if driver is not None else "") or "auto"
+    else:
+        value = record.harness.preset
+    return True, f"{name}: {value or 'none'}"
+
+
+def live_pick(
+    session_dir: pathlib.Path,
+    name: str,
+    value: str,
+    *,
+    cwd: pathlib.Path,
+    config_paths: tuple[pathlib.Path, ...],
+) -> tuple[bool, str]:
+    """Show what a live session runs under, or queue a pick of its model or its effort.
+
+    The credential, the temperature and the price need the loop, which writes a row for a refusal.
+
+    Args:
+        session_dir: The live session.
+        name: `model`, `effort` or `preset`.
+        value: The value as typed; "" shows the present one.
+        cwd: The session's repository, whose layered config names the roles.
+        config_paths: The front-end's `--config` files.
+
+    Returns:
+        Whether the pick was queued or the value shown, and what to say.
+    """
+    if not value:
+        return _recorded_pick(session_dir, name)
+    if name == "preset":
+        return False, (
+            "/preset applies at a start, and the session is running: stop it, then resume it with"
+            f" --preset {value}, or type /preset {value} before its next message"
+        )
+    if name == "effort":
+        refusal = effort_refusal(value)
+    else:
+        preset: str | kinds.RankedPreset = ""
+        with contextlib.suppress(manifest.ManifestError):
+            preset = manifest.read_manifest(session_dir).harness.ranked_preset
+        refusal = validate.selector_refusal(cwd, value, config_paths, preset=preset)
+    if refusal:
+        return False, refusal
+    ipc_requests.request_driver(session_dir, **{name: value})
+    return True, f"{name} {value}: applies before the next model call"
 
 
 def _standing(
@@ -439,6 +515,8 @@ def act_on_directive(
     Returns:
         Whether it acted and what to say, as bare prose; None for an ordinary steer.
     """
+    if (pick := agent6_directive.parse_pick(text)) is not None:
+        return live_pick(session_dir, *pick, cwd=pathlib.Path.cwd(), config_paths=config_paths)
     for directive in _DIRECTIVES:
         arg = directive.parse(text)
         if arg is None:
