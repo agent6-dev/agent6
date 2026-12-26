@@ -313,6 +313,8 @@ assert.ok(box().querySelector('[data-line="3"]').scrolled);
 await open(4);
 await box().querySelector('button').onclick();
 assert.equal(note().textContent, 'Line 4 is not in this file.');
+await open(1.5);
+assert.equal(note(), null, 'half a line');
 """)
 
 

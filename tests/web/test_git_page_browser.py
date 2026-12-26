@@ -994,6 +994,21 @@ def test_a_linked_line_outside_the_hunks_says_so(
     assert errors == [], errors
 
 
+@pytest.mark.parametrize("line", ["2.5", "-1", "0", "x"])
+def test_a_link_without_a_line_number_names_no_line(
+    open_page: OpenPage, git_port: int, long_files: str, line: str
+) -> None:
+    """`?line=2.5` read `Line 2.5 is not in this diff.`, where Files takes it for no line."""
+    from playwright.sync_api import expect
+
+    page, errors = open_page(git_port)
+    with page.expect_response("**/api/git/findings?*"):  # read once the line has been looked for
+        page.goto(f"{long_files}?path=edited.txt&line={line}")
+    expect(page.locator("[data-new='2']")).to_be_visible()
+    expect(page.locator(".git-diff-body .err")).to_have_count(0)
+    assert errors == [], errors
+
+
 def test_the_diff_tools_keep_their_places_in_every_text_mode(
     open_page: OpenPage, git_port: int
 ) -> None:

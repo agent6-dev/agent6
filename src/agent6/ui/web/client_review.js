@@ -368,8 +368,8 @@ async function renderReviewedFile(gen, path, query) {
     const entries = reviewEntries(panel.review, panel.session_id, panel_id).filter(e => e.observation.finding.location.side === side);
     drawDiffFindings(box, entries, {path}, side === 'base' ? 'old' : 'new');
     focusFinding(box, query.get('finding'));
-    const start = Number(query.get('line')), end = Number(query.get('end_line')) || start;
-    if (start > 0 && end >= start) {
+    const start = linkedLine(query), end = Number(query.get('end_line')) || start;
+    if (start && end >= start) {
       for (const row of box.querySelectorAll('[data-line]')) {
         if (Number(row.dataset.line) >= start && Number(row.dataset.line) <= end) row.classList.add('finding-selected');
       }

@@ -514,8 +514,7 @@ async function renderFiles(gen, revision, path = '', query = new URLSearchParams
     const current = () => pane.dataset.key === key && pane.isConnected;
     shown = f.path;
     const anchor = linked ? query.get('anchor') : null;
-    const number = linked ? Number(query.get('line')) : 0;
-    const line = Number.isSafeInteger(number) && number > 0 ? number : 0;
+    const line = linked ? linkedLine(query) : 0;
     const previewing = !line && linked && query.get('view') === 'preview' && /\.html?$/i.test(f.path);
     const at = new URLSearchParams(line ? {line} : {...previewing && {view: 'preview'}, ...anchor && {anchor}});
     setViewHash(filesHash(f.path) + (at.size ? '?' + at : ''), linked);

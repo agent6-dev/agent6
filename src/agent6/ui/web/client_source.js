@@ -350,6 +350,11 @@ function failure(cls, e, retry) {
   if (!(e.status < 500)) { const again = el('button', 'mini', 'Try again'); again.onclick = retry; note.append(' ', again); }
   return note;
 }
+// The line that an address names, counted from 1; 0 when it names none.
+function linkedLine(query) {
+  const line = Number(query.get('line'));
+  return Number.isSafeInteger(line) && line > 0 ? line : 0;
+}
 // The note over a file or a diff that shows no row for the line its address names.
 function missingLine(line, cut, what) {
   return el('div', 'err gf-note', `Line ${line} is ${cut ? 'beyond the part shown' : 'not in this ' + what}.`);

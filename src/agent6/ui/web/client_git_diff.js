@@ -201,8 +201,8 @@ function gitDiffViewer(body) {
       toast(plural(n, 'line') + ' quoted for the new-work composer on Sessions');
     });
     if (blame) await blameDiff(blame, box, patch, ctx, f, d, mode, current, sideText);
-    const line = f === ctx.linked ? Number(ctx.query.get('line')) : 0;
-    if (line > 0) {
+    const line = f === ctx.linked ? linkedLine(ctx.query) : 0;
+    if (line) {
       const row = patch.querySelector('[data-new="' + line + '"], [data-line="' + line + '"]');
       const sided = mode === 'old' || mode === 'new';
       if (row) row.scrollIntoView({block: 'center'});
