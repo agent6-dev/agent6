@@ -309,7 +309,7 @@ An editor that requests `protocolVersion: 2` gets the same runs through v2's mes
 - `state_update` reports the session: `running` as work starts, `requires_action` while a permission request is open, `idle` as work ends
 - the `idle` that ends the work carries its `stopReason`: `end_turn`, `max_turn_requests`, `max_tokens`, `refusal`, `cancelled` or `error`
 - a run that fails after its message is in ends with `stopReason: "error"` and the JSON-RPC error object in `error`.
-  A prompt that fails before that answers the request with the error.
+  A run that fails before that carries the error in both its `idle` and the prompt's reply.
 - a command agent6 answers itself (`/receipt`, `/findings`, `/answer`, `/resolve`, `/reopen`) is a turn of its own: its message, `running`, its answer, `idle` with `end_turn`.
   Answered during a run, it reports no state.
 
