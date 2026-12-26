@@ -13,7 +13,7 @@ window.addEventListener('message', event => {
     }
   }
   if (typeof anchor === 'string') {
-    const heading = document.getElementById(anchor);
+    const heading = anchor && document.getElementById(anchor);
     if (heading) heading.scrollIntoView(); else window.scrollTo(0, 0);
   }
 });

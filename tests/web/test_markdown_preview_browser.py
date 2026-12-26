@@ -76,6 +76,34 @@ def test_theme_changes_keep_the_markdown_scroll_position(
     assert frame.locator("body").evaluate("() => scrollY") == old
 
 
+def test_a_preview_without_an_anchor_looks_up_no_empty_id(
+    served: tuple[pathlib.Path, int], open_page: Callable[[int], tuple[Page, list[str]]]
+) -> None:
+    """Firefox warned of an empty string passed to `getElementById` as a Markdown file opened."""
+    from playwright import sync_api
+
+    repo, port = served
+    (repo / "plan.md").write_text("# Plan\n\n" + "A paragraph.\n\n" * 80 + "## Last part\n")
+    page, errors = open_page(port)
+    page.add_init_script(
+        """const find = Document.prototype.getElementById;
+        Document.prototype.getElementById = function(id) {
+          if (id === '') console.error('looked up an empty id');
+          return find.call(this, id);
+        };"""
+    )
+    plan = f"http://127.0.0.1:{port}/#/files/WORKTREE/plan.md"
+    page.goto(plan)
+    frame = page.frame_locator(".files-preview iframe")
+    first = frame.get_by_role("heading", name="Plan")
+    sync_api.expect(first).to_be_in_viewport()
+    page.goto(plan + "?anchor=last-part")
+    sync_api.expect(first).not_to_be_in_viewport()
+    page.goto(plan)
+    sync_api.expect(first).to_be_in_viewport()
+    assert not errors
+
+
 def test_a_failed_revision_load_revokes_the_replaced_preview(
     served: tuple[pathlib.Path, int], open_page: Callable[[int], tuple[Page, list[str]]]
 ) -> None:
