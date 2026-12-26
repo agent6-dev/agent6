@@ -13,6 +13,7 @@ import os
 import pathlib
 import re
 import threading
+import time
 from collections.abc import Callable
 from typing import Any, override
 
@@ -608,6 +609,79 @@ def test_approval_with_a_pause_armed_opens_the_menu_after_the_answer(
     approve = _prompts(tmp_path, events, [_steer(False)]).approve
     assert approve("Allow run_command: ls", scope="command").approved is True
     assert calls == [] and notices == []
+
+
+def _armed_prompts(
+    session_dir: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    answer: str,
+    menu: Callable[[], None],
+) -> operator_prompts.OperatorPrompts:
+    """The gate of a run with a pause armed, its terminal giving the answer, then the menu."""
+
+    def _answers(_p: str, _choices: object, **_k: object) -> str:
+        return answer
+
+    monkeypatch.setattr(process, "frontend_is_live", _dead)
+    monkeypatch.setattr(portable, "has_controlling_tty", _tty)
+    monkeypatch.setattr(steer_tty, "tty_message", lambda _t: None)  # pyrefly: ignore[implicit-any-lambda]
+    monkeypatch.setattr(interact, "default_stdin_approver", _answers)
+    armed = steer.SteerState(
+        requested=lambda: True,
+        clear=lambda: None,
+        prompt=lambda: None,
+        restore=lambda: None,
+        interrupt=lambda: False,
+        reset_stage=lambda: None,
+        armed=lambda: True,
+        prompt_now=menu,
+    )
+    return _prompts(session_dir, event_log.EventSink(session_dir / "logs.jsonl"), [armed])
+
+
+@pytest.mark.parametrize("answer", ["yes", "session"])
+def test_the_answer_is_journaled_before_the_pause_menu_opens(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, answer: str
+) -> None:
+    """Every surface listed the answered approval as open for as long as the menu waited."""
+    log = tmp_path / "logs.jsonl"
+    found: list[tuple[str, str, bool | None]] = []
+    standing: list[str] = []
+
+    def _menu() -> None:
+        rows = map(json.loads, log.read_text(encoding="utf-8").splitlines())
+        found.extend((row["type"], row["id"], row.get("approved")) for row in rows)
+        standing.append(ipc_approvals.standing_answer(tmp_path, "command"))
+
+    prompts = _armed_prompts(tmp_path, monkeypatch, answer, _menu)
+    given = prompts.approve("Allow run_command: ls", scope="command")
+    assert given.approved is True
+    assert found == [("approval.prompt", given.id, None), ("approval.answer", given.id, True)]
+    assert standing == ["session" if answer == "session" else ""]
+
+
+def test_a_ctrl_c_in_the_pause_menu_leaves_the_answer_in_the_journal(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Ctrl-C in the menu stops the run; the approval was answered before it."""
+
+    def _menu() -> None:
+        raise KeyboardInterrupt
+
+    prompts = _armed_prompts(tmp_path, monkeypatch, "yes", _menu)
+    with pytest.raises(KeyboardInterrupt):
+        prompts.approve("Allow run_command: ls", scope="command")
+    (row,) = _events_of(tmp_path / "logs.jsonl", "approval.answer")
+    assert row["approved"] is True
+
+
+def test_the_time_in_the_pause_menu_counts_as_waited(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The loop's wall clock leaves out the menu an approval opens, as it does the approval."""
+    prompts = _armed_prompts(tmp_path, monkeypatch, "yes", lambda: time.sleep(0.05))
+    assert prompts.approve("Allow run_command: ls", scope="command").approved is True
+    assert prompts.waited_s >= 0.05
 
 
 def test_the_prompts_pause_a_console_view_attached_after_they_were_built(

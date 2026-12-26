@@ -105,7 +105,7 @@ class QuestionRequest:
 class ApprovalAnswer:
     """One approval's answer, who gave it, and what the gate made of it.
 
-    An approver gives the first two; the gate sets the rest.
+    An approver gives the first two and `then`; the gate sets the rest.
 
     Attributes:
         answer: The literal choice the gate applies, one the request offered; anything else
@@ -115,6 +115,7 @@ class ApprovalAnswer:
         approved: The answer approves the call.
         standing: The gate recorded the answer for the scope's later calls.
         stopped: The request's `interrupted` ended the wait before anyone answered.
+        then: Run by the gate once the answer is journaled; an armed pause opens its menu here.
     """
 
     answer: str
@@ -123,6 +124,7 @@ class ApprovalAnswer:
     approved: bool = False
     standing: bool = False
     stopped: bool = False
+    then: Callable[[], None] | None = None
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -376,18 +378,22 @@ class OperatorPrompts:
                     )
                 )
                 answer = self._approver(request)
+                verdict = ipc_approvals.record_answer(
+                    self._session_dir, answer.answer, scope, answers
+                )
+                self._journal(
+                    journal_operator.ApprovalAnswer(
+                        id=request.id,
+                        approved=verdict.approved,
+                        standing=verdict.standing,
+                        source=answer.source,
+                        call_id=call_id,
+                    )
+                )
+                if answer.then is not None:
+                    answer.then()
             finally:
                 self.waited_s += time.monotonic() - started
-            verdict = ipc_approvals.record_answer(self._session_dir, answer.answer, scope, answers)
-            self._journal(
-                journal_operator.ApprovalAnswer(
-                    id=request.id,
-                    approved=verdict.approved,
-                    standing=verdict.standing,
-                    source=answer.source,
-                    call_id=call_id,
-                )
-            )
         return dataclasses.replace(
             answer,
             id=request.id,

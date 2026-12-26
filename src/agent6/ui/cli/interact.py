@@ -251,7 +251,7 @@ def build_approver(
                 steer_tty.tty_message("[agent6] answered elsewhere.\n")
                 answer_s, source = filed, "frontend"
         if steer is not None and steer.armed():
-            steer.prompt_now()
+            return operator_prompts.ApprovalAnswer(answer_s, source, then=steer.prompt_now)
         return operator_prompts.ApprovalAnswer(answer_s, source)
 
     return approve
