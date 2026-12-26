@@ -3557,6 +3557,7 @@ Source: `viewmodel.session.records.QuestionPrompt`.
 - `blocking` (`bool`): Whether the run is paused on it now: a waiting question in the execution that asked it; a queued question, or one an earlier execution asked, blocks nothing.
 - `source` (`str`): Who answered; `late` for a queued question's answers taken at a boundary.
 - `unseen` (`bool`): Nobody could answer and no question remains queued: a stop, or nobody to ask.
+- `answered_by` (`str | None`): parent when the model of the session that dispatched this one gave the answers; null for the operator's.
 
 ### DiffView
 

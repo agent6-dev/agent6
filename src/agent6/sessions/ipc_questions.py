@@ -142,6 +142,8 @@ ANSWERS = "answers"
 ANSWERED_BY = "answered_by"
 # The one answerer an answer file names: the model of the session that dispatched the asker.
 PARENT = "parent"
+# What a surface says of a question that the parent's model answered.
+ANSWERED_BY_PARENT = "answered by parent"
 
 
 def question_reply(raw: str) -> QuestionReply:

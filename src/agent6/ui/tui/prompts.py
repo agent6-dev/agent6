@@ -17,9 +17,9 @@ from typing import Any
 from textual import app as textual_app
 
 from agent6 import terminal
-from agent6.sessions import ipc, ipc_questions
+from agent6.sessions import ipc, ipc_questions, layout
 from agent6.ui.tui import modals
-from agent6.viewmodel import questions
+from agent6.viewmodel import questions, tail
 from agent6.viewmodel.session import records as state_types
 from agent6.viewmodel.session import state as session_state
 
@@ -30,6 +30,21 @@ SESSION_ANSWER_LOST = (
 MACHINE_ANSWER_LOST = (
     "machine is not running; the answer reached nothing (poke it to wake a waiting machine)"
 )
+
+
+def _closed_by(answered_by: str) -> str:
+    """Return what a closed form says of who answered its set."""
+    by_parent = answered_by == ipc_questions.PARENT
+    return ipc_questions.ANSWERED_BY_PARENT if by_parent else ipc.ANSWERED_ELSEWHERE
+
+
+def _answerer(session_dir: pathlib.Path, question_id: str) -> str:
+    """Return who answered a set that is open no more, from its file or, once read, the journal."""
+    if (reply := ipc_questions.peek_question_reply(session_dir, question_id)) is not None:
+        return reply.answered_by
+    logs = tail.tail_events(session_dir / layout.LOGS_NAME, follow=False)
+    asked = session_state.fold_session(logs).questions
+    return next((qp.answered_by or "" for qp in asked if qp.id == question_id), "")
 
 
 class PromptDispatcher:
@@ -59,8 +74,8 @@ class PromptDispatcher:
         self._seen: set[str] = set()
         # The modals still waiting on the operator, by claim key.
         self._open: dict[str, modals.QuestionModal] = {}
-        # The sets an answer was seen on disk for, by session, id and time asked.
-        self._answered: set[tuple[pathlib.Path, str, float | None]] = set()
+        # Who gave each answer seen on disk, by session, id and time asked (`answered_by`).
+        self._answered: dict[tuple[pathlib.Path, str, float | None], str] = {}
 
     def reset(self) -> None:
         """Forget every claimed prompt, at a session boundary."""
@@ -79,11 +94,11 @@ class PromptDispatcher:
         """
         for qp in state.questions:
             key = f"{session_dir}|{qp.id}"
-            if self.answered(session_dir, qp):
+            if (by := self.answered_by(session_dir, qp)) is not None:
                 # Its own Send takes a form out of `_open`: another surface answered this one.
                 closed = self._open.pop(key, None)
                 if closed is not None:
-                    closed.mark_answered_elsewhere()
+                    closed.mark_answered_elsewhere(_closed_by(by))
             elif self.claim(session_dir, qp.id):
                 first = (
                     terminal.escape_unprintable(qp.questions[0].question) if qp.questions else ""
@@ -137,7 +152,11 @@ class PromptDispatcher:
         return f"{session_dir}|{qp.id}" not in self._open and not self.answered(session_dir, qp)
 
     def answered(self, session_dir: pathlib.Path, qp: state_types.QuestionPrompt) -> bool:
-        """Return whether a set has an answer, in the journal or on disk for the run to read.
+        """Return whether a set has an answer, in the journal or on disk for the run to read."""
+        return self.answered_by(session_dir, qp) is not None
+
+    def answered_by(self, session_dir: pathlib.Path, qp: state_types.QuestionPrompt) -> str | None:
+        """Return who answered a set, in the journal or on disk for the run to read.
 
         The run deletes the file a moment before its journal row lands, so an answer seen once
         stands. A start that died asking asks again under the same id, at a later time.
@@ -147,16 +166,18 @@ class PromptDispatcher:
             qp: The set.
 
         Returns:
-            True once the journal or the disk has shown an answer to the set.
+            `parent` for the parent's model and "" for anybody else; None until the journal or
+            the disk has shown an answer to the set.
         """
         if qp.answered:
-            return True
+            return qp.answered_by or ""
         asked = (session_dir, qp.id, qp.asked_at)
-        if asked not in self._answered and ipc_questions.question_answers_written(
-            session_dir, qp.id
-        ):
-            self._answered.add(asked)
-        return asked in self._answered
+        if asked not in self._answered:
+            reply = ipc_questions.peek_question_reply(session_dir, qp.id)
+            if reply is None:
+                return None
+            self._answered[asked] = reply.answered_by
+        return self._answered[asked]
 
     def saved_answers(
         self, session_dir: pathlib.Path, state: state_types.SessionState
@@ -172,15 +193,17 @@ class PromptDispatcher:
         """
         live = self._answerable()
         return [
-            self._delivery(qp.id)
+            self._delivery(qp.id, by)
             for qp in session_state.open_questions(state, live)
-            if not (qp.blocking and live) and self.answered(session_dir, qp)
+            if not (qp.blocking and live) and (by := self.answered_by(session_dir, qp)) is not None
         ]
 
-    def _delivery(self, question_id: str) -> str:
+    def _delivery(self, question_id: str, answered_by: str) -> str:
         """Return when the run reads a question's answer, which waits on disk until then."""
         if self._answerable():
-            return f"{question_id} answered; the session reads it at its next turn"
+            by_parent = answered_by == ipc_questions.PARENT
+            said = ipc_questions.ANSWERED_BY_PARENT if by_parent else "answered"
+            return f"{question_id} {said}; the session reads it at its next turn"
         return f"{question_id} answer saved; the resume delivers it"
 
     def mark_gone(self, session_dir: pathlib.Path, still_open: Collection[str]) -> None:
@@ -192,9 +215,9 @@ class PromptDispatcher:
         """
         prefix = f"{session_dir}|"
         for key in [k for k in self._open if k.startswith(prefix)]:
-            if key.removeprefix(prefix) not in still_open:
+            if (question_id := key.removeprefix(prefix)) not in still_open:
                 closed = self._open.pop(key)
-                closed.mark_answered_elsewhere()
+                closed.mark_answered_elsewhere(_closed_by(_answerer(session_dir, question_id)))
 
     def _push(
         self, session_dir: pathlib.Path, qp: state_types.QuestionPrompt, *, queued: bool, live: bool
@@ -217,7 +240,7 @@ class PromptDispatcher:
             save_draft=save,
         )
         self._open[f"{session_dir}|{qp.id}"] = modal
-        self._app.push_screen(modal, self._on_question(session_dir, qp, queued=queued))
+        self._app.push_screen(modal, self._on_question(session_dir, qp, modal, queued=queued))
 
     def claim(self, session_dir: pathlib.Path, prompt_id: str) -> bool:
         """Claim a prompt for one surface.
@@ -243,13 +266,19 @@ class PromptDispatcher:
         return f"{session_dir}|{prompt_id}" in self._seen
 
     def _on_question(
-        self, session_dir: pathlib.Path, qp: state_types.QuestionPrompt, *, queued: bool
+        self,
+        session_dir: pathlib.Path,
+        qp: state_types.QuestionPrompt,
+        modal: modals.QuestionModal,
+        *,
+        queued: bool,
     ) -> Callable[[tuple[str, ...] | None], None]:
         prompt_id = qp.id
 
         def cb(answers: tuple[str, ...] | None) -> None:
             if self._open.pop(f"{session_dir}|{prompt_id}", None) is None:
-                self._app.notify(ipc.ANSWERED_ELSEWHERE, severity="warning", timeout=6.0)
+                said = modal.closed_by if answers is None else ipc.ANSWERED_ELSEWHERE
+                self._app.notify(said, severity="warning", timeout=6.0)
                 return
             if answers is None:
                 # Esc: the question stays pending, with its draft when one was typed.
@@ -268,6 +297,6 @@ class PromptDispatcher:
                 self._app.notify(ipc.ANSWERED_ELSEWHERE, severity="warning", timeout=6.0)
                 return
             if queued:
-                self._app.notify(self._delivery(prompt_id))
+                self._app.notify(self._delivery(prompt_id, ""))
 
         return cb

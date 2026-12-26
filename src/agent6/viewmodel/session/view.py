@@ -193,8 +193,9 @@ def mark_saved_answers(rows: Iterable[dict[str, Any]], answer_dir: pathlib.Path)
             row.update(
                 answered=True,
                 answers=reply.answers,
-                source="" if reply.unanswered else "frontend",
+                source="" if reply.unanswered else reply.answered_by or "frontend",
                 unseen=bool(reply.unanswered),
+                answered_by=reply.answered_by or None,
             )
 
 

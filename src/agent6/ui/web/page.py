@@ -101,6 +101,7 @@ def client_script(name: str) -> str:
             f"const approvalAnswers = {json.dumps(answers)};\n"
             f"const hostScopePrefix = {json.dumps(ipc_approvals.HOST_SCOPE_PREFIX)};\n"
             f"const answeredElsewhere = {json.dumps(ipc.ANSWERED_ELSEWHERE)};\n"
+            f"const answeredByParent = {json.dumps(ipc_questions.ANSWERED_BY_PARENT)};\n"
             f"const noLongerOpen = {json.dumps(ipc_questions.NO_LONGER_OPEN)};\n" + source
         )
     if name == "client_review.js":

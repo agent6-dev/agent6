@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import pathlib
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -126,20 +127,42 @@ def test_question_header_and_saved_notice_name_when_the_answer_is_read(
 
 
 @pytest.mark.parametrize(
-    ("alive", "said"),
+    ("alive", "write", "said"),
     [
-        (False, "? question-1 answer saved; the resume delivers it"),
-        (True, "? question-1 answered; the session reads it at its next turn"),
+        (
+            False,
+            ipc_questions.write_question_answers,
+            "? question-1 answer saved; the resume delivers it",
+        ),
+        (
+            False,
+            ipc_questions.write_parent_answers,
+            "? question-1 answer saved; the resume delivers it",
+        ),
+        (
+            True,
+            ipc_questions.write_question_answers,
+            "? question-1 answered; the session reads it at its next turn",
+        ),
+        (
+            True,
+            ipc_questions.write_parent_answers,
+            "? question-1 answered by parent; the session reads it at its next turn",
+        ),
     ],
-    ids=["ended", "live"],
+    ids=["ended", "ended-parent", "live", "live-parent"],
 )
 def test_an_answered_question_says_when_it_is_read_and_is_not_announced(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, alive: bool, said: str
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    alive: bool,
+    write: Callable[[pathlib.Path, str, list[str]], bool],
+    said: str,
 ) -> None:
     """Opening the run announced the question again, and nothing there named the saved answer."""
     monkeypatch.chdir(tmp_path)
     saved = _question(tmp_path, alive=alive)
-    assert ipc_questions.write_question_answers(saved, "question-1", ["pg"])
+    assert write(saved, "question-1", ["pg"])
 
     async def scenario() -> None:
         app = _App(saved)

@@ -734,3 +734,35 @@ def test_a_piped_attach_says_that_a_childs_parent_can_answer(
         "  1. Which DB?",
         f"  answer with: agent6 answer {child.name} --question question-1 TEXT",
     ]
+
+
+@pytest.mark.parametrize(
+    ("source", "by", "said"),
+    [
+        ("parent", {"answered_by": "parent"}, "answered by parent"),
+        ("late", {"answered_by": "parent"}, "answered by parent"),
+        ("frontend", {}, f"{ipc.ANSWERED_ELSEWHERE} (source: frontend)"),
+        # The parent handed down that its own operator gave none.
+        ("parent", {}, f"{ipc.ANSWERED_ELSEWHERE} (source: parent)"),
+    ],
+    ids=["parent", "parent-late", "operator", "nobody"],
+)
+def test_attach_names_the_parent_that_answered_its_open_question(
+    tmp_path: pathlib.Path, monkeypatch: Any, source: str, by: dict[str, str], said: str
+) -> None:
+    """It read `already answered from another surface (source: parent)`, a word of the journal."""
+    log = tmp_path / "logs.jsonl"
+    answer = {"type": "question.answer", "id": "question-1", "answers": ["9090"], "source": source}
+
+    def _asks(*_args: object, until: Callable[[], bool], **_kwargs: object) -> None:
+        _append_log(log, {**answer, **by})
+        assert until()
+
+    monkeypatch.setattr(interact, "default_stdin_questioner", _asks)
+    process.write_worker_pid(tmp_path, os.getpid())
+    _write_log(log, [{"type": "session.start"}, _OPEN_QUESTION])
+    view = _view()
+    fe = plan_watch._CliFrontEnd(tmp_path, view)
+    for event in fe.open_prompts_at_attach(log):
+        fe.handle(event)
+    assert view.notices == [f"[agent6] {said}"]

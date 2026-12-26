@@ -18,7 +18,6 @@ from textual import app, binding, containers, events, screen, widgets
 from textual import timer as textual_timer
 
 from agent6 import terminal
-from agent6.sessions import ipc
 from agent6.ui.tui import forms
 from agent6.viewmodel import questions
 from agent6.viewmodel.session import records as state_types
@@ -491,16 +490,22 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
         )
         self._save_draft = save_draft
         self._draft_timer: textual_timer.Timer | None = None
-        self._answered_elsewhere = False
+        # What the closed dialog says; "" while its set takes an answer.
+        self.closed_by = ""
 
-    def mark_answered_elsewhere(self) -> None:
+    def mark_answered_elsewhere(self, said: str) -> None:
         """Close the form: typed text stays, read-only, and an empty form shows only the notice.
 
         The dialog stays open, so the next keystroke never reaches the screen beneath it.
+
+        Args:
+            said: The notice: that somebody answered, and the parent where its model did.
         """
         self._stop_draft_timer()
         self._save_draft = None
-        self._answered_elsewhere = True
+        self.closed_by = said
+        for notice in self.query("#question-closed").results(widgets.Static):
+            notice.update(said)
         self.set_class(not any(self._fields()), "-empty")
         self.add_class("-answered")
         for field in self.query(widgets.Input):
@@ -560,7 +565,7 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
                 )
             yield widgets.Button("Send (ctrl+s)", id="question-submit", compact=True)
             yield widgets.Static(id="question-hint")
-            yield widgets.Static(ipc.ANSWERED_ELSEWHERE, id="question-closed")
+            yield widgets.Static(self.closed_by, id="question-closed")
 
     def on_mount(self) -> None:
         """Focus the first answer field, leaving its question in view."""
@@ -640,12 +645,12 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
         if idx + 1 < len(self.questions):
             self.query_one(f"#ans-{idx + 1}", widgets.Input).focus(scroll_visible=False)
             self.query(".q-text")[idx + 1].scroll_visible(animate=False, top=True)
-        elif not self._answered_elsewhere and any(field.strip() for field in self._fields()):
+        elif not self.closed_by and any(field.strip() for field in self._fields()):
             self.action_submit()
 
     def action_submit(self) -> None:
         """Send: dismiss with every answer, stripped; an all-empty Send asks first."""
-        if self._answered_elsewhere:
+        if self.closed_by:
             self.dismiss(None)
             return
         answers = tuple(field.strip() for field in self._fields())
@@ -666,7 +671,7 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
         many = len(self.questions) > 1
 
         def skip(yes: bool | None) -> None:
-            if yes and self.is_active and not self._answered_elsewhere:
+            if yes and self.is_active and not self.closed_by:
                 self._stop_draft_timer()
                 self.dismiss(tuple("" for _ in self.questions))
 

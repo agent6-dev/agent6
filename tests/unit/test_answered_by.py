@@ -426,8 +426,39 @@ def test_the_state_says_whether_anybody_answered_before_and_after_the_run_reads_
     prompts, _sink = _gate(session_dir, questioner=_bridge(session_dir, answer))
     prompts.ask((schema.UserQuestion(question="Which DB?"),))
     seen.append(_question_row(session_dir))
-    assert [(row["answered"], row["unseen"]) for row in seen] == [
-        (False, False),
-        (True, unseen),
-        (True, unseen),
+    assert [(row["answered"], row["unseen"], row["answered_by"]) for row in seen] == [
+        (False, False, None),
+        (True, unseen, None),
+        (True, unseen, None),
+    ]
+
+
+@pytest.mark.parametrize("by", ["parent", None], ids=["parent", "operator"])
+@pytest.mark.parametrize("wait", [True, False], ids=["waiting", "queued"])
+def test_the_state_names_the_parent_that_answered_before_and_after_the_run_reads_it(
+    tmp_path: pathlib.Path, *, by: str | None, wait: bool
+) -> None:
+    """`attach --json` gave a parent's saved answer `source: frontend`, and never who answered."""
+    session_dir = tmp_path / "s"
+    write = ipc_questions.write_parent_answers if by else ipc_questions.write_question_answers
+    seen: list[dict[str, Any]] = []
+
+    def answer(directory: pathlib.Path, question_id: str) -> bool:
+        seen.append(_question_row(directory))
+        written = write(directory, question_id, ["!"])
+        seen.append(_question_row(directory))
+        return written
+
+    prompts, _sink = _gate(session_dir, questioner=_bridge(session_dir, answer))
+    prompts.ask((schema.UserQuestion(question="Which mark?"),), wait=wait)
+    if not wait:
+        assert answer(session_dir, "question-1")
+        assert prompts.collect_answers()
+    seen.append(_question_row(session_dir))
+    keys = ("answered", "answers", "source", "answered_by")
+    saved = "parent" if by else "frontend"
+    assert [tuple(row[key] for key in keys) for row in seen] == [
+        (False, (), "", None),
+        (True, ("!",), saved, by),
+        (True, ("!",), saved if wait else "late", by),
     ]

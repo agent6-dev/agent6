@@ -305,8 +305,9 @@ def test_terminal_questions_send_the_picked_option_not_its_escape(
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("answerer", ["operator", "parent", "parent-read"])
 def test_a_set_answered_elsewhere_withdraws_its_form(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, answerer: str
 ) -> None:
     """The next refresh withdraws the form without dropping keys into the table."""
     monkeypatch.chdir(tmp_path)
@@ -320,19 +321,30 @@ def test_a_set_answered_elsewhere_withdraws_its_form(
             await waits.wait_for(
                 pilot, lambda: isinstance(app.screen, modals.QuestionModal), "the dialog"
             )
-            assert ipc_questions.write_question_answers(waiting, "question-1", ["pg"])
+            said = ipc.ANSWERED_ELSEWHERE if answerer == "operator" else "answered by parent"
+            if answerer == "operator":
+                assert ipc_questions.write_question_answers(waiting, "question-1", ["pg"])
+            elif answerer == "parent":
+                assert ipc_questions.write_parent_answers(waiting, "question-1", ["pg"])
+            else:  # the run read the file before this refresh
+                row = {"type": "question.answer", "id": "question-1", "answers": ["pg"]}
+                with (waiting / "logs.jsonl").open("a", encoding="utf-8") as log:
+                    log.write(
+                        json.dumps({**row, "source": "parent", "answered_by": "parent"}) + "\n"
+                    )
             screen.action_refresh()
             await pilot.pause()
             assert isinstance(app.screen, modals.QuestionModal)
-            assert ipc.ANSWERED_ELSEWHERE in app.export_screenshot().replace("&#160;", " ")
+            assert said in app.export_screenshot().replace("&#160;", " ")
             await pilot.press("escape")
             await waits.wait_for(pilot, lambda: app.screen is screen, "the dialog to close")
             await waits.wait_for(
                 pilot,
-                lambda: ipc.ANSWERED_ELSEWHERE in app.notices,
+                lambda: said in app.notices,
                 "the answered-elsewhere notice",
             )
-            assert ipc_questions.peek_question_answers(waiting, "question-1") == ("pg",)
+            if answerer != "parent-read":
+                assert ipc_questions.peek_question_answers(waiting, "question-1") == ("pg",)
 
     asyncio.run(scenario())
 

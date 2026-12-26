@@ -85,3 +85,30 @@ def test_only_a_childs_approval_prompts_on_its_parents_page(
     assert ipc_questions.peek_question_answers(child, "question-1") == ("sqlite",)
     assert not ipc_questions.write_parent_answers(child, "question-1", ["pg"])
     assert not errors
+
+
+def test_a_childs_page_names_the_parent_that_answered(
+    open_page: Callable[[int], tuple[Page, list[str]]], port: int, tmp_path: pathlib.Path
+) -> None:
+    """The kept form read `already answered from another surface`, before and after the read."""
+    from playwright.sync_api import expect
+
+    questions = [{"question": "Which DB?"}]
+    ask = {"type": "question.prompt", "id": "question-1", "questions": questions}
+    child = session_logs.write_run(tmp_path, CHILD, [ask], live=True)
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/session/{CHILD}")
+    page.get_by_role("textbox", name="Which DB?").fill("Postgres")
+    status = page.locator(".prompt-box").get_by_role("status")
+    expect(status).to_have_text("Draft saved")
+    assert ipc_questions.write_parent_answers(child, "question-1", ["sqlite"])
+    _append(child, {"type": "loop.call.done"})  # the stream sends a frame per journal row
+    expect(status).to_have_text("answered by parent")
+    captures.save(page, "child-question-answered-by-parent")
+    ipc_questions.clear_question_answers(child, "question-1")  # the child reads the answer
+    answer = {"type": "question.answer", "id": "question-1", "answers": ["sqlite"]}
+    _append(child, {**answer, "source": "parent", "unseen": False, "answered_by": "parent"})
+    page.wait_for_timeout(500)
+    expect(status).to_have_text("answered by parent")
+    expect(page.get_by_role("textbox", name="Which DB?")).to_have_value("Postgres")
+    assert not errors

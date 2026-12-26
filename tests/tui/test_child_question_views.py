@@ -29,6 +29,15 @@ QUEUED: dict[str, Any] = {
     "questions": [{"question": "Keep the old table?"}],
     "wait": False,
 }
+# The child's own row once it has read its parent's answer.
+PARENTS: dict[str, Any] = {
+    "type": "question.answer",
+    "id": "question-1",
+    "answers": ["sqlite"],
+    "source": "parent",
+    "unseen": False,
+    "answered_by": "parent",
+}
 
 
 @pytest.fixture
@@ -114,11 +123,14 @@ def test_only_a_childs_approval_prompts_in_its_parents_view(
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize("beaten", [False, True], ids=["operator", "parent"])
+@pytest.mark.parametrize("beaten", ["", "parent", "parent-read", "operator"])
 def test_the_childs_own_view_shows_its_question_and_takes_an_answer(
-    family: tuple[pathlib.Path, pathlib.Path], beaten: bool
+    family: tuple[pathlib.Path, pathlib.Path], beaten: str
 ) -> None:
-    """Its dialog says who else can answer, and closes when the parent's model is first."""
+    """Its dialog says who else can answer, and closes when somebody else is first.
+
+    `parent-read` is a child that read its parent's answer before this view looked.
+    """
     _parent, child = family
     test_waiting_question._append(child, test_waiting_question.ASKED)
 
@@ -137,16 +149,30 @@ def test_the_childs_own_view_shows_its_question_and_takes_an_answer(
             assert head == "The agent is asking (its parent can answer):"
             await pilot.press("p", "g")
             if beaten:
-                assert ipc_questions.write_parent_answers(child, "question-1", ["sqlite"])
+                if beaten == "operator":
+                    assert ipc_questions.write_question_answers(child, "question-1", ["sqlite"])
+                elif beaten == "parent":
+                    assert ipc_questions.write_parent_answers(child, "question-1", ["sqlite"])
+                else:
+                    test_waiting_question._append(child, PARENTS)
                 closed = dialog.query_one("#question-closed")
                 await waits.wait_for(pilot, lambda: closed.display, "the form to close")
-                assert str(closed.render()) == ipc.ANSWERED_ELSEWHERE
+                said = ipc.ANSWERED_ELSEWHERE if beaten == "operator" else "answered by parent"
+                assert str(closed.render()) == said
+                if beaten == "parent":  # who answered was seen on disk, and stands once it is gone
+                    ipc_questions.clear_question_answers(child, "question-1")
+                    app._tick()
+                    assert str(closed.render()) == said
+                await pilot.press("escape")
+                await waits.wait_for(pilot, lambda: app.screen is app._conv, "Esc")
+                assert app.notices[-1] == said
             else:
                 await pilot.press("ctrl+s")
                 await waits.wait_for(pilot, lambda: app.screen is app._conv, "Send")
                 assert not ipc_questions.write_parent_answers(child, "question-1", ["sqlite"])
-        given = ipc_questions.peek_question_answers(child, "question-1")
-        assert given == (("sqlite",) if beaten else ("pg",))
+        if beaten in ("", "operator"):
+            given = ipc_questions.peek_question_answers(child, "question-1")
+            assert given == (("sqlite",) if beaten else ("pg",))
 
     asyncio.run(scenario())
 

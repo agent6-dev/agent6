@@ -365,7 +365,11 @@ class _PromptWatch:
             etype = str(event.get("type", ""))
             if (etype, str(event.get("id", ""))) == self.answer:
                 source = event.get("source")
-                self.closed_by = ipc.ANSWERED_ELSEWHERE + (f" (source: {source})" if source else "")
+                if event.get("answered_by") == ipc_questions.PARENT:
+                    self.closed_by = ipc_questions.ANSWERED_BY_PARENT
+                else:
+                    named = f" (source: {source})" if source else ""
+                    self.closed_by = ipc.ANSWERED_ELSEWHERE + named
                 return True
             if etype == "session.stop" or etype in journal_types.SESSION_START_EVENTS:
                 self.closed_by = _RUN_ENDED

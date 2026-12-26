@@ -198,7 +198,8 @@
       "wait": true,
       "blocking": false,
       "source": "stdin",
-      "unseen": false
+      "unseen": false,
+      "answered_by": null
     }
   ],
   "log_tail": [

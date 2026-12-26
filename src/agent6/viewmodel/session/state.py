@@ -343,6 +343,7 @@ def apply_event(  # noqa: C901, PLR0911, PLR0912, PLR0915  # one branch per even
                     answers=given.answers,
                     source=given.source,
                     unseen=given.unseen,
+                    answered_by=given.answered_by,
                 )
                 if q.id == given.id
                 else q

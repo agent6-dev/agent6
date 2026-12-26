@@ -177,7 +177,8 @@ def test_a_childs_set_is_answered_in_place_while_its_parent_can_answer(
     page.get_by_role("textbox", name="Which port?").fill("8080")
     assert ipc_questions.write_parent_answers(child, "question-2", ["9090"])
     closed = page.locator(".qset.closed")
-    expect(closed.get_by_role("status")).to_have_text(ipc.ANSWERED_ELSEWHERE, timeout=10_000)
+    expect(closed.get_by_role("status")).to_have_text("answered by parent", timeout=10_000)
+    captures.save(page, "questions-answered-by-parent")
     assert ipc_questions.peek_question_answers(child, "question-2") == ("9090",)
 
     process.clear_worker_pid(parent)

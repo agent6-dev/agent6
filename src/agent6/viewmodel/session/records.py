@@ -505,6 +505,8 @@ class QuestionPrompt:
             asked it; a queued question, or one an earlier execution asked, blocks nothing.
         source: Who answered; `late` for a queued question's answers taken at a boundary.
         unseen: Nobody could answer and no question remains queued: a stop, or nobody to ask.
+        answered_by: parent when the model of the session that dispatched this one gave the
+            answers; null for the operator's.
     """
 
     id: str
@@ -517,6 +519,7 @@ class QuestionPrompt:
     blocking: bool = True
     source: str = ""
     unseen: bool = False
+    answered_by: str | None = None
 
     def kind(self) -> str:
         """Return the word for the prompt's state, the same on every surface."""

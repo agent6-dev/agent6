@@ -412,7 +412,10 @@ async function closePrompt(shell, why, keep) {
 
 // Why a question's box closed, on every page: `q` is the question in its asker's state, if it is
 // there. A stop, and nobody to ask, close one with answers that nobody gave (`unseen`).
-function closedBy(q) { return q?.answered && !q.unseen ? answeredElsewhere : noLongerOpen; }
+function closedBy(q) {
+  if (!q?.answered || q.unseen) return noLongerOpen;
+  return q.answered_by === 'parent' ? answeredByParent : answeredElsewhere;
+}
 
 // The drawer shows launch settings. Only an exact match describes this execution.
 function paintApprovalPolicy(cards, text) {
