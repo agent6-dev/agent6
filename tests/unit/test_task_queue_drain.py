@@ -16,6 +16,7 @@ from unittest import mock
 import pytest
 
 from agent6 import paths
+from agent6.config import model as config_model
 from agent6.graph import curator as graph_curator
 from agent6.graph import models
 from agent6.harness import (
@@ -46,7 +47,7 @@ def _workflow(curator: graph_curator.GraphCurator, sink: event_log.EventSink) ->
             chain=run_chain.RunChain(
                 pathlib.Path("/tmp"), ref=None, branch=None, fallback_parent=None, per_turn=False
             ),
-            config=mock.MagicMock(),
+            config=config_model.Config(),
             provider=mock.MagicMock(),
         ),
         dispatcher=mock.MagicMock(
