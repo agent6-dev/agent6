@@ -347,3 +347,34 @@ def test_a_parents_model_reads_what_its_real_child_left_uncommitted(
     answer = next(m for m in reversed(parent[-1]["messages"]) if m["role"] == "tool")
     (roster,) = json.loads(cli._text(answer))["children"]
     assert roster.startswith(f"[{sid}] ") and clause in roster
+
+
+_PLAIN = "3 files uncommitted, kept in its end tree"
+
+
+@pytest.mark.parametrize("steers", [True, False])
+def test_the_texts_name_steer_child_only_where_the_model_is_offered_it(steers: bool) -> None:
+    """With `harness.parallel.tool = false` the texts told the model of a tool it did not have."""
+    kept = KEPT if steers else _PLAIN
+    spec = child_records.ChildSpec(1, SID, pathlib.Path("/nowhere"), None)
+    failed, stopped = _end("failed", error="boom"), _end("stopped", stopped_by="parent")
+    retained = _returned(_end(commits=2))
+    # The end notice.
+    assert parallel_merge.end_notice(
+        child_records.ChildResult(spec, pathlib.Path("/nowhere"), "", _end()), None, steers
+    ) == (f"[parallel] child {SID} finished. {kept}.")
+    assert kept in parallel_merge.end_notice(
+        child_records.ChildResult(spec, pathlib.Path("/nowhere"), "", failed), None, steers
+    )
+    # The dispatch's summary.
+    for returned in (retained, _returned(failed), _returned(stopped)):
+        assert returned.end is not None
+        text = parallel_merge.summary_text(_record(returned.end), [returned], steers=steers)
+        assert kept in text and ("steer_child" in text) is steers
+    # The task's note, and the roster's words.
+    note = parallel_merge.child_note(retained, steers=steers)
+    assert note == f"{SID} finished; retained on {REF} (2 commits); {kept}; merge unknown"
+    words = parallel_merge.merge_words(_returned(stopped), steers=steers)
+    assert kept in words and ("steer_child" in words) is steers
+    roster = parallel_merge.stopped_words(stopped, SID if steers else "")
+    assert kept in roster and ("steer_child" in roster) is steers

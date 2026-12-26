@@ -467,6 +467,7 @@ class Harness:
             rank_recorder=self.bridge.rank_recorder,
             stop_pending=lambda: self.bridge.stop() is not None,
             answers_children=self.dispatcher.answer_child_available,
+            steers_children=self.dispatcher.parallel_available,
             commands_read=self.dispatcher.commands_read,
         )
 

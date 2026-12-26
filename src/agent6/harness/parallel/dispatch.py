@@ -118,6 +118,7 @@ class ParallelDispatcher:
             it on the dispatch record alone.
         stop_pending: Whether the operator asked the run to stop.
         answers_children: Whether this run's model holds `answer_child` now.
+        steers_children: Whether this run's model is offered `steer_child` now.
         commands_read: Whether this run's commands can read a folder.
         authority: Work and harness-panel permissions from the application.
         clock: The wall clock.
@@ -152,6 +153,7 @@ class ParallelDispatcher:
     rank_recorder: child_records.RankRecorder | None = None
     stop_pending: Callable[[], bool] = lambda: False
     answers_children: Callable[[], bool] = lambda: False
+    steers_children: Callable[[], bool] = lambda: True
     commands_read: parallel_merge.Reads = lambda _folder: True
     authority: child_records.DispatchAuthority = dataclasses.field(
         default_factory=child_records.DispatchAuthority
@@ -524,7 +526,9 @@ class ParallelDispatcher:
             if child.reported:
                 continue
             conversation.notice(
-                parallel_merge.delivery(parallel_merge.end_notice(res, self.commands_read))
+                parallel_merge.delivery(
+                    parallel_merge.end_notice(res, self.commands_read, self.steers_children())
+                )
             )
             told = ended(told, {res.spec.session_id: res})
             told = told.with_child(
@@ -692,7 +696,9 @@ class ParallelDispatcher:
             self.curator,
             task_id,
             "; ".join(
-                parallel_merge.child_note(c, record.place(c.session_id), self.commands_read)
+                parallel_merge.child_note(
+                    c, record.place(c.session_id), self.commands_read, self.steers_children()
+                )
                 for c in returned
             ),
             sha=next(
@@ -706,7 +712,11 @@ class ParallelDispatcher:
             log=self.log,
         )
         message = parallel_merge.summary_text(
-            record, returned, task_id=task_id, reads=self.commands_read
+            record,
+            returned,
+            task_id=task_id,
+            reads=self.commands_read,
+            steers=self.steers_children(),
         )
         record = self.record_return(record, message, returned)
         return child_records.DispatchResult(

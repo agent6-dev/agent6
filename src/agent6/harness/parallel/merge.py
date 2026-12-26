@@ -173,6 +173,7 @@ def merge_words(
     reads: Reads | None = None,
     *,
     operator: bool = False,
+    steers: bool = True,
 ) -> str:
     """Return where a returned child's work stands, as the background roster states it.
 
@@ -181,12 +182,14 @@ def merge_words(
         rank: Its place in its task's ranking; "" when it was not ranked.
         reads: What the parent's commands can read; see `stopped_words`.
         operator: The operator reads the words, not the parent's model: they name no tool.
+        steers: Whether the parent's model is offered `steer_child`; a text for a model
+            without it names no tool either.
 
     Returns:
         Its merge, or for a child that did not finish, how it ended.
     """
     end, merge = child.end, child.merge
-    steer = "" if operator else child.session_id
+    steer = child.session_id if steers and not operator else ""
     status = merge.status if merge is not None else ""
     if merge is not None and status == "merged":
         return f"merged into parent chain at {merge.sha[:12]}"
@@ -209,7 +212,10 @@ def merge_words(
 
 
 def child_note(
-    child: child_records.ReturnedChild, rank: str = "", reads: Reads | None = None
+    child: child_records.ReturnedChild,
+    rank: str = "",
+    reads: Reads | None = None,
+    steers: bool = True,
 ) -> str:
     """Return one child's outcome as a DAG note line.
 
@@ -217,6 +223,7 @@ def child_note(
         child: The child's end and merge.
         rank: Its place in its task's ranking; "" when it was not ranked.
         reads: What the parent's commands can read; see `stopped_words`.
+        steers: Whether the parent's model is offered `steer_child`; see `merge_words`.
 
     Returns:
         The line.
@@ -231,7 +238,7 @@ def child_note(
     if merge is not None and merge.status == "no_changes":
         ranked = f" ({rank})" if rank else ""
         return f"{sid} finished with no changes{ranked}"
-    return f"{sid} finished; {merge_words(child, rank, reads)}"
+    return f"{sid} finished; {merge_words(child, rank, reads, steers=steers)}"
 
 
 def delivery(message: str) -> str:
@@ -292,12 +299,15 @@ def started_text(
     return f"{line}\ntask: " + task.replace("\n", "\n  ") if task else line
 
 
-def end_notice(res: child_records.ChildResult, reads: Reads | None = None) -> str:
+def end_notice(
+    res: child_records.ChildResult, reads: Reads | None = None, steers: bool = True
+) -> str:
     """Return the notice that tells a parent's model one child has ended.
 
     Args:
         res: The child's result.
         reads: What the parent's commands can read; see `stopped_words`.
+        steers: Whether the parent's model is offered `steer_child`; see `merge_words`.
 
     Returns:
         How it ended, with its finish summary under it as its journal holds it (2,000
@@ -305,6 +315,7 @@ def end_notice(res: child_records.ChildResult, reads: Reads | None = None) -> st
         its work.
     """
     sid, end = res.spec.session_id, res.end
+    steer = sid if steers else ""
     if res.import_error:
         failed = child_records.error_with_clone(res.import_error, _named_clone(end, reads))
         return f"[parallel] child {sid} {end.words}; {failed}"
@@ -313,13 +324,13 @@ def end_notice(res: child_records.ChildResult, reads: Reads | None = None) -> st
     if end.status == "failed":
         stop = f", {child_records.STOP_WORDS[end.stopped_by]}" if end.stopped_by else ""
         why = f" ({end.error})" if end.error else ""
-        held = _failed_held(end) + _uncommitted(end, sid, ". {}.")
+        held = _failed_held(end) + _uncommitted(end, steer, ". {}.")
         return f"[parallel] child {sid} ended without a result{stop}{why}; {held}"
-    how = "finished" if end.status == "finished" else stopped_words(end, sid, reads)
+    how = "finished" if end.status == "finished" else stopped_words(end, steer, reads)
     head = f"[parallel] child {sid} {how}."
     if end.status == "finished":
         head += f" {_held(end)}." if end.ref and end.commits != 0 else ""
-        head += _uncommitted(end, sid, " {}.")
+        head += _uncommitted(end, steer, " {}.")
     report = res.report.strip()
     return f"{head}\nsummary: " + report.replace("\n", "\n  ") if report else head
 
@@ -369,6 +380,7 @@ def summary_text(
     *,
     task_id: str | None = None,
     reads: Reads | None = None,
+    steers: bool = True,
 ) -> str:
     """Return the one notice that says how each child of a completed dispatch ended and merged.
 
@@ -377,6 +389,7 @@ def summary_text(
         children: Each child's end and merge, in dispatch order.
         task_id: The attached task awaiting the parent's mark, if any.
         reads: What the parent's commands can read; see `stopped_words`.
+        steers: Whether the parent's model is offered `steer_child`; see `merge_words`.
 
     Returns:
         One line per child, any ranking, a note if agent6 made no merge and any task
@@ -384,7 +397,9 @@ def summary_text(
     """
     ranking = record.ranking
     lines = [f"[parallel] group {record.identity} complete ({len(children)} child(ren)):"]
-    lines.extend(f"  - {_summary_line(c, record.place(c.session_id), reads)}" for c in children)
+    lines.extend(
+        f"  - {_summary_line(c, record.place(c.session_id), reads, steers)}" for c in children
+    )
     if ranking is not None and ranking.order:
         lines.append(ranked_by(ranking))
     statuses = {child.merge.status for child in children if child.merge is not None}
@@ -398,16 +413,19 @@ def summary_text(
     return "\n".join(lines)
 
 
-def _summary_line(child: child_records.ReturnedChild, rank: str, reads: Reads | None) -> str:
+def _summary_line(
+    child: child_records.ReturnedChild, rank: str, reads: Reads | None, steers: bool
+) -> str:
     """Return one child's line of a dispatch's notice, without its leading dash."""
     sid, end, merge = child.session_id, child.end, child.merge
+    steer = sid if steers else ""
     status = merge.status if merge is not None else ""
     named = f"{sid} ({end.ref})" if end is not None and end.ref else sid
     if merge is not None and status == "merged":
         return f"{named}: merged into parent chain at {merge.sha[:12]}"
     if end is None or not end.has_result:
         words = end.words if end is not None else "no end recorded"
-        loose = _uncommitted(end, sid, " {}.")
+        loose = _uncommitted(end, steer, " {}.")
         return f"{named}: FAILED -- {words}; nothing merged.{loose}"
     if merge is not None and status in ("conflict", "failed"):
         # Git is agent6's in this run and `.git` is read-only in the jail: the operator merges.
@@ -418,12 +436,12 @@ def _summary_line(child: child_records.ReturnedChild, rank: str, reads: Reads | 
         failed = f"FAILED -- {_import_error(merge.error, end, reads)}; nothing merged."
         return f"{named}: " + (conflict if status == "conflict" else failed)
     if end.status == "stopped":
-        return f"{sid}: {stopped_words(end, sid, reads)}."
+        return f"{sid}: {stopped_words(end, steer, reads)}."
     if status == "no_changes":
         ranked = f" ({rank})" if rank else ""
-        loose = _uncommitted(end, sid)
+        loose = _uncommitted(end, steer)
         return f"{sid}: {end.words} with no changes to merge{ranked}{loose}."
-    return f"{sid}: {merge_words(child, rank)}."
+    return f"{sid}: {merge_words(child, rank, steers=steers)}."
 
 
 def rank_summary(record: child_dispatch.DispatchRecord) -> str:

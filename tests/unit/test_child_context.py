@@ -73,3 +73,25 @@ def test_missing_context_is_not_reported_as_zero() -> None:
     )
     assert "agent6/child holds 0 commits;" in words
     assert "conversation at last call: unknown; last ran: unknown" in words
+
+
+def test_a_run_without_steer_child_is_not_told_which_children_it_can_continue(
+    tmp_path: pathlib.Path,
+) -> None:
+    """With `harness.parallel.tool = false` the resume named a tool the model was not offered."""
+    repo = tmp_path / "repo"
+    background._init_repo(repo)
+    children = background._Children(repo, "parent")
+    harness = background._harness(repo, tmp_path / "parent", None, children, max_turns=10)
+    dispatcher = harness.parallel
+    dispatcher.steers_children = lambda: False
+    conversation = loop_conversation.Conversation()
+    state = loop_state.LoopState(original_task="work", tool_calls=0)
+    (sid,) = dispatcher.dispatch(conversation, 1, state, [directive.Segment("work", "")]).children
+    children.stop(sid)
+    dispatcher.settle(conversation, 2)
+    assert "stopped" in child_work.roster(dispatcher)[0].state
+    resumed = loop_conversation.Conversation()
+    parallel_recovery.reconcile(dispatcher, state, resumed, turn=3)
+    said = json.dumps(conversation.to_wire()) + json.dumps(resumed.to_wire())
+    assert "steer_child" not in said + child_work.roster(dispatcher)[0].state

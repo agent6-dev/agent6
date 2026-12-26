@@ -362,7 +362,8 @@ def reconcile(  # noqa: PLR0912  # each durable dispatch state has its recovery 
         and not child_continue.already_merged(dispatcher, record, child)
         and dispatcher.child_recoverable(record.identity, child)
     ]
-    if available:
+    # Without the tool this run can continue none of them.
+    if available and dispatcher.steers_children():
         conversation.notice(
             notices.render(
                 notices.Topic.PARALLEL,
