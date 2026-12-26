@@ -17,11 +17,12 @@ function diffBlameRows(host, mode, file) {
 // its `address`, without a query; its revisions, `base` and `head`; and a recorded review's `panel`.
 // `query` is that of the address that opened the view, and `linked` the file that it names by its own
 // path, else by a rename's old one. A cut list can lack that file, and a review's finding can name one
-// that did not change: the file then follows the listed ones with its path, all that the page knows.
+// that did not change: the file then follows the listed ones with its path, all that the page knows,
+// and its `change` is that of its patch, `A` or `D`, once that is read.
 function diffContext(view, {files, truncated}, query) {
   const path = query.get('path');
   let linked = path ? files.find(f => f.path === path) || files.find(f => f.old_path === path) : undefined;
-  if (path && !linked && (view.panel || truncated)) { linked = {path, old_path: ''}; files = [...files, linked]; }
+  if (path && !linked && (view.panel || truncated)) { linked = {path, old_path: '', change: ''}; files = [...files, linked]; }
   return {...view, files, query, linked};
 }
 // The sentence for a file that has no diff in the view.
@@ -45,7 +46,7 @@ function gitDiffViewer(body) {
     if (repaint && diffView.checkVisibility() && isNarrow() !== narrowLayout) repaint();
   }).observe(diffView);
   const closeDiff = () => { showing++; repaint = null; body.classList.remove('diffing'); diffView.innerHTML = ''; delete diffView.dataset.key; };
-  const showDiff = async (ctx, i, whole, fullContext = false) => {
+  const showDiff = async (ctx, i, whole, fullContext = false, read = null) => {
     const request = ++showing;
     const f = ctx.files[i];
     const again = (all = whole) => showDiff(ctx, i, all, fullContext);
@@ -110,8 +111,9 @@ function gitDiffViewer(body) {
     const splitWanted = narrow && mode === 'split';
     if (splitWanted) mode = 'inline';
     // A deleted file has no new side and an added one no old side, handled as split is on a phone.
-    const [absent, gone] = f.status === 'D' ? ['new', 'the file was deleted, so it has no new side']
-      : f.status === 'A' ? ['old', 'the file was added, so it has no old side'] : ['', ''];
+    const change = f.status || f.change;
+    const [absent, gone] = change === 'D' ? ['new', 'the file was deleted, so it has no new side']
+      : change === 'A' ? ['old', 'the file was added, so it has no old side'] : ['', ''];
     const sideWanted = mode === absent;
     if (sideWanted) mode = 'inline';
     if (!f.binary) {
@@ -140,7 +142,7 @@ function gitDiffViewer(body) {
     // Blame waits for the patch, which tells it the lines and their sides.
     const blame = f.binary ? null : el('button', 'mini diff-blame', 'Blame');
     if (blame) { blame.disabled = true; blame.setAttribute('aria-pressed', String(blameOn)); tools.appendChild(blame); }
-    if (f.status === 'D') {
+    if (change === 'D') {
       const absent = el('button', 'mini diff-open-file', 'Open in Files');
       absent.disabled = true; absent.title = 'Deleted: no file at the head revision';
       tools.appendChild(absent); tools.appendChild(fileLink('base', 'Open base file in Files', 'diff-open-base'));
@@ -152,7 +154,7 @@ function gitDiffViewer(body) {
       box.appendChild(el('div', 'err gf-note', 'path is not UTF-8: the page cannot read its diff'));
       return;
     }
-    let d = diffs.get(key);
+    let d = read || diffs.get(key);
     if (!d) {
       box.appendChild(el('div', 'muted', 'loading…'));
       try {
@@ -168,8 +170,15 @@ function gitDiffViewer(body) {
       if (!current()) return; // superseded
       box.innerHTML = '';
     }
+    const parsed = parseUnifiedDiff(d.patch || '');
+    if (!f.status) {
+      // A file that became another type has a patch for each type, and both sides.
+      const says = mode => parsed.length === 1 && parsed[0].preamble.some(line => line.startsWith(mode + ' file mode '));
+      const told = says('new') ? 'A' : says('deleted') ? 'D' : '';
+      if (told !== f.change) { f.change = told; return showDiff(ctx, i, whole, fullContext, d); }
+    }
     // The states come first, above the patch, so a cut patch reads as cut.
-    if (isImagePath(f.path)) box.appendChild(imagePair(ctx, f));
+    if (isImagePath(f.path)) box.appendChild(imagePair(ctx, {...f, status: change}));
     if (d.binary) box.appendChild(el('div', 'muted gf-note', 'binary file: no text diff'));
     // Only the diff tells whether a file that a link added changed. A review's finding can be on one that did not.
     if (!f.status && !d.patch && !ctx.panel) box.appendChild(noDiff(ctx, f.path));
@@ -179,7 +188,6 @@ function gitDiffViewer(body) {
       note.appendChild(all); box.appendChild(note);
     }
     const patch = el('div', 'gf-patch'); box.appendChild(patch);
-    const parsed = parseUnifiedDiff(d.patch || '');
     const file = parsed[0] || { preamble: [], hunks: [], binary: d.binary };
     file.oldPath ||= f.old_path || f.path;
     file.newPath ||= f.path;

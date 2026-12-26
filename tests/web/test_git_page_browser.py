@@ -1192,6 +1192,7 @@ def _three_changes(path: pathlib.Path, change: str = "changed") -> str:
     return _git(path, "rev-parse", "HEAD")
 
 
+@pytest.mark.parametrize("saved", ["inline", "old", "new"])
 @pytest.mark.parametrize("change", ["added", "deleted", "changed"])
 @pytest.mark.parametrize("view", ["commit", "compare", "worktree"])
 def test_a_link_to_a_file_past_a_cut_list_opens_its_diff(
@@ -1201,8 +1202,12 @@ def test_a_link_to_a_file_past_a_cut_list_opens_its_diff(
     monkeypatch: pytest.MonkeyPatch,
     view: str,
     change: str,
+    saved: str,
 ) -> None:
-    """The view looked in the cut list alone, and said that it has no diff for the file."""
+    """The view looked in the cut list alone, and said that it has no diff for the file.
+
+    With the side saved that an added or a deleted file lacks, it showed `no file` in place of it.
+    """
     from playwright.sync_api import expect
 
     monkeypatch.setattr(git_model, "FILES_MAX", 2)
@@ -1215,11 +1220,36 @@ def test_a_link_to_a_file_past_a_cut_list_opens_its_diff(
     address = f"http://127.0.0.1:{port}/#/git/{addresses.get(view, view)}"
     linked = address + "?path=dir%2Fc.txt"
     page, errors = open_page(port)
+    page.add_init_script(f"localStorage.setItem('a6-diff-mode', '{saved}')")
     page.goto(linked)
-    lines = {"added": ["+two"], "deleted": ["-one"], "changed": ["-one", "+two"]}
-    expect(page.locator(".git-diff .dl:is(.add, .del)")).to_have_text(lines[change])
+    diff, body = page.locator(".git-diff-head"), page.locator(".git-diff-body")
+    absent = {"added": "old", "deleted": "new"}.get(change)
+    inline = {"added": ["+two"], "deleted": ["-one"], "changed": ["-one", "+two"]}[change]
+    sides = {"old": ["one"], "new": ["two"]}
+
+    def shows_the_change() -> None:
+        """Expect the saved mode, or the patch where the file lacks that side."""
+        side = sides.get(saved) if saved != absent else None
+        expect(body.locator(".dl:is(.add, .del)")).to_have_text([] if side else inline)
+        expect(body.locator(".sl.changed")).to_have_text(side or [])
+        shown = diff.locator(".gview [aria-pressed=true]")
+        expect(shown).to_have_text(saved if side else "inline")
+        gone = f"the file was {change}, so it has no {absent} side"
+        said = [f"{gone}: showing inline"] if saved == absent else []
+        expect(body.locator(".gf-note, .err")).to_have_text(said)
+        for name in sides:
+            button = diff.get_by_role("button", name=name, exact=True)
+            if name == absent:
+                expect(button).to_be_disabled()
+                expect(button).to_have_attribute("title", gone)
+            else:
+                expect(button).to_be_enabled()
+        opens = "Open base file in Files" if change == "deleted" else "Open in Files"
+        expect(diff.get_by_role("link")).to_have_text(opens)
+        assert page.evaluate("localStorage.getItem('a6-diff-mode')") == saved
+
+    shows_the_change()
     expect(page).to_have_url(linked)
-    diff = page.locator(".git-diff-head")
     expect(diff.locator(".gf-path")).to_have_text("dir/c.txt")
     expect(diff.locator(".gf-st, .gf-counts > *")).to_have_count(0)
     diff.get_by_role("button", name="Files", exact=True).click()
@@ -1237,7 +1267,7 @@ def test_a_link_to_a_file_past_a_cut_list_opens_its_diff(
     assert len(set(rows.locator(".gf-path").evaluate_all(lefts))) == 1
     link.click()
     expect(page).to_have_url(linked)
-    expect(page.locator(".git-diff .dl:is(.add, .del)")).to_have_text(lines[change])
+    shows_the_change()
     assert errors == [], errors
 
 

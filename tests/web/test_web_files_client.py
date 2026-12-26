@@ -375,6 +375,58 @@ for (const view_ in views) {
     )
 
 
+def test_the_patch_tells_which_side_a_file_past_a_cut_list_lacks() -> None:
+    """An added file with `old` saved, and a deleted one with `new`, showed `no file` in REV.
+
+    A file that became a link has a patch for each type, and both sides.
+    """
+    _run(
+        _CUT_VIEWS
+        + r"""
+const added = 'diff --git a/dir/c.txt b/dir/c.txt\nnew file mode 100644\n--- /dev/null\n'
+  + '+++ b/dir/c.txt\n@@ -0,0 +1 @@\n+text\n';
+const deleted = 'diff --git a/dir/c.txt b/dir/c.txt\ndeleted file mode 100644\n'
+  + '--- a/dir/c.txt\n+++ /dev/null\n@@ -1 +0,0 @@\n-text\n';
+const cases = [
+  [added, 'old', 'the file was added, so it has no old side'],
+  [deleted, 'new', 'the file was deleted, so it has no new side'],
+  [added, 'new', ''], [deleted, 'old', ''],
+  [deleted + added, 'old', ''], [deleted + added, 'new', ''],
+];
+const answer = getJSON;
+getJSON = async url => url.startsWith('/api/git/text')
+  ? {text:'text\n', spans:[], truncated:false, binary:false} : answer(url);
+for (const view_ in views) for (const [text, mode, gone] of cases) {
+  patch = text; remember(DIFF_MODE_KEY, mode);
+  view.innerHTML = ''; // another page in between, so the Git page builds anew
+  asked.length = 0;
+  await open(view_ + '?path=dir%2Fc.txt');
+  const at = view_ + ' ' + mode + ' ' + gone;
+  assert.equal(asked.length, 1, at + ': the diff is read once');
+  const head = view.querySelector('.git-diff-head');
+  const button = head.querySelectorAll('button').find(b => b.textContent === mode);
+  const pressed = head.querySelector('.gview').children.filter(b => b['aria-pressed'] === 'true');
+  assert.deepEqual(pressed.map(b => b.textContent), [gone ? 'inline' : mode], at);
+  assert.equal(!!button.disabled, !!gone, at);
+  if (gone) assert.equal(button.title, gone);
+  const notes = view.querySelector('.git-diff-body').querySelectorAll('.gf-note');
+  assert.deepEqual(notes.map(n => n.textContent), gone ? [gone + ': showing inline'] : [], at);
+  assert.equal(view.querySelector('.git-diff-body').querySelectorAll('.err').length, 0, at);
+  assert.equal(recall(DIFF_MODE_KEY), mode, at);
+  assert.equal(head.querySelector('.gf-st'), null, at);
+  assert.equal(head.querySelector('.gf-counts').textContent, '', at);
+}
+for (const [word, label] of [['new', 'after'], ['deleted', 'before']]) {
+  patch = 'diff --git a/dir/c.png b/dir/c.png\n' + word + ' file mode 100644\n';
+  await open('#/git/commit/v2?path=dir%2Fc.png');
+  const sides = view.querySelector('.git-img').querySelectorAll('figcaption');
+  assert.deepEqual(sides.map(s => s.dataset.label), [label]);
+  view.innerHTML = '';
+}
+"""
+    )
+
+
 def test_a_folder_counts_no_lines_for_the_file_that_a_reviews_link_adds() -> None:
     """The page knows the path alone, and an unknown count would make the folder's sum `NaN`."""
     _run("""
