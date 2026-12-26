@@ -6,7 +6,7 @@
 // attributes (`data-old` and `data-new` on a diff line, `data-line` on a file line).
 
 // Whether a click has the primary button and no key, or with `shift` the Shift key alone.
-function plainClick(e, shift = false) { return e.button === 0 && !!e.shiftKey === shift && !e.ctrlKey && !e.metaKey && !e.altKey; }
+function plainClick(e, shift = false) { return e.button === 0 && e.shiftKey === shift && !e.ctrlKey && !e.metaKey && !e.altKey; }
 // Make a row a link, which the browser can open in a new tab: a plain click, Enter and Space `open`
 // it in place. `shifted` takes each of them with Shift. Every other click is the browser's. A row
 // without an address only opens in place.

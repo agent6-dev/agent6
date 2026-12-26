@@ -60,7 +60,7 @@ class Element {
   getBoundingClientRect() {
     return {width: this.cls.has('git-diff') ? diffWidth : this.cls.has('files-body') ? 1000 : 360};
   }
-  click() { return this.onclick({button: 0, preventDefault() {}}); }
+  click() { return this.onclick({button: 0, shiftKey: false, preventDefault() {}}); }
   scrollIntoView() { this.scrolled = true; }
   checkVisibility() { return false; }
   querySelectorAll(selector) {
