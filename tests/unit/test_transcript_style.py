@@ -113,9 +113,9 @@ def test_a_collapsed_file_preview_keeps_its_line_breaks() -> None:
         "class Cart:",
         "…(20 lines)",
     ]
-    # An old journal has no line count.
+    # A file read whole has no line count, nor has an old journal.
     assert _collapsed_tail("read_file", f"{head}\n        return 0")[3:] == ["…"]
-    short = "def f():\n    return 1\n…(2 lines)"
+    short = "def f():\n    return 1\n…(20 lines)"
     assert _collapsed_tail("read_file", short) == short.split("\n")
     (line,) = _collapsed_tail("read_file", "x" * 500)
     assert len(line) == transcript_style.DETAIL_CLIP and line.endswith("…")

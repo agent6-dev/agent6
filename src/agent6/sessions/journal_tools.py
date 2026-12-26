@@ -220,6 +220,7 @@ class ToolResult(journal.Event):
     """A dispatched tool returned its result or refusal."""
 
     TYPE: ClassVar[str] = "tool.result"
+    HEAD_MAX_CHARS: ClassVar[int] = 300
     name: str = pydantic.Field(description="Tool or skill name.")
     ok: bool = pydantic.Field(
         description="Whether the handler returned a result; a command's failure is its exit_code.",

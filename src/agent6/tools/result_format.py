@@ -12,7 +12,7 @@ from typing import Any
 
 from agent6 import json_shape, kinds, terminal
 from agent6.sandbox import capture
-from agent6.sessions import objects
+from agent6.sessions import journal_tools, objects
 from agent6.tools import results, schema
 
 PASSTHROUGH_ENV_KEYS = ("LANG", "LC_ALL", "TERM", "CI")
@@ -116,7 +116,6 @@ _EXEC_OUTPUT_TOOLS = frozenset({schema.RunCommandInput.TOOL_NAME, schema.RunMetr
 _TOOL_OUTPUT_TAIL = 2000  # chars, matching verify.end's stdout_tail/stderr_tail
 
 _READ_HEAD_LINES = 6
-_READ_HEAD_CHARS = 300
 
 
 def tool_result_fields(
@@ -151,7 +150,7 @@ def tool_result_fields(
     if isinstance(result, results.ReadFileResult):
         head = "\n".join(result.content.splitlines()[:_READ_HEAD_LINES])
         return {
-            "head_tail": head[:_READ_HEAD_CHARS],
+            "head_tail": head[: journal_tools.ToolResult.HEAD_MAX_CHARS],
             "lines_total": result.lines_total,
         }
     return {}

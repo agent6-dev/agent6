@@ -601,7 +601,7 @@ def test_load_replays_the_recorded_conversation_before_answering(
             "type": "content",
             "content": {
                 "type": "text",
-                "text": "2 lines\ndef parse(text):\n    return text[0]\n…(2 lines)",
+                "text": "2 lines\ndef parse(text):\n    return text[0]",
             },
         }
     ]

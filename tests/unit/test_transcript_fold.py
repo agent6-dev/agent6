@@ -844,6 +844,43 @@ def test_tool_items_carry_bounded_previews() -> None:
     assert tools[2].tail == ""  # an old journal: no preview fields, no tail
 
 
+def _read_tail(**fields: object) -> str:
+    """Return the preview of a read whose result carries these fields."""
+    events = [
+        {"type": "tool.call", "name": "read_file", "args_preview": {"path": "a.py"}},
+        {"type": "tool.result", "name": "read_file", "ok": True, "summary": "ok", **fields},
+    ]
+    (tool,) = [it for it in transcript.fold_transcript(events) if it.kind == "tool"]
+    return tool.tail
+
+
+@pytest.mark.parametrize(
+    ("content", "lines_total", "tail"),
+    [
+        pytest.param("a\nb\n", 2, "a\nb", id="whole"),
+        pytest.param("a\n", 1, "a", id="one line"),
+        pytest.param("a\n\n", 2, "a", id="a blank last line"),
+        pytest.param("x" * 299, 1, "x" * 299, id="one line under the cap"),
+        pytest.param("x" * 300, 1, "x" * 300 + "\n…(1 line)", id="one line at the cap"),
+        pytest.param("x" * 400, 1, "x" * 300 + "\n…(1 line)", id="one line of 400 characters"),
+        pytest.param("b\n", 20, "b\n…(20 lines)", id="a part of a longer file"),
+        pytest.param(
+            "1\n2\n3\n4\n5\n6\n7\n", 7, "1\n2\n3\n4\n5\n6\n…(7 lines)", id="a line past the preview"
+        ),
+    ],
+)
+def test_a_read_is_marked_as_cut_only_where_it_is(
+    content: str, lines_total: int, tail: str
+) -> None:
+    """A two-line file shown whole ended in `…(2 lines)`, a one-line file in `…(1 lines)`."""
+    read = results.ReadFileResult(content=content, size=len(content), lines_total=lines_total)
+    assert _read_tail(**result_format.tool_result_fields("read_file", read)) == tail
+
+
+def test_a_read_of_a_journal_without_the_total_is_not_marked() -> None:
+    assert _read_tail(head_tail="a\nb") == "a\nb"
+
+
 def test_edit_preview_shows_the_changed_lines_only() -> None:
     """An append's re-emitted anchor lines are not shown twice as - and +."""
     events = [

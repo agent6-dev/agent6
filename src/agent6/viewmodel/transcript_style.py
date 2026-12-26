@@ -62,8 +62,9 @@ def _collapsed_tail(item: transcript_items.TranscriptItem) -> list[str]:
         item: The tool item.
 
     Returns:
-        The first lines of a file, then its line count; the last lines of a command's output,
-        where the outcome is. An edit's hunk and a question's answers are short already.
+        The first lines of a file, then its line count or, where the preview has none, `…`; the
+        last lines of a command's output, where the outcome is. An edit's hunk and a question's
+        answers are short already.
     """
     lines = [line for line in item.tail.split("\n") if line.strip()]
     if len(lines) > TAIL_LINES + 1:

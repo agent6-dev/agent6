@@ -8,8 +8,8 @@ import shlex
 from collections.abc import Mapping
 from typing import Any, Literal
 
-from agent6 import json_shape, terminal
-from agent6.sessions import ipc_questions, objects
+from agent6 import grammar, json_shape, terminal
+from agent6.sessions import ipc_questions, journal_tools, objects
 from agent6.viewmodel import events as viewmodel_events
 from agent6.viewmodel import format, log_line, transcript_text
 
@@ -377,9 +377,13 @@ class PendingItems:
         elif name in ("run_command", "run_metric_command"):
             tail = str(event.get("stdout_tail") or "").strip()
         elif name == "read_file":
-            head = str(event.get("head_tail") or "").strip("\n")
+            head = str(event.get("head_tail") or "")
             total = event.get("lines_total")
-            tail = f"{head}\n…({total} lines)" if head and total else head
+            tail = head.strip("\n")
+            # At the cap the journal cannot say whether the last line was cut.
+            cut = len(head) >= journal_tools.ToolResult.HEAD_MAX_CHARS
+            if tail and total and (cut or head.count("\n") + 1 != total):
+                tail += f"\n…({grammar.plural(total, 'line')})"
         else:
             tail = substance
         return [
