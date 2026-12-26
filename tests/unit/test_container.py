@@ -579,6 +579,36 @@ def test_a_lifecycle_error_ends_without_its_trailing_newline(tmp_path: pathlib.P
     assert str(error.value) == "container.start failed (1): refused"
 
 
+def test_a_message_shows_its_command_as_typed(
+    workspace: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A message printed its command as a Python tuple: `('/usr/bin/docker',) ps failed`."""
+    docker, podman = runtime(workspace), runtime(workspace, "podman")
+    automatic = container.ContainerOptions()
+    explicit = container.ContainerOptions(runtime=("docker", "--context", "my desk"))
+    typed = f"container.runtime {docker.path} --context 'my desk'"
+
+    def refusal(options: container.ContainerOptions) -> str:
+        with pytest.raises(container.ContainerError) as error:
+            container.discover(workspace, options)
+        return str(error.value)
+
+    docker.replies(_REFUSAL, _REFUSAL, {"stdout": _ID}, {"sleep": 30})
+    podman.replies({"stdout": ""}, {"stdout": _OTHER_ID})
+    assert refusal(explicit).startswith(f"{typed} ps failed (1): permission denied")
+    assert f"\ncontainer.runtime {podman.path} ps: no running dev container\n" in refusal(automatic)
+    assert f": {docker.path}: {_ID}, {podman.path}: {_OTHER_ID};" in refusal(automatic)
+    monkeypatch.setattr(container, "QUERY_TIMEOUT_S", 0.1)
+    assert refusal(explicit) == f"{typed} ps timed out"
+    docker.path.write_text("no program", encoding="utf-8")
+    assert refusal(explicit).startswith(f"cannot run {typed}: ")
+    with pytest.raises(container.ContainerLifecycleError) as error:
+        container.run_lifecycle((str(docker.path), "start", "my desk"), what="container.start")
+    assert str(error.value).startswith(
+        f"container.start {docker.path} start 'my desk' did not start: "
+    )
+
+
 def test_explicit_missing_runtime_refuses_without_fallback(workspace: pathlib.Path) -> None:
     runtime(workspace).replies({"stdout": _ID})
     with pytest.raises(container.ContainerRuntimeUnavailableError):

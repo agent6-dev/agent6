@@ -193,20 +193,23 @@ def _query(runtime: tuple[str, ...], args: tuple[str, ...]) -> str:
             f"runtime executable {runtime[0]!r} is missing; set container.runtime"
         ) from exc
     except OSError as exc:
-        raise ContainerRuntimeError(f"cannot run container.runtime {runtime!r}: {exc}") from exc
+        raise ContainerRuntimeError(
+            f"cannot run container.runtime {shlex.join(runtime)}: {exc}"
+        ) from exc
     assert proc.stdout is not None and proc.stderr is not None
+    command = shlex.join((*runtime, args[0]))
     try:
         output, errors = _capture_query(proc, what="container.runtime query")
         if proc.returncode:
             reason = errors.decode("utf-8", errors="replace").strip()[-2000:]
             raise ContainerRuntimeError(
-                f"container.runtime {runtime!r} {args[0]} failed ({proc.returncode}): {reason}\n"
+                f"container.runtime {command} failed ({proc.returncode}): {reason}\n"
                 "Check the runtime daemon and socket access; for Docker, check the docker group "
                 "or set container.runtime to an operator-owned argv prefix."
             )
         return output.decode("utf-8")
     except subprocess.TimeoutExpired as exc:
-        raise ContainerRuntimeError(f"container.runtime {runtime!r} {args[0]} timed out") from exc
+        raise ContainerRuntimeError(f"container.runtime {command} timed out") from exc
     except UnicodeDecodeError as exc:
         raise ContainerMetadataError("runtime output is not UTF-8") from exc
     finally:
@@ -404,7 +407,7 @@ def run_lifecycle(argv: tuple[str, ...], *, what: str) -> None:
             start_new_session=True,
         )
     except OSError as exc:
-        raise ContainerLifecycleError(f"{what} {argv!r} did not start: {exc}") from exc
+        raise ContainerLifecycleError(f"{what} {shlex.join(argv)} did not start: {exc}") from exc
     assert proc.stdout is not None and proc.stderr is not None
     try:
         _, errors = _capture_query(proc, LIFECYCLE_TIMEOUT_S, what=what)
@@ -517,7 +520,7 @@ def _unasked(answers: list[tuple[tuple[str, ...], ContainerError | None]]) -> st
     lines = [
         str(exc).splitlines()[0]
         if exc is not None
-        else f"container.runtime {runtime!r} ps: no running dev container"
+        else f"container.runtime {shlex.join(runtime)} ps: no running dev container"
         for runtime, exc in answers
     ]
     choices = " or ".join(json.dumps(list(runtime)) for runtime, _ in answers)
@@ -603,7 +606,7 @@ def discover(host_root: pathlib.Path, options: ContainerOptions) -> ContainerDis
             "for an existing container"
         )
     if len(matches) != 1:
-        identities = ", ".join(f"{runtime!r}: {id_}" for runtime, id_ in matches)
+        identities = ", ".join(f"{shlex.join(runtime)}: {id_}" for runtime, id_ in matches)
         raise ContainerAmbiguousError(
             f"multiple running dev containers: {identities}; select one with container.exec"
         )
