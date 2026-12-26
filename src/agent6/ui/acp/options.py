@@ -102,7 +102,7 @@ def initial(raw: object, version: int) -> dict[str, str]:
     """Validate the entire list before returning its ordered select picks.
 
     Args:
-        raw: The initial configOptions.
+        raw: The array, or None when absent or null.
         version: Only v1 defaults a missing type to id.
 
     Returns:
@@ -111,6 +111,8 @@ def initial(raw: object, version: int) -> dict[str, str]:
     Raises:
         RpcError: A malformed entry or repeated id invalidates the request.
     """
+    if raw is None:
+        return {}
     try:
         entries = pydantic.TypeAdapter(list[_Initial]).validate_python(raw, strict=True)
     except pydantic.ValidationError as exc:

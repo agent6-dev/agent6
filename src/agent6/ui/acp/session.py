@@ -166,7 +166,7 @@ class Sessions:
     ) -> dict[str, Any]:
         """Return setup after committing the picks and replacing the entire editor list."""
         candidate = dataclasses.replace(session, mcp_servers=servers)
-        for key, value in options.initial(params.get("configOptions", []), version).items():
+        for key, value in options.initial(params.get("configOptions"), version).items():
             options.pick(candidate, self.build_options(candidate), key, value, initial=True)
         setup = self._setup(candidate)
         # A new session has no run directory until its first prompt.

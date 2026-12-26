@@ -230,7 +230,6 @@ def test_initial_picks_are_validated_before_mutation(
     params = {"cwd": str(repo), "sessionId": "run-AAAA11"}
     pick = {"type": "id", "configId": "effort", "value": "high"}
     invalid: list[Any] = [
-        None,
         {},
         [0],
         [pick, pick],
@@ -250,6 +249,24 @@ def test_initial_picks_are_validated_before_mutation(
     bad = editor.call("session/resume", params | {"configOptions": [pick, {}]})
     assert bad["error"]["code"] == -32602 and len(editor.frames()) == count + 1
     assert editor.sessions.get(params).effort is None
+
+
+@pytest.mark.parametrize("version", [1, 2])
+@pytest.mark.parametrize("field", ["additionalDirectories", "configOptions", "mcpServers"])
+def test_a_null_setup_list_reads_as_an_omitted_one(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, field: str, version: int
+) -> None:
+    """A null `configOptions` was refused, while a null in the other two lists read as empty."""
+    editor = _Editor(tmp_path, monkeypatch)
+    editor.call("initialize", {"protocolVersion": version})
+    repo = _repo(tmp_path / "repo")
+    _recorded_run(repo, "run-AAAA11")
+    new = {"cwd": str(repo)}
+    resume = new | {"sessionId": "run-AAAA11"}
+    for method, params in (("session/new", new), ("session/resume", resume)):
+        null = editor.call(method, params | {field: None})
+        omitted = editor.call(method, params)
+        assert null["result"]["configOptions"] == omitted["result"]["configOptions"]
 
 
 def test_a_set_option_answers_with_the_complete_list(
