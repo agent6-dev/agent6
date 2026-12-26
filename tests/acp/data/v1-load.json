@@ -376,5 +376,79 @@
   "result": {
    "configOptions": []
   }
+ },
+ {
+  "jsonrpc": "2.0",
+  "method": "session/update",
+  "params": {
+   "sessionId": "pinned-run-AAAAAA",
+   "update": {
+    "sessionUpdate": "available_commands_update",
+    "availableCommands": [
+     {
+      "name": "pin",
+      "description": "pin an instruction that survives compaction: /pin <text>",
+      "input": {
+       "hint": "<text>",
+       "type": "text"
+      }
+     },
+     {
+      "name": "answer",
+      "description": "answer a question (pause menu: /answer lists questions, /answer ID asks one)",
+      "input": {
+       "hint": "<question-id> <text>..."
+      }
+     },
+     {
+      "name": "parallel",
+      "description": "dispatch children: /parallel [SPEC --] TASK (SPEC: count or comma-separated [EFFORT:]role or [EFFORT:]provider/model; repeat to queue more)",
+      "input": {
+       "hint": "[SPEC --] TASK"
+      }
+     },
+     {
+      "name": "review",
+      "description": "review changes in this session: /review [TARGET] (a ref or A..B or A...B)",
+      "input": {
+       "hint": "[TARGET]",
+       "type": "text"
+      }
+     },
+     {
+      "name": "receipt",
+      "description": "inspect recorded testing, review and reversal evidence"
+     },
+     {
+      "name": "findings",
+      "description": "list this run's open review findings",
+      "input": {
+       "hint": "[--all]"
+      }
+     },
+     {
+      "name": "fix",
+      "description": "resume an idle session to reproduce stored findings; leaves them open",
+      "input": {
+       "hint": "<finding-id>... --resume | --all --resume"
+      }
+     },
+     {
+      "name": "resolve",
+      "description": "resolve a finding with the operator's disposition and reason",
+      "input": {
+       "hint": "<finding-id> --as <disposition> --reason <text> [--duplicate-of <id>]"
+      }
+     },
+     {
+      "name": "reopen",
+      "description": "reopen a finding with a reason",
+      "input": {
+       "hint": "<finding-id> --reason <text>"
+      }
+     }
+    ]
+   }
+  }
  }
 ]

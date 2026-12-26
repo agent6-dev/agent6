@@ -185,10 +185,10 @@ class ACPServer:
             "session/resume",
         ):
             # The editor learns a new session's id from the reply.
-            self._report_skips(result if method == "session/new" else params)
+            self._complete_setup(result if method == "session/new" else params)
 
-    def _report_skips(self, opened: dict[str, Any]) -> None:
-        """Tell a v1 editor about all setup refusals in one live notice."""
+    def _complete_setup(self, opened: dict[str, Any]) -> None:
+        """Send a v1 editor what its setup reply has no field for: skipped servers, commands."""
         session = self._sessions().get(opened)
         skips = [
             f"mcpServers[{index}]: {entry.reason}"
@@ -198,6 +198,8 @@ class ACPServer:
         if skips:
             text = "Skipped editor MCP servers: " + "; ".join(skips) + "."
             self.update(session.acp_id, updates.notice(text))
+        commands = updates.available_commands(acp_session.ACP_MODE)
+        self.update(session.acp_id, model.AvailableCommandsUpdate(commands))
 
     def _envelope(  # noqa: PLR0911
         self, line: bytes

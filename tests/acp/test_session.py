@@ -179,21 +179,22 @@ def test_negotiates_mcp_with_the_launch_layers(
             stdin=io.BytesIO(), stdout=io.BytesIO(), sessions=sessions, _launch_dir=launch
         )
 
-    def send(server: acp_server.ACPServer, msg: bytes) -> dict[str, Any]:
-        server._handle(msg)
+    def send(server: acp_server.ACPServer, msg: bytes) -> list[dict[str, Any]]:
         assert isinstance(server.stdout, io.BytesIO)
-        return json.loads(server.stdout.getvalue().splitlines()[-1])
+        sent = len(server.stdout.getvalue())
+        server._handle(msg)
+        return [json.loads(line) for line in server.stdout.getvalue()[sent:].splitlines()]
 
     def refused(server: acp_server.ACPServer) -> None:
-        reply = send(server, request)
+        reply, *after = send(server, request)
         if version == 2:
-            assert reply["error"]["code"] == -32602
+            assert reply["error"]["code"] == -32602 and not after
         else:
-            assert "mcpServers[0]" in reply["params"]["update"]["content"]["text"]
+            assert "mcpServers[0]" in after[0]["params"]["update"]["content"]["text"]
 
     hello = _msg(1, "initialize", protocolVersion=version)
     off = connect()
-    response = send(off, hello)["result"]
+    response = send(off, hello)[0]["result"]
     if version == 2:
         assert "mcp" not in response["capabilities"]["session"]
     else:
@@ -212,7 +213,7 @@ def test_negotiates_mcp_with_the_launch_layers(
     refused(on)
     overlay.write_text(f"[mcp]\nacp_{transport}_servers = true\n")
     paths.repo_config_path(launch).write_text(test_runner._KEYLESS)
-    assert "result" in send(on, request)
+    assert "result" in send(on, request)[0]
 
 
 def test_v2_local_name_refusals_do_not_block_a_valid_server(tmp_path: pathlib.Path) -> None:
@@ -242,15 +243,16 @@ def test_v1_warns_only_when_opening_with_editor_mcp_servers(tmp_path: pathlib.Pa
     config = paths.repo_config_path(cwd)
     config.parent.mkdir(parents=True, exist_ok=True)
     config.write_text(test_runner._KEYLESS)
-    reply, notice = _drive(start, sessions)
+    reply, notice, _commands = _drive(start, sessions)
     assert notice["params"]["sessionId"] == reply["result"]["sessionId"]
     assert "MCP servers" in notice["params"]["update"]["content"]["text"]
     assert "mcpServers[0]" in notice["params"]["update"]["content"]["text"]
     assert isinstance(sessions.get(reply["result"]).mcp_servers[0], mcp_roster.Skipped)
     without_servers: tuple[dict[str, Any], ...] = ({}, {"mcpServers": []})
     for params in without_servers:
-        (reply,) = _drive(_msg(2, "session/new", cwd=str(cwd), **params), sessions)
+        reply, commands = _drive(_msg(2, "session/new", cwd=str(cwd), **params), sessions)
         assert "sessionId" in reply["result"]
+        assert commands["params"]["update"]["sessionUpdate"] == "available_commands_update"
 
 
 def test_v1_keeps_only_usable_editor_commands(tmp_path: pathlib.Path) -> None:
@@ -276,7 +278,8 @@ def test_v1_keeps_only_usable_editor_commands(tmp_path: pathlib.Path) -> None:
         {"type": "http", "name": "unused", "url": "https://private.invalid"},
         local,
     ]
-    reply, notice = _drive(_msg(1, "session/new", cwd=str(cwd), mcpServers=servers), sessions)
+    start = _msg(1, "session/new", cwd=str(cwd), mcpServers=servers)
+    reply, notice, _commands = _drive(start, sessions)
     entries = sessions.get(reply["result"]).mcp_servers
     assert len(entries) == len(servers)
     assert all(isinstance(entry, mcp_roster.Skipped) for entry in entries[:-1])

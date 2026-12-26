@@ -84,8 +84,14 @@ class _Wire:
             params={"protocolVersion": 1, "clientCapabilities": {}},
         )
         self.recv()
-        self.send(id=2, method="session/new", params={"cwd": str(cwd)})
-        return str(self.recv()["result"]["sessionId"])
+        return self.open(cwd, req_id=2)
+
+    def open(self, cwd: pathlib.Path, *, req_id: int) -> str:
+        """Open a session and return its id, once its commands have followed the reply."""
+        self.send(id=req_id, method="session/new", params={"cwd": str(cwd)})
+        session_id = str(self.recv()["result"]["sessionId"])
+        assert self.recv()["params"]["update"]["sessionUpdate"] == "available_commands_update"
+        return session_id
 
     def prompt(self, session_id: str, text: str, *, req_id: int = 3) -> None:
         self.send(
@@ -794,8 +800,7 @@ def test_a_prompt_cancelled_while_queued_never_starts(
     wire = _Wire()
     try:
         first = wire.new_session(_repo(tmp_path))
-        wire.send(id=9, method="session/new", params={"cwd": str(tmp_path)})
-        second = str(wire.recv()["result"]["sessionId"])
+        second = wire.open(tmp_path, req_id=9)
         wire.prompt(first, "the long one", req_id=3)
         assert first_started.wait(timeout=5.0)
         wire.prompt(second, "the queued one", req_id=4)
@@ -832,8 +837,7 @@ def test_a_session_whose_queued_first_prompt_was_cancelled_takes_a_title(
     wire = _Wire()
     try:
         first = wire.new_session(_repo(tmp_path))
-        wire.send(id=9, method="session/new", params={"cwd": str(tmp_path)})
-        second = str(wire.recv()["result"]["sessionId"])
+        second = wire.open(tmp_path, req_id=9)
         wire.prompt(first, "the long one", req_id=3)
         assert first_started.wait(timeout=5.0)
         wire.prompt(second, "the queued one", req_id=4)
@@ -911,8 +915,7 @@ def test_each_request_runs_its_git_under_its_own_directorys_git_keys(
                 pass
             assert message["result"]["stopReason"] == "end_turn"
             monkeypatch.setattr(git_command, "invocation", recorded)
-            wire.send(id=4, method="session/new", params={"cwd": str(other)})
-            assert "result" in wire.recv()
+            wire.open(other, req_id=4)
             wire.send(id=5, method="session/list", params={"cwd": str(trusting)})
             assert "result" in wire.recv()
         finally:
@@ -2000,8 +2003,7 @@ def _two_sessions_one_blocked(
     monkeypatch.setattr(session_setup, "load_session_config", _loaded)
     wire = _Wire()
     first = wire.new_session(_repo(tmp_path))
-    wire.send(id=9, method="session/new", params={"cwd": str(tmp_path)})
-    second = str(wire.recv()["result"]["sessionId"])
+    second = wire.open(tmp_path, req_id=9)
     wire.prompt(first, "the long one", req_id=3)
     assert first_started.wait(timeout=5.0)
     wire.prompt(second, "the queued one", req_id=4)

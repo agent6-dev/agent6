@@ -73,7 +73,7 @@ class _Editor:
         """Send one request and return its reply frame."""
         line = json.dumps({"jsonrpc": "2.0", "id": 7, "method": method, "params": params})
         self.server._handle(line.encode())
-        return self.frames()[-1]
+        return next(frame for frame in reversed(self.frames()) if frame.get("id") == 7)
 
     def new(self, cwd: pathlib.Path) -> tuple[str, list[dict[str, Any]]]:
         result = self.call("session/new", {"cwd": str(cwd)})["result"]
@@ -162,7 +162,8 @@ def test_a_new_session_offers_the_model_and_the_effort_as_complete_lists(
     )
     assert effort["currentValue"] == "inherit"
     assert [choice["value"] for choice in effort["options"]] == _EFFORTS
-    assert "modes" not in editor.frames()[-1]["result"]  # an ACP session only opens runs
+    reply, _commands = editor.frames()
+    assert "modes" not in reply["result"]  # an ACP session only opens runs
 
 
 @pytest.mark.parametrize("version", [1, 2])

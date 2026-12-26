@@ -120,13 +120,14 @@ def test_set_title_renames_a_listed_run_without_opening_or_rewriting_it(
     assert gone["error"]["code"] == -32002
     assert sessions.list({}) == {"sessions": []}
     reopen = _msg(3, "session/resume", sessionId=saved.name, cwd=str(cwd))
-    _, after, info, *_, reply, changed = _drive(
+    _, after, info, *opened, changed = _drive(
         b"\n".join([init, listing, reopen, rename(4, "Second")]), _sessions(None)
     )
     original = listed["result"]["sessions"][0]
     assert after["result"]["sessions"] == [original | {"title": "My title"}]
     assert info["params"]["update"]["title"] == "My title"
-    assert "result" in reply and changed["result"] == {"title": "Second"}
+    assert any("result" in frame for frame in opened)
+    assert changed["result"] == {"title": "Second"}
     assert _sessions(None).list({"cwd": str(cwd)})["sessions"][0]["title"] == "Second"
     assert records == {p: p.read_bytes() for p in records}
 
@@ -147,7 +148,7 @@ def test_list_names_the_repositorys_resumable_runs_newest_first(tmp_path: pathli
     assert "nextCursor" not in reply["result"]
     (empty,) = _drive(_msg(2, "session/list") + b"\n", sessions)
     assert empty["result"] == {"sessions": []}
-    opened, listed = _drive(
+    opened, _commands, listed = _drive(
         _msg(3, "session/new", cwd=str(cwd)) + b"\n" + _msg(4, "session/list") + b"\n", sessions
     )
     assert "sessionId" in opened["result"]
@@ -203,6 +204,33 @@ def test_reopen_checks_the_request_default_before_registration_or_replay(
             assert "replay_complete" in updates
 
 
+@pytest.mark.parametrize("method", ["session/new", "session/load", "session/resume"])
+def test_v1_setup_reply_is_followed_by_the_commands_v2_replies_with(
+    tmp_path: pathlib.Path, method: str
+) -> None:
+    """A v1 editor had no slash command to offer before its first prompt started a run."""
+    cwd = _repo(tmp_path)
+    saved = _record(cwd, "run-AAAAAA", "the task", mtime=time.time())
+    params: dict[str, Any] = {"cwd": str(cwd), "mcpServers": []}
+    if method != "session/new":
+        params["sessionId"] = saved.name
+
+    def opened(version: int, request: str) -> list[dict[str, Any]]:
+        init = _msg(1, "initialize", protocolVersion=version)
+        return _drive(init + b"\n" + _msg(2, request, **params), _sessions(None))
+
+    def offered(commands: list[dict[str, Any]]) -> list[tuple[str, str, str]]:
+        return [(c["name"], c["description"], c.get("input", {}).get("hint", "")) for c in commands]
+
+    *_, reply, update = opened(1, method)
+    assert reply["id"] == 2, "the editor learns a new session's id from the reply"
+    assert update["params"]["sessionId"] == reply["result"].get("sessionId", saved.name)
+    body = update["params"]["update"]
+    assert body["sessionUpdate"] == "available_commands_update"
+    newer = opened(2, "session/new" if method == "session/new" else "session/resume")[-1]
+    assert offered(body["availableCommands"]) == offered(newer["result"]["availableCommands"])
+
+
 def test_resume_opens_a_recorded_run_under_its_own_id(tmp_path: pathlib.Path) -> None:
     """A resumed thread's next prompt reaches the runner with the run id set, nothing new minted."""
     cwd = _repo(tmp_path)
@@ -220,7 +248,7 @@ def test_resume_opens_a_recorded_run_under_its_own_id(tmp_path: pathlib.Path) ->
     def resume(req_id: int, session_id: str) -> bytes:
         return _msg(req_id, "session/resume", cwd=str(cwd), sessionId=session_id, mcpServers=[])
 
-    unknown, prefix, plan, info, resumed, repeated, again, prompted = _drive(
+    unknown, prefix, plan, info, resumed, commands, repeated, again, same, prompted = _drive(
         resume(1, "gone-run-ZZZZZZ")
         + b"\n"
         + resume(2, "quiet-run")
@@ -243,7 +271,7 @@ def test_resume_opens_a_recorded_run_under_its_own_id(tmp_path: pathlib.Path) ->
     assert "no recorded run 'gone-run-ZZZZZZ'" in unknown["error"]["message"]
     assert "no recorded run 'quiet-run'" in prefix["error"]["message"]
     assert "is a plan; an editor resumes runs" in plan["error"]["message"]
-    assert info == repeated
+    assert (info, commands) == (repeated, same)
     assert info["params"]["update"] == {
         "sessionUpdate": "session_info_update",
         "title": "the task",
@@ -262,14 +290,14 @@ def test_resume_opens_a_recorded_run_under_its_own_id(tmp_path: pathlib.Path) ->
     assert f"quiet-run-AAAAAA is open for {cwd}; close it" in elsewhere["error"]["message"]
     alias = tmp_path / "alias"
     alias.symlink_to(cwd)
-    alias_info, same = _drive(
+    alias_info, reopened, _commands = _drive(
         _msg(10, "session/resume", cwd=str(alias), sessionId="quiet-run-AAAAAA", mcpServers=[])
         + b"\n",
         sessions,
     )
     assert alias_info == info
-    assert same["result"] == {"configOptions": []}
-    second_info, opened, notice = _drive(
+    assert reopened["result"] == {"configOptions": []}
+    second_info, opened, notice, _commands = _drive(
         _msg(
             9,
             "session/resume",
@@ -309,7 +337,10 @@ def test_reopen_replaces_editor_servers_and_answers_only_on_success(
     def send(request: str, **extra: Any) -> list[dict[str, Any]]:
         return _drive(init + b"\n" + _msg(2, request, **params, **extra), sessions)[1:]
 
-    assert "result" in send(method, **supplied)[-1]
+    def opens(**extra: Any) -> bool:
+        return any("result" in frame for frame in send(method, **extra))
+
+    assert opens(**supplied)
     original = sessions.get(params).mcp_servers
     assert original == (
         kinds.AcpMcpServer(name="notes", transport="stdio", command="/bin/true"),
@@ -340,7 +371,7 @@ def test_reopen_replaces_editor_servers_and_answers_only_on_success(
     for replacement in replacements:
         ipc_approvals.set_session_allow(saved, "mcp.editor.notes")
         ipc_approvals.set_session_deny(saved, "mcp.editor.gone")
-        assert "result" in send(method, **replacement)[-1]
+        assert opens(**replacement)
         assert sessions.get(params).mcp_servers == (original if replacement is supplied else ())
         assert ipc_approvals.standing_answer(saved, "mcp.editor.notes") == ""
         assert ipc_approvals.standing_answer(saved, "mcp.editor.gone") == ""
@@ -463,7 +494,7 @@ def test_load_replays_the_recorded_conversation_before_answering(
     journal = "".join(json.dumps(row) + "\n" for row in rows)
     (d / "logs.jsonl").write_text(journal, encoding="utf-8")
     sessions = _sessions(None)
-    frames = _drive(
+    *frames, _commands = _drive(
         _msg(1, "session/load", cwd=str(cwd), sessionId=d.name, mcpServers=[]) + b"\n",
         sessions,
     )
@@ -557,7 +588,7 @@ def test_loaded_executions_keep_distinct_tools_and_resume_the_same_run(
         return "end_turn"
 
     sessions = _sessions(run)
-    frames = _drive(
+    *frames, _commands = _drive(
         _msg(1, "session/load", cwd=str(cwd), sessionId=d.name, mcpServers=[]) + b"\n",
         sessions,
     )
@@ -647,7 +678,8 @@ def test_reopened_thread_seeds_execution_without_replaying_on_resume(
     with (saved / "logs.jsonl").open("a") as log:
         log.write('{"type": "session.resume"}\n')
     sessions = _sessions(None)
-    frames = _drive(_msg(1, method, cwd=str(cwd), sessionId=saved.name) + b"\n", sessions)
+    request = _msg(1, method, cwd=str(cwd), sessionId=saved.name)
+    *frames, _commands = _drive(request + b"\n", sessions)
     assert frames[-1]["result"] == {"configOptions": []}
     if method == "session/resume":
         assert len(frames) == 2

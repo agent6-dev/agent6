@@ -335,7 +335,7 @@ def test_a_v2_session_setup_carries_the_commands_and_valid_options(tmp_path: pat
 def test_a_v1_session_setup_keeps_its_own_shape(tmp_path: pathlib.Path) -> None:
     cwd = test_session_lifecycle._repo(tmp_path)
     new = {"id": 2, "method": "session/new", "params": {"cwd": str(cwd)}}
-    _, created = _exchange(_initialize(1), new, sessions=_sessions())
+    _, created, _commands = _exchange(_initialize(1), new, sessions=_sessions())
     assert set(created["result"]) == {"sessionId", "configOptions"}
 
 
