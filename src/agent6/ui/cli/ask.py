@@ -125,6 +125,10 @@ def _diff_via_merge_stamp(
         read, diff, err = _git_diff_text(cwd, f"{base_sha}..{merged_sha}")
         if read:
             return label, read, diff, err
+    if merged.target_before == "":
+        # The merge gave the target its first commit, which has no parent.
+        label = f"{base_sha[:12]}..{merged_sha[:12]} ({why}; the target had no commit)"
+        return label, *_git_diff_text(cwd, f"{base_sha}..{merged_sha}")
     partial = "; last run commit only" if is_ff else ""
     label = f"{merged_sha[:12]}^..{merged_sha[:12]} ({why}; merge commit{partial})"
     return label, *_git_diff_text(cwd, f"{merged_sha}^..{merged_sha}")
@@ -178,16 +182,16 @@ def build_session_seed(cwd: pathlib.Path, session_id: str, *, latest: bool) -> S
     except sessions_manifest.ManifestError as exc:
         common.error(f"could not read manifest for {target}: {exc}")
         return None
-    base_sha = manifest.base_sha
     run_branch = manifest.run_branch
-    diff_label = f"{base_sha}..{run_branch}"
-    diff_body = "(no diff: the run recorded no base_sha)"
     if not run_branch:
         # A plan and an ask commit nothing; diffing HEAD would label the operator's work as theirs.
         diff_label = "(none)"
         diff_body = "(no diff: this session wrote no code)"
-    elif base_sha:
-        read, diff, err = _git_diff_text(cwd, f"{base_sha}..{run_branch}")
+    else:
+        # As in `sessions diff`, a run that started with no commit starts at the empty tree.
+        base_sha = manifest.base_sha or tree_read.empty_tree(cwd)
+        diff_label = f"{base_sha}..{run_branch}"
+        read, diff, err = _git_diff_text(cwd, diff_label)
         if not read:
             fallback = _diff_via_merge_stamp(cwd, manifest, base_sha, run_branch)
             if fallback is not None:

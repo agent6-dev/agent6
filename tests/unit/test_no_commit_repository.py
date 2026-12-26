@@ -21,11 +21,12 @@ from agent6.config import layer
 from agent6.config import model as config_model
 from agent6.sessions import manifest
 from agent6.ui import spawn
-from agent6.ui.cli import entry
+from agent6.ui.cli import ask, entry, sessions_compare
 from agent6.ui.tui import home
 from agent6.ui.web import actions
+from agent6.vcs.git import tree_read
 from agent6.vcs.gitoxide import helper
-from agent6.viewmodel import receipt
+from agent6.viewmodel import receipt, wire
 from tests import launch_env
 
 BACKENDS = [
@@ -157,6 +158,45 @@ def test_diff_and_commits_show_the_whole_session(
     assert "+parse = 1" in diff and "+show = 1" in diff
     assert repo.agent6("sessions", "diff", session, "--stat") == 0
     assert "2 files changed" in capfd.readouterr().out
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+@pytest.mark.parametrize("commits", [1, 2])
+@pytest.mark.parametrize(
+    ("method", "collected"),
+    [("", False), ("tasks", False), ("squash", False), ("squash", True)],
+    ids=["branch", "tasks, pruned", "squash, pruned", "squash, its commits collected"],
+)
+def test_a_seed_and_a_comparison_read_the_whole_session(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    backend: str,
+    commits: int,
+    method: str,
+    collected: bool,
+) -> None:
+    """`run --from` gave the new session no diff, and `sessions compare` ranked it without one."""
+    repo = Repo(tmp_path, monkeypatch, backend=backend)
+    one = [[_write("parser.py", "parse = 1\n")], _finish("Wrote the parser.")]
+    session = repo.session(TWO_TASKS if commits == 2 else one)
+    if method:
+        assert repo.agent6("sessions", "merge", session, "--method", method) == 0
+        assert repo.agent6("sessions", "prune", "--delete-squashed") == 0
+        assert not wire.commits_ref(repo.record(session), repo.root)
+    if collected:
+        _git(repo.root, "reflog", "expire", "--expire=now", "--all")
+        _git(repo.root, "gc", "-q", "--prune=now")
+
+    seed = ask.build_session_seed(repo.root, session, latest=False)
+    assert seed is not None
+    label, _, diff = seed.text.partition("## Diff ")[2].partition("\n")
+    assert label.startswith(tree_read.empty_tree(repo.root)[:12])
+    candidate, error, _from_merge = sessions_compare._candidate_diff(
+        repo.root, repo.record(session)
+    )
+    assert error == ""
+    for shown in (diff, candidate):
+        assert "+parse = 1" in shown and ("+show = 1" in shown) is (commits == 2)
 
 
 @pytest.mark.parametrize("backend", BACKENDS)

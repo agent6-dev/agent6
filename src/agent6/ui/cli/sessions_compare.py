@@ -37,17 +37,17 @@ def _candidate_diff(
         `(diff, error, from_merge)`; the diff is "" when nothing records the change, and the
         error says why git could not read a recorded one. Neither blocks the comparison.
     """
-    base_sha = manifest.base_sha
-    if not base_sha:
+    ref, merged = wire.commits_ref(manifest, cwd), manifest.merged
+    if not ref and merged is None:
         return "", "", False
-    if ref := wire.commits_ref(manifest, cwd):
-        try:
+    try:
+        # As in `sessions diff`, a run that started with no commit starts at the empty tree.
+        base_sha = manifest.base_sha or tree_read.empty_tree(cwd)
+        if ref or merged is None:
             return tree_read.diff_range(cwd, base_sha, ref), "", False
-        except errors.GitError as exc:
-            return "", exc.safe_message, False
-    if manifest.merged is None:
-        return "", "", False
-    return _merged_diff(cwd, base_sha, manifest.merged)
+    except errors.GitError as exc:
+        return "", exc.safe_message, False
+    return _merged_diff(cwd, base_sha, merged)
 
 
 def _merged_diff(
@@ -78,8 +78,10 @@ def _merged_diff(
         return "", error, False
     if merged.method not in ("merge", "squash") or merged.via:
         return "", "the recorded merge cannot isolate this session's change", False
+    # The merge that gave its target the first commit made one with no parent.
+    before = base_sha if merged.target_before == "" else f"{sha}^1"
     try:
-        return tree_read.diff_range(cwd, f"{sha}^1", sha), "", True
+        return tree_read.diff_range(cwd, before, sha), "", True
     except errors.GitError as exc:
         return "", exc.safe_message, False
 
