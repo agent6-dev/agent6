@@ -1019,18 +1019,59 @@ def _commands_under_auto(
     return {tool["name"] for tool in listed["result"]["tools"]}, called
 
 
-def test_the_description_of_run_in_sandbox_names_the_resolved_word(tmp_path: pathlib.Path) -> None:
-    """It said `= 'allow'`, and under `auto` at `full` the tool is published with no such word."""
-    server = _server(tmp_path, run_commands="allow")
+@pytest.mark.parametrize("level", ["full", "partial", "none"])
+def test_the_descriptions_of_the_command_tools_name_the_resolved_level(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, level: kinds.IsolationLevel
+) -> None:
+    """They named the jail with all its layers at every level, also at `none`, which has none."""
+    prepare = session_runtime.prepare_local_execution
+
+    def unconfined(
+        config: config_model.Config, root: pathlib.Path, _isolation: str, **kwargs: Any
+    ) -> command_tools.JailAccess:
+        return prepare(config, root, "none", **kwargs)
+
+    # No command runs here, and not every host can start the jail of each level.
+    monkeypatch.setattr(session_runtime, "prepare_local_execution", unconfined)
+    server = ui_mcp_server.MCPServer(
+        root=tmp_path,
+        config=_config(tmp_path, run_commands="allow"),
+        isolation=level,
+        stdin=io.BytesIO(),
+        stdout=io.BytesIO(),
+    )
+    under = f"under `sandbox.isolation`, which this server resolved to '{level}'."
+    described = _described(server)
+    assert described["run_in_sandbox"] == f"Run an arbitrary argv in the workspace {under}"
+    assert described["run_verify_command"] == (
+        f"Run the workspace's configured verify command {under} The result includes"
+        " {command, returncode, stdout, stderr, duration_s, exec_failed}."
+    )
+    assert "as `run_verify_command` does" in described["apply_patch_and_verify"]
+    assert "agent6 jail" not in " ".join(described.values())
+
+
+def _described(server: ui_mcp_server.MCPServer) -> dict[str, str]:
     (listed,) = _roundtrip(
         server, [{"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}]
     )
-    described = {tool["name"]: tool["description"] for tool in listed["result"]["tools"]}
-    assert described["run_in_sandbox"] == (
-        "Run an arbitrary argv inside the agent6 jail (Landlock + seccomp + user namespace)."
-        " Requires [sandbox].run_commands to resolve to 'allow' in your config; 'ask' and 'deny'"
-        " are refused at the MCP boundary because there is no operator to prompt."
+    return {tool["name"]: tool["description"] for tool in listed["result"]["tools"]}
+
+
+def test_the_description_of_list_sessions_names_the_fields_of_a_row(tmp_path: pathlib.Path) -> None:
+    """It named a manifest field `branch`, which no manifest has."""
+    description = _described(_server(tmp_path))["list_sessions"]
+    assert description == (
+        "List sessions in this repo's state directory. The most recently active groups come"
+        " first. Each parent lists its children by number under children. Each row includes the"
+        " shared hub fields (status, status_label, status_level, status_detail, mode, task,"
+        " usage). The server includes the manifest when it can read it, except for queued"
+        " children. Its lineage fields include forked_from_session_id, run_branch, worktree and"
+        " base_sha."
     )
+    _, lineage = description.rstrip(".").split("Its lineage fields include ")
+    fields = set(lineage.replace(" and ", ", ").split(", "))
+    assert len(fields) == 4 and fields <= set(manifest.SessionManifest.model_fields)
 
 
 _WITHDRAWN = (

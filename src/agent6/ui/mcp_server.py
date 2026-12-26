@@ -271,7 +271,7 @@ class MCPServer:
         self._run_commands = target_policy.resolve_run_commands(config, isolation)
         self._commands_withdrawn = self._run_commands in ("ask", "deny")
         self._gate_missing = not config.harness.verify.argv
-        specs = self._build_tools()
+        specs = self._build_tools(isolation)
         if self._commands_withdrawn:
             specs = [t for t in specs if t.name not in _COMMAND_TOOLS]
         if self._gate_missing:
@@ -309,14 +309,22 @@ class MCPServer:
         finally:
             self._dispatcher.close()
 
-    def _build_tools(self) -> list[_ToolSpec]:
-        """Return the published tools, before the withdrawals."""
+    def _build_tools(self, isolation: kinds.IsolationLevel) -> list[_ToolSpec]:
+        """Return the published tools, before the withdrawals.
+
+        Args:
+            isolation: The resolved isolation level, which the command tools name.
+
+        Returns:
+            The tools.
+        """
+        under = f"under `sandbox.isolation`, which this server resolved to '{isolation}'."
         return [
             _ToolSpec(
                 name="run_verify_command",
                 description=(
-                    "Run the workspace's configured verify command inside the agent6"
-                    " jail. Returns {command, returncode, stdout, stderr,"
+                    f"Run the workspace's configured verify command {under}"
+                    " The result includes {command, returncode, stdout, stderr,"
                     " duration_s, exec_failed}."
                 ),
                 input_schema={
@@ -328,12 +336,7 @@ class MCPServer:
             ),
             _ToolSpec(
                 name="run_in_sandbox",
-                description=(
-                    "Run an arbitrary argv inside the agent6 jail (Landlock + seccomp"
-                    " + user namespace). Requires [sandbox].run_commands to resolve to"
-                    " 'allow' in your config; 'ask' and 'deny' are refused at the MCP"
-                    " boundary because there is no operator to prompt."
-                ),
+                description=f"Run an arbitrary argv in the workspace {under}",
                 input_schema={
                     "type": "object",
                     "properties": {
@@ -383,10 +386,13 @@ class MCPServer:
             _ToolSpec(
                 name="list_sessions",
                 description=(
-                    "Enumerate sessions under the per-repo state dir (most-recent first): the"
-                    " listing row every hub shares (status, status_label, status_level,"
-                    " status_detail, mode, task, usage) plus the manifest (lineage:"
-                    " forked_from_session_id, branch, worktree, base_sha)."
+                    "List sessions in this repo's state directory. The most recently active"
+                    " groups come first. Each parent lists its children by number under"
+                    " children. Each row includes the shared hub fields (status,"
+                    " status_label, status_level, status_detail, mode, task, usage). The"
+                    " server includes the manifest when it can read it, except for queued"
+                    " children. Its lineage fields include forked_from_session_id,"
+                    " run_branch, worktree and base_sha."
                 ),
                 input_schema={
                     "type": "object",
