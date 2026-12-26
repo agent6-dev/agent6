@@ -261,7 +261,8 @@ Built-in tools: <!-- generated: tool-names -->.
   `linux/sources.rs` opens each configured path once, before the first mount.
   `linux/filesystem.rs` builds the root, pivots into it and removes the stage.
   `linux/filesystem/grants.rs` checks each grant or mask target after applying earlier mounts.
-  `linux/filesystem/mounts.rs` makes each bind from an open handle, through the kernel calls in `linux/filesystem/mount_calls.rs`.
+  `linux/filesystem/mount_points.rs` opens and makes each mount point below the handle of the jail's root.
+  `linux/filesystem/mounts.rs` makes each bind and file system and attaches it to that handle, through the kernel calls in `linux/filesystem/mount_calls.rs`.
   `linux/landlock.rs` walks the workspace from handle to handle, opens the system paths and enforces the rules.
   Under `full`, `linux/namespaces.rs` closes each namespace descriptor as soon as its `setns` call returns.
   Under `full` and `partial` the serving launcher checks Landlock enforcement in a child before readiness and applies the filesystem rules in each worker.

@@ -190,6 +190,27 @@ pub fn recursive_bind(source: &Path, target: PathBuf) -> MountSpec<'_> {
     }
 }
 
+/// What the launcher finds at a mount point, opened below the new root with no link followed.
+#[derive(Debug, PartialEq)]
+pub enum Found<H> {
+    /// The handle of what is there.
+    Opened(H),
+    Absent,
+    LinkAtEnd,
+    LinkOnTheWay,
+}
+
+impl<H> Found<H> {
+    /// The handle, or the system's error, for a mount point of the jail's own.
+    pub fn handle(self) -> Result<H, Errno> {
+        match self {
+            Self::Opened(handle) => Ok(handle),
+            Self::Absent => Err(Errno::ENOENT),
+            Self::LinkAtEnd | Self::LinkOnTheWay => Err(Errno::ELOOP),
+        }
+    }
+}
+
 #[derive(Debug, PartialEq, Clone, Copy)]
 enum GrantAccess {
     Read,
@@ -277,9 +298,9 @@ impl fmt::Display for Grant<'_> {
 }
 
 #[derive(Debug, PartialEq)]
-pub enum MountPoint {
+pub enum MountPoint<H> {
     Create,
-    Reuse,
+    Reuse(H),
     Skip,
 }
 
@@ -301,16 +322,20 @@ impl Grant<'_> {
     }
 
     /// Recreating an existing name would write through the earlier bind.
-    pub fn mount_point(&self, is_link: Option<bool>) -> Result<MountPoint, String> {
-        match is_link {
-            None => Ok(MountPoint::Create),
-            Some(false) => Ok(MountPoint::Reuse),
+    pub fn mount_point<H>(&self, found: Found<H>) -> Result<MountPoint<H>, String> {
+        match found {
+            Found::Absent => Ok(MountPoint::Create),
+            Found::Opened(handle) => Ok(MountPoint::Reuse(handle)),
             // The earlier bind already shows the link. Mounting through it
             // would let that bind choose the target of a write grant.
-            Some(true) if self.access == GrantAccess::Read => Ok(MountPoint::Skip),
-            Some(true) => Err(format!(
+            Found::LinkAtEnd if self.access == GrantAccess::Read => Ok(MountPoint::Skip),
+            Found::LinkAtEnd => Err(format!(
                 "{self}: a symbolic link is already at its mount point, inside an earlier grant, \
                  and no mount goes through a link. Grant the link's target."
+            )),
+            Found::LinkOnTheWay => Err(format!(
+                "{self}: mount point: {}",
+                io::Error::from(Errno::ELOOP)
             )),
         }
     }
@@ -356,62 +381,82 @@ pub fn protect<'a>(
     }
 }
 
+/// The flags of a mask. A folder's is writable until each grant inside it is back.
+pub const MASK_FLOOR: MsFlags = RO_FLOOR.union(MsFlags::MS_NOEXEC);
+
+/// A mask goes onto `point`, the handle of its target.
 #[derive(Debug, PartialEq)]
-pub enum MaskStep<'a> {
-    Directory(MountSpec<'a>),
+pub enum MaskStep<'a, H> {
+    Directory {
+        mount: MountSpec<'a>,
+        point: H,
+    },
     File {
         bind: MountSpec<'a>,
+        point: H,
         create: bool,
         floor: MsFlags,
     },
     Unlink(&'a Path),
 }
 
-/// An earlier mask can hide a later target or change its kind.
-pub fn mask_steps<'a>(
+/// Open each target in turn: an earlier mask can hide a later one or change its kind.
+///
+/// A link ends the start. Skipped, it would leave the path readable where only a grant shows it.
+pub fn mask_steps<'a, H: 'a>(
     root: &'a Path,
     names: &'a [PathBuf],
     empty: &'a Path,
-    mut is_dir: impl FnMut(&Path) -> Option<bool> + 'a,
-) -> impl Iterator<Item = MaskStep<'a>> {
+    mut open: impl FnMut(&Path) -> Result<Found<H>, String> + 'a,
+    is_dir: impl Fn(&H) -> bool + 'a,
+) -> impl Iterator<Item = Result<MaskStep<'a, H>, String>> {
     let mut targets = names.iter().filter_map(move |name| {
         let target = under_root(root, name);
-        is_dir(&target).map(|dir| (target, dir))
+        match open(&target) {
+            Ok(Found::Opened(point)) => Some(Ok((target, point))),
+            Ok(Found::Absent) => None,
+            Ok(Found::LinkAtEnd | Found::LinkOnTheWay) => Some(Err(format!(
+                "mask {}: {}",
+                target.display(),
+                io::Error::from(Errno::ELOOP)
+            ))),
+            Err(error) => Some(Err(error)),
+        }
     });
     // The file binds keep the inode alive without a writable name.
     let mut unlink = None;
-    std::iter::from_fn(move || match targets.next() {
-        Some((target, true)) => Some(MaskStep::Directory(MountSpec {
-            source: Path::new("tmpfs"),
-            target,
-            fs_type: "tmpfs",
-            flags: RW_FLOOR | MsFlags::MS_NOEXEC,
-            options: "mode=0755",
-        })),
-        Some((target, false)) => Some(MaskStep::File {
-            bind: MountSpec {
-                source: empty,
-                target,
-                fs_type: "",
-                flags: MsFlags::MS_BIND,
-                options: "",
-            },
-            create: unlink.replace(empty).is_none(),
-            floor: RO_FLOOR | MsFlags::MS_NOEXEC,
-        }),
-        None => unlink.take().map(MaskStep::Unlink),
+    std::iter::from_fn(move || {
+        let (target, point) = match targets.next() {
+            Some(Ok(target)) => target,
+            Some(Err(error)) => return Some(Err(error)),
+            None => return unlink.take().map(|empty| Ok(MaskStep::Unlink(empty))),
+        };
+        Some(Ok(if is_dir(&point) {
+            MaskStep::Directory {
+                mount: MountSpec {
+                    source: Path::new("tmpfs"),
+                    target,
+                    fs_type: "tmpfs",
+                    flags: RW_FLOOR | MsFlags::MS_NOEXEC,
+                    options: "mode=0755",
+                },
+                point,
+            }
+        } else {
+            MaskStep::File {
+                bind: MountSpec {
+                    source: empty,
+                    target,
+                    fs_type: "",
+                    flags: MsFlags::MS_BIND,
+                    options: "",
+                },
+                point,
+                create: unlink.replace(empty).is_none(),
+                floor: MASK_FLOOR,
+            }
+        }))
     })
-}
-
-/// A plain remount leaves each grant inside the tmpfs with its own flags.
-pub fn seal_mask(target: PathBuf) -> MountSpec<'static> {
-    MountSpec {
-        source: Path::new(""),
-        target,
-        fs_type: "",
-        flags: MsFlags::MS_REMOUNT | RO_FLOOR | MsFlags::MS_NOEXEC,
-        options: "",
-    }
 }
 
 #[cfg(test)]

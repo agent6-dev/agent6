@@ -503,13 +503,13 @@ mod floors {
     fn the_flags_go_onto_the_whole_clone_before_it_is_attached() {
         let mounts = adapter_code(include_str!("filesystem/mounts.rs"));
         let (_, bind) = mounts.split_once("pub fn bind(").unwrap();
-        let (bind, _) = bind.split_once("fn attach(").unwrap();
+        let (bind, _) = bind.split_once("pub fn attach(").unwrap();
         let places = [
             "if bind.flags.contains(MsFlags::MS_REC) { libc::AT_RECURSIVE as libc::c_uint }",
             "let clone = open_tree(source.as_fd(), whole).map_err(BindError::Bind)?;",
             "if let Err(error) = mount_setattr(clone.as_fd(), whole, attributes) {",
             "return Err(BindError::Submount(nested, error)); } }",
-            "attach(clone.as_fd(), &bind.target).map_err(BindError::Bind) }",
+            "attach(clone, point).map_err(BindError::Bind) }",
         ]
         .map(|step| {
             bind.find(step)
@@ -527,16 +527,64 @@ mod floors {
         check_adapter(
             root,
             &[
-                "mounts::bind(source, tree, Some(floor))",
-                "mounts::bind(source, node, None)",
-                "mounts::bind(&sources[name], &bind, Some(floor))",
+                "mounts::bind(source, tree, Some(floor), point)",
+                "mounts::bind(source, node, None, point)",
+                "mounts::bind(&sources[name], &bind, Some(floor), found.handle()?)",
             ],
         );
         check_adapter(
             grants,
             &[
-                "mounts::bind(source, &bind, Some(grant.floor()))",
-                "mounts::bind(source, &bind, Some(floor))",
+                "mounts::bind(source, &bind, Some(grant.floor()), point)",
+                "mounts::bind(source, &bind, Some(floor), point)",
+            ],
+        );
+    }
+
+    /// docs/security.md, Grants and precedence: "never mounts through a symlink there".
+    #[test]
+    fn only_the_stage_the_root_and_the_old_root_are_reached_by_name() {
+        let root = adapter_code(include_str!("filesystem.rs"));
+        let grants = adapter_code(include_str!("filesystem/grants.rs"));
+        let (_, build) = root.split_once("fn mount_own(").unwrap();
+        for (call, places) in [
+            ("mount(", &["if spec.target == stage => mount("][..]),
+            ("open_nofollow(", &["open_nofollow(AT_FDCWD, new_root)?"]),
+            ("pivot_root(", &["pivot_root(new_root, &put_old)"]),
+            (
+                "umount2(",
+                &[
+                    "umount2(&host_stage, MntFlags::MNT_DETACH)",
+                    "umount2(path, MntFlags::MNT_DETACH)",
+                ],
+            ),
+            (
+                "fs::",
+                &[
+                    "CreateRoot => fs::create_dir(new_root)?",
+                    "Pivot(put_old) => { fs::create_dir_all(&put_old)?;",
+                    "fs::remove_dir(&host_stage)",
+                    "fs::remove_dir(path).ok()",
+                ],
+            ),
+            ("chdir(", &[]),
+            (".exists()", &[]),
+        ] {
+            let called = build.match_indices(call).filter(|(at, _)| {
+                !build[..*at].ends_with(|c: char| c == '_' || c == ':' || c.is_alphanumeric())
+            });
+            assert_eq!(called.count(), places.len(), "{call} {build}");
+            assert!(places.iter().all(|place| build.contains(place)), "{call}");
+            assert!(!grants.contains(&format!(" {call}")), "{call} {grants}");
+        }
+        // The handle of the root is the one its mount gave, before and after the pivot.
+        check_adapter(
+            include_str!("filesystem.rs"),
+            &[
+                "Mount(spec) if spec.target == new_root => Some(mounts::new_file_system(spec)),",
+                "mounts::attach(&root.handle, folder).map_err(io_err)?;",
+                "Ok(root.handle) }",
+                "let root = Root { handle: pivoted?, name: Path::new(\"/\"), };",
             ],
         );
     }
@@ -657,7 +705,7 @@ mod devices {
         );
         check_adapter(
             include_str!("filesystem.rs"),
-            &["CheckedDevice(node) => bind_device(&node, &sources[node.source])?,"],
+            &["CheckedDevice(node) => bind_device(&root, &node, &sources[node.source])?,"],
         );
     }
 
@@ -716,12 +764,18 @@ mod devices {
             .unwrap();
         let (mount, _) = pivot.split_once("DetachOldRoot(path) =>").unwrap();
         assert!(
-            mount
-                .contains("ProcOrEmpty(spec) => { if let Err(e) = apply_mount(&spec) { eprintln!("),
+            mount.contains(
+                "ProcOrEmpty(spec) => { if let Err(e) = mount_own(&root, &spec) { eprintln!("
+            ),
             "{mount}"
         );
         assert_eq!(mount.split_once("\" );").unwrap().1, " } } ", "{mount}");
-        assert_eq!(pivot.matches("mount(").count(), 1, "{pivot}");
+        assert_eq!(pivot.matches("mount_own(").count(), 1, "{pivot}");
+        // A new file system, onto the handle of its mount point.
+        assert!(code.contains(
+            "let point = root.open(&spec.target)?.handle()?; \
+             mounts::mount_new(spec, point).map(drop).map_err(io_err) }"
+        ));
     }
 }
 
@@ -834,6 +888,7 @@ mod grants {
     /// "a read grant leaves the link, a write grant fails the launch."
     #[test]
     fn root_and_dev_are_refused_by_name_and_no_bind_follows_a_final_link() {
+        use paths::Found;
         use paths::MountPoint::*;
         for (name, refused) in [
             ("/", true),
@@ -862,13 +917,14 @@ mod grants {
                     continue;
                 }
                 assert_eq!(target, Ok(format!("/stage/root{name}").into()), "{facts}");
-                assert_eq!(grant.mount_point(None), Ok(Create), "{facts} missing");
+                let missing = grant.mount_point(Found::<u8>::Absent);
+                assert_eq!(missing, Ok(Create), "{facts} missing");
                 assert_eq!(
-                    grant.mount_point(Some(false)),
-                    Ok(Reuse),
+                    grant.mount_point(Found::Opened(7)),
+                    Ok(Reuse(7)),
                     "{facts} existing"
                 );
-                let link = grant.mount_point(Some(true));
+                let link = grant.mount_point(Found::<u8>::LinkAtEnd);
                 if floor == RO {
                     assert_eq!(link, Ok(Skip), "{facts} link");
                 } else {
@@ -1022,19 +1078,23 @@ mod masks {
     /// docs/security.md, Masks and refusals: "A hidden file or directory looks empty; writes fail".
     #[test]
     fn mask_kinds_are_late_and_only_file_masks_share_an_unlinked_inode() {
+        use paths::Found;
         use paths::MaskStep::*;
         use std::cell::Cell;
         let policy = &parsed(json!({"hide_paths": ["/a", "/b"]})).policy;
         let root = Path::new("/stage/root");
         let empty = root.join(".agent6-hidden-file");
-        let dir = |p: &str| {
-            Directory(MountSpec {
+        // The handle of a target is its place in the list.
+        let place = |p: &str| usize::from(p == "b");
+        let dir = |p: &str| Directory {
+            mount: MountSpec {
                 source: Path::new("tmpfs"),
                 target: root.join(p),
                 fs_type: "tmpfs",
                 flags: RW | MsFlags::MS_NOEXEC,
                 options: "mode=0755",
-            })
+            },
+            point: place(p),
         };
         let file = |p: &str, create| File {
             bind: MountSpec {
@@ -1044,6 +1104,7 @@ mod masks {
                 flags: MsFlags::MS_BIND,
                 options: "",
             },
+            point: place(p),
             create,
             floor: RO | MsFlags::MS_NOEXEC,
         };
@@ -1065,21 +1126,30 @@ mod masks {
         ] {
             let facts = format!("{policy:?} is_dir={kinds:?}");
             let seen = Cell::new(0);
-            let mut steps = paths::mask_steps(root, &policy.hide_paths, &empty, |p| {
+            let open = |p: &Path| {
                 let i = seen.get();
                 assert_eq!(p, root.join(["a", "b"][i]), "{facts}");
                 seen.set(i + 1);
-                kinds[i]
-            });
+                Ok(kinds[i].map_or(Found::Absent, |_| Found::Opened(i)))
+            };
+            let is_dir = |i: &usize| kinds[*i] == d;
+            let mut steps = paths::mask_steps(root, &policy.hide_paths, &empty, open, is_dir);
             assert_eq!(seen.get(), 0, "{facts}");
             for (i, step) in expected.into_iter().enumerate() {
-                assert_eq!(steps.next(), Some(step), "{facts} step={i}");
+                assert_eq!(steps.next(), Some(Ok(step)), "{facts} step={i}");
                 if i == 0 && kinds[0].is_some() {
                     assert_eq!(seen.get(), 1, "{facts} second target probed too soon");
                 }
             }
             assert_eq!(steps.next(), None, "{facts}");
             assert_eq!(seen.get(), 2, "{facts}");
+        }
+        // A link ends the start.
+        for link in [Found::LinkAtEnd, Found::<usize>::LinkOnTheWay] {
+            let mut found = [link].into_iter();
+            let open = |_: &Path| Ok(found.next().unwrap());
+            let mut steps = paths::mask_steps(root, &policy.hide_paths, &empty, open, |_| true);
+            assert!(matches!(steps.next(), Some(Err(_))), "{policy:?}");
         }
     }
 
@@ -1133,19 +1203,20 @@ mod masks {
             ],
             "{facts}"
         );
-        for mask in ["data/h", "usr/tools", "real/h", "alias/h"] {
-            assert_eq!(
-                paths::seal_mask(root.join(mask)),
-                MountSpec {
-                    source: Path::new(""),
-                    target: root.join(mask),
-                    fs_type: "",
-                    flags: MsFlags::MS_REMOUNT | RO | MsFlags::MS_NOEXEC,
-                    options: "",
-                },
-                "{facts} mask={mask}"
-            );
-        }
+        // The seal sets one mount, that of the mask's own descriptor: a grant inside keeps its flags.
+        assert_eq!(paths::MASK_FLOOR, RO | MsFlags::MS_NOEXEC);
+        check_adapter(
+            include_str!("filesystem/mounts.rs"),
+            &["mount_setattr(mask.as_fd(), 0, plan::floor_attributes(paths::MASK_FLOOR)) }"],
+        );
+        check_adapter(
+            include_str!("filesystem/grants.rs"),
+            &[
+                "let mask = mounts::mount_new(&mount, point).map_err(",
+                "folders.push((mount.target, mask));",
+                "for (target, mask) in folders { mounts::seal(mask)",
+            ],
+        );
     }
 }
 

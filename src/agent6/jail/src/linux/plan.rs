@@ -57,7 +57,7 @@ pub fn decide(policy: Policy) -> Plan {
 pub enum SetupStep {
     Namespaces(Network),
     ForkAndTie,
-    /// `mounts`: check the three calls that a bind takes first.
+    /// `mounts`: check the six calls that make a mount first.
     OpenSources {
         mounts: bool,
     },

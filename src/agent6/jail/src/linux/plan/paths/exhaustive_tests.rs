@@ -295,14 +295,23 @@ fn grant_targets_reject_root_and_dev_and_never_follow_a_final_link() {
         ensure(grant.floor() == floor, || {
             format!("floor {:?}, not {floor:?}", grant.floor())
         })?;
-        let points = [None, Some(false), Some(true)].map(|link| grant.mount_point(link));
-        let plain = points[..2] == [Ok(MountPoint::Create), Ok(MountPoint::Reuse)];
+        let found = [
+            Found::Absent,
+            Found::Opened(7),
+            Found::LinkAtEnd,
+            Found::LinkOnTheWay,
+        ];
+        let points = found.map(|found| grant.mount_point(found));
+        let plain = points[..2] == [Ok(MountPoint::Create), Ok(MountPoint::Reuse(7))];
         let linked = match grant.access {
             Read => points[2] == Ok(MountPoint::Skip),
             Write => (points[2].as_ref())
                 .is_err_and(|e| e.starts_with(&format!("{shown}: a symbolic link"))),
         };
-        ensure(plain && linked, || format!("mount points {points:?}"))
+        let behind = (points[3].as_ref()).is_err_and(|e| e.starts_with(&format!("{shown}: ")));
+        ensure(plain && linked && behind, || {
+            format!("mount points {points:?}")
+        })
     }
 }
 
@@ -367,87 +376,109 @@ fn protection_checks_containment_before_kind_and_binds_the_resolved_source() {
     }
 }
 
-/// Each step probes only the next target; a directory gets a tmpfs, the first file mask creates
-/// the shared empty file, every mask seals read-only, and one unlink follows the last name when
-/// any file was masked.
+/// Each step opens only the next target and carries its handle; a directory gets a tmpfs, the
+/// first file mask creates the shared empty file, a link ends the steps with the target it is at,
+/// and one unlink follows the last name when any file was masked.
 #[test]
 fn masks_observe_each_target_in_turn_and_unlink_one_shared_file() {
-    // Each kind (missing, directory or file) for each of up to 11 names: 265,720 inputs,
-    // 4.6 s in a debug build.
-    const NAMES: usize = 11;
+    // Each kind (missing, directory, file or either link) for each of up to 7 names: 97,656
+    // inputs, 1.0 s in a debug build.
+    const NAMES: usize = 7;
     let root = Path::new("/root");
     let empty = root.join(".agent6-hidden-file");
     let names: Vec<PathBuf> = (0..NAMES).map(|i| format!("/m{i}").into()).collect();
     let mut inputs = Inputs::new("mask_steps");
-    for kinds in every_list(&[None, Some(true), Some(false)], NAMES) {
+    let all = [
+        Kind::Missing,
+        Kind::Directory,
+        Kind::File,
+        Kind::LinkAtEnd,
+        Kind::LinkOnTheWay,
+    ];
+    for kinds in every_list(&all, NAMES) {
         let checked = violation(root, &names[..kinds.len()], &empty, &kinds);
         inputs.check(&kinds, checked);
     }
     inputs.finish();
 
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum Kind {
+        Missing,
+        Directory,
+        File,
+        LinkAtEnd,
+        LinkOnTheWay,
+    }
+
     fn violation(
         root: &Path,
         names: &[PathBuf],
         empty: &Path,
-        kinds: &[Option<bool>],
+        kinds: &[Kind],
     ) -> Result<(), String> {
         let probes = RefCell::new(Vec::new());
-        let mut steps = mask_steps(root, names, empty, |target| {
+        // The handle is the place in the list, so each step shows which open it came from.
+        let open = |target: &Path| {
             let mut probes = probes.borrow_mut();
             probes.push(target.to_owned());
-            kinds.get(probes.len() - 1).copied().flatten()
-        });
+            let i = probes.len() - 1;
+            Ok(match kinds.get(i).copied().unwrap_or(Kind::Missing) {
+                Kind::Missing => Found::Absent,
+                Kind::Directory | Kind::File => Found::Opened(i),
+                Kind::LinkAtEnd => Found::LinkAtEnd,
+                Kind::LinkOnTheWay => Found::LinkOnTheWay,
+            })
+        };
+        let is_dir = |point: &usize| kinds[*point] == Kind::Directory;
+        let mut steps = mask_steps(root, names, empty, open, is_dir);
         let mut created = false;
         for (i, (name, kind)) in names.iter().zip(kinds).enumerate() {
-            let Some(directory) = *kind else {
-                continue;
-            };
             let target = rebased(root, name, 1);
-            let want = if directory {
-                MaskStep::Directory(MountSpec {
-                    source: Path::new("tmpfs"),
-                    target: target.clone(),
-                    fs_type: "tmpfs",
-                    flags: RW | MsFlags::MS_NOEXEC,
-                    options: "mode=0755",
-                })
-            } else {
-                let bind = MountSpec {
-                    source: empty,
-                    target: target.clone(),
-                    fs_type: "",
-                    flags: MsFlags::MS_BIND,
-                    options: "",
-                };
-                let create = !std::mem::replace(&mut created, true);
-                let floor = RO | MsFlags::MS_NOEXEC;
-                MaskStep::File {
-                    bind,
-                    create,
-                    floor,
-                }
+            let want = match kind {
+                Kind::Missing => continue,
+                Kind::Directory => Ok(MaskStep::Directory {
+                    mount: MountSpec {
+                        source: Path::new("tmpfs"),
+                        target,
+                        fs_type: "tmpfs",
+                        flags: RW | MsFlags::MS_NOEXEC,
+                        options: "mode=0755",
+                    },
+                    point: i,
+                }),
+                Kind::File => Ok(MaskStep::File {
+                    bind: MountSpec {
+                        source: empty,
+                        target,
+                        fs_type: "",
+                        flags: MsFlags::MS_BIND,
+                        options: "",
+                    },
+                    point: i,
+                    create: !std::mem::replace(&mut created, true),
+                    floor: RO | MsFlags::MS_NOEXEC,
+                }),
+                Kind::LinkAtEnd | Kind::LinkOnTheWay => Err(format!("mask {}: ", target.display())),
             };
             let step = steps.next();
             let probed = probes.borrow().len();
             ensure(probed == i + 1, || {
                 format!("{probed} targets probed for {want:?}")
             })?;
-            ensure(step.as_ref() == Some(&want), || {
+            let refused = match (&step, &want) {
+                (Some(Err(said)), Err(start)) => said.starts_with(start.as_str()),
+                _ => false,
+            };
+            ensure(refused || step.as_ref() == Some(&want), || {
                 format!("step {step:?}, not {want:?}")
             })?;
-            let seal = MountSpec {
-                source: Path::new(""),
-                target: target.clone(),
-                fs_type: "",
-                flags: MsFlags::MS_REMOUNT | RO | MsFlags::MS_NOEXEC,
-                options: "",
-            };
-            ensure(seal_mask(target) == seal, || {
-                format!("the seal is not {seal:?}")
-            })?;
+            // The launcher asks for no step after an error.
+            if refused {
+                return Ok(());
+            }
         }
         let last = steps.next();
-        let want = created.then_some(MaskStep::Unlink(empty));
+        let want = created.then_some(Ok(MaskStep::Unlink(empty)));
         ensure(last == want, || {
             format!("after the last name {last:?}, not {want:?}")
         })?;

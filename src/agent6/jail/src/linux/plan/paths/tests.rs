@@ -121,16 +121,35 @@ fn grant_targets_reject_root_and_dev_and_never_follow_a_final_link() {
             assert!(refused.target(root).is_err());
         }
         assert_eq!(grant.target(root).unwrap(), root.join("g"));
-        assert_eq!(grant.mount_point(None), Ok(MountPoint::Create));
-        assert_eq!(grant.mount_point(Some(false)), Ok(MountPoint::Reuse));
+        assert_eq!(
+            grant.mount_point(Found::<u8>::Absent),
+            Ok(MountPoint::Create)
+        );
+        assert_eq!(
+            grant.mount_point(Found::Opened(7)),
+            Ok(MountPoint::Reuse(7))
+        );
     }
-    assert_eq!(read.mount_point(Some(true)), Ok(MountPoint::Skip));
+    let link = || Found::<u8>::LinkAtEnd;
+    assert_eq!(read.mount_point(link()), Ok(MountPoint::Skip));
     assert!(write
-        .mount_point(Some(true))
+        .mount_point(link())
         .unwrap_err()
         .starts_with("write grant /g (bound from /real): a symbolic link"));
+    for grant in [&read, &write] {
+        let refused = grant.mount_point(Found::<u8>::LinkOnTheWay).unwrap_err();
+        assert!(refused.ends_with("mount point: Too many levels of symbolic links (os error 40)"));
+    }
     assert_eq!(read.floor(), RO_FLOOR);
     assert_eq!(write.floor(), RW_FLOOR);
+}
+
+#[test]
+fn a_mount_point_without_a_handle_has_the_words_of_the_system() {
+    assert_eq!(Found::Opened(7).handle(), Ok(7));
+    assert_eq!(Found::<u8>::Absent.handle(), Err(Errno::ENOENT));
+    assert_eq!(Found::<u8>::LinkAtEnd.handle(), Err(Errno::ELOOP));
+    assert_eq!(Found::<u8>::LinkOnTheWay.handle(), Err(Errno::ELOOP));
 }
 
 #[test]
@@ -176,29 +195,37 @@ fn masks_observe_each_target_in_turn_and_unlink_one_shared_file() {
     let root = Path::new("/root");
     let empty = root.join(".agent6-hidden-file");
     let seen = Cell::new(0);
-    let mut steps = mask_steps(root, &names, &empty, |target| {
+    let open = |target: &Path| {
         let i = seen.get();
         assert_eq!(target, root.join(["d", "d/covered", "f", "g"][i]));
         seen.set(i + 1);
-        [Some(true), None, Some(false), Some(false)][i]
-    });
+        Ok(if i == 1 {
+            Found::Absent
+        } else {
+            Found::Opened(i)
+        })
+    };
+    let mut steps = mask_steps(root, &names, &empty, open, |point| *point == 0);
     let writable = MsFlags::MS_NOSUID | MsFlags::MS_NODEV | MsFlags::MS_NOEXEC;
     assert_eq!(seen.get(), 0);
     assert_eq!(
         steps.next(),
-        Some(Directory(MountSpec {
-            source: Path::new("tmpfs"),
-            target: root.join("d"),
-            fs_type: "tmpfs",
-            flags: writable,
-            options: "mode=0755",
+        Some(Ok(Directory {
+            mount: MountSpec {
+                source: Path::new("tmpfs"),
+                target: root.join("d"),
+                fs_type: "tmpfs",
+                flags: writable,
+                options: "mode=0755",
+            },
+            point: 0,
         }))
     );
     assert_eq!(seen.get(), 1);
-    for (name, create) in [("f", true), ("g", false)] {
+    for (name, point, create) in [("f", 2, true), ("g", 3, false)] {
         assert_eq!(
             steps.next(),
-            Some(File {
+            Some(Ok(File {
                 bind: MountSpec {
                     source: &empty,
                     target: root.join(name),
@@ -206,24 +233,32 @@ fn masks_observe_each_target_in_turn_and_unlink_one_shared_file() {
                     flags: MsFlags::MS_BIND,
                     options: "",
                 },
+                point,
                 create,
                 floor: writable | MsFlags::MS_RDONLY,
-            })
+            }))
         );
     }
-    assert_eq!(steps.next(), Some(Unlink(&empty)));
+    assert_eq!(steps.next(), Some(Ok(Unlink(&empty))));
     assert_eq!(steps.next(), None);
-    assert_eq!(mask_steps(root, &names, &empty, |_| Some(true)).count(), 4);
-    assert_eq!(
-        seal_mask(root.join("d")),
-        MountSpec {
-            source: Path::new(""),
-            target: root.join("d"),
-            fs_type: "",
-            flags: writable | MsFlags::MS_RDONLY | MsFlags::MS_REMOUNT,
-            options: "",
-        }
-    );
+    assert_eq!(MASK_FLOOR, writable | MsFlags::MS_RDONLY);
+}
+
+#[test]
+fn a_mask_that_meets_a_link_or_cannot_be_opened_ends_the_start() {
+    let names = ["/d", "/link"].map(PathBuf::from);
+    let (root, empty) = (Path::new("/root"), Path::new("/root/empty"));
+    let words = "mask /root/link: Too many levels of symbolic links (os error 40)";
+    for (second, said) in [
+        (Ok(Found::LinkAtEnd), words),
+        (Ok(Found::LinkOnTheWay), words),
+        (Err("no descriptor".into()), "no descriptor"),
+    ] {
+        let mut answers = [Ok(Found::Opened(())), second].into_iter();
+        let mut steps = mask_steps(root, &names, empty, |_| answers.next().unwrap(), |()| true);
+        assert!(matches!(steps.next(), Some(Ok(MaskStep::Directory { .. }))));
+        assert_eq!(steps.next(), Some(Err(said.into())));
+    }
 }
 
 #[test]

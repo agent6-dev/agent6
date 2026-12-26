@@ -8,17 +8,22 @@ use std::os::fd::{AsFd, OwnedFd};
 use std::path::{Path, PathBuf};
 
 use landlock::PathFd;
+use nix::errno::Errno;
+use nix::fcntl::AT_FDCWD;
 use nix::mount::{mount, umount2, MntFlags, MsFlags};
 use nix::sys::stat::fstat;
-use nix::unistd::{chdir, pivot_root};
+use nix::unistd::{fchdir, pivot_root};
 
+use super::plan::paths;
 use super::plan::{self, AfterPivot, MountSpec, RootStep, TreeFailure};
-use super::sources::{is_folder, Sources};
+use super::sources::{is_folder, open_nofollow, Sources};
 use crate::{io_err, Policy};
 use grants::{bind_grant, mask_hidden_paths, seal_masks};
+use mount_points::Root;
 
 mod grants;
 pub mod mount_calls;
+mod mount_points;
 mod mounts;
 
 /// Make the directory the jail's root is built in: a fresh one in /tmp, mode
@@ -39,18 +44,14 @@ fn make_stage() -> io::Result<PathBuf> {
     Path::new(OsStr::from_bytes(&template[..template.len() - 1])).canonicalize()
 }
 
-/// Every mount that is no bind.
-fn apply_mount(spec: &MountSpec) -> nix::Result<()> {
-    mount(
-        Some(spec.source),
-        &spec.target,
-        Some(spec.fs_type),
-        spec.flags,
-        Some(spec.options),
-    )
+/// Mount a file system of the jail's own at its mount point.
+fn mount_own(root: &Root, spec: &MountSpec) -> io::Result<()> {
+    let point = root.open(&spec.target)?.handle()?;
+    mounts::mount_new(spec, point).map(drop).map_err(io_err)
 }
 
 fn bind_tree(
+    root: &Root,
     tree: &MountSpec,
     floor: MsFlags,
     failure: TreeFailure,
@@ -68,8 +69,9 @@ fn bind_tree(
     let Some(source) = source else {
         return Ok(());
     };
-    let bound = fs::create_dir_all(&tree.target).and_then(|()| {
-        mounts::bind(source, tree, Some(floor)).map_err(|e| io::Error::other(e.text("", "")))
+    let bound = root.folder(&tree.target).and_then(|found| {
+        let point = found.handle()?;
+        mounts::bind(source, tree, Some(floor), point).map_err(|e| io::Error::other(e.text("", "")))
     });
     // Without its flags a tool folder would let the child overwrite a tool the host will run.
     // A bind attaches last, so a failed one leaves the folder missing and never writable.
@@ -79,23 +81,26 @@ fn bind_tree(
     bound
 }
 
-fn bind_device(node: &MountSpec, source: impl AsFd) -> io::Result<()> {
-    fs::create_dir_all(node.target.parent().unwrap_or(Path::new("/")))?;
-    fs::File::create(&node.target)?;
-    mounts::bind(source, node, None).map_err(|e| io::Error::other(e.text("", "")))
+fn bind_device(root: &Root, node: &MountSpec, source: impl AsFd) -> io::Result<()> {
+    let point = root.make(&node.target, false)?.handle()?;
+    if is_folder(&fstat(&point)?) {
+        return Err(Errno::EISDIR.into());
+    }
+    mounts::bind(source, node, None, point).map_err(|e| io::Error::other(e.text("", "")))
 }
 
 fn protect_paths(
+    root: &Root,
     names: &[PathBuf],
     cwd: &Path,
     workspace: &Path,
     sources: &Sources,
 ) -> io::Result<()> {
-    use plan::paths::Protection;
+    use paths::Protection;
     let is_dir = |path: &Path| fstat(&sources[path]).is_ok_and(|found| is_folder(&found));
     for name in names {
         let opened = sources.contains_key(name).then_some(name.as_path());
-        let (bind, directory, floor) = match plan::paths::protect(cwd, workspace, opened, is_dir) {
+        let (bind, directory, floor) = match paths::protect(cwd, workspace, opened, is_dir) {
             Protection::Skip => continue,
             Protection::Escape(source) => {
                 eprintln!(
@@ -113,15 +118,12 @@ fn protect_paths(
             } => (mount, directory, floor),
         };
         let target = &bind.target;
-        if directory {
-            fs::create_dir_all(target)?;
-        } else if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent)?;
-            if !target.exists() {
-                fs::File::create(target)?;
-            }
-        }
-        mounts::bind(&sources[name], &bind, Some(floor)).map_err(|e| {
+        let found = if directory {
+            root.folder(target)?
+        } else {
+            root.make(target, false)?
+        };
+        mounts::bind(&sources[name], &bind, Some(floor), found.handle()?).map_err(|e| {
             let at = target.display();
             io::Error::other(e.text(
                 &format!("protect bind {} -> {at}: ", bind.source.display()),
@@ -132,45 +134,70 @@ fn protect_paths(
     Ok(())
 }
 
+/// Build the root and pivot into it. The descriptor returned is the root's mount.
 fn build_and_pivot(
     policy: &Policy,
     sources: &Sources,
     stage: &Path,
     new_root: &Path,
-) -> io::Result<()> {
+) -> io::Result<OwnedFd> {
     use RootStep::*;
-    let mut masked_dirs = Vec::new();
-    for step in plan::root_steps(policy, stage, new_root) {
+    let steps = plan::root_steps(policy, stage, new_root);
+    // Made before its folder is there: each later step opens its mount point from this handle.
+    let made = steps.iter().find_map(|step| match step {
+        Mount(spec) if spec.target == new_root => Some(mounts::new_file_system(spec)),
+        _ => None,
+    });
+    let root = Root {
+        handle: made.expect("the plan mounts the root").map_err(io_err)?,
+        name: new_root,
+    };
+    let mut masks = Vec::new();
+    for step in steps {
         match step {
-            Mount(spec) => apply_mount(&spec).map_err(io_err)?,
+            // By name, for the stage alone: mkdtemp made it, and it must be unbindable.
+            Mount(spec) if spec.target == stage => mount(
+                Some(spec.source),
+                stage,
+                Some(spec.fs_type),
+                spec.flags,
+                Some(spec.options),
+            )
+            .map_err(io_err)?,
+            Mount(spec) if spec.target == new_root => {
+                let folder = open_nofollow(AT_FDCWD, new_root)?;
+                mounts::attach(&root.handle, folder).map_err(io_err)?;
+            }
+            Mount(spec) => mount_own(&root, &spec)?,
             CreateRoot => fs::create_dir(new_root)?,
-            Dir(path) => fs::create_dir_all(path)?,
-            Home(path) => fs::create_dir_all(path).map_err(io_err)?,
-            Tree(tree, floor, failure) => bind_tree(&tree, floor, failure, sources)?,
+            Dir(path) | Home(path) => drop(root.folder(&path)?.handle()?),
+            Tree(tree, floor, failure) => bind_tree(&root, &tree, floor, failure, sources)?,
             DeviceIfPresent(node) => {
                 if let Ok(named) = PathFd::new(node.source) {
-                    bind_device(&node, named)?;
+                    bind_device(&root, &node, named)?;
                 }
             }
-            CheckedDevice(node) => bind_device(&node, &sources[node.source])?,
-            Symlink(src, dst) => std::os::unix::fs::symlink(src, dst)?,
+            CheckedDevice(node) => bind_device(&root, &node, &sources[node.source])?,
+            Symlink(src, dst) => root.link(src, &dst)?,
             Grants(pass) => {
                 for grant in pass.grants(policy, |source| sources.contains_key(source)) {
                     let grant = grant.map_err(io::Error::other)?;
                     let source = &sources[grant.source];
-                    bind_grant(grant, source, new_root)?;
+                    bind_grant(&root, grant, source)?;
                 }
             }
-            Protect(names, workspace) => protect_paths(names, &policy.cwd, &workspace, sources)?,
-            Mask(names, empty) => masked_dirs = mask_hidden_paths(new_root, names, &empty)?,
-            SealMasks => seal_masks(masked_dirs.drain(..))?,
+            Protect(names, workspace) => {
+                protect_paths(&root, names, &policy.cwd, &workspace, sources)?;
+            }
+            Mask(names, empty) => masks = mask_hidden_paths(&root, names, &empty)?,
+            SealMasks => seal_masks(masks.drain(..))?,
             Pivot(put_old) => {
                 fs::create_dir_all(&put_old)?;
                 pivot_root(new_root, &put_old).map_err(io_err)?;
             }
         }
     }
-    Ok(())
+    Ok(root.handle)
 }
 
 /// Build the jail's root in a directory of its own, pivot into it, and remove
@@ -188,14 +215,17 @@ pub fn setup_rootfs(policy: &Policy, sources: &Sources) -> io::Result<()> {
             stage.display()
         );
     }
-    pivoted?;
+    let root = Root {
+        handle: pivoted?,
+        name: Path::new("/"),
+    };
 
     for step in plan::after_pivot(&policy.cwd) {
         match step {
-            Chdir(path) => chdir(path).map_err(io_err)?,
+            Chdir(path) => root.open(path)?.handle().and_then(fchdir).map_err(io_err)?,
             ProcOrEmpty(spec) => {
                 // Never substitute host proc: it exposes host PIDs and tunables.
-                if let Err(e) = apply_mount(&spec) {
+                if let Err(e) = mount_own(&root, &spec) {
                     eprintln!(
                         "[agent6-jail] warning: fresh /proc mount failed ({e}); /proc will be \
                          empty inside the jail, so binaries that find their libraries relative \
