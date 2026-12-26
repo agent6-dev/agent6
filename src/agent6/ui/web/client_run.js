@@ -187,7 +187,7 @@ async function renderRun(id, opts, gen) {
   // A prompt waiting in the conversation while another widget shows dots the button and the Conversation entry; the button's name and title say so.
   const markPrompt = () => {
     const conv = wmenu.querySelector('[data-w="conv"]');
-    const away = !!cc.conv.prompts.querySelector(':scope > :not(.closed)') && !conv.hasAttribute('aria-current');
+    const away = !!cc.conv.openPrompt() && !conv.hasAttribute('aria-current');
     wbtn.classList.toggle('prompt-waits', away); conv.classList.toggle('prompt-waits', away);
     wbtn.title = away ? 'Widgets: a prompt waits in Conversation' : 'Widgets'; // titled as the theme button beside it
     wbtn.setAttribute('aria-label', wbtn.title);
@@ -233,6 +233,7 @@ async function renderRun(id, opts, gen) {
     min: rem => 13.75 * rem, max: () => window.innerWidth * 0.6,
   }), cc.card);
   paintRun(cards, snap);
+  dropWaiting(id); // the page opens at its prompt
   cc.conv.refresh().then(() => cc.conv.toTail());
 
   // The stream stays open across a finish: a resume from any surface logs into
@@ -251,7 +252,8 @@ async function renderRun(id, opts, gen) {
       return;
     }
     paintRun(cards, s);
-    announceSessions(statuses, [s], false); // the hub raises the OS notification
+    // The hub raises the OS notification. A prompt on screen says itself that the session waits.
+    if (s.status !== 'waiting' || !cc.conv.showsPrompt()) announceSessions(statuses, [s], false);
     statuses = seedStatuses([s]);
     hbState.spin++;
     if (s.stream_dead) { closeLive(); setTimeout(() => cc.conv.refresh(), 900); return; }

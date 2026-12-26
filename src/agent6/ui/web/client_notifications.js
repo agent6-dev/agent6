@@ -18,9 +18,15 @@ function announceSessions(prev, rows, notify = true) {
     else if (LIVE_WORDS.includes(before) && !LIVE_WORDS.includes(r.status)) title = `${r.session_id} ${r.status_label}`;
     if (!title) continue;
     const notice = toast(title);
+    if (r.status === 'waiting') notice.waits = r.session_id;
     if (!notify && r.status === 'stopped') notice.classList.add('run-stop');
     if (notify) osNotify('agent6: ' + title, firstLine(r.task, 120));
   }
+}
+
+// The page that shows a session's prompt takes down the message that the session waits.
+function dropWaiting(id) {
+  for (const notice of [...document.getElementById('toasts').children]) if (notice.waits === id) notice.remove();
 }
 
 function toast(msg, level) {

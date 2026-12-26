@@ -34,6 +34,7 @@ function makeConv(url, box, body, empty = {}) {
   showControl();
   liveHost.style.display = 'none';
   conv.prompts = el('div', 'prompts'); // paintPrompts' boxes, after the last line, so new lines land above them
+  conv.prompts.setAttribute('aria-live', 'polite'); // a prompt on screen raises no message to read out
   body.append(itemsHost, liveHost, conv.prompts);
   const scroller = () => phoneLayout.matches ? document.scrollingElement : box;
   if (!phoneLayout.matches) box.classList.add('tail');
@@ -54,11 +55,15 @@ function makeConv(url, box, body, empty = {}) {
   const pageScroll = () => box.isConnected ? mark() : removeEventListener('scroll', pageScroll);
   addEventListener('scroll', pageScroll);
   const toEnd = () => { const s = scroller(); s.scrollTop = s.scrollHeight; };
-  const follow = new ResizeObserver(() => { if (box.classList.contains('tail') && box.checkVisibility()) toEnd(); mark(); });
+  const follows = () => box.classList.contains('tail') && box.checkVisibility();
+  const follow = new ResizeObserver(() => { if (follows()) toEnd(); mark(); });
   follow.observe(box); follow.observe(body);
   // Removing lines during a paint can clamp the offset without a user scroll.
   new MutationObserver(() => { top = Math.min(top, scroller().scrollTop); }).observe(body, { childList: true, subtree: true });
   conv.toTail = () => { box.classList.add('tail'); toEnd(); };
+  conv.openPrompt = () => conv.prompts.querySelector(':scope > :not(.closed)');
+  // Whether an open prompt is on screen: the reader is at the tail, with no dialog over it.
+  conv.showsPrompt = () => follows() && !!conv.openPrompt() && !document.querySelector('dialog[open]');
   const emptyNote = () => conv.finished
     ? empty.done || 'this session made no conversation'
     : empty.live || 'no conversation yet; it appears as the session streams';

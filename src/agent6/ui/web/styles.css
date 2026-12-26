@@ -399,8 +399,8 @@ kbd {
   padding: 0.5rem 1rem 1rem; overflow-y: auto; scrollbar-width: none; /* its scrollbar would take no click */
   display: flex; flex-direction: column-reverse; align-items: center; gap: 0.5rem; pointer-events: none;
 }
-/* Keep the stop notice off the last line of the conversation. */
-#toasts:has(> .run-stop) { flex-direction: column; }
+/* Keep the stop notice off the last line of the conversation, and every message off a prompt's buttons at a page's foot. */
+#toasts:has(> .run-stop), .content:has(.prompt-box) ~ #toasts { flex-direction: column; }
 /* An open completion list rises over the messages, which end at its dock's top edge. */
 .composer.dock:has(.ac-pop) { z-index: 51; }
 dialog > #toasts { bottom: 0; } /* the backdrop covers the dock: the messages keep clear of the dialog where they can */

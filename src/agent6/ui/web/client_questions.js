@@ -63,6 +63,7 @@ function paintQuestions(host, data) {
   }
   let prev = null;
   for (const [key, set] of want) {
+    if (set.waits) dropWaiting(set.session);
     let card = have.get(key);
     if (card) paintQuestionHead(card, set);
     else { card = questionCard(set); card.dataset.key = key; host.insertBefore(card, prev ? prev.nextSibling : host.firstChild); }
