@@ -583,8 +583,8 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
             active: A model call is in flight.
 
         Returns:
-            The end story, the live deltas, a waiting, working or starting line, or the
-            dead state; else "Model idle".
+            The end story, the live deltas, a waiting, retrying, working or starting line, or
+            the dead state; else "Model idle".
         """
         tui = self._tui
         call = s.last_model_call
@@ -623,8 +623,8 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
             st.append(tui.waiting_label(), style="bold yellow")
         elif active and call is not None:
             spinner = format.spinner_frame(tui.spin)
-            secs = tui.seconds_since_event()
-            st.append(f"{spinner} {call.actor} working… {secs}s", style="dim italic")
+            doing = tui.retry_countdown() or f"working… {tui.seconds_since_event()}s"
+            st.append(f"{spinner} {call.actor} {doing}", style="dim italic")
         elif tui.dir_status[0] == "starting":
             st.append("starting", style=f"bold {theme.status_style('starting')}")
         elif (dead := tui.dead_note())[0]:

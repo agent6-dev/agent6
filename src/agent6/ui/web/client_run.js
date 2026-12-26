@@ -727,6 +727,8 @@ function paintRun(cards, s) {
     // Server-computed age: replayed history must not read as fresh activity
     // (an arrival anchor would show a 40-minute-wedged run as "working… 3s").
     last: Date.now() - 1000 * (s.last_event_age_s || 0),
+    // Seconds from the last event to the next attempt: this clock need not agree with the server's.
+    wait: (s.last_model_call?.retry_at || 0) - s.last_event_at,
     spin: 0,
   };
   hbTick();

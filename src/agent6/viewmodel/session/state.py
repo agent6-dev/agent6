@@ -117,6 +117,10 @@ def apply_event(  # noqa: C901, PLR0911, PLR0912, PLR0915  # one branch per even
         taken = tuple(dict.fromkeys((*state.merged_children, *merged)))
         state = dataclasses.replace(state, merged_children=taken)
 
+    last = state.last_model_call
+    if last is not None and (at := events.retry_at(event, last.retry_at)) != last.retry_at:
+        state = dataclasses.replace(state, last_model_call=dataclasses.replace(last, retry_at=at))
+
     record = events.parse_event(event)
     # The lifecycle and the usage fold once, under both folds; the view mirrors them.
     core = session_core.apply(state.core, record, event)

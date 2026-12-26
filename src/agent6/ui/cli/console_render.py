@@ -107,6 +107,7 @@ class ConsoleView:
         self._last_output_at = time.monotonic()
         # The fed event's own ts anchors the idle timer, so a replay measures from the run's time.
         self._event_ep: float | None = None
+        self._retry_at: float | None = None  # when a waiting retry calls the provider again
         self._active = False  # between session.start and session.stop
         self._status_active = False  # a transient spinner line is on screen
         self._paused = False  # an interactive /dev/tty prompt owns the line
@@ -150,6 +151,7 @@ class ConsoleView:
         with self._lock:
             # Anchored per event: a replay can end on an event that renders nothing yet.
             self._event_ep = events.event_epoch(event.get("ts"))
+            self._retry_at = events.retry_at(event, self._retry_at)
             self._bump_idle()
             if etype in ("approval.prompt", "question.prompt", "session.stop"):
                 self._attention(event)
@@ -347,7 +349,10 @@ class ConsoleView:
         self._flush()
 
     def _heartbeat_loop(self) -> None:
-        """Refresh a transient "working… Ns" line while a turn is in flight and silent."""
+        """Refresh a transient "working… Ns" line while a turn is in flight and silent.
+
+        While a retry waits, the line counts down to the next attempt instead.
+        """
         while not self._stop.wait(_HEARTBEAT_TICK_S):
             with self._lock:
                 if self._paused:
@@ -365,7 +370,9 @@ class ConsoleView:
                 self._spin += 1
                 glyph = format.spinner_frame(self._spin)
                 hint = "  (Ctrl-C to steer or stop)" if idle >= 20 else ""
-                body = f"{glyph} working… {int(idle)}s{hint}"
+                wait = format.retry_countdown(self._retry_at, now=time.time())
+                doing = wait or f"working… {int(idle)}s"
+                body = f"{glyph} {doing}{hint}"
                 terminal_guard.raw_stream(self._out).write("\r\x1b[2K")
                 self._out.write(self._c("dim", body) if self._color else body)
                 self._out.flush()

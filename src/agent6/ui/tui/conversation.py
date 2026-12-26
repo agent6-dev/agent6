@@ -585,7 +585,8 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         text = "".join(self._live_text).strip()
         body = rich_text.Text()
         if not think and not text:
-            body.append(f"{format.spinner_frame(self._spin)} working… ", style="bold cyan")
+            doing = self._host.retry_countdown() or "working…"
+            body.append(f"{format.spinner_frame(self._spin)} {doing} ", style="bold cyan")
         if think:
             # The thinking indicator always shows; the reasoning streams only when expanded.
             body.append(f"{format.spinner_frame(self._spin)} thinking… ", style="bold cyan")

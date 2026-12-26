@@ -14,6 +14,7 @@ from __future__ import annotations
 import dataclasses
 import datetime
 import json
+import math
 from collections.abc import Iterable, Mapping
 from typing import Any, cast, get_args
 
@@ -26,10 +27,22 @@ from agent6.sessions import (
     journal_model,
     journal_operator,
     journal_tools,
+    journal_types,
 )
 
 # The calls that end a session rather than work on it; literals, so no tools import.
 FINISH_TOOLS = frozenset({"finish_session", "finish_planning"})
+
+# The rows that end a retry's wait. A `claude` process journals no request, only words and outcome.
+_RETRY_WAIT_ENDS = journal_types.SESSION_START_EVENTS | {
+    "model.attempt",
+    "model.call",
+    "model.result",
+    "model.text_delta",
+    "model.thinking_delta",
+    "provider.request",
+    "session.stop",
+}
 
 
 def verification_word(value: object) -> kinds.Verification | None:
@@ -58,6 +71,38 @@ def event_epoch(value: object) -> float | None:
         except ValueError:
             return None
     return None
+
+
+def retry_delay(event: Mapping[str, Any]) -> float:
+    """Return the seconds agent6 waits after a `provider.retry` row.
+
+    Args:
+        event: The row.
+
+    Returns:
+        Its `delay_s`; 0 when agent6 retries at once, or when the row predates the field.
+    """
+    delay = event.get("delay_s")
+    if isinstance(delay, bool) or not isinstance(delay, int | float) or not math.isfinite(delay):
+        return 0.0
+    return max(0.0, float(delay))
+
+
+def retry_at(event: Mapping[str, Any], waiting: float | None) -> float | None:
+    """Return when agent6 calls the provider again, as of a row.
+
+    Args:
+        event: The row.
+        waiting: The time as of the row before it.
+
+    Returns:
+        The epoch seconds; None when no retry waits.
+    """
+    etype = event.get("type")
+    if etype == "provider.retry":
+        failed, delay = event_epoch(event.get("ts")), retry_delay(event)
+        return failed + delay if failed is not None and delay > 0 else None
+    return None if etype in _RETRY_WAIT_ENDS else waiting
 
 
 def tool_result_ok(value: Any) -> bool:

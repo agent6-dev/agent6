@@ -244,7 +244,7 @@ def format_log_line(event: dict[str, Any]) -> str:  # noqa: C901, PLR0912, PLR09
                 salient = f"{actor} in={tin} out={tout}"
         case "provider.retry":
             attempt, error = transcript_text.failed_attempt(event)
-            salient = f"{attempt}: {_cut(error, 160)}"
+            salient = f"{attempt}: {_cut(error, 160)}{transcript_text.next_attempt(event)}"
         case "pin.added":
             salient = f"pinned ({event.get('chars')} chars): {_cut(str(event.get('text', '')), 80)}"
         case "pin.refused":

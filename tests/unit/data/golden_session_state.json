@@ -25,7 +25,8 @@
     "provider": "openrouter",
     "context_tokens": 0,
     "streamed_text": "",
-    "streamed_thinking": ""
+    "streamed_thinking": "",
+    "retry_at": null
   },
   "tool_calls": [
     {

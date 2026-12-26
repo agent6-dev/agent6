@@ -483,3 +483,6 @@ class ProviderRetry(journal.Event):
     TYPE: ClassVar[str] = "provider.retry"
     attempt: int = pydantic.Field(description="Retry attempt number.")
     error: str = pydantic.Field(description="The failure diagnostic.")
+    delay_s: float = pydantic.Field(
+        description="Seconds agent6 waits before the next attempt; 0 when it retries at once."
+    )

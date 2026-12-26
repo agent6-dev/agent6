@@ -1005,6 +1005,8 @@ A provider error prompted another attempt.
 
 Shared fields: `attempt`, `error`.
 
+- `delay_s` (`float`): Seconds agent6 waits before the next attempt; 0 when it retries at once.
+
 ### question.answer
 
 The operator or the session's parent answered questions, or nobody could answer.
@@ -3423,6 +3425,7 @@ Source: `viewmodel.session.records.ModelCallView`.
 - `context_tokens` (`int`): The full prompt in tokens at the last completed call (fresh input plus cache reads and writes); 0 until a result lands.
 - `streamed_text` (`str`): The text of the call in flight, appended per delta, kept to the last `state._STREAM_TAIL` characters; empty once the call has returned.
 - `streamed_thinking` (`str`): The live reasoning, with the same lifecycle.
+- `retry_at` (`float | None`): When agent6 calls the provider again after a failed attempt, as epoch seconds; None when no retry waits.
 
 ### ToolCallView
 

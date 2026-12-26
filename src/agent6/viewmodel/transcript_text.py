@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import difflib
+import math
 import re
 import shlex
 from collections.abc import Callable
@@ -375,18 +376,26 @@ def failed_attempt(event: dict[str, Any]) -> tuple[str, str]:
     return attempt, error
 
 
+def next_attempt(event: dict[str, Any]) -> str:
+    """Return the end of a `provider.retry` line: `; next attempt in 3 s`, "" without a wait."""
+    delay = viewmodel_events.retry_delay(event)
+    return f"; next attempt in {math.ceil(delay)} s" if delay else ""
+
+
 def provider_retry_body(event: dict[str, Any], *, repeats: bool = False) -> str:
     """Word a provider error the run retries.
 
     Args:
         event: The `provider.retry` event.
-        repeats: An earlier line names the same error, so this one names the attempt alone.
+        repeats: An earlier line names the same error, so this one does not.
 
     Returns:
-        One line with the attempt that failed, how long it took and its error.
+        One line with the attempt that failed, how long it took, its error and the wait for the
+        next attempt.
     """
     attempt, error = failed_attempt(event)
-    return f"{attempt}: same error" if repeats else f"provider error, retrying ({attempt}): {error}"
+    line = f"{attempt}: same error" if repeats else f"provider error, retrying ({attempt}): {error}"
+    return line + next_attempt(event)
 
 
 def compact_requested_body(event: dict[str, Any]) -> str:

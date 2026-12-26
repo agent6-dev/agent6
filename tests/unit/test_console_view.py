@@ -387,6 +387,53 @@ def test_cli_heartbeat_spins_during_a_long_tool_run() -> None:
         view.close()
 
 
+def test_the_working_line_counts_down_to_the_next_attempt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The line read `working… Ns` while no call ran, for up to 30 s between two attempts."""
+    now = 1000.0
+    clock = types.SimpleNamespace(monotonic=lambda: now, time=lambda: now)
+    monkeypatch.setattr(console_render, "time", clock)
+    out = _CountingTTY()
+    view = console_render.ConsoleView(out, color=False)  # pyrefly: ignore[bad-argument-type]
+    retry = {"type": "provider.retry", "attempt": 1, "error": "after 0 s: refused", "ts": 1000}
+
+    def reads(at: float, line: str) -> None:
+        """Wait until the line drawn at a time, without its spinner, is this one."""
+        nonlocal now
+        with view._lock:
+            now = at
+            del out.chunks[:]
+        _wait_until(lambda: out.getvalue().rpartition("\x1b[2K")[2][2:] == line)
+
+    try:
+        view.feed({"type": "model.call", "actor": "worker", "model": "m", "ts": 990})
+        view.feed({**retry, "delay_s": 30.0})
+        # A child's row is no attempt: the wait goes on.
+        view.feed({"type": "parallel.child_activity", "activity": "x", "child": "k", "ts": 1000})
+        reads(1002.5, "retrying in 28s")
+        reads(1029.5, "retrying in 1s  (Ctrl-C to steer or stop)")
+        reads(1030.0, "working… 30s  (Ctrl-C to steer or stop)")
+        reads(1031.0, "working… 31s  (Ctrl-C to steer or stop)")
+        view.feed({**retry, "attempt": 2, "ts": 1031, "delay_s": 30.0})
+        reads(1040.0, "retrying in 21s")
+        view.feed({"type": "provider.request", "actor": "worker", "ts": 1040})
+        reads(1043.0, "working… 3s")
+        view.feed({**retry, "attempt": 3, "ts": 1043})  # a journal that holds no delay
+        reads(1045.0, "working… 2s")
+        view.feed({**retry, "attempt": 4, "ts": 1045, "delay_s": 30.0})
+        reads(1050.0, "retrying in 25s")
+        view.feed({"type": "session.stop", "reason": "steer_abort", "ts": 1050})
+        with view._lock:
+            now = 1055.0
+            del out.chunks[:]
+            before = out.flushes
+        _wait_until(lambda: out.flushes > before + 1)
+        assert not out.getvalue()  # a stopped run draws no line
+    finally:
+        view.close()
+
+
 def test_cli_heartbeat_silent_on_a_non_tty() -> None:
     """No spinner thread or bytes when the sink is not a terminal."""
     buf = io.StringIO()

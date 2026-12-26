@@ -26,6 +26,11 @@ def _retry(attempt: int, error: str = _REFUSED, *, took: int = 0) -> dict[str, A
     return {"type": "provider.retry", "attempt": attempt, "error": f"after {took} s: {error}"}
 
 
+def _waits(attempt: int, delay_s: float, error: str = _REFUSED) -> dict[str, Any]:
+    """Return the row of a failed attempt that says how long the next one waits."""
+    return {**_retry(attempt, error), "delay_s": delay_s}
+
+
 def _web(events: list[dict[str, Any]]) -> list[str]:
     """Return each marker the web conversation lists, one line each."""
     return [
@@ -73,6 +78,29 @@ def test_a_retry_line_says_the_attempt_failed_after_its_seconds() -> None:
     respelled = {"type": "provider.retry", "attempt": 1, "error": "HTTP 400: retrying with x"}
     assert "(attempt 1 failed): HTTP 400" in _web([_START, _CALL, respelled])[0]
     assert "attempt 1 failed: HTTP 400" in log_line.format_log_line(respelled)
+
+
+def test_a_retry_line_ends_with_the_wait_for_the_next_attempt() -> None:
+    """A line that names the failed attempt alone left the next one a surprise, 30 s later."""
+    events = [_START, _CALL, _waits(5, 0.4), _waits(6, 29.2)]
+    for shown in (_cli(events), _acp(events)):
+        first, repeat = shown
+        assert "Connection refused; next attempt in 1 s" in first
+        assert "attempt 6 failed after 0 s: same error; next attempt in 30 s" in repeat
+    (line,) = _web(events)
+    assert "(attempt 6 failed after 0 s): HTTP error" in line
+    assert "Connection refused; next attempt in 30 s" in line
+    # The log view cuts a long error, never the wait.
+    row = log_line.format_log_line(_waits(5, 12, "x" * 200))
+    assert row.endswith("…; next attempt in 12 s")
+
+
+def test_a_retry_line_names_no_wait_where_there_is_none() -> None:
+    """A retry at once has no second half, nor has one of a journal that holds no delay."""
+    for row in (_waits(1, 0), _retry(1)):
+        events = [_START, _CALL, row]
+        for line in (*_web(events), *_cli(events), *_acp(events), log_line.format_log_line(row)):
+            assert "Connection refused" in line and "next attempt" not in line
 
 
 def test_a_repeated_error_keeps_one_line_where_a_view_can_replace_it() -> None:

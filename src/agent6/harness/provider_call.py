@@ -496,7 +496,9 @@ class ProviderCaller:
                     f"LOOP: provider error attempt {attempt}/{attempts} {error}"
                     f" - retrying in {delay:.2f}s"
                 )
-                self.emit(journal_model.ProviderRetry(attempt=attempt, error=error[:200]))
+                self.emit(
+                    journal_model.ProviderRetry(attempt=attempt, error=error[:200], delay_s=delay)
+                )
                 serving, usage = exc.serving, exc.usage
             else:
                 self.counter.output_tokens += resp.output_tokens

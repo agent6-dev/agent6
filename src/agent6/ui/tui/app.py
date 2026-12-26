@@ -374,6 +374,11 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             return int(time.monotonic() - self.last_event_arrival)
         return max(0, int(time.time() - self.state.last_event_at))
 
+    def retry_countdown(self) -> str:
+        """Return `retrying in Ns` while the model call waits for its next attempt, else ""."""
+        call = self.state.last_model_call
+        return format.retry_countdown(call.retry_at if call else None, now=time.time())
+
     def _handle_event(self, event: dict[str, object]) -> None:
         """Fold one event and mark what the next tick repaints."""
         self.state = state.apply_event(self.state, event)

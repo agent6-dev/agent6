@@ -399,7 +399,7 @@ def _provider_from_entry(
 
     def observe_retry(error: str) -> None:
         if events is not None:
-            events.emit(journal_model.ProviderRetry(attempt=1, error=error))
+            events.emit(journal_model.ProviderRetry(attempt=1, error=error, delay_s=0.0))
 
     return openai.OpenAIProvider(
         api_key=key or "",

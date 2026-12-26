@@ -142,6 +142,21 @@ def spinner_frame(tick: int) -> str:
     return SPINNER_FRAMES[tick % len(SPINNER_FRAMES)]
 
 
+def retry_countdown(retry_at: float | None, *, now: float) -> str:
+    """Return what a working line reads while a retry waits for its next attempt.
+
+    Args:
+        retry_at: When the next attempt starts, as epoch seconds; None when no retry waits.
+        now: The reader's clock.
+
+    Returns:
+        `retrying in 28s`, rounded up; "" when no retry waits and from `retry_at` on.
+    """
+    if retry_at is None or now >= retry_at:
+        return ""
+    return f"retrying in {math.ceil(retry_at - now)}s"
+
+
 def short_task_id(task_id: str) -> str:
     """Return a task id as an operator reads and types it.
 

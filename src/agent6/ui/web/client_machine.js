@@ -294,6 +294,8 @@ function paintMachine(structBody, pathBody, cards, ctx, data) {
     // Server-computed age, as the run pane uses: anchoring to this frame's
     // arrival would show a state wedged for forty minutes as "working… 3s".
     last: Date.now() - 1000 * (r.last_event_age_s || 0),
+    // Seconds from the last event to the next attempt, as the run pane uses.
+    wait: (r.last_model_call?.retry_at || 0) - r.last_event_at,
     spin: hbState.spin,
   };
   hbTick();

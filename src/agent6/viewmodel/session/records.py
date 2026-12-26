@@ -384,6 +384,8 @@ class ModelCallView:
         streamed_text: The text of the call in flight, appended per delta, kept to the last
             `state._STREAM_TAIL` characters; empty once the call has returned.
         streamed_thinking: The live reasoning, with the same lifecycle.
+        retry_at: When agent6 calls the provider again after a failed attempt, as epoch
+            seconds; None when no retry waits.
     """
 
     actor: str
@@ -393,6 +395,7 @@ class ModelCallView:
     context_tokens: int = 0
     streamed_text: str = ""
     streamed_thinking: str = ""
+    retry_at: float | None = None
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
