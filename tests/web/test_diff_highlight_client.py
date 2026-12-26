@@ -57,6 +57,41 @@ assert.ok(box.querySelectorAll('.hl-string').every(n => !n.children.length));
 
 
 @pytest.mark.parametrize("mode", ["inline", "split"])
+def test_a_diffs_header_lines_show_each_name_as_it_is(mode: str) -> None:
+    r"""A header read `+++ "b/docs/na\303\257ve notes.md"`, as git quotes the name.
+
+    A name keeps git's quotes where it holds a control character or is not UTF-8, and a changed
+    line that looks like a header is the file's own text.
+    """
+    test_web_files_client._run(
+        r"""
+const name = 'na\\303\\257ve \\"x\\" \\\\ y.md', shown = 'naïve "x" \\ y.md';
+const headers = [
+  [`diff --git "a/${name}" "b/${name}"`, `diff --git a/${shown} b/${shown}`],
+  ['similarity index 90%'],
+  [`rename from "${name}"`, `rename from ${shown}`], [`rename to "${name}"`, `rename to ${shown}`],
+  [`copy from "${name}"`, `copy from ${shown}`], [`copy to "${name}"`, `copy to ${shown}`],
+  [`--- "a/${name}"\t`, `--- a/${shown}\t`], [`+++ "b/${name}"\t`, `+++ b/${shown}\t`],
+  [`Binary files a/x.png and "b/${name}" differ`, `Binary files a/x.png and b/${shown} differ`],
+  ['rename from "tab\\there.md"'], ['rename to "c1\\302\\205.md"'], ['copy from "bad\\377.md"'],
+  ['--- a/plain name.md\t'], ['--- /dev/null'], [`note "${name}"`],
+];
+const changed = [`-- "a/${name}"`, `++ "b/${name}"`, `rename from "${name}"`];
+const patch = headers.map(h => h[0]).join('\n')
+  + `\n@@ -1,2 +1,2 @@ "${name}"\n-${changed[0]}\n+${changed[1]}\n ${changed[2]}\n`;
+const files = parseUnifiedDiff(patch);
+assert.equal(files.length, 1);
+const box = MODE === 'inline' ? renderUnified(files, true) : renderSplit(files[0]);
+const text = row => (row.querySelector('.source-code') || row).textContent.replace(/\n$/, '');
+const rows = box.children.map(text);
+assert.deepEqual(rows.slice(0, headers.length), headers.map(h => h.at(-1)));
+assert.equal(rows[headers.length], `@@ -1,2 +1,2 @@ "${name}"`);
+for (const line of changed) assert.ok(box.textContent.includes(line), line);
+""".replace("MODE", repr(mode))
+    )
+
+
+@pytest.mark.parametrize("mode", ["inline", "split"])
 @pytest.mark.parametrize("panel", ["", "panel"])
 def test_git_and_recorded_diff_pass_spans_through_the_shared_viewer(mode: str, panel: str) -> None:
     """Both diff routes retain highlighting and the finding's side and line anchor."""

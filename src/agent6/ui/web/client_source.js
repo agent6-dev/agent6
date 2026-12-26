@@ -116,25 +116,36 @@ function treeView(root, fileRow, folderNote, folded, folderMark, opened) {
 }
 
 // --- unified diffs ---------------------------------------------------------------
-// Git quotes control characters and UTF-8 bytes in paths, using C escapes and octal bytes.
-function diffPath(raw) {
-  let path = raw.split('\t')[0];
-  if (path.startsWith('"')) {
-    const bytes = [], encoder = new TextEncoder();
-    const escapes = {a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13, '"': 34, '\\': 92};
-    for (const m of path.slice(1, -1).matchAll(/\\([0-7]{1,3}|[abfnrtv"\\])|([^\\]+)/g)) {
-      if (m[2]) bytes.push(...encoder.encode(m[2]));
-      else bytes.push(/^[0-7]/.test(m[1]) ? parseInt(m[1], 8) : escapes[m[1]]);
-    }
-    path = new TextDecoder().decode(new Uint8Array(bytes));
+// The name in git's quotes: C escapes for a control character, a quote and a backslash, and octal
+// for a byte outside ASCII. A byte that is not UTF-8 becomes U+FFFD.
+function unquoteName(quoted) {
+  const bytes = [], encoder = new TextEncoder();
+  const escapes = {a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13, '"': 34, '\\': 92};
+  for (const m of quoted.slice(1, -1).matchAll(/\\([0-7]{1,3}|[abfnrtv"\\])|([^\\]+)/g)) {
+    if (m[2]) bytes.push(...encoder.encode(m[2]));
+    else bytes.push(/^[0-7]/.test(m[1]) ? parseInt(m[1], 8) : escapes[m[1]]);
   }
+  return new TextDecoder().decode(new Uint8Array(bytes));
+}
+function diffPath(raw) {
+  const name = raw.split('\t')[0], path = name.startsWith('"') ? unquoteName(name) : name;
   return path === '/dev/null' ? '' : path.replace(/^[ab]\//, '');
+}
+// A header line with the names that git quotes decoded. A name keeps its quotes where it holds a
+// control character, which could break the line, or is not UTF-8.
+function headerLine(line) {
+  if (!/^(?:diff --git|---|\+\+\+|(?:rename|copy) (?:from|to)|Binary files) /.test(line)) return line;
+  return line.replace(/"(?:[^"\\]|\\.)*"/g, quoted => {
+    const name = unquoteName(quoted);
+    return /[\p{Cc}\ufffd]/u.test(name) ? quoted : name;
+  });
 }
 // Parse a unified diff into files, each { preamble: [line], hunks: [{ header, oldStart,
 // newStart, lines }], binary }. A hunk line is { kind: 'ctx' | 'add' | 'del' | 'meta',
 // text (without its leading space, + or -), old, new }: its line number on each side, null
 // where it has none; 'meta' is git's "\ No newline at end of file" note. The preamble holds
-// the lines before a file's first hunk (diff --git, index, ---, +++, rename, Binary files).
+// the lines before a file's first hunk (diff --git, index, ---, +++, rename, Binary files), as
+// `headerLine` shows them.
 function parseUnifiedDiff(text) {
   const lines = splitLines(text);
   const files = [];
@@ -159,7 +170,7 @@ function parseUnifiedDiff(text) {
     }
     if (!file || line.startsWith('diff ')) newFile();
     hunk = null;
-    file.preamble.push(line);
+    file.preamble.push(headerLine(line));
     if (line.startsWith('--- ')) file.oldPath = diffPath(line.slice(4));
     if (line.startsWith('+++ ')) file.newPath = diffPath(line.slice(4));
     if (/^Binary files .* differ$/.test(line)) file.binary = true;

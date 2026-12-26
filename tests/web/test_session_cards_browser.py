@@ -853,6 +853,33 @@ def test_latest_commit_card_reads_git_behind_a_recorded_failure(
     assert [error for error in errors if "Failed to load resource" not in error] == []
 
 
+def test_the_latest_commit_card_names_its_file_as_it_is(
+    open_page: Callable[[int], tuple[Page, list[str]]], port: int, tmp_path: pathlib.Path
+) -> None:
+    r"""The card names a file by its patch alone, and read `+++ "b/docs/na\303\257ve notes.md"`."""
+    from playwright.sync_api import expect
+
+    name = r"docs/na\303\257ve notes.md"
+    patch = (
+        f'diff --git "a/{name}" "b/{name}"\n--- "a/{name}"\t\n+++ "b/{name}"\t\n'
+        "@@ -1 +1 @@\n-old\n+new\n"
+    )
+    rows = [
+        {"type": "checkpoint.committed", "turn": 1, "sha": "7" * 40, "subject": "notes"},
+        {"type": "diff.updated", "patch": patch, "sha": "7" * 40, "truncated": False},
+        {"type": "session.stop", "reason": "finish_session", "verification": "passed"},
+    ]
+    session = session_logs.write_run(tmp_path, "named-AAA111", rows)
+    (session / "manifest.json").write_text(json.dumps({"version": 0, "mode": "run"}))
+    page, _errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/session/named-AAA111")
+    shown = "docs/naïve notes.md"
+    lines = page.locator(".card-diff .dl")
+    expect(lines.first).to_have_text(f"diff --git a/{shown} b/{shown}")
+    expect(lines.nth(1)).to_have_text(f"--- a/{shown}")
+    expect(lines.nth(2)).to_have_text(f"+++ b/{shown}")
+
+
 def test_a_cut_latest_preview_says_so_and_keeps_the_full_diffs_failure(
     open_page: Callable[[int], tuple[Page, list[str]]], port: int, tmp_path: pathlib.Path
 ) -> None:
