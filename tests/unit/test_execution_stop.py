@@ -16,12 +16,14 @@ import pytest
 
 from agent6 import portable
 from agent6.app import execution_finish, stop
+from agent6.app.parallel import relay
 from agent6.sandbox import jail_sweep
 from agent6.sessions import event_log, ipc, ipc_steer, journal, process
 from agent6.ui.cli import child_agent, entry, session_prompt
 from agent6.viewmodel import listing
 from tests import launch_env
 from tests.unit import test_ask_followup as ask_followup
+from tests.unit import test_child_watch as child_watch
 from tests.unit import test_parent_stop as parent_stop
 from tests.unit import test_stop_reply as stop_reply
 from tests.unit import test_stop_session as stop_session
@@ -157,6 +159,36 @@ def test_a_wait_for_a_front_ends_steer_fails_on_a_damaged_stop_request_by_name(
     assert entry.run_guarded(wait) == 1
     assert capsys.readouterr().err == _damaged_text(tmp_path)
     assert (tmp_path / ipc.STOP_REQUEST_FILE).read_text() == damaged
+
+
+@_DAMAGED
+def test_the_relay_of_a_childs_prompt_ends_on_a_damaged_stop_request_by_name(
+    tmp_path: pathlib.Path, damaged: str
+) -> None:
+    """A child whose stop cannot be read puts no prompt before the operator."""
+    parent = child_watch._Parent(tmp_path)
+    child = child_watch._child(tmp_path, child_watch._prompt())
+    process.write_worker_pid(child, os.getpid(), execution="e1")
+    request = child / ipc.STOP_REQUEST_FILE
+    request.write_text(damaged)
+    before = {p: p.read_bytes() for p in child.rglob("*") if p.is_file()}
+
+    with pytest.raises(ipc.DamagedStopError) as ended:
+        relay.ChildWatch(parent.prompts, parent.dir)(child, "child", "waiting")
+    assert str(ended.value).startswith(f"{request}: ")
+    assert parent.asked == [] and parent.rows == []
+    # No answer is written for the child, and the damaged record is as it was.
+    assert {p: p.read_bytes() for p in child.rglob("*") if p.is_file()} == before
+
+    def free() -> bool:
+        """Return whether another thread can put a prompt before the operator."""
+        taken = parent.prompts.one_at_a_time.acquire(blocking=False)
+        if taken:
+            parent.prompts.one_at_a_time.release()
+        return taken
+
+    with concurrent.futures.ThreadPoolExecutor(1) as other:
+        assert other.submit(free).result()
 
 
 @pytest.mark.parametrize("replace_child", [False, True])
