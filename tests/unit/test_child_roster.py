@@ -87,7 +87,7 @@ def test_the_roster_lists_ten_ended_children_and_counts_the_rest(
     assert result.summary() == "13 background"
     # A child the roster leaves out is still read by its id, and no tool shows the time.
     read = _read(wf, id=ids[1], wait_s=0)
-    assert (read["id"], read["state"], read["task"]) == (ids[1], "no changes", "task 2")
+    assert (read["id"], read["state"], read["task"]) == (ids[1], "no changes to merge", "task 2")
     assert "ended_at" not in read
     spawned.end(running)
     wf.parallel.close(3)

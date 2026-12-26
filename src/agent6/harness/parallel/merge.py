@@ -208,7 +208,8 @@ def merge_words(
         unknown = "; merge unknown" if models_git and end.commits != 0 else ""
         count = f" ({_commits(end.commits)})" if end.commits is not None else ""
         return f"{prefix}retained on {end.ref}{count}{loose}{unknown}"
-    return f"{prefix}no changes{loose}" if status == "no_changes" else "ended, task pending"
+    kept = f"{prefix}no changes to merge{loose}"
+    return kept if status == "no_changes" else "ended, task pending"
 
 
 def child_note(
@@ -239,7 +240,7 @@ def child_note(
         return f"{sid} {stop}; {_stop_work(end, reads)}{loose}"
     if merge is not None and merge.status == "no_changes":
         ranked = f" ({rank})" if rank else ""
-        return f"{sid} finished with no changes{ranked}{loose}"
+        return f"{sid} finished with no changes to merge{ranked}{loose}"
     return f"{sid} finished; {merge_words(child, rank, reads, steers=steers)}"
 
 

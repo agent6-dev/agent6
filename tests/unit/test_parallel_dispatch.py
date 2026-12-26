@@ -181,11 +181,10 @@ def test_child_note_wordings() -> None:
         parallel_merge.child_note(child_records.ReturnedChild("child-1", unstarted, no_merge))
         == "child-1 ended; no work imported: never started: no clone"
     )
-    assert parallel_merge.child_note(_merge("no_changes")) == "child-1 finished with no changes"
-    assert (
-        parallel_merge.child_note(_merge("no_changes"), "rank 2 of 3")
-        == "child-1 finished with no changes (rank 2 of 3)"
-    )
+    unmerged = "child-1 finished with no changes to merge"
+    assert parallel_merge.child_note(_merge("no_changes")) == unmerged
+    ranked = parallel_merge.child_note(_merge("no_changes"), "rank 2 of 3")
+    assert ranked == f"{unmerged} (rank 2 of 3)"
 
 
 def test_segment_children_carry_the_operator_pins_out_of_band() -> None:

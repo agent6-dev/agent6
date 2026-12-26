@@ -210,7 +210,7 @@ def test_a_mark_with_no_gate_and_no_change_says_so_in_plain_words(
     node = storage.load_graph(layout.layout_of(parent))[record.node_id or ""]
     assert node.status == "passed"
     marked = "marked passed by agent6, as no parent model reviewed it"
-    assert node.notes.endswith(f"{marked}: {child} changed nothing, no gate ran")
+    assert node.notes.endswith(f"{marked}: {child} left no changes to merge, no gate ran")
 
 
 def test_model_git_task_fails_when_its_kept_ref_lacks_the_verified_work(

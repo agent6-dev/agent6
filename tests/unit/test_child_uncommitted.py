@@ -132,7 +132,7 @@ def test_a_stopped_child_says_it_after_its_kept_clone() -> None:
 def test_a_child_with_no_changes_to_merge_says_it() -> None:
     returned = _returned(_end(ref=""), "no_changes")
     assert _line(returned) == f"  - {SID}: finished with no changes to merge; {KEPT}."
-    assert parallel_merge.merge_words(returned) == f"no changes; {KEPT}"
+    assert parallel_merge.merge_words(returned) == f"no changes to merge; {KEPT}"
 
 
 @pytest.mark.parametrize(
@@ -394,7 +394,7 @@ def test_the_tasks_note_counts_the_files_of_a_child_that_merged_nothing(steers: 
         f"{SID} stopped by its parent; not merged; {REF} holds 2 commits; {kept}"
     )
     assert parallel_merge.child_note(unchanged, "rank 2 of 3", steers=steers) == (
-        f"{SID} finished with no changes (rank 2 of 3); {kept}"
+        f"{SID} finished with no changes to merge (rank 2 of 3); {kept}"
     )
 
 
@@ -409,7 +409,7 @@ def test_a_note_without_an_uncommitted_file_reads_as_before() -> None:
         f"{SID} stopped by its parent; not merged; {REF} holds 2 commits"
     )
     assert parallel_merge.child_note(_returned(_end(ref="", **clean), "no_changes")) == (
-        f"{SID} finished with no changes"
+        f"{SID} finished with no changes to merge"
     )
     # A merged child's line stays as it is.
     assert parallel_merge.child_note(merged) == f"{SID} finished; merged into parent chain at "

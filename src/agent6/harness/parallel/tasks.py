@@ -112,7 +112,7 @@ def mark(dispatcher: parallel_dispatch.ParallelDispatcher, group: str) -> None:
         merge = first.merge.status if first.merge is not None else "failed"
         ref = end.ref if end is not None else ""
         word, certified = _verification(session_dir.parent, first.session_id)
-        done = "changed nothing" if merge == "no_changes" else merge
+        done = "left no changes to merge" if merge == "no_changes" else merge
         if not finished:
             done = end.words if end is not None else "recorded no end"
         gate = "no gate ran" if word == "not_applicable" else f"verify {word or 'unknown'}"
