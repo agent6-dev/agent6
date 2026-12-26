@@ -157,6 +157,13 @@ def _waits_on_command(session_dir: pathlib.Path) -> bool:
     """Return whether the worker's newest tool call is an unreturned wait on a background command.
 
     A pending command stop ends that wait; any other call runs to its own end first.
+
+    Args:
+        session_dir: The live session.
+
+    Returns:
+        True for a `read_background` of a command id with no result yet; False for any other
+        call, and when this execution has made none.
     """
     returned: set[object] = set()
     for event in session_log.events_backward(session_dir / layout.LOGS_NAME):

@@ -118,6 +118,9 @@ class ChildTable(widgets.DataTable[text.Text]):
         """Return the children, with refs read when one ends and then every five seconds.
 
         Reading refs starts git, and only an ended work child has one to check.
+
+        Returns:
+            The session's children, in dispatch then child order.
         """
         rows = children.children_of(self.session_dir, branch_tips=self._branch_tips)
         ended = {c.session_id for c in rows if c.end is not None and c.source != "panel"}
