@@ -44,7 +44,7 @@ The per-repo config lives in the state dir, out of the workspace: per-machine, n
   Every edit is validated before it is written; a refused edit leaves the file untouched.
   A sibling pair that must move together is set as one inline table: `agent6 config set compaction '{ drop_at_chars = 200000, summarize_at_chars = 400000 }'`.
 - `agent6 config fill`: materialize defaults + global config into the global file; pass `--force` to replace an existing file.
-- `agent6 config fix`: drop auto-removable invalid entries (unknown keys, stale values; none in `[providers]`) from the global and repo configs and their presets, a global value a repo override masks included, naming each, and report entries that need manual repair; `--machine-file FILE` repairs an overlay instead.
+- `agent6 config fix`: drop auto-removable invalid entries (unknown keys, stale values; none in `[providers]` and no known key's list of two or more items) from the global and repo configs and their presets, a global value a repo override masks included, naming each, and report entries that need manual repair; `--machine-file FILE` repairs an overlay instead.
 - `agent6 check`: validate config + sandbox + provider keys without starting an agent run.
 
 ## `[agent6]`

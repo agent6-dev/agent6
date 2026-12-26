@@ -1458,13 +1458,42 @@ def test_fix_prints_a_removed_date_or_time_as_its_toml_literal(
     assert "bogus" not in gcfg.read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize("hosts", ['"pypi.org"', '"pypi.org", ".python.org"'])
 def test_fix_drops_the_renamed_host_list_key_without_moving_its_value(
-    iso: pathlib.Path, capsys: pytest.CaptureFixture[str]
+    iso: pathlib.Path, capsys: pytest.CaptureFixture[str], hosts: str
 ) -> None:
     """`config fix` names and drops `sandbox.fetch_approved_hosts`; it writes no `sandbox.hosts`."""
     gcfg = iso / "g" / "agent6" / "config.toml"
     gcfg.parent.mkdir(parents=True)
-    gcfg.write_text('[sandbox]\nfetch_approved_hosts = ["pypi.org"]\n', encoding="utf-8")
+    gcfg.write_text(f"[sandbox]\nfetch_approved_hosts = [{hosts}]\n", encoding="utf-8")
     assert _run(["config", "fix"]) == 0
-    assert 'Removed sandbox.fetch_approved_hosts = ["pypi.org"]' in capsys.readouterr().out
+    assert f"Removed sandbox.fetch_approved_hosts = [{hosts}]" in capsys.readouterr().out
     assert "pypi.org" not in gcfg.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("before", "key"),
+    [
+        (
+            '[review]\nreviewers = [{ focus = "security" }, { focus = "tests", bogus = 1 }]\n',
+            "review.reviewers.1.bogus",
+        ),
+        ('[sandbox]\nhide_paths = ["/srv/a", "relative", "/srv/b"]\n', "sandbox.hide_paths"),
+    ],
+)
+def test_fix_drops_no_array_for_one_invalid_item(
+    iso: pathlib.Path, capsys: pytest.CaptureFixture[str], before: str, key: str
+) -> None:
+    """`config fix` dropped a whole array for one invalid item, and its valid items with it."""
+    gcfg = iso / "g" / "agent6" / "config.toml"
+    gcfg.parent.mkdir(parents=True)
+    gcfg.write_text(before, encoding="utf-8")
+    assert _run(["config", "fix"]) == 2
+    captured = capsys.readouterr()
+    assert not captured.out
+    assert "ERROR: config still invalid (not an auto-removable entry); fix it by hand:\n" in (
+        captured.err
+    )
+    assert f"  - {key}: " in captured.err
+    assert f"  [global: {gcfg}]" in captured.err
+    assert gcfg.read_bytes() == before.encode()

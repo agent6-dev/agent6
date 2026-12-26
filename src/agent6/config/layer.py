@@ -295,8 +295,8 @@ def _diagnose_errors(
         only_layer: When set, an error in any other layer is reported, not dropped.
 
     Returns:
-        The diagnosis; an error from a default or a preset is blocked, and one in
-        `[providers]` is held.
+        The diagnosis; an error from a default or a preset, or in a known key's list of two or
+        more items, is blocked, and one in `[providers]` is held.
     """
     removable: list[InvalidEntry] = []
     held: list[InvalidEntry] = []
@@ -310,6 +310,12 @@ def _diagnose_errors(
             blocked.append(note)
             continue
         key, layer, is_table = match
+        items = io.read_toml_leaf(layer.data, key)
+        known = not (issue["type"] == "extra_forbidden" and key == loc)
+        if known and layer.path is not None and json_shape.is_array(items) and len(items) > 1:
+            # A list is one leaf: dropping it for one bad item would drop the valid ones too.
+            blocked.append(f"{note}  [{layer.name}: {layer.path}]")
+            continue
         if key in seen:
             continue
         seen.add(key)
