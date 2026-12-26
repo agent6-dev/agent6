@@ -10,6 +10,7 @@ from typing import Any
 import pydantic
 
 from agent6 import json_input
+from agent6.tools import schema
 
 # A backslash JSON defines no escape for: a regex the model typed inside a JSON string.
 _LONE_BACKSLASH = re.compile(r'\\(?!["\\/bfnrtu])')
@@ -75,15 +76,23 @@ def invalid_arguments(exc: pydantic.ValidationError) -> str:
         exc: The validation error the tool call's arguments raised.
 
     Returns:
-        "invalid arguments: " then the problems joined by "; ". Each problem is the dotted field
-        and the message without pydantic's "Value error, " lead and docs URL, a container's in
-        JSON's words.
+        The problems joined by "; ", with containers in JSON's words. An unknown run_command
+        argument also gets the list of accepted arguments.
     """
     errors = exc.errors(include_url=False)
     item_locs = [tuple(e["loc"]) for e in errors]
     parts: list[str] = []
+    unknown_command_arg = False
     for err in errors:
         loc = tuple(err["loc"])
+        if (
+            err["type"] == "extra_forbidden"
+            and len(loc) == 1
+            and exc.title == schema.RunCommandInput.__name__
+        ):
+            parts.append(f"unknown argument {loc[0]!r}")
+            unknown_command_arg = True
+            continue
         if err["type"] == "too_short" and any(
             other != loc and other[: len(loc)] == loc for other in item_locs
         ):
@@ -94,4 +103,11 @@ def invalid_arguments(exc: pydantic.ValidationError) -> str:
             ctx = err.get("ctx") or {}
             msg = f"expected at most {ctx['max_length']} items in the array"
         parts.append(f"{field}: {msg}")
-    return "invalid arguments: " + "; ".join(parts)
+    message = "invalid arguments: " + "; ".join(parts)
+    if unknown_command_arg:
+        accepted = ", ".join(
+            f"{name} ({'required' if info.is_required() else 'optional'})"
+            for name, info in schema.RunCommandInput.model_fields.items()
+        )
+        message += f". {schema.RunCommandInput.TOOL_NAME} accepts these arguments: {accepted}."
+    return message

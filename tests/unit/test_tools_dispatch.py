@@ -1301,6 +1301,26 @@ def test_removed_tools_are_unknown(tmp_path: pathlib.Path, name: str) -> None:
     assert name not in d.available_tool_names()
 
 
+@pytest.mark.parametrize(
+    ("extra", "problems"),
+    [
+        ({"env": {"FOO": "bar"}}, "unknown argument 'env'"),
+        ({"cwd": ".", "timeout\n": 3}, "unknown argument 'cwd'; unknown argument 'timeout\\n'"),
+    ],
+)
+def test_run_command_names_unknown_and_accepted_arguments(
+    tmp_path: pathlib.Path, extra: dict[str, object], problems: str
+) -> None:
+    """The refusal said only that extra inputs were not permitted."""
+    d = dispatch.ToolDispatcher(root=tmp_path, config=_config_with_run_commands(tmp_path, "allow"))
+    with pytest.raises(tool_errors.ToolError) as refused:
+        d.dispatch("run_command", {"argv": ["true"], **extra})
+    assert str(refused.value) == (
+        f"invalid arguments: {problems}."
+        " run_command accepts these arguments: argv (required), background (optional)."
+    )
+
+
 @pytest.mark.parametrize("name", ["run_verify_command", "run_metric_command"])
 def test_empty_input_command_tools_reject_arguments(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, name: str
