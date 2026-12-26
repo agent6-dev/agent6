@@ -448,7 +448,7 @@ def test_a_merge_conflict_offers_the_resume_that_resolves_it(
     page.route(
         "**/api/session/run-A/merge",
         lambda route: (
-            route.fulfill(json={"same_paths": ""})
+            route.fulfill(json={"same_paths": "", "titles": []})
             if route.request.method == "GET"
             else route.fulfill(status=422, json=conflict)
         ),
@@ -515,7 +515,8 @@ def test_a_pressed_button_keeps_the_focus_through_the_repaint_it_starts(
     page, errors = open_page(port)
     page.route("**/api/hub", lambda route: route.fulfill(json={"sessions": [row]}))
     page.route("**/api/sessions/prune", lambda route: route.fulfill(json={"ok": True}))
-    page.route("**/api/session/run-A/merge", lambda route: route.fulfill(json={"ok": True}))
+    merged = {"ok": True, "same_paths": "", "titles": []}
+    page.route("**/api/session/run-A/merge", lambda route: route.fulfill(json=merged))
     page.goto(f"http://127.0.0.1:{port}/#/")
     expect(page.get_by_role("button", name="Merge…", exact=True)).to_be_visible()
     page.evaluate("clearInterval(hubTimer)")  # only the action may repaint the page

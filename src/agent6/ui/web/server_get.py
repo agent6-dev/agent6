@@ -410,7 +410,9 @@ def session_git_view(handler: server._Handler, session_dir: pathlib.Path, sub: s
     elif sub == "events":
         handler.sse_session(session_dir)
     elif sub == "merge":
-        handler.send_json(model.merge_preview_payload(handler.cwd, session_dir))
+        handler.send_json(
+            model.merge_preview_payload(handler.cwd, session_dir, handler.config_paths)
+        )
     elif sub == "receipt":
         handler.send_json(review_routes.receipt_payload(handler.cwd, session_dir))
     else:

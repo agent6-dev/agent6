@@ -48,7 +48,7 @@ function openDialog(title, cls) {
   dialog.focus(); // not its Close button, which the browser would pick; a caller's field takes it next
   return dialog;
 }
-async function confirmDialog(title, text, action, danger) {
+async function confirmDialog(title, text, action, danger, fields) {
   const dialog = openDialog(title, 'confirm');
   if (!dialog) return false;
   dialog.setAttribute('role', 'alertdialog');
@@ -56,12 +56,14 @@ async function confirmDialog(title, text, action, danger) {
   consequence.id = 'dialog-text-' + dialogCount;
   consequence.appendChild(withCode(text));
   dialog.setAttribute('aria-describedby', consequence.id);
+  if (fields) dialog.appendChild(fields);
   const row = dialog.appendChild(el('div', 'form-row'));
   const yes = row.appendChild(el('button', danger ? 'danger' : 'primary', action));
   const no = row.appendChild(el('button', null, 'Cancel'));
   // An Enter held while opening the dialog must not confirm it.
   dialog.onkeydown = (e) => { if (e.key === 'Enter' && e.repeat) e.preventDefault(); };
-  no.focus(); // a bare Enter cancels; `danger` only colours the action
+  // A bare Enter cancels; `danger` only colours the action. Over fields the button is in view already.
+  no.focus({ preventScroll: !!fields });
   return new Promise((resolve) => {
     yes.onclick = () => { resolve(true); dialog.close(); };
     no.onclick = () => dialog.close();

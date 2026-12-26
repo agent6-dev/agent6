@@ -527,7 +527,7 @@ def test_a_merge_names_the_unmerged_runs_that_changed_the_same_paths(
     same = "unmerged sessions that changed some of the same paths: run-two-BBBBBB (b.txt)"
     run_one = common._runs_dir(repo) / "run-one-AAAAAA"
     assert merge_plan.same_paths_note(repo, run_one) == same
-    assert web_model.merge_preview_payload(repo, run_one) == {"same_paths": same}
+    assert web_model.merge_preview_payload(repo, run_one)["same_paths"] == same
     assert merge_plan.same_paths_note(repo, common._runs_dir(repo) / "run-far-CCCCCC") == ""
     assert entry.main(["sessions", "merge", "run-one-AAAAAA"]) == 0
     merged = capsys.readouterr().out

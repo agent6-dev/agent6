@@ -85,8 +85,8 @@ async function renderRun(id, opts, gen) {
     const mergeBtn = el('button', null, 'Merge…'); // no glyph: U+2443 was tofu in common fonts
     mergeBtn.onclick = async () => {
       const r = { session_id: id };
-      if (!await confirmMerge(r)) return;
-      await postMerge(r); // routes again, so the state and branch rows agree with the toast
+      const titles = await confirmMerge(r);
+      if (titles) await postMerge(r, titles); // routes again, so the state and branch rows agree with the toast
     };
     cards._merge_btn = mergeBtn; // paintRun gates it on the run actually having a branch
     const rmBtn = el('button', 'danger delete-btn', 'Delete…');

@@ -114,7 +114,7 @@ When the server stops answering, the Sessions and State machines lists, a sessio
 
 - every session (mode, status, last activity, usage), newest activity first, a group's children folded under its row, each row carrying its [merge note](usage.md#review-and-findings)
 - a row's copy buttons copy its session id; a click elsewhere on the row opens the session
-- a run's row names its worktree and its branch while the branch exists; **Review…** fills the composer with `/review <branch>`, and **Merge…** merges the branch as `sessions merge` does when the run holds unmerged commits, after a confirm that names the unmerged runs that changed some of the same paths; on a conflict in a run with its own worktree it offers **Resume and resolve**, the `agent6 resume ID --merge <branch>` that merges the base into the run's work for the run to resolve
+- a run's row names its worktree and its branch while the branch exists; **Review…** fills the composer with `/review <branch>`, and **Merge…** merges the branch as `sessions merge` does when the run holds unmerged commits, after a confirm that names the unmerged runs that changed some of the same paths and lets you change each commit's title; on a conflict in a run with its own worktree it offers **Resume and resolve**, the `agent6 resume ID --merge <branch>` that merges the base into the run's work for the run to resolve
 - the list is one Tab stop: ↑ ↓, Home and End move between rows, and Tab reaches the focused row's buttons; a Ctrl, Cmd, Shift or middle click on a row opens it as one on its title does, in a new tab or window
 - Choose a run, plan or ask and a preset in the composer.
   Pick a model to override the configured one shown.

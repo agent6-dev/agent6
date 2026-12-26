@@ -150,6 +150,17 @@ def holds_content(
     return not merged.conflicted and merged.tree == tree_read.tree_sha(path, target)
 
 
+def merged_tree(
+    path: pathlib.Path, ours: str, theirs: str, *, merge_base: str | None = None
+) -> commit_data.MergedTree:
+    """Return the tree that merging a commit gives, making no commit and moving nothing."""
+    if ours and ref_read.chain_tip(path, ours) is None:
+        # The helper merges two commits, so one that no ref holds stands for the tree.
+        who = gitoxide_read.request_identity(path)
+        ours = gitoxide_ops._commit_tree(path, who, ours, [], "")
+    return gitoxide_ops._merged_tree(path, ours, theirs, merge_base)
+
+
 def plumb_merge(
     path: pathlib.Path,
     target: str,

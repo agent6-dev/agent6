@@ -55,6 +55,7 @@ from agent6.viewmodel import wire
 from agent6.viewmodel.session import state as session_state
 from tests import child_env, child_patch_env, stop_env, window_env
 from tests.unit import test_cli_sessions_list
+from tests.unit import test_merge_titles as titles_env
 from tests.web import session_logs, signin
 
 TINY = """
@@ -3891,9 +3892,33 @@ def test_the_merge_preview_route_answers_for_a_session_and_404s_without_one(
     manifest = paths.state_dir(tmp_path) / "sessions" / "runs" / "run-m" / "manifest.json"
     manifest.write_text(json.dumps({"session_id": "run-m", "mode": "run"}), encoding="utf-8")
     status, body, _ = _get(port, "/api/session/run-m/merge")
-    assert (status, json.loads(body)) == (200, {"same_paths": ""})
+    assert (status, json.loads(body)) == (200, {"same_paths": "", "titles": []})
     status, body, _ = _get(port, "/api/session/run-none/merge")
     assert (status, json.loads(body)) == (404, {"error": "no session 'run-none'"})
+
+
+def test_the_merge_route_takes_one_title_for_each_commit_of_its_preview(
+    server: tuple[web_server.WebServer, int], tmp_path: pathlib.Path
+) -> None:
+    """Another number of titles, or a line break in one, merges nothing."""
+    _srv, port = server
+    titles_env._run(tmp_path)
+    path = f"/api/session/{titles_env.SID}/merge"
+    status, body, _ = _get(port, path)
+    titles = ["Add the parser", "Wire it into the CLI", "The test suite fails"]
+    assert (status, json.loads(body)["titles"]) == (200, titles)
+
+    status, data = _post(port, path, {"titles": ["a", "b"]})
+    refusal = "2 titles for a merge that writes 3 commits; nothing merged"
+    assert (status, data) == (422, {"ok": False, "error": refusal})
+    status, data = _post(port, path, {"titles": ["", "a\nb", ""]})
+    assert status == 400 and "titles" in str(data["error"]), data
+    assert titles_env._messages(tmp_path) == []
+
+    status, data = _post(port, path, {"titles": ["", "Call the parser", ""]})
+    assert (status, data["ok"]) == (200, True), data
+    written = [message.partition("\n")[0] for message in titles_env._messages(tmp_path)]
+    assert written == [titles[0], "Call the parser", titles[2]]
 
 
 def test_model_routes_payload_lists_every_route_and_the_modes_default(

@@ -2079,6 +2079,7 @@ Return what a merge confirm states about a run before the click.
 Source: `ui.web.model.merge_preview_payload`.
 
 - `same_paths` (`JSON`): The line naming the unmerged runs that changed paths this run changed, or "" when there is none.
+- `titles` (`JSON`): The title of each commit the merge would write, in order, null where the model writes it at the merge; empty when the merge writes none.
 
 ### `/api/session/<id>/resume_defaults` payload
 
@@ -2966,6 +2967,7 @@ Source: `ui.web.server_bodies.DraftBody`.
 Source: `ui.web.server_bodies.MergeBody`.
 
 - `method` (`str`): The merge method override, empty to use config.
+- `titles` (`list[str]`): The title of each commit the merge writes, in the preview's order; "" keeps a commit's own title, and an empty list keeps them all.
 
 ### PruneBody
 

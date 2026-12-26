@@ -681,6 +681,7 @@ def merge_run(
     session_id: str,
     method: str = "",
     config_paths: tuple[pathlib.Path, ...] = (),
+    titles: Sequence[str] = (),
 ) -> tuple[merge_plan.MergeEnd, str]:
     """Merge a run's branch in this process, as `agent6 sessions merge` does.
 
@@ -689,6 +690,8 @@ def merge_run(
         session_id: The run.
         method: `tasks`, `squash`, `merge` or `ff_only`; "" takes `git.merge_method`.
         config_paths: The `--config` files in command-line order.
+        titles: The operator's title for each commit, "" to keep the commit's own; empty for
+            none.
 
     Returns:
         How the merge ended, and what it said.
@@ -697,7 +700,7 @@ def merge_run(
     if session_dir is None:
         return merge_plan.MergeEnd(2), f"no session {session_id!r}"
     end, said = merge_plan.merge_session_dir(
-        cwd, session_dir, method=method or None, config_paths=config_paths
+        cwd, session_dir, method=method or None, config_paths=config_paths, titles=titles
     )
     return end, spawn.capture_message(said)
 

@@ -270,6 +270,25 @@ def holds_content(
 
 
 @backend.routed
+def merged_tree(
+    path: pathlib.Path, ours: str, theirs: str, *, merge_base: str | None = None
+) -> commit_data.MergedTree:
+    """Return the tree that merging a commit gives, making no commit and moving nothing.
+
+    Args:
+        path: The repository.
+        ours: The commit merged into, or with a merge base its tree; "" for a branch with no
+            commit.
+        theirs: The commit merged in.
+        merge_base: The base instead of the one git would find.
+
+    Returns:
+        The tree, and the conflicted paths when the two conflict.
+    """
+    return git_ops._merged_tree(path, ours, theirs, merge_base)
+
+
+@backend.routed
 def plumb_merge(
     path: pathlib.Path,
     target: str,

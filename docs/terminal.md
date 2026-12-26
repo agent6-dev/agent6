@@ -22,7 +22,7 @@ You can draft your next message while the session starts.
 A plan's **Run this plan…** opens the same composer with the plan chosen.
 At 140 columns or more the table adds a run's branch.
 For a non-live run with a branch, `R` opens the composer with `/review <branch>`.
-Before `m` merges a run, the confirmation names up to four other ended, unmerged runs that changed some of the same paths, excluding attempts this run ranked out.
+Before `m` merges a run, the confirmation names up to four other ended, unmerged runs that changed some of the same paths, excluding attempts this run ranked out, and lets you change each commit's title.
 On a conflict in a run with its own worktree, the hub offers **Resume and resolve**: `agent6 resume ID --merge <branch>`, which merges the base into the run's work for the run to resolve.
 Type [`/parallel [SPEC --] TASK`](usage.md#worktrees-and-parallel-attempts) to preview the selector and child count for each task.
 A session that needs your answer or ends is announced with a toast and a desktop notification (`notify-send`, when present).

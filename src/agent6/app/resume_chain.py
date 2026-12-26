@@ -19,7 +19,7 @@ import pathlib
 from collections.abc import Generator
 
 from agent6 import errors, terminal
-from agent6.app import merge, preflight, stamps
+from agent6.app import merge_commits, preflight, stamps
 from agent6.app import reporter as app_reporter
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
@@ -131,7 +131,7 @@ def unmerged_base(
     """Return where the run's unmerged work starts when its base branch holds earlier work.
 
     For a run whose chain continues as it is: the tip from its own merge, else the base
-    `merge.merged_base` gives a fork of a squash-merged run.
+    `merge_commits.merged_base` gives a fork of a squash-merged run.
 
     Args:
         cwd: The checkout.
@@ -150,7 +150,7 @@ def unmerged_base(
     if stamp is not None and own and ref_read.is_ancestor(cwd, stamp.tip, tip):
         base = stamp.tip
     else:
-        base = merge.merged_base(cwd, layout, manifest, target, tip)
+        base = merge_commits.merged_base(cwd, layout, manifest, target, tip)
     if not base or base == manifest.base_sha:
         return None
     return base if ref_read.is_ancestor(cwd, manifest.base_sha, base) else None

@@ -443,7 +443,11 @@ def post_merge(handler: server._Handler, session_id: str) -> None:
     """
     body = server_bodies.MergeBody.model_validate(handler.read_body())
     end, msg = actions.merge_run(
-        handler.cwd, session_id, body.method, config_paths=handler.config_paths
+        handler.cwd,
+        session_id,
+        body.method,
+        config_paths=handler.config_paths,
+        titles=body.titles,
     )
     if end.resolve_with:
         handler.send_json({"ok": False, "error": msg, "resume_merge": end.resolve_with}, status=422)

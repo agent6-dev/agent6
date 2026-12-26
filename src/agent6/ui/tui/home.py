@@ -569,17 +569,20 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
             return
         try:
             same = merge_plan.same_paths_note(self.repo_cwd, session_dir)
+            titles = merge_plan.merge_titles(
+                self.repo_cwd, session_dir, config_paths=self.config_paths
+            )
         except errors.GitError as exc:
             self.app.notify(str(exc), severity="error", timeout=15.0)
             return
         self.app.push_screen(
-            modals.ConfirmModal(
+            modals.MergeModal(
                 f"Merge session {session_dir.name}?",
                 "Merges this session's branch into its base using your git.merge_method, as"
                 " `agent6 sessions merge` does. If the base is checked out, its files are updated"
                 " too; a file with uncommitted changes keeps them. No checkout switches branch."
                 + (f"\n\n{same}" if same else ""),
-                confirm_label="Merge",
+                titles,
             ),
             self._on_merge_confirm(session_dir),
         )
@@ -615,13 +618,15 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
 
         return cb
 
-    def _on_merge_confirm(self, session_dir: pathlib.Path) -> Callable[[bool | None], None]:
+    def _on_merge_confirm(
+        self, session_dir: pathlib.Path
+    ) -> Callable[[tuple[str, ...] | None], None]:
         """Return the confirm callback that runs the merge and refreshes."""
 
-        def cb(confirmed: bool | None) -> None:
-            if not confirmed:
+        def cb(titles: tuple[str, ...] | None) -> None:
+            if titles is None:
                 return
-            end, msg = _merge_run(self.repo_cwd, session_dir, self.config_paths)
+            end, msg = _merge_run(self.repo_cwd, session_dir, self.config_paths, titles)
             if end.resolve_with:
                 self.app.push_screen(
                     modals.ConfirmModal(
@@ -786,11 +791,14 @@ class Agent6HomeApp(tui_app.Agent6TUI):
 
 
 def _merge_run(
-    repo_cwd: pathlib.Path, session_dir: pathlib.Path, config_paths: tuple[pathlib.Path, ...] = ()
+    repo_cwd: pathlib.Path,
+    session_dir: pathlib.Path,
+    config_paths: tuple[pathlib.Path, ...] = (),
+    titles: tuple[str, ...] = (),
 ) -> tuple[merge_plan.MergeEnd, str]:
     """Return how the session's merge ended, and what it said; no child process."""
     end, said = merge_plan.merge_session_dir(
-        repo_cwd, session_dir, method=None, config_paths=config_paths
+        repo_cwd, session_dir, method=None, config_paths=config_paths, titles=titles
     )
     return end, spawn.capture_message(said)
 

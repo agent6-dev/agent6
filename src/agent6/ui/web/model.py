@@ -343,21 +343,29 @@ def resume_defaults_payload(
     return {"preset_label": preset_label, "model_label": model_label}
 
 
-def merge_preview_payload(cwd: pathlib.Path, session_dir: pathlib.Path) -> dict[str, str]:
+def merge_preview_payload(
+    cwd: pathlib.Path, session_dir: pathlib.Path, config_paths: tuple[pathlib.Path, ...] = ()
+) -> dict[str, Any]:
     """Return what a merge confirm states about a run before the click.
 
     Attributes:
         same_paths: The line naming the unmerged runs that changed paths this run changed,
             or "" when there is none.
+        titles: The title of each commit the merge would write, in order, null where the
+            model writes it at the merge; empty when the merge writes none.
 
     Args:
         cwd: The repository.
         session_dir: The session directory.
+        config_paths: The `--config` files in command-line order.
 
     Returns:
         The confirm's facts.
     """
-    return {"same_paths": merge_plan.same_paths_note(cwd, session_dir)}
+    return {
+        "same_paths": merge_plan.same_paths_note(cwd, session_dir),
+        "titles": merge_plan.merge_titles(cwd, session_dir, config_paths=config_paths),
+    }
 
 
 def hub_payload(

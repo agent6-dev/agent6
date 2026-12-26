@@ -10,7 +10,7 @@ click, so an accidental click cannot answer it.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import ClassVar, override
 
 from rich import text as rich_text
@@ -106,6 +106,97 @@ class ConfirmModal(screen.ModalScreen[bool]):
     def action_cancel(self) -> None:
         """Dismiss with no."""
         self.dismiss(False)
+
+
+class MergeModal(screen.ModalScreen["tuple[str, ...] | None"]):
+    """A merge confirmation with a field for each commit's title; focus defaults to Cancel.
+
+    The result is the title of each commit, "" where it keeps its own; an empty tuple when
+    none changed; None when cancelled. Enter in a field merges nothing.
+    """
+
+    DEFAULT_CSS = """
+    MergeModal { align: center middle; }
+    #merge-box {
+        width: 80%; max-width: 100; height: auto;
+        border: round $accent; padding: 1 2; background: $surface;
+    }
+    #merge-box Label { margin-top: 1; color: $text-muted; }
+    #merge-box Input { height: 1; padding: 0 1; border: none; background: $panel; }
+    #merge-box Input:focus { border: none; background: $primary 25%; }
+    /* The text and the fields scroll; the buttons stay in view under them. */
+    #merge-scroll { height: auto; max-height: 70vh; }
+    #merge-buttons { height: auto; align: center middle; margin-top: 1; }
+    #merge-buttons Button {
+        margin: 0 2; min-width: 16; height: 1; border: none;
+        background: transparent; color: $accent;
+    }
+    #merge-buttons Button:focus { background: $primary; color: $text; text-style: bold; }
+    """
+
+    # Never a field, not even until the dialog has mounted.
+    AUTO_FOCUS = "#no"
+    # Inside a field each letter is text, and left and right move its cursor.
+    BINDINGS: ClassVar = [
+        *_ARROW_NAV,
+        binding.Binding("n", "cancel", "No", show=True),
+        binding.Binding("N", "cancel", "No", show=False),
+        binding.Binding("escape", "cancel", "No", show=False),
+        binding.Binding("q", "cancel", "No", show=False),
+    ]
+
+    def __init__(self, title: str, body: str, titles: Sequence[str | None]) -> None:
+        """Create the dialog.
+
+        Args:
+            title: The question.
+            body: What the merge does.
+            titles: The title of each commit it writes, None where a model writes it.
+        """
+        super().__init__()
+        self._title = title
+        self._body = body
+        self._titles = titles
+
+    @override
+    def compose(self) -> app.ComposeResult:
+        """Lay out the dialog.
+
+        Yields:
+            The text, a labelled field for each title and the two buttons.
+        """
+        one = len(self._titles) == 1
+        with containers.Container(id="merge-box"):
+            with containers.VerticalScroll(id="merge-scroll", can_focus=False):
+                text = rich_text.Text()
+                text.append(f"{self._title}\n\n", style="bold")
+                text.append(self._body)  # never parsed as markup
+                yield widgets.Static(text)
+                if None in self._titles:
+                    what = "the title" if one else "each title"
+                    yield widgets.Label(f"The model writes {what} at the merge.")
+                for number, title in enumerate(self._titles, 1):
+                    yield widgets.Label("Commit title" if one else f"Commit title {number}")
+                    yield widgets.Input(title or "", select_on_focus=False)
+            with containers.Horizontal(id="merge-buttons"):
+                yield widgets.Button("Merge", id="yes", variant="success")
+                yield widgets.Button("Cancel (n)", id="no", variant="error")
+
+    def on_button_pressed(self, event: widgets.Button.Pressed) -> None:
+        """Dismiss with the changed titles, or with None on Cancel."""
+        if event.button.id != "yes":
+            self.dismiss(None)
+            return
+        typed = [field.value for field in self.query(widgets.Input)]
+        changed = tuple(
+            value if value.strip() and value != own else ""
+            for value, own in zip(typed, self._titles, strict=True)
+        )
+        self.dismiss(changed if any(changed) else ())
+
+    def action_cancel(self) -> None:
+        """Dismiss without a merge."""
+        self.dismiss(None)
 
 
 class SteerModal(screen.ModalScreen[str]):

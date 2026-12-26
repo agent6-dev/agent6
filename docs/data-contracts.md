@@ -154,7 +154,7 @@ The manifest.json shape and its one reader; `app.stamps` is the writer.
 Serialized fields: [Formats](formats.md#sessionmanifest).
 
 - **Written by:** app/stamps
-- **Other importers:** pack, app/{compare, execution, finalize, fork, fork_worktrees, merge, merge_message, merge_plan, preflight, resume, resume_chain, resume_record, resume_setup, resume_tree, run_open, run_preflight, undo, worktree_setup, worktrees}, app/parallel/{child_results, child_runtime, children, launch, results, resume, trees, wait}, app/review/actions, app/session/{prepare, setup}, harness/parallel/repo, models/choices, sessions/{ipc, layout, lineage}, tools/sessions, ui/{directive_actions, directive_completion, mcp_server, parallel_preview, path_completion}, ui/acp/{history, prompt}, ui/cli/{ask, entry_work, net_cmds, sessions_children, sessions_cmds, sessions_compare, sessions_prune, sessions_show, steer_menu, stop_cmd}, ui/tui/{app, dashboard_children, dashboard_header, diff_pane, home}, ui/web/{actions, model}, viewmodel/{children, comparison, format, listing, merges, policy, questions, receipt, wire}, viewmodel/session/{patches, status, view}
+- **Other importers:** pack, app/{compare, execution, finalize, fork, fork_worktrees, merge, merge_commits, merge_message, merge_plan, preflight, resume, resume_chain, resume_record, resume_setup, resume_tree, run_open, run_preflight, undo, worktree_setup, worktrees}, app/parallel/{child_results, child_runtime, children, launch, results, resume, trees, wait}, app/review/actions, app/session/{prepare, setup}, harness/parallel/repo, models/choices, sessions/{ipc, layout, lineage}, tools/sessions, ui/{directive_actions, directive_completion, mcp_server, parallel_preview, path_completion}, ui/acp/{history, prompt}, ui/cli/{ask, entry_work, net_cmds, sessions_children, sessions_cmds, sessions_compare, sessions_prune, sessions_show, steer_menu, stop_cmd}, ui/tui/{app, dashboard_children, dashboard_header, diff_pane, home}, ui/web/{actions, model}, viewmodel/{children, comparison, format, listing, merges, policy, questions, receipt, wire}, viewmodel/session/{patches, status, view}
 - **Guarded by:** [test_sessions_manifest.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_sessions_manifest.py)
 
 ## StopRequest
@@ -313,7 +313,7 @@ The task-graph nodes and the intents that mutate them.
 | `awaiting_mark` | `bool` | `False` |
 
 - **Written by:** graph/{curator, storage}
-- **Other importers:** app/merge, graph/{order, replay}, harness/{advice, guards, loop_finish, loop_opening, loop_prepare}, harness/compaction/driver, harness/parallel/{merge, tasks}, harness/tasks/{focus, operator_tasks}, sessions/journal_operator, tools/{dag_tools, schema}, viewmodel/session/state
+- **Other importers:** app/merge_commits, graph/{order, replay}, harness/{advice, guards, loop_finish, loop_opening, loop_prepare}, harness/compaction/driver, harness/parallel/{merge, tasks}, harness/tasks/{focus, operator_tasks}, sessions/journal_operator, tools/{dag_tools, schema}, viewmodel/session/state
 - **Guarded by:** [test_graph_storage.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_graph_storage.py)
 
 ## Run/machine wire snapshot

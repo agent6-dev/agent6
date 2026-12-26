@@ -107,8 +107,8 @@ function openSwitcher() {
         const merge = el('button', 'mini', 'Merge…');
         merge.onclick = async () => {
           close();
-          if (!await confirmMerge(r)) return;
-          await postMerge(r);
+          const titles = await confirmMerge(r);
+          if (titles) await postMerge(r, titles);
         };
         acts.appendChild(merge);
       }

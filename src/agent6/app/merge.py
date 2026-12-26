@@ -15,25 +15,23 @@ import datetime
 import os
 import pathlib
 import shlex
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Sequence
 from typing import Literal
 
 from agent6 import budget as agent6_budget
-from agent6 import errors, pack, paths
-from agent6.app import merge_message, stamps
+from agent6 import errors, grammar, pack, paths
+from agent6.app import merge_commits, merge_message, stamps
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
-from agent6.graph import models as graph_models
 from agent6.graph import storage
 from agent6.sessions import event_log, lock, process
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs import commit_message
-from agent6.vcs.git import commit_data, merge_ops, ref_read, tree_read
+from agent6.vcs.git import commit_data, merge_ops, ref_read
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel import tail, transcript
-from agent6.viewmodel.session import log as session_log
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -154,228 +152,60 @@ def dispatch_merge(
     cwd: pathlib.Path,
     method: str,
     target: str,
-    run_branch: str,
-    base_sha: str,
-    manifest: sessions_manifest.SessionManifest,
-    message: str | None,
-    cfg: config_model.Config,
-    identity: git_read.CommitIdentity,
+    start: merge_commits.MergeStart,
+    commits: Sequence[merge_commits.PlannedCommit],
     *,
-    transcript_dir: pathlib.Path | None = None,
-    budget: agent6_budget.BudgetTracker | None = None,
-    events: event_log.EventSink | None = None,
-    warn: Callable[[str], None] = lambda _m: None,
-    merge_base: str | None = None,
-    finish_summaries: tuple[str, ...] = (),
-    tasks: Mapping[str, graph_models.TaskNode] | None = None,
+    message: Callable[[int], str],
+    identity: git_read.CommitIdentity,
 ) -> commit_data.MergeResult:
     """Run the method on the target through `plumb_merge`.
 
-    A squash builds its message per `[git.commit].squash_message`; an operator message
-    overrides any style. `tasks` squashes each consecutive range of checkpoints for one
-    subtask. With `model`, the subtask's title and acceptance follow the model's message.
-    Other styles use the title as the subject and the acceptance as the body. A range outside
-    any subtask takes the squash style's message. An operator message squashes all ranges together.
+    `tasks` writes one squash per planned commit, each parented on the previous one with its
+    own range's base as the merge base, so a target that moved since the run started merges
+    once per range. The target moves only after every squash is made.
 
     Args:
         cwd: The repository.
         method: ff_only, merge, squash or tasks.
         target: The target branch.
-        run_branch: The run's branch or chain ref.
-        base_sha: The commit the run started from.
-        manifest: The run's manifest.
-        message: The operator's message, else the style's.
-        cfg: The resolved config.
+        start: Where the merge starts from.
+        commits: The commits it writes.
+        message: Returns the message of the commit at an index.
         identity: The committer.
-        transcript_dir: Where a model-written message's call is transcribed.
-        budget: The run's tracker, when the merge runs inside one.
-        events: The run's event sink, when the merge runs inside one.
-        warn: Where a degraded message is reported.
-        merge_base: The base to merge from, when git's own does not serve.
-        finish_summaries: The worker's closing statements; the last supplies the body of
-            an `agent6` or `conventional` message, the tuple supplies model context.
-        tasks: The run's task graph, which names the `tasks` method's commits.
 
     Returns:
         The plumbing's result.
-    """
-
-    def style_message(range_base: str, range_tip: str) -> str | None:
-        # The message describes only the commits after this range's base.
-        return merge_message.squash_message(
-            cwd,
-            cfg,
-            manifest,
-            base_sha=range_base,
-            run_branch=range_tip,
-            finish_summaries=finish_summaries,
-            transcript_dir=transcript_dir,
-            budget=budget,
-            events=events,
-            warn=warn,
-        )
-
-    def range_message(
-        range_base: str, range_tip: str, node: graph_models.TaskNode | None
-    ) -> str | None:
-        if node is None:
-            return style_message(range_base, range_tip)
-        record = task_commit_message(node)
-        if cfg.git.commit.squash_message != "model":
-            return record
-        # The model names the range's work; the task stays its record, as the body.
-        written = merge_message.model_squash_message(
-            cwd,
-            cfg,
-            tree_read.list_run_commits(cwd, range_base, range_tip),
-            base_sha=range_base,
-            run_branch=range_tip,
-            task=record.splitlines()[0],
-            finish_summaries=finish_summaries,
-            transcript_dir=transcript_dir,
-            budget=budget,
-            events=events,
-            warn=warn,
-        )
-        return f"{written.rstrip()}\n\n{record}" if written else record
-
-    if method == "tasks" and message is None:
-        return merge_tasks(
-            cwd,
-            target,
-            run_branch,
-            base_sha=merge_base or base_sha,
-            tasks=tasks or {},
-            identity=identity,
-            range_message=range_message,
-        )
-    if method in ("squash", "tasks") and message is None:
-        message = style_message(merge_base or base_sha, run_branch)
-    if method == "tasks":
-        method = "squash"
-    if message is None and method == "merge":
-        message = f"Merge {run_branch}"
-    return merge_ops.plumb_merge(
-        cwd,
-        target,
-        run_branch,
-        method=method,
-        message=message,
-        identity=identity,
-        merge_base=merge_base,
-    )
-
-
-def merge_tasks(
-    cwd: pathlib.Path,
-    target: str,
-    tip: str,
-    *,
-    base_sha: str,
-    tasks: Mapping[str, graph_models.TaskNode],
-    identity: git_read.CommitIdentity,
-    range_message: Callable[[str, str, graph_models.TaskNode | None], str | None],
-) -> commit_data.MergeResult:
-    """Merge the chain as one squash per task range, in chain order.
-
-    Each range's squash is parented on the previous one, with the previous range's tip as
-    its merge base, so a target that moved since the run started merges once per range.
-    The target moves only after all ranges succeed, so a conflict leaves it unchanged.
-
-    Args:
-        cwd: The repository.
-        target: The target branch.
-        tip: The chain's tip.
-        base_sha: The base of the first unmerged range.
-        tasks: The task graph's nodes by id, used to build each range's message.
-        identity: The committer.
-        range_message: Builds a range's message from its base, its tip and the task node it
-            worked on (None outside any subtask).
-
-    Returns:
-        The merge result, or the first conflict with the target unchanged.
 
     Raises:
         GitError: The target moved while the squashes were made.
     """
-    ranges = ref_read.chain_task_ranges(cwd, base_sha, tip) or [("", tip)]
-    squash_tip = ref_read.branch_tip_sha(cwd, target) or ""
-    start, previous = squash_tip, base_sha
-    for task_id, range_tip in ranges:
-        node = tasks.get(task_id) if task_id else None
-        message = range_message(previous, range_tip, node)
+    if method != "tasks":
+        return merge_ops.plumb_merge(
+            cwd,
+            target,
+            start.tip,
+            method=method,
+            message=message(0) if commits else None,
+            identity=identity,
+            merge_base=start.merge_base,
+        )
+    squash_tip = start.before
+    for index, commit in enumerate(commits):
         made = merge_ops.merge_commit(
             cwd,
             squash_tip,
-            range_tip,
+            commit.tip,
             method="squash",
-            message=message or f"Merge {range_tip}",
+            message=message(index),
             identity=identity,
-            merge_base=previous,
+            merge_base=commit.base,
         )
         if made.conflicted:
             return made
-        squash_tip, previous = made.merged_sha, range_tip
-    if squash_tip == start:
-        return commit_data.MergeResult(start, False, ())
+        squash_tip = made.merged_sha
+    if squash_tip == start.before:
+        return commit_data.MergeResult(squash_tip, False, ())
     return merge_ops.plumb_merge(cwd, target, squash_tip, method="ff_only", identity=identity)
-
-
-def task_commit_message(node: graph_models.TaskNode) -> str:
-    """Return a task range's commit message: the subtask's title, then its acceptance."""
-    subject = node.title.strip().splitlines()[0] if node.title.strip() else "task"
-    body = node.acceptance.strip()
-    return f"{subject}\n\n{body}" if body else subject
-
-
-def merged_base(
-    cwd: pathlib.Path,
-    layout: sessions_layout.SessionLayout,
-    manifest: sessions_manifest.SessionManifest,
-    target: str,
-    tip: str,
-) -> str | None:
-    """Return the base to merge a run from where git's own does not serve, else None.
-
-    Git cannot relate a squash to the chain it came from, so its own base reads every earlier
-    commit as new work. The base is the merged tip when the chain continues past it, else the
-    point a fork left its ancestor's chain. A run that started with no commit records no base:
-    it takes the one git finds, or the empty tree where the two share no commit.
-
-    Args:
-        cwd: The repository.
-        layout: The run's directory layout.
-        manifest: The run's manifest; its stamp, or an ancestor's, names the merged tip.
-        target: The target branch.
-        tip: The run's chain tip.
-
-    Returns:
-        The base, or None where git's own serves.
-    """
-    node, fork_point = manifest, ""
-    for _ in range(64):  # a lineage deeper than this is not a fork chain
-        stamp = node.merged
-        if stamp is not None and stamp.into == target and stamp.tip:
-            if ref_read.is_ancestor(cwd, stamp.tip, target):
-                break  # a real merge: git relates the two histories itself
-            if ref_read.is_ancestor(cwd, stamp.tip, tip):
-                return stamp.tip
-            if fork_point and ref_read.is_ancestor(cwd, fork_point, stamp.tip):
-                return fork_point
-            break
-        fork_point = node.forked_from_sha
-        if not node.parent_session_id:
-            break
-        try:
-            node = sessions_manifest.read_manifest(
-                layout.session_dir.parent / node.parent_session_id
-            )
-        except (sessions_manifest.ManifestError, OSError):
-            break
-    if manifest.base_sha:
-        return None
-    shared = ref_read.merge_base(cwd, target, tip) if ref_read.branch_exists(cwd, target) else None
-    return shared or tree_read.empty_tree(cwd)
 
 
 def record_if_merged(
@@ -410,7 +240,10 @@ def record_if_merged(
             and tip != manifest.base_sha
             and target_tip is not None
             and merge_ops.holds_content(
-                cwd, target_tip, tip, merge_base=merged_base(cwd, layout, manifest, target, tip)
+                cwd,
+                target_tip,
+                tip,
+                merge_base=merge_commits.merged_base(cwd, layout, manifest, target, tip),
             )
         )
         if not held or record_merge_in_manifest(
@@ -429,36 +262,135 @@ def record_if_merged(
         lock.release_single_writer(fd)
 
 
-def _method_refusal(cwd: pathlib.Path, method: str, target: str, before: str, tip: str) -> str:
-    """Return why the method cannot merge the run into the target, or "".
+def titles_refusal(titles: Sequence[str], commits: int) -> str:
+    """Return why typed titles do not fit a merge, or "".
+
+    Args:
+        titles: The titles sent, one for each commit the operator was shown; empty for none.
+        commits: The number of commits the merge writes.
+
+    Returns:
+        The refusal when titles were sent for another number of commits.
+    """
+    if not titles or len(titles) == commits:
+        return ""
+    writes = grammar.plural(commits, "commit") if commits else "no commit"
+    sent = grammar.plural(len(titles), "title")
+    return f"{sent} for a merge that writes {writes}; nothing merged"
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Prepared:
+    """A merge that can be written.
+
+    Attributes:
+        start: Where it starts from.
+        commits: The commits it writes, in order.
+    """
+
+    start: merge_commits.MergeStart
+    commits: tuple[merge_commits.PlannedCommit, ...]
+
+
+def prepare(
+    cwd: pathlib.Path,
+    *,
+    layout: sessions_layout.SessionLayout,
+    manifest: sessions_manifest.SessionManifest,
+    run_branch: str,
+    target: str,
+    method: str,
+    cfg: config_model.Config,
+    titles: Sequence[str] = (),
+    warn: Callable[[str], None] = lambda _m: None,
+) -> Prepared | MergeOutcome:
+    """Find what a merge writes, moving nothing.
 
     Args:
         cwd: The repository.
-        method: ff_only, merge, squash or tasks.
+        layout: The run's directory layout.
+        manifest: The run's manifest.
+        run_branch: The run's branch or chain ref.
         target: The target branch.
-        before: The target's tip; "" when it has no commit.
-        tip: The run's tip.
+        method: ff_only, merge, squash or tasks.
+        cfg: The resolved config.
+        titles: The operator's title for each commit; empty for none.
+        warn: Where advisory findings are reported.
 
     Returns:
-        The refusal, naming the methods that serve.
+        The merge, or the outcome of one that is refused or conflicts.
+
+    Raises:
+        GitError: git could not read the repository.
     """
-    if method == "merge" and not before:
-        return (
-            f"{target!r} has no commit, so a merge commit is impossible; merge with"
-            " --method tasks, squash or ff_only instead"
+    start = merge_commits.merge_start(
+        cwd,
+        layout=layout,
+        manifest=manifest,
+        run_branch=run_branch,
+        target=target,
+        method=method,
+        cfg=cfg,
+    )
+    if isinstance(start, str):
+        return MergeOutcome("error", error=start)
+    if start.open_blocks:
+        noun = "finding" if start.open_blocks == 1 else "findings"
+        warn(f'{start.open_blocks} open block {noun}; review.block_on = "none" permits the merge.')
+    tasks = storage.load_graph(layout) if method == "tasks" else {}
+    commits = merge_commits.plan_commits(cwd, method, start, tasks)
+    if isinstance(commits, commit_data.MergedTree):
+        return _conflict(cwd, target, start.tip, commits.paths)
+    if refusal := titles_refusal(titles, len(commits)):
+        return MergeOutcome("error", error=refusal)
+    return Prepared(start, commits)
+
+
+def merge_titles(
+    cwd: pathlib.Path,
+    *,
+    layout: sessions_layout.SessionLayout,
+    manifest: sessions_manifest.SessionManifest,
+    run_branch: str,
+    target: str,
+    method: str,
+    cfg: config_model.Config,
+) -> tuple[str | None, ...]:
+    """Return the title of each commit `execute_merge` would write, in order.
+
+    It calls no model, takes no lock and moves nothing.
+
+    Args:
+        cwd: The repository.
+        layout: The run's directory layout.
+        manifest: The run's manifest.
+        run_branch: The run's branch or chain ref.
+        target: The target branch.
+        method: ff_only, merge, squash or tasks.
+        cfg: The resolved config.
+
+    Returns:
+        One entry per commit, None where a model writes the title at the merge; empty for a
+        merge that writes no commit, conflicts or is refused.
+
+    Raises:
+        GitError: git could not read the repository.
+    """
+    with git_policy.use(session_setup.git_ops_policy(cfg)):
+        prepared = prepare(
+            cwd,
+            layout=layout,
+            manifest=manifest,
+            run_branch=run_branch,
+            target=target,
+            method=method,
+            cfg=cfg,
         )
-    if (
-        method == "ff_only"
-        and before
-        and not ref_read.is_ancestor(cwd, target, tip)
-        and not ref_read.is_ancestor(cwd, tip, target)
-    ):
-        return (
-            f"{target!r} has moved since the run started, so a"
-            " fast-forward is impossible; merge with --method merge or"
-            " squash instead"
-        )
-    return ""
+        if isinstance(prepared, MergeOutcome):
+            return ()
+        merge_of = run_branch if method == "merge" else ""
+        messages = merge_commits.Messages(cwd, cfg, manifest, merge_of=merge_of)
+        return tuple(messages.title(commit) for commit in prepared.commits)
 
 
 def execute_merge(
@@ -476,6 +408,7 @@ def execute_merge(
     events: event_log.EventSink | None = None,
     warn: Callable[[str], None] = lambda _m: None,
     worker_lock_fd: int | None = None,
+    titles: Sequence[str] = (),
 ) -> MergeOutcome:
     """Merge the run's branch into the target and record the result.
 
@@ -497,6 +430,8 @@ def execute_merge(
         events: The run's event sink, when the merge runs inside one.
         warn: Where advisory findings, a degraded squash message and a renamed pack are reported.
         worker_lock_fd: The executing worker's held lock, else this call takes the lock.
+        titles: The operator's title for each commit, in order, "" to keep the commit's own;
+            empty for none.
 
     Returns:
         What the merge did.
@@ -512,32 +447,22 @@ def execute_merge(
                     return MergeOutcome(
                         "error", error="session writer is busy; wait for it to finish"
                     )
-            # A mutable ref must never reach the message builder, merge plumbing or stamp.
-            tip = ref_read.chain_tip(cwd, run_branch)
-            before = ref_read.target_tip(cwd, target)
-            guard = session_log.scan_session_log(layout.logs_path).review.merge_guard
-            refusal = (
-                f"cannot read review evidence: {guard.read_failure}"
-                if guard.read_failure
-                else "open block findings: "
-                + ", ".join(guard.open_block_ids)
-                + "; resolve each with a reason before merging"
-                if guard.open_block_ids and cfg.review.block_on != "none"
-                else f"target branch {target!r} does not exist"
-                if before is None
-                else f"source ref {run_branch!r} does not exist"
-                if tip is None
-                else ""
+            # An operator message squashes every task range together.
+            shape = "squash" if method == "tasks" and message is not None else method
+            prepared = prepare(
+                cwd,
+                layout=layout,
+                manifest=manifest,
+                run_branch=run_branch,
+                target=target,
+                method=shape,
+                cfg=cfg,
+                titles=titles,
+                warn=warn,
             )
-            if refusal:
-                return MergeOutcome("error", error=refusal)
-            assert tip is not None and before is not None
-            if count := len(guard.open_block_ids):
-                noun = "finding" if count == 1 else "findings"
-                warn(f'{count} open block {noun}; review.block_on = "none" permits the merge.')
-            if refusal := _method_refusal(cwd, method, target, before, tip):
-                return MergeOutcome("error", error=refusal)
-            merge_base = merged_base(cwd, layout, manifest, target, tip)
+            if isinstance(prepared, MergeOutcome):
+                return prepared
+            tip, before, commits = prepared.start.tip, prepared.start.before, prepared.commits
             # A merge holds no workspace lease: a pack there before it may be `agent6 pack`'s.
             root = paths.project_root(cwd, allow_pack=True)
             if not os.path.lexists(root / ".agent6" / "pack.json"):
@@ -547,30 +472,31 @@ def execute_merge(
                     warn=lambda text: warn(f"WARNING: {text}"),
                     events=events,
                 )
-            result = dispatch_merge(
+            messages = merge_commits.Messages(
                 cwd,
-                method,
-                target,
-                tip,
-                manifest.base_sha,
-                manifest,
-                f"Merge {run_branch}" if method == "merge" and message is None else message,
                 cfg,
-                identity,
+                manifest,
+                merge_of=run_branch if method == "merge" else "",
+                finish_summaries=merge_message.finish_summaries(layout),
                 transcript_dir=layout.session_dir / "transcripts",
                 budget=budget,
                 events=events,
                 warn=warn,
-                merge_base=merge_base,
-                finish_summaries=merge_message.finish_summaries(layout),
-                tasks=storage.load_graph(layout) if method == "tasks" else None,
+            )
+            typed = titles or [""] * len(commits)
+            result = dispatch_merge(
+                cwd,
+                shape,
+                target,
+                prepared.start,
+                commits,
+                message=lambda index: (
+                    messages.message(commits[index], typed[index]) if message is None else message
+                ),
+                identity=identity,
             )
             if result.conflicted:
-                return MergeOutcome(
-                    "conflict",
-                    conflicts=result.conflicts,
-                    unrelated=ref_read.merge_base(cwd, target, tip) is None,
-                )
+                return _conflict(cwd, target, tip, result.conflicts)
             noop = result.merged_sha == before
             already_recorded = noop and manifest.merged is not None and manifest.merged.tip == tip
             stamp_error = ""
@@ -596,6 +522,12 @@ def execute_merge(
             )
     except (errors.GitError, OSError) as exc:
         return MergeOutcome("error", error=f"merge failed: {exc}")
+
+
+def _conflict(cwd: pathlib.Path, target: str, tip: str, conflicts: tuple[str, ...]) -> MergeOutcome:
+    """Return the outcome of a merge that conflicted; nothing moved."""
+    unrelated = ref_read.merge_base(cwd, target, tip) is None
+    return MergeOutcome("conflict", conflicts=conflicts, unrelated=unrelated)
 
 
 def _stamp_included_run(

@@ -75,7 +75,7 @@ def _hub(page: Page, tmp_path: pathlib.Path) -> None:
 
     def merge(route: Route) -> None:
         if route.request.method == "GET":
-            route.fulfill(json={"same_paths": ""})
+            route.fulfill(json={"same_paths": "", "titles": []})
         else:
             route.fallback()
 

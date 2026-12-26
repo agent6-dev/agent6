@@ -923,8 +923,9 @@ def test_merge_action_confirms_then_merges(
     calls: list[str] = []
 
     def _fake_merge(
-        cwd: pathlib.Path, session_dir: pathlib.Path, config_paths: object = ()
+        cwd: pathlib.Path, session_dir: pathlib.Path, config_paths: object, titles: object
     ) -> tuple[merge_plan.MergeEnd, str]:
+        assert titles == ()
         calls.append(session_dir.name)
         if conflict:
             return merge_plan.MergeEnd(1, resolve_with="main"), "CONFLICT: in a.py.\nOr by hand: x"
@@ -955,8 +956,8 @@ def test_merge_action_confirms_then_merges(
             tbl.move_cursor(row=0)
             await pilot.press("m")
             await pilot.pause()
-            assert isinstance(app.screen, modals.ConfirmModal)
-            said = str(app.screen.query_one("#confirm-box > Static", widgets.Static).content)
+            assert isinstance(app.screen, modals.MergeModal)
+            said = str(app.screen.query_one("#merge-scroll > Static", widgets.Static).content)
             assert said.startswith("Merge session r1?") and said.endswith(f"\n\n{same}"), said
             await pilot.press("left", "enter")  # confirm
             await pilot.pause()

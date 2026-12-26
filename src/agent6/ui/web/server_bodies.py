@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 import pydantic
 
@@ -164,9 +164,12 @@ class MergeBody(Body):
 
     Attributes:
         method: The merge method override, empty to use config.
+        titles: The title of each commit the merge writes, in the preview's order; "" keeps a
+            commit's own title, and an empty list keeps them all.
     """
 
     method: str = ""
+    titles: list[Annotated[str, pydantic.StringConstraints(pattern=r"^[^\r\n]*$")]] = []
 
 
 class PruneBody(Body):

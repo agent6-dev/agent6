@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import pathlib
+from collections.abc import Sequence
 
 from agent6 import errors, kinds, terminal
 from agent6.app import merge, resume_record, worktrees
@@ -161,8 +162,9 @@ def plan_merge(  # noqa: PLR0911
     *,
     config_paths: tuple[pathlib.Path, ...],
     reporter: app_reporter.Reporter,
+    adopt: bool = True,
 ) -> MergePlan | int:
-    """Validate everything a merge needs, without touching the repo.
+    """Validate everything a merge needs, moving nothing.
 
     Args:
         cwd: The repo.
@@ -172,6 +174,7 @@ def plan_merge(  # noqa: PLR0911
         method: The merge method; None takes `git.merge_method`.
         config_paths: The `--config` files in command-line order, if any.
         reporter: Receives every refusal and note.
+        adopt: Fetch the commits of a child whose parent died before it imported them.
 
     Returns:
         The plan, or the exit code of a reported refusal or an already-pruned merge.
@@ -206,7 +209,7 @@ def plan_merge(  # noqa: PLR0911
         return 2
     # An orphaned child (its parent died before importing it) is adopted: fetched, then merged.
     try:
-        adopted = worktrees.adopt_orphan_child(cwd, cfg, layout, manifest)
+        adopted = worktrees.adopt_orphan_child(cwd, cfg, layout, manifest) if adopt else None
     except child_repo.ChildRepoError as exc:
         reporter.error(f"{exc}")
         return 2
@@ -297,6 +300,7 @@ def run_merge(
     message: str | None,
     config_paths: tuple[pathlib.Path, ...],
     reporter: app_reporter.Reporter,
+    titles: Sequence[str] = (),
 ) -> MergeEnd:
     """Merge a run's work into the target branch with the chosen method.
 
@@ -312,6 +316,8 @@ def run_merge(
         message: The merge commit message; None takes the default.
         config_paths: The `--config` files in command-line order, if any.
         reporter: Receives every line the merge says.
+        titles: The operator's title for each commit, in order, "" to keep the commit's own;
+            empty for none.
 
     Returns:
         How the merge ended.
@@ -319,12 +325,17 @@ def run_merge(
     plan = plan_merge(
         cwd, layout, manifest, into, method, config_paths=config_paths, reporter=reporter
     )
-    if isinstance(plan, int):
-        return MergeEnd(plan)
-    if not tree_read.list_run_commits(cwd, plan.base, plan.run_branch):
+    if not isinstance(plan, int) and not tree_read.list_run_commits(
+        cwd, plan.base, plan.run_branch
+    ):
         # A success line here would be indistinguishable from a real merge.
         reporter.out(f"[agent6] nothing to merge: run branch {plan.run_branch} has no commits.")
-        return MergeEnd(0)
+        plan = 0
+    if isinstance(plan, int):
+        if plan == 0 and (refusal := merge.titles_refusal(titles, 0)):
+            reporter.error(refusal)
+            return MergeEnd(1)
+        return MergeEnd(plan)
     # A red or missing gate warns the operator but does not block the merge.
     if unverified := UNVERIFIED_WARNINGS.get(
         session_log.scan_session_log(plan.layout.logs_path).gate_word()
@@ -341,6 +352,7 @@ def run_merge(
         cfg=plan.cfg,
         identity=plan.identity,
         warn=reporter.note,
+        titles=titles,
     )
     if outcome.status == "error":
         reporter.error(f"{outcome.error}")
@@ -387,6 +399,7 @@ def merge_session_dir(
     *,
     method: str | None,
     config_paths: tuple[pathlib.Path, ...],
+    titles: Sequence[str] = (),
 ) -> tuple[MergeEnd, str]:
     """Merge the session in a directory, for a front-end with no terminal of its own.
 
@@ -395,6 +408,8 @@ def merge_session_dir(
         session_dir: The session's directory.
         method: The merge method; None takes `git.merge_method`.
         config_paths: The `--config` files in command-line order, if any.
+        titles: The operator's title for each commit `merge_titles` listed, "" to keep the
+            commit's own; empty for none.
 
     Returns:
         How the merge ended, and every line it said, in order.
@@ -415,8 +430,59 @@ def merge_session_dir(
         message=None,
         config_paths=config_paths,
         reporter=reporter,
+        titles=titles,
     )
     return end, "\n".join(said)
+
+
+def merge_titles(
+    cwd: pathlib.Path, session_dir: pathlib.Path, *, config_paths: tuple[pathlib.Path, ...]
+) -> tuple[str | None, ...]:
+    """Return the title of each commit `merge_session_dir` would write, in order.
+
+    It calls no model and changes nothing, so a merge confirm can show them.
+
+    Args:
+        cwd: The repo.
+        session_dir: The session's directory.
+        config_paths: The `--config` files in command-line order, if any.
+
+    Returns:
+        One entry per commit, None where a model writes the title at the merge; empty for a
+        merge that writes no commit, conflicts or is refused.
+
+    Raises:
+        GitError: git could not read the repository.
+    """
+
+    def ignore(_line: str) -> None:
+        """Drop a line: the merge itself says why it is refused."""
+
+    try:
+        manifest = sessions_manifest.read_manifest(session_dir)
+    except sessions_manifest.ManifestError:
+        return ()
+    plan = plan_merge(
+        cwd,
+        sessions_layout.layout_of(session_dir),
+        manifest,
+        None,
+        None,
+        config_paths=config_paths,
+        reporter=app_reporter.Reporter(out=ignore, err=ignore),
+        adopt=False,
+    )
+    if isinstance(plan, int):
+        return ()
+    return merge.merge_titles(
+        cwd,
+        layout=plan.layout,
+        manifest=plan.manifest,
+        run_branch=plan.run_branch,
+        target=plan.target,
+        method=plan.method,
+        cfg=plan.cfg,
+    )
 
 
 def same_paths_note(cwd: pathlib.Path, session_dir: pathlib.Path) -> str:

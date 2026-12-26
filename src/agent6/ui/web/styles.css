@@ -454,6 +454,13 @@ dialog::backdrop { background: rgba(0,0,0,.55); }
 dialog:focus-visible { outline: none; }
 /* A question before an action (confirmDialog): its text keeps the line breaks it was given. */
 dialog.confirm p { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+dialog.confirm p + div > p { margin-top: 0.5rem; }
+/* Its buttons stay in view under fields that scroll, over a fill that hides them. */
+dialog.confirm:has(input) { padding-bottom: 0; scroll-padding-block: 4rem; }
+dialog.confirm:has(input) > .form-row {
+  position: sticky; bottom: 0; margin: 0 calc(-1 * var(--pad)); padding: 0.5rem var(--pad) var(--page-top);
+  background: var(--surface);
+}
 /* A dialog's own failure: one line under its buttons, gone while empty. */
 dialog .err { margin: 0.5rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 dialog .err:empty { display: none; }

@@ -23,7 +23,7 @@ from agent6.ui.web import page
 from tests.web import client_assets
 
 # sha256 of PAGE_HTML; an edit to page.py or an asset file moves it in the same commit.
-PAGE_SHA256 = "b2efd305ff40024d60bb5b584bec01133c1263b87ce08f2459bdc44f17abda66"
+PAGE_SHA256 = "354cf904211ed8b5cb3fa236648bed381d9c13f3cff99025b1f8a454db976865"
 
 
 def test_rendered_page_bytes_are_pinned() -> None:
@@ -222,7 +222,8 @@ def test_ctrl_k_opens_the_session_switcher_and_drafts_wait_in_the_composer() -> 
     assert "'worktree ' + r.worktree : 'this checkout'" in switcher
     assert "'ref ' + r.branch" in switcher
     assert "toNewWork({ task: '/review ' + r.branch })" in switcher
-    assert "if (!await confirmMerge(r)) return;" in switcher and "await postMerge(r);" in switcher
+    assert "const titles = await confirmMerge(r);" in switcher
+    assert "if (titles) await postMerge(r, titles);" in switcher
     assert "e.key.toLowerCase() === 'k' && (e.ctrlKey || e.metaKey)" in switcher
     composer = client_assets.script("composer")
     assert "const draftKey = 'a6-draft-' + id;" in composer
@@ -239,12 +240,14 @@ def test_a_run_row_names_its_checkout_and_offers_review_and_merge() -> None:
     assert "'worktree ' + r.worktree" in paint and "'branch ' + r.branch" in paint
     assert "fillAsEdit(view.querySelector('.dock textarea'), '/review ' + r.branch)" in paint
     assert "if (r.branch && !live)" in paint and "if (r.unmerged)" in paint
-    assert "if (!await confirmMerge(r)) return;" in paint and "await postMerge(r)" in paint
+    assert "const titles = await confirmMerge(r);" in paint
+    assert "if (titles) await postMerge(r, titles);" in paint
     steps = client[client.index("async function confirmMerge") : client.index("const focusables")]
     # GET previews the merge. POST to the same path merges the run.
     assert "getJSON('/api/session/' + encodeURIComponent(r.session_id) + '/merge')" in steps
     assert "(same ? '\\n\\n' + same : '')" in steps
-    assert "postJSON('/api/session/' + encodeURIComponent(r.session_id) + '/merge', {})" in steps
+    post = "postJSON('/api/session/' + encodeURIComponent(r.session_id) + '/merge', "
+    assert post + "titles.length ? { titles } : {})" in steps
 
 
 def test_new_work_route_refresh_clears_and_ignores_stale_models() -> None:
@@ -683,7 +686,8 @@ def test_the_session_pages_merge_confirms_as_a_row_does() -> None:
     """The session page merged on one click while a Sessions row asked first."""
     run = resources.files("agent6.ui.web").joinpath("client_run.js").read_text(encoding="utf-8")
     handler = run[run.index("mergeBtn.onclick") : run.index("cards._merge_btn = mergeBtn")]
-    assert "if (!await confirmMerge(r)) return;" in handler and "await postMerge(r);" in handler
+    assert "const titles = await confirmMerge(r);" in handler
+    assert "if (titles) await postMerge(r, titles);" in handler
 
 
 def test_a_stop_is_announced_once_by_the_run_stream() -> None:

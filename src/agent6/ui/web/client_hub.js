@@ -1,11 +1,23 @@
+// The titles to merge with, none when the operator changed none; null when they cancel.
 async function confirmMerge(r) {
-  let same = '';
-  try { same = (await getJSON('/api/session/' + encodeURIComponent(r.session_id) + '/merge')).same_paths; }
-  catch (err) { toast(err.message, true); return false; }
-  return confirmDialog('Merge session ' + r.session_id + '?', 'Merges its branch into its base with your git.merge_method, as `agent6 sessions merge` does; the checkout never moves.' + (same ? '\n\n' + same : ''), 'Merge');
+  let preview;
+  try { preview = await getJSON('/api/session/' + encodeURIComponent(r.session_id) + '/merge'); }
+  catch (err) { toast(err.message, true); return null; }
+  const { same_paths: same, titles } = preview;
+  const one = titles.length === 1, box = el('div');
+  if (titles.includes(null)) box.appendChild(el('p', 'muted', one ? 'The model writes the title at the merge.' : 'The model writes each title at the merge.'));
+  const fields = titles.map((title, i) => {
+    const field = el('input', 'field');
+    field.autocomplete = 'off'; field.value = title ?? '';
+    box.appendChild(el('label', 'muted cfg-label', one ? 'Commit title' : 'Commit title ' + (i + 1))).appendChild(field);
+    return { field, shown: field.value };
+  });
+  if (!await confirmDialog('Merge session ' + r.session_id + '?', 'Merges its branch into its base with your git.merge_method, as `agent6 sessions merge` does; the checkout never moves.' + (same ? '\n\n' + same : ''), 'Merge', false, titles.length ? box : null)) return null;
+  const typed = fields.map(({ field, shown }) => field.value.trim() && field.value !== shown ? field.value : '');
+  return typed.some(Boolean) ? typed : [];
 }
-async function postMerge(r) {
-  try { const d = await postJSON('/api/session/' + encodeURIComponent(r.session_id) + '/merge', {}); toast(d.message || 'merged'); route(); return true; }
+async function postMerge(r, titles) {
+  try { const d = await postJSON('/api/session/' + encodeURIComponent(r.session_id) + '/merge', titles.length ? { titles } : {}); toast(d.message || 'merged'); route(); return true; }
   catch (err) {
     const branch = err.data?.resume_merge;
     if (!branch) { toast(err.message, true); return false; }
@@ -175,8 +187,8 @@ function paintSession(r, depth, regroup) {
       if (r.unmerged) {
         const merge = el('button', 'mini', 'Merge…');
         runOnce(merge, async () => {
-          if (!await confirmMerge(r)) return;
-          await postMerge(r);
+          const titles = await confirmMerge(r);
+          if (titles) await postMerge(r, titles);
         });
         actions.appendChild(merge);
         describedBy(title, merge);
