@@ -259,7 +259,7 @@ def drive_findings(page: Page, mode: str) -> None:
     click(
         page,
         ".card-findings button.mini:has-text('Receipt')",
-        label="The receipt: tests, review, risk, how to revert",
+        label="The receipt: tests, review, how to revert",
         settle=1800,
     )
     page.wait_for_selector("dialog .receipt pre")
