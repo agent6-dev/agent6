@@ -263,7 +263,7 @@ The `AGENT6_*` variables it adds: [Notify hook environment](formats.md#notify-ho
 
 | Field | Default | Meaning |
 |---|---|---|
-| `on_event` | `[]` | Command (argv, no shell) run on every notification: a session waiting for an answer or ending, a machine's notify or end; empty: no hook |
+| `on_event` | `[]` | Command (argv, no shell) run on every notification: a session waiting for the operator's answer or ending, a machine's notify or end; empty: no hook |
 | `timeout_s` | `30.0` | Seconds the hook may run before it is killed. |
 
 ## `[providers.<name>]`

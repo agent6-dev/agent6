@@ -380,8 +380,8 @@ class NotifyConfig(pydantic.BaseModel):
     on_event: validation.Argv = pydantic.Field(
         default=(),
         description=(
-            "Command (argv, no shell) run on every notification: a session waiting for an answer "
-            "or ending, a machine's notify or end; empty: no hook"
+            "Command (argv, no shell) run on every notification: a session waiting for the "
+            "operator's answer or ending, a machine's notify or end; empty: no hook"
         ),
     )
     timeout_s: float = pydantic.Field(
