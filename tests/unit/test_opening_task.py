@@ -152,6 +152,19 @@ def test_queued_work_waits_even_without_model_subtasks(
     assert run.graph.get("0002").depends_on == ("0001",)
 
 
+@pytest.mark.parametrize("status", ["passed", "skipped", "obsolete"])
+def test_root_update_cannot_release_the_queue(tmp_path: pathlib.Path, status: str) -> None:
+    """A model-written root status must not release the queue before an accepted finish."""
+    run = _Run(tmp_path)
+    add = bridges._tool_call("add_task", {"title": "Write parse_csv_row"}, "add")
+    update = bridges._tool_call("update_task", {"id": "0001", "status": status}, "update")
+    run.play(_two_calls(add, update), _pass("0003"), _finish(3), _read(4), queue_at=0)
+    assert "Current task (0003)" in run.calls[1]
+    assert _QUEUED not in run.calls[2]
+    assert "Current task (0002)" in run.calls[3]
+    assert run.graph.get("0001").notes == _SUMMARY
+
+
 def test_passing_the_last_model_subtask_does_not_release_the_queue(tmp_path: pathlib.Path) -> None:
     run = _Run(tmp_path)
     add = bridges._tool_call(

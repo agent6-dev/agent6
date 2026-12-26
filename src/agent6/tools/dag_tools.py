@@ -64,8 +64,8 @@ def update_task(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.Updat
         The node after the change, with a claim note when it was marked in progress.
 
     Raises:
-        ToolError: No curator is wired, a note comes without a status, the call retires a task
-            the operator queued or the standing goal, or it changes nothing.
+        ToolError: No curator is wired, a note comes without a status, the call closes the
+            root, retires operator work or changes nothing.
     """
     curator = ctx.curator
     if curator is None:
@@ -76,6 +76,11 @@ def update_task(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.Updat
         # The graph records a note on a status change only.
         raise tool_errors.ToolError("a note rides along with a status; pass status too")
     if args.status is not None:
+        if args.id == ctx.run_root_node_id and args.status in order.DONE_STATUSES:
+            raise tool_errors.ToolError(
+                f"update_task cannot mark the root task {args.id} {args.status}."
+                " The harness passes the root task at an accepted finish."
+            )
         if args.status in ("skipped", "obsolete"):
             current = curator.get(args.id)
             if models.queued_by_operator(current):

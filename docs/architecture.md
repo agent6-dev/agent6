@@ -356,6 +356,7 @@ The graph is a side store: it never picks the next tool.
 
 - `add_task` and `update_task` write it, with cycle-checked `depends_on` edges, and `list_tasks` reads it back.
 - A run starts with the opening job, the root task, `in_progress`.
+    - `update_task` cannot mark the root `passed`, `skipped` or `obsolete`.
 - A subtask gets a focus banner when focus changes or a summary replaces the history (`harness/tasks/focus.py`).
   The first message already names the opening job.
 - `/task`, `/standing` and `run --standing` add children that depend on the root.
