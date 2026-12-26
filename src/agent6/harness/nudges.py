@@ -285,10 +285,11 @@ def budget_line(
     if not meters:
         return ""
     if context is not None:
-        about = "about " if context.estimated else ""
+        label = (
+            "context tokens=about " if context.estimated else "last worker request input tokens="
+        )
         meters.append(
-            f"context tokens={about}{context.tokens}/{context.window}"
-            f" ({context.tokens / context.window:.0%})"
+            f"{label}{context.tokens}/{context.window} ({context.tokens / context.window:.0%})"
         )
     return notices.render(notices.Topic.BUDGET, "this execution: " + "; ".join(meters))
 

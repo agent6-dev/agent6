@@ -59,5 +59,5 @@ def test_budget_shows_the_measured_window() -> None:
             None, turn=3, max_turns=20, context=nudges.ContextMeter(112000, 272000, estimated=False)
         )
         == '<harness topic="budget">this execution: turn=3/20; '
-        "context tokens=112000/272000 (41%)</harness>"
+        "last worker request input tokens=112000/272000 (41%)</harness>"
     )

@@ -252,7 +252,10 @@ def test_context_counts_the_last_whole_input_only_for_a_known_window(
     for turn in (2, 3):
         base = f'<harness topic="budget">this execution: turn={turn}/7'
         assert unknown.lines[turn - 1][-1] == base + "</harness>"
-        assert known.lines[turn - 1][-1] == base + "; context tokens=82000/200000 (41%)</harness>"
+        assert (
+            known.lines[turn - 1][-1]
+            == base + "; last worker request input tokens=82000/200000 (41%)</harness>"
+        )
     assert known.systems == unknown.systems
     assert known.marked == unknown.marked
     assert known.requests[0][:-1] == unknown.requests[0][:-1]
@@ -325,11 +328,17 @@ def test_context_after_a_restart_counts_the_new_history(tmp_path: pathlib.Path) 
     """The first request after a summary has neither the old input nor the helper's input."""
     worker = _drive_restart(tmp_path, media_input=_KNOWN)
     assert "PROGRESS: listed two directories." in worker.opened[2]
-    base = '<harness topic="budget">this execution: plan moved=0/95pt; context tokens='
+    base = '<harness topic="budget">this execution: plan moved=0/95pt; '
     after = worker.lines[2][-1]
-    assert re.fullmatch(re.escape(base) + r"about \d+/200000 \(\d+%\)</harness>", after)
+    assert re.fullmatch(
+        re.escape(base) + r"context tokens=about \d+/200000 \(\d+%\)</harness>", after
+    )
     assert after != worker.lines[0][-1]
-    assert worker.lines[3][-1] == worker.lines[1][-1] == base + "82000/200000 (41%)</harness>"
+    assert (
+        worker.lines[3][-1]
+        == worker.lines[1][-1]
+        == base + "last worker request input tokens=82000/200000 (41%)</harness>"
+    )
 
 
 def test_context_after_a_clear_estimates_until_the_next_reply(tmp_path: pathlib.Path) -> None:
@@ -357,7 +366,9 @@ def test_context_after_a_clear_estimates_until_the_next_reply(tmp_path: pathlib.
     assert "without a summary" in worker.opened[2]
     (after,) = worker.lines[2]
     assert re.fullmatch(r".*turn=3/7; context tokens=about \d+/200000 \(\d+%\)</harness>", after)
-    assert worker.lines[3][-1].endswith("turn=4/7; context tokens=82000/200000 (41%)</harness>")
+    assert worker.lines[3][-1].endswith(
+        "turn=4/7; last worker request input tokens=82000/200000 (41%)</harness>"
+    )
 
 
 def test_context_after_clearing_uses_the_rewritten_history_or_the_endpoints_count(
@@ -389,10 +400,14 @@ def test_context_after_clearing_uses_the_rewritten_history_or_the_endpoints_coun
         )
 
     local = run(endpoint=False)
-    assert local.lines[2][-1].endswith("context tokens=82000/1000000 (8%)</harness>")
+    assert local.lines[2][-1].endswith(
+        "last worker request input tokens=82000/1000000 (8%)</harness>"
+    )
     assert "; context tokens=about " in local.lines[3][-1]
     remote = run(endpoint=True)
-    assert remote.lines[4][-1].endswith("context tokens=40000/1000000 (4%)</harness>")
+    assert remote.lines[4][-1].endswith(
+        "last worker request input tokens=40000/1000000 (4%)</harness>"
+    )
 
 
 def test_an_execution_with_no_cap_reads_no_budget_line(tmp_path: pathlib.Path) -> None:
