@@ -184,6 +184,7 @@ def start_parked(
         cwd=target.repo,
         started_at=started_at,
         session_id=target.layout.session_id,
+        source_session_id=manifest.source_session_id,
         interactive=interactive,
         tui=tui,
         config_paths=config_paths,

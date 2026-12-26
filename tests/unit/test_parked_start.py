@@ -298,6 +298,19 @@ def test_sessions_show_prints_the_spec_and_the_words_of_a_parked_parallel_start(
     assert "source-AAAAAA" in saved["task"] and facts["parallel"] is None
 
 
+@pytest.mark.usefixtures("calls")
+def test_a_parked_start_keeps_the_session_it_was_seeded_from(
+    repo: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The start kept the text of `--from` and lost the link to the session it came from."""
+    assert entry.main(["run", "--session-id", "source-AAAAAA", "Inspect it"]) == 0
+    park(repo, "--from", "source-AAAAAA", "Fix it")
+    assert entry.main(["resume", "parked-AAAAAA"]) == 0
+    capsys.readouterr()
+    assert entry.main(["sessions", "show", "parked-AAAAAA"]) == 0
+    assert "seeded from: source-AAAAAA" in capsys.readouterr().out.splitlines()
+
+
 @pytest.fixture
 def dashboards(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
     """Give the test a terminal without a screen; return whether each start opened its view."""
