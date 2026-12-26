@@ -59,12 +59,13 @@ def marked_path(config_paths: tuple[pathlib.Path, ...], snapshot: pathlib.Path) 
 def load(
     repo_root: pathlib.Path, path: pathlib.Path, *, preset: str = ""
 ) -> layer_data.EffectiveConfig:
-    """Replace models with the snapshot after preset selection; merge everything else normally.
+    """Replace models with the snapshot after the preset; merge everything else normally.
 
     Args:
         repo_root: The child's workspace.
         path: The explicitly identified snapshot file.
-        preset: The invocation's preset flag.
+        preset: The preset the parent ran with, applied in place of the one the child's layers
+            select; "" (a launch file without the key) keeps that selection.
 
     Returns:
         The validated config and provenance, with discarded model sources removed.
@@ -89,7 +90,12 @@ def load(
             " route in models.default"
         )
     presets = layer_presets.preset_names(layers)
-    layers = layer_presets.apply_preset(layers, preset)
+    if preset and preset not in presets:
+        # A file the clone lacks defined it, and the snapshot holds the values it set.
+        layers, _ = layer_presets.strip_presets(layers)
+        layers.append(layer_data.Layer("flag", None, {"agent6": {"preset": preset}}))
+    else:
+        layers = layer_presets.apply_preset(layers, preset)
     layers = [
         source
         if source.name == "flag" and source.path == path

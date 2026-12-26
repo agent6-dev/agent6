@@ -256,6 +256,7 @@ def bridge_spawner(
                     away=child_away,
                     standing_dir=standing_dir,
                     config=config_path,
+                    preset=cfg.agent6.preset,
                     settings=spec.settings or cfg.role_settings(kinds.session_kind(spec.mode).role),
                     parent=parent,
                     ancestors=ancestors,

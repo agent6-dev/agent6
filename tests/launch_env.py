@@ -212,6 +212,7 @@ def mark_child(
     operator_task: str | None = None,
     record_state: pathlib.Path | None = None,
     checkout: pathlib.Path | None = None,
+    preset: str = "",
 ) -> pathlib.Path:
     """Write a child launch file under `where` and set `AGENT6_LAUNCH` and `AGENT6_CHILD`.
 
@@ -227,6 +228,7 @@ def mark_child(
         operator_task: The operator's task before composition.
         record_state: Where the child's record goes; the child's own state when None.
         checkout: The checkout to bind for tests that start the child.
+        preset: The preset the parent ran with; "" writes a launch without one.
 
     Returns:
         The launch file's path.
@@ -234,6 +236,7 @@ def mark_child(
     path = child_launch.write(
         where,
         child_launch.ChildLaunch(
+            preset=preset,
             worktree=checkout or where / f"child-{number}",
             clone=child_launch.CloneReceipt.capture(checkout) if checkout is not None else None,
             record_state=record_state or paths.state_dir(where / f"child-{number}"),

@@ -117,6 +117,8 @@ class ChildLaunch(pydantic.BaseModel, frozen=True, extra="forbid"):
         standing_dir: The dir that holds the standing answers of the run that answers this
             child's prompts; None for a child nobody answers.
         config: The child's config snapshot, beside this file; the child's sole `--config`.
+        preset: The preset the parent runs with, which the child applies in place of selecting
+            one; "" in a file written before the key, where the child selects its own.
         settings: What the driving role runs with.
         parent: The session every listing nests the child under.
         ancestors: The executions above the child's, the top one first and the one that launches
@@ -146,6 +148,7 @@ class ChildLaunch(pydantic.BaseModel, frozen=True, extra="forbid"):
     away: ipc_approvals.AwayMode = "wait"
     standing_dir: pathlib.Path | None
     config: pathlib.Path
+    preset: str = ""
     settings: kinds.ModelSettings
     parent: str = pydantic.Field(min_length=1)
     ancestors: tuple[journal.ExecutionRef, ...] = ()

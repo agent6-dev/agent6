@@ -312,7 +312,7 @@ def load_session_config(
         config_paths: The `--config` files the effective config is read under.
         mode: The session mode.
         _child_config: The snapshot the continuing child's Git preflight used.
-        preset: The preset to apply.
+        preset: The preset to apply; a child applies its launch file's instead.
         budget_overrides: The `--max-*` flags.
         sandbox_overrides: The sandbox and approval flags, landing last.
         model: A typed `provider/model`, parsed once here, or a recorded pair applied as is.
@@ -328,7 +328,7 @@ def load_session_config(
     if envelope is not None:
         path = child_snapshot.marked_path(config_paths, envelope.config)
         # A continuation reuses the snapshot its Git preflight checked.
-        effective = _child_config or child_snapshot.load(cwd, path, preset=preset)
+        effective = _child_config or child_snapshot.load(cwd, path, preset=envelope.preset)
     else:
         effective = layer.load_effective(cwd, config_paths, preset=preset)
     cfg = effective.config
@@ -343,6 +343,8 @@ def load_session_config(
         )
     role = kinds.session_kind(mode).role
     if envelope is not None:
+        # The launch file named the preset: nobody typed `--preset` for the child.
+        sources.update({"agent6.preset": "launch"} if envelope.preset else {})
         cfg = cfg.with_model_settings(role, envelope.settings)
         sources.update(
             (f"models.{role}.{leaf}", "launch") for leaf in cfg.models.effective(role).model_dump()

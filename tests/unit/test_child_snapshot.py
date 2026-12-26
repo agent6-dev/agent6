@@ -16,8 +16,10 @@ from agent6.app.session import setup as session_setup
 from agent6.config import child_snapshot, harness_config, layer, validation
 from agent6.config import model as config_model
 from agent6.harness.parallel import rank
+from agent6.sessions import layout, manifest
 from agent6.ui.cli import child_agent
 from agent6.vcs.git import policy as git_policy
+from agent6.viewmodel import execution_settings
 from tests import child_env, launch_env
 
 
@@ -339,7 +341,7 @@ def test_snapshot_discards_preset_models_but_keeps_other_preset_values(
     written = worktrees.write_child_config(
         resolved_config(), child, explicit_leaves=frozenset(), into=child.worktree.parent / "launch"
     )
-    launch_env.mark_child(monkeypatch, written.parent, config=written)
+    launch_env.mark_child(monkeypatch, written.parent, config=written, preset="custom")
     effective = session_setup.load_session_config(child.worktree, (written,), mode="run")
     worker = effective.config.models.resolve("worker")
     assert worker is not None and worker.effort == "auto"
@@ -347,6 +349,85 @@ def test_snapshot_discards_preset_models_but_keeps_other_preset_values(
     assert effective.config.sandbox.protect_git == "off"
     assert effective.sources["sandbox.protect_git"] == "preset"
     assert "custom" in effective.presets
+
+
+@pytest.mark.parametrize("preset", ["none", "no_review", "only_in_the_parents_repo", ""])
+def test_a_child_applies_the_preset_of_its_launch_and_selects_none(
+    child: child_records.ChildSpec, monkeypatch: pytest.MonkeyPatch, preset: str
+) -> None:
+    """The global config's preset reached the child of a parent that ran with another or none."""
+    global_path = paths.global_config_path()
+    global_path.parent.mkdir(parents=True, exist_ok=True)
+    global_path.write_text(
+        '[agent6]\npreset = "wide"\n[presets.wide.harness]\nmax_turns = 7\n'
+        '[presets.wide.sandbox]\nprotect_git = "off"\n'
+    )
+    written = worktrees.write_child_config(
+        resolved_config(), child, explicit_leaves=frozenset(), into=child.worktree.parent / "launch"
+    )
+    launch_env.mark_child(monkeypatch, written.parent, config=written, preset=preset)
+    effective = session_setup.load_session_config(child.worktree, (written,), mode="run")
+    cfg, default = effective.config, config_model.Config()
+    settings = {row.key: row for row in execution_settings.observations(cfg, effective)}
+    if not preset:
+        # A launch file written before the key: the child's own layers select.
+        assert (cfg.agent6.preset, cfg.harness.max_turns, cfg.sandbox.protect_git) == (
+            "wide",
+            7,
+            "off",
+        )
+        assert settings["agent6.preset"].source == "global"
+        return
+    assert cfg.agent6.preset == preset
+    assert cfg.harness.max_turns == default.harness.max_turns
+    assert cfg.sandbox.protect_git == default.sandbox.protect_git
+    assert not {"harness.max_turns", "sandbox.protect_git"} & settings.keys()
+    assert cfg.review.when == ("never" if preset == "no_review" else default.review.when)
+    if preset != "none":
+        # Nobody typed `--preset` for the child.
+        assert (settings["agent6.preset"].source, settings["agent6.preset"].file) == (
+            "launch",
+            None,
+        )
+
+
+def test_a_child_of_a_parent_without_a_preset_starts_and_continues_without_the_global_one(
+    short_repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A child's Git preflight, its run and its continuation took the global config's preset."""
+    repo, clone = short_repo / "origin", short_repo / "clone"
+    child_env.init_repo(repo)
+    monkeypatch.chdir(repo)
+    monkeypatch.setenv("AGENT6_DETACHED_AWAY", "deny")
+    global_path = paths.global_config_path()
+    global_path.parent.mkdir(parents=True, exist_ok=True)
+    global_path.write_text('[agent6]\npreset = "wide"\n[presets.wide.harness]\nmax_turns = 7\n')
+    with launch_env.scripted_provider() as (url, calls):
+        path, launch = child_env.launch_worker(repo, clone, child_env.config(url), monkeypatch)
+        launch = launch.model_copy(update={"preset": "none"})
+        loaded: list[tuple[str, int]] = []
+        policy = session_setup.git_ops_policy
+
+        def observe(cfg: config_model.Config) -> git_policy.GitPolicy:
+            loaded.append((cfg.agent6.preset, cfg.harness.max_turns))
+            return policy(cfg)
+
+        monkeypatch.setattr(session_setup, "git_ops_policy", observe)
+        for continuation in ("", "finish"):
+            child_launch.write(
+                path.parent, launch.model_copy(update={"continuation": continuation})
+            )
+            loaded.clear()
+            assert child_agent.main() == 0
+            # The launch's own turn cap lands after the load, and the preset's 7 is below it.
+            assert loaded and {name for name, _turns in loaded} == {"none"}
+            assert 7 not in {turns for _name, turns in loaded}
+            stamp = manifest.read_manifest(
+                layout.bucket_dir(paths.state_dir(repo), kinds.session_bucket("run"))
+                / launch.session_id
+            ).harness
+            assert (stamp.preset, stamp.preset_from_flag) == ("none", False)
+    assert len(calls) == 2
 
 
 @pytest.mark.parametrize(

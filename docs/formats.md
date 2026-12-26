@@ -2603,6 +2603,7 @@ Source: `app.parallel.launch.ChildLaunch`.
 - `away` (`Literal['wait', 'deny', 'approve']`): The child's away mode: `wait` parks a question for `agent6 attach`, `deny` answers it empty.
 - `standing_dir` (`pathlib.Path | None`): The dir that holds the standing answers of the run that answers this child's prompts; None for a child nobody answers.
 - `config` (`pathlib.Path`): The child's config snapshot, beside this file; the child's sole `--config`.
+- `preset` (`str`): The preset the parent runs with, which the child applies in place of selecting one; "" in a file written before the key, where the child selects its own.
 - `settings` (`ModelSettings`): What the driving role runs with.
 - `parent` (`str`): The session every listing nests the child under.
 - `ancestors` (`tuple[ExecutionRef, ...]`): The executions above the child's, the top one first and the one that launches it last; empty for a judge of `agent6 sessions compare`, which no execution launches.

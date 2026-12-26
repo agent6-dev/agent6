@@ -460,7 +460,9 @@ def test_continuation_readiness_distinguishes_executions(
         assert not stop_reason(os.getpid())
         process.write_worker_pid(directory, os.getpid())
         assert ready(os.getpid()) is None, "a live pid with the old journal is not a new start"
-        assert child_launch.read_file(pathlib.Path(env[child_launch.ENV])).continuation == "finish"
+        launched = child_launch.read_file(pathlib.Path(env[child_launch.ENV]))
+        # The launch names the preset its writer runs with.
+        assert (launched.continuation, launched.preset) == ("finish", "no_review")
         if phase == "short":
             lines = sink.path.read_bytes().splitlines(keepends=True)
             sink.path.write_bytes(b"".join(lines[:-1]))
@@ -496,7 +498,9 @@ def test_continuation_readiness_distinguishes_executions(
         finally:
             process.clear_worker_pid(directory)
 
-    cfg = config_model.Config.model_validate({"git": {"control": control}})
+    cfg = config_model.Config.model_validate(
+        {"agent6": {"preset": "no_review"}, "git": {"control": control}}
+    )
     result = child_runtime.bridge_spawner(
         spec,
         "work",
