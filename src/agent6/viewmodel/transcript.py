@@ -112,12 +112,23 @@ class TranscriptFold:
         self._tools = 0
         self._commits = 0
         self._mode = ""
+        self._panel = review.ReviewView()
+        self._review_reason: str | None = None
         # The execution's last budget row: its spend and the plan's reading.
         self._budget = _NOTHING_SPENT
         self._first_ep: float | None = None
         self._last_ep: float | None = None
         # A pin renders once, where it enters the conversation, never again at a resume.
         self._pins_shown: set[str] = set()
+
+    def _fold_review(self, event: dict[str, Any], etype: str) -> None:
+        """Keep just the current roster and the last completed panel's launch failures."""
+        if etype == "review.start":
+            self._panel = review.ReviewView()
+        self._panel = review.apply_event(self._panel, event)
+        if etype == "review.panel":
+            last = self._panel.panels[-1] if self._panel.panels else None
+            self._review_reason = last.reason if last and last.result else None
 
     def _fold_receipt(self, event: dict[str, Any], etype: str) -> bool:
         """Track the execution time, spending and verdict for the end of the run.
@@ -145,7 +156,11 @@ class TranscriptFold:
             self._ended = False
             self._finish = ""
             self._provider_error = ""
-        if notices := review.notices(event):
+            self._panel = review.ReviewView()
+            self._review_reason = None
+        if etype in {"review.start", "review.verdict", "review.panel"}:
+            self._fold_review(event, etype)
+        if notices := review.notices(event, reason=self._review_reason):
             self._deferred.extend(self._flush_message())
             self._deferred.extend(
                 transcript_items.TranscriptItem(
@@ -210,6 +225,8 @@ class TranscriptFold:
             parts.append(f"{max(0, round(self._last_ep - self._first_ep))}s")
         parts.append(f"{self._tools} tool call{'' if self._tools == 1 else 's'}")
         parts.append(f"{self._commits} commit{'' if self._commits == 1 else 's'}")
+        if self._review_reason:
+            parts.append(f"last review panel: {self._review_reason}")
         return " · ".join(parts)
 
     def _pin_items(

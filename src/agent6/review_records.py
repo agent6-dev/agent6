@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 import pathlib
 from collections.abc import Iterable
 from typing import Annotated, Literal, Self, override
@@ -178,7 +179,7 @@ class ReviewVerdict:
         findings: The grounded findings from this reviewer.
         summary: The reviewer's closing summary.
         error: The failure diagnostic for an abstention, or null.
-        session_id: The reviewer's session, empty in legacy verdicts.
+        session_id: The reviewer's session, empty without a session or in legacy verdicts.
     """
 
     reviewer_index: int
@@ -195,6 +196,33 @@ class ReviewVerdict:
         if self.error is not None:
             return "abstain"
         return "block" if any(f.severity == "block" for f in self.findings) else "pass"
+
+
+def _start_failures(verdicts: Iterable[ReviewVerdict]) -> str:
+    """Count launch refusals, not watches or failed sessions.
+
+    Args:
+        verdicts: The panel's recorded verdicts in roster order.
+
+    Returns:
+        One line with the count and reasons, empty without launch failures.
+    """
+    reasons: dict[str, int] = {}
+    for verdict in verdicts:
+        if verdict.session_id or not verdict.error:
+            continue
+        status, _, cause = verdict.error.partition(": ")
+        if status == "never started":
+            reason = cause or "no reason recorded"
+            reasons[reason] = reasons.get(reason, 0) + 1
+    if not reasons:
+        return ""
+    count = sum(reasons.values())
+    parts: list[str] = []
+    for reason, n in reasons.items():
+        text = reason if reason.isprintable() else json.dumps(reason)
+        parts.append(text if len(reasons) == 1 else f"{n} reviewer{'' if n == 1 else 's'}: {text}")
+    return f"{count} reviewer{'' if count == 1 else 's'} did not start: " + "; ".join(parts)
 
 
 class LineOrigin(pydantic.BaseModel):

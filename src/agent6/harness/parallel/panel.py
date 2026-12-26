@@ -106,23 +106,26 @@ def _outcome(
 ) -> child_records.DispatchResult:
     """Return one place per reviewer, including the abstentions of missing reviewers."""
     results: list[child_records.ChildResult] = []
+    missing: dict[str, child_records.ReturnedChild] = {}
     errors: list[str] = []
     for child in panel.children:
         try:
             result = child.result.result()
         except Exception as exc:
-            errors.append(str(exc) or type(exc).__name__)
+            errors.append(f"watch failed: {str(exc) or type(exc).__name__}")
             continue
         if result.end.status == "never_started":
-            errors.append(result.end.words)
+            # Preserve the individual cause without journaling a returned session.
+            missing[child.session_id] = child_records.ReturnedChild("", result.end, None)
         else:
             results.append(result)
     completed = dispatcher.complete(panel.record, results)
-    if errors:
+    if errors or missing:
         returned = {c.session_id: c for c in completed.children if c}
+        returned.update(missing)
         return dataclasses.replace(
             completed,
-            message="; ".join(errors),
+            message="; ".join(errors) or completed.message,
             children=tuple(returned.get(c.session_id) for c in panel.record.children),
         )
     return completed

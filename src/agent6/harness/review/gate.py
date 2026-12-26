@@ -20,7 +20,7 @@ from agent6.harness.review import history as review_history
 from agent6.harness.review import panel as review_panel
 from agent6.harness.review import repeats
 from agent6.harness.review import verdict as review_verdict
-from agent6.prompts import review
+from agent6.prompts import notices, review
 from agent6.providers import provider_calls
 from agent6.sessions import completion, journal_gates, layout
 from agent6.tools import schema as tools_schema
@@ -40,8 +40,8 @@ class CritiqueResult:
         capped: The panel blocked but the run's rejected finishes reached the cap, so the end
             stands with the findings.
         blocking: The number of distinct routes reporting a new grounded block.
-        inconclusive: Every reviewer abstained or failed, so nothing was reviewed.
-        has_findings: The critique carries findings for the worker.
+        inconclusive: The first line reports missing reviewers or an all-abstain panel.
+        has_findings: The critique carries findings or launch diagnostics for the worker.
     """
 
     text: str
@@ -180,6 +180,8 @@ def run_panel(
         outcome = dispatched.children[i] if i < len(dispatched.children) else None
         sid = outcome.session_id if outcome is not None else ""
         error = dispatched.message if outcome is None else None
+        if not dispatched.dispatched:
+            error = child_records.ChildEnd("never_started", error=dispatched.message).words
         end = outcome.end if outcome is not None else None
         artifact = None
         if sid and executor.session_dir is not None:
@@ -222,6 +224,13 @@ def run_panel(
 # The before-finish panel's rejection by the ending it rejected; the findings follow.
 # Room in the review notice for a rejection prefix and the "more findings" line.
 _NOTICE_ROOM = 256
+
+
+def _launch_note(missing: str) -> str:
+    """Return the diagnostic with room left for findings."""
+    if notices.body_bytes(missing) > 1000:
+        return notices.head(missing, 1000) + " [reviewer diagnostics cut]"
+    return missing
 
 
 def reusable_panel(
@@ -414,9 +423,11 @@ class ReviewGate:
         critique = self.critique(state, trigger="finish", turn=turn.number)
         if critique is None:
             return False
+        diagnostic = critique.text.partition("\n")[0] if critique.inconclusive else ""
+        suffix = f"; {diagnostic}" if diagnostic else ""
         if not critique.satisfied:
             state.gates.review_rejections += 1
-            self.log(f"  review rejected {ending} at turn {turn.number}")
+            self.log(f"  review rejected {ending} at turn {turn.number}{suffix}")
             self.emit(journal_gates.FinishRefusedReview(turn=turn.number, ending=ending))
             turn.review_text = REVIEW_REJECTED[ending] + critique.text
             return True
@@ -425,7 +436,7 @@ class ReviewGate:
         if critique.capped:
             self.log(
                 f"  review rejected {ending} at turn {turn.number} but the rejection cap"
-                f" ({self.settings.max_rejections}) is reached: the end stands"
+                f" ({self.settings.max_rejections}) is reached: the end stands{suffix}"
             )
             self.emit(
                 journal_gates.ReviewRejectionCapReached(
@@ -437,14 +448,14 @@ class ReviewGate:
                 "The review panel flagged issues but the rejection cap was"
                 " reached; the end stands. Findings:\n\n" + critique.text
             )
-        elif critique.inconclusive:
-            self.log(f"  {critique.text}; {ending} stands")
         elif critique.blocking:
             # An advising panel never rejects: the log says what it returned.
             self.log(
                 f"  review did not reject {ending}: routes with a new block: {critique.blocking};"
-                f' review.block_on = "{self.settings.block_on}", the end stands'
+                f' review.block_on = "{self.settings.block_on}", the end stands{suffix}'
             )
+        elif diagnostic:
+            self.log(f"  {diagnostic}; {ending} stands")
         else:
             self.log(f"  review approved {ending}")
         return False
@@ -708,6 +719,10 @@ class ReviewGate:
         disarmed = state.gates.review_rejections >= self.settings.max_rejections
         effective_blocked = result.blocked and not disarmed
         inconclusive = review_panel.panel_is_inconclusive(result)
+        missing = review_records._start_failures(result.per_reviewer)
+        if missing and trigger != "finish":
+            self.log(f"  review inconclusive; {missing}")
+        note = _launch_note(missing)
         observations = review_history.observations(
             prepared.panel_id,
             result.per_reviewer,
@@ -736,7 +751,9 @@ class ReviewGate:
             ()
             if inconclusive
             else review_panel.findings_within(
-                feedback, review_panel.REVIEW_NOTICE_BYTES - _NOTICE_ROOM, labels
+                feedback,
+                review_panel.REVIEW_NOTICE_BYTES - _NOTICE_ROOM - notices.body_bytes(note),
+                labels,
             )
         )
         shown_keys = {review_records.finding_key(f) for f in shown}
@@ -760,7 +777,7 @@ class ReviewGate:
             disarmed=disarmed,
             n_block=result.n_block,
             n_abstain=result.n_abstain,
-            completion="inconclusive" if inconclusive else "complete",
+            completion="inconclusive" if inconclusive or missing else "complete",
         )
         # A full dump sets every nested field: the sink leaves unset fields out at any depth.
         self.emit(
@@ -780,10 +797,10 @@ class ReviewGate:
             elif not text:
                 text = "No new findings."
         return CritiqueResult(
-            text=text,
+            text=f"review inconclusive: {note}\n{text}" if note else text,
             satisfied=not effective_blocked,
             capped=result.blocked and disarmed and trigger == "finish",
             blocking=result.n_block,
-            inconclusive=inconclusive,
-            has_findings=bool(feedback),
+            inconclusive=record.completion == "inconclusive",
+            has_findings=bool(feedback or missing),
         )

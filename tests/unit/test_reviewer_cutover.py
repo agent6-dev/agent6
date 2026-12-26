@@ -1,19 +1,23 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 import pathlib
 
 import pytest
 
 from agent6 import budget, budget_children, budget_usage, child_records, kinds, review_records
 from agent6.app import role_providers
-from agent6.harness import toolset
+from agent6.harness import loop_state, toolset
 from agent6.harness.parallel import admission
 from agent6.harness.parallel import panel as parallel_panel
 from agent6.harness.review import gate as review_gate
 from agent6.harness.review import verdict as review_verdict
 from agent6.sessions import completion
-from tests import child_env, review_env, review_traces
+from agent6.ui.acp import updates
+from agent6.viewmodel import review, transcript
+from tests import child_env, launch_env, review_env, review_traces
+from tests.unit import test_harness
 
 
 def test_reviewer_resolution_constructs_no_provider(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -144,6 +148,68 @@ def test_real_panel_runs_bound_reviewer_sessions(short_repo: pathlib.Path) -> No
     assert record.text == review_traces.PASS
     assert result.per_reviewer[0].session_id == child.session_id
     assert (repo / "README.md").read_text() == "base\nchanged\n"
+
+
+@pytest.mark.parametrize("reply", [review_traces.BLOCK, review_traces.PASS])
+def test_missing_reviewers_reach_the_worker_and_the_stop(
+    short_repo: pathlib.Path, reply: str
+) -> None:
+    """A partial panel read approved when one reviewer never started."""
+    repo = short_repo / "origin"
+    child_env.init_repo(repo)
+    directory = child_env.create_record(repo, "parent")
+    (repo / "README.md").write_text("base\nchanged\n")
+    logged: list[str] = []
+    with launch_env.scripted_provider((reply,)) as (url, _calls):
+        cfg = child_env.config(url)
+        meter = budget.BudgetTracker(max_usd=10, max_tokens_fallback=1000, max_plan_points=20)
+        executor = child_env.dispatcher(repo, directory, cfg, meter)
+        spawn = executor.child_spawner
+        assert spawn is not None
+
+        def partial(
+            children: list[child_records.ChildTask], group: str, *, at: str | None = None
+        ) -> list[child_records.StartedChild]:
+            if children[0].number == 2:
+                raise OSError("config refused")
+            return spawn(children, group, at=at)
+
+        executor.child_spawner = partial
+        (reviewer,) = role_providers.resolve_reviewers(cfg)
+        gate = review_gate.ReviewGate(
+            settings=review_gate.ReviewSettings(
+                when="finish", reviewers=[reviewer, reviewer], block_on="all"
+            ),
+            chain=executor.chain,
+            hide=(),
+            executor=lambda: executor,
+            tools=lambda: review_env.READING_TOOLS,
+            budget_remaining=lambda: None,
+            log=logged.append,
+            emit=executor.emit,
+            session_id="parent",
+        )
+        state = loop_state.LoopState(original_task="Review changes", tool_calls=0, execution_id="e")
+        turn = test_harness._turn()
+        assert not gate.end_rejected(state, turn, ending="finish_session")
+    (panel,) = state.review_panels
+    assert panel.n_abstain == 1 and not panel.blocked
+    assert panel.completion == "inconclusive", logged
+    note = "1 reviewer did not start: config refused"
+    assert note in str(logged) and "approved" not in str(logged)
+    notice = review_gate.take_notice(turn)
+    assert notice and note in notice
+    if reply == review_traces.BLOCK:
+        assert panel.findings and panel.findings[0].finding.title in notice
+    rows = [json.loads(line) for line in (directory / "logs.jsonl").read_text().splitlines()]
+    view = review.ReviewView()
+    for row in rows:
+        view = review.apply_event(view, row)
+    assert view.panels[-1].reason == note
+    rows.append({"type": "session.stop", "execution_id": "e", "reason": "finish_session"})
+    items = transcript.fold_transcript(rows)
+    assert any(note in item.body for item in items if item.kind == "marker")
+    assert note in items[-1].detail and note in updates.status_line(items[-1])
 
 
 @pytest.mark.parametrize("failure", ["malformed", "missing", "provider", "deadline", "exit"])

@@ -4030,7 +4030,7 @@ Source: `review_records.ReviewVerdict`.
 - `findings` (`tuple[Finding, ...]`): The grounded findings from this reviewer.
 - `summary` (`str`): The reviewer's closing summary.
 - `error` (`str | None`): The failure diagnostic for an abstention, or null.
-- `session_id` (`str`): The reviewer's session, empty in legacy verdicts.
+- `session_id` (`str`): The reviewer's session, empty without a session or in legacy verdicts.
 
 ### ReviewPanel
 

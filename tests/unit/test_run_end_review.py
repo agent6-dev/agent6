@@ -98,6 +98,18 @@ def test_review_without_findings_still_reports_what_returned(
     assert "open findings:" not in out
 
 
+def test_end_counts_only_launch_failures_and_gives_each_reason(tmp_path: pathlib.Path) -> None:
+    """The end counted launch failures as abstentions without their reasons."""
+    rows = _panel("abstain", "abstain", "abstain", "abstain")
+    rows[1]["error"] = rows[2]["error"] = "never started: config refused"
+    rows[3]["error"] = "never started: no\nclone"
+    out = _end(tmp_path, rows)
+    assert (
+        "last review panel: inconclusive (4 abstained); 3 reviewers did not start: "
+        '2 reviewers: config refused; 1 reviewer: "no\\nclone"'
+    ) in out
+
+
 def test_resume_without_a_fresh_panel_keeps_findings_but_not_votes(tmp_path: pathlib.Path) -> None:
     """Reusing a review on resume does not cast its votes again."""
     rows = _panel("block", blocks=1)

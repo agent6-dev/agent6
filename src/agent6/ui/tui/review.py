@@ -292,7 +292,7 @@ class FindingsScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
             body += "\n" + keymap.REVIEW_TEXT["history"].format(action=label, reason=reason)
         panel = next(p for p in self._view.panels if p.panel_id == observation.panel_id)
         if panel.result is not None:
-            body += "\n" + review.panel_text(panel.result)
+            body += "\n" + review.panel_text(panel.result, panel.reason)
         if rules := review.rules_notice(panel):
             body += "\n" + rules
         detail.update(body)

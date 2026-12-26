@@ -559,6 +559,7 @@ def render(view: ReceiptView, *, include_output: bool = True) -> str:
         lines.append(
             f"Panel {panel.panel_id}: {panel.completion}; "
             f"reviewed head {target.head_tree if target else 'unknown'}"
+            + (f"; {panel.reason}" if panel.result and panel.reason else "")
         )
         if target:
             lines[-1] += f"; base tree {terminal.escape_unprintable(target.base_tree)}"

@@ -224,6 +224,8 @@ class ReviewView:
         if self.completion == "skipped":
             skipped = next(p for p in reversed(self.panels) if p.completion == "skipped")
             return f"skipped: {skip_reason_text(skipped.reason)}"
+        if self.completion == "inconclusive" and self.panels[-1].reason:
+            return f"inconclusive: {self.panels[-1].reason} · freshness: {self.freshness}"
         return f"{self.completion} · freshness: {self.freshness}"
 
     @property
@@ -422,6 +424,7 @@ def _panel_event(view: ReviewView, event: Mapping[str, Any]) -> ReviewView:
             old or PanelView(record.panel_id, record.execution_id, record.target),
             result=record,
             completion=record.completion,
+            reason=review_records._start_failures(old.reviewers if old else ()) or None,
         )
         if panel.target != record.target or panel.execution_id != record.execution_id:
             raise ReviewReadError("panel completion differs from its start")
@@ -535,16 +538,19 @@ def apply_event(view: ReviewView, event: Mapping[str, Any]) -> ReviewView:
     return result.for_comparison(result.comparison) if result.comparison is not None else result
 
 
-def panel_text(panel: review_records.ReviewPanel) -> str:
+def panel_text(panel: review_records.ReviewPanel, reason: str | None = None) -> str:
     """Render a panel's completion and worker-finish policy.
 
     Args:
         panel: The recorded panel result.
+        reason: The launch failures recorded with its verdicts.
 
     Returns:
         One fact per line, with a twelve-character panel id.
     """
     heading = f"Panel {panel.panel_id[:12]}: {panel.completion}"
+    if reason:
+        heading += f"; {reason}"
     if not (panel.blocked or panel.disarmed):
         return heading
     rule = {
@@ -595,8 +601,8 @@ class Notice:
         return Notice(self.text + prefix + finding_id + suffix, spans)
 
 
-def _panel_notices(panel: review_records.ReviewPanel) -> tuple[Notice, ...]:
-    lines = [Notice(panel_text(panel))]
+def _panel_notices(panel: review_records.ReviewPanel, reason: str | None) -> tuple[Notice, ...]:
+    lines = [Notice(panel_text(panel, reason))]
     merge = panel.repeat_merge
     labels = merge.labels() if merge else {}
     if merge and merge.skipped:
@@ -641,11 +647,12 @@ def _action_notice(action: ActionRecord) -> Notice:
     return Notice().with_finding("Finding ", action.finding_id, suffix)
 
 
-def notices(event: Mapping[str, Any]) -> tuple[Notice, ...]:
+def notices(event: Mapping[str, Any], *, reason: str | None = None) -> tuple[Notice, ...]:
     """Render review evidence and dispositions as shared transcript notices.
 
     Args:
         event: The journal event to render.
+        reason: The panel's launch failures, if any.
 
     Returns:
         Notices, or none for events without an operator-facing result.
@@ -656,7 +663,7 @@ def notices(event: Mapping[str, Any]) -> tuple[Notice, ...]:
             if "target" not in event:
                 return (Notice("Review has legacy count-only evidence; findings are unavailable."),)
             panel = review_records.ReviewPanel.model_validate(event_log.payload(event))
-            return _panel_notices(panel)
+            return _panel_notices(panel, reason)
         if kind in ("review.skipped", "review.reused"):
             return (Notice(_panel_fate_text(kind, event)),)
         if kind not in _ACTION_EVENTS:

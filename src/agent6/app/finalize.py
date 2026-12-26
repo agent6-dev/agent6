@@ -447,6 +447,8 @@ def print_session_end(
         outcome = counted or "no reviewer replies recorded"
         if panel.completion == "inconclusive":
             outcome = f"inconclusive ({outcome})"
+        if panel.reason:
+            outcome += f"; {panel.reason}"
         reporter.out(f"  last review panel: {outcome}")
         break
     if findings := summary.merge_note():
