@@ -8,6 +8,7 @@ import pathlib
 import time
 from typing import Literal
 
+from agent6.app.session import setup as session_setup
 from agent6.config import layer, provider_config, secret_store, validation
 from agent6.config import model as config_model
 from agent6.providers import logout, oauth
@@ -105,7 +106,7 @@ def for_config(cfg: config_model.Config) -> Status:
     return Status(ready)
 
 
-def _credential(
+def _credential(  # noqa: PLR0911  # one return per readiness outcome
     name: str, entry: provider_config.ProviderEntry
 ) -> Literal["authenticated", "not_required"] | None:
     if isinstance(entry, provider_config.ClaudeCodeProviderEntry):
@@ -123,6 +124,10 @@ def _credential(
         expired = grant.expires_at is not None and grant.expires_at <= time.time()
         if needs_account or (expired and not grant.refresh_token):
             return None
-    elif not entry.token_command and not secret_store.resolve_api_key(name, entry.api_key_env):
-        return None
+    elif not entry.token_command:
+        key = secret_store.resolve_api_key(name, entry.api_key_env)
+        if session_setup.key_refusal(name, entry, key) is not None:
+            return None
+        if not key:
+            return "not_required"  # an endpoint that takes no key, which a run starts
     return "authenticated"

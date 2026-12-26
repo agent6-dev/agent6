@@ -41,7 +41,7 @@ The message names and examples use v1 unless [v2](#what-v2-changes) is specified
 
 The editor appends `connect` to the launch command and runs `agent6 acp connect` in a separate terminal in the launch directory.
 This runs `agent6 connect`, which asks for the provider.
-Exit zero requires a default model with a locally configured credential or `auth_style = "none"` in the launch directory, including the editor's `--config` files.
+Exit zero requires `auth/status` to report `authenticated` or `not_required` for the launch directory, including the editor's `--config` files.
 Skipping the default model keeps the saved credential but returns a nonzero exit code.
 
 Only the terminal signs in.
@@ -53,12 +53,12 @@ Both versions advertise `auth.status: {}` even without a terminal.
 Each `auth/status` request rereads the launch directory's config and reports one `state`:
 
 - `authenticated`: a saved or environment key, a configured `token_command` or Claude Code login source, or a bound OAuth grant that is current or renewable
-- `not_required`: the provider sets `auth_style = "none"`
+- `not_required`: the provider sets `auth_style = "none"`, or it is an `openai` or `responses` provider with no key, `token_command` or `api_key_env`
 - `unauthenticated`: the default model, its provider or a required credential is missing or unusable
 - `unknown`: agent6 cannot read the config or the required secrets file
 
 `session/new`, `session/load` and `session/resume` check the default in the request's `cwd`, which can differ from the launch directory.
-If that default is missing or lacks a usable credential, agent6 answers `-32000` before opening a session or replaying history.
+If that default is missing or lacks a credential it needs, agent6 answers `-32000` before opening a session or replaying history.
 After configuring the default or signing in, retry the request on the same connection.
 
 ## Sign-out

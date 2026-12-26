@@ -465,20 +465,44 @@ def _provider_refusal(
         cache.list_models(name, entry, None)  # through the stored sign-in
         return None
     key = secret_store.resolve_api_key(name, entry.api_key_env, secrets=secrets)
-    if not key and not entry.token_command and entry.auth_style != "none":
-        if isinstance(entry, provider_config.AnthropicProviderEntry):
-            return (
-                f"no API key for [providers.{name}] (Anthropic). Run"
-                f" `agent6 connect` or set the {entry.api_key_env or 'API key'} env var."
-            )
-        if entry.api_key_env:
-            # An endpoint that takes no key names no variable.
-            return (
-                f"no API key for [providers.{name}]: its api_key_env, {entry.api_key_env}, is"
-                " not set. Set it, run `agent6 connect`, or remove api_key_env when the"
-                " endpoint takes no key."
-            )
+    if (err := key_refusal(name, entry, key)) is not None:
+        return err
     cache.list_models(name, entry, key or None)
+    return None
+
+
+def key_refusal(
+    name: str,
+    entry: provider_config.AnthropicProviderEntry
+    | provider_config.OpenAIProviderEntry
+    | provider_config.ResponsesProviderEntry,
+    key: str | None,
+) -> str | None:
+    """Return why a provider without a sign-in cannot run on the key it resolved, or None.
+
+    Args:
+        name: The provider's name under `[providers]`.
+        entry: The provider's config block.
+        key: The key `secret_store.resolve_api_key` returned for it.
+
+    Returns:
+        The refusal for an Anthropic entry, or one naming `api_key_env`, with no key, no
+        `token_command` and an `auth_style` other than `none`; else None.
+    """
+    if key or entry.token_command or entry.auth_style == "none":
+        return None
+    if isinstance(entry, provider_config.AnthropicProviderEntry):
+        return (
+            f"no API key for [providers.{name}] (Anthropic). Run"
+            f" `agent6 connect` or set the {entry.api_key_env or 'API key'} env var."
+        )
+    if entry.api_key_env:
+        # An endpoint that takes no key names no variable.
+        return (
+            f"no API key for [providers.{name}]: its api_key_env, {entry.api_key_env}, is"
+            " not set. Set it, run `agent6 connect`, or remove api_key_env when the"
+            " endpoint takes no key."
+        )
     return None
 
 

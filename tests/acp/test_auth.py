@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from agent6 import paths
-from agent6.config import layer, provider_config, secret_store
+from agent6.config import layer, provider_config, provider_templates, secret_store
 from agent6.providers import claude_code, oauth, oauth_protocol, token_command, transport
 from tests.acp import schema_check, test_runner
 
@@ -136,6 +136,28 @@ def test_login_accepts_keyless_and_external_providers_without_probing(provider: 
     with contextlib.closing(test_runner._Wire()) as wire:
         _offer(wire, 2)
         assert _login(wire, "auth/login")["result"] == {}
+
+
+def test_an_endpoint_that_takes_no_key_opens_a_session_as_a_run_starts_it(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`connect ollama` with a blank key writes no credential, and a run starts without one."""
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    cfg = paths.global_config_path()
+    cfg.parent.mkdir(parents=True)
+    ollama = provider_templates.PROVIDER_TEMPLATES["ollama"]
+    cfg.write_text(
+        '[models.default]\nmodel = "ollama/x"\n[providers.ollama]\n'
+        + "".join(f'{key} = "{value}"\n' for key, value in ollama.items())
+    )
+    repo = test_runner._repo(tmp_path / "repo", configured=False)
+    with contextlib.closing(test_runner._Wire()) as wire:
+        wire.send(id=1, method="initialize", params={"protocolVersion": 1})
+        wire.recv()
+        wire.send(id=2, method="auth/status", params={})
+        assert wire.recv()["result"] == {"state": "not_required"}
+        wire.send(id=3, method="session/new", params={"cwd": str(repo)})
+        assert "sessionId" in wire.recv()["result"]
 
 
 def test_login_checks_grant_binding_account_and_expiry_without_refresh() -> None:
