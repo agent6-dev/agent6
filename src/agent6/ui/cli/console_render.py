@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""Render a run's event stream to a terminal as a live conversation.
+"""Render a run's event stream as a live conversation: on a terminal, or plain into a file.
 
 The CLI skin over `transcript.TranscriptFold`: this class streams the reasoning and
 text deltas inline; the structural items (tool call and result, commit, verdict)
@@ -87,11 +87,15 @@ class ConsoleView:
         color: bool | None = None,
         policy: Callable[[], str] | None = None,
         session_id: str = "",
+        replaces_log: bool = False,
     ) -> None:
         # Read policy at execution start, after the gate and target are stamped.
         self._policy = policy
         # Names the run in the command that answers a queued question.
         self._session_id = session_id
+        # In place of the log a run without a terminal wrote: it announces nothing on the desktop,
+        # and its stream's error ends the run (`check_stream`).
+        self._replaces_log = replaces_log
         # Finished /btw answers, printed whole at the next turn boundary.
         self._btw: list[str] = []
         self._out = out if out is not None else sys.stderr
@@ -313,7 +317,9 @@ class ConsoleView:
 
     def _attention(self, event: dict[str, Any]) -> None:
         """Ring and send a desktop notice for a fresh prompt or end; a replayed row is history."""
-        if self._event_ep is None or time.time() - self._event_ep > _ATTENTION_FRESH_S:
+        if self._replaces_log or self._event_ep is None:
+            return
+        if time.time() - self._event_ep > _ATTENTION_FRESH_S:
             return
         who = self._session_id or "run"
         if event.get("type") == "session.stop":
@@ -384,6 +390,15 @@ class ConsoleView:
             self._clear_status()
             self._out.write(msg if msg.endswith("\n") else msg + "\n")
             self._out.flush()
+
+    def check_stream(self) -> None:
+        """Raise what the stream raised for text it did not take, for a view in place of the log.
+
+        The event sink drops a listener's error, so a run whose reader left would go on unseen.
+        """
+        if self._replaces_log:
+            with self._lock:
+                self._out.flush()
 
     @contextlib.contextmanager
     def pause(self) -> Generator[None]:

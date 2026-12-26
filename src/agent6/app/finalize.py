@@ -334,7 +334,7 @@ def _print_outcome(
     reporter: app_reporter.Reporter,
 ) -> None:
     if not console_stream:
-        # Headless: this block is the only end output.
+        # No view showed the run: this block is the only end output.
         reporter.out(f"\n{format.status_label(summary.status, summary.detail)}")
         if result.summary:
             reporter.out(f"  {result.summary}")
@@ -366,7 +366,7 @@ def print_session_end(
         hidden: The run's hidden paths inside the repository, left out like its
             untracked files.
         budget: The execution's tracker.
-        console_stream: Whether a live console view already rendered the done line.
+        console_stream: Whether a console view already rendered the done line.
         reporter: Receives the lines.
     """
     summary = listing.summarize_session_dir(layout.session_dir)

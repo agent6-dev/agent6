@@ -494,11 +494,11 @@ def test_a_session_whose_model_forges_a_pack_ends_with_it_renamed(
     assert _names(repo / ".agent6") == ["pack.invalid"]
     moved = repo / ".agent6/pack.invalid/pack.json.invalid"
     assert moved.read_text(encoding="utf-8") == _MANIFEST
-    said = [line for line in (out + err).splitlines() if "pack.json" in line]
+    said = [line for line in (out + err).splitlines() if "WARNING: found" in line]
     assert said == [
-        f"[agent6] WARNING: found {repo / '.agent6/pack.json'}. No agent6 command starts beside"
+        f"  ── WARNING: found {repo / '.agent6/pack.json'}. No agent6 command starts beside"
         " a pack, so this operation created it; `agent6 pack` did not. agent6 moved it to"
-        " `pack.invalid/pack.json.invalid`. Do not run `agent6 unpack` on it."
+        " `pack.invalid/pack.json.invalid`. Do not run `agent6 unpack` on it. ──"
     ]
     (row,) = _quarantined(_run_dir(repo, "pk-ENDS01"))
     assert row["renamed"] == str(moved)
@@ -881,7 +881,7 @@ def test_a_session_whose_model_forges_a_nested_pack_ends_with_it_set_aside(
         str(repo / ".agent6/pack.json"),
         str(repo / "sub/dir/.agent6/pack.json"),
     }
-    assert f"[agent6] WARNING: found {repo / 'sub/dir/.agent6/pack.json'}." in out + err
+    assert f"── WARNING: found {repo / 'sub/dir/.agent6/pack.json'}." in out + err
     assert confine.check_workspace_packs(repo) is None  # the next run's preflight
     assert _UNPACK_IT not in out + err
 

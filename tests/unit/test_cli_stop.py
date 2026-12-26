@@ -106,6 +106,7 @@ def test_worker_stop_words_match_the_request(
     cut: str,
 ) -> None:
     """An immediate stop must not claim the step finished, including a command hand-back."""
+    monkeypatch.setenv("AGENT6_DEBUG", "1")  # the loop's log is pinned beside the end line
     cfg = _worker_repo(tmp_path, monkeypatch)
     session_id = "words-AAAAAA"
     session_dir = paths.state_dir(tmp_path) / "sessions" / "runs" / session_id
@@ -179,6 +180,7 @@ def test_worker_stop_during_a_model_call_names_the_interruption(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A cut model call must read as a stop during the step, not a completed step."""
+    monkeypatch.setenv("AGENT6_DEBUG", "1")  # the loop's log is pinned beside the end line
     cfg = _worker_repo(tmp_path, monkeypatch)
     session_id = "model-AAAAAA"
     session_dir = paths.state_dir(tmp_path) / "sessions" / "runs" / session_id

@@ -73,7 +73,7 @@ def start_header(
     mode: kinds.LoopMode,
     log: Callable[[str], None],
 ) -> None:
-    """Print a headless execution's settings, sandbox facts and gate when it starts.
+    """Print an execution's settings, sandbox facts and gate when it starts.
 
     Args:
         event: One journal event.

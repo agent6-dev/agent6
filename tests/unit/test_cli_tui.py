@@ -306,9 +306,10 @@ def test_stream_modes(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("AGENT6_FORCE_STREAM", raising=False)
     monkeypatch.delenv("AGENT6_STREAM_TO_LOG", raising=False)
 
-    # Headless, no env: the audited non-streaming path, no console echo.
+    # Headless, no env: the audited non-streaming path, shown a whole message at a time.
     monkeypatch.setattr(live.sys, "stderr", _FakeStdout(tty=False))
-    assert modes(tui_enabled=False) == (False, False)
+    assert modes(tui_enabled=False) == (False, True)
+    assert modes(tui_enabled=True) == (False, False)
 
     # Interactive stderr TTY: stream; echo only when the TUI does NOT own the term.
     monkeypatch.setattr(live.sys, "stderr", _FakeStdout(tty=True))
@@ -656,7 +657,8 @@ def test_the_prompts_pause_a_console_view_attached_after_they_were_built(
         journal=events.emit,
         session_dir=tmp_path,
     )
-    fe.attach_console_view(events)  # the execution attaches the view after the gate exists
+    # The execution attaches the view after the gate exists.
+    fe.attach_console_view(events, "run")
     try:
         assert (
             prompts.approve("Allow run_command: ls", scope=ipc_approvals.COMMAND_SCOPE).approved

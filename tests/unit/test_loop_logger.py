@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""The headless loop logger flushes each line; the live one drops narration.
+"""The logger of a run without a console view flushes each line; a view's drops narration.
 
 A run whose stdout is a pipe is block-buffered, so without the flush the whole trace lands only at
 exit and the log reads as a dead run.
@@ -18,7 +18,7 @@ from agent6.ui.cli import console_render, live
 
 
 def _drive(mode: str, stream: str) -> bool:
-    """Run the headless logger in a child and return whether it was alive when its line arrived.
+    """Run the logger in a child and return whether it was alive when its line arrived.
 
     The child logs then sleeps; a flushing logger delivers mid-sleep, a block-buffered one only at
     exit. Structural, not wall-clock: a timing threshold flaked under load.
@@ -47,7 +47,7 @@ def _drive(mode: str, stream: str) -> bool:
     return alive_at_line
 
 
-def test_headless_run_logger_flushes_each_line() -> None:
+def test_run_logger_flushes_each_line() -> None:
     # run mode logs to stdout; the line must arrive while the child still runs.
     assert _drive("run", "stdout")
 

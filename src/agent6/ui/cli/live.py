@@ -23,14 +23,14 @@ def loop_logger(
 ) -> Callable[[str], None]:
     """Return the harness's text logger for the mode.
 
-    With a live console view, notices go through it, under its lock and after its
-    spinner line is cleared; the loop's state narration and the lines the stream
-    already shows are suppressed unless `AGENT6_DEBUG=1`. Headless and `ask` keep
-    the full trace on their own stream.
+    With a console view, notices go through it, under its lock and after its
+    spinner line is cleared; the loop's state narration and the lines the view
+    already shows are suppressed unless `AGENT6_DEBUG=1`. A run that has no view keeps
+    the full trace, an `ask` on stderr.
 
     Args:
         mode: The session mode.
-        console_view: The live view, when the run has one.
+        console_view: The console view, when the run has one.
 
     Returns:
         The logger.
@@ -41,7 +41,7 @@ def loop_logger(
     debug = os.environ.get("AGENT6_DEBUG") == "1"
 
     def _filtered(msg: str) -> None:
-        """Pass a notice to the view, dropping narration unless debugging."""
+        """Pass a notice to the view; narration, unless debugging, only checks its stream."""
         stripped = msg.removeprefix("[agent6] ")
         narration = (
             "compaction",
@@ -53,6 +53,7 @@ def loop_logger(
             "  ask answered",
         )
         if not debug and ("LOOP:" in msg or stripped.startswith(narration)):
+            console_view.check_stream()
             return
         console_view.notice(msg)
 
@@ -119,26 +120,31 @@ def should_spawn_tui(*, tui: bool, interactive: bool, mode: str) -> bool:
     return True
 
 
+def streams_to_stderr() -> bool:
+    """Return whether a view on stderr shows the text as the provider streams it.
+
+    Returns:
+        True for a stderr TTY and under `AGENT6_FORCE_STREAM=1` (a gateway that corrupts a
+        non-streaming body).
+    """
+    return sys.stderr.isatty() or os.environ.get("AGENT6_FORCE_STREAM") == "1"
+
+
 def stream_modes(*, tui_enabled: bool) -> tuple[bool, bool]:
     """Return `(stream_text, console_stream)` for the worker provider.
 
-    Streaming is on for a stderr TTY, under `AGENT6_FORCE_STREAM=1` (a gateway that
-    corrupts a non-streaming body), and under `AGENT6_STREAM_TO_LOG=1`, which the
-    `tui` hub sets for a run it watches on the dashboard: deltas without the echo.
+    Streaming is on where `streams_to_stderr` holds and under `AGENT6_STREAM_TO_LOG=1`, which
+    a hub or a parent sets for a run it reads through the journal: deltas without the echo.
 
     Args:
         tui_enabled: The dashboard owns the terminal.
 
     Returns:
-        Whether the provider streams text, and whether a console view renders the run on stderr.
+        Whether the provider streams text, and whether a console view renders the run: every
+        run but one under the TUI and one read through its journal.
     """
     stream_to_log = os.environ.get("AGENT6_STREAM_TO_LOG") == "1"
-    stream_text = (
-        sys.stderr.isatty() or os.environ.get("AGENT6_FORCE_STREAM") == "1" or stream_to_log
-    )
-    # Echo only when a console reads it: not under the TUI, not for a hub-watched run.
-    console_stream = stream_text and not tui_enabled and not stream_to_log
-    return stream_text, console_stream
+    return streams_to_stderr() or stream_to_log, not tui_enabled and not stream_to_log
 
 
 def _take_down(proc: subprocess.Popen[bytes]) -> None:

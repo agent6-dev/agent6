@@ -323,7 +323,7 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
     try:
         stream_text, console_stream = frontend.stream_modes(inputs.tui_enabled)
         if console_stream:
-            frontend.attach_console_view(events)
+            frontend.attach_console_view(events, mode)
         conversations = conversation_state.Conversations(
             path=layout.session_dir / conversation_state.FILE_NAME,
             is_subagent=stamps.parallel_lineage() is not None,
@@ -447,7 +447,7 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
 
         loop_log = frontend.loop_logger(mode)
         if not console_stream:
-            # A headless run has no console view to print its markers.
+            # Without a console view, the log prints the run's markers.
             events.subscribe(functools.partial(execution_harness.headless_marker, log=loop_log))
         # A bounded conversation is its parent's evidence: the operator hears of the parent.
         if inputs.contract is None:

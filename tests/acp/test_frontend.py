@@ -454,7 +454,7 @@ def test_the_editor_is_the_attached_front_end_while_the_run_executes(
     session_dir = tmp_path / "run"
     session_dir.mkdir()
     assert not process.frontend_is_live(session_dir)
-    front.attach_console_view(event_log.EventSink(session_dir / "logs.jsonl"))
+    front.attach_console_view(event_log.EventSink(session_dir / "logs.jsonl"), "run")
     assert process.frontend_is_live(session_dir)
     assert (session_dir / "frontends" / str(os.getpid())).exists()
     front.close_console_view()

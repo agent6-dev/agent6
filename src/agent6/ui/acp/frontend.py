@@ -255,7 +255,7 @@ def acp_frontend(  # noqa: C901  # one callable per ACP capability, built in one
 
     claimed: list[pathlib.Path] = []
 
-    def _attach(events: event_log.EventSink) -> None:
+    def _attach(events: event_log.EventSink, _mode: str) -> None:
         # The editor answers the run's prompts: while the run executes it is the attached front-end.
         session_dir = events.path.parent
         process.register_frontend(session_dir, os.getpid())

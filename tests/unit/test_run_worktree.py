@@ -1124,12 +1124,12 @@ def test_a_failed_setup_command_ends_the_session_before_any_turn(
     out, err = capsys.readouterr()
 
     assert prov.calls == 0
-    assert "[agent6] LOOP: aborting -- the setup command failed (exit 3)" in out
     assert (
-        "failed · setup command failed\n"
+        "\n  ● failed · setup command failed"
         "  the setup command failed (exit 3): sh -c 'echo no lockfile >&2; exit 3'\n"
-        "    no lockfile\n"
+        "        no lockfile\n"
     ) in out
+    assert (out + err).count("the setup command failed (exit 3)") == 1
     assert "\ncannot resume: no resume snapshot; start the task again\n" in out
     assert "resume with:" not in out
     assert "setup command: sh -c" in err

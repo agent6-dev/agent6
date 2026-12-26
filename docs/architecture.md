@@ -740,7 +740,7 @@ A fork clones a source run's state as of a checkpoint into a new session dir wit
 ## Bench and development switches
 
 - `AGENT6_FORCE_STREAM=1`: streams the run's reasoning to stderr with no TTY, for a bench or CI log.
-- `AGENT6_DEBUG=1`: re-raises an unexpected error with its traceback instead of writing a crash-report file, and prints the notices a run would keep to its log.
+- `AGENT6_DEBUG=1`: re-raises an unexpected error with its traceback instead of writing a crash-report file, and adds the loop's log to a run's output, on a terminal and in a file.
 
 agent6 also sets markers for its own children:
 

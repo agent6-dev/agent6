@@ -108,12 +108,19 @@ def session_frontend(config_paths: tuple[pathlib.Path, ...] = ()) -> frontend.Se
         common.crash_session.set(session_dir)
         return interact.build_approver(session_dir, console_cell, steer_cell)
 
-    def attach_console_view(events: event_log.EventSink) -> None:
-        """Create the console view on the run's event sink."""
-        # The sink's path names the session dir, so the layout need not cross the protocol.
+    def attach_console_view(events: event_log.EventSink, mode: str) -> None:
+        """Create the console view on the run's event sink.
+
+        Args:
+            events: The run's event sink, whose path names the session dir.
+            mode: The session mode: where nothing streams to stderr, a run or a plan is shown
+                on stdout, and an ask, whose stdout is the answer, on stderr.
+        """
+        streams = live.streams_to_stderr()
         view = console_render.ConsoleView(
-            sys.stderr,
+            sys.stderr if streams or mode == "ask" else sys.stdout,
             session_id=events.path.parent.name,
+            replaces_log=not streams,
         )
         console_cell[0] = view
         events.subscribe(view)
