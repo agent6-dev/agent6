@@ -40,18 +40,6 @@ _WEB_SEARCH_DESCRIPTION = (
 )
 
 
-def _bare_key_refusal(kind: str, name: str) -> str:
-    """Return why a provider's or a role's name cannot be one dotted-key component, or ""."""
-    if not name:
-        return f"{kind} name is required"
-    if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
-        return (
-            f"{kind} name {name!r} is not a valid TOML bare key"
-            " (use only ASCII letters, digits, '-', '_')."
-        )
-    return ""
-
-
 def provider_name_refusal(name: str) -> str:
     """Return why a provider name cannot be one dotted-key component, or "".
 
@@ -61,7 +49,14 @@ def provider_name_refusal(name: str) -> str:
     Returns:
         The refusal, or "" for a non-empty TOML bare key.
     """
-    return _bare_key_refusal("provider", name)
+    if not name:
+        return "provider name is required"
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
+        return (
+            f"provider name {name!r} is not a valid TOML bare key"
+            " (use only ASCII letters, digits, '-', '_')."
+        )
+    return ""
 
 
 def role_name_refusal(name: str) -> str:
@@ -73,12 +68,12 @@ def role_name_refusal(name: str) -> str:
     Returns:
         The refusal, or "" for a name a role can have, the built-in ones included.
     """
-    if refusal := _bare_key_refusal("role", name):
-        return refusal
-    if name.isdecimal():
+    if not name:
+        return "role name is required"
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", name):
         return (
-            f"role name {name!r} is all digits, which a parallel spec reads as a count"
-            " (add a letter)."
+            f"role name {name!r} is not valid"
+            " (start with an ASCII letter, then use only ASCII letters, digits, '-', '_')."
         )
     if name == "all":
         return (

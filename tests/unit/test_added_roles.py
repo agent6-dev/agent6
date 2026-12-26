@@ -41,14 +41,11 @@ _BASE = (
 )
 _NAME_REFUSALS = {
     "": "role name is required",
-    "sm all": (
-        "role name 'sm all' is not a valid TOML bare key"
-        " (use only ASCII letters, digits, '-', '_')."
-    ),
-    "größe": (
-        "role name 'größe' is not a valid TOML bare key (use only ASCII letters, digits, '-', '_')."
-    ),
-    "2": "role name '2' is all digits, which a parallel spec reads as a count (add a letter).",
+    **{
+        name: f"role name {name!r} is not valid"
+        " (start with an ASCII letter, then use only ASCII letters, digits, '-', '_')."
+        for name in ("2", "2fast", "-x", "_x", "sm all", "größe")
+    },
     "all": (
         "role name 'all' is reserved: `agent6 model all` writes the built-in roles"
         " (use another name)."
@@ -110,7 +107,7 @@ def test_an_empty_built_in_table_still_sets_nothing(tmp_path: pathlib.Path) -> N
     assert cfg.models.planner is None and "small" not in cfg.models.roles
 
 
-@pytest.mark.parametrize("name", ["copy", "baseline", "model_extra", "x-1_Y"])
+@pytest.mark.parametrize("name", ["copy", "baseline", "model_extra", "x-1_Y", "f2", "a-b_c"])
 def test_a_role_can_have_a_method_s_name(tmp_path: pathlib.Path, name: str) -> None:
     """Read by attribute, `[models.copy]` returned the model's method in place of the role."""
     _global(_BASE + f'[models.{name}]\nmodel = "p/tiny"\n')
@@ -461,7 +458,7 @@ def test_agent6_model_refuses_a_bad_name_before_it_reads_the_route(
     path = _global(_BASE)
     before = path.read_text()
     for route in (("nosuch/route",), ()):
-        assert _model(name, *route) == 2
+        assert _model("--", name, *route) == 2  # `-x` reads as a flag otherwise
         shown = capsys.readouterr()
         assert (shown.out, shown.err) == ("", f"ERROR: {_NAME_REFUSALS[name]}\n")
     assert path.read_text() == before
@@ -498,8 +495,8 @@ def test_the_role_argument_says_a_new_name_adds_a_role(
     shown = " ".join(capsys.readouterr().out.split())
     assert (
         "role Assignment to change: default, helper, planner, reviewer, worker, a role you added,"
-        " or all. A new name adds a role (ASCII letters, digits, '-', '_'; not all digits). All"
-        " writes the five built-in roles at the target layer. Default: show the current"
+        " or all. A new name adds a role (an ASCII letter, then ASCII letters, digits, '-', '_')."
+        " All writes the five built-in roles at the target layer. Default: show the current"
         " assignments. PROVIDER/MODEL Name the provider"
     ) in shown
 

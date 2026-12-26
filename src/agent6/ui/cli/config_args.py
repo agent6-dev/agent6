@@ -254,7 +254,8 @@ def _add_model_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) 
         nargs="?",
         help=(
             "Assignment to change: default, helper, planner, reviewer, worker, a role you added,"
-            " or all. A new name adds a role (ASCII letters, digits, '-', '_'; not all digits)."
+            " or all. A new name adds a role (an ASCII letter, then ASCII letters, digits, '-',"
+            " '_')."
             " All writes the five built-in roles at the target layer."
             " Default: show the current assignments."
         ),
