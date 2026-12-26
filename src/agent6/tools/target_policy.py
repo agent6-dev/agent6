@@ -37,7 +37,7 @@ def jail_home_kind(
 
 def resolve_network(
     config: config_model.Config,
-    isolation: kinds.IsolationLevel,
+    isolation: kinds.IsolationLevel | None,
     *,
     override: kinds.NetworkMode | None = None,
 ) -> kinds.NetworkMode:
@@ -49,7 +49,8 @@ def resolve_network(
 
     Args:
         config: The run's config.
-        isolation: The resolved isolation level.
+        isolation: The resolved isolation level; None where it is not resolved, which no
+            namespace is known to bound.
         override: A caller's own answer; an MCP server's reachability is the operator's
             per-server choice.
 
@@ -118,12 +119,14 @@ def workspace_protected(
     )
 
 
-def fetch_refusal(config: config_model.Config, isolation: kinds.IsolationLevel) -> str | None:
+def fetch_refusal(
+    config: config_model.Config, isolation: kinds.IsolationLevel | None
+) -> str | None:
     """Return why the model does not get `fetch`: commands have the network, or no host can pass.
 
     Args:
         config: The run's config.
-        isolation: The resolved isolation level.
+        isolation: The resolved isolation level; None where it is not resolved.
 
     Returns:
         The reason, or None when the model gets `fetch`.

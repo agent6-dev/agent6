@@ -686,6 +686,7 @@ def test_a_fetch_the_editor_left_unanswered_names_the_stop_that_ended_it(
     dispatcher = dispatch.ToolDispatcher(
         root=tmp_path,
         config=config_model.Config(),
+        isolation="full",
         session_dir=tmp_path,
         prompts=_prompts(front, tmp_path),
         execution_id="e1",

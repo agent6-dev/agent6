@@ -18,6 +18,7 @@ from agent6.harness.tasks import focus as dag_focus
 from agent6.providers import provider_types
 from agent6.sandbox import detect, jail_launcher
 from agent6.tools import dispatch, tool_errors
+from agent6.tools import policy as tools_policy
 
 
 def system_prompt_for(
@@ -101,7 +102,8 @@ def model_exchange_for(
 ) -> ModelExchange:
     """Build a first-call preview with a task placeholder and no MCP tool discovery.
 
-    The built-in tool list comes from a dispatcher on this config.
+    The built-in tool list comes from a dispatcher on this config, at the level a start here
+    would select: `fetch` is on the list only where that level gives commands no network.
 
     Args:
         config: The run's config.
@@ -116,6 +118,7 @@ def model_exchange_for(
     dispatcher = dispatch.ToolDispatcher(
         root=root,
         config=config,
+        isolation=tools_policy.startup_isolation(config.sandbox.isolation),
         mode="machine" if mode == "read_only" else mode,
         state_dir=state_dir,
     )

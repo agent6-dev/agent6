@@ -131,6 +131,7 @@ def test_a_call_says_whether_a_stop_or_the_operator_ended_its_approval(
         dispatcher = dispatch.ToolDispatcher(
             root=tmp_path,
             config=config,
+            isolation="full",
             mcp_manager=manager,
             session_dir=session_dir,
             events=events,

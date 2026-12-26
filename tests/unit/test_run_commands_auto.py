@@ -215,6 +215,29 @@ def test_a_command_under_auto_is_asked_for_only_where_the_jail_does_not_bound_it
     assert approvals == (["approval.prompt", "approval.answer"] if asked else [])
 
 
+def test_a_dispatcher_that_was_given_no_level_asks_before_a_command(tmp_path: pathlib.Path) -> None:
+    """Its level defaulted to `full`, so a caller that named no level got `allow` from `auto`."""
+    asked: list[str] = []
+
+    def refuse(request: operator_prompts.ApprovalRequest, /) -> operator_prompts.ApprovalAnswer:
+        asked.append(request.prompt)
+        return operator_prompts.ApprovalAnswer("no", "stdin")
+
+    d = dispatch.ToolDispatcher(
+        root=tmp_path,
+        config=config_model.Config(),
+        prompts=operator_prompts.OperatorPrompts(approver=refuse),
+    )
+    assert d.command_policy() == "ask"
+    with pytest.raises(tool_errors.ToolDeniedError, match="run_command not approved"):
+        d.dispatch("run_command", {"argv": ["true"]})
+    assert asked == ["Allow run_command: true"]
+    assert d.isolation is None
+    # Nothing that `full` alone gives comes with the level left out: no private network either.
+    assert target_policy.resolve_network(config_model.Config(), None) == "host"
+    assert "fetch" not in d.available_tool_names()
+
+
 def test_ask_at_full_prompts_and_deny_withholds(tmp_path: pathlib.Path) -> None:
     prompts: list[str] = []
     with _dispatcher(tmp_path, _cfg("ask"), "full", prompts) as d:

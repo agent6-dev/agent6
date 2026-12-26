@@ -121,6 +121,7 @@ def test_a_host_the_operator_never_named_is_asked_about(tmp_path: pathlib.Path) 
     d = dispatch.ToolDispatcher(
         root=tmp_path,
         config=config_model.Config(),
+        isolation="full",
         prompts=operator_prompts.OperatorPrompts(approver=_deny),
     )
     with pytest.raises(tool_errors.ToolDeniedError, match="fetch not approved"):
@@ -143,7 +144,10 @@ def test_an_allowed_host_is_never_prompted_for(
     monkeypatch.setattr(fetch, "fetch_url", _fetched)
     cfg = config_model.Config.model_validate({"sandbox": {"hosts": ["example.com"]}})
     d = dispatch.ToolDispatcher(
-        root=tmp_path, config=cfg, prompts=operator_prompts.OperatorPrompts(approver=_loud)
+        root=tmp_path,
+        config=cfg,
+        isolation="full",
+        prompts=operator_prompts.OperatorPrompts(approver=_loud),
     )
     assert d.dispatch("fetch", {"url": "https://example.com/x"}).to_wire()["body"] == "hello"
 
@@ -184,7 +188,10 @@ def test_an_international_host_is_checked_in_the_form_the_request_sends(
 
     cfg = config_model.Config.model_validate({"sandbox": {"hosts": [ascii_host]}})
     d = dispatch.ToolDispatcher(
-        root=tmp_path, config=cfg, prompts=operator_prompts.OperatorPrompts(approver=_loud)
+        root=tmp_path,
+        config=cfg,
+        isolation="full",
+        prompts=operator_prompts.OperatorPrompts(approver=_loud),
     )
     assert d.dispatch("fetch", {"url": url}).to_wire()["body"] == "hi"
     assert looked_up == [ascii_host]
@@ -196,9 +203,11 @@ def test_an_international_host_is_checked_in_the_form_the_request_sends(
 
 def test_the_tool_is_hidden_when_commands_already_have_the_network(tmp_path: pathlib.Path) -> None:
     """With `sandbox.network = "host"` the worker can run curl, so `fetch` is not offered."""
-    blocked = dispatch.ToolDispatcher(root=tmp_path, config=config_model.Config())
+    blocked = dispatch.ToolDispatcher(root=tmp_path, config=config_model.Config(), isolation="full")
     allowed = dispatch.ToolDispatcher(
-        root=tmp_path, config=config_model.Config.model_validate({"sandbox": {"network": "host"}})
+        root=tmp_path,
+        config=config_model.Config.model_validate({"sandbox": {"network": "host"}}),
+        isolation="full",
     )
     assert "fetch" in blocked.available_tool_names()
     assert "fetch" not in allowed.available_tool_names()
@@ -277,7 +286,7 @@ def test_answering_allow_all_on_a_fetch_prompt_allows_no_commands(
 def test_a_hidden_fetch_cannot_still_be_dispatched(tmp_path: pathlib.Path) -> None:
     """Every hiding rule has a matching refusal in dispatch, so exposure and enforcement agree."""
     cfg = config_model.Config.model_validate({"sandbox": {"network": "host"}})
-    d = dispatch.ToolDispatcher(root=tmp_path, config=cfg)
+    d = dispatch.ToolDispatcher(root=tmp_path, config=cfg, isolation="full")
     assert "fetch" not in d.available_tool_names()
     with pytest.raises(tool_errors.ToolError, match="not available"):
         d.dispatch("fetch", {"url": "https://example.com/x"})
@@ -349,6 +358,7 @@ def test_a_denied_fetch_never_touches_the_resolver(
     d = dispatch.ToolDispatcher(
         root=tmp_path,
         config=config_model.Config(),
+        isolation="full",
         prompts=operator_prompts.OperatorPrompts(approver=_deny),
     )
     with pytest.raises(tool_errors.ToolDeniedError, match="fetch not approved"):

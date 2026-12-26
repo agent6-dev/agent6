@@ -207,7 +207,7 @@ def build_system_prompt(
     memory_index: str = "",
     memory_dir_path: str = "",
     skills: skills.ResolvedSkills | None,
-    isolation: kinds.IsolationLevel = "full",
+    isolation: kinds.IsolationLevel | None = "full",
     metric: directive.MetricSpec | None = None,
     commands_allowed: bool | None = None,
     protected_paths: bool = False,
@@ -229,7 +229,8 @@ def build_system_prompt(
         memory_index: The rendered memory index.
         memory_dir_path: The memory directory, as the model names it.
         skills: The resolved skills, or None.
-        isolation: The jail level.
+        isolation: The jail level; None where no level was selected, which names no rule that
+            a jail makes true.
         metric: This run's operator-set metric.
         commands_allowed: Whether the model may run commands; None reads the config.
         protected_paths: Whether the jail has protect paths beyond `.git`.
@@ -270,7 +271,7 @@ def build_system_prompt(
     base = base.replace("__PARTIAL_FS_RULE__", partial_rule if carved else "")
     # `.git` is read-only under `full` with protect_git, and in a linked worktree under any jail.
     git_read_only = (isolation == "full" and config.protects_git) or (
-        isolation != "none" and (repo.root / ".git").is_file()
+        isolation not in (None, "none") and (repo.root / ".git").is_file()
     )
     base = base.replace("__GIT_PROTECT_RULE__", loop.GIT_PROTECT_RULE if git_read_only else "")
     # `run_commands = "deny"` withholds every command tool: gateless whatever the config says.

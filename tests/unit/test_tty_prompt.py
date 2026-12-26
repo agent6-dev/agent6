@@ -402,9 +402,9 @@ def test_a_headless_fetch_wait_names_the_requester_and_target(
         requester = "[reviewer 1 run-p1-l1]"
     else:
         with pytest.raises(tool_errors.ToolDeniedError, match="fetch not approved"):
-            dispatch.ToolDispatcher(root=tmp_path, config=cfg, prompts=prompts).dispatch(
-                "fetch", {"url": url}
-            )
+            dispatch.ToolDispatcher(
+                root=tmp_path, config=cfg, isolation="full", prompts=prompts
+            ).dispatch("fetch", {"url": url})
         requester = f"[session {tmp_path.name}]"
 
     waiting, answer = _untagged(capsys.readouterr().err).splitlines()

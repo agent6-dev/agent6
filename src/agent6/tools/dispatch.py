@@ -164,7 +164,9 @@ class ToolDispatcher:
     Args:
         root: The workspace root.
         config: The run's config.
-        isolation: The resolved isolation level; read by the prompt builder too.
+        isolation: The resolved isolation level, read by the prompt builder too; None where
+            no level was selected, which reads `sandbox.run_commands = "auto"` as "ask" and
+            gives nothing that `full` alone gives.
         prompts: The operator gate; a bare dispatcher gets one over its own journal.
         events: The run's event sink; None emits nothing.
         curator: The task graph; None answers "no curator" from the DAG tools.
@@ -187,7 +189,7 @@ class ToolDispatcher:
         *,
         root: pathlib.Path,
         config: config_model.Config,
-        isolation: kinds.IsolationLevel = "full",
+        isolation: kinds.IsolationLevel | None = None,
         prompts: operator_prompts.OperatorPrompts | None = None,
         events: event_log.EventSink | None = None,
         curator: graph_curator.GraphCurator | None = None,
@@ -224,7 +226,7 @@ class ToolDispatcher:
         self._ws = tools_policy.workspace_for(
             config, self._root, memory_dir=mem, grants=self._grants
         )
-        self.isolation: kinds.IsolationLevel = isolation
+        self.isolation: kinds.IsolationLevel | None = isolation
         self._mode: kinds.SessionMode = mode
         # A contract's list, the tools its parent handed down; None outside a contract.
         self.allowed_tools: tuple[str, ...] | None = None

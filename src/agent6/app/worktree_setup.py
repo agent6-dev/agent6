@@ -220,8 +220,8 @@ class SetupRunner(Protocol):
     """The command policy and execution that worktree preparation needs."""
 
     @property
-    def isolation(self) -> kinds.IsolationLevel:
-        """Return the worktree's isolation level."""
+    def isolation(self) -> kinds.IsolationLevel | None:
+        """Return the worktree's isolation level; None where none was selected."""
         ...
 
     def command_policy(self) -> str:
@@ -318,13 +318,13 @@ def setup(
     return Prepared(None, ran=bool(argv), result=result)
 
 
-def _no_route_line(cfg: config_model.Config, isolation: kinds.IsolationLevel) -> str:
+def _no_route_line(cfg: config_model.Config, isolation: kinds.IsolationLevel | None) -> str:
     """Return the line a failed setup command ends on where commands have no route out.
 
     Args:
         cfg: The config holding `sandbox.network`.
-        isolation: The worktree's isolation level; under `partial` or `none`, commands share
-            the host's network.
+        isolation: The worktree's isolation level; under `partial` or `none`, and where no
+            level was selected, commands share the host's network.
 
     Returns:
         The line, "" when commands share the host's network.

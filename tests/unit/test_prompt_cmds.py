@@ -279,3 +279,20 @@ def test_plan_mode_does_not_name_a_gate_it_says_is_absent(tmp_path: pathlib.Path
         state_dir=tmp_path,
     ).system
     assert "run_verify_command runs the operator's gate" in gated
+
+
+@pytest.mark.parametrize(("level", "listed"), [("full", True), ("partial", False), (None, False)])
+def test_the_preview_lists_fetch_only_where_a_start_here_gives_commands_no_network(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, level: str | None, listed: bool
+) -> None:
+    """The preview's dispatcher named no level and read `full`: `fetch` at `partial` too."""
+    from agent6.config import model as config_model
+    from agent6.harness.prompt import preview as prompt_preview
+    from agent6.tools import policy as tools_policy
+
+    def selected(_requested: str) -> str | None:
+        return level
+
+    monkeypatch.setattr(tools_policy, "startup_isolation", selected)
+    exchange = prompt_preview.model_exchange_for(config_model.Config(), tmp_path, "run")
+    assert ("fetch" in {tool.name for tool in exchange.tools}) is listed

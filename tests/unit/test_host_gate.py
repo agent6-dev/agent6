@@ -47,7 +47,9 @@ def _run(
         approver=operator, journal=rows.append, session_dir=session_dir
     )
     cfg = config_model.Config.model_validate({"sandbox": sandbox or {}})
-    d = dispatch.ToolDispatcher(root=tmp_path, config=cfg, prompts=prompts, session_dir=session_dir)
+    d = dispatch.ToolDispatcher(
+        root=tmp_path, config=cfg, isolation="full", prompts=prompts, session_dir=session_dir
+    )
     return d, rows
 
 

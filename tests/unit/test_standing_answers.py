@@ -284,7 +284,11 @@ def test_a_relayed_answer_answers_the_runs_own_queued_fetch(
     prompts = operator_prompts.OperatorPrompts(approver=operator, session_dir=parent)
     monkeypatch.setattr(prompts, "one_at_a_time", queue)
     d = dispatch.ToolDispatcher(
-        root=tmp_path, config=config_model.Config(), prompts=prompts, session_dir=parent
+        root=tmp_path,
+        config=config_model.Config(),
+        isolation="full",
+        prompts=prompts,
+        session_dir=parent,
     )
     child = tmp_path / "child"
     child.mkdir()
