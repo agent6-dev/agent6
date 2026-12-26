@@ -17,6 +17,7 @@ from agent6.app.parallel import children, directories, launch
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.harness import loop_snapshot
+from agent6.harness.parallel import repo as child_repo
 from agent6.sandbox import jail
 from agent6.tools import policy as tools_policy
 from agent6.ui.cli import parallel
@@ -30,21 +31,8 @@ from tests.unit import test_children_cli as cli
 
 operator_disk = child_start.operator_disk
 
-# Each pass moves each existing match of a level away, links its name out and back, then
-# restores it; the link stays briefly, so most steps of a start find the real directory.
-_LOOP = """stop=$1; pattern=$2; target=$3; passes=0
-while [ ! -e "$stop" ]; do
-  for path in $pattern; do
-    if [ -d "$path" ] && [ ! -L "$path" ] && mv -T "$path" "$path.moved" 2>/dev/null; then
-      ln -sT "$target" "$path" && sleep 0.005 && rm "$path"
-      mv -T "$path.moved" "$path" || true
-    fi
-  done
-  passes=$((passes + 1))
-  sleep 0.02
-done
-echo "$passes"
-"""
+# Moves a level of the clone's path aside and links its name to another folder.
+_PLANT = ("/bin/sh", "-c", 'mv -T "$1" "$1.moved" && ln -sT "$2" "$1"', "plant")
 
 
 def _jailed(
@@ -118,8 +106,12 @@ def test_a_parent_command_renames_the_clone_git_before_cleanup(tmp_path: pathlib
     assert not own.state.exists() and not clone.exists()
 
 
-def _start(cfg: config_model.Config, repo: pathlib.Path, parent: str, phase: str) -> None:
-    """Launch one child, or a fresh continuation as `test_swapped_continuation` sets one up."""
+def _start(cfg: config_model.Config, repo: pathlib.Path, parent: str, phase: str) -> str:
+    """Launch one child, or a fresh continuation as `test_swapped_continuation` sets one up.
+
+    Returns:
+        Why the start failed.
+    """
     task = child_records.ChildTask("work", None)
     if phase == "continuation":
         sid = f"{parent}-p1-l1"
@@ -152,9 +144,9 @@ def _start(cfg: config_model.Config, repo: pathlib.Path, parent: str, phase: str
     )
     try:
         (child,) = group([task], "p1", at="HEAD")
-        child.result.result(timeout=30)
-    except children.ParallelError:
-        pass
+        return child.result.result(timeout=30).end.error
+    except children.ParallelError as exc:
+        return str(exc)
     finally:
         group.close()
 
@@ -171,7 +163,10 @@ def test_a_partial_command_links_each_level_during_a_start(
     phase: str,
     level: int,
 ) -> None:
-    """No Git step of a start writes a repository a command linked in at any level."""
+    """A command links a level of a start's clone to another repository once the clone is written.
+
+    The start stops before its next Git step, and that repository stays as it was.
+    """
     repo = child_start._repo_on(operator_disk)
     monkeypatch.setattr(
         launch, "bootstrap_argv", lambda: [sys.executable, "-c", "raise SystemExit(2)"]
@@ -182,48 +177,48 @@ def test_a_partial_command_links_each_level_during_a_start(
         base = root / "clones"
         data: dict[str, object] = {"git": {"worktree": {"base_dir": str(base)}}}
         sandbox = {"extra_write_paths": [str(root)]}
-        loop = ("/bin/sh", "-c", _LOOP, "loop")
         if anchor == "grant":
             data["sandbox"] = sandbox
         if anchor == "mcp":
-            server = {"command": list(loop), "sandbox": sandbox}
-            data["mcp"] = {"enabled": True, "servers": {"loop": server}}
+            server = {"command": list(_PLANT), "sandbox": sandbox}
+            data["mcp"] = {"enabled": True, "servers": {"plant": server}}
         cfg = config_model.Config.model_validate(data)
         session_setup.apply_git_ops_policy(cfg)
         assert directories.location(cfg, repo, base)[0] == (
             tools_policy.HOST_TMP if anchor == "tmp" else root
         )
-        parents = [f"co{number}" for number in range(3)]
-        clones = [
-            worktrees.child_worktree_root(cfg, repo, f"{parent}-p1") / "child-1"
-            for parent in parents
-        ]
-        pattern = (base, base / clones[0].parts[-3], base / clones[0].parts[-3] / "co*-p1")
-        pattern += (pattern[-1] / "child-1",)
+        clone = worktrees.child_worktree_root(cfg, repo, "co-p1") / "child-1"
+        linked = (clone.parents[2], clone.parents[1], clone.parent, clone)[level]
         target = tmp_path / "outside"
-        outside: dict[pathlib.Path, tuple[str, str]] = {}
-        for clone in clones:
-            repository = target / pathlib.Path(*clone.relative_to(base).parts[level:])
-            if repository not in outside:
-                worktree_ops.clone_repo(repo, repository)
-                outside[repository] = reservations._repository_state(repository)
-        stop = root / "stop"
-        argv = (*loop, str(stop), str(pattern[level]), str(target))
+        # The repository the clone's name leads to once the link replaces the level.
+        outside = target / pathlib.Path(*clone.relative_to(base).parts[level:])
+        worktree_ops.clone_repo(repo, outside)
+        held = reservations._repository_state(outside)
+        argv = (*_PLANT, str(linked), str(target))
         if anchor == "mcp":
-            built = session_setup.mcp_server_policy(cfg, repo, "partial", cfg.mcp.servers["loop"])
+            built = session_setup.mcp_server_policy(cfg, repo, "partial", cfg.mcp.servers["plant"])
             assert built is not None
             built = dataclasses.replace(built, argv=argv)
         else:
             built = tools_policy.jail_policy(repo, cfg, "partial", argv, network="none")
-        process = jail.spawn_in_jail(built, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        try:
-            for parent in parents:
-                _start(cfg, repo, parent, phase)
-            stop.touch()
-            out, err = process.popen.communicate(timeout=30)
-        finally:
-            stop.touch()
-            process.close()
-        assert process.popen.returncode == 0 and int(out) > 0, err
-        for repository, state in outside.items():
-            assert reservations._repository_state(repository) == state, repository
+        steps: list[object] = []
+        clone_worktree = child_repo.clone_worktree
+        checkout = worktree_ops.checkout_detached
+
+        def cloned(
+            origin: pathlib.Path, dest: pathlib.Path, *, holding: str | None, copy_objects: bool
+        ) -> None:
+            clone_worktree(origin, dest, holding=holding, copy_objects=copy_objects)
+            steps.append(jail.run_in_jail(built))
+
+        def checked_out(path: pathlib.Path, rev: str) -> None:
+            steps.append("checkout")
+            checkout(path, rev)
+
+        monkeypatch.setattr(child_repo, "clone_worktree", cloned)
+        monkeypatch.setattr(worktree_ops, "checkout_detached", checked_out)
+        error = _start(cfg, repo, "co", phase)
+    planted, *after = steps
+    assert isinstance(planted, kinds.CommandResult) and planted.returncode == 0, planted
+    assert after == [], error
+    assert reservations._repository_state(outside) == held
