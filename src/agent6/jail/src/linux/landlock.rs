@@ -148,7 +148,18 @@ fn grant_rw_carved(
             continue;
         };
         let path = dir.join(name);
-        let is_dir = || fstat(&handle).is_ok_and(|found| is_folder(&found));
+        let found = match fstat(&handle) {
+            Ok(found) => found,
+            Err(e) => {
+                eprintln!(
+                    "agent6-jail: partial: no rw grant on {} (fstat: {})",
+                    path.display(),
+                    io::Error::from(e)
+                );
+                continue;
+            }
+        };
+        let is_dir = || is_folder(&found);
         match plan::carve(&path, protect_set, is_dir) {
             Carve::Skip => {}
             Carve::Descend => {
