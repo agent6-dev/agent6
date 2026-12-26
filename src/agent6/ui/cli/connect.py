@@ -145,7 +145,7 @@ def _current(
     entry = eff.config.providers.get(name)
     explicit = {
         key
-        for key in ("auth_style", "base_url", "token_command")
+        for key in ("api_key_env", "auth_style", "base_url", "token_command")
         if eff.origin(f"providers.{name}.{key}") is not None
     }
     if getattr(entry, "oauth", None) is not None:
@@ -528,8 +528,16 @@ def _write_shown_values(
     }
     held = current.effective.base_url if current.effective.backend == backend else ""
     default = provider_config._default_base_url(backend, "direct") or ""
-    url = held or str(template.get("base_url", "")) or default
-    if backend in ("openai", "responses") or (not template and backend != "claude_code"):
+    fallback = str(template.get("base_url", "")) or default
+    template_has_placeholder = "{" in fallback
+    if template_has_placeholder and "base_url" not in current.effective.explicit:
+        held = ""
+    url = held or fallback
+    if (
+        "{" in url
+        or backend in ("openai", "responses")
+        or (not template and backend != "claude_code")
+    ):
         try:
             url, typed = _prompt_base_url(url)
         except ValueError as exc:
@@ -541,17 +549,24 @@ def _write_shown_values(
             template or typed or url != default or current.target.base_url
         ):
             fields["base_url"] = url
-    command = template.get("token_command")
+    elif (
+        template_has_placeholder and not current.target.base_url and "base_url" in current.shadowed
+    ):
+        # Without the higher layer the key would go to the backend's default host.
+        fields["base_url"] = url
+    matches_backend = template.get("backend") == backend
     explicit = current.effective.explicit | current.target.explicit
+    if matches_backend and "api_key_env" not in explicit:
+        fields["api_key_env"] = template.get("api_key_env")
+    command = template.get("token_command")
     if (
         json_shape.is_array(command)
-        and template.get("backend") == backend
+        and matches_backend
         and not {"token_command", "oauth"}.intersection(explicit)
     ):
         destination = (
             current.effective.base_url if "base_url" in current.effective.explicit else url
         )
-        fallback = str(template.get("base_url", "")) or default
         hosts = _token_hosts(name, current, to_repo, destination, fallback)
         print(
             f"[providers.{name}] runs this command on this machine, outside the sandbox,"

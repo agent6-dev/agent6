@@ -9,6 +9,16 @@ PROVIDER_TEMPLATES: dict[str, dict[str, str | list[str]]] = {
         "token_command": ["ant", "auth", "print-credentials", "--access-token"],
     },
     "anthropic": {"backend": "anthropic"},
+    "bedrock-claude": {
+        "backend": "anthropic",
+        "base_url": "https://bedrock-runtime.{region}.amazonaws.com/anthropic/v1",
+        "api_key_env": "AWS_BEARER_TOKEN_BEDROCK",
+    },
+    "bedrock-openai": {
+        "backend": "openai",
+        "base_url": "https://bedrock-runtime.{region}.amazonaws.com/openai/v1",
+        "api_key_env": "AWS_BEARER_TOKEN_BEDROCK",
+    },
     "chatgpt": {"backend": "chatgpt"},
     "claude": {"backend": "claude_code"},
     "ollama": {"backend": "openai", "base_url": "http://localhost:11434/v1"},

@@ -158,6 +158,7 @@ Chat Completions (`openai`) has no block markers: the first reasoning or tool-ca
 ### Provider templates
 
 `agent6 connect <name>` copies the template's settings into `[providers.<name>]`.
+For a new entry, `connect` asks for the base URL if the template's URL contains a placeholder.
 
 <!-- provider-templates-table -->
 

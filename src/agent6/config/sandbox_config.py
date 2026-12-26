@@ -8,6 +8,7 @@ They bound what a jailed child, and a spawned MCP server on top of one, may reac
 from __future__ import annotations
 
 import pathlib
+import re
 from typing import Literal
 from urllib import parse
 
@@ -693,7 +694,8 @@ def validate_base_url(url: str, field: str = "base_url") -> None:
         field: The field name for the message.
 
     Raises:
-        ValueError: No http(s) scheme, no host, userinfo, a fragment, or an out-of-range port.
+        ValueError: No http(s) scheme, missing host, braces in the host, userinfo, a fragment,
+            or an out-of-range port.
     """
     try:
         parts = parse.urlsplit(url)
@@ -704,6 +706,8 @@ def validate_base_url(url: str, field: str = "base_url") -> None:
         raise ValueError(f"{field} {url!r} must start with http:// or https://")
     if not parts.hostname:
         raise ValueError(f"{field} {url!r} has no host")
+    if placeholder := re.search(r"\{[^{}]*\}|[{}]", parts.hostname):
+        raise ValueError(f"{field} {url!r} has {placeholder[0]!r} in its host")
     if parts.username is not None or parts.password is not None:
         raise ValueError(f"{field} {url!r} carries userinfo; credentials never ride a URL")
     if parts.fragment:

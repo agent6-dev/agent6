@@ -1642,6 +1642,40 @@ def test_add_provider_prefills_known_preset_base_url(repo: pathlib.Path) -> None
     asyncio.run(scenario())
 
 
+def test_add_provider_requires_replacing_the_bedrock_region(repo: pathlib.Path) -> None:
+    async def scenario() -> None:
+        app = _Host(repo)
+        async with app.run_test(size=(110, 44)) as pilot:
+            await pilot.pause()
+            screen = app.screen
+            assert isinstance(screen, config_page.ConfigScreen)
+            screen.action_add_provider()
+            await pilot.pause()
+            modal = app.screen
+            assert isinstance(modal, config_forms.EntryModal)
+            modal.query_one("#entry-name", widgets.Input).value = "bedrock-claude"
+            await pilot.pause()
+            url = modal.query_one("#entry-base_url", widgets.Input)
+            assert url.value == "https://bedrock-runtime.{region}.amazonaws.com/anthropic/v1"
+            assert (
+                modal.query_one("#entry-api_key_env", widgets.Input).value
+                == "AWS_BEARER_TOKEN_BEDROCK"
+            )
+            modal.action_add()
+            await pilot.pause()
+            assert app.screen is modal
+            assert "bedrock-claude" not in layer.load_effective(repo).config.providers
+            url.value = url.value.replace("{region}", "us-east-1")
+            modal.action_add()
+            await pilot.pause()
+            entry = layer.load_effective(repo).config.providers["bedrock-claude"]
+            assert isinstance(entry, provider_config.AnthropicProviderEntry)
+            assert entry.base_url == url.value
+            assert entry.api_key_env == "AWS_BEARER_TOKEN_BEDROCK"
+
+    asyncio.run(scenario())
+
+
 def test_add_provider_prefill_keeps_user_typed_base_url(repo: pathlib.Path) -> None:
     """The name-based prefill never overwrites a base_url the user typed."""
 

@@ -85,10 +85,7 @@ Bedrock offers Responses for gpt-oss only on Mantle.
 The IAM principal still needs inference permission.
 agent6 does not sign requests with SigV4.
 
-To store the key instead of setting [`api_key_env`](config.md#environment-variables), run `agent6 connect bedrock-claude --no-verify` or `agent6 connect bedrock-openai --no-verify`.
-Choose `anthropic` for Claude or `openai` for Chat Completions.
-Enter the Bedrock Runtime base URL from the matching example with your Region.
-Choose `key` and paste the key when prompted.
+`agent6 connect bedrock-claude --no-verify` or `agent6 connect bedrock-openai --no-verify` shows the base URL with `{region}`, takes the URL with your Region, writes the matching provider entry above and asks for the key (blank uses `AWS_BEARER_TOKEN_BEDROCK`).
 Only Mantle offers `GET /models`.
 Runtime has no model list for key verification or completion.
 

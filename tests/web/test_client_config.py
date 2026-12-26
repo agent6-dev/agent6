@@ -143,8 +143,15 @@ async function run() {
   field('name').value = 'anthropic'; field('name').oninput();
   assert.equal(field('auth_style').value, '');
   assert.equal(field('token_command').value, '');
+  field('name').value = 'bedrock-openai'; field('name').oninput();
+  assert.equal(field('backend').value, 'openai');
+  assert.equal(field('base_url').value, 'https://bedrock-runtime.{region}.amazonaws.com/openai/v1');
+  assert.equal(field('api_key_env').value, 'AWS_BEARER_TOKEN_BEDROCK');
+  await button('Add', dialog()).onclick();
+  assert.match(alert().textContent, /has '\{region\}' in its host/);
   field('name').value = 'openrouter'; field('name').oninput();
   assert.equal(field('backend').value, 'openai');
+  assert.equal(field('api_key_env').value, '');
   assert.equal(field('base_url').value, 'https://openrouter.ai/api/v1');
   field('name').value = 'custom'; field('name').oninput();
   assert.equal(field('base_url').value, '');

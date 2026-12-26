@@ -3154,6 +3154,11 @@ def test_the_config_entry_tables_serve_the_form_schema(
         "backend": "openai",
         "base_url": "https://openrouter.ai/api/v1",
     }
+    assert tables["providers"]["templates"]["bedrock-claude"] == {
+        "backend": "anthropic",
+        "base_url": "https://bedrock-runtime.{region}.amazonaws.com/anthropic/v1",
+        "api_key_env": "AWS_BEARER_TOKEN_BEDROCK",
+    }
 
 
 @pytest.mark.parametrize("repo", [False, True])

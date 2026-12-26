@@ -502,7 +502,7 @@ class EntryModal(FormModal[None]):
             self.query_one("#entry-backend", forms.ChoiceField).select_value(
                 str(template["backend"])
             )
-        for key in ("auth_style", "base_url", "token_command"):
+        for key in ("api_key_env", "auth_style", "base_url", "token_command"):
             control = self.query_one(f"#entry-{key}")
             assert isinstance(control, (forms.ChoiceField, textual_widgets.Input))
             blank = _BLANK_CHOICE if isinstance(control, forms.ChoiceField) else ""

@@ -288,7 +288,7 @@ function addEntry(table, refresh) {
       const key = name.value.trim();
       const template = Object.hasOwn(table.templates, key) ? table.templates[key] : {};
       if (template.backend) fields.backend.value = template.backend;
-      for (const leaf of ['auth_style', 'base_url', 'token_command']) {
+      for (const leaf of ['api_key_env', 'auth_style', 'base_url', 'token_command']) {
         const field = fields[leaf];
         if (field.value && field.value !== autofilled[leaf]) continue;
         const value = template[leaf] ?? '';

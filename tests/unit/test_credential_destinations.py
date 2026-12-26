@@ -33,6 +33,13 @@ def test_a_base_url_carries_no_userinfo_or_fragment(url: str, word: str) -> None
         sandbox_config.validate_base_url(url)
 
 
+@pytest.mark.parametrize("label", ["{region}", "{region", "region}"])
+def test_a_base_url_refuses_even_a_partial_placeholder_in_the_host(label: str) -> None:
+    with pytest.raises(ValueError, match="in its host"):
+        sandbox_config.validate_base_url(f"https://models.{label}.example/v1")
+    sandbox_config.validate_base_url(f"https://models.example/{label}/v1")
+
+
 def test_a_provider_block_with_userinfo_refuses_at_load(tmp_path: pathlib.Path) -> None:
     cfg = tmp_path / "agent6.toml"
     cfg.write_text(
