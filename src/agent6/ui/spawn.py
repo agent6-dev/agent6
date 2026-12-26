@@ -26,7 +26,7 @@ from agent6.app.parallel import wait as child_wait
 from agent6.config import layer, write
 from agent6.models import validate
 from agent6.sandbox import jail_launcher, jail_sweep
-from agent6.sessions import id, ipc, layout, lock, process
+from agent6.sessions import id, ipc_steer, layout, lock, process
 from agent6.ui import operator_images
 from agent6.viewmodel import listing, tail
 
@@ -295,7 +295,7 @@ def _spawn_run(
         ).session_dir
         try:
             message = operator_images.accept(reserved, task, images)
-            ipc.write_launch_input(reserved, message)
+            ipc_steer.write_launch_input(reserved, message)
         except (operator_images.ImageRefusedError, OSError) as exc:
             shutil.rmtree(reserved, ignore_errors=True)
             return None, f"not started: {exc}"
@@ -361,7 +361,7 @@ def spawn_detached_resume(
             return "a directive takes no image; send the image with an ordinary instruction"
         try:
             message = operator_images.accept(session_dir, steer, images)
-            ipc.write_launch_input(session_dir, message, follow_up=True)
+            ipc_steer.write_launch_input(session_dir, message, follow_up=True)
         except (operator_images.ImageRefusedError, OSError) as exc:
             return f"not resumed: {exc}"
         steer = message.text

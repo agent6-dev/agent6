@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
 from agent6 import budget as agent6_budget
 from agent6 import budget_summary, directive, grammar, json_shape, kinds, paths
-from agent6.sessions import id, ipc, layout
+from agent6.sessions import id, ipc_steer, layout
 from agent6.tools import mcp_catalog, mcp_client
 from agent6.ui import directive_actions, parallel_preview
 from agent6.ui import steer as ui_steer
@@ -141,7 +141,7 @@ def _read_command(
         if draft is None:
             return raw
         if draft.ready and raw == pending:
-            if session_id and directory.is_dir() and ipc.submit_steer(directory, raw):
+            if session_id and directory.is_dir() and ipc_steer.submit_steer(directory, raw):
                 return "/continue"
             print("[agent6] Could not queue the steer. Nothing sent.", file=sys.stderr)
         else:

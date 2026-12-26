@@ -1741,7 +1741,7 @@ def test_command_hand_back_distinguishes_operator_stop_from_checkin(
     """An operator-ended command must not reach the model or journal as a live background job."""
     import json
 
-    from agent6.sessions import event_log, ipc
+    from agent6.sessions import event_log, ipc, ipc_steer
 
     root = tmp_path / "repo"
     root.mkdir()
@@ -1783,13 +1783,13 @@ def test_command_hand_back_distinguishes_operator_stop_from_checkin(
         assert argv == ("sleep", "40") and timeout_s == 0.0 and checkin_s == 10.0
         if reason == "abort":
             process.write_worker_pid(session_dir, os.getpid(), d.execution_id)
-            assert ipc.submit_steer(session_dir, "abort", now=True)
+            assert ipc_steer.submit_steer(session_dir, "abort", now=True)
         elif reason == "stop now":
             ipc.request_stop(session_dir, d.execution_id, now=True)
         elif reason == "after turn":
             ipc.request_stop(session_dir, d.execution_id)
         elif reason in ("plain steer", "now steer"):
-            ipc.submit_steer(session_dir, "inspect the output", now=reason == "now steer")
+            ipc_steer.submit_steer(session_dir, "inspect the output", now=reason == "now steer")
         assert interrupted() is stopped
         return kinds.BackgroundHandoff(
             argv=argv,

@@ -23,7 +23,7 @@ from agent6.app.machine import listing as machine_listing
 from agent6.config import io, notices, validation, write, write_entries
 from agent6.machine import journal as machine_journal
 from agent6.machine import schema, semantics
-from agent6.sessions import ipc, ipc_approvals, ipc_questions, layout
+from agent6.sessions import ipc, ipc_approvals, ipc_questions, ipc_steer, layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.ui import directive_actions, operator_images, spawn
 from agent6.ui.web import model
@@ -651,7 +651,7 @@ def machine_steer(cwd: pathlib.Path, name: str, text: str, *, state: str = "") -
     target = _state_dir_for_verb(cwd, name, "steer", state)
     if not isinstance(target, pathlib.Path):
         return target
-    if not ipc.submit_steer(target, text):
+    if not ipc_steer.submit_steer(target, text):
         return False, "could not write the steer request"
     return True, "steer requested"
 

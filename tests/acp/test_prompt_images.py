@@ -14,7 +14,7 @@ import pytest
 from agent6 import paths
 from agent6.app import resume, run
 from agent6.app.session import setup as session_setup
-from agent6.sessions import attachments, ipc
+from agent6.sessions import attachments, ipc_steer
 from agent6.ui.acp import session as session_mod
 from tests.acp import test_runner
 from tests.unit import test_operator_images
@@ -55,7 +55,7 @@ def test_a_prompts_image_is_stored_for_the_run_it_starts(
 
     def _run_task(_cfg: object, task: str, **kw: Any) -> int:
         session_dir = paths.state_dir(tmp_path) / "sessions" / "runs" / str(kw["session_id"])
-        (ref,) = ipc.take_launch_input(session_dir, task).images
+        (ref,) = ipc_steer.take_launch_input(session_dir, task).images
         started.append((task, attachments.load(session_dir, ref).data))
         return 0
 
@@ -97,7 +97,7 @@ def test_a_follow_up_prompts_image_goes_with_the_resume(
     test_runner._bridge({})._run(session, "", resuming=True, started_at=time.time())
 
     (steer,) = resumed
-    (ref,) = ipc.take_launch_input(session_dir, steer, follow_up=True).images
+    (ref,) = ipc_steer.take_launch_input(session_dir, steer, follow_up=True).images
     assert steer == f"[{ref.label()}]"  # an image alone is a prompt
     assert attachments.load(session_dir, ref).data == png(6)
 

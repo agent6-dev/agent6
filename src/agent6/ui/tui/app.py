@@ -38,7 +38,7 @@ except ImportError as e:  # pragma: no cover - clear runtime message
 from agent6 import directive, errors, pack
 from agent6.app import fork, reporter, stop, undo
 from agent6.models import choices
-from agent6.sessions import ipc, ipc_questions, journal_types, layout, process, shells
+from agent6.sessions import ipc, ipc_questions, ipc_steer, journal_types, layout, process, shells
 from agent6.sessions import manifest as sessions_manifest
 from agent6.ui import directive_actions, keymap, spawn
 from agent6.ui.tui import composer, conversation, dashboard, modals, new_work, prompts, theme
@@ -556,7 +556,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             Whether the undo request or fork succeeded.
         """
         if self.session_controllable():
-            if ipc.submit_steer(self.session_dir, "/undo"):
+            if ipc_steer.submit_steer(self.session_dir, "/undo"):
                 self.notify("undo requested; applies at the next step")
                 return True
             self.notify("could not write the undo request", severity="warning")
@@ -1022,7 +1022,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
     def action_detach_exit(self) -> None:
         """Leave the view; the run `agent6 run --tui` fronts detaches at its next step."""
         if self.session_controllable():
-            if self.exit_on_end and not ipc.submit_steer(self.session_dir, "detach"):
+            if self.exit_on_end and not ipc_steer.submit_steer(self.session_dir, "detach"):
                 self.notify("could not write the detach request", severity="warning")
                 return
             self.detached = True

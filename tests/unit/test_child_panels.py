@@ -42,7 +42,7 @@ from agent6.sessions import (
     child_dispatch,
     completion,
     event_log,
-    ipc,
+    ipc_steer,
     journal,
     journal_model,
     layout,
@@ -376,7 +376,7 @@ def test_a_child_bootstrap_refuses_model_and_steer_parallel_even_with_flag_on(
 
     def queue_steer(_request: dict[str, Any]) -> None:
         if not steered.is_set():
-            assert ipc.submit_steer(worker_dir, "/parallel 1 -- recurse via steer")
+            assert ipc_steer.submit_steer(worker_dir, "/parallel 1 -- recurse via steer")
             steered.set()
 
     with launch_env.scripted_provider(

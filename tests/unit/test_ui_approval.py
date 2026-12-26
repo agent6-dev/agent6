@@ -13,7 +13,7 @@ import time
 import pytest
 
 from agent6.sessions import ipc as sessions_ipc
-from agent6.sessions import ipc_approvals, ipc_questions, process
+from agent6.sessions import ipc_approvals, ipc_questions, ipc_steer, process
 
 
 def test_no_tui_pid_means_not_live(tmp_path: pathlib.Path) -> None:
@@ -200,7 +200,7 @@ def test_answer_writes_leave_no_tmp_and_are_never_torn(tmp_path: pathlib.Path) -
     assert not list((tmp_path / "questions").glob("*.tmp"))
     ipc_approvals.write_answer(tmp_path, "a9", "yes")
     assert not list((tmp_path / "approvals").glob("*.tmp"))
-    sessions_ipc.write_steer_answer(tmp_path, "steer text")
+    ipc_steer.write_steer_answer(tmp_path, "steer text")
     assert not list(tmp_path.glob("*.tmp"))
     assert (tmp_path / "steer.answer").read_text(encoding="utf-8") == "steer text"
 

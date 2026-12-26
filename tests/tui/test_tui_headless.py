@@ -25,7 +25,7 @@ from textual import screen as textual_screen
 from textual import widgets
 
 from agent6.app import stop as app_stop
-from agent6.sessions import ipc, ipc_approvals, ipc_questions, manifest, process
+from agent6.sessions import ipc, ipc_approvals, ipc_questions, ipc_steer, manifest, process
 from agent6.ui import spawn
 from agent6.ui.tui import app as tui_app
 from agent6.ui.tui import composer, dashboard_header, modals, prompts
@@ -1121,11 +1121,11 @@ def test_resume_reopens_the_approval_for_a_reused_prompt_id(tmp_path: pathlib.Pa
 
 
 def test_steer_request_marker_round_trip(tmp_path: pathlib.Path) -> None:
-    assert not ipc.steer_request_pending(tmp_path)
-    ipc.request_steer(tmp_path)
-    assert ipc.steer_request_pending(tmp_path)  # the run's requested() sees this
-    ipc.clear_steer_request(tmp_path)
-    assert not ipc.steer_request_pending(tmp_path)
+    assert not ipc_steer.steer_request_pending(tmp_path)
+    ipc_steer.request_steer(tmp_path)
+    assert ipc_steer.steer_request_pending(tmp_path)  # the run's requested() sees this
+    ipc_steer.clear_steer_request(tmp_path)
+    assert not ipc_steer.steer_request_pending(tmp_path)
 
 
 @pytest.mark.parametrize("text", ["go", "abort"])
@@ -1145,17 +1145,17 @@ def test_dashboard_bar_is_default_focus_and_steers(tmp_path: pathlib.Path, text:
             bar = app._dash.query_one("#dash-input", composer.SteerInput)
             await _settle_focus(pilot, bar)
             assert app.focused is bar  # default focus: type at once, no popup
-            assert not ipc.steer_request_pending(tmp_path)
+            assert not ipc_steer.steer_request_pending(tmp_path)
             await pilot.press(*text)
             await pilot.press("enter")
             await pilot.pause()
             if text == "abort":
                 assert (stop := ipc.worker_stop(tmp_path)()) and stop.now
-                assert not ipc.steer_request_pending(tmp_path) and not ipc.steer_answer_written(
+                assert not ipc_steer.steer_request_pending(
                     tmp_path
-                )
+                ) and not ipc_steer.steer_answer_written(tmp_path)
                 return
-            assert ipc.steer_request_pending(tmp_path)  # marker dropped for the run
+            assert ipc_steer.steer_request_pending(tmp_path)  # marker dropped for the run
             assert (tmp_path / "steer.answer").read_text(encoding="utf-8") == "go"
 
     asyncio.run(scenario())
@@ -1297,9 +1297,9 @@ def test_stop_now_aborts_via_bridge(
                 await pilot.pause()
                 if ipc.read_stop_request(tmp_path) is not None:
                     break
-            assert not ipc.steer_answer_written(tmp_path) and not ipc.steer_request_pending(
+            assert not ipc_steer.steer_answer_written(
                 tmp_path
-            )
+            ) and not ipc_steer.steer_request_pending(tmp_path)
             assert ipc.read_stop_request(tmp_path) is not None
             await app.workers.wait_for_complete()
             notes = [n.message for n in app._notifications]
@@ -1326,7 +1326,7 @@ def test_ctrl_z_on_the_run_spawned_view_detaches_the_run_itself(tmp_path: pathli
             await pilot.pause()
         assert app.detached
         assert (tmp_path / "steer.answer").read_text(encoding="utf-8") == "detach"
-        assert ipc.steer_request_pending(tmp_path)
+        assert ipc_steer.steer_request_pending(tmp_path)
 
     async def viewer() -> None:
         (tmp_path / "steer.answer").unlink()
@@ -1337,7 +1337,7 @@ def test_ctrl_z_on_the_run_spawned_view_detaches_the_run_itself(tmp_path: pathli
             await pilot.press("ctrl+z")
             await pilot.pause()
         assert app.detached
-        assert not ipc.steer_request_pending(tmp_path)
+        assert not ipc_steer.steer_request_pending(tmp_path)
 
     async def hub_viewer() -> None:
         app = tui_app.Agent6TUI(tmp_path, from_hub=True)
@@ -1392,7 +1392,7 @@ def test_ctrl_z_leaves_an_ended_run_without_a_detach(
             await waits.wait_for(pilot, lambda: app.state.finished, "the recorded stop")
             await pilot.press("ctrl+z")
         assert app.return_value == tui_app.TuiExit()
-        assert not ipc.steer_request_pending(tmp_path)
+        assert not ipc_steer.steer_request_pending(tmp_path)
         assert not app.detached  # run_tui prints the reattach hint for a detach
 
     asyncio.run(scenario())

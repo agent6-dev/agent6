@@ -24,6 +24,7 @@ from agent6.sessions import (
     child_dispatch,
     ipc,
     ipc_requests,
+    ipc_steer,
     journal,
     journal_context,
     journal_operator,
@@ -287,8 +288,8 @@ class Steering:
             text = self.bridge.steer_prompt() or ""
             # Read before the clear, which drops the slot's images and message id with its answer.
             if self.session_dir is not None:
-                images = ipc.take_steer_images(self.session_dir)
-                message_id = ipc.take_steer_message_id(self.session_dir)
+                images = ipc_steer.take_steer_images(self.session_dir)
+                message_id = ipc_steer.take_steer_message_id(self.session_dir)
         finally:
             self.bridge.steer_clear()
         if not text.strip() and not images:

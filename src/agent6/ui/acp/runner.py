@@ -28,7 +28,7 @@ from agent6.app import finalize, frontend, resume
 from agent6.app import reporter as app_reporter
 from agent6.app import run as app_run
 from agent6.app.session import setup as session_setup
-from agent6.sessions import id, ipc, ipc_approvals, journal_types
+from agent6.sessions import id, ipc_approvals, ipc_steer, journal_types
 from agent6.sessions import layout as sessions_layout
 from agent6.ui import keymap, operator_images, spawn
 from agent6.ui.acp import frontend as acp_frontend
@@ -612,7 +612,7 @@ class RunBridge:
             return text
         message = operator_images.accept(session_dir, text, session.images)
         named = message.model_copy(update={"message_id": message_id})
-        ipc.write_launch_input(session_dir, named, follow_up=resuming)
+        ipc_steer.write_launch_input(session_dir, named, follow_up=resuming)
         return message.text
 
 

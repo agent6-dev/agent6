@@ -13,6 +13,9 @@ from collections.abc import Callable, Sequence
 from agent6 import paths, portable, unicode_text
 from agent6.sessions import ipc
 
+QUESTION_DIR_NAME = "questions"
+DRAFT_SUFFIX = ".draft"
+
 
 def clear_question_answers(session_dir: pathlib.Path, question_id: str) -> None:
     """Drop a question's answer and draft, as `ipc_approvals.clear_answer` does for a prompt.
@@ -38,7 +41,7 @@ def questions_dir(session_dir: pathlib.Path) -> pathlib.Path:
     Returns:
         The questions dir.
     """
-    p = session_dir / ipc.QUESTION_DIR_NAME
+    p = session_dir / QUESTION_DIR_NAME
     paths.mkdir_for_real_user(p)
     return p
 
@@ -134,7 +137,7 @@ def saved_question_answers(session_dir: pathlib.Path) -> tuple[str, ...]:
     Returns:
         The ids, sorted; a file stays until the run consumes it at a turn or at its resume.
     """
-    return tuple(sorted(p.stem for p in (session_dir / ipc.QUESTION_DIR_NAME).glob("*.answer")))
+    return tuple(sorted(p.stem for p in (session_dir / QUESTION_DIR_NAME).glob("*.answer")))
 
 
 def peek_question_answers(session_dir: pathlib.Path, question_id: str) -> tuple[str, ...] | None:
@@ -148,7 +151,7 @@ def peek_question_answers(session_dir: pathlib.Path, question_id: str) -> tuple[
         The answers, one per question; a bare non-JSON file is one answer.
     """
     try:
-        raw = ipc.answer_path(session_dir / ipc.QUESTION_DIR_NAME, question_id).read_text(
+        raw = ipc.answer_path(session_dir / QUESTION_DIR_NAME, question_id).read_text(
             encoding="utf-8"
         )
     except OSError:
@@ -166,7 +169,7 @@ def question_answers_written(session_dir: pathlib.Path, question_id: str) -> boo
     Returns:
         True when the answer file exists.
     """
-    return ipc.answer_path(session_dir / ipc.QUESTION_DIR_NAME, question_id).exists()
+    return ipc.answer_path(session_dir / QUESTION_DIR_NAME, question_id).exists()
 
 
 # Every surface's mark for a question set with a draft on disk.
@@ -187,7 +190,7 @@ def draft_path(directory: pathlib.Path, question_id: str) -> pathlib.Path:
         ValueError: The id is not a plain file name.
     """
     return ipc.contained(
-        directory, f"{question_id}{ipc.DRAFT_SUFFIX}", untrusted=question_id, what="answer id"
+        directory, f"{question_id}{DRAFT_SUFFIX}", untrusted=question_id, what="answer id"
     )
 
 
@@ -235,7 +238,7 @@ def read_question_draft(
     Raises:
         ValueError: The question id is not a plain file name.
     """
-    directory = session_dir / ipc.QUESTION_DIR_NAME
+    directory = session_dir / QUESTION_DIR_NAME
     target = draft_path(directory, question_id)
     if ipc.answer_path(directory, question_id).exists():
         with contextlib.suppress(OSError):

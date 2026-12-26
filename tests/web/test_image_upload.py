@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 
 from agent6 import kinds, media, paths
-from agent6.sessions import attachments, ipc
+from agent6.sessions import attachments, ipc_steer
 from agent6.ui import operator_images, spawn
 from agent6.ui.web import page, server
 from tests.unit import test_operator_images
@@ -63,7 +63,7 @@ def test_a_steer_stores_its_image_and_queues_the_reference(
     )
 
     assert (status, data["ok"]) == (200, True)
-    (queued,) = ipc.queued_steers(session)
+    (queued,) = ipc_steer.queued_steers(session)
     (ref,) = queued.images
     assert queued.text == f"what is this?\n\n[{ref.label()}]"
     assert attachments.load(session, ref).data == png(3)
@@ -71,7 +71,7 @@ def test_a_steer_stores_its_image_and_queues_the_reference(
     # An image with no words is a message too.
     status, data = _post(port, "/api/session/live-AAA111/steer", {"images": _body(4)})
     assert (status, data["ok"]) == (200, True)
-    assert ipc.queued_steers(session)[1].text.startswith("[image image/png")
+    assert ipc_steer.queued_steers(session)[1].text.startswith("[image image/png")
 
 
 @pytest.mark.parametrize(
@@ -100,7 +100,7 @@ def test_a_refused_image_stores_nothing_and_says_why(
 
     assert (status, data["error"]) == (422, f"not sent: {why}")
     assert not (session / "attachments").exists()
-    assert ipc.queued_steers(session) == ()
+    assert ipc_steer.queued_steers(session) == ()
 
 
 def test_an_oversized_image_is_refused_before_it_is_decoded(
@@ -207,7 +207,7 @@ def test_new_work_reserves_the_session_and_launches_it_with_the_images(
     task = launched[0][-1]
     assert launched[0][-4:-1] == ["--session-id", session.name, "--"]
     assert task.startswith("match this mockup\n\n[image image/png, 1 KiB, sha256 ")
-    (ref,) = ipc.take_launch_input(session, task).images
+    (ref,) = ipc_steer.take_launch_input(session, task).images
     assert ref.sha256 == blob.name
     # An ask reserves no session, and a /parallel task has several: both refuse in words.
     status, data = _post(
@@ -254,7 +254,7 @@ def test_a_resume_stores_the_images_and_launches_with_their_labels(
 
     assert (status, data["ok"]) == (200, True)
     steer = next(a for a in launched[0] if a.startswith("--steer=")).removeprefix("--steer=")
-    (ref,) = ipc.take_launch_input(session, steer, follow_up=True).images
+    (ref,) = ipc_steer.take_launch_input(session, steer, follow_up=True).images
     assert steer == f"now fix this\n\n[{ref.label()}]"
     assert attachments.load(session, ref) == kinds.MediaAttachment(png(2), "image/png", "")
 

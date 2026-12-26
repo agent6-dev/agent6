@@ -21,7 +21,7 @@ from agent6.app import frontend, preflight, run
 from agent6.app.parallel import children as app_children
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
-from agent6.sessions import event_log, id, ipc
+from agent6.sessions import event_log, id, ipc_steer
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import operator_prompts, skill_tools
 from agent6.ui import btw, operator_images, spawn, steer
@@ -312,7 +312,7 @@ def _attach_images(  # noqa: PLR0911
         return None
     try:
         message = operator_images.attach(session_dir, words, images)
-        ipc.write_launch_input(session_dir, message)
+        ipc_steer.write_launch_input(session_dir, message)
     except OSError as exc:
         shutil.rmtree(session_dir, ignore_errors=True)
         common.error(f"--image: cannot store the images in {session_dir}: {exc}")

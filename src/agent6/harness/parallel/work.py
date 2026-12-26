@@ -21,7 +21,7 @@ from agent6.harness.parallel import continuation as child_continue
 from agent6.harness.parallel import merge as parallel_merge
 from agent6.harness.parallel import merge_request as child_merge
 from agent6.harness.parallel import tasks as child_tasks
-from agent6.sessions import child_dispatch, ipc
+from agent6.sessions import child_dispatch, ipc_steer
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import child_tools, results, tool_errors
 from agent6.viewmodel import children as vm_children
@@ -260,7 +260,7 @@ def steer(dispatcher: parallel_dispatch.ParallelDispatcher, child: str, text: st
     if (
         state == "starting"
         or not child_dir.is_dir()
-        or not ipc.submit_steer(child_dir, f"{operator_bridge.PARENT_STEERING}\n{text}")
+        or not ipc_steer.submit_steer(child_dir, f"{operator_bridge.PARENT_STEERING}\n{text}")
     ):
         raise tool_errors.ToolError(
             f"child {child} has not started yet; nothing was sent. Send it again once"

@@ -17,7 +17,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Protocol
 
 from agent6 import directive, json_shape
-from agent6.sessions import ipc
+from agent6.sessions import ipc_steer
 from agent6.ui import operator_images
 from agent6.ui.acp import model, rpc, updates
 
@@ -241,13 +241,13 @@ def steer(
     if (problem := directive.steer_problem(text)) is not None:
         raise rpc.RpcError(rpc.INVALID_PARAMS, problem)
     # Terminal verbs have no ACP meaning; only session/cancel stops the execution.
-    task = f"Task: {text}" if text.strip().lower() in ipc.STEER_VERBS | {"abort"} else text
+    task = f"Task: {text}" if text.strip().lower() in ipc_steer.STEER_VERBS | {"abort"} else text
     session_dir = session.layout(state_dir).session_dir
     try:
         message = operator_images.accept(session_dir, task, images)
     except (operator_images.ImageRefusedError, OSError) as exc:
         raise rpc.RpcError(rpc.INVALID_PARAMS, f"not sent: {exc}") from exc
-    if not ipc.submit_steer(
+    if not ipc_steer.submit_steer(
         session_dir, message.text, images=message.images, message_id=turn.message_id
     ):
         raise rpc.RpcError(rpc.INTERNAL_ERROR, "could not write the steer request")
@@ -275,11 +275,11 @@ def holds(
     if not session.session_id:
         return False
     saved = session.layout(state_dir_for(session.cwd))
-    if any(entry.message_id == message_id for entry in ipc.queued_steers(saved.session_dir)):
+    if any(entry.message_id == message_id for entry in ipc_steer.queued_steers(saved.session_dir)):
         return True
     needle = message_id.encode()
     try:
-        slot = (saved.session_dir / ipc.STEER_MESSAGE_ID_FILE).read_bytes()
+        slot = (saved.session_dir / ipc_steer.STEER_MESSAGE_ID_FILE).read_bytes()
     except OSError:
         slot = b""
     if slot == needle:

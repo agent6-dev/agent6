@@ -12,7 +12,7 @@ import zlib
 import pytest
 
 from agent6 import kinds, operator_input
-from agent6.sessions import attachments, ipc
+from agent6.sessions import attachments, ipc_steer
 from agent6.ui import operator_images
 
 
@@ -104,15 +104,17 @@ def test_a_steer_with_images_waits_in_the_inbox_and_is_promoted_with_them(
     """The slot holds text alone, so only the promoting worker pairs it with its images."""
     ref = stored(tmp_path)
 
-    assert ipc.submit_steer(tmp_path, "what is this?", images=(ref,))
-    assert not ipc.steer_request_pending(tmp_path)
-    assert ipc.queued_steers(tmp_path) == (ipc.QueuedSteer(text="what is this?", images=(ref,)),)
+    assert ipc_steer.submit_steer(tmp_path, "what is this?", images=(ref,))
+    assert not ipc_steer.steer_request_pending(tmp_path)
+    assert ipc_steer.queued_steers(tmp_path) == (
+        ipc_steer.QueuedSteer(text="what is this?", images=(ref,)),
+    )
 
-    assert ipc.promote_queued_steer(tmp_path)
-    assert ipc.steer_request_pending(tmp_path)
-    assert ipc.take_steer_answer(tmp_path) == "what is this?"
-    assert ipc.take_steer_images(tmp_path) == (ref,)
-    assert ipc.take_steer_images(tmp_path) == ()  # consumed with their steer
+    assert ipc_steer.promote_queued_steer(tmp_path)
+    assert ipc_steer.steer_request_pending(tmp_path)
+    assert ipc_steer.take_steer_answer(tmp_path) == "what is this?"
+    assert ipc_steer.take_steer_images(tmp_path) == (ref,)
+    assert ipc_steer.take_steer_images(tmp_path) == ()  # consumed with their steer
 
 
 def test_an_abandoned_or_displaced_steer_keeps_no_image_for_the_next_one(
@@ -120,19 +122,19 @@ def test_an_abandoned_or_displaced_steer_keeps_no_image_for_the_next_one(
 ) -> None:
     """Images left beside the slot would attach to whichever steer came next."""
     ref = stored(tmp_path)
-    ipc.submit_steer(tmp_path, "look", images=(ref,))
-    ipc.promote_queued_steer(tmp_path)
+    ipc_steer.submit_steer(tmp_path, "look", images=(ref,))
+    ipc_steer.promote_queued_steer(tmp_path)
 
     # An urgent steer takes the slot; the displaced one returns to the inbox with its image.
-    assert ipc.submit_steer(tmp_path, "stop that", now=True)
-    assert ipc.take_steer_answer(tmp_path) == "stop that"
-    assert ipc.take_steer_images(tmp_path) == ()
-    assert ipc.queued_steers(tmp_path) == (ipc.QueuedSteer(text="look", images=(ref,)),)
+    assert ipc_steer.submit_steer(tmp_path, "stop that", now=True)
+    assert ipc_steer.take_steer_answer(tmp_path) == "stop that"
+    assert ipc_steer.take_steer_images(tmp_path) == ()
+    assert ipc_steer.queued_steers(tmp_path) == (ipc_steer.QueuedSteer(text="look", images=(ref,)),)
 
-    ipc.clear_steer_request(tmp_path)
-    ipc.promote_queued_steer(tmp_path)
-    ipc.clear_steer_answer(tmp_path)  # an abandoned prompt drops the steer and its images
-    assert ipc.take_steer_images(tmp_path) == ()
+    ipc_steer.clear_steer_request(tmp_path)
+    ipc_steer.promote_queued_steer(tmp_path)
+    ipc_steer.clear_steer_answer(tmp_path)  # an abandoned prompt drops the steer and its images
+    assert ipc_steer.take_steer_images(tmp_path) == ()
 
 
 def test_a_launch_record_gives_its_images_only_to_the_message_it_was_written_for(
@@ -142,13 +144,13 @@ def test_a_launch_record_gives_its_images_only_to_the_message_it_was_written_for
     ref = stored(tmp_path)
     message = operator_input.OperatorInput(parts=("fix the layout", ref))
 
-    ipc.write_launch_input(tmp_path, message)
-    assert ipc.take_launch_input(tmp_path, message.text).images == (ref,)
-    assert ipc.take_launch_input(tmp_path, message.text).images == ()  # consumed
+    ipc_steer.write_launch_input(tmp_path, message)
+    assert ipc_steer.take_launch_input(tmp_path, message.text).images == (ref,)
+    assert ipc_steer.take_launch_input(tmp_path, message.text).images == ()  # consumed
 
-    ipc.write_launch_input(tmp_path, message)
-    assert ipc.take_launch_input(tmp_path, "another task").images == ()
-    assert not (tmp_path / ipc.LAUNCH_INPUT_FILE).exists()
+    ipc_steer.write_launch_input(tmp_path, message)
+    assert ipc_steer.take_launch_input(tmp_path, "another task").images == ()
+    assert not (tmp_path / ipc_steer.LAUNCH_INPUT_FILE).exists()
 
 
 def test_read_takes_an_image_the_operator_names_by_path(tmp_path: pathlib.Path) -> None:

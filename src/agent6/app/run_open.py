@@ -21,7 +21,7 @@ from agent6.app import reporter as app_reporter
 from agent6.app.session import prepare as session_prepare
 from agent6.app.session import setup as session_setup
 from agent6.config import layer_data
-from agent6.sessions import ipc, ipc_approvals, journal_gates, lock
+from agent6.sessions import ipc_approvals, ipc_steer, journal_gates, lock
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import operator_prompts
@@ -32,7 +32,7 @@ from agent6.viewmodel.session import log as session_log
 
 def discard_husk_dir(session_dir: pathlib.Path) -> None:
     """Remove a refused start's directory only if it holds no record or waiting steer."""
-    if sessions_layout.session_has_record(session_dir) or ipc.queued_steers(session_dir):
+    if sessions_layout.session_has_record(session_dir) or ipc_steer.queued_steers(session_dir):
         return
     with contextlib.suppress(OSError):
         shutil.rmtree(session_dir)
@@ -110,7 +110,7 @@ def read_dirty_tree(
     )
     if must_ask and not answerable:
         reporter.refuse(preflight.dirty_tree_refusal(modified, unmerged_run=unmerged_run))
-        ipc.demote_steer(layout.session_dir)
+        ipc_steer.demote_steer(layout.session_dir)
         discard_husk_dir(layout.session_dir)
         raise preflight.SessionRefusedError(2)
     return DirtyTree(modified=tuple(modified), hidden=hidden, unmerged_run=unmerged_run)
@@ -130,8 +130,8 @@ def seed_steer(
         preflight.SessionRefusedError: The steer could not be written.
     """
     # The steer as a front-end recorded it before it launched the resume: its images and its id.
-    launch = ipc.take_launch_input(layout.session_dir, steer, follow_up=True)
-    if not ipc.submit_steer(
+    launch = ipc_steer.take_launch_input(layout.session_dir, steer, follow_up=True)
+    if not ipc_steer.submit_steer(
         layout.session_dir,
         steer.strip(),
         images=launch.images,
@@ -184,7 +184,7 @@ def open_run(
     """
     layout, cfg, mode = start.layout, start.cfg, start.mode
     # A reused dir carries the previous execution's bridge state.
-    ipc.clear_pending_answers(layout.session_dir, started_at=started_at)
+    ipc_steer.clear_pending_answers(layout.session_dir, started_at=started_at)
     if initial_steer.strip():
         seed_steer(layout, initial_steer, reporter=reporter)
     app_frontend.settle_away_mode(layout.session_dir, cfg, can_ask=frontend.capabilities.can_ask)
@@ -278,7 +278,7 @@ def park(
         operator_task=start.operator_task,
     )
     # No loop read the steer this start was given: it waits with the task, in the inbox.
-    ipc.demote_steer(start.layout.session_dir)
+    ipc_steer.demote_steer(start.layout.session_dir)
     reporter.err(
         f"PARKED: {detail}. Your task is saved as run {session_id!r}:\n"
         f"    agent6 resume {session_id}    (starts it)" + (f"\n{hint}" if hint else "")

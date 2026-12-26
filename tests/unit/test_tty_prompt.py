@@ -32,6 +32,7 @@ from agent6.sessions import (
     event_log,
     ipc_approvals,
     ipc_questions,
+    ipc_steer,
     journal,
     journal_operator,
     process,
@@ -618,8 +619,6 @@ def test_a_filed_answer_ends_the_terminal_prompt(tmp_path: pathlib.Path) -> None
 @pytest.mark.needs_dev_tty
 def test_the_pause_menu_takes_a_steer_written_while_it_is_open(tmp_path: pathlib.Path) -> None:
     """The Ctrl-C pause menu polls the steer file and takes a front-end's steer."""
-    from agent6.sessions import ipc
-
     session_dir = tmp_path / "run"
     session_dir.mkdir()
 
@@ -652,7 +651,7 @@ def test_the_pause_menu_takes_a_steer_written_while_it_is_open(tmp_path: pathlib
         assert b"paused:" in buf, f"the menu never opened: {buf[-500:]!r}"
         os.write(master, b"half a")  # the operator was mid-word
         time.sleep(0.3)
-        ipc.submit_steer(session_dir, "from the web")
+        ipc_steer.submit_steer(session_dir, "from the web")
         drain_until(b"steer arrived")
         if b"steer arrived" not in buf:
             os.kill(pid, 9)  # the menu never looked at the file: do not hang

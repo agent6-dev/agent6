@@ -540,7 +540,7 @@ def test_a_parked_resume_queues_its_steer_once(
     the follow-up at its first boundary and again at its second.
     """
     from agent6.app import resume as resume_mod
-    from agent6.sessions import ipc
+    from agent6.sessions import ipc_steer
 
     layout = _parked_run(repo, "run-PONCE")
     monkeypatch.setattr(session_runtime, "select_isolation", _full_isolation)
@@ -556,8 +556,8 @@ def test_a_parked_resume_queues_its_steer_once(
     )
 
     assert rc == 0
-    assert ipc.read_steer_answer(layout.session_dir) == "also update the docs"
-    assert ipc.queued_steers(layout.session_dir) == ()
+    assert ipc_steer.read_steer_answer(layout.session_dir) == "also update the docs"
+    assert ipc_steer.queued_steers(layout.session_dir) == ()
 
 
 def test_a_parked_resume_queues_its_steer_with_the_images_sent_with_it(
@@ -570,12 +570,12 @@ def test_a_parked_resume_queues_its_steer_with_the_images_sent_with_it(
     """
     from agent6 import operator_input
     from agent6.app import resume as resume_mod
-    from agent6.sessions import ipc
+    from agent6.sessions import ipc_steer
 
     layout = _parked_run(repo, "run-PIMG")
     image = operator_input.ImageRef(media_type="image/png", byte_size=4, sha256="0" * 64)
     message = operator_input.OperatorInput(parts=("match this screenshot", image))
-    ipc.write_launch_input(layout.session_dir, message, follow_up=True)
+    ipc_steer.write_launch_input(layout.session_dir, message, follow_up=True)
     monkeypatch.setattr(session_runtime, "select_isolation", _full_isolation)
     monkeypatch.setattr(execution, "run_execution", _ended)
 
@@ -589,8 +589,8 @@ def test_a_parked_resume_queues_its_steer_with_the_images_sent_with_it(
     )
 
     assert rc == 0
-    assert not ipc.steer_request_pending(layout.session_dir)
-    (queued,) = ipc.queued_steers(layout.session_dir)
+    assert not ipc_steer.steer_request_pending(layout.session_dir)
+    (queued,) = ipc_steer.queued_steers(layout.session_dir)
     assert (queued.text, queued.images) == (message.text, (image,))
 
 
@@ -601,14 +601,14 @@ def test_a_parked_tasks_images_wait_for_its_start(
     """Reading the resume steer consumed the parked task's images before its first turn."""
     from agent6 import operator_input
     from agent6.app import resume as resume_mod
-    from agent6.sessions import ipc
+    from agent6.sessions import ipc_steer
 
     image = operator_input.ImageRef(media_type="image/png", byte_size=4, sha256="0" * 64)
     message = operator_input.OperatorInput(parts=("match this screenshot", image))
     session_dir = sessions_layout.SessionLayout(
         state_dir=paths.state_dir(repo), session_id="run-PTASK"
     ).session_dir
-    ipc.write_launch_input(session_dir, message)
+    ipc_steer.write_launch_input(session_dir, message)
     holder_fd = lock.acquire_repo_writer(paths.state_dir(repo), repo, "run-LIVE")
     try:
         parked = app_run.run_task(
@@ -626,13 +626,13 @@ def test_a_parked_tasks_images_wait_for_its_start(
         parts=(steer, image.model_copy(update={"sha256": "1" * 64})), message_id="m2"
     )
     if steer == "see this image":
-        ipc.write_launch_input(session_dir, follow_up, follow_up=True)
+        ipc_steer.write_launch_input(session_dir, follow_up, follow_up=True)
         steer = follow_up.text
     recorded: list[tuple[operator_input.ImageRef, ...]] = []
 
     def _execution(*_a: object, **_k: object) -> execution.ExecutionEnd:
         # The loop takes the record under the task's words when it starts.
-        recorded.append(ipc.take_launch_input(session_dir, message.text).images)
+        recorded.append(ipc_steer.take_launch_input(session_dir, message.text).images)
         return execution.ExecutionEnd(0)
 
     monkeypatch.setattr(session_runtime, "select_isolation", _full_isolation)
@@ -645,11 +645,11 @@ def test_a_parked_tasks_images_wait_for_its_start(
     assert rc == 0
     assert recorded == [(image,)]
     if steer == follow_up.text:
-        assert ipc.queued_steers(session_dir) == (
-            ipc.QueuedSteer(text=steer, images=follow_up.images, message_id="m2"),
+        assert ipc_steer.queued_steers(session_dir) == (
+            ipc_steer.QueuedSteer(text=steer, images=follow_up.images, message_id="m2"),
         )
     elif steer:
-        assert ipc.read_steer_answer(session_dir) == steer
+        assert ipc_steer.read_steer_answer(session_dir) == steer
 
 
 def test_a_steer_survives_a_resume_that_parks_again(
@@ -662,7 +662,7 @@ def test_a_steer_survives_a_resume_that_parks_again(
     had read it.
     """
     from agent6.app import resume as resume_mod
-    from agent6.sessions import ipc
+    from agent6.sessions import ipc_steer
 
     layout = _parked_run(repo, "run-PAGAIN")
     monkeypatch.setattr(session_runtime, "select_isolation", _full_isolation)
@@ -688,11 +688,11 @@ def test_a_steer_survives_a_resume_that_parks_again(
     assert manifest.read_manifest(layout.session_dir).parked_reason == "checkout busy"
 
     assert resume("", later=120.0) == 0
-    assert [queued.text for queued in ipc.queued_steers(layout.session_dir)] == [
+    assert [queued.text for queued in ipc_steer.queued_steers(layout.session_dir)] == [
         "also update the docs",
         "and the changelog",
     ]
-    assert not ipc.steer_request_pending(layout.session_dir)
+    assert not ipc_steer.steer_request_pending(layout.session_dir)
 
 
 @pytest.mark.parametrize("parked", [True, False])
@@ -701,7 +701,7 @@ def test_an_initial_steer_survives_a_refused_start(
 ) -> None:
     """The next start lost the unread follow-up when a dirty checkout refused this one."""
     from agent6.app import resume as resume_mod
-    from agent6.sessions import ipc
+    from agent6.sessions import ipc_steer
 
     sid = "run-REFUSED"
     directory = sessions_layout.SessionLayout(paths.state_dir(repo), sid).session_dir
@@ -734,8 +734,10 @@ def test_an_initial_steer_survives_a_refused_start(
     assert start("also update the docs", later=0) == 2
     tracked.write_bytes(clean)
     assert start("", later=60) == 0
-    assert ipc.queued_steers(directory) == (ipc.QueuedSteer(text="also update the docs"),)
-    assert not ipc.steer_request_pending(directory)
+    assert ipc_steer.queued_steers(directory) == (
+        ipc_steer.QueuedSteer(text="also update the docs"),
+    )
+    assert not ipc_steer.steer_request_pending(directory)
 
 
 def test_run_task_seeds_initial_steer_on_the_bridge(
@@ -746,7 +748,7 @@ def test_run_task_seeds_initial_steer_on_the_bridge(
     Its first boundary poll finds it.
     """
     from agent6.app import run
-    from agent6.sessions import ipc
+    from agent6.sessions import ipc_steer
 
     d = sessions_layout.SessionLayout(
         state_dir=paths.state_dir(repo), session_id="run-STEERSEED"
@@ -754,7 +756,7 @@ def test_run_task_seeds_initial_steer_on_the_bridge(
     slot: list[tuple[bool, str | None]] = []
 
     def _execution(*_a: object, **_k: object) -> execution.ExecutionEnd:
-        slot.append((ipc.steer_request_pending(d), ipc.take_steer_answer(d)))
+        slot.append((ipc_steer.steer_request_pending(d), ipc_steer.take_steer_answer(d)))
         return execution.ExecutionEnd(0)
 
     monkeypatch.setattr(session_runtime, "select_isolation", _full_isolation)
@@ -1036,7 +1038,7 @@ def test_a_reused_ask_dir_drops_the_previous_executions_markers_and_keeps_this_e
 
     from agent6.app import execution
     from agent6.app import run as run_mod
-    from agent6.sessions import ipc
+    from agent6.sessions import ipc, ipc_steer
 
     state = paths.state_dir(repo)
     layout = sessions_layout.SessionLayout(state_dir=state, session_id="chat", subdir="asks")
@@ -1056,7 +1058,7 @@ def test_a_reused_ask_dir_drops_the_previous_executions_markers_and_keeps_this_e
 
     def _execution(*_a: object, **_k: object) -> execution.ExecutionEnd:
         d = layout.session_dir
-        seen.append((ipc.steer_request_pending(d), ipc.worker_stop(d).interrupted()))
+        seen.append((ipc_steer.steer_request_pending(d), ipc.worker_stop(d).interrupted()))
         return execution.ExecutionEnd(rc=0)
 
     monkeypatch.setattr(execution, "run_execution", _execution)

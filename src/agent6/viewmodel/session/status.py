@@ -9,7 +9,7 @@ import pathlib
 import time
 
 from agent6 import kinds, task_text, terminal
-from agent6.sessions import ipc, ipc_questions, process
+from agent6.sessions import ipc, ipc_questions, ipc_steer, process
 from agent6.sessions import manifest as sessions_manifest
 from agent6.viewmodel import format
 
@@ -388,14 +388,14 @@ def status_for_session_dir(
     ):
         note = "stopping after this turn"
         reason = f"{reason} · {note}" if reason else note
-    if ipc.steer_request_pending(session_dir):
+    if ipc_steer.steer_request_pending(session_dir):
         try:
-            steer = (session_dir / ipc.STEER_ANSWER_FILE).read_text(encoding="utf-8").strip()
+            steer = (session_dir / ipc_steer.STEER_ANSWER_FILE).read_text(encoding="utf-8").strip()
         except (OSError, ValueError):
             steer = ""
-        if steer and steer.lower() not in ipc.STEER_VERBS:
+        if steer and steer.lower() not in ipc_steer.STEER_VERBS:
             note = f"steer queued, not yet delivered: {steer}"
-            if behind := len(ipc.queued_steers(session_dir)):
+            if behind := len(ipc_steer.queued_steers(session_dir)):
                 note += f" (+{behind} more queued)"
             reason = f"{reason} · {note}" if reason else note
     return word, reason

@@ -2277,7 +2277,7 @@ def test_a_cancel_before_the_execution_starts_leaves_no_marker_for_the_next(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A queued cancel must not clear a different execution's request."""
-    from agent6.sessions import ipc
+    from agent6.sessions import ipc, ipc_steer
 
     monkeypatch.chdir(tmp_path)
 
@@ -2295,8 +2295,8 @@ def test_a_cancel_before_the_execution_starts_leaves_no_marker_for_the_next(
 
     assert bridge.run(session, "never starts") == "cancelled"
     assert ipc.StopReader(session_dir, "first")()
-    assert not ipc.steer_request_pending(session_dir)
-    assert not ipc.steer_answer_written(session_dir)
+    assert not ipc_steer.steer_request_pending(session_dir)
+    assert not ipc_steer.steer_answer_written(session_dir)
 
 
 def test_a_second_prompt_after_a_recorded_execution_with_no_snapshot_starts_a_new_run(
@@ -2399,7 +2399,7 @@ def test_a_cancel_during_the_lifecycles_startup_stops_the_execution(
     """Startup keeps only the execution-bound cancel."""
     from agent6 import paths
     from agent6.app import execution
-    from agent6.sessions import ipc
+    from agent6.sessions import ipc, ipc_steer
 
     def _no_keys(_cfg: config_model.Config) -> None:
         return None
@@ -2433,8 +2433,8 @@ def test_a_cancel_during_the_lifecycles_startup_stops_the_execution(
         seen.append(
             (
                 bool((request := ipc.read_stop_request(session_dir)) and request.now),
-                ipc.steer_answer_written(session_dir),
-                ipc.steer_interrupt_pending(session_dir),
+                ipc_steer.steer_answer_written(session_dir),
+                ipc_steer.steer_interrupt_pending(session_dir),
             )
         )
         return execution.ExecutionEnd(rc=0)

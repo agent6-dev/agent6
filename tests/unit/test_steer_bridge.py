@@ -18,7 +18,7 @@ import pytest
 
 from agent6 import portable
 from agent6.harness import operator_bridge, provider_call, run_chain
-from agent6.sessions import event_log
+from agent6.sessions import event_log, ipc_steer
 from agent6.sessions import ipc as sessions_ipc
 from agent6.ui import steer as ui_steer
 from agent6.ui.cli import steer_tty
@@ -28,8 +28,8 @@ from tests.unit import turn_context
 def test_prompt_consumes_bridged_answer(tmp_path: pathlib.Path) -> None:
     steer = ui_steer.file_bridge_steer(tmp_path)
     assert steer.requested() is False
-    sessions_ipc.write_steer_answer(tmp_path, "focus on the tests")
-    sessions_ipc.request_steer(tmp_path)
+    ipc_steer.write_steer_answer(tmp_path, "focus on the tests")
+    ipc_steer.request_steer(tmp_path)
     assert steer.requested() is True
     # The ruled default: a plain steer waits for the turn boundary (aborting
     # the in-flight call wastes the streamed tokens); only the `now` urgency
@@ -39,8 +39,8 @@ def test_prompt_consumes_bridged_answer(tmp_path: pathlib.Path) -> None:
     steer.clear()
     assert steer.requested() is False
 
-    sessions_ipc.write_steer_answer(tmp_path, "wrap up")
-    sessions_ipc.request_steer(tmp_path, now=True)
+    ipc_steer.write_steer_answer(tmp_path, "wrap up")
+    ipc_steer.request_steer(tmp_path, now=True)
     assert steer.requested() is True
     assert steer.interrupt() is True
     assert steer.prompt() == "wrap up"
@@ -55,11 +55,11 @@ def test_prompt_without_answer_clears_request(
     def no_answer(session_dir: pathlib.Path) -> str | None:
         return None
 
-    monkeypatch.setattr("agent6.sessions.ipc.read_steer_answer", no_answer)
-    sessions_ipc.request_steer(tmp_path)
+    monkeypatch.setattr("agent6.sessions.ipc_steer.read_steer_answer", no_answer)
+    ipc_steer.request_steer(tmp_path)
     steer = ui_steer.file_bridge_steer(tmp_path)
     assert steer.prompt() is None
-    assert sessions_ipc.steer_request_pending(tmp_path) is False
+    assert ipc_steer.steer_request_pending(tmp_path) is False
 
 
 def test_make_steer_state_without_tty_uses_bridge(
@@ -76,15 +76,15 @@ def test_make_steer_state_without_tty_uses_bridge(
     events = event_log.EventSink(tmp_path / "logs.jsonl")
     steer = steer_tty.make_steer_state(events, tmp_path)
     # Without /dev/tty, a pending request still reads as requested.
-    sessions_ipc.request_steer(tmp_path)
+    ipc_steer.request_steer(tmp_path)
     assert steer.requested() is True
 
 
 def test_a_steer_is_not_a_stop(tmp_path: pathlib.Path) -> None:
     """The word stop is an instruction, not a stop request."""
-    assert sessions_ipc.submit_steer(tmp_path, "stop")
+    assert ipc_steer.submit_steer(tmp_path, "stop")
     assert sessions_ipc.read_stop_request(tmp_path) is None
-    assert sessions_ipc.take_steer_answer(tmp_path) == "stop"
+    assert ipc_steer.take_steer_answer(tmp_path) == "stop"
 
 
 def _silent_banner(text: str) -> None:
@@ -158,7 +158,7 @@ def test_a_seeded_steer_is_the_answer_on_the_terminal_too(
 
     monkeypatch.setattr("agent6.ui.cli.steer_menu.pause_menu", no_menu)
     events = event_log.EventSink(tmp_path / "logs.jsonl")
-    sessions_ipc.submit_steer(tmp_path, "also add a test that mul(2, 0) == 0")
+    ipc_steer.submit_steer(tmp_path, "also add a test that mul(2, 0) == 0")
     steer = steer_tty.install_steer_sigint(events, tmp_path)
     try:
         assert steer.requested()
@@ -226,11 +226,11 @@ def test_reset_stage_disarms_without_touching_the_markers(tmp_path: pathlib.Path
         # A front-end marker steer is the OTHER requested() source and must
         # survive an execution boundary (a web steer typed near execution end reaches the
         # next execution); reset_stage leaves both files alone.
-        sessions_ipc.write_steer_answer(tmp_path, "carry on")
-        sessions_ipc.request_steer(tmp_path)
+        ipc_steer.write_steer_answer(tmp_path, "carry on")
+        ipc_steer.request_steer(tmp_path)
         steer.reset_stage()
         assert (tmp_path / "steer.answer").exists()
-        assert sessions_ipc.steer_request_pending(tmp_path)
+        assert ipc_steer.steer_request_pending(tmp_path)
         assert steer.requested()  # marker-driven, by design
     finally:
         steer.restore()
@@ -343,8 +343,6 @@ def test_an_urgent_steer_request_publishes_atomically(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The loop must never consume an urgent marker before its `now` body lands."""
-    from agent6.sessions import ipc
-
     calls: list[tuple[pathlib.Path, str]] = []
     real = portable.atomic_write
 
@@ -353,10 +351,10 @@ def test_an_urgent_steer_request_publishes_atomically(
         real(path, data)
 
     monkeypatch.setattr(portable, "atomic_write", spy)
-    ipc.request_steer(tmp_path, now=True)
+    ipc_steer.request_steer(tmp_path, now=True)
 
     assert (tmp_path / "steer.request", "now") in calls
-    assert ipc.steer_interrupt_pending(tmp_path)
+    assert ipc_steer.steer_interrupt_pending(tmp_path)
 
 
 def test_compact_request_publishes_atomically(
@@ -397,7 +395,7 @@ def test_the_fallback_pause_prompt_takes_a_steer_written_while_it_waits(
     def prompt_superseded(text: str, **kw: object) -> str | None:
         until = kw.get("until")
         assert callable(until) and not until()
-        sessions_ipc.submit_steer(tmp_path, "from the web")
+        ipc_steer.submit_steer(tmp_path, "from the web")
         assert until()  # the prompt would now end
         return None
 

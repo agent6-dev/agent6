@@ -18,7 +18,7 @@ from collections.abc import Callable
 from typing import Any
 
 from agent6.app.parallel import launch as child_launch
-from agent6.sessions import ipc
+from agent6.sessions import ipc_steer
 
 
 @dataclasses.dataclass
@@ -93,21 +93,21 @@ def file_bridge_steer(session_dir: pathlib.Path) -> SteerState:
     """
 
     def prompt() -> str | None:
-        answer = ipc.read_steer_answer(session_dir)
+        answer = ipc_steer.read_steer_answer(session_dir)
         # An abandoned prompt clears its request, or the next boundary would block again.
         if answer is None:
-            ipc.clear_steer_request(session_dir)
+            ipc_steer.clear_steer_request(session_dir)
         return answer
 
     def clear() -> None:
-        ipc.clear_steer_answer(session_dir)
-        ipc.clear_steer_request(session_dir)
+        ipc_steer.clear_steer_answer(session_dir)
+        ipc_steer.clear_steer_request(session_dir)
 
     return SteerState(
-        requested=lambda: ipc.steer_request_pending(session_dir),
+        requested=lambda: ipc_steer.steer_request_pending(session_dir),
         clear=clear,
         prompt=prompt,
         restore=stop_on_sigterm(),
-        interrupt=lambda: ipc.steer_interrupt_pending(session_dir),
+        interrupt=lambda: ipc_steer.steer_interrupt_pending(session_dir),
         reset_stage=lambda: None,
     )

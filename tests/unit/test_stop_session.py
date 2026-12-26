@@ -18,7 +18,7 @@ import pytest
 from agent6 import kinds
 from agent6.app import stop
 from agent6.sandbox import jail_sweep
-from agent6.sessions import ipc, process
+from agent6.sessions import ipc, ipc_steer, process
 from agent6.sessions import shells as session_shells
 from agent6.tools import background
 from agent6.viewmodel import listing
@@ -83,7 +83,7 @@ def test_after_turn_writes_the_marker_alone(tmp_path: pathlib.Path) -> None:
     process.write_worker_pid(d, os.getpid())
     out = stop.stop_session(d, after_turn=True)
     assert (out.ok, out.how) == (True, "after_turn") and "after its current turn" in out.message
-    assert (d / ipc.STOP_REQUEST_FILE).exists() and not (d / ipc.STEER_ANSWER_FILE).exists()
+    assert (d / ipc.STOP_REQUEST_FILE).exists() and not (d / ipc_steer.STEER_ANSWER_FILE).exists()
     assert not bool(
         (request := ipc.read_stop_request(d)) and request.now
     )  # the step's running command is left to finish
@@ -98,11 +98,13 @@ def test_resuming_after_failed_setup_leaves_the_stop_alone(
     process.write_worker_pid(d, os.getpid())
     assert stop.stop_session(d, request_only=True).ok
 
-    ipc.clear_pending_answers(d, started_at=time.time() + (60 if stale else -60), keep_steer=True)
+    ipc_steer.clear_pending_answers(
+        d, started_at=time.time() + (60 if stale else -60), keep_steer=True
+    )
 
     assert ipc.worker_stop(d)()
-    assert not ipc.steer_request_pending(d)
-    assert ipc.take_steer_answer(d) is None
+    assert not ipc_steer.steer_request_pending(d)
+    assert ipc_steer.take_steer_answer(d) is None
 
 
 def test_request_only_writes_only_the_stop_without_waiting_or_signalling(
@@ -126,7 +128,7 @@ def test_request_only_writes_only_the_stop_without_waiting_or_signalling(
         assert (out.ok, out.how) == (True, "requested")
         assert "stop requested" in out.message
         assert bool((request := ipc.read_stop_request(d)) and request.now)
-        assert not ipc.steer_answer_written(d) and not ipc.steer_request_pending(d)
+        assert not ipc_steer.steer_answer_written(d) and not ipc_steer.steer_request_pending(d)
         assert worker.poll() is None
     finally:
         worker.kill()
@@ -141,8 +143,8 @@ def test_a_run_that_answers_stops_and_is_not_killed(tmp_path: pathlib.Path) -> N
     try:
         out = stop.stop_session(d, wait_s=5.0, grace_s=0.5)
         assert (out.ok, out.how) == (True, "stopped"), out
-        assert not ipc.steer_answer_written(d)
-        assert not ipc.steer_request_pending(d) and bool(
+        assert not ipc_steer.steer_answer_written(d)
+        assert not ipc_steer.steer_request_pending(d) and bool(
             (request := ipc.read_stop_request(d)) and request.now
         )
         assert _gone(proc)
@@ -397,7 +399,9 @@ def test_a_session_that_is_not_live_is_refused_with_its_state(tmp_path: pathlib.
     out = stop.stop_session(d)
     assert (out.ok, out.how) == (False, "not_live")
     assert "is already passed" in out.message and "nothing to stop" in out.message
-    assert not (d / ipc.STOP_REQUEST_FILE).exists() and not (d / ipc.STEER_ANSWER_FILE).exists()
+    assert (
+        not (d / ipc.STOP_REQUEST_FILE).exists() and not (d / ipc_steer.STEER_ANSWER_FILE).exists()
+    )
 
 
 def test_a_runs_own_stop_markers_land_before_its_children_are_stopped(
@@ -466,7 +470,7 @@ def test_an_ordinary_parents_stop_reaches_its_children_by_lineage(tmp_path: path
     assert "with its 1 live child" in out.message and "ranked" not in out.message
     assert bool(
         (request := ipc.read_stop_request(child)) and request.now
-    ) and not ipc.steer_answer_written(child)
+    ) and not ipc_steer.steer_answer_written(child)
 
 
 def test_a_dead_parents_live_children_are_still_stopped(tmp_path: pathlib.Path) -> None:

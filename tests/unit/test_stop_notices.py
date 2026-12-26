@@ -14,7 +14,7 @@ import pytest
 from agent6 import portable
 from agent6.app import stop
 from agent6.app.parallel import results
-from agent6.sessions import event_log, ipc, journal, process
+from agent6.sessions import event_log, ipc, ipc_steer, journal, process
 from agent6.tools import dispatch
 from agent6.ui.cli import session_prompt
 from tests import launch_env
@@ -32,7 +32,7 @@ def _stop_at_wait(
 ) -> None:
     """Land a real stop at the command, prompt or park instead of in the provider."""
     tool = dispatch.ToolDispatcher.dispatch
-    read = ipc.read_steer_answer
+    read = ipc_steer.read_steer_answer
     emit = event_log.EventSink.emit
 
     def prompt(directory: pathlib.Path) -> str | None:
@@ -58,7 +58,7 @@ def _stop_at_wait(
         monkeypatch.setattr(session_prompt, "prompting_is_possible", lambda: not requested.is_set())
         monkeypatch.setattr(event_log.EventSink, "emit", parked)
     if case == "prompt":
-        monkeypatch.setattr(ipc, "read_steer_answer", prompt)
+        monkeypatch.setattr(ipc_steer, "read_steer_answer", prompt)
 
 
 @pytest.mark.parametrize("case", ["signal", "retry", "failed", "discard", "prompt", "parked"])
@@ -101,7 +101,7 @@ def test_live_list(
             return "list_dir", {}
         if case == "prompt":
             process.register_frontend(parent, os.getpid())
-            assert ipc.request_steer(parent)
+            assert ipc_steer.request_steer(parent)
             return "list_dir", {}
         if case == "parked":
             return ""

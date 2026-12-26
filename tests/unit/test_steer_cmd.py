@@ -11,7 +11,7 @@ import pytest
 
 from agent6 import paths
 from agent6.app import stop as app_stop
-from agent6.sessions import ipc, ipc_approvals, process
+from agent6.sessions import ipc, ipc_approvals, ipc_steer, process
 from agent6.ui.cli import entry
 
 
@@ -45,15 +45,15 @@ def test_steer_queues_for_a_live_run(
     # composers write and the loop consumes. A plain steer never carries the
     # interrupt urgency; --now writes it into the marker.
 
-    assert ipc.steer_request_pending(d)
-    assert not ipc.steer_interrupt_pending(d)
-    assert ipc.take_steer_answer(d) == "merge your best patch now"
+    assert ipc_steer.steer_request_pending(d)
+    assert not ipc_steer.steer_interrupt_pending(d)
+    assert ipc_steer.take_steer_answer(d) == "merge your best patch now"
 
     assert entry.main(["steer", "tiny-run", "wrap up", "--now"]) == 0
     out = capsys.readouterr().out
     assert "interrupting the call in flight" in out
-    assert ipc.steer_interrupt_pending(d)
-    assert ipc.take_steer_answer(d) == "wrap up"
+    assert ipc_steer.steer_interrupt_pending(d)
+    assert ipc_steer.take_steer_answer(d) == "wrap up"
 
 
 def test_steer_reports_a_failed_marker_write(
@@ -65,13 +65,15 @@ def test_steer_reports_a_failed_marker_write(
     session = _run_session(tmp_path, "tiny-run-EEEE55")
     process.write_worker_pid(session, os.getpid())
     (session / "steer.request").mkdir()
-    (session / ipc.STEERS_DIR_NAME).write_text("", encoding="utf-8")  # no inbox to fall back to
+    (session / ipc_steer.STEERS_DIR_NAME).write_text(
+        "", encoding="utf-8"
+    )  # no inbox to fall back to
 
     assert entry.main(["steer", "tiny-run-EEEE55", "hello"]) == 1
     captured = capsys.readouterr()
     assert "could not write the steer request" in captured.err
     assert "steer queued" not in captured.out
-    assert ipc.take_steer_answer(session) is None
+    assert ipc_steer.take_steer_answer(session) is None
 
 
 def test_steer_refuses_a_session_that_is_not_running(
@@ -88,7 +90,7 @@ def test_steer_refuses_a_session_that_is_not_running(
     err = capsys.readouterr().err
     assert "not running" in err
     assert "agent6 resume tiny-run-BBBB22 --steer" in err
-    assert not ipc.steer_request_pending(d)
+    assert not ipc_steer.steer_request_pending(d)
 
 
 def test_steer_refuses_a_finished_run_even_with_a_stale_live_pid(
@@ -113,7 +115,7 @@ def test_steer_refuses_a_finished_run_even_with_a_stale_live_pid(
     err = capsys.readouterr().err
     assert "not running" in err
     assert "agent6 resume done-run-FFFF66 --steer" in err
-    assert not ipc.steer_request_pending(d)
+    assert not ipc_steer.steer_request_pending(d)
 
 
 def test_steer_clear_only_acts_on_a_live_parent(
@@ -140,7 +142,7 @@ def test_steer_clear_only_acts_on_a_live_parent(
     assert entry.main(["steer", sid, "/clear"]) == 2
     assert "not running" in capsys.readouterr().err
     assert not ipc.clear_requested(session)
-    assert not ipc.steer_request_pending(session)
+    assert not ipc_steer.steer_request_pending(session)
 
 
 def test_steer_compact_writes_the_compaction_marker(
@@ -156,8 +158,8 @@ def test_steer_compact_writes_the_compaction_marker(
     out = capsys.readouterr().out
     assert "compaction requested" in out
     assert ipc.read_compact_request(d) == "focus on test failures"
-    assert not ipc.steer_request_pending(d)
-    assert ipc.take_steer_answer(d) is None
+    assert not ipc_steer.steer_request_pending(d)
+    assert ipc_steer.take_steer_answer(d) is None
 
 
 def test_steer_btw_opens_a_side_ask_instead_of_queuing_the_directive(
@@ -187,8 +189,8 @@ def test_steer_btw_opens_a_side_ask_instead_of_queuing_the_directive(
     )
     assert opened == [(d, "is the migration safe?", (cfg,))]
     assert "btw side-ask-IIII99 opened" in capsys.readouterr().out
-    assert not ipc.steer_request_pending(d)
-    assert ipc.take_steer_answer(d) is None
+    assert not ipc_steer.steer_request_pending(d)
+    assert ipc_steer.take_steer_answer(d) is None
 
 
 def test_steer_stop_is_the_one_stop(
@@ -210,7 +212,7 @@ def test_steer_stop_is_the_one_stop(
     process.write_worker_pid(d, os.getpid())
     assert entry.main(["steer", "tiny-run", "/stop"]) == 0
     assert calls == [d] and "tiny-run-BBBB22 stopped" in capsys.readouterr().out
-    assert not ipc.steer_request_pending(d)
+    assert not ipc_steer.steer_request_pending(d)
 
 
 def test_steer_reports_an_unknown_id(
@@ -302,4 +304,4 @@ def test_steer_refuses_a_view_only_word(
     # The surfaces that own a composer or menu, not the transcript reader `agent6 attach`.
     assert "pause menu" in err
     assert "agent6 attach" not in err
-    assert not ipc.steer_request_pending(d)
+    assert not ipc_steer.steer_request_pending(d)

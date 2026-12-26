@@ -45,7 +45,15 @@ from agent6.harness.parallel import repo as child_repo
 from agent6.machine import contracts, semantics
 from agent6.providers import provider_calls, provider_types
 from agent6.sandbox import jail_launcher
-from agent6.sessions import event_log, ipc, ipc_approvals, ipc_questions, journal, process
+from agent6.sessions import (
+    event_log,
+    ipc,
+    ipc_approvals,
+    ipc_questions,
+    ipc_steer,
+    journal,
+    process,
+)
 from agent6.tools import dispatch, git_jail, operator_prompts
 from agent6.tools import policy as tools_policy
 from agent6.vcs import commit_message
@@ -281,7 +289,7 @@ def _build_machine_bridges(
         The bridges.
     """
     # Crash recovery reuses the state dir and its prompt ids, so stale answers go first.
-    ipc.clear_pending_answers(agent_state, started_at=time.time())
+    ipc_steer.clear_pending_answers(agent_state, started_at=time.time())
     ipc_approvals.share_standing_answers(agent_state, instance_dir)
 
     def approve(request: operator_prompts.ApprovalRequest, /) -> operator_prompts.ApprovalAnswer:
@@ -349,19 +357,19 @@ def _build_machine_bridges(
     )
 
     def steer_requested() -> bool:
-        return ipc.steer_request_pending(agent_state)
+        return ipc_steer.steer_request_pending(agent_state)
 
     def steer_clear() -> None:
-        ipc.clear_steer_answer(agent_state)
-        ipc.clear_steer_request(agent_state)
+        ipc_steer.clear_steer_answer(agent_state)
+        ipc_steer.clear_steer_request(agent_state)
 
     def steer_prompt() -> str | None:
         # A steer already on disk is taken, as a run takes it, whether or not its writer stayed.
-        answer = ipc.take_steer_answer(agent_state)
+        answer = ipc_steer.take_steer_answer(agent_state)
         if answer is None and process.frontend_is_live(instance_dir):
-            answer = ipc.read_steer_answer(agent_state, live_dir=instance_dir)
+            answer = ipc_steer.read_steer_answer(agent_state, live_dir=instance_dir)
         if answer is None:
-            ipc.clear_steer_request(agent_state)
+            ipc_steer.clear_steer_request(agent_state)
         return answer
 
     return _MachineBridges(prompts, steer_requested, steer_clear, steer_prompt)

@@ -12,7 +12,7 @@ from collections.abc import Callable
 import pytest
 
 from agent6 import paths
-from agent6.sessions import ipc, ipc_approvals, ipc_questions, process
+from agent6.sessions import ipc, ipc_approvals, ipc_questions, ipc_steer, process
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import host_gate
 from agent6.ui.cli import answer_cmd as cli_answer_cmd
@@ -502,7 +502,7 @@ def test_answer_releases_a_headless_approval(
             assert cli_answer_cmd._cmd_answer("curious-fox", (option,)) == 0
             assert waiting.result(timeout=5).approved is (option in ("yes", "session", "allow all"))
         finally:
-            ipc.submit_steer(layout.session_dir, "abort")
+            ipc_steer.submit_steer(layout.session_dir, "abort")
 
 
 def _run_with_approval(

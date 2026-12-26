@@ -17,7 +17,7 @@ from typing import Any, TypedDict
 
 from agent6 import portable, terminal
 from agent6.app import frontend
-from agent6.sessions import event_log, ipc, journal_operator, process
+from agent6.sessions import event_log, ipc, ipc_steer, journal_operator, process
 from agent6.ui import keymap, steer
 from agent6.ui.cli import console_render, menu_input, steer_menu
 from agent6.viewmodel import policy
@@ -251,8 +251,8 @@ def install_steer_sigint(  # noqa: C901, PLR0915  # a closure factory over one s
             return
         state["stage"] = 1
         # A stale answer file would answer this prompt; one with a pending request is a live steer.
-        if not ipc.steer_request_pending(session_dir):
-            ipc.clear_steer_answer(session_dir)
+        if not ipc_steer.steer_request_pending(session_dir):
+            ipc_steer.clear_steer_answer(session_dir)
         events.emit(journal_operator.SteerSignalled(source="sigint"))
         # A live front-end prompts in its own modal; its terminal is not scribbled on.
         if not process.frontend_is_live(session_dir):
@@ -268,29 +268,29 @@ def install_steer_sigint(  # noqa: C901, PLR0915  # a closure factory over one s
 
     def requested() -> bool:
         """Return whether a Ctrl-C or a front-end's request marker asks for a pause."""
-        return state["stage"] >= 1 or ipc.steer_request_pending(session_dir)
+        return state["stage"] >= 1 or ipc_steer.steer_request_pending(session_dir)
 
     def interrupt() -> bool:
         """Return whether the in-flight call is to be aborted: a double Ctrl-C or `steer --now`."""
-        return state["stage"] >= 2 or ipc.steer_interrupt_pending(session_dir)
+        return state["stage"] >= 2 or ipc_steer.steer_interrupt_pending(session_dir)
 
     def clear() -> None:
         """Reset the stage and the steer files."""
         state["stage"] = 0
-        ipc.clear_steer_answer(session_dir)
-        ipc.clear_steer_request(session_dir)
+        ipc_steer.clear_steer_answer(session_dir)
+        ipc_steer.clear_steer_request(session_dir)
 
     def prompt() -> str | None:
         """Return the steer: an answer already on disk, a front-end's, or the terminal's."""
-        seeded = ipc.take_steer_answer(session_dir)
+        seeded = ipc_steer.take_steer_answer(session_dir)
         if seeded is not None:
             return seeded
         if process.frontend_is_live(session_dir):
-            answer = ipc.read_steer_answer(session_dir)
+            answer = ipc_steer.read_steer_answer(session_dir)
             # An abandoned modal: a persisting request would block again at the next boundary.
             if answer is None:
                 state["stage"] = 0
-                ipc.clear_steer_request(session_dir)
+                ipc_steer.clear_steer_request(session_dir)
             return answer
         return _menu()
 
@@ -307,11 +307,11 @@ def install_steer_sigint(  # noqa: C901, PLR0915  # a closure factory over one s
                 stop = ipc.worker_stop(session_dir)
                 typed = tty_prompt(
                     "[agent6] paused: [enter] continue · type to steer · /stop · /exit · /detach: ",
-                    until=lambda: stop.interrupted() or ipc.steer_answer_written(session_dir),
+                    until=lambda: stop.interrupted() or ipc_steer.steer_answer_written(session_dir),
                 )
-                if typed is None and ipc.steer_answer_written(session_dir):
+                if typed is None and ipc_steer.steer_answer_written(session_dir):
                     tty_message("[agent6] a steer arrived from a front-end; taking it\n")
-                    return ipc.take_steer_answer(session_dir)
+                    return ipc_steer.take_steer_answer(session_dir)
                 return steer_menu.pause_line(
                     typed, session_dir, btw_runner=btw_runner, config_paths=config_paths
                 )
@@ -332,7 +332,7 @@ def install_steer_sigint(  # noqa: C901, PLR0915  # a closure factory over one s
             state["stage"] = 0
             return
         # The request marker keeps the action alive across a Ctrl-Z and the next Ctrl-C.
-        if not ipc.submit_steer(session_dir, action):
+        if not ipc_steer.submit_steer(session_dir, action):
             state["stage"] = 0
             tty_message("[agent6] could not write the steer request\n")
 

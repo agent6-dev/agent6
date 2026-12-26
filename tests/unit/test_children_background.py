@@ -46,7 +46,7 @@ from agent6.harness.parallel import repo as child_repo
 from agent6.harness.parallel import work as child_work
 from agent6.harness.tasks import focus as dag_focus
 from agent6.providers import provider_types
-from agent6.sessions import child_dispatch, event_log, ipc, journal_operator
+from agent6.sessions import child_dispatch, event_log, ipc, ipc_steer, journal_operator
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import child_tools, dispatch, schema, tool_errors
 from agent6.ui.cli import parallel as cli_parallel
@@ -1137,13 +1137,13 @@ def test_a_pending_steer_ends_a_child_wait_without_consuming_it(
 
     def steer() -> None:
         nonlocal started
-        ipc.submit_steer(session_dir, "inspect the output", now=now)
+        ipc_steer.submit_steer(session_dir, "inspect the output", now=now)
         started = time.monotonic()
 
     def check_wait() -> None:
         assert time.monotonic() - started < 2.0, "the pending steer did not end the 4s wait"
-        assert ipc.steer_request_pending(session_dir)
-        assert ipc.steer_interrupt_pending(session_dir) is now
+        assert ipc_steer.steer_request_pending(session_dir)
+        assert ipc_steer.steer_interrupt_pending(session_dir) is now
         assert children.running() == ["run-p1-l1"] and children.stopped == []
 
     provider = _Script(
@@ -1160,7 +1160,7 @@ def test_a_pending_steer_ends_a_child_wait_without_consuming_it(
         assert read["id"] == child_id and read["state"] == "starting"
     else:
         assert read["children"] == ["[run-p1-l1] attempt 1 · starting: write a"]
-    assert ipc.read_steer_answer(session_dir) == "inspect the output"
+    assert ipc_steer.read_steer_answer(session_dir) == "inspect the output"
 
 
 def _say(text: str) -> provider_types.ProviderResponse:

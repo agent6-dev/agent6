@@ -32,6 +32,7 @@ from agent6.sessions import (
     event_log,
     ipc,
     ipc_approvals,
+    ipc_steer,
     journal,
     journal_operator,
     layout,
@@ -661,7 +662,7 @@ def test_arm_deadline_writes_the_stop_at_the_deadline(tmp_path: pathlib.Path) ->
         while not ipc.read_stop_request(d) and time.monotonic() < deadline:
             time.sleep(0.02)
         assert bool((request := ipc.read_stop_request(d)) and request.now)
-        assert ipc.StopReader(d, "startup")() and not ipc.steer_answer_written(d)
+        assert ipc.StopReader(d, "startup")() and not ipc_steer.steer_answer_written(d)
         assert all(t.daemon for t in timers)
     finally:
         for t in timers:

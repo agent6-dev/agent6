@@ -11,7 +11,7 @@ import pathlib
 import pytest
 
 from agent6 import child_records, paths
-from agent6.sessions import child_dispatch, completion, ipc, process
+from agent6.sessions import child_dispatch, completion, ipc, ipc_steer, process
 from agent6.sessions import layout as sessions_layout
 from agent6.ui.cli import entry
 
@@ -972,7 +972,7 @@ def test_a_queued_steer_stays_on_its_childs_status_line(
 ) -> None:
     """A line break in a steer cannot start a second row on the roster or receipt."""
     sid = "co-p2-l1"
-    assert ipc.submit_steer(
+    assert ipc_steer.submit_steer(
         child_roster.parent / sid, "Read the tests.\nPlease check the documentation."
     )
     assert entry.main(["sessions", command, "co"]) == 0
@@ -987,8 +987,8 @@ def test_steer_and_stop_address_only_the_named_child(child_roster: pathlib.Path)
     """An explicit child id never steers or stops the parent."""
     sid = "co-p2-l1"
     assert entry.main(["steer", sid, "keep the change small"]) == 0
-    assert ipc.take_steer_answer(child_roster.parent / sid) == "keep the change small"
-    assert not ipc.steer_answer_written(child_roster)
+    assert ipc_steer.take_steer_answer(child_roster.parent / sid) == "keep the change small"
+    assert not ipc_steer.steer_answer_written(child_roster)
     assert entry.main(["stop", sid, "--after-turn"]) == 0
     assert ipc.read_stop_request(child_roster.parent / sid) is not None
     assert ipc.read_stop_request(child_roster) is None

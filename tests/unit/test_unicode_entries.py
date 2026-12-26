@@ -25,7 +25,7 @@ from agent6.config import model as config_model
 from agent6.harness import loop, loop_conversation, operator_bridge, provider_call, run_chain
 from agent6.harness.compaction import window as compaction_window
 from agent6.providers import anthropic, openai, provider_types
-from agent6.sessions import ipc, ipc_questions, ipc_requests
+from agent6.sessions import ipc, ipc_questions, ipc_requests, ipc_steer
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import dispatch, results
 from agent6.ui import spawn
@@ -217,18 +217,18 @@ def test_a_steer_lands_with_valid_text(tmp_path: pathlib.Path) -> None:
     plain, queued = tmp_path / "plain", tmp_path / "queued"
     for session in (plain, queued):
         session.mkdir()
-    assert ipc.submit_steer(plain, "steer \ud800 now")
-    assert ipc.take_steer_answer(plain) == "steer \ufffd now"
-    assert ipc.submit_steer(queued, "steer \ud800 now", message_id="m1")
-    assert [entry.text for entry in ipc.queued_steers(queued)] == ["steer \ufffd now"]
+    assert ipc_steer.submit_steer(plain, "steer \ud800 now")
+    assert ipc_steer.take_steer_answer(plain) == "steer \ufffd now"
+    assert ipc_steer.submit_steer(queued, "steer \ud800 now", message_id="m1")
+    assert [entry.text for entry in ipc_steer.queued_steers(queued)] == ["steer \ufffd now"]
 
 
 def test_a_launch_record_and_its_words_agree(tmp_path: pathlib.Path) -> None:
     """An ACP prompt with a lone surrogate failed the launch record's write, so no run started."""
     message = operator_input.OperatorInput(parts=("do \ud800 it",), message_id="m1")
     assert message.text == "do \ufffd it"
-    ipc.write_launch_input(tmp_path, message)
-    assert ipc.take_launch_input(tmp_path, "do \ufffd it") == message
+    ipc_steer.write_launch_input(tmp_path, message)
+    assert ipc_steer.take_launch_input(tmp_path, "do \ufffd it") == message
 
 
 def test_directives_hold_valid_text(tmp_path: pathlib.Path) -> None:

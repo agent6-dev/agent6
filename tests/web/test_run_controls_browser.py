@@ -9,7 +9,15 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from agent6 import directive
-from agent6.sessions import event_log, ipc, ipc_requests, journal, journal_operator, journal_tools
+from agent6.sessions import (
+    event_log,
+    ipc,
+    ipc_requests,
+    ipc_steer,
+    journal,
+    journal_operator,
+    journal_tools,
+)
 from tests import task_runs
 from tests.web import session_logs, test_files_preview_browser, test_web_browser
 
@@ -257,7 +265,7 @@ def test_retire_queues_only_the_chosen_live_task(
     assert [(r.kind, r.text) for r in ipc_requests.drain_requests(run.session_dir)] == [
         ("retire", "0002")
     ]
-    assert not ipc.steer_request_pending(run.session_dir)
+    assert not ipc_steer.steer_request_pending(run.session_dir)
     assert ipc.read_stop_request(run.session_dir) is None
     retire.click()
     event_log.EventSink(run.logs_path).emit(

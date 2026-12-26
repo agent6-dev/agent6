@@ -15,7 +15,7 @@ from bench.tools import grading, journals
 from agent6 import paths
 from agent6.config import io
 from agent6.config import model as config_model
-from agent6.sessions import ipc
+from agent6.sessions import ipc_steer
 from agent6.vcs.git import index_ops, read, worktree_ops
 
 TASK = (
@@ -84,7 +84,7 @@ def prepare(dest: pathlib.Path) -> compaction_slot.Opening:
 
     def reply(_: dict[str, Any]) -> tuple[str, dict[str, Any]]:
         file = next(files)
-        if file == "spec.md" and not ipc.submit_steer(session, STEER):
+        if file == "spec.md" and not ipc_steer.submit_steer(session, STEER):
             raise RuntimeError("could not queue the small task's steer")
         return "read_file", {"path": file}
 

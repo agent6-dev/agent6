@@ -26,7 +26,7 @@ from agent6.app.session import mcp_roster
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.sandbox import jail, jail_launcher, jail_sweep
-from agent6.sessions import event_log, ipc, process
+from agent6.sessions import event_log, ipc, ipc_steer, process
 from agent6.ui.acp import prompt, rpc, runner
 from agent6.ui.acp import server as acp_server
 from agent6.ui.acp import session as acp_session
@@ -568,8 +568,8 @@ def test_a_cancel_while_the_run_starts_reaches_its_first_boundary(tmp_path: path
     session_dir.mkdir(parents=True)
     sessions.cancel(session)
     assert bool((request := ipc.read_stop_request(session_dir)) and request.now)
-    assert not ipc.steer_answer_written(session_dir)
-    assert not ipc.steer_interrupt_pending(session_dir)
+    assert not ipc_steer.steer_answer_written(session_dir)
+    assert not ipc_steer.steer_interrupt_pending(session_dir)
 
 
 def test_a_cancel_aborts_the_model_call_without_waiting_or_signalling(
@@ -601,8 +601,8 @@ def test_a_cancel_aborts_the_model_call_without_waiting_or_signalling(
 
     assert session.cancelled
     assert bool((request := ipc.read_stop_request(session_dir)) and request.now)
-    assert not ipc.steer_answer_written(session_dir)
-    assert not ipc.steer_interrupt_pending(session_dir)
+    assert not ipc_steer.steer_answer_written(session_dir)
+    assert not ipc_steer.steer_interrupt_pending(session_dir)
 
 
 def test_a_cancel_while_idle_does_not_poison_the_next_execution(

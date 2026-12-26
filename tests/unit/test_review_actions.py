@@ -9,7 +9,7 @@ import pytest
 
 from agent6 import review_records
 from agent6.app.review import actions as review_actions
-from agent6.sessions import event_log, ipc, ipc_requests, journal_gates, lock, process
+from agent6.sessions import event_log, ipc_requests, ipc_steer, journal_gates, lock, process
 from agent6.ui.cli import entry as cli_entry
 from agent6.viewmodel.session import log as session_log
 from tests import review_helpers
@@ -192,7 +192,7 @@ def test_fix_uses_stored_evidence_and_queues_a_second_fix(
             saved.session_dir, "f1", request, source="cli", resume=resume, wait_s=0
         )
         assert result.status == "submitted" and result.message == "steer submitted"
-        text = (saved.session_dir / ipc.STEER_ANSWER_FILE).read_text()
+        text = (saved.session_dir / ipc_steer.STEER_ANSWER_FILE).read_text()
         for evidence in (
             "f1",
             "bt",
@@ -216,8 +216,8 @@ def test_fix_uses_stored_evidence_and_queues_a_second_fix(
         review_actions.drain(event_log.EventSink(saved.logs_path), execution_id="live")
         queued = review_actions.act(saved.session_dir, "f2", second, source="web", wait_s=0)
         assert queued.status == "submitted"
-        assert (saved.session_dir / ipc.STEER_ANSWER_FILE).read_text() == text
-        (entry,) = ipc.queued_steers(saved.session_dir)
+        assert (saved.session_dir / ipc_steer.STEER_ANSWER_FILE).read_text() == text
+        (entry,) = ipc_steer.queued_steers(saved.session_dir)
         assert entry.findings == ("f2",) and "Review finding f2" in entry.text
         # A second Fix of a finding whose Fix still waits is refused.
         third = request.model_copy(update={"request_id": "fix3"})
@@ -274,7 +274,7 @@ def test_one_steer_carries_several_findings_with_a_result_each(tmp_path: pathlib
             ("f1", "submitted"),
             ("f2", "submitted"),
         ]
-        text = (saved.session_dir / ipc.STEER_ANSWER_FILE).read_text()
+        text = (saved.session_dir / ipc_steer.STEER_ANSWER_FILE).read_text()
         assert text.startswith("Review findings f1, f2: each report below is one finding")
         assert text.count("Reproduce this report before changing code.") == 2
         assert "Review finding f1\n" in text and "Review finding f2\n" in text
@@ -310,7 +310,7 @@ def test_crash_after_request_never_retries_delivery(
     def crash(*args: object, **kwargs: object) -> bool:
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(ipc, "submit_steer", crash)
+    monkeypatch.setattr(ipc_steer, "submit_steer", crash)
     request = review_records.FindingAction(request_id="fix", expected_version=1, action="fix")
     try:
         review_actions.act(saved.session_dir, "f1", request, source="cli", wait_s=0)
@@ -476,20 +476,20 @@ def test_a_fix_queues_behind_an_ordinary_steer_and_follows_it_into_the_slot(
     try:
         queued = review_actions.act(saved.session_dir, "f1", request, source="cli", wait_s=0)
         assert queued.status == "queued"
-        assert ipc.submit_steer(saved.session_dir, "ordinary steer")
+        assert ipc_steer.submit_steer(saved.session_dir, "ordinary steer")
         events = event_log.EventSink(saved.logs_path)
         review_actions.drain(events, execution_id="worker")
         reply = ipc_requests.read_review_reply(saved.session_dir, "fix")
         assert reply is not None and json.loads(reply)["results"][0]["status"] == "submitted"
-        assert ipc.take_steer_answer(saved.session_dir) == "ordinary steer"
-        ipc.clear_steer_request(saved.session_dir)
-        assert ipc.promote_queued_steer(saved.session_dir)
-        assert "Review finding f1" in (saved.session_dir / ipc.STEER_ANSWER_FILE).read_text()
+        assert ipc_steer.take_steer_answer(saved.session_dir) == "ordinary steer"
+        ipc_steer.clear_steer_request(saved.session_dir)
+        assert ipc_steer.promote_queued_steer(saved.session_dir)
+        assert "Review finding f1" in (saved.session_dir / ipc_steer.STEER_ANSWER_FILE).read_text()
         before = saved.logs_path.read_bytes()
         retry = review_actions.act(saved.session_dir, "f1", request, source="cli", wait_s=0)
         assert retry.status == "submitted"
         assert saved.logs_path.read_bytes() == before
-        assert ipc.queued_steers(saved.session_dir) == ()
+        assert ipc_steer.queued_steers(saved.session_dir) == ()
     finally:
         process.clear_worker_pid(saved.session_dir)
         lock.release_single_writer(fd)
@@ -504,7 +504,7 @@ def test_failed_fix_records_delivery_failure_without_resolving(
     def refuse(*args: object, **kwargs: object) -> bool:
         return False
 
-    monkeypatch.setattr(ipc, "submit_steer", refuse)
+    monkeypatch.setattr(ipc_steer, "submit_steer", refuse)
     request = review_records.FindingAction(request_id="failed", expected_version=1, action="fix")
     try:
         review_actions.act(saved.session_dir, "f1", request, source="cli", wait_s=0)

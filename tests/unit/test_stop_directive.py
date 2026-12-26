@@ -8,7 +8,7 @@ import pytest
 
 from agent6 import directive
 from agent6.app import stop
-from agent6.sessions import id, ipc, layout, process
+from agent6.sessions import id, ipc, ipc_steer, layout, process
 from agent6.ui import directive_actions, directive_completion
 from agent6.ui.cli import entry, steer_menu
 from agent6.ui.web import actions
@@ -43,8 +43,8 @@ def test_no_steer_for_a_mistyped_id(
     else:
         assert entry.main(["steer", run.name, text]) == 1
         assert refusal in capsys.readouterr().err
-    assert not ipc.steer_request_pending(run) and not ipc.steer_answer_written(run)
-    assert not ipc.queued_steers(run) and not ipc.read_stop_request(run)
+    assert not ipc_steer.steer_request_pending(run) and not ipc_steer.steer_answer_written(run)
+    assert not ipc_steer.queued_steers(run) and not ipc.read_stop_request(run)
 
 
 def test_every_offered_id_is_accepted_and_only_that_target_stops(tmp_path: pathlib.Path) -> None:
@@ -66,7 +66,7 @@ def test_every_offered_id_is_accepted_and_only_that_target_stops(tmp_path: pathl
                 request = ipc.read_stop_request(child)
                 assert request and request.now
                 stopped.reset_mock()
-    assert not ipc.read_stop_request(run) and not ipc.steer_request_pending(run)
+    assert not ipc.read_stop_request(run) and not ipc_steer.steer_request_pending(run)
 
 
 def test_no_stop_outside_the_live_roster(tmp_path: pathlib.Path) -> None:
@@ -87,7 +87,7 @@ def test_no_stop_outside_the_live_roster(tmp_path: pathlib.Path) -> None:
         False,
         "nothing to stop: the session is not live",
     )
-    assert not ipc.steer_request_pending(run)
+    assert not ipc_steer.steer_request_pending(run)
 
 
 def test_background_requests_belong_to_one_execution(tmp_path: pathlib.Path) -> None:

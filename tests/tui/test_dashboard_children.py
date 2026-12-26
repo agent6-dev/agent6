@@ -13,7 +13,7 @@ from textual import pilot as textual_pilot
 from textual import widgets
 
 from agent6 import child_records, paths
-from agent6.sessions import child_dispatch, completion, ipc, layout, process
+from agent6.sessions import child_dispatch, completion, ipc, ipc_steer, layout, process
 from agent6.ui import keymap
 from agent6.ui.tui import app, dashboard, menubar, modals
 from tests.tui import waits
@@ -340,9 +340,11 @@ def test_message_and_stop_reach_only_the_highlighted_child(family: pathlib.Path)
             table.move_cursor(row=table.get_row_index(sibling.name))
             tui.screen.query_one(widgets.Input).value = "abort"
             await pilot.press("enter")
-            assert ipc.steer_request_pending(child) and ipc.steer_answer_written(child)
-            assert "abort" in (child / ipc.STEER_ANSWER_FILE).read_text()
-            assert not ipc.steer_request_pending(family) and not ipc.steer_request_pending(sibling)
+            assert ipc_steer.steer_request_pending(child) and ipc_steer.steer_answer_written(child)
+            assert "abort" in (child / ipc_steer.STEER_ANSWER_FILE).read_text()
+            assert not ipc_steer.steer_request_pending(
+                family
+            ) and not ipc_steer.steer_request_pending(sibling)
             table.move_cursor(row=table.get_row_index(child.name))
             await pilot.press("x")
             await waits.mounted(pilot, modals.ConfirmModal)
@@ -354,7 +356,7 @@ def test_message_and_stop_reach_only_the_highlighted_child(family: pathlib.Path)
             await waits.mounted(pilot, modals.ConfirmModal)
             await pilot.press("left", "enter")
             assert (request := ipc.read_stop_request(child)) and request.now
-            assert "abort" in (child / ipc.STEER_ANSWER_FILE).read_text()
+            assert "abort" in (child / ipc_steer.STEER_ANSWER_FILE).read_text()
             assert ipc.read_stop_request(family) is None and not (
                 ipc.read_stop_request(sibling) is not None
             )
@@ -398,7 +400,7 @@ def test_message_reaches_a_reviewer_in_a_later_batch(family: pathlib.Path) -> No
             await waits.mounted(pilot, modals.TextInputModal)
             tui.screen.query_one(widgets.Input).value = "Check both flags"
             await pilot.press("enter")
-            assert ipc.steer_request_pending(reviewer.session_dir)
+            assert ipc_steer.steer_request_pending(reviewer.session_dir)
 
     asyncio.run(scenario())
 
@@ -449,7 +451,7 @@ def test_action_rechecks_the_child_on_submit(family: pathlib.Path, key: str, cha
             else:
                 await pilot.press("left", "enter")
             assert tui.screen is page
-            assert not ipc.steer_request_pending(child) and not (
+            assert not ipc_steer.steer_request_pending(child) and not (
                 ipc.read_stop_request(child) is not None
             )
 

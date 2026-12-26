@@ -14,8 +14,8 @@ import pydantic
 from agent6 import review_records
 from agent6.sessions import (
     event_log,
-    ipc,
     ipc_requests,
+    ipc_steer,
     journal,
     journal_gates,
     layout,
@@ -278,12 +278,12 @@ def _steer_text(view: review.ReviewView, findings: Sequence[review.FindingView])
 
 def _fix_queued(session_dir: pathlib.Path, finding_id: str) -> bool:
     """Return whether a Fix steer for the finding waits in the slot or the inbox."""
-    if any(finding_id in entry.findings for entry in ipc.queued_steers(session_dir)):
+    if any(finding_id in entry.findings for entry in ipc_steer.queued_steers(session_dir)):
         return True
-    if not ipc.steer_request_pending(session_dir):
+    if not ipc_steer.steer_request_pending(session_dir):
         return False
     try:
-        slot = (session_dir / ipc.STEER_ANSWER_FILE).read_text(encoding="utf-8")
+        slot = (session_dir / ipc_steer.STEER_ANSWER_FILE).read_text(encoding="utf-8")
     except OSError:
         return False
     return f"Review finding {finding_id}\n" in slot
@@ -430,7 +430,7 @@ def _apply(
                 action="live-steer" if execution_id else "resume",
             )
         if execution_id:
-            landed = ipc.submit_steer(
+            landed = ipc_steer.submit_steer(
                 session_dir,
                 _steer_text(view, findings),
                 findings=tuple(finding.finding_id for finding in findings),

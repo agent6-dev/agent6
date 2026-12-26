@@ -10,7 +10,7 @@ import pathlib
 from textual import widgets
 
 from agent6.graph import storage
-from agent6.sessions import event_log, ipc, ipc_requests, journal
+from agent6.sessions import event_log, ipc, ipc_requests, ipc_steer, journal
 from agent6.ui.tui import app, dashboard, modals
 from tests import task_runs
 from tests.tui import waits
@@ -47,7 +47,7 @@ def test_confirm_retirement_of_the_selected_task(tmp_path: pathlib.Path) -> None
             assert [(r.kind, r.text) for r in ipc_requests.drain_requests(run.session_dir)] == [
                 ("retire", "0002")
             ]
-            assert not ipc.steer_request_pending(run.session_dir)
+            assert not ipc_steer.steer_request_pending(run.session_dir)
             assert ipc.read_stop_request(run.session_dir) is None
             await pilot.press("down", "enter", "r")
             assert tui.screen is page

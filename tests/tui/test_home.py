@@ -18,7 +18,7 @@ from textual.widgets._select import SelectCurrent
 from agent6 import paths
 from agent6.app import merge_plan
 from agent6.models import choices
-from agent6.sessions import ipc, ipc_approvals, ipc_questions, process
+from agent6.sessions import ipc_approvals, ipc_questions, ipc_steer, process
 from agent6.ui import spawn
 from agent6.viewmodel import listing
 from tests.tui import waits
@@ -97,7 +97,7 @@ def test_clear_pending_answers_wipes_stale_state(tmp_path: pathlib.Path) -> None
     ipc_approvals.write_answer(tmp_path, "approval-1", "yes")
     ipc_questions.write_question_answers(tmp_path, "question-1", ["stale"])
     process.register_frontend(tmp_path, 12345)
-    ipc.clear_pending_answers(tmp_path, started_at=time.time() + 60)
+    ipc_steer.clear_pending_answers(tmp_path, started_at=time.time() + 60)
     assert not (ipc_approvals.approvals_dir(tmp_path) / "approval-1.answer").exists()
     assert not (ipc_questions.questions_dir(tmp_path) / "question-1.answer").exists()
 

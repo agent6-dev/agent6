@@ -25,7 +25,7 @@ from agent6.app.session import setup as session_setup
 from agent6.config import layer, layer_data
 from agent6.harness import loop_snapshot
 from agent6.sandbox import detect
-from agent6.sessions import event_log, ipc, ipc_requests, journal, process
+from agent6.sessions import event_log, ipc_requests, ipc_steer, journal, process
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.ui.cli import resume as cli_resume
@@ -418,19 +418,19 @@ def test_retrying_a_refused_resume_queues_its_image_steer_once(
     message = operator_input.OperatorInput(parts=("match this", image), message_id="m2")
 
     def resume(*, merge_from: str) -> int:
-        ipc.write_launch_input(session_dir, message, follow_up=True)
+        ipc_steer.write_launch_input(session_dir, message, follow_up=True)
         return cli_resume._cmd_resume(
             (), sid, force=False, merge_from=merge_from, steer=message.text
         )
 
     assert resume(merge_from="feature") == 2  # A plan cannot merge a branch.
-    refused_queue = ipc.queued_steers(session_dir)
+    refused_queue = ipc_steer.queued_steers(session_dir)
     assert resume(merge_from="") == 0
-    assert ipc.queued_steers(session_dir) == (
-        ipc.QueuedSteer(text=message.text, images=(image,), message_id="m2"),
+    assert ipc_steer.queued_steers(session_dir) == (
+        ipc_steer.QueuedSteer(text=message.text, images=(image,), message_id="m2"),
     )
     assert refused_queue == ()
-    assert not ipc.steer_request_pending(session_dir)
+    assert not ipc_steer.steer_request_pending(session_dir)
 
 
 def test_a_late_resume_refusal_does_not_record_unrun_preset_or_model_picks(
@@ -649,8 +649,8 @@ def test_a_task_steer_on_resume_queues_a_task_for_a_finished_run(
     assert ipc_requests.drain_requests(session_dir) == [
         ipc_requests.OperatorRequest("task", "add a --json flag")
     ]
-    assert not ipc.steer_request_pending(session_dir)
-    assert ipc.queued_steers(session_dir) == ()
+    assert not ipc_steer.steer_request_pending(session_dir)
+    assert ipc_steer.queued_steers(session_dir) == ()
 
 
 @pytest.mark.parametrize(
@@ -1314,12 +1314,14 @@ def test_a_steer_that_resumes_a_run_is_its_continuation(
     # A steer whose front-end stored images enters the inbox with them.
     ref = test_operator_images.stored(session_dir)
     message = operator_input.OperatorInput(parts=("and match this", ref))
-    ipc.write_launch_input(session_dir, message, follow_up=True)
+    ipc_steer.write_launch_input(session_dir, message, follow_up=True)
     rc = resume_mod.resume_task(
         (), sid, started_at=time.time(), frontend=mock.MagicMock(), force=False, steer=message.text
     )
     assert rc == 0
-    assert ipc.queued_steers(session_dir)[-1] == ipc.QueuedSteer(text=message.text, images=(ref,))
+    assert ipc_steer.queued_steers(session_dir)[-1] == ipc_steer.QueuedSteer(
+        text=message.text, images=(ref,)
+    )
 
 
 def test_a_declined_unconfined_confirm_is_the_operators_refusal(

@@ -21,7 +21,7 @@ from agent6.app.machine import agent
 from agent6.machine import contracts
 from agent6.machine import journal as machine_journal
 from agent6.providers import provider_types
-from agent6.sessions import event_log, ipc, journal, process
+from agent6.sessions import event_log, ipc_steer, journal, process
 from agent6.viewmodel.machine import state as machine_state
 from tests.unit import test_compaction_writers as writers
 
@@ -97,7 +97,7 @@ class _SteeredOnce(_Finishes):
         self.seen.append(json.dumps(kw["messages"]))
         if len(self.seen) > 1:
             return super().call(**kw)
-        assert ipc.submit_steer(self.state, "Read the tests first.")
+        assert ipc_steer.submit_steer(self.state, "Read the tests first.")
         tools: tuple[dict[str, Any], ...] = (
             {"type": "tool_use", "id": "t0", "name": "list_dir", "input": {}},
         )

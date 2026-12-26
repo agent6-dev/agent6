@@ -21,7 +21,7 @@ import agent6
 from agent6 import paths
 from agent6.app import merge, merge_plan
 from agent6.machine import installed
-from agent6.sessions import ipc, ipc_approvals, ipc_questions, layout, process
+from agent6.sessions import ipc, ipc_approvals, ipc_questions, ipc_steer, layout, process
 from agent6.ui import spawn
 from agent6.ui.cli import parser
 from agent6.ui.web import actions
@@ -993,7 +993,7 @@ def test_abort_bypasses_the_web_steer_slot(
     process.write_worker_pid(d, os.getpid(), "turn")
     ok, _ = actions.steer(tmp_path, d.name, "abort")
     assert ok and ipc.worker_stop(d)() == ipc.StopRequest(execution="turn", now=True)
-    assert not ipc.steer_request_pending(d) and not ipc.steer_answer_written(d)
+    assert not ipc_steer.steer_request_pending(d) and not ipc_steer.steer_answer_written(d)
 
 
 def test_a_now_steer_writes_the_urgent_marker(
@@ -1014,8 +1014,8 @@ def test_a_now_steer_writes_the_urgent_marker(
     process.write_worker_pid(d, os.getpid())
     ok, msg = actions.steer(tmp_path, "live-one-AAAAAA", "/now stop and report")
     assert ok and msg == "steering now, interrupting the call in flight"
-    assert (d / ipc.STEER_REQUEST_FILE).read_text(encoding="utf-8") == "now"
-    assert (d / ipc.STEER_ANSWER_FILE).read_text(encoding="utf-8") == "stop and report"
+    assert (d / ipc_steer.STEER_REQUEST_FILE).read_text(encoding="utf-8") == "now"
+    assert (d / ipc_steer.STEER_ANSWER_FILE).read_text(encoding="utf-8") == "stop and report"
     ok, msg = actions.steer(tmp_path, "live-one-AAAAAA", "/now")
     assert not ok and "needs the instruction" in msg
 

@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from agent6.sessions import ipc, ipc_questions, process
+from agent6.sessions import ipc, ipc_questions, ipc_steer, process
 from agent6.ui.cli import menu_input, steer_menu
 
 
@@ -33,7 +33,7 @@ def test_both_prompts_answer_a_line_the_same_way(
     process.write_worker_pid(tmp_path, os.getpid(), "turn")
     assert steer_menu.pause_line("/stop", tmp_path) == ""
     assert ipc.worker_stop(tmp_path)() == ipc.StopRequest(execution="turn", now=True)
-    assert not ipc.steer_answer_written(tmp_path)
+    assert not ipc_steer.steer_answer_written(tmp_path)
     assert steer_menu.pause_line(" /EXIT ", tmp_path) == "exit"
     assert steer_menu.pause_line("/detach", tmp_path) == "detach"
     assert steer_menu.pause_line("/continue", tmp_path) == ""
@@ -134,7 +134,7 @@ def test_pause_menu_slash_commands(
     process.write_worker_pid(tmp_path, os.getpid(), "turn")
     assert steer_menu.pause_menu(tmp_path, input_fn=_feed(["/stop"])) == ""
     assert ipc.worker_stop(tmp_path)() == ipc.StopRequest(execution="turn", now=True)
-    assert not ipc.steer_answer_written(tmp_path)
+    assert not ipc_steer.steer_answer_written(tmp_path)
     assert steer_menu.pause_menu(tmp_path, input_fn=_feed(["/detach"])) == "detach"
     assert steer_menu.pause_menu(tmp_path, input_fn=_feed(["/continue"])) == ""
     # Bare keywords are gone: a plain word is a steering instruction now.
@@ -266,7 +266,7 @@ def test_pause_menu_prefixes_and_word_rule(
     process.write_worker_pid(tmp_path, os.getpid(), "turn")
     assert steer_menu.pause_menu(tmp_path, input_fn=_feed(["/status", "/stat", "/stop"])) == ""
     assert ipc.worker_stop(tmp_path)() == ipc.StopRequest(execution="turn", now=True)
-    assert not ipc.steer_answer_written(tmp_path)
+    assert not ipc_steer.steer_answer_written(tmp_path)
     printed = capsys.readouterr().out
     assert "running" in printed  # /status printed the status line
     assert "unknown command '/stat'" in printed
@@ -522,7 +522,7 @@ def test_pause_menu_status_and_bare_pin_list_pins(
     process.write_worker_pid(tmp_path, os.getpid(), "turn")
     assert steer_menu.pause_menu(tmp_path, input_fn=_feed(["/status", "/pin", "/stop"])) == ""
     assert ipc.worker_stop(tmp_path)() == ipc.StopRequest(execution="turn", now=True)
-    assert not ipc.steer_answer_written(tmp_path)
+    assert not ipc_steer.steer_answer_written(tmp_path)
     printed = capsys.readouterr().out
     assert "pins 2" in printed  # /status
     assert "1. never touch schema" in printed  # bare /pin lists them
@@ -676,7 +676,7 @@ def test_exit_maps_to_exit_and_stop_publishes_a_request(tmp_path: pathlib.Path) 
     process.write_worker_pid(tmp_path, os.getpid(), "turn")
     assert steer_menu.pause_menu(tmp_path, input_fn=_feed(["/stop"])) == ""
     assert ipc.worker_stop(tmp_path)() == ipc.StopRequest(execution="turn", now=True)
-    assert not ipc.steer_answer_written(tmp_path)
+    assert not ipc_steer.steer_answer_written(tmp_path)
 
 
 def test_ctrl_z_does_not_stand_down_the_stage_an_open_pause_menu_needs(

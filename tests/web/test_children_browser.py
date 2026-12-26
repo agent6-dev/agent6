@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from agent6 import child_records, paths
-from agent6.sessions import child_dispatch, completion, ipc, layout, process
+from agent6.sessions import child_dispatch, completion, ipc, ipc_steer, layout, process
 from tests.web import captures, test_web_browser
 
 if TYPE_CHECKING:
@@ -277,7 +277,7 @@ def test_read_and_message_a_child_in_place(
     sync_api.expect(row.locator("summary")).to_contain_text("turn 3")
     sync_api.expect(entry).to_be_focused()
     sync_api.expect(entry).to_have_value("Check doubled quotes too.")
-    assert not (child / ipc.STEER_ANSWER_FILE).exists()
+    assert not (child / ipc_steer.STEER_ANSWER_FILE).exists()
     assert page.evaluate("document.scrollingElement.scrollWidth") == width
     row.locator("summary").evaluate("e => e.scrollIntoView({block:'start'})")
     captures.save(page, "children-open")
@@ -287,7 +287,7 @@ def test_read_and_message_a_child_in_place(
         else:
             entry.press("Enter")
     assert sent.value.ok
-    assert (child / ipc.STEER_ANSWER_FILE).read_text().strip() == "Check doubled quotes too."
+    assert (child / ipc_steer.STEER_ANSWER_FILE).read_text().strip() == "Check doubled quotes too."
     sync_api.expect(entry).to_have_value("")
     row.get_by_role("button", name="Stop…", exact=True).click()
     dialog = page.get_by_role("alertdialog")
@@ -331,7 +331,7 @@ def test_a_live_reviewer_can_receive_a_message_from_its_parent(
     entry.fill("Check both attempts.")
     entry.press("Enter")
     sync_api.expect(entry).to_have_value("")
-    assert (directory / ipc.STEER_ANSWER_FILE).read_text().strip() == "Check both attempts."
+    assert (directory / ipc_steer.STEER_ANSWER_FILE).read_text().strip() == "Check both attempts."
     row.get_by_role("button", name="Stop…", exact=True).click()
     sync_api.expect(page.get_by_role("alertdialog")).to_contain_text(reviewer)
     assert not errors

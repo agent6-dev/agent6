@@ -693,10 +693,11 @@ A fork clones a source run's state as of a checkpoint into a new session dir wit
 - All four fold the same `logs.jsonl` through `viewmodel` and render their own way.
 - The read side's wire form is what `agent6 attach --json` and the web endpoints emit.
 - `ui/spawn.py` starts detached runs.
-- `sessions/ipc.py` handles answer files, steers, stop and compact requests.
+- `sessions/ipc.py` handles answer files, stop, clear and compact requests.
 - `sessions/ipc_approvals.py` handles approval decisions and away mode.
 - `sessions/ipc_questions.py` handles question replies and drafts.
 - `sessions/ipc_requests.py` handles the task queue and live finding actions.
+- `sessions/ipc_steer.py` handles steers, launch input and stale answers.
 - The journal is durable: an append failure on anything but the streaming deltas stops the run (`EventWriteError`), and in-process listeners see an event only after its write landed.
 - Journal append order, not timestamps, orders events.
 - `sessions/journal_types.py` maps each event type to a record derived from `Event` in `sessions/journal.py`.

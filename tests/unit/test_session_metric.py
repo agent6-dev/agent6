@@ -7,7 +7,7 @@ import pathlib
 import pytest
 
 from agent6 import directive
-from agent6.sessions import ipc, ipc_requests
+from agent6.sessions import ipc_requests, ipc_steer
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import result_format
 from agent6.ui import directive_actions
@@ -54,7 +54,7 @@ def test_invalid_metric_is_not_queued_or_steered(tmp_path: pathlib.Path, spec: s
     did, said = directive_actions.submit_composer_line(session, f"/metric {spec}")
     assert not did, said
     assert not ipc_requests.drain_requests(session)
-    assert not ipc.steer_request_pending(session)
+    assert not ipc_steer.steer_request_pending(session)
 
 
 def test_only_a_leading_composer_directive_sets_the_metric(tmp_path: pathlib.Path) -> None:
@@ -65,7 +65,7 @@ def test_only_a_leading_composer_directive_sets_the_metric(tmp_path: pathlib.Pat
     did, said = directive_actions.submit_composer_line(session, "/metric")
     assert did and "off" in said
     assert not ipc_requests.drain_requests(session)
-    assert not ipc.steer_request_pending(session)
+    assert not ipc_steer.steer_request_pending(session)
 
 
 @pytest.mark.parametrize(

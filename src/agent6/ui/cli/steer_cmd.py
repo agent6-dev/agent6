@@ -2,7 +2,7 @@
 # Copyright 2026 Eric Lesiuta
 """`agent6 steer`: queue a steering instruction for a live run.
 
-Wraps the one steer channel every front-end uses (`sessions.ipc.submit_steer`), so scripts
+Wraps the one steer channel every front-end uses (`sessions.ipc_steer.submit_steer`), so scripts
 and cron jobs can drive a running session. A session that is not running refuses, naming
 `resume --steer`.
 """

@@ -18,7 +18,7 @@ from agent6.config import model as config_model
 from agent6.harness import loop_conversation, loop_state, operator_bridge, run_chain, toolset
 from agent6.harness.parallel import dispatch as parallel_dispatch
 from agent6.harness.parallel import work as child_work
-from agent6.sessions import ipc, journal, journal_operator, process
+from agent6.sessions import ipc_steer, journal, journal_operator, process
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import child_tools, dispatch, schema, sessions, tool_errors
 from agent6.tools import results as tools_results
@@ -296,39 +296,43 @@ def test_a_steer_reaches_a_running_child_through_its_own_steer_channel(
     assert view.status == "starting" and view.launched
     with pytest.raises(tool_errors.ToolError, match="has not started yet"):
         child_work.steer(dispatcher, one, "wait for the report")
-    assert not ipc.steer_request_pending(runs / one)
+    assert not ipc_steer.steer_request_pending(runs / one)
     log.write_text('{"type":"session.start","mode":"run","user_task":"write a"}\n')
     assert vm_children.children_of(dispatcher.session_dir)[0].status == "running"
     assert child_work.roster(dispatcher)[0].state == "running"
     said = child_work.steer(dispatcher, one, "also write the test")
     assert said == f"[parallel] child {one}: steer queued for another turn, if any."
-    assert (runs / one / ipc.STEER_ANSWER_FILE).read_text(encoding="utf-8") == (
+    assert (runs / one / ipc_steer.STEER_ANSWER_FILE).read_text(encoding="utf-8") == (
         "PARENT STEERING (an instruction from the run that started this child):\n"
         "also write the test"
     )
-    assert ipc.steer_request_pending(runs / one) and not ipc.steer_interrupt_pending(runs / one)
+    assert ipc_steer.steer_request_pending(runs / one) and not ipc_steer.steer_interrupt_pending(
+        runs / one
+    )
     # A second steer waits behind the first, as the operator's would.
     child_work.steer(dispatcher, one, "abort")
-    (queued,) = ipc.queued_steers(runs / one)
+    (queued,) = ipc_steer.queued_steers(runs / one)
     assert queued.text.endswith("this child):\nabort") and not queued.now
-    assert ipc.steer_answer_written(runs / one)
+    assert ipc_steer.steer_answer_written(runs / one)
     # A model wrote the parent's words: an `@path` in them names a file no operator named.
     child_work.steer(dispatcher, one, "start from @README.md")
-    assert ipc.queued_steers(runs / one)[-1].text.endswith("this child):\nstart from @README.md")
+    assert ipc_steer.queued_steers(runs / one)[-1].text.endswith(
+        "this child):\nstart from @README.md"
+    )
 
     # A stop before a start report must not open the steer channel either.
     (runs / two).mkdir()
     child_work.stop(dispatcher, two)
     with pytest.raises(tool_errors.ToolError, match="stopping"):
         child_work.steer(dispatcher, two, "one more thing")
-    assert not ipc.steer_request_pending(runs / two)
+    assert not ipc_steer.steer_request_pending(runs / two)
 
     # Nothing is sent to a child that has ended, or to an id this run did not start.
     children.end(two, tmp_path / "state")
     with pytest.raises(tool_errors.ToolError) as ended:
         child_work.steer(dispatcher, two, "one more thing")
     assert str(ended.value) == ("the task's other attempts have not ended; nothing continued")
-    assert not (runs / two / ipc.STEER_ANSWER_FILE).exists()
+    assert not (runs / two / ipc_steer.STEER_ANSWER_FILE).exists()
     (runs / "other-run").mkdir()
     for stranger in ("other-run", "root", "root-p9-l1", "bg1"):
         with pytest.raises(tool_errors.ToolError) as unknown:
@@ -337,7 +341,7 @@ def test_a_steer_reaches_a_running_child_through_its_own_steer_channel(
             f"no child {stranger} in this run; read_background with no id lists this run's"
             " children."
         )
-    assert not (runs / "other-run" / ipc.STEER_ANSWER_FILE).exists()
+    assert not (runs / "other-run" / ipc_steer.STEER_ANSWER_FILE).exists()
 
 
 def _steering(

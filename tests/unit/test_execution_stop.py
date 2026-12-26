@@ -17,7 +17,7 @@ import pytest
 from agent6 import portable
 from agent6.app import execution_finish, stop
 from agent6.sandbox import jail_sweep
-from agent6.sessions import event_log, ipc, journal, process
+from agent6.sessions import event_log, ipc, ipc_steer, journal, process
 from agent6.ui.cli import child_agent, session_prompt
 from agent6.viewmodel import listing
 from tests import launch_env
@@ -39,7 +39,7 @@ def test_resume_ignores_late_stop(
         assert stop.stop_session(directory, request_only=True).ok
         saved.append(marker.read_bytes())
         if urgent:
-            assert ipc.submit_steer(directory, "continue", now=True)
+            assert ipc_steer.submit_steer(directory, "continue", now=True)
         return launch_env.FINISH
 
     assert stop_reply.run(directory, reply) == 130
@@ -55,16 +55,16 @@ def test_resume_ignores_late_stop(
     assert stop_reply.run(directory, lambda _: launch_env.FINISH, resume=True) == 0
     assert first["execution_id"] == json.loads(saved[0])["execution"]
     assert parent_stop._end(directory)["execution_id"] != first["execution_id"]
-    assert not ipc.queued_steers(directory)
+    assert not ipc_steer.queued_steers(directory)
 
 
 def test_abort_never_occupies_the_slot(tmp_path: pathlib.Path) -> None:
     """A stop must not displace an unread instruction or create an inbox."""
     process.write_worker_pid(tmp_path, os.getpid())
-    assert ipc.submit_steer(tmp_path, "hold")
-    assert ipc.submit_steer(tmp_path, " ABORT ")
-    assert ipc.take_steer_answer(tmp_path) == "hold"
-    assert not ipc.queued_steers(tmp_path)
+    assert ipc_steer.submit_steer(tmp_path, "hold")
+    assert ipc_steer.submit_steer(tmp_path, " ABORT ")
+    assert ipc_steer.take_steer_answer(tmp_path) == "hold"
+    assert not ipc_steer.queued_steers(tmp_path)
     assert (request := ipc.read_stop_request(tmp_path)) and request.now
 
 
@@ -93,7 +93,9 @@ def test_publication_failure(
         target.write_text(failure)
     outcome = stop.stop_session(directory, request_only=True)
     assert not outcome.ok and outcome.how == "failed"
-    assert not ipc.steer_answer_written(directory) and not ipc.steer_request_pending(directory)
+    assert not ipc_steer.steer_answer_written(directory) and not ipc_steer.steer_request_pending(
+        directory
+    )
     if failure in ("lock", "write"):
         assert not target.exists()
     else:
@@ -254,7 +256,7 @@ def test_abort_at_park(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) 
     def parked(sink: event_log.EventSink, event: journal.Event) -> None:
         emit(sink, event)
         if isinstance(event, journal.LoopParked):
-            assert ipc.submit_steer(directory, "abort")
+            assert ipc_steer.submit_steer(directory, "abort")
 
     monkeypatch.setattr(
         session_prompt, "prompting_is_possible", lambda: not ipc.read_stop_request(directory)
@@ -263,7 +265,9 @@ def test_abort_at_park(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) 
     assert stop_reply.run(directory, lambda _: "", "--interactive") == 130
     end = parent_stop._end(directory)
     assert "operator stopped the parked run" in end["summary"]
-    assert not ipc.steer_answer_written(directory) and not ipc.steer_request_pending(directory)
+    assert not ipc_steer.steer_answer_written(directory) and not ipc_steer.steer_request_pending(
+        directory
+    )
     assert ipc.read_stop_request(directory) == ipc.StopRequest(
         execution=end["execution_id"], now=True
     )

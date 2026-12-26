@@ -32,7 +32,7 @@ from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.sandbox import jail_session
-from agent6.sessions import ipc, process
+from agent6.sessions import ipc_steer, process
 from agent6.tools import dispatch
 from tests import jail_cases
 
@@ -319,16 +319,16 @@ def test_a_pending_steer_ends_a_command_wait_without_consuming_it(
         ):
             assert time.monotonic() < deadline, "the command did not print its output"
             time.sleep(0.01)
-        ipc.submit_steer(session_dir, "inspect the output", now=now)
+        ipc_steer.submit_steer(session_dir, "inspect the output", now=now)
 
         started = time.monotonic()
         answer = d.dispatch("read_background", {"id": "bg1", "wait_s": 4}).to_wire()
 
         assert time.monotonic() - started < 2.0, "the pending steer did not end the 4s wait"
         assert answer["output"] == "ready" and answer["still_running"] is True
-        assert ipc.steer_request_pending(session_dir)
-        assert ipc.steer_interrupt_pending(session_dir) is now
-        assert ipc.read_steer_answer(session_dir) == "inspect the output"
+        assert ipc_steer.steer_request_pending(session_dir)
+        assert ipc_steer.steer_interrupt_pending(session_dir) is now
+        assert ipc_steer.read_steer_answer(session_dir) == "inspect the output"
     finally:
         d.close()
 
@@ -348,7 +348,7 @@ def test_an_immediate_stop_ends_a_running_command_at_once(
     try:
         if stop == "stop now":
             process.write_worker_pid(session_dir, os.getpid(), d.execution_id)
-            assert ipc.submit_steer(session_dir, "abort", now=True)
+            assert ipc_steer.submit_steer(session_dir, "abort", now=True)
         else:
             ipc.request_stop(session_dir, d.execution_id, now=True)
         started = time.monotonic()

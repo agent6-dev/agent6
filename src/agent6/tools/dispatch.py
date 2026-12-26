@@ -32,6 +32,7 @@ from agent6.sessions import (
     event_log,
     ipc,
     ipc_approvals,
+    ipc_steer,
     journal,
     journal_gates,
     journal_operator,
@@ -1043,7 +1044,7 @@ class ToolDispatcher:
         return self.stop() is not None or (
             self._session_dir is not None
             and (
-                ipc.steer_request_pending(self._session_dir)
+                ipc_steer.steer_request_pending(self._session_dir)
                 or bool(ipc.read_background_stops(self._session_dir))
             )
         )

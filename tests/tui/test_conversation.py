@@ -283,7 +283,7 @@ def test_steer_bar_stays_for_a_finished_run_as_the_resume_composer(tmp_path: pat
 
 
 def test_steer_bar_shows_for_a_live_run_and_submits_over_the_bridge(tmp_path: pathlib.Path) -> None:
-    from agent6.sessions import ipc
+    from agent6.sessions import ipc_steer
 
     run = tmp_path / "run"
 
@@ -297,8 +297,8 @@ def test_steer_bar_shows_for_a_live_run_and_submits_over_the_bridge(tmp_path: pa
             await pilot.pause()
 
     asyncio.run(scenario())
-    assert ipc.steer_request_pending(run)  # the run was asked to steer
-    assert (run / ipc.STEER_ANSWER_FILE).read_text(encoding="utf-8") == "go left"
+    assert ipc_steer.steer_request_pending(run)  # the run was asked to steer
+    assert (run / ipc_steer.STEER_ANSWER_FILE).read_text(encoding="utf-8") == "go left"
 
 
 def test_resumed_execution_is_live_and_steers_over_the_bridge(tmp_path: pathlib.Path) -> None:
@@ -308,7 +308,7 @@ def test_resumed_execution_is_live_and_steers_over_the_bridge(tmp_path: pathlib.
     up, so a submit routes to the steer bridge; an execution read as finished had Enter spawn a
     second resume that died on the run lock while the toast claimed the instruction was delivered.
     """
-    from agent6.sessions import ipc
+    from agent6.sessions import ipc_steer
 
     run = tmp_path / "run"
     logs = run / "logs.jsonl"
@@ -333,8 +333,8 @@ def test_resumed_execution_is_live_and_steers_over_the_bridge(tmp_path: pathlib.
 
     asyncio.run(scenario())
     # Routed over the steer bridge, not a second doomed `agent6 resume`.
-    assert ipc.steer_request_pending(run)
-    assert (run / ipc.STEER_ANSWER_FILE).read_text(encoding="utf-8") == "also update docs"
+    assert ipc_steer.steer_request_pending(run)
+    assert (run / ipc_steer.STEER_ANSWER_FILE).read_text(encoding="utf-8") == "also update docs"
 
 
 def test_live_run_auto_focuses_the_steer_bar(tmp_path: pathlib.Path) -> None:

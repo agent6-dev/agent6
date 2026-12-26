@@ -20,7 +20,7 @@ from agent6.providers import (
     provider_types,
     responses_codec,
 )
-from agent6.sessions import attachments, ipc, journal, journal_operator, journal_tools
+from agent6.sessions import attachments, ipc_steer, journal, journal_operator, journal_tools
 from tests.unit import test_claude_code_provider, test_harness, test_operator_images
 
 png = test_operator_images.png
@@ -141,15 +141,15 @@ def _steering(session_dir: pathlib.Path, events: list[journal.Event]) -> operato
     """A steer reader over the session's real slot and inbox."""
 
     def prompt() -> str | None:
-        return ipc.take_steer_answer(session_dir)
+        return ipc_steer.take_steer_answer(session_dir)
 
     def clear() -> None:
-        ipc.clear_steer_answer(session_dir)
-        ipc.clear_steer_request(session_dir)
+        ipc_steer.clear_steer_answer(session_dir)
+        ipc_steer.clear_steer_request(session_dir)
 
     def requested() -> bool:
-        ipc.promote_queued_steer(session_dir)
-        return ipc.steer_request_pending(session_dir)
+        ipc_steer.promote_queued_steer(session_dir)
+        return ipc_steer.steer_request_pending(session_dir)
 
     return operator_bridge.Steering(
         bridge=operator_bridge.OperatorBridge(
@@ -180,7 +180,7 @@ def test_a_steer_delivers_its_images_and_records_their_references(
     ref = stored(tmp_path)
     message = operator_input.OperatorInput(parts=("what is wrong here?", ref))
     events: list[journal.Event] = []
-    assert ipc.submit_steer(tmp_path, message.text, images=message.images)
+    assert ipc_steer.submit_steer(tmp_path, message.text, images=message.images)
 
     conversation = _handle(_steering(tmp_path, events))
 
@@ -189,14 +189,14 @@ def test_a_steer_delivers_its_images_and_records_their_references(
     assert block == loop_conversation.image_block(attachments.load(tmp_path, ref))
     injected = next(e for e in events if isinstance(e, journal_operator.SteerInjected))
     assert injected.images == (ref,) and injected.text == message.text
-    assert not (tmp_path / ipc.STEER_IMAGES_FILE).exists()
+    assert not (tmp_path / ipc_steer.STEER_IMAGES_FILE).exists()
 
 
 def test_a_steer_that_is_only_an_image_is_delivered(tmp_path: pathlib.Path) -> None:
     """A blank slot continues the run, so an image with no words needs its label as the text."""
     ref = stored(tmp_path)
     message = operator_input.OperatorInput(parts=(ref,))
-    assert ipc.submit_steer(tmp_path, message.text, images=message.images)
+    assert ipc_steer.submit_steer(tmp_path, message.text, images=message.images)
 
     conversation = _handle(_steering(tmp_path, []))
 
@@ -210,7 +210,7 @@ def test_a_missing_image_is_said_to_the_model_and_the_operator(tmp_path: pathlib
     ref = stored(tmp_path)
     (tmp_path / "attachments" / ref.sha256).unlink()
     events: list[journal.Event] = []
-    ipc.submit_steer(tmp_path, "see this", images=(ref,))
+    ipc_steer.submit_steer(tmp_path, "see this", images=(ref,))
 
     conversation = _handle(_steering(tmp_path, events))
 
@@ -228,7 +228,7 @@ def test_a_directive_takes_no_image_and_says_so(tmp_path: pathlib.Path) -> None:
     """Only an ordinary instruction carries an image; a pin's text re-enters every restart."""
     ref = stored(tmp_path)
     events: list[journal.Event] = []
-    ipc.submit_steer(tmp_path, "/pin never rebase", images=(ref,))
+    ipc_steer.submit_steer(tmp_path, "/pin never rebase", images=(ref,))
 
     conversation = _handle(_steering(tmp_path, events))
 
@@ -242,7 +242,7 @@ def test_an_opening_delivers_the_images_its_front_end_stored(tmp_path: pathlib.P
     """The task's image stayed in the session directory: the run started from words alone."""
     ref = stored(tmp_path)
     message = operator_input.OperatorInput(parts=("match this mockup", ref))
-    ipc.write_launch_input(tmp_path, message)
+    ipc_steer.write_launch_input(tmp_path, message)
     events: list[journal.Event] = []
 
     class _Events:
@@ -262,7 +262,7 @@ def test_an_opening_delivers_the_images_its_front_end_stored(tmp_path: pathlib.P
     assert first[1]["type"] == "image" and first[1]["source"]["media_type"] == "image/png"
     start = next(e for e in events if isinstance(e, journal.SessionStart))
     assert start.images == (ref,)
-    assert not (tmp_path / ipc.LAUNCH_INPUT_FILE).exists()
+    assert not (tmp_path / ipc_steer.LAUNCH_INPUT_FILE).exists()
 
 
 @pytest.mark.parametrize("words", ["another task", ""])
@@ -270,9 +270,9 @@ def test_an_opening_ignores_a_launch_record_written_for_other_words(
     tmp_path: pathlib.Path, words: str
 ) -> None:
     ref = stored(tmp_path)
-    ipc.write_launch_input(tmp_path, operator_input.OperatorInput(parts=("first task", ref)))
+    ipc_steer.write_launch_input(tmp_path, operator_input.OperatorInput(parts=("first task", ref)))
 
-    assert ipc.take_launch_input(tmp_path, words).images == ()
+    assert ipc_steer.take_launch_input(tmp_path, words).images == ()
 
 
 def _operator_wire() -> tuple[list[dict[str, Any]], str]:

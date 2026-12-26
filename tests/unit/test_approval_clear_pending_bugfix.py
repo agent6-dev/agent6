@@ -11,19 +11,19 @@ import os
 import pathlib
 import time
 
-from agent6.sessions import ipc, ipc_approvals, ipc_questions, process
+from agent6.sessions import ipc, ipc_approvals, ipc_questions, ipc_steer, process
 
 
 def test_clear_pending_drops_leftover_steer_request(tmp_path: pathlib.Path) -> None:
     session_dir = tmp_path / "run"
     session_dir.mkdir()
-    ipc.request_steer(session_dir)
-    assert ipc.steer_request_pending(session_dir)
+    ipc_steer.request_steer(session_dir)
+    assert ipc_steer.steer_request_pending(session_dir)
 
-    ipc.clear_pending_answers(session_dir, started_at=time.time() + 60)
+    ipc_steer.clear_pending_answers(session_dir, started_at=time.time() + 60)
 
     # The phantom steer marker must be gone so resume doesn't stall.
-    assert not ipc.steer_request_pending(session_dir)
+    assert not ipc_steer.steer_request_pending(session_dir)
 
 
 def test_clear_pending_preserves_live_frontend_claims(tmp_path: pathlib.Path) -> None:
@@ -33,7 +33,7 @@ def test_clear_pending_preserves_live_frontend_claims(tmp_path: pathlib.Path) ->
     process.register_frontend(session_dir, os.getpid())
     assert process.frontend_is_live(session_dir)
 
-    ipc.clear_pending_answers(session_dir, started_at=time.time() + 60)
+    ipc_steer.clear_pending_answers(session_dir, started_at=time.time() + 60)
 
     # A live watcher's claim must survive so its modals stay wired up.
     assert process.frontend_is_live(session_dir)
@@ -100,12 +100,17 @@ def test_clear_pending_keeps_a_file_written_within_the_tick_of_the_executions_st
     one_tick = 0.004  # HZ=250
     written_at = started_at - one_tick
     os.utime(session_dir / "stop.request", (written_at, written_at))
+    ipc_questions.write_question_draft(session_dir, "question-1", ["new"])
+    draft = session_dir / "questions" / "question-1.draft"
+    os.utime(draft, (written_at, written_at))
 
-    ipc.clear_pending_answers(session_dir, started_at=started_at)
+    ipc_steer.clear_pending_answers(session_dir, started_at=started_at)
 
     assert not old.exists()
+    assert draft.exists()
     assert ipc.read_stop_request(session_dir) is not None
-    ipc.clear_pending_answers(session_dir, started_at=time.time() + 60)
+    ipc_steer.clear_pending_answers(session_dir, started_at=time.time() + 60)
+    assert not draft.exists()
     assert ipc.read_stop_request(session_dir) is not None
 
 
@@ -117,7 +122,7 @@ def test_clear_pending_keeps_a_queued_questions_answer(tmp_path: pathlib.Path) -
     assert ipc_questions.write_question_answers(session_dir, "question-2", ["phantom"])
     assert ipc_approvals.write_answer(session_dir, "approval-1", "yes")
 
-    ipc.clear_pending_answers(
+    ipc_steer.clear_pending_answers(
         session_dir, started_at=time.time() + 60, keep_questions=("question-1",)
     )
 
@@ -133,20 +138,20 @@ def test_clear_pending_keeps_only_a_pending_questions_draft(tmp_path: pathlib.Pa
     ipc_questions.write_question_draft(session_dir, "question-1", ["kept"])
     ipc_questions.write_question_draft(session_dir, "question-2", ["stale"])
 
-    ipc.clear_pending_answers(
+    ipc_steer.clear_pending_answers(
         session_dir, started_at=time.time() + 60, keep_questions=("question-1",)
     )
 
     assert ipc_questions.read_question_draft(session_dir, "question-1", 1) == ("kept",)
     assert ipc_questions.read_question_draft(session_dir, "question-2", 1) is None
-    ipc.clear_pending_answers(session_dir, started_at=time.time() + 60)
+    ipc_steer.clear_pending_answers(session_dir, started_at=time.time() + 60)
     assert ipc_questions.read_question_draft(session_dir, "question-1", 1) is None
 
 
 def test_failed_setup_keeps_an_unread_instruction(tmp_path: pathlib.Path) -> None:
-    assert ipc.submit_steer(tmp_path, "update the docs")
+    assert ipc_steer.submit_steer(tmp_path, "update the docs")
 
-    ipc.clear_pending_answers(tmp_path, started_at=time.time() + 60, keep_steer=True)
+    ipc_steer.clear_pending_answers(tmp_path, started_at=time.time() + 60, keep_steer=True)
 
-    assert ipc.steer_request_pending(tmp_path)
-    assert ipc.take_steer_answer(tmp_path) == "update the docs"
+    assert ipc_steer.steer_request_pending(tmp_path)
+    assert ipc_steer.take_steer_answer(tmp_path) == "update the docs"

@@ -54,7 +54,15 @@ from agent6.harness.review import gate as review_gate
 from agent6.harness.verify import verdict as verify_verdict
 from agent6.providers import provider_types
 from agent6.sandbox import tool_paths
-from agent6.sessions import event_log, ipc, ipc_questions, journal, journal_model, process
+from agent6.sessions import (
+    event_log,
+    ipc,
+    ipc_questions,
+    ipc_steer,
+    journal,
+    journal_model,
+    process,
+)
 from agent6.tools import command_tools, mcp_catalog, operator_prompts
 from agent6.tools import dispatch as tools_dispatch
 from agent6.tools import policy as tools_policy
@@ -5024,9 +5032,9 @@ def test_steer_bare_pin_answers_with_feedback() -> None:
 def test_abort_requests_a_stop(tmp_path: pathlib.Path, typed: str) -> None:
     """The operator's abort is case insensitive and cannot become an instruction."""
     process.write_worker_pid(tmp_path, os.getpid(), "turn")
-    assert ipc.submit_steer(tmp_path, typed)
+    assert ipc_steer.submit_steer(tmp_path, typed)
     assert ipc.worker_stop(tmp_path)() == ipc.StopRequest(execution="turn", now=True)
-    assert not ipc.steer_answer_written(tmp_path)
+    assert not ipc_steer.steer_answer_written(tmp_path)
 
 
 def test_steer_detach_signal() -> None:

@@ -40,7 +40,7 @@ from agent6.context import memory
 from agent6.harness.parallel import merge as parallel_merge
 from agent6.harness.parallel import repo as child_repo
 from agent6.providers import provider_types
-from agent6.sessions import event_log, ipc, process
+from agent6.sessions import event_log, ipc, ipc_steer, process
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import operator_prompts
 from agent6.ui import parallel_preview
@@ -2600,7 +2600,7 @@ def test_a_plain_stop_escalates_to_now_when_the_operator_stops_again(
         workspace=child_env.workspace_unopened(spec, tmp_path / "ostate"),
     )
     assert asked == [False, True]
-    assert not ipc.steer_answer_written(child_dir)
+    assert not ipc_steer.steer_answer_written(child_dir)
     assert (request := ipc.read_stop_request(child_dir)) and request.by == "parent"
     assert (res.end.status, res.end.stopped_by) == ("failed", "")
     assert "not imported" in res.import_error

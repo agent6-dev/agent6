@@ -223,7 +223,7 @@ def test_tab_completes_the_model_under_the_caret(tmp_path: pathlib.Path) -> None
 
 
 def test_stop_offers_the_live_roster_and_keeps_a_mistyped_id(tmp_path: pathlib.Path) -> None:
-    from agent6.sessions import ipc
+    from agent6.sessions import ipc, ipc_steer
     from tests import stop_env
 
     run = stop_env.family(tmp_path)
@@ -234,7 +234,7 @@ def test_stop_offers_the_live_roster_and_keeps_a_mistyped_id(tmp_path: pathlib.P
             bar = app.screen.query_one("#conv-input", composer.SteerInput)
             bar.insert("/stop nonsense")
             await pilot.press("enter")
-            assert bar.text == "/stop nonsense" and not ipc.steer_request_pending(run)
+            assert bar.text == "/stop nonsense" and not ipc_steer.steer_request_pending(run)
             assert stop_env.refusal("nonsense") in [n.message for n in app._notifications]
             bar.clear()
             bar.insert("/stop ")

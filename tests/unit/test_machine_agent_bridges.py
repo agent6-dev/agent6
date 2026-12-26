@@ -19,7 +19,7 @@ from agent6.app import role_providers
 from agent6.app.machine import agent
 from agent6.harness import loop
 from agent6.machine import contracts
-from agent6.sessions import event_log, ipc, ipc_approvals, ipc_questions, process
+from agent6.sessions import event_log, ipc_approvals, ipc_questions, ipc_steer, process
 from agent6.tools import dispatch, schema
 
 
@@ -158,9 +158,9 @@ def test_steer_request_and_answer_bridge(tmp_path: pathlib.Path) -> None:
     b = agent._build_machine_bridges(instance, state, events)
     # A front-end drops a steer.request in the per-state dir.
 
-    ipc.request_steer(state)
+    ipc_steer.request_steer(state)
     assert b.steer_requested() is True
-    ipc.write_steer_answer(state, "focus on tests")
+    ipc_steer.write_steer_answer(state, "focus on tests")
     assert b.steer_prompt() == "focus on tests"
     b.steer_clear()
     assert b.steer_requested() is False
@@ -269,7 +269,7 @@ def test_away_wait_prompt_stops_with_the_run(tmp_path: pathlib.Path) -> None:
 
     def _stop_late() -> None:
         time.sleep(0.4)
-        assert ipc.submit_steer(state, "abort")
+        assert ipc_steer.submit_steer(state, "abort")
 
     t = threading.Thread(target=_stop_late)
     t.start()

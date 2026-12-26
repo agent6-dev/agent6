@@ -26,7 +26,15 @@ from agent6.config import model as config_model
 from agent6.harness import loop, operator_bridge, provider_call, run_chain
 from agent6.harness.compaction import window as compaction_window
 from agent6.harness.review import gate as review_gate
-from agent6.sessions import event_log, ipc, ipc_requests, journal, journal_context, journal_types
+from agent6.sessions import (
+    event_log,
+    ipc,
+    ipc_requests,
+    ipc_steer,
+    journal,
+    journal_context,
+    journal_types,
+)
 from agent6.sessions import layout as sessions_layout
 from agent6.vcs import commit_message
 from agent6.vcs.git import ref_read
@@ -150,7 +158,7 @@ def build_harness(
 
     def steer_requested() -> bool:
         review_actions.drain(events, execution_id=wf.execution_id, resume_steer=inputs.resume_steer)
-        ipc.promote_queued_steer(layout.session_dir)
+        ipc_steer.promote_queued_steer(layout.session_dir)
         return steer_state.requested()
 
     def refuse_context(reason: str) -> None:

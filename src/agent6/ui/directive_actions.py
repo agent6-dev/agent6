@@ -20,7 +20,7 @@ from agent6 import directive as agent6_directive
 from agent6 import task_text
 from agent6.app import stop
 from agent6.graph import order, storage
-from agent6.sessions import id, ipc, ipc_requests, layout, process
+from agent6.sessions import id, ipc, ipc_requests, ipc_steer, layout, process
 from agent6.ui import btw, directive_completion, operator_images
 from agent6.viewmodel import format
 from agent6.viewmodel.session import log as session_log
@@ -264,9 +264,11 @@ def submit_composer_line(
     except (operator_images.ImageRefusedError, OSError) as exc:
         return False, f"not sent: {exc}"
     sent, refs = message.text, message.images
-    ahead = int(ipc.steer_request_pending(session_dir)) + len(ipc.queued_steers(session_dir))
+    ahead = int(ipc_steer.steer_request_pending(session_dir)) + len(
+        ipc_steer.queued_steers(session_dir)
+    )
     stop = sent.strip().lower() == "abort"
-    if not ipc.submit_steer(session_dir, sent, now=now, images=refs):
+    if not ipc_steer.submit_steer(session_dir, sent, now=now, images=refs):
         return False, (
             f"could not write the stop request for {session_dir.name}"
             if stop
@@ -278,7 +280,7 @@ def submit_composer_line(
         said = "steering now, interrupting the call in flight" + (
             "; the steer that waited follows it" if ahead else ""
         )
-    elif ahead and sent.strip().lower() not in ipc.STEER_VERBS:
+    elif ahead and sent.strip().lower() not in ipc_steer.STEER_VERBS:
         said = f"steer queued behind {ahead} other{'s' if ahead > 1 else ''}; not yet delivered"
     else:
         said = "steer queued, not yet delivered"
@@ -293,7 +295,9 @@ def _takes_no_image(text: str) -> str:
     sent = agent6_directive.parse_now(text) or text
     word = sent.split(maxsplit=1)[0] if sent.strip() else ""
     return (
-        word if word.startswith("/") or sent.strip().lower() in ipc.STEER_VERBS | {"abort"} else ""
+        word
+        if word.startswith("/") or sent.strip().lower() in ipc_steer.STEER_VERBS | {"abort"}
+        else ""
     )
 
 

@@ -16,7 +16,7 @@ import pytest
 from agent6 import paths
 from agent6.app import stop
 from agent6.sandbox import jail_sweep
-from agent6.sessions import ipc, layout, process
+from agent6.sessions import ipc, ipc_steer, layout, process
 from agent6.ui import spawn
 from agent6.ui.cli import entry, ps_cmd
 from agent6.ui.web import actions
@@ -114,7 +114,7 @@ def test_stop_refuses_a_worker_without_an_execution(
     assert capsys.readouterr().err == f"[agent6] {refusal}.\n"
     outcome = stop.stop_session(session.session_dir, execution="another-turn", request_only=True)
     assert not outcome.ok and outcome.how == "failed" and outcome.message == refusal
-    assert not ipc.submit_steer(session.session_dir, "abort")
+    assert not ipc_steer.submit_steer(session.session_dir, "abort")
     assert ipc.read_stop_request(session.session_dir) is None
 
 

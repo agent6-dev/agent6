@@ -20,7 +20,7 @@ import pathlib
 import pytest
 
 from agent6 import kinds
-from agent6.sessions import ipc, ipc_questions, process
+from agent6.sessions import ipc, ipc_questions, ipc_steer, process
 from agent6.viewmodel import format, listing, transcript
 from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import state as viewmodel_state
@@ -513,7 +513,7 @@ def test_pending_steer_is_visible_until_consumed(tmp_path: pathlib.Path) -> None
     events: list[dict[str, object]] = [_START, {"type": "verify.start", "command": ["pytest"]}]
     d = _mk(tmp_path, "steer-AAAA11", events, pid=LIVE)
     fold = viewmodel_state.fold_session(events)
-    assert ipc.submit_steer(d, "Please finish the tests")
+    assert ipc_steer.submit_steer(d, "Please finish the tests")
     expected = "steer queued, not yet delivered: Please finish the tests"
     for facts in (
         state_view.status_facts(fold),
@@ -522,8 +522,8 @@ def test_pending_steer_is_visible_until_consumed(tmp_path: pathlib.Path) -> None
         assert session_status.status_for_session_dir(d, facts) == ("running", expected)
     assert expected in str(state_view.session_state_as_dict(fold, d)["status_label"])
     assert listing.summarize_session_dir(d).detail == expected
-    assert ipc.take_steer_answer(d) == "Please finish the tests"
-    ipc.clear_steer_request(d)
+    assert ipc_steer.take_steer_answer(d) == "Please finish the tests"
+    ipc_steer.clear_steer_request(d)
     events.append({"type": "steer.injected", "text": "Please finish the tests"})
     assert session_status.status_for_session_dir(
         d, state_view.status_facts(viewmodel_state.fold_session(events))

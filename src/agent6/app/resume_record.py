@@ -22,7 +22,7 @@ from agent6.app.parallel import resume as child_resume
 from agent6.app.session import prepare as session_prepare
 from agent6.app.session import setup as session_setup
 from agent6.harness import loop_snapshot
-from agent6.sessions import child_dispatch, id, ipc, ipc_questions, ipc_requests
+from agent6.sessions import child_dispatch, id, ipc_questions, ipc_requests, ipc_steer
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs.git import ref_read, worktree_ops
@@ -358,7 +358,7 @@ def reset_bridge(
     layout = target.layout
     carried = resume_questions.carried_questions(layout.logs_path)
     # Approval ids reset on resume, so their stale answers go; a pending question's stays.
-    ipc.clear_pending_answers(
+    ipc_steer.clear_pending_answers(
         layout.session_dir,
         started_at=started_at,
         keep_questions=[request.id for request in carried.pending],
@@ -386,7 +386,7 @@ def queue_resume_steer(
         preflight.SessionRefusedError: The steer could not be written.
     """
     # The steer as a front-end recorded it before it launched the resume: its images and its id.
-    launch = ipc.take_launch_input(layout.session_dir, steer, follow_up=True)
+    launch = ipc_steer.take_launch_input(layout.session_dir, steer, follow_up=True)
     if allow_task and (task := directive.parse_task(steer)):
         try:
             ipc_requests.queue_request(layout.session_dir, "task", task)
@@ -394,7 +394,7 @@ def queue_resume_steer(
             reporter.error(f"could not queue the task: {exc}")
             raise preflight.SessionRefusedError(2) from exc
         return
-    if steer.strip() and not ipc.submit_steer(
+    if steer.strip() and not ipc_steer.submit_steer(
         layout.session_dir, steer, images=launch.images, message_id=launch.message_id
     ):
         reporter.error("could not write the initial steer request")

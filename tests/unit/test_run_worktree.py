@@ -40,7 +40,7 @@ from agent6.config import layer
 from agent6.config import model as config_model
 from agent6.harness.parallel import repo as child_repo
 from agent6.providers import provider_types
-from agent6.sessions import ipc, lock
+from agent6.sessions import ipc_steer, lock
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import dispatch
 from agent6.ui.cli import entry as cli_entry
@@ -1025,7 +1025,7 @@ def test_a_refusal_before_the_manifest_removes_the_worktree(
     def _unwritable(_session_dir: pathlib.Path, _text: str, **_images: object) -> bool:
         return False
 
-    monkeypatch.setattr(ipc, "submit_steer", _unwritable)
+    monkeypatch.setattr(ipc_steer, "submit_steer", _unwritable)
 
     rc = run_lifecycle.run_task(
         layer.load_effective(repo, ()).config,
@@ -1262,13 +1262,13 @@ def test_bare_resume_delivers_a_forks_steer_after_setup_failed(
     assert "resume with:  agent6 resume steer-child" in capsys.readouterr().out
     session_dir = _run_dir(repo, "steer-child")
     old = time.time() - 60
-    for name in (ipc.STEER_ANSWER_FILE, ipc.STEER_REQUEST_FILE):
+    for name in (ipc_steer.STEER_ANSWER_FILE, ipc_steer.STEER_REQUEST_FILE):
         os.utime(session_dir / name, (old, old))
     _with_setup(repo, '["true"]')
     with mock.patch.object(provider, "call", wraps=provider.call) as called:
         assert cli_entry.cli_main(["resume", "steer-child"]) == 0
     assert steer in json.dumps(called.call_args.kwargs["messages"])
-    assert not (session_dir / ipc.STEER_ANSWER_FILE).exists()
+    assert not (session_dir / ipc_steer.STEER_ANSWER_FILE).exists()
 
 
 def test_resume_reads_setup_from_the_sessions_base_commit(

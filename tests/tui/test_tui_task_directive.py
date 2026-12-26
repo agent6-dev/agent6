@@ -12,7 +12,7 @@ import json
 import os
 import pathlib
 
-from agent6.sessions import ipc, ipc_requests, process
+from agent6.sessions import ipc_requests, ipc_steer, process
 from agent6.ui.tui import app as tui_app
 
 
@@ -39,7 +39,7 @@ def test_the_composer_queues_a_task_without_steering(tmp_path: pathlib.Path) -> 
             assert [r.text for r in ipc_requests.drain_requests(run)] == [
                 "add a --json flag to the stats report"
             ]
-            assert not ipc.steer_request_pending(run)
+            assert not ipc_steer.steer_request_pending(run)
 
     asyncio.run(scenario())
 

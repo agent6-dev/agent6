@@ -11,7 +11,7 @@ from __future__ import annotations
 import pathlib
 import time
 
-from agent6.sessions import ipc, ipc_requests
+from agent6.sessions import ipc_requests, ipc_steer
 
 
 def test_queued_tasks_drain_oldest_first_and_only_once(tmp_path: pathlib.Path) -> None:
@@ -54,7 +54,7 @@ def test_a_queued_task_survives_a_execution_boundary(tmp_path: pathlib.Path) -> 
     ipc_requests.queue_request(tmp_path, "task", "queued between executions")
     (tmp_path / "steer.answer").write_text("stale", encoding="utf-8")
 
-    ipc.clear_pending_answers(tmp_path, started_at=time.time() + 600)
+    ipc_steer.clear_pending_answers(tmp_path, started_at=time.time() + 600)
 
     assert not (tmp_path / "steer.answer").exists()  # the sweep did run
     assert [r.text for r in ipc_requests.drain_requests(tmp_path)] == ["queued between executions"]

@@ -14,7 +14,7 @@ from agent6.harness.parallel import merge as parallel_merge
 from agent6.harness.parallel import recovery as parallel_recovery
 from agent6.harness.parallel import tasks as child_tasks
 from agent6.prompts import notices
-from agent6.sessions import child_dispatch, ipc, journal, journal_operator
+from agent6.sessions import child_dispatch, ipc_steer, journal, journal_operator
 from agent6.tools import operator_prompts, tool_errors, waits
 from agent6.vcs.git import commit_data
 
@@ -44,7 +44,9 @@ def opening_steers(
     """
     waiting = 0
     if (directory := harness.session_dir) is not None:
-        waiting = len(ipc.queued_steers(directory)) + ipc.steer_answer_written(directory)
+        waiting = len(ipc_steer.queued_steers(directory)) + ipc_steer.steer_answer_written(
+            directory
+        )
     heading = (
         "OPERATOR STEERING: This execution continues the run even if it previously"
         " finished, and the steer below is its task."

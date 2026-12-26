@@ -18,8 +18,7 @@ import pytest
 
 from agent6 import budget, directive, paths
 from agent6.harness import operator_bridge, run_chain
-from agent6.sessions import ipc as sessions_ipc
-from agent6.sessions import process
+from agent6.sessions import ipc_steer, process
 from agent6.ui import steer
 from agent6.ui.cli import entry, repl
 from tests.unit import turn_context
@@ -291,23 +290,22 @@ def test_steer_prompt_clears_request_marker_on_no_answer(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A dismissed steer modal clears the `steer.request` marker; no later boundary re-blocks."""
-    from agent6.sessions import ipc
     from agent6.ui.cli import steer_tty
 
     session_dir = tmp_path
-    ipc.request_steer(session_dir)  # TUI `s`-key dropped the marker
-    assert ipc.steer_request_pending(session_dir)
+    ipc_steer.request_steer(session_dir)  # TUI `s`-key dropped the marker
+    assert ipc_steer.steer_request_pending(session_dir)
 
     # TUI is live but the modal yields no answer (dismissed / 600s timeout).
     monkeypatch.setattr(process, "frontend_is_live", _tui_live)
-    monkeypatch.setattr(sessions_ipc, "read_steer_answer", _answer_none)
+    monkeypatch.setattr(ipc_steer, "read_steer_answer", _answer_none)
 
     state = steer_tty.install_steer_sigint(mock.MagicMock(), session_dir)
     try:
         assert state.requested() is True  # marker seen -> would prompt
         assert state.prompt() is None  # dismissed modal
         # The marker is gone, so the next boundary does NOT re-trigger a steer.
-        assert not ipc.steer_request_pending(session_dir)
+        assert not ipc_steer.steer_request_pending(session_dir)
         assert state.requested() is False
     finally:
         state.restore()
@@ -317,21 +315,20 @@ def test_steer_prompt_keeps_marker_on_real_answer(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An answered steer returns the answer and leaves clearing to the caller's clear()."""
-    from agent6.sessions import ipc
     from agent6.ui.cli import steer_tty
 
     session_dir = tmp_path
-    ipc.request_steer(session_dir)
+    ipc_steer.request_steer(session_dir)
     monkeypatch.setattr(process, "frontend_is_live", _tui_live)
-    monkeypatch.setattr(sessions_ipc, "read_steer_answer", _answer_text)
+    monkeypatch.setattr(ipc_steer, "read_steer_answer", _answer_text)
 
     state = steer_tty.install_steer_sigint(mock.MagicMock(), session_dir)
     try:
         assert state.prompt() == "do the thing"
         # prompt() must NOT clear on the answered path (caller's clear() owns it).
-        assert ipc.steer_request_pending(session_dir)
+        assert ipc_steer.steer_request_pending(session_dir)
         state.clear()  # caller clears after consuming the answer
-        assert not ipc.steer_request_pending(session_dir)
+        assert not ipc_steer.steer_request_pending(session_dir)
     finally:
         state.restore()
 
@@ -560,7 +557,7 @@ def test_parallel_previews_before_the_repeated_line_sends(
 
     def answer(_prompt: str) -> str:
         value = next(answers)
-        assert not sessions_ipc.steer_request_pending(run)
+        assert not ipc_steer.steer_request_pending(run)
         if value == line:
             output = capsys.readouterr().err
             assert "1 child for 1 task" in output or "3 children for 2 tasks" in output, output
@@ -572,7 +569,7 @@ def test_parallel_previews_before_the_repeated_line_sends(
     monkeypatch.setattr("builtins.input", answer)
     hook = repl.build_repl_hook(tmp_path, _budget(), session_id="r")
     assert hook(2, "abc") == "continue"
-    assert sessions_ipc.take_steer_answer(run) == line
+    assert ipc_steer.take_steer_answer(run) == line
 
 
 def test_stop_with_an_id_refuses_and_reprompts(

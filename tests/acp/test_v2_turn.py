@@ -17,7 +17,7 @@ import pytest
 from agent6 import paths
 from agent6.app import run, stop
 from agent6.app.session import setup as session_setup
-from agent6.sessions import event_log, ipc, journal, journal_operator
+from agent6.sessions import event_log, ipc_steer, journal, journal_operator
 from agent6.sessions import layout as sessions_layout
 from agent6.ui.acp import model, prompt, rpc, runner
 from agent6.ui.acp import server as acp_server
@@ -263,12 +263,12 @@ def _steerable_run(
         sink.emit(journal.SessionStart(user_task=str(_a[1]), mode="run", execution_id="e1"))
         started.set()
         release.wait(timeout=10.0)
-        while ipc.promote_queued_steer(saved.session_dir) or ipc.steer_request_pending(
+        while ipc_steer.promote_queued_steer(saved.session_dir) or ipc_steer.steer_request_pending(
             saved.session_dir
         ):
-            text = ipc.take_steer_answer(saved.session_dir) or ""
-            named = ipc.take_steer_message_id(saved.session_dir)
-            ipc.clear_steer_request(saved.session_dir)
+            text = ipc_steer.take_steer_answer(saved.session_dir) or ""
+            named = ipc_steer.take_steer_message_id(saved.session_dir)
+            ipc_steer.clear_steer_request(saved.session_dir)
             sink.emit(journal_operator.SteerInjected(chars=len(text), text=text, message_id=named))
         sink.emit(journal.SessionStop(reason="finish_session", turns=1, execution_id="e1"))
         return 0
@@ -294,7 +294,7 @@ def test_a_prompt_during_a_run_joins_the_steer_queue_and_is_answered_at_once(
         during = wire.collect(lambda f: f.get("id") == 4)
         message_id = during[-1]["result"]["messageId"]
         session_dir = sessions_layout.SessionLayout(paths.state_dir(cwd), session).session_dir
-        (queued,) = ipc.queued_steers(session_dir)
+        (queued,) = ipc_steer.queued_steers(session_dir)
         assert (queued.text, queued.message_id) == ("also this", message_id)
         wire.prompt(session, "/compact now", req_id=5)
         during += wire.collect(lambda f: f.get("id") == 5)
@@ -302,7 +302,7 @@ def test_a_prompt_during_a_run_joins_the_steer_queue_and_is_answered_at_once(
         assert refused["code"] == -32602 and "composer" in refused["message"]
         wire.prompt(session, "abort", req_id=6)
         during += wire.collect(lambda f: f.get("id") == 6)
-        assert [entry.text for entry in ipc.queued_steers(session_dir)][1:] == ["Task: abort"]
+        assert [entry.text for entry in ipc_steer.queued_steers(session_dir)][1:] == ["Task: abort"]
         release.set()
         during += wire.collect(_idle(session))
         said = [
@@ -429,12 +429,12 @@ def test_a_keyed_prompt_is_found_again_in_the_journal_and_in_the_steer_queue(
     saved = test_session_lifecycle._record(cwd, "kept-run-AAAAAA", "task", mtime=time.time())
     sink = event_log.EventSink(saved / "logs.jsonl")
     sink.emit(journal_operator.SteerInjected(chars=2, text="hi", message_id="a" * 32))
-    ipc.submit_steer(saved, "queued", message_id="b" * 32)
+    ipc_steer.submit_steer(saved, "queued", message_id="b" * 32)
     opened = acp_session.Session(acp_id=saved.name, cwd=cwd, session_id=saved.name)
     assert prompt.holds(opened, paths.state_dir, "a" * 32)
     assert prompt.holds(opened, paths.state_dir, "b" * 32)
     assert not prompt.holds(opened, paths.state_dir, "c" * 32)
-    ipc.promote_queued_steer(saved)
+    ipc_steer.promote_queued_steer(saved)
     assert prompt.holds(opened, paths.state_dir, "b" * 32), (
         "promoted to the slot, it is still waiting"
     )

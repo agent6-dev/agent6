@@ -36,7 +36,7 @@ from agent6 import budget_usage, json_shape, paths, terminal
 from agent6.app.machine import listing
 from agent6.machine import graph, schema, semantics
 from agent6.machine import journal as machine_journal
-from agent6.sessions import ipc, layout, process
+from agent6.sessions import ipc_steer, layout, process
 from agent6.ui import keymap, notify, spawn
 from agent6.ui.tui import composer, forms, menubar, modals, screen_chrome, theme
 from agent6.ui.tui import prompts as tui_prompts
@@ -285,8 +285,8 @@ class MachineWatchScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         if state_dir is None or self._steer_open:
             self.app.notify("no agent state to steer", severity="warning", timeout=4.0)
             return
-        ipc.clear_steer_answer(state_dir)
-        if not ipc.request_steer(state_dir):
+        ipc_steer.clear_steer_answer(state_dir)
+        if not ipc_steer.request_steer(state_dir):
             self.app.notify("could not write the steer request", severity="warning", timeout=4.0)
             return
         self._steer_open = True
@@ -302,12 +302,12 @@ class MachineWatchScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
                 self.app.notify(refusal, severity="warning", timeout=6.0)
                 return
             if answer and answer.strip().lower() == "abort":
-                if not ipc.submit_steer(state_dir, answer):
+                if not ipc_steer.submit_steer(state_dir, answer):
                     self.app.notify(
                         f"could not write the stop request for {state_dir.name}", severity="warning"
                     )
                 return
-            ipc.write_steer_answer(state_dir, answer or "")
+            ipc_steer.write_steer_answer(state_dir, answer or "")
 
         return cb
 

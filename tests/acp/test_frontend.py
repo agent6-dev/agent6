@@ -20,7 +20,7 @@ from agent6.app import frontend
 from agent6.app.parallel import relay
 from agent6.config import model as config_model
 from agent6.sandbox import jail_session
-from agent6.sessions import event_log, ipc, ipc_approvals, journal_tools
+from agent6.sessions import event_log, ipc, ipc_approvals, ipc_steer, journal_tools
 from agent6.tools import dispatch, fetch, operator_prompts, schema, tool_errors
 from agent6.ui.acp import frontend as acp_frontend
 
@@ -346,8 +346,6 @@ def test_steer_hooks_consume_a_seeded_resume_steer(tmp_path: pathlib.Path) -> No
     The frontend's hooks are the file bridge that reads them; inert hooks dropped the seeded
     instruction, so the resumed model re-finished the old task.
     """
-    from agent6.sessions import ipc
-
     front, _ = _frontend()
     hooks = front.make_steer_state(
         None,  # pyrefly: ignore[bad-argument-type]
@@ -355,8 +353,8 @@ def test_steer_hooks_consume_a_seeded_resume_steer(tmp_path: pathlib.Path) -> No
         lambda: None,  # pyrefly: ignore[bad-argument-type]
     )
     assert hooks.requested() is False
-    ipc.request_steer(tmp_path)
-    ipc.write_steer_answer(tmp_path, "append the line 'second turn'")
+    ipc_steer.request_steer(tmp_path)
+    ipc_steer.write_steer_answer(tmp_path, "append the line 'second turn'")
     assert hooks.requested() is True
     assert hooks.prompt() == "append the line 'second turn'"
     hooks.clear()

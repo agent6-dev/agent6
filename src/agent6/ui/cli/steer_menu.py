@@ -20,7 +20,7 @@ from collections.abc import Callable
 from agent6 import directive, grammar, terminal
 from agent6.config import layer
 from agent6.graph import order
-from agent6.sessions import ipc, ipc_questions, layout, manifest, shells
+from agent6.sessions import ipc, ipc_questions, ipc_steer, layout, manifest, shells
 from agent6.tools import schema, skill_tools
 from agent6.ui import directive_actions, directive_completion
 from agent6.ui.cli import menu_input
@@ -312,7 +312,7 @@ def _line_reader(
     stop = ipc.worker_stop(session_dir)
 
     def arrived() -> bool:
-        return stop.interrupted() or ipc.steer_answer_written(session_dir)
+        return stop.interrupted() or ipc_steer.steer_answer_written(session_dir)
 
     def arguments(kind: str) -> tuple[str, ...]:
         if kind == "models":
@@ -360,10 +360,10 @@ def pause_menu(
         except EOFError:
             return None
         except menu_input.LineSuperseded:
-            if not ipc.steer_answer_written(session_dir):
+            if not ipc_steer.steer_answer_written(session_dir):
                 return None
             print("[agent6] a steer arrived from a front-end; taking it")
-            return ipc.take_steer_answer(session_dir) or ""
+            return ipc_steer.take_steer_answer(session_dir) or ""
         answer = _answer_line(line, session_dir, btw_runner, skills)
         if not isinstance(answer, _Again):
             return answer
@@ -390,7 +390,7 @@ def _answer_line(  # noqa: PLR0911, PLR0912
     if not stripped:
         return ""
     if stripped.lower() in ("abort", "/stop"):
-        if not ipc.submit_steer(session_dir, "abort"):
+        if not ipc_steer.submit_steer(session_dir, "abort"):
             print(f"[agent6] could not write the stop request for {session_dir.name}")
         return ""
     if not stripped.startswith("/"):

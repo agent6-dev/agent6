@@ -15,6 +15,8 @@ from typing import Literal
 from agent6 import paths, portable
 from agent6.sessions import ipc
 
+APPROVAL_DIR_NAME = "approvals"
+
 
 def approvals_dir(session_dir: pathlib.Path) -> pathlib.Path:
     """Return the approvals dir, created.
@@ -28,7 +30,7 @@ def approvals_dir(session_dir: pathlib.Path) -> pathlib.Path:
     Returns:
         The approvals dir.
     """
-    p = session_dir / ipc.APPROVAL_DIR_NAME
+    p = session_dir / APPROVAL_DIR_NAME
     paths.mkdir_for_real_user(p)
     return p
 
@@ -42,7 +44,7 @@ def approvals_path(session_dir: pathlib.Path) -> pathlib.Path:
     Returns:
         The approvals dir.
     """
-    return session_dir / ipc.APPROVAL_DIR_NAME
+    return session_dir / APPROVAL_DIR_NAME
 
 
 def effective_away(session_dir: pathlib.Path) -> str:

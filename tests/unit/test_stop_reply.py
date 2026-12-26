@@ -16,7 +16,7 @@ from agent6.app import role_providers, stop
 from agent6.config import layer
 from agent6.config import model as config_model
 from agent6.providers import provider_types
-from agent6.sessions import ipc, ipc_approvals, process
+from agent6.sessions import ipc, ipc_approvals, ipc_steer, process
 from agent6.tools import dispatch, results
 from agent6.ui.cli import entry
 from tests import launch_env
@@ -108,7 +108,7 @@ def test_stop_preempts_tools_and_finish(
     code = run(parent, reply)
     if when == "write_error":
         assert code == 0 and pathlib.Path("late").exists()
-        assert not ipc.steer_answer_written(parent)
+        assert not ipc_steer.steer_answer_written(parent)
         return
     expected = {"list_dir": ["list_dir"], "finish_session": ["list_dir", "finish_session"]}
     assert called == expected.get(when, [])

@@ -19,7 +19,7 @@ from agent6 import paths
 from agent6.app import role_providers
 from agent6.app import stop as stop_mod
 from agent6.providers import provider_types
-from agent6.sessions import ipc, process
+from agent6.sessions import ipc, ipc_steer, process
 from agent6.tools import command_tools, results
 from agent6.ui.cli import entry
 from agent6.ui.cli import parser as cli_parser
@@ -112,7 +112,7 @@ def test_worker_stop_words_match_the_request(
 
     def stop() -> None:
         if urgency == "abort":
-            assert ipc.submit_steer(session_dir, "abort", now=True)
+            assert ipc_steer.submit_steer(session_dir, "abort", now=True)
         else:
             assert ipc.request_stop(
                 session_dir, ipc.worker_stop(session_dir).execution, now=urgency == "now"
@@ -185,7 +185,7 @@ def test_worker_stop_during_a_model_call_names_the_interruption(
 
     class Worker:
         def call(self, **kwargs: Any) -> provider_types.ProviderResponse:
-            assert ipc.submit_steer(session_dir, "abort", now=True)
+            assert ipc_steer.submit_steer(session_dir, "abort", now=True)
             assert kwargs["should_abort"]()
             raise provider_types.ProviderAborted("operator stop")
 
@@ -225,7 +225,7 @@ def test_after_turn_writes_the_marker_and_names_the_resume(
     out = capsys.readouterr().out
     assert "step-run-AAAAAA stops after its current turn" in out
     assert "resume with:  agent6 resume step-run-AAAAAA" in out
-    assert (d / ipc.STOP_REQUEST_FILE).exists() and not (d / ipc.STEER_ANSWER_FILE).exists()
+    assert (d / ipc.STOP_REQUEST_FILE).exists() and not (d / ipc_steer.STEER_ANSWER_FILE).exists()
 
 
 def test_all_stops_every_live_session(

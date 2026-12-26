@@ -59,7 +59,7 @@ from agent6.harness.verify import gate as verify_gate
 from agent6.models import registry as models_registry
 from agent6.prompts import notices
 from agent6.providers import provider_calls, provider_types
-from agent6.sessions import ipc, journal, journal_gates
+from agent6.sessions import ipc_steer, journal, journal_gates
 from agent6.tools import dispatch, operator_prompts
 from agent6.vcs.git import commit_data
 
@@ -220,7 +220,7 @@ class Harness:
             operator_task = user_task
         # The task as a front-end recorded it before it launched the run: its images and its id.
         launch = (
-            ipc.take_launch_input(self.session_dir, operator_task)
+            ipc_steer.take_launch_input(self.session_dir, operator_task)
             if self.session_dir is not None and self.contract is None
             else operator_input.OperatorInput()
         )

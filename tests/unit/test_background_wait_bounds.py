@@ -12,7 +12,7 @@ import pytest
 
 from agent6.harness import toolset
 from agent6.harness.parallel import work as child_work
-from agent6.sessions import ipc
+from agent6.sessions import ipc_steer
 from agent6.tools import dispatch
 from tests.sandbox import test_command_checkin as command_env
 from tests.unit import test_children_background as child_env
@@ -102,7 +102,7 @@ def test_a_steer_does_not_claim_the_checkin_ended_a_wait(tmp_path: pathlib.Path)
     d = command_env._dispatcher(tmp_path, 2)
     try:
         d.dispatch("run_command", {"argv": ["sleep", "30"], "background": True})
-        ipc.submit_steer(tmp_path / "session", "inspect output")
+        ipc_steer.submit_steer(tmp_path / "session", "inspect output")
         answer = d.dispatch("read_background", {"id": "bg1", "wait_s": 4}).to_wire()
         assert "harness.command_checkin_s" not in answer["output"]
         assert answer["still_running"] is True
