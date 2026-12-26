@@ -504,6 +504,7 @@ class QuestionPrompt:
         blocking: Whether the run is paused on it now: a waiting question in the execution that
             asked it; a queued question, or one an earlier execution asked, blocks nothing.
         source: Who answered; `late` for a queued question's answers taken at a boundary.
+        unseen: Nobody could answer and no question remains queued: a stop, or nobody to ask.
     """
 
     id: str
@@ -515,6 +516,7 @@ class QuestionPrompt:
     wait: bool = True
     blocking: bool = True
     source: str = ""
+    unseen: bool = False
 
     def kind(self) -> str:
         """Return the word for the prompt's state, the same on every surface."""

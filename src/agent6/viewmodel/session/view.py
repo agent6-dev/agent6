@@ -187,10 +187,15 @@ def mark_saved_answers(rows: Iterable[dict[str, Any]], answer_dir: pathlib.Path)
     for row in rows:
         if row["answered"]:
             continue
-        answers = ipc_questions.peek_question_answers(answer_dir, row["id"])
-        if answers is not None:
+        reply = ipc_questions.peek_question_reply(answer_dir, row["id"])
+        if reply is not None:
             # A parent's word that nobody answers holds no answers, and no front-end wrote it.
-            row.update(answered=True, answers=answers, source="frontend" if answers else "")
+            row.update(
+                answered=True,
+                answers=reply.answers,
+                source="" if reply.unanswered else "frontend",
+                unseen=bool(reply.unanswered),
+            )
 
 
 def session_state_as_dict(

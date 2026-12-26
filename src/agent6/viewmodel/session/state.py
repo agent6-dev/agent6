@@ -335,10 +335,16 @@ def apply_event(  # noqa: C901, PLR0911, PLR0912, PLR0915  # one branch per even
             kept = tuple(q for q in state.questions if q.id != qid)
             return dataclasses.replace(state, questions=(*kept, qp))
 
-        case journal_operator.QuestionAnswer(id=wanted, answers=answers, source=source):
+        case journal_operator.QuestionAnswer() as given:
             new_q = tuple(
-                dataclasses.replace(q, answered=True, answers=tuple(answers), source=source)
-                if q.id == wanted
+                dataclasses.replace(
+                    q,
+                    answered=True,
+                    answers=given.answers,
+                    source=given.source,
+                    unseen=given.unseen,
+                )
+                if q.id == given.id
                 else q
                 for q in state.questions
             )

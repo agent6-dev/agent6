@@ -280,9 +280,12 @@ def test_a_failed_read_leaves_a_typed_child_message_as_it_was(
     [
         (_answer(1, "sqlite"), ipc.ANSWERED_ELSEWHERE),
         (_answer(1, ""), ipc.ANSWERED_ELSEWHERE),
+        (_answer(1, "", "stdin"), ipc.ANSWERED_ELSEWHERE),
+        (_answer(1, "", "acp"), ipc.ANSWERED_ELSEWHERE),
         (STOPPED, "that question is no longer open"),
+        ({**STOPPED, "source": "parent"}, "that question is no longer open"),
     ],
-    ids=["answered", "skipped", "stopped"],
+    ids=["answered", "skipped", "terminal-skip", "editor-skip", "stopped", "parent-gave-none"],
 )
 def test_a_typed_answer_stays_when_its_question_closes_and_the_next_one_stands_beside_it(
     open_page: OpenPage, port: int, tmp_path: pathlib.Path, closed: dict[str, Any], why: str
@@ -290,6 +293,7 @@ def test_a_typed_answer_stays_when_its_question_closes_and_the_next_one_stands_b
     """Another surface's answer took the box away with the answer half typed in it.
 
     A stop answers nothing, so its box says the question closed, not that somebody answered.
+    A skip in a terminal or an editor read as a stop.
     """
     from playwright.sync_api import expect
 

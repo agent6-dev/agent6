@@ -406,13 +406,9 @@ async function closePrompt(shell, why, keep) {
   closeBox(box, said);
 }
 
-// Whether somebody answered the question. A stop, and nobody to ask, close one too: with empty
-// answers, from a source other than the two that only a person's Send leaves.
-function somebodyAnswered(q) {
-  return !!q?.answered && (q.answers.some(Boolean) || q.source === 'frontend' || q.source === 'late');
-}
-// Why a question's box closed, on every page: `q` is the question in its asker's state, if it is there.
-function closedBy(q) { return somebodyAnswered(q) ? answeredElsewhere : noLongerOpen; }
+// Why a question's box closed, on every page: `q` is the question in its asker's state, if it is
+// there. A stop, and nobody to ask, close one with answers that nobody gave (`unseen`).
+function closedBy(q) { return q?.answered && !q.unseen ? answeredElsewhere : noLongerOpen; }
 
 // The drawer shows launch settings. Only an exact match describes this execution.
 function paintApprovalPolicy(cards, text) {

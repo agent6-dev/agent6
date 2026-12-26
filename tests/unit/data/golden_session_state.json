@@ -197,7 +197,8 @@
       "asked_at": 1784023210.0,
       "wait": true,
       "blocking": false,
-      "source": "stdin"
+      "source": "stdin",
+      "unseen": false
     }
   ],
   "log_tail": [

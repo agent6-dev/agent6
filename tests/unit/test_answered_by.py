@@ -20,7 +20,8 @@ from agent6.harness.compaction import rules
 from agent6.sessions import event_log, ipc_questions, journal_operator
 from agent6.tools import dispatch, operator_prompts, results, schema
 from agent6.ui.cli import interact
-from agent6.viewmodel import events
+from agent6.viewmodel import events, tail
+from agent6.viewmodel.session import state, view
 from tests.unit import test_harness
 from tests.unit import test_restart_retention as restart
 
@@ -397,3 +398,36 @@ def test_elision_leaves_a_parents_answer_whole() -> None:
     stats = rules.compact_old_tool_results(conv, max_total_bytes=1000, keep_recent=0)
     assert stats.elided_calls
     assert conv.messages[2] == answer
+
+
+def _question_row(session_dir: pathlib.Path) -> dict[str, Any]:
+    """Return the first question as `attach --json` and the web read it."""
+    folded = state.fold_session(tail.tail_events(session_dir / "logs.jsonl", follow=False))
+    return view.session_state_as_dict(folded, session_dir)["questions"][0]
+
+
+@pytest.mark.parametrize("unseen", [False, True], ids=["skipped", "nobody"])
+def test_the_state_says_whether_anybody_answered_before_and_after_the_run_reads_it(
+    tmp_path: pathlib.Path, *, unseen: bool
+) -> None:
+    """A skip and an answer from nobody both read as empty answers."""
+    session_dir = tmp_path / "s"
+    seen: list[dict[str, Any]] = []
+
+    def answer(directory: pathlib.Path, question_id: str) -> bool:
+        seen.append(_question_row(directory))
+        if unseen:
+            closed = ipc_questions.write_question_unanswered(directory, question_id, "nobody")
+        else:
+            closed = ipc_questions.write_question_answers(directory, question_id, [""])
+        seen.append(_question_row(directory))
+        return closed
+
+    prompts, _sink = _gate(session_dir, questioner=_bridge(session_dir, answer))
+    prompts.ask((schema.UserQuestion(question="Which DB?"),))
+    seen.append(_question_row(session_dir))
+    assert [(row["answered"], row["unseen"]) for row in seen] == [
+        (False, False),
+        (True, unseen),
+        (True, unseen),
+    ]
