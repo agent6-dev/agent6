@@ -3,14 +3,14 @@
 """The composer every conversation surface shares.
 
 The steer input and its mode labels, the slash-command completions, the resume
-picker row, the history search, and the inline approval row.
+picker row, the history search, the inline approval row and the waiting question's row.
 """
 
 from __future__ import annotations
 
 import contextlib
 import pathlib
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol, cast, override
 
 import textual.widgets.text_area as textual_text_area
@@ -22,7 +22,7 @@ from textual import message as textual_message
 from textual import screen as textual_screen
 from textual.css import query
 
-from agent6 import directive
+from agent6 import directive, terminal
 from agent6.config import validation
 from agent6.sessions import ipc, ipc_approvals
 from agent6.ui import directive_completion, keymap, parallel_preview, path_completion
@@ -703,10 +703,27 @@ def open_history_search(
     screen.app.push_screen(modals.HistorySearchModal(entries), fill)
 
 
+_PROMPT_INDENT = "    "
+
+
+def _prompt_text(
+    head: str, note: str, lines: Sequence[str], *, dim: bool = False
+) -> rich_text.Text:
+    """Return `? <head>: <note>` over the indented lines, the form of a prompt a run waits on."""
+    if dim:
+        body = rich_text.Text(f"? {head}: {note}", style="dim")
+    else:
+        # Spans: a style passed to Text() is the base of the whole text, the lines included.
+        body = rich_text.Text.assemble(("? ", "bold yellow"), (f"{head}: {note}", "bold"))
+    for line in lines:
+        body.append(f"\n{_PROMPT_INDENT}{line}")
+    return body
+
+
 def approval_text(
     prompt: str, note: str = "approval needed", *, dim: bool = False
 ) -> rich_text.Text:
-    """Return `? <head>: <note>` over the payload's lines, the command as every view shows it.
+    """Return an approval as every view shows it: its head and the note over the command.
 
     Args:
         prompt: The approval's prompt.
@@ -717,14 +734,29 @@ def approval_text(
         The text, each payload line indented four spaces.
     """
     head, payload = state_types.approval_parts(prompt)
-    if dim:
-        body = rich_text.Text(f"? {head}: {note}", style="dim")
-    else:
-        # Spans: a style passed to Text() is the base of the whole text, payload included.
-        body = rich_text.Text.assemble(("? ", "bold yellow"), (f"{head}: {note}", "bold"))
-    if payload:
-        body.append("\n" + "\n".join(f"    {ln}" for ln in payload.splitlines()))
-    return body
+    return _prompt_text(head, note, payload.splitlines(), dim=dim)
+
+
+def question_text(asked: state_types.QuestionPrompt, width: int) -> rich_text.Text:
+    """Return the row for the question set a run waits on, with the key that opens it.
+
+    Args:
+        asked: The set.
+        width: The columns a line of the row has.
+
+    Returns:
+        The head and the key over the first question's first line, cut to the width, and the
+        count of the questions after it.
+    """
+    lines: list[str] = []
+    if asked.questions:
+        question = terminal.escape_unprintable(asked.questions[0].question).strip()
+        first = rich_text.Text(question.partition("\n")[0].expandtabs(1))
+        first.truncate(width - len(_PROMPT_INDENT), overflow="ellipsis")
+        lines.append(first.plain)
+    if more := len(asked.questions[1:]):
+        lines.append(f"+{more} more")
+    return _prompt_text("question waiting", "Tab from the message box opens it", lines)
 
 
 class _AnswerLabel(widgets.Static, can_focus=True):

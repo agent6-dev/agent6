@@ -312,7 +312,8 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
                 yield self._find.live
             yield _ChromeStatic("", id="conv-live")
         yield self._find
-        yield widgets.Static(id="conv-approval", classes="conv-chunk")  # the open approval, inline
+        # The prompt the run waits on, inline: the open approval, else the waiting question.
+        yield widgets.Static(id="conv-approval", classes="conv-chunk")
         yield composer.SteerCompletions(id="conv-completions")  # command hints while typing `/…`
         yield composer.ResumeOptions(
             self._presets, self._routes, id="conv-resume"
@@ -334,7 +335,7 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         self._reload()
         self._scroll().anchor()
         self._timer = self.set_interval(0.3, self._poll)
-        # The jump pill follows the scroll position; the poll calls _sync_jump on growth.
+        # The jump pill follows the scroll position; the poll syncs it with growth and a resize.
         self.watch(self._scroll(), "scroll_y", self._sync_jump, init=False)
 
     def _sync_jump(self, *_: object) -> None:
@@ -471,7 +472,7 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
     def approval_answered(self, verdict: str) -> None:
         """Collapse the answered approval and repaint it."""
         self._note_answered(verdict)
-        self._render_approval()
+        self._render_prompt()
 
     def _note_answered(self, verdict: str) -> None:
         """Collapse the open approval to one dim line: the verdict and the command it judged."""
@@ -481,10 +482,11 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         self._approval_done = f"{verdict} · {(payload or head).splitlines()[0][:60]}"
         self._approval = None
 
-    def _render_approval(self) -> None:
-        """Render the open approval as a tail item with the answer row docked above the composer.
+    def _render_prompt(self) -> None:
+        """Render the prompt the run waits on as a tail item above the composer.
 
-        After the answer the item collapses to one dim line until the next model turn.
+        An open approval has its answer row docked below it, and collapses to one dim line after
+        the answer until the next model turn. With none open, a waiting question takes the place.
         """
         item = self.query_one("#conv-approval", widgets.Static)
         current = self._open_approval()
@@ -499,15 +501,19 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
             return
         if self._approval is not None:
             return  # answered here before the worker journaled it: as rendered
-        if self._approval_done:
+        if (asked := self._host.waiting_question()) is not None:
+            self._approval_done = None
+            item.update(composer.question_text(asked, self.size.width - item.gutter.width))
+            item.display = True
+        elif self._approval_done:
             item.update(rich_text.Text(f"? {self._approval_done}", style="dim"))
             item.display = True
         else:
             item.display = False
 
     def _render_live(self) -> None:
-        """Repaint the live pane: the approval, the calls in flight, or the streaming turn."""
-        self._render_approval()
+        """Repaint the live pane: the wait, the calls in flight, or the streaming turn."""
+        self._render_prompt()
         live = self.query_one("#conv-live", widgets.Static)
         if self._find.display:
             live.display = False
@@ -637,9 +643,11 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
 
     def _poll(self) -> None:
         """Append the newly completed turns, keeping the bottom, and refresh the live pane."""
+        # After the refresh: between a layout's two passes the bottom reads as scrolled up.
+        self.call_after_refresh(self._sync_jump)
         if self._host.model_call_in_flight():
             self._spin += 1
-        self._render_approval()
+        self._render_prompt()
         new_events = self._tail.read()
         if not new_events:
             self._settle_dead()
@@ -671,7 +679,6 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
             self._find_live()
         elif following:
             scroll.scroll_end(animate=False)
-        self._sync_jump()
 
     def _host_waiting(self) -> bool:
         """Return whether the run is blocked on the operator, per the host's dir status."""

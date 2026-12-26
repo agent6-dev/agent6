@@ -124,6 +124,7 @@ To answer an approval or a question, use [agent6 answer](cli.md#answer-questions
 An approval also takes its offered label, for example "allow all".
 Questions stay pending until answered or closed.
 A waiting question pauses the execution that asked it.
+A message to that execution waits behind the question and never answers it.
 A queued question or one from an earlier execution does not pause the run.
 An answer to a queued question reaches the run at its next turn.
 

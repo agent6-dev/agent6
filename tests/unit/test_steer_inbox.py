@@ -7,7 +7,11 @@ One slot held every steer; a second one was refused or overwrote the first.
 
 from __future__ import annotations
 
+import json
 import pathlib
+from typing import Any
+
+import pytest
 
 from agent6.harness import operator_bridge
 from agent6.sessions import ipc_steer
@@ -109,3 +113,104 @@ def test_the_composer_says_how_many_steers_are_ahead(tmp_path: pathlib.Path) -> 
     did, said = directive_actions.submit_composer_line(tmp_path, "third")
     assert did and said == "steer queued behind 2 others; not yet delivered"
     assert [entry.text for entry in ipc_steer.queued_steers(tmp_path)] == ["second", "third"]
+
+
+def _row(kind: str, **fields: Any) -> dict[str, Any]:
+    return {"type": kind, **fields}
+
+
+START, STOP, RESUME = _row("session.start"), _row("session.stop"), _row("session.resume")
+CALL = _row("tool.call", name="ask_user", call_id=4)
+RESULT = _row("tool.result", name="ask_user", call_id=4, ok=True)
+WAITS = _row(
+    "question.prompt", id="question-1", questions=[{"question": "Which DB?"}], call_id=4, wait=True
+)
+QUEUED = {**WAITS, "id": "question-2", "wait": False}
+# agent6's own question before an execution, or a child's: neither names a tool call of the run.
+UNCALLED = {**WAITS, "call_id": None}
+ANSWER = _row("question.answer", id="question-1", answers=["pg"], source="frontend")
+# The summary the harness writes while it waits on the operator, with its own model call.
+IDLE = (_row("model.call", actor="compactor"), _row("model.result", actor="compactor", ok=True))
+
+
+def _journal(session_dir: pathlib.Path, *rows: dict[str, Any]) -> None:
+    (session_dir / "logs.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        (START, CALL, WAITS),
+        (START, CALL, WAITS, *IDLE),
+        (START, CALL, WAITS, _row("tool.call", name="read_file", panel_id="p1")),
+        (START, CALL, QUEUED, RESULT, CALL, WAITS),
+        (UNCALLED,),
+        (START, CALL, RESULT, STOP, UNCALLED),
+        (START, UNCALLED),
+    ],
+    ids=[
+        "asked",
+        "idle-compaction",
+        "beside-a-reviewer",
+        "over-a-queued-one",
+        "start",
+        "resume",
+        "childs-of-an-opening",
+    ],
+)
+def test_the_composer_names_the_question_a_steer_waits_behind(
+    tmp_path: pathlib.Path, rows: tuple[dict[str, Any], ...]
+) -> None:
+    """It read `steer queued, not yet delivered`, as if the next turn would take it.
+
+    A verb takes the slot from the steers ahead of it, not the question's place.
+    """
+    _journal(tmp_path, *rows)
+    said = [directive_actions.submit_composer_line(tmp_path, text)[1] for text in ("a", "b", "c")]
+    assert said == [
+        "steer queued behind a waiting question; not yet delivered",
+        "steer queued behind a waiting question and 1 other; not yet delivered",
+        "steer queued behind a waiting question and 2 others; not yet delivered",
+    ]
+    assert directive_actions.submit_composer_line(tmp_path, "/now d")[1] == (
+        "steering now, interrupting the call in flight; the steer that waited follows it"
+    )
+    assert directive_actions.submit_composer_line(tmp_path, "detach")[1] == (
+        "steer queued behind a waiting question; not yet delivered"
+    )
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        (START, CALL, QUEUED),
+        (START, CALL, WAITS, ANSWER),
+        (START, CALL, WAITS, ANSWER, RESULT),
+        (START, CALL, WAITS, RESUME),
+        (START, CALL, RESULT, UNCALLED, _row("tool.call", name="read_file")),
+        (START, UNCALLED, _row("model.call", actor="worker")),
+        (START, CALL, _row("approval.prompt", id="approval-1", prompt="Allow it?")),
+        (),
+    ],
+    ids=[
+        "queued",
+        "answered",
+        "returned",
+        "earlier",
+        "childs",
+        "childs-in-a-first-turn",
+        "approval",
+        "no-journal",
+    ],
+)
+def test_the_composer_names_no_question_a_steer_does_not_wait_behind(
+    tmp_path: pathlib.Path, rows: tuple[dict[str, Any], ...]
+) -> None:
+    """The run reads the steer at its next turn, whatever the question's own state."""
+    if rows:
+        _journal(tmp_path, *rows)
+    said = [directive_actions.submit_composer_line(tmp_path, text)[1] for text in ("a", "b")]
+    assert said == [
+        "steer queued, not yet delivered",
+        "steer queued behind 1 other; not yet delivered",
+    ]

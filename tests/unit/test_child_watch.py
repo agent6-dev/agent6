@@ -16,8 +16,17 @@ from agent6 import budget as agent6_budget
 from agent6 import child_records
 from agent6.app.parallel import relay as child_watch
 from agent6.app.parallel import wait as child_wait
-from agent6.sessions import event_log, ipc, ipc_approvals, ipc_questions, journal, journal_model
+from agent6.sessions import (
+    event_log,
+    ipc,
+    ipc_approvals,
+    ipc_questions,
+    ipc_steer,
+    journal,
+    journal_model,
+)
 from agent6.tools import operator_prompts, schema
+from agent6.ui import directive_actions
 from agent6.ui.cli import interact
 from agent6.viewmodel import listing
 from agent6.viewmodel.session import log as session_log
@@ -521,6 +530,40 @@ def test_no_answer_at_the_parent_goes_down_as_no_answer(
     assert interact.build_questioner(child)(request) == operator_prompts.QuestionAnswer(
         ("", ""), "parent", status="unanswered", note=note
     )
+
+
+def test_a_steer_to_the_parent_does_not_wait_behind_its_childs_question(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A steer ends the parent's wait on its child, so the parent reads it before the answer.
+
+    `queued behind a waiting question` holds for the parent's own question alone.
+    """
+    child = _child(tmp_path, _question())
+    parent = tmp_path / "parent"
+    parent.mkdir()
+    log = parent / "logs.jsonl"
+    call = {"type": "tool.call", "name": "read_background", "call_id": 7, "ok": None}
+    log.write_text(
+        json.dumps({"type": "session.start", "mode": "run"}) + "\n" + json.dumps(call) + "\n"
+    )
+    said: list[tuple[bool, str]] = []
+
+    def ask(request: operator_prompts.QuestionRequest, /) -> operator_prompts.QuestionAnswer:
+        said.append(directive_actions.submit_composer_line(parent, "use the staging host"))
+        ipc_steer.clear_steer_answer(parent)
+        ipc_steer.clear_steer_request(parent)
+        return operator_prompts.QuestionAnswer(tuple("80" for _ in request.questions), "frontend")
+
+    prompts = operator_prompts.OperatorPrompts(
+        questioner=ask, journal=event_log.EventSink(log).emit, session_dir=parent
+    )
+    child_watch.ChildWatch(prompts, parent)(child, "child 1 child", "waiting")
+    prompts.ask((schema.UserQuestion(question="Which port?"),), call_id=8)
+    assert said == [
+        (True, "steer queued, not yet delivered"),
+        (True, "steer queued behind a waiting question; not yet delivered"),
+    ]
 
 
 def test_a_queued_question_is_not_relayed(tmp_path: pathlib.Path) -> None:

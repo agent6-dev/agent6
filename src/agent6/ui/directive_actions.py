@@ -183,6 +183,39 @@ def _waits_on_command(session_dir: pathlib.Path) -> bool:
     return False
 
 
+def _waits_on_question(session_dir: pathlib.Path) -> bool:
+    """Return whether the worker is paused on a question that has no answer yet.
+
+    Its own question names its `ask_user` call. One that names no call is agent6's, asked before
+    an execution, or a child's: it holds a worker that has taken no turn, as one that opens with
+    its children. A worker that takes turns reads the steer beside its child's question.
+
+    Args:
+        session_dir: The live session.
+
+    Returns:
+        True when the worker reads no steer until a question has its answer.
+    """
+    answered: set[object] = set()
+    uncalled = took_turn = False
+    for event in session_log.events_backward(session_dir / layout.LOGS_NAME):
+        kind = event.get("type")
+        if kind == "question.answer":
+            answered.add(event.get("id"))
+        elif kind == "question.prompt":
+            if event.get("wait") is not False and event.get("id") not in answered:
+                if event.get("call_id") is not None:
+                    return True
+                uncalled = True
+        elif kind in _EXECUTION_BOUNDARIES:
+            break
+        elif event.get("panel_id") is None:
+            if kind in ("tool.call", "tool.result"):
+                return False  # the worker's newest tool row: no older question holds it
+            took_turn = took_turn or kind == "model.call"
+    return uncalled and not took_turn
+
+
 def _stop(
     session_dir: pathlib.Path, typed: str, _config_paths: tuple[pathlib.Path, ...]
 ) -> tuple[bool, str]:
@@ -316,10 +349,15 @@ def submit_composer_line(
         said = "steering now, interrupting the call in flight" + (
             "; the steer that waited follows it" if ahead else ""
         )
-    elif ahead and sent.strip().lower() not in ipc_steer.STEER_VERBS:
-        said = f"steer queued behind {ahead} other{'s' if ahead > 1 else ''}; not yet delivered"
     else:
-        said = "steer queued, not yet delivered"
+        behind = ["a waiting question"] if _waits_on_question(session_dir) else []
+        if ahead and sent.strip().lower() not in ipc_steer.STEER_VERBS:
+            behind.append(f"{ahead} other{'s' if ahead > 1 else ''}")
+        said = (
+            f"steer queued behind {' and '.join(behind)}; not yet delivered"
+            if behind
+            else "steer queued, not yet delivered"
+        )
     # A token inside the sent text travelled as words, in case it was meant as a directive.
     if (stray := agent6_directive.stray_directive(sent)) is not None:
         said += f" (`{stray}` mid-line is text; a directive has to start the line)"

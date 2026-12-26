@@ -57,6 +57,8 @@ class PromptDispatcher:
         self._seen: set[str] = set()
         # The modals still waiting on the operator, by claim key.
         self._open: dict[str, modals.QuestionModal] = {}
+        # The sets an answer was seen on disk for, by session, id and time asked.
+        self._answered: set[tuple[pathlib.Path, str, float | None]] = set()
 
     def reset(self) -> None:
         """Forget every claimed prompt, at a session boundary."""
@@ -123,11 +125,33 @@ class PromptDispatcher:
         """
         if f"{session_dir}|{qp.id}" in self._open:
             return False
-        if ipc_questions.question_answers_written(session_dir, qp.id):
-            return False  # answered here already; the run reads the file at its next turn
+        if self.answered(session_dir, qp):
+            return False
         self.claim(session_dir, qp.id)
         self._push(session_dir, qp, queued=not (qp.blocking and live), live=live)
         return True
+
+    def answered(self, session_dir: pathlib.Path, qp: state_types.QuestionPrompt) -> bool:
+        """Return whether a set has an answer, in the journal or on disk for the run to read.
+
+        The run deletes the file a moment before its journal row lands, so an answer seen once
+        stands. A start that died asking asks again under the same id, at a later time.
+
+        Args:
+            session_dir: The session the answer is written to.
+            qp: The set.
+
+        Returns:
+            True once the journal or the disk has shown an answer to the set.
+        """
+        if qp.answered:
+            return True
+        asked = (session_dir, qp.id, qp.asked_at)
+        if asked not in self._answered and ipc_questions.question_answers_written(
+            session_dir, qp.id
+        ):
+            self._answered.add(asked)
+        return asked in self._answered
 
     def mark_gone(self, session_dir: pathlib.Path, still_open: Collection[str]) -> None:
         """Withdraw the forms for sets another surface answered.

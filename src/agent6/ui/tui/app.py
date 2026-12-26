@@ -244,9 +244,26 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         """The listing label for every run screen, with its mode and unmerged mark."""
         return self._merge.status_label(self.state.mode or self.mode, *self.dir_status)
 
+    def waiting_question(self) -> state_types.QuestionPrompt | None:
+        """Return the question set the live run waits on, which Tab opens from the message box.
+
+        Returns:
+            The oldest set without an answer; None when there is none or the run is not live.
+        """
+        if not self.session_controllable():
+            return None
+        return next(
+            (
+                q
+                for q in self.state.questions
+                if q.blocking and not self._prompts.answered(self.session_dir, q)
+            ),
+            None,
+        )
+
     def waiting_label(self) -> str:
         """Return the status label, marked when the question set the run waits on has a draft."""
-        waited = next((q for q in self.state.questions if q.blocking and not q.answered), None)
+        waited = self.waiting_question()
         if waited is not None and ipc_questions.read_question_draft(
             self.session_dir, waited.id, len(waited.questions)
         ):
@@ -995,15 +1012,10 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             isinstance(self.screen, conversation.ConversationScreen | dashboard.DashboardScreen)
             and isinstance(self.focused, composer.SteerInput)
             and not self.screen.query(composer.ApprovalRow)
-            and self.session_controllable()
+            and (waited := self.waiting_question()) is not None
+            and self._prompts.open_set(self.session_dir, waited, live=True)
         ):
-            for qp in self.state.questions:
-                if (
-                    qp.blocking
-                    and not qp.answered
-                    and self._prompts.open_set(self.session_dir, qp, live=True)
-                ):
-                    return
+            return
         super().action_focus_next()
 
     def action_answer_question(self) -> None:

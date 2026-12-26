@@ -10,11 +10,13 @@ the steer merges at turn 1's boundary, their work at turn 2's, and turn 3's call
 
 from __future__ import annotations
 
+import concurrent.futures
 import dataclasses
 import datetime
 import json
 import pathlib
 import subprocess
+import threading
 import types
 from typing import Any
 from unittest import mock
@@ -23,19 +25,22 @@ import pytest
 
 from agent6 import budget_usage, child_records, directive, kinds
 from agent6.app import finalize
-from agent6.app.parallel import children
+from agent6.app.parallel import children, relay
 from agent6.config import model as config_model
 from agent6.graph import curator, models
 from agent6.harness import loop, operator_bridge, provider_call, run_chain
 from agent6.harness.parallel import merge as parallel_merge
 from agent6.providers import provider_types
-from agent6.sessions import child_dispatch, ipc, journal
+from agent6.sessions import child_dispatch, event_log, ipc, journal
 from agent6.sessions import layout as sessions_layout
+from agent6.tools import operator_prompts
 from agent6.tools import results as tools_results
+from agent6.ui import directive_actions, steer
 from agent6.ui.cli import parallel as cli_parallel
 from agent6.vcs.git import merge_ops, ref_read
 from agent6.viewmodel import transcript as viewmodel_transcript
 from tests import child_env
+from tests.unit import test_child_watch
 
 
 def _silent(_msg: str) -> None:
@@ -1142,7 +1147,7 @@ def test_parent_spawner_gate_in_a_child(
 def _opening_wf(
     repo: pathlib.Path,
     spawner: _FakeGroupSpawner,
-    events: _FakeEvents,
+    events: _FakeEvents | event_log.EventSink,
     *,
     order: tuple[int, ...],
     verify_command: tuple[str, ...] = (),
@@ -1265,6 +1270,75 @@ def test_a_steer_sent_while_the_opening_ran_is_the_runs_next_work(tmp_path: path
     assert merged < steered
     # The model works from the winner's tree.
     assert "child2.txt" in _git(repo, "ls-tree", "--name-only", "refs/agent6/parent").split()
+
+
+def test_a_steer_to_an_opening_waits_behind_its_childs_question(
+    tmp_path: pathlib.Path, request: pytest.FixtureRequest
+) -> None:
+    """The run takes no turn until its children end, so it reads the steer after the answer.
+
+    The reply read `steer queued, not yet delivered`, as for a parent that takes turns meanwhile.
+    """
+    repo, session = tmp_path / "repo", tmp_path / "session"
+    _init_repo(repo)
+    session.mkdir()
+    asking = test_child_watch._child(tmp_path, test_child_watch._question())
+    events = event_log.EventSink(session / "logs.jsonl")
+    called = threading.Event()
+    said: list[tuple[bool, str]] = []
+    read_first: list[bool] = []
+
+    def ask(_request: operator_prompts.QuestionRequest, /) -> operator_prompts.QuestionAnswer:
+        said.append(directive_actions.submit_composer_line(session, "also add a changelog line"))
+        read_first.append(called.wait(1.5))  # the run looks at its children each half second
+        return operator_prompts.QuestionAnswer(("80", "here"), "frontend")
+
+    prompts = operator_prompts.OperatorPrompts(
+        questioner=ask, journal=events.emit, session_dir=session
+    )
+
+    class _AskingSpawner(_FakeGroupSpawner):
+        """Its first child ends once the parent's operator has answered its question."""
+
+        def __call__(
+            self, children: list[child_records.ChildTask], group: str, *, at: str | None = None
+        ) -> list[child_records.StartedChild]:
+            first, *rest = super().__call__(children, group, at=at)
+            if len(self.calls) > 1:
+                return [first, *rest]
+            running: concurrent.futures.Future[child_records.ChildResult] = (
+                concurrent.futures.Future()
+            )
+
+            def watch() -> None:
+                relay.ChildWatch(prompts, session)(asking, "attempt 1 child", "waiting")
+                running.set_result(first.result.result())
+
+            threading.Thread(target=watch, daemon=True).start()
+            return [dataclasses.replace(first, result=running), *rest]
+
+    spawner = _AskingSpawner(repo, "session", tmp_path / "wt")
+    wf, provider = _opening_wf(repo, spawner, events, order=(1, 2, 3))
+    hooks = steer.file_bridge_steer(session)
+    request.addfinalizer(hooks.restore)
+    wf.bridge = dataclasses.replace(
+        wf.bridge,
+        steer_requested=hooks.requested,
+        steer_prompt=hooks.prompt,
+        steer_clear=hooks.clear,
+    )
+
+    def finish(*_args: Any, **_kwargs: Any) -> provider_types.ProviderResponse:
+        called.set()
+        return _resp_tool("finish_session", {"summary": "added it"}, "t1")
+
+    provider.call.side_effect = finish
+    result = wf.run("add a child file")
+
+    assert (result.reason, provider.call.call_count) == ("finish_session", 1)
+    assert read_first == [False]
+    assert any("also add a changelog line" in t for t in _user_texts(_final_messages(provider)))
+    assert said == [(True, "steer queued behind a waiting question; not yet delivered")]
 
 
 def test_an_opening_whose_children_all_fail_ends_with_no_child_result(
