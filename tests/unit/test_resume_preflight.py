@@ -16,7 +16,7 @@ import time
 
 import pytest
 
-from agent6 import operator_input, paths
+from agent6 import kinds, operator_input, paths
 from agent6.app import confine, execution, preflight, resume_record, role_providers, run
 from agent6.app import reporter as app_reporter
 from agent6.app import resume as resume_mod
@@ -592,6 +592,88 @@ def _finished_execution(*_a: object, **_k: object) -> object:
     from agent6.app import execution
 
     return execution.ExecutionEnd(0)
+
+
+def _session_record(repo: pathlib.Path, session_id: str, mode: str, **fields: str) -> pathlib.Path:
+    """Write a session of the mode in its own bucket, at HEAD, with the snapshot a resume reads."""
+    base = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
+    ).stdout.strip()
+    session_dir = (
+        sessions_layout.bucket_dir(paths.state_dir(repo), kinds.session_bucket(mode)) / session_id
+    )
+    session_dir.mkdir(parents=True)
+    manifest = {"version": 0, "session_id": session_id, "mode": mode, "user_task": "t"}
+    if mode == "run":
+        manifest |= {"base_sha": base, "base_branch": "main", "run_branch": f"agent6/{session_id}"}
+    (session_dir / "manifest.json").write_text(json.dumps(manifest | fields), encoding="utf-8")
+    (session_dir / "loop_state.json").write_text(
+        json.dumps(
+            {
+                "version": loop_snapshot.SNAPSHOT_VERSION,
+                "system": "s",
+                "messages": [],
+                "tool_calls": 0,
+                "next_turn": 1,
+                "root_task_id": None,
+                "original_task": "t",
+                "verify_command": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    return session_dir
+
+
+def test_a_task_steer_on_resume_queues_a_task_for_a_finished_run(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`resume --steer "/task TEXT"` queues TEXT as one task request and writes no steer.
+
+    No test drove `/task` through a resume: its text sent to the model as a steer, or
+    dropped, passed.
+    """
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git_repo(repo)
+    monkeypatch.chdir(repo)
+    monkeypatch.setenv("AGENT6_DETACHED_AWAY", "deny")
+    session_dir = _session_record(repo, "run-TASK11", "run")
+    _stub_load_effective(monkeypatch, _PLANNER_AND_WORKER, tmp_path)
+    monkeypatch.setattr(session_setup, "check_provider_keys", _nothing)
+    monkeypatch.setattr(session_runtime, "select_isolation", _unconfined)
+    monkeypatch.setattr(git_read, "verify_git_identity", _nothing)
+    monkeypatch.setattr(execution, "run_execution", _finished_execution)
+    steer = "/task add a --json flag"
+    assert cli_resume._cmd_resume((), "run-TASK11", force=False, steer=steer) == 0
+    assert ipc.drain_requests(session_dir) == [ipc.OperatorRequest("task", "add a --json flag")]
+    assert not ipc.steer_request_pending(session_dir)
+    assert ipc.queued_steers(session_dir) == ()
+
+
+@pytest.mark.parametrize(
+    ("mode", "fields"), [("ask", {}), ("run", {"parked_task": "t"})], ids=["ask", "parked"]
+)
+def test_a_task_steer_on_resume_is_refused_where_no_task_graph_takes_it(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    mode: str,
+    fields: dict[str, str],
+) -> None:
+    """An ask session or a parked run refuses `/task` on resume and queues nothing.
+
+    No test drove the refusal: an accepted `/task` there would have passed.
+    """
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git_repo(repo)
+    monkeypatch.chdir(repo)
+    session_dir = _session_record(repo, "s-TASK22", mode, **fields)
+    steer = "/task add a --json flag"
+    assert cli_resume._cmd_resume((), "s-TASK22", force=False, steer=steer) == 2
+    assert "/task is a composer command, not an instruction" in capsys.readouterr().err
+    assert ipc.drain_requests(session_dir) == []
 
 
 def test_a_frontend_teardown_failure_still_clears_the_worker_pid_on_resume(
@@ -1359,8 +1441,6 @@ def test_resume_model_flag_is_recorded_and_replayed(
     _stub_load_effective(monkeypatch, _PLANNER_CONFIG, tmp_path)
     session_dir = paths.state_dir(repo) / "sessions" / "runs" / "plan-MODEL1"
     routes: list[tuple[str, str]] = []
-
-    from agent6 import kinds
 
     def _route(
         cfg: config_model.Config, role: kinds.RoleName, *, reporter: object, model_flag: str = ""
