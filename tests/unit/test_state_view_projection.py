@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 import os
 import pathlib
 
 from agent6.sessions import process
+from agent6.viewmodel import listing
+from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import records as state_types
-from agent6.viewmodel.session import state
+from agent6.viewmodel.session import state, status
 from agent6.viewmodel.session import view as state_view
 
 
@@ -76,3 +79,47 @@ def test_a_session_is_live_from_the_registration_of_a_resumes_worker(
     # The worker of the execution that ended is still at its teardown: nothing reads a steer.
     process.write_worker_pid(tmp_path, os.getpid(), "first")
     assert live() is False
+
+
+def test_a_resume_that_has_not_started_yet_reads_starting_on_every_surface(
+    tmp_path: pathlib.Path,
+) -> None:
+    """The web's `live` alone knew of it: each status word was still the old end."""
+    rows: list[dict[str, object]] = [
+        {"type": "session.start", "mode": "run", "execution_id": "first"},
+        {"type": "session.stop", "reason": "steer_abort", "execution_id": "first"},
+    ]
+    logs = tmp_path / "logs.jsonl"
+
+    def seen(*more: dict[str, object]) -> set[tuple[str, bool]]:
+        """Return the word and the liveness that the listing, the log and the fold give."""
+        logs.write_text("".join(json.dumps(row) + "\n" for row in [*rows, *more]))
+        facts = session_log.scan_session_log(logs).status_facts()
+        shown = state_view.session_state_as_dict(state.fold_session(iter([*rows, *more])), tmp_path)
+        live = listing.session_is_live(tmp_path)
+        return {
+            (listing.summarize_session_dir(tmp_path).status, live),
+            (status.status_for_session_dir(tmp_path, facts)[0], live),
+            (str(shown["status"]), bool(shown["live"])),
+        }
+
+    process.write_worker_pid(tmp_path, os.getpid(), "next")
+    assert seen() == {("starting", True)}
+    # An open question before the start reads `waiting`.
+    questions = [{"question": "Keep?"}]
+    asked: dict[str, object] = {"type": "question.prompt", "id": "question-1"}
+    asked["questions"] = questions
+    assert seen(asked) == {("waiting", True)}
+    # The worker of the execution that ended, a dead worker, a record that names no execution and
+    # a journal that names none keep the old end.
+    ended = {("stopped", False)}
+    process.write_worker_pid(tmp_path, os.getpid(), "first")
+    assert seen() == ended
+    process.write_worker_pid(tmp_path, 999_999_999, "next")
+    assert seen() == ended
+    (tmp_path / "worker.pid").write_text(process.pid_record(os.getpid()))
+    assert seen() == ended
+    process.write_worker_pid(tmp_path, os.getpid(), "next")
+    for row in rows:
+        del row["execution_id"]
+    assert seen() == ended

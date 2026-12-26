@@ -343,6 +343,7 @@ class StatusFacts:
     the same answers for the same log.
 
     Attributes:
+        execution_id: The journal's last execution; "" when it names none.
         started: A session.start was seen; a parked or created run has none.
         finished: A session.stop was seen and no later execution began.
         verification: The final verification word, or None when unknown.
@@ -359,6 +360,7 @@ class StatusFacts:
         in_review: This execution's latest review panel is running.
     """
 
+    execution_id: str = ""
     started: bool = False
     finished: bool = False
     verification: kinds.Verification | None = None
@@ -429,6 +431,25 @@ def _with_note(reason: format.StatusReason, note: str) -> format.StatusReason:
     return " · ".join(filter(None, (reason, note)))
 
 
+def _starts_next(session_dir: pathlib.Path, facts: StatusFacts) -> bool:
+    """Return whether a worker holds the session for an execution that has not started yet.
+
+    A resume registers its worker before it asks about a changed tree, and can end there.
+
+    Args:
+        session_dir: The session's state dir.
+        facts: The facts of its journal, which ends in the stop of the execution before.
+
+    Returns:
+        True from the worker's registration to the start of its execution.
+    """
+    if not facts.finished or not facts.execution_id:
+        return False
+    worker = process.read_live_worker_identity(session_dir)
+    # A record of an older agent6 names no execution.
+    return worker is not None and worker.execution not in (None, facts.execution_id)
+
+
 def _recorded_status(
     session_dir: pathlib.Path,
     facts: StatusFacts,
@@ -451,6 +472,8 @@ def _recorded_status(
         # Before session.start too: a run asks about uncommitted changes before it starts, and a
         # resume asks before its own execution begins, while the journal still ends in a stop.
         word, reason = "waiting", _waiting_reason(facts)
+    elif _starts_next(session_dir, facts):
+        word, reason = "starting", ""
     elif facts.finished:
         word, reason = status_word(
             finished=True,

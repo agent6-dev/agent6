@@ -179,6 +179,7 @@ class LogScan:
             The facts `status_for_session_dir` reads.
         """
         return session_status.StatusFacts(
+            execution_id=self.execution_id or "",
             started=self.saw_start,
             finished=self.finished,
             verification=self.verification,
