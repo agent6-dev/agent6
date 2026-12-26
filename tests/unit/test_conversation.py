@@ -524,7 +524,15 @@ def test_request_limits_keep_newest_media_and_leave_call_ids_intact() -> None:
             ]
         )
     refused = conv.limit_attachments()
-    assert {call_id for call_id, _ in refused} == {"0", "1"}
+    limit = "the limit is four images per turn and request"
+    assert refused == tuple(
+        (
+            i,
+            f"Image '{i}.png' was in an earlier request and is no longer in the request: {limit}."
+            " To see this image again, call `read_file` on it.",
+        )
+        for i in "10"
+    ), "a model that had seen the image read `Cannot deliver image`"
     items = [
         it
         for msg in conv.messages
@@ -534,6 +542,21 @@ def test_request_limits_keep_newest_media_and_leave_call_ids_intact() -> None:
     ]
     assert [it.tool_use_id for it in items] == list("012345")
     assert [it.attachment is not None for it in items] == [False, False, True, True, True, True]
+
+
+def test_an_image_no_request_held_reads_as_not_delivered() -> None:
+    """Five new images in one message: no reply followed the oldest, so the model never had it."""
+    conv = loop_conversation.Conversation()
+    reads = conv.assistant([_tool_use_block(str(i), path=f"{i}.png") for i in range(5)])
+    images = [kinds.MediaAttachment(b"x", "image/png", f"{i}.png") for i in range(5)]
+    conv.results(
+        [
+            loop_conversation.ToolResultItem(use.id, image.summary(), use, image)
+            for use, image in zip(reads.tool_uses, images, strict=True)
+        ]
+    )
+    ((call_id, text),) = conv.limit_attachments()
+    assert call_id == "0" and text.startswith("Cannot deliver image '0.png': the limit is four")
 
 
 def test_append_only_limit_refuses_the_new_image_without_changing_sent_results() -> None:

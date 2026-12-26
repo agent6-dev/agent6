@@ -188,11 +188,12 @@ class AttachmentBudget:
     image_count: int = 0
     document_count: int = 0
 
-    def refusal(self, attachment: kinds.MediaAttachment) -> str:
+    def refusal(self, attachment: kinds.MediaAttachment, *, seen: bool = False) -> str:
         """Accept an attachment or return a path-bearing limit refusal.
 
         Args:
             attachment: The original bytes to count.
+            seen: An earlier request held the attachment and the model answered it.
 
         Returns:
             Empty text on acceptance, otherwise the limit and what resolves it.
@@ -226,6 +227,12 @@ class AttachmentBudget:
             self.image_bytes += attachment.byte_size
         if not reason:
             return ""
+        if seen:
+            return (
+                f"{kind.capitalize()} {attachment.source_path!r} was in an earlier request and is"
+                f" no longer in the request: {reason}."
+                f" To see this {kind} again, call `read_file` on it."
+            )
         return f"Cannot deliver {kind} {attachment.source_path!r}: {reason}. {advice}"
 
 

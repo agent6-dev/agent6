@@ -81,12 +81,17 @@ def test_a_snapshot_keeps_the_reference_and_a_reload_checks_the_stored_bytes(
     )
 
 
-def test_a_request_keeps_the_newest_four_images_and_labels_the_older_ones() -> None:
-    """Operator images share the request limit `read_file` images have."""
+@pytest.mark.parametrize("answered", [True, False])
+def test_a_request_keeps_the_newest_four_images_and_labels_the_older_ones(answered: bool) -> None:
+    """Operator images share the request limit `read_file` images have.
+
+    An image the model had seen in an earlier request read as one it was never shown.
+    """
     conversation = loop_conversation.Conversation()
     images = [_image(shade) for shade in range(5)]
     conversation.notice("first", origin="operator", images=(images[0],))
-    conversation.assistant([{"type": "text", "text": "ok"}])
+    if answered:
+        conversation.assistant([{"type": "text", "text": "ok"}])
     conversation.notice("more", origin="operator", images=tuple(images[1:]))
 
     refused = conversation.limit_attachments()
@@ -98,11 +103,14 @@ def test_a_request_keeps_the_newest_four_images_and_labels_the_older_ones() -> N
         f"a request holds at most four images and {media.IMAGE_TOTAL_BYTES // mib} MiB of images,"
         f" {media.IMAGE_MAX_BYTES // mib} MiB each"
     )
+    if answered:
+        why = f"it was in an earlier request and is no longer in the request, because {why}"
     line = f"[{old.label()} is not shown: {why}]"
     assert refused == (("", line),)
-    assert conversation.to_wire()[0]["content"] == [
-        {"type": "text", "text": f'first\n<harness topic="media">{line}</harness>'}
-    ]
+    assert conversation.to_wire()[0]["content"][0] == {
+        "type": "text",
+        "text": f'first\n<harness topic="media">{line}</harness>',
+    }
     assert len(_blocks(conversation)) == 5  # the text and the four newest images
 
 

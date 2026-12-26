@@ -45,6 +45,9 @@ ImageLoader = Callable[[operator_input.ImageRef], "kinds.MediaAttachment | str"]
 _EPHEMERAL = {"type": "ephemeral"}
 # Why an older image leaves a request: `media.AttachmentBudget` counts the newest first.
 _OVER_BUDGET = "a request holds at most four images and 4 MiB of images, 2 MiB each"
+_SEEN_OVER_BUDGET = (
+    f"it was in an earlier request and is no longer in the request, because {_OVER_BUDGET}"
+)
 
 
 def image_block(image: kinds.MediaAttachment) -> dict[str, Any]:
@@ -650,6 +653,10 @@ class Conversation:
         budget = media.AttachmentBudget(append_only=append_only)
         refused: list[tuple[str, str]] = []
         positions = range(len(self._messages))
+        # The newest reply answered a request that held every message before it.
+        reply = max(
+            (i for i in positions if isinstance(self._messages[i], AssistantMessage)), default=-1
+        )
         for mi in positions if append_only else reversed(positions):
             message = self._messages[mi]
             if not isinstance(message, UserMessage):
@@ -658,11 +665,14 @@ class Conversation:
             for ii in indices if append_only else reversed(indices):
                 item = message.items[ii]
                 if isinstance(item, Notice):
+                    why = _SEEN_OVER_BUDGET if mi < reply else _OVER_BUDGET
                     lines = self.drop_notice_images(
-                        mi, ii, lambda image: _OVER_BUDGET if budget.refusal(image) else ""
+                        mi, ii, lambda image, why=why: why if budget.refusal(image) else ""
                     )
                     refused.extend(("", line) for line in lines)
-                elif item.attachment is not None and (reason := budget.refusal(item.attachment)):
+                elif item.attachment is not None and (
+                    reason := budget.refusal(item.attachment, seen=mi < reply)
+                ):
                     self.set_result_content(mi, ii, reason, drop_attachment=True)
                     refused.append((item.tool_use_id, reason))
         return tuple(refused)
