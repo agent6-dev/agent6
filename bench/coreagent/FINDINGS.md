@@ -1,6 +1,6 @@
 # Core-loop experiments: findings
 
-Measurements from the `bench/coreagent` harness (see its README): multi-component tasks scored by a hidden grader; `score` is the fraction of grader cases passing (partial credit, low variance), `solved` is score 1.0.
+Measurements from [single-worker runs](README.md#conditions-conditions-in-runpy) in `bench/coreagent`: multi-component tasks scored by a hidden grader; `score` is the fraction of grader cases passing (partial credit, low variance), `solved` is score 1.0.
 Adoption rule: better everywhere becomes the default; helps some models and hurts others becomes an off-by-default knob; helps nowhere is removed.
 Result JSONL for every experiment is under `results/`.
 

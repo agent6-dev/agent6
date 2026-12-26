@@ -11,8 +11,7 @@ plus a private ``XDG_STATE_HOME`` so the run's ``logs.jsonl`` is found
 deterministically. Runs execute in a thread pool (separate agent6 processes), so
 ``--parallel N`` scales sample count within a fixed wall-clock budget.
 
-Conditions are config-override fragments (see ``CONDITIONS``): ``baseline`` is the
-shipped default; the others toggle one knob so an A/B isolates that knob. The
+``baseline`` uses the shared single-worker config without overrides from ``CONDITIONS``. The
 prompt handed to the agent is deliberately NEUTRAL about decomposition -- any
 difference in DAG use comes from the condition's config, not the task prompt.
 
@@ -93,8 +92,6 @@ def task_prompt(task: str, module: str) -> str:
     )
 
 
-# Condition -> extra config TOML appended to the per-run config. Empty == shipped
-# default. New knobs plug in here once they exist.
 CONDITIONS: dict[str, str] = {
     "baseline": "",
     # G12 extends the base config's trailing [harness] table.

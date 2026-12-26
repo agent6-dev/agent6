@@ -83,9 +83,11 @@ Dry runs print each config path and do not append result rows.
 
 ## Conditions (`CONDITIONS` in run.py)
 
+Every condition measures a single worker per run: `harness.parallel.tool = false` disables `parallel` and `steer_child`.
+
 | Condition | Setting | Comparison |
 |-----------|---------|------------|
-| `baseline` | Shipped defaults: `harness.verify.when = "never"` | G12 and B15 control |
+| `baseline` | `harness.verify.when = "never"` | G12 and B15 control |
 | `verify_finish` | `harness.verify.when = "finish"` | G12 treatment: harness runs the finish gate; both arms retain the same tools and verify command |
 | `decompose` | `harness.prompt.decompose = "on"` | Front-loaded decomposition |
 | `compact_tight` | Lower compaction thresholds | Force compaction on moderate tasks |

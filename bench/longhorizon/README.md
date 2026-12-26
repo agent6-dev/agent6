@@ -52,7 +52,9 @@ tools, so a hand-written feed no generator reproduces scores zero.
 
 ## Conditions (`CONDITIONS` in run.py)
 
-- `baseline`: shipped defaults (adaptive thresholds; memories on).
+Every condition measures a single worker per session: `harness.parallel.tool = false` disables `parallel` and `steer_child`.
+
+- `baseline`: adaptive compaction thresholds and a shared memory store.
 - `window16k` / `window32k` / `window64k`: `[compaction]` thresholds pinned to
   what the shipped adaptive fractions (45%/80%) resolve to on that window.
   That is the regime a small/open-model user gets BY DEFAULT, not an

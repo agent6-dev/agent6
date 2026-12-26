@@ -1,6 +1,6 @@
 # Long-horizon experiments: findings
 
-Measurements from the `bench/longhorizon` harness (see its README): multi-session tasks over a repository whose conventions a later session needs (orchard, three sessions; ledger, five sessions), a retention probe (stylebook, ten rules), a six-stage pipeline (relay); hidden-grader partial credit; records in `results/`.
+Measurements from [single-worker sessions](README.md#conditions-conditions-in-runpy) in `bench/longhorizon`: multi-session tasks over a repository whose conventions a later session needs (orchard, three sessions; ledger, five sessions), a retention probe (stylebook, ten rules), a six-stage pipeline (relay); hidden-grader partial credit; records in `results/`.
 Conditions: `baseline` (the cross-run memory store persists between sessions), `fresh_state` (each session starts empty), `poisoned` (stale memories planted before session 2), `window16k` and `window32k` (compaction thresholds forced down).
 Adoption rule: better everywhere becomes the default; helps some models becomes a knob; helps nowhere is removed.
 
