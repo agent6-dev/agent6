@@ -132,6 +132,12 @@ def _pending_key(event: dict[str, Any], name: str) -> int | str:
     return cid if isinstance(cid, int) else name
 
 
+def _error_tail(event: Mapping[str, Any]) -> str:
+    """Return why a command or gate failed: its stderr tail, else its stdout tail."""
+    tails = (str(event.get(key) or "").strip() for key in ("stderr_tail", "stdout_tail"))
+    return next((tail for tail in tails if tail), "")
+
+
 def queued_question_line(event: Mapping[str, Any]) -> str:
     """Return the line naming a question the model queued: its id, each question, its options."""
     asked = "; ".join(
@@ -308,9 +314,7 @@ class PendingItems:
             body=transcript_text.verify_body(command, detail),
             detail=detail,
             ok=None if starting else event.get("exit_code") == 0,
-            tail=terminal.scrub_terminal_controls(
-                str(event.get("stderr_tail") or event.get("stdout_tail") or "").strip()
-            )
+            tail=terminal.scrub_terminal_controls(_error_tail(event))
             if not starting and event.get("exit_code") != 0
             else "",
         )
@@ -335,9 +339,9 @@ class PendingItems:
         pending, call_preview = self._pending.pop(key)
         ok = viewmodel_events.tool_result_ok(event.get("ok"))
         detail = str(event.get("summary", "")).strip()
-        # A failed tool's tail is why; a passed one's is its substance.
-        if not ok:
-            tail = str(event.get("stderr_tail") or event.get("stdout_tail") or "").strip()
+        # A failure's tail is why; `ok` says only that the command ran. A pass's is its substance.
+        if not ok or event.get("exit_code") not in (None, 0):
+            tail = _error_tail(event)
         elif name in ("run_command", "run_metric_command"):
             tail = str(event.get("stdout_tail") or "").strip()
         elif name == "read_file":

@@ -4,10 +4,16 @@
 
 from __future__ import annotations
 
+import io
 import pathlib
 from typing import Any
 
-from agent6.sessions import event_log, journal_operator
+from agent6.sessions import event_log, journal_operator, journal_tools
+from agent6.tools import result_format, results
+from agent6.ui.acp import model as acp_model
+from agent6.ui.acp import updates as acp_updates
+from agent6.ui.cli import console_render
+from agent6.ui.web import model as web_model
 from agent6.viewmodel import cache_usage, log_line, transcript, transcript_text
 from agent6.viewmodel.session import state as viewmodel_state
 from agent6.viewmodel.session import status as session_status
@@ -202,6 +208,50 @@ def test_failed_tool_keeps_a_tail() -> None:
     ]
     (item,) = transcript.fold_transcript(events)
     assert item.ok is False and "No such file" in item.tail
+
+
+def _command(code: int | None, *, out: str = "", err: str = "") -> list[dict[str, Any]]:
+    """Return the journal rows of a `run_command` that ran and returned `code`."""
+    result = results.ExecResult(
+        returncode=code, stdout=out, stderr=err, duration_s=0.0, exec_failed=False
+    )
+    row = journal_tools.ToolResult(
+        name="run_command",
+        ok=True,
+        summary=result.summary(),
+        call_id=1,
+        **result_format.tool_result_fields("run_command", result),
+    )
+    argv = {"argv": ["touch", "/etc/x"]}
+    return [
+        {"type": "tool.call", "name": "run_command", "call_id": 1, "args_preview": argv},
+        {"type": "tool.result", **row.model_dump(mode="json", exclude_none=True)},
+    ]
+
+
+def test_a_command_that_exits_non_zero_shows_its_error_output_on_every_surface() -> None:
+    """`ok` says the command ran, so a refused `touch` showed `exit=1` and not why."""
+    denied = "touch: cannot touch '/etc/x': Permission denied"
+    rows = _command(1, out="partial", err=denied + "\n")
+    (item,) = transcript.fold_transcript(rows)
+    assert (item.ok, item.tail) == (True, denied)
+    console = io.StringIO()
+    view = console_render.ConsoleView(console, color=False)
+    for row in rows:
+        view.feed(row)
+    (entry,) = web_model.conversation_items(rows)
+    (call,) = acp_updates.updates_for(item)
+    assert isinstance(call, acp_model.ToolCallUpdate)
+    web = "".join(text for line in entry["lines"] for text, _style in line)
+    assert all(denied in shown for shown in (console.getvalue(), web, call.text))
+    # A command that wrote no error says why on stdout; one that passed, or still runs, as before.
+    for code, out, err, tail in (
+        (1, "2 failed", "\n", "2 failed"),
+        (0, "3 passed", "a warning", "3 passed"),
+        (None, "listening", "a warning", "listening"),
+    ):
+        (item,) = transcript.fold_transcript(_command(code, out=out, err=err))
+        assert item.tail == tail
 
 
 def test_tool_output_ansi_is_stripped_from_the_fold() -> None:
