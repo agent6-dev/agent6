@@ -37,6 +37,7 @@ def test_context_window_bundled_and_normalized(cache_home: pathlib.Path) -> None
     ("model", "suffix"),
     [
         ("claude-fable-5-1", ""),
+        ("claude-haiku-5-5", ""),
         ("claude-opus-5-5", "-20260101"),
         ("claude-opus-5-6", ""),
         ("claude-sonnet-5-5", ":tag"),
@@ -75,7 +76,6 @@ def test_specific_claude_window_wins_over_family(
     "model",
     [
         "claude-fable-6-1",
-        "claude-haiku-5-5",
         "claude-unknown-5-1",
         "claude-fable-5-1-preview",
         "other-5-1",

@@ -36,6 +36,7 @@ __all__ = [
 BUNDLED_CONTEXT_WINDOWS: dict[str, int] = {
     # The 4.x window is 200k with a 1M beta opt-in: pin [compaction] when enabling that beta.
     "claude-fable-5": 1_000_000,
+    "claude-haiku-5": 1_000_000,
     "claude-opus-5": 1_000_000,
     "claude-sonnet-5": 1_000_000,
     "claude-opus-4-8": 200_000,
