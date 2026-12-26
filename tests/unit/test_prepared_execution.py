@@ -262,6 +262,8 @@ def test_preparation_precedes_work_and_all_commands_share_it(
         def no_one_shot(*args: object, **kwargs: object) -> None:
             pytest.fail("a prepared dispatcher selected one-shot execution")
 
+        # agent6's own git asks for the process's one namespace probe, itself a one-shot launch.
+        jail.namespaces_work()
         monkeypatch.setattr(jail, "run_in_jail", no_one_shot)
         target = d.execution_target
         assert target is not None and target.transport == "local"
