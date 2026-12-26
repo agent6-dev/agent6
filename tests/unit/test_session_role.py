@@ -9,7 +9,10 @@ operator added: `small` and `deep`.
 from __future__ import annotations
 
 import json
+import os
 import pathlib
+import signal
+import time
 from collections.abc import Callable, Iterator, Sequence
 from typing import Any
 
@@ -23,7 +26,7 @@ from agent6.config import child_snapshot, layer, validation
 from agent6.config import model as config_model
 from agent6.harness.parallel import rank
 from agent6.models import choices, validate
-from agent6.sessions import journal, layout, manifest
+from agent6.sessions import journal, layout, manifest, process
 from agent6.ui import directive_actions, parallel_preview, spawn
 from agent6.ui.acp import prompt
 from agent6.ui.acp import session as acp_session
@@ -388,7 +391,20 @@ def test_a_follow_up_and_a_background_worker_keep_the_recorded_model(
         )
     assert handed == [[], []]
     assert record().recorded_driver.route == kinds.ModelRoute("chatgpt", "gpt-6.1-terra")
+    calls.clear()
     assert spawn.spawn_detached_resume(repo, "s-AAAAAA", steer="Go on") == ""
+    pid = process.read_worker_pid(directory())
+    assert pid is not None
+    try:
+        # The provider ends with the test, and a worker that outlives it retries for good.
+        deadline = time.monotonic() + 60
+        while process.pid_alive(pid) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert not process.pid_alive(pid)
+    finally:
+        if process.pid_alive(pid):
+            os.killpg(pid, signal.SIGKILL)  # it leads a session of its own
+    assert ran(calls) == [("gpt-6.1-terra", "low")]
 
 
 @pytest.mark.usefixtures("configure")
