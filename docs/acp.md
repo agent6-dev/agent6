@@ -367,7 +367,7 @@ An editor that requests `protocolVersion: 2` gets the same runs through v2's mes
 - A question's [draft](usage.md#drafts): an editor's option button answers at once.
 - Embedded resources in a prompt: text, `resource_link` and `image` blocks are read (a link rides in as its uri; the workspace boundary still decides what it reaches)
     - v1 drops an embedded resource, as `promptCapabilities.embeddedContext` says; v2 refuses the prompt
-- [MCP servers from the editor](#mcp-servers-from-the-editor).
+- The SSE transport for [MCP servers from the editor](#mcp-servers-from-the-editor).
 - Additional workspace roots from the editor: agent6 refuses a nonempty `additionalDirectories` list in both versions.
 
 v2 parts agent6 does not send or serve:
