@@ -161,8 +161,9 @@ class SessionFrontend:
         prompt_detach_away_mode: Asks the away mode when the run detaches.
         build_repl_hook: Builds the `run -i` / `ask -i` hook.
         save_ask_transcript: Saves an ask's transcript.
-        build_parent_spawner: Builds the dispatch spawner or None. The parent sink records child
-            activity. The watch answers child prompts and counts spend.
+        build_parent_spawner: Builds the dispatch spawner or None, from the session's id and its
+            execution's. The parent sink records child activity. The watch answers child prompts
+            and counts spend.
         agent6_exe: The agent6 executable to spawn.
         worker_registered: Runs once the execution registered its worker, before it builds a tool:
             delivers a cancel that arrived earlier and drops editor answers that are not its own.
@@ -198,6 +199,7 @@ class SessionFrontend:
             frozenset[str],
             pathlib.Path,
             pathlib.Path,
+            str,
             str,
             str,
             float | None,

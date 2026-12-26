@@ -134,6 +134,13 @@ class PackQuarantined(Event):
     warning: str = pydantic.Field(description="The warning the operator was given.")
 
 
+class ExecutionRef(pydantic.BaseModel, frozen=True, extra="forbid"):
+    """Name one execution of one session."""
+
+    session_id: str = pydantic.Field(min_length=1, description="Session identifier.")
+    execution_id: str = pydantic.Field(min_length=1, description="Execution identifier.")
+
+
 class SessionResume(Event):
     """Emitted at the start of every resumed execution."""
 
@@ -148,6 +155,11 @@ class SessionResume(Event):
     turn: int = pydantic.Field(description="The execution's turn number.")
     messages: int = pydantic.Field(description="Number of conversation messages.")
     execution_id: str = pydantic.Field(description="Execution identifier.")
+    ancestors: tuple[ExecutionRef, ...] = pydantic.Field(
+        default=(),
+        description="The executions above this one, the top one first and the one that launched it"
+        " last; absent when the operator started or resumed it.",
+    )
 
 
 class SessionResumeInterrupted(Event):
@@ -177,6 +189,11 @@ class SessionStart(Event):
     )
     message_id: str | None = pydantic.Field(
         default=None, description="The id the front-end that took the task gave it, if any."
+    )
+    ancestors: tuple[ExecutionRef, ...] = pydantic.Field(
+        default=(),
+        description="The executions above this one, the top one first and the one that launched it"
+        " last; absent when the operator started or resumed it.",
     )
 
 

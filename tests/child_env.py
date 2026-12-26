@@ -32,6 +32,7 @@ from agent6.harness.parallel import repo as child_repo
 from agent6.sessions import (
     child_dispatch,
     event_log,
+    journal,
     layout,
     process,
 )
@@ -217,6 +218,7 @@ def launch_worker(
         config=config,
         settings=cfg.role_settings("worker"),
         parent="parent",
+        ancestors=(journal.ExecutionRef(session_id="parent", execution_id="parent-execution"),),
         group="parent-p1",
         number=1,
         limits=child_records.ChildLimits(max_turns=20, deadline_at=time.time() + 90),
@@ -244,6 +246,7 @@ def dispatcher(
         explicit_leaves=frozenset(),
         mode="run",
         session_id=session_dir.name,
+        execution_id="worker-execution",
         runtime=parallel.child_runtime(),
     )
     assert spawner is not None, "a trusted worker retains the common executor for its panel"

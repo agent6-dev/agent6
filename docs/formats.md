@@ -50,6 +50,9 @@ Two or more events describe each field below the same way.
 An event lists the ones it carries on its `Shared fields:` line, where `(optional)` marks a field that may be absent or null.
 
 - `actor` (`str`): The calling role, optionally followed by a colon and detail.
+- `ancestors` (`list`): The executions above this one, the top one first and the one that launched it last; absent when the operator started or resumed it.
+- `ancestors[].execution_id` (`str`): Execution identifier.
+- `ancestors[].session_id` (`str`): Session identifier.
 - `attachment` (`object`): Attachment metadata without its binary content.
 - `attachment.byte_size` (`int`): The size of the original bytes.
 - `attachment.media_type` (`str`): The attachment's media type.
@@ -1178,7 +1181,7 @@ Shared fields: `panel_id`, `execution_id`, `turn` (optional), `trigger` (optiona
 
 Emitted at the start of every resumed execution.
 
-Shared fields: `session_id`, `user_task`, `mode`, `turn`, `messages`, `execution_id`.
+Shared fields: `session_id`, `user_task`, `mode`, `turn`, `messages`, `execution_id`, `ancestors` (optional), `ancestors[].session_id`, `ancestors[].execution_id`.
 
 - `worker_pid` (`int, optional`): Pid that reported the resume.
 - `steer` (`str`): The instruction supplied when resuming.
@@ -1195,7 +1198,7 @@ Shared fields: `turn`.
 
 Emitted when the session is created.
 
-Shared fields: `session_id` (optional), `user_task`, `mode`, `execution_id`, `images[].media_type`, `images[].byte_size`, `images[].sha256`.
+Shared fields: `session_id` (optional), `user_task`, `mode`, `execution_id`, `images[].media_type`, `images[].byte_size`, `images[].sha256`, `ancestors` (optional), `ancestors[].session_id`, `ancestors[].execution_id`.
 
 - `worker_pid` (`int, optional`): Pid that reported the start.
 - `task_source` (`str, optional`): Who supplied the task, when known.
@@ -2581,6 +2584,7 @@ Source: `app.parallel.launch.ChildLaunch`.
 - `config` (`pathlib.Path`): The child's config snapshot, beside this file; the child's sole `--config`.
 - `settings` (`ModelSettings`): What the driving role runs with.
 - `parent` (`str`): The session every listing nests the child under.
+- `ancestors` (`tuple[ExecutionRef, ...]`): The executions above the child's, the top one first and the one that launches it last; empty for a judge of `agent6 sessions compare`, which no execution launches.
 - `group` (`str`): The group the child belongs to.
 - `number` (`int`): The child's number, from 1.
 - `gate_source` (`Literal['', 'configured', 'inferred', 'adopted']`): Where the verify gate in the snapshot came from; "" for none.
@@ -3152,6 +3156,15 @@ Source: `kinds.ModelSettings`.
 - `stagnation_notice_after_s` (`float`): The seconds with no edit or verify before the notice; 0 for none.
 - `task_finish_retries` (`int`): The finish requests returned for open model-created tasks.
 - `task_stuck_notice_after_turns` (`int`): The turns between reminders on one task; 0 for none.
+
+### ExecutionRef
+
+**Support: durable but private.** Name one execution of one session.
+
+Source: `sessions.journal.ExecutionRef`.
+
+- `session_id` (`str`): Session identifier.
+- `execution_id` (`str`): Execution identifier.
 
 ### ChildLimits
 

@@ -23,7 +23,7 @@ import pydantic
 from agent6 import budget_usage, child_records, kinds, paths, portable
 from agent6.config import model as config_model
 from agent6.config import validation
-from agent6.sessions import ipc_approvals, manifest
+from agent6.sessions import ipc_approvals, journal, manifest
 
 ENV = "AGENT6_LAUNCH"
 PARENT_EXIT_SIGNAL = signal.SIGUSR1
@@ -118,6 +118,8 @@ class ChildLaunch(pydantic.BaseModel, frozen=True, extra="forbid"):
         config: The child's config snapshot, beside this file; the child's sole `--config`.
         settings: What the driving role runs with.
         parent: The session every listing nests the child under.
+        ancestors: The executions above the child's, the top one first and the one that launches
+            it last; empty for a judge of `agent6 sessions compare`, which no execution launches.
         group: The group the child belongs to.
         number: The child's number, from 1.
         gate_source: Where the verify gate in the snapshot came from; "" for none.
@@ -145,6 +147,7 @@ class ChildLaunch(pydantic.BaseModel, frozen=True, extra="forbid"):
     config: pathlib.Path
     settings: kinds.ModelSettings
     parent: str = pydantic.Field(min_length=1)
+    ancestors: tuple[journal.ExecutionRef, ...] = ()
     group: str = pydantic.Field(min_length=1)
     number: int = pydantic.Field(ge=1)
     gate_source: manifest.GateSource = ""

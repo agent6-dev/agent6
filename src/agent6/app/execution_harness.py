@@ -175,6 +175,7 @@ def build_harness(
     wf = loop.Harness(
         task_source=launch.task_source if launch is not None else "operator",
         is_child=launch is not None,
+        ancestors=launch.ancestors if launch is not None else (),
         sibling_notice=launch.sibling_notice if launch is not None else "",
         parent_may_answer=launch is not None and launch.parent_answers,
         settings=settings,

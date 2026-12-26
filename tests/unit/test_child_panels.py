@@ -139,6 +139,12 @@ def test_worker_panel_uses_shared_executor_with_inherited_limits_and_one_charge(
         assert worker.available().tokens == share.tokens - 5 - panel_tokens
         leaf = layout.bucket_dir(paths.state_dir(repo), "reviewers") / child.session_id
         assert completion.read_completion(leaf) is not None
+        rows = map(json.loads, (leaf / "logs.jsonl").read_text().splitlines())
+        (opened,) = [row for row in rows if row["type"] == "session.start"]
+        assert opened["ancestors"] == [
+            {"session_id": "parent", "execution_id": "parent-execution"},
+            {"session_id": launch.session_id, "execution_id": "worker-execution"},
+        ]
         assert len(calls) == 1 and "parallel" not in json.dumps(calls[0].get("tools", []))
         emitted = [
             json.loads(line) for line in (worker_dir / "logs.jsonl").read_text().splitlines()
@@ -440,6 +446,7 @@ def test_review_leaf_and_unproven_child_have_no_dispatch_authority(
                 explicit_leaves=frozenset(),
                 mode=mode,
                 session_id=launch.session_id,
+                execution_id="e",
                 runtime=parallel.child_runtime(),
             )
             is None
@@ -456,6 +463,7 @@ def test_review_leaf_and_unproven_child_have_no_dispatch_authority(
             explicit_leaves=frozenset(),
             mode="run",
             session_id=launch.session_id,
+            execution_id="e",
             runtime=parallel.child_runtime(),
         )
         is None

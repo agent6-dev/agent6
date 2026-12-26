@@ -756,6 +756,28 @@ def _spans(collector: _Collector) -> list[dict[str, Any]]:
     ]
 
 
+def test_a_child_exported_without_its_parent_keeps_its_ids(repo: pathlib.Path) -> None:
+    """The parent's own export completes the trace: the child already named its root span."""
+    ts = fold_tests._ts
+    above = [{"session_id": "run-p", "execution_id": "p1"}]
+    stop = {"type": "session.stop", "ts": ts(9), "reason": "answered"}
+    start = {"type": "session.start", "ts": ts(1)}
+    _write_session(repo, "run-p", [{**start, "execution_id": "p1"}, stop])
+    _write_session(repo, "run-p-p1-l1", [{**start, "execution_id": "c1", "ancestors": above}, stop])
+    config = _config(logs="none", metrics="none")
+    sent: list[dict[str, Any]] = []
+    for session_id, port in (("run-p-p1-l1", 4318), ("run-p-p1-l1", 4319), ("", 4320)):
+        collector = _Collector()
+        there = config.model_copy(update={"endpoint": f"http://127.0.0.1:{port}"})
+        export.export(repo, there, session_id=session_id, post=collector.post)
+        sent += _spans(collector)
+    alone, again, *whole = sent
+    (child,) = [span for span in whole if "parentSpanId" in span]
+    (parent,) = [span for span in whole if "parentSpanId" not in span]
+    assert alone == again == child
+    assert (alone["traceId"], alone["parentSpanId"]) == (parent["traceId"], parent["spanId"])
+
+
 @pytest.mark.parametrize("recorded", [True, False], ids=["end recorded", "no end recorded"])
 def test_a_background_command_is_sent_once_after_its_ended_execution(
     repo: pathlib.Path, recorded: bool

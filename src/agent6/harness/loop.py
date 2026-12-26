@@ -100,6 +100,7 @@ class Harness:
         bridge: What the operator can do to the run, as the front-end injects it.
         task_source: Who supplied the initial task.
         is_child: Another run started this one.
+        ancestors: The executions above this one, as its start row names them.
         sibling_notice: The other children as the parent saw them at launch.
         parent_may_answer: The launch file says the parent's model answers `ask_user`.
         settings: The non-default settings written at each execution start.
@@ -145,6 +146,7 @@ class Harness:
     events: event_log.EventSink | None = None
     task_source: loop_conversation.TaskSource = "operator"
     is_child: bool = False
+    ancestors: tuple[journal.ExecutionRef, ...] = ()
     sibling_notice: str = ""
     parent_may_answer: bool = False
     settings: tuple[journal.SettingObservation, ...] = ()

@@ -1109,6 +1109,7 @@ def test_parent_spawner_gate_in_a_child(
             explicit_leaves=frozenset(),
             mode="run",
             session_id="r",
+            execution_id="e",
             runtime=cli_parallel.child_runtime(),
         )
     )
@@ -1121,6 +1122,7 @@ def test_parent_spawner_gate_in_a_child(
             explicit_leaves=frozenset(),
             mode="plan",
             session_id="r",
+            execution_id="e",
             runtime=cli_parallel.child_runtime(),
         )
         is None
@@ -1135,6 +1137,7 @@ def test_parent_spawner_gate_in_a_child(
             explicit_leaves=frozenset(),
             mode="run",
             session_id="r",
+            execution_id="e",
             runtime=cli_parallel.child_runtime(),
         )
         is None

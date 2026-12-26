@@ -19,7 +19,8 @@ def test_a_childs_execution_total_counts_its_settled_reviewers(
     """The token total covers the settled reviewers the spend beside it already counts."""
     runtimes: list[child_runtime.ChildRuntime] = []
 
-    def build(*_: object, runtime: child_runtime.ChildRuntime, **__: object) -> None:
+    def build(*_: object, runtime: child_runtime.ChildRuntime, **parent: object) -> None:
+        assert (parent["session_id"], parent["execution_id"]) == ("parent", "e")
         runtimes.append(runtime)
 
     monkeypatch.setattr(child_stream.children, "build_parent_spawner", build)
@@ -31,6 +32,7 @@ def test_a_childs_execution_total_counts_its_settled_reviewers(
         tmp_path,
         "run",
         "parent",
+        "e",
         None,
         False,
         mock.Mock(),

@@ -26,7 +26,7 @@ from agent6.harness.parallel import repo as child_repo
 from agent6.models import validate
 from agent6.prompts import notices
 from agent6.sandbox import detect, jail_launcher
-from agent6.sessions import event_log, ipc, ipc_approvals, journal_operator
+from agent6.sessions import event_log, ipc, ipc_approvals, journal, journal_operator
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import policy as tools_policy
@@ -346,6 +346,7 @@ def build_child_spawner(
     *,
     explicit_leaves: frozenset[str],
     parent_session_id: str,
+    ancestors: tuple[journal.ExecutionRef, ...] = (),
     parent_mode: str = "run",
     runtime: child_runtime.ChildRuntime,
     max_usd: float | None = None,
@@ -367,6 +368,8 @@ def build_child_spawner(
         record_state: The state dir the run's and its children's records live under.
         explicit_leaves: The dotted leaves the parent's config layers set.
         parent_session_id: The parent's session id.
+        ancestors: The executions above each child's, the parent's own last; empty when no
+            execution starts the children.
         parent_mode: The parent's session bucket owner.
         runtime: The front-end's primitives.
         max_usd: Each child's spend cap.
@@ -472,6 +475,7 @@ def build_child_spawner(
                         record_state=record_state,
                         group=group_id,
                         parent=parent_session_id,
+                        ancestors=ancestors,
                         runtime=runtime,
                         max_usd=max_usd,
                         auto_approve=auto_approve,
@@ -549,6 +553,7 @@ def build_parent_spawner(
     explicit_leaves: frozenset[str],
     mode: str,
     session_id: str,
+    execution_id: str,
     runtime: child_runtime.ChildRuntime,
     max_usd: float | None = None,
     auto_approve: bool = False,
@@ -568,6 +573,7 @@ def build_parent_spawner(
         explicit_leaves: The dotted leaves the run's config layers set.
         mode: The session mode.
         session_id: The run's session id.
+        execution_id: The run's current execution, which every child it starts names.
         runtime: The front-end's primitives.
         max_usd: Each child's spend cap.
         auto_approve: The run's own `--auto-approve`, forwarded to every child.
@@ -582,12 +588,16 @@ def build_parent_spawner(
     authority = child_launch.dispatch_authority(cfg, mode=mode, session_id=session_id, root=origin)
     if not (authority.work or authority.panels):
         return None
+    launch = child_launch.read()
+    above = launch.ancestors if launch is not None else ()
+    itself = journal.ExecutionRef(session_id=session_id, execution_id=execution_id)
     return build_child_spawner(
         cfg,
         origin,
         record_state,
         explicit_leaves=explicit_leaves,
         parent_session_id=session_id,
+        ancestors=(*above, itself),
         parent_mode=mode,
         runtime=runtime,
         max_usd=max_usd,

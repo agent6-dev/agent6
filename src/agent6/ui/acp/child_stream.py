@@ -25,6 +25,7 @@ def parent_spawner(
     state_dir: pathlib.Path,
     mode: str,
     session_id: str,
+    execution_id: str,
     max_usd: float | None,
     auto_approve: bool,
     parent_events: event_log.EventSink,
@@ -41,6 +42,7 @@ def parent_spawner(
         state_dir: The repository state directory.
         mode: The parent mode.
         session_id: The parent run id.
+        execution_id: The parent's current execution.
         max_usd: The spend ceiling.
         auto_approve: The operator's approval override.
         parent_events: The parent execution's journal.
@@ -92,6 +94,7 @@ def parent_spawner(
         explicit_leaves=explicit_leaves,
         mode=mode,
         session_id=session_id,
+        execution_id=execution_id,
         runtime=child_runtime.ChildRuntime(spawn=spawn.spawn_child, observe=observe),
         max_usd=max_usd,
         auto_approve=auto_approve,

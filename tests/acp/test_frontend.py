@@ -325,6 +325,7 @@ def test_a_child_cannot_dispatch_work_through_acp(
         pathlib.Path("/y"),
         "run",
         "r",
+        "e",
         None,
         False,
         event_log.EventSink(tmp_path / "logs.jsonl"),

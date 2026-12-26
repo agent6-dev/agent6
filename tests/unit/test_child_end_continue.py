@@ -18,7 +18,7 @@ from agent6 import child_records, paths
 from agent6.app.parallel import launch as child_launch
 from agent6.config import layer
 from agent6.config import model as config_model
-from agent6.sessions import child_dispatch
+from agent6.sessions import child_dispatch, journal_types
 from agent6.ui.cli import entry
 from tests import launch_env
 from tests.unit import test_children_background as background
@@ -95,6 +95,12 @@ def _first_execution(turn: int, control: str, ending: str, runs: pathlib.Path) -
         (worker,) = runs.glob("*-p1-l1/worker.pid")
         os.kill(int(worker.read_text().split()[0]), signal.SIGKILL)
     return launch_env.FINISH
+
+
+def _starts(record: pathlib.Path) -> list[dict[str, Any]]:
+    """Return the row that opened each of the session's executions."""
+    rows = map(json.loads, (record / "logs.jsonl").read_text().splitlines())
+    return [row for row in rows if row["type"] in journal_types.SESSION_START_EVENTS]
 
 
 def _check_draft(control: str, ending: str, read: str, notice: str, clones: pathlib.Path) -> None:
@@ -316,6 +322,12 @@ def test_parent_resumes_then_steers_its_ended_child(
     _check_draft(control, ending, read, answer, clones)
     assert setup_log.read_text().splitlines() == ["setup"] * (3 if ending == "ranked" else 2)
     assert not list(clones.rglob("child-*"))
+    # Each execution of the child names the parent execution that launched it, and only those do.
+    launchers = _starts(parent)
+    assert len(launchers) == 2 and not any("ancestors" in row for row in launchers)
+    assert [row["ancestors"] for row in _starts(record)] == [
+        [{"session_id": parent.name, "execution_id": row["execution_id"]}] for row in launchers
+    ]
     (group,) = child_dispatch.read_records(parent)
     assert group.child(sid).continuation is not None
     assert (repo / "second").exists() is (control == "agent6" and ending != "uncommitted")

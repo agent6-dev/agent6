@@ -525,6 +525,7 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
             layout.state_dir,
             mode,
             inputs.session_id,
+            dispatcher.execution_id,
             inputs.budget_overrides.max_usd if inputs.budget_overrides is not None else None,
             inputs.sandbox_overrides.auto_approve
             if inputs.sandbox_overrides is not None

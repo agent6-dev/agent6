@@ -53,6 +53,18 @@ def _route(span: telemetry_records.OpenSpan | None) -> tuple[str, str]:
     return str(span.attributes["gen_ai.request.model"]), str(span.attributes["agent6.provider"])
 
 
+def _ancestors(event: Mapping[str, Any]) -> list[tuple[str, str]]:
+    """Return the session and execution ids of the executions above a start row's, top first."""
+    rows = event.get("ancestors")
+    if not json_shape.is_array(rows):
+        return []
+    return [
+        (str(row.get("session_id", "")), str(row.get("execution_id", "")))
+        for row in rows
+        if json_shape.is_object(row)
+    ]
+
+
 def tool_label(name: str) -> str:
     """Return the tool label: the built-in name, or `mcp` for any MCP server's tool."""
     return "mcp" if name.startswith("mcp__") else name
@@ -71,7 +83,8 @@ class TelemetryFold:
         session_id: The session the journal belongs to.
         journal_id: The cursor's journal identity, required for a machine journal.
         capture: `metadata`, or `content` for the capped excerpts.
-        parent: The machine state a worker belongs to, None for a standalone run.
+        parent: The machine state a worker belongs to; None for a session, whose start row names
+            the executions above it, if any.
     """
 
     def __init__(
@@ -132,7 +145,7 @@ class TelemetryFold:
             logs.extend(self._findings_update(event, now))
         execution = self._execution
         if execution is None or (execution.ended and kind not in _AFTER_END):
-            return telemetry_records.Emitted(tuple(spans), tuple(logs)).under(self._parent)
+            return telemetry_records.Emitted(tuple(spans), tuple(logs))
         turn = telemetry_records.as_int(event.get("turn", event.get("iteration")))
         # A turn only advances; turn 0 is the harness's own work before the first turn.
         if turn is not None and turn >= 1 and turn > (execution.turn_number or 0):
@@ -140,7 +153,7 @@ class TelemetryFold:
         handler = self._HANDLERS.get(kind)
         if handler is not None:
             handler(self, telemetry_records.Step(execution, event, now, spans, logs))
-        return telemetry_records.Emitted(tuple(spans), tuple(logs)).under(self._parent)
+        return telemetry_records.Emitted(tuple(spans), tuple(logs))
 
     def close(self, at_ns: int | None = None) -> telemetry_records.Emitted:
         """End every open span as incomplete, at the given time or the last event's.
@@ -157,7 +170,7 @@ class TelemetryFold:
             return telemetry_records.Emitted()
         now = at_ns if at_ns is not None else self._last_ns
         spans = [execution.end(s, now, incomplete=True) for s in execution.open_spans()]
-        return telemetry_records.Emitted(tuple(spans), ()).under(self._parent)
+        return telemetry_records.Emitted(tuple(spans), ())
 
     def metrics(
         self, *, workers: Mapping[int, telemetry_metrics.MetricsSnapshot] | None = None
@@ -175,7 +188,8 @@ class TelemetryFold:
             self.meter.count("agent6_sessions_total")
         self._executions += 1
         execution_id = str(event.get("execution_id") or f"execution:{self._executions}")
-        trace_id = telemetry_records.hex_id(f"agent6:{self.session_id}:{execution_id}", 32)
+        own = telemetry_records.execution_context(self.session_id, execution_id)
+        parent = self._parent
         mode = event.get("mode")
         if isinstance(mode, str) and mode:
             self._mode = mode
@@ -192,20 +206,27 @@ class TelemetryFold:
         }
         if self._mode:
             fields["agent6.mode"] = self._mode
+        if above := _ancestors(event):
+            fields["agent6.parent.session.id"], fields["agent6.parent.execution.id"] = above[-1]
+            parent = telemetry_records.SpanContext(
+                telemetry_records.execution_context(*above[0]).trace_id,
+                telemetry_records.execution_context(*above[-1]).span_id,
+            )
         if self.capture == "content":
             if event.get("user_task"):
                 fields["agent6.task"] = telemetry_records.excerpt(event["user_task"])
             if event.get("steer"):
                 fields["agent6.steer"] = telemetry_records.excerpt(event["steer"])
         root = telemetry_records.OpenSpan(
-            telemetry_records.hex_id(f"{trace_id}:execution", 16),
-            "",
+            own.span_id,
+            parent.span_id if parent is not None else "",
             telemetry_records.OPERATION_INVOKE_AGENT,
             now,
             "internal",
             fields,
         )
-        self._execution = telemetry_records.Execution(trace_id, root)
+        trace_id = parent.trace_id if parent is not None else own.trace_id
+        self._execution = telemetry_records.Execution(own.trace_id, trace_id, root)
         self.meter.count("agent6_executions_total")
         return spans
 
@@ -216,7 +237,7 @@ class TelemetryFold:
         if execution.turn is not None:
             spans.append(execution.end(execution.turn, now))
         execution.turn = telemetry_records.OpenSpan(
-            telemetry_records.hex_id(f"{execution.trace_id}:turn:{turn}", 16),
+            execution.span_id(f"turn:{turn}"),
             execution.span.span_id,
             telemetry_records.SPAN_TURN,
             now,
@@ -257,7 +278,7 @@ class TelemetryFold:
         }
         if reviewer is not None:
             fields["agent6.reviewer"] = reviewer
-        span_id = telemetry_records.hex_id(f"{execution.trace_id}:call:{key}", 16)
+        span_id = execution.span_id(f"call:{key}")
         name = f"{telemetry_records.OPERATION_CHAT} {model}".rstrip()
         execution.calls[key] = telemetry_records.OpenSpan(
             span_id, parent, name, step.now, "client", fields
@@ -363,7 +384,7 @@ class TelemetryFold:
             fields["gen_ai.tool.call.id"] = str(provider_id)
         if self.capture == "content" and (args := viewmodel_events.call_args(event)):
             fields["agent6.tool.args"] = telemetry_records.excerpt(args)
-        span_id = telemetry_records.hex_id(f"{execution.trace_id}:tool:{key}", 16)
+        span_id = execution.span_id(f"tool:{key}")
         name = f"{telemetry_records.OPERATION_EXECUTE_TOOL} {tool}".rstrip()
         execution.tools[key] = telemetry_records.OpenSpan(
             span_id, execution.parent(), name, step.now, attributes=fields
@@ -394,7 +415,7 @@ class TelemetryFold:
         if background_id := event.get("background_id"):
             job = str(background_id)
             execution.jobs[job] = telemetry_records.OpenSpan(
-                telemetry_records.hex_id(f"{execution.trace_id}:background:{job}", 16),
+                execution.span_id(f"background:{job}"),
                 execution.span.span_id,
                 telemetry_records.SPAN_BACKGROUND_COMMAND,
                 span.start_ns,
@@ -434,7 +455,7 @@ class TelemetryFold:
             fields["agent6.verify.command"] = telemetry_records.excerpt(
                 " ".join(str(p) for p in event["command"])
             )
-        span_id = telemetry_records.hex_id(f"{execution.trace_id}:verify:{key}", 16)
+        span_id = execution.span_id(f"verify:{key}")
         execution.verifies[key] = telemetry_records.OpenSpan(
             span_id, execution.parent(), telemetry_records.SPAN_VERIFY, step.now, attributes=fields
         )
@@ -475,7 +496,7 @@ class TelemetryFold:
             "agent6.panel.trigger": str(event.get("trigger", "")),
             "agent6.panel.reviewers": len(reviewers) if json_shape.is_array(reviewers) else 0,
         }
-        span_id = telemetry_records.hex_id(f"{execution.trace_id}:panel:{key}", 16)
+        span_id = execution.span_id(f"panel:{key}")
         execution.panels[key] = telemetry_records.OpenSpan(
             span_id, execution.parent(), telemetry_records.SPAN_REVIEW, step.now, attributes=fields
         )
@@ -607,7 +628,7 @@ class TelemetryFold:
         call_id = event.get("call_id")
         if call_id is not None and str(call_id) in execution.tools:
             parent = execution.tools[str(call_id)].span_id
-        span_id = telemetry_records.hex_id(f"{execution.trace_id}:wait:{key}", 16)
+        span_id = execution.span_id(f"wait:{key}")
         execution.waits[key] = telemetry_records.OpenSpan(
             span_id,
             parent,

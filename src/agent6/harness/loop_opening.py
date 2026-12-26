@@ -319,6 +319,9 @@ def load_skills(harness: loop.Harness) -> skills.ResolvedSkills | None:
 def emit_start(harness: loop.Harness, event: journal.SessionStart | journal.SessionResume) -> None:
     """Emit a start-family record through the emitter that stamps the worker pid."""
     harness.dispatcher.verify_tree = harness.chain.tree_sha
+    if harness.ancestors:
+        # Only an execution that another one launched names any.
+        event = event.model_copy(update={"ancestors": harness.ancestors})
     if harness.events is not None:
         process.emit_session_start(
             harness.events, harness.events.path.parent, event, settings=harness.settings

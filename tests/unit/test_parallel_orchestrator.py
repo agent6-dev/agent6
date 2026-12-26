@@ -2016,6 +2016,7 @@ def test_build_parent_spawner_forwards_auto_approve(
         explicit_leaves=frozenset(),
         mode="run",
         session_id="co",
+        execution_id="e",
         runtime=runtime,
         auto_approve=True,
     )
@@ -2026,6 +2027,7 @@ def test_build_parent_spawner_forwards_auto_approve(
         explicit_leaves=frozenset(),
         mode="run",
         session_id="co",
+        execution_id="e",
         runtime=runtime,
     )
 
@@ -2966,6 +2968,7 @@ def test_parent_sink_observes_confirmed_starts_and_individual_ends(
         explicit_leaves=frozenset(),
         mode="run",
         session_id="parent",
+        execution_id="e",
         runtime=runtime,
         parent_events=sink,
     )
@@ -3016,6 +3019,7 @@ def test_a_stopped_childs_activity_line_says_its_cause_once(
         explicit_leaves=frozenset(),
         mode="run",
         session_id="parent",
+        execution_id="e",
         runtime=runtime,
         parent_events=sink,
     )

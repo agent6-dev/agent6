@@ -48,7 +48,7 @@ _EPOCH = datetime.datetime(1970, 1, 1, tzinfo=datetime.UTC)
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class SpanContext:
-    """The trace and parent span a worker execution belongs to."""
+    """A trace and one span in it, which an execution's root span can hang under."""
 
     trace_id: str
     span_id: str
@@ -59,7 +59,8 @@ class Span:
     """One finished span.
 
     Attributes:
-        trace_id: 32 hex characters, one trace per standalone execution or machine.
+        trace_id: 32 hex characters, one trace per machine, or per execution that no other one
+            launched, its children's executions included.
         span_id: 16 hex characters, derived from the journal id of the work.
         parent_span_id: The parent's span id; "" for a root.
         name: One of the `SPAN_*` names, or a GenAI operation and its model or tool, if any.
@@ -104,20 +105,6 @@ class Emitted:
     spans: tuple[Span, ...] = ()
     logs: tuple[LogRecord, ...] = ()
 
-    def under(self, parent: SpanContext | None) -> Emitted:
-        """Return records under a parent's trace, preserving every span's own id."""
-        if parent is None:
-            return self
-        return Emitted(
-            tuple(
-                dataclasses.replace(
-                    s, trace_id=parent.trace_id, parent_span_id=s.parent_span_id or parent.span_id
-                )
-                for s in self.spans
-            ),
-            tuple(dataclasses.replace(log, trace_id=parent.trace_id) for log in self.logs),
-        )
-
 
 def event_ns(value: object) -> int | None:
     """Return an event `ts` as whole nanoseconds since the epoch, None when unparseable.
@@ -147,6 +134,12 @@ def event_ns(value: object) -> int | None:
 def hex_id(seed: str, length: int) -> str:
     """Return the first `length` hex characters of the seed's SHA-256: a span or trace id."""
     return hashlib.sha256(seed.encode("utf-8")).hexdigest()[:length]
+
+
+def execution_context(session_id: str, execution_id: str) -> SpanContext:
+    """Return an execution's own trace and its root span, from the ids its journal holds."""
+    trace_id = hex_id(f"agent6:{session_id}:{execution_id}", 32)
+    return SpanContext(trace_id, hex_id(f"{trace_id}:execution", 16))
 
 
 def attributes(pairs: Mapping[str, AttributeValue | None]) -> Attributes:
@@ -186,8 +179,16 @@ class OpenSpan:
 
 @dataclasses.dataclass(slots=True)
 class Execution:
-    """The execution whose events are being folded; it stays after its end for what follows."""
+    """The execution whose events are being folded; it stays after its end for what follows.
 
+    Attributes:
+        seed: Its own trace id, which its span ids derive from: derived from a shared trace's id,
+            they would repeat the ids of the execution above it.
+        trace_id: The trace its records go to.
+        span: Its root span.
+    """
+
+    seed: str
     trace_id: str
     span: OpenSpan
     settings: dict[str, str] = dataclasses.field(default_factory=dict)
@@ -215,6 +216,10 @@ class Execution:
         if not self.ended:
             spans.append(self.span)
         return spans
+
+    def span_id(self, work: str) -> str:
+        """Return the span id of one unit of this execution's work, such as `tool:3`."""
+        return hex_id(f"{self.seed}:{work}", 16)
 
     def parent(self) -> str:
         """Return the span id new work hangs from: the open turn, else the root."""

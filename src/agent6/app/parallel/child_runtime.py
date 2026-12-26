@@ -172,6 +172,7 @@ def bridge_spawner(
     at: str | None = None,
     group_id: str,
     parent: str,
+    ancestors: tuple[journal.ExecutionRef, ...] = (),
     gate_source: sessions_manifest.GateSource = "",
     limits: child_records.ChildLimits | None = None,
     allowance: budget_usage.BudgetAllowance | None = None,
@@ -205,6 +206,7 @@ def bridge_spawner(
         at: A commit to detach the clone at; the parent's chain tip.
         group_id: The group the child belongs to.
         parent: The session every listing nests the child under.
+        ancestors: The executions above the child's, the one that launches it last.
         gate_source: Where the gate in the child's config came from, "" when it has none.
         limits: The turn cap and deadline the child runs under; None for the config's own.
         allowance: What the parent had left when the child started, which sets every
@@ -256,6 +258,7 @@ def bridge_spawner(
                     config=config_path,
                     settings=spec.settings or cfg.role_settings(kinds.session_kind(spec.mode).role),
                     parent=parent,
+                    ancestors=ancestors,
                     group=group_id,
                     number=spec.number,
                     gate_source=gate_source,
@@ -352,6 +355,7 @@ def run_child_to_completion(
     record_state: pathlib.Path,
     group: str,
     parent: str,
+    ancestors: tuple[journal.ExecutionRef, ...] = (),
     runtime: ChildRuntime,
     max_usd: float | None = None,
     auto_approve: bool = False,
@@ -395,6 +399,7 @@ def run_child_to_completion(
         record_state: The state dir the run's and its children's records live under.
         group: The group the child belongs to.
         parent: The session every listing nests the child under.
+        ancestors: The executions above the child's, the one that launches it last.
         runtime: The front-end's primitives.
         max_usd: The child's spend cap.
         auto_approve: The parent's own `--auto-approve`, forwarded.
@@ -470,6 +475,7 @@ def run_child_to_completion(
             explicit_leaves=explicit_leaves,
             group_id=group,
             parent=parent,
+            ancestors=ancestors,
             gate_source=gate_source,
             limits=limits,
             allowance=allowance,
