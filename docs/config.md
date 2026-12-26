@@ -252,10 +252,10 @@ It holds no slash, so a role never reads as a `provider/model`.
 | `verify` | `"never"` | When the harness runs the gate; the model can still call `run_verify_command`; if the last gate times out, agent6 records `unverified` for the uncovered final tree but can show `gate timed out`<ul><li><code>finish</code>: Verify uncovered final tree at finish</li><li><code>turn</code>: Also verify uncovered trees after editing turns</li><li><code>never</code>: Model calls only, plus scoped retries</li></ul> |
 | `decompose` | `"off"` | `on` replaces `<dag-rules>` with `<decompose-first>` in the run prompt, with planning hints in the first message and the focus banner; `bench/coreagent` measured a gain on `mistral-small-3.2`<ul><li><code>off</code>: Add nothing</li><li><code>on</code>: Ask the model to plan subtasks before editing</li></ul> |
 | `task_checkoff` | `true` | Request and apply task completions and additions from summaries; `false`: off |
-| `settled_notice_after_turns` | `3` | Idle turns after an edit or a passing verify before one reminder to finish per idle streak; `0`: off |
-| `stagnation_notice_after_s` | `300.0` | Seconds from the first turn after the start gate with no edit or verify before the model gets one notice against a recall spiral (few calls, long reasoning); `0`: off; waits for the operator, a child or a background command do not count |
+| `settled_notice_after_turns` | `0` | Idle turns after an edit or a passing verify before one reminder to finish per idle streak; `0`, the default: off |
+| `stagnation_notice_after_s` | `0.0` | Seconds from the first turn after the start gate with no edit or verify before the model gets one notice against a recall spiral (few calls, long reasoning); `0`, the default: off; waits for the operator, a child or a background command do not count |
 | `task_finish_retries` | `3` | Finish requests returned for open model-created tasks; `0`: off; operator-queued tasks keep their three returns |
-| `task_stuck_notice_after_turns` | `20` | Turns between reminders to split or conclude the current task, up to three reminders per task; `0`: off |
+| `task_stuck_notice_after_turns` | `0` | Turns between reminders to split or conclude the current task, up to three reminders per task; `0`, the default: off |
 
 ## `[notify]` (optional)
 

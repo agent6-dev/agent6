@@ -844,10 +844,10 @@ class ModelSettings:
     verify: VerifyWhen = "never"
     decompose: Literal["off", "on"] = "off"
     task_checkoff: bool = True
-    settled_notice_after_turns: int = 3
-    stagnation_notice_after_s: float = 300.0
+    settled_notice_after_turns: int = 0
+    stagnation_notice_after_s: float = 0.0
     task_finish_retries: int = 3
-    task_stuck_notice_after_turns: int = 20
+    task_stuck_notice_after_turns: int = 0
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

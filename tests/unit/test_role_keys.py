@@ -36,10 +36,26 @@ _KEYS: dict[str, tuple[str, object, tuple[object, object, object]]] = {
     "verify": ("harness.verify.when", "never", ("turn", "finish", "turn")),
     "decompose": ("harness.prompt.decompose", "off", ("on", "off", "on")),
     "task_checkoff": ("compaction.task_checkoff", True, (False, True, False)),
-    "settled_notice_after_turns": ("harness.settled_notice_after_turns", 3, (4, 5, 6)),
-    "stagnation_notice_after_s": ("harness.stagnation_notice_after_s", 300.0, (4.0, 5.0, 6.0)),
+    "settled_notice_after_turns": ("harness.settled_notice_after_turns", 0, (4, 5, 6)),
+    "stagnation_notice_after_s": ("harness.stagnation_notice_after_s", 0.0, (4.0, 5.0, 6.0)),
     "task_finish_retries": ("harness.task_finish_retries", 3, (4, 5, 6)),
-    "task_stuck_notice_after_turns": ("harness.task_stuck_notice_after_turns", 20, (4, 5, 6)),
+    "task_stuck_notice_after_turns": ("harness.task_stuck_notice_after_turns", 0, (4, 5, 6)),
+}
+# The three idle notices: what `agent6 config show --descriptions` says of each.
+_NOTICE_DESCRIPTIONS = {
+    "settled_notice_after_turns": (
+        "Idle turns after an edit or a passing verify before one reminder to finish per idle "
+        "streak; `0`, the default: off"
+    ),
+    "stagnation_notice_after_s": (
+        "Seconds from the first turn after the start gate with no edit or verify before the "
+        "model gets one notice against a recall spiral (few calls, long reasoning); `0`, the "
+        "default: off; waits for the operator, a child or a background command do not count"
+    ),
+    "task_stuck_notice_after_turns": (
+        "Turns between reminders to split or conclude the current task, up to three reminders "
+        "per task; `0`, the default: off"
+    ),
 }
 _MOVED = {old: f"models.default.{key}" for key, (old, _, _) in _KEYS.items()} | {
     "harness.verify_when": "models.default.verify"
@@ -91,6 +107,15 @@ def test_a_role_takes_an_unset_key_from_default_then_its_own_default(key: str) -
     assert getattr(own.effective("reviewer"), key) == base
     alone = _config(worker={key: base}).models
     assert getattr(alone.effective("helper"), key) == unset
+
+
+@pytest.mark.parametrize("key", _NOTICE_DESCRIPTIONS)
+def test_an_idle_notice_is_off_by_default_and_its_description_says_so(key: str) -> None:
+    """The role table and a child's record both hold 0, and the description names the default."""
+    field = harness_config.RoleModel.model_fields[key]
+    assert field.default == 0
+    assert field.description == _NOTICE_DESCRIPTIONS[key]
+    assert getattr(kinds.ModelSettings(kinds.ModelRoute("p", "m")), key) == 0
 
 
 def test_a_key_needs_no_model_and_a_role_without_one_has_no_route() -> None:

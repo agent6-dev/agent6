@@ -1817,7 +1817,7 @@ def test_handoff_resets_the_stuck_count_and_refuses_a_second_owner(tmp_path: pat
         )
     assert not work.start("", "", task_id="0004").children
     state.focus.last_focus_id = "0002"
-    interval = wf.parts.driver.task_stuck_notice_after_turns
+    interval = 20  # the notice is off by default
     state.focus.turns_on_task = interval - 1
     (child,) = work.start("", "", task_id="0002").children
     nodes = graph.nodes()

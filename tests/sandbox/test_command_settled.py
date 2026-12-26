@@ -176,7 +176,8 @@ def test_cli_nudges_on_command_free_turns_in_a_row(
     cfg.mkdir(parents=True)
     (cfg / "config.toml").write_text(
         '[sandbox]\nisolation = "none"\nrun_commands = "allow"\n'
-        '[models.default]\nmodel = "p/m"\nverify = "never"\n[models.worker]\nmodel = "p/m"\n'
+        '[models.default]\nmodel = "p/m"\nverify = "never"\nsettled_notice_after_turns = 3\n'
+        '[models.worker]\nmodel = "p/m"\n'
         '[providers.p]\nbackend = "openai"\nbase_url = "http://127.0.0.1:1"\n'
         'api_key_env = "PROBE_KEY"\n[review]\nwhen = "never"\n'
         '[harness]\nverify.command = ["true"]\nverify.at_start = false\n'

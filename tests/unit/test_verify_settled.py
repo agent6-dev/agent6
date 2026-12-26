@@ -11,6 +11,7 @@ from __future__ import annotations
 import dataclasses
 import functools
 import pathlib
+from typing import Any
 from unittest import mock
 
 import pytest
@@ -32,7 +33,17 @@ from agent6.harness import (
 )
 from agent6.sessions import journal_context
 from agent6.tools import background, command_tools, results, schema
-from tests.unit.turn_context import turn_context
+from tests.unit import turn_context as contexts
+
+# The notice is off by default: every pin here runs a role that sets its key.
+_AFTER = 3
+_CONFIG = config_model.Config.model_validate(
+    {"models": {"default": {"settled_notice_after_turns": _AFTER}}}
+)
+
+
+def turn_context(**overrides: Any) -> advice.TurnContext:
+    return contexts.turn_context(settled_notice_after_turns=_AFTER, **overrides)
 
 
 def _turn(turn: int, **kw: bool) -> loop_state.TurnState:
@@ -130,7 +141,7 @@ def test_a_turn_that_ran_a_command_restarts_the_settled_streak(
         build_parts=functools.partial(
             driver_parts.assemble,
             chain=run_chain.RunChain(tmp_path),
-            config=config_model.Config(),
+            config=_CONFIG,
             provider=mock.MagicMock(),
         ),
         dispatcher=mock.MagicMock(
@@ -187,7 +198,7 @@ def test_a_background_read_counts_only_the_selected_jobs_returned_state(
         build_parts=functools.partial(
             driver_parts.assemble,
             chain=run_chain.RunChain(tmp_path),
-            config=config_model.Config(),
+            config=_CONFIG,
             provider=mock.MagicMock(),
         ),
         dispatcher=mock.MagicMock(
@@ -217,7 +228,7 @@ def test_waits_accumulate_within_a_turn_but_progress_restarts_the_streak(
         build_parts=functools.partial(
             driver_parts.assemble,
             chain=run_chain.RunChain(tmp_path),
-            config=config_model.Config(),
+            config=_CONFIG,
             provider=mock.MagicMock(),
         ),
         dispatcher=mock.MagicMock(
@@ -270,7 +281,7 @@ def test_a_memory_store_write_restarts_the_idle_streak() -> None:
         build_parts=functools.partial(
             driver_parts.assemble,
             chain=run_chain.RunChain(pathlib.Path("/tmp")),
-            config=config_model.Config(),
+            config=_CONFIG,
             provider=mock.MagicMock(),
         ),
         dispatcher=mock.MagicMock(
@@ -329,7 +340,7 @@ def _steered(tmp_path: pathlib.Path, text: str | None) -> loop_state.LoopState:
         build_parts=functools.partial(
             driver_parts.assemble,
             chain=run_chain.RunChain(tmp_path),
-            config=config_model.Config(),
+            config=_CONFIG,
             provider=mock.MagicMock(),
         ),
         dispatcher=mock.MagicMock(
@@ -379,7 +390,7 @@ def test_only_command_free_turns_in_a_row_reach_the_settled_nudge(
         build_parts=functools.partial(
             driver_parts.assemble,
             chain=run_chain.RunChain(tmp_path),
-            config=config_model.Config(),
+            config=_CONFIG,
             provider=mock.MagicMock(),
         ),
         dispatcher=mock.MagicMock(

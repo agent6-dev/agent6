@@ -2814,7 +2814,7 @@ def test_drive_loop_verify_settled_nudges_once_and_runs_on(tmp_path: pathlib.Pat
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
-        models=turn_context.role_models(),
+        models=turn_context.role_models(settled_notice_after_turns=3),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
@@ -2927,7 +2927,7 @@ def test_drive_loop_verify_settled_does_not_fire_before_first_verify(
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
-        models=turn_context.role_models(),
+        models=turn_context.role_models(settled_notice_after_turns=3),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
@@ -2984,7 +2984,7 @@ def test_drive_loop_verify_settled_neutral_on_reverify(tmp_path: pathlib.Path) -
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
-        models=turn_context.role_models(),
+        models=turn_context.role_models(settled_notice_after_turns=3),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
@@ -3060,7 +3060,7 @@ def test_drive_loop_verify_settled_dormant_on_metric_runs(tmp_path: pathlib.Path
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
-        models=turn_context.role_models(),
+        models=turn_context.role_models(settled_notice_after_turns=3),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
@@ -5647,7 +5647,7 @@ def test_drive_loop_gateless_run_is_nudged_after_commit(tmp_path: pathlib.Path) 
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
-        models=turn_context.role_models(),
+        models=turn_context.role_models(settled_notice_after_turns=3),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
@@ -8861,9 +8861,10 @@ def test_the_settled_nudge_still_comes_without_per_turn_commits(
                 ),
                 config=config_model.Config.model_validate(
                     {
+                        "models": {"default": {"settled_notice_after_turns": 3}},
                         "harness": {
                             "verify": {"command": ["true"] if gated else []},
-                        }
+                        },
                     }
                 ),
                 provider=mock.MagicMock(),
@@ -8969,7 +8970,9 @@ def test_the_focus_surface_fits_a_standing_task(tmp_path: pathlib.Path) -> None:
         build_parts=functools.partial(
             driver_parts.assemble,
             chain=run_chain.RunChain(tmp_path),
-            config=config_model.Config(),
+            config=config_model.Config.model_validate(
+                {"models": {"default": {"task_stuck_notice_after_turns": 20}}}
+            ),
             provider=mock.MagicMock(),
         ),
         dispatcher=mock.MagicMock(

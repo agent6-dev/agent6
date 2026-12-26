@@ -3,20 +3,23 @@
 
 from __future__ import annotations
 
+import itertools
 import pathlib
+import types
 
 import pytest
 
-from agent6.harness import advice, finish_gates
+from agent6.harness import advice, finish_gates, guards
 from tests.unit import test_opening_task as opening
 from tests.unit import test_operator_bridges_in_a_turn as bridges
 
 
 @pytest.mark.parametrize(
-    ("interval", "expected"), [(None, [20]), (0, []), (5, [5, 10, 15]), (1, [1, 2, 3])]
+    ("interval", "expected"),
+    [(None, []), (0, []), (20, [20]), (5, [5, 10, 15]), (1, [1, 2, 3])],
 )
 def test_stuck_notices(tmp_path: pathlib.Path, interval: int | None, expected: list[int]) -> None:
-    """Count completed turns from first focus and stop after three notices."""
+    """Count completed turns from first focus and stop after three notices; none by default."""
     settings = {} if interval is None else {"task_stuck_notice_after_turns": interval}
     run = opening._Run(tmp_path, **settings)
     add = bridges._tool_call("add_task", {"title": "Write parser"}, "add")
@@ -35,9 +38,9 @@ def test_stuck_notices(tmp_path: pathlib.Path, interval: int | None, expected: l
         assert text in run.calls[n + 1]
 
 
-@pytest.mark.parametrize(("after", "expected"), [(None, 3), (0, 0), (1, 1), (5, 5)])
+@pytest.mark.parametrize(("after", "expected"), [(None, 0), (0, 0), (3, 3), (1, 1), (5, 5)])
 def test_settled_notice(tmp_path: pathlib.Path, after: int | None, expected: int) -> None:
-    """An edit arms one notice after the configured number of read-only turns."""
+    """An edit arms one notice after the configured number of read-only turns; none by default."""
     settings = {} if after is None else {"settled_notice_after_turns": after}
     run = opening._Run(tmp_path, **settings)
     edit = bridges._tool_call("apply_edit", {"path": "parser.py", "new_string": "pass\n"}, "edit")
@@ -57,6 +60,22 @@ def test_settled_notice(tmp_path: pathlib.Path, after: int | None, expected: int
     assert text not in run.calls[expected]
     assert text in run.calls[expected + 1]
     assert run.calls[-1].count(text) == 1
+
+
+@pytest.mark.parametrize(("after", "expected"), [(None, 0), (0.0, 0), (300.0, 1)])
+def test_stagnation_notice(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, after: float | None, expected: int
+) -> None:
+    """Minutes with no edit and no verify draw one notice where the key is set; none by default."""
+    clock = itertools.count(0.0, 200.0)
+    monkeypatch.setattr(guards, "time", types.SimpleNamespace(monotonic=lambda: next(clock)))
+    if after is None:
+        run = opening._Run(tmp_path)
+    else:
+        run = opening._Run(tmp_path, stagnation_notice_after_s=after)
+    assert run.play(*(opening._read(i) for i in range(6))) == "max_turns"
+    assert len(run.events("nudge.stagnation")) == expected
+    assert run.calls[-1].count('<harness topic="stagnation">') == expected
 
 
 @pytest.mark.parametrize(("setting", "returns"), [(None, 3), (0, 0), (1, 1), (5, 5)])

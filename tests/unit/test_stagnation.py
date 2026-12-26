@@ -78,5 +78,7 @@ def test_an_edit_a_verify_another_mode_or_a_zero_knob_keeps_it_quiet() -> None:
     verification.verify.note_fail("sig")
     assert guards.stagnation(_turn(), verification, _ctx()) is None
     assert guards.stagnation(_turn(), _state(), _ctx(mode="plan")) is None
-    assert guards.stagnation(_turn(), _state(), turn_context()) is None  # the default knob, 300 s
+    early = turn_context(stagnation_notice_after_s=300.0)  # two seconds into a 300 s knob
+    assert guards.stagnation(_turn(), _state(), early) is None
+    assert guards.stagnation(_turn(), _state(), turn_context()) is None  # the default knob: off
     assert guards.stagnation(_turn(), _state(), turn_context(stagnation_notice_after_s=0)) is None

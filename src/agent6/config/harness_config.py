@@ -99,20 +99,20 @@ class RoleModel(pydantic.BaseModel):
         description="Request and apply task completions and additions from summaries; `false`: off",
     )
     settled_notice_after_turns: int = pydantic.Field(
-        default=3,
+        default=0,
         ge=0,
         description=(
             "Idle turns after an edit or a passing verify before one reminder to finish per idle "
-            "streak; `0`: off"
+            "streak; `0`, the default: off"
         ),
     )
     stagnation_notice_after_s: float = pydantic.Field(
-        default=300.0,
+        default=0.0,
         ge=0.0,
         description=(
             "Seconds from the first turn after the start gate with no edit or verify before the "
-            "model gets one notice against a recall spiral (few calls, long reasoning); `0`: off; "
-            "waits for the operator, a child or a background command do not count"
+            "model gets one notice against a recall spiral (few calls, long reasoning); `0`, the "
+            "default: off; waits for the operator, a child or a background command do not count"
         ),
     )
     task_finish_retries: int = pydantic.Field(
@@ -124,11 +124,11 @@ class RoleModel(pydantic.BaseModel):
         ),
     )
     task_stuck_notice_after_turns: int = pydantic.Field(
-        default=20,
+        default=0,
         ge=0,
         description=(
             "Turns between reminders to split or conclude the current task, up to three reminders "
-            "per task; `0`: off"
+            "per task; `0`, the default: off"
         ),
     )
 
