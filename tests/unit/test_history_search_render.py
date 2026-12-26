@@ -14,9 +14,14 @@ import tracemalloc
 import pytest
 
 from agent6 import paths
+from agent6.sandbox import ripgrep
 from agent6.sessions import layout as sessions_layout
 from agent6.ui.cli import common, history_cmds
 from agent6.viewmodel import format, listing
+
+needs_rg = pytest.mark.skipif(
+    ripgrep.path() is None, reason="this install bundles no rg and PATH holds none"
+)
 
 
 @pytest.mark.parametrize("query", ["NEEDLE", "absent"])
@@ -85,6 +90,58 @@ def test_search_starts_the_bundled_rg_where_path_has_none(
     assert capsys.readouterr().out == f"[agent6] no matches under {layout.session_dir}.\n"
     started = (ripgrep_dir / "rg.started").read_text(encoding="utf-8").splitlines()
     assert started == [str(rg)] * 2, "one search of the files, one of the transcripts"
+
+
+@pytest.mark.usefixtures("ripgrep_dir")
+def test_search_without_rg_says_what_is_missing_and_what_to_do(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The refusal named neither the bundle nor PATH. It comes before any session is read."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+
+    assert history_cmds._cmd_history_search("NEEDLE", fixed=True, session_id="") == 2
+
+    assert capsys.readouterr() == (
+        "",
+        "ERROR: `agent6 history search` needs ripgrep: this install bundles no `rg` and PATH "
+        "holds none. Install ripgrep and retry.\n",
+    )
+
+
+@needs_rg
+@pytest.mark.parametrize("cause", ["ignore rule", "ripgrep configuration", "NUL byte"])
+def test_no_ignore_rule_configuration_or_nul_byte_hides_a_hit(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    cause: str,
+) -> None:
+    """Ripgrep left the log out without a word, and the search reported no match."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    layout = sessions_layout.SessionLayout(paths.state_dir(tmp_path), "silent-miss")
+    layout.ensure()
+    layout.logs_path.write_text(
+        json.dumps({"type": "session.start", "user_task": "build it"}) + "\n", encoding="utf-8"
+    )
+    log = layout.session_dir / "shells" / "logs" / "bg1" / "out.log"
+    log.parent.mkdir(parents=True)
+    log.write_bytes(b"\0\nNEEDLE built\n" if cause == "NUL byte" else b"NEEDLE built\n")
+    if cause == "ignore rule":
+        (tmp_path / ".git").mkdir()  # ripgrep reads a `.gitignore` only inside a git repository
+        (tmp_path / ".gitignore").write_text("*\n", encoding="utf-8")
+    elif cause == "ripgrep configuration":
+        (tmp_path / "ripgreprc").write_text("--max-filesize=1\n", encoding="utf-8")
+        monkeypatch.setenv("RIPGREP_CONFIG_PATH", str(tmp_path / "ripgreprc"))
+
+    assert history_cmds._cmd_history_search("NEEDLE", fixed=True, session_id="") == 0
+
+    when = format.format_when(listing.session_mtime(layout.session_dir))
+    assert capsys.readouterr() == (
+        f"silent-miss  {when}  build it\n  out.log  NEEDLE built\n\n1 matching line in 1 session\n",
+        "",
+    )
 
 
 @pytest.mark.parametrize("wire", ["anthropic", "openai", "responses"])

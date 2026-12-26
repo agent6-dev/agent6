@@ -42,8 +42,8 @@ def _cmd_history_search(query: str, *, fixed: bool, session_id: str) -> int:
     rg = ripgrep.path()
     if rg is None:
         common.error(
-            "`rg` (ripgrep) is required for `agent6 history search`. "
-            "Install ripgrep (https://github.com/BurntSushi/ripgrep) and retry."
+            "`agent6 history search` needs ripgrep: this install bundles no `rg` and PATH holds "
+            "none. Install ripgrep and retry."
         )
         return 2
     cwd = pathlib.Path.cwd()
@@ -60,7 +60,10 @@ def _cmd_history_search(query: str, *, fixed: bool, session_id: str) -> int:
         if not targets:
             print(common.nothing_yet())
             return 1
-    argv: list[str] = [rg, "--json"]
+    # Each flag cures a silent miss: the operator's configuration excludes the hit (--no-config),
+    # a NUL byte comes before it (--text), an ignore rule names its file (--no-ignore).
+    # --hidden stays out: a session folder's hidden files are `.lock` and in-flight copies.
+    argv: list[str] = [rg, *ripgrep.ARGS, "--no-ignore", "--json"]
     if fixed:
         argv.append("--fixed-strings")
     # The conversation is searched below through the filtered transcripts; the harness's own
