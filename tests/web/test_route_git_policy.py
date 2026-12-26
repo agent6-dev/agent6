@@ -273,6 +273,7 @@ def _requests(sha: str, draft_sha: str) -> list[tuple[str, str, dict[str, Any] |
         (f"/api/session/{RUN}/draft", {"id": "question-1", "draft": ["y"]}),
         (f"/api/session/{RUN}/answer", {"id": "question-1", "answers": ["yes"]}),
         (f"/api/session/{RUN}/resume", {"text": "more", "merge": "main"}),
+        (f"/api/session/{RUN}/stop_child", {"child": f"{RUN}-p1-l1"}),
         *(
             (f"/api/session/{RUN}/{verb}", {})
             for verb in ("stop", "compact", "clear", "review", "merge")

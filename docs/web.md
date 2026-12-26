@@ -429,7 +429,7 @@ curl -sN -H "$A" "localhost:7658/api/session/$id/events"     # SSE: a snapshot p
 - composer preview: `POST` `/api/parallel_preview` reads the draft and returns its tasks and attempt counts without starting a run
 - Git writes (`POST`): `/api/git/{stage,unstage,discard,commit,branch,switch}` (409 while a session is live in the checkout, 422 for git's own refusal), `/api/git/fetch`
 - new work (`POST`): `/api/session/new` starts fixed argv with the task after `--`; `/api/machine/{create,run}` drafts a machine or starts one from the list of authored files
-- session writes (`POST`): `/api/session/<id>/{steer,approve,answer,draft,merge,undo,fork,resume,review,stop,compact,clear,remove}`
+- session writes (`POST`): `/api/session/<id>/{steer,approve,answer,draft,merge,undo,fork,resume,review,stop,stop_child,compact,clear,remove}`
 - finding writes (`POST`): `/api/session/<id>/findings/<fid>/{fix,resolve,reopen}`, `/api/session/<id>/findings/fix` ([finding actions](#finding-actions-api))
 - machine writes (`POST`): `/api/machine/<name>/{poke,stop,steer,approve,answer,draft}`
     - `poke` leaves inert JSON in the instance's signal file for a waiting machine; `stop` writes its stop marker
