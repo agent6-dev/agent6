@@ -22,6 +22,8 @@ class Reporter:
         err: Stderr, for status, warnings and refusals.
         end_in_transcript: The journal reader presents the stop sentence itself.
         receipt: Where the cost receipt goes when a live view renders it; None means `out`.
+        warned: What `warn_once` wrote. A command's executions share the CLI's reporter, and an
+            ACP session gives each prompt's reporter the same set.
     """
 
     out: Callable[[str], None]
@@ -29,6 +31,7 @@ class Reporter:
     receipt: Callable[[str], None] | None = None
 
     end_in_transcript: bool = False
+    warned: set[str] = dataclasses.field(default_factory=set[str], compare=False)
 
     def cost(self, msg: str) -> None:
         """Write the cost receipt."""
@@ -45,6 +48,12 @@ class Reporter:
     def warn(self, msg: str) -> None:
         """Write a warning line."""
         self.err(f"[agent6] WARNING: {msg}")
+
+    def warn_once(self, msg: str) -> None:
+        """Write a warning line, unless it is in `warned`."""
+        if msg not in self.warned:
+            self.warned.add(msg)
+            self.warn(msg)
 
     def note(self, msg: str) -> None:
         """Write a status line."""

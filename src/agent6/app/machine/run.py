@@ -456,7 +456,8 @@ def _unrepeated(reporter: app_reporter.Reporter, said: set[str]) -> app_reporter
             said.add(msg)
             reporter.err(msg)
 
-    return dataclasses.replace(reporter, err=err)
+    # A set of its own: two states with the same folder each name it under their label.
+    return dataclasses.replace(reporter, err=err, warned=set())
 
 
 def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one per surface, in order

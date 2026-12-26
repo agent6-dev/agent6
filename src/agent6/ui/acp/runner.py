@@ -524,7 +524,10 @@ class RunBridge:
             daemon=True,
         )
         tail.start()
-        reporter = forwarding_reporter(self.server, session.acp_id, said, order=order)
+        reporter = dataclasses.replace(
+            forwarding_reporter(self.server, session.acp_id, said, order=order),
+            warned=session.warned,
+        )
         try:
             if resuming:
                 # The prompt is the resumed run's first steering instruction.

@@ -59,7 +59,9 @@ def run_guarded(
     Returns:
         The exit code.
     """
+    # What belongs to one command: the session a crash names, the warnings it gives once.
     common.crash_session.set(None)
+    app_reporter.STDIO_REPORTER.warned.clear()
     with terminal_guard.guarded_terminal():
         try:
             try:

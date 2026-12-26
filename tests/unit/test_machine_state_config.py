@@ -22,6 +22,7 @@ from agent6.config import model as config_model
 from agent6.config import sandbox_config, validation
 from agent6.machine import contracts, schema, semantics
 from agent6.sandbox import detect, jail, jail_launcher
+from agent6.tools import policy as tools_policy
 
 # The probe before any fixture stubs it: the stub must never fill the real cache.
 _REAL_NAMESPACES_WORK = jail.namespaces_work
@@ -1047,12 +1048,14 @@ def test_a_state_with_its_own_table_does_not_repeat_the_machines_warnings(
 
 
 @pytest.mark.usefixtures("working_jail")
+@pytest.mark.parametrize("path_folder", [False, True], ids=["home-grant", "path-folder"])
 def test_two_states_with_the_same_own_warning_each_get_it_under_their_label(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, path_folder: bool
 ) -> None:
     """Two state tables re-adding the operator's home grant drew one warning, under one label.
 
-    The machine table drops the grant, so neither state inherits the warning.
+    The machine table drops the grant, so neither state inherits the warning. A PATH folder the
+    machine grants and both states drop is named for each, though a command names one once.
     """
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("HOME", str(tmp_path.parent))
@@ -1064,13 +1067,22 @@ def test_two_states_with_the_same_own_warning_each_get_it_under_their_label(
         'kind = "tool"\ncommand = ["true"]\ntimeout_s = 5\n'
         'on = { ok = "done", nonzero = "fail", timeout = "fail" }',
     )
-    two += "\n[config.sandbox]\nextra_read_paths = []\n"
+    machine_reads, state_reads = "", f'"{tmp_path.parent}"'
+    text = "sandbox.extra_read_paths grants"
+    if path_folder:
+        folder = tmp_path.parent / f"{tmp_path.name}-tools"
+        folder.mkdir()
+        monkeypatch.setenv("PATH", f"{folder}:{os.environ['PATH']}")
+        monkeypatch.setattr(tools_policy, "HOST_TMP", tmp_path / "host-tmp")
+        machine_reads, state_reads = f'"{folder}"', ""
+        text = f"Commands cannot run programs from {folder} on PATH"
+    two += f"\n[config.sandbox]\nextra_read_paths = [{machine_reads}]\n"
     for state in ("scan", "again"):
-        two += f'\n[states.{state}.config.sandbox]\nextra_read_paths = ["{tmp_path.parent}"]\n'
+        two += f"\n[states.{state}.config.sandbox]\nextra_read_paths = [{state_reads}]\n"
     said: list[str] = []
     reporter = app_reporter.Reporter(out=said.append, err=said.append)
     assert run.run_machine(_write(tmp_path, two), reporter) == 0, said
-    warned = [line for line in said if "sandbox.extra_read_paths grants" in line]
+    warned = [line for line in said if text in line]
     assert [line[line.rindex("(") :] for line in warned] == [
         "([states.scan.config])",
         "([states.again.config])",

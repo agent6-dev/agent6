@@ -76,6 +76,7 @@ class Session:
         title_lock: Orders a rename against the journal tail announcing the title.
         config_options: The config options the editor holds, as last sent to it.
         mcp_servers: The ACP client's MCP servers for this conversation only.
+        warned: The warnings this conversation gets once (`Reporter.warned`).
     """
 
     acp_id: str
@@ -99,6 +100,7 @@ class Session:
     title_lock: threading.Lock = dataclasses.field(default_factory=threading.Lock)
     config_options: list[dict[str, Any]] = dataclasses.field(default_factory=list[dict[str, Any]])
     mcp_servers: tuple[mcp_roster.EditorEntry, ...] = ()
+    warned: set[str] = dataclasses.field(default_factory=set[str])
 
     def is_running(self) -> bool:
         """Return whether an execution is in flight."""

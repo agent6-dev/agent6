@@ -120,7 +120,7 @@ def warn_sandbox_gaps(
     run leaves out, or a PATH entry agent6 or its commands cannot use. An explicit setting the
     host cannot honor refuses earlier and never reaches here. The warnings are once per run
     rather than per spawn, since a stderr line in every tool result would prompt the model to
-    fight the sandbox.
+    fight the sandbox. A PATH folder is named once per command or ACP session.
 
     Args:
         isolation: The resolved isolation level.
@@ -221,7 +221,7 @@ def _warn_command_paths(rows: list[sandbox_paths.Row], reporter: app_reporter.Re
     # notes.exposes_home_dir is the ordinary state of a dev box; `agent6 check` lists it.
     for row in rows:
         if row.warning:
-            reporter.warn(
+            reporter.warn_once(
                 f"Commands cannot run programs from {row.path} on PATH; "
                 "sandbox.extra_read_paths adds it."
             )
