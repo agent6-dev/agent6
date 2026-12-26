@@ -112,7 +112,7 @@ class RoleModel(pydantic.BaseModel):
         description=(
             "Seconds from the first turn after the start gate with no edit or verify before the "
             "model gets one notice against a recall spiral (few calls, long reasoning); `0`: off; "
-            "operator wait does not count"
+            "waits for the operator, a child or a background command do not count"
         ),
     )
     task_finish_retries: int = pydantic.Field(

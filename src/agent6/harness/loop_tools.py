@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from typing import TYPE_CHECKING
 
 from agent6 import errors, kinds, media, unicode_text
@@ -120,6 +121,7 @@ def turn_dispatch_tools(
             if harness.bridge.stop_now():
                 raise tool_errors.DispatchStoppedError
             _note_call(state, tu)
+            started, asked_before = time.monotonic(), harness.dispatcher.operator_wait_s
             result = harness.dispatcher.dispatch(
                 name,
                 tool_input,
@@ -129,6 +131,10 @@ def turn_dispatch_tools(
                     else None
                 ),
             )
+            if name == schema.ReadBackgroundInput.TOOL_NAME:
+                # A child's prompt answered during the wait is in the operator's figure already.
+                asked_s = harness.dispatcher.operator_wait_s - asked_before
+                state.stagnation.background_wait_s += time.monotonic() - started - asked_s
             attachment = result.attachment
             if attachment is not None and (reason := media_budget.refusal(attachment)):
                 attachment = None

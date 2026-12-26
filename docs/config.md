@@ -252,7 +252,7 @@ Every model call requires a `models.default.model` route.
 | `decompose` | `"off"` | `on` replaces `<dag-rules>` with `<decompose-first>` in the run prompt, with planning hints in the first message and the focus banner; `bench/coreagent` measured a gain on `mistral-small-3.2`<ul><li><code>off</code>: Add nothing</li><li><code>on</code>: Ask the model to plan subtasks before editing</li></ul> |
 | `task_checkoff` | `true` | Request and apply task completions and additions from summaries; `false`: off |
 | `settled_notice_after_turns` | `3` | Idle turns after an edit or a passing verify before one reminder to finish per idle streak; `0`: off |
-| `stagnation_notice_after_s` | `300.0` | Seconds from the first turn after the start gate with no edit or verify before the model gets one notice against a recall spiral (few calls, long reasoning); `0`: off; operator wait does not count |
+| `stagnation_notice_after_s` | `300.0` | Seconds from the first turn after the start gate with no edit or verify before the model gets one notice against a recall spiral (few calls, long reasoning); `0`: off; waits for the operator, a child or a background command do not count |
 | `task_finish_retries` | `3` | Finish requests returned for open model-created tasks; `0`: off; operator-queued tasks keep their three returns |
 | `task_stuck_notice_after_turns` | `20` | Turns between reminders to split or conclude the current task, up to three reminders per task; `0`: off |
 

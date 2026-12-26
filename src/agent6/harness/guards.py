@@ -270,12 +270,15 @@ class StagnationGuard:
             the start gate's approval included; only the time waited since is the model's.
         harness_gate_s: The seconds the harness's own gate runs took inside the window; its
             time, not the model's.
+        background_wait_s: The seconds `read_background` calls took, less the operator time
+            the dispatcher counted meanwhile (a child's prompt).
         nudged: The one notice went out.
     """
 
     started_monotonic: float = dataclasses.field(default_factory=_now)
     wait_at_start: float = 0.0
     harness_gate_s: float = 0.0
+    background_wait_s: float = 0.0
     nudged: bool = False
 
 
@@ -397,9 +400,9 @@ def stagnation(
 ) -> advice.Nudge | None:
     """Notice once when `stagnation_notice_after_s` passed with no edit and no verify.
 
-    Time blocked on the operator, and time the harness's own gate runs take, is not the
-    model's; a gateless run's notice names no gate. The start gate's baseline is no verify of
-    the run's own.
+    Time blocked on the operator, on a child or a background command, and in the harness's own
+    gate runs is not the model's; a gateless run's notice names no gate. The start gate's
+    baseline is no verify of the run's own.
 
     Args:
         turn: The turn whose tools ran.
@@ -419,7 +422,8 @@ def stagnation(
         and not (state.verify.ever_passed or state.verify.ever_failed)
     ):
         return None
-    elapsed = _now() - guard.started_monotonic - guard.harness_gate_s
+    not_the_models = guard.harness_gate_s + guard.background_wait_s
+    elapsed = _now() - guard.started_monotonic - not_the_models
     if elapsed >= after:
         elapsed -= ctx.operator_wait_s() - guard.wait_at_start
     if elapsed < after:

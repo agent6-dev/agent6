@@ -14,7 +14,7 @@ from unittest import mock
 
 import pytest
 
-from agent6.harness import guards, loop, loop_resume, provider_call, run_chain
+from agent6.harness import guards, loop, loop_resume, loop_tools, provider_call, run_chain
 from agent6.providers import provider_types
 from agent6.sessions import journal_context
 from agent6.tools import results
@@ -693,6 +693,49 @@ def test_stagnation_ignores_time_blocked_on_the_operator(tmp_path: pathlib.Path)
     result = wf.run("investigate")
     assert result.completed is True
     assert _stagnation_blocks(_final_messages(provider)) == []
+
+
+@pytest.mark.parametrize("asked_s", [0.0, 400.0])
+def test_stagnation_ignores_a_wait_for_children_or_a_command(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, asked_s: float
+) -> None:
+    """A parent that waited 15 minutes for its children was told that it had made no edit.
+
+    A child's prompt that the operator answers during the wait is left out once, not twice.
+    """
+    clock = [0.0]
+    fake = types.SimpleNamespace(monotonic=lambda: clock[0])
+    monkeypatch.setattr(guards, "time", fake)
+    monkeypatch.setattr(loop_tools, "time", fake)
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    provider = mock.MagicMock()
+    provider.call.side_effect = [
+        _resp_with_tool("read_background", {"wait_s": 900}, tu_id="t1"),
+        _resp_with_tool("read_file", {"path": "a.txt"}, tu_id="t2"),
+        _resp_with_tool("read_file", {"path": "b.txt"}, tu_id="t3"),
+        _resp_text("ok"),
+        _resp_text("ok"),
+    ]
+    dispatcher = mock.MagicMock(
+        last_verification=None, execution_id="execution", operator_wait_s=0.0, verify_withheld=False
+    )
+    notices: list[int] = []
+
+    def dispatch(name: str, *_args: object, **_kwargs: object) -> results.RawResult:
+        notices.append(len(_stagnation_blocks(_final_messages(provider))))
+        clock[0] += 900.0 if name == "read_background" else 200.0
+        if name == "read_background":
+            dispatcher.operator_wait_s += asked_s
+        return results.RawResult({"content": "x"})
+
+    dispatcher.dispatch.side_effect = dispatch
+    wf = _build_wf(repo, provider, dispatcher)
+    _role(wf, stagnation_notice_after_s=300.0)
+    assert wf.run("investigate").completed is True
+    assert notices == [0, 0, 0]
+    (notice,) = _stagnation_blocks(_final_messages(provider))
+    assert "timer: 6 min" in notice, "the 400 s of the model's own two calls"
 
 
 def test_stagnation_counts_from_the_window_not_from_the_start_gates_approval(
