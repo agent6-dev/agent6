@@ -50,7 +50,10 @@ def test_a_clamped_session_kind_names_the_flag_not_the_config_value() -> None:
         _ask_cfg(), tui_enabled=False, away="", can_ask=False, clamped=True
     )
     assert refusal is not None
-    assert "clamps a standing sandbox.run_commands = 'allow'" in refusal
+    assert (
+        "  - unattended: --auto-approve (plan and ask treat sandbox.run_commands = 'allow' as"
+        " 'ask')\n"
+    ) in refusal
     assert "sandbox.run_commands = 'allow' (or --auto-approve)" not in refusal
 
 

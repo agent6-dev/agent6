@@ -555,8 +555,7 @@ def headless_approval_refusal(
     if tui_enabled or can_ask or away:
         return None
     unattended = (
-        "--auto-approve (this session kind clamps a standing"
-        " sandbox.run_commands = 'allow' to 'ask')"
+        "--auto-approve (plan and ask treat sandbox.run_commands = 'allow' as 'ask')"
         if clamped
         else "sandbox.run_commands = 'allow' (or --auto-approve)"
     )
