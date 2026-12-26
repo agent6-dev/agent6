@@ -209,7 +209,7 @@ def test_a_machine_that_is_gone_says_so_once_and_its_page_goes_on_when_it_is_bac
     """A refused restart leaves no run under the name, and the page had stopped for good."""
     from playwright.sync_api import expect
 
-    monkeypatch.setattr(sse, "RESTART_GAP_S", 1.0)
+    monkeypatch.setattr(sse, "_RESTART_GAP_S", 1.0)
     test_machine_browser._ended(tmp_path)
     machine = paths.state_dir(tmp_path) / "machines" / "ended"
     page, _errors = open_page(port)

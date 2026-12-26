@@ -1813,7 +1813,7 @@ def test_a_machine_moved_away_in_the_middle_of_a_read_never_reads_stopped(
     from agent6.ui.web import sse
 
     monkeypatch.setattr(sse, "MACHINE_POLL_S", 0.01)
-    monkeypatch.setattr(sse, "RESTART_GAP_S", 0.05)
+    monkeypatch.setattr(sse, "_RESTART_GAP_S", 0.05)
     inst, _ = _make_machine_with_state(tmp_path, "moved", "0000-review")
     machine_journal.MachineJournal(inst).begin(machine="moved", version=1)
     process.write_worker_pid(inst, os.getpid())

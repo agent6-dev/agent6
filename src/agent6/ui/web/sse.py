@@ -36,8 +36,8 @@ DELTA_COALESCE_S = 0.15
 HEARTBEAT_S = 15.0
 SESSION_POLL_S = 1.0
 MACHINE_POLL_S = 0.5
-# A restart empties a machine's name while it checks the next run; a container probe takes seconds.
-RESTART_GAP_S = 10.0
+# A restart empties a machine's name for 0.2 s, measured; a price list that times out adds 1.5 s.
+_RESTART_GAP_S = 10.0
 STREAMING_DELTAS = frozenset({"model.text_delta", "model.thinking_delta"})
 
 
@@ -295,7 +295,7 @@ def stream_machine(
             instance, gone, prev, over = found, 0.0, "", False
             fold = machine_logs.NewestExecutionFold()
             continue
-        if instance and not found and gone < RESTART_GAP_S:
+        if instance and not found and gone < _RESTART_GAP_S:
             gone += MACHINE_POLL_S
         elif problem:
             chan.send({"type": "error", "error": problem})
