@@ -1328,7 +1328,7 @@ def test_a_question_acts_only_on_its_action_button(
             {
                 "name": name,
                 "path": f"machines/{name}.yaml",
-                "file": f"machines/{name}.yaml",
+                "file_label": f"machines/{name}.yaml",
                 "actions": [action],
             }
             for name in files
@@ -1373,7 +1373,7 @@ def test_a_held_enter_answers_no_question(
             {
                 "name": "code-fixer",
                 "path": "machines/code-fixer.yaml",
-                "file": "machines/code-fixer.yaml",
+                "file_label": "machines/code-fixer.yaml",
                 "actions": ["Run"],
             }
         ]

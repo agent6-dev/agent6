@@ -36,11 +36,16 @@ RUN = {
 }
 MACHINES = {
     "machine_files": [
-        {"name": "fresh", "path": "fresh.asm.toml", "file": "fresh.asm.toml", "actions": ["Run"]},
+        {
+            "name": "fresh",
+            "path": "fresh.asm.toml",
+            "file_label": "fresh.asm.toml",
+            "actions": ["Run"],
+        },
         {
             "name": "parked",
             "path": "parked.asm.toml",
-            "file": "parked.asm.toml",
+            "file_label": "parked.asm.toml",
             "actions": ["Resume", "Restart"],
         },
     ]

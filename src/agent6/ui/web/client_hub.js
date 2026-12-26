@@ -286,7 +286,7 @@ function machineFilesCard() {
     // A file that does not parse declares no name, so its path names it.
     const named = mf.name !== '-';
     if (named) text.appendChild(el('div', 'title name', mf.name));
-    text.appendChild(el('div', named ? 'sub' : 'title name')).appendChild(copyText('path', mf.path, mf.file));
+    text.appendChild(el('div', named ? 'sub' : 'title name')).appendChild(copyText('path', mf.path, mf.file_label));
     if (!mf.actions.length) return;
     const actions = el('div', 'item-actions');
     actions.append(...mf.actions.map(label => button(mf, label)));

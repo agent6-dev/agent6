@@ -419,11 +419,11 @@ def test_the_hub_lists_an_installed_machine_by_name_and_origin(tmp_path: pathlib
         staging, home, url="https://example.com/m.git", kind="git", source_sha="", sha256=""
     )
     rows = {row["name"]: row for row in model.hub_payload(tmp_path)["machine_files"]}
-    assert rows["tiny"]["file"] == "renamed.asm.toml"
+    assert rows["tiny"]["file_label"] == "renamed.asm.toml"
     assert rows["other"] == {
         "path": str(home / installed.FILE),
         "name": "other",
-        "file": "installed: example.com/m",
+        "file_label": "installed: example.com/m",
         "actions": ["Run"],
     }
 
@@ -435,7 +435,7 @@ def test_an_unparsable_machine_file_offers_no_start(tmp_path: pathlib.Path) -> N
         {
             "path": str(tmp_path / "broken.asm.toml"),
             "name": "-",
-            "file": "broken.asm.toml",
+            "file_label": "broken.asm.toml",
             "actions": [],
         }
     ]

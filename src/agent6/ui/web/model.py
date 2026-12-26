@@ -266,10 +266,10 @@ def list_machine_files(rows: list[machine_listing.MachineRow]) -> list[dict[str,
     Attributes:
         path: The path accepted by machine run.
         name: The machine's name, "-" for a file that does not parse.
-        file: The file column `agent6 machine` prints.
+        file_label: The file column `agent6 machine` prints.
         [].path: The path accepted by machine run.
         [].name: The machine's name, "-" for a file that does not parse.
-        [].file: The file column `agent6 machine` prints.
+        [].file_label: The file column `agent6 machine` prints.
         [].actions: The available start buttons, in display order.
 
     Args:
@@ -282,7 +282,7 @@ def list_machine_files(rows: list[machine_listing.MachineRow]) -> list[dict[str,
         {
             "path": str(row.file),
             "name": row.name,
-            "file": row.file_label,
+            "file_label": row.file_label,
             "actions": list(row.start_actions),
         }
         for row in sorted(rows, key=lambda row: str(row.file))
