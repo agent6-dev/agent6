@@ -13,57 +13,53 @@ The pause menu and an editor's prompt refuse such a lone word, unless it names a
 - **steer** and **resume**: the TUI and web composers for a live or ended run.
 - **script**: `agent6 steer`.
 - **acp start** and **acp**: the editor's first prompt and its later prompts.
-- **parent**: a steer sent by a parent to a child, always text.
-- **child**: the task in a child's launch file.
 - **run -i**: the commit prompt, which takes only commands.
 - **ask -i**: a follow-up at the `ask>` prompt.
   The first question there is **plan/ask**, and also takes `/cost`, `/effort`, `/exit`, `/model`, `/preset`, `/quit` and `/reset`.
 - **next**: the end-of-session prompt, which refuses a lone slash word except `/effort`, `/exit`, `/model`, `/preset` and `/undo`.
 
-A valid opening `/parallel` is text in a plan, an ask or a child's task.
-A later one there is refused.
 See [parallel task syntax and examples](usage.md#worktrees-and-parallel-attempts).
 The editor offers `/parallel` only in a top-level run.
 The web composer withholds `/undo` when `git.control = "model"`.
 Use the name of an enabled skill in place of `/<skill>`.
 
-| Usage | Help | Kind | Accepted | Refused |
-| --- | --- | --- | --- | --- |
-| <code>/&lt;skill&gt; [args]</code> | use an enabled skill as the instruction | sets state | acp, ask -i, next, pause, resume, script, steer | - |
-| <code>/answer &lt;question-id&gt; &lt;text&gt;...</code> | answer a question (pause menu: /answer lists questions, /answer ID asks one) | sets state | acp, pause | acp start |
-| <code>/btw &lt;question&gt;</code> | ask a question beside the run: /btw &lt;question&gt; (answers inline, later) | starts a session | pause, script, steer | acp, acp start, ask -i, child, next, plan/ask, resume, start |
-| <code>/clear</code> | drop the conversation, keep the session (tasks, files, memory). A new session starts empty | controls the run | pause, script, steer | acp, acp start, ask -i, child, next, plan/ask, resume, start |
-| <code>/compact [focus]</code> | compact the context now; /compact &lt;focus&gt; steers the summary | controls the run | pause, script, steer | acp, acp start, ask -i, child, next, plan/ask, resume, start |
-| <code>/continue</code> | resume the run unchanged (same as Enter) | controls the run | pause, run -i | - |
-| <code>/cost</code> | print the token and cost summary | opens a view | ask -i, run -i | - |
-| <code>/detach</code> | keep the run going in the background | controls the run | pause | - |
-| <code>/diff</code> | show the diff from the base commit to the run branch tip | opens a view | run -i | - |
-| <code>/effort [LEVEL]</code> | show or set the session's reasoning effort | sets state | acp, acp start, ask -i, next, pause, plan/ask, resume, run -i, script, start, steer | child |
-| <code>/exit</code> | stop the session and leave the prompt | controls the run | ask -i, next, pause, run -i | - |
-| <code>/findings [--all]</code> | list this run's open review findings | opens a view | acp | acp start |
-| <code>/fix &lt;finding-id&gt;... --resume &#124; --all --resume</code> | resume an idle session to reproduce stored findings; leaves them open | starts a session | acp | acp start |
-| <code>/help</code> | list the commands at this prompt | opens a view | pause, plan/ask, resume, run -i, start, steer | - |
-| <code>/init</code> | run the setup wizard in the current directory | sets state | run -i | - |
-| <code>/mcp</code> | list the MCP servers and tools in this run | opens a view | run -i | - |
-| <code>/metric [off &#124; SPEC]</code> | show, set, or turn off the run metric | sets state | pause, script, steer | acp, acp start, ask -i, child, next, plan/ask, resume, start |
-| <code>/model [SELECTOR]</code> | show or set the session's model: a role or provider/model | sets state | acp, acp start, ask -i, next, pause, plan/ask, resume, run -i, script, start, steer | child |
-| <code>/now &lt;text&gt;</code> | interrupt the current call | controls the run | pause, script, steer | acp, acp start, ask -i, child, next, plan/ask, resume, start |
-| <code>/parallel [SPEC --] TASK</code> | dispatch children: /parallel [SPEC --] TASK (SPEC: count or comma-separated [EFFORT:]role or [EFFORT:]provider/model; repeat to queue more) | starts children | acp, acp start, next, pause, resume, run -i, script, start, steer | - |
-| <code>/pin &lt;text&gt;</code> | pin an instruction that survives compaction: /pin &lt;text&gt; | sets state | acp, ask -i, next, pause, resume, script, steer | acp start, child, plan/ask, start |
-| <code>/preset [NAME]</code> | show or set the preset of the next start | sets state | ask -i, next, plan/ask, resume, start | acp, acp start, child, pause, run -i, script, steer |
-| <code>/quit</code> | stop at this prompt | controls the run | ask -i, run -i | - |
-| <code>/receipt</code> | inspect recorded testing, review and reversal evidence | opens a view | acp | acp start |
-| <code>/reopen &lt;finding-id&gt; --reason &lt;text&gt;</code> | reopen a finding with a reason | sets state | acp | acp start |
-| <code>/reset</code> | start a new session with the next question | sets state | ask -i | - |
-| <code>/resolve &lt;finding-id&gt; --as &lt;disposition&gt; --reason &lt;text&gt; [--duplicate-of &lt;id&gt;]</code> | resolve a finding with the operator's disposition and reason | sets state | acp | acp start |
-| <code>/restate</code> | restate the conversation since your last message (local, no model call) | opens a view | pause, resume, steer | acp, acp start, ask -i, child, next, plan/ask, script, start |
-| <code>/retire &lt;task id&gt;</code> | drop a task from the graph: /retire &lt;task id&gt;, the number the task tree shows | sets state | pause, script, steer | acp, acp start, ask -i, child, next, plan/ask, resume, start |
-| <code>/review [TARGET]</code> | review changes in this session: /review [TARGET] (a ref or A..B or A...B) | starts a session | acp, acp start, ask -i, child, next, pause, plan/ask, resume, script, start, steer | - |
-| <code>/shells</code> | background commands this run started, and how they ended | opens a view | pause, resume, steer | acp, acp start, ask -i, child, next, plan/ask, script, start |
-| <code>/standing &lt;text&gt;</code> | set the goal the run returns to when the queue drains: /standing &lt;text&gt; | sets state | pause, script, steer | acp, acp start, ask -i, child, next, plan/ask, resume, start |
-| <code>/status</code> | run status: tasks, tools, cost, context, preset | opens a view | pause | - |
-| <code>/stop [ID]</code> | stop the run now, as `agent6 stop` does (resumable); with ID, one running or queued child session or background command (bgN) | controls the run | pause, run -i, script, steer | acp, acp start, ask -i, child, next, plan/ask, resume, start |
-| <code>/task &lt;text&gt;</code> | queue work into the task graph: /task &lt;text&gt; (worked when the queue drains) | sets state | next, pause, resume, script, steer | acp, acp start, ask -i, child, plan/ask, start |
-| <code>/tasks</code> | the task graph with statuses | opens a view | pause | - |
-| <code>/undo</code> | fork back to before your last message (the text returns to edit and resend) | starts a session | ask -i, next, pause, resume, run -i, steer | child, plan/ask, script, start |
-| <code>/watch</code> | show the last 20 audit events from this run | opens a view | run -i | - |
+| Usage | Help | Accepted | Refused |
+| --- | --- | --- | --- |
+| <code>/&lt;skill&gt; [args]</code> | use an enabled skill as the instruction | acp, ask -i, next, pause, resume, script, steer | - |
+| <code>/answer &lt;question-id&gt; &lt;text&gt;...</code> | answer a question (pause menu: /answer lists questions, /answer ID asks one) | acp, pause | acp start |
+| <code>/btw &lt;question&gt;</code> | ask a question beside the run: /btw &lt;question&gt; (answers inline, later) | pause, script, steer | acp, acp start, ask -i, next, plan/ask, resume, start |
+| <code>/clear</code> | drop the conversation, keep the session (tasks, files, memory). A new session starts empty | pause, script, steer | acp, acp start, ask -i, next, plan/ask, resume, start |
+| <code>/compact [focus]</code> | compact the context now; /compact &lt;focus&gt; steers the summary | pause, script, steer | acp, acp start, ask -i, next, plan/ask, resume, start |
+| <code>/continue</code> | resume the run unchanged (same as Enter) | pause, run -i | - |
+| <code>/cost</code> | print the token and cost summary | ask -i, run -i | - |
+| <code>/detach</code> | keep the run going in the background | pause | - |
+| <code>/diff</code> | show the diff from the base commit to the run branch tip | run -i | - |
+| <code>/effort [LEVEL]</code> | show or set the session's reasoning effort | acp, acp start, ask -i, next, pause, plan/ask, resume, run -i, script, start, steer | - |
+| <code>/exit</code> | stop the session and leave the prompt | ask -i, next, pause, run -i | - |
+| <code>/findings [--all]</code> | list this run's open review findings | acp | acp start |
+| <code>/fix &lt;finding-id&gt;... --resume &#124; --all --resume</code> | resume an idle session to reproduce stored findings; leaves them open | acp | acp start |
+| <code>/help</code> | list the commands at this prompt | pause, plan/ask, resume, run -i, start, steer | - |
+| <code>/init</code> | run the setup wizard in the current directory | run -i | - |
+| <code>/mcp</code> | list the MCP servers and tools in this run | run -i | - |
+| <code>/metric [off &#124; SPEC]</code> | show, set, or turn off the run metric | pause, script, steer | acp, acp start, ask -i, next, plan/ask, resume, start |
+| <code>/model [SELECTOR]</code> | show or set the session's model: a role or provider/model | acp, acp start, ask -i, next, pause, plan/ask, resume, run -i, script, start, steer | - |
+| <code>/now &lt;text&gt;</code> | interrupt the current call | pause, script, steer | acp, acp start, ask -i, next, plan/ask, resume, start |
+| <code>/parallel [SPEC --] TASK</code> | dispatch children: /parallel [SPEC --] TASK (SPEC: count or comma-separated [EFFORT:]role or [EFFORT:]provider/model; repeat to queue more) | acp, acp start, next, pause, resume, run -i, script, start, steer | - |
+| <code>/pin &lt;text&gt;</code> | pin an instruction that survives compaction: /pin &lt;text&gt; | acp, ask -i, next, pause, resume, script, steer | acp start, plan/ask, start |
+| <code>/preset [NAME]</code> | show or set the preset of the next start | ask -i, next, plan/ask, resume, start | acp, acp start, pause, run -i, script, steer |
+| <code>/quit</code> | stop at this prompt | ask -i, run -i | - |
+| <code>/receipt</code> | inspect recorded testing, review and reversal evidence | acp | acp start |
+| <code>/reopen &lt;finding-id&gt; --reason &lt;text&gt;</code> | reopen a finding with a reason | acp | acp start |
+| <code>/reset</code> | start a new session with the next question | ask -i | - |
+| <code>/resolve &lt;finding-id&gt; --as &lt;disposition&gt; --reason &lt;text&gt; [--duplicate-of &lt;id&gt;]</code> | resolve a finding with the operator's disposition and reason | acp | acp start |
+| <code>/restate</code> | restate the conversation since your last message (local, no model call) | pause, resume, steer | acp, acp start, ask -i, next, plan/ask, script, start |
+| <code>/retire &lt;task id&gt;</code> | drop a task from the graph: /retire &lt;task id&gt;, the number the task tree shows | pause, script, steer | acp, acp start, ask -i, next, plan/ask, resume, start |
+| <code>/review [TARGET]</code> | review changes in this session: /review [TARGET] (a ref or A..B or A...B) | acp, acp start, ask -i, next, pause, plan/ask, resume, script, start, steer | - |
+| <code>/shells</code> | background commands this run started, and how they ended | pause, resume, steer | acp, acp start, ask -i, next, plan/ask, script, start |
+| <code>/standing &lt;text&gt;</code> | set the goal the run returns to when the queue drains: /standing &lt;text&gt; | pause, script, steer | acp, acp start, ask -i, next, plan/ask, resume, start |
+| <code>/status</code> | run status: tasks, tools, cost, context, preset | pause | - |
+| <code>/stop [ID]</code> | stop the run now, as `agent6 stop` does (resumable); with ID, one running or queued child session or background command (bgN) | pause, run -i, script, steer | acp, acp start, ask -i, next, plan/ask, resume, start |
+| <code>/task &lt;text&gt;</code> | queue work into the task graph: /task &lt;text&gt; (worked when the queue drains) | next, pause, resume, script, steer | acp, acp start, ask -i, plan/ask, start |
+| <code>/tasks</code> | the task graph with statuses | pause | - |
+| <code>/undo</code> | fork back to before your last message (the text returns to edit and resend) | ask -i, next, pause, resume, run -i, steer | plan/ask, script, start |
+| <code>/watch</code> | show the last 20 audit events from this run | run -i | - |

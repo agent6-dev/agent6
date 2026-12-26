@@ -24,8 +24,6 @@ The pause menu and an editor's prompt refuse such a lone word, unless it names a
 - **steer** and **resume**: the TUI and web composers for a live or ended run.
 - **script**: `agent6 steer`.
 - **acp start** and **acp**: the editor's first prompt and its later prompts.
-- **parent**: a steer sent by a parent to a child, always text.
-- **child**: the task in a child's launch file.
 - **run -i**: the commit prompt, which takes only commands.
 - **ask -i**: a follow-up at the `ask>` prompt.
   The first question there is **plan/ask**, and also takes `/cost`, `/effort`, `/exit`, \
@@ -33,15 +31,13 @@ The pause menu and an editor's prompt refuse such a lone word, unless it names a
 - **next**: the end-of-session prompt, which refuses a lone slash word except `/effort`, `/exit`, \
 `/model`, `/preset` and `/undo`.
 
-A valid opening `/parallel` is text in a plan, an ask or a child's task.
-A later one there is refused.
 See [parallel task syntax and examples](usage.md#worktrees-and-parallel-attempts).
 The editor offers `/parallel` only in a top-level run.
 The web composer withholds `/undo` when `git.control = "model"`.
 Use the name of an enabled skill in place of `/<skill>`.
 
-| Usage | Help | Kind | Accepted | Refused |
-| --- | --- | --- | --- | --- |"""
+| Usage | Help | Accepted | Refused |
+| --- | --- | --- | --- |"""
 
 
 def _cell(text: str) -> str:
@@ -49,15 +45,18 @@ def _cell(text: str) -> str:
     return html.escape(text, quote=False).replace("|", "&#124;")
 
 
+def _places(surfaces: frozenset[directive.Surface]) -> str:
+    """Return the places where a person types, sorted, or `-` for none."""
+    return ", ".join(sorted(surfaces - {"child", "parent"})) or "-"
+
+
 def build_markdown() -> str:
     """Return the operator's command reference in command-name order."""
     lines = [_INTRO]
     for command in sorted(directive.COMMANDS, key=lambda c: c.name):
-        accepts = ", ".join(sorted(command.accepts))
-        refuses = ", ".join(sorted(command.refuses)) or "-"
         lines.append(
-            f"| <code>{_cell(command.usage)}</code> | {_cell(command.help)} | {command.kind}"
-            f" | {accepts} | {refuses} |"
+            f"| <code>{_cell(command.usage)}</code> | {_cell(command.help)}"
+            f" | {_places(command.accepts)} | {_places(command.refuses)} |"
         )
     return "\n".join(lines) + "\n"
 

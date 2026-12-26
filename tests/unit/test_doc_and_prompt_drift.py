@@ -257,6 +257,16 @@ def test_slash_command_page_matches_the_registry() -> None:
         assert "(slash-commands.md)" in (docs / page).read_text(encoding="utf-8")
 
 
+def test_slash_command_page_explains_every_place_its_columns_name() -> None:
+    """The columns named `parent` and `child`, where no person types a command."""
+    text = (REPO / "docs/slash-commands.md").read_text(encoding="utf-8")
+    legend, table = text.split("| Usage | Help | Accepted | Refused |\n", 1)
+    cells = [cell for row in table.splitlines()[1:] for cell in row.strip("| ").split(" | ")[2:]]
+    places = {place for cell in cells for place in cell.split(", ")} - {"-"}
+    assert places == set(re.findall(r"\*\*(.+?)\*\*", legend)) - {"Accepted", "Refused"}
+    assert {"steer", "script"} <= places and places.isdisjoint({"child", "parent"})
+
+
 def test_slash_command_table_marks_the_views_a_scripted_steer_refuses() -> None:
     """The command reference must not offer local views to `agent6 steer`."""
     table = (REPO / "docs/slash-commands.md").read_text(encoding="utf-8").splitlines()

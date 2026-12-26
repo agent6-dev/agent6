@@ -545,6 +545,7 @@ def _number_refusal(number: str, task: str) -> str:
 CommandKind = Literal[
     "starts a session", "starts children", "sets state", "controls the run", "opens a view"
 ]
+# `parent`: a steer sent by a parent to a child, always text. `child`: the task in its launch file.
 Surface = Literal[
     "start",
     "plan/ask",
