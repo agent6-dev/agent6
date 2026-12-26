@@ -178,10 +178,10 @@ def test_allow_all_lasts_one_command(
         explicit = _terminal(
             ("resume", _SESSION, "--steer=Check again"), (_APPROVAL, "y"), (_NEXT, "/exit")
         )
-        assert first.count(b"Environment: ") == 1, first
+        assert first.count(b"models.default.model=") == 1, first  # one start line
         assert b"resume session id:" not in first
         assert b"resume session id:" in explicit
-        assert explicit.count(b"Environment: ") == 1
+        assert explicit.count(b"models.default.model=") == 1
         events = [json.loads(line) for line in run.logs_path.read_text().splitlines()]
         assert [
             row["ok"]
