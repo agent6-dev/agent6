@@ -11,7 +11,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import pathlib
-from collections.abc import Container, Iterable, Mapping, Sequence
+from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 from typing import NotRequired, TypedDict
 
 from agent6 import errors, kinds, paths
@@ -346,19 +346,32 @@ def same_path_runs(
 
 
 def rows_for(
-    cwd: pathlib.Path, *, buckets: Iterable[str] = layout.HUB_BUCKETS
+    cwd: pathlib.Path,
+    *,
+    buckets: Iterable[str] = layout.HUB_BUCKETS,
+    warn: Callable[[str], None] | None = None,
 ) -> tuple[list[ListingRow], set[str]]:
     """Return a repository's listing rows and its group winners' ids.
+
+    Only the unmerged marks need agent6's git: where it cannot run in the checkout's jail,
+    no row carries one.
 
     Args:
         cwd: The repository.
         buckets: The session buckets to list; the hub's by default.
+        warn: Told why the rows carry no unmerged mark; None tells no one.
 
     Returns:
         The nested rows in that order, and the ids of the compare winners.
     """
-    tips = ref_read.run_ref_tips(cwd)
     dirs = session_dirs(paths.state_dir(cwd), buckets)
+    tips: dict[str, str] | None = None
+    if dirs:
+        try:
+            tips = ref_read.run_ref_tips(cwd)
+        except errors.GitJailUnavailableError as exc:
+            if warn is not None:
+                warn(f"The list leaves out the unmerged marks: {exc}")
     winners = {d.name for d in dirs if comparison.is_winner(d)}
     rows = nested_rows(summarize_session_dir(d, branch_tips=tips, repo=cwd) for d in dirs)
     return rows, winners

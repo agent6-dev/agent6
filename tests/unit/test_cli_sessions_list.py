@@ -52,6 +52,31 @@ def test_runs_list_marks_the_group_winner(
     assert "fan-l1 ★" not in out and "solo ★" not in out  # losers / non-children do not
 
 
+def test_runs_list_lists_a_checkout_whose_git_jail_cannot_open(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The list refused when agent6's git could not run in the checkout's jail.
+
+    Only the unmerged marks need git, so the list leaves them out and says why.
+    """
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo = tmp_path / "repo"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    monkeypatch.chdir(repo)
+    _run(common._runs_dir(repo), "solo")
+    record = paths.git_exposure_record(repo)
+    record.parent.mkdir(parents=True, exist_ok=True)
+    record.write_text("partial\n", encoding="utf-8")
+    # No launcher: `auto` resolves `none`, below the record's `partial`, so agent6's git refuses.
+    monkeypatch.setenv("AGENT6_JAIL_BIN", str(tmp_path / "missing"))
+
+    assert entry.main(["sessions", "list"]) == 0
+
+    out = capsys.readouterr()
+    assert "solo" in out.out
+    assert "The list leaves out the unmerged marks: agent6's git cannot run" in out.err
+
+
 def test_runs_list_json_carries_the_row_facts(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

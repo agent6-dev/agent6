@@ -11,6 +11,7 @@ import sys
 
 from agent6 import kinds
 from agent6 import paths as agent6_paths
+from agent6.app import reporter as app_reporter
 from agent6.sessions import layout as sessions_layout
 from agent6.ui.cli import common, sessions_children
 from agent6.viewmodel import format
@@ -35,7 +36,9 @@ def cmd_list(*, as_json: bool = False, children: bool = False) -> int:
         The exit code, 0.
     """
     listing, winners = viewmodel_listing.rows_for(
-        pathlib.Path.cwd(), buckets=sessions_layout.SESSION_BUCKETS
+        pathlib.Path.cwd(),
+        buckets=sessions_layout.SESSION_BUCKETS,
+        warn=app_reporter.STDIO_REPORTER.warn,
     )
     if not listing:
         print(
