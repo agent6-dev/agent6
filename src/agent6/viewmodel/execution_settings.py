@@ -18,7 +18,7 @@ from agent6.sessions import journal
 from agent6.viewmodel import config_view
 
 _Value = str | float | int | bool | None
-_SOURCES = frozenset((*get_args(layer_data.LayerName), "execution", "mode"))
+_SOURCES = frozenset((*get_args(layer_data.LayerName), "execution", "launch", "mode"))
 
 
 def summary(rows: tuple[journal.SettingObservation, ...]) -> str:

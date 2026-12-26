@@ -388,6 +388,43 @@ def test_export_remasks_stored_settings_before_posting(repo: pathlib.Path, captu
     assert isinstance(observed[0]["value"], float)
 
 
+def test_a_child_exports_the_settings_its_parent_gave_it(repo: pathlib.Path) -> None:
+    """Every row with the source `launch` was dropped, so no export held a child's effort."""
+
+    def row(key: str, value: object, source: str = "launch") -> dict[str, object]:
+        return {"key": key, "value": value, "source": source}
+
+    settings = [
+        row("models.worker.effort", "high"),
+        row("models.worker.verify", "finish"),
+        row("models.worker.task_checkoff", False),
+        row("models.worker.stagnation_notice_after_s", 60.0),
+        row("models.worker.model", "provider/private-marker"),
+        row("models.worker.decompose", "private-marker"),
+        row("models.private-marker.verify", "finish"),
+        row("models.worker.effort", "low", "launch (private-marker)"),
+    ]
+    events = [
+        {"type": "session.start", "execution_id": "e", "mode": "run"},
+        {"type": "execution.settings", "execution_id": "e", "settings": settings},
+    ]
+    _write_session(repo, "child", events)
+    collector = _Collector()
+    assert export.export(repo, _config(), post=collector.post).logs == 1
+    assert "private-marker" not in json.dumps(collector.requests)
+    (body,) = [body for url, _, body in collector.requests if url.endswith("/v1/logs")]
+    (record,) = body["resourceLogs"][0]["scopeLogs"][0]["logRecords"]
+    attributes = {a["key"]: a["value"] for a in record["attributes"]}
+    assert json.loads(attributes["agent6.settings"]["stringValue"]) == [
+        row("models.worker.effort", "high"),
+        row("models.worker.verify", "finish"),
+        row("models.worker.task_checkoff", False),
+        row("models.worker.stagnation_notice_after_s", 60.0),
+        row("models.worker.model", "***"),
+        row("models.worker.decompose", "***"),
+    ]
+
+
 def test_a_signal_enabled_later_still_gets_the_history(repo: pathlib.Path) -> None:
     """A metrics-only run moves no span or log cursor, so traces turned on afterwards backfill."""
     _write_session(repo, "run-a", fold_tests._journal())
