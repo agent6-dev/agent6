@@ -109,6 +109,27 @@ def test_a_server_that_asks_for_no_sign_in_stores_nothing(
     assert env.stored() is None
 
 
+@pytest.mark.parametrize(("status", "expected"), [(299, 0), (300, 1), (403, 1), (500, 1)])
+def test_an_error_answer_that_asks_for_no_sign_in_exits_1(
+    fakes: env.Fakes,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    status: int,
+    expected: int,
+) -> None:
+    """A server that answered HTTP 500 ended `connect` with exit 0, as one that works does."""
+    fakes.status = status
+    code, out, err = env.connect(tmp_path, fakes, capsys, monkeypatch, "--flow", "paste")
+    assert (code, err) == (expected, "")
+    assert out == (
+        f"MCP server s at {fakes.url} answered HTTP {status} without asking for a sign-in.\n"
+        "Nothing is stored.\n"
+    )
+    assert fakes.count("auth") == 0
+    assert env.stored() is None
+
+
 # The first question
 
 

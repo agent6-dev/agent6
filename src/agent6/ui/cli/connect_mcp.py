@@ -149,7 +149,8 @@ def connect(
 
     Returns:
         0 when signed in, signed out or no sign-in is asked for; 1 when the sign-in failed or
-        was declined; 2 on a refusal before anything is dialled.
+        was declined, or the server answered with an error; 2 on a refusal before anything is
+        dialled.
     """
     name = argument.removeprefix("mcp.")
     refusal = _flag_refusal(to_repo=to_repo, flow=flow)
@@ -170,7 +171,7 @@ def connect(
             said = f"answered HTTP {result} without asking for a sign-in."
             print(f"MCP server {name} at {redaction.display_url(srv.url)} {said}")
             print("Nothing is stored.")
-            return 0
+            return 0 if 200 <= result < 300 else 1
         mcp_sign_in_flow.save(name, result)
     except mcp_sign_in_flow.RefusedError as exc:
         common.error(str(exc))
