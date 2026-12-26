@@ -15,7 +15,8 @@ from typing import Any
 import pytest
 
 from agent6 import paths
-from agent6.app import fork_worktrees, role_providers
+from agent6.app import fork_worktrees, role_providers, worktrees
+from agent6.config import layer
 from agent6.providers import provider_types
 from agent6.sessions import manifest as sessions_manifest
 from agent6.ui.cli import entry
@@ -342,6 +343,38 @@ def test_prune_removes_a_clone_whose_model_commits_were_squashed_in_by_hand(
 
     assert "removed cl-HAND01's worktree (merged)" in capsys.readouterr().out
     assert ref_read.chain_tip(repo, chain) is None and not worktree.exists()
+
+
+def test_a_failed_sweep_of_one_worktrees_child_clones_does_not_stop_the_others(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """That worktree stays, a later one is still swept, and one with no child clones goes."""
+    repo = _repo(tmp_path, monkeypatch)
+    _script(monkeypatch)
+    owned: list[pathlib.Path] = []
+    for session_id in ("cl-GONE01", "cl-KEPT01", "cl-FAIL01"):
+        assert entry.cli_main(["run", "--worktree", "--session-id", session_id, "look"]) == 0
+        worktree = _manifest(repo, session_id).worktree
+        assert worktree is not None
+        owned.insert(0, worktree)
+    assert list(fork_worktrees.worktree_owners(paths.state_dir(repo))) == owned
+    failing, keeping, going = owned
+    cfg = layer.load_effective(repo, ()).config
+    unreadable = worktrees.worktree_base(cfg, failing)
+    unreadable.symlink_to(tmp_path)
+    group = worktrees.child_worktree_root(cfg, keeping, "cl-KEPT01-p1")
+    _git(repo, "clone", "-q", str(keeping), str(group / "child-1"))
+    capsys.readouterr()
+
+    assert entry.cli_main(["sessions", "prune"]) == 0
+
+    out = capsys.readouterr().out
+    why = f"cannot open {unreadable}: a symlink or not a directory"
+    assert f"kept cl-FAIL01's worktree (may hold work agent6 could not read: {why})" in out
+    assert f"kept clone group at {group} (no child session record" in out
+    assert "kept cl-KEPT01's worktree (a child's clone still needs it)" in out
+    assert "removed cl-GONE01's worktree (committed nothing)" in out
+    assert (failing.exists(), keeping.exists(), going.exists()) == (True, True, False)
 
 
 def test_a_failed_origin_record_leaves_no_clone(

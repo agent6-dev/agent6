@@ -283,7 +283,8 @@ agent6 sessions prune --history --older-than 30 # delete transcripts, checkpoint
 agent6 sessions remove ID     # delete one run's history; asks [y/N] on a controlling terminal, otherwise requires an id or --yes; --yes skips the question, --asks clears saved asks
 ```
 
-`sessions prune` removes merged worktrees, including squash and task merges (`tasks` is the default), but keeps worktrees holding work no commit has, and a clone holding a commit or a stash the repository lacks.
+`sessions prune` removes merged worktrees, including squash and task merges (`tasks` is the default).
+It keeps a worktree that holds work no commit has, or a commit or stash the repository lacks, and one that a child's clone still needs.
 A run you merged by hand (a squash, a cherry-pick, a rebase) has no merge record: prune records it as merged when its base branch already holds its content, and says so (`<ref>: main already has its content; recorded as merged into main`).
 When that base branch is gone, prune checks the checked-out branch.
 A later change to the same lines on the base can hide that match: such a run stays unmerged until you delete its ref.

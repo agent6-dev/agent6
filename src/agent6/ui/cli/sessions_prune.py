@@ -221,8 +221,8 @@ def cmd_prune(*, delete_squashed: bool = False, config_paths: tuple[pathlib.Path
 
     Run branches reachable-merged into HEAD go; squash-merged and unmerged ones are
     reported. A clone group goes only when every clone is idle and its work is preserved.
-    The worktree of a merged fork goes. An unmerged fork keeps its worktree, and an
-    unstarted fork keeps its branch too.
+    The worktree of a merged fork goes, unless a clone group of its children stays. An
+    unmerged fork keeps its worktree, and an unstarted fork keeps its branch too.
     With `--delete-squashed`, branches and chain refs
     the manifest confirms were squash-merged into an existing base are force-deleted too,
     each deletion printing the exact command to undelete it. Unmerged runs are never
@@ -310,7 +310,8 @@ def _sweep_workdirs(
 ) -> tuple[str, bool]:
     """Sweep group and machine clones and fork worktrees under `[git.worktree].base_dir`.
 
-    Prints each keep and each worktree removal.
+    The clones of a session's children are in a folder named for the checkout it runs in, so
+    each session worktree has its own sweep. Prints each keep and each worktree removal.
 
     Args:
         cwd: The repo.
@@ -326,17 +327,26 @@ def _sweep_workdirs(
         print(f"[agent6] worktree sweep skipped (config unreadable: {exc})", file=sys.stderr)
         return "", False
     skipped = False
-    try:
-        clones_swept, clones_kept = worktrees.sweep_group_clones(
-            cwd,
-            cfg,
-            note_keep=lambda path, why: print(f"[agent6] kept clone group at {path} ({why})"),
-        )
-    except (errors.OperatorError, OSError) as exc:
-        print(f"[agent6] clone sweep skipped ({exc})", file=sys.stderr)
-        skipped = True
-        clones_swept = clones_kept = 0
-    worktrees_removed, worktrees_kept = fork_worktrees.sweep_fork_worktrees(cwd, state)
+    clones_swept = clones_kept = 0
+    needed: dict[pathlib.Path, str] = {}
+    for checkout in (cwd, *filter(pathlib.Path.is_dir, fork_worktrees.worktree_owners(state))):
+        try:
+            swept, kept = worktrees.sweep_group_clones(
+                checkout,
+                cfg,
+                note_keep=lambda path, why: print(f"[agent6] kept clone group at {path} ({why})"),
+            )
+        except (errors.OperatorError, OSError) as exc:
+            needed[checkout] = fork_worktrees.unread_reason(exc)
+            if checkout == cwd:
+                print(f"[agent6] clone sweep skipped ({exc})", file=sys.stderr)
+                skipped = True
+            continue
+        clones_swept += swept
+        clones_kept += kept
+        if kept:
+            needed[checkout] = "a child's clone still needs it"
+    worktrees_removed, worktrees_kept = fork_worktrees.sweep_fork_worktrees(cwd, state, needed)
     for fork_id, why in worktrees_removed:
         print(f"[agent6] removed {fork_id}'s worktree ({why})")
     for fork_id, why in worktrees_kept:

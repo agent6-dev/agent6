@@ -6,21 +6,27 @@ import os
 import pathlib
 import shutil
 import sys
+from typing import Any
 
 import pytest
 
 from agent6 import child_records, errors, paths
-from agent6.app import worktrees
+from agent6.app import stop, worktrees
 from agent6.app.parallel import launch, wait
+from agent6.config import layer
 from agent6.config import model as config_model
+from agent6.sessions import manifest as sessions_manifest
 from agent6.sessions import process
 from agent6.ui.cli import entry
 from agent6.vcs.git import read as git_read
 from agent6.vcs.git import ref_read
-from tests import child_env
+from tests import child_env, launch_env
 from tests.unit import test_child_start as child_start
 from tests.unit import test_child_tree_cleanup as cleanup
 from tests.unit import test_children_background as background
+from tests.unit import test_children_cli as children_cli
+from tests.unit import test_parent_stop as parent_stop
+from tests.unit import test_stop_reply as stop_reply
 
 inside = cleanup.inside
 operator_disk = child_start.operator_disk
@@ -498,3 +504,87 @@ def test_dispatch_and_prune_use_the_same_sibling_base(
     assert entry.main(["--config", str(config), "sessions", "prune"]) == 0
     out = capsys.readouterr().out
     assert "clone groups: swept 0, kept 1" in out and str(link) in out
+
+
+def _parent_in_a_worktree(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *, stopped: bool
+) -> tuple[pathlib.Path, pathlib.Path]:
+    """Run a parent in its own worktree and leave the clone of its one child.
+
+    The child stops with its parent, or its work merges and the cleanup of its clone never runs.
+
+    Returns:
+        The parent's worktree and the group that holds the child's clone.
+    """
+    parent = parent_stop.prepare(tmp_path, monkeypatch)
+
+    def reply(body: dict[str, Any]) -> launch_env.Reply:
+        turn = children_cli._turn(body)
+        if "PARENT:" in children_cli._first_task(body):
+            return [
+                ("parallel", {"task": "CHILD"}),
+                ("read_background", {"id": f"{parent.name}-p1-l1", "wait_s": 120}),
+                ("read_file", {"path": "README.md"}),
+                [("update_task", {"id": "0002", "status": "passed"}), launch_env.FINISH],
+            ][min(turn, 3)]
+        if stopped:
+            stop.stop_session(parent, request_only=True)
+            return launch_env.FINISH
+        edit = ("apply_edit", {"path": "child.txt", "new_string": "done\n"})
+        return launch_env.FINISH if turn else edit
+
+    def never_runs(*_args: object, **_kwargs: object) -> None:
+        return None
+
+    if not stopped:
+        monkeypatch.setattr(worktrees, "cleanup", never_runs)
+    assert stop_reply.run(parent, reply, "--worktree") == (130 if stopped else 0)
+    worktree = sessions_manifest.read_manifest(parent).worktree
+    assert worktree is not None
+    cfg = layer.load_effective(pathlib.Path.cwd(), (tmp_path / "config.toml",)).config
+    return worktree, worktrees.child_worktree_root(cfg, worktree, f"{parent.name}-p1")
+
+
+@pytest.mark.parametrize(
+    ("case", "why"),
+    [
+        ("finished", ""),
+        ("commit", "commits this repo cannot reach; merge or archive the clone first"),
+        ("steer", "the parent still needs this clone for its pending or stopped child"),
+        ("live", "live child or descendant; stop it before pruning"),
+    ],
+)
+def test_prune_sweeps_the_child_clones_of_a_session_in_its_own_worktree(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    case: str,
+    why: str,
+) -> None:
+    """Prune removed the worktree a child's clone still needed, and never named the clone.
+
+    The clones of such a session's children are in a folder named for its worktree.
+    """
+    worktree, group = _parent_in_a_worktree(tmp_path, monkeypatch, stopped=case == "steer")
+    clone = group / "child-1"
+    assert clone.is_dir()
+    if case != "steer":
+        assert entry.cli_main(["sessions", "merge", worktree.name, "--method", "squash"]) == 0
+    if case == "commit":
+        background._git(clone, "commit", "-q", "--allow-empty", "-m", "only here")
+    elif case == "live":
+        child = paths.state_dir(worktree) / "sessions" / "runs" / f"{group.name}-l1"
+        process.write_worker_pid(child, os.getpid())
+    capsys.readouterr()
+
+    assert entry.main(["--config", str(tmp_path / "config.toml"), "sessions", "prune"]) == 0
+
+    out = capsys.readouterr().out
+    if why:
+        assert f"kept clone group at {group} ({why})" in out
+        assert f"kept {worktree.name}'s worktree (a child's clone still needs it)" in out
+        assert "; clone groups: swept 0, kept 1; worktrees: removed 0, kept 1" in out
+    else:
+        assert f"removed {worktree.name}'s worktree (merged)" in out
+        assert "; clone groups: swept 1, kept 0; worktrees: removed 1, kept 0" in out
+    assert (worktree.exists(), clone.exists()) == (bool(why), bool(why))

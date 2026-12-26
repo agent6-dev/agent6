@@ -12,7 +12,7 @@ import contextlib
 import dataclasses
 import pathlib
 import shutil
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Literal
 
 from agent6 import errors, paths, terminal
@@ -196,7 +196,7 @@ def remove_fork_worktree(
         preserved = not worktree.is_dir() or _commits_preserved(repo, worktree, tips)
     except (errors.GitError, OSError) as exc:
         if worktree.is_dir():
-            return False, _unread(exc)
+            return False, unread_reason(exc)
         preserved = True  # a vanished directory: nothing of its own to keep
     if not preserved:
         return False, "holds a commit no branch or chain has"
@@ -247,15 +247,22 @@ def uncommitted_in_worktree(worktree: pathlib.Path, tips: tuple[str, ...]) -> st
         held = min((tree_read.chain_dirty_paths(worktree, tip, None, 5) for tip in tips), key=len)
     except (errors.GitError, OSError) as exc:
         # git runs with cwd=worktree, so a directory that vanished is an OSError: not dirt.
-        return _unread(exc) if worktree.is_dir() else ""
+        return unread_reason(exc) if worktree.is_dir() else ""
     if not held:
         return ""
     named = ", ".join(map(terminal.printable_name, held[:4])) + (", ..." if len(held) > 4 else "")
     return f"holds work no commit has: {named}"
 
 
-def _unread(exc: errors.GitError | OSError) -> str:
-    """Return the keep-line phrase for a worktree that could not be read, its reason on one line."""
+def unread_reason(exc: errors.GitError | errors.OperatorError | OSError) -> str:
+    """Return the keep-line phrase for a worktree that could not be read, its reason on one line.
+
+    Args:
+        exc: What the read of the worktree, or of its children's clones, raised.
+
+    Returns:
+        The phrase, naming git when git failed.
+    """
     who = "git" if isinstance(exc, errors.GitError) else "agent6"
     reason = terminal.escape_unprintable("; ".join(str(exc).splitlines()))
     return f"may hold work {who} could not read: {reason}"
@@ -385,13 +392,14 @@ def _worktree_tips(
 
 
 def sweep_fork_worktrees(
-    repo: pathlib.Path, state: pathlib.Path
+    repo: pathlib.Path, state: pathlib.Path, needed: Mapping[pathlib.Path, str]
 ) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
     """Remove worktrees with no live session and no work left to merge or commit.
 
     Args:
         repo: The repository the worktrees are linked to.
         state: The repo's state directory.
+        needed: The worktrees that stay though none of their sessions needs them, each with why.
 
     Returns:
         (removed id, why) per removed session, and (kept id, why) per kept session.
@@ -404,7 +412,7 @@ def sweep_fork_worktrees(
         try:
             head = status_read.head_commit(worktree)
         except (errors.GitError, OSError) as exc:
-            kept.extend((d.name, _unread(exc)) for d, _ in sessions)
+            kept.extend((d.name, unread_reason(exc)) for d, _ in sessions)
             continue
         needs = {
             d.name: why for d, m in sessions if (why := _still_needs_worktree(repo, d, m, head))
@@ -412,6 +420,9 @@ def sweep_fork_worktrees(
         if needs:
             first = next(iter(needs))
             kept.extend((d.name, needs.get(d.name, f"shared with {first}")) for d, _ in sessions)
+            continue
+        if worktree in needed:
+            kept.extend((d.name, needed[worktree]) for d, _ in sessions)
             continue
         gone, note = remove_fork_worktree(repo, worktree, _worktree_tips(repo, sessions))
         if gone:
