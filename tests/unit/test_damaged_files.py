@@ -272,7 +272,8 @@ def test_sessions_show_names_the_field_of_a_damaged_manifest(
     (saved.session_dir / "manifest.json").write_text('{"models": {"driver": 5}}')
     entry.cli_main(["sessions", "show", saved.session_id])
     shown = "".join(capsys.readouterr())
-    assert f"status:     unreadable · models.driver: {_TABLE}\n" in shown, shown
+    named = f"status:     unreadable · models.driver: {_TABLE} · open findings: 2 block\n"
+    assert named in shown, shown
     assert not [leak for leak in _LEAKS if leak in shown]
 
 
