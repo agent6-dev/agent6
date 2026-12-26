@@ -1210,6 +1210,43 @@ def test_a_dead_parents_child_keeps_the_status_its_own_session_shows(
     assert (row.status, row.launched) == (status, launched)
 
 
+def test_a_child_stopped_in_its_setup_reads_stopped_after_its_parents_resume(
+    short_repo: pathlib.Path,
+) -> None:
+    """A child that journaled its stop and no start read `unreported` once a resume held its end."""
+    repo = short_repo / "repo"
+    child_env.init_repo(repo)
+    parent = child_env.create_record(repo, "parent")
+    child = child_env.create_record(repo, "parent-p1-l1", parent="parent")
+    (child / "logs.jsonl").write_text(
+        '{"type":"session.stop","reason":"interrupted","stopped_by":"parent_exit"}\n'
+    )
+    record = child_dispatch.ChildRecord(
+        session_id=child.name, number=1, task="a", queue_order=1, submitted=True
+    )
+    child_dispatch.write_record(
+        parent,
+        child_dispatch.DispatchRecord(
+            identity="parent-p1",
+            source="operator",
+            owner="first",
+            turn=1,
+            base=_head(repo),
+            state="running",
+            children=(record,),
+        ),
+        now=1,
+    )
+    assert _shown(parent) == {child.name: "stopped $0"}
+    _resume(parent, "next")
+    _reconcile(repo, parent, _tracker())
+    # The roster of `agent6 sessions show`, checked against the TUI's and the web's.
+    assert _shown(parent) == {
+        child.name: "stopped by the end of the execution that started it"
+        " \N{MIDDLE DOT} not merged; no commit imported $0"
+    }
+
+
 def test_an_unreadable_journal_is_no_sign_that_a_child_never_started(
     short_repo: pathlib.Path,
 ) -> None:

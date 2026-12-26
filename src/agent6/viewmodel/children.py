@@ -310,8 +310,11 @@ def _session_child(
     if listing.is_session_husk(child_dir):
         return row
     scan = session_log.scan_session_log(child_dir / layout.LOGS_NAME)
+    # Stopped in its setup, a child journals its stop and no start: that stop is its status.
+    unstarted = child is not None and not reported_start(child, scan)
+    unstarted = unstarted and not (scan.finished and not scan.saw_start)
     # A child whose parent and worker are both gone is not starting: its journal has its status.
-    if child is not None and not reported_start(child, scan) and (awaited or child.end is not None):
+    if child is not None and unstarted and (awaited or child.end is not None):
         return dataclasses.replace(
             row.with_status("starting"), launched=process.worker_is_alive(child_dir)
         )
