@@ -326,7 +326,7 @@ def reopen_record(
         # The repository's refs are the record between executions: a fork's seed, a merge.
         try:
             # The repository is the sender, as it was when the clone was made.
-            worktree_ops.mirror_session(
+            refused = worktree_ops.mirror_session(
                 target.cwd,
                 target.repo,
                 ref_read.chain_ref_for(session_id),
@@ -334,11 +334,13 @@ def reopen_record(
                 sender=None,
             )
         except errors.GitError as exc:
+            refused = str(exc)
+        if refused:
             reporter.error(
                 f"cannot resume {session_id}: its worktree {target.cwd} has no copy of its"
-                f" commits and git could not fetch them: {exc}"
+                f" commits and git could not fetch them: {refused}"
             )
-            raise preflight.SessionRefusedError(1) from exc
+            raise preflight.SessionRefusedError(1)
     # A finished run has nothing to continue without --steer; every other ending resumes.
     scan = session_log.scan_session_log(layout.logs_path)
     new_work = listing.needs_new_work(

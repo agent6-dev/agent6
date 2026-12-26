@@ -245,8 +245,9 @@ def finish_chain(
                     sender=mirror.sender,
                     head=True,
                 )
-            elif wf is not None:
-                wf.parts.chain.mirror()
+            elif wf is not None and (refused := wf.parts.chain.mirror()):
+                where = f"{inputs.chain_branch} could not be made in {inputs.mirror_into}"
+                reporter.warn(f"branch {where}: {refused}")
         except errors.GitError as exc:
             reporter.warn(
                 f"the session's commits could not be copied into {inputs.mirror_into}: {exc};"

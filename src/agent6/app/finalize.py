@@ -798,9 +798,8 @@ def finalize_auto_merge(
     except sessions_manifest.ManifestError:
         return
     base_branch = manifest.base_branch
-    # The visible branch, else the chain ref; an unborn ref has nothing to merge.
-    run_branch = manifest.run_branch or ref_read.chain_ref_for(manifest.session_id)
-    if not base_branch or ref_read.chain_tip(cwd, run_branch) is None:
+    run_branch = wire.commits_ref(manifest, cwd)
+    if not base_branch or not run_branch:
         return
     identity = merge.commit_identity(cfg, layout.session_dir, manifest)
     try:
@@ -851,7 +850,7 @@ def finalize_auto_merge(
         )
     # auto_prune is a branch verb: the chain ref stays as the run's record.
     merged = outcome.status == "merged" or outcome.recorded
-    if merged and cfg.git.auto_prune and manifest.run_branch:
+    if merged and cfg.git.auto_prune and run_branch == manifest.run_branch:
         if worktree_ops.delete_branch_if_merged(cwd, run_branch):
             reporter.note(f"auto_pruned {run_branch}")
         else:

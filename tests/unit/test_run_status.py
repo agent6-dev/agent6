@@ -1228,7 +1228,8 @@ def test_status_says_where_the_changes_are(
     )
     out = show()
     assert "changes:    refs/agent6/winsome-dawn-YWH5ZS/head (" in out
-    assert "is gone; the commits are kept); merge with: agent6 sessions merge" in out
+    kept = f"(no branch {branch}; the commits are kept); merge with: agent6 sessions merge"
+    assert kept in out
 
 
 @pytest.mark.parametrize(

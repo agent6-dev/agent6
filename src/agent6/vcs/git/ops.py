@@ -249,35 +249,32 @@ def sync_worktree(path: pathlib.Path, from_rev: str, to_rev: str) -> None:
         git_command.run(path, *merge, env_extra=env)
 
 
-def _fetch_local(
+def _transfer(
     path: pathlib.Path,
     source: pathlib.Path,
     refspecs: list[str],
     *,
     sender: kinds.JailPolicy | None,
-    update_head_ok: bool = False,
-) -> None:
-    """Fetch from a repository on this machine, reading no key of the receiving config.
+) -> dict[str, str]:
+    """Bring commits from a repository on this machine, reading no key of the receiving config.
 
-    The transport runs in `git_fetch.scratch_fetch`'s scratch repository, which has neither
-    the receiving repository's refs nor its checkouts. So git's two rules are applied here:
-    a branch checked out somewhere is left alone, and an update of any ref that no `+`
-    forces must fast-forward.
+    The transport runs in `git_fetch.scratch_fetch`'s scratch repository, so no ref of the
+    receiving repository moves: `_set_fetched` moves them.
 
     Args:
         path: The repository fetched into.
         source: The repository fetched from.
         refspecs: What to fetch; a refspec with no destination brings objects alone.
         sender: The source's jail policy, as `fetch_branch` takes it.
-        update_head_ok: Move a branch that is checked out.
+
+    Returns:
+        Each ref that a refspec's destination names, and its commit in the source.
 
     Raises:
-        GitError: The fetch failed, or a rule refused a ref; no ref moves then.
-        RefNotContainedError: The rule was the fast-forward: the fetch brought a commit that
-            does not contain the commit its ref is at.
+        GitError: The fetch failed.
     """
     # Absolute, and local only: git refuses every other transport a global URL rewrite yields.
-    fetched = git_fetch.scratch_fetch(
+    return git_fetch.scratch_fetch(
         path,
         str(source.absolute()),
         refspecs,
@@ -285,7 +282,58 @@ def _fetch_local(
         source=str(source),
         sender=sender,
     )
+
+
+def _fetch_local(
+    path: pathlib.Path,
+    source: pathlib.Path,
+    refspecs: list[str],
+    *,
+    sender: kinds.JailPolicy | None,
+) -> None:
+    """Fetch refs from a repository on this machine, reading no key of the receiving config.
+
+    Args:
+        path: The repository fetched into.
+        source: The repository fetched from.
+        refspecs: What to fetch; a refspec with no destination brings objects alone.
+        sender: The source's jail policy, as `fetch_branch` takes it.
+
+    Raises:
+        GitError: The fetch failed, or a rule of `_set_fetched` refused a ref; no ref moves
+            then.
+    """
+    fetched = _transfer(path, source, refspecs, sender=sender)
     forced = all(spec.startswith("+") for spec in refspecs)
+    _set_fetched(path, source, fetched, forced=forced)
+
+
+def _set_fetched(
+    path: pathlib.Path,
+    source: pathlib.Path,
+    fetched: dict[str, str],
+    *,
+    forced: bool,
+    update_head_ok: bool = False,
+) -> None:
+    """Set the refs a transfer brought, all of them or none.
+
+    The scratch repository of the transfer knows neither the receiving repository's refs nor
+    its checkouts. So git's two rules are applied here: a branch checked out somewhere is left
+    alone, and an update of any ref that no `+` forces must fast-forward.
+
+    Args:
+        path: The repository fetched into.
+        source: The repository fetched from.
+        fetched: Each ref and its commit, as `_transfer` returns them.
+        forced: Move a ref whose commit the fetched one does not contain.
+        update_head_ok: Move a branch that is checked out.
+
+    Raises:
+        GitError: A rule or git refused a ref; no ref moves then.
+        RefNotContainedError: The rule was the fast-forward: the fetch brought a commit that
+            does not contain the commit its ref is at.
+    """
     held = git_fetch.refs(path, *fetched) if fetched else {}
     updates: list[str] = []
     for ref, sha in fetched.items():

@@ -526,11 +526,12 @@ def mirror_session(
     *,
     sender: kinds.JailPolicy | None,
     head: bool = False,
-) -> None:
+) -> str:
     """Copy a session's refs from its clone into the repository, as the clone holds them now.
 
-    The session's hidden refs are forced, since an undo moves the chain back. The run branch
-    is the session's own name, so it is forced too.
+    The hidden refs hold the session's commits, so they move first and by themselves: the
+    repository can refuse the run branch alone, as where it has a branch named `agent6`.
+    Each ref carries the session's own name, so it is forced.
 
     Args:
         path: The repository.
@@ -539,12 +540,26 @@ def mirror_session(
         branch: The session's run branch, copied when the clone has it; None for none.
         sender: The clone's jail policy, as `fetch_branch` takes it.
         head: Copy the clone's HEAD onto the chain ref, for a model that commits itself.
+
+    Returns:
+        Why the branch was refused, "" when it was copied or the clone has none.
+
+    Raises:
+        GitError: The commits or the hidden refs could not be copied; no ref moves then.
     """
     space = ref.rsplit("/", 1)[0]
     specs = [f"+HEAD:{ref}"] if head else [f"+{space}/*:{space}/*"]
+    visible = f"refs/heads/{branch}"
     if branch and ref_read.branch_exists(clone, branch):
-        specs.append(f"+refs/heads/{branch}:refs/heads/{branch}")
-    git_ops._fetch_local(path, clone, specs, sender=sender, update_head_ok=True)
+        specs.append(f"+{visible}:{visible}")
+    hidden = git_ops._transfer(path, clone, specs, sender=sender)
+    own = {visible: hidden.pop(visible)} if visible in hidden else {}
+    git_ops._set_fetched(path, clone, hidden, forced=True)
+    try:
+        git_ops._set_fetched(path, clone, own, forced=True, update_head_ok=True)
+    except errors.GitError as exc:
+        return str(exc)
+    return ""
 
 
 @backend.routed

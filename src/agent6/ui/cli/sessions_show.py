@@ -678,7 +678,7 @@ def _changes(
     """Return where the run's work lives, checked against git as the end-of-run footer does.
 
     Merged into the checkout, on the run branch awaiting `sessions merge`, on the hidden chain
-    ref alone (the branch deleted, the commits kept), measured in the child but not seen here,
+    ref alone (no branch, the commits kept), measured in the child but not seen here,
     nowhere (no commit was made), or taken back by `/undo`.
 
     Args:
@@ -722,7 +722,7 @@ def _changes(
     where = (
         format.format_branch(run_branch, manifest.base_branch, "")
         if branch_kept
-        else f"{chain} ({run_branch} is gone; the commits are kept)"
+        else f"{chain} (no branch {run_branch}; the commits are kept)"
     )
     command = merge.merge_command(session_id, manifest.base_branch)
     return changes(f"{where}; merge with: {command}" if offer else where)

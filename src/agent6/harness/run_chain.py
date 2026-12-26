@@ -133,19 +133,28 @@ class RunChain:
             exclude=self.excluded,
         )
         if sha:
-            self.mirror()
+            self.mirror()  # a refused branch loses no commit: the end of the run says it once
         return sha or ""
 
-    def mirror(self) -> None:
-        """Copy the chain's refs into the repository a session's clone belongs to, if any."""
-        if self.mirror_into is not None and self.ref is not None:
-            worktree_ops.mirror_session(
-                self.mirror_into.repository,
-                self.root,
-                self.ref,
-                self.branch,
-                sender=self.mirror_into.sender,
-            )
+    def mirror(self) -> str:
+        """Copy the chain's refs into the repository a session's clone belongs to, if any.
+
+        Returns:
+            Why the repository refused the visible branch, "" when it did not. The chain is
+            there either way.
+
+        Raises:
+            GitError: The chain could not be copied.
+        """
+        if self.mirror_into is None or self.ref is None:
+            return ""
+        return worktree_ops.mirror_session(
+            self.mirror_into.repository,
+            self.root,
+            self.ref,
+            self.branch,
+            sender=self.mirror_into.sender,
+        )
 
     def left_out(
         self, paths: tuple[str, ...]

@@ -232,13 +232,18 @@ def mirror_session(
     *,
     sender: kinds.JailPolicy | None,
     head: bool = False,
-) -> None:
-    """Copy a session's refs from its clone into the repository, as the clone holds them now."""
+) -> str:
+    """Return why the branch was refused, the session's hidden refs copied before it."""
     space = ref.rsplit("/", 1)[0]
-    specs = [f"+HEAD:{ref}"] if head else [f"+{space}/*:{space}/*"]
+    hidden = f"+HEAD:{ref}" if head else f"+{space}/*:{space}/*"
+    gitoxide_ops._fetch_local(path, clone, [hidden], sender=sender)
     if branch and ref_read.branch_exists(clone, branch):
-        specs.append(f"+refs/heads/{branch}:refs/heads/{branch}")
-    gitoxide_ops._fetch_local(path, clone, specs, sender=sender, update_head_ok=True)
+        spec = f"+refs/heads/{branch}:refs/heads/{branch}"
+        try:
+            gitoxide_ops._fetch_local(path, clone, [spec], sender=sender, update_head_ok=True)
+        except errors.GitError as exc:
+            return str(exc)
+    return ""
 
 
 def fetch_session_refs(
