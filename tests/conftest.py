@@ -24,7 +24,7 @@ from agent6.app import sandbox_paths
 from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
-from agent6.sandbox import jail_sweep, tool_paths
+from agent6.sandbox import jail_sweep, ripgrep, tool_paths
 from agent6.sessions import lock
 from agent6.tools import dispatch, git_jail
 from agent6.vcs.git import policy as git_policy
@@ -227,6 +227,21 @@ def jail_bin(
     monkeypatch.setattr(tool_paths, "jail_search_path", _path)
     monkeypatch.setattr(sandbox_paths, "command_search_path", _path)
     return bindir
+
+
+@pytest.fixture
+def ripgrep_dir(
+    monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
+) -> pathlib.Path:
+    """Put an empty folder in place of the one a wheel bundles `rg` in.
+
+    A checkout has no bundle and an installed wheel has one: a test of exact PATH entries,
+    mounts or program rows asks for this folder, and writes `rg` there to have a bundle.
+    Every other test sees the install's own: on a wheel it can be the only `rg`.
+    """
+    folder = tmp_path_factory.mktemp("ripgrep")
+    monkeypatch.setattr(ripgrep, "DIR", folder)
+    return folder
 
 
 @pytest.fixture

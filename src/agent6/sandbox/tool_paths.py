@@ -15,6 +15,7 @@ import pathlib
 import shutil
 
 from agent6 import host_path, kinds, paths
+from agent6.sandbox import ripgrep
 
 # The jail mounts only these system roots; a tool elsewhere needs a read+exec mount of its
 # real dir, or a jailed command dies 127. One owner, so dispatch, machine.engine and
@@ -152,15 +153,17 @@ def operator_tool_mounts() -> tuple[ToolMount, ...]:
 
 
 def _tool_mounts(on_path: set[pathlib.Path]) -> tuple[ToolMount, ...]:
-    """Return the fixed scan's mounts. The commands' PATH only labels the result."""
+    """Return the fixed folders' mounts. The commands' PATH only labels the result."""
     bin_dirs = tuple(d for d in _tool_bin_dirs() if d.is_dir())
     path_dirs = tuple(pathlib.Path(p) for p in _JAIL_BASE_PATH_DIRS) + bin_dirs
-    mounted: set[pathlib.Path] = set()
+    mounted = {
+        d
+        for d in (*bin_dirs, *_ripgrep_dirs())
+        if not _under_system_root(d) and not _never_mounted(d)
+    }
     links: dict[pathlib.Path, list[ToolLink]] = {}
     root_refusals: dict[pathlib.Path, str] = {}
     for d in bin_dirs:
-        if not _under_system_root(d) and not _never_mounted(d):
-            mounted.add(d)
         try:
             entries = list(d.iterdir())
         except OSError:
@@ -180,9 +183,8 @@ def _tool_mounts(on_path: set[pathlib.Path]) -> tuple[ToolMount, ...]:
 
 
 def _fixed_path() -> str:
-    return os.pathsep.join(
-        (*_JAIL_BASE_PATH_DIRS, *(str(d) for d in _tool_bin_dirs() if d.is_dir()))
-    )
+    dirs = (*(d for d in _tool_bin_dirs() if d.is_dir()), *_ripgrep_dirs())
+    return os.pathsep.join((*_JAIL_BASE_PATH_DIRS, *(str(d) for d in dirs)))
 
 
 def operator_tool_paths() -> tuple[str, tuple[pathlib.Path, ...]]:
@@ -207,6 +209,12 @@ def _tool_bin_dirs() -> tuple[pathlib.Path, ...]:
         pathlib.Path("/opt/homebrew/bin"),
         pathlib.Path("/snap/bin"),
     )
+
+
+def _ripgrep_dirs() -> tuple[pathlib.Path, ...]:
+    """Return the folder of the wheel's `rg`, searched last, or nothing without a bundle."""
+    # Not a scanned bin dir: one inside agent6's install root makes `_root_refusal` refuse the root.
+    return () if ripgrep.bundled() is None else (ripgrep.DIR,)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

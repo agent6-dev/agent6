@@ -592,7 +592,7 @@ The agent works within the environment it is given:
 #### Tools on PATH
 
 Outside a container, commands search the `PATH` agent6 started with.
-They then search the folders in this list that exist and are not already on `PATH`: `/usr/bin`, `/bin`, `/usr/local/bin`, `/usr/local/sbin`, `~/.local/bin`, `~/.cargo/bin`, `/opt/homebrew/bin`, `/snap/bin`.
+They then search the folders in this list that exist and are not already on `PATH`: `/usr/bin`, `/bin`, `/usr/local/bin`, `/usr/local/sbin`, `~/.local/bin`, `~/.cargo/bin`, `/opt/homebrew/bin`, `/snap/bin`, then the wheel's `rg` folder.
 Under `partial` and `full`, commands see a folder only if a grant or tool mount covers it.
 Both keep any other folder off the commands' `PATH`.
 A run warns once at startup for each existing `PATH` folder the sandbox leaves out.
@@ -1710,16 +1710,16 @@ A fixed set of modules also shells out directly with `subprocess.run` / `Popen`,
 
 </details>
 
-agent6 looks for the programs it starts by name on its own PATH without the entries inside a run's workspace, where a jailed command could write a file named `git` (`host_path.py`).
+agent6 looks for the programs it starts by name on its own PATH without the entries inside a run's workspace, where a jailed command could write a file named `git` (`host_path.py`); `rg` comes from the wheel when the wheel bundles one.
 `agent6 check sandbox` lists each of these programs with the path it found, or `not found`.
 
 - At its start, and when a front-end takes a workspace, agent6 drops from its process environment each PATH entry whose path passes through the checkout: an entry inside it, a link into it, a link inside it that points out.
 - An empty or relative entry counts from the directory agent6 started in.
 - agent6 searches what is left for its own programs (the pager, the editor, `tmux`, a token command, host git).
-- Outside a container, the model's commands and `agent6 exec` search the `PATH` agent6 started with, then the standard bin folders missing from it.
+- Outside a container, the model's commands and `agent6 exec` search the `PATH` agent6 started with, then the standard bin folders missing from it, then the wheel's `rg` folder.
   A checkout entry such as `.venv/bin` can choose the program a command runs by name.
   The search path grants no file access.
-- agent6's jailed git and jailed MCP servers search only the fixed list of bin folders.
+- agent6's jailed git and jailed MCP servers search only the fixed list of bin folders, then the wheel's `rg` folder.
 - After two consecutive sandbox exec failures for the same command name, the harness also checks dropped entries for an executable without running it or restoring PATH.
 - A run's start and `agent6 check sandbox` name the dropped entries.
 - **Not covered:** a PATH entry in another place a jailed command can write (`/tmp` under `partial` `sandbox.isolation`, a write grant, another checkout a run worked in), the workspace under a second name (a bind mount, another letter case on a case-insensitive disk), and the operator's own shell, which still searches every entry.

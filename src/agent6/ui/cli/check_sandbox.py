@@ -20,11 +20,11 @@ from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.context import memory, skills
 from agent6.mcp import redaction
-from agent6.sandbox import container, detect, jail, jail_launcher, jail_session, landlock
+from agent6.sandbox import container, detect, jail, jail_launcher, jail_session, landlock, ripgrep
 from agent6.tools import policy as tools_policy
 from agent6.tools import skill_folders, skill_tools, target_policy
 from agent6.ui import notify, spawn
-from agent6.ui.cli import check_render, common, connect_oauth, history_cmds
+from agent6.ui.cli import check_render, common, connect_oauth
 from agent6.vcs.git import jailed, ref_read
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.gitoxide import helper as gitoxide_helper
@@ -208,7 +208,7 @@ def _host_programs(cfg: config_model.Config, runtime: str | None = None) -> None
         ("agent6", spawn.agent6_path(), "child sessions"),
         ("ruff", scriptcheck.resolve_tool("ruff"), "machine script checks"),
         ("pyrefly", scriptcheck.resolve_tool("pyrefly"), "machine script checks"),
-        ("rg", history_cmds.rg_path(), "history search"),
+        ("rg", ripgrep.path(), "history search"),
         ("notify-send", notify.notify_send_path(), "desktop notifications"),
     ]
     native = jail_launcher.macos_supervisor()

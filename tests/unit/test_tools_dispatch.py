@@ -2101,6 +2101,7 @@ def test_operator_tool_paths_extends_path_and_mounts_are_nonsystem() -> None:
         assert m.is_dir()
 
 
+@pytest.mark.usefixtures("ripgrep_dir")
 def test_regular_path_tools_do_not_grant_the_install_root(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2120,6 +2121,7 @@ def test_regular_path_tools_do_not_grant_the_install_root(
     assert tool_paths.operator_tool_mounts() == (tool_paths.ToolMount(bins, on_path=True),)
 
 
+@pytest.mark.usefixtures("ripgrep_dir")
 @pytest.mark.parametrize("path_subdir", [None, ".", "bin", "other/bin"])
 def test_linked_tool_widens_only_roots_without_path_directories(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, path_subdir: str | None
@@ -2150,6 +2152,7 @@ def test_linked_tool_widens_only_roots_without_path_directories(
     assert mount.links == (tool_paths.ToolLink(link),)
 
 
+@pytest.mark.usefixtures("ripgrep_dir")
 @pytest.mark.parametrize("target_kind", ["plain", "directory-link", "shim-chain"])
 def test_linked_tool_keeps_directory_links_visible(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, target_kind: str
@@ -2184,6 +2187,7 @@ def test_linked_tool_keeps_directory_links_visible(
     assert str(grant) not in path.split(":")
 
 
+@pytest.mark.usefixtures("ripgrep_dir")
 @pytest.mark.parametrize("linked", [False, True])
 def test_operator_tool_paths_grants_uv_python_only_through_a_shim(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, linked: bool

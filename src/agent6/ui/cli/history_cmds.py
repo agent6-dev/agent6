@@ -11,7 +11,6 @@ import dataclasses
 import hashlib
 import json
 import pathlib
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -20,14 +19,10 @@ from collections.abc import Iterator, Sequence
 
 from agent6 import json_shape, paths
 from agent6.graph import storage
+from agent6.sandbox import ripgrep
 from agent6.sessions import id
 from agent6.sessions import layout as sessions_layout
 from agent6.ui.cli import common, history_transcripts, task_tree
-
-
-def rg_path() -> str | None:
-    """Return the ripgrep executable on PATH, or None."""
-    return shutil.which("rg")
 
 
 def _cmd_history_search(query: str, *, fixed: bool, session_id: str) -> int:
@@ -41,7 +36,7 @@ def _cmd_history_search(query: str, *, fixed: bool, session_id: str) -> int:
     Returns:
         The exit code: 0 with hits, 1 with none, 2 on resolution or search errors.
     """
-    rg = rg_path()
+    rg = ripgrep.path()
     if rg is None:
         common.error(
             "`rg` (ripgrep) is required for `agent6 history search`. "

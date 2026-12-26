@@ -30,6 +30,9 @@ from agent6.tools import background
 from agent6.ui.cli import check_cmds, check_render, check_sandbox
 from agent6.vcs.gitoxide import helper as gitoxide_helper
 
+# An installed wheel's `rg` changes the report's program row and adds a tool row and a PATH row.
+pytestmark = pytest.mark.usefixtures("ripgrep_dir")
+
 _ENV = detect.Environment(
     in_container=False,
     container_signals=(),
@@ -259,6 +262,58 @@ def test_host_programs_report_missing_executables(
     out = capsys.readouterr().out
     for name in ("agent6", "git", "notify-send", "pyrefly", "rg", "ruff"):
         assert re.search(rf"^    {name} +not found(?:  \(|$)", out, re.M), name
+
+
+@pytest.mark.parametrize(("bundle", "on_path"), [(True, True), (False, True), (False, False)])
+def test_host_programs_show_the_rg_agent6_starts(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    ripgrep_dir: pathlib.Path,
+    bundle: bool,
+    on_path: bool,
+) -> None:
+    """The row names the wheel's `rg`, else the one on PATH."""
+    bins = tmp_path / "bin"
+    bins.mkdir()
+    for folder, present in ((ripgrep_dir, bundle), (bins, on_path)):
+        if present:
+            (folder / "rg").touch(mode=0o755)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PATH", str(bins))
+    _force_profile(monkeypatch, "none")
+
+    check_sandbox.check_sandbox_section(config_model.Config())
+
+    rows = [line for line in capsys.readouterr().out.splitlines() if line.startswith("    rg ")]
+    found = ripgrep_dir / "rg" if bundle else bins / "rg" if on_path else "not found"
+    assert rows == [f"    rg           {found}  (history search)"]
+
+
+@pytest.mark.parametrize("isolation", ["full", "partial", "none"])
+def test_the_bundled_ripgrep_folder_is_a_tool_row_and_the_last_path_row(
+    isolation: str,
+    monkeypatch: pytest.MonkeyPatch,
+    linked_install_roots: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    ripgrep_dir: pathlib.Path,
+) -> None:
+    """The report names the folder where a command finds the wheel's `rg`."""
+    (ripgrep_dir / "rg").touch()
+    _force_profile(monkeypatch, isolation)
+    monkeypatch.setattr(sandbox_paths, "PARTIAL_SYSTEM_RW", ())
+
+    check_sandbox.check_sandbox_section(config_model.Config())
+
+    out = capsys.readouterr().out
+    tools = [line for line in _commands_block(out) if f" {ripgrep_dir} " in line]
+    path = out.split("  PATH (searched in order):\n")[1].split("\n\n")[0].splitlines()
+    if isolation == "none":
+        assert tools == []
+        assert path[-1] == f"              {ripgrep_dir}  (added by agent6)"
+    else:
+        assert tools == [f"    ro  tool  {ripgrep_dir}  (on the jail's PATH)"]
+        assert path[-1] == f"    ro        {ripgrep_dir}  (added by agent6)"
 
 
 def _commands_block(out: str) -> list[str]:

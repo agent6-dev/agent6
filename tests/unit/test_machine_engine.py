@@ -1902,6 +1902,7 @@ def test_machine_is_parked_reflects_pending_wait(tmp_path: pathlib.Path) -> None
     )
 
 
+@pytest.mark.usefixtures("ripgrep_dir")
 def test_live_world_run_tool_uses_the_shared_jail_tool_paths(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

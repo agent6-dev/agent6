@@ -63,6 +63,29 @@ def test_search_read_error_keeps_hits_and_reports_incomplete(
     assert "No such file or directory" in output.err
 
 
+def test_search_starts_the_bundled_rg_where_path_has_none(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    ripgrep_dir: pathlib.Path,
+) -> None:
+    """A search on a host without `rg` asked for an install, though the wheel bundles one."""
+    monkeypatch.chdir(tmp_path)
+    layout = sessions_layout.SessionLayout(paths.state_dir(tmp_path), "bundled-search")
+    layout.ensure()
+    layout.logs_path.write_text('{"type": "session.start"}\n', encoding="utf-8")
+    rg = ripgrep_dir / "rg"
+    rg.write_text('#!/bin/sh\necho "$0" >> "$0.started"\nexit 1\n', encoding="utf-8")
+    rg.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+
+    assert history_cmds._cmd_history_search("NEEDLE", fixed=True, session_id="bundled-search") == 1
+
+    assert capsys.readouterr().out == f"[agent6] no matches under {layout.session_dir}.\n"
+    started = (ripgrep_dir / "rg.started").read_text(encoding="utf-8").splitlines()
+    assert started == [str(rg)] * 2, "one search of the files, one of the transcripts"
+
+
 @pytest.mark.parametrize("wire", ["anthropic", "openai", "responses"])
 @pytest.mark.parametrize("fixed", [False, True])
 def test_search_excludes_prompt_sections_but_keeps_conversation(

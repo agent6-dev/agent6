@@ -208,6 +208,7 @@ depends_on = [
   "agent6.portable",
   "agent6.providers",
   "agent6.review_records",
+  "agent6.sandbox",
   "agent6.sandbox.container",
   "agent6.sandbox.detect",
   "agent6.sandbox.jail",

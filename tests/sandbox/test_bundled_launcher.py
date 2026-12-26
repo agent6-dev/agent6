@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import hashlib
 import pathlib
+import subprocess
 import sys
 import tempfile
+import tomllib
 from typing import TYPE_CHECKING
 
 from agent6 import kinds
-from agent6.sandbox import container, container_install, jail_launcher, jail_session
+from agent6.sandbox import container, container_install, jail_launcher, jail_session, ripgrep
 
 if TYPE_CHECKING:
     import pytest
@@ -49,6 +51,16 @@ def check_bundled_launcher(root: pathlib.Path) -> None:
         assert not session.close()
 
 
+def check_bundled_ripgrep() -> None:
+    """Run the installed package's `rg` and compare its version with the checkout's pin."""
+    rg = ripgrep.bundled()
+    assert rg is not None, f"{ripgrep.DIR} holds no rg"
+    checkout = pathlib.Path(__file__).resolve().parents[2]
+    config = tomllib.loads((checkout / "pyproject.toml").read_text(encoding="utf-8"))
+    said = subprocess.check_output((str(rg), "--version"), text=True)
+    assert said.split()[:2] == ["ripgrep", config["tool"]["agent6"]["ripgrep"]["version"]], said
+
+
 def test_bundled_launcher(
     tmp_path: pathlib.Path, static_launcher: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -61,6 +73,16 @@ def test_bundled_launcher(
     check_bundled_launcher(tmp_path)
 
 
+def test_bundled_ripgrep() -> None:
+    """An installed wheel's `rg` is the release that `pyproject.toml` pins."""
+    import pytest
+
+    if ripgrep.bundled() is None:
+        pytest.skip("this install bundles no rg")
+    check_bundled_ripgrep()
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         check_bundled_launcher(pathlib.Path(directory))
+    check_bundled_ripgrep()
