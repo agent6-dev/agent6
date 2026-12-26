@@ -163,6 +163,33 @@ class ResumeError(Exception):
     """A resume cannot proceed from the recorded session state."""
 
 
+class StartObservations(pydantic.BaseModel):
+    """Hold what a first start saw of the workspace and the memory, for the system prompt.
+
+    Attributes:
+        branch: The checked-out branch; "" on a detached HEAD or outside git.
+        head_sha: HEAD's sha; "" before the first commit or outside git.
+        file_count: How many tracked files, without the hidden ones.
+        is_git: The workspace is in a git repository.
+        top_level: The top-level entries shown in the prompt.
+        top_level_omitted: Visible entries left out to fit the listing.
+        recent_log: The recent one-line log; "" outside git.
+        memory_index: The rendered memory index, "" for an empty memory; None when no index was
+            drawn (memory off, or a mode without one).
+    """
+
+    model_config = pydantic.ConfigDict(frozen=True, extra="forbid")
+
+    branch: str
+    head_sha: str
+    file_count: int
+    is_git: bool
+    top_level: tuple[str, ...]
+    top_level_omitted: int
+    recent_log: str
+    memory_index: str | None
+
+
 # 0 while the project is alpha: the persisted shape changes without a bump.
 SNAPSHOT_VERSION = 0
 _MESSAGES = pydantic.TypeAdapter(list[dict[str, object]])

@@ -13,6 +13,7 @@ import pathlib
 from collections.abc import Iterable
 
 from agent6 import errors, kinds, path_safety, review_records, terminal
+from agent6.harness import loop_snapshot
 from agent6.vcs import review_rule_reader
 from agent6.vcs.git import read as git_read
 from agent6.vcs.git import status_read, tree_read
@@ -257,8 +258,10 @@ def _top_level(workspace: path_safety.Workspace) -> tuple[tuple[str, ...], int]:
     return tuple(shown), omitted
 
 
-def load_repo_summary(root: pathlib.Path, hide: tuple[str, ...] = ()) -> kinds.RepoSummary:
-    """Build the workspace's `RepoSummary`, shared by every mode.
+def observe_start(
+    root: pathlib.Path, hide: tuple[str, ...] = ()
+) -> loop_snapshot.StartObservations:
+    """Read what a first start sees of the workspace: its head, layout and recent commits.
 
     Outside a git repository (`agent6 ask` runs anywhere; run and plan refuse up
     front) the git-derived fields stay empty and the top-level listing is the
@@ -267,15 +270,13 @@ def load_repo_summary(root: pathlib.Path, hide: tuple[str, ...] = ()) -> kinds.R
 
     Args:
         root: The workspace directory.
-        hide: `[sandbox].hide_paths`, omitted from file counts, listings and AGENTS.md reads.
+        hide: `[sandbox].hide_paths`, omitted from file counts and listings.
 
     Returns:
-        The layout, AGENTS.md and recent commits.
+        The observations, with no memory index: the caller knows whether there is a memory.
     """
     in_git = git_read.is_git_repo(root)
     head_sha, branch = status_read.head_commit(root) if in_git else ("", "")
-    base, directories = ancestor_directories(root)
-    sources = read_agents_md(base, directories, hide)
     workspace = path_safety.host_workspace(root, hide)
     top, omitted = _top_level(workspace)
     # An unfiltered rglob would count .git/.venv/build junk and walk the tree every startup.
@@ -284,15 +285,46 @@ def load_repo_summary(root: pathlib.Path, hide: tuple[str, ...] = ()) -> kinds.R
         for name in (git_read.tracked_files(root) if in_git else ())
         if not workspace.is_denied((root / name).resolve())
     )
-    return kinds.RepoSummary(
-        root=root,
+    return loop_snapshot.StartObservations(
         branch=branch,
         head_sha=head_sha,
         file_count=len(tracked),
+        is_git=in_git,
         top_level=top,
         top_level_omitted=omitted,
+        recent_log=tree_read.recent_log(root, n=20) if in_git else "",
+        memory_index=None,
+    )
+
+
+def load_repo_summary(
+    root: pathlib.Path,
+    hide: tuple[str, ...] = (),
+    observed: loop_snapshot.StartObservations | None = None,
+) -> kinds.RepoSummary:
+    """Build the workspace's `RepoSummary`, shared by every mode.
+
+    Args:
+        root: The workspace directory.
+        hide: `[sandbox].hide_paths`, omitted from file counts, listings and AGENTS.md reads.
+        observed: What a first start saw of the workspace; None observes it now.
+
+    Returns:
+        The layout, AGENTS.md and recent commits.
+    """
+    if observed is None:
+        observed = observe_start(root, hide)
+    base, directories = ancestor_directories(root)
+    sources = read_agents_md(base, directories, hide)
+    return kinds.RepoSummary(
+        root=root,
+        branch=observed.branch,
+        head_sha=observed.head_sha,
+        file_count=observed.file_count,
+        top_level=observed.top_level,
+        top_level_omitted=observed.top_level_omitted,
         agents_md=_joined(directories[-1], sources),
         agents_md_files=tuple(name for name, _ in sources),
-        recent_log=tree_read.recent_log(root, n=20) if in_git else "",
-        is_git=in_git,
+        recent_log=observed.recent_log,
+        is_git=observed.is_git,
     )

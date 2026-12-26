@@ -232,21 +232,21 @@ class Harness:
         loop_opening.emit_start(self, start)
         if self.mode == "run" and self.events is not None:
             self.metrics.restore(self.events.path)
-        system, conversation, root_id, given = (
+        prompt, conversation, root_id = (
             loop_opening.open_task(self, user_task, images)
             if self.contract is None
             else loop_opening.open_contract(self, self.contract)
         )
         return loop_drive.drive_loop(
             self,
-            system=system,
+            system=prompt.system,
             conversation=conversation,
             tool_calls=0,
             start_turn=1,
             root_task_id=root_id,
             original_task=user_task,
             operator_task=operator_task,
-            agents_md_files=given,
+            agents_md_files=prompt.agents_md_files,
         )
 
     def resume(self, *, steer: str = "") -> loop_snapshot.SessionResult:

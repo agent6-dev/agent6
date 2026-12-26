@@ -12,7 +12,13 @@ from agent6.context import memory as agent6_memory
 from agent6.context import skills
 from agent6.graph import curator as graph_curator
 from agent6.graph import models
-from agent6.harness import advice, loop_conversation, loop_state, operator_bridge
+from agent6.harness import (
+    advice,
+    loop_conversation,
+    loop_snapshot,
+    loop_state,
+    operator_bridge,
+)
 from agent6.harness.prompt import blocks as prompt_blocks
 from agent6.harness.prompt import repo_context
 from agent6.harness.tasks import focus as dag_focus
@@ -23,24 +29,36 @@ if TYPE_CHECKING:
     from agent6.harness import loop
 
 
-def open_task(
-    harness: loop.Harness, user_task: str, images: tuple[operator_input.ImageRef, ...] = ()
-) -> tuple[str, loop_conversation.Conversation, str | None, tuple[str, ...]]:
-    """Open a worker's execution: the assembled system prompt, the task block, the root task.
+@dataclasses.dataclass(frozen=True, slots=True)
+class Prompt:
+    """An execution's system prompt, with what the session keeps of it.
+
+    Attributes:
+        system: The text.
+        observed: The observations the text states; None for a contract's text.
+        agents_md_files: The AGENTS.md files the text holds, relative to the git root.
+    """
+
+    system: str
+    observed: loop_snapshot.StartObservations | None = None
+    agents_md_files: tuple[str, ...] = ()
+
+
+def prepare_prompt(harness: loop.Harness) -> Prompt:
+    """Observe the workspace and the memory, and render the execution's system prompt.
 
     Args:
         harness: The execution's harness.
-        user_task: The task, with any seed digest or skill block prepended.
-        images: The images the operator sent with the task.
 
     Returns:
-        The system prompt, the conversation holding the task block, the root task's
-        id (None without a curator), and the AGENTS.md files the system prompt holds.
+        The prompt.
     """
     harness.log("LOOP: LOAD_CONTEXT")
-    repo = repo_context.load_repo_summary(
-        harness.parts.chain.root, harness.parts.config.sandbox.hide_paths
+    root, hide = harness.parts.chain.root, harness.parts.config.sandbox.hide_paths
+    observed = repo_context.observe_start(root, hide).model_copy(
+        update={"memory_index": load_memory_index(harness)}
     )
+    repo = repo_context.load_repo_summary(root, hide, observed)
     if harness.base_rules is not None:
         # The checkout is the reviewed head: its rules are evidence, the base's bind.
         repo = dataclasses.replace(repo, agents_md=harness.base_rules, agents_md_files=())
@@ -48,7 +66,7 @@ def open_task(
         config=harness.parts.config,
         repo=repo,
         mode=harness.mode,
-        memory_index=load_memory_index(harness),
+        memory_index=observed.memory_index or "",
         memory_dir_path=str(agent6_memory.memory_dir(harness.state_dir))
         if harness.state_dir is not None
         else "",
@@ -62,6 +80,24 @@ def open_task(
         web_search=harness.parts.web_search,
         is_child=harness.is_child,
     )
+    return Prompt(system, observed, repo.agents_md_files)
+
+
+def open_task(
+    harness: loop.Harness, user_task: str, images: tuple[operator_input.ImageRef, ...] = ()
+) -> tuple[Prompt, loop_conversation.Conversation, str | None]:
+    """Open a worker's execution: the system prompt, the task block, the root task.
+
+    Args:
+        harness: The execution's harness.
+        user_task: The task, with any seed digest or skill block prepended.
+        images: The images the operator sent with the task.
+
+    Returns:
+        The prompt, the conversation holding the task block, and the root task's id
+        (None without a curator).
+    """
+    prompt = prepare_prompt(harness)
 
     # The root task is what `add_task` with `parent_id=None` attaches under.
     root_id = harness.operator_tasks.seed_root(user_task)
@@ -74,7 +110,7 @@ def open_task(
         emit_graph_snapshot(harness)  # show the root in the live task view
 
     harness.log(
-        f"LOOP: mode={harness.mode} system={len(system)} chars, task={len(user_task)} chars"
+        f"LOOP: mode={harness.mode} system={len(prompt.system)} chars, task={len(user_task)} chars"
     )
 
     dag_hint = dag_focus.initial_dag_hint(root_id, harness.mode, harness.parts.driver.decompose)
@@ -87,12 +123,12 @@ def open_task(
     conversation.notice(
         initial_user, origin=harness.task_source, operator_words=(user_task,), images=loaded
     )
-    return system, conversation, root_id, repo.agents_md_files
+    return prompt, conversation, root_id
 
 
 def open_contract(
     harness: loop.Harness, contract: kinds.ConversationContract
-) -> tuple[str, loop_conversation.Conversation, None, tuple[str, ...]]:
+) -> tuple[Prompt, loop_conversation.Conversation, None]:
     """Open a bounded conversation: the contract's system prompt and opening, no task block.
 
     Args:
@@ -100,8 +136,8 @@ def open_contract(
         contract: The contract.
 
     Returns:
-        The system prompt, the conversation holding the opening, no root task, and no
-        AGENTS.md.
+        The prompt, with no observations and no AGENTS.md, the conversation holding the
+        opening, and no root task.
     """
     harness.dispatcher.allowed_tools = contract.allowed_tools
     harness.log(
@@ -110,7 +146,7 @@ def open_contract(
     )
     conversation = loop_conversation.Conversation()
     conversation.notice(contract.opening, origin="contract")
-    return contract.system + "\n\n" + notices.SYSTEM_LINE, conversation, None, ()
+    return Prompt(contract.system + "\n\n" + notices.SYSTEM_LINE), conversation, None
 
 
 def container_roots(harness: loop.Harness) -> tuple[str, str] | None:
@@ -228,17 +264,18 @@ def checkpoint_graph_version(harness: loop.Harness) -> int:
     return harness.curator.graph_version
 
 
-def load_memory_index(harness: loop.Harness) -> str:
+def load_memory_index(harness: loop.Harness) -> str | None:
     """Return the repo memory index for the system prompt.
 
     Args:
         harness: The execution's harness.
 
     Returns:
-        The index text; "" without a state dir, in read_only mode, or when unreadable.
+        The index text, "" when the memory is empty or unreadable; None without a state dir
+        or in read_only mode.
     """
     if harness.state_dir is None or harness.mode == "read_only":
-        return ""
+        return None
     return agent6_memory.index_text(
         harness.state_dir, session_id=harness.session_id, execution_id=harness.execution_id
     )

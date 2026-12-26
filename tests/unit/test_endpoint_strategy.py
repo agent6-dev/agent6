@@ -408,8 +408,8 @@ def test_restored_signed_summary_does_not_change_the_task_author(
         task_source=source,
         resume_state_path=snap,
     )
-    system, conv, _, _ = loop_opening.open_task(wf, original)
-    state = loop_state.LoopState(original, 0, system=system, operator_task=words)
+    prompt, conv, _ = loop_opening.open_task(wf, original)
+    state = loop_state.LoopState(original, 0, system=prompt.system, operator_task=words)
     ctx = loop_prepare.compaction_context(wf, conv, state, [])
     assert driver.Endpoint().summarize_and_restart(ctx)
     assert conv.to_wire()[0]["content"] == [signed.summary_block]
