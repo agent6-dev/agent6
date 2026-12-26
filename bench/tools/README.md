@@ -99,7 +99,7 @@ Use a host memory limit for the run set if a hard memory bound is needed.
 
 **Evidence.** `results.jsonl` has one row per attempted task and replicate.
 The task-replicate directory keeps `agent.log`, the repository and the journals.
-Turns are the root `session.stop.turns`; the ask answer is its `summary` when the reason is `answered`.
+Turns are the root `session.stop.last_turn`; the ask answer is its `summary` when the reason is `answered`.
 Failed/completed edit counts come from `tool.result.ok`, including children.
 Input (fresh, cache read and cache write) and output tokens sum `model.result` once per logical call across those journals.
 This counts the final attempt's reported usage and excludes earlier attempts.

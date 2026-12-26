@@ -63,7 +63,7 @@ def test_reopen_drops_torn_tail_before_resumed_events(
         journal.SessionStop(
             execution_id="execution",
             reason="finish_session",
-            turns=1,
+            last_turn=1,
             verification="passed",
         )
     )
@@ -187,7 +187,7 @@ def test_durable_emit_raises_on_unwritable_journal(tmp_path: pathlib.Path) -> No
             journal.SessionStop(
                 execution_id="execution",
                 reason="finish_session",
-                turns=1,
+                last_turn=1,
                 verification="passed",
             )
         )

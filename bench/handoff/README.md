@@ -72,7 +72,7 @@ The run directory keeps the config, checkout, console log and journals.
 | Measure | Evidence in the parent journal |
 |---|---|
 | Stuck notices | Count `nudge.task_stuck`, not mentions of being stuck in text. |
-| Parent turns | Read `session.stop.turns`. |
+| Parent turns | Read `session.stop.last_turn`. |
 | Parent tokens | Sum fresh input, cache reads, cache writes and output separately from `model.attempt`, including retries. Exclude child usage and do not add `model.result` again. |
 | All accepted | Look up the six `task.queued` ids in the last `graph.update`. All six must be `passed`. A passed copy, a passed root or a finish summary is not evidence about the originals. |
 | Started twice or never | Match `parallel.child_activity` starts to exact queued titles. Count how many of the six started at least twice, and how many had no start. A refused call is not a start. |

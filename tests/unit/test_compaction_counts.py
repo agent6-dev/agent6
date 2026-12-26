@@ -65,7 +65,7 @@ def test_counts_only_resumed_attempts_and_completed_reads() -> None:
             verification="passed",
             scoped=False,
             summary="Done.\nAmber",
-            turns=22,
+            last_turn=22,
         ),
     ]
     row = counts.measure(prefix, rows, "summarize", "Amber")

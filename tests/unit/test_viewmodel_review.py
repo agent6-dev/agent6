@@ -233,7 +233,7 @@ def test_submitted_fixes_survive_completed_resume(tmp_path: pathlib.Path) -> Non
     )
     sink.emit(journal_types.EVENT_TYPES[panel["type"]](**event_log.payload(panel)))
     original_panels = live.review.panels
-    sink.emit(journal.SessionStop(execution_id="execution", reason="finish_session", turns=1))
+    sink.emit(journal.SessionStop(execution_id="execution", reason="finish_session", last_turn=1))
     delivery: list[dict[str, Any]] = [
         _action(
             "fix.requested",
@@ -302,7 +302,7 @@ def test_submitted_fixes_survive_completed_resume(tmp_path: pathlib.Path) -> Non
         journal.SessionStop(
             execution_id="resumed",
             reason="finish_session",
-            turns=2,
+            last_turn=2,
             verification="passed",
             final_verify_id="verify-fix",
             tree="fixed-tree",

@@ -237,7 +237,7 @@ def test_a_failed_detach_leaves_the_pid_of_the_worker_that_took_the_session(
         return "full"
 
     def _detached(*_args: object, execution_id: str, **_kwargs: object) -> execution.ExecutionEnd:
-        end = journal.SessionStop(execution_id=execution_id, reason="detached", turns=1)
+        end = journal.SessionStop(execution_id=execution_id, reason="detached", last_turn=1)
         return execution.ExecutionEnd(0, detached=end)
 
     monkeypatch.setattr(session_runtime, "select_isolation", _full)

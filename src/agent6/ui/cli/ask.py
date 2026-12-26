@@ -40,7 +40,7 @@ def summarize_session_log(logs_path: pathlib.Path) -> str:
     out: list[str] = []
     end = next((e for e in reversed(events) if e.get("type") == "session.stop"), None)
     if end is not None:
-        out.append(f"Ended: reason={end.get('reason')!r} turns={end.get('turns')}")
+        out.append(f"Ended: reason={end.get('reason')!r} last_turn={end.get('last_turn')}")
     top = sorted(counts.items(), key=lambda kv: kv[1], reverse=True)[:8]
     out.append("Event counts: " + ", ".join(f"{t}={n}" for t, n in top))
     notable_types = {

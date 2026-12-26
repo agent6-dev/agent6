@@ -552,7 +552,7 @@ def test_create_writes_watchable_event_log(
     assert events[0]["type"] == "session.start"
     assert events[0]["user_task"] == "Greet the user"  # the dashboard header
     end = next(e for e in events if e["type"] == "session.stop")
-    assert {"reason", "turns", "verification"} <= end.keys()
+    assert {"reason", "last_turn", "verification"} <= end.keys()
     assert end["verification"] == "passed"
 
 
@@ -674,7 +674,7 @@ def test_create_logs_the_model_turns_of_every_attempt(
     assert entry.main(["machine", "create", "Greet the user"]) == 0
     logs = next((tmp_path / "state").glob("**/sessions/machines/*/logs.jsonl"))
     end = json.loads(logs.read_text(encoding="utf-8").splitlines()[-1])
-    assert (end["type"], end["turns"]) == ("session.stop", 4)
+    assert (end["type"], end["last_turn"]) == ("session.stop", 4)
 
 
 def test_create_counts_a_last_turn_of_two_calls_and_no_tool_call_once(
@@ -727,7 +727,7 @@ def test_create_counts_a_last_turn_of_two_calls_and_no_tool_call_once(
     assert entry.main(["machine", "create", "Greet the user"]) == 0
     logs = next((tmp_path / "state").glob("**/sessions/machines/*/logs.jsonl"))
     end = json.loads(logs.read_text(encoding="utf-8").splitlines()[-1])
-    assert (end["type"], end["turns"]) == ("session.stop", 4)
+    assert (end["type"], end["last_turn"]) == ("session.stop", 4)
 
 
 def test_create_logs_the_cumulative_spend_across_attempts(

@@ -465,7 +465,6 @@ An event lists the ones it carries on its `Shared fields:` line, where `(optiona
 - `tree_before` (`str`): Content identifier observed before verification.
 - `trigger` (`str`): The action that triggered the gate or panel.
 - `turn` (`int`): The execution's turn number.
-- `turns` (`int`): Number of execution turns, or turns spent on one task.
 - `user_task` (`str`): The displayed task text.
 - `verify_id` (`str`): Verification attempt identifier.
 - `version` (`int`): Review-state version after the action.
@@ -498,7 +497,6 @@ An event lists the ones it carries on its `Shared fields:` line, where `(optiona
 - `nudge.plan_finish`: The model was asked to finish its plan within the remaining budget. Shared fields: `turn`, `budget_remaining` (optional).
 - `nudge.question`: A silent finish ended on a question and was returned to the model. Shared fields: `turn`.
 - `nudge.silent_no_work`: A silent finish without work was returned to the model. Shared fields: `turn`, `nudges_used`.
-- `nudge.task_stuck`: Time on one task prompted a change of approach. Shared fields: `task_id`, `turns`, `nudges_used`.
 - `nudge.tool_error`: Repeated tool errors prompted a warning. Shared fields: `turn`, `streak`, `level`.
 - `nudge.verify_broken`: An unusable verify command prompted a correction request. Shared fields: `turn`.
 - `plan.read_failed`: The plan could not be read. Shared fields: `path`, `error`.
@@ -999,6 +997,13 @@ Shared fields: `turn`.
 
 - `elapsed_s` (`int`): Elapsed seconds without edits or verification.
 
+### nudge.task_stuck
+Time on one task prompted a change of approach.
+
+Shared fields: `task_id`, `nudges_used`.
+
+- `turns` (`int`): Number of consecutive turns on the task.
+
 ### nudge.verify_settled
 Repeated green verification without edits prompted a finish request.
 
@@ -1317,10 +1322,11 @@ Shared fields: `session_id` (optional), `user_task`, `mode`, `execution_id`, `im
 ### session.stop
 The execution stopped, with its reason; the session stays resumable.
 
-Shared fields: `reason`, `turns`, `summary` (optional), `scoped` (optional), `tool` (optional), `streak` (optional).
+Shared fields: `reason`, `summary` (optional), `scoped` (optional), `tool` (optional), `streak` (optional).
 
 - `execution_id` (`str`): Execution identifier; empty when unknown.
 - `stopped_by` (`Literal['', 'parent', 'deadline', 'budget', 'parent_exit'], optional`): What stopped a child: its parent, its deadline, the run's budget or the end of the execution that started it.
+- `last_turn` (`int`): The number of the turn the execution ended on, 0 when it reached none.
 - `verification` (`str, optional`): Final verification state: passed, failed, unverified or not_applicable.
 - `final_verify_id` (`str, optional`): The session's final verification attempt identifier.
 - `child_verification` (`object, optional`): The child's full gate pass covering this tree, when used instead.

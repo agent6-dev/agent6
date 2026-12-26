@@ -111,7 +111,7 @@ def _journal() -> list[dict[str, Any]]:
             "type": "session.stop",
             "ts": _ts(60),
             "reason": "finish_session",
-            "turns": 2,
+            "last_turn": 2,
             "verification": "failed",
             "tree": "t",
         },

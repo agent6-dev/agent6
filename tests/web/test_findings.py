@@ -170,7 +170,7 @@ def test_confirmed_resume_returns_shared_receipt(
             journal.SessionStop(
                 execution_id="resumed",
                 reason="finish_session",
-                turns=2,
+                last_turn=2,
                 verification="not_applicable",
             )
         )

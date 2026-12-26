@@ -765,7 +765,7 @@ def _child_signal(
             restore()
     assert signal.getsignal(signum) == previous
     execution_finish.journal_escape(
-        event_log.EventSink(child / "logs.jsonl"), stop.value, execution_id="child", turns=1
+        event_log.EventSink(child / "logs.jsonl"), stop.value, execution_id="child", last_turn=1
     )
 
 

@@ -149,7 +149,7 @@ def test_a_finished_runs_elapsed_time_stops_at_its_receipt(
                 "type": "session.stop",
                 "ts": "2026-01-01T00:00:10+00:00",
                 "reason": "finish_session",
-                "turns": 1,
+                "last_turn": 1,
                 "verification": "passed",
             },
         ],
@@ -314,10 +314,10 @@ def test_status_words_lead_with_the_listing_word_in_every_state(
     assert state_word() == "dead"
 
 
-def test_status_prints_the_final_turn_count_from_the_receipt(
+def test_status_prints_the_last_turn_from_the_receipt(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The terminal receipt's `session.stop.turns` is the final count.
+    """The turn shown for an ended session is its receipt's `session.stop.last_turn`.
 
     A run that ended before another turn-stamped event printed `-`, even
     though its journal recorded the figure the command promises to show.
@@ -331,7 +331,7 @@ def test_status_prints_the_final_turn_count_from_the_receipt(
                 "ts": _ts(1),
                 "type": "session.stop",
                 "reason": "finish_session",
-                "turns": 7,
+                "last_turn": 7,
                 "verification": "passed",
             },
         ],
@@ -572,7 +572,7 @@ def test_status_of_a_provider_failure_keeps_the_providers_error(
                 "ts": _ts(1),
                 "type": "session.stop",
                 "reason": "provider_error",
-                "turns": 1,
+                "last_turn": 1,
                 "verification": "unverified",
             },
         ],
@@ -630,7 +630,7 @@ def test_status_keeps_the_providers_error_beside_a_recorded_end_sentence(
                 "ts": _ts(1),
                 "type": "session.stop",
                 "reason": "provider_error",
-                "turns": 1,
+                "last_turn": 1,
                 "summary": summary,
                 "verification": "unverified",
             },

@@ -71,7 +71,7 @@ def test_a_run_ending_during_confirmation_retires_nothing(tmp_path: pathlib.Path
             await pilot.press("enter", "r")
             await waits.mounted(pilot, modals.ConfirmModal)
             event_log.EventSink(run.logs_path).emit(
-                journal.SessionStop(execution_id="first", reason="finish_session", turns=1)
+                journal.SessionStop(execution_id="first", reason="finish_session", last_turn=1)
             )
             await waits.wait_for(pilot, lambda: tui.state.finished, "the journaled end")
             await pilot.press("left", "enter")

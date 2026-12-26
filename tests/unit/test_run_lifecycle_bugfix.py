@@ -570,7 +570,7 @@ def test_a_session_sent_to_the_background_keeps_the_caps_of_its_own_command(
     monkeypatch.setattr(role_providers, "build_role_provider", _use(_Scripted([_finish()])))
     run = ["run", "--session-id", "cap-BACK01", "--max-usd", "1.5", "t"]
     assert cli_entry.cli_main(run) == 0
-    left_out = journal.SessionStop(execution_id="e", reason="detached", turns=1)
+    left_out = journal.SessionStop(execution_id="e", reason="detached", last_turn=1)
     handed: list[list[str]] = []
 
     def detached(*_a: object, **_k: object) -> execution.ExecutionEnd:

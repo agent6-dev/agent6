@@ -372,7 +372,7 @@ def test_a_follow_up_and_a_background_worker_keep_the_recorded_model(
     )
     assert (ran(calls), record().driver_role) == ([("gpt-6.1-terra", "low")], "small")
 
-    left_out = journal.SessionStop(execution_id="e", reason="detached", turns=1)
+    left_out = journal.SessionStop(execution_id="e", reason="detached", last_turn=1)
     handed: list[list[str]] = []
 
     def detached(*_a: object, **_k: object) -> execution.ExecutionEnd:

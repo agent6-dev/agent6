@@ -230,7 +230,7 @@ def reviewed_repo(cwd: pathlib.Path) -> layout.SessionLayout:
         journal.SessionStop(
             execution_id="execution",
             reason="finish_session",
-            turns=1,
+            last_turn=1,
             verification="passed",
         )
     )

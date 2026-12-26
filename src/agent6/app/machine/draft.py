@@ -154,7 +154,7 @@ class Draft:
             journal.SessionStop(
                 execution_id=self.execution_id,
                 reason=reason,
-                turns=self.turns,
+                last_turn=self.turns,
                 verification=verification,
             )
         )

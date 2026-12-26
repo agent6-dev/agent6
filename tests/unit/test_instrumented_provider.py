@@ -274,7 +274,7 @@ def test_the_context_after_a_call_is_its_last_requests(
         last_prompt_tokens=last,
     )
     dataclasses.replace(_wrap(inner), events=events).call(system="s", messages=[])
-    events.emit(journal.SessionStop(execution_id="e", reason="finish_session", turns=1))
+    events.emit(journal.SessionStop(execution_id="e", reason="finish_session", last_turn=1))
 
     rows = [json.loads(line) for line in events.path.read_text().splitlines()]
     folded = session_state.fold_session(rows).last_model_call

@@ -55,7 +55,7 @@ def measure(state: pathlib.Path, root_id: str | None) -> dict[str, Any]:
         "session_id": root.parent.name,
         "journal": str(root.relative_to(state.parent)),
         "stop_reason": stop["reason"],
-        "turns": stop["turns"],
+        "turns": stop["last_turn"],
         "answer": stop.get("summary") if stop["reason"] == "answered" else None,
         "input_tokens": inputs if seen and usage_known else None,
         "output_tokens": outputs if seen and usage_known else None,

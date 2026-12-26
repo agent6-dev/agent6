@@ -1250,7 +1250,7 @@ def test_resume_of_an_undone_run_points_at_its_fork(
     events = [
         {"type": "session.start", "session_id": "undone-AAAA11", "mode": "run", "user_task": "t"},
         {"type": "session.undone", "new_session_id": "fork-BBBB22", "undone_text": "again"},
-        {"type": "session.stop", "reason": "undone", "turns": 1, "verification": "unverified"},
+        {"type": "session.stop", "reason": "undone", "last_turn": 1, "verification": "unverified"},
     ]
     src.logs_path.write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
     for steer in ("", "once more"):

@@ -272,8 +272,8 @@ class SessionStop(Event):
         description="What stopped a child: its parent, its deadline, the run's budget or the"
         " end of the execution that started it.",
     )
-    turns: int = pydantic.Field(
-        description="Number of execution turns, or turns spent on one task.",
+    last_turn: int = pydantic.Field(
+        description="The number of the turn the execution ended on, 0 when it reached none.",
     )
     summary: str | None = pydantic.Field(
         default=None,

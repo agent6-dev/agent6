@@ -241,7 +241,7 @@ def finish(
         execution_id=harness.execution_id,
         reason=end.reason,
         summary=end.summary,
-        turns=turn,
+        last_turn=turn,
         verification=verification,
         scoped=not child_pass
         and (state.verify.scoped if end.verdict == "grounded" else end.scoped),

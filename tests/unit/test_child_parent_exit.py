@@ -29,7 +29,7 @@ try:
     Path('ready').touch()
     time.sleep(60)
 except KeyboardInterrupt as exc:
-    execution_finish.journal_escape(events, exc, execution_id='child', turns=1)
+    execution_finish.journal_escape(events, exc, execution_id='child', last_turn=1)
 finally:
     restore()
 """

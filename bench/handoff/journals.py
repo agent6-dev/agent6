@@ -184,7 +184,9 @@ def measure(path: pathlib.Path, arm: str, model: str) -> dict[str, Any]:
             raise MissingEvidence("expected one parent start and stop")
         stop = next(e for e in rows if e["type"] == "session.stop")
         result.update(
-            stop_reason=stop["reason"], turns=stop["turns"], stuck_notices=kinds["nudge.task_stuck"]
+            stop_reason=stop["reason"],
+            turns=stop["last_turn"],
+            stuck_notices=kinds["nudge.task_stuck"],
         )
         _usage(rows, result)
         _routes(path, rows, model, result)

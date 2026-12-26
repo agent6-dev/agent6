@@ -1041,7 +1041,7 @@ def test_the_notice_of_a_stop_to_come_goes_when_the_session_ends(
             app._stop_session(after_turn=True)
             app._stop_session(after_turn=True)
             await waits.wait_for(pilot, lambda: shown().count(notice) == 2, "both stop notices")
-            _append(d, {"type": "session.stop", "reason": "steer_abort", "turns": 1})
+            _append(d, {"type": "session.stop", "reason": "steer_abort", "last_turn": 1})
             process.clear_worker_pid(d)
             await waits.wait_for(pilot, lambda: notice not in shown(), "the stop notices to go")
             assert shown() == ["some other notice"]
@@ -1277,7 +1277,12 @@ def test_finished_run_holds_the_dashboard_until_the_user_leaves(tmp_path: pathli
     d.mkdir(parents=True)
     evs = [
         {"type": "session.start", "session_id": d.name, "mode": "run", "user_task": "t"},
-        {"type": "session.stop", "reason": "finish_session", "turns": 2, "verification": "passed"},
+        {
+            "type": "session.stop",
+            "reason": "finish_session",
+            "last_turn": 2,
+            "verification": "passed",
+        },
     ]
     (d / "logs.jsonl").write_text("".join(json.dumps(e) + "\n" for e in evs), encoding="utf-8")
 
@@ -1327,7 +1332,12 @@ def test_a_finished_log_is_folded_before_the_first_paint(
         {"type": "model.result", "actor": "worker", "ok": True, "text": "done"},
         {"type": "tool.call", "name": "finish_session", "args_preview": {"summary": "All done."}},
         {"type": "tool.result", "name": "finish_session", "ok": True, "summary": "ok"},
-        {"type": "session.stop", "reason": "finish_session", "turns": 1, "verification": "passed"},
+        {
+            "type": "session.stop",
+            "reason": "finish_session",
+            "last_turn": 1,
+            "verification": "passed",
+        },
     ]
     (d / "logs.jsonl").write_text("".join(json.dumps(e) + "\n" for e in evs), encoding="utf-8")
 
@@ -1546,7 +1556,7 @@ def test_spinners_run_only_during_a_model_call_and_the_composer_follows_liveness
                 {
                     "type": "session.stop",
                     "reason": "finish_session",
-                    "turns": 1,
+                    "last_turn": 1,
                     "verification": "passed",
                 }
             )
@@ -1968,7 +1978,7 @@ def test_a_session_that_never_commits_shows_no_commit_pane(tmp_path: pathlib.Pat
             {
                 "type": "session.stop",
                 "reason": "answered",
-                "turns": 1,
+                "last_turn": 1,
                 "verification": "not_applicable",
             },
         ]

@@ -427,7 +427,7 @@ def test_a_fault_after_session_end_still_keeps_its_reason(
             journal.SessionStop(
                 execution_id="execution",
                 reason="finish_session",
-                turns=1,
+                last_turn=1,
                 verification="passed",
             )
         )
@@ -685,7 +685,7 @@ def test_an_explicit_session_stop_reaches_the_editor(
         sink = event_log.EventSink(layout.logs_path)
         execution_id = kw["execution_id"]
         sink.emit(journal.SessionStart(mode="run", user_task="go", execution_id=execution_id))
-        sink.emit(journal.SessionStop(execution_id=execution_id, reason=reason, turns=1))
+        sink.emit(journal.SessionStop(execution_id=execution_id, reason=reason, last_turn=1))
         return 1
 
     monkeypatch.setattr(run, "run_task", ended)
@@ -1142,7 +1142,7 @@ def test_cancelled_permission_replies_are_ignored_over_stdio(
             journal.SessionStop(
                 execution_id="execution",
                 reason="operator_stop",
-                turns=1,
+                last_turn=1,
                 verification="unverified",
             )
         )
@@ -1420,7 +1420,7 @@ def test_a_refused_second_prompt_does_not_inherit_the_first_executions_reason(
             journal.SessionStop(
                 execution_id="execution",
                 reason="max_turns",
-                turns=1,
+                last_turn=1,
                 verification="unverified",
             )
         )
@@ -1535,7 +1535,7 @@ def test_a_gated_call_reads_pending_on_the_wire(
             journal.SessionStop(
                 execution_id="execution",
                 reason="finish_session",
-                turns=1,
+                last_turn=1,
                 verification="passed",
             )
         )
@@ -1699,7 +1699,7 @@ def test_a_tool_call_id_is_unique_across_a_runs_executions(
             journal.SessionStop(
                 execution_id="execution",
                 reason="finish_session",
-                turns=1,
+                last_turn=1,
                 verification="passed",
             )
         )
@@ -1727,7 +1727,7 @@ def test_a_tool_call_id_is_unique_across_a_runs_executions(
             journal.SessionStop(
                 execution_id="execution",
                 reason="finish_session",
-                turns=2,
+                last_turn=2,
                 verification="passed",
             )
         )
@@ -1923,7 +1923,7 @@ def test_the_runs_notices_reach_the_editor(
             journal.SessionStop(
                 execution_id="execution",
                 reason="finish_session",
-                turns=1,
+                last_turn=1,
                 verification="passed",
             )
         )
@@ -1999,7 +1999,7 @@ def test_the_editor_gets_each_ending_fact_once(
             journal.SessionStop(
                 execution_id="execution",
                 reason="finish_session",
-                turns=1,
+                last_turn=1,
                 verification="passed",
             )
         )
@@ -2131,7 +2131,7 @@ def test_a_request_names_the_call_it_gates_not_the_newest(
             journal.SessionStop(
                 execution_id="execution",
                 reason="finish_session",
-                turns=1,
+                last_turn=1,
                 verification="passed",
             )
         )
@@ -2473,7 +2473,7 @@ def test_an_edits_journaled_paths_reach_the_editor_as_locations(tmp_path: pathli
         journal.SessionStop(
             execution_id="execution",
             reason="finish_session",
-            turns=1,
+            last_turn=1,
             verification="passed",
         )
     )
@@ -2696,7 +2696,7 @@ def test_a_streamed_final_answer_is_not_sent_again_as_the_end_summary(
             "type": "session.stop",
             "reason": "finish_session",
             "summary": "Appended the line.\n\nDONE",
-            "turns": 1,
+            "last_turn": 1,
             "verification": "passed",
         },
     ]

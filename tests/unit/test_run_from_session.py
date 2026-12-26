@@ -123,7 +123,7 @@ def _seed_source(repo: pathlib.Path, bucket: str, session_id: str) -> None:
             {
                 "type": "session.stop",
                 "reason": "finish_session",
-                "turns": 1,
+                "last_turn": 1,
                 "verification": "passed",
             }
         )

@@ -109,7 +109,7 @@ def test_none_task_returns_command_output_to_provider(
     command, _ = tools
     assert command["exit_code"] == 0 and command["stdout_tail"] == seed + "\n"
     stops = [e for e in events if e["type"] == "session.stop"]
-    assert [(e["reason"], e["turns"]) for e in stops] == [("finish_session", 2)], (
+    assert [(e["reason"], e["last_turn"]) for e in stops] == [("finish_session", 2)], (
         "finish: expected finish_session on turn two"
     )
     view = receipt.read_receipt(saved.session_dir, repo)

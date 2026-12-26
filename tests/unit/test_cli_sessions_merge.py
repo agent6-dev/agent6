@@ -1696,7 +1696,7 @@ def test_runs_merge_refuses_a_run_undo_took_back(
     events = [
         {"type": "session.start", "session_id": "run-UNDO11", "mode": "run", "user_task": "t"},
         {"type": "session.undone", "new_session_id": "fork-UNDO22", "undone_text": "again"},
-        {"type": "session.stop", "reason": "undone", "turns": 2, "verification": "unverified"},
+        {"type": "session.stop", "reason": "undone", "last_turn": 2, "verification": "unverified"},
     ]
     layout.logs_path.write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
 

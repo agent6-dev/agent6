@@ -1701,7 +1701,7 @@ def test_the_scan_names_the_fork_an_undo_continues_as(tmp_path: pathlib.Path) ->
     events = [
         {"type": "session.start", "session_id": "src-AAAA11", "mode": "run", "user_task": "t"},
         {"type": "session.undone", "new_session_id": "child-BBBB22", "undone_text": "again"},
-        {"type": "session.stop", "reason": "undone", "turns": 3, "verification": "unverified"},
+        {"type": "session.stop", "reason": "undone", "last_turn": 3, "verification": "unverified"},
     ]
     log.write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
     scan = session_log.scan_session_log(log)

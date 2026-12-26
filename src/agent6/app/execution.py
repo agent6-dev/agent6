@@ -427,7 +427,7 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
                 events,
                 exc,
                 execution_id=execution_id,
-                turns=0,
+                last_turn=0,
                 trees=execution_finish.trees_left(chain, mode),
                 reporter=reporter,
             )
@@ -598,7 +598,7 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
                                 execution_id=dispatcher.execution_id,
                                 reason="setup_command_failed",
                                 summary=unready,
-                                turns=0,
+                                last_turn=0,
                                 verification=None,
                             )
                         )
@@ -623,7 +623,7 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
                             events,
                             exc,
                             execution_id=wf.execution_id,
-                            turns=wf.turns_reached,
+                            last_turn=wf.turns_reached,
                             trees=execution_finish.trees_left(chain, mode),
                             reporter=reporter,
                         )
@@ -652,7 +652,7 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
                 events,
                 exc,
                 execution_id=wf.execution_id if wf else execution_id,
-                turns=wf.turns_reached if wf else 0,
+                last_turn=wf.turns_reached if wf else 0,
                 trees=execution_finish.trees_left(chain, mode),
                 reporter=reporter,
             )

@@ -463,7 +463,7 @@ def test_two_questions_are_two_executions_with_their_own_allowance(
     ]
     (resume,) = (row for row in rows if row["type"] == "session.resume")
     assert resume["turn"] == 2
-    assert [row["turns"] for row in rows if row["type"] == "session.stop"] == [1, 2]
+    assert [row["last_turn"] for row in rows if row["type"] == "session.stop"] == [1, 2]
     assert list(first) == ["0001.json"]
     assert (checkpoints / "0001.json").read_bytes() == first["0001.json"]
     assert sorted(path.name for path in checkpoints.iterdir()) == ["0001.json", "0002.json"]

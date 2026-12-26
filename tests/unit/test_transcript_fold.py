@@ -1523,7 +1523,7 @@ def test_the_end_item_carries_its_reason() -> None:
 
     fold = transcript.TranscriptFold()
     end = {"type": "session.stop", "reason": "budget_exhausted", "summary": "budget exhausted"}
-    items = fold.feed({**end, "turns": 3, "verification": "unverified"})
+    items = fold.feed({**end, "last_turn": 3, "verification": "unverified"})
     assert items[-1].kind == "done" and items[-1].arg == "budget_exhausted"
 
 

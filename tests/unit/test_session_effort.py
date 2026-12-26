@@ -203,7 +203,7 @@ def test_a_follow_up_and_a_background_worker_keep_the_effort(
     )
     assert (code, sessions.ran(calls)) == (0, [("claude-base", "high")])
 
-    left_out = journal.SessionStop(execution_id="e", reason="detached", turns=1)
+    left_out = journal.SessionStop(execution_id="e", reason="detached", last_turn=1)
     handed: list[list[str]] = []
 
     def detached(*_a: object, **_k: object) -> execution.ExecutionEnd:

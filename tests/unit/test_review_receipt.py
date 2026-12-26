@@ -334,7 +334,7 @@ def test_receipt_compares_recorded_panel_with_end_tree(tmp_path: pathlib.Path) -
             execution_id="execution",
             tree="ht",
             reason="finish_session",
-            turns=1,
+            last_turn=1,
             verification="passed",
         )
     )
@@ -345,7 +345,7 @@ def test_receipt_compares_recorded_panel_with_end_tree(tmp_path: pathlib.Path) -
             execution_id="execution",
             tree="other",
             reason="finish_session",
-            turns=1,
+            last_turn=1,
             verification="passed",
         )
     )
@@ -520,7 +520,7 @@ def test_torn_live_journal_keeps_evidence_but_cannot_certify(tmp_path: pathlib.P
         journal.SessionStop(
             execution_id="execution",
             reason="finish_session",
-            turns=1,
+            last_turn=1,
             verification="passed",
             final_verify_id="v",
             tree="tree",

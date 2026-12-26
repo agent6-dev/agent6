@@ -270,7 +270,7 @@ def _steerable_run(
             named = ipc_steer.take_steer_message_id(saved.session_dir)
             ipc_steer.clear_steer_request(saved.session_dir)
             sink.emit(journal_operator.SteerInjected(chars=len(text), text=text, message_id=named))
-        sink.emit(journal.SessionStop(reason="finish_session", turns=1, execution_id="e1"))
+        sink.emit(journal.SessionStop(reason="finish_session", last_turn=1, execution_id="e1"))
         return 0
 
     return _run

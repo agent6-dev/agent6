@@ -518,8 +518,8 @@ def scan_session_log(logs: pathlib.Path) -> LogScan:  # noqa: C901, PLR0912, PLR
                     if start_ep is None:
                         start_ep = ep
                 elif etype == "session.stop":
-                    if isinstance(end_turns := ev.get("turns", ev.get("iterations")), int):
-                        turn = end_turns
+                    if isinstance(last_turn := ev.get("last_turn", ev.get("iterations")), int):
+                        turn = last_turn
                     if core.lifecycle.stop_reason == "setup_command_failed" and ev.get("summary"):
                         setup_output = terminal.scrub_terminal_controls(str(ev["summary"]))
                     end_tree = str(ev.get("tree") or "")

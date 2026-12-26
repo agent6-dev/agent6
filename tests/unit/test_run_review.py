@@ -70,7 +70,7 @@ _EVENTS: list[dict[str, Any]] = [
     {"type": "model.result", "actor": "reviewer", "text": "a side reviewer's answer"},
     {"type": "model.result", "actor": "worker", "text": "Done: the lexer is untouched."},
     {"type": "budget.update", "usd_total": 0.25},
-    {"type": "session.stop", "reason": "finish_session", "turns": 6, "verification": "passed"},
+    {"type": "session.stop", "reason": "finish_session", "last_turn": 6, "verification": "passed"},
 ]
 
 
@@ -250,7 +250,7 @@ def test_a_red_gate_and_an_empty_journal_read_truthfully(repo: pathlib.Path) -> 
         if e["type"] != "session.stop" and not (e["type"] == "verify.end" and e["exit_code"] == 0)
     ]
     red.append(
-        {"type": "session.stop", "reason": "no_progress", "turns": 9, "verification": "failed"}
+        {"type": "session.stop", "reason": "no_progress", "last_turn": 9, "verification": "failed"}
     )
     layout = _write_session(repo, events=red)
     d = review_recap.run_digest(layout)
@@ -274,7 +274,7 @@ def test_a_plan_or_an_ask_has_no_gate_to_pass(repo: pathlib.Path) -> None:
         {
             "type": "session.stop",
             "reason": "finish_planning",
-            "turns": 3,
+            "last_turn": 3,
             "verification": "not_applicable",
         },
     ]
@@ -325,14 +325,14 @@ def test_the_gate_word_agrees_with_the_listing_scan(repo: pathlib.Path) -> None:
         {
             "type": "session.stop",
             "reason": "budget_exhausted",
-            "turns": 4,
+            "last_turn": 4,
             "verification": "unverified",
         },
         {"type": "session.resume", "session_id": "r", "mode": "run"},
         {
             "type": "session.stop",
             "reason": "finish_session",
-            "turns": 6,
+            "last_turn": 6,
             "verification": "unverified",
         },
     ]
@@ -346,7 +346,7 @@ def test_the_gate_word_agrees_with_the_listing_scan(repo: pathlib.Path) -> None:
         {
             "type": "session.stop",
             "reason": "finish_session",
-            "turns": 2,
+            "last_turn": 2,
             "verification": "unverified",
         },
     ]
@@ -372,7 +372,7 @@ def test_the_gate_word_agrees_with_the_listing_scan(repo: pathlib.Path) -> None:
         {
             "type": "session.stop",
             "reason": "finish_session",
-            "turns": 2,
+            "last_turn": 2,
             "verification": "not_applicable",
         },
     ]

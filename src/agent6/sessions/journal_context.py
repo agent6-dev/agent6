@@ -270,9 +270,7 @@ class NudgeTaskStuck(journal.Event):
 
     TYPE: ClassVar[str] = "nudge.task_stuck"
     task_id: str = pydantic.Field(description="Task identifier.")
-    turns: int = pydantic.Field(
-        description="Number of execution turns, or turns spent on one task.",
-    )
+    turns: int = pydantic.Field(description="Number of consecutive turns on the task.")
     nudges_used: int = pydantic.Field(description="Number of notices issued for this condition.")
 
 

@@ -71,7 +71,8 @@ def seal(root: pathlib.Path, *, turns: int, recall: str | None) -> Opening:
     journal = (session / "logs.jsonl").read_bytes()
     rows = [json.loads(line) for line in journal.splitlines()]
     stops = [r for r in rows if r["type"] == "session.stop"]
-    if len(stops) != 1 or (stops[0].get("reason"), stops[0].get("turns")) != ("max_turns", turns):
+    ends = [(stop.get("reason"), stop.get("last_turn")) for stop in stops]
+    if ends != [("max_turns", turns)]:
         raise ValueError("opening did not stop at the selected turn cap; see its worker log")
     if recall and not any(r["type"] == "steer.injected" and recall in r["text"] for r in rows):
         raise ValueError("the recall label was not delivered before the turn cap")

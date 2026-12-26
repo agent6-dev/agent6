@@ -24,7 +24,7 @@ def test_known_families_parse_to_their_records() -> None:
     ) == journal.SessionStop(
         execution_id="",
         reason="finish_session",
-        turns=0,
+        last_turn=0,
         verification="passed",
         summary="",
         scoped=False,

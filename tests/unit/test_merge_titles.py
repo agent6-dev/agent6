@@ -47,7 +47,7 @@ def _run(repo: pathlib.Path, *, style: str = "agent6", method: str = "tasks") ->
         journal.SessionStop(
             execution_id="e1",
             reason="finish_session",
-            turns=3,
+            last_turn=3,
             summary="Fixed the parser.",
             verification="not_applicable",
         )

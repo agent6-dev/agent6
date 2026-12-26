@@ -702,7 +702,7 @@ def _parse_known(raw: dict[str, Any]) -> Event:  # noqa: C901, PLR0911, PLR0912 
                 else "",
                 execution_id=_text(raw, "execution_id"),
                 reason=_text(raw, "reason"),
-                turns=as_int(raw.get("turns")),
+                last_turn=as_int(raw.get("last_turn")),
                 verification=verification_word(raw.get("verification")),
                 summary=_text(raw, "summary"),
                 scoped=bool(raw.get("scoped", False)),

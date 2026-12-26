@@ -86,7 +86,7 @@ def detach_to_background(
         return 0
     reporter.note(err)
     summary = (
-        f"operator detached at turn {end.turns};"
+        f"operator detached at turn {end.last_turn};"
         f" the background resume was refused: {err.splitlines()[0]}"
     )
     if not _record_end(layout, end.model_copy(update={"summary": summary})):
@@ -142,7 +142,7 @@ def journal_escape(
     exc: BaseException,
     *,
     execution_id: str,
-    turns: int,
+    last_turn: int,
     trees: tuple[str, str] = ("", ""),
     reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER,
 ) -> loop_snapshot.SessionEndReason:
@@ -155,7 +155,7 @@ def journal_escape(
         events: The run's event sink.
         exc: The escaping exception.
         execution_id: The execution that stopped.
-        turns: The turns reached.
+        last_turn: The number of the turn it ended on, 0 when it reached none.
         trees: What `trees_left` measured, so the next resume tells the run's files from the
             operator's.
         reporter: Where to show the live count when a signal stops the run.
@@ -181,7 +181,7 @@ def journal_escape(
             journal.SessionStop(
                 execution_id=execution_id,
                 reason=reason,
-                turns=turns,
+                last_turn=last_turn,
                 verification=None,
                 **left,
             )

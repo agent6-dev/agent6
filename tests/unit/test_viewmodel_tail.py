@@ -226,7 +226,7 @@ def test_logtail_rereads_a_healed_fragment_without_replaying_complete_lines(
         journal.SessionStop(
             execution_id="execution",
             reason="finish_session",
-            turns=1,
+            last_turn=1,
             verification="passed",
         )
     )
@@ -262,7 +262,7 @@ def test_follow_rereads_a_healed_fragment_from_the_last_complete_line(
         journal.SessionStop(
             execution_id="execution",
             reason="finish_session",
-            turns=1,
+            last_turn=1,
             verification="passed",
         )
     )

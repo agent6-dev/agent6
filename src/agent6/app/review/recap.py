@@ -355,7 +355,7 @@ def run_digest(  # noqa: PLR0912, PLR0915 (linear fold, like scan_session_log)
             notices[etype] += 1
         elif etype == "session.stop":
             stop_reason = str(event.get("reason", ""))
-            turns = viewmodel_events.as_int(event["turns"]) if "turns" in event else turns
+            turns = viewmodel_events.as_int(event["last_turn"]) if "last_turn" in event else turns
     verify: VerifyWord = (
         "not gated"
         if summary.verification == "not_applicable"

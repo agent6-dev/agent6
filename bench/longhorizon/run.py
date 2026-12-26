@@ -397,8 +397,8 @@ def _extract_metrics(state_home: Path, session_id: str, traps: tuple[str, ...]) 
             last_graph = e
         elif t == "session.stop":
             m["stop_reason"] = e.get("reason")
-            # Recorded benchmark rows keep their schema; live events use turns.
-            m["iterations"] = e.get("turns")
+            # Recorded benchmark rows keep their schema; live events use last_turn.
+            m["iterations"] = e.get("last_turn")
             m["verification"] = e.get("verification")
         elif t == "compact.summarize.done":
             m["compactions"] += 1

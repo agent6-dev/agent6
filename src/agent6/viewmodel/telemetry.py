@@ -709,8 +709,8 @@ class TelemetryFold:
         root = execution.span
         root.attributes["agent6.end.reason"] = reason
         root.attributes["agent6.verification"] = verification
-        if (turns := telemetry_records.as_int(event.get("turns"))) is not None:
-            root.attributes["agent6.turns"] = turns
+        if (last_turn := telemetry_records.as_int(event.get("last_turn"))) is not None:
+            root.attributes["agent6.turns"] = last_turn
         if event.get("scoped") is True:
             root.attributes["agent6.verify.scoped"] = True
         # The raw reason: the label reads "unknown" for none and "other" past its bound.

@@ -45,7 +45,7 @@ def _journal() -> list[dict[str, Any]]:
         _event(11, activity, child="c", activity="stopped"),
         _event(12, activity, child="b", activity="failed"),
         _event(13, "graph.update", nodes=graph),
-        _event(16, "session.stop", turns=4, reason="max_turns"),
+        _event(16, "session.stop", last_turn=4, reason="max_turns"),
     ]
 
 

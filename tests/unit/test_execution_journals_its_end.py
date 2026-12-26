@@ -117,7 +117,7 @@ def test_provider_setup_failure_journals_session_end(
     ended = json.loads(layout.logs_path.read_text(encoding="utf-8").splitlines()[-1])
     assert ended["type"] == "session.stop"
     assert ended["reason"] == "crashed"
-    assert ended["turns"] == 0
+    assert ended["last_turn"] == 0
     assert any("run crashed" in line for line in said)
 
 
@@ -257,7 +257,7 @@ def test_mcp_setup_failure_journals_session_end(
     ended = json.loads(layout.logs_path.read_text(encoding="utf-8").splitlines()[-1])
     assert ended["type"] == "session.stop"
     assert ended["reason"] == "crashed"
-    assert ended["turns"] == 0
+    assert ended["last_turn"] == 0
 
 
 def test_a_cleanup_failure_does_not_skip_the_rest_of_the_execution_teardown(
@@ -309,7 +309,7 @@ def test_a_cleanup_failure_does_not_skip_the_rest_of_the_execution_teardown(
                 journal.SessionStop(
                     execution_id="execution",
                     reason="finish_session",
-                    turns=1,
+                    last_turn=1,
                     verification="passed",
                 )
             )
@@ -743,7 +743,7 @@ def test_auto_merge_leaves_harness_ends_on_the_run_branch_and_says_why(
                 journal.SessionStop(
                     execution_id="execution",
                     reason=reason,
-                    turns=1,
+                    last_turn=1,
                     verification=verification,
                 )
             )
@@ -868,7 +868,7 @@ def test_a_finish_with_no_commit_is_journaled_and_reads_not_committed(
                 journal.SessionStop(
                     execution_id="execution",
                     reason="finish_session",
-                    turns=1,
+                    last_turn=1,
                     verification="passed",
                 )
             )
@@ -957,7 +957,7 @@ def test_a_raising_dashboard_scope_prints_one_crash_line_and_journals_no_second_
                 journal.SessionStop(
                     execution_id="execution",
                     reason="finish_session",
-                    turns=3,
+                    last_turn=3,
                     verification="passed",
                 )
             )
@@ -1044,7 +1044,7 @@ def test_an_interrupt_after_the_runs_end_leaves_its_result_standing(
                 journal.SessionStop(
                     execution_id="execution",
                     reason="finish_session",
-                    turns=3,
+                    last_turn=3,
                     verification="passed",
                 )
             )
@@ -1124,7 +1124,7 @@ def test_a_closed_output_pipe_ends_the_run_as_a_stop_not_a_crash(tmp_path: pathl
     events = event_log.EventSink(layout.logs_path)
 
     reason = execution_finish.journal_escape(
-        events, BrokenPipeError(32, "Broken pipe"), execution_id="execution", turns=2
+        events, BrokenPipeError(32, "Broken pipe"), execution_id="execution", last_turn=2
     )
 
     ended = [json.loads(line) for line in layout.logs_path.read_text().splitlines()][-1]
@@ -1205,7 +1205,7 @@ def test_an_interrupted_end_records_the_tree_the_run_left(
         for line in layout.logs_path.read_text(encoding="utf-8").splitlines()
         if '"session.stop"' in line
     ]
-    assert [(e["reason"], e["turns"], e.get("tree"), e.get("index_tree")) for e in ends] == [
+    assert [(e["reason"], e["last_turn"], e.get("tree"), e.get("index_tree")) for e in ends] == [
         ("interrupted", 2, "tree-at-the-signal", "staged-at-the-signal")
     ]
     assert end.rc == session_status.EXIT_OPERATOR_STOP
@@ -1281,7 +1281,9 @@ def test_a_second_interrupt_during_the_tree_read_still_journals_the_end(
         for line in layout.logs_path.read_text(encoding="utf-8").splitlines()
         if '"session.stop"' in line
     ]
-    assert [(e["reason"], e["turns"], e.get("tree")) for e in ends] == [("interrupted", 2, None)]
+    assert [(e["reason"], e["last_turn"], e.get("tree")) for e in ends] == [
+        ("interrupted", 2, None)
+    ]
     assert end.rc == session_status.EXIT_OPERATOR_STOP
     assert "\n[agent6] run interrupted" not in said
 
@@ -1384,7 +1386,7 @@ def test_a_plan_under_auto_merge_prints_no_skipped_note(
             self, _task: str, *, operator_task: str | None = None
         ) -> loop_snapshot.SessionResult:
             events.emit(
-                journal.SessionStop(execution_id="execution", reason="finish_planning", turns=1)
+                journal.SessionStop(execution_id="execution", reason="finish_planning", last_turn=1)
             )
             return loop_snapshot.SessionResult(
                 completed=True,
@@ -1444,6 +1446,8 @@ def test_a_sandbox_that_cannot_be_prepared_is_not_a_crash(tmp_path: pathlib.Path
         container.ContainerError("the container mounts the workspace elsewhere"),
         detect.IsolationUnavailableError("full isolation needs bubblewrap"),
     ):
-        reason = execution_finish.journal_escape(events, refusal, execution_id="execution", turns=0)
+        reason = execution_finish.journal_escape(
+            events, refusal, execution_id="execution", last_turn=0
+        )
         ended = [json.loads(line) for line in layout.logs_path.read_text().splitlines()][-1]
         assert reason == ended["reason"] == "sandbox_unavailable"

@@ -468,7 +468,7 @@ def _journal_undone(
                 execution_id=scan.execution_id or "",
                 reason="undone",
                 summary=f"operator undid the last message; forked to {child}",
-                turns=scan.turn or 0,
+                last_turn=scan.turn or 0,
                 verification=None,
             )
         )

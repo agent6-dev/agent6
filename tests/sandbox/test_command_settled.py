@@ -202,7 +202,7 @@ def test_cli_nudges_on_command_free_turns_in_a_row(
     assert job["running"] is False and not job["error"]
     assert isinstance(job["returncode"], int) and job["returncode"] != 0
     assert provider.calls == 8
-    assert stop["turns"] == 8 and stop["reason"] == "finish_session"
+    assert stop["last_turn"] == 8 and stop["reason"] == "finish_session"
     nudges = [event for event in events if event["type"] == "nudge.verify_settled"]
     assert nudges == ([{**nudges[0], "turn": 7, "idle": 3}] if nudged else [])
     assert stop["verification"] == "unverified"

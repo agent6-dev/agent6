@@ -36,7 +36,7 @@ from tests.unit import test_parent_stop as parent_stop
 from tests.unit import test_stop_reply as stop_reply
 
 # The end a detach at turn 3 leaves out of the journal.
-_LEFT_OUT = journal.SessionStop(execution_id="exec-test", reason="detached", turns=3)
+_LEFT_OUT = journal.SessionStop(execution_id="exec-test", reason="detached", last_turn=3)
 
 
 def _frontend(calls: list[tuple[str, Any]], *, spawn_err: str = "") -> frontend.SessionFrontend:
@@ -823,7 +823,7 @@ def test_a_detach_whose_resume_is_refused_reads_stopped_with_the_reason(
     summary = f"operator detached at turn 1; the background resume was refused: {refusal}"
     end = events[-1]
     assert (end["type"], end["reason"], end["summary"]) == ("session.stop", "detached", summary)
-    assert (end["execution_id"], end["turns"]) == (start["execution_id"], 1)
+    assert (end["execution_id"], end["last_turn"]) == (start["execution_id"], 1)
     # As every other end does, it names the tree the next resume compares the checkout with.
     assert end["tree"] == child_env.git(pathlib.Path.cwd(), "rev-parse", "HEAD^{tree}")
     assert process.read_worker_pid(session) is None

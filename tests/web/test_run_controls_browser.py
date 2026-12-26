@@ -59,7 +59,7 @@ def test_run_refusals_follow_the_controls_even_with_more_closed(
         assert button.get_attribute("aria-describedby")
     page.keyboard.press("Escape")
     event_log.EventSink(session / "logs.jsonl").emit(
-        journal.SessionStop(execution_id="first", reason="finish_session", turns=1)
+        journal.SessionStop(execution_id="first", reason="finish_session", last_turn=1)
     )
     expect(lines).to_have_text(["Merge: this session recorded no commits to merge"])
     expect(bar.locator("button[aria-describedby]")).to_have_text(["Merge…"])
@@ -270,7 +270,7 @@ def test_retire_queues_only_the_chosen_live_task(
     assert ipc.read_stop_request(run.session_dir) is None
     retire.click()
     event_log.EventSink(run.logs_path).emit(
-        journal.SessionStop(execution_id="first", reason="finish_session", turns=1)
+        journal.SessionStop(execution_id="first", reason="finish_session", last_turn=1)
     )
     sync_api.expect(tree.locator('input[type="radio"]')).to_have_count(0)
     dialog.get_by_role("button", name="Retire task").click()

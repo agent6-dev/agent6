@@ -330,7 +330,7 @@ def test_signal_cause(tmp_path: pathlib.Path, own: bool) -> None:
     assert ipc.request_stop(tmp_path, "first", now=True, by="deadline")
     events = event_log.EventSink(tmp_path / "logs.jsonl")
     execution_finish.journal_escape(
-        events, KeyboardInterrupt(), execution_id="first" if own else "second", turns=1
+        events, KeyboardInterrupt(), execution_id="first" if own else "second", last_turn=1
     )
     assert parent_stop._end(tmp_path).get("stopped_by", "") == ("deadline" if own else "")
     assert ipc.read_stop_request(tmp_path)

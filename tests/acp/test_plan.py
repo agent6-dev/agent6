@@ -139,7 +139,7 @@ def test_the_plan_is_sent_live_and_again_on_replay(tmp_path: pathlib.Path, plan:
     )
     sink.emit(
         journal.SessionStop(
-            execution_id="one", reason="finish_session", turns=1, verification="passed"
+            execution_id="one", reason="finish_session", last_turn=1, verification="passed"
         )
     )
 

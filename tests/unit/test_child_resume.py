@@ -461,7 +461,7 @@ def retained_child(tmp_path: pathlib.Path) -> child_records.ChildSpec:
     (directory / "loop_state.json").write_text("{}")
     sink = event_log.EventSink(directory / "logs.jsonl")
     sink.emit(journal.SessionStart(user_task="work", mode="run", execution_id="original"))
-    sink.emit(journal.SessionStop(execution_id="original", reason="interrupted", turns=1))
+    sink.emit(journal.SessionStop(execution_id="original", reason="interrupted", last_turn=1))
     sink.emit(
         journal.SessionResume(
             session_id=spec.session_id,
@@ -481,7 +481,7 @@ def retained_child(tmp_path: pathlib.Path) -> child_records.ChildSpec:
             scope="command",
         )
     )
-    sink.emit(journal.SessionStop(execution_id="earlier", reason="interrupted", turns=1))
+    sink.emit(journal.SessionStop(execution_id="earlier", reason="interrupted", last_turn=1))
     return spec
 
 
@@ -625,7 +625,7 @@ def test_continuation_readiness_distinguishes_executions(
             return None, os.getppid(), "no matching report"
         if phase == "finished":
             sink.emit(
-                journal.SessionStop(execution_id="continued", reason="finish_session", turns=2)
+                journal.SessionStop(execution_id="continued", reason="finish_session", last_turn=2)
             )
             process.clear_worker_pid(directory)
         try:

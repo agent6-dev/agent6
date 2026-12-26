@@ -938,7 +938,7 @@ def test_run_snapshot_leaves_a_finished_run_alone(tmp_path: pathlib.Path) -> Non
             {
                 "type": "session.stop",
                 "reason": "finish_session",
-                "turns": 1,
+                "last_turn": 1,
                 "verification": "passed",
             },
         ],
@@ -981,7 +981,7 @@ def test_run_snapshot_marks_a_parked_run_not_live(tmp_path: pathlib.Path) -> Non
             {
                 "type": "session.stop",
                 "reason": "finish_session",
-                "turns": 1,
+                "last_turn": 1,
                 "verification": "passed",
             },
         ],

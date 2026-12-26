@@ -332,7 +332,7 @@ def test_a_parked_start_runs_the_model_of_its_record_or_of_its_resume(
     model: str,
 ) -> None:
     """A start sent to the background hands no model on: the record has it."""
-    left_out = journal.SessionStop(execution_id="e", reason="detached", turns=1)
+    left_out = journal.SessionStop(execution_id="e", reason="detached", last_turn=1)
     handed: list[list[str]] = []
 
     def detached(*_a: object, **_k: object) -> execution.ExecutionEnd:
