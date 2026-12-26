@@ -36,7 +36,7 @@ DELTA_COALESCE_S = 0.15
 HEARTBEAT_S = 15.0
 SESSION_POLL_S = 1.0
 MACHINE_POLL_S = 0.5
-# A restart empties a machine's name for 0.2 s, measured; a price list that times out adds 1.5 s.
+# A restart empties a machine's name for 0.02 s, measured: it checks the next run before that.
 _RESTART_GAP_S = 10.0
 STREAMING_DELTAS = frozenset({"model.text_delta", "model.thinking_delta"})
 

@@ -391,18 +391,22 @@ def _archive_for_restart(
     cwd: pathlib.Path,
     machine_id: str,
     reporter: app_reporter.Reporter,
+    *,
+    starting: bool,
 ) -> int | None:
-    """Archive a stopped instance for `--restart`.
+    """Archive a stopped instance for `--restart`, once nothing else can refuse the start.
 
     Args:
         root: The instance directory.
         cwd: The repository.
         machine_id: The machine.
         reporter: Receives the archive's path, or the refusal.
+        starting: The run starts next. False only refuses a running instance and unmerged work,
+            before the start's advice, and leaves the instance in place.
 
     Returns:
-        None to go on to the run. Else the exit code: 2 when the chain holds unmerged work,
-        with the instance left in place; 1 when the instance cannot be read or moved.
+        None to go on. Else the exit code: 2 when the chain holds unmerged work, with the
+        instance left in place; 1 when the instance runs, or cannot be read or moved.
     """
     journal = machine_journal.MachineJournal(root)
     if not journal.exists():
@@ -413,6 +417,8 @@ def _archive_for_restart(
             if unmerged is not None:
                 reporter.refuse(f"cannot restart {machine_id}: {unmerged}")
                 return 2
+            if not starting:
+                return None
             archive = machine_journal.archive_instance(root, journal.end_event())
     except machine_journal.JournalError as exc:
         reporter.error(str(exc))
@@ -539,7 +545,7 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
     shared_writes = state_configs.shared_write_regions(configs, cwd)
     root = layout.machines_root(paths.state_dir(cwd)) / spec.machine
     if restart:
-        code = _archive_for_restart(root, cwd, spec.machine, reporter)
+        code = _archive_for_restart(root, cwd, spec.machine, reporter, starting=False)
         if code is not None:
             return code
     # Counted by the configured word: an `auto` that asks here is named as that.
@@ -551,10 +557,12 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
             asking[granted.sandbox.run_commands] += 1
     if asking:
         # Preview the launcher's default without writing a grant before the last refusal.
-        standing = ipc_approvals.standing_answer(root, ipc_approvals.COMMAND_SCOPE)
-        if standing == "session" and process.worker_died(root):
-            standing = ""  # the dead supervisor's allows expire under the lock below
-        away = ipc_approvals.away_mode(root) or ipc_approvals.effective_away(root)
+        standing, away = "", ipc_approvals.spawned_away()
+        if not restart:  # the instance that a restart archives answers nothing for the next one
+            standing = ipc_approvals.standing_answer(root, ipc_approvals.COMMAND_SCOPE)
+            if standing == "session" and process.worker_died(root):
+                standing = ""  # the dead supervisor's allows expire under the lock below
+            away = ipc_approvals.away_mode(root) or away
         if standing == "session-deny":
             outcome = "the session denial withholds the command tools."
         elif standing == "session" or away == "approve":
@@ -581,8 +589,8 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
     # has_run_agent supplies both clone arguments: every tool and agent state then runs in a clone.
     if has_run_agent:
         try:
-            events = machine_journal.MachineJournal(root).read()
-            if events:
+            # A restart starts from HEAD: it reads no journal that it is about to archive.
+            if not restart and (events := machine_journal.MachineJournal(root).read()):
                 begin = events[0]
                 if not isinstance(begin, machine_journal.MachineBegin) or not begin.base_commit:
                     reporter.refuse(
@@ -746,6 +754,10 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
     for line in host_preflight.movable_warnings(path, cwd, config_paths, spec.states, configs):
         reporter.warn(line)
     confine.warn_cleartext_credential_endpoints(cfg, reporter=reporter)
+    if restart:
+        code = _archive_for_restart(root, cwd, spec.machine, reporter, starting=True)
+        if code is not None:
+            return code
     journal = machine_journal.MachineJournal(root, keep_snapshots=keep_snapshots)
     data_dir = root / "data"
     try:

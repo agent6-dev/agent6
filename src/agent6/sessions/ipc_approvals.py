@@ -47,11 +47,21 @@ def approvals_path(session_dir: pathlib.Path) -> pathlib.Path:
     return session_dir / APPROVAL_DIR_NAME
 
 
+def spawned_away() -> str:
+    """Return the away answer that the launcher of this process set.
+
+    Returns:
+        A value of `AWAY_MODES`, or "" without one. An invalid value reads as unset, never as an
+        unattended run having a policy.
+    """
+    marker = os.environ.get("AGENT6_DETACHED_AWAY", "")
+    return marker if marker in AWAY_MODES else ""
+
+
 def effective_away(session_dir: pathlib.Path) -> str:
     """Return this run's away answer: the env a launcher set, else the recorded one.
 
-    The one owner, so the preflight and the approver agree; an invalid env value reads as
-    unset, never as an unattended run having a policy.
+    The one owner, so the preflight and the approver agree.
 
     Args:
         session_dir: The session directory.
@@ -59,8 +69,7 @@ def effective_away(session_dir: pathlib.Path) -> str:
     Returns:
         A value of `AWAY_MODES`, or "".
     """
-    marker = os.environ.get("AGENT6_DETACHED_AWAY", "")
-    return marker if marker in AWAY_MODES else away_mode(session_dir)
+    return spawned_away() or away_mode(session_dir)
 
 
 def write_answer(session_dir: pathlib.Path, prompt_id: str, answer: str) -> bool:

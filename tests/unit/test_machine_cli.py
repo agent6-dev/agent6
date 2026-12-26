@@ -22,7 +22,7 @@ from agent6.app.machine import agent
 from agent6.machine import installed
 from agent6.machine import journal as machine_journal
 from agent6.sandbox import detect, jail
-from agent6.sessions import ipc_approvals, process
+from agent6.sessions import ipc_approvals, lock, process
 from agent6.ui import notify
 from agent6.ui.cli import entry
 from tests import provider_endpoint
@@ -2303,10 +2303,14 @@ model = "p/m"
     assert gone.returncode != 0  # the spent chain ref is dropped
 
 
-def test_restart_refuses_unmerged_chain_work_before_it_archives(
+def _ended_run_machine(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """A `--restart` refused for unmerged chain work leaves the ended instance in place."""
+) -> tuple[pathlib.Path, list[str]]:
+    """Run a machine with a run state to its end.
+
+    Returns:
+        Its repository, the process cwd, and the command that ran it, with `run_commands = "ask"`.
+    """
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / ".state"))
     monkeypatch.setenv("AGENT6_AUTO_APPROVE", "1")
@@ -2338,12 +2342,98 @@ api_key_env = "AGENT6_TEST_KEY"
 
 [models.default]
 model = "p/m"
+
+[sandbox]
+run_commands = "ask"
 """,
         encoding="utf-8",
     )
     monkeypatch.setenv("AGENT6_TEST_KEY", "x")
     run = ["--config", str(cfg), "machine", "run", str(f)]
     assert entry.main(run) == 0, capsys.readouterr().err
+    monkeypatch.delenv("AGENT6_AUTO_APPROVE")
+    capsys.readouterr()
+    return repo, run
+
+
+@pytest.mark.parametrize("refusal", ["a pack", "no provider key"])
+def test_a_refused_restart_leaves_the_ended_instance_in_place(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    refusal: str,
+) -> None:
+    """It was archived before the refusal, so `machine status` said that no instance exists."""
+    repo, run = _ended_run_machine(tmp_path, monkeypatch, capsys)
+    state_dir = paths.state_dir(repo)
+    journal = machine_journal.MachineJournal(state_dir / "machines" / "run-warn")
+    ended = journal.read()
+    lock.release_workspaces()  # the ended run was a process of its own
+    writing = lock.exclude_workspace(repo) if refusal == "a pack" else None
+    if refusal == "no provider key":
+        monkeypatch.delenv("AGENT6_TEST_KEY")
+
+    assert entry.main([*run, "--restart"]) == 2
+
+    err = capsys.readouterr().err
+    said = "agent6 pack is writing" if refusal == "a pack" else "AGENT6_TEST_KEY"
+    assert said in err and "archived the previous run" not in err, err
+    assert journal.read() == ended
+    assert not list(state_dir.glob("run-warn.archived-*"))
+    assert entry.main(["machine", "status", "run-warn"]) == 0
+    assert "status: ok\n  state: 'done'\n" in capsys.readouterr().out
+
+    if writing is not None:
+        lock.release_single_writer(writing)
+    monkeypatch.setenv("AGENT6_TEST_KEY", "x")
+    assert entry.main([*run, "--restart"]) == 0
+    (archive,) = state_dir.glob("run-warn.archived-*")
+    assert capsys.readouterr().err.count(f"archived the previous run to {archive}\n") == 1
+    assert machine_journal.MachineJournal(archive).read() == ended != journal.read()
+
+
+def test_a_restart_takes_nothing_from_the_previous_instance(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """It stands in its place through the checks: no answer, no commit and no journal of it counts.
+
+    A journal of an older version ends in an event that reads, after one that does not.
+    """
+    repo, run = _ended_run_machine(tmp_path, monkeypatch, capsys)
+    monkeypatch.delenv("AGENT6_DETACHED_AWAY", raising=False)
+    root = paths.state_dir(repo) / "machines" / "run-warn"
+    ipc_approvals.set_session_deny(root, ipc_approvals.COMMAND_SCOPE)
+    ipc_approvals.set_away_mode(root, "wait")
+    journal = machine_journal.MachineJournal(root)
+    started = journal.read()[0].base_commit
+    begin, *rest = journal.journal_path.read_text(encoding="utf-8").splitlines(keepends=True)
+    retired = '{"type": "machine.retired"}\n'
+    journal.journal_path.write_text("".join((begin, retired, *rest)), encoding="utf-8")
+    with pytest.raises(machine_journal.JournalError, match="corrupt journal line 2"):
+        journal.read()
+    subprocess.run(["git", "commit", "-q", "--allow-empty", "-m", "later"], cwd=repo, check=True)
+    head = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+    code = entry.main([*run, "--restart"])
+
+    err = capsys.readouterr().err
+    assert code == 0, err
+    assert "an unattended machine auto-denies run_command." in err, err
+    assert journal.read()[0].base_commit == head != started
+    assert not ipc_approvals.standing_answer(root, ipc_approvals.COMMAND_SCOPE)
+    assert not ipc_approvals.away_mode(root)
+
+
+def test_restart_refuses_unmerged_chain_work_before_it_archives(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A `--restart` refused for unmerged chain work leaves the ended instance in place.
+
+    No advice about running commands comes before it: no execution can use that.
+    """
+    repo, run = _ended_run_machine(tmp_path, monkeypatch, capsys)
     # The ended run's work: a commit past HEAD that nothing merged.
     work = subprocess.run(
         ["git", "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "work"],
@@ -2356,9 +2446,7 @@ model = "p/m"
     subprocess.run(["git", "update-ref", ref, work], cwd=repo, check=True)
     state_dir = paths.state_dir(repo)
     root = state_dir / "machines" / "run-warn"
-    capsys.readouterr()
 
-    monkeypatch.delenv("AGENT6_AUTO_APPROVE")
     assert entry.main([*run, "--restart"]) == 2
 
     err = capsys.readouterr().err

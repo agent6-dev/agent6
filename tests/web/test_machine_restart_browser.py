@@ -172,8 +172,8 @@ def test_a_restart_shows_no_error_and_the_page_goes_on(
 ) -> None:
     """The page said `machine file not found` and stopped there.
 
-    A restart empties the name while it checks the next run, then writes the machine file before
-    the journal. A machine read then has no worker and no end: a stop that never was.
+    A restart empties the name, then writes the machine file before the journal. A machine read
+    then has no worker and no end: a stop that never was.
     """
     from playwright.sync_api import expect
 
@@ -208,7 +208,7 @@ def test_a_restart_shows_no_error_and_the_page_goes_on(
 def test_a_machine_that_is_gone_says_so_once_and_its_page_goes_on_when_it_is_back(
     open_page: OpenPage, port: int, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A refused restart leaves no run under the name, and the page had stopped for good."""
+    """The `mv` command that a refusal gives empties the name, and the page had stopped for good."""
     from playwright.sync_api import expect
 
     monkeypatch.setattr(sse, "_RESTART_GAP_S", 1.0)
