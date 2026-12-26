@@ -60,7 +60,6 @@
 - **Use the platform's guard.** A mechanism the browser, the kernel, git or the standard library provides replaces one of ours: a Content-Security-Policy, not rewritten addresses.
   A hand-made guard names what the platform lacks in its `Security review note:`.
 - **Ask when the task forks.** A behaviour tradeoff, a maybe-not-worth-it edge case, growing scope, several reasonable designs, a new dependency: a one-line question beats shipping the wrong or over-built thing.
-  Take the simplest fix for the actual request and name the edges you skip.
   Act when these principles already decide.
   Rules bind exactly as written: enforce what the operator set, and reread the rule when unsure.
 
