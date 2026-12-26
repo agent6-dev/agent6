@@ -472,6 +472,7 @@ async function renderFiles(gen, revision, path = '', query = new URLSearchParams
       if (n !== loading || !app.isConnected) return;
       entries = d.files; truncated = d.truncated; rev = d.rev; ignored = !!d.ignored;
     } catch (e) { if (n === loading && app.isConnected) { closeFile(); tree.innerHTML = ''; tree.appendChild(failure('empty err', e, () => loadTree(openPath, relisting))); } return; }
+    if (!relisting && isFolder(openPath)) { showFolder(openPath); return; }
     const file = entries.find(f => f.path === openPath) || (openPath && !relisting ? { path: openPath, kind: 'file', size: null } : null);
     if (file) { reveal(file.path); shown = file.path; }
     paintTree();
@@ -497,10 +498,23 @@ async function renderFiles(gen, revision, path = '', query = new URLSearchParams
     const path = parts.join('/');
     return path.isWellFormed() && entries.some(e => e.path === path) ? path : null;
   };
-  // Open a file's folders, so its row shows in every later paint of the tree.
+  // Open a file's folders, so its row shows in every later paint of the tree; a path that ends in a
+  // slash is a folder, which opens too.
   const reveal = (path) => {
     const parts = path.split('/');
     for (let i = 1; i < parts.length; i++) filesState.folders.set(parts.slice(0, i).join('/'), true);
+  };
+
+  // An address can name a folder of the listing. It opens in the tree, which shows it even where the
+  // reader hid or filtered the tree; the choice to hide it stays saved.
+  const isFolder = (path) => !entries.some(f => f.path === path) && entries.some(f => f.path.startsWith(path + '/'));
+  const showFolder = (path) => {
+    closeFile();
+    filter.value = ''; setTreeOpen(true);
+    reveal(path + '/');
+    paintTree();
+    const row = [...tree.querySelectorAll('.gtree-dir')].find(r => r.dataset.path === path);
+    row.scrollIntoView({ block: 'center' }); row.focus({ preventScroll: true });
   };
 
   // -- one file: it takes the right pane, or the whole screen on a phone -------------
@@ -691,12 +705,13 @@ async function renderFiles(gen, revision, path = '', query = new URLSearchParams
     for (const button of modes.children) button.disabled = false;
     selectMode(markdownMode);
   };
-  // Back, Forward or a link opens another listed file, scrolls the Markdown shown, or closes the file.
+  // Back, Forward or a link opens another listed file or a folder, scrolls the Markdown shown, or closes the file.
   filesState.open = (file, hashQuery) => {
     if (!app.isConnected || !rev) return null; // no page, or no listing yet: render anew
     app.removeAttribute('aria-busy'); // route() marked the page it expected to replace
     query = hashQuery;
     if (!file) { closeFile(); return true; }
+    if (isFolder(file)) { showFolder(file); return true; }
     if (file === shown && filesState.previewScroll?.(query)) { body.classList.add('viewing'); return true; }
     shown = file; reveal(file);
     if (![...tree.querySelectorAll('.gf')].find(r => r.dataset.path === file)?.checkVisibility()) paintTree();

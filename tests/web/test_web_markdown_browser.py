@@ -197,6 +197,103 @@ def test_markdown_toc_and_relative_links_keep_the_files_route_and_revision(
     assert not errors
 
 
+@pytest.fixture
+def linking_readme(git_port: int, tmp_path: pathlib.Path) -> str:
+    """Return the Files address of a working tree whose README links folders, in a folded tree."""
+    for name in ("docs/deep/one.md", "src/tool.py", *(f"many/{i}.txt" for i in range(210))):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text("a = 1\nb = 2\nc = 3\n", encoding="utf-8")
+    links = "[docs](docs/) [deep](docs/deep) [code](src) [root](./) [line](src/tool.py#L2)"
+    (tmp_path / "README.md").write_text(f"# Read me\n\n{links}\n", encoding="utf-8")
+    return f"http://127.0.0.1:{git_port}/#/files/WORKTREE"
+
+
+def _follow(page: Page, name: str) -> None:
+    """Click a link of the rendered file."""
+    page.frame_locator(".files-preview iframe").get_by_role("link", name=name, exact=True).click()
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+@pytest.mark.parametrize(
+    ("link", "folder"), [("docs", "docs"), ("deep", "docs/deep"), ("code", "src")]
+)
+def test_a_link_to_a_folder_opens_it_in_the_tree(
+    linking_readme: str,
+    git_port: int,
+    open_page: Callable[[int], tuple[Page, list[str]]],
+    link: str,
+    folder: str,
+    width: int,
+) -> None:
+    """A link to a folder ended in `no file 'docs' in the working tree`."""
+    from playwright.sync_api import expect
+
+    page, errors = open_page(git_port)
+    page.set_viewport_size({"width": width, "height": 844})
+    page.goto(linking_readme)
+    tree, view = page.locator(".files-tree"), page.locator(".files-view")
+    kept = page.locator(".files-bar input.filter")
+    kept.fill("readme")
+    tree.get_by_role("treeitem").click()
+    if width > 780:  # a phone has no tree to hide: the file covers it
+        page.get_by_role("button", name="Hide tree").click()
+    _follow(page, link)
+    row = tree.locator(f".gtree-dir[data-path='{folder}']")
+
+    def shows_the_folder() -> None:
+        expect(row).to_be_focused()
+        expect(row).to_be_in_viewport()
+        expect(row).to_have_attribute("aria-expanded", "true")
+        expect(page).to_have_url(f"{linking_readme}/{folder}")
+        expect(kept).to_have_value("")
+        expect(view.locator(".files-head")).to_have_count(0)
+
+    shows_the_folder()
+    page.reload()
+    shows_the_folder()
+    assert page.evaluate("recall('a6-files-tree', 'open')") == ("closed" if width > 780 else "open")
+    page.go_back()
+    expect(page.frame_locator(".files-preview iframe").locator("h1")).to_have_text("Read me")
+    assert not errors
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_a_link_to_the_root_shows_the_tree(
+    linking_readme: str,
+    git_port: int,
+    open_page: Callable[[int], tuple[Page, list[str]]],
+    width: int,
+) -> None:
+    """`./` in a top-level file ended in `no file '.' in the working tree`."""
+    from playwright.sync_api import expect
+
+    page, errors = open_page(git_port)
+    page.set_viewport_size({"width": width, "height": 844})
+    page.goto(linking_readme + "/README.md")
+    _follow(page, "root")
+    for _ in range(2):
+        expect(page).to_have_url(linking_readme + "/")
+        expect(page.locator(".files-tree [data-path='README.md']")).to_be_visible()
+        expect(page.locator(".files-view .files-head")).to_have_count(0)
+        page.reload()
+    assert not errors
+
+
+def test_a_folder_that_a_cut_listing_leaves_out_reads_as_no_file(
+    linking_readme: str,
+    git_port: int,
+    open_page: Callable[[int], tuple[Page, list[str]]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from playwright.sync_api import expect
+
+    monkeypatch.setattr(git_model, "TREE_MAX", 3)
+    page, errors = open_page(git_port)
+    page.goto(linking_readme + "/src")
+    expect(page.locator(".files-view .err")).to_have_text("no file 'src' in the working tree")
+    assert [e for e in errors if "422" not in e] == []  # the read of the folder as a file
+
+
 def test_modified_markdown_links_open_the_picked_revision_in_another_tab(
     markdown_repo: tuple[int, str], open_page: Callable[[int], tuple[Page, list[str]]]
 ) -> None:

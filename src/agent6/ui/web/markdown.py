@@ -111,7 +111,8 @@ def _rewrite_link(item: token.Token, rev: str, path: str, prefix: str) -> str | 
     if image:
         href = prefix + parse.quote(target, safe="/")
     else:
-        href = f"#/files/{parse.quote(rev, safe='')}/{parse.quote(target, safe='/')}"
+        listed = "" if target == "." else target  # the repository's root is the whole tree
+        href = f"#/files/{parse.quote(rev, safe='')}/{parse.quote(listed, safe='/')}"
         if fragment:
             href += "?" + parse.urlencode({"anchor": parse.unquote(fragment)})
     item.attrSet(attribute, href)

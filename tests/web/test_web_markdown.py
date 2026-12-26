@@ -123,6 +123,23 @@ def test_links_and_images_keep_the_revision_and_encoded_repository_path() -> Non
     assert ' src="/api/' not in rendered
 
 
+@pytest.mark.parametrize(
+    ("path", "link", "address"),
+    [
+        ("README.md", "docs/", "docs"),
+        ("README.md", "src", "src"),
+        ("README.md", "./", ""),
+        ("README.md", ".", ""),
+        ("docs/guide.md", "../", ""),
+        ("docs/guide.md", "./", "docs"),
+    ],
+)
+def test_a_link_to_a_folder_or_the_root_names_it(path: str, link: str, address: str) -> None:
+    """`./` in a top-level file went to `#/files/HEAD/.`, which is no file."""
+    rendered = markdown.render(f"[it]({link})", rev="HEAD", path=path, prefix="/preview/key/")
+    assert f'href="#/files/HEAD/{address}"' in rendered.html
+
+
 def test_heading_ids_follow_visible_text_and_do_not_collide() -> None:
     """Formatting does not enter heading ids, and repeated headings get distinct anchors."""
     rendered = markdown.render(
