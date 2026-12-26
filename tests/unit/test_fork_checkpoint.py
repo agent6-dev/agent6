@@ -992,6 +992,25 @@ def test_fork_seeds_the_checkpoint_metric_not_a_later_retirement(
     assert [r["spec"] for r in rows if r["type"] == "metric.set"] == ["maximize -- score"]
 
 
+def test_fork_names_the_field_of_a_damaged_metric(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The refusal held the validation library's report of the journal's row."""
+    repo = tmp_path / "repo"
+    head = _git_repo(repo)
+    monkeypatch.chdir(repo)
+    src = _seed_source_run(paths.state_dir(repo), "old-AAAA11", head_sha=head, turns=(1,))
+    src.logs_path.write_text('{"type":"metric.set","revision":1,"spec":5}\n', encoding="utf-8")
+    cp = src.checkpoint_path(1)
+    cp.write_text(json.dumps(dict(json.loads(cp.read_text()), metric_revision=1)))
+    capsys.readouterr()
+    assert fork._cmd_fork((), src.session_id, at_turn=1, new_session_id="", no_run=True) == 1
+    assert capsys.readouterr().err == (
+        f"ERROR: failed to load checkpoint for {src.session_id}: malformed metric.set in"
+        f" {src.logs_path}: spec: Input should be a valid string\n"
+    )
+
+
 def test_fork_unknown_turn_errors(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """`--at-turn` with no matching checkpoint is a clean error, no fork dir."""
     repo = tmp_path / "repo"

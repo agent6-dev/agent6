@@ -115,6 +115,26 @@ def test_load_graph_skips_single_corrupt_node_file(
     assert a.id in reopened.nodes()
 
 
+def test_load_graph_names_the_field_of_a_node_that_does_not_fit(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The skip's line held the validation library's report: a class name, the input and a link.
+    layout = _layout(tmp_path)
+    c = curator.GraphCurator(layout)
+    a = c.add_subtask(models.AddSubtaskIntent(parent_id=None, draft=_draft("alpha")))
+    b = c.add_subtask(models.AddSubtaskIntent(parent_id=None, draft=_draft("bravo")))
+    bad_path = storage.node_md_path(layout, c.nodes(), b.id)
+    text = bad_path.read_text(encoding="utf-8")
+    assert text.count('status: "pending"') == 1
+    bad_path.write_text(text.replace('status: "pending"', 'status: "bogus"'), encoding="utf-8")
+
+    assert set(storage.load_graph(layout)) == {a.id}
+    err = capsys.readouterr().err
+    assert err.startswith(f"agent6: skipping malformed node file {bad_path}: status: Input should")
+    assert err.count("\n") == 1 and "input_value=" not in err
+    assert set(curator.GraphCurator(layout).nodes()) == {a.id}
+
+
 def test_add_subtask_writes_child_before_parent_link(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

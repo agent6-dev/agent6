@@ -297,7 +297,8 @@ def panel(
                 truncated=len(files) > git_model.FILES_MAX,
             )
         except (pydantic.ValidationError, git_model.GitRequestError, errors.GitError) as exc:
-            return 422, {"error": str(exc)}
+            broken = isinstance(exc, pydantic.ValidationError)
+            return 422, {"error": errors.validation_words(exc) if broken else str(exc)}
     return 404, {"error": f"no review panel {panel_id!r}"}
 
 
@@ -340,7 +341,8 @@ def act(
     except review_actions.ReviewActionError as exc:
         return exc.status, {"error": str(exc)}
     except (pydantic.ValidationError, ValueError) as exc:
-        return 422, {"error": str(exc)}
+        broken = isinstance(exc, pydantic.ValidationError)
+        return 422, {"error": errors.validation_words(exc) if broken else str(exc)}
     return 202 if result.status == "queued" else 200, result.model_dump(mode="json")
 
 
@@ -389,7 +391,8 @@ def fix_many(
     except review_actions.ReviewActionError as exc:
         return exc.status, {"error": str(exc)}
     except (pydantic.ValidationError, ValueError) as exc:
-        return 422, {"error": str(exc)}
+        broken = isinstance(exc, pydantic.ValidationError)
+        return 422, {"error": errors.validation_words(exc) if broken else str(exc)}
     status = 202 if any(result.status == "queued" for result in results) else 200
     return status, {
         "request_id": request_id,

@@ -14,7 +14,7 @@ import pytest
 from agent6 import errors, pack, pack_manifest, paths, review_records
 from agent6.app import environment_lease
 from agent6.app.review import actions as review_actions
-from agent6.harness import loop_snapshot
+from agent6.harness import loop_conversation, loop_resume, loop_snapshot
 from agent6.harness.review import history
 from agent6.machine import journal as machine_journal
 from agent6.sessions import (
@@ -32,7 +32,7 @@ from agent6.viewmodel import review
 from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import status as session_status
 from tests import review_helpers
-from tests.unit import test_machine_cli
+from tests.unit import test_harness, test_machine_cli
 
 _LEAKS = ("validation error", "input_value=", "errors.pydantic.dev", "[type=", "Value error")
 _TABLE = "expected a table of keys and values"
@@ -58,6 +58,10 @@ def _snapshot_of(root: pathlib.Path) -> object:
 
 def _lease_of(root: pathlib.Path) -> object:
     return environment_lease.read_lease(root, "key")
+
+
+def _metric_of(root: pathlib.Path) -> object:
+    return session_log.read_metric(root / "logs.jsonl")
 
 
 def _panels_of(root: pathlib.Path) -> object:
@@ -168,6 +172,14 @@ def _panels_of(root: pathlib.Path) -> object:
             id="snapshot",
         ),
         pytest.param(
+            "logs.jsonl",
+            '{"type": "metric.set", "revision": 1, "spec": 5}\n',
+            _metric_of,
+            ValueError,
+            "malformed metric.set in {path}: spec: Input should be a valid string",
+            id="metric",
+        ),
+        pytest.param(
             ".agent6/pack.json",
             '{"version": 1, "packed_at": "2026-01-01T00:00:00Z", "origin": 5, "files": {}}',
             pack_manifest.read,
@@ -245,6 +257,49 @@ def test_an_in_flight_turn_record_is_named_by_its_field(tmp_path: pathlib.Path) 
     assert str(caught.value) == (
         "turn: Input should be a valid integer, unable to parse string as an integer"
     )
+
+
+@pytest.mark.parametrize(
+    ("damage", "said"),
+    [
+        (
+            [{"type": "text", "text": "T", "outputs": [{"bogus": 1}]}],
+            "message 0 block 0: sha256: Field required; path: Field required; part: Field"
+            " required; unit: Field required; total: Field required; complete: Field required;"
+            " bogus: unknown key",
+        ),
+        (
+            [
+                {"type": "text", "text": "T"},
+                {"type": "image", "source": {"payload_omitted": True, "media_type": "image/png"}},
+            ],
+            "message 0 block 1: byte_size: Input should be a valid integer; sha256: Input should"
+            " be a valid string",
+        ),
+    ],
+    ids=["output", "image"],
+)
+def test_resume_names_the_field_of_a_damaged_conversation(
+    tmp_path: pathlib.Path, damage: list[dict[str, object]], said: str
+) -> None:
+    """A saved output came out as the library's report of it, seven errors on 22 lines."""
+    path = tmp_path / "loop_state.json"
+    wf = test_harness._wf(resume_state_path=path)
+    conv = loop_conversation.Conversation()
+    conv.notice("T", origin="operator")
+    state = test_harness._state()
+    loop_resume.save_resume_snapshot(wf, state, conv.to_wire(snapshot=True), next_turn=1)
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    saved["messages"][0]["content"] = damage
+    path.write_text(json.dumps(saved), encoding="utf-8")
+    with pytest.raises(loop_snapshot.ResumeError) as caught:
+        wf.resume()
+    assert str(caught.value) == (
+        f"failed to load resume snapshot from {path}: malformed conversation: {said}"
+    )
+    # The readers that gather a checkpoint's files skip such an entry.
+    assert loop_conversation.referenced_outputs(saved["messages"]) == ()
+    assert loop_conversation.referenced_images(saved["messages"]) == ()
 
 
 def _refusal(capsys: pytest.CaptureFixture[str], code: int, *argv: str) -> str:

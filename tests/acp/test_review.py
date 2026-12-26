@@ -12,7 +12,7 @@ import pytest
 from agent6 import paths, review_records
 from agent6.app.review import actions as review_actions
 from agent6.sessions import event_log, ipc_questions, layout, process
-from agent6.ui.acp import runner, server, session, updates
+from agent6.ui.acp import rpc, runner, server, session, updates
 from agent6.viewmodel import transcript
 from tests import review_helpers
 from tests.acp import v1
@@ -158,6 +158,27 @@ def test_invalid_review_commands_are_not_model_prompts(
         review_actions.read_review(current.layout(paths.state_dir(tmp_path)).session_dir).version
         == 1
     )
+
+
+@pytest.mark.parametrize(
+    ("command", "said"),
+    [
+        ("/resolve f1 --as fixed --reason ''", "reason: String should have at least 1 character"),
+        (
+            "/resolve f1 --as duplicate --reason same",
+            "duplicate resolution requires another finding ID",
+        ),
+    ],
+    ids=["field", "whole"],
+)
+def test_a_refused_command_names_the_field_in_plain_words(
+    tmp_path: pathlib.Path, command: str, said: str
+) -> None:
+    """The editor showed the validation library's report: a class name, the input and a link."""
+    connection, current, out = _connection(tmp_path, lambda _current, _text: "end_turn")
+    _prompt(connection, current, command)
+    (error,) = [frame["error"] for frame in _messages(out) if "error" in frame]
+    assert (error["code"], error["message"]) == (rpc.INVALID_PARAMS, said)
 
 
 @pytest.mark.parametrize("state", ["idle", "busy", "no_snapshot", "unconfirmed"])

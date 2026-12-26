@@ -249,7 +249,11 @@ def read_metric(
         if row.get("type") == journal_gates.MetricSet.TYPE and (
             revision is None or row.get("revision") == revision
         ):
-            return journal_gates.MetricSet.model_validate(event_log.payload(row))
+            try:
+                return journal_gates.MetricSet.model_validate(event_log.payload(row))
+            except pydantic.ValidationError as exc:
+                words = errors.validation_words(exc)
+                raise ValueError(f"malformed metric.set in {logs}: {words}") from exc
     if revision is not None:
         raise ValueError(f"metric revision {revision} missing from {logs}")
     return None

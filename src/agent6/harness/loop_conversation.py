@@ -33,7 +33,9 @@ import json
 from collections.abc import Buffer, Callable, Iterable, Sequence
 from typing import Any, Literal
 
-from agent6 import json_shape, kinds, media, operator_input, unicode_text
+import pydantic
+
+from agent6 import errors, json_shape, kinds, media, operator_input, unicode_text
 from agent6.prompts import notices
 from agent6.sessions import outputs as session_outputs
 
@@ -907,6 +909,9 @@ def _with_image(
             data = base64.b64decode(encoded, validate=True)
             loaded = kinds.MediaAttachment(data, media_type, "")
             image_ref(loaded)  # an operator's image is never a document
+    except pydantic.ValidationError as exc:
+        words = errors.validation_words(exc)
+        raise ValueError(f"malformed conversation: {where}: {words}") from exc
     except (ValueError, TypeError) as exc:
         raise ValueError(f"malformed conversation: {where} is not an image block") from exc
     return dataclasses.replace(notice, images=(*notice.images, loaded))
@@ -966,7 +971,11 @@ def _parse_user_block(
     outputs = block.get("outputs", [])
     if not json_shape.is_array(outputs):
         raise ValueError(f"malformed conversation: {where} has invalid output references")
-    refs = tuple(session_outputs.OutputRef.model_validate(ref) for ref in outputs)
+    try:
+        refs = tuple(session_outputs.OutputRef.model_validate(ref) for ref in outputs)
+    except pydantic.ValidationError as exc:
+        words = errors.validation_words(exc)
+        raise ValueError(f"malformed conversation: {where}: {words}") from exc
     if block.get("type") == "text":
         text = block.get("text")
         origin = block.get("origin", "harness")

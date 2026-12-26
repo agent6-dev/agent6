@@ -18,8 +18,6 @@ import shutil
 import uuid
 from collections.abc import Callable, Mapping
 
-import pydantic
-
 from agent6 import budget_usage, errors, grammar, kinds, pack, paths
 from agent6.app import confine, preflight, sandbox_paths, worktree_setup, worktrees
 from agent6.app import frontend as app_frontend
@@ -636,7 +634,7 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
         try:
             for name in agent_states:
                 configs.states[name].config.require_runnable("worker")
-        except (validation.ConfigError, pydantic.ValidationError) as exc:
+        except validation.ConfigError as exc:
             reporter.error(str(exc))
             return 2
         # The allowlist is the operator's own: no overlay is merged into it.

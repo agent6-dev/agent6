@@ -450,13 +450,3 @@ class ConfigSetBody(Body):
     value: str = ""
     repo: bool = False
     unset: bool = False
-
-
-def validation_message(exc: pydantic.ValidationError) -> str:
-    """Return the failed fields as one line (`task: field required`)."""
-    clauses: list[str] = []
-    for err in exc.errors():
-        field = ".".join(str(part) for part in err["loc"]) or "body"
-        msg = err["msg"]
-        clauses.append(f"{field}: {msg[:1].lower()}{msg[1:]}")
-    return "; ".join(clauses)

@@ -317,7 +317,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             raise
         except pydantic.ValidationError as exc:
             # The body was read, so the framing is intact and the connection may stay open.
-            self.send_json({"error": server_bodies.validation_message(exc)}, status=400)
+            self.send_json({"error": errors.validation_words(exc)}, status=400)
         except files_preview.PreviewError as exc:
             self.close_connection = True
             self.send_bytes(str(exc).encode(), "text/plain; charset=utf-8", status=exc.status)

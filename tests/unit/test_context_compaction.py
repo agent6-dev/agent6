@@ -948,6 +948,38 @@ def test_restart_summary_parser_ignores_marker_text_inside_a_pin() -> None:
     assert compaction.progress_summary_from_notice(notice) == summary
 
 
+def test_a_refused_checkoff_title_is_named_by_its_field(tmp_path: pathlib.Path) -> None:
+    """Half of a surrogate pair in a title put the validation library's report in the log."""
+    from agent6.graph import curator as graph_curator
+    from agent6.graph import models
+    from agent6.sessions import layout
+    from tests.unit import test_harness
+
+    curator = graph_curator.GraphCurator(
+        layout.SessionLayout(state_dir=tmp_path / ".agent6", session_id="run1")
+    )
+    draft = models.TaskNodeDraft(title="run root", created_by="planner")
+    root = curator.add_subtask(models.AddSubtaskIntent(parent_id=None, draft=draft))
+    logged: list[str] = []
+    wf = test_harness._wf(curator=curator, logger=logged.append)
+    driver.apply_checkoff(
+        loop_prepare.compaction_context(
+            wf,
+            loop_conversation.Conversation(),
+            loop_state.LoopState("task", 0, root_task_id=root.id),
+            [],
+        ),
+        '```checkoff\n{"new_tasks": ["a \\ud800 b", "whole"]}\n```',
+        valid_ids=set(),
+    )
+    refused, done = logged
+    assert refused.startswith(
+        "[agent6] LOOP: compaction check-off could not queue 'a \\ud800 b' (title: Input should"
+    )
+    assert "input_value=" not in refused and "pydantic" not in refused
+    assert done == "[agent6] LOOP: compaction check-off -- passed 0, queued 1"
+
+
 def test_a_refused_checkoff_id_does_not_drop_the_rest(tmp_path: pathlib.Path) -> None:
     """A refused check-off id does not drop the ids and new tasks after it."""
     from unittest import mock

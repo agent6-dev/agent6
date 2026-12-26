@@ -213,19 +213,29 @@ def test_operator_image_also_accepts_a_base64_buffer() -> None:
 
 
 @pytest.mark.parametrize(
-    "source",
+    ("source", "error"),
     [
-        {"type": "base64", "data": 0, "media_type": "image/png"},
-        {"type": "base64", "data": "eA==", "media_type": "application/pdf"},
-        {"payload_omitted": True, "media_type": "image/png"},
+        ({"type": "base64", "data": 0, "media_type": "image/png"}, " is not an image block"),
+        ({"type": "base64", "data": "!", "media_type": "image/png"}, " is not an image block"),
+        (
+            {"type": "base64", "data": "eA==", "media_type": "application/pdf"},
+            ": media_type: Input should be 'image/gif', 'image/jpeg', 'image/png' or 'image/webp'",
+        ),
+        (
+            {"payload_omitted": True, "media_type": "image/png"},
+            ": byte_size: Input should be a valid integer; sha256: Input should be a valid string",
+        ),
     ],
 )
-def test_bad_operator_image_is_not_a_reference_or_a_replayable_block(source: object) -> None:
+def test_bad_operator_image_is_not_a_reference_or_a_replayable_block(
+    source: object, error: str
+) -> None:
     blocks = [{"type": "text", "text": "look"}, {"type": "image", "source": source}]
     messages = [{"role": "user", "content": blocks}]
     assert loop_conversation.referenced_images(messages) == ()
-    with pytest.raises(ValueError, match="message 0 block 1 is not an image block"):
+    with pytest.raises(ValueError) as refused:
         loop_conversation.Conversation.from_wire(messages)
+    assert str(refused.value) == f"malformed conversation: message 0 block 1{error}"
 
 
 @pytest.mark.parametrize("answers", [["first", 2], [], "string", None])

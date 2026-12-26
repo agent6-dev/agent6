@@ -1148,10 +1148,10 @@ def test_bad_post_body_is_400_with_the_field_named(
     """A validation failure toasts one human line per failed field, not pydantic's error list."""
     _srv, port = server
     status, body = _post(port, "/api/session/new", {"mode": "run"})
-    assert (status, body["error"]) == (400, "task: field required")
+    assert (status, body["error"]) == (400, "task: Field required")
     # extra="forbid": an unknown field fails validation loudly.
     status, body = _post(port, "/api/session/new", {"mode": "run", "task": "x", "bogus": 1})
-    assert (status, body["error"]) == (400, "bogus: extra inputs are not permitted")
+    assert (status, body["error"]) == (400, "bogus: unknown key")
 
 
 def test_a_post_on_an_unknown_session_or_machine_is_404_like_its_get(

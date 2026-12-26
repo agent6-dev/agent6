@@ -19,7 +19,9 @@ import pathlib
 import sys
 from collections.abc import Generator
 
-from agent6 import paths, portable
+import pydantic
+
+from agent6 import errors, paths, portable
 from agent6.graph import models, order
 from agent6.sessions import child_dispatch
 from agent6.sessions import layout as sessions_layout
@@ -410,7 +412,9 @@ def load_graph(layout: sessions_layout.SessionLayout) -> dict[str, models.TaskNo
         try:
             node = _parse_frontmatter(md.read_text(encoding="utf-8"))
         except (ValueError, OSError) as exc:
-            sys.stderr.write(f"agent6: skipping malformed node file {md}: {exc}\n")
+            broken = isinstance(exc, pydantic.ValidationError)
+            why = errors.validation_words(exc) if broken else exc
+            sys.stderr.write(f"agent6: skipping malformed node file {md}: {why}\n")
             continue
         nodes[node.id] = node
     for node_id, node in list(nodes.items()):

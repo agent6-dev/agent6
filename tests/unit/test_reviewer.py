@@ -261,6 +261,11 @@ def test_invalid_locations_abstain_instead_of_passing(location: object) -> None:
     assert verdict.verdict == "abstain" and not verdict.findings
     assert verdict.error is not None and "invalid reviewer findings" in verdict.error
     assert verdict.reviewer_index == 3
+    assert "input_value=" not in verdict.error
+    if location == {"path": "foo.py", "side": "head", "start_line": 11}:
+        assert verdict.error == (
+            "invalid reviewer findings: location: review lines must both be set or both be unset"
+        )
 
 
 def test_provider_findings_keep_the_title_and_detail_caps() -> None:

@@ -14,7 +14,7 @@ from collections.abc import Callable
 
 import pydantic
 
-from agent6 import kinds
+from agent6 import errors, kinds
 from agent6.sandbox import jail, jail_launcher, jail_network, jail_protocol, jail_sweep
 
 _PROTOCOL_VERSION = 5
@@ -301,7 +301,9 @@ class JailSession:
             if isinstance(exc, (EOFError, OSError)):
                 reason = f"jail session died during setup: {err or exc}"
             else:
-                reason = f"jail session handshake failed: {str(exc)[:500]}"
+                broken = isinstance(exc, pydantic.ValidationError)
+                why = errors.validation_words(exc) if broken else str(exc)
+                reason = f"jail session handshake failed: {why[:500]}"
                 if err:
                     reason += f": {err}"
             raise jail_launcher.JailUnavailableError(reason) from exc
@@ -546,7 +548,9 @@ class JailSession:
             data = bytes(read.data)
         except ValueError as exc:
             _abandon_launcher(self._proc, self._stderr)
-            self._failure = f"invalid background read response: {exc}"
+            broken = isinstance(exc, pydantic.ValidationError)
+            why = errors.validation_words(exc) if broken else exc
+            self._failure = f"invalid background read response: {why}"
             raise jail_launcher.JailUnavailableError(self._failure) from exc
         if (
             read.offset != offset

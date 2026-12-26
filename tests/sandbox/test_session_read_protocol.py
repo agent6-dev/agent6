@@ -11,6 +11,40 @@ from agent6.sessions import shells as session_shells
 from agent6.tools import background
 
 
+def _peer(
+    folder: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    ready: dict[str, object] | None = None,
+    read: dict[str, object] | None = None,
+    padding: int = 0,
+) -> kinds.JailPolicy:
+    """Install a launcher that answers the handshake and one read; return the policy to open."""
+    first = {"ready": True, "protocol": 5, "instance": "a" * 32, "spawn": False, **(ready or {})}
+    answer = {
+        "id": 1,
+        "instance": "a" * 32,
+        "offset": 0,
+        "next_offset": 1,
+        "size": 1,
+        "data": [65],
+        "capture_error": "",
+        **(read or {}),
+    }
+    peer = folder / "peer"
+    peer.write_text(
+        "#!/usr/bin/python3\nimport json, signal, sys\nsignal.alarm(10)\n"
+        "sys.stdin.readline()\n"
+        f"print(json.dumps({first!r}), flush=True)\n"
+        "request = json.loads(sys.stdin.readline())\nassert request['kind'] == 'read'\n"
+        f"sys.stdout.write(json.dumps({answer!r}) + ' ' * {padding} + '\\n')\n"
+        "sys.stdout.flush()\nsys.stdin.read()\n"
+    )
+    peer.chmod(0o755)
+    monkeypatch.setenv("AGENT6_JAIL_BIN", str(peer))
+    return kinds.JailPolicy(cwd=folder, argv=(), isolation="none")
+
+
 @pytest.mark.parametrize(
     ("changed", "padding"),
     [
@@ -33,30 +67,8 @@ def test_invalid_read_response_abandons_the_peer(
     padding: int,
 ) -> None:
     """Read validation rejects hostile offsets, bytes and frames and reaps the peer."""
-    answer = {
-        "id": 1,
-        "instance": "a" * 32,
-        "offset": 0,
-        "next_offset": 1,
-        "size": 1,
-        "data": [65],
-        "capture_error": "",
-        **changed,
-    }
-    peer = tmp_path / "peer"
-    peer.write_text(
-        "#!/usr/bin/python3\nimport json, signal, sys\nsignal.alarm(10)\n"
-        "sys.stdin.readline()\n"
-        "print(json.dumps({'ready': True, 'protocol': 5, 'instance': 'a'*32, 'spawn': False}),"
-        " flush=True)\n"
-        "request = json.loads(sys.stdin.readline())\nassert request['kind'] == 'read'\n"
-        f"sys.stdout.write(json.dumps({answer!r}) + ' ' * {padding} + '\\n')\n"
-        "sys.stdout.flush()\nsys.stdin.read()\n"
-    )
-    peer.chmod(0o755)
-    monkeypatch.setenv("AGENT6_JAIL_BIN", str(peer))
     session = jail_session.JailSession.open(
-        kinds.JailPolicy(cwd=tmp_path, argv=(), isolation="none")
+        _peer(tmp_path, monkeypatch, read=changed, padding=padding)
     )
     try:
         reason = r"frame.*exceeds" if padding else "invalid background read"
@@ -68,6 +80,38 @@ def test_invalid_read_response_abandons_the_peer(
         assert proc.stdout is not None and proc.stdout.closed
     finally:
         session.close()
+
+
+@pytest.mark.parametrize(
+    ("changed", "said"),
+    [
+        ({"offset": -1}, "offset: Input should be greater than or equal to 0"),
+        ({"data": [256]}, "bytes must be in range(0, 256)"),
+    ],
+    ids=["field", "byte"],
+)
+def test_an_invalid_read_response_is_named_by_its_field(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, changed: dict[str, object], said: str
+) -> None:
+    """A model read the validation library's report: a class name, the input and a link."""
+    session = jail_session.JailSession.open(_peer(tmp_path, monkeypatch, read=changed))
+    try:
+        with pytest.raises(jail_launcher.JailUnavailableError) as refused:
+            session.read_background("owned", offset=0, limit=1)
+        assert str(refused.value) == f"invalid background read response: {said}"
+    finally:
+        session.close()
+
+
+def test_an_invalid_first_line_is_named_by_its_field(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    policy = _peer(tmp_path, monkeypatch, ready={"instance": "x"})
+    with pytest.raises(jail_launcher.JailUnavailableError) as refused:
+        jail_session.JailSession.open(policy)
+    assert str(refused.value) == (
+        "jail session handshake failed: instance: String should match pattern '^[0-9a-f]{32}$'"
+    )
 
 
 def test_invalid_read_keeps_its_reason_after_status_and_stop_fail(

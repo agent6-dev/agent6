@@ -9,7 +9,9 @@ import uuid
 from collections.abc import Iterator
 from typing import NoReturn, override
 
-from agent6 import grammar, review_records
+import pydantic
+
+from agent6 import errors, grammar, review_records
 from agent6.app.review import actions as review_actions
 from agent6.sessions import ipc_questions, process
 from agent6.ui.acp import model, prompt, rpc, session, updates
@@ -293,5 +295,7 @@ def handle_command(
         )
         prompt.answered(current, turn, text, said)
         return True
+    except pydantic.ValidationError as exc:
+        raise rpc.RpcError(rpc.INVALID_PARAMS, errors.validation_words(exc)) from exc
     except (review_actions.ReviewActionError, OSError, ValueError) as exc:
         raise rpc.RpcError(rpc.INVALID_PARAMS, str(exc)) from exc

@@ -8,7 +8,7 @@ import dataclasses
 
 import pydantic
 
-from agent6 import json_shape, llm_json, review_records
+from agent6 import errors, json_shape, llm_json, review_records
 from agent6.harness.review import panel as review_panel
 from agent6.sessions import completion
 from agent6.vcs.git import files as git_files
@@ -136,7 +136,7 @@ def verdict_from_obj(
             focus=focus,
             model_route=model_route,
             findings=(),
-            error=f"invalid reviewer findings: {exc}",
+            error=f"invalid reviewer findings: {errors.validation_words(exc)}",
         )
     return review_records.ReviewVerdict(
         reviewer_index=reviewer_index,

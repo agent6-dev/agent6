@@ -500,7 +500,9 @@ def run_one(
         )
         cfg = apply_operator_env_grants(cfg)
     except (validation.ConfigError, pydantic.ValidationError) as exc:
-        reporter.refuse(f"machine agent config error: {exc}")
+        broken = isinstance(exc, pydantic.ValidationError)
+        why = errors.validation_words(exc) if broken else exc
+        reporter.refuse(f"machine agent config error: {why}")
         return _result("error", None, None)
     session_setup.apply_git_ops_policy(cfg)
     # A state's clone has no user.name and the jail's HOME none, so the host-resolved identity

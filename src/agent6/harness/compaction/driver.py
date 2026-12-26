@@ -17,7 +17,7 @@ from typing import ClassVar
 
 import pydantic
 
-from agent6 import budget, grammar, json_shape
+from agent6 import budget, errors, grammar, json_shape
 from agent6.graph import curator as graph_curator
 from agent6.graph import models
 from agent6.harness import advice
@@ -731,7 +731,9 @@ def apply_checkoff(context: strategy.Context, summary_text: str, *, valid_ids: s
                 )
             )
         except (graph_curator.CuratorError, OSError, pydantic.ValidationError) as exc:
-            context.log(f"LOOP: compaction check-off could not queue {title[:60]!r} ({exc})")
+            broken = isinstance(exc, pydantic.ValidationError)
+            why = errors.validation_words(exc) if broken else exc
+            context.log(f"LOOP: compaction check-off could not queue {title[:60]!r} ({why})")
             continue
         queued += 1
     if passed or queued:

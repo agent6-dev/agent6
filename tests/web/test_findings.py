@@ -235,3 +235,24 @@ def test_findings_routes_distinguish_missing_invalid_and_conflicting(api: int) -
     )
     assert _request(api, "/f1/reopen", {**base, "reason": "x" * 2001})[0] == 422
     assert _request(api, "?status=bogus")[0] == 422
+
+
+def test_a_refused_field_is_named_in_plain_words(tmp_path: pathlib.Path, api: int) -> None:
+    """Three replies held the validation library's report: a class name, the input and a link."""
+    blank = dict(disposition="fixed", reason=" ")
+    refused = _request(
+        api, "/f1/resolve", dict(request_id="r", expected_version=1, resolution=blank)
+    )
+    assert refused == (
+        422,
+        {"error": "resolution.reason: String should have at least 1 character"},
+    )
+    assert _request(api, "/fix", dict(request_id="", all_open=True, resume=True)) == (
+        422,
+        {"error": "request_id: String should have at least 1 character"},
+    )
+    review_helpers.reviewed_repo(tmp_path)
+    assert _request(api, "?path=new.txt&side=middle", root="/api/reviews/panel/file") == (
+        422,
+        {"error": "side: Input should be 'base' or 'head'"},
+    )

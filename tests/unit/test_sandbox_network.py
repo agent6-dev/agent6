@@ -164,6 +164,24 @@ def test_run_one_returns_finish_payload(
     assert out.payload == {"label": "ok"}
 
 
+def test_run_one_names_the_field_a_request_sets_wrong(
+    iso: pathlib.Path, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The refusal held the validation library's report: a class name, the input and a link."""
+    req = agent.MachineAgentRequest(
+        cwd=iso,
+        root=iso,
+        overlay={"models": {"default": {"model": "anthropic/claude-x"}}},
+        isolation="none",
+        transcript_dir=tmp_path / "t",
+        request=contracts.AgentRequest(prompt="go", timeout_s=5.0, effort="bogus"),
+    )
+    assert agent.run_one(req).reason == "error"
+    err = capsys.readouterr().err
+    assert err.startswith("REFUSING: machine agent config error: models.worker.effort: Input")
+    assert err.count("\n") == 1 and "input_value=" not in err
+
+
 def _stub_loop(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """Stub the agent loop in machine_agent; return a dict capturing dispatcher kwargs."""
     from agent6.harness import loop_snapshot
