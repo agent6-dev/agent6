@@ -388,15 +388,17 @@ def submit_composer_line(
             if stop
             else "could not write the steer request"
         )
+    asked = _waits_on_question(session_dir)  # only an answer or a stop ends that wait
     if stop:
         said = f"{session_dir.name} stop requested"
-    elif now:
+    elif now and not asked:
         said = "steering now, interrupting the call in flight" + (
             "; the steer that waited follows it" if ahead else ""
         )
     else:
-        behind = ["a waiting question"] if _waits_on_question(session_dir) else []
-        if ahead and sent.strip().lower() not in ipc_steer.STEER_VERBS:
+        behind = ["a waiting question"] if asked else []
+        # An urgent steer, as a verb, goes ahead of the steers that wait.
+        if ahead and not now and sent.strip().lower() not in ipc_steer.STEER_VERBS:
             behind.append(f"{ahead} other{'s' if ahead > 1 else ''}")
         said = (
             f"steer queued behind {' and '.join(behind)}; not yet delivered"

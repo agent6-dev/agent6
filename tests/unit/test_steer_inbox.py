@@ -7,15 +7,23 @@ One slot held every steer; a second one was refused or overwrote the first.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import pathlib
+import threading
+import time
 from typing import Any
 
 import pytest
 
-from agent6.harness import operator_bridge
-from agent6.sessions import ipc_steer
-from agent6.ui import directive_actions
+from agent6.config import model as config_model
+from agent6.harness import loop_conversation, loop_drive, operator_bridge
+from agent6.providers import provider_types
+from agent6.sessions import event_log, ipc_questions, ipc_steer
+from agent6.tools import dispatch, operator_prompts
+from agent6.ui import directive_actions, steer
+from agent6.ui.cli import interact
+from tests.unit import test_harness
 
 
 def _slot(session_dir: pathlib.Path) -> str | None:
@@ -173,7 +181,7 @@ def test_the_composer_names_the_question_a_steer_waits_behind(
         "steer queued behind a waiting question and 2 others; not yet delivered",
     ]
     assert directive_actions.submit_composer_line(tmp_path, "/now d")[1] == (
-        "steering now, interrupting the call in flight; the steer that waited follows it"
+        "steer queued behind a waiting question; not yet delivered"
     )
     assert directive_actions.submit_composer_line(tmp_path, "detach")[1] == (
         "steer queued behind a waiting question; not yet delivered"
@@ -214,3 +222,85 @@ def test_the_composer_names_no_question_a_steer_does_not_wait_behind(
         "steer queued, not yet delivered",
         "steer queued behind 1 other; not yet delivered",
     ]
+    assert directive_actions.submit_composer_line(tmp_path, "/now c")[1] == (
+        "steering now, interrupting the call in flight; the steer that waited follows it"
+    )
+
+
+def test_an_urgent_steer_reaches_a_run_that_waits_on_its_question_after_the_answer(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
+    """`/now` said that it interrupted a call; only an answer or a stop ends the question's wait."""
+    monkeypatch.setenv("AGENT6_DETACHED_AWAY", "wait")
+    repo, session = tmp_path / "repo", tmp_path / "session"
+    test_harness._metric_repo(repo)
+    session.mkdir()
+    log = session / "logs.jsonl"
+    events = event_log.EventSink(log)
+    prompts = operator_prompts.OperatorPrompts(
+        questioner=interact.build_questioner(session), journal=events.emit, session_dir=session
+    )
+    cfg = config_model.Config.model_validate({"git": {"commit_per_turn": False}})
+    dispatcher = dispatch.ToolDispatcher(
+        root=repo, config=cfg, prompts=prompts, events=events, session_dir=session, isolation="none"
+    )
+    request.addfinalizer(dispatcher.close)
+    calls: list[str] = []
+    said: list[tuple[bool, str]] = []
+    waited: list[bool] = []
+
+    def operate() -> None:
+        deadline = time.monotonic() + 20
+        while "question.prompt" not in log.read_text() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        said.append(directive_actions.submit_composer_line(session, "/now name it orders"))
+        time.sleep(1.0)  # the wait looks for its end each 0.2 s
+        waited.append("question.answer" not in log.read_text() and len(calls) == 1)
+        assert ipc_questions.write_question_answers(session, "question-1", ["pg"])
+
+    operator = threading.Thread(target=operate, daemon=True)
+
+    class _Provider:
+        def call(self, **kwargs: Any) -> provider_types.ProviderResponse:
+            calls.append(str(kwargs["messages"]))
+            if len(calls) == 1:
+                operator.start()
+                return test_harness._tool_resp(
+                    "ask_user", {"questions": [{"question": "Which DB?"}], "wait": True}
+                )
+            return test_harness._tool_resp("finish_session", {"summary": "done"}, tool_id="end")
+
+    hooks = steer.file_bridge_steer(session)
+    request.addfinalizer(hooks.restore)
+    wf = test_harness._wf(
+        root=repo,
+        ref=None,
+        per_turn=False,
+        config=cfg,
+        provider=_Provider(),
+        dispatcher=dispatcher,
+        prompts=prompts,
+        events=events,
+        max_turns=3,
+    )
+    wf.bridge = dataclasses.replace(
+        wf.bridge,
+        steer_requested=hooks.requested,
+        steer_prompt=hooks.prompt,
+        steer_clear=hooks.clear,
+        should_interrupt=hooks.interrupt,
+    )
+    result = loop_drive.drive_loop(
+        wf,
+        system="s",
+        conversation=loop_conversation.Conversation.from_wire(test_harness._TASK_WIRE),
+        tool_calls=0,
+        start_turn=1,
+        root_task_id=None,
+        original_task="t",
+    )
+    operator.join(timeout=10)
+
+    assert (result.reason, waited) == ("finish_session", [True])
+    assert "pg" in calls[1] and "name it orders" in calls[1]
+    assert said == [(True, "steer queued behind a waiting question; not yet delivered")]
