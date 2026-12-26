@@ -3921,15 +3921,16 @@ def test_the_merge_route_takes_one_title_for_each_commit_of_its_preview(
     assert written == [titles[0], "Call the parser", titles[2]]
 
 
-def test_model_routes_payload_lists_every_route_and_the_modes_default(
+def test_model_rows_name_the_modes_default_the_added_roles_and_every_route(
     server: tuple[web_server.WebServer, int],
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`/api/model_routes?mode=&preset=` feeds the composer's model box.
+    """`/api/model_routes?mode=&preset=` feeds the new-work composer's model box.
 
-    Every route the config can run and the label naming the one the mode runs under the preset;
-    an unknown mode is refused. The hub names the config's preset.
+    The one the mode runs under the preset, the roles the operator added, then every route the
+    config can run; an unknown mode is refused. The hub names the config's preset. A resume row
+    reads its rows from its session.
     """
     _srv, port = server
     xdg = tmp_path / "xdg-config"
@@ -3938,6 +3939,7 @@ def test_model_routes_payload_lists_every_route_and_the_modes_default(
         '[providers.o]\nbackend = "openai"\nbase_url = "https://x/v1"\n'
         '[models.worker]\nmodel = "o/m"\n'
         '[models.planner]\nmodel = "o/p"\n'
+        '[models.small]\nmodel = "o/s"\n'
         '[presets.fast.models.worker]\nmodel = "o/f"\n'
         "[presets.fast.budget]\nmax_usd = 3\n",
         encoding="utf-8",
@@ -3946,14 +3948,19 @@ def test_model_routes_payload_lists_every_route_and_the_modes_default(
     status, body, _ = _get(port, "/api/model_routes?mode=run&preset=")
     assert status == 200
     assert json.loads(body) == {
-        "routes": ["o/m", "o/p"],
-        "default_label": "o/m (config default)",
+        "model_rows": [
+            {"value": "", "label": "o/m (config default)"},
+            {"value": "small", "label": "small (o/s)"},
+            {"value": "o/m", "label": "o/m"},
+            {"value": "o/p", "label": "o/p"},
+            {"value": "o/s", "label": "o/s"},
+        ],
         "cap_label": "10 (default)",
     }
     status, body, _ = _get(port, "/api/model_routes?mode=plan&preset=fast")
-    assert json.loads(body)["default_label"] == "o/p (config default)"
+    assert json.loads(body)["model_rows"][0] == {"value": "", "label": "o/p (config default)"}
     status, body, _ = _get(port, "/api/model_routes?mode=run&preset=fast")
-    assert json.loads(body)["default_label"] == "o/f (config default)"
+    assert json.loads(body)["model_rows"][0] == {"value": "", "label": "o/f (config default)"}
     assert json.loads(body)["cap_label"] == "3 (preset)"
     status, body, _ = _get(port, "/api/model_routes?mode=machine")
     assert (status, json.loads(body)["error"]) == (422, "unknown mode 'machine'")
@@ -3963,20 +3970,23 @@ def test_model_routes_payload_lists_every_route_and_the_modes_default(
     manifest = paths.state_dir(tmp_path) / "sessions" / "runs" / "run-r" / "manifest.json"
     manifest.write_text(json.dumps({"session_id": "run-r", "mode": "run"}), encoding="utf-8")
     status, body, _ = _get(port, "/api/session/run-r/resume_defaults?preset=fast")
-    assert (status, json.loads(body)) == (
-        200,
-        {"preset_label": "none (as recorded)", "model_label": "o/f (config default)"},
-    )
+    resumed = json.loads(body)
+    assert (status, resumed["preset_label"]) == (200, "none (as recorded)")
+    assert resumed["model_rows"][:3] == [
+        {"value": "", "label": "o/f (config default)"},
+        {"value": "small", "label": "small (o/s)"},
+        {"value": "o/f", "label": "o/f"},
+    ]
     pinned = {
         "harness": {"preset": "fast", "preset_source": "flag"},
         "models": {"driver": {"provider": "o", "model": "recorded"}},
     }
     manifest.write_text(json.dumps({"session_id": "run-r", "mode": "run", **pinned}))
     status, body, _ = _get(port, "/api/session/run-r/resume_defaults")
-    assert json.loads(body) == {
-        "preset_label": "fast (as recorded)",
-        "model_label": "o/recorded (as recorded)",
-    }
+    resumed = json.loads(body)
+    assert resumed.keys() == {"preset_label", "model_rows"}
+    assert resumed["preset_label"] == "fast (as recorded)"
+    assert resumed["model_rows"][0] == {"value": "", "label": "o/recorded (as recorded)"}
 
 
 def test_new_work_carries_the_picked_model(

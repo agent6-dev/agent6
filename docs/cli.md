@@ -20,7 +20,7 @@ To connect a provider and start your first run, see [Usage](usage.md).
   A new session takes its default model and preset from config and keeps them until you change them.
 - `--model SELECTOR`: a role's name runs the session with that role's model, effort, temperature and settings; `provider/model` runs that model with the settings of the mode's own role (`worker`, or `planner` for a plan).
   A word without a slash is always a role, also when a model has the same name (`provider/small`).
-  The web and TUI resume composers default to that route and offer the config's routes as choices.
+  The web and TUI resume composers default to that route and offer the roles you added and the config's routes as choices.
   A resume that changes the role or the model prints both the chosen and the recorded one.
 - `--effort LEVEL`: run the session's model at `auto`, `off`, `low`, `medium`, `high`, `xhigh` or `max`; the session keeps it until another `--effort` or `--model`.
 - `--parallel SPEC`: start isolated attempts at one task, for example `--parallel 3` or `--parallel low:reviewer,max:provider/model-a`.

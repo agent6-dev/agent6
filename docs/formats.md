@@ -2065,12 +2065,13 @@ Source: `ui.web.model.list_machine_files`.
 
 ### `/api/model_routes` payload
 
-Return the new-work composer's model choices and USD cap.
+Return the new-work composer's model rows and USD cap.
 
 Source: `ui.web.model.model_routes_payload`.
 
-- `routes` (`JSON`): The provider/model routes the config can run.
-- `default_label` (`JSON`): The composer's no-flag model label.
+- `model_rows` (`JSON`): The model picker's rows: the config's model, the roles the operator added, then every provider/model.
+- `model_rows[].value` (`JSON`): The role or provider/model a pick starts; empty on the first row.
+- `model_rows[].label` (`JSON`): The row's text.
 - `cap_label` (`JSON`): The USD cap and its source under the selected preset, or `config error`.
 
 ### `GET /api/session/<id>/merge` payload
@@ -2084,12 +2085,14 @@ Source: `ui.web.model.merge_preview_payload`.
 
 ### `/api/session/<id>/resume_defaults` payload
 
-Return the resume row's no-flag preset and model labels under a picked preset.
+Return the resume row's no-flag preset label, and its model rows under a picked preset.
 
 Source: `ui.web.model.resume_defaults_payload`.
 
 - `preset_label` (`JSON`): The resume's no-flag preset label.
-- `model_label` (`JSON`): The resume's no-flag model label under the selected preset.
+- `model_rows` (`JSON`): The model picker's rows: what the session recorded, the roles the operator added, then every provider/model.
+- `model_rows[].value` (`JSON`): The role or provider/model a pick continues as; empty on the first row.
+- `model_rows[].label` (`JSON`): The row's text.
 
 ### `/api/session/<id>/conversation` payload
 

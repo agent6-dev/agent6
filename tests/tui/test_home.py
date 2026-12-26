@@ -365,9 +365,7 @@ def test_new_task_view_esc_closes_an_open_list_before_the_view(tmp_path: pathlib
         app = tui_home.Agent6HomeApp(a6, tmp_path)
         async with app.run_test() as pilot:
             await pilot.pause()
-            app.push_screen(
-                tui_new_work.NewWorkScreen(tmp_path, presets=["review"], routes=["o/a"])
-            )
+            app.push_screen(tui_new_work.NewWorkScreen(tmp_path, presets=["review"]))
             await pilot.pause()
             screen = app.screen
             assert isinstance(screen, tui_new_work.NewWorkScreen)
@@ -415,7 +413,7 @@ def test_the_model_hint_dims_its_label_not_the_model_ids(tmp_path: pathlib.Path)
         app = tui_home.Agent6HomeApp(tmp_path / ".agent6", tmp_path)
         async with app.run_test() as pilot:
             await pilot.pause()
-            app.push_screen(tui_new_work.NewWorkScreen(tmp_path, (config,), routes=["o/picked"]))
+            app.push_screen(tui_new_work.NewWorkScreen(tmp_path, (config,)))
             await pilot.pause()
             bar = app.screen.query_one("#draft-input", composer.SteerInput)
             await pilot.press(*"/parallel low:sm", "tab")
@@ -1681,6 +1679,12 @@ def test_the_new_work_pickers_leave_room_for_the_model_and_cap(tmp_path: pathlib
     from agent6.ui.tui import home as tui_home
     from agent6.ui.tui import new_work
 
+    config = tmp_path / "flag.toml"
+    config.write_text(
+        '[providers.local]\nbackend="openai"\nbase_url="http://localhost"\n[models.default]\n'
+        'model="local/tool"\n[presets.a-preset-with-a-long-name]\n'
+    )
+
     async def scenario() -> None:
         app = tui_home.Agent6HomeApp(tmp_path / ".agent6", tmp_path)
         async with app.run_test(size=(80, 24)) as pilot:
@@ -1688,8 +1692,8 @@ def test_the_new_work_pickers_leave_room_for_the_model_and_cap(tmp_path: pathlib
             app.push_screen(
                 new_work.NewWorkScreen(
                     tmp_path,
+                    (config,),
                     presets=["a-preset-with-a-long-name"],
-                    routes=["local/tool"],
                     plans=[("saved-plan · Write a test covering every case in the guide", "plan")],
                     seed_from="plan",
                 )
@@ -1704,7 +1708,8 @@ def test_the_new_work_pickers_leave_room_for_the_model_and_cap(tmp_path: pathlib
             lines = [line.text for line in app.screen._compositor.render_strips()]
             assert any("model" in line and "local/tool" in line for line in lines)
             assert any(
-                "from plan" in line and "max USD" in line and "config" in line for line in lines
+                "from plan" in line and "max USD" in line and "10 (default)" in line
+                for line in lines
             )
 
     asyncio.run(scenario())
@@ -1730,13 +1735,22 @@ def test_new_task_view_model_box_follows_the_mode_and_preset(
     _write_run(a6, "runs", "r1", [{"type": "session.start", "mode": "run", "user_task": "x"}])
     resolved = {("run", ""): "o/a", ("plan", ""): "o/b", ("plan", "review"): "o/c"}
 
-    def _route(cwd: pathlib.Path, config_paths: object, mode: str, preset: str) -> str:
-        return resolved.get((mode, preset), "")
+    def _rows(
+        _cwd: pathlib.Path,
+        _cp: object,
+        *,
+        mode: str = "run",
+        preset: str = "",
+        session_dir: pathlib.Path | None = None,
+    ) -> list[choices.Row]:
+        del session_dir
+        first = choices.default_label(resolved.get((mode, preset), ""))
+        return [choices.Row("", first), choices.Row("o/a", "o/a"), choices.Row("o/b", "o/b")]
 
     def _preset(cwd: pathlib.Path, config_paths: object) -> str:
         return "no_review"
 
-    monkeypatch.setattr(choices, "default_route", _route)
+    monkeypatch.setattr(choices, "model_rows", _rows)
     monkeypatch.setattr(choices, "default_preset", _preset)
     started: list[tuple[str, str, str, str]] = []
 
@@ -1762,9 +1776,7 @@ def test_new_task_view_model_box_follows_the_mode_and_preset(
         app = tui_home.Agent6HomeApp(a6, tmp_path)
         async with app.run_test() as pilot:
             await pilot.pause()
-            app.push_screen(
-                tui_new_work.NewWorkScreen(tmp_path, presets=["review"], routes=["o/a", "o/b"])
-            )
+            app.push_screen(tui_new_work.NewWorkScreen(tmp_path, presets=["review"]))
             await pilot.pause()
             screen = app.screen
             assert isinstance(screen, tui_new_work.NewWorkScreen)
@@ -1813,11 +1825,21 @@ def test_new_task_view_model_box_says_none_when_no_route_resolves(
     a6 = tmp_path / ".agent6"
     _write_run(a6, "runs", "r1", [{"type": "session.start", "mode": "run", "user_task": "x"}])
     resolved = {("run", ""): "o/a"}
+    real_rows = choices.model_rows
 
-    def _route(cwd: pathlib.Path, config_paths: object, mode: str, preset: str) -> str:
-        return resolved.get((mode, preset), "")
+    def _rows(
+        _cwd: pathlib.Path,
+        _cp: object,
+        *,
+        mode: str = "run",
+        preset: str = "",
+        session_dir: pathlib.Path | None = None,
+    ) -> list[choices.Row]:
+        del session_dir
+        first = choices.default_label(resolved.get((mode, preset), ""))
+        return [choices.Row("", first), choices.Row("o/a", "o/a"), choices.Row("o/b", "o/b")]
 
-    monkeypatch.setattr(choices, "default_route", _route)
+    monkeypatch.setattr(choices, "model_rows", _rows)
     started: list[tuple[str, str, str, str]] = []
 
     def _spawn(
@@ -1840,14 +1862,11 @@ def test_new_task_view_model_box_says_none_when_no_route_resolves(
 
     async def empty_list() -> None:
         # No routes and no default (a config naming no provider) opens too.
-        def _no_route(cwd: pathlib.Path, config_paths: object, mode: str, preset: str) -> str:
-            return ""
-
-        monkeypatch.setattr(choices, "default_route", _no_route)
+        monkeypatch.setattr(choices, "model_rows", real_rows)
         app = tui_home.Agent6HomeApp(a6, tmp_path)
         async with app.run_test() as pilot:
             await pilot.pause()
-            app.push_screen(tui_new_work.NewWorkScreen(tmp_path, presets=[], routes=[]))
+            app.push_screen(tui_new_work.NewWorkScreen(tmp_path, presets=[]))
             await pilot.pause()
             assert isinstance(app.screen, tui_new_work.NewWorkScreen)
             picker = app.screen.query_one("#draft-model", widgets.Select)
@@ -1857,9 +1876,7 @@ def test_new_task_view_model_box_says_none_when_no_route_resolves(
         app = tui_home.Agent6HomeApp(a6, tmp_path)
         async with app.run_test() as pilot:
             await pilot.pause()
-            app.push_screen(
-                tui_new_work.NewWorkScreen(tmp_path, presets=["bad"], routes=["o/a", "o/b"])
-            )
+            app.push_screen(tui_new_work.NewWorkScreen(tmp_path, presets=["bad"]))
             await pilot.pause()
             screen = app.screen
             assert isinstance(screen, tui_new_work.NewWorkScreen)
@@ -1898,9 +1915,7 @@ def test_new_task_view_tab_reaches_the_mode_picker_first(tmp_path: pathlib.Path)
         app = tui_home.Agent6HomeApp(a6, tmp_path)
         async with app.run_test() as pilot:
             await pilot.pause()
-            app.push_screen(
-                tui_new_work.NewWorkScreen(tmp_path, presets=["review"], routes=["o/a"])
-            )
+            app.push_screen(tui_new_work.NewWorkScreen(tmp_path, presets=["review"]))
             await pilot.pause()
             first = app.focused
             assert first is not None and first.id == "draft-input"

@@ -86,60 +86,40 @@ def test_route_choices_are_the_cached_listings_plus_the_configured_routes(
     ]
 
 
-def test_route_for_applies_the_default_fallback() -> None:
+def test_role_route_applies_the_default_fallback() -> None:
     cfg = config_model.Config.model_validate(
         {
             "providers": {"o": {"backend": "openai", "base_url": "https://x/v1"}},
             "models": {"default": {"model": "o/m"}},
         }
     )
-    assert choices.route_for(cfg, "plan") == "o/m"
-    assert choices.route_for(cfg, "run") == "o/m"
-    assert choices.route_for(config_model.Config.model_validate({}), "run") == ""
+    assert choices.role_route(cfg, "planner") == "o/m"
+    assert choices.role_route(config_model.Config.model_validate({}), "worker") == ""
 
 
-def test_a_hubs_picker_follows_the_preset_and_lists_every_route(
+def test_the_default_preset_is_the_one_the_config_selects(
     repo: pathlib.Path, tmp_path: pathlib.Path
 ) -> None:
-    """A hub's picker follows the preset and lists every route.
-
-    `default_route` is the mode's role under the preset (a preset that swaps the worker model moves
-    the picker), `default_preset` the preset the config selects, `available_routes` every configured
-    route; all degrade to nothing on a config error.
-    """
+    """A config that does not load selects none that a picker could name."""
     config = tmp_path / "xdg" / "config" / "agent6" / "config.toml"
     config.write_text(
         config.read_text(encoding="utf-8")
         + '\n[presets.fast.models.worker]\nmodel = "anthropic/claude-fast"\n',
         encoding="utf-8",
     )
-    assert choices.default_route(repo, (), "run", "") == "anthropic/claude-x"
-    assert choices.default_route(repo, (), "run", "fast") == "anthropic/claude-fast"
-    assert choices.default_route(repo, (), "plan", "") == "anthropic/claude-x"
-    assert choices.available_routes(repo, ()) == [
-        "anthropic/claude-x",
-        "openrouter/moonshotai/kimi-k2.6",
-    ]
     assert choices.default_preset(repo, ()) == "none"
     config.write_text(
         '[agent6]\npreset = "fast"\n' + config.read_text(encoding="utf-8"), encoding="utf-8"
     )
     assert choices.default_preset(repo, ()) == "fast"
-    config.write_text("[models.worker]\nprovider = 1\n", encoding="utf-8")
-    assert choices.default_route(repo, (), "run", "") == ""
-    assert choices.available_routes(repo, ()) == []
     config.write_text("preset = [\n", encoding="utf-8")
     assert choices.default_preset(repo, ()) == ""
 
 
-def test_a_resume_rows_defaults_name_what_a_bare_resume_runs_under(
+def test_a_resume_rows_preset_label_names_what_a_bare_resume_runs_under(
     repo: pathlib.Path, tmp_path: pathlib.Path
 ) -> None:
-    """A resume row's defaults name what a bare resume runs under.
-
-    The recorded model and preset survive a config or preset change; an unreadable manifest names
-    the config's.
-    """
+    """The recorded preset survives a config change; an unreadable manifest names the config's."""
     config = tmp_path / "xdg" / "config" / "agent6" / "config.toml"
     config.write_text(
         config.read_text(encoding="utf-8")
@@ -153,27 +133,12 @@ def test_a_resume_rows_defaults_name_what_a_bare_resume_runs_under(
         body = {"session_id": "run", "mode": "run", **fields}
         (run / "manifest.json").write_text(json.dumps(body), encoding="utf-8")
 
-    manifest(harness={"preset": "no_review"}, models={"driver": {"provider": "o", "model": "m"}})
-    assert choices.resume_defaults(repo, (), run) == (
-        "no_review (as recorded)",
-        "o/m (as recorded)",
-    )
-    assert choices.resume_defaults(repo, (), run, preset="fast")[1] == "o/m (as recorded)"
-    manifest(
-        harness={"preset": "fast", "preset_source": "flag"},
-        models={"driver": {"provider": "o", "model": "m"}},
-    )
-    assert choices.resume_defaults(repo, (), run, preset="no_review") == (
-        "fast (as recorded)",
-        "o/m (as recorded)",
-    )
+    manifest(harness={"preset": "no_review"})
+    assert choices.resume_preset_label(repo, (), run) == "no_review (as recorded)"
     manifest(harness={"preset": "fast", "preset_source": "flag"})
-    assert choices.resume_defaults(repo, (), run)[1] == "anthropic/claude-fast (config default)"
+    assert choices.resume_preset_label(repo, (), run) == "fast (as recorded)"
     (run / "manifest.json").unlink()
-    assert choices.resume_defaults(repo, (), run) == (
-        "none (config default)",
-        "anthropic/claude-x (config default)",
-    )
+    assert choices.resume_preset_label(repo, (), run) == "none (config default)"
 
 
 def test_a_refused_flag_route_names_the_flag_not_the_config(

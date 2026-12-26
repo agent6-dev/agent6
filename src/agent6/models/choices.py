@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""The values a config leaf can take when the schema alone cannot say.
+"""The values a config leaf can take when the schema alone cannot say, and the pickers' rows.
 
 The config editors, web completion routes and Tab completion share the same model
 IDs and `/parallel` selectors.
@@ -8,6 +8,7 @@ IDs and `/parallel` selectors.
 
 from __future__ import annotations
 
+import dataclasses
 import pathlib
 from collections.abc import Callable
 from typing import Any
@@ -25,6 +26,19 @@ from agent6.config import (
 from agent6.config import model as config_model
 from agent6.models import cache
 from agent6.sessions import manifest as sessions_manifest
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Row:
+    """One row of a composer's picker.
+
+    Attributes:
+        value: What a pick of the row gives its flag; "" on the row that adds no flag.
+        label: What the list shows.
+    """
+
+    value: str
+    label: str
 
 
 def provider_model_choices(
@@ -98,18 +112,16 @@ def selector_choices(cfg: config_model.Config) -> list[str]:
     return [*cfg.models.roles, *route_choices(cfg)]
 
 
-def route_for(cfg: config_model.Config, mode: str) -> str:
-    """Return the `provider/model` a session of a mode runs under, or "" when unset.
-
-    Args:
-        cfg: The effective config.
-        mode: The session mode; its role resolves with the default fallback.
-
-    Returns:
-        The route, or "".
-    """
-    rm = cfg.models.resolve(kinds.session_kind(mode).role)
+def role_route(cfg: config_model.Config, role: str) -> str:
+    """Return the `provider/model` a role runs, or "" when neither it nor the default names one."""
+    rm = cfg.models.resolve(role)
     return f"{rm.provider}/{rm.model}" if rm is not None else ""
+
+
+def added_roles(cfg: config_model.Config) -> dict[str, str]:
+    """Return the `provider/model` of each role the operator added, by role, sorted."""
+    added = (role for role in cfg.models.roles if role not in kinds.BUILTIN_ROLES)
+    return {role: role_route(cfg, role) for role in added}
 
 
 def available_routes(cwd: pathlib.Path, config_paths: tuple[pathlib.Path, ...]) -> list[str]:
@@ -166,7 +178,7 @@ def default_route(
         cfg = layer.load_effective(cwd, config_paths, preset=preset).config
     except validation.ConfigError:
         return ""
-    return route_for(cfg, mode)
+    return role_route(cfg, kinds.session_kind(mode).role)
 
 
 def cap_label(cwd: pathlib.Path, config_paths: tuple[pathlib.Path, ...], preset: str) -> str:
@@ -235,44 +247,96 @@ def default_label(name: str, *, recorded: bool = False) -> str:
     return f"{name or 'none'} ({'as recorded' if recorded else 'config default'})"
 
 
-def resume_defaults(
-    cwd: pathlib.Path,
-    config_paths: tuple[pathlib.Path, ...],
-    session_dir: pathlib.Path,
-    *,
-    preset: str = "",
-) -> tuple[str, str]:
-    """Return the (preset, model) labels of a resume row's no-flag entries.
+def _resumed(session_dir: pathlib.Path | None) -> sessions_manifest.SessionManifest | None:
+    """Return the record a resume replays; None for a new session and for one no resume reads."""
+    if session_dir is None:
+        return None
+    try:
+        record = sessions_manifest.read_manifest(session_dir)
+        record.session_mode()
+    except sessions_manifest.ManifestError:
+        return None
+    return record
 
-    The recorded model and preset are replayed; an unreadable manifest names the config's choices.
+
+def resume_preset_label(
+    cwd: pathlib.Path, config_paths: tuple[pathlib.Path, ...], session_dir: pathlib.Path
+) -> str:
+    """Return the label of a resume row's no-flag preset entry.
+
+    The recorded preset is replayed; an unreadable manifest names the config's choice.
 
     Args:
         cwd: The hub's directory.
         config_paths: The `--config` files in command-line order.
         session_dir: The session to resume.
-        preset: The preset picked in the row, or "".
 
     Returns:
-        The preset label and the model label.
+        The label.
     """
+    if (record := _resumed(session_dir)) is not None:
+        return default_label(record.harness.preset, recorded=True)
+    return default_label(default_preset(cwd, config_paths))
+
+
+def model_rows(
+    cwd: pathlib.Path,
+    config_paths: tuple[pathlib.Path, ...],
+    *,
+    mode: str = "run",
+    preset: str = "",
+    session_dir: pathlib.Path | None = None,
+) -> list[Row]:
+    """Return the `model` picker's rows for a new session or a resume.
+
+    Args:
+        cwd: The hub's directory.
+        config_paths: The `--config` files in command-line order.
+        mode: The mode of a new session; a resume keeps the recorded one.
+        preset: The picked preset; "" for the recorded one, else the config's.
+        session_dir: The session to resume; None for a new one.
+
+    Returns:
+        What runs without a flag, then the roles the operator added, then every `provider/model`.
+        A config that does not load leaves the first row alone.
+    """
+    record = _resumed(session_dir)
+    under = preset or (record.harness.ranked_preset if record is not None else "")
     try:
-        manifest = sessions_manifest.read_manifest(session_dir)
-        mode: str = manifest.session_mode()
-    except sessions_manifest.ManifestError:
-        recorded, driver, mode = None, None, "run"
-    else:
-        recorded, driver = manifest.harness.ranked_preset, manifest.models.driver
-    route = (
-        f"{driver.provider}/{driver.model}"
-        if driver is not None
-        else default_route(cwd, config_paths, mode, preset or recorded or "")
-    )
-    return (
-        default_label(recorded.name, recorded=True)
-        if recorded is not None
-        else default_label(default_preset(cwd, config_paths)),
-        default_label(route, recorded=driver is not None),
-    )
+        cfg = layer.load_effective(cwd, config_paths, preset=under).config
+    except validation.ConfigError:
+        return [Row("", _model_default(None, record, mode))]
+    return [
+        Row("", _model_default(cfg, record, mode)),
+        *(Row(role, f"{role} ({route or 'none'})") for role, route in added_roles(cfg).items()),
+        *(Row(route, route) for route in route_choices(cfg)),
+    ]
+
+
+def _model_default(
+    cfg: config_model.Config | None, record: sessions_manifest.SessionManifest | None, mode: str
+) -> str:
+    """Return the label of the `model` row that adds no flag.
+
+    Args:
+        cfg: The effective config; None when it does not load.
+        record: The record a resume replays; None for a new session.
+        mode: The mode of a new session.
+
+    Returns:
+        The recorded model, behind the recorded role when that is not the mode's own; without a
+        recorded model, the config's.
+    """
+    driver = record.models.driver if record is not None else None
+    if record is None or driver is None:
+        role = kinds.session_kind(record.mode if record is not None else mode).role
+        return default_label(role_route(cfg, role) if cfg is not None else "")
+    route = f"{driver.provider}/{driver.model}"
+    if not (role := record.picked_role):
+        return default_label(route, recorded=True)
+    if cfg is not None and role not in cfg.models.roles:
+        return f"{role} (not in the config)"
+    return f"{role} ({route}, as recorded)"
 
 
 def model_picker_role(key: str) -> str | None:

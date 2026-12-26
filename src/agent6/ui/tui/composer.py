@@ -9,6 +9,7 @@ picker row, the history search, the inline approval row and the waiting question
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import pathlib
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol, cast, override
@@ -24,6 +25,7 @@ from textual.css import query
 
 from agent6 import directive, terminal
 from agent6.config import validation
+from agent6.models import choices
 from agent6.sessions import ipc, ipc_approvals
 from agent6.ui import directive_completion, keymap, parallel_preview, path_completion
 from agent6.ui.tui import forms, menubar, modals, screen_chrome
@@ -184,14 +186,26 @@ class SteerCompletions(widgets.Static):
 _INPUT_MAX_ROWS = 6  # the steer bar grows to this many rows, then scrolls internally
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class ResumePicks:
+    """What the resume row's picks give the next message's flags; "" adds no flag.
+
+    Attributes:
+        preset: The preset.
+        model: The role or the `provider/model`.
+    """
+
+    preset: str = ""
+    model: str = ""
+
+
 class ResumeHost(Protocol):
     """What a resume row reads and writes on its host app."""
 
-    resume_preset: str
-    resume_model: str
+    resume_picks: ResumePicks
 
-    def resume_defaults(self, preset: str) -> tuple[str, str]:
-        """Return the no-flag labels for the preset and the model under a preset."""
+    def resume_rows(self) -> dict[str, list[choices.Row]]:
+        """Return each picker's rows under the picks, by the pick's name."""
         ...
 
 
@@ -200,83 +214,86 @@ class ResumeOptions(forms.PickerRow):
 
     Shown only while the composer resumes; the picks live on the host app, so both
     run views agree. Each first entry adds no flag and names what the resume runs
-    under, relabelled when the row reappears and when the preset pick changes.
+    under. The rows are read again when the row reappears, when a pick changes and
+    when the host calls the record they name stale.
     """
 
     DEFAULT_CSS = """
     ResumeOptions { display: none; padding: 0 1; }
     """
+    _LABELS: ClassVar = {"preset": "continue under preset", "model": "model"}
 
-    def __init__(self, presets: list[str], routes: list[str], **kwargs: Any) -> None:
+    def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
-        self._presets = presets
-        self._routes = routes
-        self._labels = ("", "")
-        self._labelled: str | None = None  # the preset pick the labels name; None when stale
+        self._rows: dict[str, list[choices.Row]] = {}
+        self._read_for: ResumePicks | None = None  # the picks the rows follow; None when stale
 
     @override
     def compose(self) -> app.ComposeResult:
-        """Yield the two labelled pickers."""
+        """Yield the labelled pickers."""
         host = self._host()
-        self._labels, self._labelled = host.resume_defaults(host.resume_preset), host.resume_preset
-        yield widgets.Static("continue under preset", classes="picker-label")
-        yield forms.Picker(self._options(0), value="", allow_blank=False, id="resume-preset")
-        yield widgets.Static("model", classes="picker-label")
-        yield forms.Picker(self._options(1), value="", allow_blank=False, id="resume-model")
+        self._rows, self._read_for = host.resume_rows(), host.resume_picks
+        for name, label in self._LABELS.items():
+            yield widgets.Static(label, classes="picker-label")
+            yield forms.Picker(
+                forms.row_options(self._rows[name]),
+                value="",
+                allow_blank=False,
+                id=f"resume-{name}",
+            )
 
     def _host(self) -> ResumeHost:
         """Return the app the picks live on."""
         return cast(ResumeHost, self.app)
 
-    def _options(self, index: int) -> list[tuple[str, str]]:
-        """Return a picker's options: the no-flag label, then the choices."""
-        choices = self._routes if index else self._presets
-        return [(self._labels[index], ""), *((c, c) for c in choices)]
-
     def on_select_changed(self, event: widgets.Select.Changed) -> None:
-        """Write a pick to the host; a preset pick relabels the model."""
-        host, value = self._host(), str(event.value)
-        if event.select.id == "resume-model":
-            host.resume_model = value
-        else:
-            host.resume_preset = value
-            self._relabel()
+        """Write a pick to the host, and read the rows that follow it."""
+        host, name = self._host(), str(event.select.id).removeprefix("resume-")
+        host.resume_picks = dataclasses.replace(host.resume_picks, **{name: str(event.value)})
+        self._reread()
 
     def show(self, shown: bool) -> None:
-        """Show or hide the row; shown, it relabels and syncs after the refresh."""
+        """Show or hide the row; shown, it reads stale rows and syncs after the refresh."""
         if self.display != shown:
             self.display = shown
-        if not shown:  # a running execution may pin a preset or a model
-            self._labelled = None
+        if not shown:
+            self.stale()
         else:
             # After the refresh: a value written before the Selects mount leaves a label blank.
-            if self._labelled != self._host().resume_preset:
-                self.call_after_refresh(self._relabel)
+            if self._read_for != self._host().resume_picks:
+                self.call_after_refresh(self._reread)
             self.call_after_refresh(self._sync)
 
-    def _relabel(self) -> None:
-        """Rename the no-flag entries for the host's preset pick."""
-        host = self._host()
-        if self._labelled == host.resume_preset:
-            return
-        old = self._labels
-        self._labels, self._labelled = host.resume_defaults(host.resume_preset), host.resume_preset
-        with self.prevent(widgets.Select.Changed):  # a relabel is no pick
-            for index, picker_id in enumerate(("#resume-preset", "#resume-model")):
-                if self._labels[index] != old[index]:
-                    self.query_one(picker_id, widgets.Select).set_options(self._options(index))
+    def stale(self) -> None:
+        """Have the next `show` read the rows again: an execution can change the record."""
+        self._read_for = None
+
+    def _reread(self) -> None:
+        """Read the rows for the host's picks, dropping a pick that its list no longer offers."""
+        host, old = self._host(), self._rows
+        while self._read_for != host.resume_picks:
+            self._rows, self._read_for = host.resume_rows(), host.resume_picks
+            gone = {
+                name: ""
+                for name, rows in self._rows.items()
+                if getattr(host.resume_picks, name) not in {row.value for row in rows}
+            }
+            host.resume_picks = dataclasses.replace(host.resume_picks, **gone)
+        with self.prevent(widgets.Select.Changed):  # a new label is no pick
+            for name, rows in self._rows.items():
+                if rows != old[name]:
+                    picker = self.query_one(f"#resume-{name}", widgets.Select)
+                    picker.set_options(forms.row_options(rows))
         self._sync()
 
     def _sync(self) -> None:
         """Move the pickers to the host's picks."""
-        host = self._host()
+        picks = self._host().resume_picks
         with self.prevent(widgets.Select.Changed):
-            for wanted, picker_id, choices in (
-                (host.resume_preset, "#resume-preset", self._presets),
-                (host.resume_model, "#resume-model", self._routes),
-            ):
-                picker = self.query_one(picker_id, widgets.Select)
-                if picker.value != wanted and wanted in ("", *choices):
+            for name, rows in self._rows.items():
+                wanted: str = getattr(picks, name)
+                picker = self.query_one(f"#resume-{name}", widgets.Select)
+                if picker.value != wanted and any(row.value == wanted for row in rows):
                     picker.value = wanted
 
 

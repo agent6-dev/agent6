@@ -332,7 +332,7 @@ def test_a_pick_in_one_run_view_reaches_the_hints_of_the_other(
             app.action_toggle_dashboard()
             await waits.wait_for(pilot, lambda: app.screen is views[picked_in], "the other view")
             app.screen.query_one("#resume-preset", widgets.Select).value = "team"
-            await waits.wait_for(pilot, lambda: app.resume_preset == "team", "the pick")
+            await waits.wait_for(pilot, lambda: app.resume_picks.preset == "team", "the pick")
             app.action_toggle_dashboard()
             await waits.wait_for(
                 pilot, lambda: "models: tester" in str(hint.render()), "the preset's role"
@@ -350,7 +350,7 @@ def test_a_live_run_completes_the_roles_of_its_own_preset(tmp_path: pathlib.Path
 
     async def scenario() -> None:
         app = tui_app.Agent6TUI(run, config_paths=(config,))
-        app.resume_preset = "none"
+        app.resume_picks = composer.ResumePicks(preset="none")
         async with app.run_test(size=(120, 40)) as pilot:
             await pilot.pause()
             app.screen.query_one("#conv-input", composer.SteerInput).insert("/parallel te")

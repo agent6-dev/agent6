@@ -111,5 +111,14 @@ function pickerSummary(rows, words) {
   paint();
   return fold;
 }
+// Replace a picker's options with its rows; the pick stays while a row offers it.
+function fillRows(select, rows, pick = select.value) {
+  select.replaceChildren(...rows.map(r => new Option(r.label, r.value)));
+  select.value = rows.some(r => r.value === pick) ? pick : '';
+}
 const pickedName = (select) => (select.selectedOptions[0]?.text || '').replace(/ \((config default|as recorded)\)$/, '');
-const pickedModel = (select) => { const m = pickedName(select).split('/').pop(); return m === 'none' ? 'no model' : m; };
+// A role's row holds its model in brackets: the role is the pick.
+const pickedModel = (select) => {
+  const m = pickedName(select).replace(/ \([^)]*\/[^)]*\)$/, '').split('/').pop();
+  return m === 'none' ? 'no model' : m;
+};

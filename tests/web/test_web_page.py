@@ -23,7 +23,7 @@ from agent6.ui.web import page
 from tests.web import client_assets
 
 # sha256 of PAGE_HTML; an edit to page.py or an asset file moves it in the same commit.
-PAGE_SHA256 = "39c1d37c2d4d7302e27a9e2edda959e428fa6e384a612fe074d1a4f249d709dd"
+PAGE_SHA256 = "084a890d1f84b661a984583d091d9adc5adb80540cf1353f5ed99ddef5d695c5"
 
 
 def test_rendered_page_bytes_are_pinned() -> None:
@@ -256,7 +256,7 @@ def test_new_work_route_refresh_clears_and_ignores_stale_models() -> None:
     cleared = refresh.index("model.value = '';")
     awaited = refresh.index("await getJSON('/api/model_routes")
     stale_guard = refresh.index("if (request !== routeRequest) return;")
-    populated = refresh.index("resolved.textContent = d.default_label;")
+    populated = refresh.index("fillRows(model, d.model_rows, draft.model);")
     assert request < cleared < awaited < stale_guard < populated
 
 
@@ -350,9 +350,10 @@ def test_the_resume_row_asks_what_a_bare_resume_runs_under() -> None:
     """
     composer = client_assets.script("composer")
     assert "'/resume_defaults?preset=' + encodeURIComponent(preset.value)" in composer
-    assert "if (request !== labelRequest) return;" in composer
-    assert "preset.onchange = relabel;" in composer
-    assert "if (finished && !rowShown) relabel();" in composer
+    assert "if (request !== rowRequest) return;" in composer
+    assert "preset.onchange = readRows;" in composer
+    assert "if (finished && !rowShown) { settlePicks(); readRows(); }" in composer
+    assert "/api/model_routes" not in composer
 
 
 def test_parallel_model_completion_handles_each_whole_fragment() -> None:

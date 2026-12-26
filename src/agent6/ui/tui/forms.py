@@ -19,6 +19,8 @@ from textual import containers, events, geometry, message, widgets
 from textual.widget import Widget
 from textual.widgets._select import SelectCurrent, SelectOverlay
 
+from agent6.models import choices
+
 
 def _scroll_row_into_view(widget: Widget, row: int) -> None:
     """Scroll the widget's nearest scrollable ancestor so its content row is visible.
@@ -577,6 +579,11 @@ class PickerRow(containers.Horizontal):
     PickerRow .picker-label { width: auto; padding: 0 1 0 0; color: $text-muted; }
     PickerRow Picker { margin-right: 2; }
     """
+
+
+def row_options(rows: Iterable[choices.Row]) -> list[tuple[str, str]]:
+    """Return a picker's rows as the (label, value) options textual takes."""
+    return [(row.label, row.value) for row in rows]
 
 
 class Picker(widgets.Select[str]):

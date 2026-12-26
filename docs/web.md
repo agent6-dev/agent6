@@ -117,7 +117,7 @@ When the server stops answering, the Sessions and State machines lists, a sessio
 - a run's row names its worktree and its branch while the branch exists; **Review…** fills the composer with `/review <branch>`, and **Merge…** merges the branch as `sessions merge` does when the run holds unmerged commits, after a confirm that names the unmerged runs that changed some of the same paths and lets you change each commit's title; on a conflict in a run with its own worktree it offers **Resume and resolve**, the `agent6 resume ID --merge <branch>` that merges the base into the run's work for the run to resolve
 - the list is one Tab stop: ↑ ↓, Home and End move between rows, and Tab reaches the focused row's buttons; a Ctrl, Cmd, Shift or middle click on a row opens it as one on its title does, in a new tab or window
 - Choose a run, plan or ask and a preset in the composer.
-  Pick a model to override the configured one shown.
+  Pick a role you added or a model to override the configured model shown.
 - For a run, select **worktree** for a new Git worktree or choose **from plan** under **advanced**.
 - Under **advanced**, enter a number in **max USD**, for example `2.5` for a 2.5 USD spending limit.
   Leave it blank to use the configured limit.
@@ -377,7 +377,7 @@ curl -sN -H "$A" "localhost:7658/api/session/$id/events"     # SSE: a snapshot p
 - sign-in: `POST` `/api/login` with `{"secret": "<secret>"}` answers the token; a wrong secret answers `403`
 - every other `/api/...` route answers `401` with `{"error": ..., "login": true}` without the token
 - `GET /metrics` answers Prometheus text when `web.metrics_route = true`, with the web secret as the bearer, not the sign-in token ([telemetry export](cli.md#telemetry-export))
-- reads: `/api/server_metadata` (version and launch target), `/api/hub`, `/api/questions` (the open question sets), `/api/model_routes?mode=&preset=` (model choices, default and spend cap)
+- reads: `/api/server_metadata` (version and launch target), `/api/hub`, `/api/questions` (the open question sets), `/api/model_routes?mode=&preset=` (the model picker's `model_rows`, and the spend cap)
 - completion (`GET`):
     - `/api/path/completion?q=&session=` lists [workspace paths](usage.md#files-and-images-in-a-message) matching the text after `@`
     - `/api/directive/completion/<kind>?session=&preset=` lists roles and model routes for `models` (under the preset, else the one the session runs under) or live child and unfinished command IDs for `running` (only in a session)

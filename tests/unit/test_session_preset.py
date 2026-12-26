@@ -289,7 +289,7 @@ def test_every_reader_of_the_record_applies_the_preset_at_its_rank(
     prompt.start_refusal(conversation, "/parallel 2 -- Fix it", paths.state_dir(repo), ())
     ranked = kinds.RankedPreset("careful", "global")
     assert [(preset, facts(cfg)) for preset, cfg in loaded] == [(ranked, ("careful", 7, 1))] * 5
-    assert choices.resume_defaults(repo, (), session_dir)[0] == "careful (as recorded)"
+    assert choices.resume_preset_label(repo, (), session_dir) == "careful (as recorded)"
 
     assert sessions.resume() == 0
     capsys.readouterr()

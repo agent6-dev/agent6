@@ -31,7 +31,6 @@ except ImportError as e:  # pragma: no cover
 from agent6 import errors, pack
 from agent6.app import merge_plan
 from agent6.config import layer, validation
-from agent6.models import choices
 from agent6.sessions import layout, manifest
 from agent6.ui import keymap, notify, spawn
 from agent6.ui.tui import app as tui_app
@@ -480,7 +479,6 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
                 self.repo_cwd,
                 self.config_paths,
                 presets=layer_presets.available_preset_names(self.repo_cwd, self.config_paths),
-                routes=choices.available_routes(self.repo_cwd, self.config_paths),
                 plans=new_work.plan_choices(self._summaries.values()),
             )
         )
@@ -557,7 +555,6 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
                 self.repo_cwd,
                 self.config_paths,
                 presets=layer_presets.available_preset_names(self.repo_cwd, self.config_paths),
-                routes=choices.available_routes(self.repo_cwd, self.config_paths),
                 plans=new_work.plan_choices(self._summaries.values()),
                 task=f"/review {s.branch}",
             )

@@ -63,9 +63,14 @@ def test_a_live_undo_hands_both_resumes_to_the_fork_under_the_picks(
     monkeypatch.setattr(spawn, "spawn_detached_resume", _fake_resume)
     run = tmp_path / "undone-run-AAAAAA"
     _undone_run(run)
+    config = tmp_path / "flag.toml"
+    config.write_text(
+        '[providers.o]\nbackend = "openai"\nbase_url = "https://x/v1"\n'
+        '[models.default]\nmodel = "o/m"\n'
+    )
 
     async def scenario() -> None:
-        app = app_mod.Agent6TUI(run)
+        app = app_mod.Agent6TUI(run, config_paths=(config,))
         async with app.run_test(size=(120, 40)) as pilot:
             await pilot.pause()
             await pilot.pause()
@@ -73,8 +78,7 @@ def test_a_live_undo_hands_both_resumes_to_the_fork_under_the_picks(
             assert app.continue_as == "fork-child-AAAAAA"
             assert bar.text == "name it better"
             assert "continue as fork-child-AAAAAA" in str(bar.border_title)
-            app.resume_preset = "no_review"
-            app.resume_model = "o/m"
+            app.resume_picks = composer.ResumePicks(preset="no_review", model="o/m")
             app.submit_instruction("name it much better")
             await app.workers.wait_for_complete()
             assert spawned == [("fork-child-AAAAAA", "name it much better", "no_review", "o/m")]

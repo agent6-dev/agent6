@@ -125,19 +125,17 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
         config_paths: tuple[pathlib.Path, ...] = (),
         *,
         presets: list[str] | None = None,
-        routes: list[str] | None = None,
         plans: list[tuple[str, str]] | None = None,
         seed_from: str = "",
         task: str = "",
         on_started: Callable[[pathlib.Path], None] | None = None,
     ) -> None:
-        """Bind the screen to the repo, its config and the preset, route and plan choices.
+        """Bind the screen to the repo, its config and the preset and plan choices.
 
         Args:
             repo_cwd: The checkout new work starts in.
             config_paths: The front-end's `--config` files.
             presets: The preset names the picker offers.
-            routes: The provider/model routes the picker offers.
             plans: The plans the run can start from, as (label, session id) rows.
             seed_from: The plan picked on opening, "" for none.
             task: The composer's initial text.
@@ -147,7 +145,6 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
         self.repo_cwd = repo_cwd
         self.config_paths = config_paths
         self._presets = presets if presets is not None else []
-        self._routes = routes if routes is not None else []
         self._plans = plans if plans is not None else []
         self._seed_from = seed_from
         self._starting = False
@@ -194,9 +191,8 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
                 id="draft-preset",
             )
             yield widgets.Static("model", classes="picker-label")
-            route = choices.default_route(self.repo_cwd, self.config_paths, "run", "")
             yield forms.Picker(
-                self._model_options(route), value="", allow_blank=False, id="draft-model"
+                self._model_options("run", ""), value="", allow_blank=False, id="draft-model"
             )
         with forms.PickerRow(id="draft-advanced"):
             yield widgets.Static("from plan", classes="picker-label")
@@ -236,21 +232,24 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
         bar = self.query_one("#draft-input", composer.SteerInput)
         bar.allow_empty = bool(self.query_one("#draft-seed", widgets.Select).value)
 
-    def _model_options(self, route: str) -> list[tuple[str, str]]:
-        """Return the model picker's rows: the config default, then every route."""
-        return [(choices.default_label(route), ""), *((r, r) for r in self._routes)]
+    def _model_options(self, mode: str, preset: str) -> list[tuple[str, str]]:
+        """Return the model picker's rows for a mode and a preset."""
+        return forms.row_options(
+            choices.model_rows(self.repo_cwd, self.config_paths, mode=mode, preset=preset)
+        )
 
     @textual.on(widgets.Select.Changed, "#draft-mode")
     @textual.on(widgets.Select.Changed, "#draft-preset")
     def _follow_route(self) -> None:
-        """Refresh the model default and cap placeholder for the mode and preset."""
+        """Refresh the model's rows and the cap placeholder for the mode and preset."""
         mode = str(self.query_one("#draft-mode", widgets.Select).value)
         preset = str(self.query_one("#draft-preset", widgets.Select).value)
-        route = choices.default_route(self.repo_cwd, self.config_paths, mode, preset)
         self.query_one("#draft-input", composer.SteerInput).set_mode(
             mode="start" if mode == "run" else "plan/ask"
         )
-        self.query_one("#draft-model", widgets.Select).set_options(self._model_options(route))
+        self.query_one("#draft-model", widgets.Select).set_options(
+            self._model_options(mode, preset)
+        )
         self.query_one("#draft-max-usd", widgets.Input).placeholder = choices.cap_label(
             self.repo_cwd, self.config_paths, preset
         )
@@ -338,7 +337,7 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
             mode: The picked mode, such as run or ask.
             task: The typed text; a refusal loads it back into the composer.
             preset: The picked preset, "" for the config's own.
-            model: The picked route, "" for the config's own.
+            model: The picked role or route, "" for the config's own.
             options: The picked checkout, plan and spend cap.
         """
         session_dir, message = spawn.spawn_new_work(

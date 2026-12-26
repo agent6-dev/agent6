@@ -237,16 +237,8 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
             return cast("tui_app.Agent6TUI", self.app).check_action(action, parameters)
         return super().check_action(action, parameters)
 
-    def __init__(
-        self,
-        *,
-        presets: list[str] | None = None,
-        routes: list[str] | None = None,
-        prompts: tui_prompts.PromptDispatcher | None = None,
-    ) -> None:
+    def __init__(self, *, prompts: tui_prompts.PromptDispatcher | None = None) -> None:
         super().__init__()
-        self._presets = presets if presets is not None else []
-        self._routes = routes if routes is not None else []
         self._prompts = prompts
         # A task selected in the tree filters the tools, the log and the diff to it.
         self._selected_task_id: str | None = None
@@ -290,13 +282,13 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
             )
             yield diff_pane.DiffPane(self._tui.session_dir, id="diff")
         yield composer.SteerCompletions(id="dash-completions")  # command hints while typing `/…`
-        yield composer.ResumeOptions(
-            self._presets, self._routes, id="dash-resume"
-        )  # while resuming
+        yield composer.ResumeOptions(id="dash-resume")  # while resuming
         yield composer.SteerInput(
             config_paths=self._tui.config_paths,
             # A live run has its own preset, whatever is picked for the next execution.
-            preset=lambda: "" if self._tui.session_controllable() else self._tui.resume_preset,
+            preset=lambda: (
+                "" if self._tui.session_controllable() else self._tui.resume_picks.preset
+            ),
             session=lambda: self._tui.session_dir,
             id="dash-input",
             workspace=lambda: path_completion.session_workspace(

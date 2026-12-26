@@ -233,8 +233,6 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         logs_path: pathlib.Path,
         *,
         title: Callable[[str], str],
-        presets: list[str] | None = None,
-        routes: list[str] | None = None,
         prompts: tui_prompts.PromptDispatcher | None = None,
     ) -> None:
         """Build the screen over a log.
@@ -242,8 +240,6 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         Args:
             logs_path: The session's log.
             title: The menu-bar subtitle for a view word, called at stamp time.
-            presets: The config presets a resume may continue under.
-            routes: The `provider/model` routes a resume may continue under.
             prompts: The host's dispatcher, the one record of which prompts a surface took.
         """
         super().__init__()
@@ -251,8 +247,6 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         self._find = conversation_find.FindBar(containers.VerticalScroll(id="conv-scroll"))
         self._prompts = prompts
         self._title = title
-        self._presets = presets if presets is not None else []
-        self._routes = routes if routes is not None else []
         self._detail: transcript_style.DetailLevel = (
             "collapsed"  # one shortcut cycles hidden/collapsed/expanded
         )
@@ -298,9 +292,7 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         # The prompt the run waits on, inline: the open approval, else the waiting question.
         yield widgets.Static(id="conv-approval", classes="conv-chunk")
         yield composer.SteerCompletions(id="conv-completions")  # command hints while typing `/…`
-        yield composer.ResumeOptions(
-            self._presets, self._routes, id="conv-resume"
-        )  # while resuming
+        yield composer.ResumeOptions(id="conv-resume")  # while resuming
         yield composer.SteerInput(
             config_paths=self._host.config_paths,
             preset=self._picked_preset,
@@ -747,7 +739,7 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
 
     def _picked_preset(self) -> str:
         """Return the preset picked for the next execution, "" for a live run: it has its own."""
-        return "" if self._host_live() else self._host.resume_preset
+        return "" if self._host_live() else self._host.resume_picks.preset
 
     @textual.on(widgets.TextArea.Changed, "#conv-input")
     @textual.on(widgets.Select.Changed, "#resume-preset")

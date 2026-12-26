@@ -43,8 +43,7 @@ function newWorkDock(presets, presetDefault, sessions) {
   for (const p of (presets || [])) { const o = el('option', null, p); o.value = p; preset.appendChild(o); }
   const model = el('select', 'field');
   model.title = 'the model for this session, over every config layer; re-resolved whenever the mode or preset changes';
-  // The first option follows the resolved route and sets no override.
-  const resolved = el('option', null, '…'); resolved.value = ''; model.appendChild(resolved);
+  fillRows(model, [{ value: '', label: '…' }]);
   const restore = (select, value) => { if (value && [...select.options].some(o => o.value === value)) select.value = value; };
   let routeRequest = 0;
   const fillRoutes = async () => {
@@ -59,7 +58,7 @@ function newWorkDock(presets, presetDefault, sessions) {
     } catch (e) {
       if (request === routeRequest) {
         cap.placeholder = 'config unavailable';
-        resolved.textContent = 'config default'; model.disabled = false;
+        fillRows(model, [{ value: '', label: 'config default' }]); model.disabled = false;
         model.dispatchEvent(new Event('input', { bubbles: true }));
         toast('could not list the models: ' + e.message, true);
       }
@@ -67,10 +66,7 @@ function newWorkDock(presets, presetDefault, sessions) {
     }
     if (request !== routeRequest) return;
     cap.placeholder = d.cap_label;
-    resolved.textContent = d.default_label;
-    model.replaceChildren(resolved, ...(d.routes || []).map(r => new Option(r, r)));
-    model.value = '';
-    restore(model, draft.model); draft.model = '';
+    fillRows(model, d.model_rows, draft.model); draft.model = '';
     model.disabled = false;
     model.dispatchEvent(new Event('input', { bubbles: true }));
   };

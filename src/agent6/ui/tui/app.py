@@ -46,6 +46,7 @@ from agent6.ui.tui import composer, conversation, dashboard, modals, new_work, p
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import ref_read
 from agent6.viewmodel import format, listing, merges, policy, tail, transcript, transcript_items
+from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import records as state_types
 from agent6.viewmodel.session import state
 from agent6.viewmodel.session import view as state_view
@@ -72,6 +73,21 @@ class TuiExit:
 
     quit_hub: bool = False
     open_next: pathlib.Path | None = None
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _SentPicks:
+    """The resume row's picks that a message took along.
+
+    Attributes:
+        picks: The picks at the send.
+        session: The directory of the session the message resumes.
+        before: The last execution of that session at the send, "" for none.
+    """
+
+    picks: composer.ResumePicks
+    session: pathlib.Path
+    before: str
 
 
 class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiExit]):
@@ -149,9 +165,10 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         self.last_event_arrival = time.monotonic()
         self._heartbeat_at = 0.0
         self.spin = 0
-        # The preset and model a composer resume continues under ("" is no flag).
-        self.resume_preset = ""
-        self.resume_model = ""
+        self._presets: list[str] = []
+        # What a composer resume continues under; a pick stays until an execution started with it.
+        self.resume_picks = composer.ResumePicks()
+        self._sent_picks: _SentPicks | None = None
         # The journal prefix folded at open; the reader starts after it.
         self._seed_log_count = 0
         self._reader_start_at = 0
@@ -196,25 +213,28 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
                 manifest, session_dir.name
             )
             self.mode = manifest.mode or "run"
-        config_paths = self.config_paths
-        presets = layer_presets.available_preset_names(pathlib.Path.cwd(), config_paths)
-        routes = choices.available_routes(pathlib.Path.cwd(), config_paths)
-        self._dash = dashboard.DashboardScreen(
-            presets=presets, routes=routes, prompts=self._prompts
-        )
+        self._presets = layer_presets.available_preset_names(pathlib.Path.cwd(), self.config_paths)
+        self._dash = dashboard.DashboardScreen(prompts=self._prompts)
         self._conv = conversation.ConversationScreen(
-            self.logs_path,
-            title=self.screen_title,
-            presets=presets,
-            routes=routes,
-            prompts=self._prompts,
+            self.logs_path, title=self.screen_title, prompts=self._prompts
         )
 
-    def resume_defaults(self, preset: str) -> tuple[str, str]:
-        """Return the resume rows' no-flag labels for a preset."""
-        return choices.resume_defaults(
-            pathlib.Path.cwd(), self.config_paths, self.session_dir, preset=preset
-        )
+    @property
+    def _resumed_dir(self) -> pathlib.Path:
+        """The session a follow-up resumes: the fork this view continues as, else its own."""
+        fork = self.continue_as
+        return self.session_dir.with_name(fork) if fork else self.session_dir
+
+    def resume_rows(self) -> dict[str, list[choices.Row]]:
+        """Return the rows of the resume row's pickers under the picks, by the pick's name."""
+        cwd, record = pathlib.Path.cwd(), self._resumed_dir
+        label = choices.resume_preset_label(cwd, self.config_paths, record)
+        return {
+            "preset": [choices.Row("", label), *(choices.Row(p, p) for p in self._presets)],
+            "model": choices.model_rows(
+                cwd, self.config_paths, preset=self.resume_picks.preset, session_dir=record
+            ),
+        }
 
     def task_label(self) -> session_status.TaskLabel:
         """Return the original task and latest continuation from the live fold.
@@ -397,6 +417,8 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             self._end_hold = False
             # The task is known and a resumed execution releases the hold: retitle the view.
             self._refresh_view_title()
+            self._settle_picks()
+            self._reread_resume_rows()
         if event.get("type") in _STATUS_NOW_EVENTS:
             self._refresh_dir_status()
         # Replaying a finished run floods hundreds of events on open; the 0.2s tick repaints
@@ -519,6 +541,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         now = time.monotonic()
         if now - self._heartbeat_at >= 1.0:
             self._heartbeat_at = now
+            self._settle_picks()
             self._refresh_dir_status()
             if self.model_call_in_flight():
                 self.spin += 1
@@ -692,22 +715,47 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             self.notify(f"cannot resume {self.session_dir.name}: {refusal}", severity="warning")
             _restore_refused(bar, text)
             return
-        target = self.continue_as or self.session_dir.name
-        self._spawn_resume(target, steer=text, bar=bar)
+        self._spawn_resume(self._sent_now(), steer=text, bar=bar)
 
     def _resume_under(self) -> str:
         """Return the row's picks for a notice: " under preset P, model M", or ""."""
-        picks = [
-            f"preset {self.resume_preset}" if self.resume_preset else "",
-            f"model {self.resume_model}" if self.resume_model else "",
-        ]
-        picked = ", ".join(p for p in picks if p)
+        picks = dataclasses.asdict(self.resume_picks)
+        picked = ", ".join(f"{name} {value}" for name, value in picks.items() if value)
         return f" under {picked}" if picked else ""
+
+    def _last_execution(self, session_dir: pathlib.Path) -> str:
+        """Return the last started execution of this session or of its fork, "" for none."""
+        if session_dir == self.session_dir:
+            return self.state.execution_id
+        return session_log.scan_session_log(session_dir / layout.LOGS_NAME).execution_id or ""
+
+    def _sent_now(self) -> _SentPicks:
+        """Return what a message sent now takes along."""
+        record = self._resumed_dir
+        return _SentPicks(self.resume_picks, record, self._last_execution(record))
+
+    def _settle_picks(self) -> None:
+        """Clear the picks that an execution has started with; one made after the send stays."""
+        sent = self._sent_picks
+        if sent is None or sent.before == self._last_execution(sent.session):
+            return
+        self._sent_picks = None
+        if self.resume_picks == sent.picks:
+            self.resume_picks = composer.ResumePicks()
+        self._reread_resume_rows()
+
+    def _reread_resume_rows(self) -> None:
+        """Have the resume row of both views name the record an execution has written."""
+        for screen in (self._conv, self._dash):
+            for row in screen.query(composer.ResumeOptions):
+                row.stale()
+        self._conv.refresh_liveness()
+        self._light_dirty = True
 
     @textual.work(thread=True)
     def _spawn_resume(
         self,
-        target: str,
+        sent: _SentPicks,
         *,
         started: str = "",
         steer: str = "",
@@ -718,24 +766,26 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         The spawn waits until the child owns the run or refuses, a second or more.
 
         Args:
-            target: The session to resume.
+            sent: The session to resume and the picks it continues under.
             started: The notice on success.
             steer: The first instruction, or "".
             bar: Where to keep a refused line.
         """
         err = spawn.spawn_detached_resume(
             pathlib.Path.cwd(),
-            target,
+            sent.session.name,
             steer=steer,
-            preset=self.resume_preset,
-            model=self.resume_model,
+            preset=sent.picks.preset,
+            model=sent.picks.model,
             config_paths=self.config_paths,
             flags=self.budget_flags,
         )
         if err:
             self.call_from_thread(_restore_refused, bar, steer)
             self.call_from_thread(self.notify, err, severity="error")
-        elif started:
+            return
+        self.call_from_thread(setattr, self, "_sent_picks", sent)
+        if started:
             self.call_from_thread(self.notify, started)
 
     def _focus_composer(self) -> None:
@@ -871,7 +921,6 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         if self.session_controllable():
             self.notify("nothing to resume: the session is still going", severity="warning")
             return
-        target = self.continue_as or self.session_dir.name
         if not self.continue_as and listing.finished_needs_new_work(self.session_dir):
             self.notify(
                 "this session finished; type what to do next below (Enter sends it)",
@@ -880,8 +929,8 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             self._focus_composer()
             return
         self._spawn_resume(
-            target,
-            started=f"resuming {target}{self._resume_under()} in the background…",
+            self._sent_now(),
+            started=f"resuming {self._resumed_dir.name}{self._resume_under()} in the background…",
         )
 
     def action_run_plan(self) -> None:
@@ -896,7 +945,6 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
                 cwd,
                 self.config_paths,
                 presets=layer_presets.available_preset_names(cwd, self.config_paths),
-                routes=choices.available_routes(cwd, self.config_paths),
                 plans=[(f"{plan} · this plan", plan)],
                 seed_from=plan,
                 on_started=self._plan_run_started,

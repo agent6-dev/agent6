@@ -62,7 +62,7 @@ def test_terminal_first_pick(first_pick: pathlib.Path) -> None:
         app = home.Agent6HomeApp(paths.state_dir(first_pick), first_pick)
         async with app.run_test(size=(132, 36), notifications=True) as pilot:
             await pilot.pause()
-            screen = new_work.NewWorkScreen(first_pick, routes=["test/smoke"])
+            screen = new_work.NewWorkScreen(first_pick)
             app.push_screen(screen)
             await pilot.pause()
             screen.query_one("#draft-model", widgets.Select).value = "test/smoke"

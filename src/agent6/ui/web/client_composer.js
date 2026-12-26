@@ -39,6 +39,9 @@ function openHistorySearch(id, onPick) {
   });
 }
 
+// The picks a resume took along, by session: its row keeps them until an execution has started.
+const sentPicks = new Map();
+
 const SEND_ICON = '<svg class="ic" viewBox="0 0 24 24" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke="currentColor" aria-hidden="true"><path d="M4 4 21.5 12 4 20l3-8z"/><path d="M7 12h7"/></svg>';
 function makeComposer(id) {
   const root = el('div', 'composer');
@@ -53,37 +56,45 @@ function makeComposer(id) {
   const clearDraft = () => { ta.value = ''; ta.dispatchEvent(new Event('input')); };
   const hint = el('div', 'hint');
   const refusal = el('div', 'refusal');
-  // A resume default follows the last execution and the selected preset.
+  // The rows follow the session's record and the selected preset.
   const preset = el('select', 'field');
-  const presetDefault = el('option', null, '…'); presetDefault.value = ''; preset.appendChild(presetDefault);
   const model = el('select', 'field');
-  const modelDefault = el('option', null, '…'); modelDefault.value = ''; model.appendChild(modelDefault);
+  for (const select of [preset, model]) fillRows(select, [{ value: '', label: '…' }]);
   const presetRow = pickerRow([['continue under preset', preset], ['model', model]]);
   const summary = pickerSummary([presetRow], () => ['preset: ' + pickedName(preset), pickedModel(model)]);
   presetRow.style.display = summary.style.display = 'none';
-  let labelRequest = 0;
-  const relabel = () => {
-    const request = ++labelRequest;
+  let rowRequest = 0;
+  const readRows = () => {
+    const request = ++rowRequest;
     getJSON('/api/session/' + encodeURIComponent(id) + '/resume_defaults?preset=' + encodeURIComponent(preset.value))
       .then(d => {
-        if (request !== labelRequest) return;
-        presetDefault.textContent = d.preset_label;
-        modelDefault.textContent = d.model_label;
+        if (request !== rowRequest) return;
+        preset.options[0].textContent = d.preset_label;
+        fillRows(model, d.model_rows);
         model.dispatchEvent(new Event('input', { bubbles: true }));
       }).catch(() => {});
   };
-  preset.onchange = relabel;
+  preset.onchange = readRows;
   let rowShown = false;
   let presetsFilled = false;
   const fillPresets = () => {
     if (presetsFilled) return;
     presetsFilled = true;
     getJSON('/api/config/completion/agent6.preset').then(d => {
-      for (const p of (d.values || [])) { const o = el('option', null, p); o.value = p; preset.appendChild(o); }
+      const first = { value: '', label: preset.options[0].text };
+      fillRows(preset, [first, ...(d.values || []).map(p => ({ value: p, label: p }))]);
     }).catch(() => {});
-    getJSON('/api/model_routes').then(d => {
-      for (const r of (d.routes || [])) { const o = el('option', null, r); o.value = r; model.appendChild(o); }
-    }).catch(() => {});
+  };
+  let execution = ''; // the last one the page saw start
+  // A started execution recorded the picks it took; a message refused before that leaves them.
+  const settlePicks = () => {
+    const sent = sentPicks.get(id);
+    if (!sentPicks.delete(id)) return;
+    for (const [select, value] of [[preset, sent.preset], [model, sent.model]]) {
+      const pick = sent.execution === execution ? value : '';
+      if (![...select.options].some(o => o.value === pick)) select.append(new Option(pick, pick));
+      select.value = pick;
+    }
   };
   let finished = null; // unknown until the first SSE frame
   let needsWork = false;
@@ -122,7 +133,7 @@ function makeComposer(id) {
     }
     presetRow.style.display = summary.style.display = finished ? '' : 'none';
     if (finished) fillPresets();
-    if (finished && !rowShown) relabel();
+    if (finished && !rowShown) { settlePicks(); readRows(); }
     rowShown = !!finished;
     if (busy) { hint.textContent = 'resuming…'; return; }
     const keys = ' · Ctrl+R past messages · Ctrl+K switch session · ? keys';
@@ -146,14 +157,15 @@ function makeComposer(id) {
     busy = true; apply();
     try {
       await postJSON('/api/session/' + encodeURIComponent(id) + '/resume', attached.into({ text, preset: preset.value, model: model.value }));
+      sentPicks.set(id, { execution, preset: preset.value, model: model.value });
       const under = [preset.value && 'preset ' + preset.value, model.value && 'model ' + model.value].filter(Boolean).join(', ');
       if (bare) toast(under ? 'resuming the session under ' + under + '…' : 'resuming the session…');
-      // A parked run is already unfinished; only worker liveness confirms a resume.
+      // A parked run is already unfinished; only a live worker or a new execution confirms a resume.
       for (let i = 0; i < 25; i++) {
         await new Promise(r => setTimeout(r, 1000));
         if (!root.isConnected) return;
         let s; try { s = await getJSON('/api/session/' + encodeURIComponent(id)); } catch (_) { continue; }
-        if (s && s.live === true) { clearDraft(); attached.clear(); route(); return; }
+        if (s && (s.live === true || s.execution_id !== execution)) { clearDraft(); attached.clear(); route(); return; }
       }
       toast('the resume has not started yet; check `agent6 sessions`', true);
     } catch (e) { toast(e.message, true); }
@@ -242,6 +254,8 @@ function makeComposer(id) {
   };
   root.setState = (s) => {
     if (busy) return;
+    if (s.execution_id !== execution) rowShown = false; // a new execution can have changed the record
+    execution = s.execution_id;
     modelGit = s.git_control === 'model';
     actions = s.session_actions;
     needsWork = s.needs_new_work === true;
