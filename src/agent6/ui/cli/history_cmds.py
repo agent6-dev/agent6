@@ -567,7 +567,8 @@ def _cmd_history_graph(session_id: str) -> int:
         session_id: The session, or "" for the newest with a graph.
 
     Returns:
-        The exit code; 2 when the session cannot be resolved or no node file can be read.
+        The exit code; 2 when the session cannot be resolved, the repository has none or no node
+        file can be read.
     """
     cwd = pathlib.Path.cwd()
     if session_id:
@@ -580,6 +581,8 @@ def _cmd_history_graph(session_id: str) -> int:
     else:
         found = common.newest_layout_holding(cwd, "graph")
         if found is None:
+            if common.resolve_target("") is None:
+                return 2
             print(common.nothing_yet("sessions with a task graph"))
             return 0
         layout = found

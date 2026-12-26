@@ -47,7 +47,7 @@ def transcript_layout(
     Args:
         cwd: The repo.
         session_id: The id, or "" for the newest session with transcripts or a prune receipt.
-        as_json: The caller prints JSON, so finding no session is an error.
+        as_json: The caller prints JSON, so finding no transcript is an error.
 
     Returns:
         The layout, or the exit code after a printed error or the line that there is none.
@@ -60,6 +60,8 @@ def transcript_layout(
             return 2
     found = common.newest_layout_holding(cwd, "transcripts", "pruned.json")
     if found is None:
+        if common.resolve_target("") is None:
+            return 2
         if as_json:
             common.error(f"no sessions with transcripts under {paths.state_dir(cwd)}")
             return 2
