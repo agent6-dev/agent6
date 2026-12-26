@@ -774,8 +774,8 @@ class BudgetConfig(pydantic.BaseModel):
         default=10.0,
         description=(
             "Cap on one execution's metered spend: the reported cost, else tokens at the route's "
-            "rates, cache tokens included, plus observed credit declines; at the cap the run ends, "
-            "resumable; `-1`: unlimited; `0`: refuses this usage"
+            "rates for the prompt's length, cache tokens included, plus observed credit declines; "
+            "at the cap the run ends, resumable; `-1`: unlimited; `0`: refuses this usage"
         ),
     )
     max_tokens_fallback: int = pydantic.Field(
