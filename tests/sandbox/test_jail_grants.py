@@ -7,6 +7,7 @@ from __future__ import annotations
 import dataclasses
 import os
 import pathlib
+import re
 import shutil
 import tempfile
 from collections.abc import Callable, Iterator
@@ -78,20 +79,29 @@ def test_a_grant_on_the_root_or_on_dev_fails_the_launch_by_name(
         assert f"{kind} grant {grant}: {why}" in error
 
 
-def _read_only_submount() -> tuple[pathlib.Path, pathlib.Path] | None:
-    """Return a directory this host can grant and a read-only mount nested in it, or None."""
-    unbindable = ("/", "/dev", *tool_paths.SYSTEM_BINDS)
-    for line in pathlib.Path("/proc/self/mountinfo").read_text(encoding="utf-8").splitlines():
+def _read_only_submounts() -> dict[pathlib.Path, pathlib.Path]:
+    """Return each folder of this host that a grant can name and that holds a read-only mount.
+
+    Returns:
+        Per folder, the first read-only mount below it in the order of the paths, part by part.
+    """
+    live: dict[pathlib.Path, bool] = {}
+    for line in reversed(pathlib.Path("/proc/self/mountinfo").read_bytes().splitlines()):
         fields = line.split()
-        mount_point, options = pathlib.Path(fields[4]), fields[5].split(",")
-        parent = mount_point.parent
-        if "ro" not in options or "\\" in fields[4]:
+        name = re.sub(rb"\\([0-7]{3})", lambda found: bytes([int(found[1], 8)]), fields[4])
+        mount = pathlib.Path(os.fsdecode(name))
+        # A later mount at the name or above it covers this one, and the launcher leaves it out.
+        if live.keys().isdisjoint((mount, *mount.parents)):
+            # The mount's own options. Those of its file system follow a hyphen.
+            live[mount] = b"ro" in fields[5].split(b",")
+    mounts = [mount for mount, read_only in live.items() if read_only]
+    named: dict[pathlib.Path, pathlib.Path] = {}
+    for folder in sorted({mount.parent for mount in mounts}):
+        if str(folder) in ("/", "/dev") or tool_paths.in_system_bind(folder):
             continue
-        if any(parent == pathlib.Path(u) or parent.is_relative_to(u) for u in unbindable[2:]):
-            continue
-        if str(parent) not in unbindable[:2] and parent.is_dir():
-            return parent, mount_point
-    return None
+        if folder.is_dir() and os.access(folder, os.R_OK | os.X_OK):
+            named[folder] = min(mount for mount in mounts if folder in mount.parents)
+    return named
 
 
 @pytest.mark.needs_namespaces
@@ -101,14 +111,15 @@ def test_a_write_grant_holding_a_read_only_mount_names_the_grant_and_the_mount(
     """A write grant over a read-only mount fails naming the grant, the step and the mount.
 
     The kernel refuses to make the nested mount writable, and the launch failed with a bare
-    "Operation not permitted" that named neither.
+    "Operation not permitted" that named neither. Of several mounts the first by path is named.
     """
-    found = _read_only_submount()
-    if found is None:
+    found = _read_only_submounts()
+    if not found:
         pytest.skip("this host has no read-only mount nested in a grantable directory")
-    grant, nested = found
-    for error in _launch_errors(_granted(tmp_path, grant, write=True)):
-        assert f"write grant {grant}: remount of submount {nested.name}: EPERM" in error
+    for grant, mount in found.items():
+        nested = mount.relative_to(grant)
+        for error in _launch_errors(_granted(tmp_path, grant, write=True)):
+            assert f"write grant {grant}: remount of submount {nested}: EPERM" in error
 
 
 @pytest.mark.parametrize("isolation", jail_cases.CONFINED)
