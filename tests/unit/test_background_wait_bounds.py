@@ -10,12 +10,31 @@ from typing import Any
 
 import pytest
 
-from agent6.harness import toolset
+from agent6.harness import loop, loop_conversation, toolset
 from agent6.harness.parallel import work as child_work
 from agent6.sessions import ipc_steer
 from agent6.tools import dispatch
 from tests.sandbox import test_command_checkin as command_env
 from tests.unit import test_children_background as child_env
+
+
+def _parent(
+    tmp_path: pathlib.Path, checkin: float
+) -> tuple[dispatch.ToolDispatcher, loop.Harness, child_env._Children]:
+    """Return a run's tools, its loop, and the spawner whose children the test ends."""
+    repo = tmp_path / "repo"
+    child_env._init_repo(repo)
+    children = child_env._Children(repo, "run")
+    harness = child_env._harness(repo, tmp_path / "run", None, children, max_turns=3)
+    cfg = harness.dispatcher.config
+    cfg = cfg.model_copy(
+        update={"harness": cfg.harness.model_copy(update={"command_checkin_s": checkin})}
+    )
+    d = dispatch.ToolDispatcher(
+        root=repo, config=cfg, isolation="none", session_dir=tmp_path / "run"
+    )
+    d.children = child_work.ChildWork(harness)
+    return d, harness, children
 
 
 @pytest.mark.parametrize("kind", ["command", "child", "next child"])
@@ -45,18 +64,7 @@ def test_background_wait_uses_the_shorter_enabled_interval(
         d.dispatch("run_command", {"argv": ["sleep", "30"], "background": True})
         handle = "bg1"
     else:
-        repo = tmp_path / "repo"
-        child_env._init_repo(repo)
-        children = child_env._Children(repo, "run")
-        harness = child_env._harness(repo, tmp_path / "run", None, children, max_turns=3)
-        cfg = harness.dispatcher.config
-        cfg = cfg.model_copy(
-            update={"harness": cfg.harness.model_copy(update={"command_checkin_s": checkin})}
-        )
-        d = dispatch.ToolDispatcher(
-            root=repo, config=cfg, isolation="none", session_dir=tmp_path / "run"
-        )
-        d.children = child_work.ChildWork(harness)
+        d, harness, _children = _parent(tmp_path, checkin)
         child_env._start(harness.parallel, ("", "work"))
         handle = "run-p1-l1" if kind == "child" else ""
         if kind == "next child" and wait_s is None:
@@ -77,6 +85,37 @@ def test_background_wait_uses_the_shorter_enabled_interval(
             assert result["state"] == ("running" if kind == "command" else "starting")
         note = "Wait ended at harness.command_checkin_s = 0.2s."
         assert (note in result.get("output", "")) is capped
+    finally:
+        d.close()
+
+
+@pytest.mark.parametrize("ends", ["before the wait", "as the wait runs out"])
+def test_a_reply_that_lists_a_childs_end_does_not_blame_the_checkin(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, ends: str
+) -> None:
+    """A wait listed a child as ended beside `Wait ended at harness.command_checkin_s`."""
+    d, harness, children = _parent(tmp_path, 0.4)
+    wait_for = child_work.wait_for
+
+    def late(*args: Any) -> bool:
+        time.sleep(0.4)
+        children.end("run-p1-l1")
+        return wait_for(*args)
+
+    try:
+        child_env._start(harness.parallel, ("2", "work"))
+        if ends == "before the wait":
+            children.end("run-p1-l1")
+        else:
+            monkeypatch.setattr(child_work, "wait_for", late)
+        reply = d.dispatch("read_background", {"wait_s": 4}).to_wire()
+        assert "ended, task pending" in reply["children"][0]
+        assert "output" not in reply
+
+        monkeypatch.setattr(child_work, "wait_for", wait_for)
+        assert harness.parallel.settle(loop_conversation.Conversation(), 2)
+        reply = d.dispatch("read_background", {"wait_s": 4}).to_wire()
+        assert reply["output"] == "Wait ended at harness.command_checkin_s = 0.4s."
     finally:
         d.close()
 

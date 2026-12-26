@@ -561,6 +561,30 @@ def test_dispatch_journals_the_work_task_once_but_lists_each_reviewer(
     ]
 
 
+def test_a_wait_for_any_child_ends_once_a_tasks_last_judge_has(
+    repo: pathlib.Path, tmp_path: pathlib.Path
+) -> None:
+    """A judge that ended between two waits left the second one waiting for another task's child."""
+    run = _Run(repo, tmp_path / "state")
+    dispatcher = _dispatcher(repo, run, [], judges=(_judge(),))
+    conversation = _start(dispatcher, "2")
+    dispatcher.settle(conversation, 2)
+    running: concurrent.futures.Future[child_records.ChildResult] = concurrent.futures.Future()
+
+    def one_that_runs(
+        children: list[child_records.ChildTask], group: str, *, at: str | None = None
+    ) -> list[child_records.StartedChild]:
+        return [child_records.StartedChild(f"root-{group}-l1", running)]
+
+    dispatcher.child_spawner = one_that_runs
+    _start(dispatcher, "")
+    run.judge_ends(JUDGE, json.dumps({"order": [TWO, ONE], "summary": "two"}))
+
+    assert child_work.wait_for(dispatcher, "", 0.3, lambda: False)
+    assert dispatcher.settle(conversation, 3), "the task ranks at the boundary after the wait"
+    assert not child_work.wait_for(dispatcher, "", 0.3, lambda: False)
+
+
 def test_judges_share_one_place_and_one_ranking(repo: pathlib.Path, tmp_path: pathlib.Path) -> None:
     run = _Run(repo, tmp_path / "state")
     dispatcher = _dispatcher(repo, run, [], judges=(_judge(), _judge()))

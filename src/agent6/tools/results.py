@@ -829,7 +829,7 @@ class BackgroundRosterResult(ToolResult):
     Attributes:
         shells: The formatted command roster.
         output: The check-in note when a wait for the next child reaches its bound.
-        running: A child is still running after that wait.
+        running: That wait saw no child end, and one still runs.
         children: The formatted roster of the run's children; off the wire when it has none.
     """
 

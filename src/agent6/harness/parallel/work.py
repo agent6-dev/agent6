@@ -198,8 +198,10 @@ def wait_for(
     child: str,
     wait_s: float,
     interrupted: Callable[[], bool],
-) -> None:
+) -> bool:
     """Wait for one running child to end, or with "" for the next child or judge of them all.
+
+    With "", an end the run's model has no notice of yet ends the wait at once.
 
     Args:
         dispatcher: The run's dispatcher.
@@ -207,25 +209,51 @@ def wait_for(
         wait_s: The most seconds to wait.
         interrupted: Cuts the wait short: the operator's stop reaches no turn boundary
             while a tool call waits.
+
+    Returns:
+        Whether an end ended the wait, not the time or `interrupted`.
     """
     deadline = time.monotonic() + wait_s
     while not interrupted() and (left := deadline - time.monotonic()) > 0:
         admission.fill(dispatcher)
-        if child and not any(
-            any(c.session_id == child for c in group.waiting)
-            or any(c.session_id == child and not c.result.done() for c in group.children)
-            for group in dispatcher.open.values()
-        ):
-            return
-        if not (pending := dispatcher.unended()):
-            return
+        if _ended(dispatcher, child) or not (pending := dispatcher.unended()):
+            break
         done, _ = concurrent.futures.wait(
             pending, timeout=min(left, 0.5), return_when=concurrent.futures.FIRST_COMPLETED
         )
         if done:
             admission.fill(dispatcher)
             if not child:
-                return
+                return True
+    return _ended(dispatcher, child)
+
+
+def _ended(dispatcher: parallel_dispatch.ParallelDispatcher, child: str) -> bool:
+    """Return whether a child has ended; with "", whether an end is still to be told to the model.
+
+    Args:
+        dispatcher: The run's dispatcher.
+        child: The child's session id, or "".
+
+    Returns:
+        With "", True for a child whose end is in no notice, and for a task whose judges have
+        all ended: the next turn boundary ranks it.
+    """
+    if child:
+        return not any(
+            any(c.session_id == child for c in group.waiting)
+            or any(c.session_id == child and not c.result.done() for c in group.children)
+            for group in dispatcher.open.values()
+        )
+    return any(
+        (task.judging is not None and not task.judging.pending())
+        or any(
+            started.result.done() and not task.record.child(started.session_id).reported
+            for started in task.children
+        )
+        for task in dispatcher.open.values()
+        if task.record.source != "panel"
+    )
 
 
 def stop(dispatcher: parallel_dispatch.ParallelDispatcher, child: str) -> None:
@@ -402,10 +430,10 @@ class ChildWork:
         dispatcher = self.harness.children
         return roster(dispatcher) if dispatcher is not None else ()
 
-    def wait(self, child: str, wait_s: float, interrupted: Callable[[], bool]) -> None:
-        """Wait up to `wait_s` for the child to end; with "", for the next one to end."""
-        if (dispatcher := self.harness.children) is not None:
-            wait_for(dispatcher, child, wait_s, interrupted)
+    def wait(self, child: str, wait_s: float, interrupted: Callable[[], bool]) -> bool:
+        """Return whether the child ended within `wait_s`; with "", whether the next one did."""
+        dispatcher = self.harness.children
+        return dispatcher is not None and wait_for(dispatcher, child, wait_s, interrupted)
 
     def asked(self) -> bool:
         """Return whether a child asked a question no notice has told this run's model of."""

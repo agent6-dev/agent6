@@ -76,8 +76,8 @@ class Children(Protocol):
         """Return every child the run's tasks started, in the order started."""
         ...
 
-    def wait(self, child: str, wait_s: float, interrupted: Callable[[], bool]) -> None:
-        """Wait up to `wait_s` for the child to end; with "", for the next one to end."""
+    def wait(self, child: str, wait_s: float, interrupted: Callable[[], bool]) -> bool:
+        """Return whether the child ended within `wait_s`; with "", whether the next one did."""
         ...
 
     def asked(self) -> bool:
@@ -139,10 +139,10 @@ def read(
         Both rosters without an id. With an id, that child's fields and transcript tail.
     """
     with waits.during(wait_s):
-        children.wait(args.id, wait_s, interrupted)
+        ended = children.wait(args.id, wait_s, interrupted)
     roster = children.roster()
     if not args.id:
-        running = any(child.running for child in roster)
+        running = not ended and any(child.running for child in roster)
         lines = tuple(child.line() for child in roster)
         return results.BackgroundRosterResult(shells=shells, children=lines, running=running)
     child = next(child for child in roster if child.id == args.id)

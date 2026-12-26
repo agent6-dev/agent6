@@ -57,7 +57,7 @@ class _Work:
     def roster(self) -> tuple[child_tools.ChildLine, ...]:
         return ()
 
-    def wait(self, child: str, wait_s: float, interrupted: Any) -> None:
+    def wait(self, child: str, wait_s: float, interrupted: Any) -> bool:
         raise AssertionError((child, wait_s, interrupted))
 
     def asked(self) -> bool:

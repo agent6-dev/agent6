@@ -92,8 +92,9 @@ class _Work:
     def roster(self) -> tuple[child_tools.ChildLine, ...]:
         return tuple(self.lines)
 
-    def wait(self, child: str, wait_s: float, interrupted: Any) -> None:
+    def wait(self, child: str, wait_s: float, interrupted: Any) -> bool:
         self.waits.append((child, wait_s))
+        return False
 
     def asked(self) -> bool:
         return False

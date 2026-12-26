@@ -1287,6 +1287,27 @@ def test_wait_for_returns_when_the_child_ends_the_wait_runs_out_or_a_stop_cuts_i
     assert children.stopped == [], "an ended child is left as it is"
 
 
+def test_a_wait_for_any_child_ends_for_an_end_the_model_has_no_notice_of(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A child that ended between two waits was missed: the second wait ran for its whole time."""
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    children = _Children(repo, "root")
+    dispatcher = _dispatcher(repo, children)
+    _start(dispatcher, ("2", "write a"))
+    children.end("root-p1-l1")
+
+    started = time.monotonic()
+    assert child_work.wait_for(dispatcher, "", 30.0, lambda: False)
+    assert time.monotonic() - started < 2.0
+
+    assert dispatcher.settle(loop_conversation.Conversation(), 2)
+    started = time.monotonic()
+    assert not child_work.wait_for(dispatcher, "", 0.3, lambda: False), "it was told of this end"
+    assert time.monotonic() - started >= 0.3
+
+
 @pytest.mark.parametrize("now", [False, True])
 @pytest.mark.parametrize("child_id", ["run-p1-l1", ""])
 def test_a_pending_steer_ends_a_child_wait_without_consuming_it(
