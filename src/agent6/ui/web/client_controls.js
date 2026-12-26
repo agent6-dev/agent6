@@ -32,17 +32,18 @@ function refocus(held, scope, fallback) {
 
 // Whether a field of the box holds text or the focus, which removing the box would take away.
 function typedIn(box) { return [...box.querySelectorAll('input,textarea')].some(f => f.value || f === document.activeElement); }
+// A closed field is read-only, not disabled: it keeps the focus, and its text to select and copy.
+function closeField(field, closed) { field.readOnly = closed; setBusy(field, closed); }
+// Disabling the focused button would drop the focus to the page: the field it acts on takes it.
+function disableButton(button, disabled, field) {
+  if (disabled && button === document.activeElement) field?.focus({ preventScroll: true });
+  button.disabled = disabled;
+}
 // Close a box that stays, with the reason in its status line; an empty reason opens it again.
-// Its fields are read-only, not disabled: they keep the focus, and their text to select and copy.
 function closeBox(box, why) {
-  const fields = [...box.querySelectorAll('input,textarea')], buttons = [...box.querySelectorAll('button')];
-  for (const field of fields) {
-    field.readOnly = !!why;
-    if (why) field.setAttribute('aria-disabled', 'true'); else field.removeAttribute('aria-disabled');
-  }
-  // Disabling the focused button would drop the focus to the page.
-  if (why && buttons.includes(document.activeElement)) fields[0].focus({ preventScroll: true });
-  for (const button of buttons) button.disabled = !!why;
+  const fields = [...box.querySelectorAll('input,textarea')];
+  for (const field of fields) closeField(field, !!why);
+  for (const button of box.querySelectorAll('button')) disableButton(button, !!why, fields[0]);
   const note = box.querySelector('[role=status]');
   note.textContent = why;
   note.classList.toggle('err', !!why); note.classList.toggle('muted', !why);
@@ -63,20 +64,16 @@ function dropPrompt(shell) {
 function setBusy(control, busy) { if (busy) control.setAttribute('aria-disabled', 'true'); else control.removeAttribute('aria-disabled'); }
 
 // Run a button's action one at a time.
-function runOnce(button, action, ready = () => true, home = null) {
+function runOnce(button, action, ready = () => true, field = null) {
   let busy = false;
   button.sync = () => {
-    button.disabled = !ready();
+    disableButton(button, !ready(), field);
     setBusy(button, busy);
   };
   const run = async (...args) => {
     if (busy || !ready()) return;
-    const focused = document.activeElement === button;
     busy = true; button.sync();
-    try { await action(...args); } finally {
-      busy = false; button.sync();
-      if (focused && button.disabled && home && [button, document.body].includes(document.activeElement)) home.focus();
-    }
+    try { await action(...args); } finally { busy = false; button.sync(); }
   };
   button.onclick = () => run();
   button.sync();

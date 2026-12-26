@@ -88,7 +88,7 @@ Paste or drop an image there, or press **Image…** on the entry's label line, t
 On the run, machine and **Questions** pages, answers stay in a [draft](usage.md#answer-questions-and-approvals) until **Send**.
 The page saves after 600 milliseconds without input or when a field loses focus, then shows **Draft saved** beside **Send**.
 Sending an empty set opens a confirmation on **Cancel**.
-An answer or a child's **Message** you are typing stays when the question closes or the child ends: its box turns read-only and says why.
+An answer or a message you are typing stays when the question closes or its child or machine ends: its box turns read-only and says why.
 The **Questions** link counts the repository's open sets.
 Answer each in place, including [queued questions and those from ended runs](usage.md#answer-questions-and-approvals).
 
@@ -193,7 +193,7 @@ Start a machine on the State machines page and watch the current state stream, a
 
 - the state overview with the status and its reason, as the list words them, the path taken and when a parked machine wakes, and the conversation of the agent state the machine is in, or last ran; the entry submits as **Steer** (into the current state) or **Message** (a `poke` a waiting machine's next tool reads), and Enter sends the filled one; **Stop…** parks the instance at its next transition, or at once in a sleeping `wait`, and `machine run` resumes it
 - as in a run, the conversation shows its detail button only when it has detail to hide or reveal
-- an ended machine replaces its composer controls with the reason it ended
+- an ended machine replaces its empty composer with the reason it ended
 
 ### Config page
 

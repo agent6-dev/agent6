@@ -89,6 +89,7 @@ function makeComposer(id) {
   let finished = null; // unknown until the first SSE frame
   let needsWork = false;
   let refused = '';
+  let closed = false; // an ended session that cannot resume
   let busy = false;
   let modelGit = false;
   let actions;
@@ -103,9 +104,9 @@ function makeComposer(id) {
   const paths = attachPathCompletion(ta, root, () => id);
   const attached = attachImages(ta, root, () => sendBtn.sync());
   const apply = () => {
-    const closed = !!finished && !!refused;
-    ta.readOnly = busy; // not disabled: the entry keeps the keyboard focus
-    ta.disabled = closed;
+    closed = !!finished && !!refused;
+    closeField(ta, closed);
+    ta.readOnly ||= busy;
     refusal.textContent = closed ? 'cannot resume: ' + refused : '';
     ta.title = refusal.textContent;
     hint.hidden = closed;
@@ -168,7 +169,7 @@ function makeComposer(id) {
     if (commands.onKeyDown(e) || args.onKeyDown(e) || paths.onKeyDown(e)) return;
     if (e.key === 'r' && e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
       e.preventDefault();
-      if (!busy) openHistorySearch(id, (text) => fillAsEdit(ta, text));
+      if (!ta.readOnly) openHistorySearch(id, (text) => fillAsEdit(ta, text));
       return;
     }
     if (!enterSends(e)) return;
@@ -228,10 +229,10 @@ function makeComposer(id) {
         .catch(err => toast(err.message, true));
     }
     return resume(text);
-  }, () => finished !== null && !busy && !(finished && refused) && (!!ta.value.trim() || attached.count() > 0 || (finished && !needsWork)), ta);
+  }, () => finished !== null && !busy && !closed && (!!ta.value.trim() || attached.count() > 0 || (finished && !needsWork)), ta);
   row.appendChild(ta); row.appendChild(sendBtn);
   root.appendChild(summary); root.appendChild(presetRow); root.appendChild(attached.head(fieldLabel(ta, 'Message to the session'))); root.appendChild(attached.tray); root.appendChild(row); root.appendChild(refusal); root.appendChild(hint);
-  const preview = attachParallelPreview(ta, root, () => ta.disabled ? null : {preset: finished ? preset.value : '', session_id: id});
+  const preview = attachParallelPreview(ta, root, () => closed ? null : {preset: finished ? preset.value : '', session_id: id});
   preset.addEventListener('change', preview);
   root.quote = (note) => {
     const typed = ta.value.replace(/\s+$/, '');

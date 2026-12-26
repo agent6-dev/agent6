@@ -10,6 +10,7 @@ import pathlib
 import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
+from urllib import parse
 
 import pytest
 
@@ -71,22 +72,39 @@ def _answer(number: int, text: str, source: str = "frontend") -> dict[str, Any]:
 STOPPED = {**_answer(1, "", "await-frontend"), "unseen": True}
 
 
-def _kept(page: Page, box: Locator, field: Locator, text: str, why: str) -> None:
-    """Assert the closed box holds its text and the focus, copies it, and takes nothing more."""
+def _closed(page: Page, field: Locator, text: str) -> None:
+    """Assert the closed field holds its text and the focus, copies it, and takes nothing more."""
     from playwright.sync_api import expect
 
-    expect(box.get_by_role("status")).to_have_text(why)
-    expect(box.get_by_role("status")).to_be_in_viewport(ratio=1)
     expect(field).to_be_in_viewport(ratio=1)
     expect(field).to_be_focused()
     page.keyboard.type("more")
     expect(field).to_have_value(text)
-    for button in box.get_by_role("button").all():
-        expect(button).to_be_disabled()
     page.evaluate("navigator.clipboard.writeText('')")
     page.keyboard.press("Control+a")
     page.keyboard.press("Control+c")
     assert test_copy_browser.clipboard(page) == text
+
+
+def _kept(page: Page, box: Locator, field: Locator, text: str, why: str) -> None:
+    """Assert the closed box says why, keeps its field and offers no button."""
+    from playwright.sync_api import expect
+
+    expect(box.get_by_role("status")).to_have_text(why)
+    expect(box.get_by_role("status")).to_be_in_viewport(ratio=1)
+    _closed(page, field, text)
+    for button in box.get_by_role("button").all():
+        expect(button).to_be_disabled()
+
+
+def _posts(page: Page) -> list[str]:
+    """Return a list that each POST the page sends adds its path to."""
+    sent: list[str] = []
+    page.on(
+        "request",
+        lambda r: sent.append(parse.urlsplit(r.url).path) if r.method == "POST" else None,
+    )
+    return sent
 
 
 def _open(open_page: OpenPage, port: int, path: str) -> tuple[Page, list[str]]:
@@ -451,3 +469,165 @@ def test_a_machines_typed_answer_stays_when_its_question_closes(
     expect(page.get_by_role("textbox", name=beside)).to_be_visible()
     expect(boxes).to_have_count(1)
     assert not errors
+
+
+@pytest.mark.parametrize("width", [390, 1440], ids=["phone", "desktop"])
+@pytest.mark.parametrize("focus", ["entry", "Send"])
+def test_a_childs_own_page_keeps_the_focus_in_its_message_box_past_its_end(
+    open_page: OpenPage, family: tuple[int, pathlib.Path], width: int, focus: str
+) -> None:
+    """The child's end disabled the box, which drops the focus to the page.
+
+    A click opens no completion over the closed box, and Ctrl+R no search that would fill it.
+    """
+    from playwright.sync_api import expect
+
+    port, child = family
+    page, errors = _open(open_page, port, f"session/{CHILD}")
+    page.set_viewport_size({"width": width, "height": 900})
+    entry = page.get_by_role("textbox", name="Message to the session")
+    send = page.locator(".composer button.send")
+    entry.click()
+    page.keyboard.type("/restate")
+    page.keyboard.press("Escape")
+    if focus == "Send":
+        send.focus()
+    captures.save(page, "composer-open")
+    _end_child(child)
+    refusal = page.locator(".composer .refusal")
+    expect(refusal).to_contain_text("cannot resume: ")
+    expect(refusal).to_be_in_viewport(ratio=1)
+    _closed(page, entry, "/restate")
+    expect(send).to_be_disabled()
+    captures.save(page, "composer-kept")
+    sent = _posts(page)
+    page.keyboard.press("Control+Enter")
+    page.keyboard.press("Control+r")
+    entry.click(force=True)  # it reads disabled
+    page.wait_for_timeout(300)
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    expect(page.locator(".composer .ac-pop")).to_have_count(0)
+    assert sent == []
+    assert not errors
+
+
+def _agent_ends(machine: pathlib.Path, state: str) -> None:
+    """End an agent state's execution, as its worker does before the machine moves on."""
+    append(machine / "states" / state, {"type": "session.stop", "reason": "finish_session"})
+    process.clear_worker_pid(machine / "states" / state)
+
+
+def _journal(machine: pathlib.Path, *rows: dict[str, Any]) -> None:
+    """Append rows to the machine's journal."""
+    with (machine / "journal.jsonl").open("a", encoding="utf-8") as journal:
+        journal.writelines(json.dumps(row) + "\n" for row in rows)
+
+
+@pytest.mark.parametrize("width", [390, 1440], ids=["phone", "desktop"])
+@pytest.mark.parametrize("focus", ["entry", "Steer"])
+def test_a_message_typed_to_a_machine_stays_past_its_end_and_is_sent_to_its_next_run(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path, width: int, focus: str
+) -> None:
+    """The machine's end took the box away with the text and the focus in it."""
+    from playwright.sync_api import expect
+
+    loop, step = test_machine_browser.LOOP, test_machine_browser._step
+    talk = test_machine_browser._talk(1)
+    machine = test_machine_browser._machine(tmp_path, "typing", loop, [], talk, alive=True)
+    page, errors = _open(open_page, port, "machine/typing")
+    page.set_viewport_size({"width": width, "height": 900})
+    dock = page.locator(".composer.dock")
+    entry = page.get_by_role("textbox", name="Message to the machine")
+    entry.click()
+    page.keyboard.type("Skip the vendored files.")
+    if focus == "Steer":
+        dock.get_by_role("button", name="Steer", exact=True).focus()
+    captures.save(page, "machine-entry-open")
+    _agent_ends(machine, "0000-work")
+    end = {"status": "ok", "reason": "done", "state": "done", "transitions": 1}
+    _journal(
+        machine,
+        step(0, "work", "budget_exhausted", "done", test_machine_browser.AGENT),
+        {"type": "machine.end", "ts": test_machine_browser.TS, **end},
+    )
+    process.clear_worker_pid(machine)
+    why = "machine 'typing' already ended in 'done' (ok: done); there is no state to steer"
+    expect(dock.locator(".refusal")).to_have_text(why)
+    _closed(page, entry, "Skip the vendored files.")
+    for button in dock.get_by_role("button").all():
+        expect(button).to_be_disabled()
+    captures.save(page, "machine-entry-kept")
+    sent = _posts(page)
+    page.keyboard.press("Control+Enter")
+    page.wait_for_timeout(300)
+    assert sent == []
+
+    machine.rename(machine.parent.parent / "typing.archived-20261113T100000000000Z")
+    test_machine_browser._machine(tmp_path, "typing", loop, [], talk, alive=True)
+    expect(entry).to_be_editable()
+    expect(entry).to_be_focused()
+    expect(entry).to_have_value("Skip the vendored files.")
+    page.keyboard.press("Control+Enter")
+    expect(entry).to_have_value("")
+    answer = machine / "states" / "0000-work" / ipc_steer.STEER_ANSWER_FILE
+    assert answer.read_text().strip() == "Skip the vendored files."
+    assert not errors
+
+
+def test_a_machines_message_box_keeps_the_focus_through_a_tool_state(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path
+) -> None:
+    """Each tool state between two agent states disabled the box under the operator's typing."""
+    from playwright.sync_api import expect
+
+    loop, step = test_machine_browser.LOOP, test_machine_browser._step
+    talk = test_machine_browser._talk(1)
+    machine = test_machine_browser._machine(tmp_path, "typing", loop, [], talk, alive=True)
+    page, errors = _open(open_page, port, "machine/typing")
+    entry = page.get_by_role("textbox", name="Message to the machine")
+    entry.click()
+    page.keyboard.type("Skip the")
+    _agent_ends(machine, "0000-work")
+    _journal(machine, step(0, "work", "ok", "check", test_machine_browser.AGENT))
+    refusal = page.locator(".composer.dock .refusal")
+    expect(refusal).to_contain_text("has no open agent state to steer")
+    _closed(page, entry, "Skip the")
+    _journal(machine, step(1, "check", "nonzero", "work", test_machine_browser.TOOL))
+    state = machine / "states" / "0002-work"
+    state.mkdir()
+    process.write_worker_pid(state, os.getpid())
+    append(state, *talk)
+    expect(entry).to_be_editable()
+    expect(entry).to_be_focused()
+    page.keyboard.press("End")
+    page.keyboard.type(" tests.")
+    expect(entry).to_have_value("Skip the tests.")
+    assert not errors
+
+
+def test_a_machines_empty_message_box_goes_at_its_end_unless_it_holds_the_focus(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path
+) -> None:
+    """An ended machine takes no message, so its page keeps no box that nobody is in."""
+    from playwright.sync_api import expect
+
+    end = {"status": "failed", "reason": "gave up", "state": "done", "transitions": 0}
+    for name in ("left", "held"):
+        talk = test_machine_browser._talk(1)
+        machine = test_machine_browser._machine(
+            tmp_path, name, test_machine_browser.LOOP, [], talk, alive=True
+        )
+        page, errors = _open(open_page, port, f"machine/{name}")
+        entry = page.get_by_role("textbox", name="Message to the machine")
+        expect(entry).to_be_editable()
+        if name == "held":
+            entry.focus()
+        _agent_ends(machine, "0000-work")
+        _journal(machine, {"type": "machine.end", "ts": test_machine_browser.TS, **end})
+        process.clear_worker_pid(machine)
+        expect(page.locator(".composer.dock .refusal")).to_contain_text("already ended")
+        if name == "held":
+            expect(entry).to_be_focused()
+        else:
+            expect(entry).to_be_hidden()
+        assert not errors

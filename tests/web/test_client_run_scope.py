@@ -52,10 +52,10 @@ def test_the_machine_watch_gates_on_the_shared_refusals() -> None:
     assert "notRunning" not in body
     assert "canAnswer ? (data.reasoning || {}) : {}" in body
     assert "!!refusals.steer || !cards._state" not in body
-    assert "cards._steer_btn.disabled = !!refusals.steer" in body
-    assert "cards._msg_btn.disabled = !!refusals.poke" in body
+    assert "disableButton(cards._steer_btn, !!refusals.steer, cards._input)" in body
+    assert "disableButton(cards._msg_btn, !!refusals.poke, cards._input)" in body
     assert "cards._stop_btn.disabled = !!refusals.stop" in body
-    assert "cards._input.disabled = !!refusals.steer && !!refusals.poke" in body
+    assert "const closed = !!refusals.steer && !!refusals.poke" in body
 
 
 def test_the_machine_header_paints_the_wire_status_as_a_pill() -> None:

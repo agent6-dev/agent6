@@ -242,13 +242,13 @@ function paintMachine(structBody, pathBody, cards, ctx, data) {
   // poke an open wait, a stop a live worker; the input follows steer and poke.
   // The filled button is the verb Enter sends: Steer, else Message.
   if (cards._steer_btn) {
-    cards._steer_btn.disabled = !!refusals.steer;
+    disableButton(cards._steer_btn, !!refusals.steer, cards._input);
     cards._steer_btn.classList.toggle('primary', !refusals.steer);
     cards._steer_btn.title = refusals.steer
       || 'inject into the current agent state at its next safe boundary';
   }
   if (cards._msg_btn) {
-    cards._msg_btn.disabled = !!refusals.poke;
+    disableButton(cards._msg_btn, !!refusals.poke, cards._input);
     cards._msg_btn.classList.toggle('primary', !!refusals.steer && !refusals.poke);
     cards._msg_btn.title = refusals.poke || 'wake a waiting machine; its next tool reads the message';
   }
@@ -257,17 +257,18 @@ function paintMachine(structBody, pathBody, cards, ctx, data) {
     cards._stop_btn.title = refusals.stop || 'park the machine at its next transition';
   }
   if (cards._input) {
-    cards._input.closest('.row').hidden = !!m.ended;
-    cards._input.disabled = !!refusals.steer && !!refusals.poke;
+    const closed = !!refusals.steer && !!refusals.poke, row = cards._input.closest('.row');
+    closeField(cards._input, closed);
+    row.hidden = !!m.ended && !typedIn(row);
     // The line under the dock says why each dimmed verb is refused: a placeholder is one line and
     // cuts a long reason. An end refuses both verbs for one cause, so it says that once. A closed
     // box invites no typing and gives no keyboard tips.
     const why = m.ended ? refusals.steer : [refusals.steer, refusals.poke].filter(Boolean).join(' · ');
     cards._refusal.textContent = why;
     cards._refusal.classList.toggle('ended', !!m.ended);
-    cards._input.title = cards._input.disabled ? why : '';
-    cards._input.placeholder = cards._input.disabled ? '' : 'steer or message the machine…';
-    cards._hint.hidden = cards._input.disabled;
+    cards._input.title = closed ? why : '';
+    cards._input.placeholder = closed ? '' : 'steer or message the machine…';
+    cards._hint.hidden = closed;
   }
   // After the dock takes its height, States scrolls a new current state into view (a phone's cards do not scroll).
   const cursor = structBody.querySelector('.cursor');

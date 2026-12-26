@@ -54,7 +54,7 @@ function attachDirectiveCompletion(task, root, offered, session = () => '') {
   const frag = () => {
     const v = task.value, caret = task.selectionStart;
     const first = /^\s*(\/\S+)\s/.exec(v);
-    if (!first || caret < first[0].length) return null;
+    if (task.readOnly || !first || caret < first[0].length) return null;
     const word = first[1].toLowerCase();
     const kind = offered().find(([name]) => name === word)?.[2];
     if (!kind) return null;
@@ -228,7 +228,7 @@ function attachPathCompletion(ta, root, session = () => '') {
   const frag = () => {
     const caret = ta.selectionStart;
     const m = /(?<![\p{L}\p{N}_@/])@([A-Za-z0-9_./-]*)$/u.exec(ta.value.slice(0, caret));
-    return m ? { start: m.index, end: caret, text: m[1] } : null;
+    return m && !ta.readOnly ? { start: m.index, end: caret, text: m[1] } : null;
   };
   const close = () => {
     clearTimeout(timer); generation++;
@@ -298,7 +298,7 @@ function attachCommandCompletion(ta, root, offered) {
   ta.setAttribute('aria-autocomplete', 'list');
   const word = () => {
     const v = ta.value;
-    return v.startsWith('/') && !/\s/.test(v) ? v : null;
+    return !ta.readOnly && v.startsWith('/') && !/\s/.test(v) ? v : null;
   };
   const close = () => {
     if (box) { unpointPopup(ta, box); box.remove(); box = null; }
