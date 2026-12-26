@@ -136,6 +136,33 @@ def test_verify_command_unexecutable_raises_loud(
     assert out["returncode"] == 1
 
 
+@pytest.mark.parametrize("name", ["verify_command", "metric_command"])
+def test_a_command_that_cannot_start_names_the_key_that_adds_its_installation(
+    tmp_path: pathlib.Path, build_dispatcher: Callable[..., dispatch.ToolDispatcher], name: str
+) -> None:
+    """The error named the key that lets the file tools read the folder as well."""
+    d = build_dispatcher(root=tmp_path, config=_config_with_run_commands(tmp_path, "allow"))
+    d.metric = directive.parse_metric_spec("maximize -- true")
+    failed = kinds.CommandResult(
+        argv=("true",),
+        returncode=127,
+        stdout="",
+        stderr="execution failed: No such file or directory",
+        duration_s=0.0,
+        exec_failed=True,
+    )
+    with (
+        mock.patch.object(jail_session.JailSession, "run", return_value=failed),
+        pytest.raises(tool_errors.OperatorCommandUnexecutableError) as raised,
+    ):
+        d.dispatch(f"run_{name}", {})
+    assert str(raised.value) == (
+        f"{name} ['true'] could not be executed in the sandbox: execution failed: No such file or"
+        " directory. Commands search the PATH agent6 was started with, then the standard bin"
+        " folders not on it; sandbox.tool_paths adds an installation the sandbox does not show."
+    )
+
+
 def test_apply_edit_tolerates_a_uniform_indent_mismatch(tmp_path: pathlib.Path) -> None:
     # The dominant weak-model miss: right lines, wrong indent depth. old_string
     # is written at base indent 4; the file uses 8. The edit applies, and the

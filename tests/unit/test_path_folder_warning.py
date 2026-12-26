@@ -89,7 +89,7 @@ def _named(shown: str, *folders: pathlib.Path) -> list[int]:
     return [
         shown.count(
             f"[agent6] WARNING: Commands cannot run programs from {folder} on PATH;"
-            " sandbox.extra_read_paths adds it."
+            " add the folder of their installation to sandbox.tool_paths."
         )
         for folder in folders
     ]

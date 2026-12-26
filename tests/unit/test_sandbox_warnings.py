@@ -8,8 +8,10 @@ unconfined.
 
 from __future__ import annotations
 
+import os
 import pathlib
 import sys
+import tempfile
 from typing import Literal
 
 import pytest
@@ -209,7 +211,7 @@ def test_run_names_hidden_path_folders_in_search_order(
 
     assert notices(_cfg(isolation=isolation)) == [
         f"[agent6] WARNING: Commands cannot run programs from {path} on PATH; "
-        "sandbox.extra_read_paths adds it."
+        "add the folder of their installation to sandbox.tool_paths."
         for path in (first, second)
     ]
     granted = sandbox_config.SandboxConfig(
@@ -240,7 +242,7 @@ def test_run_checks_path_links_and_targets_including_the_fixed_tail(
     said = capsys.readouterr().err.splitlines()
     assert [line for line in said if " on PATH;" in line] == [
         f"[agent6] WARNING: Commands cannot run programs from {link} on PATH; "
-        "sandbox.extra_read_paths adds it."
+        "add the folder of their installation to sandbox.tool_paths."
     ]
     # The fixed tail is a default tool folder: its one warning says what to list in its place.
     assert [line for line in said if str(tail) in line] == [
@@ -270,7 +272,90 @@ def test_run_checks_path_folders_of_a_linked_grant_where_full_binds_it(
     confine.warn_sandbox_gaps("full", _env(6), config_model.Config(sandbox=granted), root=root)
     assert [line for line in capsys.readouterr().err.splitlines() if " on PATH;" in line] == [
         f"[agent6] WARNING: Commands cannot run programs from {real / 'bin'} on PATH; "
-        "sandbox.extra_read_paths adds it."
+        "add the folder of their installation to sandbox.tool_paths."
+    ]
+
+
+def test_each_unshown_folder_has_one_key_that_adds_it_or_the_reason_why_none_does(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Four texts each chose a key, and two of them named one that does not work.
+
+    The launcher binds no tool folder in /etc or /dev, as spelled or where a link leads.
+    """
+    usr = tmp_path / "usr"
+    usr.mkdir()
+    (tmp_path / "var").mkdir()
+    (usr / "local").symlink_to(tmp_path / "var", target_is_directory=True)
+    (tmp_path / "shm").symlink_to("/dev/shm", target_is_directory=True)
+    monkeypatch.setattr(tool_paths, "SYSTEM_BINDS", (usr,))
+    snap = tool_paths.FolderAdvice(reason="snap programs do not start in a jail")
+    read = tool_paths.FolderAdvice(key="sandbox.extra_read_paths")
+    tool = tool_paths.FolderAdvice(key="sandbox.tool_paths")
+    for folder, advice in {
+        "/snap/bin": snap,
+        "/dev/shm/x/bin": read,
+        tmp_path / "shm" / "x": read,
+        "/etc/x/bin": read,
+        "/opt/x/bin": tool,
+        usr / "local" / "bin": tool,
+    }.items():
+        assert tool_paths.folder_advice(pathlib.Path(folder)) == advice, folder
+
+
+_BIN_DIRS = tool_paths._tool_bin_dirs
+
+
+@pytest.mark.parametrize("isolation", ["partial", "full"])
+@pytest.mark.parametrize("on_path", [True, False])
+def test_a_start_says_nothing_of_the_folder_of_snap_programs(
+    isolation: kinds.IsolationLevel,
+    on_path: bool,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each start said to grant `/snap/bin`, and no snap program starts with it granted.
+
+    agent6 searches the folder where the user's PATH does not name it, too.
+    """
+    root, home, _ = _private_dirs_under(tmp_path, monkeypatch)
+    monkeypatch.setattr(policy, "HOST_TMP", tmp_path / "host-tmp")
+    snap, other = tmp_path / "snap" / "bin", tmp_path / "venv" / "bin"
+    for folder in (snap, other):
+        folder.mkdir(parents=True)
+    monkeypatch.setattr(tool_paths, "SNAP_BIN", snap)
+    monkeypatch.setattr(tool_paths, "_tool_bin_dirs", _BIN_DIRS)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("PATH", ":".join([*([str(snap)] * on_path), str(other), "/usr/bin:/bin"]))
+    said: list[str] = []
+    output = reporter.Reporter(out=print, err=said.append)
+    cfg = _cfg(isolation=isolation)
+    confine.warn_sandbox_gaps(isolation, _env(6), cfg, root=root, reporter=output)
+    assert str(snap) in tool_paths.jail_search_path().split(":")
+    assert not [line for line in said if str(snap) in line]
+    assert [line for line in said if str(other) in line] == [
+        f"[agent6] WARNING: Commands cannot run programs from {other} on PATH; "
+        "add the folder of their installation to sandbox.tool_paths."
+    ]
+
+
+@pytest.mark.parametrize("isolation", ["partial", "full"])
+def test_a_path_folder_in_dev_shm_is_named_with_the_key_that_adds_it(
+    isolation: kinds.IsolationLevel, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The launcher binds no tool folder in /dev, so `sandbox.tool_paths` adds nothing there."""
+    shm = pathlib.Path("/dev/shm")
+    if not os.access(shm, os.W_OK):
+        pytest.skip("needs a writable /dev/shm")
+    said: list[str] = []
+    output = reporter.Reporter(out=print, err=said.append)
+    with tempfile.TemporaryDirectory(prefix="agent6-warned-", dir=shm) as folder:
+        monkeypatch.setenv("PATH", f"{folder}:/usr/bin:/bin")
+        cfg = _cfg(isolation=isolation)
+        confine.warn_sandbox_gaps(isolation, _env(6), cfg, root=tmp_path, reporter=output)
+    assert [line for line in said if folder in line] == [
+        f"[agent6] WARNING: Commands cannot run programs from {folder} on PATH; "
+        "add the folder of their installation to sandbox.extra_read_paths."
     ]
 
 

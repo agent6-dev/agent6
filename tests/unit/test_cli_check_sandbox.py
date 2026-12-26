@@ -624,13 +624,49 @@ def test_check_sandbox_lists_the_commands_path_in_search_order(
         ]
     else:
         assert rows == [
-            f"    --           {outside}  ! (sandbox.extra_read_paths adds it)",
+            f"    --           {outside}  ! (add the folder of its installation to"
+            " sandbox.tool_paths)",
             "    ro           /bin",
             f"    rw           {root}/tools",
             f"    rw           {root}",
             f"                 {root}/missing  (missing)",
             "    ro           /usr/bin  (added by agent6)",
         ]
+
+
+@pytest.mark.usefixtures("stub_jail")
+@pytest.mark.parametrize("isolation", ["full", "partial"])
+@pytest.mark.parametrize("on_path", [True, False])
+@pytest.mark.parametrize("granted", [True, False])
+def test_the_folder_of_snap_programs_has_the_reason_and_no_mark(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    isolation: str,
+    on_path: bool,
+    granted: bool,
+) -> None:
+    """The row named a key, and no snap program starts with the folder granted."""
+    _force_profile(monkeypatch, isolation)
+    monkeypatch.setattr(sandbox_paths, "PARTIAL_SYSTEM_RW", ())
+    monkeypatch.setattr(policy, "HOST_TMP", tmp_path / "host-tmp")
+    snap = tmp_path / "snap" / "bin"
+    snap.mkdir(parents=True)
+    monkeypatch.setattr(tool_paths, "SNAP_BIN", snap)
+    monkeypatch.setattr(tool_paths, "_tool_bin_dirs", lambda: (snap,))
+    monkeypatch.setenv("PATH", f"{snap}:/usr/bin:/bin" if on_path else "/usr/bin:/bin")
+    reads = (str(snap),) if granted else ()
+    cfg = config_model.Config(sandbox=sandbox_config.SandboxConfig(extra_read_paths=reads))
+
+    check_sandbox.check_sandbox_section(cfg)
+
+    out = capsys.readouterr().out.split("  PATH (searched in order):\n")[1].split("\n\n")[0]
+    notes = [*(["added by agent6"] * (not on_path))]
+    notes += ["snap programs do not start in a jail"] * (not granted)
+    said = f"  ({'; '.join(notes)})" if notes else ""
+    assert [line for line in out.splitlines() if str(snap) in line] == [
+        f"    {'ro' if granted else '--'}           {snap}{said}"
+    ]
 
 
 def test_every_tool_folder_in_use_is_a_row(
@@ -1406,6 +1442,8 @@ def test_an_entry_in_a_system_folder_that_leads_out_has_the_row_of_its_target(
     ("target", "advice"),
     [
         ("/srv/tools/mytool", "add its folder to sandbox.tool_paths"),
+        ("/dev/shm/x/mytool", "add its folder to sandbox.extra_read_paths"),
+        ("/snap/bin/mytool", "snap programs do not start in a jail"),
         ("/home/you/mytool", "move the target into its own subdirectory"),
     ],
 )

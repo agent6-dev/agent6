@@ -29,6 +29,7 @@ from tests import jail_cases, link_env
 pytestmark = pytest.mark.parametrize("level", jail_cases.CONFINED)
 
 _SHM = pathlib.Path("/dev/shm")
+_READ = "sandbox.extra_read_paths"
 
 
 @pytest.fixture
@@ -156,12 +157,11 @@ def _ask(
     return _Told(row.status, row.detail, _warnings(level, cfg, "gate-tool"), _run(level, cfg, word))
 
 
-def _grantable(link: pathlib.Path, target: pathlib.Path) -> _Told:
-    """Return what agent6 says of a link to a target whose folder a tool path shows."""
+def _grantable(link: pathlib.Path, target: pathlib.Path, key: str = "sandbox.tool_paths") -> _Told:
+    """Return what agent6 says of a link to a target whose folder a key shows."""
     return _Told(
         "FAIL",
-        f"{link} leads to {target}, which commands cannot see;"
-        f" sandbox.tool_paths adds {target.parent}",
+        f"{link} leads to {target}, which commands cannot see; {key} adds {target.parent}",
         [],
         None,
     )
@@ -188,6 +188,38 @@ def test_a_link_out_of_the_jail_fails_the_check(
     assert _ask(level) == _grantable(link, target)
     # The advice works.
     assert _ask(level, tools=(target.parent,)) == _Told("PASS", f"resolves to {link}", [], "ran\n")
+
+
+def test_the_key_that_the_check_names_for_a_program_in_dev_shm_works(
+    level: kinds.IsolationLevel, bins: pathlib.Path, shm: pathlib.Path
+) -> None:
+    """The check named `sandbox.tool_paths`, and failed with the same words once it was set."""
+    target = _tool(shm / "bin")
+    link = bins / "gate-tool"
+    link.symlink_to(target)
+    assert _ask(level) == _grantable(link, target, _READ)
+    granted = _ask(level, "gate-tool", target.parent)
+    assert granted == _Told("PASS", f"resolves to {link}", [], "ran\n")
+
+
+def test_a_link_to_a_snap_program_has_the_reason_in_place_of_a_key(
+    level: kinds.IsolationLevel,
+    bins: pathlib.Path,
+    disk: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The check said to add `/snap/bin`, and no snap program starts with it added."""
+    target = _tool(disk / "snap" / "bin")
+    monkeypatch.setattr(tool_paths, "SNAP_BIN", target.parent)
+    link = bins / "gate-tool"
+    link.symlink_to(target)
+    assert _ask(level) == _Told(
+        "FAIL",
+        f"{link} leads to {target}, which commands cannot see;"
+        " snap programs do not start in a jail",
+        [],
+        None,
+    )
 
 
 @pytest.mark.parametrize("where", ["home", "xdg/config/agent6", "xdg/state/agent6/repo"])
@@ -308,7 +340,7 @@ def test_a_link_inside_a_linked_grant_to_its_real_name_runs_where_that_name_show
     (shm / "tool-1.2" / "gate-tool").symlink_to(target)
     expected = _Told("PASS", f"resolves to {link}", [], "ran\n")
     assert _ask(level, "gate-tool", grant) == (
-        expected if level == "partial" else _grantable(link, target)
+        expected if level == "partial" else _grantable(link, target, _READ)
     )
 
 
@@ -338,7 +370,7 @@ def test_a_word_with_a_slash_is_followed_from_the_checkout(
     link.parent.mkdir(exist_ok=True)
     link.symlink_to(target)
     told = _ask(level, word)
-    assert told == dataclasses.replace(_grantable(link, target), warnings=[])
+    assert told == _grantable(link, target, _READ)
     link.unlink()
     _tool(link.parent)
     assert _ask(level, word) == _Told("PASS", f"resolves to {word}", [], "ran\n")
@@ -377,7 +409,8 @@ _SHOWN = _Folder("ro", searched=True, warnings=[], stdout="ran\n")
 def _unshown(folder: pathlib.Path) -> _Folder:
     """Return what is said of a folder that the level does not show."""
     warning = (
-        f"Commands cannot run programs from {folder} on PATH; sandbox.extra_read_paths adds it."
+        f"Commands cannot run programs from {folder} on PATH; add the folder of their"
+        " installation to sandbox.tool_paths."
     )
     return _Folder("--", searched=False, warnings=[warning], stdout=None)
 

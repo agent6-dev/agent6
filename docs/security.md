@@ -610,21 +610,22 @@ Outside a container, commands search the `PATH` agent6 started with.
 They then search the folders in this list that exist and are not already on `PATH`: `/usr/bin`, `/bin`, `/usr/local/bin`, `/usr/local/sbin`, `~/.local/bin`, `~/.cargo/bin`, `/opt/homebrew/bin`, `/snap/bin`, then the wheel's `rg` folder.
 Under `partial` and `full`, commands see a folder only if a grant or a `sandbox.tool_paths` folder covers it.
 Both keep any other folder off the commands' `PATH`.
-A run warns once at startup for each existing `PATH` folder the sandbox leaves out.
-`agent6 check sandbox` marks those folders `--` and labels the folders it appends `added by agent6`.
+A run warns once at startup for each existing `PATH` folder the sandbox leaves out, except `/snap/bin`: snap programs do not start in a jail.
+`agent6 check sandbox` marks each folder left out `--` and labels the folders it appends `added by agent6`.
 A hand-made link in the folders from `/usr/local/bin` to `/snap/bin` needs its target's folder in `sandbox.tool_paths`; `agent6 check sandbox` lists such links.
 
 Start agent6 from a shell where the tool is active.
 Add the settings once per installation or environment.
-`sandbox.extra_read_paths` also lets the file tools read the folder.
 
-- **nvm:** `agent6 config add sandbox.extra_read_paths "${NVM_BIN%/bin}"`
+- **nvm:** `agent6 config add sandbox.tool_paths "${NVM_BIN%/bin}"`
 - **pyenv:** `agent6 config add sandbox.extra_read_paths "$(pyenv root)"`
+    - `sandbox.extra_read_paths` also lets the file tools read the folder.
     - Only where that folder is not `~/.pyenv`: `export PYENV_ROOT="$(pyenv root)"` in the shell that starts agent6, and `agent6 config add sandbox.pass_env PYENV_ROOT`
-- **conda:** `agent6 config add sandbox.extra_read_paths "$CONDA_PREFIX"`
+- **conda:** `agent6 config add sandbox.tool_paths "$CONDA_PREFIX"`
     - For tools that read `CONDA_PREFIX`: `agent6 config add sandbox.pass_env CONDA_PREFIX`
 - **A virtualenv outside the checkout:** From the checkout, add the settings for this repository.
-    - `agent6 config add --repo sandbox.extra_read_paths "$VIRTUAL_ENV"`
+    - `agent6 config add --repo sandbox.tool_paths "$VIRTUAL_ENV"`
+    - If its Python lies elsewhere (pyenv, conda), add that installation too.
     - `agent6 config add --repo sandbox.pass_env VIRTUAL_ENV`
 
 Check the search order with `agent6 check sandbox`.

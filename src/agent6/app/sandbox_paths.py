@@ -191,11 +191,7 @@ def _hidden_tool_rows(hidden_tools: Sequence[tool_paths.HiddenTool]) -> list[Row
             "--",
             tool.link,
             f"not readable in the jail: leads to {tool.target}; "
-            + (
-                "add its folder to sandbox.tool_paths"
-                if tool.grantable
-                else "move the target into its own subdirectory"
-            ),
+            + (tool.advice.reason or f"add its folder to {tool.advice.key}"),
             "tool",
         )
         for tool in hidden_tools
@@ -679,7 +675,7 @@ def program_lookup(
         if path in rows:
             continue
         notes = ["added by agent6"] if index >= count else []
-        mode = ""
+        mode, key = "", ""
         if not path.is_dir():
             notes.append("missing")
         else:
@@ -688,8 +684,10 @@ def program_lookup(
             modes = [access(step) for step in _steps(path, level, linked)]
             mode = "--" if "--" in modes else modes[-1]
             if mode == "--":
-                notes.append("sandbox.extra_read_paths adds it")
-        rows[path] = Row(mode, path, "; ".join(notes), warning=mode == "--")
+                advice = tool_paths.folder_advice(path)
+                key = advice.key
+                notes.append(advice.reason or f"add the folder of its installation to {key}")
+        rows[path] = Row(mode, path, "; ".join(notes), warning=bool(key))
     shown = os.pathsep.join(entry for entry in entries if rows[root / entry].mode != "--")
     return ProgramLookup(root, shown, tuple(rows.values()), hidden)
 

@@ -271,11 +271,7 @@ def _doctor_check_verify(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
     found = sandbox_paths.program_lookup(cfg, pathlib.Path.cwd()).find(head)
     ok = isinstance(found, str)
     if isinstance(found, tool_paths.HiddenTool):
-        remedy = (
-            f"sandbox.tool_paths adds {found.target.parent}"
-            if found.grantable
-            else "move the target into its own subdirectory"
-        )
+        remedy = found.advice.reason or f"{found.advice.key} adds {found.target.parent}"
         detail = f"{found.link} leads to {found.target}, which commands cannot see; {remedy}"
     else:
         detail = f"resolves to {found}" if ok else f"not found on the command PATH: {head!r}"

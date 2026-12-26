@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 
 COMMAND_PATH_NOTE = (
     "Commands search the PATH agent6 was started with, then the standard bin folders not on it;"
-    " sandbox.extra_read_paths adds a folder the sandbox does not show."
+    " sandbox.tool_paths adds an installation the sandbox does not show."
 )
 
 

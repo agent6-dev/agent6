@@ -33,6 +33,7 @@ _PROGRAM_ROOTS = (
 SYSTEM_BINDS = (*_PROGRAM_ROOTS, pathlib.Path("/etc/alternatives"), pathlib.Path("/etc/fonts"))
 # The folders a `full` jail builds itself: it shows a part of the host's alone.
 _BUILT_ROOTS = (pathlib.Path("/etc"), pathlib.Path("/dev"))
+SNAP_BIN = pathlib.Path("/snap/bin")
 
 
 def in_system_bind(p: pathlib.Path) -> bool:
@@ -93,13 +94,43 @@ def _tool_bin_dirs() -> tuple[pathlib.Path, ...]:
         home / ".local/bin",
         home / ".cargo/bin",
         pathlib.Path("/opt/homebrew/bin"),
-        pathlib.Path("/snap/bin"),
+        SNAP_BIN,
     )
 
 
 def _ripgrep_dirs() -> tuple[pathlib.Path, ...]:
     """Return the folder of the wheel's `rg`, searched last, or nothing without a bundle."""
     return () if ripgrep.bundled() is None else (ripgrep.DIR,)
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class FolderAdvice:
+    """How programs that a jail does not show get into it. One of the two is set.
+
+    Attributes:
+        key: The config key that adds their folder.
+        reason: Why no key does, or what to do in place of adding it.
+    """
+
+    key: str = ""
+    reason: str = ""
+
+
+def folder_advice(folder: pathlib.Path) -> FolderAdvice:
+    """Return the narrowest key that adds a folder of programs to the jails.
+
+    Args:
+        folder: A folder that a jail does not show. What is granted is not looked at.
+
+    Returns:
+        The key, or the reason why none makes the folder's programs start.
+    """
+    if folder == SNAP_BIN:
+        # The launcher sets no_new_privs, which keeps a snap program from the rights it needs.
+        return FolderAdvice(reason="snap programs do not start in a jail")
+    # The launcher gets no tool folder there: `bound` leaves it out.
+    built = any(p.is_relative_to(r) for p in (folder, folder.resolve()) for r in _BUILT_ROOTS)
+    return FolderAdvice(key="sandbox.extra_read_paths" if built else "sandbox.tool_paths")
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -115,9 +146,11 @@ class HiddenTool:
     target: pathlib.Path
 
     @property
-    def grantable(self) -> bool:
-        """Return whether to advise a grant of the target's folder: never $HOME or a private dir."""
-        return not _never_mounted(self.target.parent)
+    def advice(self) -> FolderAdvice:
+        """Return the advice for the target's folder: never to grant $HOME or a private dir."""
+        if _never_mounted(self.target.parent):
+            return FolderAdvice(reason="move the target into its own subdirectory")
+        return folder_advice(self.target.parent)
 
 
 def linked_tools() -> tuple[pathlib.Path, ...]:

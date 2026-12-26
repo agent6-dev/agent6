@@ -24,7 +24,7 @@ from agent6.config import sandbox_config
 from agent6.context import skills
 from agent6.machine import installed
 from agent6.models import registry
-from agent6.sandbox import detect, jail_launcher
+from agent6.sandbox import detect, jail_launcher, tool_paths
 from agent6.tools import policy as tools_policy
 from agent6.tools import skill_folders, skill_tools, target_policy
 from agent6.viewmodel import config_view
@@ -243,12 +243,12 @@ def _warn_command_paths(
     reporter: app_reporter.Reporter,
     named: Collection[pathlib.Path],
 ) -> None:
-    """Name the PATH folders commands cannot see, but for those a warning has named already."""
+    """Name the PATH folders that a key adds, but for those a warning has named already."""
     for folder in lookup.folders:
         if folder.warning and folder.path not in named:
             reporter.warn_once(
-                f"Commands cannot run programs from {folder.path} on PATH; "
-                "sandbox.extra_read_paths adds it."
+                f"Commands cannot run programs from {folder.path} on PATH; add the folder of"
+                f" their installation to {tool_paths.folder_advice(folder.path).key}."
             )
 
 
