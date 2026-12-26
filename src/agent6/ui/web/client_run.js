@@ -392,7 +392,8 @@ function questionBox(q, base, extra) {
   return box;
 }
 
-// Take a prompt that is no longer open off the page, or `keep` its box, closed and saying `why`.
+// Take a prompt that is no longer open off the page, or `keep` its box, closed and saying `why`,
+// a text or a promise of one.
 // `shell` is the box, or the Questions page's card around it. A frame can close a question before
 // the reply to this box's own Send: an answer that landed takes the box with it.
 async function closePrompt(shell, why, keep) {
@@ -400,8 +401,9 @@ async function closePrompt(shell, why, keep) {
   shell.classList.add('closed');
   const box = shell.closest('.prompt-box') || shell.querySelector('.prompt-box');
   if (await box.sent) { dropPrompt(shell); return; }
+  const said = await why;
   box.setNote('');
-  closeBox(box, why);
+  closeBox(box, said);
 }
 
 // Whether somebody answered the question. A stop, and nobody to ask, close one too: with empty
@@ -409,6 +411,8 @@ async function closePrompt(shell, why, keep) {
 function somebodyAnswered(q) {
   return !!q?.answered && (q.answers.some(Boolean) || q.source === 'frontend' || q.source === 'late');
 }
+// Why a question's box closed, on every page: `q` is the question in its asker's state, if it is there.
+function closedBy(q) { return somebodyAnswered(q) ? answeredElsewhere : noLongerOpen; }
 
 // The drawer shows launch settings. Only an exact match describes this execution.
 function paintApprovalPolicy(cards, text) {
@@ -516,7 +520,7 @@ function paintPrompts(cards, s) {
   const asked = new Map((s.questions || []).map(q => [pfx + 'q:' + q.id, q]));
   const have = new Map(Array.from(host.querySelectorAll(':scope > :not(.closed)'), box => [box.dataset.key, box]));
   for (const [key, box] of have) {
-    if (!build[key]) closePrompt(box, somebodyAnswered(asked.get(key)) ? answeredElsewhere : noLongerOpen, typedIn(box));
+    if (!build[key]) closePrompt(box, closedBy(asked.get(key)), typedIn(box));
   }
   let prev = null;
   for (const key of want) {

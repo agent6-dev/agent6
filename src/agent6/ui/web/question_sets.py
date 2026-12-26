@@ -8,7 +8,6 @@ import pathlib
 import time
 from typing import Any
 
-from agent6.sessions import ipc
 from agent6.viewmodel import questions
 
 
@@ -18,20 +17,18 @@ def payload(cwd: pathlib.Path, folds: questions.Folds) -> dict[str, Any]:
     Attributes:
         sets: The open sets, those a run waits on first, then oldest first.
         none_open: The line the page shows when no set is open.
-        answered_elsewhere: The line an open form shows once its set closed elsewhere.
 
     Args:
         cwd: The repository.
         folds: The server's holder, so a poll reads only what each journal gained.
 
     Returns:
-        The sets and the page's two lines.
+        The sets and the page's line.
     """
     now = time.time()
     return {
         "sets": [_question_set(s, now) for s in questions.open_sets(cwd, folds)],
         "none_open": questions.NONE_OPEN,
-        "answered_elsewhere": ipc.ANSWERED_ELSEWHERE,
     }
 
 

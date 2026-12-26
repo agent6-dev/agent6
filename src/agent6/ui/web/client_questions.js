@@ -41,10 +41,20 @@ function questionCard(set) {
   head.appendChild(el('span', 'qset-status'));
   const base = set.machine ? '/api/machine/' + encodeURIComponent(set.machine) : '/api/session/' + encodeURIComponent(set.session);
   card.appendChild(questionBox(set, base, set.machine ? { state: set.state } : {}));
+  card.howClosed = () => howClosed(set, base);
   paintQuestionHead(card, set);
   // Capture, since an option's fill dispatches an input event that does not bubble.
   card.addEventListener('input', () => { card.dataset.typed = ''; }, { capture: true, once: true });
   return card;
+}
+
+// The page lists open sets only, so the asker's own state says how one closed. A machine's is its
+// newest agent state's, and an earlier one's question is no longer open.
+async function howClosed(set, base) {
+  try {
+    const s = await getJSON(set.machine ? base + '/reasoning' : base);
+    return closedBy((s.state_dir || '') === set.state ? s.questions.find(q => q.id === set.id) : null);
+  } catch (_) { return noLongerOpen; }
 }
 
 function paintQuestionHead(card, set) {
@@ -60,7 +70,9 @@ function paintQuestions(host, data) {
   const have = new Map(Array.from(host.querySelectorAll(':scope > .qset:not(.closed)'), card => [card.dataset.key, card]));
   for (const [key, card] of have) {
     // A form the operator is in, or typed into here, stays when its set closes elsewhere.
-    if (!want.has(key)) closePrompt(card, data.answered_elsewhere, card.contains(document.activeElement) || card.dataset.typed !== undefined);
+    if (want.has(key)) continue;
+    const keep = card.contains(document.activeElement) || card.dataset.typed !== undefined;
+    closePrompt(card, keep && card.howClosed(), keep);
   }
   let prev = null;
   for (const [key, set] of want) {

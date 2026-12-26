@@ -15,6 +15,7 @@ import pytest
 
 from agent6 import paths
 from agent6.sessions import ipc, ipc_questions, process
+from agent6.ui.cli import entry
 from agent6.viewmodel import questions
 from tests import launch_env
 from tests.web import captures, session_logs, test_machine_browser, test_web_browser
@@ -278,4 +279,69 @@ def test_a_machines_set_is_answered_in_its_agent_state(
     _until(page, lambda: ipc_questions.question_answers_written(state, "question-1"), "the answer")
     assert ipc_questions.peek_question_answers(state, "question-1") == ("main",)
     expect(page.get_by_text(questions.NONE_OPEN)).to_be_visible()
+    assert not errors
+
+
+# What a stop leaves for the question it interrupts: nobody answered.
+STOPPED = {
+    "type": "question.answer",
+    "id": "question-1",
+    "answers": [""],
+    "source": "await-frontend",
+    "unseen": True,
+}
+
+
+@pytest.mark.parametrize("asker", ["session", "machine"])
+@pytest.mark.parametrize(
+    ("end", "why"),
+    [("stop", ipc_questions.NO_LONGER_OPEN), ("answer", ipc.ANSWERED_ELSEWHERE)],
+    ids=["stop", "answer"],
+)
+def test_a_typed_answer_says_how_its_set_closed(
+    open_page: OpenPage,
+    port: int,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    asker: str,
+    end: str,
+    why: str,
+) -> None:
+    """A stop left the form reading `already answered from another surface`: nobody answered."""
+    from playwright.sync_api import expect
+
+    monkeypatch.chdir(tmp_path)
+    if asker == "machine":
+        machine = test_machine_browser._machine(
+            tmp_path,
+            "builder",
+            test_machine_browser.LOOP,
+            [],
+            [*test_machine_browser._talk(1), _ask(60, "Which DB?")],
+            alive=True,
+        )
+        asking = machine / "states" / "0000-work"
+    else:
+        asking = session_logs.write_run(
+            tmp_path, "asking-run-AAA111", [_ask(60, "Which DB?")], live=True
+        )
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/questions")
+    field = page.get_by_role("textbox", name="Which DB?")
+    field.click()
+    page.keyboard.type("Postgres")
+    expect(page.locator(".qset").get_by_role("status")).to_have_text("Draft saved")
+    if end == "stop":
+        with (asking / "logs.jsonl").open("a", encoding="utf-8") as log:
+            log.write(json.dumps(STOPPED) + "\n")
+    elif asker == "session":
+        assert entry.main(["answer", asking.name, "sqlite"]) == 0
+    else:
+        assert ipc_questions.write_question_answers(asking, "question-1", ["sqlite"])
+    closed = page.locator(".qset.closed")
+    expect(closed.get_by_role("status")).to_have_text(why, timeout=10_000)
+    expect(field).to_have_value("Postgres")
+    expect(field).to_be_focused()
+    expect(field).not_to_be_editable()
+    captures.save(page, f"questions-closed-{asker}-{end}")
     assert not errors

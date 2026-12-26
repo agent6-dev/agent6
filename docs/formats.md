@@ -2006,7 +2006,6 @@ Source: `ui.web.question_sets.payload`.
 
 - `sets` (`JSON`): The open sets, those a run waits on first, then oldest first.
 - `none_open` (`JSON`): The line the page shows when no set is open.
-- `answered_elsewhere` (`JSON`): The line an open form shows once its set closed elsewhere.
 
 ### `/api/questions` set
 
