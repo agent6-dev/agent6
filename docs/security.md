@@ -316,7 +316,7 @@ The host imports commits with `git fetch` from the clone through the hardened gi
 #### Masks and refusals
 
 `full` hides agent6's config directory and state base plus `sandbox.hide_paths`, not its data directory (installed skills) or cache (regenerable lists) by default.
-It masks each given and resolved name, including the corresponding name inside a symlinked grant.
+It masks a hidden path in every mount that shows it, whatever name the mount has.
 A hidden file or directory looks empty; writes fail with `Read-only file system`.
 Landlock permits directory listings across the private root, including synthetic parents and empty masks, without granting file reads, execution or writes there.
 

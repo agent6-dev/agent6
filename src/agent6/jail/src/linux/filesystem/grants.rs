@@ -12,7 +12,7 @@ use super::mounts;
 use crate::system::plan::paths::{self, Grant, MaskStep, MountPoint};
 use crate::system::sources::is_folder;
 
-pub fn bind_grant(root: &Root, grant: Grant, source: &OwnedFd) -> io::Result<()> {
+pub fn bind_grant(root: &mut Root, grant: Grant, source: &OwnedFd) -> io::Result<()> {
     let named = |what: &dyn std::fmt::Display| io::Error::other(format!("{grant}: {what}"));
     let unopened = |e: io::Error| named(&format_args!("mount point: {e}"));
     let target = grant.target(root.name).map_err(io::Error::other)?;
@@ -29,7 +29,7 @@ pub fn bind_grant(root: &Root, grant: Grant, source: &OwnedFd) -> io::Result<()>
         }
     };
     let bind = paths::recursive_bind(grant.source, target);
-    mounts::bind(source, &bind, Some(grant.floor()), point)
+    root.bind(source, &bind, Some(grant.floor()), point)
         .map_err(|e| named(&e.text("bind: ", "remount: ")))
 }
 

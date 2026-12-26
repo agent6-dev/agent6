@@ -11,12 +11,10 @@ fn grant<'a>(access: GrantAccess, name: &'a str, source: &'a str) -> Grant<'a> {
 }
 
 #[test]
-fn grant_sources_take_the_first_match_but_masks_cover_every_alias() {
-    let mut policy: Policy = serde_json::from_str(
+fn grant_sources_take_the_first_match() {
+    let policy: Policy = serde_json::from_str(
         r#"{"cwd":"/ws", "argv":["true"], "memory_limit_mib":0,
-            "hide_paths":["/link", "/link", "/real/a", "/alias/a", "/missing"],
-            "grant_sources":[["/alias","/real"],["/alias","/other"],
-                             ["/second","/real"],["/third","/second"]]}"#,
+            "grant_sources":[["/alias","/real"],["/alias","/other"]]}"#,
     )
     .unwrap();
     assert_eq!(
@@ -25,35 +23,47 @@ fn grant_sources_take_the_first_match_but_masks_cover_every_alias() {
     );
     let plain = Path::new("/alias/a");
     assert_eq!(grant_source(&policy, plain), plain);
+}
 
-    extend_hidden(
-        &mut policy,
-        vec![
-            "/real".into(),
-            "/real".into(),
-            "/real/a".into(),
-            "/other/b".into(),
-        ],
-    );
-    let expected = [
-        "/link",
-        "/link",
+#[test]
+fn a_mask_goes_to_each_place_where_a_bind_shows_a_hidden_path_once() {
+    let binds = [
+        ("/usr", "/usr"),
+        // A system folder that is a link on the host.
+        ("/usr/lib", "/lib"),
+        ("/real", "/alias"),
+        ("/real/a", "/alias/a"),
+        ("/real", "/second"),
+        ("/ws/file", "/ws/file"),
+    ]
+    .map(|(source, name)| Shown {
+        source: source.into(),
+        name: name.into(),
+    });
+    let hidden = [
+        "/usr/lib/x",
         "/real/a",
+        "/real",
+        "/ws/file",
+        "/ws/file",
+        "/ws",
+        "/real2",
+        "/nowhere",
+    ]
+    .map(PathBuf::from);
+    let places = mask_places(&hidden, &binds);
+    let expected = [
+        "/usr/lib/x",
+        "/lib/x",
         "/alias/a",
-        "/missing",
-        "/real",
-        "/real",
-        "/other/b",
+        "/alias",
         "/second/a",
-        "/alias",
         "/second",
-        "/alias",
-        "/second",
-        "/alias/b",
+        "/ws/file",
     ];
-    assert_eq!(policy.hide_paths, expected.map(PathBuf::from));
-    // Joining an empty suffix would append a slash to a file name.
-    assert_eq!(policy.hide_paths[9].as_os_str(), "/alias");
+    // Bytes, not paths: a slash after the name of a file would fail its mask.
+    let spelled: Vec<_> = places.iter().map(|place| place.as_os_str()).collect();
+    assert_eq!(spelled, expected);
 }
 
 #[test]
@@ -67,7 +77,7 @@ fn each_grant_pass_checks_sources_in_order_before_deciding_on_system_binds() {
     .unwrap();
     let mut checked = Vec::new();
     let outside: Vec<_> = GrantPass::Outside
-        .grants(&policy, |source| {
+        .grants(&policy, &[], |source| {
             checked.push(source.to_owned());
             source != Path::new("/usr/missing")
         })
@@ -95,7 +105,7 @@ fn each_grant_pass_checks_sources_in_order_before_deciding_on_system_binds() {
     );
     assert_eq!(
         GrantPass::Inside
-            .grants(&policy, |_| true)
+            .grants(&policy, &[], |_| true)
             .collect::<Vec<_>>(),
         [
             Ok(grant(Read, "/ws/r", "/r-src")),
@@ -294,15 +304,15 @@ fn a_mask_that_meets_a_link_or_cannot_be_opened_ends_the_start() {
 fn holes_recheck_only_strict_descendants_with_writes_before_reads() {
     let policy: Policy = serde_json::from_str(
         r#"{"cwd":"/ws", "argv":["true"], "memory_limit_mib":0,
-            "hide_paths":["/hidden", "/usr/tree"],
             "extra_rw_paths":["/hidden", "/hidden/missing", "/hidden/w"],
             "extra_ro_paths":["/hidden2/file", "/hidden/r", "/usr/tree/r"],
             "grant_sources":[["/hidden/w","/host/w"]]}"#,
     )
     .unwrap();
+    let masks = ["/hidden", "/usr/tree"].map(PathBuf::from);
     let mut checked = Vec::new();
     let grants = GrantPass::ThroughMasks
-        .grants(&policy, |source| {
+        .grants(&policy, &masks, |source| {
             checked.push(source.to_owned());
             source != Path::new("/hidden/missing")
         })

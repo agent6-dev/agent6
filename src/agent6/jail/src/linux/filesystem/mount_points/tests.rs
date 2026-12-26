@@ -37,10 +37,7 @@ impl Scratch {
     }
 
     fn root(&self) -> Root<'_> {
-        Root {
-            handle: open_nofollow(AT_FDCWD, &self.name).unwrap(),
-            name: &self.name,
-        }
+        Root::new(open_nofollow(AT_FDCWD, &self.name).unwrap(), &self.name)
     }
 
     fn at(&self, name: &str) -> PathBuf {

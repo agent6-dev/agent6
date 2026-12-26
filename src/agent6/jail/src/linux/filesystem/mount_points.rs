@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The mount points of the jail, opened and made below the handle of its new root.
+//! The mount points of the jail, opened and made below the handle of its new root, and its binds.
 
 use std::ffi::OsStr;
 use std::io;
@@ -8,10 +8,13 @@ use std::path::Path;
 
 use nix::errno::Errno;
 use nix::fcntl::{openat, openat2, OFlag, OpenHow, ResolveFlag};
+use nix::mount::MsFlags;
 use nix::sys::stat::{fstat, mkdirat, Mode};
 use nix::unistd::{symlinkat, unlinkat, UnlinkatFlags};
 
-use crate::system::plan::paths::Found;
+use super::mounts::{self, BindError};
+use crate::system::plan::paths::{Found, Shown};
+use crate::system::plan::MountSpec;
 use crate::system::sources::is_folder;
 
 /// The jail's new root.
@@ -20,9 +23,35 @@ pub struct Root<'a> {
     pub handle: OwnedFd,
     /// What the plan calls it: a folder of the stage before the pivot, `/` after it.
     pub name: &'a Path,
+    /// What each bind attached so far shows. A bind that was left out is not there.
+    pub shown: Vec<Shown>,
 }
 
-impl Root<'_> {
+impl<'a> Root<'a> {
+    pub fn new(handle: OwnedFd, name: &'a Path) -> Self {
+        Self {
+            handle,
+            name,
+            shown: Vec::new(),
+        }
+    }
+
+    /// Bind the host path that `source` holds, `bind.source` with no link on it, onto `point`.
+    pub fn bind(
+        &mut self,
+        source: impl AsFd,
+        bind: &MountSpec,
+        floor: Option<MsFlags>,
+        point: impl AsFd,
+    ) -> Result<(), BindError> {
+        mounts::bind(source, bind, floor, point)?;
+        self.shown.push(Shown {
+            source: bind.source.to_owned(),
+            name: Path::new("/").join(self.below(&bind.target)),
+        });
+        Ok(())
+    }
+
     /// Open what is at `target`, following no link and leaving the root by no `..`.
     pub fn open(&self, target: &Path) -> io::Result<Found<OwnedFd>> {
         self.find(self.below(target))

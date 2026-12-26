@@ -51,56 +51,42 @@ fn mount_own(root: &Root, spec: &MountSpec) -> io::Result<()> {
     mounts::mount_new(spec, point).map(drop).map_err(io_err)
 }
 
+/// Open a system path by name, with links followed, and give the real path it leads to.
+fn open_system(name: &Path) -> Option<(PathBuf, PathFd)> {
+    Some((name.canonicalize().ok()?, PathFd::new(name).ok()?))
+}
+
 fn bind_tree(
-    root: &Root,
+    root: &mut Root,
+    source: impl AsFd,
     tree: &MountSpec,
     floor: MsFlags,
-    failure: TreeFailure,
-    sources: &Sources,
 ) -> io::Result<()> {
-    let named;
-    let source = match failure {
-        TreeFailure::SkipMissing => {
-            named = PathFd::new(tree.source).ok();
-            named.as_ref().map(PathFd::as_fd)
-        }
-        TreeFailure::SkipFailed => sources.get(tree.source).map(OwnedFd::as_fd),
-        TreeFailure::Required => Some(sources[tree.source].as_fd()),
+    // The workspace: no link can be where a system folder goes, and a tool folder is skipped.
+    let Found::Opened(point) = root.folder(&tree.target)? else {
+        return Err(refused(Needed::Workspace, tree.source));
     };
-    let Some(source) = source else {
-        return Ok(());
-    };
-    let bound = root.folder(&tree.target).and_then(|found| {
-        // The workspace: no link can be where a system folder goes, and a tool folder is skipped.
-        let Found::Opened(point) = found else {
-            return Err(refused(Needed::Workspace, tree.source));
-        };
-        mounts::bind(source, tree, Some(floor), point).map_err(|e| io::Error::other(e.text("", "")))
-    });
-    // Without its flags a tool folder would let the child overwrite a tool the host will run.
-    // A bind attaches last, so a failed one leaves the folder missing and never writable.
-    if failure == TreeFailure::SkipFailed {
-        return Ok(());
-    }
-    bound
+    root.bind(source, tree, Some(floor), point)
+        .map_err(|e| io::Error::other(e.text("", "")))
 }
 
 fn refused(mount: Needed, name: &Path) -> io::Error {
     io::Error::other(paths::link_refusal(mount, name))
 }
 
-fn bind_device(root: &Root, node: &MountSpec, source: impl AsFd) -> io::Result<()> {
+fn bind_device(root: &mut Root, source: impl AsFd, node: &MountSpec) -> io::Result<()> {
     let Found::Opened(point) = root.make(&node.target, false)? else {
         return Err(refused(Needed::Device, node.source));
     };
     if is_folder(&fstat(&point)?) {
         return Err(Errno::EISDIR.into());
     }
-    mounts::bind(source, node, None, point).map_err(|e| io::Error::other(e.text("", "")))
+    root.bind(source, node, None, point)
+        .map_err(|e| io::Error::other(e.text("", "")))
 }
 
 fn protect_paths(
-    root: &Root,
+    root: &mut Root,
     names: &[PathBuf],
     cwd: &Path,
     workspace: &Path,
@@ -136,13 +122,14 @@ fn protect_paths(
         let Found::Opened(point) = found else {
             return Err(refused(Needed::ProtectedPath, name));
         };
-        mounts::bind(&sources[name], &bind, Some(floor), point).map_err(|e| {
-            let at = target.display();
-            io::Error::other(e.text(
-                &format!("protect bind {} -> {at}: ", bind.source.display()),
-                &format!("protect remount-ro {at}: "),
-            ))
-        })?;
+        root.bind(&sources[name], &bind, Some(floor), point)
+            .map_err(|e| {
+                let at = target.display();
+                io::Error::other(e.text(
+                    &format!("protect bind {} -> {at}: ", bind.source.display()),
+                    &format!("protect remount-ro {at}: "),
+                ))
+            })?;
     }
     Ok(())
 }
@@ -155,16 +142,16 @@ fn build_and_pivot(
     new_root: &Path,
 ) -> io::Result<OwnedFd> {
     use RootStep::*;
+    use TreeFailure::*;
     let steps = plan::root_steps(policy, stage, new_root);
     // Made before its folder is there: each later step opens its mount point from this handle.
     let made = steps.iter().find_map(|step| match step {
         Mount(spec) if spec.target == new_root => Some(mounts::new_file_system(spec)),
         _ => None,
     });
-    let root = Root {
-        handle: made.expect("the plan mounts the root").map_err(io_err)?,
-        name: new_root,
-    };
+    let made = made.expect("the plan mounts the root").map_err(io_err)?;
+    let mut root = Root::new(made, new_root);
+    let mut places = Vec::new();
     let mut masks = Vec::new();
     for step in steps {
         match step {
@@ -184,25 +171,50 @@ fn build_and_pivot(
             Mount(spec) => mount_own(&root, &spec)?,
             CreateRoot => fs::create_dir(new_root)?,
             Dir(path) | Home(path) => drop(root.folder(&path)?.handle()?),
-            Tree(tree, floor, failure) => bind_tree(&root, &tree, floor, failure, sources)?,
-            DeviceIfPresent(node) => {
-                if let Ok(named) = PathFd::new(node.source) {
-                    bind_device(&root, &node, named)?;
+            Tree(tree, floor, SkipMissing) => {
+                if let Some((real, source)) = open_system(tree.source) {
+                    let tree = MountSpec {
+                        source: &real,
+                        ..tree
+                    };
+                    bind_tree(&mut root, source, &tree, floor)?;
                 }
             }
-            CheckedDevice(node) => bind_device(&root, &node, &sources[node.source])?,
+            // Without its flags a tool folder would let the child overwrite a tool the host will
+            // run. A bind attaches last, so a failed one leaves the folder missing, not writable.
+            Tree(tree, floor, SkipFailed) => {
+                if let Some(source) = sources.get(tree.source) {
+                    bind_tree(&mut root, source, &tree, floor).ok();
+                }
+            }
+            Tree(tree, floor, Required) => {
+                bind_tree(&mut root, &sources[tree.source], &tree, floor)?;
+            }
+            DeviceIfPresent(node) => {
+                if let Some((real, source)) = open_system(node.source) {
+                    let node = MountSpec {
+                        source: &real,
+                        ..node
+                    };
+                    bind_device(&mut root, source, &node)?;
+                }
+            }
+            CheckedDevice(node) => bind_device(&mut root, &sources[node.source], &node)?,
             Symlink(src, dst) => root.link(src, &dst)?,
             Grants(pass) => {
-                for grant in pass.grants(policy, |source| sources.contains_key(source)) {
+                for grant in pass.grants(policy, &places, |source| sources.contains_key(source)) {
                     let grant = grant.map_err(io::Error::other)?;
                     let source = &sources[grant.source];
-                    bind_grant(&root, grant, source)?;
+                    bind_grant(&mut root, grant, source)?;
                 }
             }
             Protect(names, workspace) => {
-                protect_paths(&root, names, &policy.cwd, &workspace, sources)?;
+                protect_paths(&mut root, names, &policy.cwd, &workspace, sources)?;
             }
-            Mask(names, empty) => masks = mask_hidden_paths(&root, names, &empty)?,
+            Mask(hidden, empty) => {
+                places = paths::mask_places(hidden, &root.shown);
+                masks = mask_hidden_paths(&root, &places, &empty)?;
+            }
             SealMasks => seal_masks(masks.drain(..))?,
             HomeLinks(home) => {
                 home_links::make(policy, sources, || Ok(root.open(&home)?.handle()?));
@@ -231,10 +243,7 @@ pub fn setup_rootfs(policy: &Policy, sources: &Sources) -> io::Result<()> {
             stage.display()
         );
     }
-    let root = Root {
-        handle: pivoted?,
-        name: Path::new("/"),
-    };
+    let root = Root::new(pivoted?, Path::new("/"));
 
     for step in plan::after_pivot(&policy.cwd) {
         match step {

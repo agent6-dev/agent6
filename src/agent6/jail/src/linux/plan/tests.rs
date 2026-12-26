@@ -119,27 +119,27 @@ fn only_confined_roots_are_checked_and_a_write_source_is_compared_not_looked_up(
 }
 
 #[test]
-fn hidden_names_alone_are_looked_up_and_expand_through_a_grant() {
+fn hidden_names_alone_are_looked_up_and_only_their_real_paths_stay() {
     let mut input = policy();
     input.extra_rw_paths.push("/grant".into());
     input.grant_sources.push(("/grant".into(), "/real".into()));
-    input.hide_paths.push("/secret".into());
+    input.hide_paths = ["/secret", "/nowhere", "/plain"].map(PathBuf::from).into();
     let mut plan = decide(input);
     let mut checked = Vec::new();
     plan.prepare_paths("/resolved".into(), |path| {
         checked.push(path.to_owned());
-        (path == Path::new("/secret")).then(|| PathBuf::from("/real/data"))
+        match path.to_str() {
+            Some("/secret") => Some("/real/data".into()),
+            Some("/plain") => Some("/plain".into()),
+            _ => None,
+        }
     })
     .unwrap();
-    assert_eq!(checked, [Path::new("/secret")]);
+    assert_eq!(checked, ["/secret", "/nowhere", "/plain"].map(Path::new));
     assert_eq!(plan.policy.cwd, Path::new("/resolved"));
     assert_eq!(
         plan.policy.hide_paths,
-        [
-            Path::new("/secret"),
-            Path::new("/real/data"),
-            Path::new("/grant/data")
-        ]
+        ["/real/data", "/plain"].map(Path::new)
     );
 }
 

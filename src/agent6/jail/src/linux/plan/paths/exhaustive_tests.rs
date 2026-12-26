@@ -2,107 +2,264 @@
 //! Each path rule checked on every input up to a bound.
 
 use std::cell::RefCell;
-use std::ffi::OsStr;
+use std::collections::HashSet;
+use std::ffi::{OsStr, OsString};
 
 use serde_json::json;
 
 use super::super::exhaustive_tests::{ensure, every_list, every_path, rebased, Inputs};
 use super::super::invariants::parsed;
+use super::super::{root_steps, RootStep, TreeFailure};
 use super::*;
 use GrantAccess::{Read, Write};
 
 const RW: MsFlags = MsFlags::MS_NOSUID.union(MsFlags::MS_NODEV);
 const RO: MsFlags = RW.union(MsFlags::MS_RDONLY);
 
-/// Every hidden name, given or newly resolved, and every name a grant shows it under is masked,
-/// spelled without a trailing slash, and each grant name binds the source of its first entry.
+/// Each grant name binds the source of its first entry, and any other name itself.
 #[test]
-fn grant_sources_take_the_first_match_but_masks_cover_every_alias() {
-    // The 7 paths of depth 2 over a and b; up to 2 hidden names, 2 grant entries and 1
-    // resolved name: 1,117,656 inputs, 9.4 s in a debug build.
-    const DEPTH: usize = 2;
-    const HIDDEN: usize = 2;
-    const ENTRIES: usize = 2;
-    const RESOLVED: usize = 1;
-    let names = every_path(&["a", "b"], DEPTH);
-    let entries: Vec<_> = names
-        .iter()
-        .flat_map(|name| {
-            names
-                .iter()
-                .map(move |source| (name.clone(), source.clone()))
-        })
-        .collect();
-    let hidden_lists: Vec<_> = every_list(&names, HIDDEN).collect();
-    let batches: Vec<_> = every_list(&names, RESOLVED).collect();
+fn grant_sources_take_the_first_match() {
+    // Up to 3 entries among the 49 pairs of the 7 paths of depth 2 over a and b, each path looked
+    // up: 840,700 inputs, 0.8 s in a debug build.
+    const ENTRIES: usize = 3;
+    let names = every_path(&["a", "b"], 2);
     let mut policy = parsed(json!({})).policy;
-    let mut inputs = Inputs::new("extend_hidden");
-    for grants in every_list(&entries, ENTRIES) {
-        policy.grant_sources = grants;
+    let mut inputs = Inputs::new("grant_source");
+    for entries in every_list(&every_pair(&names), ENTRIES) {
+        policy.grant_sources = entries;
+        for name in &names {
+            let first = (policy.grant_sources.iter()).position(|(entry, _)| entry == name);
+            let want = first.map_or(name, |i| &policy.grant_sources[i].1);
+            let source = grant_source(&policy, name);
+            let checked = ensure(source == want, || format!("{source:?}, not {want:?}"));
+            inputs.check((&policy.grant_sources, name), checked);
+        }
+    }
+    inputs.finish();
+}
+
+/// Every pair of paths from `paths`.
+fn every_pair(paths: &[PathBuf]) -> Vec<(PathBuf, PathBuf)> {
+    every_list(paths, 2)
+        .filter_map(|pair| <[PathBuf; 2]>::try_from(pair).ok().map(|[a, b]| (a, b)))
+        .collect()
+}
+
+/// The places are, once each, those below the name of a bind where a hidden path is at or below its
+/// source; bind by bind, spelled without a trailing slash.
+#[test]
+fn a_mask_goes_to_each_place_where_a_bind_shows_a_hidden_path_once() {
+    // Up to 2 binds among the 49 pairs of the 7 paths of depth 2 over a and b, up to 3 hidden
+    // ones of them: 980,400 inputs, 4.6 s in a debug build.
+    const BINDS: usize = 2;
+    const HIDDEN: usize = 3;
+    let names = every_path(&["a", "b"], 2);
+    let hidden_lists: Vec<_> = every_list(&names, HIDDEN).collect();
+    let mut inputs = Inputs::new("mask_places");
+    for pairs in every_list(&every_pair(&names), BINDS) {
+        let made = pairs.iter().cloned();
+        let binds: Vec<_> = made.map(|(source, name)| Shown { source, name }).collect();
         for hidden in &hidden_lists {
-            for resolved in &batches {
-                policy.hide_paths.clone_from(hidden);
-                extend_hidden(&mut policy, resolved.clone());
-                let checked = violation(&policy, hidden, resolved);
-                inputs.check((&policy.grant_sources, hidden, resolved), checked);
+            let mut want: Vec<PathBuf> = Vec::new();
+            for (source, name) in &pairs {
+                for path in hidden.iter().filter(|path| path.starts_with(source)) {
+                    want.push(rebased(name, path, source.components().count()));
+                }
+            }
+            let places = mask_places(hidden, &binds);
+            inputs.check((&binds, hidden), once_each(&places, want));
+        }
+    }
+    inputs.finish();
+}
+
+/// The places are `want` without its repeats, byte for byte and in its order.
+fn once_each(places: &[PathBuf], mut want: Vec<PathBuf>) -> Result<(), String> {
+    let mut met = HashSet::new();
+    want.retain(|place| met.insert(place.clone()));
+    let spelled = |list: &[PathBuf]| -> Vec<OsString> {
+        list.iter().map(|place| place.as_os_str().into()).collect()
+    };
+    ensure(spelled(places) == spelled(&want), || {
+        format!("{places:?}, not {want:?}")
+    })
+}
+
+/// Over whole plans: a hidden path is masked in every bind that shows it (the workspace, each grant,
+/// tool folder, system folder, protected path and device node), once at each place, and nowhere else.
+#[test]
+fn a_plan_masks_a_hidden_path_in_each_bind_that_shows_it_and_nowhere_else() {
+    // 2 workspaces; up to 2 grants among 21: 3 names to read or write and one below a system
+    // folder to read, each from its own path or 2 others; a tool folder of 2, a protected path and
+    // a device, or none; up to 2 of 13 hidden paths: 1,022,304 inputs, 12.8 s in a debug build.
+    let mut grants = Vec::new();
+    for (name, accesses) in [
+        ("/a", &[Read, Write][..]),
+        ("/a/b", &[Read, Write]),
+        ("/b", &[Read, Write]),
+        ("/lib/a", &[Read]),
+    ] {
+        for source in [name, "/s", "/usr/lib"] {
+            grants.extend(accesses.iter().map(|access| (name, source, *access)));
+        }
+    }
+    let hidden = [
+        "/a",
+        "/a/b",
+        "/a/w",
+        "/a/p/x",
+        "/a/w/p",
+        "/b/x",
+        "/s",
+        "/s/x",
+        "/usr",
+        "/usr/lib",
+        "/usr/lib/a/x",
+        "/dev/n",
+        "/dev/null",
+    ]
+    .map(PathBuf::from);
+    let mut hidden_lists: Vec<Vec<PathBuf>> = vec![vec![]];
+    for (i, first) in hidden.iter().enumerate() {
+        hidden_lists.push(vec![first.clone()]);
+        let after = hidden[i + 1..].iter();
+        hidden_lists.extend(after.map(|second| vec![first.clone(), second.clone()]));
+    }
+    let mut inputs = Inputs::new("mask_places over plans");
+    for cwd in ["/a", "/a/w"] {
+        for granted in every_list(&grants, 2) {
+            for extras in 0..12 {
+                let mut policy = parsed(json!({})).policy;
+                policy.cwd = cwd.into();
+                for (name, source, access) in &granted {
+                    let names = match access {
+                        Read => &mut policy.extra_ro_paths,
+                        Write => &mut policy.extra_rw_paths,
+                    };
+                    names.push(name.into());
+                    policy.grant_sources.push((name.into(), source.into()));
+                }
+                if let Some((name, source)) = [("/t", "/s"), ("/a", "/a")].get(extras / 4) {
+                    policy.tool_paths.push(name.into());
+                    policy.grant_sources.push((name.into(), source.into()));
+                }
+                if extras & 1 != 0 {
+                    policy.extra_protect_paths.push(policy.cwd.join("p"));
+                }
+                if extras & 2 != 0 {
+                    policy.extra_device_paths.push("/dev/n".into());
+                }
+                let (binds, shows) = (attached(&policy), shows(&policy));
+                for hidden in &hidden_lists {
+                    let checked = violation(&mask_places(hidden, &binds), hidden, &shows);
+                    inputs.check((&policy, hidden), checked);
+                }
             }
         }
     }
     inputs.finish();
 
-    /// The policy holds the grant entries as given and the hidden names as extended.
-    fn violation(policy: &Policy, given: &[PathBuf], resolved: &[PathBuf]) -> Result<(), String> {
-        let entries = &policy.grant_sources;
-        for name in given.iter().chain(resolved) {
-            let first = entries.iter().position(|(entry, _)| entry == name);
-            let want = first.map_or(name.as_path(), |i| entries[i].1.as_path());
-            let source = grant_source(policy, name);
-            ensure(source == want, || {
-                format!("{name:?} binds {source:?}, not its first source {want:?}")
-            })?;
+    /// The real path of a system path on a host with a merged `/usr` and no `/lib64`.
+    fn real(name: &Path) -> Option<PathBuf> {
+        match name.to_str() {
+            Some("/bin" | "/sbin") => Some("/usr/bin".into()),
+            Some("/lib") => Some("/usr/lib".into()),
+            Some("/lib64") => None,
+            _ => Some(name.into()),
         }
-        let hidden = &policy.hide_paths;
-        let mut next = given.len();
-        let kept = hidden.len() >= next
-            && hidden
-                .iter()
-                .zip(given)
-                .all(|(name, want)| name.as_os_str() == want.as_os_str());
-        ensure(kept, || format!("{hidden:?} does not start with {given:?}"))?;
-        for real in resolved.iter().filter(|real| !given.contains(real)) {
-            let at = hidden.get(next).map(|name| name.as_os_str());
-            ensure(at == Some(real.as_os_str()), || {
-                format!("{real:?} is not next")
-            })?;
-            next += 1;
-        }
-        let (base, added) = hidden.split_at(next);
-        for name in added {
-            let spelled = name.as_os_str().as_encoded_bytes();
-            let slash = spelled.len() > 1 && spelled.ends_with(b"/");
-            ensure(!slash, || format!("{name:?} ends with a slash"))?;
-        }
-        // Every name here is spelled plainly, so equal bytes mean equal paths.
-        let mut aliases = Vec::new();
-        for name in base {
-            for (entry, source) in entries {
-                if name.starts_with(source) {
-                    let alias = rebased(entry, name, source.components().count());
-                    if !base
-                        .iter()
-                        .any(|other| other.as_os_str() == alias.as_os_str())
-                    {
-                        aliases.push(alias);
+    }
+
+    /// What the binds of the steps before the masks show, as the launcher attaches them.
+    fn attached(policy: &Policy) -> Vec<Shown> {
+        use RootStep::*;
+        let root = Path::new("/stage/root");
+        let mut binds = Vec::new();
+        let mut attach = |source: &Path, target: &Path| {
+            let below = target.strip_prefix(root).unwrap();
+            binds.push(Shown {
+                source: source.into(),
+                name: Path::new("/").join(below),
+            });
+        };
+        for step in root_steps(policy, Path::new("/stage"), root) {
+            match step {
+                Tree(bind, _, TreeFailure::SkipMissing) | DeviceIfPresent(bind) => {
+                    if let Some(source) = real(bind.source) {
+                        attach(&source, &bind.target);
                     }
                 }
+                Tree(bind, ..) | CheckedDevice(bind) => attach(bind.source, &bind.target),
+                Grants(pass) => {
+                    for grant in pass.grants(policy, &[], |_| true) {
+                        let grant = grant.unwrap();
+                        attach(grant.source, &grant.target(root).unwrap());
+                    }
+                }
+                Protect(names, workspace) => {
+                    for name in names {
+                        let kept = protect(&policy.cwd, &workspace, Some(name), |_| true);
+                        let Protection::Bind { mount, .. } = kept else {
+                            panic!("{name:?}: {kept:?}");
+                        };
+                        attach(mount.source, &mount.target);
+                    }
+                }
+                Mask(..) => return binds,
+                // These bind nothing of the host.
+                Mount(_) | CreateRoot | Dir(_) | Home(_) | Symlink(..) | SealMasks
+                | HomeLinks(_) | Pivot(_) => {}
             }
         }
-        let mut got: Vec<&OsStr> = added.iter().map(|name| name.as_os_str()).collect();
-        let mut want: Vec<&OsStr> = aliases.iter().map(|alias| alias.as_os_str()).collect();
-        got.sort_unstable();
-        want.sort_unstable();
-        ensure(got == want, || {
-            format!("masked {got:?}, not one entry per alias {want:?}")
+        panic!("no step masks");
+    }
+
+    /// Every host path that the jail of a policy shows, with its name there.
+    fn shows(policy: &Policy) -> Vec<(PathBuf, PathBuf)> {
+        let first = |name: &PathBuf| {
+            let entry = policy.grant_sources.iter().find(|(entry, _)| entry == name);
+            entry.map_or(name, |(_, source)| source).clone()
+        };
+        let itself = |name: &PathBuf| (name.clone(), name.clone());
+        let mut shows = vec![itself(&policy.cwd)];
+        let grants = policy.extra_ro_paths.iter().chain(&policy.extra_rw_paths);
+        // The bind of the system folder shows what a read grant below it names.
+        let grants = grants.filter(|name| !name.starts_with("/lib"));
+        let sourced = grants.chain(&policy.tool_paths);
+        shows.extend(sourced.map(|name| (first(name), name.clone())));
+        let own = policy.extra_protect_paths.iter();
+        shows.extend(own.chain(&policy.extra_device_paths).map(itself));
+        for name in [
+            "/usr",
+            "/bin",
+            "/sbin",
+            "/lib",
+            "/lib64",
+            "/etc/alternatives",
+            "/etc/fonts",
+            "/dev/null",
+            "/dev/zero",
+            "/dev/urandom",
+            "/dev/random",
+            "/dev/full",
+        ] {
+            shows.extend(real(Path::new(name)).map(|source| (source, name.into())));
+        }
+        shows
+    }
+
+    fn violation(
+        places: &[PathBuf],
+        hidden: &[PathBuf],
+        shows: &[(PathBuf, PathBuf)],
+    ) -> Result<(), String> {
+        let mut want = HashSet::new();
+        for (source, name) in shows {
+            let below = hidden.iter().filter(|path| path.starts_with(source));
+            want.extend(below.map(|path| rebased(name, path, source.components().count())));
+        }
+        let got: HashSet<_> = places.iter().cloned().collect();
+        ensure(got == want && got.len() == places.len(), || {
+            format!("masks at {places:?}, not once at each of {want:?}")
         })
     }
 }
@@ -130,8 +287,7 @@ fn each_grant_pass_checks_sources_in_order_before_deciding_on_system_binds() {
     let mut inputs = Inputs::new("GrantPass::grants");
     for cwd in &places {
         policy.cwd.clone_from(cwd);
-        for hidden in &masks {
-            policy.hide_paths.clone_from(hidden);
+        for masked in &masks {
             for sources in &entry_lists {
                 policy.grant_sources.clone_from(sources);
                 for reads in &grant_lists {
@@ -143,8 +299,8 @@ fn each_grant_pass_checks_sources_in_order_before_deciding_on_system_binds() {
                         policy.extra_rw_paths.clone_from(writes);
                         for pass in 0..3 {
                             for answers in 0..1 << (reads.len() + writes.len()) {
-                                let checked = violation(&policy, pass, answers);
-                                inputs.check((&policy, pass, answers), checked);
+                                let checked = violation(&policy, masked, pass, answers);
+                                inputs.check((&policy, masked, pass, answers), checked);
                             }
                         }
                     }
@@ -156,7 +312,12 @@ fn each_grant_pass_checks_sources_in_order_before_deciding_on_system_binds() {
 
     /// Pass 0 is `Outside`, 1 `Inside` and 2 `ThroughMasks`; bit `k` of `answers` says whether
     /// the source of the `k`th check exists.
-    fn violation(policy: &Policy, pass: usize, answers: u32) -> Result<(), String> {
+    fn violation(
+        policy: &Policy,
+        masks: &[PathBuf],
+        pass: usize,
+        answers: u32,
+    ) -> Result<(), String> {
         const SYSTEM: [&str; 7] = [
             "/usr",
             "/bin",
@@ -180,8 +341,7 @@ fn each_grant_pass_checks_sources_in_order_before_deciding_on_system_binds() {
                 let taken = match pass {
                     0 => !name.starts_with(&policy.cwd),
                     1 => name.starts_with(&policy.cwd),
-                    _ => (policy.hide_paths.iter())
-                        .any(|mask| name.starts_with(mask) && name != mask),
+                    _ => (masks.iter()).any(|mask| name.starts_with(mask) && name != mask),
                 };
                 if !taken {
                     continue;
@@ -214,7 +374,7 @@ fn each_grant_pass_checks_sources_in_order_before_deciding_on_system_binds() {
             1 => GrantPass::Inside,
             _ => GrantPass::ThroughMasks,
         };
-        let mut grants = pass.grants(policy, |source| {
+        let mut grants = pass.grants(policy, masks, |source| {
             let mut checked = checked.borrow_mut();
             checked.push(source.to_owned());
             (answers >> (checked.len() - 1)) & 1 == 1
@@ -497,8 +657,8 @@ fn masks_observe_each_target_in_turn_and_unlink_one_shared_file() {
 }
 
 /// A confined level refuses a workspace at `/` and a write grant whose first source is `/`, both
-/// before any lookup; otherwise each level looks up every hidden name in turn and masks what
-/// resolves, with its aliases.
+/// before any lookup; otherwise each level looks up every hidden name in turn and keeps what it
+/// resolves to.
 #[test]
 fn only_a_root_workspace_or_write_source_refuses_and_only_hidden_names_are_looked_up() {
     // 4 levels; the workspace / or /a; up to 2 write grants and 2 hidden names among /, /a and
@@ -582,12 +742,11 @@ fn only_a_root_workspace_or_write_source_refuses_and_only_hidden_names_are_looke
             }
         }
         if refusal.is_none() {
-            let mut resolved = Vec::new();
+            want.hide_paths.clear();
             for name in &hidden {
                 lookups.push(name);
-                resolved.extend(answer(answers, lookups.len() - 1));
+                want.hide_paths.extend(answer(answers, lookups.len() - 1));
             }
-            extend_hidden(want, resolved);
         }
         let refused = match (&refusal, result) {
             (None, Ok(())) => true,

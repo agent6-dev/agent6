@@ -164,31 +164,99 @@ def test_a_write_grant_at_its_own_path_is_refused_by_that_path_alone(host: _Host
     host.assert_outside_untouched()
 
 
-@pytest.mark.parametrize("to", ["ws-file", "outside-file", "nothing", "below"])
-def test_a_hidden_name_behind_a_link_fails_the_start(host: _Host, to: str) -> None:
-    """The mask lay where the link led. A link out of the jail, or below one, started without it."""
+@pytest.mark.parametrize("to", ["file", "folder"])
+def test_a_hidden_name_that_goes_through_a_link_masks_the_place_it_leads_to(
+    host: _Host, to: str
+) -> None:
+    """The start failed. The real place is masked, so no name in the jail shows the file."""
     inside = host.workspace / "real"
     inside.mkdir()
     (inside / "key").write_text("key\n", encoding="utf-8")
     link = host.workspace / "link"
-    targets = {
-        "ws-file": inside / "key",
-        "outside-file": host.outside / "file",
-        "nothing": host.outside / "nothing",
-        "below": inside,
-    }
-    link.symlink_to(targets[to])
-    hidden = link / "key" if to == "below" else link
-    refused = _refusal(host, dataclasses.replace(host.policy(), hide_paths=(hidden,)))
-    assert refused == f"hidden path {hidden}: {_REMOVE}"
+    link.symlink_to(inside / "key" if to == "file" else inside)
+    hidden = link if to == "file" else link / "key"
+    done = jail.run_in_jail(
+        dataclasses.replace(
+            host.policy(f"wc -c < real/key; wc -c < {hidden}"), hide_paths=(hidden,)
+        )
+    )
+    assert (done.returncode, done.stdout, done.stderr) == (0, "0\n0\n", ""), done
+    assert (inside / "key").read_text(encoding="utf-8") == "key\n"
+
+
+def test_a_hidden_folder_named_through_a_link_of_a_read_grant_is_empty_under_both_names(
+    host: _Host,
+) -> None:
+    """The start failed: a mask was due at the link, and no mount goes through one."""
+    (host.held / "folder").mkdir()
+    (host.held / "folder/key").write_text("key\n", encoding="utf-8")
+    (host.held / "link").symlink_to(host.held / "folder")
+    script = f"ls -A {host.held}/folder {host.held}/link/ | grep -c key; ls {host.held}"
+    done = jail.run_in_jail(
+        dataclasses.replace(
+            host.policy(script),
+            extra_ro_paths=(host.held,),
+            grant_sources=(),
+            hide_paths=(host.held / "link",),
+        )
+    )
+    assert (done.returncode, done.stdout, done.stderr) == (0, "0\nfolder\nlink\n", ""), done
+
+
+@pytest.mark.parametrize("to", ["file", "nothing"])
+@pytest.mark.parametrize("holder", ["workspace", "held"])
+def test_a_hidden_name_that_leads_to_no_mount_leaves_the_jail_without_a_mask(
+    host: _Host, holder: str, to: str
+) -> None:
+    """The start failed. The jail does not hold what the link leads to."""
+    link = getattr(host, holder) / "link"
+    link.symlink_to(host.outside / to)
+    shown = host.shown / "link" if holder == "held" else link
+    script = f"readlink {shown}; cat {shown} 2>/dev/null || echo not there"
+    done = jail.run_in_jail(dataclasses.replace(host.policy(script), hide_paths=(link,)))
+    said = f"{host.outside / to}\nnot there\n"
+    assert (done.returncode, done.stdout, done.stderr) == (0, said, ""), done
     host.assert_outside_untouched()
 
 
-def test_a_hidden_name_that_a_grant_shows_as_a_link_fails_the_start(host: _Host) -> None:
-    """The name inside the grant is the only one the jail shows, so its mask is the only one."""
-    (host.held / "link").symlink_to(host.outside / "file")
-    refused = _refusal(host, dataclasses.replace(host.policy(), hide_paths=(host.held / "link",)))
-    assert refused == f"hidden path {host.shown / 'link'}: {_REMOVE}"
+@pytest.mark.parametrize("hidden", ["key", "key/deep"], ids=["end", "on-the-way"])
+def test_a_link_that_a_grant_puts_on_the_way_to_a_mask_fails_the_start(
+    host: _Host, hidden: str
+) -> None:
+    """One grant holds the hidden path, and a second one mounted inside it a link at that place."""
+    path = host.held / "folder" / hidden
+    path.parent.mkdir(parents=True)
+    path.write_text("key\n", encoding="utf-8")
+    (host.real / "key").symlink_to(host.outside / "folder")
+    policy, inner = host.policy(), host.shown / "folder"
+    refused = _refusal(
+        host,
+        dataclasses.replace(
+            policy,
+            extra_ro_paths=(host.shown, inner),
+            grant_sources=(*policy.grant_sources, (inner, host.real)),
+            hide_paths=(path,),
+        ),
+    )
+    assert refused == f"hidden path {inner / hidden}: {_REMOVE}"
+    host.assert_outside_untouched()
+
+
+def test_a_hidden_file_of_a_tool_folder_is_empty_at_the_name_the_folder_is_shown_at(
+    host: _Host,
+) -> None:
+    """The folder is bound from its real path at another name, where the file is masked."""
+    (host.real / "key").write_text("key\n", encoding="utf-8")
+    done = jail.run_in_jail(
+        dataclasses.replace(
+            host.policy(f"wc -c < {host.shown}/key; cat {host.shown}/file"),
+            extra_ro_paths=(),
+            tool_paths=(host.shown,),
+            grant_sources=((host.shown, host.real),),
+            hide_paths=(host.real / "key",),
+        )
+    )
+    assert (done.returncode, done.stdout, done.stderr) == (0, "0\nreal\n", ""), done
 
 
 def _device(host: _Host) -> kinds.JailPolicy:
@@ -245,6 +313,27 @@ def test_a_read_grant_or_tool_folder_behind_a_link_is_left_out(
     host.assert_outside_untouched()
 
 
+@pytest.mark.parametrize("kind", ["read grant", "tool folder"])
+def test_a_bind_that_is_left_out_for_a_link_has_no_masks_of_its_own(host: _Host, kind: str) -> None:
+    """The start failed: a mask was due where the bind would have shown the hidden folder."""
+    (host.real / "secret").mkdir()
+    (host.held / "link").symlink_to(host.outside / "folder")
+    link = host.shown / "link"
+    names = (host.shown, link)
+    done = jail.run_in_jail(
+        dataclasses.replace(
+            host.policy(f"readlink {link}; echo started"),
+            extra_ro_paths=names if kind == "read grant" else (),
+            tool_paths=names if kind == "tool folder" else (),
+            grant_sources=((host.shown, host.held), (link, host.real)),
+            hide_paths=(host.real / "secret",),
+        )
+    )
+    said = f"{host.outside / 'folder'}\nstarted\n"
+    assert (done.returncode, done.stdout, done.stderr) == (0, said, ""), done
+    host.assert_outside_untouched()
+
+
 def test_an_absent_mount_point_is_made(host: _Host) -> None:
     """Each folder above it is made too, in the jail's own root and in the workspace."""
     far, near = host.base / "a/b/file", host.workspace / "c/d"
@@ -291,6 +380,23 @@ def test_a_grant_in_a_hidden_folder_keeps_its_writes_once_the_mask_is_sealed(hos
     assert (done.returncode, done.stdout) == (0, "open\nwritten\nrefused\nrefused\n"), done
     assert (hidden / "open/made").read_text(encoding="utf-8") == "made\n"
     assert sorted(p.name for p in hidden.iterdir()) == ["key", "open"]
+
+
+def test_a_grant_in_a_hidden_folder_that_no_mount_shows_works(host: _Host) -> None:
+    """The jail holds the way to the grant and no more of the folder, and no command adds to it."""
+    (host.real / "open").mkdir()
+    script = (
+        f"ls -A {host.real}; echo made > {host.real}/open/made && echo written; "
+        f"{{ echo x > {host.real}/new; }} 2>/dev/null || echo refused"
+    )
+    done = jail.run_in_jail(
+        dataclasses.replace(
+            host.policy(script), hide_paths=(host.real,), extra_rw_paths=(host.real / "open",)
+        )
+    )
+    assert (done.returncode, done.stdout) == (0, "open\nwritten\nrefused\n"), done
+    assert (host.real / "open/made").read_text(encoding="utf-8") == "made\n"
+    assert sorted(p.name for p in host.real.iterdir()) == ["file", "open"]
 
 
 def test_a_command_gets_no_handle_of_a_mount_point(host: _Host) -> None:

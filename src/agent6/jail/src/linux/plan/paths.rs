@@ -12,7 +12,8 @@ use super::{MountSpec, Plan, RO_FLOOR, RW_FLOOR, SYSTEM_BINDS};
 use crate::Policy;
 
 impl Plan {
-    /// Check the workspace and each confined write source, then look up the hidden names.
+    /// Check the workspace and each confined write source, then put the real path that each hidden
+    /// name leads to in its place. A name that leads to nothing goes.
     pub fn prepare_paths(
         &mut self,
         cwd: PathBuf,
@@ -38,14 +39,8 @@ impl Plan {
                 }
             }
         }
-        // Mounts use real paths. Mask those as well as the given names.
-        let real_hidden = policy
-            .hide_paths
-            .iter()
-            .map(PathBuf::as_path)
-            .filter_map(resolve)
-            .collect();
-        extend_hidden(policy, real_hidden);
+        let names = policy.hide_paths.iter().map(PathBuf::as_path);
+        policy.hide_paths = names.filter_map(resolve).collect();
         Ok(())
     }
 }
@@ -151,29 +146,33 @@ pub fn grant_source<'a>(policy: &'a Policy, grant: &'a Path) -> &'a Path {
         .map_or(grant, |(_, real)| real)
 }
 
-/// Each batch excludes names in earlier batches, not duplicates within it.
-fn extend_hidden(policy: &mut Policy, mut resolved: Vec<PathBuf>) {
-    resolved.retain(|real| !policy.hide_paths.contains(real));
-    policy.hide_paths.extend(resolved);
+/// What a bind that the jail holds shows.
+#[derive(Debug, PartialEq)]
+pub struct Shown {
+    /// The real path on the host.
+    pub source: PathBuf,
+    /// Its name in the jail.
+    pub name: PathBuf,
+}
 
-    // A grant exposes its source tree under the grant's name too.
-    let mut aliases = Vec::new();
-    for path in &policy.hide_paths {
-        for (name, source) in &policy.grant_sources {
-            let Ok(rel) = path.strip_prefix(source) else {
+/// Name each place where a bind shows a hidden path, once: a mask goes there.
+///
+/// Every path of `hidden` is a real one. One that no bind shows has no place in the jail.
+pub fn mask_places(hidden: &[PathBuf], binds: &[Shown]) -> Vec<PathBuf> {
+    let mut places = Vec::new();
+    for bind in binds {
+        for path in hidden {
+            let Ok(rest) = path.strip_prefix(&bind.source) else {
                 continue;
             };
-            let alias = if rel.as_os_str().is_empty() {
-                name.clone()
-            } else {
-                name.join(rel)
-            };
-            if !policy.hide_paths.contains(&alias) {
-                aliases.push(alias);
+            // Joining an empty rest would append a slash to the name of a file.
+            let place = bind.name.iter().chain(rest).collect();
+            if !places.contains(&place) {
+                places.push(place);
             }
         }
     }
-    policy.hide_paths.extend(aliases);
+    places
 }
 
 pub fn under_root(root: &Path, path: &Path) -> PathBuf {
@@ -263,22 +262,23 @@ pub enum GrantPass {
 }
 
 impl GrantPass {
-    fn includes(&self, policy: &Policy, name: &Path) -> bool {
+    fn includes(&self, policy: &Policy, masks: &[PathBuf], name: &Path) -> bool {
         match self {
             Self::Outside => !name.starts_with(&policy.cwd),
             Self::Inside => name.starts_with(&policy.cwd),
-            Self::ThroughMasks => policy
-                .hide_paths
+            Self::ThroughMasks => masks
                 .iter()
-                .any(|hidden| name.starts_with(hidden) && name != hidden),
+                .any(|mask| name.starts_with(mask) && name != mask),
         }
     }
 
-    pub fn grants(
+    /// Only `ThroughMasks` reads `masks`, the places of the masks.
+    pub fn grants<'a>(
         self,
-        policy: &Policy,
+        policy: &'a Policy,
+        masks: &'a [PathBuf],
         mut exists: impl FnMut(&Path) -> bool,
-    ) -> impl Iterator<Item = Result<Grant<'_>, String>> {
+    ) -> impl Iterator<Item = Result<Grant<'a>, String>> {
         use GrantAccess::*;
         let reads = (&policy.extra_ro_paths, Read);
         let writes = (&policy.extra_rw_paths, Write);
@@ -290,7 +290,7 @@ impl GrantPass {
             .into_iter()
             .flat_map(|(names, access)| names.iter().map(move |name| (name, access)))
             .filter_map(move |(name, access)| {
-                if !self.includes(policy, name) {
+                if !self.includes(policy, masks, name) {
                     return None;
                 }
                 let source = grant_source(policy, name);

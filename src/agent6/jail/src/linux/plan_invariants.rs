@@ -349,12 +349,13 @@ fn child_environment_preserves_every_pair_and_defaults_only_missing_keys() {
 const RW: MsFlags = MsFlags::MS_NOSUID.union(MsFlags::MS_NODEV);
 const RO: MsFlags = RW.union(MsFlags::MS_RDONLY);
 
-fn grant_binds(
-    policy: &Policy,
+fn grant_binds<'a>(
+    policy: &'a Policy,
     pass: paths::GrantPass,
+    masks: &'a [PathBuf],
     exists: impl FnMut(&Path) -> bool,
-) -> Vec<(&Path, PathBuf, MsFlags)> {
-    pass.grants(policy, exists)
+) -> Vec<(&'a Path, PathBuf, MsFlags)> {
+    pass.grants(policy, masks, exists)
         .map(|result| {
             let grant = result.unwrap_or_else(|e| panic!("{policy:?}: {e}"));
             let target = grant
@@ -472,6 +473,7 @@ mod floors {
     #[test]
     fn aliases_do_not_take_each_others_floor() {
         let root = Path::new("/stage/root");
+        let masks = [PathBuf::from("/masked")];
         let r = || (Path::new("/real"), root.join("masked/r"), RO);
         let w = || (Path::new("/real"), root.join("masked/w"), RW);
         for (reads, writes, expected) in [
@@ -485,14 +487,14 @@ mod floors {
             ),
         ] {
             let policy = &parsed(json!({
-                "extra_ro_paths": reads, "extra_rw_paths": writes, "hide_paths": ["/masked"],
+                "extra_ro_paths": reads, "extra_rw_paths": writes,
                 "grant_sources": [["/masked/r", "/real"], ["/masked/w", "/real"]]
             }))
             .policy;
             let mut binds = Vec::new();
             for step in root_steps(policy, Path::new("/stage"), root) {
                 if let RootStep::Grants(pass) = step {
-                    binds.extend(grant_binds(policy, pass, |_| true));
+                    binds.extend(grant_binds(policy, pass, &masks, |_| true));
                 }
             }
             assert_eq!(binds, expected, "{policy:?} sources present");
@@ -521,7 +523,8 @@ mod floors {
         // No other function clones, sets or attaches.
         let root = include_str!("filesystem.rs");
         let grants = include_str!("filesystem/grants.rs");
-        for adapter in [root, grants].map(adapter_code) {
+        let points = include_str!("filesystem/mount_points.rs");
+        for adapter in [root, grants, points].map(adapter_code) {
             for call in ["open_tree(", "mount_setattr(", "move_mount(", "MS_REMOUNT"] {
                 assert!(!adapter.contains(call), "{call}");
             }
@@ -529,15 +532,15 @@ mod floors {
         check_adapter(
             root,
             &[
-                "mounts::bind(source, tree, Some(floor), point)",
-                "mounts::bind(source, node, None, point)",
-                "mounts::bind(&sources[name], &bind, Some(floor), point)",
+                "root.bind(source, tree, Some(floor), point)",
+                "root.bind(source, node, None, point)",
+                "root.bind(&sources[name], &bind, Some(floor), point)",
             ],
         );
         check_adapter(
             grants,
             &[
-                "mounts::bind(source, &bind, Some(grant.floor()), point)",
+                "root.bind(source, &bind, Some(grant.floor()), point)",
                 "mounts::bind(source, &bind, Some(floor), point)",
             ],
         );
@@ -587,7 +590,7 @@ mod floors {
                 "Mount(spec) if spec.target == new_root => Some(mounts::new_file_system(spec)),",
                 "mounts::attach(&root.handle, folder).map_err(io_err)?;",
                 "Ok(root.handle) }",
-                "let root = Root { handle: pivoted?, name: Path::new(\"/\"), };",
+                "let root = Root::new(pivoted?, Path::new(\"/\"));",
             ],
         );
     }
@@ -708,7 +711,7 @@ mod devices {
         );
         check_adapter(
             include_str!("filesystem.rs"),
-            &["CheckedDevice(node) => bind_device(&root, &node, &sources[node.source])?,"],
+            &["CheckedDevice(node) => bind_device(&mut root, &sources[node.source], &node)?,"],
         );
     }
 
@@ -823,7 +826,7 @@ mod grants {
         assert!(steps.ends_with(&tail), "{policy:?} {steps:?}");
         let bind = |src, dst: &str, floor| (Path::new(src), root.join(dst), floor);
         assert_eq!(
-            grant_binds(policy, Outside, |_| true),
+            grant_binds(policy, Outside, &[], |_| true),
             [
                 bind("/p", "p", RO),
                 bind("/p/ws/in", "p/ws2", RO),
@@ -833,7 +836,7 @@ mod grants {
             "{policy:?} outside, sources present"
         );
         assert_eq!(
-            grant_binds(policy, Inside, |_| true),
+            grant_binds(policy, Inside, &[], |_| true),
             [
                 bind("/real", "p/ws/r", RO),
                 bind("/p/ws", "p/ws", RO),
@@ -869,7 +872,7 @@ mod grants {
                     let facts = format!("{policy:?} /host present={present}");
                     let mut checked = Vec::new();
                     let result: Vec<_> = Outside
-                        .grants(policy, |p| {
+                        .grants(policy, &[], |p| {
                             checked.push(p.to_owned());
                             p != Path::new("/host") || present
                         })
@@ -906,7 +909,7 @@ mod grants {
                 "extra_ro_paths": [name], "extra_rw_paths": [name], "grant_sources": [[name, "/real"]]
             })).policy;
             let grants = Outside
-                .grants(policy, |_| true)
+                .grants(policy, &[], |_| true)
                 .collect::<Result<Vec<_>, _>>()
                 .unwrap_or_else(|e| panic!("{policy:?}: {e}"));
             assert_eq!(grants.len(), 2, "{policy:?}");
@@ -999,9 +1002,8 @@ mod grants {
         check_adapter(
             include_str!("filesystem.rs"),
             &[
-                "TreeFailure::SkipFailed => sources.get(tree.source).map(OwnedFd::as_fd),",
-                "let Some(source) = source else { return Ok(()); };",
-                "if failure == TreeFailure::SkipFailed { return Ok(()); } bound }",
+                "Tree(tree, floor, SkipFailed) => { if let Some(source) = sources.get(tree.source) { \
+                 bind_tree(&mut root, source, &tree, floor).ok(); } }",
             ],
         );
     }
@@ -1010,78 +1012,82 @@ mod grants {
 mod masks {
     use super::*;
 
-    /// docs/security.md, Masks and refusals: "each given and resolved name, including the
-    /// corresponding name inside a symlinked grant."
+    /// docs/security.md, Masks and refusals: "It masks a hidden path in every mount that shows it,
+    /// whatever name the mount has."
     #[test]
-    fn masks_cover_all_aliases_of_the_source_and_its_children() {
+    fn a_hidden_path_is_masked_by_its_real_path_in_every_bind_that_is_attached() {
+        let bind = |source: &str, name: &str| paths::Shown {
+            source: source.into(),
+            name: name.into(),
+        };
+        let binds = [
+            bind("/usr", "/usr"),
+            bind("/usr/lib", "/lib"),
+            bind("/host/src", "/a"),
+            bind("/host/src", "/b"),
+        ];
         for (given, real, expected) in [
             (vec![], None, vec![]),
-            (vec!["/missing"], None, vec!["/missing"]),
-            (
-                vec!["/host/src/f"],
-                None,
-                vec!["/host/src/f", "/a/f", "/b/f"],
-            ),
-            (vec!["/link"], Some("/host"), vec!["/link", "/host"]),
-            (
-                vec!["/link"],
-                Some("/host/src2"),
-                vec!["/link", "/host/src2"],
-            ),
-            (
-                vec!["/link"],
-                Some("/host/src"),
-                vec!["/link", "/host/src", "/a", "/b"],
-            ),
+            // A name that leads to nothing, one that no bind shows, and a grant's own name.
+            (vec!["/link"], None, vec![]),
+            (vec!["/link"], Some("/host"), vec![]),
+            (vec!["/link"], Some("/host/src2"), vec![]),
+            (vec!["/a/f"], None, vec![]),
+            (vec!["/link"], Some("/host/src"), vec!["/a", "/b"]),
+            (vec!["/link"], Some("/host/src/f"), vec!["/a/f", "/b/f"]),
             (
                 vec!["/link", "/link"],
                 Some("/host/src/f"),
-                vec![
-                    "/link",
-                    "/link",
-                    "/host/src/f",
-                    "/host/src/f",
-                    "/a/f",
-                    "/b/f",
-                    "/a/f",
-                    "/b/f",
-                ],
+                vec!["/a/f", "/b/f"],
             ),
             (
-                vec!["/link", "/a/f", "/host/src/f"],
-                Some("/host/src/f"),
-                vec!["/link", "/a/f", "/host/src/f", "/b/f"],
+                vec!["/link"],
+                Some("/usr/lib/x"),
+                vec!["/usr/lib/x", "/lib/x"],
             ),
         ] {
-            let mut plan = parsed(json!({
-                "hide_paths": given, "extra_ro_paths": ["/a", "/b"],
-                "grant_sources": [["/a", "/host/src"], ["/b", "/host/src"]]
-            }));
-            let facts = format!("{:?} /link -> {real:?}", plan.policy);
+            let mut plan = parsed(json!({"hide_paths": given}));
+            let facts = format!("{given:?} /link -> {real:?}");
             let mut checked = Vec::new();
             plan.prepare_paths("/ws".into(), |p| {
                 checked.push(p.to_owned());
-                if p == Path::new("/link") {
-                    real.map(PathBuf::from)
-                } else {
-                    None
-                }
+                real.filter(|_| p == Path::new("/link")).map(PathBuf::from)
             })
             .unwrap_or_else(|e| panic!("{facts}: {e}"));
-            assert_eq!(
-                checked,
-                given.iter().map(PathBuf::from).collect::<Vec<_>>(),
-                "{facts}"
-            );
+            let looked: Vec<_> = given.iter().map(PathBuf::from).collect();
+            assert_eq!(checked, looked, "{facts}");
             // A trailing slash breaks a file bind even though Path equality ignores it.
-            let names: Vec<_> = plan
-                .policy
-                .hide_paths
-                .iter()
-                .map(|p| p.as_os_str())
-                .collect();
+            let places = paths::mask_places(&plan.policy.hide_paths, &binds);
+            let names: Vec<_> = places.iter().map(|p| p.as_os_str()).collect();
             assert_eq!(names, expected, "{facts}");
         }
+        // One function attaches the binds of the host, and notes each that did not fail.
+        let points = include_str!("filesystem/mount_points.rs");
+        check_adapter(
+            points,
+            &[
+                "mounts::bind(source, bind, floor, point)?; self.shown.push(Shown { \
+               source: bind.source.to_owned(), \
+               name: Path::new(\"/\").join(self.below(&bind.target)), });",
+            ],
+        );
+        let root = include_str!("filesystem.rs");
+        let grants = include_str!("filesystem/grants.rs");
+        let attached = [root, grants, points].map(|code| code.matches("mounts::bind(").count());
+        assert_eq!(
+            attached,
+            [0, 1, 1],
+            "the one in grants.rs is the empty file of the masks"
+        );
+        check_adapter(
+            root,
+            &[
+                "Some((name.canonicalize().ok()?, PathFd::new(name).ok()?))",
+                "places = paths::mask_places(hidden, &root.shown); \
+                 masks = mask_hidden_paths(&root, &places, &empty)?;",
+                "pass.grants(policy, &places, |source| sources.contains_key(source))",
+            ],
+        );
     }
 
     /// docs/security.md, Masks and refusals: "A hidden file or directory looks empty; writes fail".
@@ -1168,21 +1174,17 @@ mod masks {
     #[test]
     fn only_present_strict_descendants_reopen_before_non_recursive_sealing() {
         use paths::GrantPass::ThroughMasks;
-        let mut plan = parsed(json!({
-            "hide_paths": ["/data/h", "/usr/tools"],
+        let policy = &parsed(json!({
             "extra_ro_paths": ["/data", "/alias", "/data/h", "/data/h2/r", "/data/sibling",
                                "/data/h/r", "/usr/tools/r", "/alias/h/r", "/data/h/r"],
             "extra_rw_paths": ["/data/h", "/data/h/w", "/data/h/gone", "/real/h/w", "/else"],
             "grant_sources": [["/alias", "/real"], ["/data/h/w", "/src"], ["/else", "/real/h/other"]]
-        }));
-        plan.prepare_paths("/ws".into(), |p| {
-            (p == Path::new("/data/h")).then(|| "/real/h".into())
-        })
-        .unwrap_or_else(|e| panic!("{:?}: {e}", plan.policy));
-        let policy = &plan.policy;
+        }))
+        .policy;
+        let masks = ["/data/h", "/usr/tools", "/real/h", "/alias/h"].map(PathBuf::from);
         let root = Path::new("/stage/root");
         let mut checked = Vec::new();
-        let binds = grant_binds(policy, ThroughMasks, |p| {
+        let binds = grant_binds(policy, ThroughMasks, &masks, |p| {
             checked.push(p.to_owned());
             p != Path::new("/data/h/gone")
         });
