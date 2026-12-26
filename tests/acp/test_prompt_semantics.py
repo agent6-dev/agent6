@@ -120,8 +120,21 @@ def test_a_lone_slash_word_that_names_nothing_is_not_sent(
     assert _refused(cwd, version, word, followup=True) == f"{refusal} {later}, {remedy}"
 
 
+@pytest.mark.parametrize("version", [1, 2])
+def test_a_first_undo_is_refused_and_a_later_one_is_sent_as_text(
+    tmp_path: pathlib.Path, version: int
+) -> None:
+    """A first prompt `/undo` started a run whose task was `/undo`."""
+    cwd = test_session_lifecycle._repo(tmp_path)
+    refusal = "/undo is a composer command, not an instruction; send an instruction in plain text"
+    assert _refused(cwd, version, "/undo") == f"{refusal}, or use /parallel, /review"
+    bridge = runner.RunBridge(server=server.ACPServer(io.BytesIO(), io.BytesIO()))
+    saved = test_session_lifecycle._record(cwd, "run-BBBBBB", "the task", mtime=1)
+    bridge.check(session.Session(acp_id=saved.name, cwd=cwd, session_id=saved.name), "/undo")
+
+
 @pytest.mark.parametrize(
-    "text", ["/etc/hosts", "/statsu is the word to fix", "/tidy", "/review", "/undo", "Fix it"]
+    "text", ["/etc/hosts", "/statsu is the word to fix", "/tidy", "/review", "Fix it"]
 )
 def test_a_path_a_sentence_and_an_enabled_skill_are_sent(tmp_path: pathlib.Path, text: str) -> None:
     """The refusal of a lone word reaches no text a run can act on."""

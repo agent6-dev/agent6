@@ -387,23 +387,25 @@ def stray_directive(text: str) -> str | None:
     return m.group(1) if m is not None else None
 
 
-def steer_problem(text: str, *, resuming: bool = False) -> str | None:
-    """Explain why the text cannot start an execution as its steer.
+def steer_problem(text: str, surface: Surface = "start") -> str | None:
+    """Explain why the text cannot start an execution from the surface.
 
-    A malformed directive or a front-end command refuses: an execution spent on a
+    A malformed directive or a command the surface refuses: an execution spent on a
     directive the loop can only decline reads as a silent finish.
 
     Args:
         text: The task or steer.
-        resuming: A resumed run can queue work into its existing task graph.
+        surface: Where the text was sent; `next` for any `agent6 resume --steer`.
 
     Returns:
         The refusal, or None for ordinary text and a well-formed directive.
     """
-    if resuming and (task := parse_task(text)) is not None:
-        return None if task else "/task needs the work: /task <text>"
-    if (m := _FRONT_END_TOKEN.match(text)) is not None:
-        return f"{m.group(1).lower()} is a composer command, not an instruction"
+    # Any letter case, as the parsers above read each command.
+    word = next(iter(text.split(maxsplit=1)), "").lower()
+    if any(c.name == word and surface in c.refuses for c in COMMANDS):
+        return f"{word} is a composer command, not an instruction"
+    if parse_task(text) == "":
+        return "/task needs the work: /task <text>"
     try:
         parse_pin(text)
         parse_directive(text)
@@ -608,7 +610,7 @@ COMMANDS: tuple[SlashCommand, ...] = (
         "starts a session",
         _VIEW | _at("run -i", "next"),
         "agent6.app.undo.undo_fork",
-        _at("script"),
+        _VIEW_ONLY - _at("acp", "next"),
     ),
     SlashCommand(
         "/btw <question>",
@@ -809,13 +811,6 @@ def commands_for(surface: Surface) -> tuple[SlashCommand, ...]:
 
 
 VIEW_COMMANDS = frozenset(c.name for c in COMMANDS if "script" in c.refuses)
-# Any letter case, as the parsers above read each command.
-_FRONT_END_TOKEN = re.compile(
-    r"\A\s*("
-    + "|".join(re.escape(c.name) for c in COMMANDS if "start" in c.refuses)
-    + r")(?=\s|\Z)",
-    re.IGNORECASE,
-)
 
 # A directive token inside a line; `/parallel` is excluded, since a later one separates tasks.
 _STRAY = re.compile(

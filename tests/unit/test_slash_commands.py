@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import inspect
 import pkgutil
+import typing
 
 from agent6 import directive
 
@@ -42,9 +43,18 @@ def test_a_task_is_not_a_steer() -> None:
     assert {row.name for row in directive.commands_for("child")} == {"/review"}
     assert not directive.commands_for("parent")
     for row in directive.COMMANDS:
-        # A valid argument keeps a malformed directive from masquerading as a refusal.
-        problem = directive.steer_problem(f"{row.name} argument")
-        assert bool(problem) == ("start" in row.refuses), row.name
+        for surface in typing.get_args(directive.Surface):
+            # A valid argument keeps a malformed directive from masquerading as a refusal.
+            problem = directive.steer_problem(f"{row.name} argument", surface)
+            assert bool(problem) == (surface in row.refuses), (row.name, surface)
+
+
+def test_undo_is_no_first_message_and_acts_in_a_session() -> None:
+    """`/undo` as a first task started a run named `/undo`: no surface refused it but a script."""
+    (undo,) = [row for row in directive.COMMANDS if row.name == "/undo"]
+    assert {"start", "plan/ask", "acp start", "child"} <= undo.refuses
+    assert {"pause", "steer", "resume", "run -i", "next"} <= undo.accepts
+    assert "acp" not in undo.accepts | undo.refuses  # text, as `docs/acp.md` states
 
 
 def test_skill_names_come_from_the_configured_skills() -> None:

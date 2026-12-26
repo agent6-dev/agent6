@@ -60,5 +60,5 @@ Use the name of an enabled skill in place of `/<skill>`.
 | <code>/stop [ID]</code> | stop the run now, as `agent6 stop` does (resumable); with ID, one running child session or background command (bgN) | controls the run | pause, run -i, script, steer | acp, acp start, child, next, plan/ask, resume, start |
 | <code>/task &lt;text&gt;</code> | queue work into the task graph: /task &lt;text&gt; (worked when the queue drains) | sets state | next, pause, resume, script, steer | acp, acp start, child, plan/ask, start |
 | <code>/tasks</code> | the task graph with statuses | opens a view | pause | - |
-| <code>/undo</code> | fork back to before your last message (the text returns to edit and resend) | starts a session | next, pause, resume, run -i, steer | script |
+| <code>/undo</code> | fork back to before your last message (the text returns to edit and resend) | starts a session | next, pause, resume, run -i, steer | acp start, child, plan/ask, script, start |
 | <code>/watch</code> | show the last 20 audit events from this run | opens a view | run -i | - |

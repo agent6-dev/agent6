@@ -440,19 +440,21 @@ def test_argv_carries_the_model_route(
     assert captured[-1][1:] == ["run", "--model", "o/m", "--parallel", "2", "--", "t"]
 
 
+@pytest.mark.parametrize("mode", ["run", "plan", "ask"])
+@pytest.mark.parametrize("task", ["/task fix the parser", "/undo"])
 def test_a_composer_command_as_the_task_is_refused_before_any_spawn(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, mode: str, task: str
 ) -> None:
-    """`/task` typed in the new-work box is named before a run starts.
+    """`/task` typed in the new-work box is named before a run starts, and so is `/undo`.
 
     The child's own refusal would land on a detached process nobody reads.
     """
     captured = _capture_locate(monkeypatch)
 
-    session_dir, err = spawn.spawn_new_work(tmp_path, "run", "/task fix the parser")
+    session_dir, err = spawn.spawn_new_work(tmp_path, mode, task)
 
     assert session_dir is None
-    assert "composer command" in err
+    assert err == f"{task.split(maxsplit=1)[0]} is a composer command, not an instruction"
     assert captured == []
 
 

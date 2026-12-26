@@ -42,9 +42,9 @@ def test_the_directive_is_offered_on_a_live_or_ended_run() -> None:
     assert "/task" in {c.name for c in directive.commands_for("steer")}
     assert "/task" in {c.name for c in directive.commands_for("resume")}
     assert "/task" in {c.name for c in directive.commands_for("next")}
-    assert directive.steer_problem("/task", resuming=True) == "/task needs the work: /task <text>"
+    assert directive.steer_problem("/task", "next") == "/task needs the work: /task <text>"
     for text in ("/standing keep testing", "/retire 0001", "/metric off"):
-        assert directive.steer_problem(text, resuming=True) == directive.steer_problem(text)
+        assert directive.steer_problem(text, "next") == directive.steer_problem(text)
 
 
 def test_the_web_composer_queues_instead_of_steering(
@@ -279,6 +279,23 @@ def test_help_as_a_first_task_lists_its_commands_and_starts_nothing(
     assert entry.cli_main([command, "/help"]) == 0
     shown = [line.split()[0] for line in capsys.readouterr().out.splitlines()]
     assert shown == [row.name for row in directive.commands_for(surface)]
+    assert provider.messages == []
+    assert not list((paths.state_dir(repo) / "sessions").glob("*/*"))
+
+
+@pytest.mark.parametrize("command", ["run", "plan", "ask"])
+def test_undo_as_a_first_task_is_refused_and_starts_nothing(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: str,
+) -> None:
+    """`agent6 run /undo` started a session whose task was `/undo`."""
+    from tests.unit import test_run_from_session
+
+    repo, provider = test_run_from_session._setup(tmp_path, monkeypatch)
+    assert entry.cli_main([command, "/undo"]) == 2
+    assert "ERROR: /undo is a composer command, not an instruction" in capsys.readouterr().err
     assert provider.messages == []
     assert not list((paths.state_dir(repo) / "sessions").glob("*/*"))
 

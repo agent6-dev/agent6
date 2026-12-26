@@ -676,6 +676,39 @@ def test_new_task_view_keeps_the_text_on_a_refusal(
     asyncio.run(scenario())
 
 
+def test_undo_in_the_new_session_box_is_refused_with_the_reason(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`/undo` typed as a first message started a run whose task was `/undo`."""
+    from textual import widgets
+
+    from agent6.ui.tui import composer
+    from agent6.ui.tui import home as tui_home
+    from agent6.ui.tui import new_work as tui_new_work
+
+    started: list[object] = []
+
+    def locate(*args: object, **_kwargs: object) -> tuple[pathlib.Path | None, str]:
+        started.append(args)
+        return None, "not started"
+
+    monkeypatch.setattr(spawn, "spawn_and_locate", locate)
+
+    async def scenario() -> None:
+        app = tui_home.Agent6HomeApp(tmp_path / ".agent6", tmp_path)
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            app.push_screen(tui_new_work.NewWorkScreen(tmp_path))
+            screen = await waits.mounted(pilot, tui_new_work.NewWorkScreen)
+            await pilot.press(*"/undo", "enter")
+            notice = screen.query_one("#draft-notice", widgets.Static)
+            await waits.painted(pilot, notice, "/undo is a composer command, not an instruction")
+            assert screen.query_one("#draft-input", composer.SteerInput).text == "/undo"
+            assert started == []
+
+    asyncio.run(scenario())
+
+
 def test_typing_during_a_slow_start_reaches_the_conversation(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

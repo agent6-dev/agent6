@@ -198,7 +198,7 @@ def find_resume(
     record, state = session_prepare.record_dirs(
         repo, launch if launch is not None and launch.continuation else None, reporter=reporter
     )
-    if steer.strip() and (problem := directive.steer_problem(steer, resuming=allow_task)):
+    if problem := directive.steer_problem(steer, "next" if allow_task else "acp"):
         reporter.error(problem)
         raise preflight.SessionRefusedError(2)
     # One resolver across buckets: a runs/-only fallback would pick a run over an ask.

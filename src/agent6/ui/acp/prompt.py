@@ -252,11 +252,11 @@ def refusal(
     names = [command.name for command in directive.commands_for(surface)]
     offered = ", ".join(names)
     word = text.split(maxsplit=1)[0].lower() if text.strip() else ""
-    if (problem := directive.steer_problem(text)) is not None:
+    if (problem := directive.steer_problem(text, surface)) is not None:
         if any(surface in c.refuses and c.name == word for c in directive.COMMANDS):
             return f"{problem}; send an instruction in plain text, or use {offered}"
         return problem  # a malformed directive's own sentence shows its form
-    # `/undo` is task text over ACP, as `abort` is.
+    # A later `/undo` is task text over ACP, as `abort` is.
     if not _SLASH_WORD.fullmatch(text) or word in (*names, "/undo"):
         return None
     cfg = layer.load_effective(session.cwd, config_paths, preset=preset or "").config

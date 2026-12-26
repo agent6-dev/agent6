@@ -216,9 +216,9 @@ def safe_input(prompt: str) -> str | None:
         return None
 
 
-def steer_problem(text: str, *, resuming: bool = False) -> str | None:
+def steer_problem(text: str, surface: directive.Surface = "start") -> str | None:
     """Return a steer refusal with the terminal's remedy, or None for valid text."""
-    problem = directive.steer_problem(text, resuming=resuming)
+    problem = directive.steer_problem(text, surface)
     if problem is not None and "composer command" in problem:
         return f"{problem}; start this execution, then type it in the composer"
     return problem
