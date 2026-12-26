@@ -11,11 +11,13 @@ import json
 import os
 import pathlib
 import shutil
+from typing import Any
 
 import pytest
 
 from agent6 import paths
 from agent6.app import fork_worktrees
+from agent6.providers import provider_types
 from agent6.sessions import manifest as sessions_manifest
 from agent6.sessions import process
 from agent6.ui.cli import entry
@@ -213,6 +215,28 @@ def test_a_run_that_stops_short_says_it_beside_the_resume(
     out = capfd.readouterr().out
     assert "\n2 commits are only in the worktree " in out
     assert "resume with:  agent6 resume cl-STOP01" in out
+
+
+def test_an_interrupted_run_says_it_beside_the_resume(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """Ctrl-C ends a run with a block of its own, which named the resume command alone."""
+    repo = _repo(tmp_path, monkeypatch, "git")
+    _locked(repo, "cl-CTRL01")
+    clones._script(monkeypatch, clones._edit("0.txt", "x\n"))
+    answer = clones._Scripted.call
+
+    def interrupted(self: clones._Scripted, **kw: Any) -> provider_types.ProviderResponse:
+        if self.calls:
+            raise KeyboardInterrupt
+        return answer(self, **kw)
+
+    monkeypatch.setattr(clones._Scripted, "call", interrupted)
+    assert entry.cli_main(["run", "--worktree", "--session-id", "cl-CTRL01", "add it"]) == 130
+    out, err = capfd.readouterr()
+    assert "\n1 commit is only in the worktree " in out
+    assert "resume with:  agent6 resume cl-CTRL01" in out
+    assert "could not be copied" not in err
 
 
 def test_a_session_with_nothing_of_its_own_in_the_worktree_names_no_commit(
