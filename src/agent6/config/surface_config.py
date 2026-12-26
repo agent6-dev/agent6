@@ -319,6 +319,8 @@ class TelemetryConfig(pydantic.BaseModel):
                 *(name for name in signals if getattr(self, name) == "otlp"),
             )
         if self.endpoint:
+            shown = validation.shown_url(self.endpoint)
+            said = "[telemetry].endpoint" + ("" if shown is None else f" = {shown!r}")
             try:
                 parts = urllib.parse.urlsplit(self.endpoint)
             except ValueError:  # a host in brackets that is no IPv6 address
@@ -326,14 +328,13 @@ class TelemetryConfig(pydantic.BaseModel):
             if parts.scheme not in ("http", "https") or not parts.hostname:
                 validation.refuse_at(
                     self,
-                    f"[telemetry].endpoint = {self.endpoint!r} is not an http(s) URL with a host",
+                    f"{said} is not an http(s) URL with a host",
                     "endpoint",
                 )
             if parts.scheme == "http" and not is_loopback_host(parts.hostname):
                 validation.refuse_at(
                     self,
-                    f"[telemetry].endpoint = {self.endpoint!r} is plaintext to a non-loopback"
-                    " host; use https://",
+                    f"{said} is plaintext to a non-loopback host; use https://",
                     "endpoint",
                 )
         if self.prometheus_file and not pathlib.PurePosixPath(self.prometheus_file).is_absolute():

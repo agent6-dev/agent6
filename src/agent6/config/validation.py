@@ -9,6 +9,7 @@ import pathlib
 import shlex
 from collections.abc import Iterable
 from typing import Annotated, NoReturn, TypeIs
+from urllib import parse
 
 import pydantic
 import pydantic.fields
@@ -109,6 +110,29 @@ def refuse_at(model: pydantic.BaseModel, why: str, *keys: str) -> NoReturn:
     """
     error = _refusal_error(type(model).__name__, [((k,), getattr(model, k), why) for k in keys])
     raise error
+
+
+def shown_url(url: str) -> str | None:
+    """Return a URL as a refusal may quote it: without the user and the password in it.
+
+    Args:
+        url: The refused URL.
+
+    Returns:
+        The URL without the part before the `@` of its authority; one with no authority without
+        all up to its last `@`; any other as it is. None for a URL that cannot be parsed, which
+        no text may quote: a `/` in a password leaves a part of it where the port stands.
+    """
+    try:
+        parts = parse.urlsplit(url)
+        parts.port  # noqa: B018  # raises ValueError on a port that is no number in range
+    except ValueError:
+        return None
+    if not parts.netloc:
+        return url.rpartition("@")[2]
+    if "@" not in parts.netloc:
+        return url
+    return parse.urlunsplit(parts._replace(netloc=parts.netloc.rpartition("@")[2]))
 
 
 def model_route(spec: str) -> kinds.ModelRoute:

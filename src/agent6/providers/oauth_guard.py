@@ -25,7 +25,7 @@ from urllib import parse
 import httpx2
 
 from agent6 import net_safety
-from agent6.config import oauth_config, surface_config
+from agent6.config import oauth_config, surface_config, validation
 from agent6.providers import oauth_protocol, provider_types, transport
 
 ACCEPT_JSON = {"accept": "application/json"}
@@ -180,21 +180,23 @@ class Guard:
             A character other than printable ASCII, which a terminal could act on when the
             address is shown; else `credential_url_refusal`'s answer: not https, no host,
             userinfo, a fragment or a bad port. The loopback exception allows plain http to
-            this machine. Either quotes at most `_QUOTED` characters of the address.
+            this machine. Either quotes at most `_QUOTED` characters of the address, as
+            `validation.shown_url` returns it.
         """
+        shown = validation.shown_url(url)
         if any(not "!" <= ch <= "~" for ch in url):
-            return f"{field} {_quoted(url)} holds a character other than printable ASCII"
+            said = field if shown is None else f"{field} {_quoted(shown)}"
+            return f"{said} holds a character other than printable ASCII"
         refusal = oauth_config.credential_url_refusal(url, field=field)
-        if refusal and self.loopback:
-            try:
-                parts = parse.urlsplit(url)
-            except ValueError:
-                parts = None
-            if parts is not None and parts.scheme == "http" and self._excepted(parts):
-                https = parse.urlunsplit(parts._replace(scheme="https"))
-                refusal = oauth_config.credential_url_refusal(https, field=field)
-                refusal = refusal.replace(repr(https), repr(url), 1)
-        return refusal.replace(repr(url), _quoted(url), 1)
+        if shown is None or not refusal:
+            return refusal
+        quoted = repr(shown)
+        parts = parse.urlsplit(url)
+        if parts.scheme == "http" and self._excepted(parts):
+            https = parse.urlunsplit(parts._replace(scheme="https"))
+            refusal = oauth_config.credential_url_refusal(https, field=field)
+            quoted = repr(validation.shown_url(https))
+        return refusal.replace(quoted, _quoted(shown), 1)
 
     def request(
         self,

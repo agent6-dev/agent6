@@ -762,25 +762,27 @@ def validate_base_url(url: str, field: str = "base_url") -> None:
 
     Raises:
         ValueError: No http(s) scheme, missing host, braces in the host, userinfo, a fragment,
-            or an out-of-range port.
+            or an out-of-range port. The message holds no user and no password.
     """
-    try:
-        parts = parse.urlsplit(url)
-        port = parts.port  # raises ValueError on an out-of-range port
-    except ValueError as exc:
-        raise ValueError(f"invalid {field} {url!r}: {exc}") from exc
+    shown = validation.shown_url(url)
+    if shown is None:
+        raise ValueError(f"invalid {field}: not a URL with a valid port")
+    parts = parse.urlsplit(url)
+    port = parts.port
     if parts.scheme not in ("http", "https"):
-        raise ValueError(f"{field} {url!r} must start with http:// or https://")
+        raise ValueError(f"{field} {shown!r} must start with http:// or https://")
     if not parts.hostname:
-        raise ValueError(f"{field} {url!r} has no host")
+        raise ValueError(f"{field} {shown!r} has no host")
     if placeholder := re.search(r"\{[^{}]*\}|[{}]", parts.hostname):
-        raise ValueError(f"{field} {url!r} has {placeholder[0]!r} in its host")
+        raise ValueError(f"{field} {shown!r} has {placeholder[0]!r} in its host")
     if parts.username is not None or parts.password is not None:
-        raise ValueError(f"{field} {url!r} carries userinfo; credentials never ride a URL")
+        raise ValueError(
+            f"{field} {shown!r} carries userinfo (not shown); credentials never ride a URL"
+        )
     if parts.fragment:
-        raise ValueError(f"{field} {url!r} carries a fragment, which no request can send")
+        raise ValueError(f"{field} {shown!r} carries a fragment, which no request can send")
     if port is not None and not (1 <= port <= 65535):
-        raise ValueError(f"{field} {url!r} has an invalid port")
+        raise ValueError(f"{field} {shown!r} has an invalid port")
 
 
 def is_cleartext_url(url: str) -> bool:

@@ -1387,7 +1387,6 @@ def test_fix_drops_the_key_a_section_rule_refuses(
     ("key", "value", "why"),
     [
         ("endpoint", "notaurl", "is not an http(s) URL with a host"),
-        ("endpoint", "http://[::1", "is not an http(s) URL with a host"),
         (
             "endpoint",
             "http://example.com",
@@ -1406,6 +1405,21 @@ def test_set_refuses_a_telemetry_destination_that_no_signal_uses_yet(
         f"ERROR: telemetry.{key}: [telemetry].{key} = {value!r} {why}\n",
     )
     assert not paths.global_config_path().exists()
+
+
+def test_set_quotes_no_telemetry_endpoint_that_cannot_be_parsed(
+    iso: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A part of it could be a password: `http://ana:made/up-pw@host` has no readable port."""
+    for value, why in (
+        ("http://[::1", "is not an http(s) URL with a host"),
+        ("http://ana:made/up-pw@h", "is plaintext to a non-loopback host; use https://"),
+    ):
+        assert _run(["config", "set", "telemetry.endpoint", value]) == 2
+        assert capsys.readouterr() == (
+            "",
+            f"ERROR: telemetry.endpoint: [telemetry].endpoint {why}\n",
+        )
 
 
 def test_set_takes_a_telemetry_destination_before_its_signal(iso: pathlib.Path) -> None:

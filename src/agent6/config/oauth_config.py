@@ -47,13 +47,13 @@ def credential_url_refusal(url: str, *, field: str) -> str:
 
     Returns:
         The refusal: not http(s), no host, userinfo, a fragment, or plain http off a literal
-        loopback address; "" when the URL is acceptable.
+        loopback address; "" when the URL is acceptable. It quotes `validation.shown_url`.
     """
-    try:
-        parts = parse.urlsplit(url)
-        port = parts.port
-    except ValueError as exc:
-        return f"{field} {url!r}: {exc}"
+    shown = validation.shown_url(url)
+    if shown is None:
+        return f"{field}: not a URL with a valid port"
+    parts = parse.urlsplit(url)
+    port = parts.port
     checks = (
         (
             parts.scheme not in ("http", "https"),
@@ -63,7 +63,7 @@ def credential_url_refusal(url: str, *, field: str) -> str:
         (port is not None and not (1 <= port <= 65535), "has an invalid port"),
         (
             parts.username is not None or parts.password is not None,
-            "carries userinfo; credentials never ride a URL",
+            "carries userinfo (not shown); credentials never ride a URL",
         ),
         (bool(parts.fragment), "carries a fragment, which no request can send"),
         (
@@ -72,7 +72,7 @@ def credential_url_refusal(url: str, *, field: str) -> str:
             " readable (https, or http://127.0.0.1 for a local service)",
         ),
     )
-    return next((f"{field} {url!r} {why}" for failed, why in checks if failed), "")
+    return next((f"{field} {shown!r} {why}" for failed, why in checks if failed), "")
 
 
 def _require_credential_url(url: str, field: str) -> str:

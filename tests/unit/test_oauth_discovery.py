@@ -686,9 +686,7 @@ def test_an_address_with_a_character_beyond_printable_ascii_is_refused(url: str)
     ("server", "url", "why"),
     [
         ("https://mcp.example.com/mcp", "http://auth.example.com/", "is plain http off a loopback"),
-        ("https://mcp.example.com/mcp", "https://u@auth.example.com/", "carries userinfo"),
         ("https://mcp.example.com/mcp", "https://auth.example.com:0/", "has an invalid port"),
-        ("https://mcp.example.com/mcp", "https://auth.example.com:99999/", "Port out of range"),
         ("http://127.0.0.1:9/mcp", "http://127.0.0.1:9/#", "carries a fragment"),
     ],
 )

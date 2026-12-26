@@ -395,6 +395,7 @@ depends_on = [
   "agent6.config.provider_config",  # is_openai_direct: the one rule for OpenAI's own address
   "agent6.config.secret_store",
   "agent6.config.surface_config",  # is_loopback_host: no ambient proxy carries a loopback bearer off the host
+  "agent6.config.validation",  # shown_url: the refusal of a sign-in address shows no password
   "agent6.json_input",
   "agent6.json_shape",
   "agent6.kinds",
