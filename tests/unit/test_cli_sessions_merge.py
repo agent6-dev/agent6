@@ -287,6 +287,24 @@ def test_runs_merge_refuses_while_the_worker_is_alive(
     assert _git(tmp_path, "rev-list", "--count", f"{base}..main") == "1"
 
 
+def test_show_offers_no_merge_while_the_worker_is_alive(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`sessions show` named the merge command of a live session, which refuses the merge."""
+    monkeypatch.chdir(tmp_path)
+    _setup_run(tmp_path, "run-LIVE13", commits=[("a.txt", "a\n", "agent6 turn 1: add a")])
+    session_dir = paths.state_dir(tmp_path) / "sessions" / "runs" / "run-LIVE13"
+    row = "changes:    agent6/run-LIVE13 → merges into main"
+
+    process.write_worker_pid(session_dir, os.getpid())
+    assert entry.main(["sessions", "show", "run-LIVE13"]) == 0
+    assert f"{row}\n" in capsys.readouterr().out
+
+    process.write_worker_pid(session_dir, 999_999_999)
+    assert entry.main(["sessions", "show", "run-LIVE13"]) == 0
+    assert f"{row}; merge with: agent6 sessions merge run-LIVE13\n" in capsys.readouterr().out
+
+
 def test_runs_merge_method_merge_keeps_history(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -7,16 +7,18 @@ import subprocess
 import sys
 import threading
 from typing import Any
+from unittest import mock
 
 import pytest
 
-from agent6 import paths, review_records
-from agent6.app import finalize, merge, reporter
+from agent6 import budget, paths, review_records
+from agent6.app import execution, finalize, merge, reporter
 from agent6.app.review import actions as review_actions
 from agent6.config import model as config_model
+from agent6.harness import loop_snapshot
 from agent6.sessions import event_log, journal_gates, layout, lock, manifest
 from agent6.ui import spawn
-from agent6.ui.cli import entry
+from agent6.ui.cli import entry, sessions_show
 from agent6.ui.tui import home
 from agent6.ui.web import server
 from agent6.vcs import review
@@ -170,6 +172,84 @@ def test_every_merge_path_refuses_open_blocks_even_when_panel_did_not_reject(
     assert "f1" in text and "f2" in text and "resolve" in text.lower()
     assert _git(tmp_path, "rev-parse", "main") == base
     assert manifest.read_manifest(run.session_dir).merged is None
+
+
+def _end(saved: layout.SessionLayout, evidence: str) -> None:
+    """Give the reviewed session a start, the review evidence and an end."""
+    if evidence == "resolved":
+        _resolve_all(saved)
+    elif evidence == "unreadable":
+        saved.logs_path.write_text('{"type": "review.panel", "panel_id": "broken"}\n')
+    rows = [review_helpers.START, *saved.logs_path.read_text().splitlines(), review_helpers.END]
+    saved.logs_path.write_text(
+        "".join((row if isinstance(row, str) else json.dumps(row)) + "\n" for row in rows)
+    )
+
+
+@pytest.mark.parametrize(
+    ("evidence", "block_on", "offered"),
+    [
+        ("open", "any", False),
+        ("open", "none", True),
+        ("resolved", "any", True),
+        ("unreadable", "none", False),
+    ],
+)
+def test_show_and_the_end_of_the_run_offer_no_merge_that_the_review_refuses(
+    tmp_path: pathlib.Path,
+    run: layout.SessionLayout,
+    capsys: pytest.CaptureFixture[str],
+    evidence: str,
+    block_on: str,
+    offered: bool,
+) -> None:
+    """Both named the merge command beside findings that make the merge refuse."""
+    config = tmp_path / "blocks.toml"
+    config.write_text(f'[review]\nblock_on = "{block_on}"\n')
+    _end(run, evidence)
+    assert entry.main(["--config", str(config), "sessions", "show", run.session_id]) == 0
+    shown = capsys.readouterr().out
+    said: list[str] = []
+    execution.report_end(
+        config_model.Config.model_validate({"review": {"block_on": block_on}}),
+        run,
+        mock.MagicMock(mode="run", role="worker", contract=None),
+        result=loop_snapshot.SessionResult(
+            True, "finish_session", "done", 2, 1, verification="passed"
+        ),
+        interrupted=False,
+        undo_outcome=[],
+        budget=budget.BudgetTracker(max_usd=-1, max_tokens_fallback=-1, max_plan_points=-1),
+        console_stream=True,
+        hidden=frozenset(),
+        frontend=mock.MagicMock(),
+        reporter=reporter.Reporter(out=said.append, err=said.append),
+        events=event_log.EventSink(run.logs_path),
+        cwd=tmp_path,
+    )
+
+    command = f"agent6 sessions merge {run.session_id}"
+    row = f"changes:    agent6/{run.session_id} → merges into main"
+    assert f"{row}{f'; merge with: {command}' if offered else ''}\n" in shown
+    assert (f"  merge with:  {command}" in said) is offered
+    assert f"  inspect:     agent6 sessions diff {run.session_id}" in said
+    if evidence == "open":
+        assert "open findings: 2 block" in shown and "  open findings: 2 block" in said
+    merged = entry.main(["--config", str(config), "sessions", "merge", run.session_id])
+    assert (merged == 0) is offered
+
+
+def test_show_offers_the_merge_under_a_config_that_does_not_load(
+    tmp_path: pathlib.Path, run: layout.SessionLayout, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Nothing says then that the findings refuse the merge; the merge names the config's error."""
+    (paths.state_dir(tmp_path) / "config.toml").write_text(
+        '[review]\nblock_on = "any"\nbogus = 1\n'
+    )
+    _end(run, "open")
+    assert sessions_show._cmd_status(run.session_id) == 0
+    shown = capsys.readouterr().out
+    assert f"; merge with: agent6 sessions merge {run.session_id}\n" in shown
 
 
 def test_advisory_merge_reports_open_blocks_and_merges(

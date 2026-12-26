@@ -356,6 +356,7 @@ def print_session_end(
     console_stream: bool,
     reporter: app_reporter.Reporter,
     hidden: frozenset[str] = frozenset(),
+    block_on: str = "none",
 ) -> None:
     """Print the run's outcome, summary, cost, review and next step.
 
@@ -368,6 +369,7 @@ def print_session_end(
         budget: The execution's tracker.
         console_stream: Whether a console view already rendered the done line.
         reporter: Receives the lines.
+        block_on: The run's `review.block_on`, under which a merge is offered.
     """
     summary = listing.summarize_session_dir(layout.session_dir)
     scan = session_log.scan_session_log(layout.logs_path)
@@ -427,7 +429,14 @@ def print_session_end(
         break
     if findings := summary.merge_note():
         reporter.out(f"  {findings}")
-    _print_run_branch_footer(result, layout=layout, cwd=cwd, reporter=reporter, hidden=hidden)
+    _print_run_branch_footer(
+        result,
+        layout=layout,
+        cwd=cwd,
+        offer=not merge.review_refusal(scan.review.merge_guard, block_on),
+        reporter=reporter,
+        hidden=hidden,
+    )
 
 
 _LEFT_OUT_CAP = 10  # paths the end summary's left-out line names before it counts the rest
@@ -438,6 +447,7 @@ def _print_run_branch_footer(
     *,
     layout: sessions_layout.SessionLayout,
     cwd: pathlib.Path,
+    offer: bool,
     reporter: app_reporter.Reporter,
     hidden: frozenset[str] = frozenset(),
 ) -> None:
@@ -447,6 +457,7 @@ def _print_run_branch_footer(
         result: The session's result.
         layout: The session's layout.
         cwd: The checkout.
+        offer: Whether the review record permits the merge, so the command is named.
         hidden: The run's hidden paths inside the repository, left out like its
             untracked files.
         reporter: Receives the lines.
@@ -472,7 +483,8 @@ def _print_run_branch_footer(
     elif result.completed and manifest is not None and (where := wire.commits_ref(manifest, cwd)):
         # The run branch, or the chain ref a branchless run commits to.
         reporter.out(f"\nchanges are on {where}")
-        reporter.out(f"  merge with:  {merge.merge_command(layout.session_id, base_branch)}")
+        if offer:
+            reporter.out(f"  merge with:  {merge.merge_command(layout.session_id, base_branch)}")
         reporter.out(f"  inspect:     agent6 sessions diff {layout.session_id}")
         # An operator who checked the run branch out should know how to leave it.
         current = ""

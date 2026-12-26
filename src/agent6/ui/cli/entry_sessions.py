@@ -199,7 +199,9 @@ def dispatch_sessions(args: argparse.Namespace) -> int:  # noqa: PLR0911, PLR091
             expected_version=args.expected_version,
         )
     if args.sessions_command == "show":
-        return sessions_show._cmd_status(args.session_id, as_json=args.json)
+        return sessions_show._cmd_status(
+            args.session_id, as_json=args.json, config_paths=args.config
+        )
     if args.sessions_command == "diff":
         return sessions_cmds._cmd_diff(
             session_id=args.session_id, stat=args.stat, paths=tuple(args.paths)

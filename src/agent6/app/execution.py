@@ -246,6 +246,7 @@ def report_end(
         console_stream=console_stream,
         reporter=reporter,
         hidden=hidden,
+        block_on=cfg.review.block_on,
     )
     if inputs.contract is None:
         notify_hook.session_end(

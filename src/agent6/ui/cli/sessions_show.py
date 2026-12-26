@@ -17,6 +17,7 @@ from typing import Any, TypedDict
 from agent6 import child_records, kinds, terminal
 from agent6.app import merge, resume_record
 from agent6.app.parallel import trees as child_trees
+from agent6.config import layer, validation
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.sessions import process
@@ -29,6 +30,7 @@ from agent6.viewmodel import (
     listing,
     merges,
     receipt,
+    review,
     tail,
     transcript,
     wire,
@@ -311,7 +313,9 @@ class StatusJSON(TypedDict):
     pins: list[str]
 
 
-def _cmd_status(session_id: str, *, as_json: bool = False) -> int:
+def _cmd_status(
+    session_id: str, *, as_json: bool = False, config_paths: tuple[pathlib.Path, ...] = ()
+) -> int:
     """Print a one-shot liveness and progress summary for a run.
 
     Answered from the session dir alone: worker.pid probed with signal 0, so liveness is known
@@ -372,6 +376,7 @@ def _cmd_status(session_id: str, *, as_json: bool = False) -> int:
     Args:
         session_id: The session, or "" for the newest.
         as_json: Print one JSON object.
+        config_paths: The `--config` files in command-line order, if any.
 
     Returns:
         The exit code; 2 when the session cannot be resolved.
@@ -412,6 +417,7 @@ def _cmd_status(session_id: str, *, as_json: bool = False) -> int:
         manifest,
         undone=scan.finished and scan.stop_reason == "undone",
         uncommitted=_uncommitted(target, manifest, scan.source_tip or ""),
+        offer=not alive and not _review_refuses(scan.review.merge_guard, config_paths),
     )
     repo = pathlib.Path.cwd()
     tips = ref_read.run_ref_tips(repo)
@@ -634,12 +640,31 @@ def _uncommitted(
     return f"{child_records.uncommitted_words(count)} ({tree})" if count else ""
 
 
+def _review_refuses(guard: review.MergeReviewGuard, config_paths: tuple[pathlib.Path, ...]) -> bool:
+    """Return whether the review record refuses a merge under the config as it is now.
+
+    A config that does not load refuses nothing here: the merge names what is wrong with it.
+
+    Args:
+        guard: The open block findings and the evidence that cannot be read.
+        config_paths: The `--config` files in command-line order, if any.
+
+    Returns:
+        Whether `agent6 sessions merge` refuses for the review.
+    """
+    with contextlib.suppress(validation.ConfigError):
+        cfg = layer.load_effective(pathlib.Path.cwd(), config_paths).config
+        return bool(merge.review_refusal(guard, cfg.review.block_on))
+    return False
+
+
 def _changes(
     session_dir: pathlib.Path,
     manifest: sessions_manifest.SessionManifest,
     *,
     undone: bool,
     uncommitted: str,
+    offer: bool,
 ) -> _Changes:
     """Return where the run's work lives, checked against git as the end-of-run footer does.
 
@@ -652,6 +677,7 @@ def _changes(
         manifest: Its manifest.
         undone: `/undo` took the work back, so no merge is offered.
         uncommitted: What keeps the work no commit holds; "" when there is none.
+        offer: Whether the session can be merged now, so the row names the command.
 
     Returns:
         The text row and the checkout destination, each empty when absent.
@@ -689,7 +715,8 @@ def _changes(
         if branch_kept
         else f"{chain} ({run_branch} is gone; the commits are kept)"
     )
-    return changes(f"{where}; merge with: {merge.merge_command(session_id, manifest.base_branch)}")
+    command = merge.merge_command(session_id, manifest.base_branch)
+    return changes(f"{where}; merge with: {command}" if offer else where)
 
 
 def _print_listening_ports(session_dir: pathlib.Path) -> None:

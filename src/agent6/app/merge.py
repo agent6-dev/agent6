@@ -31,7 +31,8 @@ from agent6.vcs import commit_message
 from agent6.vcs.git import commit_data, merge_ops, ref_read
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
-from agent6.viewmodel import tail, transcript
+from agent6.viewmodel import review, tail, transcript
+from agent6.viewmodel.session import log as session_log
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -262,6 +263,24 @@ def record_if_merged(
         lock.release_single_writer(fd)
 
 
+def review_refusal(guard: review.MergeReviewGuard, block_on: str) -> str:
+    """Return why a session's review record refuses its merge, or "".
+
+    Args:
+        guard: The open block findings and the evidence that cannot be read.
+        block_on: `review.block_on`; `none` permits open block findings.
+
+    Returns:
+        The refusal.
+    """
+    if guard.read_failure:
+        return f"cannot read review evidence: {guard.read_failure}"
+    if guard.open_block_ids and block_on != "none":
+        blocks = ", ".join(guard.open_block_ids)
+        return f"open block findings: {blocks}; resolve each with a reason before merging"
+    return ""
+
+
 def titles_refusal(titles: Sequence[str], commits: int) -> str:
     """Return why typed titles do not fit a merge, or "".
 
@@ -323,6 +342,9 @@ def prepare(
     Raises:
         GitError: git could not read the repository.
     """
+    guard = session_log.scan_session_log(layout.logs_path).review.merge_guard
+    if refusal := review_refusal(guard, cfg.review.block_on):
+        return MergeOutcome("error", error=refusal)
     start = merge_commits.merge_start(
         cwd,
         layout=layout,
@@ -330,13 +352,12 @@ def prepare(
         run_branch=run_branch,
         target=target,
         method=method,
-        cfg=cfg,
     )
     if isinstance(start, str):
         return MergeOutcome("error", error=start)
-    if start.open_blocks:
-        noun = "finding" if start.open_blocks == 1 else "findings"
-        warn(f'{start.open_blocks} open block {noun}; review.block_on = "none" permits the merge.')
+    if guard.open_block_ids:
+        blocks = grammar.plural(len(guard.open_block_ids), "open block finding")
+        warn(f'{blocks}; review.block_on = "none" permits the merge.')
     tasks = storage.load_graph(layout) if method == "tasks" else {}
     commits = merge_commits.plan_commits(cwd, method, start, tasks)
     if isinstance(commits, commit_data.MergedTree):

@@ -19,7 +19,6 @@ from agent6.sessions import event_log
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs.git import commit_data, merge_ops, ref_read, tree_read
-from agent6.viewmodel.session import log as session_log
 
 
 def merged_base(
@@ -81,14 +80,12 @@ class MergeStart:
         before: The target's tip; "" when it has no commit.
         merge_base: The base to merge from, when git's own does not serve.
         base: Where the work starts that the merge takes in.
-        open_blocks: The run's open block findings, which `review.block_on = "none"` permits.
     """
 
     tip: str
     before: str
     merge_base: str | None
     base: str
-    open_blocks: int
 
 
 def _method_refusal(cwd: pathlib.Path, method: str, target: str, before: str, tip: str) -> str:
@@ -131,7 +128,6 @@ def merge_start(
     run_branch: str,
     target: str,
     method: str,
-    cfg: config_model.Config,
 ) -> MergeStart | str:
     """Return where the merge starts from, or why it is refused.
 
@@ -142,7 +138,6 @@ def merge_start(
         run_branch: The run's branch or chain ref.
         target: The target branch.
         method: ff_only, merge, squash or tasks.
-        cfg: The resolved config.
 
     Returns:
         The start, or the refusal.
@@ -150,12 +145,6 @@ def merge_start(
     # A mutable ref must never reach the message builder, merge plumbing or stamp.
     tip = ref_read.chain_tip(cwd, run_branch)
     before = ref_read.target_tip(cwd, target)
-    guard = session_log.scan_session_log(layout.logs_path).review.merge_guard
-    if guard.read_failure:
-        return f"cannot read review evidence: {guard.read_failure}"
-    if guard.open_block_ids and cfg.review.block_on != "none":
-        blocks = ", ".join(guard.open_block_ids)
-        return f"open block findings: {blocks}; resolve each with a reason before merging"
     if before is None:
         return f"target branch {target!r} does not exist"
     if tip is None:
@@ -168,7 +157,6 @@ def merge_start(
         before=before,
         merge_base=merge_base,
         base=merge_base or manifest.base_sha,
-        open_blocks=len(guard.open_block_ids),
     )
 
 
