@@ -68,7 +68,7 @@ def score(response: provider_types.ProviderResponse) -> Reply:
         return Reply(
             "asked for a tool", tools_requested=tuple(t["name"] for t in response.tool_uses)
         )
-    if provider_types.output_cap_truncated(response):
+    if provider_types.cut_by(response.stop_reason) == "output_cap":
         return Reply("truncated")
     obj = llm_json.extract_json(response.text, prefer=("findings",))
     if obj is None:

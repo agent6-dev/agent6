@@ -137,7 +137,7 @@ def reasoning_starvation(resp: provider_types.ProviderResponse) -> int | None:
         The count, which tells a starved reasoner from a model that gave up; None for any other
         reply.
     """
-    if not provider_types.output_cap_truncated(resp) or resp.output_tokens <= 0:
+    if provider_types.cut_by(resp.stop_reason) != "output_cap" or resp.output_tokens <= 0:
         return None
     content = (resp.raw or {}).get("content")
     if not json_shape.is_array(content):

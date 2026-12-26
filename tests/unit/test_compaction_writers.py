@@ -181,6 +181,10 @@ def test_worker_preserves_request_and_skips_tier_one() -> None:
     [
         (response(""), "empty summary"),
         (response(stop_reason="max_tokens"), "output cap"),
+        (
+            response(stop_reason="model_context_window_exceeded"),
+            "incomplete summary (model_context_window_exceeded)",
+        ),
         (response(stop_reason="refusal"), "refusal"),
         (response(raw={"choices": [{"message": {"refusal": "no"}}]}), "refusal"),
         (

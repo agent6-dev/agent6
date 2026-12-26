@@ -979,20 +979,22 @@ class ProviderResponse:
         )
 
 
-# The output-cap stop reasons (OpenAI "length", Anthropic "max_tokens"), case-folded.
-_OUTPUT_CAP_STOP_REASONS = frozenset({"length", "max_tokens"})
+# The stop reasons of a reply that was cut off, lowercased.
+_CUT_STOP_REASONS: dict[str, kinds.ReplyCut] = {
+    "length": "output_cap",
+    "max_output_tokens": "output_cap",
+    "max_tokens": "output_cap",
+    "model_context_window_exceeded": "context_window",
+}
 
 
-def output_cap_truncated(resp: ProviderResponse) -> bool:
-    """Return whether the output cap cut the response off.
-
-    A reasoning model can spend its whole cap before emitting content, so a
-    truncated call is a failed call, never an empty verdict.
+def cut_by(stop_reason: str) -> kinds.ReplyCut | None:
+    """Return what cut a reply off.
 
     Args:
-        resp: The response.
+        stop_reason: The provider's stop reason, in any case and with any surrounding white space.
 
     Returns:
-        True for the stop reason `length` or `max_tokens`, ignoring case.
+        The output cap or the context window; None for every other stop reason.
     """
-    return resp.stop_reason.strip().lower() in _OUTPUT_CAP_STOP_REASONS
+    return _CUT_STOP_REASONS.get(stop_reason.strip().lower())

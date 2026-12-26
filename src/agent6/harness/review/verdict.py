@@ -10,6 +10,7 @@ import pydantic
 
 from agent6 import errors, json_shape, llm_json, review_records
 from agent6.harness.review import panel as review_panel
+from agent6.providers import provider_types
 from agent6.sessions import completion
 from agent6.vcs.git import files as git_files
 
@@ -89,7 +90,7 @@ def no_verdict_error(resp: completion.CompletionRecord) -> str:
     Returns:
         The error text for the abstaining verdict.
     """
-    if resp.response_stop_reason.strip().lower() in ("length", "max_tokens"):
+    if provider_types.cut_by(resp.response_stop_reason) == "output_cap":
         detail = (
             "before emitting any content (likely all reasoning)"
             if not resp.text.strip()

@@ -7,8 +7,11 @@ from __future__ import annotations
 import dataclasses
 from typing import Any, Literal
 
-from agent6 import review_records
+import pytest
+
+from agent6 import kinds, review_records
 from agent6.harness.review import panel as review_panel
+from agent6.providers import provider_types
 from agent6.vcs import review
 
 # A real unified diff touching foo.py new-lines 10..14 and creating bar.py 1..2.
@@ -515,25 +518,27 @@ def test_range_block_with_unchanged_start_still_gates() -> None:
     assert res.merged_findings[0].severity == "block"
 
 
-def test_output_cap_truncated_case_folds_both_spellings() -> None:
-    from agent6.providers import provider_types
-
-    def r(stop: str) -> provider_types.ProviderResponse:
-        return provider_types.ProviderResponse(
-            text="",
-            tool_uses=(),
-            stop_reason=stop,
-            input_tokens=1,
-            output_tokens=1,
-            cache_read_tokens=0,
-            cache_write_tokens=0,
-        )
-
-    assert provider_types.output_cap_truncated(r("length"))
-    assert provider_types.output_cap_truncated(r("max_tokens"))  # anthropic spelling
-    assert provider_types.output_cap_truncated(r("MAX_TOKENS"))  # upper-casing gateway
-    assert not provider_types.output_cap_truncated(r("end_turn"))
-    assert not provider_types.output_cap_truncated(r("tool_use"))
+@pytest.mark.parametrize(
+    ("stop_reason", "cut"),
+    [
+        ("length", "output_cap"),
+        ("max_tokens", "output_cap"),
+        ("max_output_tokens", "output_cap"),
+        ("MAX_TOKENS", "output_cap"),
+        (" length\n", "output_cap"),
+        ("model_context_window_exceeded", "context_window"),
+        ("Model_Context_Window_Exceeded ", "context_window"),
+        ("content_filter", None),
+        ("end_turn", None),
+        ("incomplete", None),
+        ("refusal", None),
+        ("stop", None),
+        ("tool_use", None),
+        ("", None),
+    ],
+)
+def test_cut_by_reads_every_spelling(stop_reason: str, cut: kinds.ReplyCut | None) -> None:
+    assert provider_types.cut_by(stop_reason) == cut
 
 
 def test_panel_is_inconclusive_owner() -> None:

@@ -138,7 +138,7 @@ def rejection(response: provider_types.ProviderResponse) -> str:
     """
     if response.tool_uses:
         return "summary contains a tool call"
-    if provider_types.output_cap_truncated(response):
+    if provider_types.cut_by(response.stop_reason) == "output_cap":
         return "summary reached the output cap"
     raw = response.raw
     refusal = any(
