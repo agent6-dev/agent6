@@ -289,8 +289,8 @@ class OAuthConfig(pydantic.BaseModel):
         clash = sorted(keys & RESERVED_AUTHORIZATION_PARAMS)
         if clash:
             raise ValueError(
-                f"oauth.authorization_endpoint {v!r} sets the sign-in's own parameters in its"
-                f" query: {', '.join(clash)}"
+                f"oauth.authorization_endpoint {validation.shown_url(v)!r} sets the sign-in's own"
+                f" parameters in its query: {', '.join(clash)}"
             )
         return v
 
@@ -306,23 +306,26 @@ class OAuthConfig(pydantic.BaseModel):
             The URI unchanged.
 
         Raises:
-            ValueError: Another scheme or host, no path, or a query or fragment.
+            ValueError: No valid port, another scheme or host, userinfo, no path, or a query or
+                fragment. The message quotes `validation.shown_url`.
         """
-        try:
-            parts = parse.urlsplit(v)
-            parts.port  # noqa: B018  # raises ValueError on an out-of-range port
-        except ValueError as exc:
-            raise ValueError(f"oauth.redirect_uri {v!r}: {exc}") from exc
+        shown = validation.shown_url(v)
+        if shown is None:
+            raise ValueError("oauth.redirect_uri: not a URL with a valid port")
+        parts = parse.urlsplit(v)
         if parts.scheme != "http" or parts.hostname not in _LOOPBACK_LITERALS:
             raise ValueError(
-                f"oauth.redirect_uri {v!r} must be http://127.0.0.1 or http://[::1] with a port"
+                f"oauth.redirect_uri {shown!r} must be http://127.0.0.1 or http://[::1] with a port"
             )
         if parts.username is not None or parts.password is not None:
-            raise ValueError(f"oauth.redirect_uri {v!r} carries userinfo")
+            raise ValueError(
+                f"oauth.redirect_uri {shown!r} carries userinfo (not shown); credentials never"
+                " ride a URL"
+            )
         if not parts.path or parts.path == "/":
-            raise ValueError(f"oauth.redirect_uri {v!r} needs a path, such as /auth/callback")
+            raise ValueError(f"oauth.redirect_uri {shown!r} needs a path, such as /auth/callback")
         if parts.query or parts.fragment:
-            raise ValueError(f"oauth.redirect_uri {v!r} takes no query or fragment")
+            raise ValueError(f"oauth.redirect_uri {shown!r} takes no query or fragment")
         return v
 
     @pydantic.field_validator("authorization_params")

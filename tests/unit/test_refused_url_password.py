@@ -9,6 +9,7 @@ import pathlib
 import threading
 from collections.abc import Callable
 
+import pydantic
 import pytest
 
 from agent6 import paths
@@ -22,6 +23,8 @@ from tests.web import signin
 _PROVIDER = '[providers.p]\nbackend = "openai"\nbase_url = "{base_url}"\n'
 _LOCAL = _PROVIDER.format(base_url="http://127.0.0.1:9/v1")
 _NO_USERINFO = "carries userinfo (not shown); credentials never ride a URL"
+_NO_PORT = ": not a URL with a valid port"
+_REDIRECT = "http://127.0.0.1:0/cb"
 
 
 def _standard_error(root: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> str:
@@ -78,6 +81,14 @@ def _editor(root: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> str:
             "providers.p.oauth.token_endpoint: oauth.token_endpoint 'https://auth.example.com/token'"
             f" {_NO_USERINFO}\n",
             id="oauth",
+        ),
+        pytest.param(
+            _LOCAL + '[providers.p.oauth]\nissuer = "https://auth.example.com"\nclient_id = "c"\n'
+            'token_endpoint = "https://auth.example.com/token"\n'
+            'redirect_uri = "http://ana:made-up-pw@127.0.0.1:0/cb"\n',
+            "providers.p.oauth.redirect_uri: oauth.redirect_uri 'http://127.0.0.1:0/cb'"
+            f" {_NO_USERINFO}\n",
+            id="oauth-redirect",
         ),
         pytest.param(
             '[telemetry]\nendpoint = "ftp://ana:made-up-pw@telemetry.example.com"\n',
@@ -157,6 +168,53 @@ def test_each_refusal_of_a_base_url_shows_it_without_userinfo(url: str, said: st
 def test_each_refusal_of_a_credential_url_shows_it_without_userinfo(url: str, said: str) -> None:
     refusal = oauth_config.credential_url_refusal(url, field="token")
     assert refusal.startswith(said) and "up-pw" not in refusal
+
+
+@pytest.mark.parametrize(
+    ("key", "url", "said"),
+    [
+        ("redirect_uri", "http://ana:made-up-pw@127.0.0.1:0/cb", f" '{_REDIRECT}' {_NO_USERINFO}"),
+        ("redirect_uri", "http://ana:made/up-pw@127.0.0.1:0/cb", _NO_PORT),
+        ("redirect_uri", "http://ana:made-up-pw@127.0.0.1:99999/cb", _NO_PORT),
+        ("redirect_uri", "http://ana:made-up-pw@[::1/cb", _NO_PORT),
+        (
+            "redirect_uri",
+            "https://ana:made-up-pw@127.0.0.1:0/cb",
+            " 'https://127.0.0.1:0/cb' must be http://127.0.0.1 or http://[::1] with a port",
+        ),
+        (
+            "redirect_uri",
+            "http://ana:made-up-pw@app.example.com/cb",
+            " 'http://app.example.com/cb' must be http://127.0.0.1 or http://[::1] with a port",
+        ),
+        # Without userinfo the URL is quoted as it is.
+        (
+            "redirect_uri",
+            "http://127.0.0.1:0",
+            " 'http://127.0.0.1:0' needs a path, such as /auth/callback",
+        ),
+        ("redirect_uri", f"{_REDIRECT}?a@b", f" '{_REDIRECT}?a@b' takes no query or fragment"),
+        (
+            "authorization_endpoint",
+            "https://auth.example.com/a?scope=x",
+            " 'https://auth.example.com/a?scope=x' sets the sign-in's own parameters in its"
+            " query: scope",
+        ),
+    ],
+)
+def test_each_refusal_of_a_sign_in_address_shows_it_without_userinfo(
+    key: str, url: str, said: str
+) -> None:
+    """The refusals of `redirect_uri` quoted the password whole, and a part of it as the port."""
+    table = {
+        "issuer": "https://auth.example.com",
+        "client_id": "c",
+        "token_endpoint": "https://auth.example.com/token",
+        key: url,
+    }
+    with pytest.raises(pydantic.ValidationError) as refused:
+        oauth_config.OAuthConfig.model_validate(table)
+    assert [e["msg"] for e in refused.value.errors()] == [f"Value error, oauth.{key}{said}"]
 
 
 @pytest.mark.parametrize(
