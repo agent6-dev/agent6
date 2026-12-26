@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import os
 import pathlib
+from collections.abc import Iterator
 
 import pytest
 
@@ -153,6 +154,41 @@ def test_run_no_task_at_a_terminal_executes_the_plan_on_enter(
         out = capsys.readouterr().out
         assert ("Aborted" in out) is not executes, typed
     assert "wire up the thing" in ran[0] if ran else True
+
+
+def test_run_no_task_asks_again_at_a_word_it_does_not_know(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`nope` at `Execute it now? [Y/n]` ran the plan: only `n` and `no` stopped it."""
+    from agent6.ui.cli import run as run_mod
+
+    monkeypatch.chdir(tmp_path)
+    session_dir = paths.state_dir(tmp_path) / "sessions" / "plans" / "tidy-otter-AB12CD"
+    session_dir.mkdir(parents=True)
+    (session_dir / "plan.md").write_text("# Plan: wire up the thing\n", encoding="utf-8")
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    ran: list[str] = []
+    asked: list[str] = []
+
+    def fake_run(config: object, task: str, **kwargs: object) -> int:
+        ran.append(str(kwargs["context"]))
+        return 0
+
+    monkeypatch.setattr(run_mod, "_cmd_run", fake_run)
+    for lines, executes in ((["nope", "n"], False), (["wait", "YES"], True)):
+        typed = iter(lines)
+
+        def answer(prompt: str, typed: Iterator[str] = typed) -> str:
+            asked.append(prompt)
+            return next(typed)
+
+        monkeypatch.setattr("builtins.input", answer)
+        ran.clear()
+        asked.clear()
+        assert entry.main(["run"]) == 0
+        assert asked == ["Execute it now? [Y/n]: ", "give one option: [Y/n]: "]
+        assert len(ran) == executes
+        assert ("Aborted" in capsys.readouterr().out) is not executes
 
 
 def test_run_continue_flag_is_gone(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

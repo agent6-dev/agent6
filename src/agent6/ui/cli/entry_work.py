@@ -9,6 +9,7 @@ import pathlib
 import sys
 
 from agent6 import errors, grammar, paths
+from agent6.ui import keymap
 from agent6.ui.cli import common
 from agent6.viewmodel.session import status as session_status
 
@@ -197,8 +198,13 @@ def dispatch_run_task(args: argparse.Namespace) -> int:  # noqa: PLR0911, PLR091
             return 2
         print(f"[agent6] No task given. Most recent plan: {last_plan}  ({title})")
         warn_unanswered_questions(plan_md, last_plan)
-        ans = common.safe_input("Execute it now? [Y/n]: ")
-        if ans is None or ans.lower() in ("n", "no"):
+        question, answer = "Execute it now?", None
+        while answer is None:
+            line = common.safe_input(f"{question} [Y/n]: ")
+            # The end of input declines; Enter takes the capital letter.
+            answer = "no" if line is None else keymap.answer_for(line or "y", keymap.YES_NO)
+            question = keymap.ASK_AGAIN
+        if answer == "no":
             print(f"Aborted. Run it later: agent6 run --from {last_plan}")
             return 0
         plan_task, source_session_id = from_plan_task(plan_md, last_plan), last_plan
