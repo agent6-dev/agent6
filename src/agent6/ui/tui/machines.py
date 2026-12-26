@@ -1004,6 +1004,7 @@ class MachinesScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
 class _MachineWatchApp(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[None]):
     """The one-screen host `agent6 attach <machine> --tui` runs the watch view in."""
 
+    TITLE = "agent6"
     CSS = (
         theme.PALETTE_CSS
         + """

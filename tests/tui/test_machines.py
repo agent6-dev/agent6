@@ -1907,6 +1907,26 @@ def test_the_watch_poll_folds_the_machine_and_its_execution_once(tmp_path: pathl
     asyncio.run(scenario())
 
 
+def test_the_machine_watch_title_is_agent6(tmp_path: pathlib.Path) -> None:
+    """`agent6 attach NAME --tui` on a machine showed the app's class name in its menu bar."""
+    from agent6.machine import journal as machine_journal
+    from agent6.machine import semantics
+
+    spec = semantics.load_machine(_write(tmp_path / "tiny.asm.toml", TINY))
+    instance = tmp_path / "machines" / "tiny"
+    instance.mkdir(parents=True)
+    (instance / "machine.asm.toml").write_text(TINY, encoding="utf-8")
+    machine_journal.MachineJournal(instance).begin(machine="tiny", version=1)
+
+    async def scenario() -> None:
+        app = machmod._MachineWatchApp(instance, spec)
+        async with app.run_test() as pilot:
+            screen = await waits.mounted(pilot, machmod.MachineWatchScreen)
+            assert str(screen.query_one(".app-title", widgets.Static).render()) == "agent6"
+
+    asyncio.run(scenario())
+
+
 def test_a_click_on_a_stale_lit_verb_explains_itself_once(tmp_path: pathlib.Path) -> None:
     """A footer click on a refused key explains it once.
 
