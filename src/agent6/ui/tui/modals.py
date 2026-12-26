@@ -542,8 +542,8 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
             yield widgets.Static(ipc.ANSWERED_ELSEWHERE, id="question-closed")
 
     def on_mount(self) -> None:
-        """Focus the first answer field."""
-        self.query_one("#ans-0", widgets.Input).focus()
+        """Focus the first answer field, leaving its question in view."""
+        self.query_one("#ans-0", widgets.Input).focus(scroll_visible=False)
 
     def on_button_pressed(self, event: widgets.Button.Pressed) -> None:
         """Submit, or fill a question's field with the pressed option."""
@@ -563,7 +563,9 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
                 field.value = shown
 
     def on_input_changed(self, event: widgets.Input.Changed) -> None:
-        """Save the fields as the draft once they rest for `DRAFT_PAUSE_S`."""
+        """Show the field being typed in, and save the draft after `DRAFT_PAUSE_S` of rest."""
+        if event.input.has_focus:
+            event.input.scroll_visible(animate=False)  # it can open below the edge
         key = event.input.id or ""
         original = self._originals.get(key)
         if original is not None and event.value != terminal.escape_unprintable(original):
@@ -603,7 +605,8 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
         """
         idx = int((event.input.id or "ans-0").removeprefix("ans-"))
         if idx + 1 < len(self.questions):
-            self.query_one(f"#ans-{idx + 1}", widgets.Input).focus()
+            self.query_one(f"#ans-{idx + 1}", widgets.Input).focus(scroll_visible=False)
+            self.query(".q-text")[idx + 1].scroll_visible(animate=False, top=True)
         elif any(field.strip() for field in self._fields()):
             self.action_submit()
 

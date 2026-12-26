@@ -256,6 +256,37 @@ def test_question_choices_fit_the_modal_at_80_columns() -> None:
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("draft", [(), ("", "later")])
+def test_a_question_dialog_shows_the_question_it_asks(draft: tuple[str, ...]) -> None:
+    """At 80x24 the dialog opened on its choices: the focused field scrolled the question away.
+
+    Enter hid the next question the same way. A field below the edge shows once it is typed in.
+    """
+    options = tuple(f"choice {n}" for n in range(1, 15))
+    asked = tuple(
+        state_types.Question(question=f"{name}: what should it include?", options=options)
+        for name in ("First", "Second")
+    )
+    modal = modals.QuestionModal("q", asked, draft=draft)
+    host = _ModalHost(modal)
+
+    def drawn() -> str:
+        return "\n".join(line.text for line in modal._compositor.render_strips())
+
+    async def scenario() -> None:
+        async with host.run_test(size=(80, 24)) as pilot:
+            await waits.wait_for(pilot, lambda: isinstance(modal.focused, widgets.Input), "focus")
+            await pilot.pause()
+            assert "The agent is asking:" in drawn() and "1. First: what" in drawn()
+            await pilot.press("o", "n", "e")
+            await waits.wait_for(pilot, lambda: " one " in drawn(), "the typed answer")
+            await pilot.press("enter")
+            await waits.wait_for(pilot, lambda: "2. Second: what" in drawn(), "the next question")
+            assert modal.focused is modal.query_one("#ans-1")
+
+    asyncio.run(scenario())
+
+
 @pytest.mark.parametrize("danger", [False, True])
 @pytest.mark.parametrize("key", ["y", "Y"])
 def test_stray_letter_leaves_cancel_focused(danger: bool, key: str) -> None:
