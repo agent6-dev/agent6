@@ -14,10 +14,12 @@ from agent6 import errors, kinds
 from agent6.app import (
     finalize,
     fork_worktrees,
+    worktree_setup,
 )
 from agent6.app import frontend as app_frontend
 from agent6.app import reporter as app_reporter
 from agent6.app.parallel import launch as child_launch
+from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.harness import loop, loop_snapshot, run_chain
 from agent6.sandbox import detect, jail_launcher
@@ -37,6 +39,9 @@ def detach_to_background(
     *,
     frontend: app_frontend.SessionFrontend,
     cfg: config_model.Config,
+    loaded: config_model.Config,
+    mode: str,
+    sandbox_overrides: session_setup.SandboxOverrides | None,
     isolation: kinds.IsolationLevel,
     layout: sessions_layout.SessionLayout,
     cwd: pathlib.Path,
@@ -45,14 +50,17 @@ def detach_to_background(
 ) -> int:
     """Hand a detached execution to a background `resume` under this invocation's flags.
 
-    Called once the caller has released the run's locks. Asks how approvals are answered while
-    nothing watches, spawns, then prints the reattach line only for a spawn that happened.
-    A refused resume makes the detach the session's end.
+    Called once the caller has released the run's locks. Where the resume will ask for commands,
+    asks how approvals are answered while nothing watches; spawns, then prints the reattach line
+    only for a spawn that happened. A refused resume makes the detach the session's end.
 
     Args:
         end: The end the execution left out of the journal.
         frontend: The injected front-end.
-        cfg: The resolved config.
+        cfg: The config of the execution that ended, which decides while its setup is still due.
+        loaded: The config as the layers set it (`session_setup.loaded_config`).
+        mode: The session mode.
+        sandbox_overrides: This invocation's sandbox flags, which `flags` holds as options.
         isolation: The resolved isolation level.
         layout: The session's directory layout.
         cwd: The workspace.
@@ -62,6 +70,9 @@ def detach_to_background(
     Returns:
         The process exit code: 130 when the end was recorded, 0 when a worker took the session.
     """
+    # Once the worktree is set up, the resume has the mode's own permission again.
+    if not worktree_setup.session_needs_setup(layout.session_dir):
+        cfg = session_setup.session_config(loaded, mode, sandbox_overrides)
     if (
         target_policy.resolve_run_commands(cfg, isolation) == "ask"
         and ipc_approvals.standing_answer(layout.session_dir, ipc_approvals.COMMAND_SCOPE)

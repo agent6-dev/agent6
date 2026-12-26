@@ -8,6 +8,7 @@ import dataclasses
 import json
 import os
 import pathlib
+import time
 import types
 from collections.abc import Callable, Sequence
 from typing import Any
@@ -15,16 +16,17 @@ from unittest import mock
 
 import pytest
 
-from agent6 import budget_summary, paths
-from agent6.app import execution, execution_finish, frontend, reporter
+from agent6 import budget_summary, kinds, paths
+from agent6.app import execution, execution_finish, frontend, reporter, resume, run, stamps
 from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.harness import loop as harness_loop
 from agent6.harness import loop_snapshot
-from agent6.sessions import event_log, ipc_approvals, ipc_steer, journal, lock, process
+from agent6.sessions import event_log, ipc_approvals, ipc_steer, journal, lock, manifest, process
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import operator_prompts
+from agent6.tools import policy as tools_policy
 from agent6.ui.acp import frontend as acp_frontend
 from agent6.ui.cli import entry, session_prompt
 from agent6.viewmodel.session import log as session_log
@@ -70,6 +72,9 @@ def test_ask_policy_is_asked_before_the_spawn_and_the_flags_ride_along(
         _LEFT_OUT,
         frontend=_frontend(calls),
         cfg=_ASK,  # nothing granted
+        loaded=_ASK,
+        mode="run",
+        sandbox_overrides=None,
         isolation="partial",
         layout=layout,
         cwd=tmp_path,
@@ -95,6 +100,9 @@ def test_a_torn_command_pair_is_asked_about_before_the_spawn(tmp_path: pathlib.P
         _LEFT_OUT,
         frontend=_frontend(calls),
         cfg=_ASK,
+        loaded=_ASK,
+        mode="run",
+        sandbox_overrides=None,
         isolation="partial",
         layout=layout,
         cwd=tmp_path,
@@ -102,6 +110,126 @@ def test_a_torn_command_pair_is_asked_about_before_the_spawn(tmp_path: pathlib.P
         reporter=reporter.Reporter(out=lambda _line: None, err=lambda _line: None),
     )
     assert [c[0] for c in calls] == ["ask", "spawn"]
+
+
+def _detaches_at_full(monkeypatch: pytest.MonkeyPatch, *, set_up: bool) -> None:
+    """Put an execution at `full` that detaches at once in place of every execution; no jail starts.
+
+    Args:
+        monkeypatch: Holds the stand-ins.
+        set_up: Whether the setup command of the session's worktree has succeeded by then.
+    """
+
+    def run_execution(
+        _cfg: config_model.Config,
+        layout: sessions_layout.SessionLayout,
+        inputs: execution.ExecutionInputs,
+        **_kw: object,
+    ) -> execution.ExecutionEnd:
+        record = manifest.read_manifest(layout.session_dir)
+        stamps.write_manifest(
+            layout.manifest_path, record.model_copy(update={"worktree_set_up": set_up})
+        )
+        snapshot = loop_snapshot.SessionSnapshot(
+            system="system",
+            messages=[{"role": "user", "content": "look"}],
+            tool_calls=0,
+            next_turn=1,
+            root_task_id=None,
+            original_task="look",
+            verify_command=(),
+        )
+        inputs.resume_state_path.write_text(snapshot.model_dump_json(), encoding="utf-8")
+        return execution.ExecutionEnd(0, detached=_LEFT_OUT)
+
+    monkeypatch.setattr(execution, "run_execution", run_execution)
+    monkeypatch.setattr(session_runtime, "select_isolation", _returning("full"))
+    monkeypatch.setattr(tools_policy, "startup_isolation", _returning("full"))
+
+
+def _start_in_a_worktree(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    calls: list[tuple[str, Any]],
+    mode: kinds.LoopMode,
+    run_commands: str = "auto",
+) -> pathlib.Path:
+    """Start a session in a worktree that has a setup command to run; return its config file."""
+    config = tmp_path / "full.toml"
+    config.write_text(
+        '[providers.p]\nbackend = "openai"\nbase_url = "http://127.0.0.1:1"\nauth_style = "none"\n'
+        '[models.default]\nmodel = "p/m"\n[git.worktree]\nsetup_command = ["true"]\n'
+        f'[sandbox]\nrun_commands = "{run_commands}"\n',
+        encoding="utf-8",
+    )
+    repo = tmp_path / "repo"
+    child_env.init_repo(repo)
+    child_env.git(repo, "switch", "-qc", "feature")
+    (repo / "README.md").write_text("changed\n", encoding="utf-8")
+    child_env.git(repo, "commit", "-qam", "change")
+    child_env.git(repo, "switch", "-q", "main")
+    monkeypatch.chdir(repo)
+    effective = session_setup.load_session_config(repo, (config,), mode=mode)
+    code = run.run_task(
+        effective.config,
+        # An ask gets a worktree of its own only for a review.
+        "/review feature" if mode == "ask" else "look",
+        frontend=_frontend(calls),
+        started_at=time.time(),
+        session_id="runny-one-AAAAAA",
+        mode=mode,
+        worktree=mode != "ask",
+        config_paths=(config,),
+        effective=effective,
+    )
+    assert code == 0
+    return config
+
+
+@pytest.mark.parametrize(
+    ("mode", "run_commands", "set_up", "expected"),
+    [
+        ("ask", "auto", True, ["spawn"]),
+        ("plan", "auto", True, ["spawn"]),
+        ("plan", "auto", False, ["ask", "spawn"]),
+        ("plan", "ask", True, ["ask", "spawn"]),
+        ("run", "auto", True, ["spawn"]),
+        ("run", "ask", True, ["ask", "spawn"]),
+    ],
+)
+def test_a_detach_asks_only_where_the_background_resume_will(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mode: kinds.LoopMode,
+    run_commands: str,
+    set_up: bool,
+    expected: list[str],
+) -> None:
+    """An execution that sets its worktree up asks for each command; the one after it does not."""
+    calls: list[tuple[str, Any]] = []
+    _detaches_at_full(monkeypatch, set_up=set_up)
+    _start_in_a_worktree(tmp_path, monkeypatch, calls, mode, run_commands)
+    assert [call for call, _ in calls] == expected
+
+
+@pytest.mark.parametrize(("set_up", "expected"), [(True, ["spawn"]), (False, ["ask", "spawn"])])
+def test_a_resume_that_sets_its_worktree_up_detaches_by_the_same_rule(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, set_up: bool, expected: list[str]
+) -> None:
+    """The setup was still due when the resume started, so its own config asks as a start's does."""
+    calls: list[tuple[str, Any]] = []
+    _detaches_at_full(monkeypatch, set_up=False)
+    config = _start_in_a_worktree(tmp_path, monkeypatch, calls, "plan")
+    calls.clear()
+    _detaches_at_full(monkeypatch, set_up=set_up)
+    code = resume.resume_task(
+        (config,),
+        "runny-one-AAAAAA",
+        frontend=_frontend(calls),
+        force=False,
+        started_at=time.time(),
+    )
+    assert code == 0 and [call for call, _ in calls] == expected
 
 
 @pytest.mark.parametrize(
@@ -130,6 +258,9 @@ def test_a_failed_spawn_is_reported_and_never_called_a_continuation(
         _LEFT_OUT,
         frontend=_frontend(calls, spawn_err="agent6 exe not found"),
         cfg=cfg,
+        loaded=cfg,
+        mode="run",
+        sandbox_overrides=None,
         isolation="partial",
         layout=layout,
         cwd=tmp_path,
@@ -248,6 +379,9 @@ def test_the_worker_pid_survives_the_handoff_and_goes_when_it_fails(
         _LEFT_OUT,
         frontend=_frontend(calls),
         cfg=cfg,
+        loaded=cfg,
+        mode="run",
+        sandbox_overrides=None,
         isolation="partial",
         layout=layout,
         cwd=tmp_path,
@@ -262,6 +396,9 @@ def test_the_worker_pid_survives_the_handoff_and_goes_when_it_fails(
         _LEFT_OUT,
         frontend=_frontend(calls, spawn_err="agent6 exe not found"),
         cfg=cfg,
+        loaded=cfg,
+        mode="run",
+        sandbox_overrides=None,
         isolation="partial",
         layout=layout,
         cwd=tmp_path,
@@ -300,6 +437,9 @@ def test_a_refused_detach_leaves_the_record_to_a_worker_that_took_the_session(
             _LEFT_OUT,
             frontend=_frontend([], spawn_err="run is already being driven"),
             cfg=_ASK,
+            loaded=_ASK,
+            mode="run",
+            sandbox_overrides=None,
             isolation="partial",
             layout=layout,
             cwd=tmp_path,

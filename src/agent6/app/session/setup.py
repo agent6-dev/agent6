@@ -299,20 +299,20 @@ def _mode_clamped(
     return cfg.with_run_commands_clamped()
 
 
-def configured_run_commands(
+def loaded_config(
     effective: layer_data.EffectiveConfig | None, cfg: config_model.Config
-) -> str:
-    """Return `sandbox.run_commands` as the layers set it, before a mode's clamp.
+) -> config_model.Config:
+    """Return a session's config as the layers set it, before its driver and a mode's clamp.
 
     Args:
         effective: A session's load, whose `undriven` config holds the layers' word.
         cfg: The config of a start that carries no load: its own word.
 
     Returns:
-        The word, which a refusal names where the clamp replaced it.
+        The config, whose `sandbox.run_commands` a refusal names where the clamp replaced it.
     """
     loaded = effective.undriven if effective is not None else None
-    return (loaded or cfg).sandbox.run_commands
+    return loaded or cfg
 
 
 def session_driver(

@@ -187,7 +187,8 @@ def test_a_loaded_session_names_the_mode_as_the_source_of_a_clamped_word(
     clamped = session_setup.load_session_config(tmp_path, (cfg,), mode="ask", sets_git_policy=False)
     assert clamped.config.sandbox.run_commands == "ask"
     assert clamped.applied_sources["sandbox.run_commands"] == "mode"
-    assert session_setup.configured_run_commands(clamped, clamped.config) == "auto"
+    loaded = session_setup.loaded_config(clamped, clamped.config)
+    assert loaded.sandbox.run_commands == "auto"
 
 
 # --- an execution with a setup command to run --------------------------------------------------

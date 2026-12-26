@@ -322,7 +322,7 @@ def resume_start(
         cfg,
         frontend,
         isolation=selection.isolation,
-        configured=session_setup.configured_run_commands(effective, cfg),
+        configured=session_setup.loaded_config(effective, cfg).sandbox.run_commands,
         tui=tui,
         interactive=interactive,
         mode=target.mode,
