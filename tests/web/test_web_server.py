@@ -34,9 +34,17 @@ from agent6.app.machine import crash_spend
 from agent6.app.session import prepare
 from agent6.config import io, write
 from agent6.machine import journal as machine_journal
-from agent6.sessions import event_log, ipc, ipc_approvals, journal, process, shells
+from agent6.sessions import (
+    event_log,
+    ipc,
+    ipc_approvals,
+    ipc_questions,
+    journal,
+    process,
+    shells,
+)
 from agent6.sessions import layout as sessions_layout
-from agent6.tools import operator_prompts
+from agent6.tools import operator_prompts, schema
 from agent6.ui import spawn
 from agent6.ui.cli import entry as cli_entry
 from agent6.ui.cli import run as cli_run
@@ -2248,6 +2256,47 @@ def test_a_page_left_open_on_a_machine_cannot_answer_the_state_run_again(
         prompts,
         {"id": page["open_approval"], "answer": "yes", "state": state.name},
     )
+
+
+@pytest.mark.parametrize("again", ["crash", "restart"])
+def test_a_machine_state_run_again_numbers_its_questions_after_the_ones_it_asked(
+    server: tuple[web_server.WebServer, int], tmp_path: pathlib.Path, again: str
+) -> None:
+    """An agent state run again takes no question id its dir's name has used.
+
+    Each start asked `question-1`, so the answer a page left open sent landed on the question of
+    the start after it.
+    """
+
+    def execution() -> tuple[pathlib.Path, pathlib.Path, operator_prompts.OperatorPrompts]:
+        inst, state = machines / "asked", machines / "asked" / "states" / "0001-work"
+        if not inst.exists():
+            _make_machine_with_state(tmp_path, "asked", state.name, running=True)
+            (state / "logs.jsonl").unlink()
+        events = event_log.EventSink(state / "logs.jsonl")
+        events.emit(journal.SessionStart(user_task="t", mode="run", execution_id="any"))
+        process.write_worker_pid(state, os.getpid())
+        return inst, state, machine_agent._build_machine_bridges(inst, state, events).prompts
+
+    _srv, port = server
+    machines = paths.state_dir(tmp_path) / "machines"
+    question = (schema.UserQuestion(question="Continue?"),)
+    inst, state, prompts = execution()
+    assert prompts.ask(question, wait=False).id == "question-1"
+    assert prompts.ask(question, wait=False).id == "question-2"
+    if again == "restart":
+        machine_journal.archive_instance(inst, None)
+    else:
+        crash_spend.book_crashed_attempt(machine_journal.MachineJournal(inst), inst)
+    assert not state.exists()
+
+    _inst, state, prompts = execution()
+    assert prompts.ask(question, wait=False).id == "question-3"
+    route, shown = "/api/machine/asked/answer", {"answers": ["yes"], "state": state.name}
+    status, body = _post(port, route, {**shown, "id": "question-2"})
+    assert (status, body.get("error")) == (422, ipc_questions.NO_LONGER_OPEN)
+    assert not list(state.glob("questions/*.answer"))
+    assert _post(port, route, {**shown, "id": "question-3"})[0] == 200
 
 
 def test_machine_answer_defaults_to_newest_state_without_hint(

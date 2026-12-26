@@ -10,9 +10,27 @@ from __future__ import annotations
 
 import datetime
 import pathlib
+import re
 
 from agent6.machine import journal as machine_journal
 from agent6.viewmodel.machine import logs as machine_logs
+
+
+def retired_dirs(state_dir: pathlib.Path) -> list[pathlib.Path]:
+    """Return the dirs `book_crashed_attempt` retired from a state dir, oldest first.
+
+    Args:
+        state_dir: The `<seq>-<state>` dir, existing or not.
+
+    Returns:
+        Each sibling named `crashed-<timestamp>-<seq>-<state>`.
+    """
+    # The timestamp's only hyphens are its date's two, so a longer state name does not match.
+    retired = re.compile(rf"crashed-\d+-\d+-[^-]+-{re.escape(state_dir.name)}")
+    try:
+        return sorted(p for p in state_dir.parent.iterdir() if retired.fullmatch(p.name))
+    except OSError:
+        return []
 
 
 def book_crashed_attempt(journal: machine_journal.MachineJournal, root: pathlib.Path) -> None:

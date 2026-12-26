@@ -32,6 +32,26 @@ class CarriedQuestions:
     late_answers: tuple[operator_prompts.LateAnswer, ...]
 
 
+def highest_question_number(logs_path: pathlib.Path) -> int:
+    """Read the highest `N` among the `question-N` ids a journal's prompts hold.
+
+    Args:
+        logs_path: The journal; a missing one holds no prompt.
+
+    Returns:
+        The number, 0 when no prompt has such an id.
+    """
+    return max(
+        (
+            int(match.group(1))
+            for row in tail.tail_events(logs_path, follow=False)
+            if row.get("type") == journal_operator.QuestionPrompt.TYPE
+            and (match := re.fullmatch(r"question-(\d+)", str(row.get("id"))))
+        ),
+        default=0,
+    )
+
+
 def carried_questions(logs_path: pathlib.Path) -> CarriedQuestions:
     """Read the journal's questions for the execution that resumes.
 

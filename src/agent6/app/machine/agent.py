@@ -32,9 +32,9 @@ import pydantic
 
 from agent6 import budget as agent6_budget
 from agent6 import errors, host_path, kinds, paths
-from agent6.app import confine, role_providers, worktree_setup
+from agent6.app import confine, resume_questions, role_providers, worktree_setup
 from agent6.app import reporter as app_reporter
-from agent6.app.machine import state_configs
+from agent6.app.machine import crash_spend, state_configs
 from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
 from agent6.config import layer, layer_data, validation
@@ -43,6 +43,7 @@ from agent6.harness import loop, operator_bridge, run_chain
 from agent6.harness.compaction import window as compaction_window
 from agent6.harness.parallel import repo as child_repo
 from agent6.machine import contracts, semantics
+from agent6.machine import journal as machine_journal
 from agent6.providers import provider_calls, provider_types
 from agent6.sandbox import jail_launcher
 from agent6.sessions import (
@@ -272,6 +273,29 @@ class _MachineBridges:
     steer_prompt: Callable[[], str | None]
 
 
+def _first_question(instance_dir: pathlib.Path, log: pathlib.Path) -> int:
+    """Return the number the state's first question takes.
+
+    A front-end names a prompt by the instance, the state dir's name and the question id, so
+    the count carries on from every earlier start under that dir name: the log itself, the dirs
+    a crash retired, and the same dirs in each archive `machine run --restart` made.
+
+    Args:
+        instance_dir: The instance dir.
+        log: The state's log, in its `<seq>-<state>` dir.
+
+    Returns:
+        One more than the highest `question-N` those starts asked.
+    """
+    state_dir = log.parent
+    homes = [state_dir]
+    if state_dir.is_relative_to(instance_dir):
+        inside = state_dir.relative_to(instance_dir)
+        homes += [archive / inside for archive in machine_journal.archives(instance_dir)]
+    starts = [d / log.name for home in homes for d in (home, *crash_spend.retired_dirs(home))]
+    return 1 + max(map(resume_questions.highest_question_number, starts))
+
+
 def _build_machine_bridges(
     instance_dir: pathlib.Path, agent_state: pathlib.Path, events: event_log.EventSink
 ) -> _MachineBridges:
@@ -288,7 +312,7 @@ def _build_machine_bridges(
     Returns:
         The bridges.
     """
-    # An agent run again in this dir repeats its question ids, so stale answers go first.
+    # No question of an earlier start in this dir is put again, so nothing reads its answer.
     ipc_steer.clear_pending_answers(agent_state, started_at=time.time())
     ipc_approvals.share_standing_answers(agent_state, instance_dir)
 
@@ -354,7 +378,11 @@ def _build_machine_bridges(
         )
 
     prompts = operator_prompts.OperatorPrompts(
-        approver=approve, questioner=ask, journal=events.emit, session_dir=agent_state
+        approver=approve,
+        questioner=ask,
+        journal=events.emit,
+        session_dir=agent_state,
+        first_question=_first_question(instance_dir, events.path),
     )
 
     def steer_requested() -> bool:

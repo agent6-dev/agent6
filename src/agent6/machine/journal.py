@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import contextlib
 import datetime
+import glob
 import json
 import os
 import pathlib
@@ -84,6 +85,18 @@ def archive_path(root: pathlib.Path, when: datetime.datetime) -> pathlib.Path:
     """
     stamp = when.astimezone(datetime.UTC).strftime("%Y%m%dT%H%M%S%fZ")
     return root.parent.parent / f"{root.name}.archived-{stamp}"
+
+
+def archives(root: pathlib.Path) -> list[pathlib.Path]:
+    """Return the archives made of an instance, oldest first.
+
+    Args:
+        root: The instance directory under `machines/`.
+
+    Returns:
+        Each existing `<state-dir>/<machine-id>.archived-<UTC instant>`.
+    """
+    return sorted(root.parent.parent.glob(f"{glob.escape(root.name)}.archived-*"))
 
 
 def fresh_start_remedy(root: pathlib.Path) -> str:
