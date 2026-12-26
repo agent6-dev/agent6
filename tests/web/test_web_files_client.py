@@ -333,7 +333,8 @@ getJSON = async url => {
   if (url.startsWith('/api/git/graph')) return {commits:[], tips:[], has_more:false};
   if (url === '/api/git/commit/v2') return {sha:'v2', short:'v2', subject:'two', parents:[],
     refs:[], author:who, committer:who, base:'v1', ...list};
-  if (url.startsWith('/api/git/compare')) return {base:end('v1'), head:end('v2'), ...list};
+  if (url.startsWith('/api/git/compare')) return {base:end('v1'),
+    head:end(new URLSearchParams(url.split('?')[1]).get('head')), ...list};
   if (url.startsWith('/api/git/findings')) return {findings:[], read_failures:[]};
   if (!url.startsWith('/api/git/diff')) throw new Error(url);
   asked.push(url);
@@ -465,24 +466,26 @@ assert.equal(asked.length, 3);
 
 
 def test_the_empty_diff_of_a_listed_file_does_not_deny_its_row() -> None:
-    """The row says `M` in a commit and in a comparison, and no sentence stands beside it.
+    """The row says `M` in a view of commits, and no sentence stands beside it.
 
-    The row of the working tree is what the list read before: a file restored since says that it
-    has no diff, where it opened an empty pane. A binary file and an image have their own lines.
+    Where the head is the working tree, the row is what the list read before: a file restored since
+    says that it has no diff, where it opened an empty pane. A binary file and an image have their
+    own lines.
     """
     _run(
         _CUT_VIEWS
         + """
 patch = '';
 files.push({...files[0], path:'c.bin', binary:true}, {...files[0], path:'d.png'});
-for (const view_ in views) for (const {path} of files) {
+const holders = {...views, '#/git/compare/v1..WORKTREE':'This comparison'};
+for (const [view_, holder] of Object.entries(holders)) for (const {path} of files) {
   await open(view_ + '?path=' + path);
   assert.ok(asked.pop()?.includes('&path=' + path + '&'), view_ + ': no diff was read');
   assert.equal(view.querySelector('.git-diff-head').querySelector('.gf-st').textContent, 'M');
   const said = view.querySelector('.git-diff-body').children.filter(e => e.cls.has('err'));
-  const restored = view_ === '#/git/worktree' && path.endsWith('.txt');
+  const restored = /worktree$/i.test(view_) && path.endsWith('.txt');
   assert.deepEqual(said.map(e => e.textContent),
-    restored ? ['The working tree has no diff for ' + path] : [], view_ + ' ' + path);
+    restored ? [holder + ' has no diff for ' + path] : [], view_ + ' ' + path);
 }
 """
     )

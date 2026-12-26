@@ -182,7 +182,7 @@ function gitDiffViewer(body) {
     if (d.binary) box.appendChild(el('div', 'muted gf-note', 'binary file: no text diff'));
     // Only the diff tells whether a file that a link added changed. A review's finding can be on one that did not.
     // The working tree goes on after its list was read, so a listed file can be restored since.
-    const restored = ctx.address === '#/git/worktree' && !f.binary && !isImagePath(f.path);
+    const restored = ctx.head === GIT_WORKTREE && !f.binary && !isImagePath(f.path);
     if (!d.patch && (f.status ? restored : !ctx.panel)) box.appendChild(noDiff(ctx, f.path));
     if (d.truncated) {
       const note = el('div', 'err gf-note', 'the patch is cut at ' + Math.round(d.max_bytes / 1024) + 'KiB ');
