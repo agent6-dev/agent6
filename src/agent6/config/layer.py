@@ -393,6 +393,7 @@ def _diagnose_presets(repo_root: pathlib.Path) -> ConfigDiagnosis:
     Each layer prefix is validated so a repo override cannot hide a stale value in the
     global preset. A partial table may be completed by the next layer or the selecting
     config, so only an unknown table and a refused role name count among the whole-table errors.
+    A key counts only where the preset fails with the config files' own tables under it.
 
     Args:
         repo_root: The repo.
@@ -404,7 +405,13 @@ def _diagnose_presets(repo_root: pathlib.Path) -> ConfigDiagnosis:
         ConfigError: A layer is unreadable.
     """
     by_name: dict[str, list[layer_data.Layer]] = {}
-    for layer in layer_data.discover_layers(repo_root, ()):
+    files = layer_data.discover_layers(repo_root, ())
+    # `strip_presets` refuses `[presets.none]`, which the check of the whole config reports.
+    below = [
+        dataclasses.replace(layer, data={k: v for k, v in layer.data.items() if k != "presets"})
+        for layer in files
+    ]
+    for layer in files:
         presets = layer.data.get("presets")
         if not json_shape.is_object(presets):
             continue
@@ -429,11 +436,16 @@ def _diagnose_presets(repo_root: pathlib.Path) -> ConfigDiagnosis:
     for name, layers in by_name.items():
         for end in range(1, len(layers) + 1):
             diagnosis = _diagnose_layers(layers[:end], only_layer=None, context=validation.PART)
+            placed = _diagnose_layers(
+                [*below, *layers[:end]], only_layer=None, context=validation.PART
+            )
+            failing = {entry.leaf for entry in (*placed.removable, *placed.held)}
             leaves, held = (
                 tuple(
                     _in_preset(name, entry)
                     for entry in entries
-                    if (
+                    if entry.leaf in failing
+                    and (
                         not entry.is_table
                         or entry.error_type == "extra_forbidden"
                         or layer_data.is_refused_role(entry.leaf)

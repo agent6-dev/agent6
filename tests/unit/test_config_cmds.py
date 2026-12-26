@@ -843,6 +843,82 @@ def test_config_fix_keeps_a_preset_leaf_whose_rule_the_repo_preset_satisfies(
     assert global_path.read_text(encoding="utf-8") == global_text
 
 
+_ANY_WEB_HOST = "[web]\nallow_non_loopback = true\n"
+_THRESHOLDS = "[compaction]\ndrop_at_chars = 100000\nsummarize_at_chars = 400000\n"
+_X_WEB_HOST = '[presets.x.web]\nhost = "0.0.0.0"\n'
+_X_SELECTED = '[agent6]\npreset = "x"\n'
+
+
+@pytest.mark.parametrize(
+    ("global_text", "repo_text"),
+    [
+        (_ANY_WEB_HOST + _X_WEB_HOST, ""),
+        (_X_SELECTED + _ANY_WEB_HOST + _X_WEB_HOST, ""),
+        (_X_WEB_HOST, _ANY_WEB_HOST),
+        (_X_SELECTED + _X_WEB_HOST, _ANY_WEB_HOST),
+        (_THRESHOLDS + "[presets.x.compaction]\ndrop_at_chars = 200000\n", ""),
+    ],
+)
+def test_config_fix_keeps_a_preset_leaf_whose_rule_a_layer_below_satisfies(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    global_text: str,
+    repo_text: str,
+) -> None:
+    """Fix dropped a key of a preset that loads, or ended on `unknown preset` for a selected one."""
+    from agent6.ui.cli import entry
+
+    monkeypatch.chdir(tmp_path)
+    files = {
+        paths.global_config_path(): global_text.encode(),
+        paths.repo_config_path(tmp_path): repo_text.encode(),
+    }
+    for path, held in files.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(held)
+
+    assert entry.main(["config", "fix"]) == 0
+    assert capsys.readouterr() == ("Config is valid; nothing to fix.\n", "")
+    assert {path: path.read_bytes() for path in files} == files
+
+
+@pytest.mark.parametrize(
+    ("below", "preset", "removed"),
+    [
+        ("", _X_WEB_HOST, 'presets.x.web.host = "0.0.0.0"'),
+        (
+            _THRESHOLDS,
+            "[presets.x.compaction]\ndrop_at_chars = 500000\n",
+            "presets.x.compaction.drop_at_chars = 500000",
+        ),
+        (
+            '[sandbox]\nnetwork = "host"\n',
+            '[presets.x.sandbox]\nnetwork = "banana"\n',
+            'presets.x.sandbox.network = "banana"',
+        ),
+    ],
+)
+def test_config_fix_drops_a_preset_leaf_that_fails_over_the_layers_below(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    below: str,
+    preset: str,
+    removed: str,
+) -> None:
+    from agent6.ui.cli import entry
+
+    monkeypatch.chdir(tmp_path)
+    gpath = paths.global_config_path()
+    gpath.parent.mkdir(parents=True, exist_ok=True)
+    gpath.write_text(below + preset, encoding="utf-8")
+
+    assert entry.main(["config", "fix"]) == 0
+    assert f"Removed {removed}  [global: {gpath}]" in capsys.readouterr().out
+    assert gpath.read_text(encoding="utf-8") == below
+
+
 def test_config_fix_drops_an_unknown_key(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
