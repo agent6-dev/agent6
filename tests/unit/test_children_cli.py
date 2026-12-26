@@ -880,7 +880,7 @@ def test_a_parents_model_answers_its_childs_waiting_and_queued_questions(
         for row in child_rows
         if row["type"] == "tool.result" and row["name"] == "ask_user"
     ]
-    assert summaries == ["1/1 answered by parent", "queued, no answer yet"]
+    assert summaries == ["1/1 answered by parent", "queued"]
     # A parent's answer is no ruling, in the child or carried back to the parent.
     assert not [row for row in child_rows if row["type"] == "decision.recorded"]
     assert memory.decisions_text(paths.state_dir(repo)) == ""
