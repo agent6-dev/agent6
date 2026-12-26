@@ -106,6 +106,26 @@ def test_top_level_exact_fit_lists_folders_first_without_a_marker(tmp_path: path
     assert f": {listing}\n" in prompt_blocks.repo_priors_block(summary)
 
 
+@pytest.mark.parametrize(
+    "name", ["notes", os.fsdecode(b"caf\xe9"), "a\nb"], ids=["plain", "not utf-8", "line break"]
+)
+@pytest.mark.parametrize("folder", [True, False])
+def test_a_name_hidden_since_the_first_start_leaves_the_saved_listing(
+    tmp_path: pathlib.Path, name: str, folder: bool
+) -> None:
+    """A resume went on naming an entry that `sandbox.hide_paths` hides since the first start."""
+    (tmp_path / "README.md").touch()
+    entry = tmp_path / name
+    entry.mkdir() if folder else entry.touch()
+    observed = repo_context.observe_start(tmp_path).model_copy(update={"top_level_omitted": 7})
+    assert len(observed.top_level) == 2
+    shown = repo_context.load_repo_summary(tmp_path, observed=observed)
+    assert shown.top_level == observed.top_level
+    hidden = repo_context.load_repo_summary(tmp_path, (str(entry),), observed)
+    assert hidden.top_level == ("README.md",)
+    assert hidden.top_level_omitted == 7
+
+
 def test_the_listing_escapes_a_name_that_is_not_utf8(tmp_path: pathlib.Path) -> None:
     """A latin-1 file name reads escaped; raw, the snapshot's JSON refused the prompt."""
     _init_repo(tmp_path, {"a.py": "", os.fsdecode(b"caf\xe9.txt"): ""})

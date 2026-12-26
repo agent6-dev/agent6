@@ -307,13 +307,18 @@ def load_repo_summary(
     Args:
         root: The workspace directory.
         hide: `[sandbox].hide_paths`, omitted from file counts, listings and AGENTS.md reads.
-        observed: What a first start saw of the workspace; None observes it now.
+        observed: What a first start saw of the workspace; None observes it now. A top-level name
+            that is hidden now is left out; the count of further entries stays.
 
     Returns:
         The layout, AGENTS.md and recent commits.
     """
     if observed is None:
         observed = observe_start(root, hide)
+    workspace = path_safety.host_workspace(root, hide)
+    hidden = {
+        terminal.printable_name(p.name) for p in root.iterdir() if workspace.is_denied(p.resolve())
+    }
     base, directories = ancestor_directories(root)
     sources = read_agents_md(base, directories, hide)
     return kinds.RepoSummary(
@@ -321,7 +326,7 @@ def load_repo_summary(
         branch=observed.branch,
         head_sha=observed.head_sha,
         file_count=observed.file_count,
-        top_level=observed.top_level,
+        top_level=tuple(e for e in observed.top_level if e.removesuffix("/") not in hidden),
         top_level_omitted=observed.top_level_omitted,
         agents_md=_joined(directories[-1], sources),
         agents_md_files=tuple(name for name, _ in sources),
