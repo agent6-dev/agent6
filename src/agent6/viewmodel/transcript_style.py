@@ -45,13 +45,33 @@ Line = list[Span]
 # hidden omits thinking and tool items; collapsed clips them; expanded shows them in full.
 DetailLevel = Literal["hidden", "collapsed", "expanded"]
 
-TAIL_CLIP = 120
 DETAIL_CLIP = 120
+# The lines a collapsed call keeps of a file or of a command's output, beside the mark of a cut.
+TAIL_LINES = 3
 
 
 def _clip(text: str) -> str:
     """Return the text cut to `DETAIL_CLIP` characters, an ellipsis marking the cut."""
     return text if len(text) <= DETAIL_CLIP else text[: DETAIL_CLIP - 1] + "…"
+
+
+def _collapsed_tail(item: transcript_items.TranscriptItem) -> list[str]:
+    """Return the tail lines a collapsed call keeps.
+
+    Args:
+        item: The tool item.
+
+    Returns:
+        The first lines of a file, then its line count; the last lines of a command's output,
+        where the outcome is. An edit's hunk and a question's answers are short already.
+    """
+    lines = [line for line in item.tail.split("\n") if line.strip()]
+    if len(lines) > TAIL_LINES + 1:
+        if item.name == "read_file":
+            return [*lines[:TAIL_LINES], lines[-1] if lines[-1].startswith("…(") else "…"]
+        if item.name in ("run_command", "run_metric_command"):
+            return ["…", *lines[-TAIL_LINES:]]
+    return lines
 
 
 def _tool_lines(item: transcript_items.TranscriptItem, *, expanded: bool) -> list[Line]:
@@ -96,12 +116,8 @@ def _tool_lines(item: transcript_items.TranscriptItem, *, expanded: bool) -> lis
         lines.append(result)
     lines.extend([(f"    {line if expanded else _clip(line)}", "detail")] for line in item.network)
     if item.tail:
-        if expanded:
-            lines.extend([(f"    {ln}", "tail")] for ln in item.tail.split("\n"))
-        else:
-            flat = " ".join(item.tail.split())
-            clip = flat[:TAIL_CLIP] + ("…" if len(flat) > TAIL_CLIP else "")
-            lines.append([(f"    {clip}", "tail")])
+        tail = item.tail.split("\n") if expanded else map(_clip, _collapsed_tail(item))
+        lines.extend([(f"    {line}", "tail")] for line in tail)
     return lines
 
 

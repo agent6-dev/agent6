@@ -91,8 +91,54 @@ def test_tool_tail_clipped_to_one_length_and_neutral() -> None:
     tail = transcript_style.item_lines(item, detail="collapsed")[-1]
     assert tail[0][1] == "tail"
     # tail + the 4-space relative indent + the clip ellipsis
-    assert len(tail[0][0]) <= transcript_style.TAIL_CLIP + 5
+    assert len(tail[0][0]) <= transcript_style.DETAIL_CLIP + 5
     assert tail[0][0].endswith("…")  # a clipped tail says so
+
+
+def _collapsed_tail(name: str, tail: str) -> list[str]:
+    """Return the tail lines a collapsed call shows, without their indent under the result."""
+    item = transcript_items.TranscriptItem("tool", name=name, ok=True, detail="d", tail=tail)
+    lines = transcript_style.item_lines(item, detail="collapsed")[2:]
+    assert all(style == "tail" for line in lines for _text, style in line)
+    return ["".join(text for text, _style in line).removeprefix("    ") for line in lines]
+
+
+def test_a_collapsed_file_preview_keeps_its_line_breaks() -> None:
+    """The preview was one line of joined source, `...cart.\"\"\" from dataclasses import ...`."""
+    head = '"""A cart."""\n\nimport os\n\n\nclass Cart:\n    def total(self):'
+    # The file's first lines, indents kept and blank lines not, then its line count.
+    assert _collapsed_tail("read_file", f"{head}\n…(20 lines)") == [
+        '"""A cart."""',
+        "import os",
+        "class Cart:",
+        "…(20 lines)",
+    ]
+    # An old journal has no line count.
+    assert _collapsed_tail("read_file", f"{head}\n        return 0")[3:] == ["…"]
+    short = "def f():\n    return 1\n…(2 lines)"
+    assert _collapsed_tail("read_file", short) == short.split("\n")
+    (line,) = _collapsed_tail("read_file", "x" * 500)
+    assert len(line) == transcript_style.DETAIL_CLIP and line.endswith("…")
+
+
+def test_a_collapsed_command_keeps_the_last_lines_of_its_output() -> None:
+    """The journal holds the end of an output, and a traceback's last line is the error."""
+    trace = 'Traceback:\n  File "a.py"\n    import nope\n\nImportError: No module named nope'
+    assert _collapsed_tail("run_command", trace) == trace.replace("\n\n", "\n").split("\n")
+    assert _collapsed_tail("run_command", f"collected 3\n{trace}") == [
+        "…",
+        '  File "a.py"',
+        "    import nope",
+        "ImportError: No module named nope",
+    ]
+
+
+def test_a_collapsed_edit_or_answer_shows_whole() -> None:
+    """Both are a few lines where they are made, and the command line cannot expand them."""
+    hunk = "\n".join(["- a", "- b", "+ c", "+ d", "…(+2 more changed lines)", "…(+1 more edit)"])
+    answers = "\n".join(f"{n}. yes" for n in range(1, 9))
+    assert _collapsed_tail("apply_edit", hunk) == hunk.split("\n")
+    assert _collapsed_tail("ask_user", answers) == answers.split("\n")
 
 
 def test_tool_tail_expands_to_full_lines() -> None:
