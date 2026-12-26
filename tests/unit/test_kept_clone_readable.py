@@ -19,10 +19,11 @@ from unittest import mock
 
 import pytest
 
-from agent6 import kinds
+from agent6 import child_records, kinds
 from agent6.config import layer
 from agent6.config import model as config_model
 from agent6.harness import loop, run_chain
+from agent6.harness.parallel import merge as parallel_merge
 from agent6.sandbox import detect
 from agent6.tools import command_tools, dispatch, policy
 from tests import launch_env
@@ -31,6 +32,25 @@ from tests.unit import test_children_cli as cli
 
 # Only the words for a stopped child hold this clause.
 _STOPPED = "conversation at last call"
+
+
+@pytest.mark.parametrize("failed_import", [False, True], ids=["stopped", "import failed"])
+def test_a_tasks_note_names_the_kept_clone_only_where_the_parents_commands_read_it(
+    failed_import: bool,
+) -> None:
+    """The note on a child's task, which the parent's model lists, named a clone it cannot read."""
+    clone = "/clones/group/child-1"
+    if failed_import:
+        end = child_records.ChildEnd("finished", kept_clone=clone)
+        unmerged = child_records.ChildMerge("failed", error="fetch from its clone failed: no")
+    else:
+        end = child_records.ChildEnd("stopped", stopped_by="parent", kept_clone=clone)
+        unmerged = None
+    child = child_records.ReturnedChild("root-p1-l1", end, unmerged)
+    readable = parallel_merge.child_note(child, "", lambda _folder: True)
+    hidden = parallel_merge.child_note(child, "", lambda _folder: False)
+    assert readable.endswith(f"; kept clone: {clone}")
+    assert hidden == readable.removesuffix(f"; kept clone: {clone}") and "not merged" in hidden
 
 
 @pytest.fixture

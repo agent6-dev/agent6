@@ -208,12 +208,15 @@ def merge_words(
     return f"{prefix}no changes{loose}" if status == "no_changes" else "ended, task pending"
 
 
-def child_note(child: child_records.ReturnedChild, rank: str = "") -> str:
+def child_note(
+    child: child_records.ReturnedChild, rank: str = "", reads: Reads | None = None
+) -> str:
     """Return one child's outcome as a DAG note line.
 
     Args:
         child: The child's end and merge.
         rank: Its place in its task's ranking; "" when it was not ranked.
+        reads: What the parent's commands can read; see `stopped_words`.
 
     Returns:
         The line.
@@ -224,11 +227,11 @@ def child_note(child: child_records.ReturnedChild, rank: str = "") -> str:
         return f"{sid} ended; {work}: {end.words if end is not None else 'no end recorded'}"
     if end.status == "stopped" and (merge is None or merge.status != "merged"):
         stop = child_records.STOP_WORDS[end.stopped_by]
-        return f"{sid} {stop}; {_stop_work(end)}"
+        return f"{sid} {stop}; {_stop_work(end, reads)}"
     if merge is not None and merge.status == "no_changes":
         ranked = f" ({rank})" if rank else ""
         return f"{sid} finished with no changes{ranked}"
-    return f"{sid} finished; {merge_words(child, rank)}"
+    return f"{sid} finished; {merge_words(child, rank, reads)}"
 
 
 def delivery(message: str) -> str:

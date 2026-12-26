@@ -704,7 +704,10 @@ class ParallelDispatcher:
         parallel_merge.record_work(
             self.curator,
             task_id,
-            "; ".join(parallel_merge.child_note(c, record.place(c.session_id)) for c in returned),
+            "; ".join(
+                parallel_merge.child_note(c, record.place(c.session_id), self.commands_read)
+                for c in returned
+            ),
             sha=next(
                 (
                     c.merge.sha
