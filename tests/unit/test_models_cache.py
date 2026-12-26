@@ -21,6 +21,7 @@ from agent6.models import cache as models_cache
 from agent6.models import listing_store, pricing
 from agent6.models import registry as models_registry
 from agent6.providers import oauth, oauth_protocol, provider_types, transport
+from tests import price_env
 
 
 def test_chatgpt_listing_refuses_old_format_entry_before_sending_a_bearer(
@@ -435,6 +436,141 @@ def test_an_overflowing_rate_does_not_drop_the_listing(
     assert cached["search_pricing"] == (
         {"complete": 0.01} if field == "web_search" else {"partial": 0.01, "complete": 0.01}
     )
+
+
+def _listed(
+    monkeypatch: pytest.MonkeyPatch, rates: dict[str, object], tier: str | None = None
+) -> tuple[dict[str, object], pricing.Quote | None]:
+    """Fetch a listing of the model `m`; return the written facts and the model's quote."""
+    row: dict[str, object] = {"id": "m", "pricing": rates}
+    if tier is not None:
+        row["service_tier"] = tier
+    monkeypatch.setattr(transport, "http_request", _ok_full([row]))
+    entry = provider_config.OpenAIProviderEntry(backend="openai", base_url="https://x/v1")
+    assert models_cache.fetch_models_live("p", entry, None) == ["m"]
+    quote = pricing.lookup_price(kinds.ModelRoute("p", "m"), {"p": entry}, served_tier=tier)
+    return listing_store.read(listing_store.cache_path("p")), quote
+
+
+def _step_rows(quote: pricing.Quote | None) -> list[list[float | None]]:
+    """Return each step as its prompt length and four rates, None for an absent cache rate."""
+    assert quote is not None
+    return [
+        [step.min_prompt_tokens, rates.input, rates.output, rates.cache_read, rates.cache_write]
+        for step in quote.rates.steps
+        for rates in (step.rates,)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("rates", "base", "step"),
+    [
+        (price_env.HAIKU_PRICING, [0.1, 0.5, 0.01, 0.125], [100_000, 0.5, 2.5, 0.05, 0.625]),
+        (price_env.ASTRA_PRICING, [8, 40, 0.4, 10], [272_000, 16, 60, 0.8, 20]),
+    ],
+)
+@pytest.mark.parametrize("tier", [None, "flex"])
+def test_a_listing_keeps_the_price_step_of_a_long_prompt(
+    cache_home: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    rates: dict[str, object],
+    base: list[float],
+    step: list[float],
+    tier: str | None,
+) -> None:
+    """The parser dropped `overrides`, so the file held only the rates of a short prompt."""
+    written, quote = _listed(monkeypatch, rates, tier)
+    tiers = listing_store.fields(written.get("tier_pricing"))
+    table = written["pricing"] if tier is None else tiers[tier]
+    row = listing_store.fields(table)["m"]
+    assert isinstance(row, list)
+    cells: list[object] = row
+    assert cells[:-1] == pytest.approx(base)
+    assert cells[-1] == [pytest.approx(step)]
+    assert _step_rows(quote) == [pytest.approx(step)]
+
+
+_BASE = {"prompt": "0.000001", "completion": "0.000002"}
+_CACHE = {"input_cache_read": "0.000003", "input_cache_write": "0.000004"}
+_STEP: dict[str, object] = {
+    "min_prompt_tokens": 100_000,
+    "prompt": "0.000005",
+    "completion": "0.000006",
+}
+
+
+@pytest.mark.parametrize(
+    ("base", "overrides", "steps"),
+    [
+        pytest.param(
+            _BASE,
+            [{**_STEP, "min_prompt_tokens": 256_000, "prompt": "0.000007"}, _STEP],
+            [[100_000, 5, 6, None, None], [256_000, 7, 6, None, None]],
+            id="listed-in-descending-order",
+        ),
+        pytest.param(
+            _BASE,
+            [_STEP, {**_STEP, "prompt": "0.000007"}],
+            [[100_000, 7, 6, None, None]],
+            id="the-last-of-two-with-one-length",
+        ),
+        pytest.param(
+            {**_BASE, **_CACHE},
+            [{**_STEP, "input_cache_read": "0.000008"}],
+            [[100_000, 5, 6, 8, 4]],
+            id="the-base-gives-an-absent-rate",
+        ),
+        pytest.param(
+            _BASE, [{**_STEP, **_CACHE}], [[100_000, 5, 6, 3, 4]], id="cache-rates-in-the-step-only"
+        ),
+        pytest.param(
+            _BASE,
+            [{**_STEP, "min_prompt_tokens": 256_000, "utc_start": "01:00"}, _STEP, None],
+            [[100_000, 5, 6, None, None]],
+            id="beside-unknown-entries",
+        ),
+    ],
+)
+def test_price_steps_are_complete_and_ascending(
+    cache_home: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    base: dict[str, object],
+    overrides: list[object],
+    steps: list[list[float | None]],
+) -> None:
+    """Each step holds its own rates over the base's, in the order of the prompt lengths."""
+    _, quote = _listed(monkeypatch, {**base, "overrides": overrides})
+    assert _step_rows(quote) == [pytest.approx(step) for step in steps]
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        pytest.param(overrides, id=name)
+        for name, overrides in {
+            "by-the-time-of-day": [
+                {"utc_start": "01:00", "utc_end": "09:00", "prompt": "0.000005"},
+                {"utc_start": "09:00", "utc_end": "01:00", "prompt": "0.000006"},
+            ],
+            "by-both": [{**_STEP, "utc_start": "01:00", "utc_end": "09:00"}],
+            **{
+                f"length-{length!r}": [{**_STEP, "min_prompt_tokens": length}]
+                for length in (0, True, "100000", None)
+            },
+            **{f"rate-{rate}": [{**_STEP, "prompt": rate}] for rate in ("free", "-1", "1e400")},
+            "a-bad-cache-rate": [{**_STEP, "input_cache_read": None}],
+            "not-an-object": ["100000", None, [100_000, 5, 6]],
+            "not-a-list": _STEP,
+        }.items()
+    ],
+)
+def test_an_unknown_price_override_leaves_the_base_price(
+    cache_home: pathlib.Path, monkeypatch: pytest.MonkeyPatch, overrides: object
+) -> None:
+    """An entry with a condition or a rate that agent6 cannot read changes no price."""
+    written, quote = _listed(monkeypatch, {**_BASE, "overrides": overrides})
+    assert written["pricing"] == {"m": [1, 2]}
+    assert quote == pricing.Quote(pricing.Price(1, 2), kinds.ModelRoute("p", "m"))
 
 
 def test_caches_context_length_and_reads_it_back(

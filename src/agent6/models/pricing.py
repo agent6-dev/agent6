@@ -48,12 +48,22 @@ class Price:
         cache_read: The cache read rate, or None when the listing carries none (the cost
             arithmetic then applies Anthropic's multipliers to the input rate).
         cache_write: The cache write rate, or None likewise.
+        steps: The rates of longer prompts, in ascending order of `min_prompt_tokens`.
     """
 
     input: float
     output: float
     cache_read: float | None = None
     cache_write: float | None = None
+    steps: tuple[PriceStep, ...] = dataclasses.field(default=(), kw_only=True)
+
+    def at(self, prompt_tokens: int) -> Price:
+        """Return the rates of the last step that a prompt of this length reaches, else self."""
+        rates = self
+        for step in self.steps:
+            if step.min_prompt_tokens <= prompt_tokens:
+                rates = step.rates
+        return rates
 
     def estimate(self, fresh: int, output: int, read: int, write: int) -> float:
         """Return the quoted cost of one call, using cache ratios only for absent cache rates."""
@@ -63,11 +73,35 @@ class Price:
             fresh * self.input + output * self.output + read * read_rate + write * write_rate
         ) / 1e6
 
-    def as_list(self) -> list[float]:
-        """Return the cache file's row: `[input, output]`, plus both cache rates when known."""
+    def _numbers(self) -> list[float]:
         if self.cache_read is None or self.cache_write is None:
             return [self.input, self.output]
         return [self.input, self.output, self.cache_read, self.cache_write]
+
+    def as_list(self) -> list[float | list[list[float]]]:
+        """Return the cache file's row.
+
+        Returns:
+            `[input, output]`, plus both cache rates when known, plus the list of steps when
+            there are any, each `[min_prompt_tokens, input, output]` with its cache rates likewise.
+        """
+        row: list[float | list[list[float]]] = [*self._numbers()]
+        if self.steps:
+            row.append([[step.min_prompt_tokens, *step.rates._numbers()] for step in self.steps])
+        return row
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class PriceStep:
+    """The rates of a call whose prompt reaches a length.
+
+    Attributes:
+        min_prompt_tokens: The shortest prompt the rates apply to, cache tokens included.
+        rates: The complete rates, without steps.
+    """
+
+    min_prompt_tokens: int
+    rates: Price
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -182,11 +216,8 @@ def _cached_rate(value: object) -> float | None:
         return None
 
 
-def _cached_price(row: object) -> Price | None:
+def _cached_flat_price(values: list[object]) -> Price | None:
     """Return a price only for a complete pair or a pair with both cache rates."""
-    if not isinstance(row, list):
-        return None
-    values: list[object] = row
     if len(values) not in (2, 4):
         return None
     rates: list[float] = []
@@ -196,6 +227,30 @@ def _cached_price(row: object) -> Price | None:
             return None
         rates.append(rate)
     return Price(*rates)
+
+
+def _cached_price(row: object) -> Price | None:
+    """Return the price of a row that `Price.as_list` wrote, or None for a malformed row."""
+    if not isinstance(row, list):
+        return None
+    values: list[object] = row
+    if not values or not isinstance(values[-1], list):
+        return _cached_flat_price(values)
+    base = _cached_flat_price(values[:-1])
+    listed: list[object] = values[-1]
+    if base is None or not listed:
+        return None
+    steps: list[PriceStep] = []
+    for item in listed:
+        if not isinstance(item, list) or not item:
+            return None
+        cells: list[object] = item
+        least = listing_store.token_count(cells[0])
+        rates = _cached_flat_price(cells[1:])
+        if least is None or rates is None:
+            return None
+        steps.append(PriceStep(least, rates))
+    return dataclasses.replace(base, steps=tuple(steps))
 
 
 def _listed_price(

@@ -8,11 +8,11 @@ task. Once a ledger crosses its cap the next provider call raises
 `BudgetExceededError`, and the process exits with its own exit code.
 
 Every call is bounded in one currency. A call the meter can price (a reported
-cost, else price times tokens at the model's fetched rates, cache tokens
-included) counts against `max_usd`; a call carrying a plan reading counts
-percentage points against `max_plan_points`; a call with neither counts its tokens
-against `max_tokens_fallback`. Each cap: -1 unlimited, 0 refuse that ledger, >
-0 the cap.
+cost, else price times tokens at the model's fetched rates for the prompt's
+length, cache tokens included) counts against `max_usd`; a call carrying a plan
+reading counts percentage points against `max_plan_points`; a call with neither
+counts its tokens against `max_tokens_fallback`. Each cap: -1 unlimited, 0 refuse
+that ledger, > 0 the cap.
 
 Running children share the remaining allowance. Settlement charges each child once, with its
 plan readings folded through the same rule as the parent's own.
@@ -183,23 +183,23 @@ class BudgetTracker:
             elif cost_usd is not None:
                 totals.reported_cost_usd += cost_usd
                 totals.reported_calls += 1
+            elif (quote := self._call_quote(route, serving)) is None:
+                metered = False
             else:
-                quote = self._call_quote(route, serving)
-                metered = quote is not None
-                if quote is not None:
-                    totals.price_source = quote.source
-                    totals.estimated_calls += 1
-                    totals.estimated_cost_usd += quote.rates.estimate(
-                        input_tokens, output_tokens, cache_read_tokens, cache_write_tokens
-                    )
-                    totals.cache_assumed |= bool(
-                        (cache_read_tokens and quote.rates.cache_read is None)
-                        or (cache_write_tokens and quote.rates.cache_write is None)
-                    )
-                    if quote.web_search_usd is not None:
-                        totals.estimated_cost_usd += max(web_searches, 0) * quote.web_search_usd
-                    elif web_searches > 0:
-                        totals.search_fee_unpriced = True
+                rates = quote.rates.at(input_tokens + cache_read_tokens + cache_write_tokens)
+                totals.price_source = quote.source
+                totals.estimated_calls += 1
+                totals.estimated_cost_usd += rates.estimate(
+                    input_tokens, output_tokens, cache_read_tokens, cache_write_tokens
+                )
+                totals.cache_assumed |= bool(
+                    (cache_read_tokens and rates.cache_read is None)
+                    or (cache_write_tokens and rates.cache_write is None)
+                )
+                if quote.web_search_usd is not None:
+                    totals.estimated_cost_usd += max(web_searches, 0) * quote.web_search_usd
+                elif web_searches > 0:
+                    totals.search_fee_unpriced = True
             self._input_total += input_tokens
             self._output_total += output_tokens
             self._cache_read_total += cache_read_tokens

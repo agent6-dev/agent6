@@ -33,6 +33,7 @@ __all__ = ["cached_context_window", "cached_output_limit", "list_models"]
 _ANTHROPIC_VERSION = "2023-06-01"
 _CACHE_TTL_S = 600
 _FETCH_TIMEOUT_S = 1.5  # tab completion waits on this
+_TOKEN_RATES = frozenset({"completion", "input_cache_read", "input_cache_write", "prompt"})
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -154,8 +155,8 @@ def _per_mtok(raw: object) -> float | None:
     return rate * 1_000_000 if rate is not None and rate >= 0 else None
 
 
-def _token_price(rates: dict[str, object]) -> models_pricing.Price | None:
-    """Return the token price, keeping cache rates only when both parse."""
+def _flat_price(rates: dict[str, object]) -> models_pricing.Price | None:
+    """Return the token price without steps, keeping cache rates only when both parse."""
     in_mtok = _per_mtok(rates.get("prompt"))
     out_mtok = _per_mtok(rates.get("completion"))
     if in_mtok is None or out_mtok is None:
@@ -167,11 +168,42 @@ def _token_price(rates: dict[str, object]) -> models_pricing.Price | None:
     return models_pricing.Price(in_mtok, out_mtok, read, write)
 
 
-def _token_count(value: object) -> int | None:
-    # JSON true would cache a limit of 1 token.
-    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
-        return value
-    return None
+def _price_step(entry: object, base: dict[str, object]) -> models_pricing.PriceStep | None:
+    """Return the price step of one `overrides` entry.
+
+    Args:
+        entry: The entry as listed.
+        base: The row's own `pricing`, which gives each rate that the entry lacks.
+
+    Returns:
+        The step, or None for an entry with an unreadable rate or without a prompt length, and
+        for one with a field that can be a condition agent6 does not evaluate (`utc_start`).
+    """
+    fields = listing_store.fields(entry)
+    least = listing_store.token_count(fields.get("min_prompt_tokens"))
+    if least is None or not fields.keys() <= {"min_prompt_tokens", *_TOKEN_RATES, *base}:
+        return None
+    for name in _TOKEN_RATES & fields.keys():
+        rate = _per_mtok(fields[name])
+        if rate is None or not math.isfinite(rate):
+            return None
+    rates = _flat_price({**base, **fields})
+    return models_pricing.PriceStep(least, rates) if rates is not None else None
+
+
+def _token_price(rates: dict[str, object]) -> models_pricing.Price | None:
+    """Return the token price with its steps by prompt length, the last listed of each length."""
+    price = _flat_price(rates)
+    overrides = rates.get("overrides")
+    if price is None or not isinstance(overrides, list):
+        return price
+    entries: list[object] = overrides
+    steps = {
+        step.min_prompt_tokens: step
+        for entry in entries
+        if (step := _price_step(entry, rates)) is not None
+    }
+    return dataclasses.replace(price, steps=tuple(steps[least] for least in sorted(steps)))
 
 
 def _parse_listing(payload: Mapping[str, object]) -> Listing:
@@ -197,10 +229,10 @@ def _parse_listing(payload: Mapping[str, object]) -> Listing:
         if not model:
             continue
         models[model] = None
-        window = _token_count(item.get("context_length"))
+        window = listing_store.token_count(item.get("context_length"))
         if window is not None:
             context[model] = window
-        limit = _token_count(item.get("max_tokens"))
+        limit = listing_store.token_count(item.get("max_tokens"))
         if limit is not None:
             output[model] = limit
         price = _token_price(rates)
@@ -329,7 +361,7 @@ def _chatgpt_listing(payload: Mapping[str, object]) -> tuple[list[str], dict[str
         if not slug or item.get("visibility") == "hide":
             continue
         ids.append(slug)
-        ctx = _token_count(item.get("context_window"))
+        ctx = listing_store.token_count(item.get("context_window"))
         if ctx is not None:
             context[slug] = ctx
     return ids, context
@@ -601,7 +633,7 @@ def _cached_tokens(
         return None
     counts = listing_store.fields(data.get(fact))
     for key in keys:
-        count = _token_count(counts.get(key))
+        count = listing_store.token_count(counts.get(key))
         if count is not None:
             return count
     return None

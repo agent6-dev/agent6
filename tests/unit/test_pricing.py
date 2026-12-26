@@ -9,7 +9,7 @@ import pathlib
 
 import pytest
 
-from agent6 import kinds
+from agent6 import budget, budget_summary, kinds
 from agent6.config import model as config_model
 from agent6.config import provider_config
 from agent6.models import cache as models_cache
@@ -280,9 +280,6 @@ def test_a_listing_that_publishes_cache_rates_prices_them(
     cached input is 0.5x and carries no write premium); Anthropic's multipliers (0.1x read, 1.25x
     write) apply only where a listing publishes none.
     """
-    from agent6 import budget as agent6_budget
-    from agent6 import budget_summary
-
     listing = models_cache._parse_listing(
         {
             "data": [
@@ -304,7 +301,7 @@ def test_a_listing_that_publishes_cache_rates_prices_them(
 
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
     price_env.write({"openai/gpt-x": [2.0, 8.0, 1.0, 2.0], "listed-only/plain": [2.0, 8.0]})
-    listed = agent6_budget.BudgetTracker(
+    listed = budget.BudgetTracker(
         providers=price_env.PROVIDERS, max_usd=10.0, max_tokens_fallback=-1, max_plan_points=-1
     )
     listed.record(
@@ -315,7 +312,7 @@ def test_a_listing_that_publishes_cache_rates_prices_them(
         cache_write_tokens=0,
     )
     assert listed.estimate_usd()[0] == pytest.approx(1.0)  # the listed 0.5x, not 0.1x
-    assumed = agent6_budget.BudgetTracker(
+    assumed = budget.BudgetTracker(
         providers=price_env.PROVIDERS, max_usd=10.0, max_tokens_fallback=-1, max_plan_points=-1
     )
     assumed.record(
@@ -379,3 +376,128 @@ def test_a_providers_own_listing_prices_before_its_fallback_list(
     assert listed == models_pricing.Quote(
         models_pricing.Price(5.0, 6.0), kinds.ModelRoute(price_env.PRICE_LIST_NAME, "vendor/other")
     )
+
+
+_ROUTE = kinds.ModelRoute("testprovider", "m")
+
+
+def _spent(
+    calls: list[tuple[int, int, int, int]], *, max_usd: float = 10.0, cost_usd: float | None = None
+) -> budget.BudgetTracker:
+    """Return a tracker with each call's fresh, cache read, cache write and output tokens."""
+    tracker = budget.BudgetTracker(
+        providers=price_env.PROVIDERS, max_usd=max_usd, max_tokens_fallback=-1, max_plan_points=-1
+    )
+    for fresh, read, write, output in calls:
+        tracker.record(
+            route=_ROUTE,
+            input_tokens=fresh,
+            output_tokens=output,
+            cache_read_tokens=read,
+            cache_write_tokens=write,
+            cost_usd=cost_usd,
+        )
+    return tracker
+
+
+def _publish(rates: dict[str, object]) -> None:
+    """Cache the listing of a body that publishes these rates for the model."""
+    models_cache._write_cache(
+        listing_store.cache_path(_ROUTE.provider),
+        models_cache._parse_listing({"data": [{"id": _ROUTE.model, "pricing": rates}]}),
+        price_env.ENTRY,
+    )
+
+
+_LONG_CALL = (10_000, 130_000, 10_000, 1_000)
+
+
+@pytest.mark.parametrize(
+    ("rates", "calls", "usd"),
+    [
+        pytest.param(price_env.HAIKU_PRICING, [_LONG_CALL], 0.02025, id="haiku"),
+        pytest.param(
+            price_env.ASTRA_PRICING, [(10_000, 280_000, 10_000, 2_000)], 0.704, id="astra"
+        ),
+        pytest.param(price_env.HAIKU_PRICING, [(99_999, 0, 0, 0)], 0.0099999, id="below"),
+        pytest.param(price_env.HAIKU_PRICING, [(100_000, 0, 0, 0)], 0.05, id="at"),
+        pytest.param(price_env.HAIKU_PRICING, [(100_001, 0, 0, 0)], 0.0500005, id="above"),
+        pytest.param(price_env.HAIKU_PRICING, [(60_000, 0, 0, 0)] * 2, 0.012, id="two-short-calls"),
+    ],
+)
+def test_the_step_that_a_prompt_reaches_prices_the_whole_call(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    rates: dict[str, object],
+    calls: list[tuple[int, int, int, int]],
+    usd: float,
+) -> None:
+    """A long Haiku call was estimated at a fifth of its price."""
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    _publish(rates)
+    assert _spent(calls).estimate_usd() == (pytest.approx(usd), False)
+
+
+@pytest.mark.parametrize(("fresh", "usd"), [(31_999, 0.031999), (32_000, 0.064), (128_000, 0.384)])
+def test_the_last_step_that_a_prompt_reaches_counts(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, fresh: int, usd: float
+) -> None:
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    price_env.write({"m": [1.0, 9.0, [[32_000, 2.0, 9.0], [128_000, 3.0, 9.0]]]})
+    assert _spent([(fresh, 0, 0, 0)]).estimate_usd()[0] == pytest.approx(usd)
+
+
+def test_a_step_without_cache_rates_assumes_them_from_its_own_input_rate(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    price_env.write({"m": [1.0, 2.0, 0.5, 1.0, [[100_000, 5.0, 6.0]]]})
+    long = _spent([(0, 100_000, 0, 0)])
+    assert long.estimate_usd()[0] == pytest.approx(0.05)
+    assert "cache rates assumed" in budget_summary.format_summary(long)
+    assert "cache rates assumed" not in budget_summary.format_summary(_spent([(0, 99_999, 0, 0)]))
+
+
+def test_the_usd_cap_counts_the_step(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cap of $0.01 let a call of $0.02025 pass as $0.00405."""
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    _publish(price_env.HAIKU_PRICING)
+    with pytest.raises(budget.BudgetExceededError):
+        _spent([_LONG_CALL], max_usd=0.01).check()
+
+
+def test_a_reported_cost_past_a_step_counts_as_reported(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    _publish(price_env.HAIKU_PRICING)
+    assert _spent([_LONG_CALL], cost_usd=0.003).estimate_usd() == (0.003, False)
+
+
+@pytest.mark.parametrize("row", [[1.0, 2.0], [1.0, 2.0, 0.5, 1.5]])
+def test_a_row_without_steps_reads_as_before(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, row: list[float]
+) -> None:
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    price_env.write({"m": row})
+    assert models_pricing.lookup_price(_ROUTE, price_env.PROVIDERS) == models_pricing.Quote(
+        models_pricing.Price(*row), _ROUTE
+    )
+
+
+@pytest.mark.parametrize("base", [[1.0, 2.0], [1.0, 2.0, 0.5, 1.5]])
+@pytest.mark.parametrize(
+    "steps",
+    [[[100_000, 1]], [[True, 1, 2]], [[0, 1, 2]], [[1.5, 1, 2]], [[1, 2, -3]], [[]], [3], []],
+)
+def test_a_malformed_step_gives_no_price(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    base: list[float],
+    steps: list[list[float]],
+) -> None:
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    price_env.write({"m": [*base, steps]})
+    assert models_pricing.lookup_price(_ROUTE, price_env.PROVIDERS) is None

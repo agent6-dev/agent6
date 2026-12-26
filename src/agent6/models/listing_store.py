@@ -53,6 +53,14 @@ def strings(value: object) -> list[str] | None:
     return result
 
 
+def token_count(value: object) -> int | None:
+    """Return a positive integer, or None for any other value."""
+    # JSON true would cache a limit of 1 token.
+    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+        return value
+    return None
+
+
 def read(path: pathlib.Path | None) -> dict[str, object]:
     """Read the cached listing facts.
 
