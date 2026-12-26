@@ -89,6 +89,16 @@ agent6 does not sign requests with SigV4.
 Only Mantle offers `GET /models`.
 Runtime has no model list for key verification or completion.
 
+**Retention.** Set [data retention](https://docs.aws.amazon.com/bedrock/latest/userguide/data-retention.html) to `none` once per Region on the AWS account or project, outside agent6.
+A project's setting can override the account's.
+`none` blocks models that require more retention, such as Claude Fable 5.
+Under retention mode `default`, agent6's [`store = false` on Responses](#responses-api-endpoint) does not guarantee zero retention.
+
+**Service tiers.** For gpt-oss-120b, the `openai` entry supports `flex` and `priority` through [`service_tier`](config.md#providersname).
+Bedrock does not list the `service_tier` value `auto`.
+Flex [may take longer than Standard](https://aws.amazon.com/bedrock/service-tiers/).
+Raising [`http_timeout_s`](config.md#providersname) does not extend [`stream_first_token_timeout_s`](config.md#providersname), the wait for a reply's first content.
+
 **Limits.** With the default [`price_list_fallback`](config.md#budget), agent6 has no token prices for these entries.
 agent6 has no backend for Converse or InvokeModel.
 
