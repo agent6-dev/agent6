@@ -1096,9 +1096,53 @@ def test_watch_approval_follows_the_state_even_when_prompt_ids_repeat(
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize("key", ["y", "enter"])
-def test_watch_approval_needs_focus_for_each_answer(tmp_path: pathlib.Path, key: str) -> None:
-    """Neither a stray letter on arrival nor Enter after the last answer grants approval."""
+@pytest.mark.parametrize(
+    ("pane", "key", "answer"),
+    [
+        ("#mw-states", "y", "yes"),
+        ("#mw-log", "y", "yes"),
+        ("#mw-states", "d", "session-deny"),
+        ("#mw-log", "a", "session"),
+    ],
+)
+def test_an_answer_key_answers_a_watch_approval_from_either_pane(
+    tmp_path: pathlib.Path, pane: str, key: str, answer: str
+) -> None:
+    """The hint said "Press the answer key", and the keys acted only on a focused answer."""
+    call: dict[str, object] = {"type": "model.call", "actor": "worker", "model": "m"}
+    instance, spec = _blocked_machine(tmp_path, alive=True, prompt=call)
+    state = instance / "states" / "0000-route"
+
+    class _Host(textual_app.App[None]):
+        def on_mount(self) -> None:
+            self.push_screen(machmod.MachineWatchScreen(instance, spec))
+
+    async def scenario() -> None:
+        app = _Host()
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen = await waits.mounted(pilot, machmod.MachineWatchScreen)
+            states = screen.query_one("#mw-states")
+            await waits.wait_for(pilot, lambda: app.focused is states, "the state table's focus")
+            if pane == "#mw-log":
+                await pilot.press("tab")
+            with (state / "logs.jsonl").open("a", encoding="utf-8") as log:
+                log.write(
+                    '{"type":"approval.prompt","id":"ap1","prompt":"Allow rm -rf",'
+                    '"answers":["yes","session","no","session-deny"]}\n'
+                )
+            await waits.wait_for(pilot, lambda: waits.answerable(screen), "the approval row")
+            hint = screen.query_one(".answer-hint", widgets.Static)
+            await waits.painted(pilot, hint, "(Press the answer key; or click an answer.)")
+            assert app.focused is screen.query_one(pane)  # the arrival moved nothing
+            await pilot.press(key)
+            assert await waits.answer_written(state, pilot) == answer
+            assert app.focused is states
+
+    asyncio.run(scenario())
+
+
+def test_a_second_press_reaches_no_answered_watch_approval(tmp_path: pathlib.Path) -> None:
+    """The answered row stayed until the next poll: a double press read "from another surface"."""
     instance, spec = _blocked_machine(tmp_path, alive=True)
     state = instance / "states" / "0000-route"
 
@@ -1109,31 +1153,90 @@ def test_watch_approval_needs_focus_for_each_answer(tmp_path: pathlib.Path, key:
     async def scenario() -> None:
         app = _Host()
         async with app.run_test(size=(120, 40)) as pilot:
-            await pilot.pause()
-            screen = app.screen
-            assert isinstance(screen, machmod.MachineWatchScreen)
+            screen = await waits.mounted(pilot, machmod.MachineWatchScreen)
             await waits.wait_for(pilot, lambda: waits.answerable(screen), "the approval row")
-            hint = screen.query_one(".answer-hint", widgets.Static)
-            await waits.painted(pilot, hint, "(Press the answer key; or click an answer.)")
-            name = "ap1"
-            if key == "enter":
-                await waits.focus_answers(screen, pilot)
-                await pilot.press("y")
-                assert await waits.answer_written(state, pilot) == "yes"
-                with (state / "logs.jsonl").open("a", encoding="utf-8") as log:
-                    log.write('{"type":"approval.answer","id":"ap1","approved":true}\n')
-                    log.write('{"type":"approval.prompt","id":"ap2","prompt":"Next?"}\n')
-                name = "ap2"
-                await waits.wait_for(pilot, lambda: screen._row_id == name, "next approval")
-                await pilot.pause()
-            await pilot.press(key)
-            assert not (state / "approvals" / f"{name}.answer").exists()
+            assert screen._poll_timer is not None
+            screen._poll_timer.pause()  # the next poll would withdraw the row
+            await pilot.press("y", "n")
+            assert await waits.answer_written(state, pilot) == "yes"
+            await pilot.pause()
+            assert [n.message for n in app._notifications] == ["answered: allow"]
+            assert await waits.row_gone(screen, pilot)
+
+    asyncio.run(scenario())
+
+
+def test_enter_grants_a_watch_approval_only_on_a_selected_answer(tmp_path: pathlib.Path) -> None:
+    """Enter after the last answer must not grant the next approval."""
+    instance, spec = _blocked_machine(tmp_path, alive=True)
+    state = instance / "states" / "0000-route"
+
+    class _Host(textual_app.App[None]):
+        def on_mount(self) -> None:
+            self.push_screen(machmod.MachineWatchScreen(instance, spec))
+
+    async def scenario() -> None:
+        app = _Host()
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen = await waits.mounted(pilot, machmod.MachineWatchScreen)
+            await waits.wait_for(pilot, lambda: waits.answerable(screen), "the approval row")
+            await waits.focus_answers(screen, pilot)
+            await pilot.press("y")
+            assert await waits.answer_written(state, pilot) == "yes"
+            with (state / "logs.jsonl").open("a", encoding="utf-8") as log:
+                log.write('{"type":"approval.answer","id":"ap1","approved":true}\n')
+                log.write('{"type":"approval.prompt","id":"ap2","prompt":"Next?"}\n')
+            await waits.wait_for(pilot, lambda: screen._row_id == "ap2", "next approval")
+            await pilot.pause()
+            await pilot.press("enter")
+            assert not (state / "approvals" / "ap2.answer").exists()
             assert app.focused is screen.query_one("#mw-states")
             await pilot.press("tab", "tab")
             assert screen.query_one(composer.ApprovalRow).holds_focus()
-            await pilot.press(key)
-            assert await waits.answer_written(state, pilot, name) == "yes"
+            await pilot.press("enter")
+            assert await waits.answer_written(state, pilot, "ap2") == "yes"
             assert app.focused is screen.query_one("#mw-states")
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("key", ["s", "m"], ids=["steer", "message"])
+def test_a_letter_typed_in_a_box_over_the_watch_screen_is_text(
+    tmp_path: pathlib.Path, key: str
+) -> None:
+    """A `y` typed in the Steer or Message box never answers the approval docked behind it."""
+    from agent6.machine import journal as machine_journal
+
+    instance, spec = _blocked_machine(tmp_path, alive=True)
+    state = instance / "states" / "0000-route"
+    journal = machine_journal.MachineJournal(instance)
+    if key == "m":  # Message opens on a wait; the approval docks once the machine moves on
+        journal.write_pending_wait(machine_journal.PendingWait(state="route", wake_epoch=None))
+
+    class _Host(textual_app.App[None]):
+        def on_mount(self) -> None:
+            self.push_screen(machmod.MachineWatchScreen(instance, spec))
+
+    async def scenario() -> None:
+        app = _Host()
+        async with app.run_test(size=(120, 40)) as pilot:
+            watch = await waits.mounted(pilot, machmod.MachineWatchScreen)
+            await pilot.press(key)
+            box = await waits.mounted(
+                pilot, modals.SteerModal if key == "s" else modals.TextInputModal
+            )
+            journal.clear_pending_wait()
+            await waits.wait_for(pilot, lambda: waits.answerable(watch), "the approval row")
+            await pilot.press("y")
+            await pilot.pause()
+            field = box.focused
+            assert isinstance(field, widgets.Input | widgets.TextArea)
+            assert (field.value if isinstance(field, widgets.Input) else field.text) == "y"
+            assert not (state / "approvals").exists()
+            await pilot.press("escape")
+            await waits.mounted(pilot, machmod.MachineWatchScreen)
+            await pilot.press("y")
+            assert await waits.answer_written(state, pilot) == "yes"
 
     asyncio.run(scenario())
 

@@ -218,15 +218,9 @@ class MachineWatchScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
     @override
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         """Return None to dim a verb's footer key where the viewmodel gate refuses it."""
-        if action == "answer":
-            return (
-                self._row is not None
-                and self._row.holds_focus()
-                and self._row.offers(str(parameters[0]))
-            )
         verb = _VERB_ACTIONS.get(action)
         if verb is None or not self._refusals[verb]:
-            return True
+            return super().check_action(action, parameters)
         return None
 
     def on_key(self, event: events.Key) -> None:
@@ -515,6 +509,11 @@ class MachineWatchScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
     def approval_live(self) -> bool:
         """Return whether an answer reaches the worker, read fresh at the answer."""
         return self._answerable()
+
+    @override
+    def approval_answered(self, verdict: str) -> None:
+        """Drop the answered row before the next poll, so a second key press reaches nothing."""
+        self.sync_approval(None)
 
     def _render_log_lines(self, log: textual_widgets.RichLog, *, live: bool) -> None:
         """Render the state log's new complete lines: deltas accumulate, discrete events write."""

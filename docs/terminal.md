@@ -170,8 +170,7 @@ To confirm, click the action button or press `Left` then `Enter`.
 ## Watching a state machine
 
 Press `s` to steer a running agent state, or `x` to request a [stop at the next transition](cli.md#machine-commands).
-Tab to the answers for each approval, then press the answer key or Enter on the selected answer.
-You can also click an answer.
+To answer an approval, press the answer key, click an answer, or Tab to one and press Enter.
 
 On the Machines page, select an authored file to see its start keys; each asks first:
 
