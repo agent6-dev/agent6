@@ -63,7 +63,7 @@ async function renderMachine(name, gen) {
     // cards._state is set each frame to the agent state currently rendered, so
     // the steer routes to that state, not whichever is newest at click time.
     const text = din.value;
-    const body = cards._state ? { text, state: cards._state } : { text };
+    const body = cards._state ? { text, state_dir: cards._state } : { text };
     try { await postJSON(base + '/steer', body); toast('steer sent'); sent(text); } catch (e) { toast(e.message, true); }
   };
   const msgBtn = el('button', null, 'Message');

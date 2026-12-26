@@ -2150,7 +2150,7 @@ def test_machine_answer_for_a_state_the_machine_left_is_refused(
     status, body = _post(
         port,
         "/api/machine/adv/approve",
-        {"id": "approval-1", "answer": "yes", "state": "0001-work"},
+        {"id": "approval-1", "answer": "yes", "state_dir": "0001-work"},
     )
     assert status != 200 and body["ok"] is False
     assert "0001-work" in str(body["error"]) and "0002-review" in str(body["error"])
@@ -2287,7 +2287,7 @@ def test_a_page_left_open_on_a_machine_cannot_answer_the_state_run_again(
         "/api/machine/again/approve",
         state,
         prompts,
-        {"id": page["open_approval"], "answer": "yes", "state": state.name},
+        {"id": page["open_approval"], "answer": "yes", "state_dir": state.name},
     )
 
 
@@ -2325,7 +2325,7 @@ def test_a_machine_state_run_again_numbers_its_questions_after_the_ones_it_asked
 
     _inst, state, prompts = execution()
     assert prompts.ask(question, wait=False).id == "question-3"
-    route, shown = "/api/machine/asked/answer", {"answers": ["yes"], "state": state.name}
+    route, shown = "/api/machine/asked/answer", {"answers": ["yes"], "state_dir": state.name}
     status, body = _post(port, route, {**shown, "id": "question-2"})
     assert (status, body.get("error")) == (422, ipc_questions.NO_LONGER_OPEN)
     assert not list(state.glob("questions/*.answer"))
@@ -2359,20 +2359,38 @@ def test_a_machine_question_keeps_its_draft_in_its_agent_state(
     _srv, port = server
     _inst, state = _make_machine_with_state(tmp_path, "drafty", "0001-work", running=True)
     route = "/api/machine/drafty/draft"
-    status, body = _post(port, route, {"id": "question-1", "draft": ["half"], "state": "0001-work"})
+    status, body = _post(
+        port, route, {"id": "question-1", "draft": ["half"], "state_dir": "0001-work"}
+    )
     assert (status, body) == (200, {"ok": True, "message": "draft saved"})
     assert json.loads((state / "questions" / "question-1.draft").read_text()) == ["half"]
-    status, raw, _ = _get(port, f"{route}?id=question-1&state=0001-work")
+    status, raw, _ = _get(port, f"{route}?id=question-1&state_dir=0001-work")
     assert (status, json.loads(raw)) == (200, {"draft": ["half"]})
     assert json.loads(_get(port, f"{route}?id=question-1")[1]) == {"draft": ["half"]}
     status, body = _post(port, route, {"id": "question-1", "draft": ["a", "b"]})
     assert (status, body["error"]) == (422, "that prompt has 1 question")
-    assert _post(port, route, {"id": "q1", "draft": ["x"], "state": "../../x"})[0] == 422
+    assert _post(port, route, {"id": "q1", "draft": ["x"], "state_dir": "../../x"})[0] == 422
     status, body = _post(
         port, "/api/machine/drafty/answer", {"id": "question-1", "answers": ["go"]}
     )
     assert status == 200 and body["ok"] is True
     assert not (state / "questions" / "question-1.draft").exists()
+
+
+def test_a_draft_is_read_from_the_state_dir_the_page_names(
+    server: tuple[web_server.WebServer, int], tmp_path: pathlib.Path
+) -> None:
+    """Read without its state dir, the draft would be the newest state's, whose ids start anew."""
+    _srv, port = server
+    inst, state = _make_machine_with_state(tmp_path, "moved", "0001-work", running=True)
+    route = "/api/machine/moved/draft"
+    assert _post(port, route, {"id": "question-1", "draft": ["half"]})[0] == 200
+    newest = inst / "states" / "0002-review"
+    newest.mkdir()
+    (newest / "logs.jsonl").write_bytes((state / "logs.jsonl").read_bytes())
+    shown = json.loads(_get(port, f"{route}?id=question-1&state_dir=0001-work")[1])
+    assert shown == {"draft": ["half"]}
+    assert json.loads(_get(port, f"{route}?id=question-1")[1]) == {"draft": None}
 
 
 def test_machine_answer_state_hint_traversal_is_contained(
@@ -2385,7 +2403,7 @@ def test_machine_answer_state_hint_traversal_is_contained(
     status, _ = _post(
         port,
         "/api/machine/adv3/approve",
-        {"id": "approval-1", "answer": "yes", "state": "../../../../pwned"},
+        {"id": "approval-1", "answer": "yes", "state_dir": "../../../../pwned"},
     )
     assert status != 200
     assert not escape.exists()

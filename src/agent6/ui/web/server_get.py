@@ -456,8 +456,9 @@ def route_machine(handler: server._Handler, name: str, sub: str) -> None:
             handler.sse_machine(machine_dir)
         elif sub == "draft":
             q = parse.parse_qs(parse.urlsplit(handler.path).query)
-            state = actions.machine_state_dir(handler.cwd, name, (q.get("state") or [""])[0])
-            handler.send_json(actions.question_draft_payload(state, (q.get("id") or [""])[0]))
+            shown = (q.get("state_dir") or [""])[0]
+            state_dir = actions.machine_state_dir(handler.cwd, name, shown)
+            handler.send_json(actions.question_draft_payload(state_dir, (q.get("id") or [""])[0]))
         else:
             handler.send_json({"error": f"not found: machine/{name}/{sub}"}, status=404)
     except schema.MachineError as exc:

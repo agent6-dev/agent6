@@ -456,9 +456,9 @@ function paintPrompts(cards, s) {
   // carry it and the box key must include it: when the machine advances to a new
   // state, the key changes so the stale box is rebuilt rather than reused with a
   // now-wrong prompt still showing.
-  const state = cards._state || '';
-  const pfx = state ? state + ':' : '';
-  const extra = state ? { state } : {};
+  const stateDir = cards._state || '';
+  const pfx = stateDir ? stateDir + ':' : '';
+  const extra = stateDir ? { state_dir: stateDir } : {};
   const build = {}, notes = {};
   let policy = '';
   // One box: the approval the run will take an answer to (the server's

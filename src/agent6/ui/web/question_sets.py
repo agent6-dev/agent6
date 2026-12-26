@@ -38,7 +38,7 @@ def _question_set(s: questions.OpenSet, now: float) -> dict[str, Any]:
     Attributes:
         session: The run that asked; "" for a machine's agent state.
         machine: The machine instance that asked; "" for a run.
-        state: The agent state's dir name; "" for a run.
+        state_dir: The agent state's dir name; "" for a run.
         asker: The run's id, or the machine and its agent state.
         title: The run's task headline.
         status: `ended`, or the prompt's word while its run lives (`waiting`, `queued`).
@@ -63,7 +63,7 @@ def _question_set(s: questions.OpenSet, now: float) -> dict[str, Any]:
     row: dict[str, Any] = {
         "session": s.session_id,
         "machine": s.machine,
-        "state": s.state,
+        "state_dir": s.state,
         "asker": s.asker,
         "title": s.title,
         "status": s.status(),

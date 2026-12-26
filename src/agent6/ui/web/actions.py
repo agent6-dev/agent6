@@ -476,13 +476,13 @@ def compact_run(cwd: pathlib.Path, session_id: str) -> tuple[bool, str]:
     return True, "compaction requested"
 
 
-def machine_state_dir(cwd: pathlib.Path, name: str, state: str = "") -> pathlib.Path | None:
+def machine_state_dir(cwd: pathlib.Path, name: str, state_dir: str = "") -> pathlib.Path | None:
     """Return the per-state dir an answer belongs in.
 
     Args:
         cwd: The repository.
         name: The machine instance.
-        state: The state dir the client rendered the prompt from (`0001-work`), or ""
+        state_dir: The state dir the client rendered the prompt from (`0001-work`), or ""
             for the newest state; validated as one existing path component.
 
     Returns:
@@ -491,10 +491,10 @@ def machine_state_dir(cwd: pathlib.Path, name: str, state: str = "") -> pathlib.
     machine_dir = model.machine_dir_for(cwd, name)
     if machine_dir is None:
         return None
-    if state:
-        if not layout.is_safe_session_id(state):
+    if state_dir:
+        if not layout.is_safe_session_id(state_dir):
             return None
-        target = machine_dir / "states" / state
+        target = machine_dir / "states" / state_dir
         return target if target.is_dir() else None
     log = machine_logs.newest_state_log(machine_dir)
     return log.parent if log is not None else None
@@ -552,7 +552,7 @@ def machine_poke(
 
 
 def _state_dir_for_verb(
-    cwd: pathlib.Path, name: str, verb: machine_state.MachineVerb, state: str
+    cwd: pathlib.Path, name: str, verb: machine_state.MachineVerb, state_dir: str
 ) -> pathlib.Path | tuple[bool, str]:
     """Return the agent-state dir a prompt answer or a steer lands in, or the refusal.
 
@@ -563,7 +563,7 @@ def _state_dir_for_verb(
         cwd: The repository.
         name: The machine instance.
         verb: The verb, for the refusal.
-        state: The state dir the client rendered, or "" for the newest.
+        state_dir: The state dir the client rendered, or "" for the newest.
 
     Returns:
         The state dir, or False and the refusal.
@@ -572,7 +572,7 @@ def _state_dir_for_verb(
     ok, refusal = machine_state.verb_answer(machine_dir, name, verb)
     if not ok or refusal:
         return False, refusal
-    agent_state = machine_state_dir(cwd, name, state)
+    agent_state = machine_state_dir(cwd, name, state_dir)
     if agent_state is None:
         return False, f"no active agent state for machine {name!r}"
     newest = machine_logs.newest_state_log(machine_dir)
@@ -585,7 +585,7 @@ def _state_dir_for_verb(
 
 
 def machine_approve(
-    cwd: pathlib.Path, name: str, prompt_id: str, answer: str, *, state: str = ""
+    cwd: pathlib.Path, name: str, prompt_id: str, answer: str, *, state_dir: str = ""
 ) -> tuple[bool, str]:
     """Answer a pending approval in the agent state the prompt was rendered from.
 
@@ -594,12 +594,12 @@ def machine_approve(
         name: The machine instance.
         prompt_id: The prompt's id; refused unless that prompt is still open.
         answer: `yes`, `no`, `session`, `session-deny` or `deny-unlisted`.
-        state: The state dir the client rendered, or "" for the newest.
+        state_dir: The state dir the client rendered, or "" for the newest.
 
     Returns:
         Whether the answer landed, and the note or the refusal.
     """
-    target = _state_dir_for_verb(cwd, name, "answer", state)
+    target = _state_dir_for_verb(cwd, name, "answer", state_dir)
     if not isinstance(target, pathlib.Path):
         return target
     prompt = session_state.open_approval(target)
@@ -611,7 +611,7 @@ def machine_approve(
 
 
 def machine_answer(
-    cwd: pathlib.Path, name: str, question_id: str, answers: list[str], *, state: str = ""
+    cwd: pathlib.Path, name: str, question_id: str, answers: list[str], *, state_dir: str = ""
 ) -> tuple[bool, str]:
     """Answer a pending `ask_user` prompt in the agent state it was rendered from.
 
@@ -620,12 +620,12 @@ def machine_answer(
         name: The machine instance.
         question_id: The prompt's id; refused unless that prompt is still open.
         answers: One per question, in order; a count mismatch is refused.
-        state: The state dir the client rendered, or "" for the newest.
+        state_dir: The state dir the client rendered, or "" for the newest.
 
     Returns:
         Whether the answers landed, and the note or the refusal.
     """
-    target = _state_dir_for_verb(cwd, name, "answer", state)
+    target = _state_dir_for_verb(cwd, name, "answer", state_dir)
     if not isinstance(target, pathlib.Path):
         return target
     prompt = next((q for q in session_state.pending_questions(target) if q.id == question_id), None)
@@ -639,7 +639,7 @@ def machine_answer(
 
 
 def machine_save_draft(
-    cwd: pathlib.Path, name: str, question_id: str, draft: list[str], *, state: str = ""
+    cwd: pathlib.Path, name: str, question_id: str, draft: list[str], *, state_dir: str = ""
 ) -> tuple[bool, str]:
     """Save the draft of a pending `ask_user` prompt in the agent state it was rendered from.
 
@@ -648,30 +648,32 @@ def machine_save_draft(
         name: The machine instance.
         question_id: The prompt's id; refused unless that prompt is still open.
         draft: One entry per question; a count mismatch is refused.
-        state: The state dir the client rendered, or "" for the newest.
+        state_dir: The state dir the client rendered, or "" for the newest.
 
     Returns:
         Whether the draft was saved, and the note or the refusal.
     """
-    target = _state_dir_for_verb(cwd, name, "answer", state)
+    target = _state_dir_for_verb(cwd, name, "answer", state_dir)
     if not isinstance(target, pathlib.Path):
         return target
     return _save_draft(target, question_id, draft)
 
 
-def machine_steer(cwd: pathlib.Path, name: str, text: str, *, state: str = "") -> tuple[bool, str]:
+def machine_steer(
+    cwd: pathlib.Path, name: str, text: str, *, state_dir: str = ""
+) -> tuple[bool, str]:
     """Steer the agent state the operator is viewing, under the run steer's contract.
 
     Args:
         cwd: The repository.
         name: The machine instance.
         text: A free instruction; "" continues, "abort" stops the agent state.
-        state: The state dir the client rendered, or "" for the newest.
+        state_dir: The state dir the client rendered, or "" for the newest.
 
     Returns:
         Whether the request landed, and the note or the refusal.
     """
-    target = _state_dir_for_verb(cwd, name, "steer", state)
+    target = _state_dir_for_verb(cwd, name, "steer", state_dir)
     if not isinstance(target, pathlib.Path):
         return target
     if not ipc_steer.submit_steer(target, text):

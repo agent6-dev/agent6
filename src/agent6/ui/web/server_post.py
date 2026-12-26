@@ -451,16 +451,22 @@ def route_machine_post(handler: server._Handler, name: str, verb: str) -> None:
         ok, msg = actions.machine_stop(handler.cwd, name)
     elif verb == "steer":
         body = server_bodies.SteerBody.model_validate(handler.read_body())
-        ok, msg = actions.machine_steer(handler.cwd, name, body.text, state=body.state)
+        ok, msg = actions.machine_steer(handler.cwd, name, body.text, state_dir=body.state_dir)
     elif verb == "approve":
         ab = server_bodies.ApproveBody.model_validate(handler.read_body())
-        ok, msg = actions.machine_approve(handler.cwd, name, ab.id, ab.answer, state=ab.state)
+        ok, msg = actions.machine_approve(
+            handler.cwd, name, ab.id, ab.answer, state_dir=ab.state_dir
+        )
     elif verb == "answer":
         qb = server_bodies.AnswerBody.model_validate(handler.read_body())
-        ok, msg = actions.machine_answer(handler.cwd, name, qb.id, qb.answers, state=qb.state)
+        ok, msg = actions.machine_answer(
+            handler.cwd, name, qb.id, qb.answers, state_dir=qb.state_dir
+        )
     elif verb == "draft":
         db = server_bodies.DraftBody.model_validate(handler.read_body())
-        ok, msg = actions.machine_save_draft(handler.cwd, name, db.id, db.draft, state=db.state)
+        ok, msg = actions.machine_save_draft(
+            handler.cwd, name, db.id, db.draft, state_dir=db.state_dir
+        )
     else:
         post_not_found(handler, f"not found: machine/{name}/{verb}")
         return

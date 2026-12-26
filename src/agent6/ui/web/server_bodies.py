@@ -128,12 +128,12 @@ class SteerBody(Body):
 
     Attributes:
         text: The instruction.
-        state: For a machine, the state dir the prompt was rendered from; "" is the newest.
+        state_dir: For a machine, the state dir the prompt was rendered from; "" is the newest.
         images: The images sent with the instruction; a session's ordinary steer carries them.
     """
 
     text: str = ""
-    state: str = ""
+    state_dir: str = ""
     images: list[ImageBody] = []
 
 
@@ -144,12 +144,12 @@ class ApproveBody(Body):
         id: The prompt's id.
         answer: The operator's literal choice.
             The asking side decides what a session answer grants.
-        state: For a machine, the state dir the prompt was rendered from; "" is the newest.
+        state_dir: For a machine, the state dir the prompt was rendered from; "" is the newest.
     """
 
     id: str
     answer: Literal["yes", "no", "session", "session-deny", "deny-unlisted"]
-    state: str = ""
+    state_dir: str = ""
 
 
 class AnswerBody(Body):
@@ -158,13 +158,13 @@ class AnswerBody(Body):
     Attributes:
         id: The question prompt identifier.
         answers: One answer per question in prompt order.
-        state: The machine execution directory, empty to select the newest.
+        state_dir: The machine execution directory, empty to select the newest.
         images: Refused when present: an answer is text.
     """
 
     id: str
     answers: list[str]
-    state: str = ""
+    state_dir: str = ""
     images: list[ImageBody] = []
 
 
@@ -174,12 +174,12 @@ class DraftBody(Body):
     Attributes:
         id: The question prompt identifier.
         draft: One entry per question in prompt order, "" for one not drafted.
-        state: The machine execution directory, empty to select the newest.
+        state_dir: The machine execution directory, empty to select the newest.
     """
 
     id: str
     draft: list[str]
-    state: str = ""
+    state_dir: str = ""
 
 
 class MergeBody(Body):

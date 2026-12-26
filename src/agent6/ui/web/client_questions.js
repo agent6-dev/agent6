@@ -29,7 +29,7 @@ function watchQuestions() {
   document.addEventListener('visibilitychange', refreshQuestions);
 }
 
-function questionKey(set) { return (set.machine ? 'machine:' + set.machine + ':' + set.state : set.session) + '|' + set.id; }
+function questionKey(set) { return (set.machine ? 'machine:' + set.machine + ':' + set.state_dir : set.session) + '|' + set.id; }
 
 // The set's asker, its run's task, and its status and age, over its question box.
 function questionCard(set) {
@@ -40,7 +40,7 @@ function questionCard(set) {
   if (set.title) head.appendChild(el('span', 'qset-title', set.title));
   head.appendChild(el('span', 'qset-status'));
   const base = set.machine ? '/api/machine/' + encodeURIComponent(set.machine) : '/api/session/' + encodeURIComponent(set.session);
-  card.appendChild(questionBox(set, base, set.machine ? { state: set.state } : {}));
+  card.appendChild(questionBox(set, base, set.machine ? { state_dir: set.state_dir } : {}));
   card.howClosed = () => howClosed(set, base);
   paintQuestionHead(card, set);
   // Capture, since an option's fill dispatches an input event that does not bubble.
@@ -53,7 +53,7 @@ function questionCard(set) {
 async function howClosed(set, base) {
   try {
     const s = await getJSON(set.machine ? base + '/session' : base);
-    return closedBy((s.state_dir || '') === set.state ? s.questions.find(q => q.id === set.id) : null);
+    return closedBy((s.state_dir || '') === set.state_dir ? s.questions.find(q => q.id === set.id) : null);
   } catch (_) { return noLongerOpen; }
 }
 
