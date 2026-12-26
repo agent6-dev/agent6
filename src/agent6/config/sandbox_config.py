@@ -120,6 +120,11 @@ class SandboxConfig(pydantic.BaseModel):
             if net_safety.is_entry(entry):
                 continue
             shown = validation.shown_url(entry)
+            if shown is not None and net_safety.is_entry(shown):
+                # The entry is valid without the part before its `@`: that part is at fault.
+                raise ValueError(
+                    f"an entry holds a user or a password: write the host alone, {shown!r}"
+                )
             quoted = "an entry (not shown)" if shown is None else repr(shown)
             dot = "." if entry.startswith(".") else ""
             ascii_form = dot + (net_safety.ascii_host(entry.removeprefix(".")) or "")

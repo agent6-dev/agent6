@@ -32,6 +32,7 @@ _NOT_A_HOST = (
     "is not a host: an entry is '*', a host name such as 'pypi.org', or a dot and a host name"
     " such as '.pypi.org' for the domain and its subdomains"
 )
+_HOST_ALONE = "an entry holds a user or a password: write the host alone,"
 _REDIRECT = "http://127.0.0.1:0/cb"
 
 
@@ -150,6 +151,16 @@ def _editor(root: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> str:
             '[sandbox]\nhosts = ["https://ana:made/up-pw@pypi.org"]\n',
             f"sandbox.hosts: an entry (not shown) {_NOT_A_HOST}\n",
             id="hosts-no-port",
+        ),
+        pytest.param(
+            '[sandbox]\nhosts = ["ana:made-up-pw@pypi.org"]\n',
+            f"sandbox.hosts: {_HOST_ALONE} 'pypi.org'\n",
+            id="hosts-user",
+        ),
+        pytest.param(
+            '[sandbox]\nhosts = ["ana:made-up-pw@.pypi.org"]\n',
+            f"sandbox.hosts: {_HOST_ALONE} '.pypi.org'\n",
+            id="hosts-user-subdomains",
         ),
         pytest.param(
             '[telemetry]\nendpoint = "ftp://ana:made-up-pw@telemetry.example.com"\n',
