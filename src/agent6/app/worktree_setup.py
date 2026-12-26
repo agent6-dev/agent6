@@ -181,7 +181,8 @@ def gate_refusal(
         origin: The checkout the worktree is cut from.
         gate: The gate the session will be judged by.
         worktree: The worktree, for the message ("a new worktree").
-        at: The commit the worktree is cut from; None reads HEAD's AGENTS.md and files.
+        at: The commit the worktree is cut from; None reads HEAD's files and the checkout's
+            AGENTS.md.
 
     Returns:
         The refusal when the gate's first word is a path the commit does not hold and no
