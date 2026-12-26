@@ -52,6 +52,29 @@ def test_run_parallel_first_prompt(
     assert calls == expected
 
 
+def test_an_opening_message_over_the_child_limit_starts_no_run(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Each `/parallel` of an opening message counted alone, so 1025 children started.
+
+    The message's children count against one request's limit, as a live message's do.
+    """
+    calls: list[str] = []
+
+    def cmd_run(*args: object, **kwargs: object) -> int:
+        calls.append(str(kwargs["parallel_spec"]))
+        return 0
+
+    def next_input(*_a: object) -> int:
+        return 0
+
+    monkeypatch.setattr(run, "_cmd_run", cmd_run)
+    monkeypatch.setattr(entry, "_prompt_for_the_next_input", next_input)
+    assert entry.main(["run", "/parallel 1024 -- first /parallel second"]) == 2
+    assert calls == []
+    assert "The limit is 1024 children per request." in capsys.readouterr().err
+
+
 _CRASH_MARKERS = ("unexpected", "full traceback", "report this")
 
 

@@ -225,6 +225,9 @@ def _dispatch_run(args: argparse.Namespace) -> int:
     if args.task and not getattr(args, "parallel", ""):
         try:
             segments = directive.parse_directive(args.task)
+            if segments is not None:
+                # The message's children count against one request's limit, before any run.
+                directive.parse_specs([seg.spec for seg in segments])
         except directive.DirectiveError as exc:
             common.error(str(exc))
             return 2
