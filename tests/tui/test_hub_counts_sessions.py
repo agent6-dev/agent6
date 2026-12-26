@@ -12,8 +12,11 @@ import asyncio
 import json
 import pathlib
 
+from textual import widgets
+
 from agent6.sessions import layout
 from agent6.ui.tui import home
+from tests.tui import waits
 
 
 def _session(state: pathlib.Path, bucket: str, session_id: str, mode: str) -> None:
@@ -22,6 +25,17 @@ def _session(state: pathlib.Path, bucket: str, session_id: str, mode: str) -> No
     (session / "logs.jsonl").write_text(
         json.dumps({"type": "session.start", "mode": mode, "user_task": "t"}) + "\n",
         encoding="utf-8",
+    )
+
+
+def _dispatched(state: pathlib.Path, parent: str, session_id: str, mode: str = "run") -> None:
+    """A child or a reviewer that the parent's session dispatched."""
+    bucket = "reviewers" if mode == "reviewer" else "runs"
+    _session(state, bucket, session_id, mode)
+    lineage = {"group": session_id.rpartition("-l")[0], "number": 1, "parent": parent}
+    manifest = {"version": 0, "session_id": session_id, "mode": mode, "parallel": lineage}
+    (layout.bucket_dir(state, bucket) / session_id / "manifest.json").write_text(
+        json.dumps(manifest), encoding="utf-8"
     )
 
 
@@ -56,6 +70,41 @@ def test_one_session_is_singular(tmp_path: pathlib.Path) -> None:
 
     subtitle = _subtitle(state, repo)
     assert "1 session" in subtitle and "sessions" not in subtitle, subtitle
+
+
+def test_the_title_counts_sessions_and_not_what_they_dispatched(tmp_path: pathlib.Path) -> None:
+    """Two sessions with a child and a reviewer each read `6 sessions` above two rows."""
+    state, repo = tmp_path / "state", tmp_path / "repo"
+    repo.mkdir()
+    for session_id in ("one-a", "one-b"):
+        _session(state, "runs", session_id, "run")
+        _dispatched(state, session_id, f"{session_id}-p1-l1")
+        _dispatched(state, session_id, f"{session_id}-rpanel-l1", "reviewer")
+
+    async def scenario() -> list[str]:
+        app = home.Agent6HomeApp(state, repo)
+        async with app.run_test(size=(120, 30)) as pilot:
+            await waits.wait_for(pilot, lambda: bool(app.sub_title), "the title")
+            table = app.screen.query_one("#sessions", widgets.DataTable)
+            titles: list[str] = []
+            for rows in (2, 3):
+                await waits.wait_for(pilot, lambda n=rows: table.row_count == n, f"{rows} rows")
+                titles.append(app.sub_title)
+                await pilot.press("space")
+            return titles
+
+    assert asyncio.run(scenario()) == ["repo · 2 sessions"] * 2
+
+
+def test_a_child_whose_parent_is_gone_counts_as_the_row_it_has(tmp_path: pathlib.Path) -> None:
+    """A reviewer without its parent has no row, and the title counted it."""
+    state, repo = tmp_path / "state", tmp_path / "repo"
+    repo.mkdir()
+    _session(state, "runs", "one-a", "run")
+    _dispatched(state, "gone", "gone-p1-l1")
+    _dispatched(state, "gone", "gone-rpanel-l1", "reviewer")
+
+    assert _subtitle(state, repo) == "repo · 2 sessions"
 
 
 def test_an_empty_hub_says_what_to_do_next(tmp_path: pathlib.Path) -> None:

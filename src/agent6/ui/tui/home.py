@@ -405,7 +405,7 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
             row = next((i for i, rd in enumerate(survivors) if rd.name == selected), None)
             if row is not None:
                 table.move_cursor(row=row)
-        count = len(dirs)
+        count = len(listing)
         # The empty state says what to do next, as the CLI and the web do.
         tally = (
             'no sessions yet (n starts one, or: agent6 run "<task>")'
