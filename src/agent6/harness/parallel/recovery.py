@@ -52,6 +52,8 @@ def reopened(
                 pathlib.Path(),
                 ref_read.run_branch_for(child.session_id),
                 end,
+                report=child.report,
+                import_error=child.import_error,
             )
         )
         children.append(child_records.StartedChild(child.session_id, ended))

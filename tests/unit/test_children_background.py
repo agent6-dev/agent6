@@ -747,6 +747,30 @@ def test_no_launch_after_parent_limit(tmp_path: pathlib.Path, cause: str) -> Non
     assert not _start(dispatcher, ("", "new")).children and list(children.results) == [one]
 
 
+def test_resume_keeps_import_failure_without_child_journal(tmp_path: pathlib.Path) -> None:
+    """A missing journal turned a recorded import failure into a successful empty merge."""
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    spawn = _Children(repo, "root")
+    dispatcher = _dispatcher(repo, spawn)
+    (sid,) = _start(dispatcher, ("", "work")).children
+    spawn.end(sid, report="Added tests")
+    error = "Import failed. Work kept in the child clone."
+    result = dataclasses.replace(spawn.results[sid].result(), import_error=error)
+    dispatcher.settled(dispatcher.record("root-p1"), {sid: result})
+
+    resumed = _dispatcher(repo, spawn)
+    resumed.child_recoverer = lambda group, children: []
+    conversation = loop_conversation.Conversation()
+    parallel_recovery.reconcile(
+        resumed, loop_state.LoopState(original_task="t", tool_calls=0), conversation, turn=2
+    )
+    child = resumed.record("root-p1").child(sid)
+    assert (child.report, child.import_error) == (result.report, error)
+    assert child.merge == child_records.ChildMerge("failed", error=error)
+    assert error in str(conversation.to_wire())
+
+
 def test_interrupted_queue_reconciles_twice_without_launch(tmp_path: pathlib.Path) -> None:
     repo = tmp_path / "repo"
     _init_repo(repo)
