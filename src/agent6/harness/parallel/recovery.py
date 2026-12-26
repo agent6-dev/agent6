@@ -196,18 +196,13 @@ def _recover(
     children = [c.session_id for c in record.children if c.session_id not in waiting]
     found = recover(record.identity, children) if children else []
     # A lost journal cannot overturn a recorded end or zero a continuation's usage.
-    launching = {
-        child.session_id
-        for child in record.children
-        if child.continuation is None and child.end is None and record.state != "complete"
-    }
     results = [
         res
         for res in found
-        if res.end.status != "never_started" or res.spec.session_id in launching
+        if res.end.status != "never_started" or res.spec.session_id in record.launching
     ]
     unstarted = (
-        launching
+        record.launching
         | waiting
         | {
             c.session_id
@@ -221,18 +216,11 @@ def _recover(
 def _interrupted(
     dispatcher: parallel_dispatch.ParallelDispatcher, found: child_dispatch.DispatchRecord
 ) -> tuple[child_dispatch.DispatchRecord, set[str]]:
-    """Return the record and the ids known to have had no launch."""
-    record = found
-    waiting = {c.session_id for c in found.children if c.queued}
-    for child in found.children:
-        if child.queued and child.prior:
-            record = record.with_child(child.prior).advanced("complete")
-            waiting.remove(child.session_id)
-            dispatcher.write(record)
-    if waiting:
-        record = parallel_dispatch.never_started(record, waiting, "parent execution interrupted")
+    """Return the record, written without its waiting children, and the ids that had no launch."""
+    record = found.interrupted()
+    if record != found:
         dispatcher.write(record)
-    return record, waiting
+    return record, {c.session_id for c in found.children if c.queued and c.prior is None}
 
 
 def reconcile(  # noqa: PLR0912  # each durable dispatch state has its recovery path
@@ -320,9 +308,7 @@ def reconcile(  # noqa: PLR0912  # each durable dispatch state has its recovery 
                 ):
                     history = history or _CreditHistory.read(logs)
                     history.restore(dispatcher.budget, record, child, result.usage)
-        record = parallel_dispatch.never_started(
-            record, unstarted, child_records.INTERRUPTED_LAUNCH
-        )
+        record = record.interrupted(unstarted)
         if (
             record.state in ("prepared", "running")
             and unstarted

@@ -12,6 +12,7 @@ from __future__ import annotations
 import dataclasses
 import pathlib
 import re
+from collections.abc import Collection
 from typing import Literal
 
 import pydantic
@@ -268,6 +269,15 @@ class DispatchRecord(pydantic.BaseModel, frozen=True, extra="forbid"):
             )
         )
 
+    @property
+    def launching(self) -> set[str]:
+        """Return the first attempts of an open dispatch that have no end yet."""
+        return {
+            c.session_id
+            for c in self.children
+            if self.state != "complete" and c.continuation is None and c.end is None
+        }
+
     def outranked(self, session_id: str) -> bool:
         """Return whether the ranking placed this child below another, or crowned none."""
         ranking = self.ranking
@@ -306,6 +316,43 @@ class DispatchRecord(pydantic.BaseModel, frozen=True, extra="forbid"):
                 )
             }
         )
+
+    def never_started(self, ids: Collection[str], error: str = "") -> DispatchRecord:
+        """Return the record with these children's ends recorded as never started.
+
+        Args:
+            ids: The children whose workers never reported a start.
+            error: Why they never started, "" when unknown.
+
+        Returns:
+            The record; a child whose end is recorded keeps it.
+        """
+        record = self
+        end = child_records.ChildEnd("never_started", error=error)
+        for child in self.children:
+            if child.session_id in ids and child.end is None:
+                record = record.with_child(child.model_copy(update={"end": end}))
+        return record
+
+    def interrupted(self, unreported: Collection[str] = ()) -> DispatchRecord:
+        """Return the record once the execution that dispatched it is gone.
+
+        The next resume writes this; until it does, the views show it.
+
+        Args:
+            unreported: The `launching` children with no worker and no sign that they ran.
+
+        Returns:
+            The record: a waiting continuation gives back the attempt it would have replaced;
+            every other waiting child, and each unreported one, never started.
+        """
+        record = self
+        for child in self.children:
+            if child.queued and child.prior is not None:
+                record = record.with_child(child.prior).advanced("complete")
+        waiting = [child.session_id for child in record.children if child.queued]
+        record = record.never_started(waiting, "parent execution interrupted")
+        return record.never_started(unreported, child_records.INTERRUPTED_LAUNCH)
 
     def advanced(self, state: DispatchState, *, message: str | None = None) -> DispatchRecord:
         """Return the record in a later state, with its message when given."""

@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import functools
 import json
+import os
 import pathlib
+import shutil
 import signal
 import subprocess
 import sys
@@ -48,11 +50,14 @@ from agent6.sessions import (
     journal,
     journal_model,
     journal_operator,
+    process,
 )
 from agent6.tools import results as tools_results
 from agent6.ui import steer
 from agent6.ui.cli import sessions_children
-from agent6.viewmodel import listing, transcript_text, wire
+from agent6.ui.tui import dashboard_children
+from agent6.viewmodel import children as vm_children
+from agent6.viewmodel import listing, receipt, transcript_text, wire
 from tests import child_env
 
 
@@ -988,6 +993,187 @@ def test_interrupted_launch_reports_the_reason_and_what_remains(
     assert (clone / "untouched").read_text() == "preserve"
     _, resumed = _reconcile(repo, parent, _tracker())
     assert not resumed.to_wire()
+
+
+def _shown(parent: pathlib.Path) -> dict[str, str]:
+    """Return each child's CLI headline, after checking the TUI and the web against it."""
+    shown: dict[str, str] = {}
+    rows = sessions_children.read_children(parent)
+    web = wire.manifest_header(parent)["children"]
+    for row, payload in zip(rows, web, strict=True):
+        view = row.view
+        state = f"{view.status_label}: {view.error}" if view.error else view.status_label
+        assert f"  {state}  " in row.lines()[0]
+        cells = [cell.plain for cell in dashboard_children.child_cells(view)]
+        assert view.status_label in cells and view.error in cells[-1]
+        assert (payload["status_label"], payload["error"]) == (view.status_label, view.error)
+        shown[view.session_id] = f"{state} {budget_usage.format_usd(view.spend_usd or 0.0)}"
+        assert not view.usd_partial
+    return shown
+
+
+def test_a_dead_parents_children_read_as_its_next_resume_records_them(
+    short_repo: pathlib.Path,
+) -> None:
+    """`queued` and `starting` stayed on the card, and no one was left to start those children."""
+    repo = short_repo / "repo"
+    child_env.init_repo(repo)
+    parent = child_env.create_record(repo, "parent")
+    ended = child_env.create_record(repo, "parent-p2-l1", parent="parent")
+    with (ended / "logs.jsonl").open("a") as log:
+        log.write('{"type":"session.stop","reason":"steer_abort"}\n')
+    usage = child_dispatch.UsageRecord(usd=0.5, model_tokens=token_usage.ZERO)
+    earlier = child_dispatch.ChildRecord(
+        session_id=ended.name,
+        number=1,
+        task="continue",
+        queue_order=4,
+        submitted=True,
+        end=child_records.ChildEnd("stopped", stopped_by="parent"),
+        merge=child_records.ChildMerge("no_changes"),
+        usage=usage,
+        settled=True,
+    )
+    waiting = child_dispatch.ContinuationRecord(sequence=1, instruction="go", usage_before=usage)
+    groups = {
+        "parent-p1": tuple(
+            child_dispatch.ChildRecord(
+                session_id=f"parent-p1-l{n}", number=n, task="a", queue_order=n, submitted=n == 1
+            )
+            for n in (1, 2, 3)
+        ),
+        "parent-p2": (
+            earlier.model_copy(
+                update={
+                    "continuation": waiting,
+                    "queue_order": 5,
+                    "submitted": False,
+                    "prior": earlier,
+                    "end": None,
+                    "merge": None,
+                    "settled": False,
+                }
+            ),
+        ),
+    }
+    for group, children in groups.items():
+        record = child_dispatch.DispatchRecord(
+            identity=group,
+            source="operator",
+            owner="first",
+            turn=1,
+            base=_head(repo),
+            state="running",
+            children=children,
+        )
+        child_dispatch.write_record(parent, record, now=1)
+    written = {p.name: p.read_bytes() for p in (parent / "dispatch").iterdir()}
+    process.write_worker_pid(parent, os.getpid())
+    assert [row.status for row in vm_children.children_of(parent)] == [
+        "starting",
+        "queued",
+        "queued",
+        "queued",
+    ]
+
+    process.clear_worker_pid(parent)
+    before = _shown(parent)
+    interrupted = "never started: parent execution interrupted"
+    assert before == {
+        "parent-p1-l1": f"{interrupted} before the child reported its start $0",
+        "parent-p1-l2": f"{interrupted} $0",
+        "parent-p1-l3": f"{interrupted} $0",
+        "parent-p2-l1": "stopped by its parent · not merged; no commit imported $0.50",
+    }
+    assert "usage unknown" not in receipt.render(receipt.read_receipt(parent, repo))
+    assert {p.name: p.read_bytes() for p in (parent / "dispatch").iterdir()} == written
+    _resume(parent, "next")
+    _reconcile(repo, parent, _tracker())
+    assert _shown(parent) == before
+
+
+@pytest.mark.parametrize(
+    ("journal_rows", "worker", "continued", "status", "launched"),
+    [
+        ('{"type":"session.start","mode":"run"}\n', False, False, "dead", True),
+        ('{"type":"approval.prompt"}\n', True, False, "starting", True),
+        # Its parent's end reached it during setup: it journaled a stop and never a start.
+        ('{"type":"session.stop","reason":"interrupted"}\n', False, False, "stopped", True),
+        # The worker of its continuation never came: the session stands where it ended.
+        (
+            '{"type":"session.start","mode":"run"}\n{"type":"session.stop","reason":"steer_abort"}\n',
+            False,
+            True,
+            "stopped",
+            True,
+        ),
+        ('{"type":"approval.prompt"}\n', False, False, "never started", False),
+        (None, False, True, "unreported", False),
+    ],
+    ids=[
+        "started",
+        "own-worker",
+        "stopped-in-setup",
+        "continuation-lost",
+        "preflight-only",
+        "continuation-and-session-lost",
+    ],
+)
+def test_a_dead_parents_child_keeps_the_status_its_own_session_shows(
+    short_repo: pathlib.Path,
+    journal_rows: str | None,
+    worker: bool,
+    continued: bool,
+    status: str,
+    launched: bool,
+) -> None:
+    """Only a child that shows no sign of a run is one its dead parent never started."""
+    repo = short_repo / "repo"
+    child_env.init_repo(repo)
+    parent = child_env.create_record(repo, "parent")
+    child = child_env.create_record(repo, "parent-p1-l1", parent="parent")
+    if journal_rows is None:
+        shutil.rmtree(child)
+    else:
+        (child / "logs.jsonl").write_text(journal_rows)
+    if worker:
+        process.write_worker_pid(child, os.getpid())
+    record = child_dispatch.ChildRecord(
+        session_id=child.name, number=1, task="a", queue_order=1, submitted=True
+    )
+    if continued:
+        usage = child_dispatch.UsageRecord(usd=0.0)
+        again = child_dispatch.ContinuationRecord(sequence=1, instruction="go", usage_before=usage)
+        record = record.model_copy(update={"continuation": again})
+    child_dispatch.write_record(
+        parent,
+        child_dispatch.DispatchRecord(
+            identity="parent-p1",
+            source="operator",
+            owner="first",
+            turn=1,
+            base=_head(repo),
+            state="running",
+            children=(record,),
+        ),
+        now=1,
+    )
+    (row,) = vm_children.children_of(parent)
+    assert (row.status, row.launched) == (status, launched)
+
+
+def test_an_unreadable_journal_is_no_sign_that_a_child_never_started(
+    short_repo: pathlib.Path,
+) -> None:
+    """The roster of a dead parent raised on a child's journal it could not read."""
+    repo = short_repo / "repo"
+    child_env.init_repo(repo)
+    parent = child_env.create_record(repo, "parent")
+    child = _running_child(repo, parent, "parent-p1", work=True)
+    (child / "logs.jsonl").unlink()
+    (child / "logs.jsonl").mkdir()
+    (row,) = vm_children.children_of(parent)
+    assert row.end is None and row.status not in ("never started", "starting")
 
 
 def test_a_crash_before_launch_resumes_to_nothing_ran(tmp_path: pathlib.Path) -> None:

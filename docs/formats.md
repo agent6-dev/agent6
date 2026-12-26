@@ -1509,6 +1509,7 @@ In `sessions list --json`, listing fields take precedence where a child also has
 The web session snapshot (`/api/session/<id>`), its event stream and `/api/session/<id>/receipt` carry the same child fields.
 In these rows `children[].status` is the child's own state.
 Read `children[].end` for how the child ended and `children[].merge` for what its parent did with its work; each is null until the parent records it.
+A child that a dead parent never started has the `end` that the parent's next resume will record.
 Child rows in `ps --json` and `/api/hub` have no `end` or `merge` field.
 
 ### `sessions list --json` row
@@ -2766,7 +2767,7 @@ Source: `viewmodel.children.ChildView`.
 - `route` (`str`): The `provider/model` its manifest records, or its dispatch until a manifest does; "" when neither names one.
 - `status` (`str`): The child's own session or launch status; `never started` when its end says so. `unreported` means the child's status is unknown, even when its merge failed.
 - `status_label` (`str`): One line with the child's status and reason, then what stopped it and what its parent did with its work, or the branch a later merge put the work on.
-- `end` (`ChildEnd | None`): How its latest execution ended, as its parent recorded it; None until then. `ref` is "" once the repository has no such ref.
+- `end` (`ChildEnd | None`): How its latest execution ended, as its parent recorded it; None until then. A child that a dead parent never started has the end the parent's next resume will record. `ref` is "" once the repository has no such ref.
 - `merge` (`ChildMerge | None`): What its parent did with its work; None until the merge step handled it.
 - `error` (`str`): A launch, verdict, end or merge diagnostic, or an empty string.
 - `spend_usd` (`float | None`): The cumulative child spend, None while queued.

@@ -16,7 +16,7 @@ import dataclasses
 import itertools
 import pathlib
 import time
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
 
 from agent6 import budget as agent6_budget
@@ -83,26 +83,6 @@ def ended(
                     update={"end": res.end, "report": res.report, "import_error": res.import_error}
                 )
             )
-    return record
-
-
-def never_started(
-    record: child_dispatch.DispatchRecord, ids: Collection[str], error: str = ""
-) -> child_dispatch.DispatchRecord:
-    """Return the record with these children's ends recorded as never started.
-
-    Args:
-        record: The dispatch's record.
-        ids: The children whose workers never reported a start.
-        error: Why they never started, "" when unknown.
-
-    Returns:
-        The record; a child whose end is recorded keeps it.
-    """
-    end = child_records.ChildEnd("never_started", error=error)
-    for child in record.children:
-        if child.session_id in ids and child.end is None:
-            record = record.with_child(child.model_copy(update={"end": end}))
     return record
 
 
@@ -393,7 +373,7 @@ class ParallelDispatcher:
         message = f"[parallel] group {identity} dispatch failed: {exc}. Nothing was merged."
         by_id = {res.spec.session_id: res for res in reviewers}
         unstarted = {child.session_id for child in record.children} - submitted
-        record = self.charged(never_started(ended(record, by_id), unstarted, str(exc)), by_id)
+        record = self.charged(ended(record, by_id).never_started(unstarted, str(exc)), by_id)
         self.emit_budget(record.turn)
         # A reviewer's work is its record: nothing of it merges.
         for child in record.children:
@@ -838,7 +818,7 @@ class ParallelDispatcher:
         self.write(record)
         record = ended(record, by_id)
         unstarted = {c.session_id for c in record.children if c.end is None and c.merge is None}
-        record = never_started(record, unstarted)
+        record = record.never_started(unstarted)
         for child in record.children:
             if child.merge is not None or child.end is None:
                 continue

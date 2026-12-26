@@ -870,6 +870,8 @@ def build_markdown() -> str:
         "In these rows `children[].status` is the child's own state.\n"
         "Read `children[].end` for how the child ended and `children[].merge` for what its "
         "parent did with its work; each is null until the parent records it.\n"
+        "A child that a dead parent never started has the `end` that the parent's next resume "
+        "will record.\n"
         "Child rows in `ps --json` and `/api/hub` have no `end` or `merge` field."
     )
     sections.extend(p.render() for p in CLI)

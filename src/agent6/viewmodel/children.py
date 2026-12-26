@@ -39,8 +39,9 @@ class ChildView:
             so. `unreported` means the child's status is unknown, even when its merge failed.
         status_label: One line with the child's status and reason, then what stopped it and what
             its parent did with its work, or the branch a later merge put the work on.
-        end: How its latest execution ended, as its parent recorded it; None until then. `ref`
-            is "" once the repository has no such ref.
+        end: How its latest execution ended, as its parent recorded it; None until then. A child
+            that a dead parent never started has the end the parent's next resume will record.
+            `ref` is "" once the repository has no such ref.
         merge: What its parent did with its work; None until the merge step handled it.
         merged_into_parent: The parent session whose chain received the merge, "" without a merge.
         error: A launch, verdict, end or merge diagnostic, or an empty string.
@@ -149,6 +150,8 @@ def dispatches_of(
 ) -> tuple[DispatchView, ...]:
     """Return a session's dispatch records in dispatch order; an unreadable one says so.
 
+    With no live worker to start or hear a child, a record reads as the next resume writes it.
+
     Args:
         session_dir: The session's dir.
         branch_tips: The repository's run refs, which show whether a child's ref is still there
@@ -161,6 +164,7 @@ def dispatches_of(
     if not directory.is_dir():
         return ()
     state_dir = layout.layout_of(session_dir).state_dir
+    parent_live = process.worker_is_alive(session_dir)
     views: list[DispatchView] = []
     parent_stopped: bool | None = None
     for path in sorted(directory.glob("*.json"), key=lambda p: child_dispatch.order_key(p.stem)):
@@ -169,6 +173,12 @@ def dispatches_of(
         except child_dispatch.DispatchRecordError as exc:
             views.append(DispatchView(path.stem, "", "unreadable", 0, "", str(exc), ()))
             continue
+        # Panel children are recorded in the reviewer bucket.
+        bucket = layout.bucket_dir(
+            state_dir, layout.EVIDENCE_BUCKET if record.source == "panel" else "runs"
+        )
+        if not parent_live:
+            record = _after_parent(record, bucket)
         if record.state == "settling" and parent_stopped is None:
             scan = session_log.scan_session_log(session_dir / layout.LOGS_NAME)
             parent_stopped = scan.stop_reason in session_status.OPERATOR_STOPS
@@ -180,16 +190,13 @@ def dispatches_of(
                 turn=record.turn,
                 base=record.base,
                 message=record.message,
-                # Panel children are recorded in the reviewer bucket.
                 children=tuple(
                     _recorded_child(
                         record,
                         child,
                         session_dir.name,
-                        layout.bucket_dir(
-                            state_dir,
-                            layout.EVIDENCE_BUCKET if record.source == "panel" else "runs",
-                        ),
+                        bucket,
+                        parent_live=parent_live,
                         interrupted=record.state == "settling" and bool(parent_stopped),
                         branch_tips=branch_tips,
                     )
@@ -198,6 +205,30 @@ def dispatches_of(
             )
         )
     return tuple(views)
+
+
+def _after_parent(
+    record: child_dispatch.DispatchRecord, bucket: pathlib.Path
+) -> child_dispatch.DispatchRecord:
+    """Return the record of a dead parent as its next resume writes it."""
+    record = record.interrupted()
+    return record.interrupted(
+        {
+            sid
+            for sid in record.launching
+            if layout.is_safe_session_id(sid) and _never_ran(bucket / sid)
+        }
+    )
+
+
+def _never_ran(child_dir: pathlib.Path) -> bool:
+    """Return whether the child has no worker and a journal without a sign that it ran."""
+    try:
+        return not (
+            process.worker_is_alive(child_dir) or session_log.ran(child_dir / layout.LOGS_NAME)
+        )
+    except OSError:
+        return False  # an unreadable journal does not show that it never ran
 
 
 def children_of(
@@ -251,6 +282,8 @@ def _session_child(
     child_dir: pathlib.Path,
     manifest: sessions_manifest.SessionManifest | None,
     child: child_dispatch.ChildRecord | None = None,
+    *,
+    awaited: bool = True,
 ) -> ChildView:
     commits = None if row.source == "panel" else child_dispatch.read_commit_count(child_dir, child)
     driver = manifest.models.driver if manifest is not None else None
@@ -263,7 +296,8 @@ def _session_child(
     if listing.is_session_husk(child_dir):
         return row
     scan = session_log.scan_session_log(child_dir / layout.LOGS_NAME)
-    if child is not None and not reported_start(child, scan):
+    # A child whose parent and worker are both gone is not starting: its journal has its status.
+    if child is not None and not reported_start(child, scan) and (awaited or child.end is not None):
         return dataclasses.replace(
             row.with_status("starting"), launched=process.worker_is_alive(child_dir)
         )
@@ -326,6 +360,7 @@ def _recorded_child(
     parent: str,
     bucket: pathlib.Path,
     *,
+    parent_live: bool,
     interrupted: bool,
     branch_tips: Mapping[str, str] | None,
 ) -> ChildView:
@@ -346,7 +381,8 @@ def _recorded_child(
         return dataclasses.replace(row.with_status("queued"), spend_usd=None)
     child_dir = bucket / child.session_id
     manifest = _read_manifest(child_dir)
-    row = _session_child(row, child_dir, manifest, child)
+    awaited = parent_live or process.worker_is_alive(child_dir)
+    row = _session_child(row, child_dir, manifest, child, awaited=awaited)
     usage = child.usage
     if usage is not None:
         row = dataclasses.replace(
@@ -356,8 +392,9 @@ def _recorded_child(
             settled=child.settled,
         )
     elif child.end is not None:
-        # Its usage is unknown: the live scan's figure is not what it spent.
-        row = dataclasses.replace(row, spend_usd=0.0, usd_partial=True)
+        # The live scan's figure is not what it spent: unknown, or nothing if it never started.
+        unknown = child.end.status != "never_started"
+        row = dataclasses.replace(row, spend_usd=0.0, usd_partial=unknown)
     if child.end is not None:
         checkout = None
         # An earlier execution's stamp does not cover work that never started or did not import.
@@ -370,6 +407,8 @@ def _recorded_child(
     if record.state == "complete" and not row.launched:
         # Submitted to a launch that failed: the group's message says what happened.
         return dataclasses.replace(row.with_status("unreported"), error=record.message)
+    if not row.launched and not awaited:
+        return row.with_status("unreported")
     if child.submitted and not row.launched:
         row = row.with_status("starting")
     elif record.state == "running" and not row.launched and record.source != "panel":

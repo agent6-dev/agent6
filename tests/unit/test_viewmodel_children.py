@@ -692,7 +692,8 @@ def test_an_unpriced_childs_spend_reads_unknown_on_the_receipt(tmp_path: pathlib
 
 def test_a_running_panel_does_not_start_its_later_batches(tmp_path: pathlib.Path) -> None:
     """The whole panel is announced while only the first batch has workers."""
-    parent = _session(tmp_path, "root")
+    parent = _session(tmp_path, "root", finished=False)
+    process.write_worker_pid(parent, os.getpid())
     first, later = "root-panel-b1-l1", "root-panel-b2-l1"
     record = _record("root-panel", [(first, None, None), (later, None, None)])
     child_dispatch.write_record(

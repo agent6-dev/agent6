@@ -21,10 +21,8 @@ from agent6.harness.parallel import repo as child_repo
 from agent6.sessions import (
     child_dispatch,
     event_log,
-    journal,
     journal_model,
     journal_operator,
-    journal_types,
     lineage,
 )
 from agent6.sessions import layout as sessions_layout
@@ -269,12 +267,6 @@ def recover_children(
     """
     worktree_root = worktrees.child_worktree_root(cfg, origin, group)
     private = child_launch.launch_dir(paths.state_dir(origin), group)
-    # Preflight may write before the start. A lost start row cannot erase a charge or stop.
-    ran = journal_types.SESSION_START_EVENTS | {
-        journal_model.ModelCall.TYPE,
-        journal_model.BudgetUpdate.TYPE,
-        journal.SessionStop.TYPE,
-    }
     results: list[child_records.ChildResult] = []
     for child, session_id in enumerate(children, start=1):
         matches = sessions_layout.session_matches(record_state, session_id)
@@ -289,10 +281,7 @@ def recover_children(
         if child_dir and listing.session_is_live(child_dir):
             outcome = stop.stop_session(child_dir, by_parent=True, wait_s=child_wait.STOP_GRACE_S)
             reporter.note(f"child {child} [{session_id}]: {outcome.message}")
-        if child_dir is None or not any(
-            row.get("type") in ran
-            for row in tail.tail_events(child_dir / sessions_layout.LOGS_NAME, follow=False)
-        ):
+        if child_dir is None or not session_log.ran(child_dir / sessions_layout.LOGS_NAME):
             # The launcher's open handles died with it. Names alone cannot authorize deletion.
             kept = [
                 f"kept {label}: {terminal.printable_name(str(path))}"

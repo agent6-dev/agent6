@@ -276,6 +276,7 @@ def test_a_steer_reaches_a_running_child_through_its_own_steer_channel(
 
     # Before the start report both rosters say starting and finish still waits.
     assert dispatcher.session_dir is not None
+    process.write_worker_pid(dispatcher.session_dir, os.getpid())
     assert vm_children.children_of(dispatcher.session_dir)[0].status == "starting"
     line = child_work.roster(dispatcher)[0]
     assert line.state == "starting" and line.running

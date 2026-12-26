@@ -13,9 +13,9 @@ from collections.abc import Iterator
 from typing import Any
 
 from agent6 import credit_usage, evidence, json_shape, kinds, terminal
-from agent6.sessions import event_log, journal, journal_gates
+from agent6.sessions import event_log, journal, journal_gates, journal_model, journal_types
 from agent6.viewmodel import cache_usage as vm_cache_usage
-from agent6.viewmodel import events, format
+from agent6.viewmodel import events, format, tail
 from agent6.viewmodel import review as viewmodel_review
 from agent6.viewmodel.session import core as session_core
 from agent6.viewmodel.session import records as state_types
@@ -249,6 +249,29 @@ def read_metric(
     if revision is not None:
         raise ValueError(f"metric revision {revision} missing from {logs}")
     return None
+
+
+# Preflight can write before the start. A lost start row cannot erase a charge or a stop.
+_RAN_EVENTS = journal_types.SESSION_START_EVENTS | {
+    journal_model.ModelCall.TYPE,
+    journal_model.BudgetUpdate.TYPE,
+    journal.SessionStop.TYPE,
+}
+
+
+def ran(logs: pathlib.Path) -> bool:
+    """Return whether the journal holds any sign that its session ran, reading to the first.
+
+    Args:
+        logs: The journal path; a missing file holds none.
+
+    Returns:
+        True for a start, a model call, a charge or a stop.
+
+    Raises:
+        OSError: The journal exists and cannot be read.
+    """
+    return any(row.get("type") in _RAN_EVENTS for row in tail.tail_events(logs, follow=False))
 
 
 def last_event_epoch(logs: pathlib.Path) -> float | None:
