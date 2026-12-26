@@ -17,6 +17,9 @@ use crate::system::plan::paths::{Found, Shown};
 use crate::system::plan::MountSpec;
 use crate::system::sources::is_folder;
 
+/// How many calls one open of a mount point makes at most.
+const OPEN_TRIES: usize = 10106;
+
 /// The jail's new root.
 pub struct Root<'a> {
     /// The descriptor of its mount, which stays this mount once attached and after the pivot.
@@ -136,13 +139,7 @@ impl<'a> Root<'a> {
         let how = OpenHow::new()
             .flags(OFlag::O_PATH | OFlag::O_CLOEXEC)
             .resolve(ResolveFlag::RESOLVE_NO_SYMLINKS | ResolveFlag::RESOLVE_BENEATH);
-        loop {
-            match openat2(&self.handle, path, how) {
-                // Any rename or mount on the host while the kernel takes a `..` asks for a retry.
-                Err(Errno::EAGAIN) => {}
-                opened => return opened,
-            }
-        }
+        tried(|| openat2(&self.handle, path, how))
     }
 
     /// Open `path`, each absent part of it made as a folder on the handle of the one above.
@@ -175,6 +172,18 @@ impl<'a> Root<'a> {
             found => Ok(found),
         }
     }
+}
+
+/// Call `open`, `OPEN_TRIES` times at most, while it asks for a retry. The last answer stands.
+fn tried<H>(mut open: impl FnMut() -> nix::Result<H>) -> nix::Result<H> {
+    for _ in 1..OPEN_TRIES {
+        match open() {
+            // Any rename or mount on the host while the kernel takes a `..` asks for a retry.
+            Err(Errno::EAGAIN) => {}
+            opened => return opened,
+        }
+    }
+    open()
 }
 
 /// Make an empty file. With `O_EXCL` the kernel follows no link and opens nothing that is there.

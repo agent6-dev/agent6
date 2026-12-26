@@ -233,3 +233,25 @@ fn the_launchers_own_file_and_link_go_where_nothing_is() {
     assert_eq!(taken.unwrap_err().raw_os_error(), Some(libc::EEXIST));
     assert_eq!(fs::read(scratch.at("real/file")).unwrap(), b"kept");
 }
+
+#[test]
+fn an_open_that_asks_for_a_retry_is_tried_10106_times_and_gives_its_last_answer() {
+    // The answers of the calls: `EAGAIN` up to a number of them, then the given one.
+    let run = |retries: usize, then: nix::Result<u8>| {
+        let mut calls = 0;
+        let answer = tried(|| {
+            calls += 1;
+            // Where nothing ends the retry, this ends the test.
+            assert!(calls <= 10106, "call {calls}");
+            if calls <= retries {
+                Err(Errno::EAGAIN)
+            } else {
+                then
+            }
+        });
+        (answer, calls)
+    };
+    assert_eq!(run(usize::MAX, Ok(7)), (Err(Errno::EAGAIN), 10106));
+    assert_eq!(run(10105, Ok(7)), (Ok(7), 10106));
+    assert_eq!(run(0, Err(Errno::EMFILE)), (Err(Errno::EMFILE), 1));
+}
