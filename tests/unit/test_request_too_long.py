@@ -12,10 +12,12 @@ import pytest
 
 from agent6 import budget, kinds
 from agent6.app import execution_harness, role_providers
+from agent6.graph import curator, models
 from agent6.harness import loop_conversation, loop_drive, operator_bridge
 from agent6.harness.compaction import driver, window
 from agent6.providers import anthropic, openai, provider_types, stream_lifecycle, transport
 from agent6.sessions import event_log, ipc, journal_context
+from agent6.sessions import layout as sessions_layout
 from agent6.tools import results
 from agent6.viewmodel import events, log_line, transcript
 from tests.unit import test_compaction_writers as writers
@@ -307,3 +309,33 @@ def test_forced_local_restart_carries_the_prior_endpoint_summary_to_the_helper(k
     wire = str(conv.to_wire())
     assert "prior progress" not in wire
     assert all(text in wire for text in ("progress so far", "a pin", "next"))
+
+
+def test_larger_summary_preserves_history_and_open_tasks(tmp_path: pathlib.Path) -> None:
+    """A rejected restart must not apply the helper's check-off."""
+    graph = curator.GraphCurator(
+        sessions_layout.SessionLayout(state_dir=tmp_path, session_id="run")
+    )
+    for parent, title in ((None, "Root"), ("0001", "Check this")):
+        graph.add_subtask(
+            models.AddSubtaskIntent(
+                parent_id=parent, draft=models.TaskNodeDraft(title=title, created_by="worker")
+            )
+        )
+    nodes = graph.nodes()
+    summary = "x" * 100000 + '\n```checkoff\n{"completed_ids": ["0002"]}\n```'
+    helper = writers.Writer(writers.response(summary))
+    events_seen: list[Any] = []
+    turn = dataclasses.replace(
+        writers.context(writers.Writer(writers.response()), helper, events_seen), curator=graph
+    )
+    before = turn.conversation.to_wire()
+    assert not driver.Tiered().too_long(turn)
+    assert "Check this" in str(helper.calls[0])
+    assert turn.conversation.to_wire() == before and graph.nodes() == nodes
+    assert (
+        journal_context.CompactSummarizeFailed(
+            error="summary did not shorten the request", writer="helper"
+        )
+        in events_seen
+    )
