@@ -24,16 +24,16 @@
   Rules bind exactly as written.
 - **Touch only what the task needs.** Scope creep is a review blocker.
 - **Fix the root cause.** Delete the wrong shape rather than guard it; a recurring problem has a systematic cause.
-- **Explicit.** Defaults are real values `agent6 config show` prints with their origin; a guess is a key's default, which the user sees and can set; errors are loud.
+- **Explicit.** Defaults are real values `agent6 config show` prints with their origin; behaviour follows visible state; a guess is a key's default, which the user sees and can set; errors are loud.
 - **Surfaces tell the truth.** Every surface shows state the system actually holds: a failed run reads failed, an error keeps its reason.
 - **A surface shows state and actions.** One palette, one icon set and one heading form serve every screen; a design choice that only shows it could be made goes ([LLM UI Smells](https://gist.github.com/birep/bb865b2799d3f86d55fde62d7911afbb)).
 - **State, not opinion.** agent6 sets, enforces and shows the state of the world; opinions come from the operator's instructions, the model chooses within what the operator set, and the harness never chooses for it.
-- **Secure by default, degrade or refuse.** Every knob ships with the safe default, and the operator loosens; an explicit setting agent6 cannot honor refuses, an implicit one degrades with a warning, and an explicit but discouraged widening (a path holding secrets) runs with a loud warning naming the cost.
+- **Secure by default, degrade or refuse.** Every knob ships with a default that is reasonably safe, unsurprising and without friction for the common cases, and the operator loosens; an explicit setting agent6 cannot honor refuses, an implicit one degrades with a warning, and an explicit but discouraged widening (a path holding secrets) runs with a loud warning naming the cost.
   Default-deny beats blocklisting.
 - **Pragmatic security.** No security theatre: one simple, well-defined threat model and boundary, applied consistently.
 - **Use the platform's guard.** A mechanism the browser, the kernel, git or the standard library provides replaces one of ours.
 - **Evidence over churn.** A change that could alter model behaviour joins the release candidate, which is measured once against recorded runs; a failed task is traced with one run without the suspected change.
-  A change that only removes or simplifies needs no gain, only no measurable regression there.
+  A change that only removes or simplifies needs no gain, only no measurable regression against the old best baseline.
 - **Structures over scores.** Counts (lines, modules, graph edges) point at where to look.
 - **Decompose proactively.** Past ~600 lines per module, or a few hundred per method, split before it ossifies.
 
@@ -58,7 +58,7 @@
 - Concrete over abstract: name the command, the field, the number; a value names its setting.
 - Prose that names code is a claim to verify: every symbol, default and behaviour matches the source.
   Prose someone acts on states what is accepted and returned.
-- One idea per sentence, in the active voice; one sentence per line, unwrapped.
+- One idea per sentence, in the active voice (ASD-STE100); one sentence per line, unwrapped.
 - Comments and docs state the current state; a comment says what the code and a grep cannot; the story of a change belongs to its commit.
 - Every fact and every real hedge stays, and none is added; a prose fix rewrites only a wrong, stale or ambiguous sentence.
 - Padding to cut on sight: antithesis, the "N things, one X" appositive, aphorism, cleft, anaphora, transitions, all-caps emphasis.
@@ -91,11 +91,10 @@ uv run ruff check && uv run ruff format --check && \
 ### Git and commit practices
 
 - Push, `--force`, history rewrites and `reset --hard` belong to the operator; pushed history is immutable.
-- [Conventional Commits](https://www.conventionalcommits.org/), one concern per commit; the scope matches a directory under `src/agent6/` or a top-level area.
-- Commit messages: a subject that states the change, facts only; a body only for a non-obvious why.
+- [Conventional Commits](https://www.conventionalcommits.org/): types `bench`, `ci`, `docs`, `feat`, `fix`, `perf`, `refactor`, `test`; one concern per commit; the scope matches a directory under `src/agent6/` or a top-level area.
+- Commit messages: a subject that states the change, facts only; a body only for a non-obvious why, in point form; the message meets the Writing style.
   Messages and docs name neither commit hashes nor branch names; the author field is the one place a name appears.
 - Stage named files only.
-- Commit form: types `feat`, `fix`, `ci`, `docs`, `bench`; the body in point form; the message meets the Writing style.
 - Squashes: a squashed body keeps the decisions, and what was tried and rejected; durable design reasoning goes to docs.
 
 ### Architecture
@@ -106,7 +105,7 @@ uv run ruff check && uv run ruff format --check && \
 
 ## Security invariants
 
-- The threat model, defense layers, and rationale live in `docs/security.md`; a change preserves:
+- The threat model and the known limitations live in `docs/security.md`; a change preserves:
 - The jail bounds what the model can do to a repo; `run_command` argv stays unscreened, because a script the model writes bypasses any blocklist.
 - Every child process whose argv depends on LLM output goes through `agent6.sandbox.jail.run_in_jail`, `spawn_in_jail` or the prepared `JailSession` supervisor channel, local or inside a container (audit: `rg 'subprocess\.|os\.(system|exec|posix_spawn)' src/agent6/`).
   Two documented data arguments are the only exceptions: the `notify-send` text and the `claude --model` id, which starts with a letter and holds only letters, digits, `.`, `-` and `_`.

@@ -77,9 +77,8 @@ Terse Architecture Decision Record (TADR): living document with all standing dec
 - Dependency pins: only projects with trusted publishing get to have a range up to the next unreleased major
 - Abstractions: build one the moment it is needed
 - Arms: every arm's finding goes on master, shipped or not, with the mechanism measured; a null is a finding
-- Baselines: the baseline is the old best
-- Behaviour: it follows visible state
 - Bench findings: neutral observation, facts and tables
+- Bench workspaces: on a real disk; tmpfs is RAM-backed and an OOM there kills the session scope
 - Benchmarks: unmodified official scorers, dev/eval split registered before tuning, split + n reported verbatim, small effects replicated first
 - Boundary docs: split by axis: files, commands, network, approvals
 - Commands: positional core args, --repo/--machine-file target flags, completion over every valid input
@@ -93,6 +92,7 @@ Terse Architecture Decision Record (TADR): living document with all standing dec
 - Dogfooding: the installed binary, from throwaway git repos outside this one
 - Exceptions: an except clause re-raises what it cannot handle
 - Full gate: at the end of the batch and before push-ready, on a quiet machine, tree untouched
+- Full gate: runs in its own systemd unit with time and memory caps (systemd-run --user --collect, the login PATH); read its EXIT= line
 - Functions: one reads in one screen
 - Hand-made guards: the Security review note: names what the platform lacks
 - Handover: the operator signs and pushes a green HEAD whose history has no leak and no false message, from another machine
@@ -141,6 +141,6 @@ Terse Architecture Decision Record (TADR): living document with all standing dec
 - Unattended-chain briefs: "ask no questions; decide by the conventions and record the decision in the commit body"
 - Unpushed commits: rewritten when asked, or at its origin for a leak, every occurrence found first
 - Web code paths: one, with no polyfills
-- Web code: current web primitives within the target docs/web.md states
+- Web code: current web primitives, as GoogleChrome/modern-web-guidance describes them, within the target docs/web.md states
 - Words: a name from the code appears when the reader has to go there
 - Wrong shapes: repeated conversion between shapes, or a paragraph of conditions to explain a change, means the shape is wrong
