@@ -388,6 +388,59 @@ def test_a_child_is_stopped_once_the_runs_budget_is_spent(
     assert not process.pid_alive(deaf.pid) and _reaped(deaf.pid)
 
 
+def test_a_stop_never_reaches_an_execution_that_replaced_the_child(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The stop goes to the execution the watch launched, not to the one holding the dir now.
+
+    The cooperative request reread the worker, so it stopped a replacement execution.
+    """
+    monkeypatch.setattr(child_wait, "STOP_GRACE_S", 0.05)
+    d = _live_forever(tmp_path, "swap-l1")
+    launched = _child(_POLITE, tmp_path)
+    replacement = _child(_POLITE, tmp_path)
+    process.write_worker_pid(d, launched.pid, "launched")
+    spec = _spec(tmp_path, "swap-l1")
+
+    def spawner(spec: child_records.ChildSpec, task: str) -> child_records.Launched:
+        return child_records.Launched(spec, d, "agent6/x", pid=launched.pid)
+
+    def watch(
+        _child_dir: pathlib.Path,
+        _label: str,
+        _status: str | child_watch.ChildStartup,
+        _interrupted: Callable[[], bool],
+    ) -> bool:
+        # The launched worker ends, and another execution takes the session over.
+        launched.kill()
+        launched.wait()
+        process.write_worker_pid(d, replacement.pid, "replacement")
+        return True
+
+    try:
+        res = child_runtime.run_child_to_completion(
+            spec,
+            "t",
+            explicit_leaves=frozenset(),
+            cfg=config_model.Config(),
+            origin=tmp_path,
+            record_state=tmp_path / "origin-state",
+            group="fan",
+            parent="co",
+            runtime=parallel.child_runtime(),
+            spawner=spawner,
+            poll_interval_s=0.01,
+            watch=watch,
+            workspace=child_env.workspace_unopened(spec, tmp_path / "origin-state"),
+        )
+        assert ipc.read_stop_request(d) is None
+        assert "could not be asked to stop" in res.import_error
+        assert process.pid_alive(replacement.pid)
+    finally:
+        replacement.kill()
+        replacement.wait()
+
+
 def test_a_child_whose_clone_failed_reads_never_started_in_its_parents_journal(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

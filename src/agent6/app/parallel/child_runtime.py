@@ -308,6 +308,36 @@ def bridge_spawner(
         return attempt.finish(session_dir, pid, err)
 
 
+def _request_child_stop(
+    res: child_records.Launched,
+    worker: process.WorkerIdentity | None,
+    by: child_records.StoppedBy,
+    reporter: app_reporter.Reporter,
+    *,
+    now: bool,
+) -> bool:
+    """Ask the execution the watch launched to stop; one that took the session over is not asked.
+
+    Args:
+        res: The launched child.
+        worker: The worker the watch read once the child started.
+        by: Who requested the stop.
+        reporter: Receives a request that could not be written.
+        now: Interrupt the turn instead of waiting for its end.
+
+    Returns:
+        Whether the request reached the launched execution.
+    """
+    if worker is None or worker.execution is None:
+        return False
+    try:
+        request = ipc.request_stop(res.session_dir, worker.execution, now=now, by=by)
+    except ipc.StopError as exc:
+        reporter.warn(f"could not write the stop request for {res.spec.session_id}: {exc}")
+        return False
+    return request is not None
+
+
 def run_child_to_completion(
     spec: child_records.ChildSpec,
     task: str,
@@ -480,23 +510,16 @@ def run_child_to_completion(
             "deadline" if overdue else "budget" if over_budget else "parent"
         )
 
-        def ask(*, now: bool) -> bool:
-            try:
-                return ipc.request_live_stop(res.session_dir, now=now, by=by)
-            except ipc.StopError as exc:
-                reporter.warn(f"could not write the stop request for {spec.session_id}: {exc}")
-                return False
-
         def escalate() -> bool:
             # The child finishes its turn; a later `now` or a teardown escalates.
             torn_down = hard_stop is not None and hard_stop.is_set()
             return torn_down or (stop_is_now is not None and stop_is_now())
 
-        asked = ask(now=immediate)
+        asked = _request_child_stop(res, worker, by, reporter, now=immediate)
         if not immediate and not child_wait.await_child(
             res, poll_interval_s=poll_interval_s, should_stop=escalate
         ):
-            asked = ask(now=True)
+            asked = _request_child_stop(res, worker, by, reporter, now=True)
             immediate = True
         if immediate and not child_wait.drain_child(
             res, poll_interval_s=poll_interval_s, hard_stop=hard_stop
