@@ -331,6 +331,46 @@ def test_ask_repl_followup_uses_live_review_preparation(
     assert "DIFF STAT:" in json.dumps(provider.calls[-1]["messages"])
 
 
+def test_a_follow_up_review_an_ask_cannot_serve_starts_no_execution(
+    repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`ask>` said how to start it, then resumed the session, which spent a model call.
+
+    The next question still resumes the session, and `agent6 resume` refuses the same review.
+    """
+    world_tests.git(repo, "switch", "-q", "main")
+    answers = iter(["/review feature-x", "/review", "/review nosuch", "why?", "/quit"])
+    monkeypatch.setattr(session_prompt, "prompting_is_possible", lambda: True)
+
+    def answer(_prompt: str) -> str:
+        return next(answers)
+
+    monkeypatch.setattr("builtins.input", answer)
+    provider = ScriptedReview()
+    install(monkeypatch, provider)
+    assert entry.cli_main(["ask", "-i", "inspect a.py"]) == 0
+
+    refusals = [r for r in capsys.readouterr().err.splitlines() if r.startswith("REFUSING: ")]
+    elsewhere = (
+        "REFUSING: /review feature-x needs a different tree;"
+        " start a new session: agent6 ask '/review feature-x'"
+    )
+    assert refusals[:2] == [elsewhere, "REFUSING: no uncommitted changes to review"]
+    assert refusals[2].startswith("REFUSING: /review nosuch: could not resolve the review: ")
+    (saved,) = (paths.state_dir(repo) / "sessions" / "asks").glob("*")
+    log = [json.loads(line) for line in (saved / "logs.jsonl").read_text().splitlines()]
+    assert [e["type"] for e in log if e["type"] in ("session.start", "session.resume")] == [
+        "session.start",
+        "session.resume",
+    ]
+    assert "why?" in json.dumps(provider.calls[-1]["messages"])
+
+    before = len(provider.calls)
+    assert entry.cli_main(["resume", saved.name, "--steer", "/review feature-x"]) == 2
+    assert elsewhere in capsys.readouterr().err.splitlines()
+    assert len(provider.calls) == before
+
+
 def test_bad_ref_refuses_before_a_session_starts(
     repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -9,7 +9,7 @@ import dataclasses
 import os
 import pathlib
 
-from agent6 import errors, kinds, terminal
+from agent6 import directive, errors, kinds, terminal
 from agent6.app import (
     fork_worktrees,
     preflight,
@@ -23,6 +23,7 @@ from agent6.app import (
 )
 from agent6.app import frontend as app_frontend
 from agent6.app import reporter as app_reporter
+from agent6.app.review import directive as review_directive
 from agent6.app.session import prepare as session_prepare
 from agent6.app.session import setup as session_setup
 from agent6.config import layer_data, validation
@@ -237,6 +238,7 @@ def resume_start(
     interactive: bool,
     sandbox_overrides: session_setup.SandboxOverrides | None,
     preset: str,
+    steer: str,
     effort: kinds.EffortSetting | None,
     reporter: app_reporter.Reporter,
 ) -> ResumeStart:
@@ -254,6 +256,7 @@ def resume_start(
         interactive: Whether the ask REPL drives the session.
         sandbox_overrides: The sandbox flags.
         preset: The `--preset` flag's value.
+        steer: The `--steer` text.
         effort: The reasoning effort of this execution's role.
         reporter: Receives the refusal and the notices.
 
@@ -261,8 +264,8 @@ def resume_start(
         The config, the isolation, the commit identity and the channels.
 
     Raises:
-        preflight.SessionRefusedError: The config, the route, the isolation, the git identity
-            or the headless check refused.
+        preflight.SessionRefusedError: The config, the route, an ask's `/review`, the isolation,
+            the git identity or the headless check refused.
     """
     repo, layout, manifest, cwd = target.repo, target.layout, target.manifest, target.cwd
     effective = load_config(
@@ -290,6 +293,13 @@ def resume_start(
         raise preflight.SessionRefusedError(2)
     if manifest.worktree is not None:
         cfg = cfg.with_hidden_in_checkout(repo, cwd)
+    review_target = directive.parse_review(steer) if target.mode == "ask" else None
+    if review_target is not None:
+        # Refused here, not by a loop that then calls the model. A run can still settle its tree.
+        served, said = review_directive.live(review_target, root=cwd, hide=cfg.sandbox.hide_paths)
+        if not served:
+            reporter.refuse(said)
+            raise preflight.SessionRefusedError(2)
     selection = session_prepare.hold_workspace_and_select_isolation(
         cfg, cwd, frontend=frontend, reporter=reporter, worktree_git_dir=manifest.worktree_git_dir
     )

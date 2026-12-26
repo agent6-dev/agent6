@@ -291,6 +291,7 @@ def resume_task(
                 interactive=interactive,
                 sandbox_overrides=sandbox_overrides,
                 preset=preset,
+                steer=steer,
                 effort=effort,
                 reporter=reporter,
             )
