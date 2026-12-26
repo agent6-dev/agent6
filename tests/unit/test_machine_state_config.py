@@ -434,6 +434,7 @@ def test_a_key_with_no_rule_must_equal_the_operators(monkeypatch: pytest.MonkeyP
         ({"memory_limit_mib": 1024}, {"memory_limit_mib": 512}),
         ({"protect_git": "off"}, {"protect_git": "on"}),
         ({"home": "cache"}, {"home": "tmp"}),
+        ({"home": "host"}, {"home": "cache"}),
         ({"hosts": ["*"]}, {"hosts": ["docs.python.org"]}),
         ({"hosts": [".readthedocs.io"]}, {"hosts": ["docs.readthedocs.io"]}),
         ({"hosts": [".readthedocs.io"]}, {"hosts": ["readthedocs.io", ".docs.readthedocs.io"]}),
@@ -483,6 +484,8 @@ def test_an_overlay_may_narrow(operator: dict[str, Any], state: dict[str, Any]) 
         ({"memory_limit_mib": 512}, {"memory_limit_mib": 1024}, "memory_limit_mib"),
         ({"protect_git": "on"}, {"protect_git": "off"}, "protect_git"),
         ({"home": "tmp"}, {"home": "cache"}, "home"),
+        ({}, {"home": "host"}, "home"),
+        ({"home": "cache"}, {"home": "host"}, "home"),
         (
             {"hosts": ["a.example"]},
             {"hosts": ["*"]},

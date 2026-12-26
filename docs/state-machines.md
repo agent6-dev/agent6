@@ -619,7 +619,7 @@ Zero refuses calls on that meter.
 | `network`, `isolation` | yours or tighter, compared by what the value resolves to on this host |
 | `run_commands` | yours or tighter (`allow`, then `ask`, then `deny`) |
 | `pass_env` | your exact list, in the same order |
-| `protect_git`, `home` | yours, or a tighter value (`on` over `auto` over `off`; `tmp` over `auto` over `cache`); `protect_git` is compared by what it resolves to, so `git.control = "model"` under your `auto` is wider |
+| `protect_git`, `home` | yours, or a tighter value (`on` over `auto` over `off`; `tmp` over `auto` over `cache` over `host`); `protect_git` is compared by what it resolves to, so `git.control = "model"` under your `auto` is wider |
 | `memory_limit_mib` | a cap no larger than yours; any value when you set none |
 
 ```toml

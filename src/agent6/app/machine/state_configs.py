@@ -151,7 +151,7 @@ _NETWORK_RANK = {"none": 0, "session": 1, "listed": 2, "host": 3}
 _RUN_COMMANDS_RANK = {"deny": 0, "ask": 1, "allow": 2}
 _HOSTS_UNLISTED_RANK = {"deny": 0, "ask": 1}
 _PROTECT_GIT_RANK = {"off": 0, "auto": 1, "on": 2}
-_HOME_RANK = {"cache": 0, "auto": 1, "tmp": 2}
+_HOME_RANK = {"host": 0, "cache": 1, "auto": 2, "tmp": 3}
 
 # Per scalar sandbox key: whether the overlay's value is no wider than the operator's. A key
 # with no rule here or in `_COVERS` must equal the operator's value.
