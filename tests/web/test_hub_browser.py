@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -1190,10 +1191,11 @@ def test_the_switcher_opens_a_queued_child_at_its_parent(
     """Ctrl+K opened a queued child's own id: a 404 when new, its last run when continued."""
     from playwright.sync_api import expect
 
-    from agent6.sessions import child_dispatch
+    from agent6.sessions import child_dispatch, process
 
     state = paths.state_dir(tmp_path)
     parent = test_viewmodel_children._session(state, "root", finished=False)
+    process.write_worker_pid(parent, os.getpid())
     test_viewmodel_children._session(state, "root-p1-l1", parent="root", number=1)
     record = test_viewmodel_children._record(
         "root-p1", [("root-p1-l1", None, None), ("root-p1-l2", None, None)]

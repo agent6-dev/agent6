@@ -742,6 +742,7 @@ def test_the_parent_header_reads_a_live_tool_and_usage_from_the_child(
 
 def test_queued_sibling_has_no_process_or_spend(tmp_path: pathlib.Path) -> None:
     parent = _session(tmp_path, "root", finished=False)
+    process.write_worker_pid(parent, os.getpid())
     one, two = "root-p1-l1", "root-p1-l2"
     running = _session(tmp_path, one, parent="root", number=1, finished=False)
     record = _record("root-p1", [(one, None, None), (two, None, None)]).advanced("running")
@@ -782,3 +783,27 @@ def test_queued_sibling_has_no_process_or_spend(tmp_path: pathlib.Path) -> None:
         [child_records.ChildTask("audit", None)],
     )
     assert f"[{two}] queued:" in spec.sibling_notice
+
+
+def test_only_a_live_parent_shadows_its_queued_children(tmp_path: pathlib.Path) -> None:
+    """A dead parent's reservations listed "queued" rows that never launch.
+
+    The reservation also hid the continued session's own row, its status and cost.
+    """
+    parent = _session(tmp_path, "root", finished=False)
+    continued, fresh = "root-p1-l1", "root-p1-l2"
+    child_dir = _session(tmp_path, continued, parent="root", number=1, usd=0.5)
+    record = _record("root-p1", [(continued, None, None), (fresh, None, None)]).advanced("running")
+    for child in record.children:
+        record = record.with_child(child.model_copy(update={"queue_order": child.number}))
+    child_dispatch.write_record(parent, record, now=1)
+
+    def listed() -> list[tuple[str, str, float]]:
+        summaries = [listing.summarize_session_dir(d) for d in (parent, child_dir)]
+        (row,) = listing.nested_rows(summaries)
+        return [(r.summary.session_id, r.summary.status, r.summary.cost_usd) for r in row.children]
+
+    assert listing.summarize_session_dir(parent).status == "dead"
+    assert listed() == [(continued, "finished", 0.5)]
+    process.write_worker_pid(parent, os.getpid())
+    assert listed() == [(continued, "queued", 0), (fresh, "queued", 0)]

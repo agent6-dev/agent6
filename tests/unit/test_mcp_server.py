@@ -8,6 +8,7 @@ import dataclasses
 import datetime
 import io
 import json
+import os
 import pathlib
 from collections.abc import Mapping
 from typing import Any, override
@@ -1049,6 +1050,8 @@ def test_list_sessions_skips_husks_like_every_other_listing(tmp_path: pathlib.Pa
         identity="real-run-p1", source="model", owner="parent", turn=1, base="", children=(waiting,)
     )
     child_dispatch.write_record(runs / "real-run", record.advanced("running"), now=1)
+    # A queued child lists only under a live parent.
+    process.write_worker_pid(runs / "real-run", os.getpid())
 
     server = _server(tmp_path)
     resps = _roundtrip(

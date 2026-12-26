@@ -242,6 +242,7 @@ def nested_rows(summaries: Iterable[SessionSummary]) -> list[ListingRow]:
     """
     items = [s for s in summaries if not is_reviewer_record(s)]
     # A queued continuation shadows its old session until launch or cancellation.
+    # Only a live parent launches a queued child, so an ended parent's reservations list nothing.
     reservations = {
         c.session_id: SessionSummary(
             c.session_id,
@@ -257,6 +258,7 @@ def nested_rows(summaries: Iterable[SessionSummary]) -> list[ListingRow]:
             model=c.settings.route.spec if c.settings else c.model or "",
         )
         for s in items
+        if s.status in session_status.LIVE_STATUS_WORDS
         for c in s.queued
         if layout.is_safe_session_id(c.session_id) and c.session_id != s.session_id
     }
