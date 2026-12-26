@@ -676,7 +676,6 @@ function paintRun(cards, s) {
   const kv = el('div', 'kv');
   const add = (k, v) => { kv.appendChild(el('div', 'k', k)); kv.appendChild(el('div', 'v')).append(v); };
   add('task', s.task_line || '(none)');
-  kv.lastElementChild.classList.add('task');
   const id = s.session_id || cards._id || ''; // older logs carry no session_id in session.start
   add('id', cards._copied ? copyText('session id', id) : id);
   add('status', runState(s));

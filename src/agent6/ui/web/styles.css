@@ -226,7 +226,6 @@ button.fold::before { margin-top: calc((1lh - 0.3125rem) / 2); }
 
 .kv { display: grid; grid-template-columns: auto 1fr; gap: 2px 0.75rem; font-size: var(--fs-m); }
 .kv .k { color: var(--muted); }
-.kv .v.task { white-space: pre-line; }
 
 /* The composer: docked under the conversation, the web analogue of the TUI's
    steer bar (steer a live run; type the follow-up a finished run resumes with).
