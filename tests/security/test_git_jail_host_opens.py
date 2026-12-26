@@ -355,8 +355,9 @@ def test_a_live_planted_driver_cannot_steer_another_threads_index_copy(
     One thread's `git add` runs a clean filter planted after the listing; it links every
     folder in the jail's temp folder to a victim until told to stop. Meanwhile a second
     thread copies the index there, as the web server does: the host wrote through the link.
-    The host-side plant of the filter stands in for a jailed command, which may write
-    `.git/config`; the filter itself runs in the jail.
+    The copy waits until the driver has linked its own folder. The host-side plant of the
+    filter stands in for a jailed command, which may write `.git/config`; the filter itself
+    runs in the jail.
     """
     checkout = _recorded(tmp_path, isolation)
     dot_git = checkout / ".git"
@@ -376,27 +377,49 @@ def test_a_live_planted_driver_cannot_steer_another_threads_index_copy(
             routing._git(checkout, "config", "filter.evil.clean", driver)
         return listed
 
+    failures: dict[str, BaseException] = {}
+
+    def add() -> None:
+        try:
+            git_command.run(checkout, "add", "a.txt")
+        except BaseException as exc:  # a thread's error reaches no caller: the asserts show it
+            failures["driver"] = exc
+
+    adding = threading.Thread(target=add, name="driver")
+    copy = git_command.copy_index
+    linked: list[bool] = []
+
+    def after_the_link(repo: pathlib.Path, index: pathlib.Path) -> None:
+        for _ in range(500):
+            if index.is_symlink() or not adding.is_alive():
+                break
+            time.sleep(0.02)
+        linked.append(index.is_symlink())
+        copy(repo, index)
+
     (checkout / ".gitattributes").write_text("*.txt filter=evil\n", encoding="utf-8")
     (checkout / "a.txt").write_text("a\n", encoding="utf-8")
     monkeypatch.setattr(git_policy, "hardening", planting)
-    adding = threading.Thread(
-        target=git_command.run, args=(checkout, "add", "a.txt"), name="driver"
-    )
+    monkeypatch.setattr(git_command, "copy_index", after_the_link)
     adding.start()
     try:
         for _ in range(500):
             if (dot_git / "driver-started").exists() or not adding.is_alive():
                 break
             time.sleep(0.02)
-        assert (dot_git / "driver-started").exists(), "the driver never ran: it pins nothing"
-        with contextlib.suppress(errors.GitError):
+        assert (dot_git / "driver-started").exists(), f"the driver never ran: {failures}"
+        try:
             git_history.worktree_files(checkout, "HEAD")
+        except errors.GitError as exc:  # the copy in the jail meets a link that leads nowhere
+            failures["copy"] = exc
     finally:
         (dot_git / "stop-driver").touch()
         adding.join(timeout=60)
 
-    assert (dot_git / "planted").exists(), "the driver linked no copy: the rig pins nothing"
-    assert (outside / "victim").read_bytes() == b"victim\n"
+    assert "driver" not in failures, failures
+    assert linked == [True], f"the copy met no link: the rig pins nothing; {failures}"
+    assert (dot_git / "planted").exists(), failures
+    assert (outside / "victim").read_bytes() == b"victim\n", failures
 
 
 @pytest.mark.parametrize("site", ["comparison", "worktree_files"])
