@@ -370,10 +370,12 @@ class ReviewPanel(pydantic.BaseModel):
     disarmed: bool = pydantic.Field(
         description="Whether the review gate's rejection cap disarmed the block."
     )
-    n_block: int = pydantic.Field(
+    blocking_model_count: int = pydantic.Field(
         ge=0, description="The number of distinct blocking provider/model routes."
     )
-    n_abstain: int = pydantic.Field(ge=0, description="The number of abstaining reviewers.")
+    abstaining_reviewer_count: int = pydantic.Field(
+        ge=0, description="The number of abstaining reviewers."
+    )
     completion: Literal["complete", "inconclusive"] = pydantic.Field(
         description="Whether the panel completed conclusively."
     )

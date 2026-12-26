@@ -49,8 +49,8 @@ def _panel(
             raw_blocked=False,
             blocked=False,
             disarmed=False,
-            n_block=2 if findings else 0,
-            n_abstain=2 if completion == "inconclusive" else 0,
+            blocking_model_count=2 if findings else 0,
+            abstaining_reviewer_count=2 if completion == "inconclusive" else 0,
             completion=completion,
         )
     )

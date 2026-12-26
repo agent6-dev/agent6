@@ -57,8 +57,8 @@ class PanelResult:
         blocked: Whether the panel rejects the work.
         merged_findings: The grounded findings across reviewers, deduplicated, blocks first.
         per_reviewer: Each reviewer's grounded verdict.
-        n_block: Distinct blocking provider/model routes counted toward the gate.
-        n_abstain: Reviewers that failed.
+        blocking_model_count: Distinct blocking provider/model routes counted toward the gate.
+        abstaining_reviewer_count: Reviewers that failed.
         skipped_reason: Why the panel did not run, or None.
     """
 
@@ -67,8 +67,8 @@ class PanelResult:
     blocked: bool
     merged_findings: tuple[review_records.Finding, ...]
     per_reviewer: tuple[review_records.ReviewVerdict, ...]
-    n_block: int
-    n_abstain: int
+    blocking_model_count: int
+    abstaining_reviewer_count: int
     skipped_reason: str | None = None
 
 
@@ -84,12 +84,15 @@ def panel_is_inconclusive(result: PanelResult) -> bool:
     Returns:
         Whether every reviewer abstained.
     """
-    return bool(result.per_reviewer) and result.n_abstain == len(result.per_reviewer)
+    return 0 < result.abstaining_reviewer_count == len(result.per_reviewer)
 
 
 def inconclusive_note(result: PanelResult) -> str:
     """Return the human line for an all-abstain panel."""
-    return f"review inconclusive: all {result.n_abstain} reviewers abstained; nothing was reviewed"
+    return (
+        f"review inconclusive: all {result.abstaining_reviewer_count} reviewers abstained;"
+        " nothing was reviewed"
+    )
 
 
 # A critique rides into the worker's next turn beside the tool results, findings first.
@@ -140,7 +143,7 @@ _SEV_ORDER = {"block": 0, "warn": 1, "nit": 2}
 
 def _decide(
     block_on: ReviewBlockOn,
-    n_block: int,
+    blocking_model_count: int,
     min_blocking_models: int,
     *,
     n_reviewers_blocking: int,
@@ -150,7 +153,7 @@ def _decide(
 
     Args:
         block_on: The rule.
-        n_block: Distinct blocking provider/model routes.
+        blocking_model_count: Distinct blocking provider/model routes.
         min_blocking_models: The distinct blocking routes `model_quorum` needs.
         n_reviewers_blocking: Reviewers with a surviving non-prior block.
         n_total: Reviewers that reviewed.
@@ -161,9 +164,9 @@ def _decide(
     if block_on == "none" or not n_total:
         return False
     if block_on == "any":
-        return n_block >= 1
+        return blocking_model_count >= 1
     if block_on == "model_quorum":
-        return n_block >= max(1, min_blocking_models)
+        return blocking_model_count >= max(1, min_blocking_models)
     if block_on == "all":
         return n_reviewers_blocking == n_total
     return False  # pragma: no cover - exhaustive
@@ -200,10 +203,10 @@ def aggregate_verdicts(
 
     grounded_reviewers: list[review_records.ReviewVerdict] = []
     blocking_models: set[str] = set()  # distinct routes with >=1 surviving non-prior block
-    n_abstain = n_reviewers_blocking = 0
+    abstaining_reviewer_count = n_reviewers_blocking = 0
     for v in per_reviewer:
         if v.error is not None:
-            n_abstain += 1
+            abstaining_reviewer_count += 1
             grounded_reviewers.append(dataclasses.replace(v, findings=()))
             continue
         gv = dataclasses.replace(
@@ -226,10 +229,10 @@ def aggregate_verdicts(
         )
     )
 
-    n_block = len(blocking_models)  # distinct blocking provider/model routes
+    blocking_model_count = len(blocking_models)  # distinct blocking provider/model routes
     blocked = _decide(
         block_on,
-        n_block,
+        blocking_model_count,
         min_blocking_models,
         n_reviewers_blocking=n_reviewers_blocking,
         n_total=len(grounded_reviewers),
@@ -241,8 +244,8 @@ def aggregate_verdicts(
         blocked=blocked,
         merged_findings=merged_findings,
         per_reviewer=tuple(grounded_reviewers),
-        n_block=n_block,
-        n_abstain=n_abstain,
+        blocking_model_count=blocking_model_count,
+        abstaining_reviewer_count=abstaining_reviewer_count,
     )
 
 

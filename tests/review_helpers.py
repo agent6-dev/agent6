@@ -61,8 +61,8 @@ def reviewed_session(cwd: pathlib.Path) -> layout.SessionLayout:
         raw_blocked=False,
         blocked=False,
         disarmed=False,
-        n_block=1,
-        n_abstain=0,
+        blocking_model_count=1,
+        abstaining_reviewer_count=0,
         completion="complete",
     )
     sink = event_log.EventSink(saved.logs_path)
@@ -221,8 +221,8 @@ def reviewed_repo(cwd: pathlib.Path) -> layout.SessionLayout:
             raw_blocked=False,
             blocked=False,
             disarmed=False,
-            n_block=1,
-            n_abstain=0,
+            blocking_model_count=1,
+            abstaining_reviewer_count=0,
             completion="complete",
         )
     )
@@ -265,8 +265,8 @@ def panel_rows(
         raw_blocked=block > 0,
         blocked=block > 0,
         disarmed=False,
-        n_block=block,
-        n_abstain=abstain,
+        blocking_model_count=block,
+        abstaining_reviewer_count=abstain,
         completion="complete",
     )
     return [

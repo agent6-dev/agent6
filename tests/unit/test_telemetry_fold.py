@@ -260,11 +260,11 @@ def test_panel_telemetry_counts_distinct_blocking_routes() -> None:
         min_blocking_models=2,
         panel_id="p",
     )
-    assert result.n_block == 2 and len(result.merged_findings) == 1
+    assert result.blocking_model_count == 2 and len(result.merged_findings) == 1
     rows = _journal()
     for row in rows:
         if row["type"] == "review.panel":
-            row["n_block"] = result.n_block
+            row["blocking_model_count"] = result.blocking_model_count
     _fold, spans, _logs = _run(rows)
     panel = _by_name(spans)[telemetry_records.SPAN_REVIEW]
     assert _attr(panel, "agent6.panel.blocking_routes") == 2

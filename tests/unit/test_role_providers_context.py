@@ -173,7 +173,7 @@ def test_review_requests_belong_to_real_distinct_reviewer_sessions(
             tools=review_env.READING_TOOLS,
             concurrency=2,
         )
-        assert repeated.n_abstain == 2 and len(calls) == 2
+        assert repeated.abstaining_reviewer_count == 2 and len(calls) == 2
 
 
 def test_summarizer_call_keeps_its_actor_on_the_shared_model_route(

@@ -452,8 +452,8 @@ def test_earlier_findings_whose_tree_is_gone_match_nothing(repo: pathlib.Path) -
         raw_blocked=False,
         blocked=False,
         disarmed=False,
-        n_block=1,
-        n_abstain=0,
+        blocking_model_count=1,
+        abstaining_reviewer_count=0,
         completion="complete",
     )
     live = review_records.ReviewTarget(base, tree, base, tree, base, (), "revisions")

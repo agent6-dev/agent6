@@ -309,7 +309,7 @@ def test_run_panel_distinct_models_quorum_blocks() -> None:
         panel_id="p",
         max_turns=20,
     )
-    assert res.blocked is True and res.n_block == 2
+    assert res.blocked is True and res.blocking_model_count == 2
     assert [v.reviewer_index for v in res.per_reviewer] == [0, 1]
     assert [v.model_route for v in res.per_reviewer] == ["m1", "m2"]
 
@@ -344,7 +344,7 @@ def test_run_panel_concurrent_preserves_order_and_aggregates() -> None:
     )
     assert [v.reviewer_index for v in res.per_reviewer] == [0, 1, 2]
     assert [v.focus for v in res.per_reviewer] == ["security", "correctness", "edge"]
-    assert res.blocked is True and res.n_block == 3
+    assert res.blocked is True and res.blocking_model_count == 3
 
 
 # A routed reviewer leaves pinned reviewers on their configured models.
@@ -446,7 +446,7 @@ def test_bare_and_pinned_routes_to_the_same_model_count_once(monkeypatch: Any) -
         panel_id="p",
         max_turns=20,
     )
-    assert result.n_block == 1 and result.blocked is False
+    assert result.blocking_model_count == 1 and result.blocked is False
 
 
 # --- the reviewer's tool loop --------------------------------------------------
@@ -694,7 +694,7 @@ def test_run_panel_executor_crash_retains_diagnostics() -> None:
         max_turns=20,
         concurrency=2,
     )
-    assert result.n_abstain == 2
+    assert result.abstaining_reviewer_count == 2
     assert all("unexpected reviewer crash" in (v.error or "") for v in result.per_reviewer)
 
 

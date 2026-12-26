@@ -1224,8 +1224,8 @@ Shared fields: `target.base_commit`, `target.base_tree`, `target.head_commit`, `
 - `raw_blocked` (`bool`): Whether the panel met the blocking rule before disarming.
 - `blocked` (`bool`): Whether the panel blocks worker completion.
 - `disarmed` (`bool`): Whether the review gate's rejection cap disarmed the block.
-- `n_block` (`int`): The number of distinct blocking provider/model routes.
-- `n_abstain` (`int`): The number of abstaining reviewers.
+- `blocking_model_count` (`int`): The number of distinct blocking provider/model routes.
+- `abstaining_reviewer_count` (`int`): The number of abstaining reviewers.
 - `completion` (`Literal['complete', 'inconclusive']`): Whether the panel completed conclusively.
 
 ### review.rejection_cap_reached
@@ -2173,8 +2173,8 @@ Validate a completed panel's durable evidence, including its worker feedback.
 - `raw_blocked` (`bool`): Whether the panel met the blocking rule before disarming.
 - `blocked` (`bool`): Whether the panel blocks worker completion.
 - `disarmed` (`bool`): Whether the review gate's rejection cap disarmed the block.
-- `n_block` (`int`): The number of distinct blocking provider/model routes.
-- `n_abstain` (`int`): The number of abstaining reviewers.
+- `blocking_model_count` (`int`): The number of distinct blocking provider/model routes.
+- `abstaining_reviewer_count` (`int`): The number of abstaining reviewers.
 - `completion` (`Literal['complete', 'inconclusive']`): Whether the panel completed conclusively.
 
 ### RuleSource

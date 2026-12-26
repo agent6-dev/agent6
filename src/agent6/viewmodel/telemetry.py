@@ -536,8 +536,8 @@ class TelemetryFold:
         completion = str(event.get("completion", "complete"))
         panel.attributes["agent6.panel.blocked"] = blocked
         panel.attributes["agent6.panel.completion"] = completion
-        if (n_block := telemetry_records.as_int(event.get("n_block"))) is not None:
-            panel.attributes["agent6.panel.blocking_routes"] = n_block
+        if (count := telemetry_records.as_int(event.get("blocking_model_count"))) is not None:
+            panel.attributes["agent6.panel.blocking_routes"] = count
         step.spans.append(execution.end(panel, now, error_type="blocked" if blocked else ""))
         body = "review panel blocked" if blocked else f"review panel {completion}"
         severity: telemetry_records.Severity = "WARN" if blocked else "INFO"

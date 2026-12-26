@@ -131,7 +131,7 @@ def test_real_panel_runs_bound_reviewer_sessions(short_repo: pathlib.Path) -> No
             max_turns=3,
             tools=("apply_edit", "finish_session", "parallel", "read_file", "run_command"),
         )
-    assert result.n_abstain == 1 and result.per_reviewer[0].verdict == "abstain"
+    assert result.abstaining_reviewer_count == 1 and result.per_reviewer[0].verdict == "abstain"
     assert result.per_reviewer[0].error == "no verdict within 3 turns"
     assert len(calls) == 3
     # A reviewer's reply has the output limit every session's has.
@@ -193,7 +193,7 @@ def test_missing_reviewers_reach_the_worker_and_the_stop(
         turn = test_harness._turn()
         assert not gate.end_rejected(state, turn, ending="finish_session")
     (panel,) = state.review_panels
-    assert panel.n_abstain == 1 and not panel.blocked
+    assert panel.abstaining_reviewer_count == 1 and not panel.blocked
     assert panel.completion == "inconclusive", logged
     note = "1 reviewer did not start: config refused"
     assert note in str(logged) and "approved" not in str(logged)
@@ -285,7 +285,7 @@ def test_failed_artifacts_keep_the_actual_diagnostic(
         max_turns=3,
         tools=review_env.READING_TOOLS,
     )
-    assert result.n_abstain == 1 and not result.blocked
+    assert result.abstaining_reviewer_count == 1 and not result.blocked
     expected = {
         "malformed": "malformed completion",
         "missing": "no result",

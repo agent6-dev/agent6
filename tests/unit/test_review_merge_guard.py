@@ -280,7 +280,9 @@ def test_unknown_review_or_resolved_findings_do_not_require_a_clean_panel(
     if evidence == "missing":
         run.logs_path.unlink()
     elif evidence == "legacy":
-        run.logs_path.write_text('{"type":"review.panel","blocked":true,"n_block":2}\n')
+        run.logs_path.write_text(
+            '{"type":"review.panel","blocked":true,"blocking_model_count":2}\n'
+        )
     else:
         _resolve_all(run)
     assert _merge(tmp_path, run).status == "merged"

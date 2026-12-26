@@ -92,11 +92,11 @@ def test_empty_findings_show_recorded_review_state(
     saved = review_helpers.reviewed_session(tmp_path)
     panel = json.loads(saved.logs_path.read_text())
     if state == "clean":
-        panel.update(findings=[], injected_finding_ids=[], n_block=0)
+        panel.update(findings=[], injected_finding_ids=[], blocking_model_count=0)
     elif state == "skipped":
         panel = dict(type="review.skipped", panel_id="panel", execution_id="exec", reason="no_diff")
     else:
-        panel = dict(type="review.panel", n_block=1)
+        panel = dict(type="review.panel", blocking_model_count=1)
     saved.logs_path.write_text(json.dumps(panel) + "\n")
 
     async def scenario() -> None:

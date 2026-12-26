@@ -247,7 +247,7 @@ def test_reviewer_sampling_reaches_provider_call(
             max_turns=cfg.review.max_turns,
             dispatch=mock.MagicMock(),
         )
-    assert result.n_abstain == 0
+    assert result.abstaining_reviewer_count == 0
     expected_effort = {"enabled": False} if effort == "off" else {"effort": effort}
     assert captured["reasoning"] == expected_effort
     assert captured["temperature"] == temperature

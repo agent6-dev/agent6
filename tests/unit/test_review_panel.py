@@ -108,14 +108,14 @@ def test_a_colon_in_the_path_is_not_a_line_separator() -> None:
 def test_grounded_block_gates_under_veto() -> None:
     finding = _block(_location("foo.py", 11))
     res = _agg([_reviewer("m1", finding)], block_on="any")
-    assert res.blocked is True and res.n_block == 1
+    assert res.blocked is True and res.blocking_model_count == 1
     assert res.merged_findings == (finding,)
 
 
 def test_ungrounded_block_is_not_reported_and_does_not_gate() -> None:
     # A finding at a line absent from the reviewed tree is not reportable.
     res = _agg([_reviewer("m1", _block(_location("foo.py", 99)))], block_on="any")
-    assert res.blocked is False and res.n_block == 0
+    assert res.blocked is False and res.blocking_model_count == 0
     assert res.merged_findings == ()
     assert res.per_reviewer[0].verdict == "pass"
 
@@ -151,7 +151,7 @@ def test_quorum_counts_distinct_models_not_reviewers() -> None:
     # two blocking reviewers but the SAME model -> counts as one -> min_blocking_models(2) unmet.
     same = [_reviewer("m1", g(), reviewer="a"), _reviewer("m1", g(), reviewer="b")]
     assert _agg(same, block_on="model_quorum", min_blocking_models=2).blocked is False
-    assert _agg(same, block_on="model_quorum", min_blocking_models=2).n_block == 1
+    assert _agg(same, block_on="model_quorum", min_blocking_models=2).blocking_model_count == 1
     # distinct models -> min_blocking_models met.
     diff_models = [_reviewer("m1", g(), reviewer="a"), _reviewer("m2", g(), reviewer="b")]
     assert _agg(diff_models, block_on="model_quorum", min_blocking_models=2).blocked is True
@@ -174,7 +174,7 @@ def test_all_lone_blocker_with_mostly_errored_panel_does_not_gate() -> None:
     blk = _reviewer("m1", _block(_location("foo.py", 11)), reviewer="a")
     errs = [_reviewer(f"m{i}", reviewer=f"s{i}", error="provider timeout") for i in range(2, 6)]
     res = _agg([blk, *errs], block_on="all")
-    assert res.n_abstain == 4 and res.n_block == 1
+    assert res.abstaining_reviewer_count == 4 and res.blocking_model_count == 1
     assert res.blocked is False  # no majority min_blocking_models responded
     # the same lone grounded block DOES gate under veto (one block is enough there).
     assert _agg([blk, *errs], block_on="any").blocked is True
@@ -187,20 +187,20 @@ def test_abstain_does_not_count_as_pass_or_block() -> None:
     # "all" must NOT gate when only a minority responded: a lone blocker with
     # everyone else abstaining is not unanimous agreement of the panel.
     res = _agg([blk, err], block_on="all")  # 1 of 2 responded -> no majority min_blocking_models
-    assert res.n_abstain == 1
+    assert res.abstaining_reviewer_count == 1
     assert res.blocked is False
     # even more lopsided: one block, two abstentions -> still no gate.
     res3 = _agg([blk, err, err2], block_on="all")
-    assert res3.n_abstain == 2 and res3.blocked is False
+    assert res3.abstaining_reviewer_count == 2 and res3.blocked is False
     # "all" means every configured reviewer, so an abstention prevents a gate.
     blk2 = _reviewer("m2", _block(_location("bar.py", 1)), reviewer="b")
     res4 = _agg([blk, blk2, err2], block_on="all")
-    assert res4.n_abstain == 1 and res4.blocked is False
+    assert res4.abstaining_reviewer_count == 1 and res4.blocked is False
     # under veto, a single grounded block still gates regardless of abstentions.
     assert _agg([blk, err], block_on="any").blocked is True
     # an all-abstain panel never blocks
     only_err = _agg([err], block_on="any")
-    assert only_err.blocked is False and only_err.n_abstain == 1
+    assert only_err.blocked is False and only_err.abstaining_reviewer_count == 1
 
 
 # --- dedup / rendering --------------------------------------------------------
@@ -212,7 +212,7 @@ def test_dedup_across_reviewers_and_against_prior_findings() -> None:
     res = _agg(
         [_reviewer("m1", f, reviewer="a"), _reviewer("m2", patch, reviewer="b")], block_on="none"
     )
-    assert res.merged_findings == (patch,) and res.n_block == 2
+    assert res.merged_findings == (patch,) and res.blocking_model_count == 2
     prior = (f,)
     res2 = review_panel.aggregate_verdicts(
         [_reviewer("m1", f)],
@@ -239,7 +239,7 @@ def test_prior_deduped_block_does_not_count_toward_the_gate() -> None:
             panel_id="p",
         )
         assert res.merged_findings == ()
-        assert res.n_block == 0 and res.blocked is False, block_on
+        assert res.blocking_model_count == 0 and res.blocked is False, block_on
     # A NEW grounded block alongside the deduped one still gates.
     new = _block(_location("bar.py", 1))
     res2 = review_panel.aggregate_verdicts(
@@ -249,7 +249,7 @@ def test_prior_deduped_block_does_not_count_toward_the_gate() -> None:
         min_blocking_models=2,
         panel_id="p",
     )
-    assert res2.blocked is True and res2.n_block == 1
+    assert res2.blocked is True and res2.blocking_model_count == 1
     assert res2.merged_findings == (new,)
 
 
@@ -303,7 +303,7 @@ def test_only_block_severity_counts_toward_the_gate() -> None:
         for severity in ("warn", "nit")
     )
     result = _agg([_reviewer("m1", *findings)])
-    assert not result.blocked and result.n_block == 0
+    assert not result.blocked and result.blocking_model_count == 0
     assert result.merged_findings == findings
 
 
@@ -443,7 +443,7 @@ def test_in_place_modification_grounds_old_side_lines() -> None:
         block_on="any",
         ctx=review_panel.ReviewContext(diff=diff),
     )
-    assert res.blocked is True and res.n_block == 1
+    assert res.blocked is True and res.blocking_model_count == 1
     assert res.merged_findings[0].severity == "block"
 
 
@@ -511,7 +511,7 @@ def test_range_block_with_unchanged_start_still_gates() -> None:
     # End-to-end: a grounded block citing a real range whose start line is
     # unchanged must keep blocking (not be silently downgraded to warn).
     res = _agg([_reviewer("m1", _block(_location("foo.py", 8, 12)))], block_on="any")
-    assert res.blocked is True and res.n_block == 1
+    assert res.blocked is True and res.blocking_model_count == 1
     assert res.merged_findings[0].severity == "block"
 
 
@@ -549,8 +549,8 @@ def test_panel_is_inconclusive_owner() -> None:
         blocked=False,
         merged_findings=(),
         per_reviewer=(abstain, abstain),
-        n_block=0,
-        n_abstain=2,
+        blocking_model_count=0,
+        abstaining_reviewer_count=2,
     )
     assert review_panel.panel_is_inconclusive(all_abstain) is True
     mixed = review_panel.PanelResult(
@@ -559,8 +559,8 @@ def test_panel_is_inconclusive_owner() -> None:
         blocked=False,
         merged_findings=(),
         per_reviewer=(abstain, passing),
-        n_block=0,
-        n_abstain=1,
+        blocking_model_count=0,
+        abstaining_reviewer_count=1,
     )
     assert review_panel.panel_is_inconclusive(mixed) is False
     empty = review_panel.PanelResult(
@@ -569,8 +569,8 @@ def test_panel_is_inconclusive_owner() -> None:
         blocked=False,
         merged_findings=(),
         per_reviewer=(),
-        n_block=0,
-        n_abstain=0,
+        blocking_model_count=0,
+        abstaining_reviewer_count=0,
     )
     assert review_panel.panel_is_inconclusive(empty) is False  # nothing to be inconclusive about
 
@@ -772,7 +772,7 @@ def test_type_changed_path_keeps_both_sides_hunks() -> None:
     finding = _block(_location("config", 1, side="base"))
     result = _agg([_reviewer("m1", finding)], ctx=review_panel.ReviewContext(diff=diff))
     assert result.merged_findings == (finding,)
-    assert result.blocked and result.n_block == 1
+    assert result.blocked and result.blocking_model_count == 1
 
 
 def test_grounding_uses_only_the_cited_side() -> None:

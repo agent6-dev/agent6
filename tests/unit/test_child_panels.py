@@ -248,7 +248,7 @@ def test_a_partial_panel_keeps_the_reviewers_that_returned(
     assert done.usage is not None and done.usage.usd == 0.1
     settled = {sid, missing.session_id} if failure == "launch" else {sid}
     assert meter.snapshot().settled_children == settled and meter.estimate_usd()[0] == 0.1
-    assert result.blocked and result.n_abstain == 1
+    assert result.blocked and result.abstaining_reviewer_count == 1
     block_vote, abstention = (
         result.per_reviewer if failure == "launch" else result.per_reviewer[::-1]
     )

@@ -318,7 +318,7 @@ def test_resumes_match_findings_by_the_cited_git_blob(tmp_path: pathlib.Path) ->
     ids = [panel["findings"][0]["finding_id"] for panel in panels]
     assert ids[0] == ids[1] != ids[2]
     assert panels[0]["findings"][0]["finding"] == panels[2]["findings"][0]["finding"]
-    assert [panel["n_block"] for panel in panels] == [1, 0, 1]
+    assert [panel["blocking_model_count"] for panel in panels] == [1, 0, 1]
     assert [panel["blocked"] for panel in panels] == [True, False, True]
     assert [panel["injected_finding_ids"] for panel in panels] == [[ids[0]], [], [ids[2]]]
     assert [panel["target"]["head_commit"] for panel in panels] == [
@@ -587,8 +587,8 @@ def test_in_loop_panel_all_abstain_names_the_abstention() -> None:
         blocked=False,
         merged_findings=(),
         per_reviewer=(abstain, abstain, abstain),
-        n_block=0,
-        n_abstain=3,
+        blocking_model_count=0,
+        abstaining_reviewer_count=3,
     )
     wf = _wf(
         provider=mock.MagicMock(),

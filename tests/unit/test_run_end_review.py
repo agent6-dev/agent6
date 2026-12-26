@@ -44,7 +44,7 @@ def _panel(*votes: str, blocks: int = 0, warnings: int = 0) -> list[dict[str, An
         block_on="none",
         blocked=False,
         raw_blocked=False,
-        n_block=int(bool(blocks)),
+        blocking_model_count=int(bool(blocks)),
         completion="inconclusive" if all(v == "abstain" for v in votes) else "complete",
     )
     verdicts = [

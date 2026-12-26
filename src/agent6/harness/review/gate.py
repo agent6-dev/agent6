@@ -783,8 +783,8 @@ class ReviewGate:
             blocked=effective_blocked,
             raw_blocked=result.blocked,
             disarmed=disarmed,
-            n_block=result.n_block,
-            n_abstain=result.n_abstain,
+            blocking_model_count=result.blocking_model_count,
+            abstaining_reviewer_count=result.abstaining_reviewer_count,
             completion="inconclusive" if inconclusive or missing else "complete",
         )
         # A full dump sets every nested field: the sink leaves unset fields out at any depth.
@@ -808,7 +808,7 @@ class ReviewGate:
             text=f"review inconclusive: {note}\n{text}" if note else text,
             satisfied=not effective_blocked,
             capped=result.blocked and disarmed and trigger == "finish",
-            blocking=result.n_block,
+            blocking=result.blocking_model_count,
             inconclusive=record.completion == "inconclusive",
             has_findings=bool(feedback or missing),
         )
