@@ -647,15 +647,26 @@ def test_partial_fs_rule_renders_only_under_partial(tmp_path: pathlib.Path) -> N
     partial = prompt_blocks.build_system_prompt(
         config=cfg, repo=repo, mode="run", skills=None, isolation="partial", protected_paths=True
     )
+    denied = prompt_blocks.build_system_prompt(
+        config=cfg,
+        repo=repo,
+        mode="run",
+        skills=None,
+        isolation="partial",
+        protected_paths=True,
+        commands_allowed=False,
+    )
     assert "Under partial isolation" not in full
-    assert "__PARTIAL_FS_RULE__" not in full
+    assert "__PARTIAL_FS_RULE__" not in full + denied
     assert "Under partial isolation" in partial
+    assert "Under partial isolation" not in denied, "a rule about commands that no tool runs"
 
 
 def test_git_protect_rule_renders_only_when_the_bind_exists(tmp_path: pathlib.Path) -> None:
     """The '.git/ is protected' line renders only under `full` with protect_git on.
 
-    Every unjailed run was told it while nothing protected it.
+    Every unjailed run was told it while nothing protected it, and so was a run whose commands
+    were denied.
     """
     repo = _repo(tmp_path)
     on = _cfg(verify=True)
@@ -668,11 +679,12 @@ def test_git_protect_rule_renders_only_when_the_bind_exists(tmp_path: pathlib.Pa
         }
     )
     marker = ".git/` is read-only inside the jail"
-    for isolation, cfg, expect in (
-        ("full", on, True),
-        ("full", off, False),
-        ("partial", on, False),
-        ("none", on, False),
+    for isolation, cfg, commands, expect in (
+        ("full", on, True, True),
+        ("full", on, False, False),
+        ("full", off, True, False),
+        ("partial", on, True, False),
+        ("none", on, True, False),
     ):
         out = prompt_blocks.build_system_prompt(
             config=cfg,
@@ -680,8 +692,9 @@ def test_git_protect_rule_renders_only_when_the_bind_exists(tmp_path: pathlib.Pa
             mode="run",
             skills=None,
             isolation=isolation,
+            commands_allowed=commands,
         )
-        assert (marker in out) is expect, (isolation, expect)
+        assert (marker in out) is expect, (isolation, commands, expect)
         assert "__GIT_PROTECT_RULE__" not in out
 
 

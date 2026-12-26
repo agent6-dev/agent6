@@ -308,19 +308,21 @@ def build_system_prompt(
         loop.dag_rules_block(role.decompose, role.task_finish_retries) if dag_available else ""
     )
     base = base.replace("__DAG_RULES_BLOCK__", dag_block)
-    # PARTIAL_FS_RULE holds only under `partial` with extra protect paths.
-    carved = isolation == "partial" and protected_paths
-    partial_rule = loop.PARTIAL_FS_RULE.replace("__CREATE_HINT__", loop.CREATE_HINT)
-    base = base.replace("__PARTIAL_FS_RULE__", partial_rule if carved else "")
-    # `.git` is read-only under `full` with protect_git, and in a linked worktree under any jail.
-    git_read_only = (isolation == "full" and config.protects_git) or (
-        isolation not in (None, "none") and git_link
-    )
-    base = base.replace("__GIT_PROTECT_RULE__", loop.GIT_PROTECT_RULE if git_read_only else "")
     # `run_commands = "deny"` withholds every command tool: gateless whatever the config says.
     # The caller's answer (the operator can deny commands for the session) wins over the config.
     allowed = (
         config.sandbox.run_commands != "deny" if commands_allowed is None else commands_allowed
+    )
+    # PARTIAL_FS_RULE holds only under `partial` with extra protect paths.
+    carved = isolation == "partial" and protected_paths
+    partial_rule = loop.PARTIAL_FS_RULE.replace("__CREATE_HINT__", loop.CREATE_HINT)
+    base = base.replace("__PARTIAL_FS_RULE__", partial_rule if carved and allowed else "")
+    # `.git` is read-only under `full` with protect_git, and in a linked worktree under any jail.
+    git_read_only = (isolation == "full" and config.protects_git) or (
+        isolation not in (None, "none") and git_link
+    )
+    base = base.replace(
+        "__GIT_PROTECT_RULE__", loop.GIT_PROTECT_RULE if git_read_only and allowed else ""
     )
     network = target_policy.resolve_network(config, isolation)
     rule = {"host": "", "listed": loop.LISTED_NETWORK_RULE}.get(network, loop.NETWORK_RULE)
@@ -332,7 +334,7 @@ def build_system_prompt(
         if container_roots is not None
         else ""
     )
-    base = base.replace("__CONTAINER_RULE__", container_rule)
+    base = base.replace("__CONTAINER_RULE__", container_rule if allowed else "")
     gate = config.harness.verify if gate is None else gate
     may_verify = allowed and not gate_withheld
     verify_argv = list(gate.argv) if may_verify else []

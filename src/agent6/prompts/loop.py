@@ -85,15 +85,15 @@ MODEL_GIT_RULE_NO_COMMANDS = """- Nothing commits automatically in this run. Com
   withheld, so your work stays in the worktree, uncommitted, for the operator.
 """
 
-# Fills __GIT_PROTECT_RULE__ only where `.git` is read-only: under `full` with protect_git,
-# or in a linked worktree.
+# Fills __GIT_PROTECT_RULE__ only while commands are allowed and `.git` is read-only: under `full`
+# with protect_git, or in a linked worktree.
 GIT_PROTECT_RULE = """- `.git/` is read-only inside the jail: history-mutating git commands
   (`git checkout`, `git reset`) fail there. Prior content is readable
   (`git show HEAD:path`) and restorable with the edit tools.
 """
 
-# Fills __CONTAINER_RULE__ only under container isolation: commands see the container's path to
-# the workspace, the file tools the host's; they are the same files.
+# Fills __CONTAINER_RULE__ only under container isolation while commands are allowed: commands see
+# the container's path to the workspace, the file tools the host's; they are the same files.
 CONTAINER_RULE = """- run_command runs inside a container, where the workspace is
   `__COMMAND_ROOT__`; the file tools use the host path `__HOST_ROOT__`. The same
   files; give commands container paths and file tools host paths.
@@ -108,8 +108,8 @@ LISTED_NETWORK_RULE = """- Commands reach other machines only over https, and on
   operator allows; a command's result names a refused host.
 """
 
-# Fills __PARTIAL_FS_RULE__ only under partial isolation with protect paths (Landlock denies new
-# top-level entries there).
+# Fills __PARTIAL_FS_RULE__ only while commands are allowed under partial isolation with protect
+# paths (Landlock denies new top-level entries there).
 PARTIAL_FS_RULE = """- Under partial isolation, jailed commands cannot CREATE new
   top-level files or directories in the workspace root (existing entries
   are writable as normal). If a build tool needs a new top-level entry

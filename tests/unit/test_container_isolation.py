@@ -457,7 +457,10 @@ def test_the_mounted_root_is_the_repository_of_a_linked_worktree(tmp_path: pathl
 
 
 def test_the_prompt_tells_the_model_both_roots() -> None:
-    """Commands get the container path, file tools the host path, and no placeholder leaks."""
+    """Commands get the container path, file tools the host path, and no placeholder leaks.
+
+    A run whose commands are denied reads neither.
+    """
     repo = kinds.RepoSummary(
         root=pathlib.Path("/home/op/repo"),
         branch="main",
@@ -467,15 +470,20 @@ def test_the_prompt_tells_the_model_both_roots() -> None:
         agents_md="",
         recent_log="",
     )
-    prompt = prompt_blocks.build_system_prompt(
-        config=_cfg(),
-        repo=repo,
-        skills=None,
-        isolation="none",
-        container_roots=("/work", "/home/op/repo"),
+    prompt, denied = (
+        prompt_blocks.build_system_prompt(
+            config=_cfg(),
+            repo=repo,
+            skills=None,
+            isolation="none",
+            container_roots=("/work", "/home/op/repo"),
+            commands_allowed=commands,
+        )
+        for commands in (True, False)
     )
     assert "run_command runs inside a container" in prompt
     assert "`/work`" in prompt and "`/home/op/repo`" in prompt
+    assert "__CONTAINER_RULE__" not in denied and "inside a container" not in denied
     for mode in ("run", "plan", "ask", "read_only"):
         local = prompt_blocks.build_system_prompt(
             config=config_model.Config.model_validate({}), repo=repo, mode=mode, skills=None

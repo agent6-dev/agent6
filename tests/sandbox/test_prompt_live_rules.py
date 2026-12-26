@@ -292,12 +292,16 @@ def test_deny_all_takes_the_note_on_commands_out_of_an_ask_and_a_plan(
 
 
 @_FULL
-def test_deny_all_takes_the_rule_on_the_listed_network_out(drive: _Drive) -> None:
+def test_deny_all_takes_the_rules_on_the_listed_network_and_on_git_out(drive: _Drive) -> None:
+    """The rule on the read-only `.git` stayed, though no command was left to meet it."""
     config = f'network = "listed"\n{_ASK}'
     sent = drive(_start(), config, steps=[_COMMAND, _READ], answers=["session-deny"], level="full")
     before, after = _around(sent)
-    assert loop.LISTED_NETWORK_RULE in before
-    assert after == _without(before, "no-verify-command").replace(loop.LISTED_NETWORK_RULE, "")
+    kept = _without(before, "no-verify-command")
+    for rule in (loop.LISTED_NETWORK_RULE, loop.GIT_PROTECT_RULE):
+        assert rule in before
+        kept = kept.replace(rule, "")
+    assert after == kept
 
 
 @_LEVELS
