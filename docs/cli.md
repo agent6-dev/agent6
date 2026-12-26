@@ -299,7 +299,10 @@ At launch, a note names the state directory when its filesystem has less than 10
 agent6 exec ID -- pwd         # a command inside the run's jail and network, on your terminal or pipe
 agent6 exec --new             # your shell in a fresh sandbox; append -- COMMAND to run a command instead
 agent6 forward ID 8000        # reach a port inside the run's network; --local-port N
+agent6 sessions show ID       # what it is serving, and the command to open it (the TUI dashboard and web run headers say the same)
 ```
+
+None of them is reachable by the model.
 
 `agent6 exec` runs your own command on your own stdio.
 

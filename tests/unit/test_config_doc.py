@@ -47,9 +47,9 @@ def test_config_template_lists_tables_by_name() -> None:
     template = (_ROOT / "docs" / "config_template.md").read_text(encoding="utf-8")
     headings = re.findall(r"^## (.+)$", template, re.MULTILINE)
     assert headings[:3] == ["Rules", "Where config lives", "Creating and inspecting"]
-    assert headings[-2:] == ["Reaching a run's network", "Environment variables"]
+    assert headings[-1] == "Environment variables"
     tables = []
-    for heading in headings[3:-2]:
+    for heading in headings[3:-1]:
         match = re.match(r"`\[(\w+)", heading)
         assert match, heading
         tables.append(match[1])
