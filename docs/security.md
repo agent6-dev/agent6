@@ -1560,6 +1560,7 @@ A machine can keep agents on the provider API while one reviewed, fixed-argv `to
     - for a bundle outside the workspace, a `tool` state's jail holds its `scripts/` alone, and an `agent` state's jail none of it
     - machine start refuses such a bundle when its `scripts/` overlaps a place a state of the machine can write (a `sandbox.extra_write_paths` entry, host `/tmp` below `full` `sandbox.isolation`, the jail's persistent HOME, or the instance's `data/`), since a later `tool` state would run what an earlier state wrote
     - the `scripts/` grant goes through the `sandbox.hide_paths` check every grant gets: inside a listed entry it refuses the start, naming both
+    - a `sandbox.hide_paths` entry in the instance's own `data/` refuses the start: a `tool` state's jail gets that folder whole
 - `machine check`, `machine test` and `machine create` run ruff, pyrefly and the mock tests through `run_in_jail` with no network
     - only `full` `sandbox.isolation` cuts a child off the network: under `partial` and `none` none of the three runs, and the command says so
     - ruff sees its own binary, the scripts and the one ruff config that governs them; the scripts are writable only while `machine create` applies ruff's safe fixes to its own draft

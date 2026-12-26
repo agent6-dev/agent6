@@ -2,10 +2,10 @@
 # Copyright 2026 Eric Lesiuta
 """Check a machine on the host before `machine run` or `create` drives it.
 
-Refuses a state's `pass_env` the operator did not allow and a `scripts/` grant the run cannot
-hold, resolves the machine's read-only protect paths, warns where a command could put other machine
-files in their place, and builds the operator notify hook. The hook runs through
-`finalize.run_notify_hook`, the one runner both notify hooks share.
+Refuses a state's `pass_env` the operator did not allow, a `scripts/` grant the run cannot hold
+and a hidden path in the instance's `data/`. Resolves the machine's read-only protect paths, warns
+where a command could put other machine files in their place, and builds the operator notify hook.
+The hook runs through `finalize.run_notify_hook`, the one runner both notify hooks share.
 """
 
 from __future__ import annotations
@@ -103,6 +103,39 @@ def scripts_grant_refusal(
             )
             if refusal is not None:
                 return refusal
+    return None
+
+
+def hidden_data_refusal(
+    data: pathlib.Path,
+    states: Mapping[str, schema.StateSpec],
+    configs: state_configs.MachineConfigs,
+) -> str | None:
+    """Return the refusal for a hidden path in the data folder that tool states are given, or None.
+
+    The launcher binds the folder again after the masks at `full`, and `partial` has no masks.
+
+    Args:
+        data: The instance's data folder.
+        states: The machine's states, by name.
+        configs: The run's resolved configs.
+
+    Returns:
+        The refusal for the first entry of a jailed tool state that is the folder or in it. An
+        entry that holds the folder is not one: the folder is granted out of it.
+    """
+    for name, state in states.items():
+        resolved = configs.states[name] if isinstance(state, schema.ToolState) else None
+        if resolved is None or resolved.isolation == "none":
+            continue
+        for entry in resolved.config.sandbox.hide_paths:
+            if pathlib.Path(entry).resolve().is_relative_to(data.resolve()):
+                return (
+                    f"sandbox.hide_paths lists {entry!r}, which overlaps {str(data)!r} (the"
+                    " machine's data folder). A tool state's command gets that folder whole, so"
+                    " nothing in it stays hidden. Drop the entry, or keep what it names outside"
+                    " that folder."
+                )
     return None
 
 

@@ -20,6 +20,7 @@ from agent6.app.machine import agent, host_preflight, run, state_configs
 from agent6.config import model as config_model
 from agent6.machine import contracts, live_world
 from agent6.sandbox import jail, tool_paths
+from agent6.sessions import layout
 
 _TOOL = """
 machine = "checker"
@@ -297,3 +298,68 @@ def test_a_tool_states_policy_takes_the_list_of_its_own_level(tmp_path: pathlib.
         "jailed": (ws / ".git", ws / "machines"),
         "shared": (machine, ws / "machines/scripts"),
     }
+
+
+def _exit(machine: pathlib.Path) -> tuple[int, list[str]]:
+    """Run the machine, and return the exit code and the refusals it printed."""
+    said: list[str] = []
+    reporter = app_reporter.Reporter(out=said.append, err=said.append)
+    code = run.run_machine(machine, reporter)
+    return code, [line for line in said if line.startswith("REFUSING: ")]
+
+
+@pytest.mark.parametrize("level", ["full", "partial"])
+@pytest.mark.parametrize("hidden", ["deep/in/app.env", "absent.env", "."])
+def test_a_hidden_path_in_the_machines_own_data_folder_refuses_the_start(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    full: list[kinds.JailPolicy],
+    hidden: str,
+    level: str,
+) -> None:
+    """Each tool state's jail gets `data/` over the masks, so its commands read the entry."""
+    ws = tmp_path.resolve() / "ws"
+    machine = _bundle(ws)
+    monkeypatch.chdir(ws)
+    data = layout.machines_root(paths.state_dir(ws)) / "checker" / "data"
+    (data / "deep/in").mkdir(parents=True)
+    (data / "deep/in/app.env").touch()
+    entry = data / hidden
+    _operator(f'[sandbox]\nisolation = "{level}"\nhide_paths = ["{entry}"]\n')
+    assert _exit(machine) == (
+        2,
+        [
+            f"REFUSING: sandbox.hide_paths lists {str(entry)!r}, which overlaps {str(data)!r}"
+            " (the machine's data folder). A tool state's command gets that folder whole, so"
+            " nothing in it stays hidden. Drop the entry, or keep what it names outside that"
+            " folder."
+        ],
+    )
+    assert full == []
+
+
+@pytest.mark.parametrize(
+    ("level", "hidden"),
+    [
+        ("full", "other/data/app.env"),
+        ("partial", "other/data/app.env"),
+        ("full", "checker"),
+        ("partial", "checker"),
+        ("none", "checker/data/app.env"),
+    ],
+)
+def test_a_hidden_path_that_no_tool_state_is_given_alone_starts(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    full: list[kinds.JailPolicy],
+    level: str,
+    hidden: str,
+) -> None:
+    """Another instance's folder, the whole instance folder, and a level with no jail."""
+    ws = tmp_path.resolve() / "ws"
+    machine = _bundle(ws)
+    monkeypatch.chdir(ws)
+    entry = layout.machines_root(paths.state_dir(ws)) / hidden
+    _operator(f'[sandbox]\nisolation = "{level}"\nhide_paths = ["{entry}"]\n')
+    assert _exit(machine) == (0, [])
+    assert full

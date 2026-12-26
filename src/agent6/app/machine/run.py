@@ -653,6 +653,10 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
             if refusal is not None:
                 reporter.refuse(f"{label}{refusal}")
                 return 2
+        refusal = host_preflight.hidden_data_refusal(root / "data", spec.states, configs)
+        if refusal is not None:
+            reporter.refuse(refusal)
+            return 2
         scripts = bundle.scripts_path(path.parent, cwd)
         if has_tool_state and scripts.is_absolute():
             try:
