@@ -143,7 +143,8 @@ def test_only_the_held_jail_waits_for_its_block(elsewhere: pathlib.Path, isolati
         with held.jail.spawn(["git", "--version"], env={}, cwd=held.jail.temp) as call:
             out, err = call.communicate(timeout=30)
             assert call.returncode == 0, err
-            assert out.decode().strip() == routing._git(sibling, "--version")
+            # The jail's PATH starts at /usr/bin: the host's first git can be another version.
+            assert out.decode().startswith("git version "), out
         assert held.jail.temp.is_dir()
         assert not idle.temp.exists()
         assert other.temp.is_dir()
