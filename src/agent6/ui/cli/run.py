@@ -14,8 +14,9 @@ import shutil
 import sys
 import time
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
+from agent6 import budget as agent6_budget
 from agent6 import directive, errors, kinds, paths, portable
 from agent6.app import frontend, preflight, run
 from agent6.app.parallel import children as app_children
@@ -174,9 +175,6 @@ def session_frontend(config_paths: tuple[pathlib.Path, ...] = ()) -> frontend.Se
             mcp_manager=mcp_manager,
             console_view=console_cell[0],
             steer_cell=steer_cell,
-        ),
-        run_ask_repl=lambda wf, budget, layout, first_question, operator_task: ask.run_ask_repl(
-            wf, budget, layout, first_question=first_question, operator_task=operator_task
         ),
         save_ask_transcript=lambda layout, question, answer: ask.save_ask_transcript(
             layout, question=question, answer=answer
@@ -363,6 +361,7 @@ def _cmd_run(
     pins: tuple[str, ...] = (),
     model: str = "",
     images: Sequence[pathlib.Path] = (),
+    budget_settled: Callable[[agent6_budget.BudgetTracker], None] = lambda _budget: None,
 ) -> int:
     """Adapt `agent6 run`, `plan` and `ask` argv and drive the lifecycle.
 
@@ -393,6 +392,7 @@ def _cmd_run(
         pins: The pinned session ids.
         model: The `--model` override.
         images: The `--image` files, sent with the task.
+        budget_settled: Receives the execution's budget tracker once its spend is settled.
 
     Returns:
         The exit code; 2 on a refusal.
@@ -447,7 +447,9 @@ def _cmd_run(
         return run.run_task(
             cfg,
             task,
-            frontend=session_frontend(config_paths),
+            frontend=dataclasses.replace(
+                session_frontend(config_paths), budget_settled=budget_settled
+            ),
             started_at=time.time(),
             execution_id=uuid.uuid4().hex,
             operator_task=operator_task,

@@ -1,0 +1,254 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Eric Lesiuta
+"""A follow-up at the terminal's `ask>` prompt resumes the session, read off the provider's wire."""
+
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import pty
+import select
+import sys
+import time
+from typing import Any
+
+import pytest
+
+from agent6 import paths
+from agent6.sessions import layout as sessions_layout
+from agent6.ui import spawn
+from agent6.ui.cli import entry
+from tests import launch_env
+from tests.unit import test_tty_prompt
+
+pytestmark = [
+    pytest.mark.needs_pty,
+    pytest.mark.filterwarnings(
+        "ignore:This process.*is multi-threaded, use of fork:DeprecationWarning"
+    ),
+]
+
+_PROMPT = b"ask> "
+
+
+class _Terminal:
+    """One `agent6` command on its own pty: wait for a prompt, type a line, read the rest."""
+
+    def __init__(self, *args: str) -> None:
+        self.shown = b""
+        self._deadline = time.monotonic() + 90
+        self._pid, self._master = pty.fork()
+        if self._pid == 0:  # pragma: no cover - the child process
+            if not pathlib.Path("/dev/tty").exists():
+                # A jail can expose the pty slave without the /dev/tty alias.
+                script = (
+                    "import os; from agent6 import portable; "
+                    "from agent6.ui.cli import entry, steer_tty; "
+                    "steer_tty.TTY_PATH = os.ttyname(0); "
+                    "portable.has_controlling_tty = lambda: os.tcgetpgrp(0) == os.getpgrp(); "
+                    "raise SystemExit(entry.cli_main())"
+                )
+                os.execv(sys.executable, [sys.executable, "-c", script, *args])
+            exe = spawn.agent6_exe()
+            os.execv(exe, [exe, *args])
+
+    def _read(self) -> bool:
+        """Add what the terminal shows next; False once the command closed it."""
+        if not select.select([self._master], [], [], 0.5)[0]:
+            return True
+        try:
+            chunk = os.read(self._master, 4096)
+        except OSError:
+            return False
+        self.shown += chunk
+        return bool(chunk)
+
+    def answer(self, line: str) -> None:
+        """Type one line at the next `ask>` prompt the terminal shows."""
+        start = len(self.shown)
+        while _PROMPT not in self.shown[start:] and time.monotonic() < self._deadline:
+            if not self._read():
+                break
+        if _PROMPT not in self.shown[start:]:
+            self._deadline = 0.0  # the command is not at its prompt: end it now
+            self.close()
+            pytest.fail(f"no ask> prompt for {line!r}:\n{self.text()}")
+        os.write(self._master, (line + "\n").encode())
+
+    def close(self) -> int | None:
+        """Return the command's exit code, None when it had to be killed at the deadline."""
+        while time.monotonic() < self._deadline and self._read():
+            pass
+        try:
+            return test_tty_prompt._reap(self._pid, self._deadline)
+        finally:
+            os.close(self._master)
+
+    def text(self) -> str:
+        """Return what the terminal showed so far."""
+        return self.shown.decode(errors="replace")
+
+
+def _prepare(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, url: str) -> pathlib.Path:
+    """Enter a scratch directory under a scratch HOME whose config names the stub provider."""
+    home = tmp_path / "home"
+    work = tmp_path / "work"
+    work.mkdir(parents=True)
+    (work / "notes.txt").write_text("alpha\n", encoding="utf-8")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(home / ".local" / "state"))
+    monkeypatch.setenv("AGENT6_ALLOW_ROOT", "1")
+    config = home / ".config" / "agent6" / "config.toml"
+    config.parent.mkdir(parents=True)
+    config.write_text(
+        f'[providers.stub]\nbackend = "openai"\nbase_url = "{url}"\nauth_style = "none"\n'
+        '[models.default]\nmodel = "stub/m"\n'
+        '[sandbox]\nisolation = "none"\nrun_commands = "deny"\n'
+        '[review]\nwhen = "never"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(work)
+    return paths.state_dir(work) / "sessions" / "asks"
+
+
+def _rows(session_dir: pathlib.Path) -> list[dict[str, Any]]:
+    """Return the session's journal rows."""
+    log = session_dir / sessions_layout.LOGS_NAME
+    return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+
+
+def _types(session_dir: pathlib.Path, *wanted: str) -> list[str]:
+    """Return the session's journal row types among `wanted`, in order."""
+    return [row["type"] for row in _rows(session_dir) if row["type"] in wanted]
+
+
+def _position(messages: list[dict[str, Any]], role: str, holds: str) -> int:
+    """Return the index of the one message of a role whose JSON holds the text."""
+    (found,) = (
+        index
+        for index, message in enumerate(messages)
+        if message["role"] == role and holds in json.dumps(message)
+    )
+    return found
+
+
+def test_a_follow_up_sends_the_first_questions_turns_as_messages(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A follow-up pasted the earlier questions and answers into one new task as text.
+
+    The second question's request holds the first question's own messages: the question, the
+    tool call, the tool's result and the answer.
+    """
+    read = ("read_file", {"path": "notes.txt"})
+    replies = [read, "The note says alpha.", "It has one line."]
+    with launch_env.scripted_provider(replies) as (url, calls):
+        asks = _prepare(tmp_path, monkeypatch, url)
+        terminal = _Terminal("ask", "-i", "What does notes.txt say?")
+        terminal.answer("How many lines does it have?")
+        terminal.answer("/exit")
+        assert terminal.close() == 0, terminal.text()
+
+    assert len(calls) == 3, terminal.text()
+    messages = calls[2]["messages"]
+    assert "conversation-so-far" not in json.dumps(messages)
+    order = [
+        _position(messages, "user", "What does notes.txt say?"),
+        _position(messages, "assistant", "read_file"),
+        _position(messages, "tool", "alpha"),
+        _position(messages, "assistant", "The note says alpha."),
+        _position(messages, "user", "How many lines does it have?"),
+    ]
+    assert order == sorted(order)
+    (session,) = asks.iterdir()
+    assert _types(session, "session.start", "session.resume") == [
+        "session.start",
+        "session.resume",
+    ]
+    transcript = (session / "transcript.md").read_text(encoding="utf-8")
+    assert [line for line in transcript.splitlines() if line.startswith("#")] == [
+        "# agent6 ask",
+        "## Question",
+        "## Answer",
+        "## Question (continued)",
+        "## Answer",
+    ]
+
+
+def test_reset_starts_a_new_session_for_the_next_question(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`/reset` kept the session id, so the next question wrote a second start on one journal.
+
+    The question after `/reset` starts a session of its own, and its request holds none of
+    the earlier turns.
+    """
+    with launch_env.scripted_provider(["First answer.", "Second answer."]) as (url, calls):
+        asks = _prepare(tmp_path, monkeypatch, url)
+        terminal = _Terminal("ask", "-i")
+        terminal.answer("first question")
+        terminal.answer("/reset")
+        terminal.answer("second question")
+        terminal.answer("/exit")
+        assert terminal.close() == 0, terminal.text()
+
+    assert len(calls) == 2, terminal.text()
+    sent = json.dumps(calls[1]["messages"])
+    assert "second question" in sent
+    assert "first question" not in sent and "First answer." not in sent
+    started: list[str] = []
+    for session in asks.iterdir():
+        rows = [row for row in _rows(session) if row["type"].startswith("session.")]
+        assert [row["type"] for row in rows] == ["session.start", "session.stop"]
+        assert rows[0]["session_id"] == session.name
+        started.append(rows[0]["user_task"])
+    assert sorted(started) == ["first question", "second question"], terminal.text()
+
+
+def test_two_questions_are_two_executions_with_their_own_allowance(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """One tracker served every question, and each question's turns restarted at 1.
+
+    The second question overwrote the first question's checkpoint, and a cap the first
+    question nearly used up ended the prompt after the second.
+    """
+    with launch_env.scripted_provider(["First answer.", "Second answer."], cost_usd=0.02) as (
+        url,
+        calls,
+    ):
+        session = _prepare(tmp_path, monkeypatch, url) / "spend"
+        terminal = _Terminal(
+            "ask", "-i", "--session-id", "spend", "--max-usd", "0.03", "first question"
+        )
+        terminal.answer("/cost")
+        checkpoints = session / "checkpoints"
+        first = {path.name: path.read_bytes() for path in checkpoints.iterdir()}
+        terminal.answer("second question")
+        terminal.answer("/cost")
+        terminal.answer("/exit")
+        assert terminal.close() == 0, terminal.text()
+
+    shown = terminal.text()
+    assert len(calls) == 2, shown
+    assert "budget exhausted" not in shown
+    # Each question's end and each `/cost` print that question's own $0.02 against the cap.
+    assert shown.count("cost=$0.02 of $0.03") == 4, shown
+    assert shown.count("$0.04") == 1 and "RUN TOTAL (all 2 executions): $0.04" in shown, shown
+    rows = _rows(session)
+    assert _types(session, "session.start", "session.resume") == [
+        "session.start",
+        "session.resume",
+    ]
+    (resume,) = (row for row in rows if row["type"] == "session.resume")
+    assert resume["turn"] == 2
+    assert [row["turns"] for row in rows if row["type"] == "session.stop"] == [1, 2]
+    assert list(first) == ["0001.json"]
+    assert (checkpoints / "0001.json").read_bytes() == first["0001.json"]
+    assert sorted(path.name for path in checkpoints.iterdir()) == ["0001.json", "0002.json"]
+    capsys.readouterr()
+    assert entry.main(["sessions", "show", "spend"]) == 0
+    status = capsys.readouterr().out
+    assert "(latest execution)  usage $0.04 (all 2 executions)" in status, status

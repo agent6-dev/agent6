@@ -1179,7 +1179,7 @@ Shared fields: `turn`.
 
 ### session.start
 
-Emitted when the session is created, and at each later question of an `ask` REPL.
+Emitted when the session is created.
 
 Shared fields: `session_id` (optional), `user_task`, `mode`, `execution_id`, `images[].media_type`, `images[].byte_size`, `images[].sha256`.
 

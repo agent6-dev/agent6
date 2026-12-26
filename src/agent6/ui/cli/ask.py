@@ -1,23 +1,20 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""The `agent6 ask` flow: the seed digest, the interactive ask REPL and the transcripts."""
+"""The `agent6 ask` flow: the seed digest, the `--file` seeds and the transcript."""
 
 from __future__ import annotations
 
 import dataclasses
 import json
 import pathlib
-import sys
 from typing import Any
 
-from agent6 import budget as agent6_budget
-from agent6 import budget_summary, directive, errors, evidence, json_shape, paths
-from agent6.harness import loop, loop_snapshot, operator_bridge
+from agent6 import errors, evidence, json_shape, paths
 from agent6.sessions import id
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import media_files, tool_errors
-from agent6.ui.cli import common, steer_tty
+from agent6.ui.cli import common
 from agent6.vcs.git import ref_read, tree_read
 from agent6.viewmodel import events, listing
 from agent6.viewmodel.session import log as session_log
@@ -315,92 +312,3 @@ def save_ask_transcript(
         f"# agent6 ask\n\n## Question\n\n{question}\n\n## Answer\n\n{answer}\n",
         encoding="utf-8",
     )
-
-
-def save_ask_repl_transcript(
-    layout: sessions_layout.SessionLayout, conversation: list[tuple[str, str]]
-) -> None:
-    """Write the cumulative transcript for an interactive ask session."""
-    parts = ["# agent6 ask (interactive)\n"]
-    for i, (q, a) in enumerate(conversation, 1):
-        parts.append(f"## Q{i}\n\n{q}\n\n## A{i}\n\n{a}\n")
-    (layout.session_dir / "transcript.md").write_text("\n".join(parts), encoding="utf-8")
-
-
-def run_ask_repl(  # noqa: PLR0912  # the input loop and each local command
-    wf: loop.Harness,
-    budget: agent6_budget.BudgetTracker,
-    layout: sessions_layout.SessionLayout,
-    *,
-    first_question: str,
-    operator_task: str | None = None,
-) -> loop_snapshot.SessionResult:
-    """Run a multi-turn ask, each follow-up re-entering the loop with the prior Q&A as context.
-
-    Args:
-        wf: The harness, with its provider, jail and budget set up once.
-        budget: The budget tracker.
-        layout: The ask's layout.
-        first_question: The composed question the command line carried.
-        operator_task: The first question before composition, when available.
-
-    Returns:
-        The last turn's result.
-    """
-    commands = " ".join(c.name for c in directive.commands_for("ask -i"))
-    print(
-        f"[agent6] ask REPL: type a follow-up, or {commands} (Ctrl-D exits).",
-        file=sys.stderr,
-    )
-    conversation: list[tuple[str, str]] = []
-    pending = first_question.strip()
-    result: loop_snapshot.SessionResult | None = None
-    while True:
-        if pending:
-            words = operator_task if operator_task is not None else pending
-            question = pending
-            pending = ""
-        else:
-            try:
-                with steer_tty.idle_prompt_sigint():
-                    question = input("\nask> ")
-                    words = question
-            except (EOFError, KeyboardInterrupt):
-                print(file=sys.stderr)
-                break
-        if not question:
-            continue
-        if question in ("/quit", "/q", "/exit"):
-            break
-        if question == "/cost":
-            print(budget_summary.format_summary(budget), file=sys.stderr)
-            continue
-        if question == "/reset":
-            conversation = []
-            print("[agent6] conversation reset.", file=sys.stderr)
-            continue
-        if (prepared := operator_bridge.review_message(wf.bridge, question)) is not None:
-            inject, message = prepared
-            if not inject:
-                print(message, flush=True)
-                continue
-            question = message
-        if conversation:
-            ctx = "\n\n".join(f"Q: {q}\nA: {a}" for q, a in conversation)
-            augmented = (
-                f"<conversation-so-far>\n{ctx}\n</conversation-so-far>\n\nFollow-up: {question}"
-            )
-        else:
-            augmented = question
-        result = wf.run(augmented, operator_task=words)
-        print(result.summary, flush=True)
-        conversation.append((question, result.summary))
-        save_ask_repl_transcript(layout, conversation)
-        if budget.is_exhausted():
-            print("[agent6] budget exhausted; ending the REPL.", file=sys.stderr)
-            break
-    if result is None:
-        return loop_snapshot.SessionResult(
-            completed=True, reason="ask_repl_empty", summary="", turns=0, tool_calls=0
-        )
-    return result

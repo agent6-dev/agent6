@@ -27,7 +27,7 @@ class TaskLabel:
     continued_task: str = ""
 
     def start(self, task: str) -> TaskLabel:
-        """Return the first non-empty task; REPL questions do not rename the session.
+        """Return the first non-empty task; a second start does not rename the session.
 
         Args:
             task: The task an execution starts with.

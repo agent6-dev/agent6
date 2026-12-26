@@ -455,7 +455,7 @@ def test_run_execution_prepares_before_inference_and_reuses_the_session(
         resume_state_path=session_layout.session_dir / "loop_state.json",
         undo_forker=lambda: None,
         prompts=prompts,
-        ask_transcript_task=None,
+        ask_transcript_task="",
     )
     try:
         with pytest.raises(

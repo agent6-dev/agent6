@@ -161,7 +161,7 @@ class SessionResumeInterrupted(Event):
 
 
 class SessionStart(Event):
-    """Emitted when the session is created, and at each later question of an `ask` REPL."""
+    """Emitted when the session is created."""
 
     TYPE: ClassVar[str] = "session.start"
     worker_pid: int | None = pydantic.Field(

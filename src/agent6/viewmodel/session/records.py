@@ -152,9 +152,8 @@ class VerifyView:
 class TrackerUsage:
     """The current budget tracker's usage beside the caps that bound it.
 
-    A tracker counts from the session's start or its latest resume; an `ask` REPL keeps one
-    across its questions. A cap is None until a `budget.update` carries it;
-    a recorded -1 means unlimited and a recorded 0 means refused.
+    A tracker counts from the session's start or its latest resume. A cap is None until a
+    `budget.update` carries it; a recorded -1 means unlimited and a recorded 0 means refused.
 
     Attributes:
         input_tokens: Input tokens; None until a budget row carries the counters.

@@ -96,7 +96,7 @@ class TelemetryFold:
         self._review = review.ReviewView()
         self._findings: set[str] = set()
         # The budget readings are cumulative per tracker: a resume banks the prior spend and
-        # restarts them; the ask REPL's repeated starts share one tracker.
+        # restarts them; the repeated starts of a log an earlier ask REPL wrote share one tracker.
         self._usd_seen = 0.0
         self._plan_seen = 0.0
 

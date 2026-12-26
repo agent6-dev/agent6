@@ -19,7 +19,6 @@ from agent6 import budget, kinds, portable
 from agent6.app.parallel import children, relay
 from agent6.app.session import mcp_roster
 from agent6.config import model as config_model
-from agent6.harness import loop, loop_snapshot
 from agent6.sessions import event_log, ipc_approvals, layout
 from agent6.tools import mcp_client, operator_prompts
 
@@ -161,7 +160,6 @@ class SessionFrontend:
         confirm_run_on_run_branch: Confirms starting on a run branch.
         prompt_detach_away_mode: Asks the away mode when the run detaches.
         build_repl_hook: Builds the `run -i` / `ask -i` hook.
-        run_ask_repl: Runs the ask REPL.
         save_ask_transcript: Saves an ask's transcript.
         build_parent_spawner: Builds the dispatch spawner or None. The parent sink records child
             activity. The watch answers child prompts and counts spend.
@@ -171,6 +169,7 @@ class SessionFrontend:
         mcp_servers: Editor servers for this execution only.
         spawn_detached_resume: (cwd, session_id, flags) -> spawns the detached execution under
             this invocation's overrides as CLI options (see `session_setup.override_flags`).
+        budget_settled: Receives the execution's budget tracker once its spend is settled.
     """
 
     capabilities: FrontendCapabilities
@@ -192,10 +191,6 @@ class SessionFrontend:
         [pathlib.Path, budget.BudgetTracker, str, mcp_client.MCPManager | None],
         Callable[[int, str], kinds.AutoCommitDirective],
     ]
-    run_ask_repl: Callable[
-        [loop.Harness, budget.BudgetTracker, layout.SessionLayout, str, str | None],
-        loop_snapshot.SessionResult,
-    ]
     save_ask_transcript: Callable[[layout.SessionLayout, str, str], None]
     build_parent_spawner: Callable[
         [
@@ -216,3 +211,4 @@ class SessionFrontend:
     spawn_detached_resume: Callable[[pathlib.Path, str, Sequence[str]], str]
     worker_registered: Callable[[], None] = lambda: None
     mcp_servers: tuple[mcp_roster.EditorEntry, ...] = ()
+    budget_settled: Callable[[budget.BudgetTracker], None] = lambda _budget: None

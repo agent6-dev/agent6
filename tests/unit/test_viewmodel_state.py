@@ -937,8 +937,8 @@ def test_model_result_tracks_context_tokens_and_provider() -> None:
 def test_run_start_after_run_end_unfinishes_without_banking() -> None:
     """A session.start without a resume marker clears the terminal state and banks no usd.
 
-    The ask REPL re-enters run() per follow-up on one BudgetTracker, so usd_total is already
-    cumulative and banking would double-count.
+    An earlier ask REPL wrote one start per question from one BudgetTracker, so usd_total is
+    already cumulative and banking would double-count.
     """
     s = viewmodel_state.initial_state()
     s = viewmodel_state.apply_event(s, {"type": "session.start", "user_task": "q"})

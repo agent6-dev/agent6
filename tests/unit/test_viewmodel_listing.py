@@ -1308,7 +1308,7 @@ def test_summary_settle_after_a_red_gate_reads_gate_red(tmp_path: pathlib.Path) 
 
 
 def test_summary_second_run_start_reads_running(tmp_path: pathlib.Path) -> None:
-    """An ask REPL follow-up on the same log reads "running" while it streams, not "answered"."""
+    """A second start on a log an earlier ask REPL wrote reads "running", not "answered"."""
     rd = _write_run(
         tmp_path,
         "asks",
@@ -1828,7 +1828,7 @@ def test_manifest_and_journal_use_the_same_task_derivation() -> None:
 
 
 def test_ask_repl_questions_are_not_continuations(tmp_path: pathlib.Path) -> None:
-    """Two ask REPL questions retain one task line, even with a different manifest task."""
+    """Two starts an earlier ask REPL wrote retain one task line, whatever the manifest's task."""
     from agent6.viewmodel.session import state
 
     journal = [

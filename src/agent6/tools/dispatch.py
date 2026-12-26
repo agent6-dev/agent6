@@ -272,15 +272,8 @@ class ToolDispatcher:
         """The execution identity, assigned before setup can run."""
         return self._execution_id
 
-    @execution_id.setter
-    def execution_id(self, value: str) -> None:
-        if value != self._execution_id:
-            self._execution_id = value
-            self._stop = ipc.StopReader(self._session_dir, value)
-            self._record_target(self.execution_target)
-
     def stop(self) -> ipc.StopRequest | None:
-        """Return the current execution's stop, including after a REPL rotation."""
+        """Return the current execution's stop."""
         return self._stop()
 
     def _record_target(self, target: kinds.ExecutionTarget | None) -> None:

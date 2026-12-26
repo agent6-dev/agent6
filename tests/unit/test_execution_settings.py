@@ -113,21 +113,30 @@ def test_an_explicit_flag_is_the_source_even_when_the_file_value_matches(
 def test_each_execution_keeps_its_own_settings_in_show_receipt_and_telemetry(
     tmp_path: pathlib.Path,
 ) -> None:
-    """A second start keeps the earlier settings only as evidence."""
+    """A resumed execution keeps the earlier settings only as evidence."""
     config = paths.repo_config_path(tmp_path)
     config.parent.mkdir(parents=True, exist_ok=True)
     directory = tmp_path / "proof"
     directory.mkdir()
     events = event_log.EventSink(directory / "logs.jsonl")
     fold = telemetry.TelemetryFold("proof")
-    for eid, cap in (("one", 1), ("two", 2)):
+    starts = (
+        journal.SessionStart(execution_id="one", user_task="work", mode="run"),
+        journal.SessionResume(
+            session_id="proof",
+            execution_id="two",
+            user_task="work",
+            steer="",
+            mode="run",
+            turn=2,
+            messages=1,
+        ),
+    )
+    for cap, start in enumerate(starts, 1):
         config.write_text(f"[budget]\nmax_usd={cap}\n")
         eff = layer.load_effective(tmp_path)
         process.emit_session_start(
-            events,
-            directory,
-            journal.SessionStart(execution_id=eid, user_task="work", mode="run"),
-            settings=execution_settings.observations(eff.config, eff),
+            events, directory, start, settings=execution_settings.observations(eff.config, eff)
         )
     scan = log.scan_session_log(events.path)
     assert [r.execution_id for r in scan.settings] == ["one", "two"]

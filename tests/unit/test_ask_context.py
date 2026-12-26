@@ -9,10 +9,11 @@ import os
 import pathlib
 import subprocess
 import threading
+from typing import Any
 
 import pytest
 
-from agent6 import budget, paths
+from agent6 import budget, directive, errors, kinds, paths
 from agent6.ui.cli import ask, entry, session_prompt
 from tests.unit import test_operator_images, test_run_from_session
 
@@ -228,8 +229,8 @@ def test_ask_keeps_both_questions_in_the_named_session(
     asks = paths.state_dir(repo) / "sessions" / "asks"
     assert [p.name for p in asks.iterdir() if p.is_dir()] == ["X"]
     transcript = (asks / "X" / "transcript.md").read_text(encoding="utf-8")
-    assert "## Q1\n\nfirst question" in transcript
-    assert "## Q2\n\nsecond question" in transcript
+    assert "## Question\n\nfirst question" in transcript
+    assert "## Question (continued)\n\nsecond question" in transcript
 
 
 @pytest.mark.parametrize(
@@ -304,72 +305,142 @@ def test_ask_transcript_snippet_skips_digest_tags() -> None:
     assert session_status.task_snippet(with_answer_heading_in_file) == "what does this note say?"
 
 
-def test_ask_repl_multi_turn_carries_context(
+class _Commands:
+    """Stand in for the start and resume commands, keeping what the ask prompt asked of each."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, repo: pathlib.Path) -> None:
+        self.asks = paths.state_dir(repo) / "sessions" / "asks"
+        self.calls: list[tuple[str, ...]] = []
+        self.starts: list[int | Exception] = []  # each start's exit code, or what it raises
+        monkeypatch.chdir(repo)
+        monkeypatch.setattr(session_prompt.run, "_cmd_run", self.start)
+        monkeypatch.setattr(session_prompt.resume, "_cmd_resume", self.resume)
+
+    def typed(self, monkeypatch: pytest.MonkeyPatch, *lines: str) -> None:
+        """Answer the prompt with each line in turn."""
+        typed = iter(lines)
+
+        def read(*_prompt: object) -> str:
+            return next(typed)
+
+        monkeypatch.setattr("builtins.input", read)
+
+    def start(self, _config: object, task: str, **flags: Any) -> int:
+        self.calls.append(("start", task, flags["session_id"], flags["context"]))
+        assert flags["mode"] == "ask" and flags["interactive"]
+        outcome = self.starts.pop(0) if self.starts else 0
+        if isinstance(outcome, Exception):
+            raise outcome
+        if outcome == 0:
+            # A start that ran leaves the snapshot a resume reads.
+            (self.asks / flags["session_id"]).mkdir(parents=True)
+            (self.asks / flags["session_id"] / "loop_state.json").write_text("{}")
+            flags["budget_settled"](self.spent(1))
+        return outcome
+
+    def resume(self, _config: object, session_id: str, **flags: Any) -> int:
+        self.calls.append(("resume", flags["steer"], session_id))
+        assert flags["from_next_prompt"] and flags["interactive"] and not flags["force"]
+        flags["budget_settled"](self.spent(2))
+        return 0
+
+    @staticmethod
+    def spent(calls: int) -> budget.BudgetTracker:
+        """Return a tracker that recorded this many one-cent calls."""
+        tracker = budget.BudgetTracker(max_usd=-1, max_tokens_fallback=-1, max_plan_points=-1)
+        for _ in range(calls):
+            tracker.record(
+                route=kinds.ModelRoute("p", "m"),
+                input_tokens=1,
+                output_tokens=1,
+                cache_read_tokens=0,
+                cache_write_tokens=0,
+                cost_usd=0.01,
+            )
+        return tracker
+
+
+def test_the_ask_prompt_starts_a_session_then_resumes_it(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from agent6.harness import loop_snapshot, operator_bridge
-    from agent6.sessions import layout as sessions_layout
+    """Each follow-up re-entered one harness with the earlier answers pasted into its task.
 
-    class _FakeWf:
-        bridge = operator_bridge.OperatorBridge()
-
-        def __init__(self) -> None:
-            self.calls: list[str] = []
-            self.words: list[str] = []
-
-        def run(self, q: str, *, operator_task: str) -> loop_snapshot.SessionResult:
-            self.calls.append(q)
-            self.words.append(operator_task)
-            return loop_snapshot.SessionResult(
-                completed=True,
-                reason="silent_finish",
-                summary=f"answer-{len(self.calls)}",
-                turns=1,
-                tool_calls=0,
-            )
-
-    layout = sessions_layout.SessionLayout(
-        state_dir=paths.state_dir(tmp_path), session_id="x", subdir="asks"
+    The first question starts the session with the command line's id and context, a
+    follow-up resumes it with the question as its steer, and `/reset` makes the next
+    question a start under a new id. `/cost` prints the latest question's summary.
+    """
+    commands = _Commands(monkeypatch, tmp_path)
+    commands.typed(
+        monkeypatch, "/cost", "a follow-up", "/cost", "/reset", "/cost", "another", "/quit"
     )
-    layout.session_dir.mkdir(parents=True)
-    wf = _FakeWf()
-    inputs = iter(["a follow-up", "/quit"])
 
-    def _fake_input(*_a: object) -> str:
-        return next(inputs)
+    assert session_prompt.ask_prompt((), "first question", session_id="X", context="CTX") == 0
 
-    monkeypatch.setattr("builtins.input", _fake_input)
-
-    tracker = budget.BudgetTracker(max_usd=-1, max_tokens_fallback=-1, max_plan_points=-1)
-    result = ask.run_ask_repl(wf, tracker, layout, first_question="first question")  # pyrefly: ignore[bad-argument-type]
-
-    assert wf.calls[0] == "first question"  # turn 1 verbatim
-    assert wf.words == ["first question", "a follow-up"]
-    # turn 2 carried the prior Q&A as context
-    assert "a follow-up" in wf.calls[1]
-    assert "answer-1" in wf.calls[1]
-    from agent6 import directive
-
-    captured = capsys.readouterr()
-    offered = captured.err.split("type a follow-up, or ")[1].split(" (Ctrl-D")[0].split()
+    first, follow_up, second = commands.calls
+    assert first == ("start", "first question", "X", "CTX")
+    assert follow_up == ("resume", "a follow-up", "X")
+    assert second[:2] == ("start", "another") and second[3] == ""
+    assert second[2] not in ("", "X")
+    shown = capsys.readouterr().err
+    offered = shown.split("type a follow-up, or ")[1].split(" (Ctrl-D")[0].split()
     assert offered == [c.name for c in directive.commands_for("ask -i")]
-    assert "answer-1" in captured.out and "answer-2" in captured.out
-    assert result.summary == "answer-2"
-    # cumulative transcript written
-    assert "## Q2" in (layout.session_dir / "transcript.md").read_text(encoding="utf-8")
+    after_first, after_follow_up, after_reset = shown.split("Token + cost summary:")[1:]
+    assert "calls=1 $0.01" in after_first
+    assert "calls=2 $0.02" in after_follow_up
+    assert "[agent6] the next question starts a new session." in after_follow_up
+    assert "calls=2 $0.02" in after_reset
 
 
-def test_ask_transcript_snippet_reads_interactive_transcripts(tmp_path: pathlib.Path) -> None:
-    """The ask snippet skips the REPL headers `## Q1` and `## A1` too."""
-    from agent6.sessions import layout as sessions_layout
+@pytest.mark.parametrize("earlier", [False, True], ids=["refused", "refused-on-a-taken-id"])
+def test_the_ask_prompt_starts_again_after_a_start_that_did_not_run(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *, earlier: bool
+) -> None:
+    """A start refused on a taken `--session-id` read as started, by that session's snapshot.
+
+    Until a start writes its own snapshot, the next question is a start with the same id
+    and context.
+    """
+    commands = _Commands(monkeypatch, tmp_path)
+    commands.starts = [2, 2]
+    if earlier:
+        (commands.asks / "X").mkdir(parents=True)
+        (commands.asks / "X" / "loop_state.json").write_text("{}")
+    commands.typed(monkeypatch, "again", "/cost", "/quit")
+
+    assert session_prompt.ask_prompt((), "first question", session_id="X", context="CTX") == 2
+
+    assert commands.calls == [
+        ("start", "first question", "X", "CTX"),
+        ("start", "again", "X", "CTX"),
+    ]
+
+
+def test_the_ask_prompt_stays_after_a_start_the_operators_input_refuses(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A config that does not load at a start prints its reason, and the prompt stays."""
+    commands = _Commands(monkeypatch, tmp_path)
+    commands.starts = [errors.OperatorError("the config does not load")]
+    commands.typed(monkeypatch, "/cost", "again", "/quit")
+
+    assert session_prompt.ask_prompt((), "first question") == 0
+
+    assert [call[:2] for call in commands.calls] == [
+        ("start", "first question"),
+        ("start", "again"),
+    ]
+    shown = capsys.readouterr().err
+    assert "ERROR: the config does not load\n[agent6] no question has run yet.\n" in shown
+
+
+def test_ask_transcript_snippet_reads_interactive_transcripts() -> None:
+    """The ask snippet skips the `## Q1` and `## A1` headers an earlier ask REPL wrote."""
     from agent6.viewmodel.session import status as session_status
 
-    layout = sessions_layout.SessionLayout(state_dir=tmp_path, session_id="ask-x")
-    layout.ensure()
-    ask.save_ask_repl_transcript(
-        layout, [("why is the broker slow?", "because"), ("more?", "sure")]
+    text = (
+        "# agent6 ask (interactive)\n\n## Q1\n\nwhy is the broker slow?\n\n## A1\n\nbecause\n"
+        "\n## Q2\n\nmore?\n\n## A2\n\nsure\n"
     )
-    text = (layout.session_dir / "transcript.md").read_text(encoding="utf-8")
     assert session_status.task_snippet(text) == "why is the broker slow?"
 
 
@@ -433,9 +504,6 @@ def test_ask_repl_prompt_uses_default_sigint(monkeypatch: pytest.MonkeyPatch) ->
     phantom pause menu.
     """
     import signal
-    from typing import Any, cast
-
-    from agent6.harness import loop
 
     fired: list[object] = []
 
@@ -451,13 +519,7 @@ def test_ask_repl_prompt_uses_default_sigint(monkeypatch: pytest.MonkeyPatch) ->
             raise KeyboardInterrupt  # the operator leaves the REPL
 
         monkeypatch.setattr("builtins.input", fake_input)
-        result = ask.run_ask_repl(
-            cast("loop.Harness", object()),
-            cast("Any", object()),
-            cast("Any", object()),
-            first_question="",
-        )
-        assert result.reason == "ask_repl_empty"
+        assert session_prompt.ask_prompt((), None) == 0
         assert seen == [signal.default_int_handler]
         # and the surrounding run handler is back after the prompt
         assert signal.getsignal(signal.SIGINT) is steer_style_handler

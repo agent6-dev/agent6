@@ -755,10 +755,10 @@ COMMANDS: tuple[SlashCommand, ...] = (
     ),
     SlashCommand(
         "/reset",
-        "clear the prior questions and answers",
+        "start a new session with the next question",
         "sets state",
         _at("ask -i"),
-        "agent6.ui.cli.ask.run_ask_repl",
+        "agent6.ui.cli.session_prompt.ask_prompt",
     ),
     SlashCommand(
         "/receipt",

@@ -237,10 +237,7 @@ def test_reset_stage_disarms_without_touching_the_markers(tmp_path: pathlib.Path
 
 
 def test_workflow_run_resets_the_steer_stage_at_execution_entry() -> None:
-    """Each run() starts with no armed Ctrl-C, reset at its very top.
-
-    The ask REPL re-enters run() per follow-up under one installed handler.
-    """
+    """Each run() starts with no armed Ctrl-C, reset at its very top."""
     import contextlib
 
     from agent6.harness import loop

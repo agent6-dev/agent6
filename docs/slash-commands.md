@@ -49,7 +49,7 @@ Use the name of an enabled skill in place of `/<skill>`.
 | <code>/quit</code> | stop at this prompt | controls the run | ask -i, run -i | - |
 | <code>/receipt</code> | inspect recorded testing, review and reversal evidence | opens a view | acp | acp start |
 | <code>/reopen &lt;finding-id&gt; --reason &lt;text&gt;</code> | reopen a finding with a reason | sets state | acp | acp start |
-| <code>/reset</code> | clear the prior questions and answers | sets state | ask -i | - |
+| <code>/reset</code> | start a new session with the next question | sets state | ask -i | - |
 | <code>/resolve &lt;finding-id&gt; --as &lt;disposition&gt; --reason &lt;text&gt; [--duplicate-of &lt;id&gt;]</code> | resolve a finding with the operator's disposition and reason | sets state | acp | acp start |
 | <code>/restate</code> | restate the conversation since your last message (local, no model call) | opens a view | pause, resume, steer | acp, acp start, child, next, plan/ask, script, start |
 | <code>/retire &lt;task id&gt;</code> | drop a task from the graph: /retire &lt;task id&gt;, the number the task tree shows | sets state | pause, script, steer | acp, acp start, child, next, plan/ask, resume, start |

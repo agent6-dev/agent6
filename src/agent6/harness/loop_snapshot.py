@@ -47,7 +47,6 @@ SessionEndReason = Literal[
     "detached",
     "plan_unreadable",
     "max_turns",
-    "ask_repl_empty",
     "gate_stale",
     "gate_red_at_base",
     "children_ranked",
@@ -86,7 +85,6 @@ class SessionResult:
         detached: the operator chose detach; the CLI respawns a detached resume.
         plan_unreadable: plan mode could not re-read plan.md (resumable).
         max_turns: the turn cap was hit without a finish.
-        ask_repl_empty: an interactive ask session ended with no question (the CLI).
         gate_stale: the worker finished over a red gate it declares stale, with a replacement
             proposed; the gate is unchanged and the run does not pass.
         gate_red_at_base: the gate was red before the run touched anything.

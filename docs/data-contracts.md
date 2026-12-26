@@ -218,7 +218,7 @@ Hold a session's end and the snapshot a resume re-enters.
 | `base_sha` | `str` | `''` |
 
 - **Written by:** harness/loop_resume
-- **Other importers:** app/{execution, execution_finish, finalize, fork, frontend, resume, resume_record, resume_setup, resume_tree, undo}, app/parallel/resume, harness/{advice, finish_gates, guards, loop, loop_advice, loop_drive, loop_finish, loop_prepare, loop_state, loop_steer, loop_tools, metric_rules, quiet_turns, tool_effects}, ui/acp/frontend, ui/cli/ask
+- **Other importers:** app/{execution, execution_finish, finalize, fork, resume, resume_record, resume_setup, resume_tree, undo}, app/parallel/resume, harness/{advice, finish_gates, guards, loop, loop_advice, loop_drive, loop_finish, loop_prepare, loop_state, loop_steer, loop_tools, metric_rules, quiet_turns, tool_effects}
 - **Guarded by:** [golden_loop_wire.json](https://github.com/agent6-dev/agent6/blob/master/tests/unit/data/golden_loop_wire.json)
 
 ## ToolResult family

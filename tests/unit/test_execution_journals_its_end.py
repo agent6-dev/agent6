@@ -95,7 +95,7 @@ def test_provider_setup_failure_journals_session_end(
         resume_state_path=layout.session_dir / "loop_state.json",
         undo_forker=lambda: None,
         prompts=mock.MagicMock(),
-        ask_transcript_task=None,
+        ask_transcript_task="",
     )
 
     said: list[str] = []
@@ -162,7 +162,7 @@ def test_gate_setup_failure_closes_the_providers_it_already_built(
         resume_state_path=layout.session_dir / "loop_state.json",
         undo_forker=lambda: None,
         prompts=mock.MagicMock(),
-        ask_transcript_task=None,
+        ask_transcript_task="",
     )
     cfg = config_model.Config()
     session_setup.apply_git_ops_policy(cfg)
@@ -237,7 +237,7 @@ def test_mcp_setup_failure_journals_session_end(
         resume_state_path=layout.session_dir / "loop_state.json",
         undo_forker=lambda: None,
         prompts=mock.MagicMock(),
-        ask_transcript_task=None,
+        ask_transcript_task="",
     )
 
     with pytest.raises(RuntimeError, match="MCP startup failed"):
@@ -372,7 +372,7 @@ def test_a_cleanup_failure_does_not_skip_the_rest_of_the_execution_teardown(
         resume_state_path=layout.session_dir / "loop_state.json",
         undo_forker=lambda: None,
         prompts=mock.MagicMock(),
-        ask_transcript_task=None,
+        ask_transcript_task="",
     )
 
     with pytest.raises(RuntimeError, match="provider close failed"):
@@ -488,7 +488,7 @@ def test_a_resume_error_journals_session_end_before_the_tui_is_waited_on(
         resume_state_path=snap,
         undo_forker=lambda: None,
         prompts=mock.MagicMock(),
-        ask_transcript_task=None,
+        ask_transcript_task="",
         resuming=True,
     )
     said: list[str] = []
@@ -627,7 +627,7 @@ def _teardown_order(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> 
             resume_state_path=layout.session_dir / "loop_state.json",
             undo_forker=lambda: None,
             prompts=mock.MagicMock(),
-            ask_transcript_task=None,
+            ask_transcript_task="",
         ),
         execution_id="test",
         frontend=frontend,
@@ -783,7 +783,7 @@ def test_auto_merge_leaves_harness_ends_on_the_run_branch_and_says_why(
             resume_state_path=layout.session_dir / "loop_state.json",
             undo_forker=lambda: None,
             prompts=mock.MagicMock(),
-            ask_transcript_task=None,
+            ask_transcript_task="",
         ),
         execution_id="test",
         frontend=frontend,
@@ -906,7 +906,7 @@ def test_a_finish_with_no_commit_is_journaled_and_reads_not_committed(
             resume_state_path=layout.session_dir / "loop_state.json",
             undo_forker=lambda: None,
             prompts=mock.MagicMock(),
-            ask_transcript_task=None,
+            ask_transcript_task="",
         ),
         execution_id="test",
         frontend=frontend,
@@ -1001,7 +1001,7 @@ def test_a_raising_dashboard_scope_prints_one_crash_line_and_journals_no_second_
                 resume_state_path=layout.session_dir / "loop_state.json",
                 undo_forker=lambda: None,
                 prompts=mock.MagicMock(),
-                ask_transcript_task=None,
+                ask_transcript_task="",
             ),
             execution_id="test",
             frontend=frontend,
@@ -1093,7 +1093,7 @@ def test_an_interrupt_after_the_runs_end_leaves_its_result_standing(
             resume_state_path=layout.session_dir / "loop_state.json",
             undo_forker=lambda: None,
             prompts=mock.MagicMock(),
-            ask_transcript_task=None,
+            ask_transcript_task="",
         ),
         execution_id="test",
         frontend=frontend,
@@ -1193,7 +1193,7 @@ def test_an_interrupted_end_records_the_tree_the_run_left(
             resume_state_path=layout.session_dir / "loop_state.json",
             undo_forker=lambda: None,
             prompts=mock.MagicMock(),
-            ask_transcript_task=None,
+            ask_transcript_task="",
         ),
         execution_id="test",
         frontend=frontend,
@@ -1269,7 +1269,7 @@ def test_a_second_interrupt_during_the_tree_read_still_journals_the_end(
             resume_state_path=layout.session_dir / "loop_state.json",
             undo_forker=lambda: None,
             prompts=mock.MagicMock(),
-            ask_transcript_task=None,
+            ask_transcript_task="",
         ),
         execution_id="test",
         frontend=frontend,
@@ -1338,7 +1338,7 @@ def test_an_escape_before_the_harness_exists_records_the_tree_too(
         resume_state_path=layout.session_dir / "loop_state.json",
         undo_forker=lambda: None,
         prompts=mock.MagicMock(),
-        ask_transcript_task=None,
+        ask_transcript_task="",
     )
     with pytest.raises(RuntimeError, match="provider setup failed"):
         execution.run_execution(
@@ -1420,7 +1420,7 @@ def test_a_plan_under_auto_merge_prints_no_skipped_note(
             resume_state_path=layout.session_dir / "loop_state.json",
             undo_forker=lambda: None,
             prompts=mock.MagicMock(),
-            ask_transcript_task=None,
+            ask_transcript_task="",
         ),
         execution_id="test",
         frontend=frontend,

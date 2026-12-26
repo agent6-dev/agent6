@@ -181,7 +181,6 @@ class Harness:
     contract_response: provider_types.ProviderResponse | None = dataclasses.field(
         default=None, init=False
     )
-    execution_started: bool = dataclasses.field(default=False, init=False)
     # The turn whose tools are running, for the `parallel` tool's dispatch.
     tool_turn: tuple[loop_conversation.Conversation, loop_state.LoopState, int] | None = (
         dataclasses.field(default=None, init=False)

@@ -1,17 +1,18 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""The end-of-session prompt: a CLI session asks for the next input before ending."""
+"""The terminal's prompts between executions: the next input after a session, and `ask>`."""
 
 from __future__ import annotations
 
 import os
 import pathlib
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
+from agent6 import budget, budget_summary, directive, errors, kinds, paths
 from agent6.app.session import setup as session_setup
-from agent6.sessions import layout
-from agent6.ui.cli import common, resume
+from agent6.sessions import id, layout
+from agent6.ui.cli import common, resume, run, steer_tty
 from agent6.viewmodel.session import log as session_log
 
 # Free text is the next execution's operator instruction, as `--steer` carries it.
@@ -118,3 +119,114 @@ def end_of_session_prompt(
             return rc
         if session_dir is not None and not follow_up_on_offer(session_dir):
             return rc
+
+
+def ask_prompt(
+    config_paths: tuple[pathlib.Path, ...],
+    question: str | None,
+    *,
+    session_id: str = "",
+    context: str = "",
+    source_session_id: str = "",
+    budget_overrides: session_setup.BudgetOverrides | None = None,
+    sandbox_overrides: session_setup.SandboxOverrides | None = None,
+    preset: str = "",
+    model: str = "",
+    images: Sequence[pathlib.Path] = (),
+) -> int:
+    """Answer questions at the `ask>` prompt until `/exit`, each question one execution.
+
+    The first question starts a session, and each later one resumes it with the question as
+    its steer, under the invocation's own overrides. The prompt stays after every end and
+    every refusal.
+
+    Args:
+        config_paths: The invocation's `--config`.
+        question: The command line's question, asked first; None when it carried none.
+        session_id: The `--session-id` of the first session; "" allocates one.
+        context: Text the first session's question follows: a seeded session, `--file` contents.
+        source_session_id: The session `--from` seeded the first session from, or "".
+        budget_overrides: The invocation's budget flags.
+        sandbox_overrides: The invocation's sandbox flags.
+        preset: The invocation's `--preset`.
+        model: The invocation's `--model`.
+        images: The `--image` files, sent with the first session's question.
+
+    Returns:
+        The last question's exit code; 0 when none was asked.
+    """
+    commands = " ".join(c.name for c in directive.commands_for("ask -i"))
+    common.note(f"ask REPL: type a follow-up, or {commands} (Ctrl-D exits).")
+    state = paths.state_dir(pathlib.Path.cwd())
+    bucket = kinds.session_bucket("ask")
+    rc = 0
+    resumes = ""  # the session a follow-up resumes; "" until a start leaves a snapshot
+    cost = ["[agent6] no question has run yet."]  # what /cost prints: the latest summary
+
+    def keep_summary(tracker: budget.BudgetTracker) -> None:
+        cost[0] = budget_summary.format_summary(tracker)
+
+    while True:
+        while question is None:
+            try:
+                with steer_tty.idle_prompt_sigint():
+                    question = input("\nask> ").strip() or None
+            except (EOFError, KeyboardInterrupt):
+                print(file=sys.stderr)
+                return rc
+        asked, question = question, None
+        if asked in ("/quit", "/q", "/exit"):
+            return rc
+        if asked == "/cost":
+            print(cost[0], file=sys.stderr)
+            continue
+        if asked == "/reset":
+            resumes = ""
+            common.note("the next question starts a new session.")
+            continue
+        try:
+            if not resumes:
+                started = session_id or id.unused_session_id(state, bucket)
+                session_dir = layout.SessionLayout(state, started, subdir=bucket).session_dir
+                snapshot = session_dir / "loop_state.json"
+                new = not snapshot.exists()
+                rc = run._cmd_run(
+                    config_paths,
+                    asked,
+                    mode="ask",
+                    session_id=started,
+                    context=context,
+                    interactive=True,
+                    source_session_id=source_session_id,
+                    budget_overrides=budget_overrides,
+                    sandbox_overrides=sandbox_overrides,
+                    preset=preset,
+                    model=model,
+                    images=images,
+                    budget_settled=keep_summary,
+                )
+                # A follow-up resumes from the snapshot this start wrote; without one nothing ran.
+                if new and snapshot.is_file():
+                    # This session took the command line's id, context and images.
+                    resumes, session_id, context, source_session_id = started, "", "", ""
+                    images = ()
+            elif (problem := common.steer_problem(asked, resuming=True)) is not None:
+                common.error(problem)
+                rc = 2
+            else:
+                rc = resume._cmd_resume(
+                    config_paths,
+                    resumes,
+                    force=False,
+                    from_next_prompt=True,
+                    steer=asked,
+                    interactive=True,
+                    budget_overrides=budget_overrides,
+                    sandbox_overrides=sandbox_overrides,
+                    model=model,
+                    budget_settled=keep_summary,
+                )
+        except errors.OperatorError as exc:
+            # Printed as `entry.run_guarded` prints it, which ends any other command at exit 2.
+            common.error(str(exc))
+            rc = 2

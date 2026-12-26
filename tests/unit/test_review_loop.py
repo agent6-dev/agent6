@@ -190,9 +190,10 @@ def test_panels_count_and_inject_each_finding_once(
     ]
     snapshot = tmp_path / "loop_state.json"
     events = event_log.EventSink(tmp_path / "logs.jsonl")
+    dispatcher = _disp()
     wf = _wf(
         provider=worker,
-        dispatcher=_disp(),
+        dispatcher=dispatcher,
         review=review_gate.ReviewSettings(
             reviewers=[_reviewer(reviewer_provider)], block_on="any", when="finish"
         ),
@@ -230,6 +231,7 @@ def test_panels_count_and_inject_each_finding_once(
     ]
     reviewer_provider.call.reset_mock()
     reviewer_provider.call.side_effect = [_resp(_BLOCK), _resp(_BLOCK), _resp(_PASS)]
+    dispatcher.execution_id = uuid.uuid4().hex  # a resumed execution has its own id
     resumed = wf.resume()
     assert json.loads(snapshot.read_text())["review_rejections_total"] == rejections
     assert resumed.reason == "finish_session" and resumed.turns == rejections + 2

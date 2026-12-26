@@ -7,10 +7,13 @@ The presentation seam is the one `agent6 run` injects (`ui.cli.run.session_front
 
 from __future__ import annotations
 
+import dataclasses
 import pathlib
 import time
 import uuid
+from collections.abc import Callable
 
+from agent6 import budget
 from agent6.app import resume
 from agent6.app.session import setup as session_setup
 from agent6.ui.cli import common, run
@@ -30,6 +33,7 @@ def _cmd_resume(
     interactive: bool = False,
     model: str = "",
     merge_from: str = "",
+    budget_settled: Callable[[budget.BudgetTracker], None] = lambda _budget: None,
 ) -> int:
     """Resume a paused or crashed run from its snapshot.
 
@@ -46,6 +50,7 @@ def _cmd_resume(
         interactive: Stay attached for a conversation.
         model: The `--model` override.
         merge_from: The `--merge BRANCH` value; "" merges nothing.
+        budget_settled: Receives the execution's budget tracker once its spend is settled.
 
     Returns:
         The exit code from `app.resume.resume_task`.
@@ -56,7 +61,9 @@ def _cmd_resume(
     return resume.resume_task(
         config_paths,
         session_id,
-        frontend=run.session_frontend(config_paths),
+        frontend=dataclasses.replace(
+            run.session_frontend(config_paths), budget_settled=budget_settled
+        ),
         force=force,
         from_next_prompt=from_next_prompt,
         started_at=time.time(),

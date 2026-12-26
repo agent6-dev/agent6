@@ -333,13 +333,6 @@ def test_a_child_cannot_dispatch_work_through_acp(
     assert spawner is None
 
 
-def test_the_ask_repl_is_refused_rather_than_faked() -> None:
-    """Two prompt loops reading the same stdin is not something to paper over."""
-    front, _asked = _frontend()
-    with pytest.raises(RuntimeError, match="the editor prompts"):
-        front.run_ask_repl(None, None, None, "q", None)  # pyrefly: ignore[bad-argument-type]
-
-
 def test_steer_hooks_consume_a_seeded_resume_steer(tmp_path: pathlib.Path) -> None:
     """A later ACP prompt reaches the resumed run through the steer files.
 

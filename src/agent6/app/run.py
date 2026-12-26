@@ -155,8 +155,7 @@ def run_inputs(
             config_paths, layout.session_id, cwd=start.repo, reporter=reporter
         ),
         prompts=opened.channels.prompts,
-        # The REPL prints and saves each turn itself.
-        ask_transcript_task=None if interactive else start.task,
+        ask_transcript_task=start.task,
         budget_overrides=budget_overrides,
         sandbox_overrides=sandbox_overrides,
         standing_goal=standing_goal,

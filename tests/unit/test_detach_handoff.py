@@ -317,7 +317,7 @@ def test_a_loop_crash_prints_the_end_that_it_journals(
                 resume_state_path=layout.session_dir / "loop_state.json",
                 undo_forker=lambda: None,
                 prompts=operator_prompts.OperatorPrompts(session_dir=layout.session_dir),
-                ask_transcript_task=None,
+                ask_transcript_task="",
             ),
             execution_id="test",
             frontend=front,

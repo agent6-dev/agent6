@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import dataclasses
-import uuid
 from typing import TYPE_CHECKING
 
 import pydantic
@@ -320,13 +319,8 @@ def load_skills(harness: loop.Harness) -> skills.ResolvedSkills | None:
 
 def emit_start(harness: loop.Harness, event: journal.SessionStart | journal.SessionResume) -> None:
     """Emit a start-family record through the emitter that stamps the worker pid."""
-    if harness.execution_started:
-        harness.dispatcher.execution_id = uuid.uuid4().hex
-    harness.execution_started = True
     harness.dispatcher.verify_tree = harness.chain.tree_sha
     if harness.events is not None:
-        # The id is read after the rotation above, so a second start names its own execution.
-        event = event.model_copy(update={"execution_id": harness.execution_id})
         process.emit_session_start(
             harness.events, harness.events.path.parent, event, settings=harness.settings
         )

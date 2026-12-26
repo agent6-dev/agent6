@@ -247,7 +247,7 @@ def resumed(
         resume_state_path=saved.session_dir / "loop_state.json",
         undo_forker=lambda: None,
         prompts=operator_prompts.OperatorPrompts(session_dir=saved.session_dir),
-        ask_transcript_task=None,
+        ask_transcript_task="",
         worktree_git_dir=origin / ".git",
     )
     stamps.write_session_manifest(

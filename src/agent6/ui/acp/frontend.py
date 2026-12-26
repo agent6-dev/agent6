@@ -20,8 +20,7 @@ from typing import Protocol
 from agent6 import budget, kinds
 from agent6.app import frontend
 from agent6.config import model as config_model
-from agent6.harness import loop, loop_snapshot
-from agent6.sessions import event_log, ipc_approvals, ipc_questions, layout, process
+from agent6.sessions import event_log, ipc_approvals, ipc_questions, process
 from agent6.tools import operator_prompts
 from agent6.ui import keymap, steer
 from agent6.ui.acp import child_stream
@@ -252,15 +251,6 @@ def acp_frontend(  # noqa: C901  # one callable per ACP capability, built in one
         # ACP has its own prompt loop; a REPL inside it would be a second reader of stdin.
         return lambda _turn, _summary: "continue"
 
-    def _no_ask_repl(
-        _wf: loop.Harness,
-        _budget: budget.BudgetTracker,
-        _layout: layout.SessionLayout,
-        _task: str,
-        _operator_task: str | None = None,
-    ) -> loop_snapshot.SessionResult:
-        raise RuntimeError("the editor prompts an ACP session; the ask REPL is not used")
-
     claimed: list[pathlib.Path] = []
 
     def _attach(events: event_log.EventSink) -> None:
@@ -292,7 +282,6 @@ def acp_frontend(  # noqa: C901  # one callable per ACP capability, built in one
         ),
         prompt_detach_away_mode=lambda _session_dir, _scopes: None,
         build_repl_hook=_no_repl,
-        run_ask_repl=_no_ask_repl,
         save_ask_transcript=lambda _layout, _question, _answer: None,
         build_parent_spawner=functools.partial(child_stream.parent_spawner, say=say),
         agent6_exe=agent6_exe,

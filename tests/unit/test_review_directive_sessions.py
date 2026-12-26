@@ -316,7 +316,7 @@ def test_live_review_prepares_its_own_tree_or_refuses_with_a_fresh_ask_command(
 def test_ask_repl_followup_uses_live_review_preparation(
     repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A typed follow-up expands the review before conversation context is prepended."""
+    """A typed follow-up's `/review` is prepared by the session it resumes, never sent as text."""
     answers = iter(["/review main...HEAD", "/quit"])
     monkeypatch.setattr(session_prompt, "prompting_is_possible", lambda: True)
 

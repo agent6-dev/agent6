@@ -43,7 +43,6 @@ _COMPLETED: dict[str, tuple[_Gate, ...]] = {
     "silent_finish": _ANY_GATE,
     "metric_plateau": _ANY_GATE,
     "interactive_stop": _ANY_GATE,
-    "ask_repl_empty": (_NO_GATE,),
     "gate_stale": _NOT_GREEN,
     "gate_red_at_base": _NOT_GREEN,
     # The ranked opening replaces the model call, so `never` leaves no parent gate attempt.
@@ -59,7 +58,7 @@ _OTHER_EXITS: dict[str, dict[int, list[str]]] = {
     "interrupted": {130: [], 141: ["closed output pipe"]},
 }
 # Ends that write no session.stop, so no surface shows a headline for them.
-_NO_HEADLINE = frozenset({"detached", "ask_repl_empty"})
+_NO_HEADLINE = frozenset({"detached"})
 
 
 def _row(reason: loop_snapshot.SessionEndReason) -> str:

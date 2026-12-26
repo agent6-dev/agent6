@@ -71,8 +71,8 @@ def apply(  # noqa: PLR0911, PLR0912  # one branch per family
     life = core.lifecycle
     match event:
         case journal.SessionStart(user_task=task, execution_id=eid):
-            # The ask REPL re-runs on one log: a second start clears the prior end without
-            # banking, since the REPL's one tracker is already cumulative.
+            # A log an earlier ask REPL wrote starts once per question: a second start clears
+            # the prior end without banking, since its budget rows are cumulative.
             label = life.task_label.start(task)
             return dataclasses.replace(core, lifecycle=_begun(life, label, raw, eid))
         case journal.SessionResume(user_task=task, steer=steer, execution_id=eid):

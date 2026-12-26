@@ -371,7 +371,7 @@ def dispatch_plan(args: argparse.Namespace) -> int:
 
 
 def dispatch_ask(args: argparse.Namespace) -> int:
-    """Return the exit code of `agent6 ask`, one-shot or as a REPL."""
+    """Return the exit code of `agent6 ask`, one-shot or at the `ask>` prompt."""
     from agent6.app.session import setup as session_setup
     from agent6.ui.cli import ask, run, session_prompt
 
@@ -403,6 +403,19 @@ def dispatch_ask(args: argparse.Namespace) -> int:
             return 2
         if seeds:
             prefix.append(seeds)
+    if repl:
+        return session_prompt.ask_prompt(
+            args.config,
+            args.task if asked else None,
+            session_id=args.session_id,
+            context="\n\n".join(prefix),
+            source_session_id=source_session_id,
+            budget_overrides=session_setup.BudgetOverrides.from_args(args),
+            sandbox_overrides=session_setup.SandboxOverrides.from_args(args),
+            preset=getattr(args, "preset", ""),
+            model=getattr(args, "model", ""),
+            images=args.images,
+        )
     return run._cmd_run(
         args.config,
         args.task,
@@ -410,7 +423,6 @@ def dispatch_ask(args: argparse.Namespace) -> int:
         session_id=args.session_id,
         context="\n\n".join(prefix),
         operator_task=args.task,
-        interactive=repl,
         source_session_id=source_session_id,
         budget_overrides=session_setup.BudgetOverrides.from_args(args),
         sandbox_overrides=session_setup.SandboxOverrides.from_args(args),

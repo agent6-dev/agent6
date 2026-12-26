@@ -307,7 +307,7 @@ def test_a_container_run_copies_out_of_its_clone_in_the_hosts_jail(
         resume_state_path=session.session_dir / "loop_state.json",
         undo_forker=lambda: None,
         prompts=mock.MagicMock(),
-        ask_transcript_task=None,
+        ask_transcript_task="",
     )
 
     with pytest.raises(RuntimeError, match="setup checked"):

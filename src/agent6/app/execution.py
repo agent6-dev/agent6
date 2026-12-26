@@ -84,8 +84,7 @@ class ExecutionInputs:
         undo_forker: Forks back before the last message and rewinds the checkout.
         prompts: The one gate to the operator, so a question asked before the loop and the
             dispatcher's approvals share one journal and one id sequence.
-        ask_transcript_task: The question a one-shot ask records its answer under; None when
-            the REPL saved each turn.
+        ask_transcript_task: The question an ask records its answer under.
         budget_overrides: The `--max-*` flags a `/parallel` child inherits.
         sandbox_overrides: The `--auto-approve` a `/parallel` child inherits.
         standing_goal: The standing goal.
@@ -125,7 +124,7 @@ class ExecutionInputs:
     resume_state_path: pathlib.Path
     undo_forker: Callable[[], tuple[str, str] | None]
     prompts: operator_prompts.OperatorPrompts
-    ask_transcript_task: str | None
+    ask_transcript_task: str
     resolved_skills: skills.ResolvedSkills | None = None
     operator_task: str | None = None
     effective: layer_data.EffectiveConfig | None = None
@@ -189,7 +188,8 @@ def report_end(
         budget: The run's budget.
         console_stream: Whether a console view showed the run.
         hidden: The run's hidden paths inside the repository.
-        frontend: The injected front-end, which saves an ask's transcript.
+        frontend: The injected front-end, which takes the settled budget and saves an ask's
+            transcript.
         reporter: The output channels.
         events: The run's event sink.
         cwd: The workspace.
@@ -199,6 +199,7 @@ def report_end(
     """
     mode = inputs.mode
     finalize.settle_budget(budget, events)
+    frontend.budget_settled(budget)
     if interrupted:
         finalize.print_interrupt_end(layout=layout, cwd=cwd, budget=budget, reporter=reporter)
         return ExecutionEnd(finalize.EXIT_OPERATOR_STOP)
@@ -218,12 +219,11 @@ def report_end(
     harness_gate = cfg.harness.verify.when != "never"
     if mode == "ask":
         # stdout gets the answer alone, for a pipe; when the stream (on stderr) and stdout are
-        # the one terminal, the stream showed it. The REPL already printed and saved each turn.
-        if inputs.ask_transcript_task is not None:
-            if not (console_stream and sys.stdout.isatty() and sys.stderr.isatty()):
-                reporter.out(result.summary)
-            frontend.save_ask_transcript(layout, inputs.ask_transcript_task, result.summary)
-            reporter.err(f"\n[agent6] answer saved to {layout.session_dir / 'transcript.md'}")
+        # the one terminal, the stream showed it.
+        if not (console_stream and sys.stdout.isatty() and sys.stderr.isatty()):
+            reporter.out(result.summary)
+        frontend.save_ask_transcript(layout, inputs.ask_transcript_task, result.summary)
+        reporter.err(f"\n[agent6] answer saved to {layout.session_dir / 'transcript.md'}")
         reporter.err(budget_summary.format_summary(budget))
         finalize.print_session_usage(
             session_log.scan_session_log(layout.logs_path), emit=reporter.err
@@ -556,10 +556,6 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
                         )
                     elif inputs.task is None:
                         result = wf.resume(steer=inputs.resume_steer)
-                    elif mode == "ask" and inputs.interactive:
-                        result = frontend.run_ask_repl(
-                            wf, budget, layout, inputs.task, inputs.operator_task
-                        )
                     else:
                         result = wf.run(inputs.task, operator_task=inputs.operator_task)
                     # Settled now, not at teardown: a viewer left open reads `/shells` meanwhile.
