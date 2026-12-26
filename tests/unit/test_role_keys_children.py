@@ -271,8 +271,8 @@ def test_a_child_s_gate_runs_at_its_finish_by_its_own_role(
     assert rows.get("models.worker.verify") == (("finish", "launch") if gated else None)
     assert entry.cli_main(["sessions", "show", child.session_id]) == 0
     line = next(row for row in capsys.readouterr().out.splitlines() if "settings:" in row)
-    # The line holds what fits: a second route in the roles takes the room of the last rows.
-    assert ("models.worker.verify=finish" in line) is (gated and not tiny)
+    # Every setting of the child's own role is on the line, whatever its route takes of it.
+    assert ("models.worker.verify=finish" in line) is gated
 
 
 def test_a_continued_child_keeps_its_settings_after_the_config_changed(
