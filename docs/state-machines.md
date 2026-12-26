@@ -754,7 +754,8 @@ Moving the directory by hand preserves its journal and recorded bundle, but does
 ## Bundle validation
 
 [Check or test a bundle](cli.md#machine-commands) before you run it.
-Both commands warn when a `tool` state's executable is missing from the jail's PATH.
+Both commands look on the host for each bare program name a `tool` state's `command` starts with, in the folders of the commands' PATH, and warn for one they do not find.
+A program found there can still sit in a folder the jail does not mount.
 Both validate the following without running the workflow or contacting a provider:
 
 - The machine and state configurations satisfy the schema, sandbox restrictions and [overlay rules](#machine-config-overlay-config).
