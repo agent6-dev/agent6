@@ -191,6 +191,84 @@ def test_run_no_task_asks_again_at_a_word_it_does_not_know(
         assert ("Aborted" in capsys.readouterr().out) is not executes
 
 
+@pytest.mark.parametrize(
+    ("argv", "planned"),
+    [
+        (("run",), False),
+        (("run",), True),
+        (("run", "--image", "shot.png"), True),
+        (("plan",), False),
+        (("ask",), False),
+    ],
+    ids=["run", "run-with-a-plan", "run-image", "plan", "ask"],
+)
+def test_a_blank_task_is_refused_as_an_empty_one(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    argv: tuple[str, ...],
+    planned: bool,
+) -> None:
+    """A task of white space only started a session."""
+    from agent6.ui.cli import run as run_mod
+
+    monkeypatch.chdir(tmp_path)
+    sessions = paths.state_dir(tmp_path) / "sessions"
+    if planned:
+        plan = sessions / "plans" / "tidy-otter-AB12CD"
+        plan.mkdir(parents=True)
+        (plan / "plan.md").write_text("# Plan: wire up the thing\n", encoding="utf-8")
+    before = sorted(sessions.rglob("*"))
+
+    def must_not_run(*_a: object, **_k: object) -> int:
+        pytest.fail("a blank task started a session")
+
+    monkeypatch.setattr(run_mod, "_cmd_run", must_not_run)
+    refused: list[tuple[int, str]] = []
+    for task in ("", "  ", "\n\t "):
+        rc = entry.main([argv[0], task, *argv[1:]])
+        refused.append((rc, capsys.readouterr().err))
+    assert refused == [refused[0]] * 3
+    assert refused[0][0] == 2 and "ERROR: " in refused[0][1]
+    assert sorted(sessions.rglob("*")) == before
+
+
+@pytest.mark.parametrize(
+    ("argv", "task", "context"),
+    [
+        (("run", "  ", "--from", "tidy-otter"), "", "wire up the thing"),
+        (("ask", "  ", "--image", "shot.png"), "", ""),
+        (("run", "  fix\n it "), "  fix\n it ", ""),
+    ],
+    ids=["run-from-a-plan", "ask-image", "words-keep-their-spaces"],
+)
+def test_a_blank_task_beside_other_work_is_no_task(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    argv: tuple[str, ...],
+    task: str,
+    context: str,
+) -> None:
+    """`run --from PLAN '  '` seeded a blank task with the plan instead of running the plan."""
+    from agent6.ui.cli import run as run_mod
+
+    monkeypatch.chdir(tmp_path)
+    plan = paths.state_dir(tmp_path) / "sessions" / "plans" / "tidy-otter-AB12CD"
+    plan.mkdir(parents=True)
+    (plan / "plan.md").write_text("# Plan: wire up the thing\n", encoding="utf-8")
+    ran: list[tuple[str, str, object]] = []
+
+    def fake_run(_config: object, sent: str, **kwargs: object) -> int:
+        ran.append((sent, str(kwargs["context"]), kwargs.get("seed_from", "")))
+        return 0
+
+    monkeypatch.setattr(run_mod, "_cmd_run", fake_run)
+    assert entry.main(list(argv)) == 0
+    ((sent, held, seeded),) = ran
+    assert (sent, seeded) == (task, "")
+    assert context in held
+
+
 def test_run_continue_flag_is_gone(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # `run --continue` was a subset of `resume`; argparse refuses it like any unknown flag.
     monkeypatch.chdir(tmp_path)

@@ -104,10 +104,17 @@ def plan_text_for_run(plan_path: pathlib.Path, session_id: str) -> str | None:
     return plan_md
 
 
+def clear_blank_task(args: argparse.Namespace) -> None:
+    """Make a task of white space only the empty task; one with words keeps its own spaces."""
+    if not args.task.strip():
+        args.task = ""
+
+
 def dispatch_run(args: argparse.Namespace) -> int:
     """Return the exit code, routing a first-prompt `/parallel` through `--parallel`."""
     from agent6 import directive
 
+    clear_blank_task(args)
     if args.task and not getattr(args, "parallel", ""):
         try:
             segments = directive.parse_directive(args.task)
@@ -347,6 +354,7 @@ def dispatch_plan(args: argparse.Namespace) -> int:
         return plan_watch._cmd_plan_show(args.session_id)
     if args.plan_command == "edit":
         return plan_watch._cmd_plan_edit(args.session_id)
+    clear_blank_task(args)
     if not args.task:
         common.error("'plan' needs a task argument (or `plan show/edit ID`).")
         return 2
@@ -384,6 +392,7 @@ def dispatch_ask(args: argparse.Namespace) -> int:
     if args.interactive and not session_prompt.prompting_is_possible():
         common.error("-i needs a TTY in the foreground process group; drop -i for a one-shot ask.")
         return 2
+    clear_blank_task(args)
     # A REPL with -i, or with no question at an interactive foreground stdin; an image alone
     # is a question.
     asked = bool(args.task or args.images)
