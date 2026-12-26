@@ -224,10 +224,11 @@ def own_preset(layer: layer_data.Layer) -> str:
         return ""
     if not isinstance(raw, str):
         shape = "a table" if validation.is_input_dict(raw) else f"a {type(raw).__name__}"
+        target = "--repo " if layer.name == "repo" else ""
         raise validation.ConfigError(
             f"`agent6.preset` in the {layer.name} config must be a preset name"
             f' string (e.g. agent6.preset = "review"), got {shape};'
-            f" set it with `agent6 config set agent6.preset <name>`."
+            f" set it with `agent6 config set {target}agent6.preset <name>`."
         )
     return config_model.preset_name(raw)
 

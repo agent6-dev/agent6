@@ -640,7 +640,7 @@ def _config_list_edit(
         text = io.upsert_leaf_text(prior, prefix + key, items, path=target)
         if machine is None:
             err = write_validation.write_validated(
-                pathlib.Path.cwd(), target, text, written=[(key, items)]
+                pathlib.Path.cwd(), target, text, written=[(key, items)], to_repo=repo
             )
         else:
             err = _write_machine(target, prior, text, config_paths)

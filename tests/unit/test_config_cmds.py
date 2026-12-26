@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import pathlib
+import shlex
 
 import pytest
 
@@ -590,6 +591,50 @@ def test_config_set_submodel_inline_table_completed_by_a_lower_layer(
     gpath.write_text('[models.worker]\nmodel = "p/m"\n', encoding="utf-8")
     monkeypatch.chdir(tmp_path)
     assert entry.main(["config", "set", "--repo", "models.worker", '{ effort = "high" }']) == 0
+
+
+@pytest.mark.parametrize("flag", [[], ["--repo"]], ids=["global", "repo"])
+@pytest.mark.parametrize("unset", [False, True], ids=["set", "unset"])
+def test_a_refused_threshold_write_suggests_a_command_for_its_own_file(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    flag: list[str],
+    unset: bool,
+) -> None:
+    """A refused `config set --repo` suggested a command that writes the global config."""
+    from agent6.ui.cli import entry
+
+    monkeypatch.chdir(tmp_path)
+    target = paths.repo_config_path(tmp_path) if flag else paths.global_config_path()
+    if unset:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("[compaction]\ndrop_at_chars = 7\nsummarize_at_chars = 90000\n")
+        write = ["config", "unset", *flag, "compaction.drop_at_chars"]
+    else:
+        write = ["config", "set", *flag, "compaction.drop_at_chars", "5"]
+    assert entry.main(write) == 2
+    said = capsys.readouterr().err
+    command = shlex.split(said[said.index("Both at once: ") :].partition("}'")[0] + "}'")[3:]
+    assert command[:-2] == ["agent6", "config", "set", *flag]
+    assert entry.main(command[1:]) == 0
+    assert "drop_at_chars = 200000" in target.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("flag", [[], ["--repo"]], ids=["global", "repo"])
+def test_a_refused_preset_table_suggests_a_command_for_its_own_file(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    flag: list[str],
+) -> None:
+    """A refused `config set --repo agent6.preset.x` suggested a write of the global config."""
+    from agent6.ui.cli import entry
+
+    monkeypatch.chdir(tmp_path)
+    assert entry.main(["config", "set", *flag, "agent6.preset.x", "y"]) == 2
+    command = " ".join(["agent6 config set", *flag, "agent6.preset <name>"])
+    assert f"; set it with `{command}`." in capsys.readouterr().err
 
 
 # --- `config fix`: drop invalid entries, print what was dropped and where -------

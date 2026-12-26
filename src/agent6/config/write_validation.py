@@ -14,7 +14,15 @@ import pydantic
 import pydantic_core
 
 from agent6 import json_shape, portable
-from agent6.config import io, layer, layer_data, model_roles, provider_config, validation
+from agent6.config import (
+    harness_config,
+    io,
+    layer,
+    layer_data,
+    model_roles,
+    provider_config,
+    validation,
+)
 from agent6.config import model as config_model
 
 
@@ -346,7 +354,7 @@ def write_validated(
             written_value_error(wkey, wvalue, repo_root=repo_root, allow_pack=allow_pack)
             is not None
         ):
-            return value_err
+            return for_target(value_err, to_repo=to_repo)
     candidate = layer_data.Candidate(target, doc)
     files_load = True
     for explicit in dict.fromkeys(((), explicit_paths)):
@@ -356,10 +364,18 @@ def write_validated(
             completes = bool(explicit) and files_load and names_written_table(exc, written)
             # A config broken before this edit is not this edit's to refuse.
             if completes or merged_config_error(repo_root, explicit, allow_pack=allow_pack) is None:
-                return str(exc) + whole_table_hint(exc, written, to_repo=to_repo)
+                error = str(exc) + whole_table_hint(exc, written, to_repo=to_repo)
+                return for_target(error, to_repo=to_repo)
             files_load = False
     portable.atomic_write(target, text)
     return None
+
+
+def for_target(error: str, *, to_repo: bool) -> str:
+    """Return a refused write's error, a validator's own command with `--repo` when it had it."""
+    command = harness_config.SET_BOTH_THRESHOLDS
+    aimed = command.replace("config set", "config set --repo") if to_repo else command
+    return error.replace(command, aimed)
 
 
 def names_written_table(exc: validation.ConfigError, written: Sequence[tuple[str, object]]) -> bool:

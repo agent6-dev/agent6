@@ -1251,7 +1251,7 @@ depends_on = ["agent6.config.harness_config", "agent6.config.io", "agent6.config
 
 [[modules]]
 path = "agent6.config.write_validation"
-depends_on = ["agent6.config.io", "agent6.config.layer", "agent6.config.layer_data", "agent6.config.model", "agent6.config.model_roles", "agent6.config.provider_config", "agent6.config.validation", "agent6.json_shape", "agent6.portable"]
+depends_on = ["agent6.config.harness_config", "agent6.config.io", "agent6.config.layer", "agent6.config.layer_data", "agent6.config.model", "agent6.config.model_roles", "agent6.config.provider_config", "agent6.config.validation", "agent6.json_shape", "agent6.portable"]
 
 [[modules]]
 path = "agent6.models.cache"

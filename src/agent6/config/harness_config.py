@@ -502,6 +502,12 @@ class HarnessConfig(pydantic.BaseModel):
     verify: VerifyConfig = pydantic.Field(default_factory=VerifyConfig)
 
 
+# A validator does not know the file a write targets: `write_validation` adds `--repo` to it.
+SET_BOTH_THRESHOLDS = (
+    "agent6 config set compaction '{ drop_at_chars = 200000, summarize_at_chars = 400000 }'"
+)
+
+
 class CompactionConfig(pydantic.BaseModel):
     """`[compaction]` section: tiered context-compaction thresholds."""
 
@@ -640,8 +646,7 @@ class CompactionConfig(pydantic.BaseModel):
                 self,
                 "set compaction.drop_at_chars and summarize_at_chars both to numbers,"
                 ' or both to "auto" (sized from the worker model\'s context window).'
-                " Both at once: agent6 config set compaction"
-                " '{ drop_at_chars = 200000, summarize_at_chars = 400000 }'",
+                f" Both at once: {SET_BOTH_THRESHOLDS}",
                 "drop_at_chars" if drop != "auto" else "summarize_at_chars",
             )
         if drop != "auto" and summarize != "auto" and summarize <= drop:

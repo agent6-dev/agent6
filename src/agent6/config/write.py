@@ -273,7 +273,12 @@ def _write_fields(
             for key, val in written:
                 text = io.upsert_leaf_text(text, key, val, path=target)
         return write_validation.write_validated(
-            repo_root, target, text, written=written, explicit_paths=explicit_paths
+            repo_root,
+            target,
+            text,
+            written=written,
+            to_repo=to_repo,
+            explicit_paths=explicit_paths,
         )
 
 
@@ -481,7 +486,8 @@ def unset_config_table(
         if text is None:
             return UnsetResult(removed=False)
         return UnsetResult(
-            removed=True, error=write_validation.write_validated(repo_root, target, text)
+            removed=True,
+            error=write_validation.write_validated(repo_root, target, text, to_repo=to_repo),
         )
 
 
@@ -520,5 +526,6 @@ def unset_config_value(
         if text is None:
             return UnsetResult(removed=False)
         return UnsetResult(
-            removed=True, error=write_validation.write_validated(repo_root, target, text)
+            removed=True,
+            error=write_validation.write_validated(repo_root, target, text, to_repo=to_repo),
         )
