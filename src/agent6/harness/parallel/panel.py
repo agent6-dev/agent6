@@ -68,7 +68,9 @@ def dispatch_panel(  # noqa: PLR0911  # one return per refusal
     if dispatcher.closed:
         return refusal(dispatcher, f"{dispatcher.closed}; nothing dispatched.")
     if len(children) > directive.MAX_CHILDREN_PER_REQUEST:
-        return refusal(dispatcher, "a panel accepts at most 1024 reviewers.")
+        return refusal(
+            dispatcher, f"a panel accepts at most {directive.MAX_CHILDREN_PER_REQUEST} reviewers."
+        )
     try:
         children = admission.resolve(dispatcher, children)
     except child_records.SelectionError as exc:

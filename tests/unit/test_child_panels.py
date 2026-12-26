@@ -109,6 +109,14 @@ def test_worker_panel_uses_shared_executor_with_inherited_limits_and_one_charge(
             contract=contract,
             limits=child_records.ChildLimits(deadline_at=time.time() + 1800),
         )
+        with mock.patch.object(directive, "MAX_CHILDREN_PER_REQUEST", 2):
+            over = parallel_panel.dispatch_panel(
+                executor,
+                [request] * 3,
+                panel_id="too-many",
+                at=child_env.git(clone, "rev-parse", "HEAD"),
+            )
+        assert not over.dispatched and "at most 2 reviewers" in over.message
         result = parallel_panel.dispatch_panel(
             executor,
             [request],
