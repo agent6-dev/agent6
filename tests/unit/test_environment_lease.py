@@ -20,6 +20,7 @@ from agent6.app.session import runtime as session_runtime
 from agent6.config import model as config_model
 from agent6.sandbox import container, jail_launcher
 from agent6.sessions import journal, layout, process
+from agent6.vcs.git import worktree_ops
 
 _ID = "a" * 64
 _OTHER = "b" * 64
@@ -310,6 +311,41 @@ def test_the_owner_stops_what_it_started(
     lease = environment_lease.read_lease(state_dir, held.ref)
     assert lease is not None and lease.owner is None and lease.stop is not None
     assert lease.stop.outcome == "stopped"
+
+
+def test_a_failed_object_copy_stops_the_container_this_run_started(
+    fake: Fake, workspace: pathlib.Path, state_dir: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A preparation failure that was neither a ContainerError nor an OSError kept the lease.
+
+    The run's own container ran on past its stop command after a failed object copy.
+    """
+    options = fake.options(start=_start(fake), stop=_stop(fake))
+    monkeypatch.setattr(container, "exposures", mock.Mock(return_value=()))
+
+    def no_copy(root: pathlib.Path, objects: pathlib.Path) -> object:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(worktree_ops, "copy_shared_objects", no_copy)
+    controls = (
+        kinds.EffectiveControl("sandbox.isolation", "container", "container", "", "agent6"),
+        kinds.EffectiveControl("sandbox.protect_git", "off", "off", "", "agent6"),
+    )
+    with pytest.raises(jail_launcher.JailUnavailableError, match="disk full"):
+        session_runtime.prepare_container_execution(
+            config_model.Config(),
+            workspace,
+            options,
+            state_dir=state_dir,
+            session_id="r1",
+            execution_id="e1",
+            controls=controls,
+            reporter=app_reporter.Reporter(out=lambda _s: None, err=lambda _s: None),
+        )
+    assert not (fake.markers / _ID).exists()
+    ref = environment_lease.lease_key(environment_lease.selector(workspace, options))
+    lease = environment_lease.read_lease(state_dir, ref)
+    assert lease is not None and lease.owner is None and lease.stop is not None
 
 
 def test_a_failed_start_acquires_nothing(

@@ -698,6 +698,8 @@ def prepare_container_execution(
     Raises:
         container.ContainerError: Discovery, start, the mapping check, a hidden path a mount
             exposes, or preparation refused.
+        jail_launcher.JailUnavailableError: Recording the checkout's `.git` access, or copying
+            its object files, failed.
         environment_lease.LeaseError: The lease record is malformed.
         OSError: The host side of the mapping proof failed.
     """
@@ -775,7 +777,8 @@ def prepare_container_execution(
         session = container.prepare(
             discovery, memory_limit_mib=cfg.sandbox.memory_limit_mib, controls=controls
         )
-    except (container.ContainerError, OSError):
+    except BaseException:
+        # Every failure after the acquisition releases the lease; JailAccess holds it on success.
         settle()
         raise
     return command_tools.JailAccess(
