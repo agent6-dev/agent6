@@ -20,7 +20,7 @@ import shlex
 import time
 from collections.abc import Callable
 
-from agent6 import kinds, paths, terminal
+from agent6 import kinds, paths, portable, terminal
 from agent6.sandbox import jail_jobs, jail_launcher, jail_network, jail_session
 from agent6.sessions import shells
 
@@ -29,6 +29,8 @@ _LOG_ROOT = "logs"
 _LOG_NAME = "out.log"
 # Tail rendering reads at most 1 MiB from the host copy.
 _TAIL_BYTES = 1 << 20
+# Why the outcome of a command an earlier execution left without a result record is unknown.
+_NO_END = "no end recorded before the execution that started it ended"
 
 
 # (argv, extra read-write paths) -> the sandbox policy; the dispatcher owns policy construction.
@@ -136,6 +138,12 @@ class BackgroundShells:
         self._seq = _highest_shell_seq(root)
         # The ids an earlier execution issued: its end stopped every one of them.
         self._earlier = self._seq
+        # A crash records no end, and a start record without one reads as a running command.
+        left = jail_session.BackgroundStatus(running=False, returncode=None, error=_NO_END)
+        for shell_id in shells.unfinished_ids(root):
+            portable.atomic_write(
+                root / shell_id / shells.RESULT_NAME, json.dumps(dataclasses.asdict(left))
+            )
         # Copied logs live on the host, outside the command's grants.
         self.log_root = root / _LOG_ROOT
         paths.mkdir_for_real_user(self.log_root)

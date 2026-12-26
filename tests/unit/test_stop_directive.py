@@ -8,7 +8,8 @@ import pytest
 
 from agent6 import directive
 from agent6.app import stop
-from agent6.sessions import id, ipc, ipc_steer, layout, process
+from agent6.sessions import id, ipc, ipc_steer, layout, process, shells
+from agent6.tools import background
 from agent6.ui import directive_actions, directive_completion
 from agent6.ui.cli import entry, steer_menu
 from agent6.ui.web import actions
@@ -106,6 +107,27 @@ def test_background_requests_belong_to_one_execution(tmp_path: pathlib.Path) -> 
     assert not ipc.read_background_stops(run)
     (run / process.WORKER_PID_FILE).unlink()
     assert not ipc.request_background_stop(run, "bg2")
+
+
+def test_a_new_execution_takes_an_earlier_executions_commands_off_offer(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A start record a crashed execution left stayed on offer, and /stop promised to stop it."""
+    run = stop_env.family(tmp_path)
+    background.BackgroundShells(run / shells.SHELLS_DIR)
+    assert directive_completion.running_ids(run) == stop_env.IDS[:2]
+    for typed in stop_env.IDS[2:]:
+        assert directive_actions.submit_composer_line(run, f"/stop {typed}") == (
+            False,
+            stop_env.refusal(typed),
+        )
+    assert not ipc.read_background_stops(run)
+    unknown = "outcome unknown (no end recorded before the execution that started it ended)"
+    assert shells.roster_from_dir(run / shells.SHELLS_DIR) == [
+        "[bg1] exited 0: sleep 60",
+        f"[bg2] {unknown}: sleep 60",
+        f"[bg10] {unknown}: sleep 60",
+    ]
 
 
 def test_a_command_id_does_not_make_an_unrelated_session_a_child(tmp_path: pathlib.Path) -> None:

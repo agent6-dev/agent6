@@ -3,8 +3,9 @@
 """A run's background command records, as the surfaces read them off disk.
 
 `tools/background.py` writes `<session dir>/shells/bg<N>/meta.json` at start; the launcher
-writes `result.json` beside it when the command ends. A surface in another process reads
-what each command was and how it ended, and says when it cannot tell.
+writes `result.json` beside it when the command ends, and the next execution writes one for
+each command left without. A surface in another process reads what each command was and how
+it ended, and says when it cannot tell.
 """
 
 from __future__ import annotations
