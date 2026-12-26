@@ -429,6 +429,106 @@ def test_reopening_a_review_comparison_keeps_the_tree_identities(
     assert not errors
 
 
+def test_a_recorded_reviews_files_keep_its_panel(
+    open_page: Callable[[int], tuple[Page, list[str]]], evidence: tuple[int, dict[str, Any]]
+) -> None:
+    """Without the panel, a reload of a file's address compares the commits, not the review."""
+    from playwright import sync_api
+
+    port, revs = evidence
+    page, errors = open_page(port)
+    review = f"http://127.0.0.1:{port}/#/git/compare/{revs['base']}..{revs['head']}?panel=panel"
+    page.goto(review + "&finding=rename&path=old.txt&side=base")
+    linked = review + "&finding=rename&path=new.txt&side=base"
+    sync_api.expect(page).to_have_url(linked)
+    page.get_by_role("button", name="Previous file").click()
+    sync_api.expect(page).to_have_url(review + "&path=gone.txt")
+    page.reload()
+    sync_api.expect(page.locator(".git-diff-head .gf-path")).to_have_text("gone.txt")
+    page.get_by_role("button", name="Next file").click()
+    page.get_by_role("button", name="Files", exact=True).click()
+    sync_api.expect(page).to_have_url(review)
+    sync_api.expect(page.locator(".gcmp-sum")).to_contain_text("reviewed head")
+    assert not errors
+
+
+def test_back_into_a_comparison_keeps_the_picked_names(
+    open_page: Callable[[int], tuple[Page, list[str]]], git_port: int
+) -> None:
+    """Back read the address alone: a picked `main` came back as `refs/heads/main`."""
+    from playwright import sync_api
+
+    page, errors = open_page(git_port)
+    page.goto(f"http://127.0.0.1:{git_port}/#/git")
+    page.get_by_role("button", name="Compare", exact=True).click()
+    base, head = (page.get_by_label(end, exact=True) for end in ("Base", "Head"))
+    for field, name in ((base, "feature"), (head, "main")):
+        field.click()
+        page.locator(".gpick-list [role=option]").filter(has_text=re.compile(f"^{name}")).click()
+    compared = (
+        f"http://127.0.0.1:{git_port}/#/git/compare/refs%2Fheads%2Ffeature..refs%2Fheads%2Fmain"
+    )
+    sync_api.expect(page).to_have_url(compared)
+    page.locator(".gcmp .gf-open").first.click()
+    sync_api.expect(page).to_have_url(re.compile(re.escape(compared) + r"\?path="))
+    page.go_back()
+    sync_api.expect(page.locator(".gcmp-sum")).to_be_visible()
+    sync_api.expect(page).to_have_url(compared)
+    sync_api.expect(base).to_have_value("feature")
+    sync_api.expect(head).to_have_value("main")
+    page.get_by_role("button", name="swap base and head").click()
+    sync_api.expect(page).not_to_have_url(compared)
+    page.go_back()
+    sync_api.expect(page).to_have_url(compared)
+    sync_api.expect(base).to_have_value("feature")
+    sync_api.expect(head).to_have_value("main")
+    assert not errors
+
+
+def test_a_comparison_takes_no_file_from_a_commits_link(
+    open_page: Callable[[int], tuple[Page, list[str]]], git_port: int
+) -> None:
+    """Compare read the page's query, and looked for the file that a commit's link had named."""
+    from playwright import sync_api
+
+    page, errors = open_page(git_port)
+    page.goto(f"http://127.0.0.1:{git_port}/#/git/compare/v1..v2")
+    sync_api.expect(page.locator(".gcmp-sum")).to_be_visible()
+    page.goto(f"http://127.0.0.1:{git_port}/#/git/commit/feature?path=b.txt&line=3")
+    page.get_by_role("button", name="Files", exact=True).click()
+    page.get_by_role("button", name="Compare", exact=True).click()
+    sync_api.expect(page.locator(".gcmp-sum")).to_be_visible()
+    sync_api.expect(page).to_have_url(f"http://127.0.0.1:{git_port}/#/git/compare/v1..v2")
+    sync_api.expect(page.locator(".git-diff-head")).to_have_count(0)
+    assert not errors
+
+
+def test_a_comparison_that_answers_after_the_page_was_left_sets_no_address(
+    open_page: Callable[[int], tuple[Page, list[str]]], git_port: int
+) -> None:
+    """The next page is still loading, so the comparison's own is on screen as its answer comes."""
+    from playwright import sync_api
+
+    page, errors = open_page(git_port)
+    held: list[Route] = []
+    page.route("**/api/git/compare?*", held.append)
+    page.goto(f"http://127.0.0.1:{git_port}/#/git/compare/v1..v2?path=b.txt")
+    while not held:
+        page.wait_for_timeout(50)
+    page.route("**/api/git/refs", held.append)
+    files = f"http://127.0.0.1:{git_port}/#/files"
+    page.goto(files)
+    while len(held) < 2:
+        page.wait_for_timeout(50)
+    with page.expect_response("**/api/git/compare?*"):
+        held[0].continue_()
+    page.wait_for_timeout(200)
+    sync_api.expect(page).to_have_url(files)
+    held[1].continue_()
+    sync_api.expect(page.locator(".files-tree .gf").first).to_be_visible()
+    assert not errors
+
+
 def test_graph_returns_focus_when_the_first_graph_page_arrives_after_it(
     open_page: Callable[[int], tuple[Page, list[str]]], git_port: int
 ) -> None:

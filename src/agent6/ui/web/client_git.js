@@ -803,13 +803,27 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
       if (held || covered) (to && !to.disabled ? to : side.querySelector('.git-side-head h3')).focus();
     };
   };
-  const setCompare = (which, v) => { query = new URLSearchParams(); gitState.compare[which] = v; showCompare(); };
+  // The query of the comparison's own link; a pick empties it.
+  let compareQuery = link[0] === 'compare' ? query : new URLSearchParams();
+  const setCompare = (which, v) => { compareQuery = new URLSearchParams(); gitState.compare[which] = v; showCompare(); };
+  // The file that the view's address names opens over the view. The address first becomes the one
+  // the file has in the view, so Back meets one spelling of it.
+  const openLinked = (ctx, host, holder) => {
+    if (ctx.linked) { setViewHash(diffHash(ctx, ctx.linked), true); return showDiff(ctx, ctx.files.indexOf(ctx.linked)); }
+    const path = ctx.query.get('path');
+    if (path) host.appendChild(el('div', 'err', holder + ' has no diff for ' + path));
+  };
+  // Set a view's address. A link gives its query, and its address takes the place of the one it was
+  // written with; a click gives null, and adds an entry.
+  const viewHash = (address, link) => setViewHash(address + (link?.size ? '?' + link : ''), !!link);
   // The working tree's panel: no message; HEAD is the base every file diffs against. A write
-  // repaints it, and the focus goes to the row of the file the write acted on.
-  const showWorktree = () => {
+  // repaints it, and the focus goes to the row of the file the write acted on. `link` is the query
+  // of the address that opened it, null for a click.
+  const showWorktree = (link = null) => {
     closeDiff();
     selected = anchor = GIT_WORKTREE;
-    setViewHash('#/git/worktree');
+    const ctx = diffContext('#/git/worktree', wt.base, GIT_WORKTREE, wt.files, link || new URLSearchParams());
+    viewHash(ctx.address, link);
     markRow(GIT_WORKTREE);
     const held = focusInSide(), path = held?.closest('.gf')?.dataset.path;
     const refocus = keepFocus();
@@ -858,16 +872,17 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
       });
       return row.children.length ? row : null;
     };
-    pad.appendChild(fileList(wt, (i) => showDiff({ base: wt.base, head: GIT_WORKTREE, files: wt.files }, i), fileActions));
+    pad.appendChild(fileList(wt, (i) => showDiff(ctx, i), fileActions));
     openSide();
     refocus(held === msg ? msg : [...pad.querySelectorAll('.gf')].find(r => r.dataset.path === path)?.querySelector('.gf-open'));
+    return openLinked(ctx, pad, 'The working tree');
   };
-  const showCommit = async (sha, selection = new URLSearchParams()) => {
+  // `link` is the query of the address that opened the commit, null for a click.
+  const showCommit = async (sha, link = null) => {
     closeDiff();
     selected = anchor = sha;
     const gen = routeGen; // a response landing after a route change paints and publishes nothing
-    const suffix = selection.size ? '?' + selection : '';
-    setViewHash('#/git/commit/' + encodeURIComponent(sha) + suffix);
+    viewHash('#/git/commit/' + encodeURIComponent(sha), link);
     markRow(sha);
     // The head stays while the commit loads, so the focus its heading takes stays too.
     const refocus = keepFocus();
@@ -880,7 +895,8 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     catch (e) { if (selected === sha && wait.isConnected && gen === routeGen) { wait.remove(); side.appendChild(el('div', 'err page-pad gd-status', e.message)); } return; }
     if (selected !== sha || !wait.isConnected || gen !== routeGen) return;
     selected = anchor = c.sha; opened = c;
-    setViewHash('#/git/commit/' + encodeURIComponent(c.sha) + suffix, true);
+    const ctx = diffContext('#/git/commit/' + encodeURIComponent(c.sha), c.base, c.sha, c.files, link || new URLSearchParams());
+    viewHash(ctx.address, ctx.query);
     markRow(c.sha)?.scrollIntoView({ block: 'nearest' });
     wait.remove();
     const pad = el('div', 'gd page-pad'); side.appendChild(pad);
@@ -919,16 +935,13 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     acts.appendChild(asBase); acts.appendChild(asHead);
     pad.appendChild(acts);
     if (c.body) pad.appendChild(commitBody(c.body));
-    const ctx = {base: c.base, head: c.sha, files: c.files, commit: true, query: selection};
     pad.appendChild(fileList(c, (i) => showDiff(ctx, i)));
-    const path = selection.get('path');
-    const selectedFile = c.files.findIndex(f => f.path === path);
-    if (selectedFile >= 0) await showDiff(ctx, selectedFile);
-    else if (path) pad.appendChild(el('div', 'err', 'This commit has no diff for ' + path));
+    await openLinked(ctx, pad, 'This commit');
   };
 
   let compareRun = 0;
-  const showCompare = () => {
+  // `linked` says that an address opened the comparison.
+  const showCompare = (linked = false) => {
     closeDiff();
     selected = null;
     markRow(null);
@@ -937,15 +950,17 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     side.appendChild(sideHead('Compare'));
     const pad = el('div', 'gcmp page-pad'); side.appendChild(pad);
     const result = el('div', 'gcmp-result');
-    const run = async () => {
+    const run = async (linked = false) => {
       const { base, head: h } = gitState.compare;
       result.innerHTML = '';
       const n = ++compareRun, top = graphScroller().scrollTop;
+      const gen = routeGen; // as in showCommit
       if (!base || !h) { setViewHash('#/git'); result.appendChild(el('div', 'empty', 'pick a base and a head: a branch, a tag, a commit, or text from a commit message')); return showCompared(null); }
-      setViewHash('#/git/compare/' + encodeURIComponent(base.rev) + '..' + encodeURIComponent(h.rev) + (query.size ? '?' + query : ''));
+      const address = '#/git/compare/' + encodeURIComponent(base.rev) + '..' + encodeURIComponent(h.rev);
+      setViewHash(address + (compareQuery.size ? '?' + compareQuery : ''), linked);
       result.appendChild(el('div', 'muted gcmp-status', 'comparing…'));
       try {
-        const panel = query.has('panel') ? await getJSON('/api/reviews/' + encodeURIComponent(query.get('panel'))) : null;
+        const panel = compareQuery.has('panel') ? await getJSON('/api/reviews/' + encodeURIComponent(compareQuery.get('panel'))) : null;
         const target = panel?.panel.target;
         const reviewed = target && [target.base_tree, target.base_commit].includes(base.rev) && [target.head_tree, target.head_commit].includes(h.rev);
         const d = reviewed ? {base: {sha: target.base_tree, short: target.base_tree.slice(0, 7), subject: 'reviewed base'},
@@ -953,7 +968,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
           : await getJSON('/api/git/compare?base=' + encodeURIComponent(base.rev) + '&head=' + encodeURIComponent(h.rev));
         // A working-tree head reads the status again, so the graph's working-tree row agrees with Compare.
         if (h.rev === GIT_WORKTREE) wt = await getJSON('/api/git/worktree');
-        if (n !== compareRun || !result.isConnected) return;
+        if (n !== compareRun || !result.isConnected || gen !== routeGen) return;
         result.innerHTML = '';
         const sum = el('div', 'gcmp-sum muted');
         // A side names its commit, or the working tree as the picker does.
@@ -971,20 +986,19 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
         }
         result.appendChild(sum);
         if (reviewed) result.appendChild(reviewRules(panel.panel));
-        const path = query.get('path');
-        let selectedFile = d.files.findIndex(f => path === f.path || path === f.old_path);
-        if (reviewed && path && selectedFile < 0) {
-          selectedFile = d.files.length;
-          d.files.push({path, status: 'M', old_path: '', additions: 0, deletions: 0, unlisted: true});
+        const ctx = diffContext(address, d.base.sha, d.head.sha, d.files, compareQuery, reviewed ? compareQuery.get('panel') : '');
+        const path = compareQuery.get('path');
+        if (reviewed && path && !ctx.linked) {
+          ctx.linked = {path, status: 'M', old_path: '', additions: 0, deletions: 0, unlisted: true};
+          d.files.push(ctx.linked);
         }
-        const ctx = {base: d.base.sha, head: d.head.sha, files: d.files, panel: reviewed ? query.get('panel') : '', query};
         result.appendChild(fileList(d, (i) => showDiff(ctx, i)));
         reveal = { sha: d.head.sha, top };
         // Without a range (an empty-tree base or a recorded review tree), the head may still be a commit.
         const r = d.commit_range, tips = r ? [r.base, r.head] : reviewed || d.head.sha === GIT_WORKTREE ? [] : [d.head.sha];
         await Promise.all([
           showCompared({ base: d.base.sha, head: d.head.sha, range: r || null, tips }),
-          path && selectedFile >= 0 && showDiff(ctx, selectedFile),
+          openLinked(ctx, result, 'This comparison'),
         ]);
       } catch (e) {
         if (n !== compareRun || !result.isConnected) return;
@@ -993,15 +1007,15 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
       }
     };
     const listHost = el('div', 'gpick-host');
-    const pickBase = gitPicker('base', gitState.compare.base, (v) => { query = new URLSearchParams(); gitState.compare.base = v; run(); }, listHost);
-    const pickHead = gitPicker('head', gitState.compare.head, (v) => { query = new URLSearchParams(); gitState.compare.head = v; run(); }, listHost, [GIT_WORKTREE_PICK]);
+    const pickBase = gitPicker('base', gitState.compare.base, (v) => { compareQuery = new URLSearchParams(); gitState.compare.base = v; run(); }, listHost);
+    const pickHead = gitPicker('head', gitState.compare.head, (v) => { compareQuery = new URLSearchParams(); gitState.compare.head = v; run(); }, listHost, [GIT_WORKTREE_PICK]);
     for (const [pick, name] of [[pickBase, 'Base'], [pickHead, 'Head']]) {
       const input = pick.root.querySelector('input');
       input.removeAttribute('aria-label');
       pick.root.prepend(fieldLabel(input, name));
     }
     const swap = el('button', 'mini'); swap.appendChild(icon('swap')); swap.title = 'swap base and head'; swap.setAttribute('aria-label', 'swap base and head');
-    swap.onclick = () => { query = new URLSearchParams(); const { base, head: h } = gitState.compare; gitState.compare = { base: h, head: base }; pickBase.set(h); pickHead.set(base); run(); };
+    swap.onclick = () => { compareQuery = new URLSearchParams(); const { base, head: h } = gitState.compare; gitState.compare = { base: h, head: base }; pickBase.set(h); pickHead.set(base); run(); };
     const row = el('div', 'gcmp-pick');
     row.appendChild(pickBase.root); row.appendChild(swap); row.appendChild(pickHead.root);
     pad.appendChild(row);
@@ -1010,7 +1024,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     pad.appendChild(result);
     openSide();
     refocus();
-    return run();
+    return run(linked);
   };
   compareBtn.onclick = () => side.querySelector('.gcmp') ? closeCompare() : showCompare();
   showBtn.onclick = () => { const refocus = keepFocus(); openSide(); refocus(); };
@@ -1026,7 +1040,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     const pick = (s) => s === GIT_WORKTREE ? GIT_WORKTREE_PICK : { rev: s, label: shortLabel(known(s)) };
     let ends;
     try { ends = await rangeEnds(anchor, sha, bySha, known); } catch (e) { return toast(e.message, true); }
-    query = new URLSearchParams();
+    compareQuery = new URLSearchParams();
     gitState.compare = { base: pick(ends[0]), head: pick(ends[1]) };
     return showCompare();
   };
@@ -1096,15 +1110,16 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
 
   if (link[0] === 'compare' && link[1]) {
     const [base, head] = link[1].split('..');
-    // A revision reads as the picker would write it: the working tree by its name.
-    const pick = (rev) => rev === GIT_WORKTREE ? GIT_WORKTREE_PICK : { rev: rev || '', label: rev || '' };
+    // A revision reads as the picker writes it: the working tree by its name, and a pick by its label.
+    const held = [GIT_WORKTREE_PICK, gitState.compare.base, gitState.compare.head];
+    const pick = (rev = '') => held.find(p => p?.rev === rev) || { rev, label: rev };
     gitState.compare = { base: pick(base), head: pick(head) };
-    return showCompare();
+    return showCompare(true);
   }
   emptySide();
   await loadGraph(true);
   // Superseded while the graph loaded: the old page may still be shown, and opening the commit would put its address back.
   if (!app.isConnected || (gen !== undefined && gen !== routeGen)) return;
   if (link[0] === 'commit' && link[1]) await showCommit(link[1], query);
-  else if (link[0] === 'worktree' && wt.files.length) showWorktree();
+  else if (link[0] === 'worktree' && wt.files.length) await showWorktree(query);
 }

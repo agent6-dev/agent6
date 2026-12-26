@@ -13,6 +13,22 @@ function diffBlameRows(host, mode, file) {
     ? row(r, 'head', r.dataset.new) : row(r, 'base', r.dataset.old));
 }
 
+// What the files of a view share: the view's own address, without a query; the two revisions; the
+// files; the query of the address that opened the view; a recorded review's panel; and `linked`,
+// the file that the query names by its own path, else by a rename's old one.
+function diffContext(address, base, head, files, query, panel = '') {
+  const path = query.get('path');
+  const linked = path ? files.find(f => f.path === path) || files.find(f => f.old_path === path) : undefined;
+  return {address, base, head, files, query, panel, linked};
+}
+// The address of a file's diff, or of its view without a file. The linked file keeps the rest of
+// its link, and a review's panel stays for every file. A path that is not UTF-8 has no address.
+function diffHash(ctx, file) {
+  const query = new URLSearchParams(file && file === ctx.linked ? ctx.query : ctx.panel ? {panel: ctx.panel} : {});
+  if (file?.path.isWellFormed()) query.set('path', file.path);
+  return ctx.address + (query.size ? '?' + query : '');
+}
+
 // A file diff owns its request lifetime and its exact-comparison finding anchors.
 function gitDiffViewer(body) {
   // -- a file's diff: it takes the whole body; the list is one step back --------------
@@ -27,11 +43,7 @@ function gitDiffViewer(body) {
   const showDiff = async (ctx, i, whole, fullContext = false) => {
     const request = ++showing;
     const f = ctx.files[i];
-    if (ctx.commit) {
-      const query = new URLSearchParams({path: f.path});
-      if (ctx.query?.get('path') === f.path && ctx.query.has('line')) query.set('line', ctx.query.get('line'));
-      setViewHash('#/git/commit/' + encodeURIComponent(ctx.head) + '?' + query);
-    }
+    setViewHash(diffHash(ctx, f));
     const generation = routeGen;
     const current = () => request === showing && generation === routeGen && diffView.isConnected;
     const key = JSON.stringify([ctx.panel || '', ctx.base, ctx.head, f.path, f.old_path, !!whole, fullContext]);
@@ -48,7 +60,7 @@ function gitDiffViewer(body) {
     back.onclick = () => {
       const focused = document.activeElement === back;
       closeDiff();
-      if (ctx.commit) setViewHash('#/git/commit/' + encodeURIComponent(ctx.head));
+      setViewHash(diffHash(ctx));
       const row = [...body.querySelectorAll('.gf')].find(r => r.dataset.path === f.path);
       if (!row) return;
       for (const r of body.querySelectorAll('.gf.sel')) r.classList.remove('sel');
@@ -69,6 +81,10 @@ function gitDiffViewer(body) {
     const fileLink = (side, label, cls) => {
       const rev = side === 'base' ? ctx.base : ctx.head;
       const path = side === 'base' ? f.old_path || f.path : f.path;
+      if (!path.isWellFormed()) {
+        const none = el('button', 'mini ' + cls, label); none.disabled = true; none.title = 'path is not UTF-8';
+        return none;
+      }
       const link = el('a', 'mini ' + cls, label);
       link.href = '#/files/' + encodeURIComponent(rev) + '/' + path.split('/').map(encodeURIComponent).join('/');
       if (ctx.panel) {
@@ -126,6 +142,10 @@ function gitDiffViewer(body) {
     diffView.appendChild(head);
     if (at !== null) { const same = head.querySelectorAll('button, a')[at]; (same && !same.disabled ? same : back).focus({ preventScroll: true }); }
     const box = el('div', 'git-diff-body'); diffView.appendChild(box);
+    if (!f.path.isWellFormed() || !(f.old_path || '').isWellFormed()) {
+      box.appendChild(el('div', 'err gf-note', 'path is not UTF-8: the page cannot read its diff'));
+      return;
+    }
     let d = diffs.get(key);
     if (!d) {
       box.appendChild(el('div', 'muted', 'loading…'));
@@ -180,7 +200,7 @@ function gitDiffViewer(body) {
       toast(plural(n, 'line') + ' quoted for the new-work composer on Sessions');
     });
     if (blame) await blameDiff(blame, box, patch, ctx, f, d, mode, current, sideText);
-    if (ctx.query?.get('path') === f.path && /^\d+$/.test(ctx.query.get('line') || '')) {
+    if (f === ctx.linked && /^\d+$/.test(ctx.query.get('line') || '')) {
       const line = ctx.query.get('line');
       patch.querySelector('[data-new="' + line + '"], [data-line="' + line + '"]')?.scrollIntoView({block: 'center'});
     }
@@ -189,7 +209,7 @@ function gitDiffViewer(body) {
       if (!current()) return;
       for (const failure of evidence.read_failures) box.appendChild(el('div', 'err', failure));
       drawDiffFindings(patch, evidence.findings, f, mode);
-      if (ctx.query) focusFinding(patch, ctx.query.get('finding'));
+      focusFinding(patch, ctx.query.get('finding'));
     } catch (e) { if (current()) box.appendChild(el('div', 'err', 'Findings: ' + e.message)); }
   };
   const blameDiff = async (button, box, patch, ctx, f, d, mode, current, sideText) => {

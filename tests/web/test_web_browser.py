@@ -8,6 +8,7 @@ Marked `browser`: Playwright's Chromium runs them, and they skip where it is not
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import re
 import threading
@@ -1169,6 +1170,178 @@ def test_git_and_files_deep_links_survive_reload_and_back(
     page.goto(f"http://127.0.0.1:{git_port}/#/git/compare/v1..v2")
     page.wait_for_selector(".gcmp-result .gf")
     assert page.locator(".gcmp-result .gf").count() == 5
+    assert errors == [], errors
+
+
+@pytest.mark.parametrize("view", ["compare/v1..WORKTREE", "worktree"])
+def test_a_files_diff_has_an_address_in_every_git_view(
+    open_page: Callable[[int], tuple[Page, list[str]]],
+    dirty_git_port: int,
+    tmp_path: pathlib.Path,
+    view: str,
+) -> None:
+    """The address stayed as a file opened: a reload showed the list, and Back left the view."""
+    from playwright.sync_api import expect
+
+    (tmp_path / "a é.txt").write_text("new\n", encoding="utf-8")
+    page, errors = open_page(dirty_git_port)
+    listed = f"http://127.0.0.1:{dirty_git_port}/#/git/{view}"
+    page.goto(listed)
+    rows, shown = page.locator(".git-side .gf"), page.locator(".git-diff-head .gf-path")
+    rows.filter(has_text="a é.txt").locator(".gf-open").click()
+
+    def shows(path: str, query: str) -> None:
+        expect(shown).to_have_text(path)
+        expect(page).to_have_url(f"{listed}?path={query}")
+
+    def shows_the_list() -> None:
+        expect(rows.first).to_be_visible()
+        expect(shown).to_have_count(0)
+        expect(page).to_have_url(listed)
+
+    shows("a é.txt", "a+%C3%A9.txt")
+    page.reload()
+    shows("a é.txt", "a+%C3%A9.txt")
+    page.go_back()
+    shows_the_list()
+    page.go_forward()
+    shows("a é.txt", "a+%C3%A9.txt")
+    page.get_by_role("button", name="Next file").click()
+    shows("blob.bin", "blob.bin")
+    page.get_by_role("button", name="Files", exact=True).click()
+    shows_the_list()
+    page.go_back()
+    shows("blob.bin", "blob.bin")
+    page.go_back()
+    shows("a é.txt", "a+%C3%A9.txt")
+    assert errors == [], errors
+
+
+@pytest.mark.parametrize(
+    ("link", "address", "path"),
+    [
+        ("worktree?path=dir/f.txt", "worktree?path=dir%2Fg.txt", "dir/f.txt → dir/g.txt"),
+        ("worktree?path=a%20%C3%A9.txt", "worktree?path=a+%C3%A9.txt", "a é.txt"),
+        ("compare/v1..v2?path=a.txt", "compare/v1..v2?path=b.txt", "a.txt → b.txt"),
+        (
+            "commit/feature?line=3&path=a.txt",
+            "commit/{feature}?line=3&path=b.txt",
+            "a.txt → b.txt",
+        ),
+    ],
+)
+def test_a_link_to_a_files_diff_leaves_one_address_behind(
+    open_page: Callable[[int], tuple[Page, list[str]]],
+    dirty_git_port: int,
+    tmp_path: pathlib.Path,
+    link: str,
+    address: str,
+    path: str,
+) -> None:
+    """A second spelling of the address became an entry of its own, and Back came to it again.
+
+    Either path of a rename names its file.
+    """
+    from playwright.sync_api import expect
+
+    (tmp_path / "a é.txt").write_text("new\n", encoding="utf-8")
+    address = address.format(feature=_git(tmp_path, "rev-parse", "feature"))
+    page, errors = open_page(dirty_git_port)
+    base = f"http://127.0.0.1:{dirty_git_port}/#/"
+    page.goto(base + "questions")
+    page.goto(base + "git/" + link)
+    expect(page.locator(".git-diff-head .gf-path")).to_have_text(path)
+    expect(page).to_have_url(base + "git/" + address)
+    page.go_back()
+    expect(page).to_have_url(base + "questions")
+    assert errors == [], errors
+
+
+def test_a_links_line_stays_with_the_file_it_names(
+    open_page: Callable[[int], tuple[Page, list[str]]], git_port: int, tmp_path: pathlib.Path
+) -> None:
+    from playwright.sync_api import expect
+
+    commit = f"http://127.0.0.1:{git_port}/#/git/commit/{_git(tmp_path, 'rev-parse', 'feature')}"
+    page, errors = open_page(git_port)
+    page.goto(commit + "?path=b.txt&line=3")
+    expect(page.locator(".git-diff-head .gf-path")).to_have_text("a.txt → b.txt")
+    page.get_by_role("button", name="Next file").click()
+    expect(page).to_have_url(commit + "?path=img.bin")
+    page.get_by_role("button", name="Previous file").click()
+    expect(page).to_have_url(commit + "?path=b.txt&line=3")
+    page.get_by_role("button", name="Files", exact=True).click()
+    expect(page).to_have_url(commit)
+    assert errors == [], errors
+
+
+@pytest.mark.parametrize(
+    ("view", "holder"),
+    [
+        ("worktree", "The working tree"),
+        ("compare/v1..v2", "This comparison"),
+        ("commit/HEAD", "This commit"),
+    ],
+)
+def test_a_path_that_a_git_view_does_not_hold_is_named(
+    open_page: Callable[[int], tuple[Page, list[str]]],
+    dirty_git_port: int,
+    view: str,
+    holder: str,
+) -> None:
+    """A link to a file outside a comparison or the working tree showed the list, without a word."""
+    from playwright.sync_api import expect
+
+    page, errors = open_page(dirty_git_port)
+    page.goto(f"http://127.0.0.1:{dirty_git_port}/#/git/{view}?path=no/such.txt")
+    expect(page.locator(".git-side .err")).to_have_text(f"{holder} has no diff for no/such.txt")
+    expect(page.locator(".git-side .gf").first).to_be_visible()
+    assert errors == [], errors
+
+
+def test_a_refresh_returns_from_a_files_diff_to_the_working_trees_list(
+    open_page: Callable[[int], tuple[Page, list[str]]], dirty_git_port: int
+) -> None:
+    """The answer to ↻ repaints the list, and the address goes back with it."""
+    from playwright.sync_api import Route, expect
+
+    page, errors = open_page(dirty_git_port)
+    listed = f"http://127.0.0.1:{dirty_git_port}/#/git/worktree"
+    page.goto(listed)
+    row = page.locator(".git-side .gf[data-path='b.txt'] .gf-open")
+    expect(row).to_be_visible()
+    held: list[Route] = []
+    page.route("**/api/git/worktree", held.append)
+    page.get_by_role("button", name="refresh", exact=True).click()
+    row.click()
+    expect(page).to_have_url(listed + "?path=b.txt")
+    while not held:
+        page.wait_for_timeout(50)
+    held[0].continue_()
+    expect(page).to_have_url(listed)
+    expect(page.locator(".git-diff-head")).to_have_count(0)
+    assert errors == [], errors
+
+
+def test_a_file_whose_path_is_not_utf8_opens_without_an_address(
+    open_page: Callable[[int], tuple[Page, list[str]]], dirty_git_port: int, tmp_path: pathlib.Path
+) -> None:
+    """A click on it left an empty pane with no way back: `URI malformed`."""
+    from playwright.sync_api import expect
+
+    (tmp_path / os.fsdecode(b"bad\xff.txt")).write_text("one\n", encoding="utf-8")
+    page, errors = open_page(dirty_git_port)
+    listed = f"http://127.0.0.1:{dirty_git_port}/#/git/worktree"
+    page.goto(listed)
+    row = page.locator(".git-side .gf").filter(has_text="bad").locator(".gf-open")
+    row.click()
+    note = page.locator(".git-diff-body .err")
+    expect(note).to_have_text("path is not UTF-8: the page cannot read its diff")
+    expect(page.get_by_role("button", name="Open in Files")).to_be_disabled()
+    expect(page).to_have_url(listed)
+    page.get_by_role("button", name="Files", exact=True).click()
+    expect(row).to_be_focused()
+    expect(page).to_have_url(listed)
     assert errors == [], errors
 
 
