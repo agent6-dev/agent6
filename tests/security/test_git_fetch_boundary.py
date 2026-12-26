@@ -73,6 +73,15 @@ def _receiver(root: pathlib.Path, url: str | None = None) -> pathlib.Path:
     return root
 
 
+def _rewrite(monkeypatch: pytest.MonkeyPatch, root: pathlib.Path, to: str, named: str) -> None:
+    """Make the operator's global git config rewrite a URL, as `url.<base>.insteadOf` does."""
+    config = root / "config-home" / "git" / "config"
+    config.parent.mkdir(parents=True)
+    config.write_text(f'[url "{to}"]\n\tinsteadOf = {named}\n', encoding="utf-8")
+    # agent6's git drops `GIT_CONFIG_GLOBAL`, and reads this file.
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(root / "config-home"))
+
+
 def _url(form: str, source: pathlib.Path) -> str:
     """Return the source's URL in a spelling of `_URLS`; a relative one resolves from a sibling."""
     if form == "relative":
@@ -172,6 +181,58 @@ def test_a_clean_recorded_source_sends_from_its_git_jail(
     assert served == [(isolation, source.resolve())] * 2
     assert import_boundary._git(into, "rev-parse", "fetched") == tip
     assert import_boundary._git(into, "rev-parse", "refs/remotes/origin/main") == tip
+
+
+@pytest.mark.parametrize("isolation", jail_cases.CONFINED)
+@pytest.mark.parametrize("named", ["https://mirror.invalid/source", "/mirror.invalid/source"])
+def test_a_recorded_source_a_url_rewrite_names_sends_from_its_git_jail(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, named: str, isolation: str
+) -> None:
+    """The Git page's Fetch of a remote rewritten to a recorded source sent from the host.
+
+    agent6 looked up the record at the URL the remote names, and git fetched from the URL the
+    operator's `url.<base>.insteadOf` made of it.
+    """
+    source = _source(tmp_path / "the source")
+    tip = import_boundary._git(source, "rev-parse", "main")
+    clone_boundary._recorded(source, isolation)
+    _rewrite(monkeypatch, tmp_path, str(source), named)
+    into = _receiver(tmp_path / "into", named)
+    served: list[tuple[str, pathlib.Path]] = []
+    command = upload_pack.command
+
+    def spying(sender: kinds.JailPolicy, repository: pathlib.Path, record: pathlib.Path) -> str:
+        served.append((sender.isolation, repository.resolve()))
+        return command(sender, repository, record)
+
+    monkeypatch.setattr(upload_pack, "command", spying)
+
+    assert git_fetch.fetch_remote(into, "origin") == f"fetched origin: {_BRANCH}, main"
+
+    assert served == [(isolation, source.resolve())]
+    assert import_boundary._git(into, "rev-parse", "refs/remotes/origin/main") == tip
+
+
+@pytest.mark.parametrize("isolation", jail_cases.CONFINED)
+def test_a_url_rewrite_to_a_relative_path_refuses_the_fetch(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, isolation: str
+) -> None:
+    """A rewrite to a relative path sent a recorded source from the host.
+
+    git reads that path from the scratch repository's folder, and agent6 looked up no record.
+    """
+    source = _source(tmp_path / "the source")
+    clone_boundary._recorded(source, isolation)
+    scratch = (paths.state_base() / "fetch").resolve() / "scratch"
+    _rewrite(
+        monkeypatch, tmp_path, os.path.relpath(source.resolve(), scratch), "https://x.invalid/"
+    )
+    into = _receiver(tmp_path / "into", "https://x.invalid/")
+
+    with pytest.raises(errors.GitError, match="transport 'file' not allowed"):
+        git_fetch.fetch_remote(into, "origin")
+
+    assert not import_boundary._has(into, import_boundary._git(source, "rev-parse", "main"))
 
 
 @pytest.mark.parametrize("isolation", jail_cases.CONFINED)

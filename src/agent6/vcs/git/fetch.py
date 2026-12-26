@@ -281,8 +281,9 @@ def scratch_fetch(
         source: What a failure calls the other side.
         sender: The policy the commands of the workspace at `url` run under: its
             `git upload-pack` runs under it. None names no sender: where `git_policy.jail_at`
-            finds a git jail for the repository at a local URL, its `git upload-pack` runs
-            in that jail, held until the fetch ends; git runs any other sending side itself.
+            finds a git jail for the repository at the local URL git fetches from, the
+            operator's `url.<base>.insteadOf` rules applied, its `git upload-pack` runs in that
+            jail, held until the fetch ends; git runs any other sending side itself.
 
     Returns:
         The full name and sha of each ref the fetch wrote in the scratch repository.
@@ -295,12 +296,9 @@ def scratch_fetch(
         GitJailMissingError: A record covers the repository at a local URL, and this process
             set up no jail.
     """
-    served = _served_path(url)
     with contextlib.ExitStack() as held:
-        if sender is None and served is not None:
-            sender = _recorded_sender(held, served, source)
         return _fetch_in_scratch(
-            path, url, served, refspecs, protocols=protocols, source=source, sender=sender
+            path, url, refspecs, held, protocols=protocols, source=source, sender=sender
         )
 
 
@@ -383,8 +381,8 @@ def _recorded_sender(
 def _fetch_in_scratch(
     path: pathlib.Path,
     url: str,
-    served: str | None,
     refspecs: list[str],
+    held: contextlib.ExitStack,
     *,
     protocols: str,
     source: str,
@@ -395,11 +393,12 @@ def _fetch_in_scratch(
     Args:
         path: The repository.
         url: The URL or absolute path fetched from.
-        served: The path of a local URL, as `_served_path` reads it; None for a network URL.
         refspecs: What to fetch; a destination names a ref returned.
+        held: Holds the git jail of the recorded repository the fetch reads, until the fetch ends.
         protocols: The transports git may use, as `GIT_ALLOW_PROTOCOL` lists them.
         source: What a failure calls the other side.
-        sender: The policy the sending side runs under; None leaves it to git.
+        sender: The policy the sending side runs under; None sends from the git jail of a
+            recorded repository at the local URL git fetches from, else leaves it to git.
 
     Returns:
         The full name and sha of each ref the fetch wrote in the scratch repository.
@@ -438,7 +437,14 @@ def _fetch_in_scratch(
         (scratch / "objects" / "info" / "alternates").write_text(f"{objects}\n", encoding="utf-8")
         # A shallow clone's boundary: without it git walks into history the clone lacks.
         _copy_shallow(path, pathlib.Path(common, "shallow"), scratch / "shallow", hashes)
-        repository = pathlib.Path(url if served is None else served)
+        rewritten = _fetched_url(scratch, url, env, source)
+        served = _served_path(rewritten)
+        if served is None:
+            # git also reads a relative path as local, and agent6 looks up no record for one.
+            env["GIT_ALLOW_PROTOCOL"] = ":".join(p for p in protocols.split(":") if p != "file")
+        elif sender is None:
+            sender = _recorded_sender(held, served, source)
+        repository = pathlib.Path(rewritten if served is None else served)
         serving = (
             ()
             if sender is None
@@ -489,6 +495,34 @@ def _fetch_in_scratch(
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
     return written
+
+
+def _fetched_url(scratch: pathlib.Path, url: str, env: dict[str, str], source: str) -> str:
+    """Return the URL git fetches from: `url` with the operator's `url.<base>.insteadOf` applied.
+
+    Args:
+        scratch: The scratch repository, whose config the fetch reads.
+        url: The URL or absolute path named to fetch from.
+        env: The environment entries that name the scratch repository.
+        source: What a failure calls the other side.
+
+    Returns:
+        The URL; a path that is not UTF-8 keeps its bytes as surrogate escapes.
+
+    Raises:
+        GitError: git did not start, failed or got no answer; the reason carries no http(s)
+            credentials.
+    """
+    args = ("ls-remote", "--get-url", "--end-of-options", url)
+    try:
+        _argv, code, out, err = git_command.spawn(scratch, args, env, None)
+    except errors.GitTimeoutError:  # its reason quotes the argv, the URL's credential with it
+        limit = git_command.GIT_TIMEOUT_S
+        raise errors.GitError(f"fetch from {source} got no answer within {limit:.0f}s") from None
+    if code:
+        said = redact(err.decode(errors="replace").strip()) or f"git ls-remote exited {code}"
+        raise errors.GitError(f"fetch from {source} failed: {said}")
+    return os.fsdecode(out).removesuffix("\n")
 
 
 @backend.routed

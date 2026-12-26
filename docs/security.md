@@ -998,7 +998,8 @@ There is no auto-update or remote control plane.
       To copy an object out of another repository, a jailed command also needs a remote that sends a crafted pack, an alternate or a link among the object files, and that object's id.
     - The transport is https, ssh or a local path, checked on the URL and again by git (`GIT_ALLOW_PROTOCOL`).
     - The sending side of a network remote runs on the remote's host.
-      For a local remote, a path or a `file://` URL, the sending side is the `git upload-pack` of the repository at that path, and it runs where agent6's own git runs there: in the git jail of a recorded repository, else on the host.
+      For a local remote, a path or a `file://` URL once the operator's `url.<base>.insteadOf` rules apply, the sending side is the `git upload-pack` of the repository at that path, and it runs where agent6's own git runs there: in the git jail of a recorded repository, else on the host.
+      git refuses the fetch where such a rule makes the URL a relative path.
     - A fetch still running at 120 s is stopped; one whose sending side runs in a git jail is stopped at 1,800 s (the transfer limit).
       A failure's reason carries no http(s) user or password.
 - One operator-only exception: `sessions prune --delete-squashed` force-deletes a run branch or chain ref the manifest confirms was squash-merged.
