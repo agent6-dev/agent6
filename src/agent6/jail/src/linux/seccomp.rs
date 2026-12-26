@@ -101,6 +101,7 @@ mod tests {
 
     use super::*;
 
+    #[cfg(not(target_arch = "aarch64"))]
     const MISSING: &CStr = c"/proc/self/agent6-missing/x";
     const NAME: &CStr = c"x";
     /// Every call that takes a mode, named here rather than read from the filter's tables.
@@ -149,8 +150,9 @@ mod tests {
 
     /// Arguments the kernel refuses whatever the mode: a missing path, or descriptor -1.
     fn args(nr: i64, mode: u64, flags: i32) -> [i64; 4] {
-        let (missing, name) = (MISSING.as_ptr() as i64, NAME.as_ptr() as i64);
-        let (mode, flags) = (mode as i64, i64::from(flags));
+        #[cfg(not(target_arch = "aarch64"))]
+        let missing = MISSING.as_ptr() as i64;
+        let (name, mode, flags) = (NAME.as_ptr() as i64, mode as i64, i64::from(flags));
         match nr {
             libc::SYS_fchmod => [-1, mode, 0, 0],
             libc::SYS_openat => [-1, name, flags, mode],
