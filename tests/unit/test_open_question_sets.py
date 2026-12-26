@@ -13,7 +13,7 @@ import pytest
 
 from agent6 import paths
 from agent6.app import stamps
-from agent6.sessions import ipc_questions, process
+from agent6.sessions import ipc_approvals, ipc_questions, process
 from agent6.sessions import manifest as sessions_manifest
 from agent6.viewmodel import questions
 from agent6.viewmodel.session import state as session_state
@@ -183,3 +183,71 @@ def test_a_running_machines_newest_agent_state_lists_its_open_set(tmp_path: path
 def test_no_open_set_lists_nothing(tmp_path: pathlib.Path) -> None:
     """A repository with no session lists no set."""
     assert questions.open_sets(tmp_path, questions.Folds()) == ()
+
+
+def _approve(aid: str, ts: float, prompt: str = "Allow run_command: pwd") -> dict[str, Any]:
+    """Return an `approval.prompt` row."""
+    answers = list(ipc_approvals.SCOPE_ANSWERS)
+    row = {"type": "approval.prompt", "id": aid, "ts": ts, "prompt": prompt, "answers": answers}
+    return {**row, "scope": ipc_approvals.COMMAND_SCOPE}
+
+
+def _approvals(cwd: pathlib.Path) -> list[tuple[str, str]]:
+    """Return each listed approval as (asker, approval id), in the list's order."""
+    return [(a.asker, a.prompt.id) for a in questions.open_approvals(cwd)]
+
+
+def test_the_approvals_live_runs_wait_on_are_listed_oldest_first(tmp_path: pathlib.Path) -> None:
+    """An answered approval, one whose answer is on disk and a dead run's are not open."""
+    _session(tmp_path, "newer", [_approve("approval-1", 300.0)])
+    _session(tmp_path, "older", [_approve("approval-1", 200.0)])
+    _session(tmp_path, "dead", [_approve("approval-1", 100.0)], live=False)
+    _session(
+        tmp_path,
+        "answered",
+        [
+            _approve("approval-1", 100.0),
+            {"type": "approval.answer", "id": "approval-1", "approved": True, "source": "frontend"},
+        ],
+    )
+    on_disk = _session(tmp_path, "on-disk", [_approve("approval-1", 100.0)])
+    assert ipc_approvals.write_answer(on_disk, "approval-1", "yes")
+
+    assert _approvals(tmp_path) == [("older", "approval-1"), ("newer", "approval-1")]
+
+
+def test_a_relayed_childs_approval_shows_once_at_the_parent(tmp_path: pathlib.Path) -> None:
+    """The parent's copy is the one its operator answers; with the parent gone, the child's is."""
+    relayed = _approve("approval-p", 2.0, "[attempt 1 child] Allow run_command: pwd")
+    parent = _session(tmp_path, "parent", [relayed])
+    _session(tmp_path, "child", [_approve("approval-c", 1.0)], parent="parent")
+
+    assert _approvals(tmp_path) == [("parent", "approval-p")]
+
+    process.clear_worker_pid(parent)
+    assert _approvals(tmp_path) == [("child", "approval-c")]
+
+
+def test_a_running_machines_approval_names_its_machine_and_state(tmp_path: pathlib.Path) -> None:
+    """The newest agent state's approval is listed while the machine and the state's worker run."""
+    machine = paths.state_dir(tmp_path) / "machines" / "builder"
+    old, new = machine / "states" / "0001-plan", machine / "states" / "0002-work"
+    for state_dir in (old, new):
+        state_dir.mkdir(parents=True)
+        start = {"type": "session.start", "mode": "run", "user_task": "t"}
+        _append(state_dir, [start, _approve("approval-1", 1.0)])
+        process.write_worker_pid(state_dir, os.getpid())
+    (machine / "machine.asm.toml").write_text("", encoding="utf-8")
+    (machine / "journal.jsonl").write_text("", encoding="utf-8")
+
+    assert _approvals(tmp_path) == []  # no worker runs the machine
+
+    process.write_worker_pid(machine, os.getpid())
+    (listed,) = questions.open_approvals(tmp_path)
+    assert (listed.asker, listed.session_id, listed.machine) == (
+        "machine builder · state work",
+        "",
+        "builder",
+    )
+    process.clear_worker_pid(new)
+    assert _approvals(tmp_path) == []

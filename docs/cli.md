@@ -223,7 +223,7 @@ agent6 ps                     # live sessions of every repository on the machine
 
 ### Answer questions and approvals
 
-- `agent6 answer` lists the repository's [open question sets](usage.md#answer-questions-and-approvals).
+- `agent6 answer` lists the repository's open approvals and [question sets](usage.md#answer-questions-and-approvals).
   On a terminal, choose a set to answer its questions in order.
 - `agent6 answer ID` lists the session's pending questions and live approval, including prompts and options.
   `draft saved` marks a set with drafted answers, shown below their questions.

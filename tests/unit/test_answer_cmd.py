@@ -705,7 +705,7 @@ def test_answer_with_no_session_and_no_open_set_says_so(
     monkeypatch.chdir(tmp_path)
 
     assert entry.main(["answer"]) == 0
-    assert capsys.readouterr().out == "No question is open.\n"
+    assert capsys.readouterr().out == "No question or approval is open.\n"
     assert entry.main(["answer", "--question", "question-1"]) == 2
     assert "--question needs a session" in capsys.readouterr().err
 
@@ -759,3 +759,36 @@ def test_answer_with_no_session_on_a_terminal_asks_the_picked_set(
     monkeypatch.setattr(steer_tty, "tty_prompt", _typed("1"))
     assert cli_answer_cmd._cmd_answer_open(None) == 0
     assert capsys.readouterr().out.splitlines()[-1] == "question-1 left unanswered"
+
+
+def test_answer_with_no_session_lists_the_approvals_that_wait(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The list said that no question is open while a run waited for an approval.
+
+    A machine's agent state takes its answer in the machine's view: no session id names it.
+    """
+    layout = _run_with_approval(tmp_path, monkeypatch, host=False)
+    machine = layout.state_dir / "machines" / "builder"
+    agent_state = machine / "states" / "0001-work"
+    agent_state.mkdir(parents=True)
+    (machine / "machine.asm.toml").write_text("", encoding="utf-8")
+    (agent_state / "logs.jsonl").write_text(layout.logs_path.read_text(encoding="utf-8"))
+    for worker_dir in (machine, agent_state):
+        process.write_worker_pid(worker_dir, os.getpid())
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+
+    assert cli_answer_cmd._cmd_answer_open(None) == 0
+
+    listed = capsys.readouterr().out
+    assert listed.splitlines() == [
+        "curious-fox-AAAA11 approval-1 (approval): Allow run_command: pwd",
+        f"  options: {_COMMAND_OPTIONS}",
+        "  answer with: agent6 answer curious-fox-AAAA11 OPTION",
+        "machine builder · state work approval-1 (approval): Allow run_command: pwd",
+        f"  options: {_COMMAND_OPTIONS}",
+        "  answer with: agent6 attach --tui builder",
+    ]
+    assert cli_answer_cmd._cmd_answer("curious-fox", ()) == 0
+    assert listed.startswith(capsys.readouterr().out)

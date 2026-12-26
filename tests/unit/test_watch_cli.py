@@ -677,3 +677,65 @@ def test_attach_to_a_husk_names_the_crash_not_a_missing_id(
     assert "crashed before it ever started" in err
     assert "sessions remove husky-one-AAAAAA" in err
     assert "no session or machine matches" not in err
+
+
+def test_attach_on_a_pipe_names_each_prompt_the_run_waits_on(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Without a terminal attach printed nothing while the run waited for an approval.
+
+    A prompt prints where the journal asked it, once; an answered one prints nothing.
+    """
+    idle = _idle_poll(monkeypatch)
+    approval: dict[str, object] = {
+        "type": "approval.prompt",
+        "id": "approval-1",
+        "prompt": "Allow run_command: first",
+        "answers": ["yes", "no"],
+    }
+    answered: dict[str, object] = {"type": "approval.answer", "approved": True, "source": "stdin"}
+    _make_run(
+        tmp_path,
+        "waits",
+        [
+            {"type": "session.start", "user_task": "t"},
+            approval,
+            {**answered, "id": "approval-1"},
+            {**approval, "id": "approval-2", "prompt": "Allow run_command: second"},
+        ],
+    )
+    monkeypatch.chdir(tmp_path)
+    session_dir = paths.state_dir(tmp_path) / "sessions" / "runs" / "waits"
+    process.write_worker_pid(session_dir, os.getpid())
+
+    result: list[int] = []
+    watcher = threading.Thread(
+        target=lambda: result.append(entry.main(["attach", "waits"])), daemon=True
+    )
+    watcher.start()
+    assert idle.wait(5), "attach never reached the live tail"
+    assert not process.frontend_is_live(session_dir), "a pipe claims no prompt"
+    question: dict[str, object] = {"type": "question.prompt", "questions": [{"question": "Port?"}]}
+    live: list[dict[str, object]] = [
+        {**answered, "id": "approval-2"},
+        {**question, "id": "question-1"},
+        {**question, "id": "question-2", "wait": False},
+        {"type": "session.stop", "reason": "finish_session", "verification": "passed"},
+    ]
+    with (session_dir / "logs.jsonl").open("a", encoding="utf-8") as fh:
+        fh.write("".join(json.dumps(e) + "\n" for e in live))
+    watcher.join(timeout=5)
+
+    assert result == [0]
+    out = capsys.readouterr().out
+    waiting = (
+        "waits approval-2 (approval): Allow run_command: second\n"
+        "  options: yes (allow), no (deny)\n"
+        "  answer with: agent6 answer waits OPTION\n"
+        "waits question-1 (waiting): 1 question\n"
+        "  1. Port?\n"
+        "  answer with: agent6 answer waits --question question-1 TEXT\n"
+    )
+    assert waiting in out
+    assert "first" not in out
+    assert "waits question-2" not in out, "the console names a queued question itself"

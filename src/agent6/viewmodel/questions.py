@@ -3,8 +3,8 @@
 """The open question sets of a repository, across its sessions and its machines' agent states.
 
 The one read model behind the web Questions page, the TUI Questions screen and `agent6 answer`
-with no session. A `Folds` holder keeps what it read of each journal between refreshes, so a
-refresh reads only the lines a journal gained since the last one.
+with no session, which lists the open approvals too. A `Folds` holder keeps what it read of each
+journal between refreshes, so a refresh reads only the lines a journal gained since the last one.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ import pathlib
 import threading
 
 from agent6 import json_shape, paths
-from agent6.sessions import ipc_questions, layout, process
+from agent6.sessions import ipc_approvals, ipc_questions, layout, process
 from agent6.sessions import manifest as sessions_manifest
 from agent6.viewmodel import format, listing, tail
 from agent6.viewmodel.machine import logs as machine_logs
@@ -65,9 +65,7 @@ class OpenSet:
     @property
     def asker(self) -> str:
         """Return the run's id, or the machine and its agent state."""
-        if self.machine:
-            return f"machine {self.machine} · state {self.state.split('-', 1)[-1]}"
-        return self.session_id
+        return _machine_asker(self.machine, self.state) if self.machine else self.session_id
 
     def status(self) -> str:
         """Return the word every surface shows: the prompt's own word, or `ended`."""
@@ -82,6 +80,28 @@ class OpenSet:
         """Return how long ago the set was asked (`12min`), "" when the journal has no time."""
         asked = self.prompt.asked_at
         return format.format_age(now - asked) if asked is not None else ""
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class OpenApproval:
+    """One approval a live run waits on, and who asked it.
+
+    Attributes:
+        asker: The run's id, or the machine and its agent state.
+        session_id: The run that asked; "" for a machine's agent state.
+        machine: The machine instance that asked; "" for a run.
+        prompt: The approval: its id, its text and the answers on offer.
+    """
+
+    asker: str
+    session_id: str
+    machine: str
+    prompt: state_types.ApprovalPrompt
+
+
+def _machine_asker(machine: str, state: str) -> str:
+    """Return a machine and the agent state that asked, its dir name's number left out."""
+    return f"machine {machine} · state {state.split('-', 1)[-1]}"
 
 
 @dataclasses.dataclass(slots=True)
@@ -194,6 +214,49 @@ def open_sets(cwd: pathlib.Path, folds: Folds) -> tuple[OpenSet, ...]:
         ]
         folds.keep(journals)
     return tuple(sorted(found, key=lambda s: (not s.waits, s.prompt.asked_at or 0.0)))
+
+
+def open_approvals(cwd: pathlib.Path) -> tuple[OpenApproval, ...]:
+    """Return the approvals a repository's live runs wait on, oldest first.
+
+    An approval is open while its run lives, nobody answered it and no answer file waits for it.
+    A child's approval that its live parent relays shows once, as the parent's own.
+
+    Args:
+        cwd: The repository.
+
+    Returns:
+        The approvals; empty when no run waits on one.
+    """
+    state_dir = paths.state_dir(cwd)
+    dirs = {d.name: d for d in listing.listed_dirs(state_dir)}
+    found: list[OpenApproval] = []
+    for name, session_dir in dirs.items():
+        # The pid first: it spares reading the journal of every ended run.
+        live = process.worker_is_alive(session_dir) and listing.session_is_live(session_dir)
+        if not live or _parent_is_live(session_dir, dirs):
+            continue
+        if (prompt := _unanswered_approval(session_dir)) is not None:
+            found.append(OpenApproval(asker=name, session_id=name, machine="", prompt=prompt))
+    for machine_dir in machine_state.machine_instance_dirs(state_dir):
+        logs = machine_logs.newest_state_log(machine_dir)
+        if logs is None or not process.worker_is_alive(machine_dir):
+            continue
+        agent_state, machine = logs.parent, machine_dir.name
+        if not process.worker_is_alive(agent_state):
+            continue
+        if (prompt := _unanswered_approval(agent_state)) is not None:
+            asker = _machine_asker(machine, agent_state.name)
+            found.append(OpenApproval(asker=asker, session_id="", machine=machine, prompt=prompt))
+    return tuple(sorted(found, key=lambda a: a.prompt.asked_at or 0.0))
+
+
+def _unanswered_approval(answer_dir: pathlib.Path) -> state_types.ApprovalPrompt | None:
+    """Return a journal's open approval, None once an answer file waits for the run."""
+    prompt = session_state.open_approval(answer_dir)
+    if prompt is None or ipc_approvals.answer_written(answer_dir, prompt.id):
+        return None
+    return prompt
 
 
 def _session_sets(

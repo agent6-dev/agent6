@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""Answer a run's pending question or approval, or list every open question set."""
+"""Answer a run's pending question or approval, or list every open one of the repository."""
 
 from __future__ import annotations
 
@@ -19,61 +19,104 @@ from agent6.viewmodel.session import records as state_types
 from agent6.viewmodel.session import state as session_state
 
 
-def _print_set(
+def _set_text(
     head: str,
     answer_dir: pathlib.Path,
     prompt: state_types.QuestionPrompt,
     session_id: str,
     note: str = "",
-) -> None:
-    """Print a set under its head line: each question, its options and draft, and its command.
+) -> str:
+    """Return a set under its head line: each question, its options and draft, and its command.
 
     Args:
         head: The line naming the set.
         answer_dir: The dir holding the set's draft.
         prompt: The set.
-        session_id: The run, for the command that answers it; "" prints none.
+        session_id: The run, for the command that answers it; "" names none.
         note: A line under the head, such as when an ended run reads the answer.
+
+    Returns:
+        The lines, joined.
     """
     draft = ipc_questions.read_question_draft(answer_dir, prompt.id, len(prompt.questions))
-    print(f"{head}: {grammar.plural(len(prompt.questions), 'question')}")
+    lines = [f"{head}: {grammar.plural(len(prompt.questions), 'question')}"]
     if note:
-        print(f"  {note}")
+        lines.append(f"  {note}")
     for i, q in enumerate(prompt.questions, start=1):
-        print(f"  {i}. {terminal.escape_unprintable(q.question)}")
+        lines.append(f"  {i}. {terminal.escape_unprintable(q.question)}")
         if q.options:
-            print(f"     options: {terminal.escape_unprintable(', '.join(q.options))}")
+            lines.append(f"     options: {terminal.escape_unprintable(', '.join(q.options))}")
         if draft is not None and draft[i - 1]:
-            print(f"     draft: {terminal.escape_unprintable(draft[i - 1])}")
+            lines.append(f"     draft: {terminal.escape_unprintable(draft[i - 1])}")
     if session_id:
         texts = " ".join(["TEXT"] * len(prompt.questions))
-        print(f"  answer with: agent6 answer {session_id} --question {prompt.id} {texts}")
+        lines.append(f"  answer with: agent6 answer {session_id} --question {prompt.id} {texts}")
+    return "\n".join(lines)
+
+
+def _pending_text(session_dir: pathlib.Path, prompt: state_types.QuestionPrompt) -> str:
+    """Return a run's pending question set, its draft, and the command that answers it."""
+    draft = ipc_questions.read_question_draft(session_dir, prompt.id, len(prompt.questions))
+    note = ""
+    if ipc_questions.question_answers_written(session_dir, prompt.id):
+        kind = "answer saved"
+    elif listing.session_is_live(session_dir):
+        kind = prompt.kind()
+    else:
+        kind, note = questions.ENDED, questions.ENDED_NOTE
+    if draft is not None:
+        kind += f"; {ipc_questions.DRAFT_SAVED}"
+    head = f"{session_dir.name} {prompt.id} ({kind})"
+    return _set_text(head, session_dir, prompt, session_dir.name, note)
 
 
 def _print_pending(
     layout: sessions_layout.SessionLayout, prompts: tuple[state_types.QuestionPrompt, ...]
 ) -> None:
     """Print each pending question set, its draft, and the command that answers it."""
-    session_id = layout.session_id
     for prompt in prompts:
-        draft = ipc_questions.read_question_draft(
-            layout.session_dir, prompt.id, len(prompt.questions)
-        )
-        note = ""
-        if ipc_questions.question_answers_written(layout.session_dir, prompt.id):
-            kind = "answer saved"
-        elif listing.session_is_live(layout.session_dir):
-            kind = prompt.kind()
-        else:
-            kind, note = questions.ENDED, questions.ENDED_NOTE
-        if draft is not None:
-            kind += f"; {ipc_questions.DRAFT_SAVED}"
-        head = f"{session_id} {prompt.id} ({kind})"
-        _print_set(head, layout.session_dir, prompt, session_id, note)
+        print(_pending_text(layout.session_dir, prompt))
+
+
+def _choices(prompt: state_types.ApprovalPrompt) -> tuple[keymap.Answer, ...]:
+    """Return the rows an approval offers, the standing answers last."""
+    offered = keymap.offered(prompt.answers, host=ipc_approvals.is_host_scope(prompt.scope))
+    return tuple(sorted(offered, key=lambda entry: entry.standing))
+
+
+def _options(prompt: state_types.ApprovalPrompt) -> str:
+    """Return an approval's offered values, each with its label."""
+    return ", ".join(f"{entry.answer} ({entry.display_label})" for entry in _choices(prompt))
+
+
+def _approval_text(asker: str, prompt: state_types.ApprovalPrompt, command: str) -> str:
+    """Return an open approval, its options, and the command that answers it."""
+    return (
+        f"{asker} {prompt.id} (approval): {prompt.prompt}\n"
+        f"  options: {_options(prompt)}\n"
+        f"  answer with: {command}"
+    )
+
+
+def prompt_text(session_dir: pathlib.Path, event: dict[str, object]) -> str:
+    """Return the prompt a journal row asks, as `agent6 answer ID` prints it.
+
+    Args:
+        session_dir: The session's state dir.
+        event: An `approval.prompt` or `question.prompt` row.
+
+    Returns:
+        The prompt, its options, and the command that answers it.
+    """
+    asked, name = session_state.fold_session([event]), session_dir.name
+    return "\n".join(
+        [_approval_text(name, p, f"agent6 answer {name} OPTION") for p in asked.approvals]
+        + [_pending_text(session_dir, p) for p in asked.questions]
+    )
 
 
 def _cmd_answer_open(question_id: str | None) -> int:
-    """List every open question set of the repository; on a terminal, answer the one picked.
+    """List the repository's open approvals and question sets; on a terminal, answer a picked set.
 
     Args:
         question_id: A `--question` given without a session, which is refused.
@@ -84,18 +127,22 @@ def _cmd_answer_open(question_id: str | None) -> int:
     if question_id is not None:
         common.refuse("--question needs a session: `agent6 answer ID --question QID`.")
         return 2
+    approvals = questions.open_approvals(pathlib.Path.cwd())
     sets = questions.open_sets(pathlib.Path.cwd(), questions.Folds())
-    if not sets:
-        print(questions.NONE_OPEN)
+    if not sets and not approvals:
+        print("No question or approval is open.")
         return 0
+    for a in approvals:
+        command = f"answer {a.session_id} OPTION" if a.session_id else f"attach --tui {a.machine}"
+        print(_approval_text(a.asker, a.prompt, f"agent6 {command}"))
     now = time.time()
     for n, s in enumerate(sets, start=1):
         kind = s.status() + (f"; {ipc_questions.DRAFT_SAVED}" if s.drafted else "")
         age = s.age(now)
         when = f", asked {age} ago" if age else ""
         head = f"{n}) {s.asker} {s.prompt.id} ({kind}{when})"
-        _print_set(head, s.answer_dir, s.prompt, s.session_id, s.note)
-    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        print(_set_text(head, s.answer_dir, s.prompt, s.session_id, s.note))
+    if not sets or not (sys.stdin.isatty() and sys.stdout.isatty()):
         return 0
     return _answer_picked(sets)
 
@@ -198,22 +245,18 @@ def _answer_approval(
     Returns:
         The exit code: 0 when answered or printed, 2 on a refusal.
     """
-    choices = keymap.offered(prompt.answers, host=ipc_approvals.is_host_scope(prompt.scope))
-    ordered = sorted(choices, key=lambda entry: entry.standing)
-    options = ", ".join(f"{entry.answer} ({entry.display_label})" for entry in ordered)
     if not answers:
-        print(f"{layout.session_id} {prompt.id} (approval): {prompt.prompt}")
-        print(f"  options: {options}")
-        print(f"  answer with: agent6 answer {layout.session_id} OPTION")
+        command = f"agent6 answer {layout.session_id} OPTION"
+        print(_approval_text(layout.session_id, prompt, command))
         return 0
     values = {
         word: entry.answer
-        for entry in choices
+        for entry in _choices(prompt)
         for word in (entry.answer, entry.label, entry.display_label)
     }
     value = values.get(" ".join(answers).strip().lower())
     if value is None or any(not part.strip() for part in answers):
-        common.refuse(f"{prompt.id}: give one option: {options}.")
+        common.refuse(f"{prompt.id}: give one option: {_options(prompt)}.")
         return 2
     if not ipc_approvals.write_answer(layout.session_dir, prompt.id, value):
         common.refuse(f"{layout.session_id}: {ipc.ANSWERED_ELSEWHERE}.")

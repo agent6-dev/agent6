@@ -25,7 +25,7 @@ from agent6.sessions import (
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import schema
 from agent6.ui import keymap
-from agent6.ui.cli import common, console_render, interact, sessions_children
+from agent6.ui.cli import answer_cmd, common, console_render, interact, sessions_children
 from agent6.viewmodel import events, format, listing, merges, policy, tail
 from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import status as session_status
@@ -354,13 +354,17 @@ class _CliFrontEnd:
     uses and writes the answer back over the file bridge. The caller registers a
     `frontends/` claim, so the worker's approver bridges here: a live front-end wins over
     the detach away-mode. The log replays from the start on attach, so the answered and
-    handled id sets gate re-prompting.
+    handled id sets gate re-prompting. Without a terminal it answers nothing: each such
+    prompt prints with the command that answers it.
     """
 
-    def __init__(self, session_dir: pathlib.Path, view: console_render.ConsoleView) -> None:
+    def __init__(
+        self, session_dir: pathlib.Path, view: console_render.ConsoleView, *, terminal: bool = True
+    ) -> None:
         """Bind the session dir and the console view; nothing is prompted yet."""
         self._session_dir = session_dir
         self._view = view
+        self.terminal = terminal
         self._answered: set[str] = set()
         self._handled: set[str] = set()
         # How many events the pre-scan decided; the append-only log hands them to `react` first.
@@ -410,11 +414,14 @@ class _CliFrontEnd:
         The spinner is paused for the prompt, and the id is marked handled so the follow-loop
         replay does not re-ask it. An approval's journaled `answers` ride along: the prompt
         offers those and no others. A prompt that closes while it waits is dropped with one
-        line and no answer written.
+        line and no answer written. Without a terminal the prompt prints and nothing waits.
 
         Args:
             event: The `approval.prompt` or `question.prompt` event.
         """
+        if not self.terminal:
+            self._view.notice(answer_cmd.prompt_text(self._session_dir, event))
+            return
         prompt_id = str(event.get("id", ""))
         approval = event.get("type") == "approval.prompt"
         watch = _PromptWatch(
@@ -536,9 +543,7 @@ def _render_over_session(target: pathlib.Path, events_path: pathlib.Path, *, fin
     return 0
 
 
-def _install_front_end(
-    target: pathlib.Path, view: console_render.ConsoleView
-) -> _CliFrontEnd | None:
+def _install_front_end(target: pathlib.Path, view: console_render.ConsoleView) -> _CliFrontEnd:
     """Attach as the answering front-end on an interactive terminal.
 
     Args:
@@ -546,8 +551,8 @@ def _install_front_end(
         view: The console view the front-end pauses while it prompts.
 
     Returns:
-        The front-end, or None when a stream is piped or redirected: then attach stays a
-        pure reader.
+        The front-end; one that claims nothing and answers nothing when a stream is piped or
+        redirected.
     """
     worker = process.read_live_worker_identity(target)
     stop_hint = (
@@ -557,7 +562,7 @@ def _install_front_end(
     )
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         print(f"[agent6] following {target.name}. Ctrl-C exits{stop_hint}.", file=sys.stderr)
-        return None
+        return _CliFrontEnd(target, view, terminal=False)
     front_end = _CliFrontEnd(target, view)
     process.register_frontend(target, os.getpid())
     print(
@@ -574,8 +579,9 @@ def _watch_transcript(target: pathlib.Path) -> int:
 
     Folds `logs.jsonl` through the same `ConsoleView` as `agent6 run`; when the run asks
     for a `run_command` approval or an `ask_user` answer, prompts exactly as the foreground
-    run would. Renders from the start, tails until the run ends, then returns; Ctrl-C exits.
-    A detach emits no session end, so a detached run is followed to its end.
+    run would; without a terminal, prints it with the command that answers it. Renders from
+    the start, tails until the run ends, then returns; Ctrl-C exits. A detach emits no
+    session end, so a detached run is followed to its end.
 
     Args:
         target: The session dir.
@@ -613,27 +619,27 @@ def _watch_transcript(target: pathlib.Path) -> int:
     front_end = _install_front_end(target, view)
     interrupted = False
     try:
-        if front_end is not None:
-            for event in front_end.open_prompts_at_attach(events_path):
-                front_end.handle(event)
+        waiting = front_end.open_prompts_at_attach(events_path)
+        while front_end.terminal and waiting:
+            front_end.handle(waiting.pop(0))
         for event in tail.tail_events(
             events_path,
             follow=True,
             stop_when_finished=True,
             should_stop=worker_dead,
-            on_position=front_end.heard if front_end is not None else None,
+            on_position=front_end.heard,
         ):
             view.feed(event)
-            if front_end is not None:
-                front_end.react(event)
+            if event in waiting:
+                front_end.handle(event)  # printed where the journal asked it, after what led to it
+            front_end.react(event)
     except KeyboardInterrupt:
         interrupted = True
         print("\n[agent6] watch: stopped.", file=sys.stderr)
     finally:
         view.close()  # stop the heartbeat thread, clear any spinner line
-        if front_end is not None:
-            # our claim only
-            process.unregister_frontend(target, os.getpid())
+        # our claim only
+        process.unregister_frontend(target, os.getpid())
     if not interrupted and not session_log.scan_session_log(events_path).finished:
         # No session.stop settled the call the worker died on.
         view.settle_dead("the run died")
