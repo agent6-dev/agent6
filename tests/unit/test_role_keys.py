@@ -189,7 +189,7 @@ def test_config_show_prints_every_field_of_every_role_without_a_model(
 def test_config_show_cuts_no_built_in_key(tmp_path: pathlib.Path) -> None:
     """A role's longest keys ended in an ellipsis, which no grep finds and no `config set` takes."""
     effective = layer.load_effective(tmp_path)
-    shown = [line[2:].split(" ")[0] for line in config_view.render_show(effective).splitlines()]
+    shown = [line.split(" ")[0] for line in config_view.render_show(effective).splitlines()]
     assert set(layer_data.config_leaves(effective.config)) <= set(shown)
 
 

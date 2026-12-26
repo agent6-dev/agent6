@@ -708,8 +708,7 @@ def render_key_detail(
     lines: list[str] = []
     for s in matched:
         value = format_value(s.value, display_safe=s.display_safe, mask_value=s.mask_value)
-        header = f"{'*' if s.modified else ' '} {s.key}"
-        lines.append(f"\x1b[1m{header}\x1b[0m" if color else header)
+        lines.append(f"\x1b[1m{s.key}\x1b[0m" if color else s.key)
         lines.append(f"    value:   {value}")
         if used := used_value(s):
             lines.append(f"    uses:    {used}")
@@ -746,8 +745,8 @@ def render_show(
         descriptions: Print each leaf's meaning wrapped under its row.
 
     Returns:
-        A section-grouped, fixed-width table of key, value and source with a leading
-        `*` on rows a layer set, then the provenance legend.
+        A section-grouped, fixed-width table of key, value and source, then the provenance
+        legend.
     """
     view = build_config_view(eff, resolved=resolved)
     if as_json:
@@ -766,9 +765,8 @@ def render_show(
     def emit(s: ConfigSetting) -> None:
         """Append one leaf's row, and its meaning when asked."""
         value = display_value(s)
-        mark = "*" if s.modified else " "
         key, val = _truncate(s.key, key_w), value
-        row = f"{mark} {key:<{key_w}} {val:<{val_w}} {s.source_label}"
+        row = f"{key:<{key_w}} {val:<{val_w}} {s.source_label}"
         lines.append(f"\x1b[2m{row}\x1b[0m" if color and not s.modified else row)
         if descriptions and s.description:
             for line in _description_lines(s.description, "      "):
@@ -797,7 +795,6 @@ def render_show(
         f"{lyr.name}={lyr.path}" for lyr in view.layers if lyr.path is not None
     )
     lines.append("source: default | " + (legend_layers or "(no config files; all defaults)"))
-    lines.append("* = set by a config layer (see the source column)")
     for layer in eff.layers:
         # The source column's "flag" reads back to the file the operator typed.
         if layer.name == "flag" and layer.path is not None:

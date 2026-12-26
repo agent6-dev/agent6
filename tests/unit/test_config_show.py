@@ -580,8 +580,8 @@ def test_mapping_entries_show_each_origin(tmp_path: pathlib.Path) -> None:
     eff = layer.load_effective(tmp_path)
 
     rows = [line.split() for line in config_view.render_show(eff).splitlines()]
-    assert ["*", "skills.state.alpha", '"enabled"', "repo"] in rows
-    assert ["*", "skills.state.beta", '"always"', "global"] in rows
+    assert ["skills.state.alpha", '"enabled"', "repo"] in rows
+    assert ["skills.state.beta", '"always"', "global"] in rows
     payload = json.loads(config_view.render_show(eff, as_json=True))
     assert "skills.state" not in payload
     for name, source in (("alpha", "repo"), ("beta", "global")):
@@ -860,13 +860,7 @@ def test_an_inherited_role_field_names_the_key_that_holds_it(
 
     assert cli_entry.main(["config", "show"]) == 0
     row = next(ln for ln in capsys.readouterr().out.splitlines() if "models.helper.effort" in ln)
-    assert row.split() == [
-        "*",
-        "models.helper.effort",
-        '"high"',
-        "models.default.effort",
-        "(global)",
-    ]
+    assert row.split() == ["models.helper.effort", '"high"', "models.default.effort", "(global)"]
     assert cli_entry.main(["config", "get", "models.helper.effort"]) == 0
     assert capsys.readouterr().out == (
         'models.helper.effort = "high"  [models.default.effort (global)]\n'

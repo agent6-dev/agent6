@@ -260,13 +260,17 @@ def test_machine_overlay_attributes_only_the_mapping_entry_it_sets(repo: pathlib
     assert layer.shadowing_layer(eff, "skills.state.beta", "global") is None
 
 
-def test_render_show_marks_overrides(repo: pathlib.Path) -> None:
+def test_the_source_column_alone_says_what_a_layer_set(repo: pathlib.Path) -> None:
+    """A `*` and its legend repeated the source column, in the table and in a key's detail."""
     eff = layer.load_effective(repo)
-    text = config_view.render_show(eff)
-    assert "global" in text and "repo" in text
-    assert "* = set by a config layer (see the source column)" in text
-    # A defaulted field is unmarked; an overridden one is marked.
-    assert "* models.worker.model" in text
+    lines = config_view.render_show(eff).splitlines()
+    assert "*" not in {line[:1] for line in lines}
+    row = next(line for line in lines if line.startswith("models.worker.model "))
+    assert row.split()[-1] in ("global", "repo")
+    assert lines[-1].startswith("source: default | ")
+    detail = config_view.render_key_detail(eff, ["models.worker.model", "budget.max_usd"])
+    heads = [line for line in detail.splitlines() if line and not line.startswith("    ")]
+    assert heads == ["models.worker.model", "budget.max_usd"]
 
 
 @pytest.mark.parametrize(
