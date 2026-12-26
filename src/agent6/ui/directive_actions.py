@@ -6,11 +6,12 @@
 never reach the model as a message. `/now` is a steer that interrupts the call
 in flight. Every entry point that takes a typed line routes it through here, so
 the same words do the same thing wherever they are typed. `/pin`, `/parallel`
-and `/review` are steers the loop parses itself.
+and `/review` are steers the loop parses itself; one it would refuse is not sent.
 """
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import pathlib
 import re
@@ -20,7 +21,8 @@ from agent6 import directive as agent6_directive
 from agent6 import task_text
 from agent6.app import stop
 from agent6.graph import order, storage
-from agent6.sessions import id, ipc, ipc_requests, ipc_steer, layout, process
+from agent6.models import validate
+from agent6.sessions import id, ipc, ipc_requests, ipc_steer, layout, manifest, process
 from agent6.ui import btw, directive_completion, operator_images
 from agent6.viewmodel import events, format
 from agent6.viewmodel.session import log as session_log
@@ -299,6 +301,45 @@ _DIRECTIVES: tuple[_Directive, ...] = (
 )
 
 
+def steer_refusal(
+    session_dir: pathlib.Path, text: str, config_paths: tuple[pathlib.Path, ...] = ()
+) -> str | None:
+    """Return why a line is not sent: an empty `/now`, or a directive the loop would refuse.
+
+    The loop's own refusal comes a turn later, in the run's log. A `/parallel` route missing from
+    its provider's cached listing waits for a fetch, which gives up after 1.5 s.
+
+    Args:
+        session_dir: The live session, whose recorded preset and model the children take.
+        text: The line as the operator typed it.
+        config_paths: The front-end's `--config` files.
+
+    Returns:
+        The refusal; None for an instruction, and for a directive `act_on_directive` takes.
+    """
+    sent = agent6_directive.parse_now(text)
+    if sent == "":
+        return "/now needs the instruction: /now <text>"
+    sent = sent or text
+    try:
+        agent6_directive.parse_pin(sent)
+        agent6_directive.parse_review(sent)
+        segments = agent6_directive.parse_directive(sent)
+    except agent6_directive.DirectiveError as exc:
+        return str(exc)
+    if segments is None:
+        return None
+    preset = model = ""
+    with contextlib.suppress(manifest.ManifestError):
+        recorded = manifest.read_manifest(session_dir)
+        preset = recorded.harness.replay_preset
+        if (driver := recorded.models.replay_driver) is not None:
+            model = f"{driver.provider}/{driver.model}"
+    return validate.directive_model_refusal(
+        pathlib.Path.cwd(), segments, config_paths, preset=preset, model=model
+    )
+
+
 def submit_composer_line(
     session_dir: pathlib.Path,
     text: str,
@@ -313,7 +354,7 @@ def submit_composer_line(
         session_dir: The live session.
         text: The line as the operator typed it.
         now: Force the urgency `/now` spells, for `agent6 steer --now`.
-        config_paths: The front-end's `--config` files for `/btw`.
+        config_paths: The front-end's `--config` files, for `/btw` and a `/parallel` spec.
         images: The images sent with the line, which only an ordinary steer carries.
 
     Returns:
@@ -324,9 +365,9 @@ def submit_composer_line(
     handled = act_on_directive(session_dir, text, config_paths=config_paths)
     if handled is not None:
         return handled
+    if (problem := steer_refusal(session_dir, text, config_paths)) is not None:
+        return False, problem
     urgent = agent6_directive.parse_now(text)
-    if urgent == "":
-        return False, "/now needs the instruction: /now <text>"
     now = now or urgent is not None
     try:
         message = operator_images.accept(session_dir, urgent or text, images)

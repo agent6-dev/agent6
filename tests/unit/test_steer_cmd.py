@@ -11,7 +11,9 @@ import pytest
 
 from agent6 import paths
 from agent6.app import stop as app_stop
+from agent6.models import cache
 from agent6.sessions import ipc, ipc_approvals, ipc_steer, process
+from agent6.ui import directive_actions
 from agent6.ui.cli import entry
 
 
@@ -305,3 +307,55 @@ def test_steer_refuses_a_view_only_word(
     assert "pause menu" in err
     assert "agent6 attach" not in err
     assert not ipc_steer.steer_request_pending(d)
+
+
+@pytest.mark.parametrize(
+    ("line", "why"),
+    [
+        ("/pin", "pin needs an instruction"),
+        ("/now /pin ", "pin needs an instruction"),
+        ("/parallel", "/parallel needs a task"),
+        ("/parallel 0 -- X", "must be >= 1"),
+        ("/parallel badmodel -- X", "badmodel"),
+        ("/parallel nosuch/m -- X", "nosuch"),
+        ("/parallel local/typo -- X", "unknown model 'local/typo'"),
+        ("/review --nosuch", "/review accepts one ref"),
+    ],
+)
+def test_a_directive_the_run_would_refuse_is_refused_before_it_is_queued(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    line: str,
+    why: str,
+) -> None:
+    """Each read `steer queued` with exit 0, and the run's own log held the refusal."""
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / ".state"))
+    monkeypatch.chdir(tmp_path)
+    d = _run_session(tmp_path, "tiny-run-AAAA11")
+    process.write_worker_pid(d, os.getpid())
+    config = paths.repo_config_path(tmp_path)
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text(
+        '[providers.local]\nbackend = "openai"\nauth_style = "none"\n'
+        'base_url = "http://127.0.0.1:9/v1"\n[models.default]\nmodel = "local/known"\n',
+        encoding="utf-8",
+    )
+
+    def listed(*_args: object, **_kwargs: object) -> list[str]:
+        return ["known"]
+
+    monkeypatch.setattr(cache, "cached_models", listed)
+    monkeypatch.setattr(cache, "fetch_models_live", listed)
+
+    assert entry.main(["steer", "tiny-run", line]) == 2
+    shown = capsys.readouterr()
+    assert shown.err.startswith("REFUSING: ") and why in shown.err
+    assert shown.out == ""
+    # The terminal UI and the web submit through this one owner.
+    did, said = directive_actions.submit_composer_line(d, line)
+    assert not did and why in said
+    assert not ipc_steer.steer_request_pending(d)
+
+    assert entry.main(["steer", "tiny-run", "/parallel local/known -- X"]) == 0
+    assert ipc_steer.take_steer_answer(d) == "/parallel local/known -- X"
