@@ -68,8 +68,7 @@ def _running(handler: type[http.server.BaseHTTPRequestHandler]) -> Generator[str
 
 BINDING_BETA = "thinking-binding-controls-2026-08-01"
 
-# One reply of the Messages stand-in after its thinking: a tool call, the reply's text, or None for
-# a reply that ends on the output cap with nothing but thinking, whose text the model omits.
+# A reply after its thinking: a tool call, text, or None where the output cap ends the thinking.
 type Answer = tuple[str, dict[str, Any]] | str | None
 
 
