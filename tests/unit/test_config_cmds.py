@@ -1059,6 +1059,57 @@ def test_a_load_error_names_the_provider_key_the_file_holds(tmp_path: pathlib.Pa
     assert "- providers.p.idle_compact_s: " in str(refused.value)
 
 
+@pytest.mark.parametrize(
+    ("text", "said"),
+    [
+        (
+            '[providers.p]\nbackend = "responses"\n',
+            "providers.p: base_url is required for backend 'responses'",
+        ),
+        (
+            '[providers.p]\nbackend = "anthropic"\ndeployment = "vertex"\n',
+            "providers.p: base_url is required for deployment 'vertex'",
+        ),
+        # A provider can have the name of a backend.
+        (
+            '[providers.openai]\nbackend = "responses"\n',
+            "providers.openai: base_url is required for backend 'responses'",
+        ),
+    ],
+)
+def test_a_load_error_of_a_whole_provider_entry_names_the_key_of_the_entry(
+    tmp_path: pathlib.Path, text: str, said: str
+) -> None:
+    """The error named `providers.p.responses`, a key no file holds."""
+    path = tmp_path / "config.toml"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(validation.ConfigError) as refused:
+        config_model.load_config(path)
+    assert str(refused.value) == f"Config validation failed: {path}\n  - {said}"
+
+
+def test_config_fix_names_a_provider_entry_refused_as_a_whole_and_keeps_it(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Fix named `providers.p.responses`, a key no file holds, and did not name the file."""
+    from agent6.ui.cli import entry
+
+    gpath = paths.global_config_path()
+    gpath.parent.mkdir(parents=True, exist_ok=True)
+    text = '[providers.p]\nbackend = "responses"\n'
+    gpath.write_text(text, encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+
+    assert entry.main(["config", "fix"]) == 2
+    assert capsys.readouterr() == (
+        "",
+        "ERROR: config still invalid (a provider entry names a credential and where to send it,"
+        " so config fix drops nothing from it); edit the entry by hand:\n"
+        f"  - providers.p: base_url is required for backend 'responses'  [global: {gpath}]\n",
+    )
+    assert gpath.read_text(encoding="utf-8") == text
+
+
 def test_config_set_names_the_one_write_for_a_provider_table(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

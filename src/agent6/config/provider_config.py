@@ -95,7 +95,7 @@ def file_key(loc: Iterable[int | str]) -> list[str]:
         The key's parts.
     """
     parts = [str(part) for part in loc]
-    if len(parts) > 3 and parts[0] == "providers" and parts[2] in get_args(Backend):
+    if len(parts) > 2 and parts[0] == "providers" and parts[2] in get_args(Backend):
         del parts[2]
     return parts
 
