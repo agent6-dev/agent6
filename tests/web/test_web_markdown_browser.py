@@ -279,6 +279,20 @@ def test_a_link_to_the_root_shows_the_tree(
     assert not errors
 
 
+def test_a_link_to_a_line_opens_the_file_there(
+    linking_readme: str, git_port: int, open_page: Callable[[int], tuple[Page, list[str]]]
+) -> None:
+    """A link that ends in `#L2` opened the file at its top."""
+    from playwright.sync_api import expect
+
+    page, errors = open_page(git_port)
+    page.goto(linking_readme + "/README.md")
+    _follow(page, "line")
+    expect(page).to_have_url(linking_readme + "/src/tool.py?line=2")
+    expect(page.locator("[data-line='2']")).to_have_attribute("aria-current", "location")
+    assert not errors
+
+
 def test_a_folder_that_a_cut_listing_leaves_out_reads_as_no_file(
     linking_readme: str,
     git_port: int,

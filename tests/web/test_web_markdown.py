@@ -140,6 +140,27 @@ def test_a_link_to_a_folder_or_the_root_names_it(path: str, link: str, address: 
     assert f'href="#/files/HEAD/{address}"' in rendered.html
 
 
+@pytest.mark.parametrize(
+    ("link", "address"),
+    [
+        ("src/tool.py#L5", "src/tool.py?line=5"),
+        ("#L120", "README.md?line=120"),
+        ("notes.md#L1", "notes.md?line=1"),
+        ("src/tool.py#L0", "src/tool.py?anchor=L0"),
+        ("src/tool.py#L05", "src/tool.py?anchor=L05"),
+        ("src/tool.py#L5x", "src/tool.py?anchor=L5x"),
+        ("src/tool.py#L5-L9", "src/tool.py?anchor=L5-L9"),
+        ("src/tool.py#l5", "src/tool.py?anchor=l5"),
+    ],
+)
+def test_a_fragment_that_names_a_line_links_the_line(link: str, address: str) -> None:
+    """`file.py#L5` opened the file at its top."""
+    rendered = markdown.render(
+        f"[it]({link})", rev="HEAD", path="README.md", prefix="/preview/key/"
+    )
+    assert f'href="#/files/HEAD/{address}"' in rendered.html
+
+
 def test_heading_ids_follow_visible_text_and_do_not_collide() -> None:
     """Formatting does not enter heading ids, and repeated headings get distinct anchors."""
     rendered = markdown.render(
